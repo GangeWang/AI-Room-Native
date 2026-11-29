@@ -23,7 +23,7 @@ public static class RichText
     public static Span Render(string source)
     {
         var block = new Span();
-        var lines = source.Replace("\r\n", "\n").Split('\n');
+        var lines = source.Replace("\r\n", "\n").Replace('＊', '*').Split('\n');
         for (var index = 0; index < lines.Length; index++)
         {
             if (index > 0) block.Inlines.Add(new LineBreak());
