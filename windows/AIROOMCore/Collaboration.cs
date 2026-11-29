@@ -93,10 +93,12 @@ public class TeamRoom
     public string ReadFolder { get; set; } = "";
     /// <summary>Each member's own CLI conversation in this room, and the last entry it has seen.</summary>
     public Dictionary<string, RoomSession> Sessions { get; set; } = [];
+    /// <summary>The AI live show's own room (the 直播間), kept apart from the lounge topics.</summary>
+    public bool IsLiveRoom { get; set; }
 
-    /// <summary>Hidden from the lounge: roundtable and project rooms live in their own pages.</summary>
+    /// <summary>Hidden from the lounge: roundtable, project and live rooms live in their own pages.</summary>
     [JsonIgnore]
-    public bool IsLounge => RoundtableID is null && ProjectID is null;
+    public bool IsLounge => RoundtableID is null && ProjectID is null && !IsLiveRoom;
 }
 
 /// <summary>An immutable transcript snapshot is sent independently to each official CLI.

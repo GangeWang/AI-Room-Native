@@ -230,6 +230,8 @@ public class VTubeStudioClientTests
                     "CurrentModelRequest" => JsonSerializer.Serialize(new { apiName = "", apiVersion = "", requestID = id, messageType = "CurrentModelResponse", data = new { modelLoaded = true, modelID = "m1", modelName = "Model" } }),
                     "HotkeysInCurrentModelRequest" => JsonSerializer.Serialize(new { apiName = "", apiVersion = "", requestID = id, messageType = "HotkeysInCurrentModelResponse", data = new { availableHotkeys = new[] { new { hotkeyID = "hk", name = "Happy face", type = "ToggleExpression" } } } }),
                     "HotkeyTriggerRequest" => JsonSerializer.Serialize(new { apiName = "", apiVersion = "", requestID = id, messageType = "HotkeyTriggerResponse" }),
+                    "ExpressionStateRequest" => JsonSerializer.Serialize(new { apiName = "", apiVersion = "", requestID = id, messageType = "ExpressionStateResponse", data = new { expressions = new[] { new { name = "smile", file = "smile.exp3.json", active = false } } } }),
+                    "ExpressionActivationRequest" => JsonSerializer.Serialize(new { apiName = "", apiVersion = "", requestID = id, messageType = "ExpressionActivationResponse" }),
                     "ModelLoadRequest" => JsonSerializer.Serialize(new { apiName = "", apiVersion = "", requestID = id, messageType = "ModelLoadResponse" }),
                     "ParameterCreationRequest" => JsonSerializer.Serialize(new { apiName = "", apiVersion = "", requestID = id, messageType = "ParameterCreationResponse" }),
                     _ => null,
@@ -307,6 +309,20 @@ public class VTubeStudioClientTests
         Assert.True(hotkeys[0].Toggles);
         await client.TriggerAsync("hk");
         await Assert.ThrowsAsync<VTSErrorException>(() => client.TriggerAsync("missing"));
+        client.Disconnect();
+    }
+
+    [Fact]
+    public async Task ExpressionsFormTheSwitchWhitelist()
+    {
+        Scripted(out var client);
+        await client.ConnectAsync(8001, "stored", "AIROOM Native (codex)");
+        var expressions = await client.ExpressionsAsync();
+        Assert.Single(expressions);
+        Assert.Equal("smile.exp3.json", expressions[0].File);
+        await client.SetExpressionAsync("smile.exp3.json", active: true);
+        // A file the model never listed is refused, like an unknown hotkey.
+        await Assert.ThrowsAsync<VTSErrorException>(() => client.SetExpressionAsync("nope.exp3.json", active: true));
         client.Disconnect();
     }
 

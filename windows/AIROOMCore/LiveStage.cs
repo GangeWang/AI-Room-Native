@@ -29,6 +29,10 @@ public sealed record LivePose
     public double? ArmR { get; init; }
     public double? ElbowL { get; init; }
     public double? ElbowR { get; init; }
+    /// <summary>-1 angry (inner ends down) ... 0 neutral ... 1 worried (inner ends up).
+    /// Sent as the member's own VTS custom input; the model maps it to its
+    /// brow-angle parameters.</summary>
+    public double? BrowAngle { get; init; }
     /// <summary>Seconds to move into this pose.</summary>
     public double Duration { get; init; } = DefaultDuration;
 
@@ -39,13 +43,14 @@ public sealed record LivePose
     public LivePose(double? headX = null, double? headY = null, double? headZ = null, double? gazeX = null,
         double? gazeY = null, double? eyes = null, double? brows = null, double? smile = null,
         double? armL = null, double? armR = null, double? elbowL = null, double? elbowR = null,
-        double duration = DefaultDuration)
+        double? browAngle = null, double duration = DefaultDuration)
     {
         HeadX = Clamp(headX, -30, 30); HeadY = Clamp(headY, -20, 20); HeadZ = Clamp(headZ, -30, 30);
         GazeX = Clamp(gazeX, -1, 1); GazeY = Clamp(gazeY, -1, 1);
         Eyes = Clamp(eyes, 0, 1); Brows = Clamp(brows, 0, 1); Smile = Clamp(smile, 0, 1);
         ArmL = Clamp(armL, -1, 1); ArmR = Clamp(armR, -1, 1);
         ElbowL = Clamp(elbowL, -1, 1); ElbowR = Clamp(elbowR, -1, 1);
+        BrowAngle = Clamp(browAngle, -1, 1);
         Duration = Clamp(duration, 0.1, 4) ?? DefaultDuration;
     }
 
@@ -56,7 +61,7 @@ public sealed record LivePose
     public bool IsEmpty =>
         HeadX is null && HeadY is null && HeadZ is null && GazeX is null && GazeY is null
         && Eyes is null && Brows is null && Smile is null
-        && ArmL is null && ArmR is null && ElbowL is null && ElbowR is null;
+        && ArmL is null && ArmR is null && ElbowL is null && ElbowR is null && BrowAngle is null;
 
     /// <summary>Parses the inside of a `[pose …]` tag. Unknown keys and bad
     /// numbers are dropped; a tag with nothing usable gives null.</summary>
@@ -121,7 +126,7 @@ public sealed record LivePose
             }
         }
         var pose = new LivePose(headX, headY, headZ, gazeX, gazeY, eyes, brows, smile,
-            armL, armR, elbowL, elbowR, duration);
+            armL, armR, elbowL, elbowR, browAngle: null, duration: duration);
         return pose.IsEmpty ? null : pose;
     }
 
@@ -132,14 +137,14 @@ public sealed record LivePose
     /// <summary>What the rig does for a bare emotion tag with no pose of its own.</summary>
     public static LivePose Preset(LiveEmotion emotion) => emotion switch
     {
-        LiveEmotion.Neutral => new(0, 0, 0, 0, 0, 1, 0.5, 0.35, 0, 0, 0, 0, 0.6),
+        LiveEmotion.Neutral => new(0, 0, 0, 0, 0, 1, 0.5, 0.35, 0, 0, 0, 0, duration: 0.6),
         LiveEmotion.Happy => new(headY: 3, headZ: 4, eyes: 1, brows: 0.65, smile: 0.9, armL: 0, armR: 0, elbowL: 0, elbowR: 0, duration: 0.5),
         LiveEmotion.Excited => new(headY: 6, headZ: -5, eyes: 1, brows: 0.85, smile: 1, armL: 0.7, armR: 0.7, elbowL: 0.6, elbowR: 0.6, duration: 0.3),
-        LiveEmotion.Thinking => new(-8, 4, 9, 0.5, 0.6, 0.8, 0.6, 0.3, 0, 0.2, 0, 1, 0.8),
+        LiveEmotion.Thinking => new(-8, 4, 9, 0.5, 0.6, 0.8, 0.6, 0.3, 0, 0.2, 0, 1, duration: 0.8),
         LiveEmotion.Surprised => new(headY: 5, eyes: 1, brows: 1, smile: 0.4, armL: 0.3, armR: 0.3, elbowL: 0.9, elbowR: 0.9, duration: 0.2),
         LiveEmotion.Sad => new(headY: -8, headZ: -4, gazeY: -0.5, eyes: 0.7, brows: 0.2, smile: 0.1, armL: 0, armR: 0, elbowL: 0, elbowR: 0, duration: 1.0),
         LiveEmotion.Angry => new(headY: -4, eyes: 0.85, brows: 0, smile: 0.05, armL: 0, armR: 0, elbowL: 0, elbowR: 0, duration: 0.4),
-        _ => new(10, -6, -8, -0.6, -0.4, 0.75, 0.55, 0.7, 0, 0, 1, 1, 0.7),
+        _ => new(10, -6, -8, -0.6, -0.4, 0.75, 0.55, 0.7, 0, 0, 1, 1, duration: 0.7),
     };
 }
 
@@ -160,6 +165,24 @@ public sealed class LivePoseAnimator
         public const string Brows = "Brows", Smile = "MouthSmile";
     }
 
+    /// <summary>The member's own VTS custom input for the brow angle (-1 angry ... 1
+    /// worried). VTS has no built-in tracking input for it, so the model has to
+    /// map this one to its brow-angle parameters.</summary>
+    public static string BrowAngleInput(MemberID member)
+    {
+        var tag = new string(member.Handle.Where(character => char.IsAsciiLetterOrDigit(character)).Take(14).ToArray());
+        return "AIROOM" + (tag.Length == 0 ? "member" : tag) + "BrowAngle";
+    }
+
+    /// <summary>Parameters a played motion (VTS hotkey animation) moves itself:
+    /// the head angles and the arms. While a motion plays the body stops sending
+    /// these so it does not fight the animation.</summary>
+    public static (string, double)[] YieldingToMotion((string, double)[] frame, ArmInputs? arms)
+    {
+        var held = arms is null ? new HashSet<string>() : [.. arms.All];
+        return frame.Where(item => !item.Item1.StartsWith("FaceAngle", StringComparison.Ordinal) && !held.Contains(item.Item1)).ToArray();
+    }
+
     /// <summary>The member's own VTS custom inputs for the arms (VTS requires
     /// unique 4–32 character alphanumeric names; each member gets its own set).</summary>
     public sealed record ArmInputs
@@ -176,15 +199,17 @@ public sealed class LivePoseAnimator
 
     struct Values
     {
-        public double HeadX, HeadY, HeadZ, GazeX, GazeY, Eyes, Brows, Smile, ArmL, ArmR, ElbowL, ElbowR;
+        public double HeadX, HeadY, HeadZ, GazeX, GazeY, Eyes, Brows, Smile, ArmL, ArmR, ElbowL, ElbowR, BrowAngle;
 
         public Values() { Eyes = 1; Brows = 0.5; Smile = 0.35; }
 
         public Values(double headX, double headY, double headZ, double gazeX, double gazeY,
-            double eyes, double brows, double smile, double armL, double armR, double elbowL, double elbowR)
+            double eyes, double brows, double smile, double armL, double armR, double elbowL, double elbowR,
+            double browAngle)
         {
             HeadX = headX; HeadY = headY; HeadZ = headZ; GazeX = gazeX; GazeY = gazeY;
             Eyes = eyes; Brows = brows; Smile = smile; ArmL = armL; ArmR = armR; ElbowL = elbowL; ElbowR = elbowR;
+            BrowAngle = browAngle;
         }
 
         public Values Applying(LivePose pose)
@@ -202,6 +227,7 @@ public sealed class LivePoseAnimator
             if (pose.ArmR is { } v10) next.ArmR = v10;
             if (pose.ElbowL is { } v11) next.ElbowL = v11;
             if (pose.ElbowR is { } v12) next.ElbowR = v12;
+            if (pose.BrowAngle is { } v13) next.BrowAngle = v13;
             return next;
         }
 
@@ -211,7 +237,8 @@ public sealed class LivePoseAnimator
             return new Values(Mix(a.HeadX, b.HeadX), Mix(a.HeadY, b.HeadY), Mix(a.HeadZ, b.HeadZ),
                 Mix(a.GazeX, b.GazeX), Mix(a.GazeY, b.GazeY), Mix(a.Eyes, b.Eyes),
                 Mix(a.Brows, b.Brows), Mix(a.Smile, b.Smile), Mix(a.ArmL, b.ArmL),
-                Mix(a.ArmR, b.ArmR), Mix(a.ElbowL, b.ElbowL), Mix(a.ElbowR, b.ElbowR));
+                Mix(a.ArmR, b.ArmR), Mix(a.ElbowL, b.ElbowL), Mix(a.ElbowR, b.ElbowR),
+                Mix(a.BrowAngle, b.BrowAngle));
         }
     }
 
@@ -223,10 +250,15 @@ public sealed class LivePoseAnimator
     public double Mouth;
     /// <summary>Idle motion on/off (tests turn it off to check exact values).</summary>
     public bool Idle;
+    /// <summary>Blinking alone, without the sway and breathing of `idle`. An
+    /// agent's body uses this: the agent decides every movement, but nobody
+    /// should have to spend a turn on blinking.</summary>
+    public bool Blinks;
 
-    public LivePoseAnimator(bool idle = true)
+    public LivePoseAnimator(bool idle = true, bool blinks = false)
     {
         Idle = idle;
+        Blinks = blinks;
     }
 
     /// <summary>Starts moving from wherever the rig is now toward `pose`.</summary>
@@ -267,7 +299,7 @@ public sealed class LivePoseAnimator
     }
 
     /// <summary>The tracking inputs to send to VTube Studio at `time`.</summary>
-    public (string, double)[] Frame(double time, string mouthParameter = "MouthOpen", ArmInputs? arms = null)
+    public (string, double)[] Frame(double time, string mouthParameter = "MouthOpen", ArmInputs? arms = null, string? browAngle = null)
     {
         var v = ValuesAt(time);
         var eyes = v.Eyes;
@@ -280,6 +312,10 @@ public sealed class LivePoseAnimator
             // Arms drift a little with the breath so they never look pinned.
             var breath = 0.04 * Math.Sin(time * 2 * Math.PI / 4.5);
             v.ArmL += breath; v.ArmR += breath;
+        }
+        else if (Blinks)
+        {
+            eyes *= Blink(time);
         }
         var frame = new List<(string, double)>
         {
@@ -298,6 +334,7 @@ public sealed class LivePoseAnimator
             frame.Add((arms.ElbowL, Math.Clamp(v.ElbowL, -1, 1)));
             frame.Add((arms.ElbowR, Math.Clamp(v.ElbowR, -1, 1)));
         }
+        if (browAngle is not null) frame.Add((browAngle, Math.Clamp(v.BrowAngle, -1, 1)));
         return [.. frame];
     }
 }
@@ -417,6 +454,10 @@ public sealed class LiveStageSettings
 {
     [JsonPropertyName("speechEnabled")] public bool SpeechEnabled { get; set; }
     [JsonPropertyName("vtsEnabled")] public bool VtsEnabled { get; set; }
+    /// <summary>Members speak and move through their own body tools during a
+    /// show; AI Room only manages the floor. (The body tool protocol is not
+    /// ported to Windows yet; the field keeps the state format identical.)</summary>
+    [JsonPropertyName("agentBodies")] public bool AgentBodies { get; set; } = true;
     [JsonPropertyName("characters")] public List<LiveCharacterStage> Characters { get; set; } = [];
 
     [JsonIgnore] public bool Performs => SpeechEnabled || VtsEnabled;
