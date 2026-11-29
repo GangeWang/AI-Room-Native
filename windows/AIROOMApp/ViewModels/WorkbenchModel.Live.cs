@@ -106,7 +106,36 @@ public sealed partial class WorkbenchModel
         liveCancellation = new CancellationTokenSource();
         Persist();
         BumpRooms();
-        _ = Task.Run(() => LiveLoopAsync(room.Id, liveStartedAt.Value, config, liveCancellation.Token));
+        var useBodies = ShouldUseBodies(room.Participants
+            .Where(agent => EnabledMemberIDs.Contains(agent)).Distinct().ToList());
+        _ = Task.Run(() => useBodies
+            ? LiveBodyLoopAsync(room.Id, liveStartedAt.Value, config, liveCancellation.Token)
+            : LiveLoopAsync(room.Id, liveStartedAt.Value, config, liveCancellation.Token));
+    }
+
+    /// <summary>The tail every live loop shares: state down, the closing room
+    /// entry, persistence, avatar reset.</summary>
+    async Task FinishLive(Guid roomID)
+    {
+        liveActive = false;
+        liveRunID = null;
+        liveStartedAt = null;
+        liveCancellation = null;
+        lock (Archive)
+        {
+            if (FindRoom(roomID) is { } room)
+            {
+                room.Entries.Add(new RoomEntry
+                {
+                    Speaker = Speaker.System, DisplayName = "AIROOM LIVE",
+                    Body = $"直播結束：已完成 {liveTurns} 輪。需要時可再次手動開始。",
+                });
+                room.UpdatedAt = DateTimeOffset.Now;
+            }
+        }
+        Persist();
+        BumpRooms();
+        await ResetStageAvatarsAsync();
     }
 
     public void StopLiveShow()
@@ -303,25 +332,7 @@ public sealed partial class WorkbenchModel
                 _ = runner.Cancel(leftover.RunID);
                 FinishRoomReply(roomID, leftover.EntryID, "直播停止；本輪結果未轉交。", RoomDelivery.Interrupted);
             }
-            liveActive = false;
-            liveRunID = null;
-            liveStartedAt = null;
-            liveCancellation = null;
-            lock (Archive)
-            {
-                if (FindRoom(roomID) is { } room)
-                {
-                    room.Entries.Add(new RoomEntry
-                    {
-                        Speaker = Speaker.System, DisplayName = "AIROOM LIVE",
-                        Body = $"直播結束：已完成 {liveTurns} 輪。需要時可再次手動開始。",
-                    });
-                    room.UpdatedAt = DateTimeOffset.Now;
-                }
-            }
-            Persist();
-            BumpRooms();
-            await ResetStageAvatarsAsync();
+            await FinishLive(roomID);
         }
     }
 

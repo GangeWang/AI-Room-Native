@@ -22,6 +22,7 @@ public sealed partial class LiveStagePage : Page
     readonly Dictionary<MemberID, TextBlock> rigStatusLines = [];
     readonly Dictionary<MemberID, ContentPresenter> speakingBadges = [];
     SpeechPlayer.VoiceOption[]? voices;
+    readonly Dictionary<MemberID, TextBlock> bodyNoteLines = [];
     /// <summary>The 直播 tab shows the running show; 舞台設定 is the former 直播舞台 setup.</summary>
     string stageTab = "show";
     TextBlock? stageSubtitleText;
@@ -56,6 +57,7 @@ public sealed partial class LiveStagePage : Page
         stageStatusLines.Clear();
         rigStatusLines.Clear();
         speakingBadges.Clear();
+        bodyNoteLines.Clear();
         Root.Children.Add(new StackPanel
         {
             Spacing = 4,
@@ -147,6 +149,27 @@ public sealed partial class LiveStagePage : Page
             panel.Children.Add(start);
         }
         Root.Children.Add(Panel(panel));
+        RenderBodyNotes();
+    }
+
+    void RenderBodyNotes()
+    {
+        var panel = new StackPanel { Spacing = 4 };
+        var any = false;
+        bodyNoteLines.Clear();
+        foreach (var agent in Model.EnabledMemberIDs)
+        {
+            if (Model.LiveBodyNote(agent) is not { Length: > 0 } note) continue;
+            any = true;
+            var line = new TextBlock { Text = Model.MemberName(agent) + "：" + note, FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
+            bodyNoteLines[agent] = line;
+            panel.Children.Add(line);
+        }
+        if (any)
+        {
+            panel.Children.Insert(0, new TextBlock { Text = "身體狀態", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Opacity = 0.85 });
+            Root.Children.Add(Panel(panel));
+        }
     }
 
     // MARK: 直播舞台（TTS + VTube Studio）
@@ -171,6 +194,20 @@ public sealed partial class LiveStagePage : Page
         var vts = new ToggleSwitch { Header = "連接 VTube Studio（每位成員一個 Live2D 形象）", IsOn = stage.VtsEnabled };
         vts.Toggled += (_, _) => Model.UpdateStage(item => item.VtsEnabled = vts.IsOn);
         panel.Children.Add(vts);
+        var bodies = new ToggleSwitch
+        {
+            Header = "讓 agent 用身體工具開台（agent 全程用自己的身體說話與動作；需要 Claude Code 或 Codex）",
+            IsOn = stage.AgentBodies,
+        };
+        bodies.Toggled += (_, _) => Model.UpdateStage(item => item.AgentBodies = bodies.IsOn);
+        panel.Children.Add(bodies);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "開台時每位成員的 agent 帶著自己的 airoom-body 工具：say 說話（拿到發言權才有效）、pose 移動自己的 Live2D 身體、expression 換表情、motion 播動作。AI Room 只管把發言權交給誰；整場直播 agent 都在場。",
+            FontSize = 12,
+            Opacity = 0.7,
+            TextWrapping = TextWrapping.Wrap,
+        });
         var launchRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         var launch = new Button { Content = "開啟 VTube Studio", IsEnabled = stage.VtsEnabled && Model.AvatarMembers().Count > 0 };
         launch.Click += (_, _) => _ = Model.LaunchVTubeStudioAsync();
@@ -441,6 +478,10 @@ public sealed partial class LiveStagePage : Page
         foreach (var (agent, badge) in speakingBadges)
         {
             badge.Visibility = Model.StageSpeaking == agent ? Visibility.Visible : Visibility.Collapsed;
+        }
+        foreach (var (agent, line) in bodyNoteLines)
+        {
+            if (Model.LiveBodyNote(agent) is { Length: > 0 } note) line.Text = Model.MemberName(agent) + "：" + note;
         }
         if (stageSubtitleText is not null)
         {
