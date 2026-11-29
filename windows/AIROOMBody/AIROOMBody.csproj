@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>AIROOMBody</RootNamespace>
+    <AssemblyName>airoom-body</AssemblyName>
+    <Platforms>AnyCPU;x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <!-- The member's body: a small MCP server the member's own agent CLI runs
+         as its only tool. stdout is the MCP channel; nothing else writes it. -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AIROOMCore\AIROOMCore.csproj" />
+  </ItemGroup>
+
+</Project>

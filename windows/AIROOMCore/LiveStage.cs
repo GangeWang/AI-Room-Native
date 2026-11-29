@@ -194,6 +194,15 @@ public sealed class LivePoseAnimator
             var name = "AIROOM" + (tag.Length == 0 ? "member" : tag);
             ArmL = name + "ArmL"; ArmR = name + "ArmR"; ElbowL = name + "ElbowL"; ElbowR = name + "ElbowR";
         }
+
+        /// <summary>The names as the room configured them (it builds the same defaults).</summary>
+        public ArmInputs(string[] names)
+        {
+            ArmL = names.Length > 0 ? names[0] : "AIROOMmemberArmL";
+            ArmR = names.Length > 1 ? names[1] : "AIROOMmemberArmR";
+            ElbowL = names.Length > 2 ? names[2] : "AIROOMmemberElbowL";
+            ElbowR = names.Length > 3 ? names[3] : "AIROOMmemberElbowR";
+        }
         public string[] All => [ArmL, ArmR, ElbowL, ElbowR];
     }
 

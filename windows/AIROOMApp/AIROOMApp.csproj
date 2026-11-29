@@ -31,7 +31,21 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AIROOMCore\AIROOMCore.csproj" />
+    <!-- Build the body companion, but do not reference its assembly: the app
+         only needs airoom-body.exe copied beside itself. -->
+    <ProjectReference Include="..\AIROOMBody\AIROOMBody.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+
+  <Target Name="CopyBodyExe" AfterTargets="Build;Publish">
+    <ItemGroup>
+      <_BodyOut Include="$(MSBuildThisFileDirectory)..\AIROOMBody\bin\$(Configuration)\net10.0-windows10.0.19041.0\*.*"
+                Exclude="$(MSBuildThisFileDirectory)..\AIROOMBody\bin\$(Configuration)\net10.0-windows10.0.19041.0\ref\**\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_BodyOut)" DestinationFiles="@(_BodyOut->'$(OutDir)%(RecursiveDir)%(Filename)%(Extension)')"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\AIROOMBody\bin\$(Configuration)\net10.0-windows10.0.19041.0\airoom-body.exe')" />
+    <Copy SourceFiles="@(_BodyOut)" DestinationFiles="@(_BodyOut->'$(PublishDir)%(RecursiveDir)%(Filename)%(Extension)')"
+          Condition="'$(PublishDir)' != '' and Exists('$(MSBuildThisFileDirectory)..\AIROOMBody\bin\$(Configuration)\net10.0-windows10.0.19041.0\airoom-body.exe')" />
+  </Target>
 
   <ItemGroup>
     <Content Include="Assets\airoom.ico">
