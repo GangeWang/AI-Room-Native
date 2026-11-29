@@ -28,8 +28,14 @@ if ! ./Scripts/fetch-original-assets.sh; then
   exit 1
 fi
 
-swift build -c release --product AIROOMNative
-swift build -c release --product airoom-body
+# SwiftPM records the deployment target (14.0) as the SDK the binary was built with, so
+# newer macOS runs the app in its compatibility mode: there the sidebar's split position
+# and its column frames disagree by a few points, leaving a seam under the toolbar.
+# Record the real SDK instead; the app still runs on macOS 14 (minos stays 14.0).
+SDK_VERSION="$(xcrun --show-sdk-version)"
+LINK_SDK=(-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$SDK_VERSION")
+swift build -c release --product AIROOMNative "${LINK_SDK[@]}"
+swift build -c release --product airoom-body "${LINK_SDK[@]}"
 BIN="$(swift build -c release --show-bin-path)/AIROOMNative"
 BODY_BIN="$(swift build -c release --show-bin-path)/airoom-body"
 if [[ ! -x "$BIN" ]]; then echo "Missing build product: $BIN" >&2; exit 1; fi
