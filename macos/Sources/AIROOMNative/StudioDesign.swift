@@ -19,24 +19,26 @@ enum StudioTheme {
     static let plum = Color(red: 0.62, green: 0.38, blue: 0.74)
     static let slate = Color(red: 0.47, green: 0.46, blue: 0.50)
 
+    // Light mode is a dimmed warm paper, not white: the old near-white surfaces glared,
+    // most of all once the toolbar turned translucent over the page.
     static func background(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.095, green: 0.082, blue: 0.074) : Color(red: 0.962, green: 0.938, blue: 0.902)
+        scheme == .dark ? Color(red: 0.095, green: 0.082, blue: 0.074) : Color(red: 0.905, green: 0.886, blue: 0.855)
     }
     static func sidebar(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.122, green: 0.104, blue: 0.092) : Color(red: 0.935, green: 0.898, blue: 0.848)
+        scheme == .dark ? Color(red: 0.122, green: 0.104, blue: 0.092) : Color(red: 0.885, green: 0.860, blue: 0.825)
     }
     static func surface(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.145, green: 0.126, blue: 0.112) : Color(red: 1.0, green: 0.994, blue: 0.978)
+        scheme == .dark ? Color(red: 0.145, green: 0.126, blue: 0.112) : Color(red: 0.940, green: 0.925, blue: 0.898)
     }
     /// A surface one step above `surface`: inputs, chips and nested rows.
     static func elevated(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.18, green: 0.158, blue: 0.14) : Color(red: 0.985, green: 0.968, blue: 0.94)
+        scheme == .dark ? Color(red: 0.18, green: 0.158, blue: 0.14) : Color(red: 0.925, green: 0.906, blue: 0.878)
     }
     static func secondary(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.165, green: 0.142, blue: 0.125) : Color(red: 0.975, green: 0.952, blue: 0.92)
+        scheme == .dark ? Color(red: 0.165, green: 0.142, blue: 0.125) : Color(red: 0.918, green: 0.898, blue: 0.866)
     }
     static func border(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 0.255, green: 0.222, blue: 0.195) : Color(red: 0.878, green: 0.838, blue: 0.784)
+        scheme == .dark ? Color(red: 0.255, green: 0.222, blue: 0.195) : Color(red: 0.820, green: 0.790, blue: 0.745)
     }
     /// Hairline inside a panel (dividers, row separators).
     static func hairline(_ scheme: ColorScheme) -> Color {
@@ -194,7 +196,7 @@ struct StudioWell: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color {
         environment.colorScheme == .dark
             ? Color(red: 0.115, green: 0.099, blue: 0.088)
-            : Color(red: 0.958, green: 0.932, blue: 0.895)
+            : Color(red: 0.893, green: 0.872, blue: 0.838)
     }
 }
 
