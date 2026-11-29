@@ -18,11 +18,18 @@ public sealed partial class DashboardPage : Page
     public DashboardPage()
     {
         InitializeComponent();
+        Root.SizeChanged += OnPageSizeChanged;
         Render();
         App.Model.PropertyChanged += OnModelPropertyChanged;
     }
 
     WorkbenchModel Model => App.Model;
+
+    void OnPageSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (Math.Abs(args.PreviousSize.Width - args.NewSize.Width) < 40) return;
+        _ = DispatcherQueue.TryEnqueue(Render);
+    }
 
     void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -208,12 +215,20 @@ public sealed partial class DashboardPage : Page
     /// pointer the card gains its member's color outline. Ported from the
     /// macOS member grid (without the Vision subject lift, which is a
     /// macOS-only API).</summary>
+    double cardLayoutWidth;
+
     void RenderMemberCards()
     {
+        // Fit the row to the real width so both windowed and maximized reads
+        // are balanced: no ragged gap on the right, one full row of cards.
+        var usable = Math.Max(480, (Root.ActualWidth > 0 ? Root.ActualWidth : cardLayoutWidth) - 4);
+        var perRow = Math.Max(2, Math.Min(6, (int)Math.Floor(usable / 258)));
+        var itemWidth = Math.Floor((usable - 14 * (perRow - 1)) / perRow);
+        cardLayoutWidth = usable;
         var wrap = new VariableSizedWrapGrid
         {
             Orientation = Orientation.Horizontal,
-            ItemWidth = 238,
+            ItemWidth = (int)itemWidth,
             ItemHeight = 452,
         };
         foreach (var agent in Model.Archive.Members.Where(member => !member.CardHidden).Select(member => member.Agent))
@@ -236,13 +251,17 @@ public sealed partial class DashboardPage : Page
                 var bitmap = new BitmapImage();
                 _ = bitmap.SetSourceAsync(stream);
                 image.Source = bitmap;
-                top = image;
+                top = new Grid
+                {
+                    Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xF0, 0xEC, 0xE5)),
+                    Children = { image },
+                };
             }
             else
             {
                 top = new Grid
                 {
-                    Background = new SolidColorBrush(WithAlpha(tint, 0.35)),
+                    Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xF0, 0xEC, 0xE5)),
                     Children =
                     {
                         new TextBlock
@@ -258,7 +277,18 @@ public sealed partial class DashboardPage : Page
                 };
             }
 
-            var info = new StackPanel { Spacing = 7, Margin = new Thickness(14, 12, 14, 14) };
+            var info = new Grid { Margin = new Thickness(14, 12, 14, 14), VerticalAlignment = VerticalAlignment.Stretch };
+            info.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            info.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            info.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            info.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            info.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            int infoRow = 0;
+            void InfoAdd(Microsoft.UI.Xaml.FrameworkElement element)
+            {
+                Grid.SetRow(element, infoRow++);
+                info.Children.Add(element);
+            }
             var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             head.Children.Add(new Ellipse
             {
@@ -290,8 +320,8 @@ public sealed partial class DashboardPage : Page
                 },
                 VerticalAlignment = VerticalAlignment.Center,
             });
-            info.Children.Add(head);
-            info.Children.Add(new TextBlock
+            InfoAdd(head);
+            InfoAdd(new TextBlock
             {
                 Text = busy ? "正在工作"
                     : card?.Enabled == false ? "尚未啟用"
@@ -301,7 +331,7 @@ public sealed partial class DashboardPage : Page
             });
             if (card is { } details && details.Motto.Trim().Length > 0)
             {
-                info.Children.Add(new TextBlock
+                InfoAdd(new TextBlock
                 {
                     Text = $"「{details.Motto}」",
                     FontSize = 12,
@@ -325,14 +355,15 @@ public sealed partial class DashboardPage : Page
             open.IsEnabled = card?.Enabled != false;
             open.Click += (_, _) => App.Window.NavigateTo("workstation");
             actions.Children.Add(open);
+            Grid.SetRow(actions, info.RowDefinitions.Count - 1);
             info.Children.Add(actions);
 
             var rows = new Grid();
             rows.RowDefinitions.Add(new RowDefinition { Height = new GridLength(212) });
-            rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            rows.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             Grid.SetRow(top, 0);
-            rows.Children.Add(top);
-            var divider = new Microsoft.UI.Xaml.Shapes.Rectangle
+            rows.Children.Add((FrameworkElement)top);
+            Microsoft.UI.Xaml.FrameworkElement divider = new Microsoft.UI.Xaml.Shapes.Rectangle
             {
                 Height = 1,
                 Fill = (Brush)Application.Current.Resources["StudioHairlineBrush"],
