@@ -10,11 +10,16 @@ namespace AIROOMCore;
 // ever sent. The connection is loopback-only; a model's output can select an
 // emotion, never a raw request or hotkey ID.
 
-public sealed record VTSHotkey(string Id, string Name, string Type)
+public sealed record VTSHotkey(string Id, string Name, string Type, string File = "")
 {
     /// <summary>VTS expression hotkeys toggle; triggering one again turns it off.</summary>
     public bool Toggles => Type == "ToggleExpression";
+    /// <summary>Plays a motion (wave, nod ...) instead of switching an expression.</summary>
+    public bool PlaysAnimation => Type == "TriggerAnimation";
 }
+
+/// <summary>One .exp3.json expression of the loaded model and whether it is on.</summary>
+public sealed record VTSExpression(string Name, string File, bool Active);
 
 public sealed record VTSModel(bool Loaded, string Name, string Id);
 
@@ -89,6 +94,14 @@ public static class VTSProtocol
         VTSEnvelope.Of(id, "ModelLoadRequest", new Dictionary<string, object?> { ["modelID"] = modelID });
     public static VTSEnvelope CurrentModel(string id) => VTSEnvelope.Of(id, "CurrentModelRequest");
     public static VTSEnvelope Hotkeys(string id) => VTSEnvelope.Of(id, "HotkeysInCurrentModelRequest");
+    public static VTSEnvelope ExpressionState(string id) =>
+        VTSEnvelope.Of(id, "ExpressionStateRequest", new Dictionary<string, object?> { ["details"] = false });
+    /// <summary>Turns one expression on or off explicitly (unlike its toggle hotkey).</summary>
+    public static VTSEnvelope ExpressionActivation(string id, string file, bool active, double fadeTime = 0.3) =>
+        VTSEnvelope.Of(id, "ExpressionActivationRequest", new Dictionary<string, object?>
+        {
+            ["expressionFile"] = file, ["active"] = active, ["fadeTime"] = Math.Min(2, Math.Max(0, fadeTime)),
+        });
     public static VTSEnvelope Trigger(string id, string hotkeyID) =>
         VTSEnvelope.Of(id, "HotkeyTriggerRequest", new Dictionary<string, object?> { ["hotkeyID"] = hotkeyID });
 
@@ -168,6 +181,26 @@ public static class VTSProtocol
         return envelope.Data ?? JsonSerializer.SerializeToElement(new Dictionary<string, object?>());
     }
 
+    public static List<VTSExpression> ParseExpressions(JsonElement data)
+    {
+        var result = new List<VTSExpression>();
+        if (data.TryGetProperty("expressions", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in list.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                var file = item.TryGetProperty("file", out var fileProperty) && fileProperty.ValueKind == JsonValueKind.String
+                    ? fileProperty.GetString() ?? "" : "";
+                if (file.Length == 0) continue;
+                var name = item.TryGetProperty("name", out var nameProperty) && nameProperty.ValueKind == JsonValueKind.String
+                    ? nameProperty.GetString() ?? file : file;
+                var active = item.TryGetProperty("active", out var activeProperty) && activeProperty.ValueKind == JsonValueKind.True;
+                result.Add(new VTSExpression(name, file, active));
+            }
+        }
+        return result;
+    }
+
     public static List<VTSHotkey> ParseHotkeys(JsonElement data)
     {
         var result = new List<VTSHotkey>();
@@ -182,7 +215,9 @@ public static class VTSProtocol
                     ? hotkeyName.GetString() ?? hotkeyID : hotkeyID;
                 var type = item.TryGetProperty("type", out var hotkeyType) && hotkeyType.ValueKind == JsonValueKind.String
                     ? hotkeyType.GetString() ?? "" : "";
-                result.Add(new VTSHotkey(hotkeyID, name, type));
+                var file = item.TryGetProperty("file", out var hotkeyFile) && hotkeyFile.ValueKind == JsonValueKind.String
+                    ? hotkeyFile.GetString() ?? "" : "";
+                result.Add(new VTSHotkey(hotkeyID, name, type, file));
             }
         }
         return result;
@@ -277,6 +312,7 @@ public sealed class VTubeStudioClient : IDisposable
     volatile int injectedFrames;
     volatile bool authenticated;
     readonly Dictionary<string, VTSHotkey> knownHotkeys = [];
+    readonly HashSet<string> knownExpressions = [];
 
     /// <summary>Called once when an authenticated link drops by itself (not on Disconnect).</summary>
     public event Action? ConnectionLost;
@@ -346,6 +382,7 @@ public sealed class VTubeStudioClient : IDisposable
         transport = null;
         authenticated = false;
         lock (knownHotkeys) knownHotkeys.Clear();
+        lock (knownExpressions) knownExpressions.Clear();
         FailPending(VTSErrorException.Disconnected());
     }
 
@@ -382,6 +419,7 @@ public sealed class VTubeStudioClient : IDisposable
         if (!authenticated) throw VTSErrorException.Disconnected();
         _ = VTSProtocol.Payload(await RequestAsync(VTSProtocol.LoadModel(NewID(), modelID), timeoutSeconds: 20, token: token), "ModelLoadResponse");
         lock (knownHotkeys) knownHotkeys.Clear();
+        lock (knownExpressions) knownExpressions.Clear();
     }
 
     /// <summary>Refreshes the whitelist of hotkeys that TriggerAsync may fire.</summary>
@@ -400,6 +438,34 @@ public sealed class VTubeStudioClient : IDisposable
     public VTSHotkey? Hotkey(string id)
     {
         lock (knownHotkeys) return knownHotkeys.TryGetValue(id, out var hotkey) ? hotkey : null;
+    }
+
+    /// <summary>The loaded model's expressions and which are on; refreshes the
+    /// whitelist SetExpressionAsync may switch.</summary>
+    public async Task<List<VTSExpression>> ExpressionsAsync(CancellationToken token = default)
+    {
+        if (!authenticated) throw VTSErrorException.Disconnected();
+        var data = VTSProtocol.Payload(await RequestAsync(VTSProtocol.ExpressionState(NewID()), token: token), "ExpressionStateResponse");
+        var list = VTSProtocol.ParseExpressions(data);
+        lock (knownExpressions)
+        {
+            knownExpressions.Clear();
+            foreach (var expression in list) knownExpressions.Add(expression.File);
+        }
+        return list;
+    }
+
+    /// <summary>Switches one of the model's own expressions on or off. Only
+    /// files ExpressionsAsync listed are accepted.</summary>
+    public async Task SetExpressionAsync(string file, bool active, CancellationToken token = default)
+    {
+        if (!authenticated) throw VTSErrorException.Disconnected();
+        lock (knownExpressions)
+        {
+            if (!knownExpressions.Contains(file)) throw VTSErrorException.UnknownHotkey(file);
+        }
+        _ = VTSProtocol.Payload(await RequestAsync(VTSProtocol.ExpressionActivation(NewID(), file, active), token: token),
+            "ExpressionActivationResponse");
     }
 
     public async Task TriggerAsync(string hotkeyID, CancellationToken token = default)

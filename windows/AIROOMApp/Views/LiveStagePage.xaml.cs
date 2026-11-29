@@ -22,6 +22,8 @@ public sealed partial class LiveStagePage : Page
     readonly Dictionary<MemberID, TextBlock> rigStatusLines = [];
     readonly Dictionary<MemberID, ContentPresenter> speakingBadges = [];
     SpeechPlayer.VoiceOption[]? voices;
+    /// <summary>The 直播 tab shows the running show; 舞台設定 is the former 直播舞台 setup.</summary>
+    string stageTab = "show";
     TextBlock? stageSubtitleText;
 
     public LiveStagePage()
@@ -69,11 +71,44 @@ public sealed partial class LiveStagePage : Page
                 },
             },
         });
-        RenderStatus();
-        RenderStageSetup();
-        RenderConfig();
-        RenderAudience();
-        RenderTranscript();
+        Root.Children.Add(TabBar());
+        if (stageTab == "stage")
+        {
+            RenderStageSetup();
+        }
+        else
+        {
+            RenderStatus();
+            RenderConfig();
+            RenderAudience();
+            RenderTranscript();
+        }
+    }
+
+    /// <summary>The two tabs of the 直播間: the running show, and the stage
+    /// setup that used to be a page of its own.</summary>
+    UIElement TabBar()
+    {
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var (key, label) in new[] { ("show", "直播"), ("stage", "舞台設定") })
+        {
+            var active = stageTab == key;
+            var button = new Button
+            {
+                Content = label,
+                Style = (Style)Application.Current.Resources[active ? "AccentButtonStyle" : "DefaultButtonStyle"],
+            };
+            button.Click += (_, _) =>
+            {
+                if (stageTab != key)
+                {
+                    stageTab = key;
+                    Render();
+                }
+            };
+            bar.Children.Add(button);
+        }
+        return bar;
     }
 
     void RenderStatus()

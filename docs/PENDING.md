@@ -15,7 +15,8 @@
 - **ZCode 權杖沒有檢查對象**：回答 `interaction/requestProviderRuntimeHeaders` 時沒有檢查 `providerId`。方向：只在對象是 `account:zai-start-plan` 時交出。
 - **Windows 版的匯入**：✅ 已完成（2026-11-14，PR #27）。密碼匯入實作時就清掉程式路徑：`ImportPortable` 呼叫 `ClearMachineSettings`，並在匯入前列出原檔引用的資料夾、先備份再覆蓋（`windows/AIROOMCore/LocalState.cs`）。
 - **GLM API 串流偶發停滯**（兩平台）：實測部分輪次 `turn.started` 後完全沒有 model request 事件，掛住 5 分鐘以上；重試（新工作階段）即可恢復。Windows 的 live 測試對每次呼叫做了重試，App 端仍靠使用者按「接著做」。
-- **直播的 TTS／VTube Studio 表演層**（Windows）：✅ 已移植（2026-11-19）：Core 的 LiveStage／VTubeStudio／LivePoseAnimator 逐檔對譯（逐成員 VTS 授權、自動載入模型、斷線重連、`[pose …]` 骨架接管、TTS＋音量口型、直播跑台下一位先寫）。與 macOS 的差異：Windows TTS 是整句合成（首句延遲 1–2 秒，mac 串流約 0.5 秒）；VTS 是 Steam 版（啟動器掃 Steam 資料夾，路徑可在設定覆寫）；模型選單放在直播舞台頁（mac 在成員卡）。留言匯入、OBS 雙端推流兩端都等 Live2D 模型。
+
+- **直播的身體工具協議（LiveAgentSession／LiveBody）**（Windows）：macOS #47 讓成員在直播中透過 MCP 身體工具（`describe_body`／`expression(name, on)`／`motion(name, seconds)`、`airoom-body` 陪伴程序）全程驅動自己的 Live2D 身體。Windows 已移植其 Core 基礎（blinks-only 動畫、`AIROOM<成員>BrowAngle`、VTS `ExpressionState/ActivationRequest`、`TriggerAnimation` 動作與讓出清單、`LiveStageSettings.agentBodies` 欄位），但 **agent 逐輪提示詞＋`[pose]` 標籤的舊流程**仍在用；工具協議需要 Windows 版的 MCP stdio 陪伴程式與 show-long agent session（`CLIProcessRunner` 上的對等），範圍另開。
 - **匯出檔跨平台互通**：Windows 的密碼匯出已對齊 macOS 的檔案格式（PBKDF2＋AES-GCM＋Apple 日期編碼），macOS 讀 Windows 匯出檔理應可直接運作；尚未實測，建議各做一次往返。
 
 - **降版會悄悄改寫成員用的程式**（macOS）

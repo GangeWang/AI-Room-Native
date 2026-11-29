@@ -42,6 +42,26 @@ public sealed partial class WorkbenchModel
         BumpAutomation();
     }
 
+    /// <summary>The show's own room, kept apart from the lounge topics. Older
+    /// shows ran inside a lounge topic; those lines stay where they were.</summary>
+    TeamRoom EnsureLiveRoom()
+    {
+        lock (Archive)
+        {
+            if (Archive.Rooms?.FirstOrDefault(room => room.IsLiveRoom) is { } existing) return existing;
+            var room = new TeamRoom
+            {
+                Title = "直播間",
+                Participants = [.. EnabledMemberIDs],
+                IsLiveRoom = true,
+            };
+            Archive.Rooms ??= [];
+            Archive.Rooms.Add(room);
+            Persist();
+            return room;
+        }
+    }
+
     public void StartLiveShow()
     {
         if (!StorageAvailable || liveActive || roomRunning) return;
@@ -49,8 +69,7 @@ public sealed partial class WorkbenchModel
         LiveShowSettings config;
         lock (Archive)
         {
-            room = ActiveRoom();
-            if (room is null) return;
+            room = EnsureLiveRoom();
             config = Archive.LiveShow ??= new LiveShowSettings();
             var enabled = EnabledMemberIDs.ToHashSet();
             if (!LiveShowPolicy.CanStart(room.Participants, enabled, config))
