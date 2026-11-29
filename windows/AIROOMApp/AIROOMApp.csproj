@@ -29,6 +29,27 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.5762" />
   </ItemGroup>
 
+  <!-- WindowsAppSDKSelfContained copies the runtime's whole payload, including
+       the on-device AI/semantic-search components (ONNX Runtime, DirectML,
+       Windows Search). AIROOM uses none of them; dropping them from the
+       publish output shrinks the deploy by ~48 MB. Verified by running the
+       published app end to end. -->
+  <Target Name="DropUnusedWinAppSdkPayload" AfterTargets="Publish">
+    <ItemGroup>
+      <_UnusedPayload Include="$(PublishDir)onnxruntime.dll;
+                               $(PublishDir)Microsoft.ML.OnnxRuntime.dll;
+                               $(PublishDir)DirectML.dll;
+                               $(PublishDir)Microsoft.Windows.Search.dll;
+                               $(PublishDir)Microsoft.Windows.Search.winmd;
+                               $(PublishDir)Microsoft.Windows.Search.Projection.dll;
+                               $(PublishDir)Microsoft.Windows.AI.Search.Experimental.dll;
+                               $(PublishDir)Microsoft.Asg.SemanticIndex.*.dll;
+                               $(PublishDir)Microsoft.Windows.SemanticSearch*.winmd;
+                               $(PublishDir)Microsoft.Windows.Internal.SemanticSearch.winmd" />
+    </ItemGroup>
+    <Delete Files="@(_UnusedPayload)" />
+  </Target>
+
   <ItemGroup>
     <ProjectReference Include="..\AIROOMCore\AIROOMCore.csproj" />
     <!-- Build the body companion, but do not reference its assembly: the app
