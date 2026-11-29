@@ -5,6 +5,7 @@ using AIROOMApp.ViewModels;
 using AIROOMCore;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Shapes;
 using Microsoft.UI.Xaml.Media;
 
 namespace AIROOMApp.Views;
@@ -63,8 +64,7 @@ public sealed partial class LiveStagePage : Page
             Spacing = 4,
             Children =
             {
-                new TextBlock { Text = "LIVE", FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Microsoft.UI.Colors.DarkOrange) },
-                new TextBlock { Text = "AI 直播", FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                new TextBlock { Text = "AI 直播", FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                 new TextBlock
                 {
                     Text = "在目前茶歇室話題裡，成員依序輪流發言。逐輪可停止；關閉程式後不會自動續播；錯過的輪次不補。",
@@ -80,6 +80,7 @@ public sealed partial class LiveStagePage : Page
         }
         else
         {
+            RenderOnAir();
             RenderStatus();
             RenderConfig();
             RenderAudience();
@@ -111,6 +112,44 @@ public sealed partial class LiveStagePage : Page
             bar.Children.Add(button);
         }
         return bar;
+    }
+
+    /// <summary>The ON AIR strip: show state, the turn count and who is
+    /// speaking, as one capsule at the top of the show tab.</summary>
+    void RenderOnAir()
+    {
+        var live = Model.LiveActive;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        row.Children.Add(new Ellipse
+        {
+            Width = 10,
+            Height = 10,
+            Fill = new SolidColorBrush(live
+                ? (Windows.UI.Color)Application.Current.Resources["StudioOrangeColor"]
+                : (Windows.UI.Color)Application.Current.Resources["StudioSlateColor"]),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        var speaker = Model.StageSpeaking is { } speaking ? Model.MemberName(speaking) : "";
+        row.Children.Add(new TextBlock
+        {
+            Text = live
+                ? "ON AIR · 第 " + Model.LiveTurns + " 輪" + (speaker.Length > 0 ? " · " + speaker + " 發言中" : "")
+                : "OFF AIR",
+            FontSize = 13,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        var strip = new Border
+        {
+            Child = row,
+            Padding = new Thickness(14, 7, 16, 8),
+            CornerRadius = new CornerRadius(16),
+            Background = (Brush)Application.Current.Resources["StudioElevatedBrush"],
+            BorderBrush = (Brush)Application.Current.Resources["StudioBorderBrush"],
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        Root.Children.Add(strip);
     }
 
     void RenderStatus()

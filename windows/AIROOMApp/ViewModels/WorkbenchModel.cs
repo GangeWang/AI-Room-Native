@@ -132,6 +132,24 @@ public sealed partial class WorkbenchModel : ObservableObject
 
     // MARK: Members
 
+    /// <summary>The member's tint as a Windows color: the card's color hex,
+    /// else the two classic studio colors (codex violet, claude orange).</summary>
+    public Windows.UI.Color StudioTint(MemberID agent, MemberCard? card)
+    {
+        var hex = card?.Color;
+        if (string.IsNullOrEmpty(hex)) hex = agent == MemberID.Codex ? "#7A6ED6" : agent == MemberID.Claude ? "#D9692F" : "#787580";
+        try
+        {
+            var value = Convert.ToUInt32(hex.Trim().TrimStart('#'), 16);
+            return Windows.UI.Color.FromArgb(255,
+                (byte)((value >> 16) & 0xFF), (byte)((value >> 8) & 0xFF), (byte)(value & 0xFF));
+        }
+        catch
+        {
+            return Microsoft.UI.Colors.Gray;
+        }
+    }
+
     public MemberCard? Card(MemberID agent) =>
         Archive.Members.FirstOrDefault(member => member.Agent == agent);
 

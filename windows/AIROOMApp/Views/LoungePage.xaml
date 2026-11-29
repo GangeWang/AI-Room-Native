@@ -43,10 +43,10 @@
                 <StackPanel x:Name="Header" Padding="18,14,18,10" Spacing="8" />
 
                 <ScrollViewer Grid.Row="1" Padding="18,4,18,8" x:Name="ChatScroll">
-                    <StackPanel x:Name="ChatPanel" Spacing="12" MaxWidth="810" HorizontalAlignment="Stretch" />
+                    <StackPanel x:Name="ChatPanel" Spacing="12" MaxWidth="810" HorizontalAlignment="Center" />
                 </ScrollViewer>
 
-                <StackPanel Grid.Row="2" Padding="18,8,18,16" Spacing="6">
+                <StackPanel Grid.Row="2" Padding="18,8,18,16" Spacing="6" MaxWidth="810" HorizontalAlignment="Center">
                     <StackPanel x:Name="QuestionPanel" Spacing="4" />
                     <StackPanel x:Name="HandsPanel" Spacing="4" />
                     <TextBox

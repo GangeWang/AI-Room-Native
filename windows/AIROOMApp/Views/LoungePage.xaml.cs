@@ -407,15 +407,33 @@ public sealed partial class LoungePage : Page
         }
         else
         {
-            bubbleRow.Children.Add(new FontIcon { Glyph = "", FontSize = 26 });
+            bubbleRow.Children.Add(new FontIcon { Glyph = "", FontSize = 26 });
         }
+        // The bubble's edge carries the speaker's color.
+        var tint = entry.Agent is { } who ? Model.StudioTint(who, card) : (Windows.UI.Color)Application.Current.Resources["StudioSlateColor"];
+        var bubbleBody = new Grid();
+        bubbleBody.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
+        bubbleBody.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var edge = new Microsoft.UI.Xaml.Shapes.Rectangle
+        {
+            Fill = new SolidColorBrush(tint),
+            VerticalAlignment = VerticalAlignment.Stretch,
+            RadiusX = 2,
+            RadiusY = 2,
+        };
+        Grid.SetColumn(edge, 0);
+        bubbleBody.Children.Add(edge);
+        Grid.SetColumn(bodyStack, 1);
+        bubbleBody.Children.Add(bodyStack);
         bubbleRow.Children.Add(new Border
         {
-            Child = bodyStack,
-            Padding = new Thickness(14),
+            Child = bubbleBody,
+            Padding = new Thickness(11, 10, 14, 10),
             CornerRadius = new CornerRadius(13),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Background = (Brush)Application.Current.Resources["StudioSurfaceBrush"],
+            BorderBrush = (Brush)Application.Current.Resources["StudioHairlineBrush"],
+            BorderThickness = new Thickness(1),
         });
         return bubbleRow;
     }
