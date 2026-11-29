@@ -96,6 +96,9 @@ struct ContentView: View {
             // The window's title names the place, never the app (HIG: Toolbars › Titles).
             .navigationTitle(routeTitle)
             .toolbar { toolbarItems }
+            // When the system draws a band behind the toolbar, it is the page's own paper
+            // instead of the system's near-white, which glared in light mode.
+            .toolbarBackground(StudioTheme.background(scheme), for: .windowToolbar)
         }
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         .onChange(of: route) { _, new in
