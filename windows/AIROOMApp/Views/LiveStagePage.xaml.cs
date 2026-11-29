@@ -63,8 +63,8 @@ public sealed partial class LiveStagePage : Page
             Spacing = 4,
             Children =
             {
-                new TextBlock { Text = "LIVE", FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = new SolidColorBrush(Microsoft.UI.Colors.DarkOrange) },
-                new TextBlock { Text = "AI 直播", FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.Bold },
+                new TextBlock { Text = "LIVE", FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Microsoft.UI.Colors.DarkOrange) },
+                new TextBlock { Text = "AI 直播", FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                 new TextBlock
                 {
                     Text = "在目前茶歇室話題裡，成員依序輪流發言。逐輪可停止；關閉程式後不會自動續播；錯過的輪次不補。",

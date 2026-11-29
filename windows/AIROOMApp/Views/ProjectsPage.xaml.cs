@@ -262,7 +262,7 @@ public sealed partial class ProjectsPage : Page
         titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var heading = new StackPanel { Spacing = 2 };
-        heading.Children.Add(new TextBlock { Text = flow.Title, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.Bold });
+        heading.Children.Add(new TextBlock { Text = flow.Title, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         heading.Children.Add(new TextBlock { Text = flow.Folder, FontSize = 11, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(heading, 0);
         titleRow.Children.Add(heading);

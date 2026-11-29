@@ -20,13 +20,12 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(System.IO.Path.Combine(
             AppContext.BaseDirectory, "Assets", "airoom.ico"));
 
-        // Warm title bar: extend the content into it and let the TitleBar grid be the drag region.
+        // System material for the shell (the macOS side uses the system
+        // material for its sidebar): Mica shows through the pane and the
+        // title bar; pages carry the warm paper themselves.
+        SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
-        if (Content is Grid root)
-        {
-            root.Background = (Brush)Application.Current.Resources["StudioBackgroundBrush"];
-        }
 
         App.Model.PropertyChanged += OnModelPropertyChanged;
         Closed += (_, _) => App.Model.StopAll();
@@ -71,6 +70,7 @@ public sealed partial class MainWindow : Window
         if (args.SelectedItem is NavigationViewItem item && item.Tag is string tag)
         {
             Navigate(tag);
+            TitleText.Text = item.Content as string ?? "";
         }
     }
 
@@ -84,20 +84,27 @@ public sealed partial class MainWindow : Window
         else Navigate(tag);
     }
 
-    void Navigate(string tag) => ContentFrame.Navigate(tag switch
+    void Navigate(string tag)
     {
-        "home" => typeof(DashboardPage),
-        "lounge" => typeof(LoungePage),
-        "quotas" => typeof(QuotasPage),
-        "roundtable" => typeof(RoundtablePage),
-        "projects" => typeof(ProjectsPage),
-        "automation" => typeof(AutomationPage),
-        "live" => typeof(LiveStagePage),
-        "attention" => typeof(AttentionPage),
-        "members" => typeof(MembersPage),
-        "settings" => typeof(SettingsPage),
-        _ => typeof(WorkstationPage),
-    });
+        var place = Nav.MenuItems.OfType<NavigationViewItem>()
+            .Concat(Nav.FooterMenuItems.OfType<NavigationViewItem>())
+            .FirstOrDefault(candidate => (string?)candidate.Tag == tag)?.Content as string;
+        TitleText.Text = place ?? "";
+        ContentFrame.Navigate(tag switch
+        {
+            "home" => typeof(DashboardPage),
+            "lounge" => typeof(LoungePage),
+            "quotas" => typeof(QuotasPage),
+            "roundtable" => typeof(RoundtablePage),
+            "projects" => typeof(ProjectsPage),
+            "automation" => typeof(AutomationPage),
+            "live" => typeof(LiveStagePage),
+            "attention" => typeof(AttentionPage),
+            "members" => typeof(MembersPage),
+            "settings" => typeof(SettingsPage),
+            _ => typeof(WorkstationPage),
+        });
+    }
 
     void OnStopAllTapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs e)
     {

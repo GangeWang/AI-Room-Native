@@ -62,7 +62,7 @@ public sealed partial class DashboardPage : Page
                     FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                     Foreground = new SolidColorBrush(Microsoft.UI.Colors.DarkOrange),
                 },
-                new TextBlock { Text = "歡迎來到 AIROOM。", FontSize = 30, FontWeight = Microsoft.UI.Text.FontWeights.Bold },
+                new TextBlock { Text = "歡迎來到 AIROOM。", FontSize = 30, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                 new TextBlock
                 {
                     Text = "讓你的 AI 成員一起討論、獨立比較提案，或在你確認後將修改寫入專案。",

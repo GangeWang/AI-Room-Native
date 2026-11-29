@@ -17,7 +17,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <TextBlock Text="茶歇室話題" Style="{StaticResource StudioEyebrow}" Margin="8,4,0,0" />
+                <TextBlock Text="茶歇室話題" Style="{StaticResource StudioSectionTitle}" Margin="8,4,0,0" />
                 <StackPanel Grid.Row="1" Spacing="6">
                     <Button x:Name="NewTopicButton" Content="新話題（帶入摘要）" HorizontalAlignment="Stretch" Click="OnNewTopic" />
                     <Button Content="新話題（不再延續）" HorizontalAlignment="Stretch" Click="OnNewTopicFresh" />

@@ -6,7 +6,7 @@
     <ScrollViewer>
         <StackPanel MaxWidth="980" HorizontalAlignment="Left" Spacing="21">
             <StackPanel Spacing="6">
-                <TextBlock Text="MEMBERS" Style="{StaticResource StudioEyebrow}" />
+                <TextBlock Text="MEMBERS" Style="{StaticResource StudioSectionTitle}" />
                 <TextBlock Text="團隊與人物卡" Style="{StaticResource StudioTitle}" />
                 <TextBlock Text="人物形象與個性在這裡設定；登入資料由官方 CLI 管理。" Opacity="0.7" />
             </StackPanel>

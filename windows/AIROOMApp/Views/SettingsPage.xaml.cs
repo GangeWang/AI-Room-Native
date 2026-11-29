@@ -60,7 +60,7 @@ public sealed partial class SettingsPage : Page
 
         // Official programs
         var programPanel = new StackPanel { Spacing = 8 };
-        programPanel.Children.Add(new TextBlock { Text = "成員程式", Style = (Style)Application.Current.Resources["StudioEyebrow"] });
+        programPanel.Children.Add(new TextBlock { Text = "成員程式", Style = (Style)Application.Current.Resources["StudioSectionTitle"] });
         foreach (var executor in ExecutorList.All)
         {
             var status = Model.OfficialCLIStatuses.GetValueOrDefault(executor);
@@ -150,7 +150,7 @@ public sealed partial class SettingsPage : Page
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = "工作台", Style = (Style)Application.Current.Resources["StudioEyebrow"] },
+                    new TextBlock { Text = "工作台", Style = (Style)Application.Current.Resources["StudioSectionTitle"] },
                     claudePath, codexPath, workspace, vtsPath, userName, language, updates,
                 },
             },
@@ -165,7 +165,7 @@ public sealed partial class SettingsPage : Page
                 Spacing = 6,
                 Children =
                 {
-                    new TextBlock { Text = "資料與隱私", Style = (Style)Application.Current.Resources["StudioEyebrow"] },
+                    new TextBlock { Text = "資料與隱私", Style = (Style)Application.Current.Resources["StudioSectionTitle"] },
                     new TextBlock
                     {
                         Text = $"對話、人物卡與設定以 DPAPI 金鑰加密，只存在這台電腦：{Model.Persistence?.Root ?? "（無法存取）"}",
@@ -281,7 +281,7 @@ public sealed partial class SettingsPage : Page
         }
 
         var backupHeader = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        backupHeader.Children.Add(new TextBlock { Text = "加密備份與恢復", Style = (Style)Application.Current.Resources["StudioEyebrow"], VerticalAlignment = VerticalAlignment.Center });
+        backupHeader.Children.Add(new TextBlock { Text = "加密備份與恢復", Style = (Style)Application.Current.Resources["StudioSectionTitle"], VerticalAlignment = VerticalAlignment.Center });
         var refreshButton = new Button { Content = "重新整理" };
         refreshButton.Click += (_, _) => RenderBackups();
         backupHeader.Children.Add(refreshButton);
