@@ -30,7 +30,6 @@ public static class Program
 
     public static async Task<int> Main(string[] arguments)
     {
-        Note("process started: " + string.Join(" ", arguments));
         string? memberArg = null, pipeName = null;
         for (var index = 0; index + 1 < arguments.Length; index++)
         {
@@ -53,7 +52,6 @@ public static class Program
         }
         var body = new Body(new MemberID(memberArg), englishArg, room);
         body.Announce();
-        Note("mcp stdin loop starting");
 
         _ = Task.Run(async () =>
         {
@@ -71,7 +69,6 @@ public static class Program
             var count = 0;
             try { count = await stdin.ReadAsync(chunk); }
             catch (Exception error) { Note("stdin read failed: " + error.Message); break; }
-            Note("stdin: " + count + " bytes");
             if (count <= 0) break;
             pending.AddRange(chunk[..count]);
             while (true)
@@ -95,7 +92,6 @@ public static class Program
         }
         // The agent's CLI closed us: finish the replies, then end the show.
         await Task.WhenAll(calls);
-        Note("stdin closed; exiting");
         body.RoomClosed();
         body.DisconnectVts();
         return 0;
@@ -130,14 +126,11 @@ public sealed class RoomLink
     {
         try
         {
-            Note("connecting to " + pipeName);
-            var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
+                var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
                 System.IO.Pipes.PipeOptions.Asynchronous);
             await pipe.ConnectAsync(5_000);
-            Note("pipe connected");
             var link = new RoomLink(pipe);
             await link.Send(new LiveBodyMessage { Kind = LiveBodyMessage.KindHello, Member = member, Secret = secret });
-            Note("hello sent");
             return link;
         }
         catch (Exception error)
@@ -218,7 +211,6 @@ public sealed class Body
 
     void Received(LiveBodyMessage message)
     {
-        Note("room msg: " + message.Kind);
         switch (message.Kind)
         {
             case LiveBodyMessage.KindConfig:
@@ -513,7 +505,6 @@ public sealed class Body
     public async Task Rpc(JsonObject message)
     {
         var method = message["method"]?.GetValue<string>();
-        Note("rpc: " + method);
         var id = message["id"];
         if (id is null) return; // notifications need no reply
         try

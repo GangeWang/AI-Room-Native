@@ -16,7 +16,7 @@
 - **Windows 版的匯入**：✅ 已完成（2026-11-14，PR #27）。密碼匯入實作時就清掉程式路徑：`ImportPortable` 呼叫 `ClearMachineSettings`，並在匯入前列出原檔引用的資料夾、先備份再覆蓋（`windows/AIROOMCore/LocalState.cs`）。
 - **GLM API 串流偶發停滯**（兩平台）：實測部分輪次 `turn.started` 後完全沒有 model request 事件，掛住 5 分鐘以上；重試（新工作階段）即可恢復。Windows 的 live 測試對每次呼叫做了重試，App 端仍靠使用者按「接著做」。
 
-- **直播的身體工具協議（LiveAgentSession／LiveBody）**（Windows）：macOS #47 讓成員在直播中透過 MCP 身體工具（`describe_body`／`expression(name, on)`／`motion(name, seconds)`、`airoom-body` 陪伴程序）全程驅動自己的 Live2D 身體。Windows 已移植其 Core 基礎（blinks-only 動畫、`AIROOM<成員>BrowAngle`、VTS `ExpressionState/ActivationRequest`、`TriggerAnimation` 動作與讓出清單、`LiveStageSettings.agentBodies` 欄位），但 **agent 逐輪提示詞＋`[pose]` 標籤的舊流程**仍在用；工具協議需要 Windows 版的 MCP stdio 陪伴程式與 show-long agent session（`CLIProcessRunner` 上的對等），範圍另開。
+- **直播的身體工具協議**：✅ Windows 已完成（2026-11-29）：`airoom-body.exe`（MCP stdio 陪伴程式，named pipe 連 AI Room 的發言權管理）＋ show-long agent session（claude stream-json／codex app-server）＋舞台頁開關。**未實機驗收**：真實 VTS 的連線（Start API＋按 Allow）、模型參數把 `AIROOM<成員>BrowAngle`／手臂輸入接到形變、整場直播跑起來——與 macOS #47 相同留給擁有者。
 - **匯出檔跨平台互通**：Windows 的密碼匯出已對齊 macOS 的檔案格式（PBKDF2＋AES-GCM＋Apple 日期編碼），macOS 讀 Windows 匯出檔理應可直接運作；尚未實測，建議各做一次往返。
 
 - **降版會悄悄改寫成員用的程式**（macOS）
