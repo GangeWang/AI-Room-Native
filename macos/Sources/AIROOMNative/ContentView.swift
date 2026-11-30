@@ -248,6 +248,17 @@ struct ContentView: View {
 
     /// Plain system toolbar items: borderless symbols with tooltips (HIG: Toolbars).
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
+        // The storage status is a glyph, not a control. It sits outside the glass, so the
+        // only outlined shape at the trailing edge is the search button it belongs to.
+        ToolbarItem(placement: .primaryAction) {
+            Image(systemName: model.storageAvailable ? "lock.shield" : "exclamationmark.lock")
+                .foregroundStyle(model.storageAvailable ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.red))
+                .help(model.storageAvailable
+                      ? t("本機資料已加密；機密檔案受保護", "Local data is encrypted; sensitive files are protected")
+                      : t("儲存功能受限：資料不會寫入", "Storage unavailable: nothing is being saved"))
+                .accessibilityLabel(model.storageAvailable ? t("本機資料已加密", "Local data encrypted") : t("儲存功能受限", "Storage unavailable"))
+        }
+        .withoutSharedBackground()
         ToolbarItemGroup(placement: .primaryAction) {
             if searchVisible {
                 TextField(t("前往…", "Go to…"), text: $searchText)
@@ -266,14 +277,6 @@ struct ContentView: View {
                 .keyboardShortcut("k", modifiers: .command)
                 .help(t("快速導覽 (⌘K)", "Quick navigation (⌘K)"))
             }
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Image(systemName: model.storageAvailable ? "lock.shield" : "exclamationmark.lock")
-                .foregroundStyle(model.storageAvailable ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.red))
-                .help(model.storageAvailable
-                      ? t("本機資料已加密；機密檔案受保護", "Local data is encrypted; sensitive files are protected")
-                      : t("儲存功能受限：資料不會寫入", "Storage unavailable: nothing is being saved"))
-                .accessibilityLabel(model.storageAvailable ? t("本機資料已加密", "Local data encrypted") : t("儲存功能受限", "Storage unavailable"))
         }
     }
 
@@ -316,5 +319,17 @@ struct ContentView: View {
         var instant = Transaction()
         instant.disablesAnimations = true
         withTransaction(instant) { navigate(to: searchText) }
+    }
+}
+
+private extension ToolbarContent {
+    /// On macOS 26 and later, toolbar items share a glass background with their neighbours.
+    /// A status glyph that cannot be clicked should not look like part of a button.
+    @ToolbarContentBuilder func withoutSharedBackground() -> some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            sharedBackgroundVisibility(.hidden)
+        } else {
+            self
+        }
     }
 }
