@@ -7,7 +7,13 @@
 | macOS | `macos-v<版本>`（例：`macos-v0.2.108`） | `AI Room Native <版本> for macOS` | `AI-Room-Native-<版本>.dmg` | 可以 |
 | Windows | `windows-v<版本>` | `AI Room Native <版本> for Windows` | Windows zip（免安裝，解壓即用） | **不可以**：`gh release create … --latest=false` |
 
-macOS 0.2.107 以前用的是 `v<版本>`，0.2.101 起的 App 兩種 tag 都認得。0.2.64 以前的 App 只認得 `v<版本>`，但那些版本已改成草稿、不再公開。
+macOS 0.2.107 以前用的是 `v<版本>`，0.2.101 起的 App 兩種 tag 都認得。0.2.64 以前的 App 只認得 `v<版本>`。
+
+`v0.2.46`～`v0.2.107` 這 11 版在 2026-11-09 改成草稿，2026-11-30 又重新公開，當作舊版紀錄，標題保留當時的名稱「AIROOM Native」。公開時每一版都加了 `--latest=false`。往後如果要把草稿或舊版改回公開，也一定要加 `--latest=false`：GitHub 會把剛公開的版本自動標成 Latest，那樣只看 Latest 的舊版 App 就會被誤導。
+
+```bash
+gh release edit v<版本> --draft=false --latest=false
+```
 
 ## 為什麼 Windows 版不能標成 Latest
 
