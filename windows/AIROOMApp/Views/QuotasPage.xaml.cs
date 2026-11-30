@@ -44,10 +44,10 @@ public sealed partial class QuotasPage : Page
                 {
                     Text = "USAGE",
                     FontSize = 11,
-                    FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                     Foreground = new SolidColorBrush(Microsoft.UI.Colors.DarkOrange),
                 },
-                new TextBlock { Text = "用量與額度", FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.Bold },
+                new TextBlock { Text = "用量與額度", FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                 new TextBlock
                 {
                     Text = "直接查詢官方執行端回報的訂閱限制。不是 Token 推算，也不是 ChatGPT／Claude App 的帳單。",

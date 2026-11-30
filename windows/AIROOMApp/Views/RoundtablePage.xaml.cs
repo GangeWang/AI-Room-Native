@@ -132,10 +132,10 @@ public sealed partial class RoundtablePage : Page
                 {
                     Text = $"ROUNDTABLE · {topic.Kind.Title()}",
                     FontSize = 11,
-                    FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                     Foreground = new SolidColorBrush(Microsoft.UI.Colors.DarkOrange),
                 },
-                new TextBlock { Text = topic.Title, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.Bold, TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = topic.Title, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap },
                 StepsRow(topic),
             },
         });

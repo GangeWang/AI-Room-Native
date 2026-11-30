@@ -22,7 +22,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="圓桌" Style="{StaticResource StudioEyebrow}" VerticalAlignment="Center" />
+                    <TextBlock Text="圓桌" Style="{StaticResource StudioSectionTitle}" VerticalAlignment="Center" />
                     <Button Grid.Column="1" x:Name="NewTopicButton" Content="開新議題" Click="OnNewTopic" />
                     <Button Grid.Column="2" x:Name="DeleteTopicButton" Content="刪除" Click="OnDeleteTopic" />
                 </Grid>

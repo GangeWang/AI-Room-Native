@@ -3,31 +3,42 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- Native reconstruction of AIROOM's warm paper / lamplight design system.
-         Values mirror the macOS StudioTheme port exactly. -->
+         Palette values mirror the macOS StudioTheme (#40/#43) exactly: light mode
+         is a dimmed warm paper, not white; cards are flat with a hairline edge;
+         decoration that shows no state (eyebrows, glows, gradients) is gone.
+         Aligned with the Fluent/WinUI guidance the same way the macOS side
+         follows the Apple HIG: system materials for the shell, standard
+         controls, brand tokens for surfaces and type. -->
 
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
-            <Color x:Key="StudioBackgroundColor">#F6F0E7</Color>
-            <Color x:Key="StudioSidebarColor">#F0E7DA</Color>
-            <Color x:Key="StudioSurfaceColor">#FFFDF8</Color>
-            <Color x:Key="StudioSecondaryColor">#FAF5EE</Color>
-            <Color x:Key="StudioBorderColor">#E3DACD</Color>
+            <Color x:Key="StudioBackgroundColor">#E7E2DA</Color>
+            <Color x:Key="StudioSidebarColor">#E2DBD2</Color>
+            <Color x:Key="StudioSurfaceColor">#F0ECE5</Color>
+            <Color x:Key="StudioElevatedColor">#ECE7E0</Color>
+            <Color x:Key="StudioSecondaryColor">#EAE5DD</Color>
+            <Color x:Key="StudioBorderColor">#D1CABE</Color>
+            <Color x:Key="StudioHairlineColor">#D5CEC3</Color>
             <Color x:Key="StudioInkColor">#332921</Color>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Default">
-            <Color x:Key="StudioBackgroundColor">#1A1613</Color>
-            <Color x:Key="StudioSidebarColor">#211C18</Color>
-            <Color x:Key="StudioSurfaceColor">#26211D</Color>
-            <Color x:Key="StudioSecondaryColor">#2E2621</Color>
-            <Color x:Key="StudioBorderColor">#423830</Color>
+            <Color x:Key="StudioBackgroundColor">#18150F</Color>
+            <Color x:Key="StudioSidebarColor">#1F1A17</Color>
+            <Color x:Key="StudioSurfaceColor">#25201C</Color>
+            <Color x:Key="StudioElevatedColor">#2E2824</Color>
+            <Color x:Key="StudioSecondaryColor">#2A2420</Color>
+            <Color x:Key="StudioBorderColor">#413832</Color>
+            <Color x:Key="StudioHairlineColor">#3A322C</Color>
             <Color x:Key="StudioInkColor">#F2EBE0</Color>
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
-            <Color x:Key="StudioBackgroundColor">#1A1613</Color>
-            <Color x:Key="StudioSidebarColor">#211C18</Color>
-            <Color x:Key="StudioSurfaceColor">#26211D</Color>
-            <Color x:Key="StudioSecondaryColor">#2E2621</Color>
-            <Color x:Key="StudioBorderColor">#423830</Color>
+            <Color x:Key="StudioBackgroundColor">#18150F</Color>
+            <Color x:Key="StudioSidebarColor">#1F1A17</Color>
+            <Color x:Key="StudioSurfaceColor">#25201C</Color>
+            <Color x:Key="StudioElevatedColor">#2E2824</Color>
+            <Color x:Key="StudioSecondaryColor">#2A2420</Color>
+            <Color x:Key="StudioBorderColor">#5A5048</Color>
+            <Color x:Key="StudioHairlineColor">#5A5048</Color>
             <Color x:Key="StudioInkColor">#F2EBE0</Color>
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
@@ -38,44 +49,66 @@
     <Color x:Key="StudioVioletColor">#7A6ED6</Color>
     <Color x:Key="StudioMossColor">#3D8A5C</Color>
     <Color x:Key="StudioWarningColor">#A66E24</Color>
+    <Color x:Key="StudioSkyColor">#4585DB</Color>
+    <Color x:Key="StudioTealColor">#2E9499</Color>
+    <Color x:Key="StudioRoseColor">#DB5C7F</Color>
+    <Color x:Key="StudioPlumColor">#9E61BD</Color>
+    <Color x:Key="StudioSlateColor">#787580</Color>
 
     <SolidColorBrush x:Key="StudioBackgroundBrush" Color="{ThemeResource StudioBackgroundColor}" />
     <SolidColorBrush x:Key="StudioSidebarBrush" Color="{ThemeResource StudioSidebarColor}" />
     <SolidColorBrush x:Key="StudioSurfaceBrush" Color="{ThemeResource StudioSurfaceColor}" />
+    <SolidColorBrush x:Key="StudioElevatedBrush" Color="{ThemeResource StudioElevatedColor}" />
     <SolidColorBrush x:Key="StudioSecondaryBrush" Color="{ThemeResource StudioSecondaryColor}" />
     <SolidColorBrush x:Key="StudioBorderBrush" Color="{ThemeResource StudioBorderColor}" />
+    <SolidColorBrush x:Key="StudioHairlineBrush" Color="{ThemeResource StudioHairlineColor}" />
     <SolidColorBrush x:Key="StudioInkBrush" Color="{ThemeResource StudioInkColor}" />
-    <SolidColorBrush x:Key="StudioAmberBrush" Color="{ThemeResource StudioAmberColor}" />
+    <SolidColorBrush x:Key="StudioAmberBrush" Color="{StaticResource StudioAmberColor}" />
     <SolidColorBrush x:Key="StudioOrangeBrush" Color="{StaticResource StudioOrangeColor}" />
     <SolidColorBrush x:Key="StudioVioletBrush" Color="{StaticResource StudioVioletColor}" />
     <SolidColorBrush x:Key="StudioMossBrush" Color="{StaticResource StudioMossColor}" />
     <SolidColorBrush x:Key="StudioWarningBrush" Color="{StaticResource StudioWarningColor}" />
+    <SolidColorBrush x:Key="StudioSkyBrush" Color="{StaticResource StudioSkyColor}" />
+    <SolidColorBrush x:Key="StudioTealBrush" Color="{StaticResource StudioTealColor}" />
+    <SolidColorBrush x:Key="StudioRoseBrush" Color="{StaticResource StudioRoseColor}" />
+    <SolidColorBrush x:Key="StudioPlumBrush" Color="{StaticResource StudioPlumColor}" />
+    <SolidColorBrush x:Key="StudioSlateBrush" Color="{StaticResource StudioSlateColor}" />
 
     <!-- The app's own brush keys mapped onto the theme, so common controls pick
          up the warm paper look without restyling every control. -->
     <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="{ThemeResource StudioBackgroundColor}" />
     <SolidColorBrush x:Key="DefaultTextForegroundThemeBrush" Color="{ThemeResource StudioInkColor}" />
 
+    <!-- Spacing and radii (StudioMetrics): every page reads as one app.
+         The Apple radius scale on controls too: Fluent's default 4 px reads
+         square next to the 14 px cards; 8 px is the HIG-sized middle. -->
+    <CornerRadius x:Key="ControlCornerRadius">8</CornerRadius>
+    <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
+    <x:Double x:Key="StudioRadiusControl">10</x:Double>
     <x:Double x:Key="StudioRadius">14</x:Double>
+    <x:Double x:Key="StudioRadiusPanel">16</x:Double>
+    <Thickness x:Key="StudioPagePadding">28,20,28,20</Thickness>
 
     <Style x:Key="StudioPanel" TargetType="Border">
+        <!-- Flat card with a hairline edge: no shadows, no gradients. -->
         <Setter Property="Background" Value="{ThemeResource StudioSurfaceBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource StudioHairlineBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{StaticResource StudioRadius}" />
         <Setter Property="Padding" Value="16" />
     </Style>
 
-    <Style x:Key="StudioEyebrow" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="11" />
-        <Setter Property="FontWeight" Value="Bold" />
-        <Setter Property="CharacterSpacing" Value="140" />
-        <Setter Property="Foreground" Value="{StaticResource StudioWarningBrush}" />
+    <!-- Type roles: headings at most semibold; the section title replaced the
+         old letter-spaced eyebrow (it carried no state). -->
+    <Style x:Key="StudioSectionTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{ThemeResource StudioInkBrush}" />
     </Style>
 
     <Style x:Key="StudioTitle" TargetType="TextBlock">
         <Setter Property="FontSize" Value="26" />
-        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{ThemeResource StudioInkBrush}" />
     </Style>
 
@@ -97,7 +130,7 @@
 
     <Style x:Key="StudioBubbleAgent" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource StudioSecondaryBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource StudioHairlineBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="12" />
         <Setter Property="Padding" Value="12,8" />

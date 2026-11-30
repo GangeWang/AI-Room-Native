@@ -18,7 +18,7 @@
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <TextBlock Text="成員" Style="{StaticResource StudioEyebrow}" Margin="8,4,0,0" />
+                <TextBlock Text="成員" Style="{StaticResource StudioSectionTitle}" Margin="8,4,0,0" />
                 <ListView
                     Grid.Row="1"
                     x:Name="MemberList"

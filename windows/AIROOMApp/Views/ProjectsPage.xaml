@@ -23,7 +23,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="專案" Style="{StaticResource StudioEyebrow}" VerticalAlignment="Center" />
+                    <TextBlock Text="專案" Style="{StaticResource StudioSectionTitle}" VerticalAlignment="Center" />
                     <Button Grid.Column="1" x:Name="NewFlowButton" Content="新增專案" Click="OnNewFlow" />
                     <Button Grid.Column="2" x:Name="DeleteFlowButton" Content="刪除" Click="OnDeleteFlow" />
                 </Grid>
