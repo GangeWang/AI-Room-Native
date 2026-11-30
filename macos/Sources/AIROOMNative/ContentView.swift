@@ -173,6 +173,9 @@ struct ContentView: View {
             }
         }
         .listStyle(.sidebar)
+        // Home has no section header above it, so without this its selection touched
+        // the toolbar's bottom edge. A little air, as Finder and Mail have there.
+        .safeAreaPadding(.top, 8)
     }
 
     private func memberRow(_ agent: MemberID) -> some View {
