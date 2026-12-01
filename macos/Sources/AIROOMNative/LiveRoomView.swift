@@ -17,7 +17,7 @@ struct LiveRoomView: View {
         StudioTabContent(selection: tab, order: [.show, .stage]) { tab in
             switch tab {
             case .show: show
-            case .stage: LiveStageView(stage: model.stage)
+            case .stage: LiveStageView(stage: model.stage, obs: model.obs)
             }
         }
         // The page's views sit in the window toolbar, like Mail's or Xcode's view switchers.

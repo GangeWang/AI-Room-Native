@@ -6,6 +6,9 @@ import AIROOMCore
 struct LiveStageView: View {
     @EnvironmentObject private var model: WorkbenchModel
     @ObservedObject var stage: LiveStageController
+    @ObservedObject var obs: OBSController
+    /// Typed here, saved only when the user presses Connect.
+    @State private var obsPassword = ""
     @State private var voices: [AVSpeechSynthesisVoice] = []
     /// Optional rehearsal line per member, e.g. to try pose values.
     @State private var scripts: [MemberID: String] = [:]
@@ -24,6 +27,7 @@ struct LiveStageView: View {
                 bodyPanel
                 speechPanel
                 vtsPanel
+                obsPanel
                 ForEach(model.enabledMemberIDs) { agent in characterPanel(agent) }
                 StudioNotice(message: t("AI 只能從固定的 8 種情緒中選擇；App 只觸發你在下方對應、且目前模型確實存在的熱鍵。VTube Studio 授權 Token 只存在本機加密資料中。聲音從系統預設輸出播放，OBS 擷取桌面音訊即可。",
                                         "Agents can only pick one of 8 fixed emotions; the app only fires hotkeys you mapped below that exist on the loaded model. The VTube Studio token stays in the local encrypted state. Audio plays on the default output for OBS desktop capture."))
@@ -95,6 +99,94 @@ struct LiveStageView: View {
                     Label(warning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                 }
             }
+        }
+    }
+
+    /// OBS: AI Room's own scene (hosts over NDI, topic, notes, caption) and,
+    /// if asked, record/stream that starts and stops with the show.
+    private var obsPanel: some View {
+        let obsSettings = settings.obs
+        return StudioPanel {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle(isOn: Binding(get: { obsSettings.enabled },
+                                     set: { value in model.updateLiveStage { $0.obs.enabled = value } })) {
+                    Text(t("連接 OBS（直播輸出）", "Connect OBS (stream output)")).font(StudioType.sectionTitle)
+                }
+                Text(t("在 OBS 建一個「AI Room 直播」場景：AI Room 自己畫的燈下舞台背景、每位主播的 VTube Studio 畫面（經 NDI，背景透明）、主題、腳下的即時字幕，右側是聊天室（兩位 AI 的發言、你的插話和觀眾留言）。VTube Studio 的背景要設成透明，OBS 裡 NDI 的同步會自動設成 Network。AI Room 只動它自己建的場景和名稱以「AI Room」開頭的來源。OBS 要先在「工具 → WebSocket 伺服器設定」開啟伺服器；收 NDI 需要 DistroAV 外掛。",
+                       "Builds an \"AI Room 直播\" scene in OBS: AI Room's own lamplight stage, each co-host's VTube Studio picture (over NDI, transparent), the topic, captions at their feet and a chat panel on the right (lines, host cut-ins, audience). Set VTube Studio's background to transparent; NDI sync is set to Network. AI Room only touches its own scene and sources named \"AI Room …\". Turn on OBS's server in Tools → WebSocket Server Settings; NDI needs the DistroAV plugin."))
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Text(t("連接埠", "Port"))
+                    TextField("4455", value: Binding(get: { obsSettings.port },
+                                                     set: { value in model.updateLiveStage { $0.obs.port = value } }),
+                              format: .number.grouping(.never))
+                        .frame(width: 70).textFieldStyle(.roundedBorder)
+                    SecureField(obsSettings.password.isEmpty ? t("WebSocket 密碼", "WebSocket password")
+                                                               : t("已儲存（重新輸入可更換）", "Saved (type to replace)"),
+                                text: $obsPassword)
+                        .frame(width: 220).textFieldStyle(.roundedBorder)
+                    Button(obs.isConnected ? t("重新連線", "Reconnect") : t("連線", "Connect")) {
+                        if !obsPassword.isEmpty {
+                            let typed = obsPassword
+                            model.updateLiveStage { $0.obs.password = typed }
+                            obsPassword = ""
+                        }
+                        let current = model.archive.liveStage.obs
+                        Task { await obs.connect(current) }
+                    }
+                    .buttonStyle(.studioPrimary)
+                    .disabled(!obsSettings.enabled || obs.connection == .connecting)
+                    if obs.isConnected {
+                        Button(t("中斷", "Disconnect")) { Task { await obs.disconnect() } }
+                    }
+                    Spacer()
+                }
+                obsConnectionLine
+                HStack(spacing: 10) {
+                    Button { model.buildOBSScene() } label: {
+                        Label(t("建立／更新直播場景", "Build or repair the scene"), systemImage: "rectangle.3.group")
+                    }
+                    .disabled(!obs.isConnected)
+                    if let status = obs.sceneStatus {
+                        Text(status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                }
+                Picker(t("開播時", "When the show starts"),
+                       selection: Binding(get: { obsSettings.output },
+                                          set: { value in model.updateLiveStage { $0.obs.output = value } })) {
+                    Text(t("不動 OBS 的輸出", "Leave OBS output alone")).tag(OBSSettings.Output.none)
+                    Text(t("開始錄影", "Start recording")).tag(OBSSettings.Output.record)
+                    Text(t("開始推流", "Start streaming")).tag(OBSSettings.Output.stream)
+                    Text(t("推流＋錄影", "Stream and record")).tag(OBSSettings.Output.streamAndRecord)
+                }
+                .frame(maxWidth: 360)
+                Text(t("只會停止 AI Room 自己開始的錄影或推流；開播前就已經在推流的話，收播時不會幫你關。推流平台和金鑰在 OBS 裡設定。",
+                       "AI Room only stops what it started; a stream already running before the show keeps running. Set the platform and key in OBS."))
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 18) {
+                    Toggle(t("即時字幕", "Live captions"), isOn: Binding(get: { obsSettings.captions },
+                                                                     set: { value in model.updateLiveStage { $0.obs.captions = value } }))
+                    Toggle(t("右側聊天室（發言、插話、留言）", "Chat panel (lines, host, audience)"),
+                           isOn: Binding(get: { obsSettings.notes },
+                                         set: { value in model.updateLiveStage { $0.obs.notes = value } }))
+                }
+                if let warning = obs.lastWarning {
+                    Label(warning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var obsConnectionLine: some View {
+        switch obs.connection {
+        case .off: EmptyView()
+        case .connecting:
+            HStack(spacing: 6) { ProgressView().controlSize(.small); Text(t("連線中……", "Connecting…")).font(.caption) }
+        case .connected(let version):
+            Label(t("已連上 OBS \(version)", "Connected to OBS \(version)"), systemImage: "checkmark.circle")
+                .font(.caption).foregroundStyle(.green)
+        case .failed(let message):
+            Label(message, systemImage: "xmark.octagon").font(.caption).foregroundStyle(.red)
         }
     }
 

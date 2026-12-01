@@ -228,8 +228,11 @@ public final class WebSocketVTSTransport: VTSTransport, @unchecked Sendable {
     private let task: URLSessionWebSocketTask
 
     /// Loopback only; the port is the one shown in VTS → Settings → "Start API".
-    public init(port: Int) {
-        let url = URL(string: "ws://127.0.0.1:\(min(65_535, max(1_024, port)))")!
+    public convenience init(port: Int) {
+        self.init(url: URL(string: "ws://127.0.0.1:\(min(65_535, max(1_024, port)))")!)
+    }
+    /// Any loopback WebSocket (OBS uses this too).
+    public init(url: URL) {
         task = URLSession(configuration: .ephemeral).webSocketTask(with: url)
         task.maximumMessageSize = 4 * 1024 * 1024
         task.resume()

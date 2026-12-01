@@ -364,12 +364,15 @@ public struct LiveStageSettings: Codable, Equatable, Sendable {
     /// Members on Claude Code or Codex speak and move through their own body
     /// tools during a show; AI Room only manages the floor.
     public var agentBodies: Bool
+    /// OBS Studio: AI Room's scene, captions, notes and (optionally) record/stream.
+    public var obs: OBSSettings
 
     public init(speechEnabled: Bool = false, vtsEnabled: Bool = false, characters: [LiveCharacterStage] = [],
-                agentBodies: Bool = true) {
+                agentBodies: Bool = true, obs: OBSSettings = OBSSettings()) {
         self.speechEnabled = speechEnabled
         self.vtsEnabled = vtsEnabled
         self.agentBodies = agentBodies
+        self.obs = obs
         var unique: [LiveCharacterStage] = []
         for item in characters where !unique.contains(where: { $0.agent == item.agent }) { unique.append(item) }
         for agent in MemberID.builtIn where !unique.contains(where: { $0.agent == agent }) {
@@ -378,13 +381,14 @@ public struct LiveStageSettings: Codable, Equatable, Sendable {
         self.characters = unique
     }
 
-    private enum CodingKeys: String, CodingKey { case speechEnabled, vtsEnabled, characters, agentBodies }
+    private enum CodingKeys: String, CodingKey { case speechEnabled, vtsEnabled, characters, agentBodies, obs }
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         self.init(speechEnabled: try box.decodeIfPresent(Bool.self, forKey: .speechEnabled) ?? false,
                   vtsEnabled: try box.decodeIfPresent(Bool.self, forKey: .vtsEnabled) ?? false,
                   characters: try box.decodeIfPresent([LiveCharacterStage].self, forKey: .characters) ?? [],
-                  agentBodies: try box.decodeIfPresent(Bool.self, forKey: .agentBodies) ?? true)
+                  agentBodies: try box.decodeIfPresent(Bool.self, forKey: .agentBodies) ?? true,
+                  obs: (try? box.decodeIfPresent(OBSSettings.self, forKey: .obs)) ?? OBSSettings())
     }
 
     public var performs: Bool { speechEnabled || vtsEnabled }
