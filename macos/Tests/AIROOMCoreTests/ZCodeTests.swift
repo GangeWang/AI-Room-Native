@@ -184,6 +184,31 @@ final class ZCodeTests: XCTestCase {
         XCTAssertNil(ZCode.toolPlan(["parts": [["type": "text", "text": "只有文字"]]]))
     }
 
+    func testTheTokenGoesOnlyToTheZAIPlan() {
+        let ok = ZCode.runtimeHeadersAnswer(params: ["providerId": ZCode.providerID,
+                                                    "modelSelection": ["providerId": ZCode.providerID, "modelId": "glm-5"]],
+                                           token: "tok")
+        XCTAssertEqual(ok["headersApplied"] as? Bool, true)
+        XCTAssertEqual((ok["requestAuth"] as? [String: Any])?["apiKey"] as? String, "tok")
+
+        for params: [String: Any] in [
+            [:],
+            ["providerId": "openai"],
+            ["providerId": "account:zai-start-plan-evil"],
+            ["providerId": ZCode.providerID, "modelSelection": ["providerId": "anthropic"]],
+        ] {
+            let answer = ZCode.runtimeHeadersAnswer(params: params, token: "tok")
+            XCTAssertEqual(answer["headersApplied"] as? Bool, false, "\(params)")
+            XCTAssertNil(answer["requestAuth"], "no token for \(params)")
+            XCTAssertFalse("\(answer)".contains("tok\""), "the token never appears in a refusal")
+        }
+        XCTAssertEqual(ZCode.runtimeHeadersAnswer(params: ["providerId": ZCode.providerID], token: "")["headersApplied"] as? Bool, false)
+    }
+
+    func testNetworkToolsAreOffForEveryTurn() {
+        XCTAssertEqual(Set(ZCode.disallowedTools), ["WebFetch", "WebSearch"])
+    }
+
     func testZCodeSessionIDsCanBeResumed() {
         XCTAssertEqual(SessionPlan(resumeID: "sess_3bf321fc-2447-4548-b571", fallbackPrompt: "").resumeID, "sess_3bf321fc-2447-4548-b571")
         XCTAssertNil(SessionPlan(resumeID: "--x", fallbackPrompt: "").resumeID)
