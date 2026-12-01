@@ -161,6 +161,27 @@ public enum ZCode {
         return ids.filter { !$0.isEmpty }
     }
 
+    // MARK: Guards
+
+    /// Network tools are switched off for every turn: ZCode's read-only "plan" mode would
+    /// otherwise let a member fetch or search the web, and reads there are not limited to
+    /// the workspace, so a read file could leave the machine. ZCode drops these tools from
+    /// the turn (session/send `toolDenylist`, which ZCode turns into the turn's tool disallowlist,
+    /// matched by tool name).
+    public static let disallowedTools = ["WebFetch", "WebSearch"]
+
+    /// The answer to `interaction/requestProviderRuntimeHeaders`. The Z.AI token goes only to
+    /// the plan this member runs on; a request naming any other provider (or a model
+    /// selection for another provider) is refused, so the token never reaches another endpoint.
+    static func runtimeHeadersAnswer(params: [String: Any], token: String) -> [String: Any] {
+        let provider = params["providerId"] as? String
+        let selected = (params["modelSelection"] as? [String: Any])?["providerId"] as? String
+        guard provider == providerID, selected == nil || selected == providerID, !token.isEmpty else {
+            return ["headersApplied": false, "errorMessage": "AIROOM 只把 Z.AI 權杖交給 \(providerID)。"]
+        }
+        return ["headersApplied": true, "requestAuth": ["apiKey": token, "headers": ["Authorization": "Bearer \(token)"]]]
+    }
+
     // MARK: Access
 
     /// Read-only tasks run in ZCode's read-only "plan" mode. Writing tasks run in "build",

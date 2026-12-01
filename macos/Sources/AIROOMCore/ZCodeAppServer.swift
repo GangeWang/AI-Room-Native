@@ -193,8 +193,7 @@ final class ZCodeAppServer {
             }
             result = ["nativeSearchEnhancementsEnabled": false]
         case "interaction/requestProviderRuntimeHeaders":
-            result = ["headersApplied": true,
-                      "requestAuth": ["apiKey": auth.token, "headers": ["Authorization": "Bearer \(auth.token)"]]]
+            result = ZCode.runtimeHeadersAnswer(params: params, token: auth.token)
         case "interaction/requestPermission":
             // Validated strictly: {decision, reason?, …}; an empty or extra-keyed answer is rejected.
             let allowed = ZCode.allows(tool: params["toolName"] as? String ?? "", input: params["input"] as? [String: Any] ?? [:],
@@ -255,7 +254,7 @@ extension ZCode {
         try server.request("session/setMode", ["sessionId": session, "mode": mode(for: access)])
         // Subscribing must reach the server before the send, or the turn's notifications never arrive.
         try server.notify("session/subscribe", ["sessionId": session])
-        try server.post("session/send", ["sessionId": session, "content": prompt])
+        try server.post("session/send", ["sessionId": session, "content": prompt, "toolDenylist": disallowedTools])
         delivered()
 
         var last = ""
