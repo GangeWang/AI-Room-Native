@@ -57,6 +57,7 @@ final class WorkbenchModel: ObservableObject {
     @Published var liveStartedAt: Date?
     /// TTS + VTube Studio performer for the live show (see LiveStageView).
     let stage = LiveStageController()
+    let obs = OBSController()
     @Published var projectTitleDraft = ""
     @Published var projectTaskDraft = ""
     @Published var projectFolderDraft = ""
@@ -1400,6 +1401,7 @@ final class WorkbenchModel: ObservableObject {
         archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: viewer, body: text))
         archive.rooms[index].updatedAt = .now
         liveBroadcast(LiveBodyPrompt.audience(viewer, text))
+        Task { await obs.note(viewer, text) }
         liveAudienceDraft = ""
         persist()
         // The in-flight agent request is not interrupted. The next speaker sees
@@ -1424,6 +1426,7 @@ final class WorkbenchModel: ObservableObject {
         liveHostDraft = ""
         liveHostCutIns += 1
         liveBroadcast(LiveBodyPrompt.host(LiveShowPolicy.hostDisplayName(userName: archive.settings.userName), text))
+        Task { await obs.note(LiveShowPolicy.hostDisplayName(userName: archive.settings.userName), text) }
         persist()
         statusMessage = "已插話，下一位發言的 AI 會先處理。"
     }
@@ -1454,6 +1457,8 @@ final class WorkbenchModel: ObservableObject {
         archive.rooms[roomIndex].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM LIVE",
             body: "直播模式開始：\(config.topic)。逐輪人工可停止；關閉程式後不會自動續播。"))
         persist()
+        let obsSettings = archive.liveStage.obs
+        Task { await obs.showStarted(obsSettings, topic: config.topic) }
         let showID = room.id
         let start = Date()
         let hosts = room.participants.filter(enabled.contains)
@@ -1551,6 +1556,7 @@ final class WorkbenchModel: ObservableObject {
             liveRunIDs = []
             liveTask = nil
             liveStartedAt = nil
+            Task { await obs.showEnded() }
             if let index = archive.rooms.firstIndex(where: { $0.id == roomID }) {
                 archive.rooms[index].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM LIVE",
                     body: "直播結束：已完成 \(liveTurns) 輪。需要時可再次手動開始。"))
@@ -1598,6 +1604,8 @@ final class WorkbenchModel: ObservableObject {
                 finishRoomReply(roomID: roomID, entryID: entryID, text: spoken, delivery: .completed)
                 liveLastSpeaker = speaker
                 liveSubtitle = spoken
+                let spokenBy = memberName(speaker)
+                Task { await obs.caption(speaker: spokenBy, line: spoken) }
                 liveTurns += 1
                 persist()
                 if performs {
@@ -1772,6 +1780,8 @@ final class WorkbenchModel: ObservableObject {
         }
         archive.rooms[index].updatedAt = .now
         liveSubtitle = line
+        let spokenBy = memberName(member)
+        Task { await obs.caption(speaker: spokenBy, line: line) }
         persist()
         let heard = LiveBodyPrompt.heard(memberName(member), line, english: archive.settings.language == .english)
         liveBroadcast(heard, except: member)
@@ -1783,6 +1793,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     private func finishLive(roomID: UUID) {
+        Task { await obs.showEnded() }
         liveActive = false
         liveRunIDs = []
         liveTask = nil
@@ -1795,12 +1806,29 @@ final class WorkbenchModel: ObservableObject {
         persist()
     }
 
+    // MARK: OBS
+    /// Builds AI Room's scene for the live room's current hosts: those with a VTube Studio
+    /// model get an NDI picture, matched by their VTS port.
+    func buildOBSScene() {
+        let hosts = (liveRoom?.participants ?? []).filter { agent in archive.members.contains { $0.agent == agent && $0.enabled } }
+        let stageSettings = archive.liveStage
+        let entries = hosts.map { agent -> (name: String, vtsPort: Int?) in
+            let character = stageSettings.character(agent)
+            return (memberName(agent), stageSettings.vtsEnabled && character.drivesAvatar ? character.vtsPort : nil)
+        }
+        let topic = archive.liveShow.topic
+        Task { await obs.buildScene(hosts: entries, topic: topic) }
+    }
+
     // MARK: Live stage (TTS + VTube Studio)
     func updateLiveStage(_ change: (inout LiveStageSettings) -> Void) {
         change(&archive.liveStage)
         let edited = archive.liveStage
         archive.liveStage = LiveStageSettings(speechEnabled: edited.speechEnabled, vtsEnabled: edited.vtsEnabled,
-                                              characters: edited.characters, agentBodies: edited.agentBodies)
+                                              characters: edited.characters, agentBodies: edited.agentBodies,
+                                              obs: OBSSettings(enabled: edited.obs.enabled, port: edited.obs.port,
+                                                               password: edited.obs.password, output: edited.obs.output,
+                                                               captions: edited.obs.captions, notes: edited.obs.notes))
         persist()
     }
 
