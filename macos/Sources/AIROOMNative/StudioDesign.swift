@@ -492,6 +492,9 @@ struct StudioEmptyState: View {
     var body: some View {
         // The system's own empty-state view: same type, spacing and symbol weight as other Mac apps.
         ContentUnavailableView(title, systemImage: icon, description: Text(detail))
+            // Centred in the room it is given. On its own it takes only its text's width,
+            // so in a leading-aligned page it sat off the column's centre line.
+            .frame(maxWidth: .infinity)
     }
 }
 
