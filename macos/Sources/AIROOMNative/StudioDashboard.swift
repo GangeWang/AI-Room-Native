@@ -339,13 +339,18 @@ struct StudioAttentionView: View {
     }
     var body: some View {
         let items = model.attentionItems
+        GeometryReader { page in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 StudioPageHeading(title: t("待你處理", "Needs Attention"),
                     subtitle: t("成員在等你回答、需要你點名或登入、有結果要核對、有成品等你驗收，都會列在這裡。", "Questions for you, picks, sign-ins, results to check and work to accept."))
                 if items.isEmpty {
+                    // Nothing to list: the empty state takes the middle of the page and the
+                    // notice the foot, instead of all three piling up in the top third.
+                    Spacer(minLength: 24)
                     StudioEmptyState(icon: "checkmark.circle", title: t("目前沒有待辦", "All clear"),
                                      detail: t("需要你處理的事會出現在這裡。", "Anything that needs you will show up here."))
+                    Spacer(minLength: 24)
                 }
                 ForEach(items) { item in
                     StudioPanel {
@@ -371,7 +376,12 @@ struct StudioAttentionView: View {
                     .buttonStyle(.borderless).font(.caption)
                 }
                 StudioNotice(message: t("這個頁面只負責帶你過去；不會自動回答、批准寫回或重送任何請求。", "This page only takes you there; it never answers, approves writeback or resends anything."))
-            }.padding(StudioMetrics.page).frame(maxWidth: 900).frame(maxWidth: .infinity)
+            }
+            .padding(StudioMetrics.page)
+            // At least the window's height, so the spacers above have room to share.
+            .frame(minHeight: page.size.height, alignment: .top)
+            .frame(maxWidth: 900).frame(maxWidth: .infinity)
+        }
         }
     }
 }
