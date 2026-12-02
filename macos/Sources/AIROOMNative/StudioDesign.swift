@@ -64,6 +64,9 @@ enum StudioMetrics {
     static let radiusControl: CGFloat = 10
     static let radiusCard: CGFloat = 14
     static let radiusPanel: CGFloat = 16
+    /// Member picker tokens: one width for every member, whatever the name's length.
+    static let memberTokenWidth: CGFloat = 60
+    static let memberTokenSpacing: CGFloat = 6
 }
 
 /// Type roles. Rounded display faces for headings, the system face for reading.
@@ -367,6 +370,8 @@ struct StudioAvatar: View {
     var running = false
     /// Breathe the status dot while the member works (only where one avatar stands for the member).
     var pulses = false
+    /// The status dot; off where the avatar only names the member (e.g. a picker).
+    var showsStatus = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -375,6 +380,13 @@ struct StudioAvatar: View {
                 .overlay {
                     StudioFaceArtwork(agent: agent, size: size)
                 }
+            if showsStatus { statusDot }
+        }
+        .frame(width: size, height: size)
+        .accessibilityLabel(agent.shortName)
+    }
+
+    private var statusDot: some View {
             Circle()
                 .fill(running ? StudioTheme.amber : StudioTheme.moss)
                 .frame(width: size * 0.23, height: size * 0.23)
@@ -389,9 +401,73 @@ struct StudioAvatar: View {
                 }
                 .overlay(Circle().strokeBorder(.background, lineWidth: 2))
                 .animation(StudioMotion.ease(), value: running)
+    }
+}
+
+/// Who takes part: one token per member, all the same width (avatar over name), instead of
+/// checkboxes whose labels of different lengths made a ragged row. Selection shows as a ring
+/// in the member's colour plus a checkmark, so it doesn't rest on colour alone.
+struct MemberPicker: View {
+    @EnvironmentObject private var model: WorkbenchModel
+    let candidates: [MemberID]
+    @Binding var selection: Set<MemberID>
+
+    var body: some View {
+        HStack(spacing: StudioMetrics.memberTokenSpacing) {
+            ForEach(candidates) { agent in
+                MemberToken(agent: agent, name: model.memberName(agent), executor: model.executor(of: agent),
+                            selected: selection.contains(agent)) {
+                    if selection.contains(agent) { selection.remove(agent) } else { selection.insert(agent) }
+                }
+            }
         }
-        .frame(width: size, height: size)
-        .accessibilityLabel(agent.shortName)
+    }
+}
+
+private struct MemberToken: View {
+    let agent: MemberID
+    let name: String
+    let executor: Executor
+    let selected: Bool
+    let toggle: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let size: CGFloat = 38
+
+    var body: some View {
+        Button(action: toggle) {
+            VStack(spacing: 5) {
+                StudioAvatar(agent: agent, size: size, showsStatus: false)
+                    .saturation(selected ? 1 : 0)
+                    .opacity(selected ? 1 : 0.45)
+                    .padding(3)
+                    .overlay(Circle().strokeBorder(selected ? agent.studioColor : .secondary.opacity(0.25),
+                                                   lineWidth: selected ? 2 : 1))
+                    .overlay(alignment: .bottomTrailing) {
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 14, weight: .bold))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, agent.studioColor)
+                                .background(Circle().fill(.background).padding(1))
+                                .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                        }
+                    }
+                Text(name)
+                    .font(.caption)
+                    .foregroundStyle(selected ? .primary : .secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(width: StudioMetrics.memberTokenWidth)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.studioPressable)
+        .animation(StudioMotion.easeOut(0.18), value: selected)
+        .help("\(name)（\(executor.rawValue)）")
+        // Labelled on the button itself: wrapping it in `.accessibilityElement(children: .ignore)`
+        // left an element whose AXPress did nothing (VoiceOver couldn't toggle it).
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
