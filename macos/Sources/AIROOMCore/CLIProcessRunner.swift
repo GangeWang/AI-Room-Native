@@ -156,6 +156,7 @@ public final class CLIProcessRunner {
         } catch {
             // Sent but unconfirmed is "unknown": it may have been processed.
             observer?(agent, flag.isSet ? .unknown : .notSent)
+            try cancellation.check()
             throw error
         }
     }

@@ -27,7 +27,8 @@ final class ReviewFixesTests: XCTestCase {
             _ = try await runner.run(id: id, agent: .claude, prompt: "fixture", settings: NativeSettings(),
                                      fallbackWorkspace: root, onUpdate: { _ in })
             XCTFail("The cancelled request must stop before resolving or launching a CLI")
-        } catch is CancellationError {
+        } catch NativeCLIError.cancelled {
+            XCTAssertEqual(NativeCLIError.cancelled.localizedDescription, "已停止")
             XCTAssertFalse(runner.cancel(id: id), "Finished reservations are removed")
         }
     }

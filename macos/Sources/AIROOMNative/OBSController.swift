@@ -236,8 +236,21 @@ final class OBSController: ObservableObject {
         } catch OBSError.requestFailed(_, let reason) {
             lastWarning = "OBS 沒有開始\(output.title)：\(reason)"
         } catch {
-            unconfirmedStarts.insert(output)
-            lastWarning = "OBS 啟動\(output.title)的結果待確認，請到 OBS 查看。"
+            // OBS can start the output before returning a response. It was idle
+            // just before our request, so check its state before giving up.
+            let startError = error
+            do {
+                var active = try await status(output)
+                if !active {
+                    try await Task.sleep(for: .milliseconds(250))
+                    active = try await status(output)
+                }
+                if active { startedOutputs.insert(output) }
+                else { lastWarning = "OBS 沒有開始\(output.title)：\(startError.localizedDescription)" }
+            } catch {
+                unconfirmedStarts.insert(output)
+                lastWarning = "OBS 啟動\(output.title)的結果待確認，收播時會再次查詢。"
+            }
         }
     }
 
@@ -273,6 +286,19 @@ final class OBSController: ObservableObject {
         stopOutputs()
     }
 
+    /// The user already checked the outputs in OBS. Release the previous
+    /// show's tracking only after an explicit acknowledgement.
+    func confirmOutputsStopped() {
+        guard canRetryStop, stopping == nil else { return }
+        startedOutputs.removeAll()
+        unconfirmedStarts.removeAll()
+        showSettings = nil
+        canRetryStop = false
+        showInProgress = false
+        outputStatus = "已確認 OBS 輸出狀態。"
+        lastWarning = nil
+    }
+
     private func stopOutputs() {
         guard stopping == nil, let settings = showSettings else { return }
         canRetryStop = false
@@ -284,7 +310,7 @@ final class OBSController: ObservableObject {
             await self.finishOutputs(settings)
             self.starting = nil
             self.stopping = nil
-            self.canRetryStop = !self.startedOutputs.isEmpty
+            self.canRetryStop = !self.startedOutputs.isEmpty || !self.unconfirmedStarts.isEmpty
             if !self.canRetryStop {
                 self.showSettings = nil
                 self.showInProgress = false
@@ -293,26 +319,31 @@ final class OBSController: ObservableObject {
     }
 
     private func finishOutputs(_ settings: OBSSettings) async {
-        if !isConnected, !startedOutputs.isEmpty { await connect(settings) }
+        let targets = startedOutputs.union(unconfirmedStarts)
+        if !isConnected, !targets.isEmpty { await connect(settings) }
         var stopped: [String] = []
-        var pending: [String] = []
-        for output in [Output.stream, .record] where startedOutputs.contains(output) {
+        for output in [Output.stream, .record] where targets.contains(output) {
             do {
-                if (try? await status(output)) != false {
+                // A start with an unknown response must be reconciled before sending Stop.
+                let active = unconfirmedStarts.contains(output)
+                    ? try await status(output) : (try? await status(output)) != false
+                if active {
+                    unconfirmedStarts.remove(output)
+                    startedOutputs.insert(output)
                     try await client.request("Stop\(output.rawValue)", [:], timeout: 30)
                 }
                 startedOutputs.remove(output)
+                unconfirmedStarts.remove(output)
                 stopped.append(output.title)
             } catch {
                 if (try? await status(output)) == false {
                     startedOutputs.remove(output)
+                    unconfirmedStarts.remove(output)
                     stopped.append(output.title)
-                } else {
-                    pending.append(output.title)
                 }
             }
         }
-        pending.append(contentsOf: unconfirmedStarts.map(\.title).sorted())
+        let pending = startedOutputs.union(unconfirmedStarts).map(\.title).sorted()
         outputStatus = pending.isEmpty
             ? (stopped.isEmpty ? nil : "收播時已停止" + stopped.joined(separator: "、") + "。")
             : "OBS 停止待確認"

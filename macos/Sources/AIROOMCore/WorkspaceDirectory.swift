@@ -100,10 +100,11 @@ final class WorkspaceDirectory {
                 defer { close(out); _ = unlinkat(parent, temporary, 0) }
                 try Self.copy(source, to: out, path: path)
                 guard try Self.matches(parent, name, expected) else { throw WorkspaceError.conflict([path]) }
-                // linkat requires a vacant destination, including on case-insensitive volumes.
-                let result = expected == nil ? linkat(parent, temporary, parent, name, 0)
-                    : renameat(parent, temporary, parent, name)
-                guard result == 0 else { throw Self.fileError(path) }
+                if expected == nil {
+                    try installNewFile(parent: parent, temporary: temporary, name: name, prepared: out, path: path)
+                } else if renameat(parent, temporary, parent, name) != 0 {
+                    throw Self.fileError(path)
+                }
             } else {
                 guard try Self.matches(parent, name, expected) else { throw WorkspaceError.conflict([path]) }
                 if expected != nil, unlinkat(parent, name, 0) != 0 { throw Self.fileError(path) }
@@ -111,6 +112,46 @@ final class WorkspaceDirectory {
             return true
         }
         if found == nil, expected != nil { throw WorkspaceError.conflict([path]) }
+    }
+
+    private func installNewFile(parent: Int32, temporary: String, name: String, prepared: Int32, path: String) throws {
+        let unsupported = [ENOTSUP, EOPNOTSUPP, EPERM, EXDEV, EINVAL, ENOSYS]
+        #if canImport(Darwin)
+        if renameatx_np(parent, temporary, parent, name, UInt32(RENAME_EXCL)) == 0 { return }
+        if errno == EEXIST { throw WorkspaceError.conflict([path]) }
+        guard unsupported.contains(errno) else { throw Self.fileError(path) }
+        #endif
+        if linkat(parent, temporary, parent, name, 0) == 0 { return }
+        if errno == EEXIST { throw WorkspaceError.conflict([path]) }
+        guard unsupported.contains(errno) else { throw Self.fileError(path) }
+
+        // Some volumes support neither exclusive rename nor hard links. Reserve
+        // the final name exclusively, then copy the prepared content through its
+        // descriptor. The new file is visible during the copy on these volumes.
+        let destination = openat(parent, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        if destination < 0, errno == EEXIST { throw WorkspaceError.conflict([path]) }
+        guard destination >= 0 else { throw Self.fileError(path) }
+        defer { close(destination) }
+        let recoveryPath = URL(fileURLWithPath: rootPath).appendingPathComponent(path).path
+        func isOurFile() -> Bool {
+            // On exFAT an empty file can receive a new inode when data is written.
+            // Compare the live descriptor and directory entry after the copy.
+            var opened = stat(), current = stat()
+            return fstat(destination, &opened) == 0
+                && fstatat(parent, name, &current, AT_SYMLINK_NOFOLLOW) == 0
+                && current.st_dev == opened.st_dev && current.st_ino == opened.st_ino
+        }
+        do {
+            let source = FileHandle(fileDescriptor: prepared, closeOnDealloc: false)
+            try source.seek(toOffset: 0)
+            try Self.copy(source, to: destination, path: path)
+        } catch {
+            guard isOurFile(), unlinkat(parent, name, 0) == 0 else {
+                throw WorkspaceError.recoveryRequired(recoveryPath)
+            }
+            throw error
+        }
+        guard isOurFile() else { throw WorkspaceError.recoveryRequired(recoveryPath) }
     }
 
     private func withParent<T>(_ path: String, create: Bool, _ action: (Int32, String) throws -> T) throws -> T? {

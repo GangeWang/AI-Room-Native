@@ -9,12 +9,12 @@ final class CLIRunCancellation: @unchecked Sendable {
     var isCancelled: Bool { lock.withLock { cancelled } }
 
     func check() throws {
-        if isCancelled { throw CancellationError() }
+        if isCancelled { throw NativeCLIError.cancelled }
     }
 
     func launch(_ process: Process) throws {
         try lock.withLock {
-            guard !cancelled else { throw CancellationError() }
+            guard !cancelled else { throw NativeCLIError.cancelled }
             try process.run()
             self.process = process
         }

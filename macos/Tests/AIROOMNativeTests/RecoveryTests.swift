@@ -9,16 +9,38 @@ private actor TestOBS: OBSControlClient {
     var recording: Bool
     private let pauseOn: String?
     private var stopFails: Bool
+    private let lateStart: Bool
+    private let statusUnavailableAfterStart: Bool
+    private var failNextStatus = false
+    private var alive = true
+    private var connectionLost: (@Sendable () -> Void)?
 
-    init(recording: Bool = false, pauseOn: String? = nil, stopFails: Bool = false) {
+    init(recording: Bool = false, pauseOn: String? = nil, stopFails: Bool = false,
+         lateStart: Bool = false, statusUnavailableAfterStart: Bool = false) {
         self.recording = recording
         self.pauseOn = pauseOn
         self.stopFails = stopFails
+        self.lateStart = lateStart
+        self.statusUnavailableAfterStart = statusUnavailableAfterStart
     }
 
-    func connect(port: Int, password: String, timeout: TimeInterval) async throws -> String { "test" }
+    func connect(port: Int, password: String, timeout: TimeInterval) async throws -> String {
+        guard alive else { throw OBSError.disconnected }
+        return "test"
+    }
     func disconnect() async {}
-    func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) async {}
+    func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) async { connectionLost = handler }
+
+    func quit() {
+        alive = false
+        recording = false
+        connectionLost?()
+    }
+
+    func reopen(recording: Bool) {
+        alive = true
+        self.recording = recording
+    }
 
     func request(_ type: String, _ data: [String: JSONValue], timeout: TimeInterval) async throws -> JSONValue {
         if type == pauseOn, !calls.contains(type) {
@@ -29,11 +51,18 @@ private actor TestOBS: OBSControlClient {
         } else {
             calls.append(type)
         }
+        guard alive else { throw OBSError.disconnected }
         switch type {
         case "GetRecordStatus":
+            if failNextStatus {
+                failNextStatus = false
+                throw OBSError.timedOut(type)
+            }
             return .object(["outputActive": .bool(recording)])
         case "StartRecord":
             recording = true
+            failNextStatus = statusUnavailableAfterStart
+            if lateStart { throw OBSError.timedOut(type) }
         case "StopRecord":
             if stopFails {
                 stopFails = false
@@ -47,6 +76,7 @@ private actor TestOBS: OBSControlClient {
     }
 
     func received(_ type: String) -> Bool { calls.contains(type) }
+    func receivedCount(_ type: String) -> Int { calls.count { $0 == type } }
     func release(_ type: String) { waiters.removeValue(forKey: type)?.resume() }
 }
 
@@ -116,6 +146,65 @@ final class RecoveryTests: XCTestCase {
         let stopped = await client.received("StopRecord")
         XCTAssertTrue(recording)
         XCTAssertFalse(stopped)
+    }
+
+    @MainActor
+    func testAcknowledgingUnreachableOBSReleasesTheShowWithoutStoppingTheNextManualRecording() async throws {
+        let client = TestOBS()
+        let controller = OBSController(client: client)
+        let settings = OBSSettings(enabled: true, output: .record)
+        controller.showStarted(settings, topic: "first")
+        try await waitFor { controller.outputStatus == "錄影中" }
+        await client.quit()
+        controller.showEnded()
+        try await waitFor { controller.canRetryStop }
+        controller.retryStop()
+        try await waitFor { controller.canRetryStop }
+        XCTAssertTrue(controller.showInProgress)
+
+        controller.confirmOutputsStopped()
+        XCTAssertFalse(controller.showInProgress)
+        XCTAssertFalse(controller.canRetryStop)
+
+        let statuses = await client.receivedCount("GetRecordStatus")
+        let stops = await client.receivedCount("StopRecord")
+        await client.reopen(recording: true)
+        controller.showStarted(settings, topic: "second")
+        try await waitFor { await client.receivedCount("GetRecordStatus") > statuses }
+        controller.showEnded()
+        try await waitFor { !controller.showInProgress }
+        let laterStops = await client.receivedCount("StopRecord")
+        let recording = await client.recording
+        XCTAssertEqual(laterStops, stops)
+        XCTAssertTrue(recording)
+    }
+
+    @MainActor
+    func testLateStartResponseIsReconciledAndRecordingStops() async throws {
+        let client = TestOBS(lateStart: true)
+        let controller = OBSController(client: client)
+        controller.showStarted(.init(enabled: true, output: .record), topic: "late")
+        try await waitFor { controller.outputStatus == "錄影中" }
+        controller.showEnded()
+        try await waitFor { !controller.showInProgress }
+        let recording = await client.recording
+        let stopped = await client.received("StopRecord")
+        XCTAssertFalse(recording)
+        XCTAssertTrue(stopped)
+    }
+
+    @MainActor
+    func testUnconfirmedStartIsRecheckedAtShowEnd() async throws {
+        let client = TestOBS(lateStart: true, statusUnavailableAfterStart: true)
+        let controller = OBSController(client: client)
+        controller.showStarted(.init(enabled: true, output: .record), topic: "unknown")
+        try await waitFor { controller.lastWarning != nil }
+        controller.showEnded()
+        try await waitFor { !controller.showInProgress }
+        let recording = await client.recording
+        let stopped = await client.received("StopRecord")
+        XCTAssertFalse(recording)
+        XCTAssertTrue(stopped)
     }
 
     func testRestoreReplacesDraftAndCancelsItsPendingSave() {

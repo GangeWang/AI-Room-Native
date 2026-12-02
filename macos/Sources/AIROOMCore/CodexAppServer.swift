@@ -179,8 +179,11 @@ public final class CodexAppServerRunner {
                         let value = try self.runBlocking(cancellation: cancellation, binary: binary, cwd: cwd, prompt: prompt,
                                                          access: access, options: options, timeoutSeconds: timeoutSeconds,
                                                          delivered: delivered, onUpdate: onUpdate)
+                        try cancellation.check()
                         continuation.resume(returning: value)
-                    } catch { continuation.resume(throwing: error) }
+                    } catch {
+                        continuation.resume(throwing: cancellation.isCancelled ? NativeCLIError.cancelled : error)
+                    }
                 }
             }
         } onCancel: {

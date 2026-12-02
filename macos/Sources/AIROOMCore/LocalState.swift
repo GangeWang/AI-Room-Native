@@ -77,6 +77,23 @@ public struct SavedState: Codable, Equatable, Sendable {
     }
 }
 
+public enum LocalBackupError: LocalizedError {
+    case externalBackupTooLarge(maximumMiB: Int)
+    case invalidBackupFile(String)
+    case couldNotPreserveCurrentState(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .externalBackupTooLarge(let maximumMiB):
+            return "外部備份超過 \(maximumMiB) MiB。若為這台 Mac 建立的備份，請從本機備份清單開啟。"
+        case .invalidBackupFile(let name):
+            return "無法讀取備份檔案：\(name)"
+        case .couldNotPreserveCurrentState(let reason):
+            return "無法建立還原前的保險備份，目前資料仍保留：\(reason)"
+        }
+    }
+}
+
 public final class LocalStateStore {
     public let root: URL
     private let protector: (any StateProtector)?
@@ -164,20 +181,47 @@ public final class LocalStateStore {
     /// On macOS they are encrypted with the device-bound Keychain key and cannot be
     /// restored on another Mac; use the password export (`exportPortable`) for that.
     public var backupDirectory: URL { root.appendingPathComponent("backups", isDirectory: true) }
-    static let maximumBackupBytes = 128 * 1024 * 1024
+    static let maximumExternalBackupBytes = 128 * 1024 * 1024
     static let beforeRestoreTag = "-before-restore"
 
     public func backup(beforeRestore: Bool = false) throws -> URL {
+        let fm = FileManager.default
         let target = backupDirectory
-        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path)
+        try fm.createDirectory(at: target, withIntermediateDirectories: true)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path)
         let date = ISO8601DateFormatter().string(from: .now).replacingOccurrences(of: ":", with: "-")
         let name = "AIROOM-backup-\(date)-\(UUID().uuidString)\(beforeRestore ? Self.beforeRestoreTag : "")"
         let file = target.appendingPathComponent(name + (protector == nil ? ".json" : ".airoombackup"))
-        let data = try encode(load())
-        guard data.count <= Self.maximumBackupBytes else { throw WorkspaceError.exceedsLimit(file.lastPathComponent) }
-        try protectedWrite(data, to: file)
+        let source = protector == nil ? legacyState : protectedState
+        if protector != nil, !fm.fileExists(atPath: source.path), fm.fileExists(atPath: legacyState.path) {
+            _ = try load() // Migrate before making an encrypted backup.
+        }
+        guard fm.fileExists(atPath: source.path) else {
+            try protectedWrite(try encode(SavedState()), to: file)
+            return file
+        }
+
+        // State is already sealed on disk. Copy this exact version so a large
+        // current state can be preserved without decrypting/re-encoding it again.
+        let values = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else {
+            throw LocalBackupError.invalidBackupFile(source.lastPathComponent)
+        }
+        let temporary = target.appendingPathComponent(".backup-\(UUID())")
+        defer { try? fm.removeItem(at: temporary) }
+        try fm.copyItem(at: source, to: temporary)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporary.path)
+        try fm.moveItem(at: temporary, to: file)
         return file
+    }
+
+    private func preserveCurrentState() throws {
+        do { _ = try backup(beforeRestore: true) }
+        catch { throw LocalBackupError.couldNotPreserveCurrentState(error.localizedDescription) }
+    }
+
+    private static func hasBackupName(_ url: URL) -> Bool {
+        ["airoombackup", "json"].contains(url.pathExtension) && url.lastPathComponent.hasPrefix("AIROOM-backup-")
     }
 
     /// Backups in the backup folder, newest first.
@@ -185,7 +229,7 @@ public final class LocalStateStore {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
         let files = (try? FileManager.default.contentsOfDirectory(at: backupDirectory, includingPropertiesForKeys: keys)) ?? []
         return files.compactMap { url -> BackupFile? in
-            guard ["airoombackup", "json"].contains(url.pathExtension), url.lastPathComponent.hasPrefix("AIROOM-backup-"),
+            guard Self.hasBackupName(url),
                   let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
             return BackupFile(url: url, createdAt: values.creationDate ?? values.contentModificationDate ?? .distantPast,
                               bytes: values.fileSize ?? 0,
@@ -203,7 +247,7 @@ public final class LocalStateStore {
     public func restore(from file: URL, prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
         var restored = try decodeBackup(file)
         prepare(&restored)
-        _ = try backup(beforeRestore: true)
+        try preserveCurrentState()
         try save(restored)
         return restored
     }
@@ -246,7 +290,7 @@ public final class LocalStateStore {
     /// then replaces the state. Attachments already here are kept. Program paths and
     /// the default work folder are not taken from the file (see clearMachineSettings).
     public func importPortable(_ export: PortableExport, prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
-        _ = try backup(beforeRestore: true)
+        try preserveCurrentState()
         for (name, data) in export.attachments {
             guard let id = UUID(uuidString: name) else { continue }
             try storeAttachment(data, id: id)
@@ -259,16 +303,27 @@ public final class LocalStateStore {
     }
 
     private func decodeBackup(_ file: URL) throws -> SavedState {
-        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard values.isRegularFile == true, let size = values.fileSize else { throw WorkspaceError.unsafeFile(file.lastPathComponent) }
-        guard size <= Self.maximumBackupBytes else { throw WorkspaceError.exceedsLimit(file.lastPathComponent) }
+        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize else {
+            throw LocalBackupError.invalidBackupFile(file.lastPathComponent)
+        }
+        let local = Self.hasBackupName(file)
+            && file.deletingLastPathComponent().resolvingSymlinksInPath() == backupDirectory.resolvingSymlinksInPath()
+        if local {
+            // A locally preserved copy is subject to the same decoding and
+            // authentication as the live state, including large local state files.
+            return try decode(Data(contentsOf: file, options: .mappedIfSafe))
+        }
+        let exceeded = LocalBackupError.externalBackupTooLarge(maximumMiB: Self.maximumExternalBackupBytes / 1_048_576)
+        guard size <= Self.maximumExternalBackupBytes else { throw exceeded }
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         let data = try handle.read(upToCount: size + 1) ?? Data()
-        guard data.count <= Self.maximumBackupBytes else { throw WorkspaceError.exceedsLimit(file.lastPathComponent) }
-        guard data.count == size else { throw StateProtectionError.invalidCiphertext }
+        guard data.count <= Self.maximumExternalBackupBytes else { throw exceeded }
+        guard data.count == size else { throw LocalBackupError.invalidBackupFile(file.lastPathComponent) }
         return try decode(data)
     }
+
 }
 
 public struct BackupFile: Identifiable, Equatable, Sendable {

@@ -6,9 +6,20 @@ public final class DeskWorkspace {
     public let root: URL
     public let staging: WorkspaceStaging
     private let fm = FileManager.default
+    private let trashSnapshot: (URL) throws -> URL
 
-    public init(root: URL) throws {
+    public struct DiscardResult {
+        public let trashedSnapshots: [URL]
+        public let remainingSnapshots: [URL]
+    }
+
+    public convenience init(root: URL) throws {
+        try self.init(root: root, trashSnapshot: Self.moveToTrash)
+    }
+
+    init(root: URL, trashSnapshot: @escaping (URL) throws -> URL) throws {
         self.root = root.standardizedFileURL
+        self.trashSnapshot = trashSnapshot
         try fm.createDirectory(at: self.root, withIntermediateDirectories: true)
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: self.root.path)
         staging = try WorkspaceStaging(storage: self.root.appendingPathComponent("copies", isDirectory: true))
@@ -156,10 +167,34 @@ public final class DeskWorkspace {
         return files
     }
 
-    public func discard(topic: UUID) throws {
+    @discardableResult
+    public func discard(topic: UUID) throws -> DiscardResult {
         try checkJournal(topic)
-        try staging.discard(id: topic)
         let round = roundDirectory(topic)
+        let directory = round.deletingLastPathComponent()
+        let prefix = "retained-\(topic.uuidString)-"
+        let entries = exists(directory) ? try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) : []
+        let retained = entries.filter {
+            $0.lastPathComponent.hasPrefix(prefix)
+                && UUID(uuidString: String($0.lastPathComponent.dropFirst(prefix.count))) != nil
+        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        try staging.discard(id: topic)
         if exists(round) { try fm.removeItem(at: round) }
+        var trashed: [URL] = [], remaining: [URL] = []
+        for snapshot in retained {
+            do { trashed.append(try trashSnapshot(snapshot)) }
+            catch { remaining.append(snapshot) }
+        }
+        return DiscardResult(trashedSnapshots: trashed, remainingSnapshots: remaining)
+    }
+
+    private static func moveToTrash(_ snapshot: URL) throws -> URL {
+        #if os(macOS)
+        var destination: NSURL?
+        try FileManager.default.trashItem(at: snapshot, resultingItemURL: &destination)
+        return destination.map { $0 as URL } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
+        #else
+        throw CocoaError(.featureUnsupported)
+        #endif
     }
 }

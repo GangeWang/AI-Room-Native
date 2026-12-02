@@ -572,7 +572,7 @@ final class WorkbenchModel: ObservableObject {
             statusMessage = t("工作副本還有未套用的變更，請先「應用到原資料夾」或「丟棄工作副本」。")
             return
         }
-        do { try desk.discard(topic: topic.id) }
+        do { reportDiscard(try desk.discard(topic: topic.id)) }
         catch { statusMessage = error.localizedDescription; return }
         archive.conversations[index].workFolder = url?.standardizedFileURL.path ?? ""
         archive.conversations[index].sessionID = nil // a different folder starts a new CLI conversation
@@ -607,8 +607,22 @@ final class WorkbenchModel: ObservableObject {
 
     func discardDeskCopy(_ agent: MemberID) {
         guard !busyAgents.contains(agent), let topic = activeTopic(for: agent), let desk else { return }
-        do { try desk.discard(topic: topic.id) } catch { statusMessage = error.localizedDescription }
+        do { reportDiscard(try desk.discard(topic: topic.id)) } catch { statusMessage = error.localizedDescription }
         refreshDesk(topic.id)
+    }
+
+    private func reportDiscard(_ result: DeskWorkspace.DiscardResult) {
+        let language = archive.settings.language
+        var lines: [String] = []
+        if !result.trashedSnapshots.isEmpty {
+            lines.append(StudioI18n.t("舊快照已移到垃圾桶", "Old snapshots moved to Trash", language))
+            lines.append(contentsOf: result.trashedSnapshots.map(\.path))
+        }
+        if !result.remainingSnapshots.isEmpty {
+            lines.append(StudioI18n.t("無法移到垃圾桶，舊快照保留在原處", "Old snapshots could not be moved to Trash and remain in place", language))
+            lines.append(contentsOf: result.remainingSnapshots.map(\.path))
+        }
+        if !lines.isEmpty { statusMessage = lines.joined(separator: "\n") }
     }
 
     private func updateTopicSession(_ topicID: UUID, sessionID: String?, through: UUID?, profile: String? = nil) {

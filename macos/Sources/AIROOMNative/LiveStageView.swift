@@ -173,7 +173,10 @@ struct LiveStageView: View {
                     Label(status, systemImage: "record.circle").font(.caption).foregroundStyle(.secondary)
                 }
                 if obs.canRetryStop {
-                    Button(t("重試停止 OBS 輸出", "Retry stopping OBS outputs")) { obs.retryStop() }
+                    HStack {
+                        Button(t("重試停止 OBS 輸出", "Retry stopping OBS outputs")) { obs.retryStop() }
+                        Button(t("我已在 OBS 確認", "I checked in OBS")) { obs.confirmOutputsStopped() }
+                    }
                 }
                 if let warning = obs.lastWarning {
                     Label(warning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)

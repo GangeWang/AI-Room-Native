@@ -155,6 +155,62 @@ final class DeskWorkspaceTests: XCTestCase {
         XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
     }
 
+    func testWriteBackAddsFilesAndUndoRestoresDeletedFiles() throws {
+        let volume = ProcessInfo.processInfo.environment["AIROOM_VERIFY_VOLUME"].map { URL(fileURLWithPath: $0) }
+        let folder = volume?.appendingPathComponent("desk-fixture-\(UUID())") ?? original!
+        if volume != nil {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+            addTeardownBlock { try self.fm.removeItem(at: folder) }
+        }
+        try write("original", to: folder.appendingPathComponent("a.txt"))
+        try write("remove me", to: folder.appendingPathComponent("remove.txt"))
+        let topic = UUID()
+        try desk.beginRound(topic: topic, agent: .codex, original: folder.path)
+        let work = try desk.workingFolder(topic: topic, agent: .codex, original: folder.path)
+        try write("modified", to: work.appendingPathComponent("a.txt"))
+        try write("added", to: work.appendingPathComponent("added.txt"))
+        try fm.removeItem(at: work.appendingPathComponent("remove.txt"))
+        XCTAssertThrowsError(try desk.staging.apply(id: topic, original: folder, rebaseline: true) { _ in
+            throw CocoaError(.fileWriteOutOfSpace)
+        })
+        XCTAssertEqual(read(folder.appendingPathComponent("a.txt")), "original")
+        XCTAssertNil(read(folder.appendingPathComponent("added.txt")))
+        XCTAssertEqual(read(folder.appendingPathComponent("remove.txt")), "remove me")
+        XCTAssertEqual(try desk.apply(topic: topic, original: folder.path).count, 3)
+        XCTAssertEqual(read(folder.appendingPathComponent("a.txt")), "modified")
+        XCTAssertEqual(read(folder.appendingPathComponent("added.txt")), "added")
+        XCTAssertNil(read(folder.appendingPathComponent("remove.txt")))
+        try desk.undoRound(topic: topic, agent: .codex, original: folder.path)
+        XCTAssertEqual(read(folder.appendingPathComponent("a.txt")), "original")
+        XCTAssertNil(read(folder.appendingPathComponent("added.txt")))
+        XCTAssertEqual(read(folder.appendingPathComponent("remove.txt")), "remove me")
+    }
+
+    func testDiscardTrashesRetainedSnapshotsForItsOwnTopicAndReportsFailures() throws {
+        let trash = base.appendingPathComponent("fixture-trash")
+        try fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        let desk = try DeskWorkspace(root: base.appendingPathComponent("trash-desk")) { snapshot in
+            if snapshot.lastPathComponent.hasSuffix("000000000002") { throw CocoaError(.fileWriteNoPermission) }
+            let destination = trash.appendingPathComponent(snapshot.lastPathComponent)
+            try self.fm.moveItem(at: snapshot, to: destination)
+            return destination
+        }
+        let topic = UUID()
+        let rounds = desk.root.appendingPathComponent("rounds")
+        let moved = rounds.appendingPathComponent("retained-\(topic)-00000000-0000-0000-0000-000000000001")
+        let failed = rounds.appendingPathComponent("retained-\(topic)-00000000-0000-0000-0000-000000000002")
+        let unrelated = rounds.appendingPathComponent("retained-\(UUID())-\(UUID())")
+        for folder in [moved, failed, unrelated] { try write("preserved", to: folder.appendingPathComponent("file.txt")) }
+
+        let result = try desk.discard(topic: topic)
+        XCTAssertEqual(result.trashedSnapshots.map(\.lastPathComponent), [moved.lastPathComponent])
+        XCTAssertEqual(result.remainingSnapshots.map(\.lastPathComponent), [failed.lastPathComponent])
+        XCTAssertEqual(read(trash.appendingPathComponent(moved.lastPathComponent).appendingPathComponent("file.txt")), "preserved")
+        XCTAssertEqual(read(failed.appendingPathComponent("file.txt")), "preserved")
+        XCTAssertEqual(read(unrelated.appendingPathComponent("file.txt")), "preserved")
+        XCTAssertFalse(fm.fileExists(atPath: moved.path))
+    }
+
     func testWritingRoundsGetFileToolsOnly() {
         let args = CommandPlan.arguments(for: .claude, access: .stagedWrite)
         XCTAssertTrue(args.contains("Read,Edit,Write,Glob,Grep"))
