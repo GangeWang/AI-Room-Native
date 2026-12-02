@@ -46,6 +46,13 @@ public static class PortableExportStateExtensions
     {
         foreach (var executor in ExecutorList.All) state.Settings.SetPath("", executor);
         state.Settings.WorkspacePath = "";
+        state.ClearPortableObsSettings();
+    }
+
+    internal static void ClearPortableObsSettings(this SavedState state)
+    {
+        if (state.LiveStage is { } stage)
+            stage.Obs = (stage.Obs ?? new()) with { Enabled = false, Password = "", Output = ObsOutput.None };
     }
 
     /// <summary>Folders that topics and projects point at, for the owner to look over before importing.</summary>

@@ -32,13 +32,13 @@ gh release edit v<版本> --draft=false --latest=false
   - 修正為主 → 第三碼 +1（0.3.0 → 0.3.1）；新功能 → 第二碼 +1、第三碼歸零（0.3.x → 0.4.0）。
   - 兩個平台不必同時發版。例如 Mac 已發 0.3.0、Windows 還沒追上時，Windows 下一次發版就用當時 `VERSION` 的號碼。
 - **macOS**：`macos/Scripts/package-app.sh` 讀 `VERSION` 寫進 `CFBundleShortVersionString`；`CFBundleVersion`（build 號）仍是整個 repo 的 commit 數，只用來分辨每一次打包。`VERSION` 格式不對時打包會失敗。
-- **Windows**：`windows/AIROOMApp/AIROOMApp.csproj` 的 `<Version>` 改成讀同一個檔，取代手動填 `0.2.<commit 數>`：
+- **Windows**：`windows/AIROOMApp/AIROOMApp.csproj` 的 `<Version>` 讀同一份檔案：
 
   ```xml
   <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../VERSION').Trim())</Version>
   ```
 
-  （路徑是從 `windows/AIROOMApp/` 往上兩層到 repo 根目錄。改完用 `dotnet build` 確認輸出的檔案版本是 `VERSION` 的號碼。這一步要在 Windows 上做，Mac 這邊還沒實測。）
+  發版前在 Windows 建置，確認 `AIROOM.exe` 的檔案版本對應 `VERSION`。
 - **為什麼不是 0.2.<commit 數> 了**：commit 數會被另一個平台的 commit 推著跳號，號碼不連續，也看不出這版改了多少。0.3.0 之後改成語意化版號。
 - **更新提醒不受影響**：macOS App 逐段比數字（`UpdateCheck.isNewer`），`0.3.0` 比 `0.2.233` 新，所以裝著 0.2.x 的人會收到 0.3.0 的更新提醒。之後 0.3.1 > 0.3.0 也一樣。tag 規則不變：`macos-v<版本>`、`windows-v<版本>`。
 
@@ -56,7 +56,7 @@ gh release create macos-v<版本> dist/AI-Room-Native-<版本>.dmg --target main
 
 ## Windows 發版步驟
 
-前置：.NET 10 SDK（`winget install Microsoft.DotNet.SDK.10`），不需要 Visual Studio。版本號來自 repo 根目錄的 `VERSION`（見上方「版本號」）；還沒把 csproj 改成讀 `VERSION` 之前，至少手動把 `<Version>` 填成跟 `VERSION` 一樣。
+前置工具為 .NET 10 SDK（`winget install Microsoft.DotNet.SDK.10`）。版本號從 repo 根目錄的 `VERSION` 讀取。
 
 ```bash
 # 測試（單元全量；live 管線另加 AIROOM_LIVE_CLI=1）

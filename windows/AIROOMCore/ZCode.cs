@@ -22,6 +22,48 @@ public static class ZCode
     public const string ProviderId = "account:zai-start-plan";
     public const string DefaultModelId = "GLM-5.3-Flash";
 
+    /// <summary>Pass the network-tool restriction on every new or resumed turn.</summary>
+    public static Dictionary<string, object> TurnParameters(string sessionId, string content) => new()
+    {
+        ["sessionId"] = sessionId,
+        ["content"] = content,
+        ["toolDenylist"] = new[] { "WebFetch", "WebSearch" },
+    };
+
+    public static Dictionary<string, object> RuntimeHeadersAnswer(JsonElement parameters, string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token) ||
+            parameters.ValueKind != JsonValueKind.Object ||
+            !parameters.TryGetProperty("providerId", out var provider) ||
+            !IsPlanProvider(provider))
+            return HeadersRefused();
+
+        if (parameters.TryGetProperty("modelSelection", out var selection) &&
+            selection.ValueKind != JsonValueKind.Null &&
+            (selection.ValueKind != JsonValueKind.Object ||
+                (selection.TryGetProperty("providerId", out var selected) && !IsPlanProvider(selected))))
+            return HeadersRefused();
+
+        return new()
+        {
+            ["headersApplied"] = true,
+            ["requestAuth"] = new Dictionary<string, object>
+            {
+                ["apiKey"] = token,
+                ["headers"] = new Dictionary<string, object> { ["Authorization"] = $"Bearer {token}" },
+            },
+        };
+    }
+
+    static bool IsPlanProvider(JsonElement provider) =>
+        provider.ValueKind == JsonValueKind.String && provider.ValueEquals(ProviderId);
+
+    static Dictionary<string, object> HeadersRefused() => new()
+    {
+        ["headersApplied"] = false,
+        ["errorMessage"] = $"AIROOM 只把 Z.AI 權杖交給 {ProviderId}。",
+    };
+
     /// <summary>The reasoning levels the plan models accept (the desktop sends max).</summary>
     public static readonly string[] Efforts = ["low", "medium", "high", "max"];
 
@@ -524,18 +566,8 @@ public static class ZCodeAppServerClient
                                 cwd, access));
                             break;
                         case "interaction/requestProviderRuntimeHeaders":
-                            Respond(msg, new Dictionary<string, object>
-                            {
-                                ["headersApplied"] = true,
-                                ["requestAuth"] = new Dictionary<string, object>
-                                {
-                                    ["apiKey"] = auth.ZcodeJwt,
-                                    ["headers"] = new Dictionary<string, object>
-                                    {
-                                        ["Authorization"] = $"Bearer {auth.ZcodeJwt}",
-                                    },
-                                },
-                            });
+                            msg.TryGetProperty("params", out var runtimeHeaders);
+                            Respond(msg, ZCode.RuntimeHeadersAnswer(runtimeHeaders, auth.ZcodeJwt));
                             break;
                         case "state.updated":
                             // This build never announces turn.completed; a failed
@@ -684,7 +716,7 @@ public static class ZCodeAppServerClient
                 ["params"] = new Dictionary<string, object> { ["sessionId"] = sessionId },
             });
 
-            _ = Send("session/send", new Dictionary<string, object> { ["sessionId"] = sessionId, ["content"] = prompt })
+            _ = Send("session/send", ZCode.TurnParameters(sessionId, prompt))
                 .ContinueWith(t =>
                 {
                     if (t.IsFaulted) turnEnded.TrySetException(t.Exception?.InnerException ?? t.Exception ?? new Exception("session/send failed"));

@@ -581,6 +581,7 @@ public sealed partial class WorkbenchModel : ObservableObject
     public void AddAttachments(IEnumerable<string> paths, MemberID agent)
     {
         if (Persistence is null) return;
+        var executor = ExecutorOf(agent);
         var list = ChatAttachments.TryGetValue(agent, out var existing) ? existing : ChatAttachments[agent] = [];
         foreach (var path in paths)
         {
@@ -593,6 +594,10 @@ public sealed partial class WorkbenchModel : ObservableObject
             {
                 var data = File.ReadAllBytes(path);
                 var attachment = AttachmentPolicy.Classify(Path.GetFileName(path), data);
+                if (attachment.Kind == AttachmentKind.Pdf && executor == Executor.Codex)
+                    throw AttachmentError.PdfNotSupported(attachment.FileName);
+                if (attachment.Kind != AttachmentKind.Text && !executor.AcceptsFiles())
+                    throw AttachmentError.FilesNotSupported(attachment.FileName);
                 Persistence.StoreAttachment(data, attachment.Id);
                 list.Add(attachment);
             }

@@ -12,6 +12,9 @@ namespace AIROOMApp.Views;
 /// stage — prepare, reveal, deliberation, conclusion — on the right.</summary>
 public sealed partial class RoundtablePage : Page
 {
+    (Guid Id, string Title, string Subtitle)[] topicRows = [];
+    Guid? displayedTopic;
+
     public RoundtablePage()
     {
         InitializeComponent();
@@ -46,7 +49,13 @@ public sealed partial class RoundtablePage : Page
     {
         var topics = Model.RoundtableTopics();
         var selectedID = Model.SelectedRoundtableID ?? topics.FirstOrDefault()?.Id;
-        TopicList.ItemsSource = topics.Select(topic => new TopicRow(topic)).ToList();
+        var rows = topics.Select(topic => (topic.Id, topic.Title,
+            Subtitle: $"{topic.Kind.Title()} · {StatusTitle(topic.Status)}")).ToArray();
+        if (!topicRows.SequenceEqual(rows))
+        {
+            topicRows = rows;
+            TopicList.ItemsSource = rows.Select(row => StudioListRow.Create(row.Id, row.Title, row.Subtitle)).ToList();
+        }
         var index = topics.FindIndex(topic => topic.Id == selectedID);
         if (TopicList.SelectedIndex != index) TopicList.SelectedIndex = index;
         NewTopicButton.IsEnabled = !Model.RoundtableRunning;
@@ -74,7 +83,8 @@ public sealed partial class RoundtablePage : Page
 
     void OnTopicSelected(object sender, SelectionChangedEventArgs args)
     {
-        if (TopicList.SelectedItem is TopicRow row) Model.SelectedRoundtableID = row.Topic.Id;
+        if (TopicList.SelectedItem is ListViewItem { Tag: Guid id } && Model.SelectedRoundtableID != id)
+            Model.SelectedRoundtableID = id;
     }
 
     // MARK: Stage
@@ -82,21 +92,13 @@ public sealed partial class RoundtablePage : Page
     void RenderStage()
     {
         var topic = SelectedTopic();
+        var changed = displayedTopic != topic?.Id;
+        displayedTopic = topic?.Id;
         Stage.Children.Clear();
-        if (topic is null)
-        {
-            Stage.Children.Add(new StackPanel
-            {
-                Margin = new Thickness(0, 70, 0, 0),
-                Spacing = 6,
-                Children =
-                {
-                    new TextBlock { Text = "還沒有議題", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center },
-                    new TextBlock { Text = "開一個新議題：評審、比稿或方案比較。", Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Center },
-                },
-            });
-            return;
-        }
+        EmptyStage.Visibility = topic is null ? Visibility.Visible : Visibility.Collapsed;
+        StageScroll.Visibility = topic is null ? Visibility.Collapsed : Visibility.Visible;
+        if (changed) StudioMotion.RevealDetail(StagePane);
+        if (topic is null) return;
         RenderHeader(topic);
         RenderProgress(topic);
         Stage.Children.Add(MaterialPanel(topic));
@@ -130,12 +132,15 @@ public sealed partial class RoundtablePage : Page
             {
                 new TextBlock
                 {
-                    Text = $"ROUNDTABLE · {topic.Kind.Title()}",
-                    FontSize = 11,
-                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                    Foreground = new SolidColorBrush(Microsoft.UI.Colors.DarkOrange),
+                    Text = topic.Title,
+                    Style = (Style)Application.Current.Resources["StudioTitle"],
+                    TextWrapping = TextWrapping.Wrap,
                 },
-                new TextBlock { Text = topic.Title, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap },
+                new TextBlock
+                {
+                    Text = topic.Kind.Title(),
+                    Style = (Style)Application.Current.Resources["StudioSubtitle"],
+                },
                 StepsRow(topic),
             },
         });
@@ -667,18 +672,13 @@ public sealed partial class RoundtablePage : Page
         Model.OpenRoundtable(title.Text, pickedKind, material.Text, [], chosen, leadAgent, peerReview.IsChecked == true);
     }
 
-    sealed record TopicRow(RoundtableTopic Topic)
+    static string StatusTitle(RoundtableStatus status) => status switch
     {
-        public string StatusTitle => Topic.Status switch
-        {
-            RoundtableStatus.Preparing => "各自準備中",
-            RoundtableStatus.Prepared => "待公開",
-            RoundtableStatus.Reviewing => "互評與整理問題",
-            RoundtableStatus.Discussing => "審議中",
-            RoundtableStatus.Conclusion => "等你確認結論",
-            _ => "已確認",
-        };
-
-        public override string ToString() => $"{Topic.Title}　{Topic.Kind.Title()} · {StatusTitle}";
-    }
+        RoundtableStatus.Preparing => "各自準備中",
+        RoundtableStatus.Prepared => "待公開",
+        RoundtableStatus.Reviewing => "互評與整理問題",
+        RoundtableStatus.Discussing => "審議中",
+        RoundtableStatus.Conclusion => "等你確認結論",
+        _ => "已確認",
+    };
 }

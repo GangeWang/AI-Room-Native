@@ -468,6 +468,7 @@ public sealed partial class WorkbenchModel
             stageLastEmotion[evt.Speaker] = evt.Emotion;
             stageSpeaking = evt.Speaker;
             stageSubtitle = evt.Utterance;
+            ShowObsCaption(MemberName(evt.Speaker), evt.Utterance);
             BumpStage();
             if (!stage.SpeechEnabled)
             {

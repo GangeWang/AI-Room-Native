@@ -63,6 +63,19 @@ VTS 每開一個實例就佔用 8001 起的下一個空連接埠，NDI 名稱也
 
 VTS 關掉或斷線時，AI Room 會在 1、2、5 秒後重試，之後每 10 秒一次，約 5 分鐘後停止。自動重連只用存好的 token，不會跳授權視窗；token 失效時會停下來，請你按「連線」重新授權。
 
+## Windows 的 OBS 舞台
+
+1. 在 OBS Studio 開啟「工具 → WebSocket 伺服器設定」，確認連接埠和密碼。
+2. 在 AI Room 的「直播間」選好主題與主持成員，再到「舞台設定 → OBS Studio」啟用 OBS。填入連接埠和密碼後，按「連線」及「建立直播場景」。
+3. 在 OBS 預覽「AI Room 直播」。背景、主題、字幕與聊天室可直接使用。要顯示主播畫面，請先開啟 VTube Studio 的 Live2D Camera NDI，確認 OBS 已載入 DistroAV，再建立一次場景。
+4. 「開始直播時」預設只更新 OBS 場景。要啟動錄影或推流，可在這裡選擇輸出模式。AI Room 會讀回 OBS 的狀態確認輸出啟停。收播會停止當場由 AI Room 啟動的輸出。OBS 已在輸出其他場景時，AI Room 會保留節目場景和原有輸出，並只更新自己的場景。
+
+主持人插話與觀眾留言由直播間底部手動輸入。OBS 聊天室會顯示主播發言、主持人插話和觀眾留言，由新到舊依換行後的行數填滿面板。字幕可在舞台設定切換。Windows TTS 從預設裝置播放，請在 OBS 選對「桌面音效」的裝置。OBS 密碼留在加密的本機資料中。
+
+舞台設定會顯示確認後的錄影、推流與停止結果。若輸出有異常，可在 `%LOCALAPPDATA%\AIROOMNative\startup.log` 找 `OBS` 開頭的請求名稱與結果。紀錄省略密碼、字幕、留言及 WebSocket 封包。
+
+Windows 實測使用隔離 OBS 設定檔和本機 RTMP 接收端。可用兩個 VTube Studio 內建模型分別確認 `Live2D Camera NDI5` 和 `Live2D Camera NDI5 2`，再跑兩輪 Codex 身體工具直播，核對字幕、留言、錄影檔和收播後的輸出狀態。
+
 ## AI 接管骨架
 
 成員卡勾「讓 AI 接管骨架」後，AI 可以在台詞裡寫姿勢標籤，念到那句時生效：
@@ -106,7 +119,7 @@ VTS 關掉或斷線時，AI Room 會在 1、2、5 秒後重試，之後每 10 �
 8. **[Mac] Mac 的 OBS 預設不收系統聲音，錄影會沒聲音。** 要加「macOS 音訊擷取」（`sck_audio_capture`，type 0＝整台電腦），而且要用整台電腦的聲音，不能只抓 AI Room：身體模式的 TTS 是各成員的 `airoom-body` 程式念的。第一次加時 macOS 會要求給 OBS 螢幕和系統錄音權限。
    **[Windows]** OBS 預設就有「桌面音效」，通常不用另外加。
 9. **[兩邊] 聊天室要依高度裝，不能只限則數。** 只留「最新 8 則」時，長句會溢出面板、看起來像不會捲動。現在從最新往回算換行後的行數，裝滿就停，舊的從上面捲掉。
-10. **[兩邊] 舞台字幕多餘。** 跟聊天室內容重複又擋住主播，已拿掉。
+10. **[Mac] OBS 以聊天室顯示發言。** **[Windows]** 已有獨立字幕區，可在舞台設定選擇是否顯示。
 11. **[兩邊] 收播時錄影曾經沒停（前兩場，原因沒抓到）。** 現在開始／停止後都會再查 `GetRecordStatus`，停止前連線斷了會重連，結果顯示在舞台設定；第三場確認會自動停。若再發生，先看上面的系統紀錄。
 12. **[兩邊] 沒有 OBS 程式的舊版本一存檔就會把 OBS 設定（含 WebSocket 密碼）丟掉。** 裝過有 OBS 的版本後，不要再裝回更舊的版本。
 13. **[兩邊] Claude 的 agent 不開口，先查 Claude Code CLI 有沒有登入。** AI Room 啟動的 Claude Code 讀的是 CLI 自己的登入，跟 Claude app 的登入是分開的；CLI 登入過期時，每一輪只回 `Failed to authenticate: this login reached its time limit…`，AI Room 會記成「這一輪沒有開口」。用 `claude auth login` 重新登入（Mac 上的 `claude` 指令可指到 Claude app 內建的那支）。
@@ -116,6 +129,6 @@ VTS 關掉或斷線時，AI Room 會在 1、2、5 秒後重試，之後每 10 �
 ## 限制（尚未完成）
 
 - TTS 使用 macOS 內建聲音；更自然的聲音需在系統設定下載「加強版／高品質」語音。外部 TTS 服務尚未串接。
-- 直播平台留言（YouTube／Bilibili）仍需手動插入。OBS 已接上（見上方），錄影實測過三場；真的推流到平台、以及直播姬雙端推流還沒做。Windows 版還沒有 OBS 接入。
-- 原生版 VTS 本身的 API、熱鍵、嘴型、雙實例與 NDI 已在 vtube-native 專案實測；AI Room 這邊的雙實例授權、模型自動載入與自動重連，以模擬 VTS 的單元測試覆蓋，實機驗收待做（兩邊按 Allow → 重開 AI Room → 兩邊都能自動認證）。
+- 直播平台留言（YouTube／Bilibili）仍需手動插入。macOS 已實測錄影，Windows 已實測錄影與本機 RTMP。公開平台推流與 OBS 搭配直播姬的雙端推流仍待驗證。
+- Windows 已實測雙 VTube Studio 實例授權。重開 AI Room 後能用保存的授權連回兩路，重啟 Claude 的測試實例也會自動重連並載入指定的 Wanko 模型。VTube Studio 啟動提示可能擋住模型載入，先關閉提示再試。macOS 端這套流程仍待實機驗收。
 - `URLSessionWebSocketTask` 應會自動合併 VTS 拆成多段的長訊息（推測，尚未實機確認）。

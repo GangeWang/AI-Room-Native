@@ -270,7 +270,9 @@ public sealed class LocalStateStore
     public byte[] ExportPortable(string password, uint rounds = PortableExportCodec.DefaultRounds)
     {
         var attachments = AttachmentIDs().ToDictionary(id => id.ToString("D"), LoadAttachment);
-        return PortableExportCodec.Seal(new PortableExport(Load(), attachments), password, rounds);
+        var state = Load();
+        state.ClearPortableObsSettings();
+        return PortableExportCodec.Seal(new PortableExport(state, attachments), password, rounds);
     }
 
     /// <summary>Opens an export without changing anything; a wrong password fails here.</summary>

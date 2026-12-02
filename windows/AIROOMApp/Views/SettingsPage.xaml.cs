@@ -1,3 +1,4 @@
+using AIROOMApp.Controls;
 using AIROOMApp.Services;
 using AIROOMApp.ViewModels;
 using AIROOMCore;
@@ -9,13 +10,28 @@ namespace AIROOMApp.Views;
 
 public sealed partial class SettingsPage : Page
 {
+    int activeSettingsTab;
+
     public SettingsPage()
     {
         InitializeComponent();
+        SettingsTabs.SelectedItem = ConnectionsTab;
         Render();
         // Only the visible page re-renders: dead pages stop hearing model bumps.
         Loaded += (_, _) => App.Model.PropertyChanged += OnModelPropertyChanged;
         Unloaded += (_, _) => App.Model.PropertyChanged -= OnModelPropertyChanged;
+    }
+
+    void OnSettingsTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        var next = sender.SelectedItem == WorkbenchTab ? 1 : sender.SelectedItem == DataTab ? 2 : 0;
+        var previous = activeSettingsTab;
+        activeSettingsTab = next;
+        Connections.Visibility = next == 0 ? Visibility.Visible : Visibility.Collapsed;
+        WorkbenchPanels.Visibility = next == 1 ? Visibility.Visible : Visibility.Collapsed;
+        DataPanels.Visibility = next == 2 ? Visibility.Visible : Visibility.Collapsed;
+        if (previous != next)
+            StudioMotion.RevealTab(next == 0 ? Connections : next == 1 ? WorkbenchPanels : DataPanels, previous, next);
     }
 
     void OnModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
@@ -32,12 +48,14 @@ public sealed partial class SettingsPage : Page
     void Render()
     {
         var settings = Model.Archive.Settings;
-        Root.Children.Clear();
+        Connections.Children.Clear();
+        DataPanels.Children.Clear();
+        WorkbenchPanels.Children.Clear();
 
         // Update banner
         if (Model.AvailableUpdate is { } release)
         {
-            Root.Children.Add(new InfoBar
+            Connections.Children.Add(new InfoBar
             {
                 IsOpen = true,
                 IsClosable = true,
@@ -49,7 +67,7 @@ public sealed partial class SettingsPage : Page
         }
         else if (Model.UpdateStatus is { Length: > 0 } updateStatus)
         {
-            Root.Children.Add(new InfoBar
+            Connections.Children.Add(new InfoBar
             {
                 IsOpen = true,
                 IsClosable = true,
@@ -114,7 +132,7 @@ public sealed partial class SettingsPage : Page
             Opacity = 0.6,
             TextWrapping = TextWrapping.Wrap,
         });
-        Root.Children.Add(new Border
+        Connections.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = programPanel,
@@ -142,7 +160,7 @@ public sealed partial class SettingsPage : Page
         var updates = new ToggleSwitch { Header = "有新版本時提醒（每天最多查一次 GitHub）", IsOn = settings.CheckForUpdates };
         updates.Toggled += (_, _) => Update(s => s.CheckForUpdates = updates.IsOn);
 
-        Root.Children.Add(new Border
+        WorkbenchPanels.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = new StackPanel
@@ -157,7 +175,7 @@ public sealed partial class SettingsPage : Page
         });
 
         // Data
-        Root.Children.Add(new Border
+        DataPanels.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = new StackPanel
@@ -285,7 +303,7 @@ public sealed partial class SettingsPage : Page
         var refreshButton = new Button { Content = "重新整理" };
         refreshButton.Click += (_, _) => RenderBackups();
         backupHeader.Children.Add(refreshButton);
-        var createBackup = new Button { Content = "立即備份", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var createBackup = new Button { Content = "立即備份", Style = (Style)Application.Current.Resources["StudioPrimaryButton"] };
         createBackup.Click += (_, _) =>
         {
             Model.CreateBackup();
@@ -295,7 +313,7 @@ public sealed partial class SettingsPage : Page
         restoreButton.Click += (_, _) => { if (selectedBackup is { } file) RestoreAsync(file); };
         backupHeader.Children.Add(restoreButton);
 
-        Root.Children.Add(new Border
+        DataPanels.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = new StackPanel
@@ -343,7 +361,7 @@ public sealed partial class SettingsPage : Page
         var exportButton = new Button
         {
             Content = "匯出加密檔…",
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+            Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
             IsEnabled = Model.StorageAvailable,
         };
         exportButton.Click += async (_, _) => await ExportAsync();
@@ -366,7 +384,7 @@ public sealed partial class SettingsPage : Page
             Opacity = 0.85,
             TextWrapping = TextWrapping.Wrap,
         });
-        Root.Children.Add(new Border
+        DataPanels.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = panel,
@@ -427,7 +445,7 @@ public sealed partial class SettingsPage : Page
             Opacity = 0.6,
             TextWrapping = TextWrapping.Wrap,
         });
-        Root.Children.Add(new Border
+        WorkbenchPanels.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = panel,

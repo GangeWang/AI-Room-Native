@@ -51,7 +51,6 @@ public static class Program
             Note("room link: " + (room is null ? "failed" : "connected"));
         }
         var body = new Body(new MemberID(memberArg), englishArg, room);
-        body.Announce();
 
         _ = Task.Run(async () =>
         {
@@ -115,6 +114,7 @@ public sealed class RoomLink
 
     readonly NamedPipeClientStream pipe;
     readonly StreamReader reader;
+    readonly SemaphoreSlim sendGate = new(1, 1);
 
     RoomLink(NamedPipeClientStream pipe)
     {
@@ -145,12 +145,14 @@ public sealed class RoomLink
         // Write bytes directly: StreamWriter.AutoFlush calls FlushFileBuffers,
         // which blocks until the other side reads - a deadlock when the room
         // is busy and nobody is draining the pipe.
+        await sendGate.WaitAsync();
         try
         {
             var bytes = System.Text.Encoding.UTF8.GetBytes(message.Line());
-            pipe.Write(bytes, 0, bytes.Length);
+            await pipe.WriteAsync(bytes.AsMemory());
         }
         catch { /* the room is gone; speaking is disabled until it is back */ }
+        finally { sendGate.Release(); }
     }
 
     /// <summary>Blocks; calls `handle` for each message until the pipe closes.</summary>
@@ -199,8 +201,6 @@ public sealed class Body
     double Now => clock.Elapsed.TotalSeconds;
     string BrowInput => LivePoseAnimator.BrowAngleInput(member);
     string T(string zh, string en) => english ? en : zh;
-
-    public void Announce() { _ = room?.Send(new LiveBodyMessage { Kind = LiveBodyMessage.KindHello, Member = member.RawValue }); }
 
     public async Task ReadRoomLoop()
     {

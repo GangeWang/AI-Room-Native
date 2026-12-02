@@ -2,7 +2,7 @@
 
 已知但還沒處理的事。做完就從這裡刪掉，在對應的 PR 或 commit 裡註明。
 
-最後整理：2026-12-01。
+最後整理：2026-12-02。
 
 ## 資料安全
 
@@ -11,17 +11,14 @@
   - 不確定的是 ZCode 收不收「放行」的回應格式。就算不收，結果是寫不進去，不會變成漏洞。
   - 2026-11-11 更新：Windows 版已對真實的 ZCode 實測過同一套政策（`build` 模式＋放行），「放行」的回應格式 ZCode 收下，寫入工作資料夾成功、終端機指令被拒（Windows PR #20 的 live 測試）。macOS 端本身仍未實測。
   - 2026-11-26：plan 模式把方案交給 `ExitPlanMode` 的讀法也已移植到 macOS（`ZCode.turnResult`／`toolPlan`，照 Windows `ZCodeTurn`，單元測試已移植），同樣等額度恢復後一起實測。
-- **ZCode 唯讀模式能讀任何檔案，也能連網**（Windows 待跟進）：`plan` 模式會放行 Read、Glob、Grep、WebFetch、WebSearch，而且讀檔不限工作區。
-  - macOS ✅（2026-12-01）：每一輪 `session/send` 都帶 `toolDenylist: ["WebFetch", "WebSearch"]`（ZCode 內部轉成這一輪的工具黑名單，依工具名稱過濾）。實測：ZCode 收下這個參數；注意欄位名是 `toolDenylist`，送 `toolDisallowlist` 會被拒（Unrecognized key）。網路工具真的從模型那邊消失，要等額度恢復才能實測。讀檔不限工作區仍然存在，但讀到的東西已經沒有對外的路。
-  - Windows：`session/send` 同樣加 `toolDenylist`。
-- **ZCode 權杖沒有檢查對象**（Windows 待跟進）：回答 `interaction/requestProviderRuntimeHeaders` 時沒有檢查 `providerId`。
-  - macOS ✅（2026-12-01）：`ZCode.runtimeHeadersAnswer` 只在 `providerId`（以及 `modelSelection.providerId`，若有）是 `account:zai-start-plan` 時交出權杖，否則回 `{headersApplied: false}`。實測：正常的請求照樣拿到權杖。
-  - Windows：同樣的檢查。
+- **ZCode 唯讀模式的讀檔範圍與網路工具實機驗證**：`plan` 模式的讀檔仍不限工作區。macOS 與 Windows 每輪都會停用 `WebFetch` 與 `WebSearch`。
+  - macOS [PR #57](https://github.com/GangeWang/AI-Room-Native/pull/57) 實測已確認伺服器接受 `toolDenylist` 欄位，正常方案也能取得權杖。
+  - Windows 已加入相同的每輪工具限制及權杖對象檢查，單元測試涵蓋送出欄位、正常方案、錯誤方案及格式異常。兩個平台都要等額度恢復才能實測模型端工具清單。Windows 也待驗證實機權杖往返。
 - **Windows 版的匯入**：✅ 已完成（2026-11-14，PR #27）。密碼匯入實作時就清掉程式路徑：`ImportPortable` 呼叫 `ClearMachineSettings`，並在匯入前列出原檔引用的資料夾、先備份再覆蓋（`windows/AIROOMCore/LocalState.cs`）。
 - **GLM API 串流偶發停滯**（兩平台）：實測部分輪次 `turn.started` 後完全沒有 model request 事件，掛住 5 分鐘以上；重試（新工作階段）即可恢復。Windows 的 live 測試對每次呼叫做了重試，App 端仍靠使用者按「接著做」。
 
-- **直播的身體工具協議**：✅ Windows 已完成（2026-11-29）：`airoom-body.exe`（MCP stdio 陪伴程式，named pipe 連 AI Room 的發言權管理）＋ show-long agent session（claude stream-json／codex app-server）＋舞台頁開關。**未實機驗收**：真實 VTS 的連線（Start API＋按 Allow）、模型參數把 `AIROOM<成員>BrowAngle`／手臂輸入接到形變、整場直播跑起來——與 macOS #47 相同留給擁有者。
-- **匯出檔跨平台互通**：Windows 的密碼匯出已對齊 macOS 的檔案格式（PBKDF2＋AES-GCM＋Apple 日期編碼），macOS 讀 Windows 匯出檔理應可直接運作；尚未實測，建議各做一次往返。
+- **直播身體工具的模型形變**仍待實測。Windows 已實測兩路 VTube Studio 授權、重連與 Wanko 自動載入。需要使用支援形變的模型核對 `AIROOM<成員>BrowAngle` 和手臂參數。
+- **匯出檔跨平台互通**已用合成檔雙向驗證 PBKDF2、AES-GCM、Apple 日期和附件，並在另一個 Windows 加密資料夾試還原。macOS 端仍待對齊匯入與匯出的 OBS 密碼與輸出狀態清理，再做實機往返。
 
 - **降版會悄悄改寫成員用的程式**（macOS）
   - 現象：舊版本讀到不認得的程式名稱（例如還沒有 ZCode 的版本讀到 `ZCode`），會退回 Claude Code（`MemberCard` 解碼：`?? agent.builtInExecutor ?? .claude`），下次存檔就寫回去。
@@ -35,8 +32,7 @@
 ## 功能缺口
 
 - **Gemini（Antigravity）**
-  - 不能傳圖片和 PDF。
-  - 工位空白畫面寫「可以附上圖片、PDF」，對 Gemini 和 ZCode 都不正確。
+  - 不能傳圖片和 PDF。macOS 工位的提示與選檔範圍仍待依執行端能力更新。
   - 茶歇室、圓桌、專案會議室都還沒實測。
   - 人物卡的人設是空的。
 - **ZCode（GLM）**
@@ -48,9 +44,13 @@
   - 用的是內部協議，ZCode 更新後可能失效。
 - **Kimi 執行端**還沒接。
 - **直播的延伸功能**：留言匯入還沒做。
-  - OBS（macOS）：場景、NDI 主播畫面、背景、主題、字幕、聊天室、開播時錄影／推流已接上（2026-12-01，`OBSController`）。在 OBS 33.0.3 實測過場景、背景、兩路 NDI 和主題文字。
+  - OBS（macOS）已接上場景、NDI 主播畫面、背景、主題、聊天室與錄影／推流。在 OBS 33.0.3 實測過兩路 NDI 及系統聲音擷取。
   - 2026-12-02 錄影（不推流）實跑三場 agent 直播：聊天室、觀眾留言、聲音、自動開始錄影都正常；第三場收播時自動停止錄影成功（前兩場沒停，原因沒抓到，已加紀錄）。
-  - **還沒實跑**：真的推流到平台。Windows 版還沒有 OBS 接入。
+  - OBS（Windows）在 OBS 32.0.1、DistroAV 6.2.2、NDI 6.4.0.2 與 Steam 版 VTube Studio 1.35.10 的隔離環境實測通過。兩路 NDI 均收到影格，兩輪 Codex 身體工具直播產生字幕並顯示主持人與觀眾留言，收播後錄影和本機 RTMP 推流均已停止。
+  - Windows 實測確認 OBS 已在錄製其他場景時會保留該場景和錄影，也會維持原有推流狀態。公開平台推流與其他 OBS 版本仍待驗證。
+  - Windows 0.3.0 用本機 RTMP 與固定測試台詞完整跑過兩輪，確認開播前送入的留言、字幕、聊天室及收播後停止輸出。雙 VTube Studio 實例也已用保存的外掛授權在新程序重連。
+
+- **Windows 原生高對比**待驗證。0.3.0 隔離配色已在一般視窗與全螢幕通過，系統高對比維持關閉。
 
 ## 專案與發行
 

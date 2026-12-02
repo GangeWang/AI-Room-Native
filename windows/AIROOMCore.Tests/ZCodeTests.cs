@@ -6,6 +6,63 @@ using Xunit;
 
 public class ZCodeTests
 {
+    [Theory]
+    [InlineData("""{"providerId":"account:zai-start-plan"}""")]
+    [InlineData("""{"providerId":"account:zai-start-plan","modelSelection":{"providerId":"account:zai-start-plan"}}""")]
+    [InlineData("""{"providerId":"account:zai-start-plan","modelSelection":{"modelId":"fixture"}}""")]
+    [InlineData("""{"providerId":"account:zai-start-plan","modelSelection":null}""")]
+    public void RuntimeHeadersApplyToTheConfiguredPlan(string request)
+    {
+        using var parameters = JsonDocument.Parse(request);
+        var answer = JsonSerializer.SerializeToElement(ZCode.RuntimeHeadersAnswer(parameters.RootElement, "test-token"));
+        Assert.True(answer.GetProperty("headersApplied").GetBoolean());
+        var auth = answer.GetProperty("requestAuth");
+        Assert.Equal("test-token", auth.GetProperty("apiKey").GetString());
+        Assert.Equal("Bearer test-token", auth.GetProperty("headers").GetProperty("Authorization").GetString());
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("null")]
+    [InlineData("""{"providerId":42}""")]
+    [InlineData("""{"providerId":"account:zai-start-plan-other"}""")]
+    [InlineData("""{"providerId":"ACCOUNT:ZAI-START-PLAN"}""")]
+    [InlineData("""{"providerId":"account:another-plan","modelSelection":{"providerId":"account:zai-start-plan"}}""")]
+    [InlineData("""{"providerId":"account:zai-start-plan","modelSelection":{"providerId":"account:another-plan"}}""")]
+    [InlineData("""{"providerId":"account:zai-start-plan","modelSelection":{"providerId":null}}""")]
+    [InlineData("""{"providerId":"account:zai-start-plan","modelSelection":"invalid"}""")]
+    public void RuntimeHeadersRefuseUnrecognizedOrMalformedProviders(string request)
+    {
+        using var parameters = JsonDocument.Parse(request);
+        var answer = ZCode.RuntimeHeadersAnswer(parameters.RootElement, "test-token");
+        Assert.Equal(false, answer["headersApplied"]);
+        Assert.DoesNotContain("requestAuth", answer.Keys);
+        Assert.DoesNotContain("test-token", JsonSerializer.Serialize(answer), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RuntimeHeadersRefuseMissingParametersOrAnEmptyToken()
+    {
+        using var parameters = JsonDocument.Parse("""{"providerId":"account:zai-start-plan"}""");
+        var noToken = ZCode.RuntimeHeadersAnswer(parameters.RootElement, " ");
+        var noParameters = ZCode.RuntimeHeadersAnswer(default, "test-token");
+        Assert.Equal(false, noToken["headersApplied"]);
+        Assert.Equal(false, noParameters["headersApplied"]);
+        Assert.DoesNotContain("requestAuth", noToken.Keys);
+        Assert.DoesNotContain("requestAuth", noParameters.Keys);
+    }
+
+    [Fact]
+    public void TurnParametersUseTheServerNetworkToolDenylist()
+    {
+        var payload = JsonSerializer.SerializeToElement(ZCode.TurnParameters("fixture-session", "fixture-message"));
+        Assert.Equal("fixture-session", payload.GetProperty("sessionId").GetString());
+        Assert.Equal("fixture-message", payload.GetProperty("content").GetString());
+        Assert.Equal(new[] { "WebFetch", "WebSearch" },
+            payload.GetProperty("toolDenylist").EnumerateArray().Select(tool => tool.GetString()));
+        Assert.False(payload.TryGetProperty("toolDisallowlist", out _));
+    }
+
     static (byte[] Key, string Home) SyntheticHome()
     {
         var home = Path.Combine(Path.GetTempPath(), "airoom-zcode-test-" + Guid.NewGuid().ToString("N"));

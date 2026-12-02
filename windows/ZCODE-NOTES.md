@@ -23,7 +23,7 @@
 - `~/.zcode/v2/credentials.json`，值格式 `enc:v1:<iv>.<tag>.<data>`（base64url）＝AES-256-GCM；
   金鑰＝`sha256("zcode-credential-fallback:win32:<home>:<username>")`。
 - 模型請求的 auth 是 **`zcodejwttoken`**（start-plan 的 JWT），透過
-  `interaction/requestProviderRuntimeHeaders` 回給伺服器：
+  `interaction/requestProviderRuntimeHeaders` 只回給 `account:zai-start-plan`。如果有 `modelSelection.providerId`，也必須相同：
   `{headersApplied:true, requestAuth:{apiKey:<jwt>, headers:{Authorization:"Bearer <jwt>"}}}`。
   （`project-key-location:v1:*` 的 PAT 與模型授權無關。）
 
@@ -49,13 +49,13 @@ provider/updateAccountConfig {
 `session/setMode {mode:"plan"|"build"}`（**必設**；不設＝工作階段停在 `build`，
 所有修改都要求同意，headless 永遠給不了，成員一律不能寫檔——macOS #8 的發現。
 唯讀房間用 `plan`；寫入房間**也用 `build`**，由 AIROOM 的權限回答把寫檔限在工作資料夾內——`edit` 模式會對任何絕對路徑直接動手（macOS #19 的發現））→
-`session/subscribe`（**必須在 send 之前同步送出**）→ `session/send {sessionId, content}`。
+`session/subscribe`（**必須在 send 之前同步送出**）→ `session/send {sessionId, content, toolDenylist: ["WebFetch", "WebSearch"]}`。每一輪都帶工具限制。
 
 ## 伺服器反問（15 秒逾時 -32022，必答，result 鍵不可漏）
 
 - `session/requestRuntimePreferences` → `{"result":{"nativeSearchEnhancementsEnabled":false}}`；
   **sessionId 從它的 params.sessionId 拿**（session/create 的 result 沒有）。
-- `interaction/requestProviderRuntimeHeaders` → 見上（帶 zcodejwt）。
+- `interaction/requestProviderRuntimeHeaders` → 方案比對通過才帶權杖，其餘回 `headersApplied: false`。
 - `interaction/requestPermission`（params 帶 `toolName`＋`input`）→ 寫入任務時，工作資料夾內的 `Write`／`Edit` 回 `{"result":{"decision":"allow"}}`（只此一鍵），
   其餘一律 `{"result":{"decision":"deny","reason":…}}`。
   **不能回空物件**：ZCode 嚴格驗證，`decision` 必填、多餘的鍵也會被拒（macOS #8）。放行格式已實測 ZCode 收下。

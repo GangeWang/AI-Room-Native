@@ -5,6 +5,7 @@ using AIROOMCore;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Navigation;
 using Windows.Storage.Pickers;
 
 namespace AIROOMApp.Views;
@@ -45,6 +46,23 @@ public sealed partial class MembersPage : Page
 
     WorkbenchModel Model => App.Model;
 
+    protected override void OnNavigatedTo(NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        if (e.Parameter is not string member || Model.Card(new MemberID(member)) is not { } card) return;
+        editing = card;
+        RenderCards();
+        RenderEditor();
+    }
+
+    void OnCardListSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width <= 0) return;
+        var columns = Math.Max(1, (int)((e.NewSize.Width + 14) / 172));
+        CardList.ItemWidth = Math.Floor(e.NewSize.Width / columns);
+        CardList.MaximumRowsOrColumns = columns;
+    }
+
     // MARK: Card list
 
     void RenderCards()
@@ -68,12 +86,13 @@ public sealed partial class MembersPage : Page
         var color = MemberColor(card);
 
         var stack = new StackPanel { Spacing = 8 };
-        var portrait = new StudioCardPortrait { Height = 190 };
+        var portrait = new StudioCardPortrait { Height = 200, ShowRelief = true, CornerRadius = new CornerRadius(10) };
         portrait.Set(card, Model.PortraitOrTemplate(card));
         stack.Children.Add(portrait);
         stack.Children.Add(new TextBlock
         {
             Text = card.Name + (card.CardHidden ? "（已隱藏）" : ""),
+            FontSize = 16,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
         });
         stack.Children.Add(new TextBlock
@@ -98,8 +117,10 @@ public sealed partial class MembersPage : Page
         {
             Child = stack,
             Style = (Style)Application.Current.Resources["StudioPanel"],
-            Width = 200,
-            Padding = new Thickness(12),
+            MinWidth = 0,
+            Margin = new Thickness(0, 0, 14, 14),
+            VerticalAlignment = VerticalAlignment.Top,
+            Padding = new Thickness(11),
             CornerRadius = new CornerRadius(15),
             BorderThickness = new Thickness(selected ? 2 : 1),
             BorderBrush = selected
@@ -111,6 +132,7 @@ public sealed partial class MembersPage : Page
         {
             editing = captured;
             RenderCards();
+            RenderEditor();
         };
         return border;
     }
@@ -139,7 +161,8 @@ public sealed partial class MembersPage : Page
         {
             Child = stack,
             Style = (Style)Application.Current.Resources["StudioPanel"],
-            Width = 200,
+            Margin = new Thickness(0, 0, 14, 14),
+            VerticalAlignment = VerticalAlignment.Top,
             MinHeight = 250,
             Padding = new Thickness(12),
             CornerRadius = new CornerRadius(15),
@@ -499,7 +522,7 @@ public sealed partial class MembersPage : Page
         var saveButton = new Button
         {
             Content = "儲存卡片",
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+            Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
         };
         saveButton.Click += (_, _) => Save(_ => { }, true);
 

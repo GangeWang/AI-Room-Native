@@ -54,6 +54,26 @@ dotnet run --project AIROOMApp
   對應 macOS 版的 `macos/Sources/AIROOMCore`，有完整單元測試（221 個，案例與 macOS 測試套件對譯）。
 - `AIROOMApp/`：WinUI 3 介面與應用狀態。
 
+## UI 設計
+
+Windows 的配色、字級、欄寬和頁面組成對照同一個專案的 macOS SwiftUI 版。
+主側欄用藍色標示所選頁面，內容區用暖橘色標示主要操作。圓桌和專案的清單貼齊主側欄，
+工位與茶歇室的話題選單放在頁首。內建人物卡沿用 macOS 的立繪遮罩，
+茶歇室和直播間共用依時段切換的房間背景。上傳立繪保留原圖。
+
+按 Ctrl+K 快速前往頁面或成員。按 F11 或選擇「檢視 → 進入全螢幕」可切換 Windows 原生全螢幕。
+離開全螢幕後會回復原本的一般或最大化視窗。視窗的最小化、最大化與關閉沿用 Windows 控制項。
+
+主頁使用 Fluent 的頁面轉場。直播間、專案和設定的二級分頁會從選取方向滑入，
+分頁按鈕維持在原位。對話的新訊息有短進場效果。關閉 Windows 的「動畫效果」時，
+畫面直接更新，自動捲動也會立即定位。
+[Apple HIG 動態指引](https://developer.apple.com/design/human-interface-guidelines/motion)。
+
+[版面](https://developer.apple.com/design/human-interface-guidelines/layout)、
+[文字排版](https://developer.apple.com/design/human-interface-guidelines/typography)、
+[側欄](https://developer.apple.com/design/human-interface-guidelines/sidebars)、
+[選單列](https://developer.apple.com/design/human-interface-guidelines/the-menu-bar)。
+
 ## 和 macOS 版的差別
 
 - **加密方式**：macOS 用鑰匙圈，Windows 用 DPAPI（都綁定本機使用者）；兩邊的狀態檔互不相通，跨機搬家用密碼匯出檔。
@@ -63,6 +83,8 @@ dotnet run --project AIROOMApp
 - **直播舞台的聲音與 VTS**：Windows 的 TTS 是整句合成（首句延遲約 1–2 秒；macOS 以 buffer 串流，約 0.5 秒）；
   VTube Studio 是 Steam 版（啟動器掃 Steam 資料夾，路徑可在「設定 → 工作台」覆寫）；
   成員的模型選單放在直播舞台頁（macOS 放在成員卡）。
+
+在「直播間 → 舞台設定 → OBS Studio」啟用 WebSocket 連線，再按「建立直播場景」。預設只更新場景，錄影與推流可在舞台設定選擇。主播畫面需要 DistroAV。 [Windows OBS 操作步驟](../docs/LIVE_STAGE.md#windows-的-obs-舞台)
 
 ## 隱私與安全
 

@@ -468,6 +468,7 @@ public sealed class LiveStageSettings
     /// ported to Windows yet; the field keeps the state format identical.)</summary>
     [JsonPropertyName("agentBodies")] public bool AgentBodies { get; set; } = true;
     [JsonPropertyName("characters")] public List<LiveCharacterStage> Characters { get; set; } = [];
+    [JsonPropertyName("obs")] public ObsSettings Obs { get; set; } = new();
 
     [JsonIgnore] public bool Performs => SpeechEnabled || VtsEnabled;
 

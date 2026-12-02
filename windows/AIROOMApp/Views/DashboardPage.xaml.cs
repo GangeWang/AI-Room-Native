@@ -15,12 +15,40 @@ namespace AIROOMApp.Views;
 /// project activity. Ported from the macOS StudioDashboard.</summary>
 public sealed partial class DashboardPage : Page
 {
+    readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
+
     public DashboardPage()
     {
         InitializeComponent();
         Root.SizeChanged += OnPageSizeChanged;
         Render();
-        App.Model.PropertyChanged += OnModelPropertyChanged;
+        Loaded += (_, _) =>
+        {
+            App.Model.PropertyChanged += OnModelPropertyChanged;
+            if (App.Window is { } window) window.Activated += OnWindowActivated;
+        };
+        Unloaded += (_, _) =>
+        {
+            App.Model.PropertyChanged -= OnModelPropertyChanged;
+            if (App.Window is { } window) window.Activated -= OnWindowActivated;
+            ResetCardFeedback();
+        };
+        ActualThemeChanged += (_, _) => DispatcherQueue.TryEnqueue(Render);
+    }
+
+    Border? hoveredCard;
+
+    void OnWindowActivated(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState == WindowActivationState.Deactivated) ResetCardFeedback();
+    }
+
+    void ResetCardFeedback()
+    {
+        if (hoveredCard is not { } card) return;
+        card.BorderBrush = (Brush)Application.Current.Resources["StudioHairlineBrush"];
+        StudioMotion.PressCard(card, false);
+        hoveredCard = null;
     }
 
     WorkbenchModel Model => App.Model;
@@ -45,6 +73,7 @@ public sealed partial class DashboardPage : Page
 
     void Render()
     {
+        ResetCardFeedback();
         Root.Children.Clear();
         RenderWelcome();
         RenderMemberCards();
@@ -58,7 +87,7 @@ public sealed partial class DashboardPage : Page
     }
 
     /// <summary>The same time-of-day artwork the lounge lights itself with.</summary>
-    static string BackdropFor(DateTime now) => now.Hour switch
+    internal static string BackdropFor(DateTime now) => now.Hour switch
     {
         >= 5 and < 11 => "morning.webp",
         >= 11 and < 17 => "afternoon.webp",
@@ -87,13 +116,13 @@ public sealed partial class DashboardPage : Page
     }
 
     /// <summary>A capsule chip: tinted glyph, the count, the label.</summary>
-    static Border StatChip(int value, string label, Windows.UI.Color tint)
+    static Border StatChip(int value, string label, string glyph, Windows.UI.Color tint)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        row.Children.Add(new TextBlock
+        row.Children.Add(new FontIcon
         {
-            Text = "\u25C6",
-            FontSize = 10,
+            Glyph = glyph,
+            FontSize = 13,
             Foreground = new SolidColorBrush(tint),
             VerticalAlignment = VerticalAlignment.Center,
         });
@@ -129,28 +158,32 @@ public sealed partial class DashboardPage : Page
     void RenderWelcome()
     {
         var now = DateTime.Now;
-        var surface = (Windows.UI.Color)Application.Current.Resources["StudioSurfaceColor"];
+        var surfaceBrush = (SolidColorBrush)Application.Current.Resources["StudioSurfaceBrush"];
+        var surface = surfaceBrush.Color;
         var ink = (Brush)Application.Current.Resources["StudioInkBrush"];
 
-        var content = new Grid { Clip = null };
-        content.Children.Add(new Image
+        var content = new Grid { Background = surfaceBrush };
+        if (!accessibility.HighContrast)
         {
-            Source = new BitmapImage(new Uri("ms-appx:///Assets/" + BackdropFor(now))),
-            Stretch = Stretch.UniformToFill,
-            Opacity = 0.62,
-        });
-        var fade = new LinearGradientBrush
-        {
-            StartPoint = new Windows.Foundation.Point(0, 0),
-            EndPoint = new Windows.Foundation.Point(1, 0),
-        };
-        fade.GradientStops.Add(new GradientStop { Color = surface, Offset = 0 });
-        fade.GradientStops.Add(new GradientStop { Color = WithAlpha(surface, 0.92), Offset = 0.42 });
-        fade.GradientStops.Add(new GradientStop { Color = WithAlpha(surface, 0.35), Offset = 0.78 });
-        fade.GradientStops.Add(new GradientStop { Color = WithAlpha(surface, 0.15), Offset = 1 });
-        content.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Fill = fade });
+            content.Background = new ImageBrush
+            {
+                ImageSource = new BitmapImage(new Uri("ms-appx:///Assets/" + BackdropFor(now))),
+                Stretch = Stretch.UniformToFill,
+                Opacity = 0.62,
+            };
+            var fade = new LinearGradientBrush
+            {
+                StartPoint = new Windows.Foundation.Point(0, 0),
+                EndPoint = new Windows.Foundation.Point(1, 0),
+            };
+            fade.GradientStops.Add(new GradientStop { Color = surface, Offset = 0 });
+            fade.GradientStops.Add(new GradientStop { Color = WithAlpha(surface, 0.92), Offset = 0.42 });
+            fade.GradientStops.Add(new GradientStop { Color = WithAlpha(surface, 0.35), Offset = 0.78 });
+            fade.GradientStops.Add(new GradientStop { Color = WithAlpha(surface, 0.15), Offset = 1 });
+            content.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Fill = fade });
+        }
 
-        var copy = new StackPanel { Spacing = 12, Padding = new Thickness(26, 22, 26, 20) };
+        var copy = new StackPanel { Spacing = 14, Padding = new Thickness(28) };
         copy.Children.Add(new TextBlock
         {
             Text = Greeting(now),
@@ -162,7 +195,7 @@ public sealed partial class DashboardPage : Page
         {
             Text = "歡迎來到 AIROOM。",
             FontSize = 32,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
             Foreground = ink,
         });
         copy.Children.Add(new TextBlock
@@ -174,19 +207,25 @@ public sealed partial class DashboardPage : Page
             MaxWidth = 560,
             HorizontalAlignment = HorizontalAlignment.Left,
         });
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 2, 0, 0) };
+        var actions = new StudioWrapPanel
+        {
+            Margin = new Thickness(0, 2, 0, 0),
+        };
         actions.Children.Add(NavButton("打開專案工作區", "projects", accent: true));
         actions.Children.Add(NavButton("前往茶歇室", "lounge"));
         actions.Children.Add(NavButton("管理人物卡", "members"));
         copy.Children.Add(actions);
-        var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 6, 0, 0) };
-        chips.Children.Add(StatChip(Model.Archive.Members.Count(member => !member.CardHidden), "位成員",
+        var chips = new StudioWrapPanel
+        {
+            Margin = new Thickness(0, 6, 0, 0),
+        };
+        chips.Children.Add(StatChip(Model.Archive.Members.Count(member => !member.CardHidden), "位成員", "\uE716",
             (Windows.UI.Color)Application.Current.Resources["StudioPlumColor"]));
-        chips.Children.Add(StatChip(Model.BusyAgents.Count, "正在工作",
+        chips.Children.Add(StatChip(Model.BusyAgents.Count, "正在工作", "\uE945",
             (Windows.UI.Color)Application.Current.Resources["StudioOrangeColor"]));
-        chips.Children.Add(StatChip(Model.AttentionCount, "待你處理",
+        chips.Children.Add(StatChip(Model.AttentionCount, "待你處理", "\uE9D5",
             (Windows.UI.Color)Application.Current.Resources["StudioRoseColor"]));
-        chips.Children.Add(StatChip(Model.Archive.ProjectFlows?.Count ?? 0, "個專案",
+        chips.Children.Add(StatChip(Model.Archive.ProjectFlows?.Count ?? 0, "個專案", "\uE8B7",
             (Windows.UI.Color)Application.Current.Resources["StudioSkyColor"]));
         copy.Children.Add(chips);
         content.Children.Add(copy);
@@ -197,7 +236,7 @@ public sealed partial class DashboardPage : Page
             CornerRadius = new CornerRadius(22),
             BorderBrush = (Brush)Application.Current.Resources["StudioBorderBrush"],
             BorderThickness = new Thickness(1),
-            Height = 300,
+            Background = (Brush)Application.Current.Resources["StudioSurfaceBrush"],
             HorizontalAlignment = HorizontalAlignment.Stretch,
         });
     }
@@ -205,77 +244,48 @@ public sealed partial class DashboardPage : Page
     Button NavButton(string label, string tag, bool accent = false)
     {
         var button = new Button { Content = label };
-        if (accent) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+        if (accent) button.Style = (Style)Application.Current.Resources["StudioPrimaryButton"];
         button.Click += (_, _) => App.Window.NavigateTo(tag);
         return button;
     }
 
     /// <summary>The member cards: artwork on top, the name row with the
     /// executor mark, status and motto, then the two actions. Under the
-    /// pointer the card gains its member's color outline. Ported from the
-    /// macOS member grid (without the Vision subject lift, which is a
-    /// macOS-only API).</summary>
-    double cardLayoutWidth;
-
+    /// pointer the card gains its member's color outline.</summary>
     void RenderMemberCards()
     {
-        // Fit the row to the real width so both windowed and maximized reads
-        // are balanced: no ragged gap on the right, one full row of cards.
-        var usable = Math.Max(480, (Root.ActualWidth > 0 ? Root.ActualWidth : cardLayoutWidth) - 4);
-        var perRow = Math.Max(2, Math.Min(6, (int)Math.Floor(usable / 258)));
-        var itemWidth = Math.Floor((usable - 14 * (perRow - 1)) / perRow);
-        cardLayoutWidth = usable;
+        var width = Root.ActualWidth > 0 ? Root.ActualWidth : 760;
+        var columns = Math.Max(1, (int)((width + 15) / 187));
         var wrap = new VariableSizedWrapGrid
         {
             Orientation = Orientation.Horizontal,
-            ItemWidth = (int)itemWidth,
-            ItemHeight = 452,
+            MaximumRowsOrColumns = columns,
+            ItemWidth = Math.Min(275, Math.Floor(width / columns)),
+            ItemHeight = 374,
         };
-        foreach (var agent in Model.Archive.Members.Where(member => !member.CardHidden).Select(member => member.Agent))
+        foreach (var card in Model.Archive.Members.Where(member => !member.CardHidden))
         {
-            var card = Model.Card(agent);
+            var agent = card.Agent;
             var busy = Model.BusyAgents.Contains(agent);
             var tint = Model.StudioTint(agent, card);
             var tintBrush = new SolidColorBrush(tint);
             var executor = Model.ExecutorOf(agent);
 
-            // Artwork on top: the member's own picture, else their initial on
-            // their tint. (The macOS cut-out relief uses Vision; not portable.)
-            Microsoft.UI.Xaml.FrameworkElement top;
-            var (art, _) = Model.AvatarOrPortrait(card);
-            if (art is { Length: > 0 })
+            var portrait = new StudioCardPortrait { Height = 232, ShowRelief = true };
+            portrait.Set(card, Model.PortraitOrTemplate(card));
+            var top = new Button
             {
-                var image = new Image { Stretch = Stretch.UniformToFill };
-                _ = new BitmapImage(new Uri("ms-appx:///Assets/claudia.webp"));
-                var stream = new MemoryStream(art).AsRandomAccessStream();
-                var bitmap = new BitmapImage();
-                _ = bitmap.SetSourceAsync(stream);
-                image.Source = bitmap;
-                top = new Grid
-                {
-                    Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xF0, 0xEC, 0xE5)),
-                    Children = { image },
-                };
-            }
-            else
-            {
-                top = new Grid
-                {
-                    Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xF0, 0xEC, 0xE5)),
-                    Children =
-                    {
-                        new TextBlock
-                        {
-                            Text = (card?.Name ?? agent.RawValue).First().ToString().ToUpperInvariant(),
-                            FontSize = 64,
-                            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                            Foreground = tintBrush,
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            VerticalAlignment = VerticalAlignment.Center,
-                        },
-                    },
-                };
-            }
+                Content = portrait,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalContentAlignment = VerticalAlignment.Stretch,
+                Padding = new Thickness(0),
+                BorderThickness = new Thickness(0),
+                Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                CornerRadius = new CornerRadius(15, 15, 0, 0),
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(top, $"{card.Name} 的人物卡");
+            top.Click += (_, _) => App.Window?.NavigateToProfile(agent);
 
             var info = new Grid { Margin = new Thickness(14, 12, 14, 14), VerticalAlignment = VerticalAlignment.Stretch };
             info.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -343,26 +353,25 @@ public sealed partial class DashboardPage : Page
             }
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 2, 0, 0) };
             var profile = new Button { Content = "人物卡", FontSize = 12, Padding = new Thickness(9, 2, 9, 4) };
-            profile.Click += (_, _) => App.Window.NavigateTo("members");
+            profile.Click += (_, _) => App.Window?.NavigateToProfile(agent);
             actions.Children.Add(profile);
             var open = new Button
             {
-                Content = "前往工位 →",
+                Content = "→  前往工位",
                 FontSize = 12,
                 Padding = new Thickness(9, 2, 9, 4),
-                Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+                Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
             };
             open.IsEnabled = card?.Enabled != false;
-            open.Click += (_, _) => App.Window.NavigateTo("workstation");
+            open.Click += (_, _) => App.Window?.NavigateToMember(agent);
             actions.Children.Add(open);
             Grid.SetRow(actions, info.RowDefinitions.Count - 1);
             info.Children.Add(actions);
 
             var rows = new Grid();
-            rows.RowDefinitions.Add(new RowDefinition { Height = new GridLength(212) });
+            rows.RowDefinitions.Add(new RowDefinition { Height = new GridLength(232) });
             rows.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            Grid.SetRow(top, 0);
-            rows.Children.Add((FrameworkElement)top);
+            rows.Children.Add(top);
             Microsoft.UI.Xaml.FrameworkElement divider = new Microsoft.UI.Xaml.Shapes.Rectangle
             {
                 Height = 1,
@@ -377,14 +386,24 @@ public sealed partial class DashboardPage : Page
             var face = new Border
             {
                 Child = rows,
+                Margin = new Thickness(0, 0, 14, 14),
                 CornerRadius = new CornerRadius(16),
                 BorderBrush = (Brush)Application.Current.Resources["StudioHairlineBrush"],
                 BorderThickness = new Thickness(1),
                 Background = (Brush)Application.Current.Resources["StudioSurfaceBrush"],
             };
             // Under the pointer the card gains its member's color outline.
-            face.PointerEntered += (_, _) => face.BorderBrush = tintBrush;
-            face.PointerExited += (_, _) => face.BorderBrush = (Brush)Application.Current.Resources["StudioHairlineBrush"];
+            face.PointerEntered += (_, _) =>
+            {
+                ResetCardFeedback();
+                hoveredCard = face;
+                face.BorderBrush = tintBrush;
+            };
+            face.PointerExited += (_, _) =>
+            {
+                if (hoveredCard == face) ResetCardFeedback();
+            };
+            top.RegisterPropertyChangedCallback(Button.IsPressedProperty, (_, _) => StudioMotion.PressCard(face, top.IsPressed));
             wrap.Children.Add(face);
         }
         Root.Children.Add(wrap);
@@ -424,7 +443,7 @@ public sealed partial class DashboardPage : Page
             switch (status)
             {
                 case OfficialCLIStatus.Authenticated:
-                    row.Children.Add(new TextBlock { Text = "✓ 已就緒", FontSize = 12, Foreground = new SolidColorBrush(Microsoft.UI.Colors.Green), VerticalAlignment = VerticalAlignment.Center });
+                    row.Children.Add(StudioBadge.Create("已就緒", StudioColors.Moss));
                     break;
                 case OfficialCLIStatus.NotLoggedIn:
                     row.Children.Add(new TextBlock { Text = "需要登入", FontSize = 12, Foreground = new SolidColorBrush(Microsoft.UI.Colors.Orange), VerticalAlignment = VerticalAlignment.Center });

@@ -18,6 +18,7 @@ public sealed partial class AttentionPage : Page
         var items = App.Model.VisibleAttention();
         ItemList.Children.Clear();
         EmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateLayoutHeight(AttentionScroll.ActualHeight);
         ShowIgnoredButton.Visibility = App.Model.Archive.AttentionDismissals.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var item in items)
         {
@@ -72,9 +73,12 @@ public sealed partial class AttentionPage : Page
                 App.Model.IgnoreAttention(captured);
                 Render();
             };
-            Grid.SetColumn(ignore, 1);
+            var open = new Button { Content = "前往", Style = (Style)Application.Current.Resources["StudioPrimaryButton"] };
+            open.Click += (_, _) => App.Window?.OpenAttention(captured.Target);
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { ignore, open } };
+            Grid.SetColumn(actions, 1);
             row.Children.Add(text);
-            row.Children.Add(ignore);
+            row.Children.Add(actions);
             ItemList.Children.Add(new Border
             {
                 Style = (Style)Application.Current.Resources["StudioPanel"],
@@ -82,6 +86,15 @@ public sealed partial class AttentionPage : Page
                 Child = row,
             });
         }
+    }
+
+    void OnAttentionScrollSizeChanged(object sender, SizeChangedEventArgs args) => UpdateLayoutHeight(args.NewSize.Height);
+
+    void UpdateLayoutHeight(double availableHeight)
+    {
+        var padding = AttentionScroll.Padding;
+        AttentionLayout.MinHeight = EmptyText.Visibility == Visibility.Visible
+            ? Math.Max(0, availableHeight - padding.Top - padding.Bottom) : 0;
     }
 
     void OnShowIgnored(object sender, RoutedEventArgs e)

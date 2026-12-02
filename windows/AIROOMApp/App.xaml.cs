@@ -37,7 +37,10 @@ public partial class App : Application
             Model.StopAll();
             Services.Notifier.Post("AIROOM", "已中止所有執行中的工作。");
         });
-        tray.ExitRequested += () => DispatcherQueue.GetForCurrentThread().TryEnqueue(() => Window?.Close());
+        tray.ExitRequested += () => DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
+        {
+            if (Window is { } window) _ = window.CloseWithObsCleanupAsync();
+        });
         Program.Log("window activated");
     }
 

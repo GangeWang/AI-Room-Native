@@ -259,6 +259,24 @@ public sealed class WebSocketVTSTransport : IVTSTransport
     readonly ClientWebSocket socket = new();
     readonly ArraySegment<byte> buffer = new(new byte[512 * 1024]);
 
+    WebSocketVTSTransport() { }
+
+    public static async Task<IVTSTransport> OpenLoopbackAsync(int port, CancellationToken token)
+    {
+        var link = new WebSocketVTSTransport();
+        try
+        {
+            link.socket.Options.Proxy = null;
+            await link.socket.ConnectAsync(new Uri($"ws://127.0.0.1:{Math.Clamp(port, 1024, 65535)}"), token);
+            return link;
+        }
+        catch
+        {
+            link.socket.Dispose();
+            throw;
+        }
+    }
+
     public WebSocketVTSTransport(int port)
     {
         var clamped = Math.Min(65_535, Math.Max(1_024, port));
