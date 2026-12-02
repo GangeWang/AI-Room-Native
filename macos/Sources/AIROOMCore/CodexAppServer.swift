@@ -136,8 +136,24 @@ public final class CodexAppServerRunner {
         _ = signal(SIGPIPE, SIG_IGN)
     }
 
+    /// How long the server may stay silent before a turn is given up.
+    public static let idleTimeout: TimeInterval = 300
+    /// The longest a turn may run even while the server keeps reporting.
+    public static let turnLimit: TimeInterval = 3_600
+
+    /// Why a turn should be given up now, if it should.
+    static func timeout(now: TimeInterval, started: TimeInterval, lastHeard: TimeInterval, idle: TimeInterval) -> String? {
+        if now - lastHeard >= max(1, idle) {
+            return "Codex App Server 已經 \(Int(max(1, idle) / 60)) 分鐘沒有任何動靜；這一輪沒有確認完成，不會自動重送"
+        }
+        if now - started >= turnLimit {
+            return "Codex App Server 這一輪已經跑了 \(Int(turnLimit / 60)) 分鐘仍未結束；這一輪沒有確認完成，不會自動重送"
+        }
+        return nil
+    }
+
     public func run(id: UUID, binary: URL, cwd: URL, prompt: String,
-                    access: ExecutionAccess, timeoutSeconds: TimeInterval = 300,
+                    access: ExecutionAccess, timeoutSeconds: TimeInterval = CodexAppServerRunner.idleTimeout,
                     onUpdate: @escaping (String) -> Void) async throws -> String {
         try await runDetailed(id: id, binary: binary, cwd: cwd, prompt: prompt, access: access,
                               timeoutSeconds: timeoutSeconds, onUpdate: onUpdate).text
@@ -145,7 +161,7 @@ public final class CodexAppServerRunner {
 
     public func runDetailed(id: UUID, binary: URL, cwd: URL, prompt: String,
                             access: ExecutionAccess, options: CLIRunOptions = CLIRunOptions(),
-                            timeoutSeconds: TimeInterval = 300, delivered: @escaping @Sendable () -> Void = {},
+                            timeoutSeconds: TimeInterval = CodexAppServerRunner.idleTimeout, delivered: @escaping @Sendable () -> Void = {},
                             onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -220,14 +236,20 @@ public final class CodexAppServerRunner {
             ]))
         var buffer = Data()
         var sentThread = false, sentTurn = false
-        let deadline = ProcessInfo.processInfo.systemUptime + max(1, timeoutSeconds)
+        // `timeoutSeconds` is how long the server may stay silent, not how long a turn may
+        // take: a member reviewing a project with tools works well past five minutes, and
+        // the server reports every step (and command output) as it goes. A hard cap still
+        // ends a turn that keeps talking forever.
+        let started = ProcessInfo.processInfo.systemUptime
+        var lastHeard = started
         let outputFD = output.fileHandleForReading.fileDescriptor
         // poll + POSIX read avoids Foundation FileHandle buffering indefinitely
         // when a JSON-RPC server emits a short line without exiting. Also permits
         // a bounded timeout for an unresponsive or broken vendor process.
         while true {
-            if ProcessInfo.processInfo.systemUptime >= deadline {
-                throw NativeCLIError.processFailed("Codex App Server timed out; the turn was not confirmed and will not be retried")
+            let now = ProcessInfo.processInfo.systemUptime
+            if let reason = Self.timeout(now: now, started: started, lastHeard: lastHeard, idle: timeoutSeconds) {
+                throw NativeCLIError.processFailed(reason)
             }
             var fds = [
                 pollfd(fd: outputFD, events: Int16(POLLIN | POLLHUP), revents: 0),
@@ -239,6 +261,7 @@ public final class CodexAppServerRunner {
                 if errno == EINTR { continue }
                 throw NativeCLIError.processFailed("Codex App Server pipe polling failed")
             }
+            lastHeard = ProcessInfo.processInfo.systemUptime
             // Always drain stderr, including when it is too large to retain.
             if fds[1].revents != 0, !stderrEOF {
                 var errorChunk = [UInt8](repeating: 0, count: 8192)
