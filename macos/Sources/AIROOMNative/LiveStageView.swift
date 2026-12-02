@@ -102,7 +102,7 @@ struct LiveStageView: View {
         }
     }
 
-    /// OBS: AI Room's own scene (hosts over NDI, topic, notes, caption) and,
+    /// OBS: AI Room's own scene (hosts over NDI, topic, chat panel) and,
     /// if asked, record/stream that starts and stops with the show.
     private var obsPanel: some View {
         let obsSettings = settings.obs
@@ -112,8 +112,8 @@ struct LiveStageView: View {
                                      set: { value in model.updateLiveStage { $0.obs.enabled = value } })) {
                     Text(t("連接 OBS（直播輸出）", "Connect OBS (stream output)")).font(StudioType.sectionTitle)
                 }
-                Text(t("在 OBS 建一個「AI Room 直播」場景：AI Room 自己畫的燈下舞台背景、每位主播的 VTube Studio 畫面（經 NDI，背景透明）、主題、腳下的即時字幕，右側是聊天室（兩位 AI 的發言、你的插話和觀眾留言）。VTube Studio 的背景要設成透明，OBS 裡 NDI 的同步會自動設成 Network。AI Room 只動它自己建的場景和名稱以「AI Room」開頭的來源。OBS 要先在「工具 → WebSocket 伺服器設定」開啟伺服器；收 NDI 需要 DistroAV 外掛。",
-                       "Builds an \"AI Room 直播\" scene in OBS: AI Room's own lamplight stage, each co-host's VTube Studio picture (over NDI, transparent), the topic, captions at their feet and a chat panel on the right (lines, host cut-ins, audience). Set VTube Studio's background to transparent; NDI sync is set to Network. AI Room only touches its own scene and sources named \"AI Room …\". Turn on OBS's server in Tools → WebSocket Server Settings; NDI needs the DistroAV plugin."))
+                Text(t("在 OBS 建一個「AI Room 直播」場景：AI Room 自己畫的燈下舞台背景、每位主播的 VTube Studio 畫面（經 NDI，背景透明）、主題，右側是聊天室（兩位 AI 的發言、你的插話和觀眾留言）。VTube Studio 的背景要設成透明，OBS 裡 NDI 的同步會自動設成 Network。AI Room 只動它自己建的場景和名稱以「AI Room」開頭的來源。OBS 要先在「工具 → WebSocket 伺服器設定」開啟伺服器；收 NDI 需要 DistroAV 外掛。",
+                       "Builds an \"AI Room 直播\" scene in OBS: AI Room's own lamplight stage, each co-host's VTube Studio picture (over NDI, transparent), the topic and a chat panel on the right (lines, host cut-ins, audience). Set VTube Studio's background to transparent; NDI sync is set to Network. AI Room only touches its own scene and sources named \"AI Room …\". Turn on OBS's server in Tools → WebSocket Server Settings; NDI needs the DistroAV plugin."))
                     .font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     Text(t("連接埠", "Port"))
@@ -164,11 +164,12 @@ struct LiveStageView: View {
                        "AI Room only stops what it started; a stream already running before the show keeps running. Set the platform and key in OBS."))
                     .font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 18) {
-                    Toggle(t("即時字幕", "Live captions"), isOn: Binding(get: { obsSettings.captions },
-                                                                     set: { value in model.updateLiveStage { $0.obs.captions = value } }))
                     Toggle(t("右側聊天室（發言、插話、留言）", "Chat panel (lines, host, audience)"),
                            isOn: Binding(get: { obsSettings.notes },
                                          set: { value in model.updateLiveStage { $0.obs.notes = value } }))
+                }
+                if let status = obs.outputStatus {
+                    Label(status, systemImage: "record.circle").font(.caption).foregroundStyle(.secondary)
                 }
                 if let warning = obs.lastWarning {
                     Label(warning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)

@@ -364,7 +364,7 @@ public struct LiveStageSettings: Codable, Equatable, Sendable {
     /// Members on Claude Code or Codex speak and move through their own body
     /// tools during a show; AI Room only manages the floor.
     public var agentBodies: Bool
-    /// OBS Studio: AI Room's scene, captions, notes and (optionally) record/stream.
+    /// OBS Studio: AI Room's scene, chat panel and (optionally) record/stream.
     public var obs: OBSSettings
 
     public init(speechEnabled: Bool = false, vtsEnabled: Bool = false, characters: [LiveCharacterStage] = [],
