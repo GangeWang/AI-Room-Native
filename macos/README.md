@@ -21,7 +21,7 @@ swift test                        # 單元測試（不呼叫真正的 AI，不�
 
 | 腳本 | 作用 |
 | --- | --- |
-| `package-app.sh` | 下載並驗證原版圖片素材、以 release 模式建置、組出 `.app`、簽章。版本號是 `0.2.<commit 數>`。 |
+| `package-app.sh` | 下載並驗證原版圖片素材、以 release 模式建置、組出 `.app`、簽章。版本號讀 repo 根目錄的 `VERSION`（Mac 和 Windows 共用，格式錯誤會擋下打包），build 號是 commit 數。 |
 | `fetch-original-assets.sh` | 從原版鎖定的 commit 下載立繪、背景與圖示，並比對 Git blob hash；已存在且正確的檔案不會重新下載。 |
 | `install-app.sh` | 安裝到 /Applications；舊版移到垃圾桶（可還原），不碰使用者資料與鑰匙圈金鑰。 |
 | `make-dmg.sh` | 把 `.app` 包成可拖曳安裝的 DMG，用同一個身分簽章，但不經公證。 |
