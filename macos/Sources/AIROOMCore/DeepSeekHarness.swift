@@ -31,7 +31,7 @@ public enum DeepSeekHarness {
     /// DSH's own sandbox, by AIROOM access level. Read-only runs refuse edits
     /// (there is no approval channel), writing runs may edit the working folder.
     public static func permissionMode(_ access: ExecutionAccess) -> String {
-        access == .stagedWrite ? "workspace-write" : "read-only"
+        access.writes ? "workspace-write" : "read-only"
     }
 
     public static func environment(base: [String: String], access: ExecutionAccess) -> [String: String] {

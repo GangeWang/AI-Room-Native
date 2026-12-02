@@ -298,7 +298,7 @@ public final class CodexAppServerRunner {
                     var thread: [String: Any] = [
                         "cwd": actualCWD.path,
                         "approvalPolicy": "never",
-                        "sandbox": access == .stagedWrite ? "workspace-write" : "read-only"
+                        "sandbox": access.writes ? "workspace-write" : "read-only"
                     ]
                     // A session plan keeps the thread so the next run can continue it.
                     if let resume = options.session?.resumeID { thread["threadId"] = resume }

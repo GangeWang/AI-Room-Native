@@ -203,7 +203,9 @@ public final class CLIProcessRunner {
         }
         defer { if let patch { try? FileManager.default.removeItem(at: patch) } }
         process.executableURL = binary
-        process.arguments = CommandPlan.arguments(for: agent, access: access, options: options, patch: patch?.path)
+        // A copied run must not read the original either: it holds what the copy filtered out.
+        process.arguments = CommandPlan.arguments(for: agent, access: access, options: options, patch: patch?.path,
+                                                  shielded: access == .stagedWrite ? nil : cwd.path)
         let input = agent == .antigravity ? try Antigravity.userMessage(prompt: prompt)
             : options.attachments.isEmpty ? Data(prompt.utf8)
             : try ClaudeStreamInput.userMessage(prompt: prompt, attachments: options.attachments)

@@ -19,7 +19,7 @@ public enum Antigravity {
     public static func arguments(access: ExecutionAccess, options: CLIRunOptions) -> [String] {
         var agy = ["--input-format", "stream-json", "--output-format", "stream-json",
                    "--sandbox", "--settings", runSettings]
-        if access == .stagedWrite { agy += ["--mode", "accept-edits"] }
+        if access.writes { agy += ["--mode", "accept-edits"] }
         let model = ModelCatalog.sanitize(options.model)
         if !model.isEmpty { agy += ["--model", model] }
         if let resume = options.session?.resumeID { agy += ["--conversation", resume] }
