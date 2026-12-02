@@ -7,6 +7,18 @@ public enum InterfaceLanguage: String, Codable, CaseIterable, Identifiable, Send
     public var title: String { self == .zhTW ? "繁體中文" : "English" }
 }
 
+/// One file the owner released into work copies. Keyed by content: the release ends as
+/// soon as the file changes. Folder and path are only for showing and revoking it.
+public struct ReleasedFile: Codable, Equatable, Hashable, Sendable {
+    public var folder: String
+    public var path: String
+    public var digest: String
+    public var releasedAt: Date
+    public init(folder: String, path: String, digest: String, releasedAt: Date = .now) {
+        self.folder = folder; self.path = path; self.digest = digest; self.releasedAt = releasedAt
+    }
+}
+
 public struct NativeSettings: Codable, Equatable, Sendable {
     public var claudePath: String
     public var codexPath: String
@@ -20,6 +32,8 @@ public struct NativeSettings: Codable, Equatable, Sendable {
     public var userName: String
     /// Look for a newer release on GitHub (at most once a day).
     public var checkForUpdates: Bool
+    /// Files the owner let into work copies although they looked like secrets (by content).
+    public var releasedFiles: [ReleasedFile]
 
     public init(claudePath: String = "", codexPath: String = "", deepseekPath: String = "", antigravityPath: String = "", zcodePath: String = "", workspacePath: String = "",
                 language: InterfaceLanguage = .zhTW, userName: String = "") {
@@ -32,9 +46,13 @@ public struct NativeSettings: Codable, Equatable, Sendable {
         self.language = language
         self.userName = String(userName.prefix(40))
         checkForUpdates = true
+        releasedFiles = []
     }
 
-    private enum CodingKeys: String, CodingKey { case claudePath, codexPath, deepseekPath, antigravityPath, zcodePath, workspacePath, language, userName, checkForUpdates }
+    private enum CodingKeys: String, CodingKey {
+        case claudePath, codexPath, deepseekPath, antigravityPath, zcodePath, workspacePath, language, userName, checkForUpdates,
+             releasedFiles
+    }
 
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -47,6 +65,13 @@ public struct NativeSettings: Codable, Equatable, Sendable {
         language = try box.decodeIfPresent(InterfaceLanguage.self, forKey: .language) ?? .zhTW
         userName = try box.decodeIfPresent(String.self, forKey: .userName) ?? ""
         checkForUpdates = (try? box.decodeIfPresent(Bool.self, forKey: .checkForUpdates)) ?? true
+        releasedFiles = (try? box.decodeIfPresent([ReleasedFile].self, forKey: .releasedFiles)) ?? []
+    }
+
+    /// Whether this content of a file in `folder` is released.
+    public func isReleased(_ file: WithheldFile) -> Bool {
+        guard let digest = file.digest else { return false }
+        return releasedFiles.contains { $0.digest == digest }
     }
 
     /// Name used in prompts for the human owner.

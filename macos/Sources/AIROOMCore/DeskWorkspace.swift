@@ -74,7 +74,9 @@ public final class DeskWorkspace {
         if canUndo(topic: topic) {
             if fm.fileExists(atPath: saved.path) { try fm.removeItem(at: saved) }
             try fm.createDirectory(at: saved, withIntermediateDirectories: true)
-            for change in changed where change.kind != .added {
+            // Every path that exists now, added ones included: write-back refuses to replace a
+            // file the round didn't start from, but undo must never depend on that alone.
+            for change in changed {
                 let source = folder.appendingPathComponent(change.path)
                 guard fm.fileExists(atPath: source.path) else { continue }
                 let target = saved.appendingPathComponent(change.path)

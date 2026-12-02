@@ -31,6 +31,8 @@ extension SavedState {
     public mutating func clearMachineSettings() {
         for program in Executor.allCases { settings.setPath("", for: program) }
         settings.workspacePath = ""
+        // Releases let files past the secret check; only the owner of this Mac grants them.
+        settings.releasedFiles = []
     }
 
     /// Folders that topics and projects point at, for the owner to look over before importing.

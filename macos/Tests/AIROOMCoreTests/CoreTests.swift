@@ -141,7 +141,7 @@ final class CoreTests: XCTestCase {
                                      access: .readOnly, timeoutSeconds: 1.2) { _ in }
             XCTFail("Silent server must time out")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("timed out"))
+            XCTAssertTrue(error.localizedDescription.contains("沒有任何動靜"), error.localizedDescription)
         }
     }
 

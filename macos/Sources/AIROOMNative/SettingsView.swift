@@ -204,6 +204,7 @@ struct SettingsView: View {
                     }
                     Text(t("任務使用過濾機密檔案的暫存副本；外部 CLI 仍可能讀取使用者有權存取的其他檔案。", "Tasks use a sanitized temporary copy, but external CLIs may still read other user-accessible files."))
                         .font(.caption).foregroundStyle(.secondary)
+                    WithheldFilesNotice(folder: model.archive.settings.workspacePath)
                 }
             }
             StudioPanel { BackupsPanel() }
