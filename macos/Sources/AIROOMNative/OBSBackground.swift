@@ -63,10 +63,6 @@ enum OBSBackground {
         ctx.setStrokeColor(Self.rgb(0xF2B070, 0.18)); ctx.setLineWidth(1.5 * u)
         ctx.move(to: CGPoint(x: stageW * 0.06, y: h * 0.905)); ctx.addLine(to: CGPoint(x: stageW * 0.94, y: h * 0.905)); ctx.strokePath()
 
-        // 5. Caption band at the foot of the stage.
-        let band = CGGradient(colorsSpace: space, colors: [Self.rgb(0x000000, 0), Self.rgb(0x0B0807, 0.72)] as CFArray, locations: [0, 1])!
-        ctx.drawLinearGradient(band, start: CGPoint(x: 0, y: h * 0.80), end: CGPoint(x: 0, y: h), options: [])
-
         // 6. Chat panel on the right.
         let panel = CGRect(x: w * 0.68, y: h * 0.065, width: w * 0.295, height: h * 0.87)
         let path = CGPath(roundedRect: panel, cornerWidth: 22 * u, cornerHeight: 22 * u, transform: nil)

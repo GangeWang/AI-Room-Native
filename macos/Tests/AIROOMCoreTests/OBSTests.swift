@@ -31,11 +31,33 @@ final class OBSTests: XCTestCase {
                        "GANGES-MACBOOKPRO (Live2D Camera NDI5)")
     }
 
-    func testCaptionsAreOneLineAndClipped() {
-        XCTAssertEqual(OBSProtocol.caption(speaker: "Claude", line: "  你好\n世界 "), "Claude：你好 世界")
-        XCTAssertEqual(OBSProtocol.caption(speaker: "Claude", line: "  "), "")
-        let long = OBSProtocol.caption(speaker: "C", line: String(repeating: "字", count: 300), limit: 10)
+    func testChatLinesAreOneLineAndClipped() {
+        XCTAssertEqual(OBSProtocol.chatLine(speaker: "Claude", line: "  你好\n世界 "), "Claude：你好 世界")
+        XCTAssertEqual(OBSProtocol.chatLine(speaker: "Claude", line: "  "), "")
+        XCTAssertEqual(OBSProtocol.chatLine(speaker: "GPT", line: "第一行\r\n第二行"), "GPT：第一行 第二行", "CR LF is one break")
+        let long = OBSProtocol.chatLine(speaker: "C", line: String(repeating: "字", count: 300), limit: 10)
         XCTAssertEqual(long, "C：" + String(repeating: "字", count: 9) + "…")
+        XCTAssertFalse(OBSProtocol.chatLine(speaker: "GPT", line: "我是 GPT").contains("\u{00A0}"),
+                       "no no-break spaces: Heiti TC draws them as boxes")
+    }
+
+    func testWrappingBreaksAtTheWidthNotAtSpaces() {
+        // 10 cells: CJK takes one, Latin about half.
+        let wrapped = OBSProtocol.wrap("大家好，我是 GPT，今天第一次跟大家一起開台", columns: 10)
+        let lines = wrapped.components(separatedBy: "\n")
+        XCTAssertEqual(lines.first, "大家好，我是 GPT，", "the space before GPT is not a break point")
+        XCTAssertTrue(lines.allSatisfy { !$0.hasPrefix(" ") }, "no line starts with a space")
+        XCTAssertEqual(lines.joined().replacingOccurrences(of: " ", with: ""),
+                       "大家好，我是GPT，今天第一次跟大家一起開台", "nothing is lost")
+        XCTAssertEqual(OBSProtocol.wrap("短", columns: 10), "短")
+        XCTAssertEqual(OBSProtocol.wrap("a\nb", columns: 10), "a\nb", "existing breaks stay")
+        XCTAssertGreaterThan(OBSProtocol.columns(wrapWidth: 506, fontSize: 26), 18)
+        // A number or Latin word is never cut in two.
+        let year = OBSProtocol.wrap("ChatGPT 公開推出，2022 年", columns: 10).components(separatedBy: "\n")
+        XCTAssertTrue(year.contains { $0.contains("2022") }, "\(year)")
+        XCTAssertTrue(year.allSatisfy { !$0.hasPrefix(" ") })
+        // A word longer than a line still breaks rather than overflowing forever.
+        XCTAssertGreaterThan(OBSProtocol.wrap(String(repeating: "a", count: 40), columns: 5).components(separatedBy: "\n").count, 1)
     }
 
     func testHostsShareTheStageAndTheChatPanelHasTheRight() {
@@ -46,15 +68,26 @@ final class OBSTests: XCTestCase {
         XCTAssertLessThanOrEqual(right.x + (right.boundsWidth ?? 0) / 2, stage + 0.5, "hosts stay on the stage")
         XCTAssertGreaterThan(OBSProtocol.chatPlacement(width: 1920, height: 1080).x, stage, "the chat panel is right of the stage")
         XCTAssertEqual(left.boundsWidth, right.boundsWidth)
-        XCTAssertEqual(OBSProtocol.captionPlacement(width: 1920, height: 1080).x, stage / 2, accuracy: 0.001)
         // Scales with the canvas.
         XCTAssertEqual(OBSProtocol.chatPlacement(width: 3840, height: 2160).x, OBSProtocol.chatPlacement(width: 1920, height: 1080).x * 2, accuracy: 0.001)
+        XCTAssertTrue(OBSProtocol.retiredInputs.contains("AI Room 字幕"), "the stage caption is removed from old scenes")
     }
 
-    func testTheChatKeepsTheNewestLines() {
+    func testTheChatKeepsTheNewestThatFitAndScrollsTheOldestOff() {
         let lines = (1...12).map { "L\($0)" }
-        XCTAssertEqual(OBSProtocol.chat(lines, keep: 3), "L10\n\nL11\n\nL12")
+        // One row each plus a blank row between: 5 rows hold the newest 3.
+        XCTAssertEqual(OBSProtocol.chat(lines, columns: 10, maxLines: 5), "L10\n\nL11\n\nL12")
         XCTAssertEqual(OBSProtocol.chat([]), "")
+        // A long newest entry fills the panel; older ones scroll off.
+        let long = String(repeating: "字", count: 40)            // 4 rows at 10 columns
+        let out = OBSProtocol.chat(["舊的", long], columns: 10, maxLines: 4)
+        XCTAssertFalse(out.contains("舊的"))
+        XCTAssertEqual(out.components(separatedBy: "\n").count, 4)
+        // An entry that only partly fits keeps its last rows, never more than the panel holds.
+        let partial = OBSProtocol.chat([long, "新"], columns: 10, maxLines: 4)
+        XCTAssertEqual(partial.components(separatedBy: "\n").count, 4)
+        XCTAssertTrue(partial.hasSuffix("新"))
+        XCTAssertGreaterThan(OBSProtocol.chatRows(height: 1080, fontSize: 26), 15)
     }
 
     func testSettingsDecodeOldStateAndClampValues() throws {

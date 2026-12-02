@@ -1401,7 +1401,9 @@ final class WorkbenchModel: ObservableObject {
         archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: viewer, body: text))
         archive.rooms[index].updatedAt = .now
         liveBroadcast(LiveBodyPrompt.audience(viewer, text))
-        Task { await obs.note(viewer, text) }
+        // On screen a nameless viewer is just "觀眾", not "觀眾 · 觀眾".
+        let onScreen = label.isEmpty || label == "觀眾" ? "觀眾" : viewer
+        Task { await obs.note(onScreen, text) }
         liveAudienceDraft = ""
         persist()
         // The in-flight agent request is not interrupted. The next speaker sees
@@ -1828,7 +1830,7 @@ final class WorkbenchModel: ObservableObject {
                                               characters: edited.characters, agentBodies: edited.agentBodies,
                                               obs: OBSSettings(enabled: edited.obs.enabled, port: edited.obs.port,
                                                                password: edited.obs.password, output: edited.obs.output,
-                                                               captions: edited.obs.captions, notes: edited.obs.notes))
+                                                               notes: edited.obs.notes))
         persist()
     }
 
