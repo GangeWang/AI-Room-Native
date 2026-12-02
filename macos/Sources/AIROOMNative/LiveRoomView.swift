@@ -8,6 +8,7 @@ struct LiveRoomView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: Tab = .show
+    @State private var obsShowInProgress = false
     private var lang: InterfaceLanguage { model.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
@@ -31,6 +32,7 @@ struct LiveRoomView: View {
             }
         }
         .onAppear { model.ensureLiveRoom() }
+        .onReceive(model.obs.$showInProgress) { obsShowInProgress = $0 }
     }
 
     // MARK: Show
@@ -65,7 +67,7 @@ struct LiveRoomView: View {
                         Label(t("開始直播", "Go Live"), systemImage: "play.fill")
                     }
                     .buttonStyle(.studioPrimary)
-                    .disabled(model.roomRunning || settings.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    .disabled(obsShowInProgress || model.roomRunning || settings.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                               || !hosts.contains(where: { agent in model.card(agent)?.enabled == true }))
                     .help(model.roomRunning ? t("茶歇室正在進行，結束後才能開播", "Wait for the lounge to finish") : "")
                 }

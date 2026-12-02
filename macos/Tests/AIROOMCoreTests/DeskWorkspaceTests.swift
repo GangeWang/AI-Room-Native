@@ -29,11 +29,83 @@ final class DeskWorkspaceTests: XCTestCase {
         try desk.beginRound(topic: topic, agent: .claude, original: "")
         try write("changed", to: home.appendingPathComponent("notes.md"))
         try write("new", to: home.appendingPathComponent("extra.md"))
+        try desk.finishRound(topic: topic, agent: .claude, original: "")
         XCTAssertTrue(desk.canUndo(topic: topic))
         try desk.undoRound(topic: topic, agent: .claude, original: "")
         XCTAssertEqual(read(home.appendingPathComponent("notes.md")), "keep")
         XCTAssertFalse(fm.fileExists(atPath: home.appendingPathComponent("extra.md").path))
         XCTAssertFalse(desk.canUndo(topic: topic))
+    }
+
+    func testUndoFromOlderPersonalTopicPreservesOtherTopicsFiles() throws {
+        let older = UUID(), newer = UUID()
+        let home = try desk.personalFolder(.claude)
+        try desk.beginRound(topic: older, agent: .claude, original: "")
+        try write("first", to: home.appendingPathComponent("first.txt"))
+        try desk.finishRound(topic: older, agent: .claude, original: "")
+        try desk.beginRound(topic: newer, agent: .claude, original: "")
+        try write("second", to: home.appendingPathComponent("second.txt"))
+        try desk.finishRound(topic: newer, agent: .claude, original: "")
+        try desk.undoRound(topic: older, agent: .claude, original: "")
+        XCTAssertNil(read(home.appendingPathComponent("first.txt")))
+        XCTAssertEqual(read(home.appendingPathComponent("second.txt")), "second")
+    }
+
+    func testUndoFromOlderPersonalTopicRefusesWhenItsFileWasEditedAgain() throws {
+        let older = UUID()
+        let home = try desk.personalFolder(.claude)
+        let file = home.appendingPathComponent("notes.md")
+        try write("before", to: file)
+        try desk.beginRound(topic: older, agent: .claude, original: "")
+        try write("round output", to: file)
+        try desk.finishRound(topic: older, agent: .claude, original: "")
+        try write("later edits", to: file)
+        XCTAssertThrowsError(try desk.undoRound(topic: older, agent: .claude, original: ""))
+        XCTAssertEqual(read(file), "later edits")
+    }
+
+    func testFailedSecondApplyPreservesUndoFromFirstApply() throws {
+        let topic = UUID()
+        let second = original.appendingPathComponent("second.txt")
+        try write("second original", to: second)
+        try desk.beginRound(topic: topic, agent: .claude, original: original.path)
+        let work = try desk.workingFolder(topic: topic, agent: .claude, original: original.path)
+        try write("first application", to: work.appendingPathComponent("a.txt"))
+        try desk.apply(topic: topic, original: original.path)
+        try write("external edit", to: second)
+        try write("copy edit", to: work.appendingPathComponent("second.txt"))
+        XCTAssertThrowsError(try desk.apply(topic: topic, original: original.path))
+        try desk.undoRound(topic: topic, agent: .claude, original: original.path)
+        XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
+        XCTAssertEqual(read(second), "external edit")
+    }
+
+    func testRepeatedWriteBackRestoresEachOriginalVersion() throws {
+        let topic = UUID()
+        try desk.beginRound(topic: topic, agent: .claude, original: original.path)
+        let work = try desk.workingFolder(topic: topic, agent: .claude, original: original.path)
+        try write("v2", to: work.appendingPathComponent("a.txt"))
+        try desk.apply(topic: topic, original: original.path)
+        try write("v3", to: work.appendingPathComponent("a.txt"))
+        try write("added later", to: work.appendingPathComponent("b.txt"))
+        try desk.apply(topic: topic, original: original.path)
+        try desk.undoRound(topic: topic, agent: .claude, original: original.path)
+        XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
+        XCTAssertNil(read(original.appendingPathComponent("b.txt")))
+    }
+
+    func testWriteBackRollsBackEvenIfCommittingTheBaselineFails() throws {
+        let id = UUID()
+        let staging = desk.staging
+        let work = try staging.prepare(id: id, source: original)
+        try write("v2", to: work.appendingPathComponent("a.txt"))
+        XCTAssertThrowsError(try staging.apply(id: id, original: original, rebaseline: true) { _ in
+            throw CocoaError(.fileWriteOutOfSpace)
+        })
+        XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
+        XCTAssertEqual(try staging.changes(id: id).count, 1)
+        XCTAssertEqual(try staging.apply(id: id, original: original).count, 1)
+        XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v2")
     }
 
     func testCopyEditsStayOffOriginalUntilApplied() throws {

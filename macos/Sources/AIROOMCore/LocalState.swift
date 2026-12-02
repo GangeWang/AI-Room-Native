@@ -164,6 +164,7 @@ public final class LocalStateStore {
     /// On macOS they are encrypted with the device-bound Keychain key and cannot be
     /// restored on another Mac; use the password export (`exportPortable`) for that.
     public var backupDirectory: URL { root.appendingPathComponent("backups", isDirectory: true) }
+    static let maximumBackupBytes = 128 * 1024 * 1024
     static let beforeRestoreTag = "-before-restore"
 
     public func backup(beforeRestore: Bool = false) throws -> URL {
@@ -171,9 +172,11 @@ public final class LocalStateStore {
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path)
         let date = ISO8601DateFormatter().string(from: .now).replacingOccurrences(of: ":", with: "-")
-        let name = "AIROOM-backup-\(date)\(beforeRestore ? Self.beforeRestoreTag : "")"
+        let name = "AIROOM-backup-\(date)-\(UUID().uuidString)\(beforeRestore ? Self.beforeRestoreTag : "")"
         let file = target.appendingPathComponent(name + (protector == nil ? ".json" : ".airoombackup"))
-        try protectedWrite(try encode(load()), to: file)
+        let data = try encode(load())
+        guard data.count <= Self.maximumBackupBytes else { throw WorkspaceError.exceedsLimit(file.lastPathComponent) }
+        try protectedWrite(data, to: file)
         return file
     }
 
@@ -197,8 +200,9 @@ public final class LocalStateStore {
         BackupSummary(try decodeBackup(file))
     }
 
-    public func restore(from file: URL) throws -> SavedState {
-        let restored = try decodeBackup(file)
+    public func restore(from file: URL, prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
+        var restored = try decodeBackup(file)
+        prepare(&restored)
         _ = try backup(beforeRestore: true)
         try save(restored)
         return restored
@@ -241,7 +245,7 @@ public final class LocalStateStore {
     /// Backs up the current data first, stores the attachments under this Mac's key,
     /// then replaces the state. Attachments already here are kept. Program paths and
     /// the default work folder are not taken from the file (see clearMachineSettings).
-    public func importPortable(_ export: PortableExport) throws -> SavedState {
+    public func importPortable(_ export: PortableExport, prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
         _ = try backup(beforeRestore: true)
         for (name, data) in export.attachments {
             guard let id = UUID(uuidString: name) else { continue }
@@ -249,13 +253,20 @@ public final class LocalStateStore {
         }
         var state = export.state
         state.clearMachineSettings()
+        prepare(&state)
         try save(state)
         return state
     }
 
     private func decodeBackup(_ file: URL) throws -> SavedState {
-        let data = try Data(contentsOf: file)
-        guard data.count <= 50 * 1024 * 1024 else { throw WorkspaceError.exceedsLimit(file.lastPathComponent) }
+        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, let size = values.fileSize else { throw WorkspaceError.unsafeFile(file.lastPathComponent) }
+        guard size <= Self.maximumBackupBytes else { throw WorkspaceError.exceedsLimit(file.lastPathComponent) }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: size + 1) ?? Data()
+        guard data.count <= Self.maximumBackupBytes else { throw WorkspaceError.exceedsLimit(file.lastPathComponent) }
+        guard data.count == size else { throw StateProtectionError.invalidCiphertext }
         return try decode(data)
     }
 }

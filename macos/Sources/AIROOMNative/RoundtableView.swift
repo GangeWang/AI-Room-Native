@@ -208,13 +208,19 @@ struct RoundtableTopicView: View {
             StudioPanel {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(t("大家都交了", "Everyone has submitted")).font(.headline)
+                        Text(topic.pendingPreparations.isEmpty
+                             ? t("大家都交了", "Everyone has submitted")
+                             : t("已有成員交稿", "Some members have submitted")).font(.headline)
                         Text(topic.peerReview
                              ? t("公開後每位成員只看別人的版本互評，再由匯總成員整理問題清單。", "After reveal, each member reviews the others' versions; then the lead compiles an issue list.")
                              : t("公開後由匯總成員整理問題清單，接著開始審議。", "After reveal, the lead compiles an issue list, then deliberation starts."))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if !topic.pendingPreparations.isEmpty {
+                        Button(t("繼續準備", "Continue preparing")) { model.prepareRoundtable(topic.id) }
+                            .disabled(model.roundtableRunning)
+                    }
                     Button(t("公開", "Reveal")) { model.revealRoundtable(topic.id) }
                         .buttonStyle(.studioPrimary).disabled(model.roundtableRunning || topic.completed == 0)
                 }
@@ -260,7 +266,7 @@ struct RoundtableTopicView: View {
                                 .font(.callout).foregroundStyle(.orange)
                             Spacer()
                             Button(t("重新整理問題清單", "Compile again")) { model.recompileFindings(topic.id) }
-                                .disabled(model.roundtableRunning || model.roomRunning)
+                                .disabled(topic.status == .reviewing || model.roundtableRunning || model.roomRunning)
                         }
                     } else {
                         RichText(topic.findings.isEmpty ? t("整理中……", "Compiling…") : topic.findings, font: .callout)
@@ -270,7 +276,18 @@ struct RoundtableTopicView: View {
             }
         }
         if topic.status == .reviewing {
-            StudioNotice(icon: "hourglass", message: t("正在互評並整理問題清單，完成後會自動開始審議。", "Reviewing and compiling issues; deliberation starts automatically."))
+            if model.roundtableRunning {
+                StudioNotice(icon: "hourglass", message: t("正在互評並整理問題清單，完成後會自動開始審議。", "Reviewing and compiling issues; deliberation starts automatically."))
+            } else {
+                HStack {
+                    Button(t("繼續互評與整理", "Continue review and compilation")) { model.revealRoundtable(topic.id) }
+                    if !topic.pendingPeerReviews.isEmpty {
+                        Button(t("略過未完成的互評", "Skip unfinished reviews")) {
+                            model.revealRoundtable(topic.id, skipPendingReviews: true)
+                        }
+                    }
+                }
+            }
         }
         if let room { deliberation(room) }
         conclusionPanel

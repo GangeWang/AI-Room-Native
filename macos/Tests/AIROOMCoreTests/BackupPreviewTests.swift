@@ -1,8 +1,11 @@
 import XCTest
+#if os(macOS)
+import CryptoKit
+#endif
 @testable import AIROOMCore
 
 /// Stands in for the Keychain key; another instance with a different byte can't open its files.
-private struct XORProtector: StateProtector {
+struct BackupTestProtector: StateProtector {
     var key: UInt8 = 0x5A
     func seal(_ plaintext: Data) throws -> Data { Data([key]) + Data(plaintext.map { $0 ^ key }) }
     func open(_ ciphertext: Data) throws -> Data {
@@ -12,7 +15,7 @@ private struct XORProtector: StateProtector {
 }
 
 final class BackupPreviewTests: XCTestCase {
-    private func store(_ protector: XORProtector = XORProtector()) throws -> (LocalStateStore, URL) {
+    private func store(_ protector: BackupTestProtector = BackupTestProtector()) throws -> (LocalStateStore, URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-backup-\(UUID())")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
@@ -61,12 +64,38 @@ final class BackupPreviewTests: XCTestCase {
         let (store, _) = try store()
         try store.save(sample())
         let file = try store.backup()
-        let (other, _) = try self.store(XORProtector(key: 0x33))
+        let (other, _) = try self.store(BackupTestProtector(key: 0x33))
         XCTAssertThrowsError(try other.preview(file), "sealed with another key")
         try Data("garbage".utf8).write(to: file)
         XCTAssertThrowsError(try store.preview(file))
         XCTAssertThrowsError(try store.restore(from: file))
     }
+
+    #if os(macOS)
+    func testOldFormatBackupOverFiftyMiBCanBePreviewedAndRestored() throws {
+        struct AESProtector: StateProtector {
+            let key = SymmetricKey(size: .bits256)
+            func seal(_ plaintext: Data) throws -> Data {
+                try XCTUnwrap(AES.GCM.seal(plaintext, using: key).combined)
+            }
+            func open(_ ciphertext: Data) throws -> Data {
+                try AES.GCM.open(AES.GCM.SealedBox(combined: ciphertext), using: key)
+            }
+        }
+        let (_, folder) = try store()
+        let store = try LocalStateStore(root: folder, protector: AESProtector())
+        var value = sample()
+        let line = String(repeating: "a", count: 52 * 1024)
+        value.conversations[0].messages = (0..<1024).map { _ in ChatMessage(role: .assistant, body: line) }
+        try store.save(value)
+        let backup = try store.backup()
+        XCTAssertGreaterThan(try backup.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0, 50 * 1024 * 1024)
+        try store.save(sample())
+        XCTAssertEqual(try store.preview(backup).deskMessages, 1024)
+        XCTAssertEqual(try store.restore(from: backup).conversations[0].messages.count, 1024)
+        XCTAssertEqual(try store.load().conversations[0].messages.last?.body, line)
+    }
+    #endif
 
     func testOnlyFilesInTheBackupFolderCanBeDeleted() throws {
         let (store, dir) = try store()

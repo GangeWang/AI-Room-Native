@@ -127,8 +127,7 @@ public struct CodexServerWire {
 /// scrape Codex Desktop sessions, cookies or passwords, and needs no GUI process.
 /// Shell and patch approval requests are denied, not silently accepted.
 public final class CodexAppServerRunner {
-    private let lock = NSLock()
-    private var active: [UUID: Process] = [:]
+    private let runs = CLIRunRegistry()
 
     public init() {
         // A vendor binary may exit between a response and the next write.
@@ -163,22 +162,36 @@ public final class CodexAppServerRunner {
                             access: ExecutionAccess, options: CLIRunOptions = CLIRunOptions(),
                             timeoutSeconds: TimeInterval = CodexAppServerRunner.idleTimeout, delivered: @escaping @Sendable () -> Void = {},
                             onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    let value = try self.runBlocking(id: id, binary: binary, cwd: cwd,
-                                                     prompt: prompt, access: access, options: options,
-                                                     timeoutSeconds: timeoutSeconds, delivered: delivered,
-                                                     onUpdate: onUpdate)
-                    continuation.resume(returning: value)
-                } catch { continuation.resume(throwing: error) }
+        let cancellation = runs.reserve(id)
+        defer { runs.finish(id) }
+        return try await runDetailed(cancellation: cancellation, binary: binary, cwd: cwd, prompt: prompt, access: access,
+                                     options: options, timeoutSeconds: timeoutSeconds, delivered: delivered, onUpdate: onUpdate)
+    }
+
+    func runDetailed(cancellation: CLIRunCancellation, binary: URL, cwd: URL, prompt: String,
+                     access: ExecutionAccess, options: CLIRunOptions,
+                     timeoutSeconds: TimeInterval = CodexAppServerRunner.idleTimeout, delivered: @escaping @Sendable () -> Void,
+                     onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    do {
+                        let value = try self.runBlocking(cancellation: cancellation, binary: binary, cwd: cwd, prompt: prompt,
+                                                         access: access, options: options, timeoutSeconds: timeoutSeconds,
+                                                         delivered: delivered, onUpdate: onUpdate)
+                        continuation.resume(returning: value)
+                    } catch { continuation.resume(throwing: error) }
+                }
             }
+        } onCancel: {
+            cancellation.cancel()
         }
     }
 
-    private func runBlocking(id: UUID, binary: URL, cwd: URL, prompt: String,
+    private func runBlocking(cancellation: CLIRunCancellation, binary: URL, cwd: URL, prompt: String,
                              access: ExecutionAccess, options: CLIRunOptions, timeoutSeconds: TimeInterval,
                              delivered: () -> Void, onUpdate: (String) -> Void) throws -> CLIRunResult {
+        try cancellation.check()
         var actualCWD = cwd
         var scratch: URL?
         if access != .stagedWrite {
@@ -186,7 +199,7 @@ public final class CodexAppServerRunner {
                 .appendingPathComponent("airoom-server-readonly-\(UUID().uuidString)", isDirectory: true)
             let copy = try WorkspaceStaging(storage: temp)
             scratch = temp
-            do { actualCWD = try copy.prepare(id: UUID(), source: cwd) }
+            do { actualCWD = try copy.prepare(id: UUID(), source: cwd, checkCancellation: cancellation.check) }
             catch { try? FileManager.default.removeItem(at: temp); throw error }
         }
         defer { if let scratch { try? FileManager.default.removeItem(at: scratch) } }
@@ -200,16 +213,15 @@ public final class CodexAppServerRunner {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errors
-        try process.run()
+        try cancellation.launch(process)
         // Close the parent copies of child-only pipe endpoints immediately.
         // Without this, stderr never reaches EOF and timeout/cancellation can
         // deadlock while waiting for the bounded stderr reader to finish.
         try? input.fileHandleForReading.close()
         try? output.fileHandleForWriting.close()
         try? errors.fileHandleForWriting.close()
-        lock.lock(); active[id] = process; lock.unlock()
         defer {
-            lock.lock(); active.removeValue(forKey: id); lock.unlock()
+            defer { cancellation.detach() }
             if process.isRunning {
                 _ = kill(process.processIdentifier, SIGTERM)
                 // Some wrapped CLI launchers ignore or defer SIGTERM while
@@ -247,6 +259,7 @@ public final class CodexAppServerRunner {
         // when a JSON-RPC server emits a short line without exiting. Also permits
         // a bounded timeout for an unresponsive or broken vendor process.
         while true {
+            try cancellation.check()
             let now = ProcessInfo.processInfo.systemUptime
             if let reason = Self.timeout(now: now, started: started, lastHeard: lastHeard, idle: timeoutSeconds) {
                 throw NativeCLIError.processFailed(reason)
@@ -337,6 +350,7 @@ public final class CodexAppServerRunner {
                         id: 2, method: options.session?.resumeID != nil ? "thread/resume" : "thread/start", params: thread))
                 }
                 if wire.stage == .startTurn && !sentTurn, let threadID = wire.threadID {
+                    try cancellation.check()
                     sentTurn = true
                     var params: [String: Any] = [
                         "threadId": threadID,
@@ -403,12 +417,7 @@ public final class CodexAppServerRunner {
         }
     }
 
-    @discardableResult public func cancel(id: UUID) -> Bool {
-        lock.lock(); let process = active[id]; lock.unlock()
-        guard let process, process.isRunning else { return false }
-        process.terminate()
-        return true
-    }
+    @discardableResult public func cancel(id: UUID) -> Bool { runs.cancel(id) }
 }
 
 

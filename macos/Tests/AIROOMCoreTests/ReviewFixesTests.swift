@@ -18,6 +18,31 @@ final class ReviewFixesTests: XCTestCase {
         try Data(text.utf8).write(to: file)
     }
 
+    func testReservedRunCanBeCancelledBeforeRunnerStarts() async throws {
+        let runner = CLIProcessRunner()
+        let id = UUID()
+        runner.reserve(id)
+        XCTAssertTrue(runner.cancel(id: id))
+        do {
+            _ = try await runner.run(id: id, agent: .claude, prompt: "fixture", settings: NativeSettings(),
+                                     fallbackWorkspace: root, onUpdate: { _ in })
+            XCTFail("The cancelled request must stop before resolving or launching a CLI")
+        } catch is CancellationError {
+            XCTAssertFalse(runner.cancel(id: id), "Finished reservations are removed")
+        }
+    }
+
+    func testWorkspacePreparationChecksCancellation() throws {
+        let original = root.appendingPathComponent("project")
+        try write("project fixture", "nested/document.txt", in: original)
+        let staging = try WorkspaceStaging(storage: root.appendingPathComponent("store"))
+        let id = UUID()
+        XCTAssertThrowsError(try staging.prepare(id: id, source: original) { throw CancellationError() }) {
+            XCTAssertTrue($0 is CancellationError)
+        }
+        XCTAssertFalse(fm.fileExists(atPath: staging.stageDirectory(id).path))
+    }
+
     // MARK: P0-1 write-back never replaces a file the copy withheld
 
     func testAddingOverAWithheldFileIsAConflictAndTheOriginalSurvives() throws {

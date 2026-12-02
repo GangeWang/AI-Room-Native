@@ -15,7 +15,8 @@ let products: [Product] = [
 let targets = baseTargets + [
     .executableTarget(name: "AIROOMNative", dependencies: ["AIROOMCore"], resources: [.process("Resources")]),
     // A member's body during a live show: the MCP server its own agent CLI runs.
-    .executableTarget(name: "AIROOMBody", dependencies: ["AIROOMCore"])
+    .executableTarget(name: "AIROOMBody", dependencies: ["AIROOMCore"]),
+    .testTarget(name: "AIROOMNativeTests", dependencies: ["AIROOMNative", "AIROOMCore"])
 ]
 #else
 let products: [Product] = [.library(name: "AIROOMCore", targets: ["AIROOMCore"])]

@@ -60,8 +60,8 @@ final class WorkbenchModel: ObservableObject {
     @Published var liveHostDraft = ""
     @Published var liveLastSpeaker: MemberID?
     @Published var liveStartedAt: Date?
-    /// TTS + VTube Studio performer for the live show (see LiveStageView).
-    let stage = LiveStageController()
+    /// Initialize the audio engine only when the stage is first used.
+    private(set) lazy var stage = LiveStageController()
     let obs = OBSController()
     @Published var projectTitleDraft = ""
     @Published var projectTaskDraft = ""
@@ -69,6 +69,7 @@ final class WorkbenchModel: ObservableObject {
 
     private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
     private var persistence: LocalStateStore?
+    private let startsBackgroundWork: Bool
     /// Where this app keeps its data (Application Support/AIROOMNative), if storage is available.
     var stateRoot: URL? { persistence?.root }
     private let runner = CLIProcessRunner()
@@ -100,7 +101,7 @@ final class WorkbenchModel: ObservableObject {
     @Published var liveBodyNotes: [MemberID: String] = [:]
     private var liveTask: Task<Void, Never>?
     private var scheduleTimer: Task<Void, Never>?
-    private var draftSaveTask: Task<Void, Never>?
+    private var draftSaveWork: DispatchWorkItem?
     private lazy var desk: DeskWorkspace? = persistence.flatMap {
         try? DeskWorkspace(root: $0.root.appendingPathComponent("desk", isDirectory: true))
     }
@@ -109,8 +110,8 @@ final class WorkbenchModel: ObservableObject {
     /// a Keychain approval). Nothing is written before then.
     @Published var stateLoaded = false
 
-    init() {
-        let store = try? LocalStateStore()
+    init(store: LocalStateStore? = try? LocalStateStore(), startsBackgroundWork: Bool = true) {
+        self.startsBackgroundWork = startsBackgroundWork
         let root = store?.root ?? FileManager.default.temporaryDirectory
         self.workspace = root.appendingPathComponent("workspace", isDirectory: true)
         self.persistence = store
@@ -160,16 +161,10 @@ final class WorkbenchModel: ObservableObject {
         if storageAvailable {
             try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         }
-        for agent in memberIDs {
-            if !archive.conversations.contains(where: { $0.agent == agent && !$0.archived }) {
-                archive.conversations.append(Conversation(agent: agent))
-            }
-            if let open = archive.conversations.last(where: { $0.agent == agent && !$0.archived }) {
-                chatDrafts[agent] = open.draft
-                chatAttachments[agent] = open.draftAttachments
-            }
-        }
-        if storageAvailable { persist(); startAutomationTimer(); windowOpened() }
+        reloadDeskDrafts()
+        if storageAvailable { persist() }
+        guard startsBackgroundWork else { return }
+        if storageAvailable { startAutomationTimer(); windowOpened() }
         refreshModelCatalogs()
         // Every CLI request is counted for 用量與額度 (AIROOM's own receipts, not the bill).
         runner.observer = { agent, event in
@@ -356,19 +351,36 @@ final class WorkbenchModel: ObservableObject {
 
     /// Drafts are saved shortly after typing stops (each save re-encrypts the state).
     func draftChanged(_ agent: MemberID) {
-        draftSaveTask?.cancel()
-        draftSaveTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            guard !Task.isCancelled, let self else { return }
+        draftSaveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
             self.flushDraft(agent)
             self.persist()
         }
+        draftSaveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(800), execute: work)
     }
 
     private func flushDraft(_ agent: MemberID) {
         guard let index = index(of: agent) else { return }
         archive.conversations[index].draft = String((chatDrafts[agent] ?? "").prefix(30_000))
         archive.conversations[index].draftAttachments = chatAttachments[agent] ?? []
+    }
+
+    private func reloadDeskDrafts() {
+        chatDrafts.removeAll()
+        chatAttachments.removeAll()
+        deskChanges.removeAll()
+        deskUndoable.removeAll()
+        for agent in memberIDs {
+            if !archive.conversations.contains(where: { $0.agent == agent && !$0.archived }) {
+                archive.conversations.append(Conversation(agent: agent))
+            }
+            if let open = archive.conversations.last(where: { $0.agent == agent && !$0.archived }) {
+                chatDrafts[agent] = open.draft
+                chatAttachments[agent] = open.draftAttachments
+            }
+        }
     }
 
     private func loadDraft(_ agent: MemberID) {
@@ -445,17 +457,6 @@ final class WorkbenchModel: ObservableObject {
                                              language: archive.settings.language, canWrite: true,
                                              userName: archive.settings.userName,
                                              persona: persona, profile: profile)
-        // Rounds may edit the topic's folder: snapshot first so the round can be undone.
-        let folder: URL
-        do {
-            guard let desk else { throw WorkspaceError.missing("desk") }
-            try desk.beginRound(topic: topic.id, agent: agent, original: topic.workFolder)
-            folder = try desk.workingFolder(topic: topic.id, agent: agent, original: topic.workFolder)
-            deskUndoable.insert(topic.id)
-        } catch {
-            statusMessage = "\(t("無法準備工作資料夾")): \(error.localizedDescription)"
-            return
-        }
         let scratch = FileManager.default.temporaryDirectory
             .appendingPathComponent("airoom-attachments-\(UUID().uuidString)", isDirectory: true)
         var prepared: [PreparedAttachment] = []
@@ -473,6 +474,17 @@ final class WorkbenchModel: ObservableObject {
         } catch {
             try? FileManager.default.removeItem(at: scratch)
             statusMessage = error.localizedDescription
+            return
+        }
+        // Rounds may edit the topic's folder: snapshot first so the round can be undone.
+        let folder: URL
+        do {
+            guard let desk else { throw WorkspaceError.missing("desk") }
+            try desk.beginRound(topic: topic.id, agent: agent, original: topic.workFolder)
+            folder = try desk.workingFolder(topic: topic.id, agent: agent, original: topic.workFolder)
+        } catch {
+            try? FileManager.default.removeItem(at: scratch)
+            statusMessage = "\(t("無法準備工作資料夾")): \(error.localizedDescription)"
             return
         }
         // Continue the topic's CLI conversation with just the new message; the full
@@ -497,6 +509,7 @@ final class WorkbenchModel: ObservableObject {
         chatAttachments[agent] = []
         flushDraft(agent)
         busyAgents.insert(agent)
+        runner.reserve(runID)
         activeRuns[agent] = runID
         persist()
         var settings = archive.settings
@@ -530,6 +543,8 @@ final class WorkbenchModel: ObservableObject {
                 updateTopicSession(topicID, sessionID: nil, through: nil)
                 Notifier.post("\(memberName(agent)) \(t("的回覆未完成"))", t("結果待核對，沒有自動重送。"))
             }
+            do { try desk?.finishRound(topic: topicID, agent: agent, original: topic.workFolder) }
+            catch { statusMessage = error.localizedDescription }
             activeRuns.removeValue(forKey: agent)
             busyAgents.remove(agent)
             persist()
@@ -938,6 +953,7 @@ final class WorkbenchModel: ObservableObject {
                 break
             }
             let runID = UUID(), entryID = UUID()
+            runner.reserve(runID)
             roomRunID = runID
             // Everything up to here is what this member's CLI conversation will have seen.
             let seenThrough = archive.rooms[index].entries.last?.id
@@ -1487,7 +1503,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func startLiveShow() {
-        guard storageAvailable, !liveActive, !roomRunning,
+        guard storageAvailable, !liveActive, !roomRunning, !obs.showInProgress,
               let roomIndex = ensureLiveRoom() else { return }
         let room = archive.rooms[roomIndex]
         let enabled = Set(archive.members.filter(\.enabled).map(\.agent))
@@ -1513,7 +1529,7 @@ final class WorkbenchModel: ObservableObject {
             body: "直播模式開始：\(config.topic)。逐輪人工可停止；關閉程式後不會自動續播。"))
         persist()
         let obsSettings = archive.liveStage.obs
-        Task { await obs.showStarted(obsSettings, topic: config.topic) }
+        obs.showStarted(obsSettings, topic: config.topic)
         let showID = room.id
         let start = Date()
         let hosts = room.participants.filter(enabled.contains)
@@ -1529,6 +1545,7 @@ final class WorkbenchModel: ObservableObject {
     func stopLiveShow() {
         guard liveActive else { return }
         liveStopRequested = true
+        obs.showEnded()
         for id in liveRunIDs { _ = runner.cancel(id: id) }
         liveHub?.setFloor(nil)
         for session in liveSessions.values { session.stop() }
@@ -1611,7 +1628,7 @@ final class WorkbenchModel: ObservableObject {
             liveRunIDs = []
             liveTask = nil
             liveStartedAt = nil
-            Task { await obs.showEnded() }
+            obs.showEnded()
             if let index = archive.rooms.firstIndex(where: { $0.id == roomID }) {
                 archive.rooms[index].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM LIVE",
                     body: "直播結束：已完成 \(liveTurns) 輪。需要時可再次手動開始。"))
@@ -1848,7 +1865,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     private func finishLive(roomID: UUID) {
-        Task { await obs.showEnded() }
+        obs.showEnded()
         liveActive = false
         liveRunIDs = []
         liveTask = nil
@@ -2037,8 +2054,8 @@ final class WorkbenchModel: ObservableObject {
     func prepareRoundtable(_ id: UUID) {
         guard !roundtableRunning, let index = topicIndex(id) else { return }
         let topic = archive.roundtableTopics[index]
-        let pending = topic.members.filter { agent in !(topic.submission(agent)?.succeeded ?? false) }
-        guard !pending.isEmpty else { return }
+        let pending = topic.pendingPreparations
+        guard [.preparing, .prepared].contains(topic.status), !pending.isEmpty else { return }
         archive.roundtableTopics[index].status = .preparing
         roundtableRunning = true
         cancelRoundtableQueue = false
@@ -2071,7 +2088,8 @@ final class WorkbenchModel: ObservableObject {
                     persist()
                 }
             }
-            if let current = topicIndex(id), archive.roundtableTopics[current].allPrepared {
+            if let current = topicIndex(id), archive.roundtableTopics[current].allPrepared,
+               archive.roundtableTopics[current].completed > 0 {
                 archive.roundtableTopics[current].status = .prepared
                 Notifier.post(t("圓桌準備完成"), archive.roundtableTopics[current].title)
             }
@@ -2079,8 +2097,9 @@ final class WorkbenchModel: ObservableObject {
     }
 
     /// Reveal: optional peer review, then the lead's issue list, then deliberation.
-    func revealRoundtable(_ id: UUID) {
-        guard !roundtableRunning, let index = topicIndex(id), archive.roundtableTopics[index].status == .prepared,
+    func revealRoundtable(_ id: UUID, skipPendingReviews: Bool = false) {
+        guard !roundtableRunning, let index = topicIndex(id),
+              [.prepared, .reviewing].contains(archive.roundtableTopics[index].status),
               archive.roundtableTopics[index].completed >= 1 else { return }
         archive.roundtableTopics[index].status = .reviewing
         roundtableRunning = true
@@ -2088,12 +2107,13 @@ final class WorkbenchModel: ObservableObject {
         persist()
         Task {
             defer { roundtableRunning = false; persist() }
+            guard let current = topicIndex(id) else { return }
             let names = roundtableNames
-            let topic = archive.roundtableTopics[index]
-            if topic.peerReview {
+            let topic = archive.roundtableTopics[current]
+            if !skipPendingReviews {
                 // Each member reviews the others' drafts; the reviews don't depend on one another.
                 await withTaskGroup(of: RoundtableSubmission?.self) { group in
-                    for agent in topic.members where topic.submissions.contains(where: { $0.agent != agent && $0.succeeded }) {
+                    for agent in topic.pendingPeerReviews {
                         guard let member = archive.members.first(where: { $0.agent == agent }) else { continue }
                         let prompt = RoundtableFlow.peerReviewPrompt(topic, reviewer: member, names: names, persona: workPersona(agent))
                         group.addTask { @MainActor [self] in
@@ -2109,8 +2129,11 @@ final class WorkbenchModel: ObservableObject {
                     }
                 }
             }
+            guard !cancelRoundtableQueue, let current = topicIndex(id) else { return }
+            let updated = archive.roundtableTopics[current]
+            guard skipPendingReviews || updated.pendingPeerReviews.isEmpty else { return }
+            if updated.findings.isEmpty { await compileFindings(id) }
             guard !cancelRoundtableQueue else { return }
-            await compileFindings(id)
             startDeliberation(id)
         }
     }
@@ -2144,7 +2167,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     private func startDeliberation(_ id: UUID) {
-        guard let index = topicIndex(id) else { return }
+        guard let index = topicIndex(id), archive.roundtableTopics[index].roomID == nil else { return }
         let topic = archive.roundtableTopics[index]
         var lounge = LoungeState(style: .meeting)
         lounge.handRaise = true
@@ -2211,6 +2234,7 @@ final class WorkbenchModel: ObservableObject {
     private func roundtableCall(_ id: UUID, agent: MemberID, prompt: String,
                                 files: [PreparedAttachment], folder: String = "") async -> RoundtableSubmission {
         let runID = UUID()
+        runner.reserve(runID)
         roundtableRunIDs.insert(runID)
         defer { roundtableRunIDs.remove(runID) }
         if let index = topicIndex(id) { archive.roundtableTopics[index].calls += 1 }
@@ -2222,6 +2246,7 @@ final class WorkbenchModel: ObservableObject {
                                                       settings: settings, fallbackWorkspace: workspace,
                                                       access: folder.isEmpty ? .readOnly : .scratch,
                                                       options: CLIRunOptions(attachments: files), onUpdate: { _ in })
+            guard !cancelRoundtableQueue else { throw CancellationError() }
             return RoundtableSubmission(agent: agent, text: result.text)
         } catch {
             return RoundtableSubmission(agent: agent, error: cancelRoundtableQueue ? t("已停止") : error.localizedDescription)
@@ -2567,7 +2592,9 @@ final class WorkbenchModel: ObservableObject {
         catch { statusMessage = "\(t("刪除失敗")): \(error.localizedDescription)" }
     }
 
-    var canRestore: Bool { storageAvailable && !projectBusy && !roomRunning && busyAgents.isEmpty && !flowRunning && !liveActive }
+    var canRestore: Bool {
+        storageAvailable && !anythingRunning && !obs.showInProgress && proposingMemory.isEmpty
+    }
 
     /// The current data is backed up first. Schedules and member chat are paused so nothing
     /// from the restored data starts on its own.
@@ -2576,20 +2603,37 @@ final class WorkbenchModel: ObservableObject {
             guard let persistence, canRestore else { return }
             let scoped = file.startAccessingSecurityScopedResource()
             defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-            adopt(try persistence.restore(from: file), done: t("恢復完成，原本的資料已先備份。請重新核對各 CLI 登入狀態。"))
+            var paused = false
+            let restored = try persistence.restore(from: file) { paused = Self.prepareRestoredState(&$0) }
+            adopt(restored, paused: paused, done: t("恢復完成，原本的資料已先備份。請重新核對各 CLI 登入狀態。"))
         } catch { statusMessage = "\(t("恢復失敗")): \(error.localizedDescription)" }
     }
 
-    /// Takes restored data in, with schedules and member chat paused so nothing starts on its own.
-    private func adopt(_ incoming: SavedState, done: String) {
-        var restored = incoming
-        let paused = restored.autoChat.enabled || restored.schedules.contains(where: \.enabled)
-        restored.autoChat.enabled = false
-        for index in restored.schedules.indices { restored.schedules[index].enabled = false }
+    /// Prepare before the first write of the restored state.
+    private static func prepareRestoredState(_ state: inout SavedState) -> Bool {
+        let paused = state.autoChat.enabled || state.dailyOpening.enabled || state.schedules.contains(where: \.enabled)
+        state.autoChat.enabled = false
+        state.dailyOpening.enabled = false
+        for index in state.schedules.indices { state.schedules[index].enabled = false }
+        if state.rooms.isEmpty { state.rooms = [TeamRoom()] }
+        return paused
+    }
+
+    private func adopt(_ restored: SavedState, paused: Bool, done: String) {
+        draftSaveWork?.cancel()
+        draftSaveWork = nil
         archive = restored
-        if archive.rooms.isEmpty { archive.rooms = [TeamRoom()] }
-        selectedRoomID = archive.rooms.first?.id
+        selectedRoomID = archive.rooms.first(where: \.isLounge)?.id
         roomTarget = nil
+        roomDraft = ""
+        answeringQuestionID = nil
+        selectedRoundtableID = nil
+        selectedFlowID = nil
+        memberImages.removeAll()
+        reloadDeskDrafts()
+        for agent in memberIDs {
+            if let topic = activeTopic(for: agent) { refreshDesk(topic.id) }
+        }
         persist()
         statusMessage = done + (paused ? t("排程與成員閒聊已暫停，需要時到「排程與直播」重新打開。") : "")
     }
@@ -2616,7 +2660,9 @@ final class WorkbenchModel: ObservableObject {
     func importPortable(_ export: PortableExport) {
         do {
             guard let persistence, canRestore else { return }
-            adopt(try persistence.importPortable(export), done: t("匯入完成，原本的資料已先備份。請在這台 Mac 重新登入各 CLI。"))
+            var paused = false
+            let restored = try persistence.importPortable(export) { paused = Self.prepareRestoredState(&$0) }
+            adopt(restored, paused: paused, done: t("匯入完成，原本的資料已先備份。請在這台 Mac 重新登入各 CLI。"))
         } catch { statusMessage = "\(t("匯入失敗")): \(error.localizedDescription)" }
     }
 
@@ -3295,6 +3341,7 @@ extension WorkbenchModel {
                           access: ExecutionAccess, inPlace: Bool = false, stage: String = "") async throws -> String {
         if cancelFlow { throw NativeCLIError.processFailed(t("已停止")) }
         let runID = UUID()
+        runner.reserve(runID)
         flowRunIDs.insert(runID)
         defer { flowRunIDs.remove(runID) }
         if let index = flowIndex(id) { archive.projectFlows[index].calls += 1 }
