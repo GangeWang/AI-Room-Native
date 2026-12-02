@@ -602,6 +602,7 @@ struct NewFlowSheet: View {
                     if picker.runModal() == .OK, let url = picker.url { folder = url.path }
                 }
             }
+            WithheldFilesNotice(folder: folder)
             TextField(t("專案名稱（可留空，用資料夾名稱）", "Name (optional)"), text: $title).textFieldStyle(.roundedBorder)
             HStack(alignment: .center, spacing: 14) {
                 Text(t("參加成員（至少兩位）", "Members (at least two)"))

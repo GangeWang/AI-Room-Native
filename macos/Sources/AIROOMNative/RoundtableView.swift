@@ -132,6 +132,7 @@ struct RoundtableTopicView: View {
                         if !topic.folder.isEmpty {
                             Text(t("工作資料夾（各自的副本）：", "Working folder (own copies): ") + topic.folder)
                                 .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            WithheldFilesNotice(folder: topic.folder)
                         }
                     }
                 }
@@ -506,6 +507,7 @@ struct NewRoundtableSheet: View {
                      : t("每位成員各拿一份副本（濾掉機密檔、.git 和建置產物），可以讀檔、執行指令、建置、跑測試；改動不會回到原資料夾。",
                          "Each member gets its own copy (no secrets, .git or build output) and may read, run commands, build and test; nothing is written back."))
                     .font(.caption).foregroundStyle(.secondary)
+                WithheldFilesNotice(folder: folder)
             }
             HStack(alignment: .center, spacing: 14) {
                 Text(t("參加成員", "Members")).font(.subheadline)

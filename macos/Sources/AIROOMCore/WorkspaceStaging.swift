@@ -31,10 +31,14 @@ public final class WorkspaceStaging {
     public let storage: URL
     public let maximumFiles: Int
     public let maximumBytes: Int64
+    /// Content the owner released into copies despite the content check.
+    public let releases: ReleasedFiles
     private let fm = FileManager.default
 
-    public init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024) throws {
+    public init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024,
+                releases: ReleasedFiles = .shared) throws {
         self.storage = storage.standardizedFileURL
+        self.releases = releases
         self.maximumFiles = maximumFiles
         self.maximumBytes = maximumBytes
         try fm.createDirectory(at: self.storage, withIntermediateDirectories: true)
@@ -56,6 +60,28 @@ public final class WorkspaceStaging {
 
     /// Rejects links before copying, so copying cannot dereference a link outside the project.
     private func inventory(_ directory: URL, ignoreSensitive: Bool = false) throws -> [String: URL] {
+        var withheld: [WithheldFile] = []
+        return try Self.walk(directory, ignoreSensitive: ignoreSensitive, releases: releases, maximumFiles: maximumFiles,
+                             maximumBytes: maximumBytes, withheld: &withheld)
+    }
+
+    /// What a copy of `folder` would leave out, without copying anything. `.git` isn't
+    /// listed (no copy ever has it, and members are told so).
+    public static func survey(_ folder: URL, releases: ReleasedFiles = .shared,
+                              maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024) throws -> [WithheldFile] {
+        var withheld: [WithheldFile] = []
+        _ = try walk(folder, ignoreSensitive: true, releases: releases, maximumFiles: maximumFiles,
+                     maximumBytes: maximumBytes, withheld: &withheld)
+        return withheld.filter { $0.path != ".git" }.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    }
+
+    /// `ignoreSensitive` (copying in): what must not reach a CLI is left out and recorded in
+    /// `withheld`, unless the owner released that exact content. Otherwise (checking a copy
+    /// a member worked in): a sensitive name, or a file holding a credential by its format,
+    /// is a hard error, never silently dropped from a review or a write-back.
+    private static func walk(_ directory: URL, ignoreSensitive: Bool, releases: ReleasedFiles, maximumFiles: Int,
+                             maximumBytes: Int64, withheld: inout [WithheldFile]) throws -> [String: URL] {
+        let fm = FileManager.default
         var files: [String: URL] = [:]
         var total: Int64 = 0
         let root = directory.standardizedFileURL
@@ -67,25 +93,35 @@ public final class WorkspaceStaging {
                 let path = file.standardizedFileURL.path
                 guard path.hasPrefix(root.path + "/") else { throw WorkspaceError.unsafeFile(path) }
                 let relative = String(path.dropFirst(root.path.count + 1))
-                // Sensitive files are never copied into a CLI-accessible work directory.
-                // A newly created sensitive file in a working copy is a hard error, not
-                // silently omitted from the review or accepted on writeback.
-                if PrivacyGuard.blocked(relativePath: relative) {
-                    if ignoreSensitive { continue }
-                    throw PrivacyError.blockedPath(relative)
-                }
                 // Build output and Finder litter: never copied, compared or written back
                 // (checked before the link check: build folders often hold links).
-                if Self.generated(file.lastPathComponent) { continue }
+                if generated(file.lastPathComponent) { continue }
+                // Sensitive names are never copied into a CLI-accessible work directory.
+                if PrivacyGuard.blocked(relativePath: relative) {
+                    guard ignoreSensitive else { throw PrivacyError.blockedPath(relative) }
+                    let isDirectory = (try? file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                    withheld.append(WithheldFile(path: relative, reason: PrivacyGuard.blockReason(relativePath: relative),
+                                                 isDirectory: isDirectory))
+                    continue
+                }
                 let values = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey, .fileSizeKey])
                 if values.isSymbolicLink == true { throw WorkspaceError.unsafeFile(relative) }
                 if values.isDirectory == true { queue.append(file); continue }
                 guard values.isRegularFile == true else { throw WorkspaceError.unsafeFile(relative) }
-                if PrivacyGuard.unsafeContent(of: file, size: values.fileSize ?? 0) {
-                    if ignoreSensitive { continue }
+                let size = values.fileSize ?? 0
+                if ignoreSensitive {
+                    if let reason = PrivacyGuard.contentVerdict(of: file, size: size) {
+                        let digest = PrivacyGuard.digest(of: file)
+                        if !(digest.map(releases.contains) ?? false) {
+                            withheld.append(WithheldFile(path: relative, reason: reason, digest: digest))
+                            continue
+                        }
+                    }
+                } else if PrivacyGuard.containsCredential(of: file, size: size),
+                          !(PrivacyGuard.digest(of: file).map(releases.contains) ?? false) {
                     throw PrivacyError.blockedPath(relative)
                 }
-                total += Int64(values.fileSize ?? 0)
+                total += Int64(size)
                 files[relative] = file
                 if files.count > maximumFiles || total > maximumBytes { throw WorkspaceError.exceedsLimit(relative) }
             }
@@ -185,17 +221,22 @@ public final class WorkspaceStaging {
             throw WorkspaceError.unsafeFile("來源與工作副本路徑互相包含")
         }
         let changed = try changes(id: id)
-        let initial = try inventory(baselineDirectory(id)), current = try inventory(folder, ignoreSensitive: true)
+        let initial = try inventory(baselineDirectory(id))
         let modified = changed.map(\.path)
+        // Judged against the files really on disk, never a filtered listing: a file the copy
+        // withheld (it looked like a secret) is absent from the baseline but still there, and
+        // a run that "added" the same path must not replace it.
         let conflicts = try modified.filter { path in
-            // A directory at an expected file path must never be replaced/deleted.
             let target = folder.appendingPathComponent(path)
             var isDirectory: ObjCBool = false
-            if fm.fileExists(atPath: target.path, isDirectory: &isDirectory) && isDirectory.boolValue { return true }
-            switch (initial[path], current[path]) {
-            case (nil, nil): return false
-            case (let old?, let now?): return try !equalFiles(old, now)
-            default: return true
+            let exists = fm.fileExists(atPath: target.path, isDirectory: &isDirectory)
+            // A directory at an expected file path must never be replaced/deleted.
+            if exists && isDirectory.boolValue { return true }
+            if exists, (try? target.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { return true }
+            switch (initial[path], exists) {
+            case (nil, false): return false
+            case (let old?, true): return try !equalFiles(old, target)
+            default: return true // appeared since (or was withheld), or deleted since
             }
         }
         if !conflicts.isEmpty { throw WorkspaceError.conflict(conflicts) }
@@ -203,7 +244,7 @@ public final class WorkspaceStaging {
         let rollback = stageDirectory(id).appendingPathComponent("rollback", isDirectory: true)
         if fm.fileExists(atPath: rollback.path) { throw WorkspaceError.unsafeFile("回復暫存目錄已存在") }
         try fm.createDirectory(at: rollback, withIntermediateDirectories: true)
-        let originalExists = Set(current.keys)
+        let originalExists = Set(modified.filter { fm.fileExists(atPath: folder.appendingPathComponent($0).path) })
         for path in modified where originalExists.contains(path) {
             let dest = rollback.appendingPathComponent(path)
             try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)

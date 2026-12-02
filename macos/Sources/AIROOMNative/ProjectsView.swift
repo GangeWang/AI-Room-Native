@@ -18,6 +18,7 @@ struct ProjectsView: View {
                     TextField(t("原始資料夾"), text: $model.projectFolderDraft)
                     Button(t("選取")) { chooseFolder() }
                 }
+                WithheldFilesNotice(folder: model.projectFolderDraft)
                 Button(t("建立專案")) { model.addProject() }
                     .buttonStyle(.studioPrimary)
                 Divider()

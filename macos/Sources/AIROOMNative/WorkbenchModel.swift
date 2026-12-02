@@ -5,7 +5,12 @@ import AIROOMCore
 @MainActor
 final class WorkbenchModel: ObservableObject {
     @Published var archive = SavedState() {
-        didSet { if archive.members != oldValue.members { applyMemberSettings() } }
+        didSet {
+            if archive.members != oldValue.members { applyMemberSettings() }
+            if archive.settings.releasedFiles != oldValue.settings.releasedFiles {
+                ReleasedFiles.shared.replace(with: Set(archive.settings.releasedFiles.map(\.digest)))
+            }
+        }
     }
     @Published var storageAvailable = true
     /// A newer release on GitHub the owner hasn't skipped (see UpdateReminder.swift).
@@ -207,6 +212,44 @@ final class WorkbenchModel: ObservableObject {
     func updateSettings(_ edit: (inout NativeSettings) -> Void) {
         edit(&archive.settings)
         persist()
+    }
+
+    // MARK: Files a work copy leaves out
+
+    /// Everything a copy of `folder` would leave out, released files included (each row
+    /// shows whether it is released), scanned off the main thread.
+    nonisolated func survey(folder: String) async -> Result<[WithheldFile], Error> {
+        await Task.detached(priority: .utility) {
+            Result { try WorkspaceStaging.survey(URL(fileURLWithPath: (folder as NSString).expandingTildeInPath), releases: ReleasedFiles()) }
+        }.value
+    }
+
+    /// The note for members: what their copy of `folder` really lacks (releases applied).
+    nonisolated func withheldNote(folder: String) async -> String {
+        guard !folder.isEmpty else { return "" }
+        let files = await Task.detached(priority: .utility) {
+            (try? WorkspaceStaging.survey(URL(fileURLWithPath: (folder as NSString).expandingTildeInPath))) ?? []
+        }.value
+        return WithheldFile.note(files)
+    }
+
+    func isReleased(_ file: WithheldFile) -> Bool { archive.settings.isReleased(file) }
+
+    /// Appends what a copy of `original` leaves out, so members don't take a missing file
+    /// for a clean one (or "add" a file over it).
+    func noting(_ prompt: String, folder original: String) async -> String {
+        let note = await withheldNote(folder: original)
+        guard !note.isEmpty else { return prompt }
+        return String(prompt.prefix(max(0, 30_000 - note.count - 2))) + "\n\n" + note
+    }
+
+    /// Lets one file's current content into work copies made from now on (or takes that back).
+    func setReleased(_ file: WithheldFile, in folder: String, _ released: Bool) {
+        guard file.reason.releasable, let digest = file.digest else { return }
+        updateSettings { settings in
+            settings.releasedFiles.removeAll { $0.digest == digest }
+            if released { settings.releasedFiles.append(ReleasedFile(folder: folder, path: file.path, digest: digest)) }
+        }
     }
 
     // MARK: Member desk topics
@@ -463,6 +506,12 @@ final class WorkbenchModel: ObservableObject {
             defer { try? FileManager.default.removeItem(at: scratch) }
             defer { refreshDesk(topicID) }
             do {
+                // A task copy of another folder: say what it lacks (the personal folder isn't filtered).
+                var sentPrompt = sentPrompt, options = options
+                if !topic.workFolder.isEmpty {
+                    sentPrompt = await noting(sentPrompt, folder: topic.workFolder)
+                    options.session?.fallbackPrompt = await noting(fullPrompt, folder: topic.workFolder)
+                }
                 let result = try await runner.runDetailed(id: runID, agent: agent, prompt: sentPrompt,
                                                           settings: settings, fallbackWorkspace: workspace,
                                                           access: .stagedWrite, options: options) { [weak self] text in
@@ -913,12 +962,14 @@ final class WorkbenchModel: ObservableObject {
             var turnSettings = settings
             let readFolder = archive.rooms[index].readFolder
             if !readFolder.isEmpty { turnSettings.workspacePath = readFolder }
+            let turnPrompt = readFolder.isEmpty ? sentPrompt : await noting(sentPrompt, folder: readFolder)
+            let turnFallback = readFolder.isEmpty ? prompt : await noting(prompt, folder: readFolder)
             do {
-                let result = try await runner.runDetailed(id: runID, agent: speaker, prompt: sentPrompt, settings: turnSettings,
+                let result = try await runner.runDetailed(id: runID, agent: speaker, prompt: turnPrompt, settings: turnSettings,
                     // A roundtable room works like the preparation: every tool, on a throwaway copy.
                     fallbackWorkspace: workspace,
                     access: readFolder.isEmpty ? .readOnly : archive.rooms[index].roundtableID != nil ? .scratch : .readFiles,
-                    options: CLIRunOptions(session: SessionPlan(resumeID: resumeID, fallbackPrompt: prompt)), onUpdate: { _ in })
+                    options: CLIRunOptions(session: SessionPlan(resumeID: resumeID, fallbackPrompt: turnFallback)), onUpdate: { _ in })
                 let text = result.text
                 guard let current = archive.rooms.firstIndex(where: { $0.id == roomID }) else { break }
                 if let id = result.sessionID, let seenThrough {
@@ -2166,6 +2217,7 @@ final class WorkbenchModel: ObservableObject {
         do {
             var settings = archive.settings
             if !folder.isEmpty { settings.workspacePath = folder }
+            let prompt = folder.isEmpty ? prompt : await noting(prompt, folder: folder)
             let result = try await runner.runDetailed(id: runID, agent: agent, prompt: String(prompt.prefix(30_000)),
                                                       settings: settings, fallbackWorkspace: workspace,
                                                       access: folder.isEmpty ? .readOnly : .scratch,
@@ -3251,6 +3303,8 @@ extension WorkbenchModel {
         // .stagedWrite edits `folder` in place (always an AIROOM-owned copy);
         // read modes work on a filtered temporary copy of it.
         do {
+            let original = flowIndex(id).map { archive.projectFlows[$0].folder } ?? ""
+            let prompt = original.isEmpty ? prompt : await noting(prompt, folder: original)
             return try await runner.run(id: runID, agent: agent, prompt: String(prompt.prefix(30_000)), settings: settings,
                                         fallbackWorkspace: workspace, access: access, onUpdate: { _ in })
         } catch {
