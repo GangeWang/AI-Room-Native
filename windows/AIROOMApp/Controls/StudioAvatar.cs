@@ -64,11 +64,12 @@ public sealed class StudioAvatar : Grid
     double? offsetX;
     double? offsetY;
     bool running;
+    bool showsStatus = true;
     bool built;
 
     public void Set(MemberID member, string memberName, string? color, double size,
                     byte[]? portrait, PortraitFaceAnchor? faceAnchor,
-                    double? scaleOffsetX, double? scaleOffsetY, bool isRunning)
+                    double? scaleOffsetX, double? scaleOffsetY, bool isRunning, bool showsStatus = true)
     {
         agent = member;
         name = memberName;
@@ -79,6 +80,7 @@ public sealed class StudioAvatar : Grid
         offsetX = scaleOffsetX;
         offsetY = scaleOffsetY;
         running = isRunning;
+        this.showsStatus = showsStatus;
         built = false;
         Render();
     }
@@ -130,6 +132,7 @@ public sealed class StudioAvatar : Grid
         });
 
         // Running dot: amber while working, moss when idle.
+        if (!showsStatus) return;
         if (running)
         {
             var pulse = new Ellipse

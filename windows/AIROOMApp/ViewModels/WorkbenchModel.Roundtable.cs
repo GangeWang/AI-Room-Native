@@ -13,7 +13,7 @@ public sealed partial class WorkbenchModel
     Guid? selectedRoundtableID;
     volatile bool roundtableRunning;
     volatile bool cancelRoundtableQueue;
-    readonly HashSet<Guid> roundtableRunIDs = [];
+    readonly Dictionary<Guid, CancellationTokenSource> roundtableCalls = [];
     int roundtableVersion;
 
     /// <summary>Raised on every roundtable mutation.</summary>
@@ -48,7 +48,8 @@ public sealed partial class WorkbenchModel
     RoundtableTopic? FindRoundtable(Guid id) => Archive.RoundtableTopics?.FirstOrDefault(topic => topic.Id == id);
 
     public void OpenRoundtable(string title, RoundtableKind kind, string material,
-        IReadOnlyList<ChatAttachment> attachments, IReadOnlyList<MemberID> members, MemberID lead, bool peerReview)
+        IReadOnlyList<ChatAttachment> attachments, IReadOnlyList<MemberID> members, MemberID lead, bool peerReview,
+        string folder = "")
     {
         if (!StorageAvailable || roundtableRunning) return;
         var text = material.Trim();
@@ -56,11 +57,15 @@ public sealed partial class WorkbenchModel
         List<MemberID> chosen;
         lock (Archive) chosen = EnabledMemberIDs.Where(members.Contains).ToList();
         if (chosen.Count < 2) { StatusMessage = "圓桌至少需要兩位已啟用的成員。"; return; }
-        try { PrivacyGuard.ValidatePrompt(text); }
+        try
+        {
+            PrivacyGuard.ValidatePrompt(text);
+            folder = RoundtableFlow.NormalizeFolder(folder);
+        }
         catch (Exception error) { StatusMessage = error.Message; return; }
         var name = title.Trim();
         var topic = new RoundtableTopic(name.Length == 0 ? TopicNaming.TitleFrom(text) : name, kind, text,
-            attachments, chosen, chosen.Contains(lead) ? lead : chosen[0], peerReview);
+            attachments, chosen, chosen.Contains(lead) ? lead : chosen[0], peerReview, folder);
         lock (Archive)
         {
             Archive.RoundtableTopics ??= [];
@@ -97,28 +102,25 @@ public sealed partial class WorkbenchModel
                 var (preparedFiles, inline, scratch) = PrepareAttachments(attachments);
                 try
                 {
-                    string material;
-                    RoundtableKind kind;
+                    RoundtableTopic topicCopy;
                     Dictionary<string, MemberCard> cards;
                     lock (Archive)
                     {
-                        var topic = FindRoundtable(id)!;
-                        kind = topic.Kind;
-                        material = inline.Length == 0 ? topic.Material : topic.Material + "\n\n" + inline;
+                        topicCopy = CloneTopic(FindRoundtable(id)!);
                         cards = Archive.Members.ToDictionary(member => member.Agent.RawValue, member => member);
                     }
+                    if (inline.Length > 0) topicCopy.Material += "\n\n" + inline;
                     // Independent work: every member starts at once and none sees another's draft.
                     var calls = pending.Select(agent =>
                     {
                         var member = cards.GetValueOrDefault(agent.RawValue);
                         var prompt = RoundtableFlow.PreparePrompt(
-                            new RoundtableTopic { Title = FindRoundtable(id)?.Title ?? "", Kind = kind, Material = material },
-                            member, Archive.Settings.UserName, Archive.Members);
+                            topicCopy, member, Archive.Settings.UserName, cards.Values.ToList());
                         var callFiles = !ExecutorOf(agent).AcceptsFiles() ? new List<PreparedAttachment>()
                             : ExecutorOf(agent) == Executor.Codex
                                 ? preparedFiles.Where(file => file.Attachment.Kind != AttachmentKind.Pdf).ToList()
                                 : preparedFiles;
-                        return RoundtableCall(id, agent, prompt, callFiles);
+                        return RoundtableCall(id, agent, prompt, callFiles, topicCopy.Folder);
                     }).ToList();
                     await foreach (var result in AwaitEach(calls))
                     {
@@ -176,13 +178,14 @@ public sealed partial class WorkbenchModel
                 {
                     // Each member reviews the others' drafts; the reviews don't depend on one another.
                     var reviewers = topicCopy.Members
+                        .Where(agent => !topicCopy.PeerReviews.Any(review => review.Agent == agent && review.Succeeded))
                         .Where(agent => topicCopy.Submissions.Any(submission => submission.Agent != agent && submission.Succeeded))
                         .ToList();
                     var reviewCalls = reviewers.Select(agent =>
                     {
                         var member = Card(agent)!;
                         var prompt = RoundtableFlow.PeerReviewPrompt(topicCopy, member, names, WorkPersona(agent));
-                        return RoundtableCall(id, agent, prompt, []);
+                        return RoundtableCall(id, agent, prompt, [], topicCopy.Folder);
                     }).ToList();
                     await foreach (var review in AwaitEach(reviewCalls))
                     {
@@ -200,10 +203,15 @@ public sealed partial class WorkbenchModel
                 }
                 if (cancelRoundtableQueue) return;
                 await CompileFindings(id);
-                StartDeliberation(id);
+                if (!cancelRoundtableQueue) StartDeliberation(id);
             }
             finally
             {
+                lock (Archive)
+                {
+                    if (cancelRoundtableQueue && FindRoundtable(id) is { Status: RoundtableStatus.Reviewing } stopped)
+                        stopped.Status = RoundtableStatus.Prepared;
+                }
                 roundtableRunning = false;
                 Persist();
                 BumpRoundtable();
@@ -228,6 +236,7 @@ public sealed partial class WorkbenchModel
         {
             var current = FindRoundtable(id);
             if (current is null) return;
+            if (result is null) return;
             current.Findings = result.Succeeded ? result.Text : "";
             current.FindingsError = result.Succeeded ? null : result.Error ?? "沒有回覆";
             // Keep the deliberation room's briefing in step with the list.
@@ -277,6 +286,7 @@ public sealed partial class WorkbenchModel
                 Lounge = lounge,
                 RoundtableID = topic.Id,
                 Briefing = RoundtableFlow.Briefing(topic, Names()),
+                ReadFolder = topic.Folder,
             };
             Archive.Rooms ??= [];
             Archive.Rooms.Add(room);
@@ -359,30 +369,32 @@ public sealed partial class WorkbenchModel
 
     public void StopRoundtable()
     {
-        cancelRoundtableQueue = true;
-        foreach (var runID in roundtableRunIDs.ToList()) runner.Cancel(runID);
+        lock (Archive)
+        {
+            cancelRoundtableQueue = true;
+            foreach (var cancellation in roundtableCalls.Values.ToArray()) cancellation.Cancel();
+        }
         BumpRoundtable();
     }
 
     async Task<RoundtableSubmission?> RoundtableCall(Guid id, MemberID agent, string prompt,
-        IReadOnlyList<PreparedAttachment> files)
+        IReadOnlyList<PreparedAttachment> files, string folder = "")
     {
         var runID = Guid.NewGuid();
-        roundtableRunIDs.Add(runID);
+        using var cancellation = new CancellationTokenSource();
+        lock (Archive)
+        {
+            if (cancelRoundtableQueue || FindRoundtable(id) is not { } topic) return null;
+            roundtableCalls.Add(runID, cancellation);
+            topic.Calls += 1;
+        }
         try
         {
-            lock (Archive)
-            {
-                var topic = FindRoundtable(id);
-                if (topic is not null) topic.Calls += 1;
-            }
-            // A CLI always needs a working directory that exists: anchor each
-            // call to the member's own home folder (roundtables are read-only).
-            var home = Desk?.PersonalFolder(agent) ?? "";
-            var settings = CloneSettingsWithWorkspace(home);
+            var workspace = folder.Length == 0 ? Desk?.PersonalFolder(agent) ?? "" : RoundtableFlow.NormalizeFolder(folder);
+            var settings = CloneSettingsWithWorkspace(workspace);
             var result = await runner.RunDetailedAsync(runID, agent, Clamp(prompt, 30_000), settings,
-                fallbackWorkspace: home, access: ExecutionAccess.ReadOnly,
-                options: new CLIRunOptions("", "", files.ToList(), null), onUpdate: _ => { });
+                fallbackWorkspace: workspace, access: folder.Length == 0 ? ExecutionAccess.ReadOnly : ExecutionAccess.Scratch,
+                options: new CLIRunOptions("", "", files.ToList(), null), cancellationToken: cancellation.Token);
             return new RoundtableSubmission(agent, result.Text);
         }
         catch (Exception error)
@@ -391,7 +403,7 @@ public sealed partial class WorkbenchModel
         }
         finally
         {
-            roundtableRunIDs.Remove(runID);
+            lock (Archive) roundtableCalls.Remove(runID);
         }
     }
 

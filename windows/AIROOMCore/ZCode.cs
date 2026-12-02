@@ -188,7 +188,7 @@ public static class ZCode
     /// change asks its host first: ZCode's own `edit` mode would apply edits to
     /// any path the owner can write, far outside the member's folder.</summary>
     public static string ModeFor(ExecutionAccess access) =>
-        access == ExecutionAccess.StagedWrite ? "build" : "plan";
+        access.AllowsWrites() ? "build" : "plan";
 
     /// <summary>The answer to a ZCode permission request. Only the two file tools
     /// are ever allowed, only in a writing task, and only for a path inside the
@@ -241,7 +241,7 @@ public static class ZCode
     /// <summary>The permission policy for one ask, in a testable shape.</summary>
     public static bool Allows(string? toolName, JsonElement? input, string workspace, ExecutionAccess access)
     {
-        if (access != ExecutionAccess.StagedWrite || toolName is not ("Write" or "Edit"))
+        if (!access.AllowsWrites() || toolName is not ("Write" or "Edit"))
         {
             return false;
         }

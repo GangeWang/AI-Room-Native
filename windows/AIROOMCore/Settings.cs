@@ -67,6 +67,14 @@ public enum ExecutionAccess
     ReadFiles,
     /// <summary>May edit it.</summary>
     StagedWrite,
+    /// <summary>May work in a filtered copy that is discarded after the call.</summary>
+    Scratch,
+}
+
+static class ExecutionAccessExtensions
+{
+    internal static bool AllowsWrites(this ExecutionAccess access) =>
+        access is ExecutionAccess.StagedWrite or ExecutionAccess.Scratch;
 }
 
 public sealed class NativeCLIError : Exception
@@ -360,7 +368,7 @@ public static class CommandPlan
     /// limits writing runs to file tools inside the working directory.
     /// </summary>
     public static List<string> Arguments(Executor executor, ExecutionAccess access = ExecutionAccess.ReadOnly,
-                                         CLIRunOptions? options = null)
+                                         CLIRunOptions? options = null, string? sourceFolder = null)
     {
         options ??= new CLIRunOptions();
         switch (executor)
@@ -369,11 +377,14 @@ public static class CommandPlan
                 return Antigravity.Arguments(access, options);
             case Executor.Codex:
             {
-                var sandbox = access == ExecutionAccess.StagedWrite ? "workspace-write" : "read-only";
+                var sandbox = access.AllowsWrites() ? "workspace-write" : "read-only";
                 var head = options.Session?.ResumeID is { Length: > 0 } resumeID
                     ? new List<string> { "exec", "resume", resumeID }
                     : new List<string> { "exec" };
-                // Explicitly read-only. No --full-auto / --dangerously-bypass flags.
+                if (access == ExecutionAccess.Scratch)
+                {
+                    head.InsertRange(0, ["-a", "never", "-c", "sandbox_workspace_write.network_access=false", "-c", "web_search=\"disabled\""]);
+                }
                 head.AddRange(["--json", "--sandbox", sandbox, "--skip-git-repo-check", "-"]);
                 return head;
             }
@@ -390,9 +401,34 @@ public static class CommandPlan
                 {
                     ExecutionAccess.ReadOnly => ["--tools", ""],
                     ExecutionAccess.ReadFiles => ["--tools", "Read,Glob,Grep"],
-                    ExecutionAccess.StagedWrite => ["--tools", "Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits"],
+                    ExecutionAccess.StagedWrite or ExecutionAccess.Scratch =>
+                        ["--tools", "Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits"],
                     _ => throw new ArgumentOutOfRangeException(nameof(access)),
                 });
+                // Native Windows Claude Code does not sandbox shell commands.
+                if (access is ExecutionAccess.ReadFiles or ExecutionAccess.Scratch)
+                {
+                    var deny = new List<string>();
+                    if (sourceFolder is { Length: >= 3 } && sourceFolder[1] == ':')
+                    {
+                        var tail = sourceFolder[3..].Replace('\\', '/').TrimEnd('/');
+                        var path = "//" + char.ToLowerInvariant(sourceFolder[0]) + "/" + tail;
+                        path = string.Concat(path.Select(character => "*?[]{}!()".Contains(character) ? "\\" + character : character.ToString()));
+                        deny.Add($"Read({path})");
+                        deny.Add($"Read({path.TrimEnd('/')}/**)");
+                        deny.Add($"Edit({path})");
+                        deny.Add($"Edit({path.TrimEnd('/')}/**)");
+                    }
+                    var settings = JsonSerializer.Serialize(new
+                    {
+                        permissions = new { blockReadsOutsideWorkingDirectories = true, blockWritesOutsideWorkingDirectories = true, deny },
+                    });
+                    claude.AddRange(["--settings", settings]);
+                }
+                if (access == ExecutionAccess.Scratch)
+                {
+                    claude.AddRange(["--strict-mcp-config", "--mcp-config", """{"mcpServers":{}}"""]);
+                }
                 if (options.Model.Length > 0) claude.AddRange(["--model", options.Model]);
                 if (options.Effort.Length > 0) claude.AddRange(["--effort", options.Effort]);
                 if (options.Session?.ResumeID is { Length: > 0 } resumeID) claude.AddRange(["--resume", resumeID]);

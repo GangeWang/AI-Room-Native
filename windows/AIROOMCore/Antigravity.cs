@@ -19,6 +19,8 @@ public static class Antigravity
     /// allowlisted explicitly. Writes stay gated by the mode (plan / accept-edits).</summary>
     const string RunSettings =
         """{"toolPermission":"request-review","allowNonWorkspaceAccess":false,"permissions":{"allow":["list_dir","view_file","grep_search","find_by_name","read_url_content","read_resource"]}}""";
+    const string ScratchSettings =
+        """{"toolPermission":"request-review","allowNonWorkspaceAccess":false,"permissions":{"allow":["list_dir","view_file","grep_search","find_by_name"]}}""";
 
     /// <summary>Plan mode can't change files, and the terminal sandbox holds in
     /// every mode. The prompt arrives on stdin, so it never shows in the process
@@ -29,8 +31,8 @@ public static class Antigravity
         var agy = new List<string>
         {
             "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox",
-            "--settings", RunSettings,
-            "--mode", access == ExecutionAccess.StagedWrite ? "accept-edits" : "plan",
+            "--settings", access == ExecutionAccess.Scratch ? ScratchSettings : RunSettings,
+            "--mode", access.AllowsWrites() ? "accept-edits" : "plan",
         };
         var model = ModelCatalog.Sanitize(options.Model);
         if (model.Length > 0) agy.AddRange(["--model", model]);

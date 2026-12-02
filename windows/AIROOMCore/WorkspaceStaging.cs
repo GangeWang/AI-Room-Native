@@ -35,6 +35,10 @@ public sealed class WorkspaceStaging
 {
     const int DefaultMaximumFiles = 2000;
     const long DefaultMaximumBytes = 256 * 1024 * 1024;
+    static readonly HashSet<string> GeneratedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".build", "DerivedData", ".gradle", ".next", ".nuxt", ".turbo", ".parcel-cache", ".vs", ".DS_Store",
+    };
 
     public string Storage { get; }
     public int MaximumFiles { get; }
@@ -60,7 +64,8 @@ public sealed class WorkspaceStaging
     {
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         long total = 0;
-        var root = Path.GetFullPath(directory);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
         var queue = new Queue<string>();
         queue.Enqueue(root);
         while (queue.Count > 0)
@@ -69,12 +74,11 @@ public sealed class WorkspaceStaging
             foreach (var entry in SafeEntries(next))
             {
                 var full = Path.GetFullPath(entry);
-                if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-                    && !string.Equals(full, root, StringComparison.Ordinal))
+                if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 {
                     throw WorkspaceError.UnsafeFile(full);
                 }
-                var relative = full[(root.Length + 1)..];
+                var relative = full[prefix.Length..];
                 // Sensitive files are never copied into a CLI-accessible work directory.
                 // A newly created sensitive file in a working copy is a hard error, not
                 // silently omitted from the review or accepted on writeback.
@@ -83,6 +87,7 @@ public sealed class WorkspaceStaging
                     if (ignoreSensitive) continue;
                     throw new NativeCLIError($"禁止存取機密檔案：{relative} / Sensitive path blocked");
                 }
+                if (GeneratedNames.Contains(Path.GetFileName(entry))) continue;
                 var info = new FileInfo(entry);
                 if (info.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw WorkspaceError.UnsafeFile(relative);
                 if (info.Attributes.HasFlag(FileAttributes.Directory))
@@ -123,9 +128,13 @@ public sealed class WorkspaceStaging
     }
 
     /// <summary>Creates a stage with a verified baseline and an editable work copy.</summary>
-    public string Prepare(Guid id, string source)
+    public string Prepare(Guid id, string source) => Prepare(id, source, keepBaseline: true);
+
+    internal string PrepareTemporary(Guid id, string source) => Prepare(id, source, keepBaseline: false);
+
+    string Prepare(Guid id, string source, bool keepBaseline)
     {
-        var folder = Path.GetFullPath(source);
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
         if (SameOrNested(folder, Storage) || SameOrNested(Storage, folder))
         {
             throw WorkspaceError.UnsafeFile("專案與工作副本存放位置不能互相包含");
@@ -138,14 +147,14 @@ public sealed class WorkspaceStaging
         var work = WorkingDirectory(id);
         try
         {
-            Directory.CreateDirectory(baseline);
             Directory.CreateDirectory(work);
+            var destinations = keepBaseline ? new[] { baseline, work } : new[] { work };
             // Never copy the source root blindly: it would bring .env, credentials,
             // cloud profiles and hidden VCS internals along as well.
             foreach (var relative in approved.Keys.Order())
             {
                 var sourceFile = approved[relative];
-                foreach (var destinationRoot in new[] { baseline, work })
+                foreach (var destinationRoot in destinations)
                 {
                     var destination = Path.Combine(destinationRoot, relative);
                     Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
@@ -162,7 +171,7 @@ public sealed class WorkspaceStaging
     }
 
     static bool SameOrNested(string inner, string outer) =>
-        inner.StartsWith(outer + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+        inner.StartsWith(Path.EndsInDirectorySeparator(outer) ? outer : outer + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
         || string.Equals(inner, outer, StringComparison.OrdinalIgnoreCase);
 
     static bool EqualFiles(string a, string b)

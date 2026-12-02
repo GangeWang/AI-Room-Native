@@ -122,28 +122,12 @@ public sealed partial class ProjectsPage : Page
     {
         var folderBox = new TextBox { PlaceholderText = "C:\\路徑\\專案資料夾", IsReadOnly = true };
         var browse = new Button { Content = "選取…" };
-        var folderPath = "";
-        browse.Click += async (_, _) => folderPath = await PickFolder() ?? folderPath;
-        var nameBox = new TextBox { PlaceholderText = "專案名稱（可留空，用資料夾名稱）" };
-        var memberPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        var boxes = new List<(CheckBox Box, MemberID Agent)>();
-        foreach (var member in Model.EnabledMemberIDs)
+        browse.Click += async (_, _) =>
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            var avatar = new StudioAvatar();
-            var (art, crop) = Model.AvatarOrPortrait(Model.Card(member));
-            avatar.Set(member, Model.MemberName(member), Model.Card(member)?.Color, 22, art, crop, null, null, false);
-            row.Children.Add(avatar);
-            row.Children.Add(new TextBlock
-            {
-                Text = Model.MemberName(member),
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            var box = new CheckBox { Content = row, IsChecked = Model.EnabledMemberIDs.Contains(member) };
-            boxes.Add((box, member));
-            memberPanel.Children.Add(box);
-        }
+            if (await PickFolder() is { } folderPath) folderBox.Text = folderPath;
+        };
+        var nameBox = new TextBox { PlaceholderText = "專案名稱（可留空，用資料夾名稱）" };
+        var memberPanel = new StudioMemberPicker(Model);
         var levelPicker = new ComboBox { MinWidth = 220 };
         foreach (ReviewLevel level in Enum.GetValues<ReviewLevel>()) levelPicker.Items.Add(level.Title());
         levelPicker.SelectedIndex = (int)ReviewLevel.Standard;
@@ -159,8 +143,11 @@ public sealed partial class ProjectsPage : Page
             TextWrapping = TextWrapping.Wrap,
         };
         var form = new StackPanel { Spacing = 10 };
-        var folderRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var folderRow = new Grid { ColumnSpacing = 8 };
+        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         folderRow.Children.Add(folderBox);
+        Grid.SetColumn(browse, 1);
         folderRow.Children.Add(browse);
         form.Children.Add(new TextBlock { Text = "專案資料夾" });
         form.Children.Add(folderRow);
@@ -176,35 +163,30 @@ public sealed partial class ProjectsPage : Page
         {
             XamlRoot = XamlRoot,
             Title = "請大家一起來：新增專案",
-            Content = form,
+            Content = new ScrollViewer { MaxHeight = 560, Content = form },
             PrimaryButtonText = "進入會議室",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary,
         };
-        dialog.IsPrimaryButtonEnabled = false;
-        folderBox.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled =
-            folderBox.Text.Trim().Length > 0 && boxes.Count(entry => entry.Box.IsChecked == true) >= 2;
-        foreach (var (box, _) in boxes)
+        void RefreshPrimary()
         {
-            box.Checked += (_, _) => dialog.IsPrimaryButtonEnabled =
-                folderBox.Text.Trim().Length > 0 && boxes.Count(entry => entry.Box.IsChecked == true) >= 2;
-            box.Unchecked += (_, _) => dialog.IsPrimaryButtonEnabled =
-                folderBox.Text.Trim().Length > 0 && boxes.Count(entry => entry.Box.IsChecked == true) >= 2;
+            dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(folderBox.Text)
+                && memberPanel.SelectedMembers.Count >= 2;
         }
+        folderBox.TextChanged += (_, _) => RefreshPrimary();
+        memberPanel.SelectionChanged += (_, _) => RefreshPrimary();
+        RefreshPrimary();
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            Model.CreateFlow(nameBox.Text, folderPath.Trim().Length > 0 ? folderPath : folderBox.Text,
-                boxes.Where(entry => entry.Box.IsChecked == true).Select(entry => entry.Agent).ToList(),
-                (ReviewLevel)levelPicker.SelectedIndex);
+            Model.CreateFlow(nameBox.Text, folderBox.Text, memberPanel.SelectedMembers, (ReviewLevel)levelPicker.SelectedIndex);
         }
     }
 
     async Task<string?> PickFolder()
     {
         var picker = new Windows.Storage.Pickers.FolderPicker();
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.Window);
-        WinRT.Interop.InitializeWithWindow.Initialize(picker,
-            (nint)Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd).Value);
+        picker.FileTypeFilter.Add("*");
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.Window));
         var folder = await picker.PickSingleFolderAsync();
         return folder?.Path;
     }

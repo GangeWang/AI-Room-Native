@@ -137,18 +137,16 @@ public sealed class CliProcessRunner
             ?? throw NativeCLIError.ExecutableMissing(executor.ExecutableName());
         var requestedCwd = CommandPlan.WorkingDirectory(settings, fallbackWorkspace);
 
-        // Read-only prompts execute against a temporary sanitised work copy.
-        // This reduces accidental inclusion of .env/SSH/cloud files; it is NOT
-        // an OS sandbox and cannot prevent a CLI reading other home paths.
+        // File-reading and scratch turns get a filtered, temporary copy.
         var actualCwd = requestedCwd;
         string? scratch = null;
         if (access != ExecutionAccess.StagedWrite)
         {
-            scratch = Path.Combine(Path.GetTempPath(), "airoom-readonly-" + Guid.NewGuid().ToString("D"));
+            scratch = Path.Combine(Path.GetTempPath(), "airoom-turn-" + Guid.NewGuid().ToString("D"));
             try
             {
                 var copy = new WorkspaceStaging(scratch);
-                actualCwd = copy.Prepare(Guid.NewGuid(), requestedCwd);
+                actualCwd = copy.PrepareTemporary(Guid.NewGuid(), requestedCwd);
             }
             catch
             {
@@ -159,7 +157,8 @@ public sealed class CliProcessRunner
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var result = await ExecuteAsync(id, agent, executor, binary, actualCwd, prompt, access, options, delivered, onUpdate, cancellationToken);
+            var result = await ExecuteAsync(id, agent, executor, binary, actualCwd, requestedCwd, prompt, access,
+                options, delivered, onUpdate, cancellationToken);
             if (executor == Executor.Antigravity
                 && Antigravity.LostConversation(options.Session?.ResumeID, result.SessionID))
             {
@@ -176,7 +175,7 @@ public sealed class CliProcessRunner
     }
 
     async Task<CLIRunResult> ExecuteAsync(
-        Guid id, MemberID agent, Executor executor, string binary, string cwd, string prompt,
+        Guid id, MemberID agent, Executor executor, string binary, string cwd, string sourceFolder, string prompt,
         ExecutionAccess access, CLIRunOptions options, Action delivered,
         Action<string>? onUpdate, CancellationToken cancellationToken)
     {
@@ -196,8 +195,9 @@ public sealed class CliProcessRunner
             return zcodeResult with { Resumed = options.Session?.ResumeID is { Length: > 0 } };
         }
 
-        var arguments = CommandPlan.Arguments(executor, access, options);
+        var arguments = CommandPlan.Arguments(executor, access, options, sourceFolder);
         var startInfo = BuildStartInfo(binary, arguments, cwd);
+        if (access == ExecutionAccess.Scratch) startInfo.Environment.Clear();
         foreach (var pair in PrivacyGuard.CliEnvironment(
                      Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
                          .ToDictionary(e => (string)e.Key, e => e.Value as string ?? ""), binary))
@@ -249,6 +249,15 @@ public sealed class CliProcessRunner
         finally
         {
             active.TryRemove(id, out _);
+            if (cancellationToken.IsCancellationRequested && !process.HasExited)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync(CancellationToken.None);
+                }
+                catch (InvalidOperationException) { /* already exited */ }
+            }
         }
     }
 
@@ -317,7 +326,7 @@ public sealed class CliProcessRunner
         else
         {
             startInfo.FileName = binary;
-            startInfo.Arguments = string.Join(' ', arguments.Select(QuoteArgument));
+            foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
         }
         return startInfo;
     }

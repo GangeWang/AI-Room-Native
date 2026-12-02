@@ -58,9 +58,10 @@ public static class PortableExportStateExtensions
     /// <summary>Folders that topics and projects point at, for the owner to look over before importing.</summary>
     public static List<string> ReferencedFolders(this SavedState state)
     {
-        var seen = new HashSet<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         return state.Conversations.Select(conversation => conversation.WorkFolder)
             .Concat(state.ProjectFlows is { } flows ? flows.Select(flow => flow.Folder) : [])
+            .Concat(state.RoundtableTopics is { } topics ? topics.Select(topic => topic.Folder) : [])
             .Select(path => path.Trim())
             .Where(path => path.Length > 0 && seen.Add(path)).ToList();
     }
