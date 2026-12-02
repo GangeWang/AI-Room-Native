@@ -90,6 +90,10 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertTrue(UpdateCheck.isNewer("0.2.60", than: "0.2.58"))
         XCTAssertTrue(UpdateCheck.isNewer("0.2.100", than: "0.2.99"), "numbers, not text")
         XCTAssertTrue(UpdateCheck.isNewer("0.3", than: "0.2.99"))
+        // The switch to the shared VERSION file: 0.3.0 must reach everyone on 0.2.x.
+        XCTAssertTrue(UpdateCheck.isNewer("0.3.0", than: "0.2.233"))
+        XCTAssertTrue(UpdateCheck.isNewer("0.3.1", than: "0.3.0"))
+        XCTAssertFalse(UpdateCheck.isNewer("0.2.240", than: "0.3.0"), "a late 0.2 build never outranks 0.3.0")
         XCTAssertFalse(UpdateCheck.isNewer("0.2.58", than: "0.2.58"))
         XCTAssertFalse(UpdateCheck.isNewer("0.2.57", than: "0.2.58"))
         XCTAssertFalse(UpdateCheck.isNewer("0.2.58", than: "0.2.58.0"))
