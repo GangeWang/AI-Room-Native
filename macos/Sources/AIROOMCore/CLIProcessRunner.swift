@@ -9,6 +9,33 @@ private final class ProtectedBytes {
     func snapshot() -> Data { lock.lock(); defer { lock.unlock() }; return data }
 }
 
+/// Writes a run's stdin on its own thread, then closes it.
+final class StdinWriter: @unchecked Sendable {
+    private let handle: FileHandle
+    private let input: Data
+    private let group = DispatchGroup()
+    private let lock = NSLock()
+    private let onWritten: @Sendable () -> Void
+    private var succeeded = false
+    init(handle: FileHandle, input: Data, onWritten: @escaping @Sendable () -> Void) {
+        self.handle = handle; self.input = input; self.onWritten = onWritten
+    }
+
+    func start() {
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let ok = (try? handle.write(contentsOf: input)) != nil
+            if ok { onWritten() }
+            try? handle.close()
+            lock.lock(); succeeded = ok; lock.unlock()
+            group.leave()
+        }
+    }
+    func wait() { group.wait() }
+    /// The whole prompt reached the CLI.
+    var wrote: Bool { lock.lock(); defer { lock.unlock() }; return succeeded }
+}
+
 /// Set once when a prompt actually reaches the CLI.
 final class DeliveryFlag: @unchecked Sendable {
     private let lock = NSLock()
@@ -31,7 +58,9 @@ public final class CLIProcessRunner {
     /// Each member's program, default model and effort (used where a call doesn't choose).
     private var memberDefaults: [MemberID: (executor: Executor, model: String, effort: String)] = [:]
 
-    public init() {}
+    /// A CLI that exits before reading its prompt closes the pipe; with SIGPIPE ignored
+    /// that write fails with EPIPE instead of killing AIROOM.
+    public init() { _ = signal(SIGPIPE, SIG_IGN) }
 
     public func setDefaults(_ agent: MemberID, executor: Executor? = nil, model: String, effort: String) {
         lock.lock()
@@ -142,7 +171,7 @@ public final class CLIProcessRunner {
     }
 
     private func runBlocking(id: UUID, agent: Executor, member: MemberID, binary: URL, cwd: URL, prompt: String,
-                             access: ExecutionAccess, options: CLIRunOptions, delivered: () -> Void,
+                             access: ExecutionAccess, options: CLIRunOptions, delivered: @escaping @Sendable () -> Void,
                              onUpdate: (String) -> Void) throws -> CLIRunResult {
         if !agent.acceptsFiles, let file = options.attachments.first {
             throw AttachmentError.filesNotSupported(file.attachment.fileName)
@@ -226,11 +255,6 @@ public final class CLIProcessRunner {
             try? stdout.fileHandleForReading.close()
             try? stderr.fileHandleForReading.close()
         }
-        // Prompt is transmitted through stdin, not as an argument visible to other processes.
-        stdin.fileHandleForWriting.write(input)
-        delivered()
-        try? stdin.fileHandleForWriting.close()
-
         let errorGroup = DispatchGroup()
         let errorOutput = ProtectedBytes()
         errorGroup.enter()
@@ -239,6 +263,13 @@ public final class CLIProcessRunner {
             errorOutput.store(Data(data.prefix(32_768)))
             errorGroup.leave()
         }
+        // Prompt is transmitted through stdin, not as an argument visible to other processes.
+        // Written alongside the reads, never before them: a prompt (or an attachment) larger
+        // than the pipe buffer would otherwise wait on a CLI that is itself waiting for us to
+        // read its output. The throwing write turns a CLI that already quit (EPIPE) into a
+        // failed run; the old `write(_:)` raised an Objective-C exception that aborted the app.
+        let writer = StdinWriter(handle: stdin.fileHandleForWriting, input: input, onWritten: delivered)
+        writer.start()
 
         var parser = CLIEventAccumulator(agent: agent)
         var buffer = Data()
@@ -268,6 +299,7 @@ public final class CLIProcessRunner {
         }
         process.waitUntilExit()
         errorGroup.wait()
+        writer.wait()
         if let stdoutReadError { throw stdoutReadError }
         if process.terminationStatus != 0 || parser.failure != nil {
             let stderrText = String(decoding: errorOutput.snapshot(), as: UTF8.self)
