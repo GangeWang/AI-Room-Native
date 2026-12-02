@@ -187,13 +187,13 @@ public enum ZCode {
     /// Read-only tasks run in ZCode's read-only "plan" mode. Writing tasks run in "build",
     /// where every change asks its host first: ZCode's own "edit" mode would apply edits
     /// to any path the owner can write, far outside the member's folder.
-    public static func mode(for access: ExecutionAccess) -> String { access == .stagedWrite ? "build" : "plan" }
+    public static func mode(for access: ExecutionAccess) -> String { access.writes ? "build" : "plan" }
 
     /// AIROOM's answer to a ZCode permission request. Only the two file tools are ever
     /// allowed, only in a writing task, and only for a path inside the workspace.
     /// Shell commands, MCP tools and everything else are refused.
     static func allows(tool: String, input: [String: Any], workspace: URL, access: ExecutionAccess) -> Bool {
-        guard access == .stagedWrite, tool == "Write" || tool == "Edit",
+        guard access.writes, tool == "Write" || tool == "Edit",
               let path = input["file_path"] as? String else { return false }
         return isWritable(path, in: workspace)
     }

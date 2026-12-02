@@ -45,6 +45,15 @@ public final class WorkspaceStaging {
     public func workingDirectory(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("work", isDirectory: true) }
     public func baselineDirectory(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("baseline", isDirectory: true) }
 
+    /// Folders a build tool regenerates, plus Finder files. A Swift package's .build alone
+    /// can hold hundreds of MB, which would trip the copy limits and is no use to a reader.
+    /// Matched by exact name at any depth, so only names no project uses for its own sources:
+    /// `build`, `dist`, `target`, `obj` and `.swiftpm` (package settings) are left in.
+    public static let generatedNames: Set<String> = [
+        ".build", "DerivedData", ".gradle", ".next", ".nuxt", ".turbo", ".parcel-cache", ".vs", ".DS_Store"
+    ]
+    public static func generated(_ name: String) -> Bool { generatedNames.contains(name) }
+
     /// Rejects links before copying, so copying cannot dereference a link outside the project.
     private func inventory(_ directory: URL, ignoreSensitive: Bool = false) throws -> [String: URL] {
         var files: [String: URL] = [:]
@@ -65,6 +74,9 @@ public final class WorkspaceStaging {
                     if ignoreSensitive { continue }
                     throw PrivacyError.blockedPath(relative)
                 }
+                // Build output and Finder litter: never copied, compared or written back
+                // (checked before the link check: build folders often hold links).
+                if Self.generated(file.lastPathComponent) { continue }
                 let values = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey, .fileSizeKey])
                 if values.isSymbolicLink == true { throw WorkspaceError.unsafeFile(relative) }
                 if values.isDirectory == true { queue.append(file); continue }

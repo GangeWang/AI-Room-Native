@@ -102,7 +102,15 @@ public enum NativeCLIError: Error, LocalizedError {
 }
 
 /// readOnly: no tools. readFiles: may read the (copied) working folder. stagedWrite: may edit it.
-public enum ExecutionAccess: Sendable { case readOnly, readFiles, stagedWrite }
+/// scratch: everything a normal agent run has (read, edit, shell commands such as a build or
+/// the tests) on a throwaway filtered copy; nothing is written back. Shell commands run only
+/// where the executor sandboxes them to that copy (Claude: Claude Code's sandbox; Codex and
+/// DeepSeek: their workspace-write sandbox); ZCode and Antigravity edit the copy without a shell.
+public enum ExecutionAccess: Sendable {
+    case readOnly, readFiles, stagedWrite, scratch
+    /// May change files in its working directory (the AIROOM copy, never the original).
+    public var writes: Bool { self == .stagedWrite || self == .scratch }
+}
 
 public enum CommandPlan {
     public static let fallbackPATH = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/opt/local/bin"]
@@ -223,8 +231,11 @@ public enum CommandPlan {
         throw NativeCLIError.executableMissing(agent.executableName)
     }
 
+    /// `shielded`: the original folder a copied run works from. Claude is denied reading it
+    /// (Read tool and, inside the sandbox, Bash): it holds the files the copy filtered out.
     public static func arguments(for agent: Executor, access: ExecutionAccess = .readOnly,
-                                 options: CLIRunOptions = CLIRunOptions(), patch: String? = nil) -> [String] {
+                                 options: CLIRunOptions = CLIRunOptions(), patch: String? = nil,
+                                 shielded: String? = nil) -> [String] {
         switch agent {
         case .zcode:
             return ["app-server"] // ZCode runs through ZCodeAppServer, with zcode.cjs first
@@ -240,16 +251,31 @@ public enum CommandPlan {
             return dsh + ["-"]
         case .codex:
             // Explicitly read-only. No --full-auto / --dangerously-bypass flags.
-            return ["exec", "--json", "--sandbox", access == .stagedWrite ? "workspace-write" : "read-only", "--skip-git-repo-check", "-"]
+            return ["exec", "--json", "--sandbox", access.writes ? "workspace-write" : "read-only", "--skip-git-repo-check", "-"]
         case .claude:
             // Print mode via stdin; empty tools list disables tool execution for MVP.
             // Read-only runs get no tools. Writing runs (member desk folders) get
             // file tools only — no Bash or network — and edits are auto-accepted
             // inside the working directory; anything outside it is denied.
             var claude = ["--print", "--output-format", "stream-json", "--include-partial-messages", "--verbose"]
-                + (access == .readOnly ? ["--tools", ""]
-                   : access == .readFiles ? ["--tools", "Read,Glob,Grep"]
-                   : ["--tools", "Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits"])
+            switch access {
+            case .readOnly: claude += ["--tools", ""]
+            case .readFiles: claude += ["--tools", "Read,Glob,Grep"]
+            case .stagedWrite: claude += ["--tools", "Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits"]
+            case .scratch:
+                // Bash only inside Claude Code's sandbox: commands may write to the working
+                // copy (and temp folders) but nowhere else, and a command the sandbox can't
+                // run is refused rather than retried outside it. No web tools. When the
+                // original's path has glob characters the sandbox can't be told to hide it
+                // from Bash (see claudeSettings), so that run goes without a shell.
+                let shell = shielded.map { !hasGlobCharacters($0) } ?? true
+                claude += ["--tools", shell ? "Bash,Read,Edit,Write,Glob,Grep" : "Read,Edit,Write,Glob,Grep",
+                           "--permission-mode", "acceptEdits"]
+            }
+            if access != .readOnly, let settings = claudeSettings(sandbox: access == .scratch,
+                                                                  shielded: access == .stagedWrite ? nil : shielded) {
+                claude += ["--settings", settings]
+            }
             if !options.model.isEmpty { claude += ["--model", options.model] }
             if !options.effort.isEmpty { claude += ["--effort", options.effort] }
             if let resume = options.session?.resumeID { claude += ["--resume", resume] }
@@ -257,6 +283,34 @@ public enum CommandPlan {
             if !options.attachments.isEmpty { claude += ["--input-format", "stream-json"] }
             return claude
         }
+    }
+
+    /// Per-run Claude Code settings. Verified with 2.1.334: in the sandbox `touch ~/x` fails
+    /// with "Operation not permitted"; with the Read deny rule, `ls`/`head` on the shielded
+    /// folder fail the same way in Bash and the Read tool refuses it.
+    static let globCharacters: Set<Character> = ["*", "?", "[", "]", "{", "}", "\\"]
+    static func hasGlobCharacters(_ path: String) -> Bool { path.contains(where: globCharacters.contains) }
+
+    static func claudeSettings(sandbox: Bool, shielded: String?) -> String? {
+        var settings: [String: Any] = [:]
+        if sandbox {
+            settings["sandbox"] = ["enabled": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false]
+        }
+        if let shielded, shielded.hasPrefix("/"), shielded.count > 1 {
+            // "//" marks an absolute path in a permission rule. Glob characters are escaped:
+            // that keeps the Read, Grep and Glob tools out (verified with "odd[1]{x}"), but the
+            // sandbox still reads them as a pattern and lets Bash in, hence no shell then.
+            let trimmed = shielded.hasSuffix("/") ? String(shielded.dropLast()) : shielded
+            let path = trimmed.reduce(into: "") { out, character in
+                if globCharacters.contains(character) { out.append("\\") }
+                out.append(character)
+            }
+            settings["permissions"] = ["deny": ["Read(/\(path))", "Read(/\(path)/**)"]]
+        }
+        guard !settings.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])
+        else { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 
     public static func workingDirectory(settings: NativeSettings, fallback: URL) throws -> URL {
