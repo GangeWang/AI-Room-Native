@@ -129,6 +129,10 @@ struct RoundtableTopicView: View {
                             Text(t("附件：", "Attachments: ") + topic.attachments.map(\.fileName).joined(separator: "、"))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
+                        if !topic.folder.isEmpty {
+                            Text(t("工作資料夾（各自的副本）：", "Working folder (own copies): ") + topic.folder)
+                                .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
                     }
                 }
                 stage
@@ -451,7 +455,16 @@ struct NewRoundtableSheet: View {
     @State private var lead: MemberID = .claude
     @State private var peerReview = true
     @State private var importing = false
+    @State private var folder = ""
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    /// A folder the material names that exists and isn't picked yet, offered in one click.
+    private var suggestedFolder: String? {
+        guard folder.isEmpty else { return nil }
+        return RoundtableFlow.mentionedFolders(in: material).first { path in
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -472,18 +485,36 @@ struct NewRoundtableSheet: View {
                 Button { importing = true } label: { Label(t("附加檔案", "Attach files"), systemImage: "paperclip") }
                 Text(attachments.map(\.fileName).joined(separator: "、")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            HStack(spacing: 14) {
-                Text(t("參加成員", "Members")).font(.subheadline)
-                ForEach(model.enabledMemberIDs) { agent in
-                    Toggle(model.memberName(agent), isOn: Binding(
-                        get: { members.contains(agent) },
-                        set: { if $0 { members.insert(agent) } else { members.remove(agent) } }))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    TextField(t("工作資料夾（可留空）", "Working folder (optional)"), text: $folder).textFieldStyle(.roundedBorder)
+                    Button(t("選取…", "Choose…")) {
+                        let picker = NSOpenPanel()
+                        picker.canChooseFiles = false; picker.canChooseDirectories = true; picker.allowsMultipleSelection = false
+                        if picker.runModal() == .OK, let url = picker.url { folder = url.path }
+                    }
                 }
-                Spacer()
+                if let suggestedFolder {
+                    Button { folder = suggestedFolder } label: {
+                        Label(t("用材料裡提到的資料夾：", "Use the folder in the material: ") + suggestedFolder, systemImage: "folder.badge.plus")
+                    }
+                    .buttonStyle(.link).font(.caption)
+                }
+                Text(folder.isEmpty
+                     ? t("沒選資料夾：成員只看得到上面的文字和附件，不能用工具。",
+                         "No folder: members see only the text and attachments, with no tools.")
+                     : t("每位成員各拿一份副本（濾掉機密檔、.git 和建置產物），可以讀檔、執行指令、建置、跑測試；改動不會回到原資料夾。",
+                         "Each member gets its own copy (no secrets, .git or build output) and may read, run commands, build and test; nothing is written back."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(alignment: .center, spacing: 14) {
+                Text(t("參加成員", "Members")).font(.subheadline)
+                MemberPicker(candidates: model.enabledMemberIDs, selection: $members)
+                Spacer(minLength: 0)
                 Picker(t("匯總成員", "Lead"), selection: $lead) {
                     ForEach(model.memberIDs.filter(members.contains)) { Text(model.memberName($0)).tag($0) }
-                }.frame(width: 220)
-            }.toggleStyle(.checkbox)
+                }.fixedSize()
+            }
             Toggle(t("公開後互評（每人只看別人的版本並提意見）", "Peer review after reveal (each sees only the others)"), isOn: $peerReview)
                 .toggleStyle(.checkbox)
             HStack {
@@ -493,7 +524,7 @@ struct NewRoundtableSheet: View {
                 Button(t("取消", "Cancel")) { dismiss() }
                 Button(t("開始準備", "Start")) {
                     model.openRoundtable(title: title, kind: kind, material: material, attachments: attachments,
-                                         members: Array(members), lead: lead, peerReview: peerReview)
+                                         folder: folder, members: Array(members), lead: lead, peerReview: peerReview)
                     dismiss()
                 }
                 .buttonStyle(.studioPrimary)

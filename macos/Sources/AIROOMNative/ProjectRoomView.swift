@@ -603,13 +603,10 @@ struct NewFlowSheet: View {
                 }
             }
             TextField(t("專案名稱（可留空，用資料夾名稱）", "Name (optional)"), text: $title).textFieldStyle(.roundedBorder)
-            HStack(spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
                 Text(t("參加成員（至少兩位）", "Members (at least two)"))
-                ForEach(model.enabledMemberIDs) { agent in
-                    Toggle(model.memberName(agent), isOn: Binding(get: { members.contains(agent) },
-                        set: { if $0 { members.insert(agent) } else { members.remove(agent) } }))
-                }
-            }.toggleStyle(.checkbox)
+                MemberPicker(candidates: model.enabledMemberIDs, selection: $members)
+            }
             Picker(t("複核程度", "Review level"), selection: $level) {
                 ForEach(ReviewLevel.allCases) { Text($0.title).tag($0) }
             }.pickerStyle(.segmented)

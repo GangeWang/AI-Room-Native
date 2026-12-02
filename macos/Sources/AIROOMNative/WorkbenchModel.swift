@@ -915,7 +915,9 @@ final class WorkbenchModel: ObservableObject {
             if !readFolder.isEmpty { turnSettings.workspacePath = readFolder }
             do {
                 let result = try await runner.runDetailed(id: runID, agent: speaker, prompt: sentPrompt, settings: turnSettings,
-                    fallbackWorkspace: workspace, access: readFolder.isEmpty ? .readOnly : .readFiles,
+                    // A roundtable room works like the preparation: every tool, on a throwaway copy.
+                    fallbackWorkspace: workspace,
+                    access: readFolder.isEmpty ? .readOnly : archive.rooms[index].roundtableID != nil ? .scratch : .readFiles,
                     options: CLIRunOptions(session: SessionPlan(resumeID: resumeID, fallbackPrompt: prompt)), onUpdate: { _ in })
                 let text = result.text
                 guard let current = archive.rooms.firstIndex(where: { $0.id == roomID }) else { break }
@@ -1953,16 +1955,26 @@ final class WorkbenchModel: ObservableObject {
     private func topicIndex(_ id: UUID) -> Int? { archive.roundtableTopics.firstIndex(where: { $0.id == id }) }
 
     func openRoundtable(title: String, kind: RoundtableKind, material: String, attachments: [ChatAttachment],
-                        members: [MemberID], lead: MemberID, peerReview: Bool) {
+                        folder: String = "", members: [MemberID], lead: MemberID, peerReview: Bool) {
         guard storageAvailable, !roundtableRunning else { return }
         let text = material.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { statusMessage = t("請寫下材料或要求。"); return }
         let chosen = enabledMemberIDs.filter(members.contains)
         guard chosen.count >= 2 else { statusMessage = t("圓桌至少需要兩位已啟用的成員。"); return }
         do { try PrivacyGuard.validatePrompt(text) } catch { statusMessage = error.localizedDescription; return }
+        var readFolder = ""
+        let typed = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty {
+            let path = URL(fileURLWithPath: (typed as NSString).expandingTildeInPath).standardizedFileURL.path
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+                statusMessage = "\(t("找不到資料夾"))：\(typed)"; return
+            }
+            readFolder = path
+        }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let topic = RoundtableTopic(title: name.isEmpty ? TopicNaming.title(from: text) : name, kind: kind, material: text,
-                                    attachments: attachments, members: chosen, lead: chosen.contains(lead) ? lead : chosen[0],
+                                    attachments: attachments, folder: readFolder, members: chosen, lead: chosen.contains(lead) ? lead : chosen[0],
                                     peerReview: peerReview)
         archive.roundtableTopics.insert(topic, at: 0)
         selectedRoundtableID = topic.id
@@ -1997,7 +2009,8 @@ final class WorkbenchModel: ObservableObject {
                     let files = !executor(of: agent).acceptsFiles ? []
                         : executor(of: agent) == .codex ? prepared.files.filter { $0.attachment.kind != .pdf } : prepared.files
                     group.addTask { @MainActor [self] in
-                        cancelRoundtableQueue ? nil : await roundtableCall(id, agent: agent, prompt: prompt, files: files)
+                        cancelRoundtableQueue ? nil : await roundtableCall(id, agent: agent, prompt: prompt, files: files,
+                                                                           folder: topic.folder)
                     }
                 }
                 for await result in group {
@@ -2033,7 +2046,8 @@ final class WorkbenchModel: ObservableObject {
                         guard let member = archive.members.first(where: { $0.agent == agent }) else { continue }
                         let prompt = RoundtableFlow.peerReviewPrompt(topic, reviewer: member, names: names, persona: workPersona(agent))
                         group.addTask { @MainActor [self] in
-                            cancelRoundtableQueue ? nil : await roundtableCall(id, agent: agent, prompt: prompt, files: [])
+                            cancelRoundtableQueue ? nil : await roundtableCall(id, agent: agent, prompt: prompt, files: [],
+                                                                               folder: topic.folder)
                         }
                     }
                     for await review in group {
@@ -2084,7 +2098,8 @@ final class WorkbenchModel: ObservableObject {
         var lounge = LoungeState(style: .meeting)
         lounge.handRaise = true
         let room = TeamRoom(title: "圓桌：\(topic.title)", participants: topic.members, lounge: lounge,
-                            roundtableID: topic.id, briefing: RoundtableFlow.briefing(topic, names: roundtableNames))
+                            roundtableID: topic.id, briefing: RoundtableFlow.briefing(topic, names: roundtableNames),
+                            readFolder: topic.folder)
         archive.rooms.append(room)
         archive.roundtableTopics[index].roomID = room.id
         archive.roundtableTopics[index].status = .discussing
@@ -2139,15 +2154,21 @@ final class WorkbenchModel: ObservableObject {
         persist()
     }
 
+    /// With a folder, the member works with every tool in its own throwaway filtered copy
+    /// of it (the runner makes one per call); without one, no tools. The issue list never
+    /// gets the folder: it only merges what the members wrote.
     private func roundtableCall(_ id: UUID, agent: MemberID, prompt: String,
-                                files: [PreparedAttachment]) async -> RoundtableSubmission {
+                                files: [PreparedAttachment], folder: String = "") async -> RoundtableSubmission {
         let runID = UUID()
         roundtableRunIDs.insert(runID)
         defer { roundtableRunIDs.remove(runID) }
         if let index = topicIndex(id) { archive.roundtableTopics[index].calls += 1 }
         do {
+            var settings = archive.settings
+            if !folder.isEmpty { settings.workspacePath = folder }
             let result = try await runner.runDetailed(id: runID, agent: agent, prompt: String(prompt.prefix(30_000)),
-                                                      settings: archive.settings, fallbackWorkspace: workspace,
+                                                      settings: settings, fallbackWorkspace: workspace,
+                                                      access: folder.isEmpty ? .readOnly : .scratch,
                                                       options: CLIRunOptions(attachments: files), onUpdate: { _ in })
             return RoundtableSubmission(agent: agent, text: result.text)
         } catch {
