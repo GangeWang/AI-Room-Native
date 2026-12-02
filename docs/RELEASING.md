@@ -26,7 +26,23 @@ gh release edit v<版本> --draft=false --latest=false
 
 ## 版本號
 
-macOS 的版本是 `0.2.<commit 數>`，commit 數算的是整個 repo。所以 Windows 的 commit 也會讓 macOS 的版本號往前跳：號碼不連續，但一定只增不減，更新比對不受影響。
+**從 0.3.0 起，兩個平台共用 repo 根目錄的 `VERSION` 檔**（一行，例如 `0.3.0`）。這是產品版號；兩個平台各自發版、各自打 tag，但號碼都從這個檔讀。
+
+- 改版號：開一個 PR 只改 `VERSION`（說明這版為什麼是 patch／minor），合併後再發版。同一個號碼在同一平台只發一次。
+  - 修正為主 → 第三碼 +1（0.3.0 → 0.3.1）；新功能 → 第二碼 +1、第三碼歸零（0.3.x → 0.4.0）。
+  - 兩個平台不必同時發版。例如 Mac 已發 0.3.0、Windows 還沒追上時，Windows 下一次發版就用當時 `VERSION` 的號碼。
+- **macOS**：`macos/Scripts/package-app.sh` 讀 `VERSION` 寫進 `CFBundleShortVersionString`；`CFBundleVersion`（build 號）仍是整個 repo 的 commit 數，只用來分辨每一次打包。`VERSION` 格式不對時打包會失敗。
+- **Windows**：`windows/AIROOMApp/AIROOMApp.csproj` 的 `<Version>` 改成讀同一個檔，取代手動填 `0.2.<commit 數>`：
+
+  ```xml
+  <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../VERSION').Trim())</Version>
+  ```
+
+  （路徑是從 `windows/AIROOMApp/` 往上兩層到 repo 根目錄。改完用 `dotnet build` 確認輸出的檔案版本是 `VERSION` 的號碼。這一步要在 Windows 上做，Mac 這邊還沒實測。）
+- **為什麼不是 0.2.<commit 數> 了**：commit 數會被另一個平台的 commit 推著跳號，號碼不連續，也看不出這版改了多少。0.3.0 之後改成語意化版號。
+- **更新提醒不受影響**：macOS App 逐段比數字（`UpdateCheck.isNewer`），`0.3.0` 比 `0.2.233` 新，所以裝著 0.2.x 的人會收到 0.3.0 的更新提醒。之後 0.3.1 > 0.3.0 也一樣。tag 規則不變：`macos-v<版本>`、`windows-v<版本>`。
+
+0.2.x 時期的舊規則：版本是 `0.2.<commit 數>`，commit 數算整個 repo。
 
 ## macOS 發版步驟
 
@@ -34,12 +50,13 @@ macOS 的版本是 `0.2.<commit 數>`，commit 數算的是整個 repo。所以 
 cd macos
 swift test
 ./Scripts/package-app.sh && ./Scripts/make-dmg.sh
+# <版本> = cat ../VERSION
 gh release create macos-v<版本> dist/AI-Room-Native-<版本>.dmg --target main --title "AI Room Native <版本> for macOS" --notes-file <說明檔>
 ```
 
 ## Windows 發版步驟
 
-前置：.NET 10 SDK（`winget install Microsoft.DotNet.SDK.10`），不需要 Visual Studio。發版前先確認 `windows/AIROOMApp/AIROOMApp.csproj` 的 `<Version>` 已與 macOS 對齊（`0.2.<repo commit 數>`）。
+前置：.NET 10 SDK（`winget install Microsoft.DotNet.SDK.10`），不需要 Visual Studio。版本號來自 repo 根目錄的 `VERSION`（見上方「版本號」）；還沒把 csproj 改成讀 `VERSION` 之前，至少手動把 `<Version>` 填成跟 `VERSION` 一樣。
 
 ```bash
 # 測試（單元全量；live 管線另加 AIROOM_LIVE_CLI=1）

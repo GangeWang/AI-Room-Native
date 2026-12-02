@@ -76,9 +76,46 @@ VTS 關掉或斷線時，AI Room 會在 1、2、5 秒後重試，之後每 10 �
 - AI Room 以每秒 30 次平滑補間送出；沒說話時自動眨眼、呼吸、輕微晃動。數值都會限制範圍，無法辨識的標籤直接丟掉、不會念出來。
 - 模型要有做該部位的形變才會動。直播舞台頁的「骨架串流」那行會顯示已送出的幀數、頭部角度和嘴型數值，方便對照。
 
+## OBS 接入（macOS，2026-12）
+
+「直播間 → 舞台設定 → 連接 OBS（直播輸出）」。AI Room 透過 obs-websocket 5（OBS 28 起內建，`ws://127.0.0.1:4455`）建一個「AI Room 直播」場景，只動自己的場景和名稱以「AI Room」開頭的來源：
+
+| 來源 | 種類 | 內容 |
+|---|---|---|
+| AI Room 背景圖 | `image_source` | AI Room 用程式畫的燈下舞台＋右側聊天室面板（`OBSBackground`，依畫布大小產生，存在 Application Support/AIROOMNative/obs/） |
+| AI Room · <成員> | `ndi_source`（DistroAV） | 每位主播的 VTube Studio 畫面，背景透明 |
+| AI Room 主題 | `text_ft2_source_v2` | 左上 LIVE 標籤旁的主題 |
+| AI Room 聊天室 | `text_ft2_source_v2` | 兩位 AI 的發言、主持人插話、觀眾留言，依面板高度捲動 |
+| AI Room 聲音 | `sck_audio_capture`（type 0） | Mac 的系統聲音（TTS） |
+
+開播時可選：不動輸出、錄影、推流、推流＋錄影；收播時只停 AI Room 自己開始的。每個送給 OBS 的請求和結果都記在系統紀錄（`/usr/bin/log show --predicate 'subsystem == "dev.airoom.native" AND category == "obs"'`，只記請求名稱，不記密碼或文字）。
+
+### 踩過的坑（Windows 接 OBS 時請先看）
+
+標記：**[兩邊]** 兩個平台都會遇到；**[Mac]** 只有 macOS；**[Windows]** Windows 該怎麼做。
+
+1. **[兩邊] OBS 的 WebSocket 伺服器預設是關的。** 要在 OBS「工具 → WebSocket 伺服器設定」勾「啟用」並按 OK；只開視窗不按 OK 不會存。按「Generate Password」會換掉密碼，AI Room 要重貼。
+2. **[Mac] Mac 版 VTS 沒有 Spout，也沒有 Syphon，透明畫面只能走 NDI。** OBS 要裝 DistroAV 外掛＋NDI Runtime 6.3 以上（Homebrew 預設倉庫的 distroav 已停用，用官方 tap：`brew tap distroav/tap && brew trust distroav/tap && brew install --cask distroav/tap/distroav`，會順便裝 libndi，約 470 MB，pkg 要管理者密碼）。
+   **[Windows]** VTS 內建 Spout2；OBS 用「遊戲擷取」勾「允許透明」即可，不需要 NDI。
+3. **[兩邊] VTS 的背景要設成透明，NDI/Spout 才帶得出透明度。** 預設的圖片背景會整張送出（粉紅底）。
+4. **[Mac] DistroAV 的 Sync 一定要設 Network（`ndi_sync` = 1）。** 預設的 Source Timing（2）會讓 VTS 的 NDI 5 畫面卡成個位數幀；VTS 自己的說明也這樣要求。AI Room 建場景時會自動設成 1。
+5. **[Mac] NDI 來源名稱可能還沒被 DistroAV 列出來。** `GetInputPropertiesListPropertyItems` 有時回空清單，來源名就留空、畫面全黑。AI Room 找不到時直接填「大寫主機名 (串流名)」，例如 `GANGES-MACBOOKPRO (Live2D Camera NDI5)`，訊號出現後會自己接上。NDI 串流名依 VTS 開啟順序：8001 是 `Live2D Camera NDI5`、8002 是 `Live2D Camera NDI5 2`。第二個實例也要在 VTS 裡開啟 NDI。
+6. **[Mac] OBS 的 FreeType 文字載不到 PingFang。** 紀錄會出現 `FT2-text: Failed to load font PingFang TC`，文字完全不顯示。改用 `Heiti TC`（`/System/Library/Fonts/STHeiti Medium.ttc`）。
+   **[Windows]** 文字來源是 `text_gdiplus_v3`，字型用系統有的中文字型（例如 Microsoft JhengHei），先在 OBS 手動試一次確定顯示得出來。
+7. **[兩邊] OBS 的自動換行只在空白處斷。** 中文一長串沒有空白，結果都斷在英文的空白上（「VTube」／「Studio」被拆開）。AI Room 自己算換行（`OBSProtocol.wrap`：中文一格、英文半格、英文單字和數字不切開），並關掉 OBS 的自動換行。不要用不換行空白（U+00A0）繞過：Heiti TC 沒有這個字，會畫成「□」。
+8. **[Mac] Mac 的 OBS 預設不收系統聲音，錄影會沒聲音。** 要加「macOS 音訊擷取」（`sck_audio_capture`，type 0＝整台電腦），而且要用整台電腦的聲音，不能只抓 AI Room：身體模式的 TTS 是各成員的 `airoom-body` 程式念的。第一次加時 macOS 會要求給 OBS 螢幕和系統錄音權限。
+   **[Windows]** OBS 預設就有「桌面音效」，通常不用另外加。
+9. **[兩邊] 聊天室要依高度裝，不能只限則數。** 只留「最新 8 則」時，長句會溢出面板、看起來像不會捲動。現在從最新往回算換行後的行數，裝滿就停，舊的從上面捲掉。
+10. **[兩邊] 舞台字幕多餘。** 跟聊天室內容重複又擋住主播，已拿掉。
+11. **[兩邊] 收播時錄影曾經沒停（前兩場，原因沒抓到）。** 現在開始／停止後都會再查 `GetRecordStatus`，停止前連線斷了會重連，結果顯示在舞台設定；第三場確認會自動停。若再發生，先看上面的系統紀錄。
+12. **[兩邊] 沒有 OBS 程式的舊版本一存檔就會把 OBS 設定（含 WebSocket 密碼）丟掉。** 裝過有 OBS 的版本後，不要再裝回更舊的版本。
+13. **[兩邊] Claude 的 agent 不開口，先查 Claude Code CLI 有沒有登入。** AI Room 啟動的 Claude Code 讀的是 CLI 自己的登入，跟 Claude app 的登入是分開的；CLI 登入過期時，每一輪只回 `Failed to authenticate: this login reached its time limit…`，AI Room 會記成「這一輪沒有開口」。用 `claude auth login` 重新登入（Mac 上的 `claude` 指令可指到 Claude app 內建的那支）。
+14. **[兩邊] WebSocket 用戶端：Hello 可能比等待者先到；逾時一定要結束等待中的請求。** 否則密碼錯時連線會卡死（單元測試抓到過）。
+15. **[Mac] zsh 有一個內建指令也叫 `log`，** 查系統紀錄要用 `/usr/bin/log`。
+
 ## 限制（尚未完成）
 
 - TTS 使用 macOS 內建聲音；更自然的聲音需在系統設定下載「加強版／高品質」語音。外部 TTS 服務尚未串接。
-- 直播平台留言（YouTube／Bilibili）仍需手動插入；OBS + 直播姬雙端推流之後處理。
+- 直播平台留言（YouTube／Bilibili）仍需手動插入。OBS 已接上（見上方），錄影實測過三場；真的推流到平台、以及直播姬雙端推流還沒做。Windows 版還沒有 OBS 接入。
 - 原生版 VTS 本身的 API、熱鍵、嘴型、雙實例與 NDI 已在 vtube-native 專案實測；AI Room 這邊的雙實例授權、模型自動載入與自動重連，以模擬 VTS 的單元測試覆蓋，實機驗收待做（兩邊按 Allow → 重開 AI Room → 兩邊都能自動認證）。
 - `URLSessionWebSocketTask` 應會自動合併 VTS 拆成多段的長訊息（推測，尚未實機確認）。
