@@ -24,7 +24,7 @@
 
 ## Current baseline (main 03aa7e8)
 ```
-3784 macos/Sources/AIROOMNative/WorkbenchModel.swift
+3170 macos/Sources/AIROOMNative/WorkbenchModel.swift
 1341 windows/AIROOMApp/ViewModels/WorkbenchModel.Project.cs
 1190 windows/AIROOMApp/ViewModels/WorkbenchModel.cs
 1139 windows/AIROOMApp/Views/ProjectsPage.xaml.cs
@@ -34,4 +34,4 @@
  835 macos/Sources/AIROOMNative/MembersView.swift
 ```
 
-macOS `WorkbenchModel` member baseline (including extensions): 236 functions and 37 `@Published` properties.
+macOS `WorkbenchModel` member baseline (including extensions): 208 functions and 28 `@Published` properties.
