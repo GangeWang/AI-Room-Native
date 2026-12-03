@@ -610,6 +610,23 @@ final class WorkbenchModel: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([journal])
     }
 
+    func finishManualDeskRecovery(_ agent: MemberID, topicID: UUID, notice: DeskWorkspace.RecoveryNotice) {
+        guard !busyAgents.contains(agent), let topic = activeTopic(for: agent), topic.id == topicID, let desk else { return }
+        defer { refreshDesk(topicID) }
+        do {
+            let result = try desk.finishManualRecovery(topic: topicID, agent: agent, original: topic.workFolder, notice: notice)
+            let language = archive.settings.language
+            if !result.remainingSnapshots.isEmpty {
+                statusMessage = StudioI18n.t("復原資料尚未全部移到垃圾桶，請再試一次。", "Some recovery files are still in place. Try again.", language)
+            } else if desk.recoveryJournal(topic: topicID) == nil {
+                statusMessage = StudioI18n.t("話題已解鎖。", "The topic is unlocked.", language)
+            } else {
+                statusMessage = StudioI18n.t("這份復原紀錄已處理，話題還有其他待處理的紀錄。", "This recovery record is cleared. Another record still needs attention.", language)
+            }
+            reportDiscard(result, prefix: statusMessage)
+        } catch { statusMessage = error.localizedDescription }
+    }
+
     /// nil = personal folder. A topic with unapplied copy changes must apply or discard first.
     func setTopicFolder(_ agent: MemberID, to url: URL?) {
         guard !busyAgents.contains(agent), let index = index(of: agent), let desk else { return }

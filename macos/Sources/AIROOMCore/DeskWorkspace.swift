@@ -79,6 +79,52 @@ public final class DeskWorkspace {
         return try recovery.recover(trash: trashSnapshot)
     }
 
+    public func finishManualRecovery(topic: UUID, agent: MemberID, original: String,
+                                     notice: RecoveryNotice) throws -> DiscardResult {
+        guard notice.action != .recover, !runningPersonalRounds.contains(topic) else { throw WorkspaceError.invalidPhase }
+        guard let current = recoveryNotice(topic: topic, agent: agent, original: original) else {
+            return DiscardResult(trashedSnapshots: [], remainingSnapshots: [])
+        }
+        guard current == notice else { throw WorkspaceError.recoveryRequired(current.journal.path) }
+
+        let directory = current.journal.deletingLastPathComponent()
+        let isWriteBack = current.journal.lastPathComponent == "write-back.json"
+        try requirePrivateRecoveryDirectory(directory, under: isWriteBack ? "copies" : "rounds", topic: topic)
+
+        let stage = staging.stageDirectory(topic)
+        var incompleteStage: URL?
+        if !original.isEmpty, exists(stage),
+           isWriteBack || !exists(stage.appendingPathComponent("write-back.json")),
+           ![staging.workingDirectory(topic), staging.baselineDirectory(topic)].allSatisfy(isRegularDirectory) {
+            // An incomplete copy cannot start another round. Save it intact so the next round can rebuild from disk.
+            try requirePrivateRecoveryDirectory(stage, under: "copies", topic: topic)
+            incompleteStage = stage
+        }
+        if !original.isEmpty {
+            let source = URL(fileURLWithPath: original).resolvingSymlinksInPath().path
+            for folder in [directory, incompleteStage].compactMap({ $0 }) {
+                let path = folder.resolvingSymlinksInPath().path
+                guard source != path, !source.hasPrefix(path + "/"), !path.hasPrefix(source + "/") else {
+                    throw WorkspaceError.unsafeFile(source)
+                }
+            }
+        }
+        return try DeskRecovery.archiveManualRecovery(journal: current.journal, incompleteStage: incompleteStage,
+                                                      trash: trashSnapshot)
+    }
+
+    private func requirePrivateRecoveryDirectory(_ directory: URL, under parent: String, topic: UUID) throws {
+        let expected = root.resolvingSymlinksInPath().appendingPathComponent(parent).appendingPathComponent(topic.uuidString)
+        guard isRegularDirectory(directory), directory.resolvingSymlinksInPath().path == expected.path else {
+            throw WorkspaceError.unsafeFile(directory.path)
+        }
+    }
+
+    private func isRegularDirectory(_ directory: URL) -> Bool {
+        guard let values = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return false }
+        return values.isDirectory == true && values.isSymbolicLink != true
+    }
+
     private func recovery(for journal: URL, topic: UUID, agent: MemberID?, original: String) throws -> DeskRecovery {
         if original.isEmpty {
             guard let agent, journal.lastPathComponent == "undo.json" else { throw WorkspaceError.unsafeFile(journal.path) }

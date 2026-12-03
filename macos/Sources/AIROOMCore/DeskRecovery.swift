@@ -36,6 +36,10 @@ final class DeskRecovery {
     }
 
     func transactionFolder(_ id: UUID) -> URL {
+        Self.transactionFolder(id, beside: journal)
+    }
+
+    private static func transactionFolder(_ id: UUID, beside journal: URL) -> URL {
         journal.deletingLastPathComponent().appendingPathComponent("transaction-\(id.uuidString)", isDirectory: true)
     }
 
@@ -97,9 +101,7 @@ final class DeskRecovery {
     }
 
     private func readJournal() throws -> Journal {
-        let values = try journal.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true else { throw WorkspaceError.unsafeFile(journal.path) }
-        let data = try Data(contentsOf: journal)
+        let data = try Self.journalData(journal)
         let destination = folder.standardizedFileURL.path
         if let record = try? JSONDecoder().decode(Record.self, from: data) {
             guard record.destination == destination,
@@ -114,6 +116,43 @@ final class DeskRecovery {
             throw WorkspaceError.recoveryRequired(journal.path)
         }
         return .legacy(legacy)
+    }
+
+    private static func journalData(_ journal: URL) throws -> Data {
+        try requireRegularJournal(journal)
+        return try Data(contentsOf: journal)
+    }
+
+    private static func requireRegularJournal(_ journal: URL) throws {
+        let values = try journal.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else { throw WorkspaceError.unsafeFile(journal.path) }
+    }
+
+    static func archiveManualRecovery(journal: URL, incompleteStage: URL?,
+                                      trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
+        let directory = journal.deletingLastPathComponent()
+        try requireRegularJournal(journal)
+        if let incompleteStage, incompleteStage.path == directory.path {
+            return moveToTrash([incompleteStage], trash: trash)
+        }
+
+        var files = [incompleteStage].compactMap { $0 }
+        let decoder = JSONDecoder()
+        let data = try? Data(contentsOf: journal)
+        let current = data.flatMap { try? decoder.decode(Record.self, from: $0) }
+        if let current, current.legacyCleanup != true {
+            files.append(transactionFolder(current.id, beside: journal))
+        } else if current?.legacyCleanup == true || data.flatMap({ try? decoder.decode(Legacy.self, from: $0) }) != nil {
+            let names = journal.lastPathComponent == "write-back.json"
+                ? ["baseline-previous", "baseline-next"] : ["undo-expected"]
+            files.append(contentsOf: names.map { directory.appendingPathComponent($0, isDirectory: true) })
+        }
+        for item in files where FileManager.default.fileExists(atPath: item.path) {
+            let values = try item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values.isDirectory == true, values.isSymbolicLink != true else { throw WorkspaceError.unsafeFile(item.path) }
+        }
+        // Keep the journal as the lock until all identified data has moved.
+        return moveToTrash(files + [journal], trash: trash)
     }
 
     func availableAction() -> DeskWorkspace.RecoveryNotice.Action {
@@ -146,10 +185,10 @@ final class DeskRecovery {
         }
         if record.legacyCleanup == true {
             let directory = journal.deletingLastPathComponent()
-            return moveToTrash([directory.appendingPathComponent("baseline-previous"),
+            return Self.moveToTrash([directory.appendingPathComponent("baseline-previous"),
                                 directory.appendingPathComponent("baseline-next"), journal], trash: trash)
         }
-        return moveToTrash([transaction, journal], trash: trash)
+        return Self.moveToTrash([transaction, journal], trash: trash)
     }
 
     private func requireTransactionFolder(_ id: UUID) throws {
@@ -234,11 +273,12 @@ final class DeskRecovery {
         return try names.allSatisfy { try sameTree(a.appendingPathComponent($0), b.appendingPathComponent($0)) }
     }
 
-    private func moveToTrash(_ files: [URL], trash: (URL) throws -> URL) -> DeskWorkspace.DiscardResult {
+    private static func moveToTrash(_ files: [URL], trash: (URL) throws -> URL) -> DeskWorkspace.DiscardResult {
+        let existing = files.filter { FileManager.default.fileExists(atPath: $0.path) }
         var moved: [URL] = []
-        for (index, item) in files.enumerated() where fm.fileExists(atPath: item.path) {
+        for (index, item) in existing.enumerated() {
             do { moved.append(try trash(item)) }
-            catch { return .init(trashedSnapshots: moved, remainingSnapshots: Array(files[index...])) }
+            catch { return .init(trashedSnapshots: moved, remainingSnapshots: Array(existing[index...])) }
         }
         return .init(trashedSnapshots: moved, remainingSnapshots: [])
     }
@@ -299,8 +339,8 @@ final class DeskRecovery {
             let cleanup = Record(id: UUID(), destination: legacy.destination, edits: [], snapshots: [],
                                  rolledBack: true, legacyCleanup: true)
             try JSONEncoder().encode(cleanup).write(to: journal, options: .atomic)
-            return moveToTrash([before, after, journal], trash: trash)
+            return Self.moveToTrash([before, after, journal], trash: trash)
         }
-        return moveToTrash([journal], trash: trash)
+        return Self.moveToTrash([journal], trash: trash)
     }
 }

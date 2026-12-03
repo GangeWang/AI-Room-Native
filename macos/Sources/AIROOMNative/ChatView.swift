@@ -13,8 +13,15 @@ struct ChatView: View {
     @State private var dropTargeted = false
     @State private var choosingFolder = false
     @State private var confirmDiscard = false
+    @State private var confirmManualRecovery = false
+    @State private var manualRecovery: ManualRecovery?
     @State private var undoReview: WorkbenchModel.InterruptedUndoReview?
     @State private var undoSelection: Set<String> = []
+
+    private struct ManualRecovery {
+        let topicID: UUID
+        let notice: DeskWorkspace.RecoveryNotice
+    }
 
     private var lang: InterfaceLanguage { model.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
@@ -60,6 +67,15 @@ struct ChatView: View {
         .confirmationDialog(t("丟棄這份工作副本的所有改動？原資料夾不受影響。", "Discard every change in this task copy? The original folder is untouched."),
                             isPresented: $confirmDiscard) {
             Button(t("丟棄工作副本", "Discard task copy"), role: .destructive) { model.discardDeskCopy(agent) }
+        }
+        .confirmationDialog(t("已確認手動處理完畢？", "Confirm manual recovery?"),
+                            isPresented: $confirmManualRecovery, presenting: manualRecovery) { confirmation in
+            Button(t("移到垃圾桶並繼續", "Move to Trash and continue"), role: .destructive) {
+                model.finishManualDeskRecovery(agent, topicID: confirmation.topicID, notice: confirmation.notice)
+            }
+        } message: { _ in
+            Text(t("請先確認工作目錄裡的檔案已處理完成。復原紀錄和可辨識的快照會移到垃圾桶。不完整的工作副本也會保存在垃圾桶，下一輪會重新建立副本。",
+                   "Check the files in your workspace first. The recovery record and identifiable snapshots will move to Trash. Any incomplete task copy will also be kept in Trash and recreated next round."))
         }
         .sheet(item: $undoReview) { review in
             interruptedUndoSheet(review)
@@ -156,13 +172,19 @@ struct ChatView: View {
 
     /// Task-copy changes and round actions, shown above the composer.
     @ViewBuilder private var deskStrip: some View {
-        if let notice = recoveryNotice {
+        if let topic, let notice = recoveryNotice {
             VStack(alignment: .leading, spacing: 8) {
                 StudioNotice(icon: "exclamationmark.triangle", message: recoveryMessage(notice.action))
                 HStack {
                     if notice.action == .recover {
                         Button(t("回復到操作前", "Recover previous state")) { model.recoverDesk(agent) }
                             .buttonStyle(.studioPrimary).disabled(busy)
+                    } else {
+                        Button(t("我已手動處理", "I finished manual recovery")) {
+                            manualRecovery = ManualRecovery(topicID: topic.id, notice: notice)
+                            confirmManualRecovery = true
+                        }
+                        .disabled(busy)
                     }
                     Button(t("在 Finder 顯示", "Show in Finder")) { model.revealDeskRecovery(notice.journal) }
                 }
