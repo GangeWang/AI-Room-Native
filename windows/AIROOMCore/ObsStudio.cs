@@ -132,6 +132,35 @@ public static class ObsProtocol
 }
 
 /// <summary>Local obs-websocket v5 connection. Requests are serialized to preserve output order.</summary>
+internal enum ObsOutputKind { Record, Stream }
+
+internal sealed class ObsOutputAttempt(ObsOutputKind kind, Guid connection)
+{
+    internal enum Phase { Requested, Starting, Started, Stopping, Stopped, Uncertain }
+
+    internal ObsOutputKind Kind { get; } = kind;
+    internal Guid Connection { get; } = connection;
+    internal Phase State { get; private set; }
+    internal bool Accepted { get; set; }
+    internal bool Rejected { get; set; }
+
+    internal void Observe(string? state)
+    {
+        if (State is Phase.Stopped or Phase.Uncertain) return;
+        State = (State, state) switch
+        {
+            (Phase.Requested or Phase.Starting, "OBS_WEBSOCKET_OUTPUT_STARTING") => Phase.Starting,
+            (_, "OBS_WEBSOCKET_OUTPUT_STARTING") => Phase.Uncertain,
+            (Phase.Starting or Phase.Started, "OBS_WEBSOCKET_OUTPUT_STARTED") => Phase.Started,
+            (_, "OBS_WEBSOCKET_OUTPUT_STARTED") => Phase.Uncertain,
+            (Phase.Starting or Phase.Started or Phase.Stopping, "OBS_WEBSOCKET_OUTPUT_STOPPING") when Accepted => Phase.Stopping,
+            (Phase.Starting or Phase.Started or Phase.Stopping, "OBS_WEBSOCKET_OUTPUT_STOPPED") when Accepted => Phase.Stopped,
+            (_, "OBS_WEBSOCKET_OUTPUT_STOPPING" or "OBS_WEBSOCKET_OUTPUT_STOPPED") => Phase.Uncertain,
+            _ => State,
+        };
+    }
+}
+
 public sealed class ObsClient : IDisposable
 {
     readonly SemaphoreSlim gate = new(1, 1);
@@ -139,6 +168,11 @@ public sealed class ObsClient : IDisposable
     readonly TimeSpan timeout;
     readonly Action<string>? log;
     IVTSTransport? transport;
+    Task<string>? pendingRead;
+    Guid connection;
+    readonly Dictionary<ObsOutputKind, ObsOutputAttempt> outputs = [];
+    readonly Dictionary<string, ObsOutputAttempt> starts = [];
+    readonly Dictionary<ObsOutputKind, string> states = [];
 
     public ObsClient(Func<int, CancellationToken, Task<IVTSTransport>>? openTransport = null, TimeSpan? timeout = null,
         Action<string>? log = null)
@@ -158,9 +192,10 @@ public sealed class ObsClient : IDisposable
             Close();
             using var deadline = TimedToken(cancellation);
             transport = await openTransport(settings.Port, deadline.Token).ConfigureAwait(false);
+            connection = Guid.NewGuid();
             var greeting = await ReadAsync(deadline.Token).ConfigureAwait(false);
             if (greeting.Number("op", -1) != 0) throw new IOException("OBS 沒有傳回 WebSocket 5 握手。");
-            var identity = new Dictionary<string, object> { ["rpcVersion"] = 1, ["eventSubscriptions"] = 0 };
+            var identity = new Dictionary<string, object> { ["rpcVersion"] = 1, ["eventSubscriptions"] = 1 << 6 };
             var auth = greeting.Value("d").Value("authentication");
             if (auth.ValueKind != JsonValueKind.Undefined)
             {
@@ -198,6 +233,7 @@ public sealed class ObsClient : IDisposable
             return await RequestCoreAsync(request, data, deadline.Token).ConfigureAwait(false);
         }
         catch (ObsRequestException) { throw; }
+        catch (OperationCanceledException) { throw; }
         catch
         {
             log?.Invoke($"{request}：連線中斷或請求逾時");
@@ -207,17 +243,79 @@ public sealed class ObsClient : IDisposable
         finally { gate.Release(); }
     }
 
-    async Task<JsonElement> RequestCoreAsync(string request, object? data, CancellationToken token)
+    internal async Task StartOutputAsync(ObsOutputKind kind, Action<ObsOutputAttempt> track,
+        TimeSpan requestTimeout, CancellationToken cancellation)
+    {
+        await gate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            using var statusDeadline = TimedToken(cancellation);
+            var status = await RequestCoreAsync($"Get{kind}Status", null, statusDeadline.Token).ConfigureAwait(false);
+            await DrainAvailableFramesAsync(statusDeadline.Token).ConfigureAwait(false);
+            if (OutputActive(status) || states.GetValueOrDefault(kind) is "OBS_WEBSOCKET_OUTPUT_STARTING"
+                or "OBS_WEBSOCKET_OUTPUT_STARTED" or "OBS_WEBSOCKET_OUTPUT_STOPPING") return;
+
+            cancellation.ThrowIfCancellationRequested();
+            var attempt = new ObsOutputAttempt(kind, connection);
+            var id = Guid.NewGuid().ToString("N");
+            foreach (var stale in starts.Where(item => item.Value.Kind == kind).Select(item => item.Key).ToList())
+                starts.Remove(stale);
+            outputs[kind] = attempt;
+            starts[id] = attempt;
+            track(attempt);
+            using var deadline = TimedToken(CancellationToken.None, requestTimeout);
+            await RequestCoreAsync($"Start{kind}", null, deadline.Token, id).ConfigureAwait(false);
+        }
+        finally { gate.Release(); }
+    }
+
+    // Observe changes and verify the original lifecycle again immediately before sending Stop.
+    internal async Task<bool> StopTrackedOutputAsync(ObsOutputAttempt attempt, TimeSpan requestTimeout,
+        CancellationToken cancellation)
+    {
+        await gate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            if (!Connected || attempt.Connection != connection) return false;
+            using var deadline = TimedToken(cancellation, requestTimeout);
+            var status = await RequestCoreAsync($"Get{attempt.Kind}Status", null, deadline.Token).ConfigureAwait(false);
+            await DrainAvailableFramesAsync(deadline.Token).ConfigureAwait(false);
+            if (attempt.Rejected || attempt.State == ObsOutputAttempt.Phase.Stopped) return true;
+            if (!attempt.Accepted || attempt.State != ObsOutputAttempt.Phase.Started || !OutputActive(status)) return false;
+            try { await RequestCoreAsync($"Stop{attempt.Kind}", null, deadline.Token).ConfigureAwait(false); }
+            catch (ObsRequestException error) when (error.Code == 501) { }
+            return attempt.State == ObsOutputAttempt.Phase.Stopped;
+        }
+        finally { gate.Release(); }
+    }
+
+    async Task DrainAvailableFramesAsync(CancellationToken token)
+    {
+        while (pendingRead?.IsCompleted == true) HandleFrame(await ReadAsync(token).ConfigureAwait(false));
+    }
+
+    internal bool IsSameConnection(ObsOutputAttempt attempt) => Connected && attempt.Connection == connection;
+
+    internal static bool OutputActive(JsonElement response) => response.Value("outputActive").ValueKind switch
+    {
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        _ => throw new IOException("OBS 未傳回目前輸出狀態。"),
+    };
+
+    async Task<JsonElement> RequestCoreAsync(string request, object? data, CancellationToken token, string? requestId = null)
     {
         if (transport is not { } link) throw new IOException("OBS 尚未連線。");
-        var id = Guid.NewGuid().ToString("N");
+        var id = requestId ?? Guid.NewGuid().ToString("N");
         var payload = new Dictionary<string, object> { ["requestType"] = request, ["requestId"] = id };
         if (data is not null) payload["requestData"] = data;
         log?.Invoke($"送出 {request}");
-        await link.SendAsync(JsonSerializer.Serialize(new { op = 6, d = payload }), token).ConfigureAwait(false);
+        try { await link.SendAsync(JsonSerializer.Serialize(new { op = 6, d = payload }), token).ConfigureAwait(false); }
+        catch { Close(); throw; }
         while (true)
         {
             var message = await ReadAsync(token).ConfigureAwait(false);
+            HandleFrame(message);
             var result = message.Value("d");
             if (message.Number("op", -1) != 7 || result.Text("requestId") != id) continue;
             var status = result.Value("requestStatus");
@@ -229,10 +327,45 @@ public sealed class ObsClient : IDisposable
         }
     }
 
+    void HandleFrame(JsonElement message)
+    {
+        var payload = message.Value("d");
+        if (message.Number("op", -1) == 5)
+        {
+            var kind = payload.Text("eventType") switch
+            {
+                "RecordStateChanged" => (ObsOutputKind?)ObsOutputKind.Record,
+                "StreamStateChanged" => ObsOutputKind.Stream,
+                _ => null,
+            };
+            if (kind is { } output && payload.Value("eventData").Text("outputState") is { } state)
+            {
+                states[output] = state;
+                if (outputs.TryGetValue(output, out var attempt)) attempt.Observe(state);
+            }
+        }
+        else if (message.Number("op", -1) == 7 && payload.Text("requestId") is { } id && starts.Remove(id, out var start))
+        {
+            var result = payload.Value("requestStatus").Value("result").ValueKind;
+            start.Accepted = result == JsonValueKind.True;
+            start.Rejected = result == JsonValueKind.False;
+        }
+    }
+
     async Task<JsonElement> ReadAsync(CancellationToken cancellation)
     {
-        using var document = JsonDocument.Parse(await transport!.ReceiveAsync(cancellation).ConfigureAwait(false));
-        return document.RootElement.Clone();
+        if (transport is not { } link) throw new IOException("OBS 尚未連線。");
+        pendingRead ??= link.ReceiveAsync();
+        try
+        {
+            // A request deadline leaves the socket read in place for the late reply.
+            var message = await pendingRead.WaitAsync(cancellation).ConfigureAwait(false);
+            pendingRead = link.ReceiveAsync();
+            using var document = JsonDocument.Parse(message);
+            return document.RootElement.Clone();
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { throw; }
+        catch { Close(); throw; }
     }
 
     CancellationTokenSource TimedToken(CancellationToken cancellation, TimeSpan? requestTimeout = null)
@@ -242,7 +375,18 @@ public sealed class ObsClient : IDisposable
         return deadline;
     }
 
-    void Close() => Interlocked.Exchange(ref transport, null)?.Dispose();
+    void Close()
+    {
+        var read = pendingRead;
+        pendingRead = null;
+        outputs.Clear();
+        starts.Clear();
+        states.Clear();
+        Interlocked.Exchange(ref transport, null)?.Dispose();
+        if (read is not null)
+            _ = read.ContinueWith(static completed => _ = completed.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
 
     public async Task DisconnectAsync()
     {

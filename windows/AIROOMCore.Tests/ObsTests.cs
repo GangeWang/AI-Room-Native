@@ -103,27 +103,29 @@ public sealed class ObsTests
         Assert.DoesNotContain("StopRecord", wire.Requests);
 
         // OBS may report inactive for both polls and only then start the output.
-        wire.Recording = true;
+        wire.StartRecording();
         Assert.Equal("收播時已停止 OBS 錄影。", await scene.FinishAsync());
         Assert.Contains("StopRecord", wire.Requests);
         Assert.False(scene.OwnsOutput);
     }
 
     [Fact]
-    public async Task AcceptedRecordingCanStillBeStoppedWhenConfirmationFails()
+    public async Task StatusFailureRetainsTheRecordingForAnotherStopAttempt()
     {
         var wire = new ObsTransport { RejectFirstRecordingConfirmation = true };
         using var client = new ObsClient((_, _) => Task.FromResult<IVTSTransport>(wire));
         await client.ConnectAsync(new ObsSettings());
         var scene = new ObsScene(client, "");
-        await Assert.ThrowsAsync<ObsRequestException>(() => scene.StartAsync("測試", ObsOutput.Record));
+        await scene.StartAsync("測試", ObsOutput.Record);
+        await Assert.ThrowsAsync<IOException>(scene.FinishAsync);
         Assert.True(scene.OwnsOutput);
+        Assert.DoesNotContain("StopRecord", wire.Requests);
         Assert.Equal("收播時已停止 OBS 錄影。", await scene.FinishAsync());
         Assert.False(wire.Recording);
     }
 
     [Fact]
-    public async Task AnUnansweredStartCanBeReconciledAfterReconnecting()
+    public async Task ReconnectKeepsUnansweredStartPendingAndLeavesOtherOutputsAlone()
     {
         var first = new ObsTransport { LoseStartResponse = true };
         var second = new ObsTransport { Recording = true, Streaming = true };
@@ -136,11 +138,60 @@ public sealed class ObsTests
         Assert.False(client.Connected);
 
         await client.ConnectAsync(new ObsSettings());
-        await scene.FinishAsync();
-        Assert.False(scene.OwnsOutput);
-        Assert.False(second.Recording);
+        await Assert.ThrowsAsync<IOException>(scene.FinishAsync);
+        Assert.True(scene.OwnsOutput);
+        Assert.True(second.Recording);
         Assert.True(second.Streaming);
+        Assert.DoesNotContain("StopRecord", second.Requests);
         Assert.DoesNotContain("StopStream", second.Requests);
+    }
+
+    [Fact]
+    public async Task UserRestartedRecordingIsNotStopped()
+    {
+        var wire = new ObsTransport();
+        using var client = new ObsClient((_, _) => Task.FromResult<IVTSTransport>(wire));
+        await client.ConnectAsync(new ObsSettings());
+        var scene = new ObsScene(client, "");
+        await scene.StartAsync("測試", ObsOutput.Record);
+        wire.StopRecording();
+        wire.StartRecording();
+
+        await scene.FinishAsync();
+        Assert.True(wire.Recording);
+        Assert.DoesNotContain("StopRecord", wire.Requests);
+    }
+
+    [Fact]
+    public async Task AStartedEventWithoutTheOriginalStartingEventStaysUnconfirmed()
+    {
+        var wire = new ObsTransport { IgnoreRecordingStart = true };
+        using var client = new ObsClient((_, _) => Task.FromResult<IVTSTransport>(wire));
+        await client.ConnectAsync(new ObsSettings());
+        var scene = new ObsScene(client, "", TimeSpan.FromMilliseconds(40));
+        await Assert.ThrowsAsync<IOException>(() => scene.StartAsync("測試", ObsOutput.Record));
+        wire.ReportUnattributedRecording();
+
+        await Assert.ThrowsAsync<IOException>(scene.FinishAsync);
+        Assert.True(wire.Recording);
+        Assert.DoesNotContain("StopRecord", wire.Requests);
+    }
+
+    [Fact]
+    public async Task LateReplyMustBelongToTheOriginalStart()
+    {
+        var wire = new ObsTransport { DelayStartResponse = true };
+        using var client = new ObsClient((_, _) => Task.FromResult<IVTSTransport>(wire));
+        await client.ConnectAsync(new ObsSettings());
+        var scene = new ObsScene(client, "", TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(60));
+        await Assert.ThrowsAsync<IOException>(() => scene.StartAsync("測試", ObsOutput.Record));
+        Assert.True(client.Connected);
+        await Assert.ThrowsAsync<IOException>(scene.FinishAsync);
+        Assert.DoesNotContain("StopRecord", wire.Requests);
+        wire.ReleaseStartResponse();
+        await scene.FinishAsync();
+        Assert.Contains("StopRecord", wire.Requests);
+        Assert.False(scene.OwnsOutput);
     }
 
     [Fact]
@@ -196,21 +247,51 @@ public sealed class ObsTests
 
     sealed class ObsTransport : IVTSTransport
     {
-        readonly Queue<string> messages = new(new[]
-        {
-            """{"op":0,"d":{"rpcVersion":1,"authentication":{"salt":"salt","challenge":"challenge"}}}""",
-        });
+        readonly System.Threading.Channels.Channel<string> messages = System.Threading.Channels.Channel.CreateUnbounded<string>();
+        string? lateStartResponse;
 
         public List<string> Requests { get; } = [];
         public string? RejectedRequest { get; init; }
         public bool IgnoreRecordingStart { get; init; }
         public bool LoseStartResponse { get; init; }
+        public bool DelayStartResponse { get; init; }
         public bool RejectFirstRecordingConfirmation { get; set; }
         public Dictionary<string, string> Text { get; } = [];
         public string ProgramScene { get; init; } = ObsProtocol.Scene;
         public string? Authentication { get; private set; }
         public bool Recording { get; set; }
         public bool Streaming { get; set; }
+
+        public ObsTransport() => Enqueue("""{"op":0,"d":{"rpcVersion":1,"authentication":{"salt":"salt","challenge":"challenge"}}}""");
+
+        public void StartRecording()
+        {
+            Event("Record", "STARTING");
+            Recording = true;
+            Event("Record", "STARTED");
+        }
+
+        public void StopRecording()
+        {
+            Event("Record", "STOPPING");
+            Recording = false;
+            Event("Record", "STOPPED");
+        }
+
+        public void ReleaseStartResponse() => Enqueue(lateStartResponse ?? throw new InvalidOperationException());
+
+        public void ReportUnattributedRecording()
+        {
+            Recording = true;
+            Event("Record", "STARTED");
+        }
+
+        void Event(string kind, string state) => Enqueue(JsonSerializer.Serialize(new
+        {
+            op = 5, d = new { eventType = kind + "StateChanged", eventData = new { outputState = "OBS_WEBSOCKET_OUTPUT_" + state } },
+        }));
+
+        void Enqueue(string message) => messages.Writer.TryWrite(message);
 
         public Task SendAsync(string text, CancellationToken token = default)
         {
@@ -219,7 +300,7 @@ public sealed class ObsTests
             if (document.RootElement.GetProperty("op").GetInt32() == 1)
             {
                 Authentication = data.GetProperty("authentication").GetString();
-                messages.Enqueue("""{"op":2,"d":{"negotiatedRpcVersion":1}}""");
+                Enqueue("""{"op":2,"d":{"negotiatedRpcVersion":1}}""");
                 return Task.CompletedTask;
             }
 
@@ -256,12 +337,20 @@ public sealed class ObsTests
                         response = new { outputActive = Streaming };
                         break;
                     case "StartRecord":
-                        Recording = !IgnoreRecordingStart;
+                        if (!IgnoreRecordingStart) StartRecording();
                         if (LoseStartResponse) throw new IOException("OBS disconnected after accepting the request");
                         break;
-                    case "StopRecord": Recording = false; break;
-                    case "StartStream": Streaming = true; break;
-                    case "StopStream": Streaming = false; break;
+                    case "StopRecord": StopRecording(); break;
+                    case "StartStream":
+                        Event("Stream", "STARTING");
+                        Streaming = true;
+                        Event("Stream", "STARTED");
+                        break;
+                    case "StopStream":
+                        Event("Stream", "STOPPING");
+                        Streaming = false;
+                        Event("Stream", "STOPPED");
+                        break;
                     case "SetInputSettings":
                         var update = data.GetProperty("requestData");
                         Text[update.GetProperty("inputName").GetString()!] =
@@ -269,7 +358,7 @@ public sealed class ObsTests
                         break;
                 }
             }
-            messages.Enqueue(JsonSerializer.Serialize(new
+            var reply = JsonSerializer.Serialize(new
             {
                 op = 7, d = new
                 {
@@ -277,12 +366,14 @@ public sealed class ObsTests
                     requestStatus = new { result = success, code = success ? 100 : 500 },
                     responseData = response,
                 },
-            }));
+            });
+            if (request == "StartRecord" && DelayStartResponse) lateStartResponse = reply;
+            else Enqueue(reply);
             return Task.CompletedTask;
         }
 
-        public Task<string> ReceiveAsync(CancellationToken token = default) => Task.FromResult(messages.Dequeue());
-        public void Close() { }
-        public void Dispose() { }
+        public Task<string> ReceiveAsync(CancellationToken token = default) => messages.Reader.ReadAsync(token).AsTask();
+        public void Close() => messages.Writer.TryComplete();
+        public void Dispose() => Close();
     }
 }

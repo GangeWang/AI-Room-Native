@@ -3,6 +3,10 @@ namespace AIROOMCore;
 /// <summary>Verified changes to ordinary files, with a journal retained if rollback fails.</summary>
 internal static class WorkspaceFileTransaction
 {
+    internal sealed record ChangeSet(string Target, string Before, string After, IReadOnlyList<string> Paths);
+    sealed record Entry(string Target, string RelativePath, bool HadOriginal, bool HasReplacement);
+    sealed record Journal(int Version, List<Entry> Files);
+
     internal static string? ExistingFile(string root, string relativePath)
     {
         if (Path.IsPathRooted(relativePath)) throw WorkspaceError.UnsafeFile(relativePath);
@@ -41,40 +45,63 @@ internal static class WorkspaceFileTransaction
     }
 
     internal static void Apply(string target, string before, string after, IReadOnlyList<string> paths,
-        string journal, Action? commit = null)
+        string journal) => Apply([new(target, before, after, paths)], journal);
+
+    internal static void Apply(IReadOnlyList<ChangeSet> changes, string journal)
     {
         if (File.Exists(journal)) throw WorkspaceError.UnsafeFile($"上次操作仍待回復：{journal}");
-        var files = paths.Select(path => (Path: path, Before: ExistingFile(before, path), After: ExistingFile(after, path)))
-            .Where(change => !WorkspaceStaging.EqualFiles(change.Before, change.After)).ToArray();
-        var conflicts = files.Where(change =>
-            !WorkspaceStaging.EqualFiles(ExistingFile(target, change.Path), change.Before))
-            .Select(change => change.Path).ToArray();
-        if (conflicts.Length > 0) throw WorkspaceError.Conflict(conflicts);
-
-        using (var output = new FileStream(journal, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-        {
-            System.Text.Json.JsonSerializer.Serialize(output, new { target, before, after, paths });
-            output.Flush(flushToDisk: true);
-        }
-        var applied = 0;
+        var files = changes.SelectMany(change => change.Paths.Select(path => (
+            Target: change.Target, Path: path, Before: ExistingFile(change.Before, path), After: ExistingFile(change.After, path))))
+            .Where(file => !WorkspaceStaging.EqualFiles(file.Before, file.After)).ToList();
+        if (files.Count == 0) return;
+        var conflicts = files.Where(file => !WorkspaceStaging.EqualFiles(ExistingFile(file.Target, file.Path), file.Before))
+            .Select(file => file.Path).ToArray();
+        if (conflicts.Length != 0) throw WorkspaceError.Conflict(conflicts);
+        var snapshot = journal + ".files";
+        if (Directory.Exists(snapshot))
+            throw WorkspaceError.UnsafeFile($"發現保留的復原快照：{snapshot}");
+        Directory.CreateDirectory(snapshot);
+        var manifest = new Journal(1, []);
+        var pending = journal + ".new";
         try
         {
-            foreach (var change in files)
+            foreach (var file in files)
             {
-                Replace(target, change.Path, change.Before, change.After);
-                applied++;
+                var index = manifest.Files.Count;
+                var current = ExistingFile(file.Target, file.Path);
+                if (!WorkspaceStaging.EqualFiles(current, file.Before)) throw WorkspaceError.Conflict([file.Path]);
+                if (current is not null) Snapshot(current, SnapshotPath(snapshot, index, before: true));
+                if (file.After is not null) Snapshot(file.After, SnapshotPath(snapshot, index, before: false));
+                manifest.Files.Add(new Entry(file.Target, file.Path, current is not null, file.After is not null));
             }
-            commit?.Invoke();
+            using (var output = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                System.Text.Json.JsonSerializer.Serialize(output, manifest);
+                output.Flush(flushToDisk: true);
+            }
+            File.Move(pending, journal);
+        }
+        catch
+        {
+            File.Delete(pending);
+            RemoveSnapshot(snapshot);
+            throw;
+        }
+
+        var visited = 0;
+        try
+        {
+            foreach (var entry in manifest.Files)
+            {
+                var index = visited++;
+                Replace(entry.Target, entry.RelativePath, Before(entry, snapshot, index), After(entry, snapshot, index));
+            }
         }
         catch (Exception error)
         {
             try
             {
-                for (var i = applied - 1; i >= 0; i--)
-                {
-                    var change = files[i];
-                    Replace(target, change.Path, change.After, change.Before);
-                }
+                RecoverEntries(manifest, snapshot, visited);
             }
             catch (Exception rollbackError)
             {
@@ -82,9 +109,64 @@ internal static class WorkspaceFileTransaction
                     new AggregateException(error, rollbackError));
             }
             File.Delete(journal);
+            RemoveSnapshot(snapshot);
             throw;
         }
         File.Delete(journal);
+        RemoveSnapshot(snapshot);
+    }
+
+    internal static void Recover(string journal, IReadOnlyList<string> allowedTargets)
+    {
+        var record = System.Text.Json.JsonSerializer.Deserialize<Journal>(File.ReadAllText(journal));
+        if (record is not { Version: 1, Files: { Count: > 0 } } || record.Files.Any(entry =>
+                !allowedTargets.Contains(entry.Target, StringComparer.OrdinalIgnoreCase)))
+            throw WorkspaceError.UnsafeFile($"無法核對復原紀錄：{journal}");
+        var snapshot = journal + ".files";
+        RecoverEntries(record, snapshot, record.Files.Count);
+        File.Delete(journal);
+        RemoveSnapshot(snapshot);
+    }
+
+    static void RecoverEntries(Journal record, string snapshot, int count)
+    {
+        RequirePlainDirectory(snapshot);
+        var reverse = new List<(Entry File, string? Current, string? Before)>();
+        for (var index = count - 1; index >= 0; index--)
+        {
+            var entry = record.Files[index];
+            var before = Before(entry, snapshot, index);
+            var current = ExistingFile(entry.Target, entry.RelativePath);
+            if (WorkspaceStaging.EqualFiles(current, before)) continue;
+            var after = After(entry, snapshot, index);
+            if (!WorkspaceStaging.EqualFiles(current, after)) throw WorkspaceError.Conflict([entry.RelativePath]);
+            reverse.Add((entry, after, before));
+        }
+        foreach (var item in reverse)
+            Replace(item.File.Target, item.File.RelativePath, item.Current, item.Before);
+    }
+
+    static string SnapshotPath(string snapshot, int index, bool before) =>
+        Path.Combine(snapshot, $"{index}.{(before ? "before" : "after")}");
+
+    static string? Before(Entry entry, string snapshot, int index) => entry.HadOriginal
+        ? SnapshotEntry(snapshot, index, before: true) : null;
+
+    static string? After(Entry entry, string snapshot, int index) => entry.HasReplacement
+        ? SnapshotEntry(snapshot, index, before: false) : null;
+
+    static string SnapshotEntry(string snapshot, int index, bool before) =>
+        ExistingFile(snapshot, Path.GetFileName(SnapshotPath(snapshot, index, before))) ?? throw WorkspaceError.Missing(snapshot);
+
+    static void Snapshot(string source, string destination)
+    {
+        File.Copy(source, destination, overwrite: false);
+    }
+
+    static void RemoveSnapshot(string path)
+    {
+        try { Directory.Delete(path, recursive: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { /* leave retained files in place */ }
     }
 
     static void Replace(string target, string path, string? expected, string? replacement)
@@ -105,7 +187,8 @@ internal static class WorkspaceFileTransaction
             File.Copy(replacement, temporary, overwrite: false);
             if (!WorkspaceStaging.EqualFiles(ExistingFile(target, path), expected))
                 throw WorkspaceError.Conflict([path]);
-            File.Move(temporary, destination, overwrite: expected is not null);
+            if (expected is null) File.Move(temporary, destination);
+            else File.Replace(temporary, destination, destinationBackupFileName: null);
         }
         finally
         {

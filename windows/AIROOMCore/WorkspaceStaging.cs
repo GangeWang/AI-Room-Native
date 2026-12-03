@@ -258,9 +258,16 @@ public sealed class WorkspaceStaging
     /// baseline. Applies a verified, user-approved changeset. On error, restores
     /// pre-apply files.
     /// </summary>
-    public List<FileChange> Apply(Guid id, string original) => Apply(id, original, null);
+    public List<FileChange> Apply(Guid id, string original)
+    {
+        var folder = WriteBackTarget(id, original);
+        var changed = Changes(id);
+        WorkspaceFileTransaction.Apply(folder, BaselineDirectory(id), WorkingDirectory(id),
+            changed.Select(change => change.Path).ToList(), Path.Combine(StageDirectory(id), "write-back.json"));
+        return changed;
+    }
 
-    internal List<FileChange> Apply(Guid id, string original, Action<List<FileChange>>? commit)
+    internal string WriteBackTarget(Guid id, string original)
     {
         var folder = Path.GetFullPath(original);
         RequireDirectory(folder);
@@ -268,13 +275,10 @@ public sealed class WorkspaceStaging
         {
             throw WorkspaceError.UnsafeFile("來源與工作副本路徑互相包含");
         }
-        var changed = Changes(id);
         var stage = StageDirectory(id);
         if (Directory.Exists(Path.Combine(stage, "rollback")))
             throw WorkspaceError.UnsafeFile($"上次操作仍待回復：{stage}");
-        WorkspaceFileTransaction.Apply(folder, BaselineDirectory(id), WorkingDirectory(id),
-            changed.Select(change => change.Path).ToList(), Path.Combine(stage, "write-back.json"), () => commit?.Invoke(changed));
-        return changed;
+        return folder;
     }
 
     /// <summary>After a write-back, the written state becomes the new baseline.</summary>

@@ -36,7 +36,6 @@ public sealed partial class WorkbenchModel : ObservableObject
         }
         catch (Exception error)
         {
-            Persistence = null;
             Archive = new SavedState();
             StorageAvailable = false;
             StatusMessage = $"無法讀取加密資料：{error.Message}";
@@ -55,6 +54,8 @@ public sealed partial class WorkbenchModel : ObservableObject
             }
         };
         ApplyMemberSettings();
+        foreach (var topic in Archive.Conversations.Where(topic => !topic.Archived))
+            LoadTopicDraft(topic.Agent, topic);
         RoundtableTopic.MigrateLegacyFindings(Archive.RoundtableTopics);
         StartAutomationTimer();
         WindowOpened();
@@ -84,12 +85,12 @@ public sealed partial class WorkbenchModel : ObservableObject
     }
 
     public LocalStateStore? Persistence { get; }
-    public DeskWorkspace? Desk { get; }
+    public DeskWorkspace? Desk { get; private set; }
     public WorkspaceStaging? Staging => Desk?.Staging;
 
     public SavedState Archive { get; private set; }
 
-    public bool StorageAvailable { get; } = true;
+    public bool StorageAvailable { get; private set; } = true;
 
     public ObservableCollection<MemberID> BusyAgents { get; } = [];
     public ObservableCollection<Guid> DeskUndoable { get; } = [];
@@ -346,8 +347,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         {
             lock (stateWriteGate)
             {
-                FlushPendingState();
-                return Persistence.Backup();
+                return Persistence.Backup(drafts: CapturePendingDrafts());
             }
         }
         catch (Exception error)
@@ -389,26 +389,31 @@ public sealed partial class WorkbenchModel : ObservableObject
     /// <summary>Replaces the in-memory archive with the restored one; the store
     /// has already written it to disk (with a before-restore backup). Members
     /// must be idle: runs hold session ids and drafts that the snapshot owns.</summary>
-    public void RestoreFromBackup(string file)
+    public string? RestoreFromBackup(string file, string? confirmedUnverifiedBackup = null)
     {
         if (Persistence is null || !CanRestore)
         {
             StatusMessage = "成員工作中時不能還原備份。";
-            return;
+            return null;
         }
         try
         {
             lock (stateWriteGate)
             {
-                FlushPendingState();
-                Adopt(Persistence.Restore(file));
+                Adopt(Persistence.Restore(file, CapturePendingDrafts(), confirmedUnverifiedBackup));
             }
             StatusMessage = "已還原，原本的資料已先備份。排程、成員閒聊與每日開場已暫停。";
+        }
+        catch (UnverifiedSafetyBackup invalid)
+        {
+            StatusMessage = invalid.Message;
+            return invalid.BackupPath;
         }
         catch (Exception error)
         {
             StatusMessage = $"恢復失敗：{error.Message}";
         }
+        return null;
     }
 
     /// <summary>The persona line: what the member is told about themself and the owner.</summary>
@@ -447,7 +452,9 @@ public sealed partial class WorkbenchModel : ObservableObject
         if (index < 0)
         {
             // No open topic yet: "new topic" simply opens the first one.
-            Archive.Conversations.Add(new Conversation(agent));
+            var first = new Conversation(agent);
+            Archive.Conversations.Add(first);
+            LoadTopicDraft(agent, first);
             Persist();
             OnPropertyChanged(nameof(TopicsVersion));
             return;
@@ -461,7 +468,9 @@ public sealed partial class WorkbenchModel : ObservableObject
             topic.Title = TopicNaming.TitleFrom(string.Join(" ",
                 topic.Messages.Where(message => message.Role == MessageRole.User).Select(message => message.Body)));
         }
-        Archive.Conversations.Add(new Conversation(agent));
+        var next = new Conversation(agent);
+        Archive.Conversations.Add(next);
+        LoadTopicDraft(agent, next);
         Persist();
         OnPropertyChanged(nameof(TopicsVersion));
     }
@@ -475,6 +484,7 @@ public sealed partial class WorkbenchModel : ObservableObject
             conversation => conversation.Agent == topic.Agent && !conversation.Archived);
         if (openIndex >= 0) Archive.Conversations[openIndex].Archived = true;
         topic.Archived = false;
+        LoadTopicDraft(topic.Agent, topic);
         Persist();
         OnPropertyChanged(nameof(TopicsVersion));
     }
@@ -486,7 +496,9 @@ public sealed partial class WorkbenchModel : ObservableObject
         var index = Archive.Conversations.FindIndex(conversation => conversation.Id == id);
         if (index < 0) return;
         if (BusyAgents.Contains(Archive.Conversations[index].Agent)) return;
-        Archive.Conversations[index].Archived = true;
+        var topic = Archive.Conversations[index];
+        topic.Archived = true;
+        LoadTopicDraft(topic.Agent, ActiveTopic(topic.Agent));
         Persist();
         OnPropertyChanged(nameof(TopicsVersion));
     }
@@ -557,15 +569,30 @@ public sealed partial class WorkbenchModel : ObservableObject
 
     // MARK: Drafts and attachments
 
+    void LoadTopicDraft(MemberID agent, Conversation? topic)
+    {
+        ChatDrafts[agent] = topic?.Draft ?? "";
+        ChatAttachments[agent] = topic is null ? [] : [.. topic.DraftAttachments];
+    }
+
     public void DraftChanged(MemberID agent, string text)
     {
         ChatDrafts[agent] = text;
-        var topic = ActiveTopic(agent);
-        if (topic is not null)
+        if (!StorageAvailable) return;
+        lock (Archive)
         {
+            var topic = ActiveTopic(agent);
+            if (topic is null)
+            {
+                if (text.Length == 0) return;
+                topic = new Conversation(agent);
+                Archive.Conversations.Add(topic);
+            }
+            if (topic.Draft == text) return;
             topic.Draft = text;
-            Persist();
+            pendingDraftTopics.Add(topic.Id);
         }
+        Persist(draftOnly: true);
     }
 
     public string LoadDraft(MemberID agent) =>
@@ -604,6 +631,7 @@ public sealed partial class WorkbenchModel : ObservableObject
                 StatusMessage = error.Message;
             }
         }
+        SaveDraftAttachments(agent, list);
         OnPropertyChanged(nameof(AttachmentsVersion));
     }
 
@@ -612,8 +640,26 @@ public sealed partial class WorkbenchModel : ObservableObject
         if (ChatAttachments.TryGetValue(agent, out var list))
         {
             list.RemoveAll(attachment => attachment.Id == id);
+            SaveDraftAttachments(agent, list);
             OnPropertyChanged(nameof(AttachmentsVersion));
         }
+    }
+
+    void SaveDraftAttachments(MemberID agent, List<ChatAttachment> attachments)
+    {
+        lock (Archive)
+        {
+            var topic = ActiveTopic(agent);
+            if (topic is null)
+            {
+                if (attachments.Count == 0) return;
+                topic = new Conversation(agent);
+                Archive.Conversations.Add(topic);
+            }
+            topic.DraftAttachments = [.. attachments];
+            pendingDraftTopics.Add(topic.Id);
+        }
+        Persist(draftOnly: true);
     }
 
     public int AttachmentsVersion { get; private set; }
@@ -736,6 +782,8 @@ public sealed partial class WorkbenchModel : ObservableObject
         topic.UpdatedAt = DateTimeOffset.Now;
         ChatDrafts[agent] = "";
         ChatAttachments[agent] = [];
+        topic.Draft = "";
+        topic.DraftAttachments = [];
         BusyAgents.Add(agent);
         activeRuns[agent] = runID;
         var cancellations = new CancellationTokenSource();
@@ -920,7 +968,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         RefreshDesk(topic.Id);
     }
 
-    public void UndoDeskRound(MemberID agent)
+    public void UndoDeskRound(MemberID agent, IReadOnlyList<string>? paths = null)
     {
         if (BusyAgents.Contains(agent) || Desk is null) return;
         var index = Archive.Conversations.FindIndex(conversation => conversation.Agent == agent && !conversation.Archived);
@@ -928,7 +976,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         var topic = Archive.Conversations[index];
         try
         {
-            Desk.UndoRound(topic.Id, agent, topic.WorkFolder);
+            Desk.UndoRound(topic.Id, agent, topic.WorkFolder, paths);
             var lastIndex = topic.Messages.FindLastIndex(message => message.Role == MessageRole.Assistant);
             if (lastIndex >= 0)
             {
@@ -945,6 +993,26 @@ public sealed partial class WorkbenchModel : ObservableObject
             StatusMessage = $"無法撤銷: {error.Message}";
         }
         RefreshDesk(topic.Id);
+    }
+
+    public void RecoverDeskRound(MemberID agent, Guid id, bool rebuild)
+    {
+        if (BusyAgents.Contains(agent) || Desk is null || ActiveTopic(agent) is not { } topic || topic.Id != id) return;
+        try
+        {
+            if (rebuild)
+            {
+                Desk.RebuildPersonalSnapshot(id, agent);
+                StatusMessage = "已重建快照。請逐檔選擇要撤銷的變更。";
+            }
+            else
+            {
+                Desk.Recover(id, agent, topic.WorkFolder);
+                StatusMessage = "已回復到中斷操作之前。";
+            }
+        }
+        catch (Exception error) { StatusMessage = $"無法復原：{error.Message}"; }
+        RefreshDesk(id);
     }
 
     public void DiscardDeskCopy(MemberID agent)
@@ -1118,38 +1186,74 @@ public sealed partial class WorkbenchModel : ObservableObject
 
     /// <summary>Coalesces bursts of writes; the state file is small but the
     /// attachments make an immediate save on every keystroke pointless.</summary>
-    System.Timers.Timer? persistTimer;
+    CancellationTokenSource? pendingPersist;
+    readonly object persistGate = new();
     readonly object stateWriteGate = new();
+    readonly HashSet<Guid> pendingDraftTopics = [];
+    bool fullPersistPending;
 
-    void FlushPendingState()
+    IReadOnlyList<BackupDraft> CapturePendingDrafts()
     {
-        persistTimer?.Stop();
-        lock (Archive) Persistence?.Save(Archive);
+        lock (persistGate)
+        {
+            pendingPersist?.Cancel();
+            fullPersistPending = false;
+        }
+        lock (Archive) return PendingDrafts();
     }
 
-    public void Persist()
+    List<BackupDraft> PendingDrafts() => Archive.Conversations.Where(topic => pendingDraftTopics.Contains(topic.Id))
+        .Select(topic => new BackupDraft(topic.Id, topic.Agent, topic.Title, topic.Archived, topic.Draft, topic.DraftAttachments.ToList()))
+        .ToList();
+
+    public void Persist(bool draftOnly = false)
     {
         if (Persistence is null || !StorageAvailable) return;
-        if (persistTimer is null)
+        lock (persistGate)
         {
-            persistTimer = new System.Timers.Timer(400) { AutoReset = false };
-            persistTimer.Elapsed += (_, _) =>
-            {
-                try
-                {
-                    lock (stateWriteGate)
-                    {
-                        lock (Archive) Persistence.Save(Archive);
-                    }
-                }
-                catch (Exception error)
-                {
-                    RunOnDispatcher(() => StatusMessage = $"儲存失敗：{error.Message}");
-                }
-            };
+            fullPersistPending |= !draftOnly;
+            pendingPersist?.Cancel();
+            pendingPersist = new CancellationTokenSource();
+            _ = PersistAfterDelayAsync(pendingPersist, Persistence);
         }
-        persistTimer.Stop();
-        persistTimer.Start();
+    }
+
+    async Task PersistAfterDelayAsync(CancellationTokenSource scheduled, LocalStateStore store)
+    {
+        try
+        {
+            await Task.Delay(400, scheduled.Token).ConfigureAwait(false);
+            lock (stateWriteGate)
+            {
+                bool full;
+                lock (persistGate)
+                {
+                    if (!ReferenceEquals(pendingPersist, scheduled) || scheduled.IsCancellationRequested) return;
+                    pendingPersist = null;
+                    full = fullPersistPending;
+                    fullPersistPending = false;
+                }
+                lock (Archive)
+                {
+                    if (full) store.Save(Archive);
+                    else store.SaveDrafts(PendingDrafts());
+                    pendingDraftTopics.Clear();
+                }
+            }
+        }
+        catch (OperationCanceledException) when (scheduled.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            RunOnDispatcher(() => StatusMessage = $"儲存失敗：{error.Message}");
+        }
+        finally
+        {
+            lock (persistGate)
+            {
+                if (ReferenceEquals(pendingPersist, scheduled)) pendingPersist = null;
+                scheduled.Dispose();
+            }
+        }
     }
 
     // MARK: helpers

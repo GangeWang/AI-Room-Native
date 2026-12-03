@@ -480,16 +480,58 @@ public sealed partial class WorkstationPage : Page
         var changes = Model.DeskChanges.GetValueOrDefault(selectedTopic.Id) ?? [];
         var undoable = Model.DeskUndoable.Contains(selectedTopic.Id);
         var folderSet = selectedTopic.WorkFolder.Length > 0;
-        DeskBar.Visibility = folderSet || changes.Count > 0 || undoable ? Visibility.Visible : Visibility.Collapsed;
-        ApplyDeskButton.IsEnabled = changes.Count > 0;
-        UndoDeskButton.IsEnabled = undoable;
-        DiscardDeskButton.IsEnabled = changes.Count > 0 || undoable;
-        DeskChangesText.Text = folderSet
+        var recovery = Model.Desk?.RecoveryRecord(selectedTopic.Id);
+        var rebuild = Model.Desk?.CanRebuildPersonalSnapshot(selectedTopic.Id, selectedTopic.WorkFolder) == true;
+        var idle = selectedAgent is { } agent && !Model.BusyAgents.Contains(agent);
+        DeskBar.Visibility = folderSet || changes.Count > 0 || undoable || recovery is not null || rebuild
+            ? Visibility.Visible : Visibility.Collapsed;
+        ApplyDeskButton.IsEnabled = idle && recovery is null && changes.Count > 0;
+        UndoDeskButton.IsEnabled = idle && recovery is null && undoable;
+        DiscardDeskButton.IsEnabled = idle && recovery is null && (changes.Count > 0 || undoable);
+        DeskChangesText.Text = recovery is not null ? "上次檔案操作中斷，復原紀錄仍保留。" : rebuild
+            ? "上一輪未完成，請重建個人資料夾快照再選擇要撤銷的檔案。" : folderSet
             ? changes.Count == 0 ? "工作副本沒有變更" : $"工作副本有 {changes.Count} 個檔案變更"
             : "個人資料夾（直接修改）";
+        RenderDeskRecovery(selectedTopic.Id, recovery, rebuild, idle);
         var withheld = folderSet ? WithheldFilesNotice.Create(Model.DeskWithheld(selectedTopic.Id)) : null;
         DeskWithheldNotice.Content = withheld;
         DeskWithheldNotice.Visibility = withheld is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void RenderDeskRecovery(Guid topic, string? recovery, bool rebuild, bool idle)
+    {
+        DeskRecoveryActions.Content = null;
+        DeskRecoveryActions.Visibility = recovery is not null || rebuild ? Visibility.Visible : Visibility.Collapsed;
+        if (recovery is null && !rebuild) return;
+        var actions = new StudioWrapPanel();
+        DeskRecoveryActions.Content = actions;
+        var recover = new Button { Content = rebuild ? "重建快照" : "回復到操作前", IsEnabled = idle };
+        recover.Click += async (_, _) =>
+        {
+            if (selectedAgent is not { } agent) return;
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot, Title = (string)recover.Content,
+                Content = rebuild ? "重建快照只記錄目前的檔案。之後可逐檔選擇要撤銷的變更。"
+                    : "會比對中斷前後的版本。遇到後續修改時，會保留檔案與復原紀錄。",
+                PrimaryButtonText = "確認", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                Model.RecoverDeskRound(agent, topic, rebuild);
+        };
+        actions.Children.Add(recover);
+        if (recovery is null) return;
+        var reveal = new Button { Content = "在檔案總管顯示" };
+        reveal.Click += async (_, _) =>
+        {
+            try
+            {
+                var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(recovery)!);
+                await Windows.System.Launcher.LaunchFolderAsync(folder);
+            }
+            catch (Exception error) { Model.StatusMessage = error.Message; }
+        };
+        actions.Children.Add(reveal);
     }
 
     void OnDeskFolder(object sender, RoutedEventArgs e)
@@ -525,10 +567,41 @@ public sealed partial class WorkstationPage : Page
         Model.ApplyDeskChanges(selectedAgent.Value);
     }
 
-    void OnUndoDesk(object sender, RoutedEventArgs e)
+    async void OnUndoDesk(object sender, RoutedEventArgs e)
     {
-        if (selectedAgent is null) return;
-        Model.UndoDeskRound(selectedAgent.Value);
+        if (selectedAgent is not { } agent || selectedTopic is not { } topic || Model.Desk is not { } desk) return;
+        if (!desk.RequiresPersonalSelection(topic.Id))
+        {
+            Model.UndoDeskRound(agent);
+            return;
+        }
+        try
+        {
+            var files = new StackPanel();
+            var choices = desk.PersonalUndoPaths(topic.Id).Select(path =>
+                (Path: path, Check: new CheckBox { Content = path })).ToList();
+            if (choices.Count == 0)
+            {
+                Model.StatusMessage = "快照沒有檔案變更可撤銷。";
+                return;
+            }
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot, Title = "選擇要撤銷的檔案",
+                Content = new ScrollViewer { Content = files, MaxHeight = 360 },
+                PrimaryButtonText = "撤銷選取檔案", CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = false,
+            };
+            foreach (var choice in choices)
+            {
+                files.Children.Add(choice.Check);
+                choice.Check.Checked += (_, _) => dialog.IsPrimaryButtonEnabled = true;
+                choice.Check.Unchecked += (_, _) => dialog.IsPrimaryButtonEnabled = choices.Any(item => item.Check.IsChecked == true);
+            }
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && Model.ActiveTopic(agent)?.Id == topic.Id)
+                Model.UndoDeskRound(agent, choices.Where(choice => choice.Check.IsChecked == true).Select(choice => choice.Path).ToList());
+        }
+        catch (Exception error) { Model.StatusMessage = $"無法讀取撤銷快照：{error.Message}"; }
     }
 
     void OnDiscardDesk(object sender, RoutedEventArgs e)

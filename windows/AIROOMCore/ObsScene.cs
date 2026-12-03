@@ -4,22 +4,19 @@ namespace AIROOMCore;
 
 public sealed record ObsHost(string Name, int? VtsPort);
 
-public sealed class ObsScene(ObsClient client, string backdropDirectory, TimeSpan? outputTransitionTimeout = null)
+public sealed class ObsScene(ObsClient client, string backdropDirectory, TimeSpan? outputTransitionTimeout = null,
+    TimeSpan? outputRequestTimeout = null)
 {
     const double TopicWidth = .618, TopicSize = .042;
     const double ChatWidth = .213, ChatHeight = .766, ChatSize = .028;
     const double CaptionWidth = .549, CaptionSize = .041;
-    static readonly TimeSpan OutputRequestTimeout = TimeSpan.FromSeconds(30);
     readonly List<string> notes = [];
     double topicColumns, chatColumns, captionColumns;
     int chatRows;
-    enum OutputState { None, Requested, Active }
-
-    OutputState recordingState;
-    OutputState streamingState;
+    readonly Dictionary<ObsOutputKind, ObsOutputAttempt> outputs = [];
     bool showOpen;
 
-    public bool OwnsOutput => recordingState != OutputState.None || streamingState != OutputState.None;
+    public bool OwnsOutput => outputs.Count > 0;
     public bool ShowOpen => showOpen;
 
     public async Task<string> BuildAsync(string topic, IReadOnlyList<ObsHost> hosts, CancellationToken cancellation = default)
@@ -206,19 +203,24 @@ public sealed class ObsScene(ObsClient client, string backdropDirectory, TimeSpa
         if (!isProgramScene)
             return "OBS 正在輸出其他場景，已保留原有輸出。AI Room 只會更新自己的場景。";
 
-        if (!recording && output is ObsOutput.Record or ObsOutput.StreamAndRecord)
+        Exception? startError = null;
+        foreach (var kind in new[] { ObsOutputKind.Record, ObsOutputKind.Stream })
         {
-            await StartOutputAsync("StartRecord", "GetRecordStatus",
-                "OBS 尚未確認開始錄影。請檢查 OBS 的輸出設定與視窗提示。", value => recordingState = value, cancellation);
+            var shouldStart = kind == ObsOutputKind.Record
+                ? !recording && output is ObsOutput.Record or ObsOutput.StreamAndRecord
+                : !streaming && output is ObsOutput.Stream or ObsOutput.StreamAndRecord;
+            if (!shouldStart) continue;
+            try { await StartOutputAsync(kind, cancellation); }
+            catch (Exception error) when (!cancellation.IsCancellationRequested && error is IOException or OperationCanceledException)
+            {
+                startError ??= error is OperationCanceledException
+                    ? new IOException($"OBS 尚未確認開始{OutputName(kind)}。", error)
+                    : error;
+            }
         }
-        if (!streaming && output is ObsOutput.Stream or ObsOutput.StreamAndRecord)
-        {
-            await StartOutputAsync("StartStream", "GetStreamStatus",
-                "OBS 尚未確認開始推流。請檢查推流設定與連線。", value => streamingState = value, cancellation);
-        }
-
+        if (startError is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(startError);
         if (OwnsOutput)
-            return $"OBS {OutputNames(streamingState == OutputState.Active, recordingState == OutputState.Active)}中。"
+            return $"OBS {OutputNames(outputs.ContainsKey(ObsOutputKind.Stream), outputs.ContainsKey(ObsOutputKind.Record))}中。"
                 + (activeOutput ? "原有輸出已保留。" : "");
         return activeOutput
             ? "OBS 已有執行中的輸出，已保留目前場景及原有輸出。"
@@ -244,91 +246,93 @@ public sealed class ObsScene(ObsClient client, string backdropDirectory, TimeSpa
     public async Task<string?> FinishAsync()
     {
         var wasOpen = showOpen;
-        var stream = streamingState != OutputState.None;
-        var record = recordingState != OutputState.None;
         showOpen = false;
         notes.Clear();
-        try
+        var stopped = new HashSet<ObsOutputKind>();
+        Exception? stopError = null;
+        foreach (var (kind, attempt) in outputs.ToArray())
         {
-            if (stream)
+            try
             {
-                await StopOutputAsync("GetStreamStatus", "StopStream", "推流", streamingState,
-                    () => streamingState = OutputState.Active);
-                streamingState = OutputState.None;
+                if (await FinalizeOutputAsync(attempt))
+                {
+                    outputs.Remove(kind);
+                    if (!attempt.Rejected) stopped.Add(kind);
+                }
+            }
+            catch (Exception error) when (error is IOException or OperationCanceledException)
+            {
+                stopError ??= error;
             }
         }
-        finally
-        {
-            if (record)
-            {
-                await StopOutputAsync("GetRecordStatus", "StopRecord", "錄影", recordingState,
-                    () => recordingState = OutputState.Active);
-                recordingState = OutputState.None;
-            }
-            if (wasOpen && client.Connected)
-                await SetTextAsync(ObsProtocol.Caption, "");
-        }
-        return stream || record ? $"收播時已停止 OBS {OutputNames(stream, record)}。" : null;
+        if (wasOpen && client.Connected) await SetTextAsync(ObsProtocol.Caption, "");
+        if (OwnsOutput)
+            throw new IOException("OBS 停止待確認。請重試停止或到 OBS 確認" + string.Join("、", outputs.Keys.Select(OutputName)) + "。", stopError);
+        return stopped.Count > 0
+            ? $"收播時已停止 OBS {OutputNames(stopped.Contains(ObsOutputKind.Stream), stopped.Contains(ObsOutputKind.Record))}。"
+            : null;
     }
 
     public void ForgetOutputs()
     {
         if (showOpen) throw new InvalidOperationException("直播仍在進行。");
-        recordingState = streamingState = OutputState.None;
+        outputs.Clear();
     }
 
     static string OutputNames(bool stream, bool record) =>
         stream && record ? "推流與錄影" : stream ? "推流" : "錄影";
 
-    async Task<bool> IsActive(string request, CancellationToken cancellation = default)
-    {
-        var result = (await client.RequestAsync(request, cancellation: cancellation)).Value("outputActive");
-        return result.ValueKind switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            _ => throw new IOException("OBS 未傳回目前輸出狀態。"),
-        };
-    }
+    static string OutputName(ObsOutputKind kind) => kind == ObsOutputKind.Record ? "錄影" : "推流";
 
-    async Task<bool> WaitForOutputAsync(string status, bool active)
+    async Task<bool> IsActive(string request, CancellationToken cancellation = default) =>
+        ObsClient.OutputActive(await client.RequestAsync(request, cancellation: cancellation));
+
+    async Task WaitForOutputAsync(ObsOutputAttempt attempt, Func<bool> wait, CancellationToken cancellation = default)
     {
-        using var timeout = new CancellationTokenSource(outputTransitionTimeout ?? TimeSpan.FromSeconds(8));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(outputTransitionTimeout ?? TimeSpan.FromSeconds(8));
         try
         {
-            while (await IsActive(status, timeout.Token) != active) await Task.Delay(150, timeout.Token);
-            return true;
+            while (client.IsSameConnection(attempt) && !attempt.Rejected && wait())
+            {
+                _ = await IsActive($"Get{attempt.Kind}Status", timeout.Token);
+                if (wait()) await Task.Delay(100, timeout.Token);
+            }
         }
-        catch (OperationCanceledException) when (timeout.IsCancellationRequested) { return false; }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellation.IsCancellationRequested) { }
     }
 
-    async Task StartOutputAsync(string start, string status, string timeoutMessage, Action<OutputState> setState,
-        CancellationToken cancellation)
+    async Task StartOutputAsync(ObsOutputKind kind, CancellationToken cancellation)
     {
-        cancellation.ThrowIfCancellationRequested();
-        setState(OutputState.Requested);
-        try { await client.RequestAsync(start, requestTimeout: OutputRequestTimeout); }
+        try
+        {
+            await client.StartOutputAsync(kind, attempt => outputs.Add(kind, attempt),
+                outputRequestTimeout ?? TimeSpan.FromSeconds(30), cancellation);
+        }
         catch (ObsRequestException)
         {
-            setState(OutputState.None);
+            if (outputs.TryGetValue(kind, out var rejected) && rejected.Rejected) outputs.Remove(kind);
             throw;
         }
-        if (!await WaitForOutputAsync(status, active: true)) throw new IOException(timeoutMessage);
-        setState(OutputState.Active);
+        if (!outputs.TryGetValue(kind, out var attempt)) return;
+        await WaitForOutputAsync(attempt, () => attempt.State is ObsOutputAttempt.Phase.Requested or ObsOutputAttempt.Phase.Starting,
+            cancellation);
+        if (!attempt.Accepted || attempt.State != ObsOutputAttempt.Phase.Started)
+            throw new IOException($"OBS 尚未確認開始{OutputName(kind)}。");
     }
 
-    async Task StopOutputAsync(string status, string stop, string label, OutputState state, Action onActive)
+    async Task<bool> FinalizeOutputAsync(ObsOutputAttempt attempt)
     {
-        if (!await IsActive(status))
-        {
-            if (state == OutputState.Active) return;
-            if (!await WaitForOutputAsync(status, active: true))
-                throw new IOException($"OBS {label}啟動結果仍待確認。請重試停止或在 OBS 確認。");
-        }
-        onActive();
-        try { await client.RequestAsync(stop, requestTimeout: OutputRequestTimeout); }
-        catch (ObsRequestException error) when (error.Code == 501) { } // The output ended between status and stop.
-        if (!await WaitForOutputAsync(status, active: false)) throw new IOException($"OBS 尚未停止{label}。");
+        bool Finalized() => attempt.Rejected || attempt.State == ObsOutputAttempt.Phase.Stopped;
+        if (Finalized()) return true;
+        if (!client.IsSameConnection(attempt) || attempt.State == ObsOutputAttempt.Phase.Uncertain) return false;
+        await WaitForOutputAsync(attempt, () => attempt.State is ObsOutputAttempt.Phase.Requested or ObsOutputAttempt.Phase.Starting
+            || (attempt.State == ObsOutputAttempt.Phase.Started && !attempt.Accepted));
+        if (Finalized()) return true;
+        if (await client.StopTrackedOutputAsync(attempt, outputRequestTimeout ?? TimeSpan.FromSeconds(30), CancellationToken.None))
+            return true;
+        await WaitForOutputAsync(attempt, () => attempt.State == ObsOutputAttempt.Phase.Stopping);
+        return Finalized();
     }
 
     async Task SetTextAsync(string inputName, string text, CancellationToken cancellation = default) =>

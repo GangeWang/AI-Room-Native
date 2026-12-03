@@ -144,10 +144,18 @@ public sealed class DpapiStateProtector : IStateProtector
     }
 }
 
-public sealed record BackupFile(string Url, DateTimeOffset CreatedAt, long Bytes, bool BeforeRestore)
+public sealed record BackupFile(string Url, DateTimeOffset CreatedAt, long Bytes, bool BeforeRestore, bool Unverified = false)
 {
     public string Id => Url;
 }
+
+public sealed class UnverifiedSafetyBackup(string path) : IOException($"目前存檔無法驗證，原始副本已暫存於：{path}")
+{
+    public string BackupPath { get; } = path;
+}
+
+public sealed record BackupDraft(Guid Topic, MemberID Agent, string Title, bool Archived, string Text,
+    IReadOnlyList<ChatAttachment> Attachments);
 
 /// <summary>What a backup holds, to look at before restoring it.</summary>
 public sealed record BackupSummary(
@@ -244,6 +252,27 @@ public sealed class LocalStateStore
 
     public void Save(SavedState state) => ProtectedWrite(Encode(state), protector is null ? legacyState : protectedState);
 
+    public void SaveDrafts(IReadOnlyList<BackupDraft> drafts)
+    {
+        if (drafts.Count > 0) Save(MergeDrafts(Load(), drafts));
+    }
+
+    static SavedState MergeDrafts(SavedState state, IReadOnlyList<BackupDraft> drafts)
+    {
+        foreach (var draft in drafts)
+        {
+            var topic = state.Conversations.Find(item => item.Id == draft.Topic);
+            if (topic is null)
+            {
+                topic = new Conversation(draft.Agent) { Id = draft.Topic, Title = draft.Title, Archived = draft.Archived };
+                state.Conversations.Add(topic);
+            }
+            topic.Draft = draft.Text;
+            topic.DraftAttachments = [.. draft.Attachments];
+        }
+        return state;
+    }
+
     // MARK: Attachments — sealed like the state file, one file per attachment.
 
     public void StoreAttachment(byte[] data, Guid id)
@@ -293,7 +322,8 @@ public sealed class LocalStateStore
     /// <summary>Backs up the current data first, stores the attachments under this
     /// machine's key, then replaces the state. Attachments already here are kept.
     /// Program paths and the default work folder are not taken from the file.</summary>
-    public SavedState ImportPortable(PortableExport export)
+    public SavedState ImportPortable(PortableExport export, IReadOnlyList<BackupDraft>? drafts = null,
+        string? confirmedUnverifiedBackup = null)
     {
         var attachments = new Dictionary<Guid, byte[]>();
         var existing = AttachmentIDs().ToHashSet();
@@ -309,7 +339,7 @@ public sealed class LocalStateStore
             if (!attachments.TryAdd(id, data) && !attachments[id].AsSpan().SequenceEqual(data))
                 throw new StateProtectionError("匯入檔含有重複但內容不同的附件。");
         }
-        Backup(beforeRestore: true);
+        Backup(beforeRestore: true, drafts, confirmedUnverifiedBackup);
         foreach (var (id, data) in attachments) StoreAttachment(data, id);
         var state = export.State;
         state.ClearMachineSettings();
@@ -320,23 +350,43 @@ public sealed class LocalStateStore
 
     // MARK: Backups — conversations and metadata, never official CLI credentials.
 
-    public string Backup(bool beforeRestore = false)
+    public string Backup(bool beforeRestore = false, IReadOnlyList<BackupDraft>? drafts = null,
+        string? confirmedUnverifiedBackup = null)
     {
         Directory.CreateDirectory(BackupDirectory);
         var date = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH-mm-ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
         var name = $"AIROOM-backup-{date}-{Guid.NewGuid():N}{(beforeRestore ? "-before-restore" : "")}";
         var file = Path.Combine(BackupDirectory, name + (protector is null ? ".json" : ".airoombackup"));
-        if (File.Exists(protectedState))
+        var staged = file + ".tmp";
+        try
         {
-            var staged = file + ".tmp";
-            try
+            var verifyAfterWriting = true;
+            if (File.Exists(protectedState))
             {
                 File.Copy(protectedState, staged);
-                File.Move(staged, file);
+                SavedState verified;
+                try
+                {
+                    verified = Decode(File.ReadAllBytes(staged));
+                }
+                catch (Exception error) when (error is StateProtectionError or JsonException or CryptographicException)
+                {
+                    if (!beforeRestore) throw new IOException("目前存檔無法驗證，無法建立備份。", error);
+                    if (confirmedUnverifiedBackup is { } approved && IsLocalBackup(approved) && IsUnverified(approved)
+                        && WorkspaceStaging.EqualFiles(staged, approved))
+                        return approved;
+                    var unverified = Path.ChangeExtension(file, ".unverified.airoombackup");
+                    File.Move(staged, unverified);
+                    throw new UnverifiedSafetyBackup(unverified);
+                }
+                if (drafts is { Count: > 0 }) ProtectedWrite(Encode(MergeDrafts(verified, drafts)), staged);
+                else verifyAfterWriting = false;
             }
-            finally { File.Delete(staged); }
+            else ProtectedWrite(Encode(MergeDrafts(Load(), drafts ?? [])), staged);
+            if (verifyAfterWriting) _ = Decode(File.ReadAllBytes(staged));
+            File.Move(staged, file);
         }
-        else ProtectedWrite(Encode(Load()), file);
+        finally { File.Delete(staged); }
         return file;
     }
 
@@ -353,10 +403,11 @@ public sealed class LocalStateStore
                     && Path.GetFileName(file).StartsWith("AIROOM-backup-", StringComparison.Ordinal);
             })
             .Select(file => new FileInfo(file))
-            .OrderByDescending(info => info.LastWriteTimeUtc)
+            .OrderByDescending(info => info.CreationTimeUtc)
             .Select(info => new BackupFile(
-                info.FullName, new DateTimeOffset(info.LastWriteTimeUtc), info.Length,
-                Path.GetFileNameWithoutExtension(info.FullName).EndsWith("-before-restore", StringComparison.Ordinal)))
+                info.FullName, new DateTimeOffset(info.CreationTimeUtc), info.Length,
+                Path.GetFileNameWithoutExtension(info.FullName).EndsWith("-before-restore", StringComparison.Ordinal)
+                    || IsUnverified(info.FullName), IsUnverified(info.FullName)))
             .ToList();
     }
 
@@ -367,10 +418,10 @@ public sealed class LocalStateStore
     /// </summary>
     public BackupSummary Preview(string file) => BackupSummary.From(DecodeBackup(file));
 
-    public SavedState Restore(string file)
+    public SavedState Restore(string file, IReadOnlyList<BackupDraft>? drafts = null, string? confirmedUnverifiedBackup = null)
     {
         var restored = DecodeBackup(file);
-        _ = Backup(beforeRestore: true);
+        _ = Backup(beforeRestore: true, drafts, confirmedUnverifiedBackup);
         PauseRestoredAutomation(restored);
         Save(restored);
         return restored;
@@ -391,8 +442,11 @@ public sealed class LocalStateStore
     SavedState DecodeBackup(string file)
     {
         const int externalLimit = 128 * 1024 * 1024;
+        if (IsUnverified(file)) throw new IOException("這是未驗證的原始存檔副本，無法直接還原。");
         return Decode(ReadBoundedFile(file, IsLocalBackup(file) ? Array.MaxLength : externalLimit));
     }
+
+    static bool IsUnverified(string file) => file.EndsWith(".unverified.airoombackup", StringComparison.OrdinalIgnoreCase);
 
     bool IsLocalBackup(string file)
     {

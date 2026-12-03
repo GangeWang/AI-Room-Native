@@ -12,7 +12,7 @@ public sealed partial class WorkbenchModel
 {
     /// <summary>Importing replaces everything, so it waits for a fully idle app.</summary>
     public bool CanRestore =>
-        StorageAvailable && !flowRunning && !roomRunning && !roundtableRunning
+        Persistence is not null && !flowRunning && !roomRunning && !roundtableRunning
         && BusyAgents.Count == 0 && !liveActive && !ObsMayOwnOutput;
 
     public bool ExportPortable(string path, string password)
@@ -38,22 +38,27 @@ public sealed partial class WorkbenchModel
         return Persistence.OpenPortable(path, password);
     }
 
-    public void ImportPortable(PortableExport export)
+    public string? ImportPortable(PortableExport export, string? confirmedUnverifiedBackup = null)
     {
         try
         {
-            if (Persistence is null || !CanRestore) return;
+            if (Persistence is null || !CanRestore) return null;
             lock (stateWriteGate)
             {
-                FlushPendingState();
-                Adopt(Persistence.ImportPortable(export));
+                Adopt(Persistence.ImportPortable(export, CapturePendingDrafts(), confirmedUnverifiedBackup));
             }
             StatusMessage = "匯入完成，原本的資料已先備份。排程、成員閒聊與每日開場已暫停。";
+        }
+        catch (UnverifiedSafetyBackup invalid)
+        {
+            StatusMessage = invalid.Message;
+            return invalid.BackupPath;
         }
         catch (Exception error)
         {
             StatusMessage = $"匯入失敗: {error.Message}";
         }
+        return null;
     }
 
     /// <summary>Replaces the live state with the imported one: schedules and idle
@@ -66,6 +71,11 @@ public sealed partial class WorkbenchModel
         DeskUndoable.Clear();
         DeskChanges.Clear();
         Archive = incoming;
+        StorageAvailable = true;
+        Desk ??= DeskWorkspaceOrNull();
+        pendingDraftTopics.Clear();
+        foreach (var topic in incoming.Conversations.Where(topic => !topic.Archived))
+            LoadTopicDraft(topic.Agent, topic);
         if (Archive.Rooms?.Any(room => room.IsLounge) != true) (Archive.Rooms ??= []).Add(new TeamRoom());
         selectedRoomID = Archive.Rooms.First(room => room.IsLounge).Id;
         selectedFlowID = null;
@@ -78,6 +88,7 @@ public sealed partial class WorkbenchModel
             OnPropertyChanged(nameof(CallUsageText));
             OnPropertyChanged(nameof(AttachmentsVersion));
             OnPropertyChanged(nameof(MemberIDs));
+            OnPropertyChanged(nameof(StorageAvailable));
             OnPropertyChanged(nameof(SelectedFlowID));
         });
         BumpRooms();

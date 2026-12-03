@@ -230,6 +230,7 @@ public sealed partial class SettingsPage : Page
             backupPreview.Text = "";
             selectedBackup = null;
             selectedSummary = null;
+            restoreButton.IsEnabled = false;
             var files = Model.BackupFiles();
             if (files.Count == 0)
             {
@@ -251,13 +252,14 @@ public sealed partial class SettingsPage : Page
                 });
                 info.Children.Add(new TextBlock
                 {
-                    Text = (file.BeforeRestore ? "恢復前自動備份" : "手動備份") + " · " + $"{file.Bytes / 1024.0:F0} KB",
+                    Text = (file.Unverified ? "未驗證原始副本" : file.BeforeRestore ? "恢復前自動備份" : "手動備份")
+                        + " · " + $"{file.Bytes / 1024.0:F0} KB",
                     FontSize = 11,
                     Opacity = 0.65,
                 });
                 row.Children.Add(info);
                 var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-                var previewButton = new Button { Content = "預覽" };
+                var previewButton = new Button { Content = "預覽", IsEnabled = !file.Unverified };
                 previewButton.Click += (_, _) =>
                 {
                     selectedBackup = file.Url;
@@ -293,7 +295,7 @@ public sealed partial class SettingsPage : Page
             };
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                Model.RestoreFromBackup(file);
+                await RetryWithUnverifiedCopyAsync(approved => Model.RestoreFromBackup(file, approved));
                 RenderBackups();
             }
         }
@@ -518,8 +520,29 @@ public sealed partial class SettingsPage : Page
         content.Children.Add(new TextBlock { Text = "目前的資料會先在這台電腦備份，再換成匯出檔的內容；附件會加入這台電腦。排程與成員閒聊會先暫停。", FontSize = 11, Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            Model.ImportPortable(export);
+            await RetryWithUnverifiedCopyAsync(approved => Model.ImportPortable(export, approved));
             Render();
+        }
+    }
+
+    async Task RetryWithUnverifiedCopyAsync(Func<string?, string?> perform)
+    {
+        var unverified = perform(null);
+        while (unverified is { } copy)
+        {
+            var confirm = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "目前的存檔無法驗證",
+                Content = new TextBlock
+                {
+                    Text = $"已保留目前的原始檔於 {copy}。這份副本可能無法還原。確定仍要覆蓋目前的存檔？",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = "仍要覆蓋", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close,
+            };
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+            unverified = perform(copy);
         }
     }
 

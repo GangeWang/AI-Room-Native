@@ -565,6 +565,64 @@ public class CoreTests
     }
 
     [Fact]
+    public void InterruptedPersonalRoundRequiresExplicitFileSelection()
+    {
+        var root = NewTempDirectory();
+        try
+        {
+            var desk = new DeskWorkspace(root);
+            var topic = Guid.NewGuid();
+            var agent = MemberID.Claude;
+            var home = desk.PersonalFolder(agent);
+            var edited = Path.Combine(home, "draft.txt");
+            var later = Path.Combine(home, "added-after-restart.txt");
+            File.WriteAllText(edited, "before");
+            desk.BeginRound(topic, agent, "");
+            File.WriteAllText(edited, "interrupted edit");
+            File.WriteAllText(later, "user edit");
+            desk.RebuildPersonalSnapshot(topic, agent);
+            Assert.Throws<WorkspaceError>(() => desk.UndoRound(topic, agent, ""));
+            Assert.Contains("added-after-restart.txt", desk.PersonalUndoPaths(topic));
+            desk.UndoRound(topic, agent, "", ["draft.txt"]);
+            Assert.Equal("before", File.ReadAllText(edited));
+            Assert.Equal("user edit", File.ReadAllText(later));
+        }
+        finally { TryDelete(root); }
+    }
+
+    [Fact]
+    public void InterruptedWritebackRecoveryKeepsLaterEditsAndUsesPrivateSnapshots()
+    {
+        var root = NewTempDirectory();
+        var original = NewTempDirectory();
+        try
+        {
+            var desk = new DeskWorkspace(root);
+            var topic = Guid.NewGuid();
+            var file = Path.Combine(original, "draft.txt");
+            File.WriteAllText(file, "before");
+            desk.BeginRound(topic, MemberID.Claude, original);
+            var journal = Path.Combine(desk.Staging.StageDirectory(topic), "write-back.json");
+            var snapshots = Directory.CreateDirectory(journal + ".files").FullName;
+            File.WriteAllText(Path.Combine(snapshots, "0.before"), "before");
+            File.WriteAllText(Path.Combine(snapshots, "0.after"), "written before interruption");
+            File.WriteAllText(journal, System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Version = 1, Files = new[] { new { Target = original, RelativePath = "draft.txt", HadOriginal = true, HasReplacement = true } },
+            }));
+            File.WriteAllText(file, "later manual edit");
+            Assert.Throws<WorkspaceError>(() => desk.Recover(topic, MemberID.Claude, original));
+            Assert.Equal("later manual edit", File.ReadAllText(file));
+            Assert.Equal(journal, desk.RecoveryRecord(topic));
+            File.WriteAllText(file, "written before interruption");
+            desk.Recover(topic, MemberID.Claude, original);
+            Assert.Equal("before", File.ReadAllText(file));
+            Assert.Null(desk.RecoveryRecord(topic));
+        }
+        finally { TryDelete(root); TryDelete(original); }
+    }
+
+    [Fact]
     public void DeskRoundApplyAndUndo()
     {
         var root = NewTempDirectory();
