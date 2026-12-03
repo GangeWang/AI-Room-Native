@@ -34,11 +34,16 @@ final class RoundtableStoreTests: XCTestCase {
             XCTAssertFalse(markers.values.contains(where: request.prompt.contains))
         }
 
+        let leadIndex = try XCTUnwrap(model.archive.members.firstIndex { $0.agent == .claude })
+        model.archive.members[leadIndex].persona = "Fixture review persona"
+        model.archive.members[leadIndex].userTitle = "Fixture owner title"
         table.revealRoundtable(prepared.id)
         try await waitFor { !table.roundtableRunning && !table.roomRunning }
         let peerRequests = runner.requests.filter { $0.prompt.contains("=== 其他成員的版本 ===") }
         XCTAssertEqual(peerRequests.count, 4)
         for request in peerRequests {
+            XCTAssertEqual(request.prompt.contains("Fixture review persona"), request.agent == .claude)
+            XCTAssertEqual(request.prompt.contains("Fixture owner title"), request.agent == .claude)
             for (agent, marker) in markers {
                 XCTAssertEqual(request.prompt.contains(marker), request.agent != agent)
             }
@@ -46,6 +51,8 @@ final class RoundtableStoreTests: XCTestCase {
         let compiler = try XCTUnwrap(runner.requests.first { $0.prompt.contains("去重的問題清單") })
         XCTAssertEqual(compiler.agent, .claude)
         XCTAssertEqual(compiler.access, .readOnly)
+        XCTAssertTrue(compiler.prompt.contains("Fixture review persona"))
+        XCTAssertTrue(compiler.prompt.contains("Fixture owner title"))
         XCTAssertTrue(markers.values.allSatisfy(compiler.prompt.contains))
         let discussed = try XCTUnwrap(table.topics.first)
         XCTAssertEqual(discussed.status, .discussing)
@@ -147,9 +154,26 @@ final class RoundtableStoreTests: XCTestCase {
         let runner = FakeCLIRunner([.claude: held, .codex: held])
         let (model, persistence) = try await makeModel(runner: runner)
         defer { runner.requests.forEach { runner.release($0.id) } }
+        let source = Data("Fixture source to inline.".utf8)
+        let text = ChatAttachment(fileName: "source.txt", kind: .text, mediaType: "text/plain", byteCount: source.count)
+        let document = Data("%PDF-1.4\n%%EOF".utf8)
+        let pdf = ChatAttachment(fileName: "source.pdf", kind: .pdf, mediaType: "application/pdf", byteCount: document.count)
+        try persistence.storeAttachment(source, id: text.id)
+        try persistence.storeAttachment(document, id: pdf.id)
+
         model.roundtable.openRoundtable(title: "Fixture cancellation", kind: .review, material: "Stop fixture preparation.",
-                                        attachments: [], members: [.claude, .codex], lead: .claude, peerReview: false)
+                                        attachments: [text, pdf], members: [.claude, .codex], lead: .claude, peerReview: false)
         try await waitFor { runner.requests.count == 2 }
+        XCTAssertTrue(runner.requests.allSatisfy { $0.prompt.contains("Fixture source to inline.") })
+        let claude = try XCTUnwrap(runner.requests.first { $0.agent == .claude })
+        let codex = try XCTUnwrap(runner.requests.first { $0.agent == .codex })
+        let staged = try XCTUnwrap(claude.options.attachments.first)
+        XCTAssertEqual(staged.attachment, pdf)
+        XCTAssertEqual(try Data(contentsOf: staged.file), document)
+        let scratch = staged.file.deletingLastPathComponent()
+        let permissions = try FileManager.default.attributesOfItem(atPath: scratch.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(permissions?.intValue, 0o700)
+        XCTAssertTrue(codex.options.attachments.isEmpty)
         XCTAssertTrue(model.anythingRunning)
         XCTAssertFalse(model.canRestore)
         model.stopAll()
@@ -160,6 +184,7 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertEqual(saved.status, .preparing)
         XCTAssertEqual(saved.completed, 0)
         XCTAssertEqual(saved.submissions.count, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: scratch.path))
         XCTAssertTrue(model.canRestore)
     }
 

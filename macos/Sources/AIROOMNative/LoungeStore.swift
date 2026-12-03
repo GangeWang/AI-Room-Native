@@ -256,8 +256,9 @@ final class LoungeStore: ObservableObject {
                 }
                 let reply = LoungeEngine.parseReply(text)
                 let questionsBefore = archive.rooms[current].lounge.pendingQuestions.count
+                let names = MemberPersona.names(in: archive)
                 let outcome = LoungeEngine.apply(reply, from: speaker, present: present,
-                                                 state: &archive.rooms[current].lounge, entryID: entryID, names: archiveStore.memberNames)
+                                                 state: &archive.rooms[current].lounge, entryID: entryID, names: names)
                 if archive.rooms[current].lounge.pendingQuestions.count > questionsBefore {
                     notify("\(member.name) \(t("問你"))", reply.body)
                 }

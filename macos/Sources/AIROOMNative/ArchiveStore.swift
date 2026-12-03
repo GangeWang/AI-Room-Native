@@ -52,28 +52,9 @@ final class ArchiveStore: ObservableObject {
 
     func card(_ agent: MemberID) -> MemberCard? { archive.members.first { $0.agent == agent } }
 
-    var memberNames: [MemberID: String] {
-        Dictionary(archive.members.map { ($0.agent, archive.memberName($0.agent)) }, uniquingKeysWith: { first, _ in first })
-    }
-
     var enabledMemberIDs: [MemberID] { archive.members.filter(\.enabled).map(\.agent) }
 
     func executor(of agent: MemberID) -> Executor { card(agent)?.executor ?? agent.builtInExecutor ?? .claude }
-
-    /// The member's memory and life settings, as sent with their persona.
-    func memberProfile(_ agent: MemberID) -> String {
-        guard let card = archive.members.first(where: { $0.agent == agent }) else { return "" }
-        // Several members can run on one program: each must know which one they are.
-        let identity = "【名字】你在 AIROOM 裡的名字是「\(card.name)」，由 \(card.executor.rawValue) 執行；自我介紹時用這個名字。"
-        let profile = card.profile(team: archive.members, ownerName: archive.settings.ownerName)
-        return profile.isEmpty ? identity : identity + "\n" + profile
-    }
-
-    /// Persona plus profile for work steps (reviews, plans, reports).
-    func workPersona(_ agent: MemberID) -> String {
-        guard let card = card(agent) else { return "" }
-        return MemberLife.workPersona(card, profile: memberProfile(agent))
-    }
 
     func openTopicIndex(for agent: MemberID) -> Int? {
         archive.conversations.lastIndex(where: { $0.agent == agent && !$0.archived })
@@ -146,25 +127,6 @@ final class ArchiveStore: ObservableObject {
         archive.rooms[room].entries[idx].body = text
         archive.rooms[room].entries[idx].delivery = delivery
         archive.rooms[room].updatedAt = .now
-    }
-
-    /// Decrypts image/PDF attachments to a private temp folder; text files are inlined.
-    func prepareAttachments(_ items: [ChatAttachment]) throws -> (files: [PreparedAttachment], inline: String, scratch: URL?) {
-        guard let persistence, !items.isEmpty else { return ([], "", nil) }
-        let texts = items.filter { $0.kind == .text }.compactMap { item in
-            (try? persistence.loadAttachment(id: item.id)).map { (item, $0) }
-        }
-        let binaries = items.filter { $0.kind != .text }
-        guard !binaries.isEmpty else { return ([], AttachmentPolicy.inline(texts), nil) }
-        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-attachments-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let files = try binaries.map { item -> PreparedAttachment in
-            let ext = item.kind == .pdf ? "pdf" : (item.fileName as NSString).pathExtension.lowercased()
-            let file = scratch.appendingPathComponent("\(item.id.uuidString).\(ext)")
-            try persistence.loadAttachment(id: item.id).write(to: file, options: .atomic)
-            return PreparedAttachment(attachment: item, file: file)
-        }
-        return (files, AttachmentPolicy.inline(texts), scratch)
     }
 
     func finishRoundtableMinutes(_ id: UUID, text: String) {

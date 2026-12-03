@@ -815,7 +815,7 @@ extension WorkbenchModel {
     private func flowWorkspace(_ id: UUID) -> ProjectWorkspace? {
         persistence.flatMap { try? ProjectWorkspace(root: $0.root, flowID: id) }
     }
-    var memberNames: [MemberID: String] { archiveStore.memberNames }
+    var memberNames: [MemberID: String] { MemberPersona.names(in: archive) }
 
     func createFlow(title: String, folder: String, members: [MemberID], reviewLevel: ReviewLevel) {
         guard storageAvailable else { return }
@@ -884,7 +884,7 @@ extension WorkbenchModel {
         let discussion = flow.roomID.flatMap { roomID in archive.rooms.first { $0.id == roomID } }
             .map { RoomPromptBuilder.snapshot(room: $0, maxEntries: 60, maxCharacters: 14_000, language: archive.settings.language).transcript } ?? ""
         let prompt = ProjectFlowEngine.planPrompt(flow, discussion: discussion, names: memberNames, ownerName: archive.settings.ownerName,
-                                                  persona: archiveStore.workPersona(lead))
+                                                  persona: MemberPersona.workPersona(for: lead, in: archive))
         flowTask(id, activity: t("\(memberName(lead)) 正在寫方案……")) { [self] in
             let text = try await flowCall(id, agent: lead, prompt: prompt, folder: flow.folder, access: .readFiles)
             guard let current = flowIndex(id) else { return }
@@ -1092,7 +1092,7 @@ extension WorkbenchModel {
                                                                 : t("\(memberName(current.member)) 正在做「\(current.title)」……"))
                 let reply = try await flowCall(id, agent: current.member,
                     prompt: ProjectFlowEngine.taskPrompt(current, flow: flow, round: round, names: memberNames, ownerName: archive.settings.ownerName,
-                                                         profile: archiveStore.workPersona(current.member)),
+                                                         profile: MemberPersona.workPersona(for: current.member, in: archive)),
                     folder: folder.path, access: .stagedWrite, inPlace: true, stage: t("執行任務「\(current.title)」"))
                 let parsed = level == .deep && current.status == .fixing
                     ? ProjectFlowEngine.parseDisputes(reply, open: current.openFindings, ruled: current.rulings)
@@ -1122,7 +1122,7 @@ extension WorkbenchModel {
             let review = ProjectFlowEngine.parseReview(try await flowCall(id, agent: reviewer,
                 prompt: ProjectFlowEngine.taskReviewPrompt(checked, reviewer: reviewer, names: memberNames, ownerName: archive.settings.ownerName,
                                                    round: flow.plan?.rounds.first { $0.id == round.id } ?? round,
-                                                   persona: archiveStore.workPersona(reviewer)),
+                                                   persona: MemberPersona.workPersona(for: reviewer, in: archive)),
                 folder: folder.path, access: .readFiles, inPlace: true, stage: t("複核「\(checked.title)」")))
             if review.pass || checked.returns >= ProjectFlowEngine.maxReturns {
                 updateTask(id, taskID) { $0.findings = review.pass ? "" : review.text; $0.openFindings = review.pass ? [] : review.findings }
@@ -1163,7 +1163,7 @@ extension WorkbenchModel {
             reply = try await flowCall(id, agent: lead,
                 prompt: ProjectFlowEngine.adjudicationPrompt(current, lead: lead, names: memberNames, ownerName: archive.settings.ownerName,
                                                             round: archive.projectFlows[index].plan?.rounds.first { $0.id == round.id } ?? round,
-                                                            persona: archiveStore.workPersona(lead)),
+                                                            persona: MemberPersona.workPersona(for: lead, in: archive)),
                 folder: folder.path, access: .readFiles, inPlace: true, stage: t("裁定「\(current.title)」的複核異議"))
         } catch {
             handBack(t("負責人 \(memberName(lead)) 沒有完成裁定：\(error.localizedDescription)")); return false
@@ -1281,7 +1281,7 @@ extension WorkbenchModel {
         flowActivity = t("\(memberName(lead)) 正在整理本輪報告……")
         let report = try await flowCall(id, agent: lead,
             prompt: ProjectFlowEngine.roundCheckPrompt(plan.rounds[r], flow: flow, tasks: plan.tasks(in: round),
-                                                       checker: lead, names: memberNames, verify: verify, persona: archiveStore.workPersona(lead)),
+                                                       checker: lead, names: memberNames, verify: verify, persona: MemberPersona.workPersona(for: lead, in: archive)),
             folder: workspace.rounds.workingDirectory(round.id).path, access: .readFiles, inPlace: false)
         guard let current = flowIndex(id) else { return }
         archive.projectFlows[current].plan?.rounds[r].report = report
@@ -1357,7 +1357,7 @@ extension WorkbenchModel {
         let flow = archive.projectFlows[index]
         flowTask(id, activity: t("\(memberName(lead)) 正在寫整段工作總結……")) { [self] in
             let summary = try await flowCall(id, agent: lead, prompt: ProjectFlowEngine.completionPrompt(flow, names: memberNames, writer: lead,
-                                                                                                       persona: archiveStore.workPersona(lead)),
+                                                                                                       persona: MemberPersona.workPersona(for: lead, in: archive)),
                                              folder: flow.folder, access: .readOnly, inPlace: false)
             guard let current = flowIndex(id) else { return }
             archive.projectFlows[current].completionReport = summary
@@ -1407,7 +1407,7 @@ extension WorkbenchModel {
         guard let flow = flowIndex(id).map({ archive.projectFlows[$0] }), !flowRunning else { return }
         flowTask(id, activity: t("\(memberName(member)) 正在回答……")) { [self] in
             answer(try await flowCall(id, agent: member, prompt: ProjectFlowEngine.askMemberPrompt(question, member: member, flow: flow, names: memberNames,
-                                                                                     persona: archiveStore.workPersona(member)),
+                                                                                     persona: MemberPersona.workPersona(for: member, in: archive)),
                                       folder: flow.folder, access: .readFiles, inPlace: false))
         }
     }

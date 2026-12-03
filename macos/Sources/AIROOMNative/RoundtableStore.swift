@@ -77,7 +77,7 @@ final class RoundtableStore: ObservableObject {
     }
 
     private var roundtableNames: [MemberID: String] {
-        archiveStore.memberNames
+        MemberPersona.names(in: archive)
     }
 
     private func topicIndex(_ id: UUID) -> Int? { archive.roundtableTopics.firstIndex(where: { $0.id == id }) }
@@ -123,7 +123,7 @@ final class RoundtableStore: ObservableObject {
         Task {
             defer { roundtableRunning = false; persist() }
             let prepared: (files: [PreparedAttachment], inline: String, scratch: URL?)
-            do { prepared = try archiveStore.prepareAttachments(topic.attachments) }
+            do { prepared = try AttachmentPreparation.prepare(topic.attachments, from: persistence) }
             catch { statusMessage = error.localizedDescription; return }
             defer { if let scratch = prepared.scratch { try? FileManager.default.removeItem(at: scratch) } }
             var material = topic
@@ -175,7 +175,7 @@ final class RoundtableStore: ObservableObject {
                 await withTaskGroup(of: RoundtableSubmission?.self) { group in
                     for agent in topic.pendingPeerReviews {
                         guard let member = archive.members.first(where: { $0.agent == agent }) else { continue }
-                        let prompt = RoundtableFlow.peerReviewPrompt(topic, reviewer: member, names: names, persona: archiveStore.workPersona(agent))
+                        let prompt = RoundtableFlow.peerReviewPrompt(topic, reviewer: member, names: names, persona: MemberPersona.workPersona(for: agent, in: archive))
                         group.addTask { @MainActor [self] in
                             cancelRoundtableQueue ? nil : await roundtableCall(id, agent: agent, prompt: prompt, files: [],
                                                                                folder: topic.folder)
@@ -203,7 +203,7 @@ final class RoundtableStore: ObservableObject {
               let lead = archive.members.first(where: { $0.agent == archive.roundtableTopics[index].lead }) else { return }
         let topic = archive.roundtableTopics[index]
         let result = await roundtableCall(id, agent: topic.lead,
-            prompt: RoundtableFlow.findingsPrompt(topic, lead: lead, names: roundtableNames, persona: archiveStore.workPersona(lead.agent)), files: [])
+            prompt: RoundtableFlow.findingsPrompt(topic, lead: lead, names: roundtableNames, persona: MemberPersona.workPersona(for: lead.agent, in: archive)), files: [])
         guard let current = topicIndex(id) else { return }
         archive.roundtableTopics[current].findings = result.succeeded ? result.text : ""
         archive.roundtableTopics[current].findingsError = result.succeeded ? nil : (result.error ?? t("沒有回覆"))

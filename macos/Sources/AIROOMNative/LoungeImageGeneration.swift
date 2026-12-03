@@ -109,7 +109,7 @@ final class LoungeImageGeneration {
             var scratch: URL?
             defer { if let scratch { try? FileManager.default.removeItem(at: scratch) } }
             do {
-                let prepared = try archiveStore.prepareAttachments(references.map(\.attachment))
+                let prepared = try AttachmentPreparation.prepare(references.map(\.attachment), from: persistence)
                 scratch = prepared.scratch
                 let result = try await runner.runDetailed(id: runID, agent: member.agent, prompt: prompt, settings: settings,
                     fallbackWorkspace: workspace, access: .readOnly,

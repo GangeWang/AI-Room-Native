@@ -239,7 +239,7 @@ final class DeskStore: ObservableObject {
         let question = [copyNote, prompt.isEmpty ? t("請看附件。") : prompt, AttachmentPolicy.inline(texts)]
             .filter { !$0.isEmpty }.joined(separator: "\n\n")
         let persona = archive.members.first(where: { $0.agent == agent })?.persona ?? ""
-        let profile = archiveStore.memberProfile(agent)
+        let profile = MemberPersona.profile(for: agent, in: archive)
         let fullPrompt = PromptBuilder.build(history: history, newQuestion: question,
                                              language: archive.settings.language, canWrite: true,
                                              userName: archive.settings.userName,
