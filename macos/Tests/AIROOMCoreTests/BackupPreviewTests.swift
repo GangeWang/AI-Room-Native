@@ -168,3 +168,59 @@ final class BackupPreviewTests: XCTestCase {
         XCTAssertEqual(store.backups().count, 0)
     }
 }
+
+extension BackupPreviewTests {
+    func testDamagedCurrentStateRequiresApprovalOfTheExactUnverifiedCopy() throws {
+        let (store, folder) = try store()
+        let expected = sample()
+        try store.save(expected)
+        let backup = try store.backup()
+        let state = folder.appendingPathComponent("state.aesgcm")
+        let damaged = Data("damaged fixture".utf8)
+        try damaged.write(to: state)
+        XCTAssertThrowsError(try store.backup()) {
+            guard case LocalBackupError.unreadableCurrentState = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(store.backups().count, 1)
+        var unverified: URL?
+        XCTAssertThrowsError(try store.restore(from: backup)) {
+            guard case LocalBackupError.unverifiedSafetyBackup(let file) = $0 else { return XCTFail("\($0)") }
+            unverified = file
+        }
+        let copy = try XCTUnwrap(unverified)
+        XCTAssertEqual(try Data(contentsOf: state), damaged)
+        XCTAssertEqual(try Data(contentsOf: copy), damaged)
+        XCTAssertThrowsError(try store.preview(copy))
+        let listed = try XCTUnwrap(store.backups().first(where: \.unverified))
+        XCTAssertTrue(listed.beforeRestore)
+        XCTAssertEqual(listed.url.lastPathComponent, copy.lastPathComponent)
+
+        let newerDamage = Data("a different damaged fixture".utf8)
+        try newerDamage.write(to: state)
+        var replacementCopy: URL?
+        XCTAssertThrowsError(try store.restore(from: backup, confirmedUnverifiedCopy: copy)) {
+            guard case LocalBackupError.unverifiedSafetyBackup(let file) = $0 else { return XCTFail("\($0)") }
+            replacementCopy = file
+        }
+        XCTAssertEqual(try Data(contentsOf: state), newerDamage)
+        XCTAssertEqual(try store.restore(from: backup, confirmedUnverifiedCopy: XCTUnwrap(replacementCopy)), expected)
+        XCTAssertEqual(try store.load(), expected)
+    }
+
+    #if os(macOS)
+    func testNewBackupSortsFirstEvenWhenItsSourceFileIsOld() throws {
+        let (store, folder) = try store()
+        try store.save(sample())
+        let old = Date(timeIntervalSinceNow: -30 * 86_400)
+        let state = folder.appendingPathComponent("state.aesgcm")
+        try FileManager.default.setAttributes([.creationDate: old], ofItemAtPath: state.path)
+        let iso = ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: -60)).replacingOccurrences(of: ":", with: "-")
+        let first = try store.backup()
+        try FileManager.default.moveItem(at: first, to: store.backupDirectory.appendingPathComponent("AIROOM-backup-\(iso).airoombackup"))
+        let newest = try store.backup()
+        let listed = try XCTUnwrap(store.backups().first)
+        XCTAssertEqual(listed.url.lastPathComponent, newest.lastPathComponent)
+        XCTAssertGreaterThan(listed.createdAt, Date(timeIntervalSinceNow: -5))
+    }
+    #endif
+}

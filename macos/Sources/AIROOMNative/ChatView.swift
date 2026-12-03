@@ -13,6 +13,8 @@ struct ChatView: View {
     @State private var dropTargeted = false
     @State private var choosingFolder = false
     @State private var confirmDiscard = false
+    @State private var undoReview: WorkbenchModel.InterruptedUndoReview?
+    @State private var undoSelection: Set<String> = []
 
     private var lang: InterfaceLanguage { model.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
@@ -33,8 +35,10 @@ struct ChatView: View {
                 set: { model.chatDrafts[agent] = $0; model.draftChanged(agent) })
     }
     private var pendingAttachments: [ChatAttachment] { model.chatAttachments[agent] ?? [] }
+    private var recoveryJournal: URL? { topic.flatMap { model.deskRecoveryJournals[$0.id] } }
     private var canSend: Bool {
-        !busy && (!draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
+        !busy && recoveryJournal == nil
+            && (!draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
     }
 
     var body: some View {
@@ -56,6 +60,9 @@ struct ChatView: View {
         .confirmationDialog(t("丟棄這份工作副本的所有改動？原資料夾不受影響。", "Discard every change in this task copy? The original folder is untouched."),
                             isPresented: $confirmDiscard) {
             Button(t("丟棄工作副本", "Discard task copy"), role: .destructive) { model.discardDeskCopy(agent) }
+        }
+        .sheet(item: $undoReview) { review in
+            interruptedUndoSheet(review)
         }
         .alert(t("重新命名話題", "Rename topic"), isPresented: $renaming) {
             TextField(t("話題名稱", "Topic name"), text: $renameText)
@@ -149,7 +156,17 @@ struct ChatView: View {
 
     /// Task-copy changes and round actions, shown above the composer.
     @ViewBuilder private var deskStrip: some View {
-        if let topic {
+        if let journal = recoveryJournal {
+            VStack(alignment: .leading, spacing: 8) {
+                StudioNotice(icon: "exclamationmark.triangle",
+                             message: t("上次的寫回或撤銷沒有完成。", "The previous write-back or undo did not finish."))
+                HStack {
+                    Button(t("回復到操作前", "Recover previous state")) { model.recoverDesk(agent) }
+                        .buttonStyle(.studioPrimary).disabled(busy)
+                    Button(t("在 Finder 顯示", "Show in Finder")) { model.revealDeskRecovery(journal) }
+                }
+            }
+        } else if let topic {
             let changes = model.deskChanges[topic.id] ?? []
             let undoable = model.deskUndoable.contains(topic.id)
             if !changes.isEmpty || undoable {
@@ -184,7 +201,10 @@ struct ChatView: View {
                             .buttonStyle(.studioPrimary).controlSize(.small)
                     }
                     if undoable {
-                        Button(t("撤銷最近一輪", "Undo last round")) { model.undoDeskRound(agent) }
+                        Button(t("撤銷最近一輪", "Undo last round")) {
+                            undoSelection = []
+                            undoReview = model.requestDeskUndo(agent)
+                        }
                             .controlSize(.small)
                             .help(t("恢復到這一輪開始前的樣子；已寫回的原檔案也一起恢復", "Restore the state before this round, including files already applied"))
                     }
@@ -198,6 +218,39 @@ struct ChatView: View {
                 .background(agent.studioColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
         }
+    }
+
+    private func interruptedUndoSheet(_ review: WorkbenchModel.InterruptedUndoReview) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(t("選擇要撤銷的檔案", "Choose files to undo")).font(.headline)
+            Text(t("這一輪曾中斷，清單也可能包含 App 關閉期間的變更。", "This round was interrupted. The list may include changes made while the app was closed."))
+                .foregroundStyle(.secondary)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(review.changes) { change in
+                        let action = change.kind == .added ? t("刪除", "Remove") : t("還原", "Restore")
+                        Toggle(isOn: Binding(get: { undoSelection.contains(change.path) }, set: { selected in
+                            if selected { undoSelection.insert(change.path) }
+                            else { undoSelection.remove(change.path) }
+                        })) {
+                            Text(action + " · " + change.path).textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+            .frame(minHeight: 110, maxHeight: 300)
+            HStack {
+                Spacer()
+                Button(t("取消", "Cancel")) { undoReview = nil }.keyboardShortcut(.cancelAction)
+                Button(t("撤銷選取的檔案", "Undo selected files"), role: .destructive) {
+                    model.undoDeskRound(agent, topicID: review.id, reviewedPaths: undoSelection)
+                    undoReview = nil
+                }
+                .disabled(undoSelection.isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 510)
     }
 
     // MARK: Transcript

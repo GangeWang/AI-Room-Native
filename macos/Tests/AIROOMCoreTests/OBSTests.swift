@@ -13,6 +13,8 @@ final class OBSTests: XCTestCase {
     func testIdentifyOnlyCarriesAuthenticationWhenOBSAsksForIt() throws {
         let open = try OBSProtocol.identify(password: "pw", hello: .object(["rpcVersion": .number(1)]))
         XCTAssertFalse(open.contains("authentication"))
+        let identify = try JSONDecoder().decode(JSONValue.self, from: Data(open.utf8))
+        XCTAssertEqual(identify["d"]?["eventSubscriptions"]?.number, 64)
         let locked = try OBSProtocol.identify(password: "pw", hello: .object([
             "authentication": .object(["salt": .string("s"), "challenge": .string("c")])]))
         XCTAssertTrue(locked.contains("\"authentication\""))
@@ -129,6 +131,59 @@ final class OBSTests: XCTestCase {
             XCTAssertEqual(error, .authenticationFailed)
         } catch { XCTFail("\(error)") }
     }
+
+    func testStopCannotCrossObservedOutputLifecycles() async throws {
+        let fake = FakeOBS(password: "pw")
+        let client = OBSClient(makeTransport: { _ in fake })
+        let (events, continuation) = AsyncStream<OBSOutputEvent>.makeStream()
+        defer { continuation.finish() }
+        await client.setOnOutputEvent { continuation.yield($0) }
+        _ = try await client.connect(port: 4455, password: "pw")
+        fake.emit(.stream, .starting)
+        fake.emit(.stream, .started)
+        var iterator = events.makeAsyncIterator()
+        let starting = await iterator.next()
+        let started = await iterator.next()
+        let first = try XCTUnwrap(started?.lifecycle)
+        XCTAssertEqual(starting?.lifecycle, first)
+
+        fake.emit(.stream, .stopped)
+        fake.emit(.stream, .starting)
+        fake.emit(.stream, .started)
+        let stopped = await iterator.next()
+        let secondStarting = await iterator.next()
+        let secondStarted = await iterator.next()
+        let second = try XCTUnwrap(secondStarted?.lifecycle)
+        XCTAssertEqual(stopped?.lifecycle, first)
+        XCTAssertEqual(secondStarting?.lifecycle, second)
+        XCTAssertNotEqual(first, second)
+        do {
+            try await client.stopOutput(.stream, lifecycle: first, timeout: 1)
+            XCTFail("an older lifecycle cannot send a Stop request")
+        } catch let error as OBSError {
+            XCTAssertEqual(error, .requestFailed("StopStream", "OBS 輸出已變更。"))
+        }
+        try await client.stopOutput(.stream, lifecycle: second, timeout: 1)
+        await client.disconnect()
+    }
+
+    func testStartReplyIsDeliveredAfterTheRequestTimesOut() async throws {
+        let fake = FakeOBS(password: "pw")
+        let client = OBSClient(makeTransport: { _ in fake })
+        _ = try await client.connect(port: 4455, password: "pw")
+        let lateReply = expectation(description: "correlated reply after timeout")
+        do {
+            try await client.startOutput(.record, timeout: 0.1) { reply in
+                if case .accepted = reply { lateReply.fulfill() }
+            }
+            XCTFail("The Start request should time out before its reply is delivered")
+        } catch let error as OBSError {
+            XCTAssertEqual(error, .timedOut("StartRecord"))
+        }
+        try fake.replyToStart()
+        await fulfillment(of: [lateReply], timeout: 2)
+        await client.disconnect()
+    }
 }
 
 /// Scripted obs-websocket 5: Hello with a challenge, Identified only for the right password.
@@ -136,6 +191,7 @@ private final class FakeOBS: VTSTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var inbox: [String] = []
     private var waiters: [CheckedContinuation<String, Error>] = []
+    private var startRequestID: String?
     private let password: String
     private let salt = "c2FsdA==", challenge = "Y2hhbGxlbmdl"
 
@@ -158,6 +214,10 @@ private final class FakeOBS: VTSTransport, @unchecked Sendable {
                 push(#"{"op":7,"d":{"requestType":"GetVersion","requestId":"\#(id)","requestStatus":{"result":true,"code":100},"responseData":{"obsVersion":"33.0.3"}}}"#)
             case "GetSceneList":
                 push(#"{"op":7,"d":{"requestType":"GetSceneList","requestId":"\#(id)","requestStatus":{"result":true,"code":100},"responseData":{"scenes":[{"sceneName":"Scene"}]}}}"#)
+            case "StopStream":
+                push(#"{"op":7,"d":{"requestType":"StopStream","requestId":"\#(id)","requestStatus":{"result":true,"code":100}}}"#)
+            case "StartRecord":
+                lock.withLock { startRequestID = id }
             default:
                 push(#"{"op":7,"d":{"requestType":"\#(type)","requestId":"\#(id)","requestStatus":{"result":false,"code":601,"comment":"already exists"}}}"#)
             }
@@ -179,5 +239,14 @@ private final class FakeOBS: VTSTransport, @unchecked Sendable {
         lock.lock()
         if waiters.isEmpty { inbox.append(text); lock.unlock() }
         else { let waiter = waiters.removeFirst(); lock.unlock(); waiter.resume(returning: text) }
+    }
+
+    func emit(_ output: OBSOutputEvent.Output, _ state: OBSOutputEvent.State) {
+        push(#"{"op":5,"d":{"eventType":"\#(output.rawValue)StateChanged","eventIntent":64,"eventData":{"outputState":"\#(state.rawValue)"}}}"#)
+    }
+
+    func replyToStart() throws {
+        let id = try XCTUnwrap(lock.withLock { startRequestID })
+        push(#"{"op":7,"d":{"requestType":"StartRecord","requestId":"\#(id)","requestStatus":{"result":true,"code":100}}}"#)
     }
 }

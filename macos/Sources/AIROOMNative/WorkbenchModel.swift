@@ -29,6 +29,7 @@ final class WorkbenchModel: ObservableObject {
     /// Pending task-copy changes and undo availability, per topic.
     @Published var deskChanges: [UUID: [FileChange]] = [:]
     @Published var deskUndoable: Set<UUID> = []
+    @Published private(set) var deskRecoveryJournals: [UUID: URL] = [:]
     @Published var busyAgents: Set<MemberID> = []
     @Published var roundtableRunning = false
     @Published var workflowDiscussionDraft = ""
@@ -102,6 +103,7 @@ final class WorkbenchModel: ObservableObject {
     private var liveTask: Task<Void, Never>?
     private var scheduleTimer: Task<Void, Never>?
     private var draftSaveWork: DispatchWorkItem?
+    private var dirtyDrafts: Set<MemberID> = []
     private lazy var desk: DeskWorkspace? = persistence.flatMap {
         try? DeskWorkspace(root: $0.root.appendingPathComponent("desk", isDirectory: true))
     }
@@ -162,7 +164,12 @@ final class WorkbenchModel: ObservableObject {
             try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         }
         reloadDeskDrafts()
-        if storageAvailable { persist() }
+        if storageAvailable {
+            for topic in archive.conversations where topic.workFolder.isEmpty {
+                try? desk?.recoverInterruptedRound(topic: topic.id, agent: topic.agent, original: topic.workFolder)
+            }
+            persist()
+        }
         guard startsBackgroundWork else { return }
         if storageAvailable { startAutomationTimer(); windowOpened() }
         refreshModelCatalogs()
@@ -351,10 +358,13 @@ final class WorkbenchModel: ObservableObject {
 
     /// Drafts are saved shortly after typing stops (each save re-encrypts the state).
     func draftChanged(_ agent: MemberID) {
+        dirtyDrafts.insert(agent)
         draftSaveWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.flushDraft(agent)
+            for member in self.dirtyDrafts { self.flushDraft(member) }
+            self.dirtyDrafts.removeAll()
+            self.draftSaveWork = nil
             self.persist()
         }
         draftSaveWork = work
@@ -367,11 +377,25 @@ final class WorkbenchModel: ObservableObject {
         archive.conversations[index].draftAttachments = chatAttachments[agent] ?? []
     }
 
+    private func pendingBackupDrafts() -> BackupDrafts? {
+        guard !dirtyDrafts.isEmpty else { return nil }
+        var current = archive
+        var topics: Set<UUID> = []
+        for agent in dirtyDrafts {
+            guard let index = index(of: agent) else { continue }
+            current.conversations[index].draft = String((chatDrafts[agent] ?? "").prefix(30_000))
+            current.conversations[index].draftAttachments = chatAttachments[agent] ?? []
+            topics.insert(current.conversations[index].id)
+        }
+        return BackupDrafts(state: current, topics: topics)
+    }
+
     private func reloadDeskDrafts() {
         chatDrafts.removeAll()
         chatAttachments.removeAll()
         deskChanges.removeAll()
         deskUndoable.removeAll()
+        deskRecoveryJournals.removeAll()
         for agent in memberIDs {
             if !archive.conversations.contains(where: { $0.agent == agent && !$0.archived }) {
                 archive.conversations.append(Conversation(agent: agent))
@@ -485,6 +509,7 @@ final class WorkbenchModel: ObservableObject {
         } catch {
             try? FileManager.default.removeItem(at: scratch)
             statusMessage = "\(t("無法準備工作資料夾")): \(error.localizedDescription)"
+            refreshDesk(topic.id)
             return
         }
         // Continue the topic's CLI conversation with just the new message; the full
@@ -560,8 +585,23 @@ final class WorkbenchModel: ObservableObject {
 
     func refreshDesk(_ topicID: UUID) {
         guard let desk else { return }
+        deskRecoveryJournals[topicID] = desk.recoveryJournal(topic: topicID)
         deskChanges[topicID] = (try? desk.changes(topic: topicID)) ?? []
         if desk.canUndo(topic: topicID) { deskUndoable.insert(topicID) } else { deskUndoable.remove(topicID) }
+    }
+
+    func recoverDesk(_ agent: MemberID) {
+        guard !busyAgents.contains(agent), let topic = activeTopic(for: agent), let desk else { return }
+        do {
+            let result = try desk.recover(topic: topic.id, agent: agent, original: topic.workFolder)
+            statusMessage = StudioI18n.t("已回復到中斷的操作之前。", "Recovered the state before the interrupted operation.", archive.settings.language)
+            reportDiscard(result, prefix: statusMessage)
+        } catch { statusMessage = error.localizedDescription }
+        refreshDesk(topic.id)
+    }
+
+    func revealDeskRecovery(_ journal: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([journal])
     }
 
     /// nil = personal folder. A topic with unapplied copy changes must apply or discard first.
@@ -589,17 +629,42 @@ final class WorkbenchModel: ObservableObject {
         refreshDesk(topic.id)
     }
 
-    func undoDeskRound(_ agent: MemberID) {
+    struct InterruptedUndoReview: Identifiable {
+        let id: UUID
+        let changes: [FileChange]
+    }
+
+    func requestDeskUndo(_ agent: MemberID) -> InterruptedUndoReview? {
+        guard !busyAgents.contains(agent), let topic = activeTopic(for: agent), let desk else { return nil }
+        do {
+            if let changes = try desk.interruptedUndoChanges(topic: topic.id), !changes.isEmpty {
+                return InterruptedUndoReview(id: topic.id, changes: changes)
+            }
+            undoDeskRound(agent, topicID: topic.id)
+        } catch { statusMessage = error.localizedDescription }
+        return nil
+    }
+
+    func undoDeskRound(_ agent: MemberID, topicID: UUID, reviewedPaths: Set<String>? = nil) {
         guard !busyAgents.contains(agent), let index = index(of: agent), let desk else { return }
         let topic = archive.conversations[index]
+        guard topic.id == topicID else { return }
         do {
-            try desk.undoRound(topic: topic.id, agent: agent, original: topic.workFolder)
-            if let last = archive.conversations[index].messages.lastIndex(where: { $0.role == .assistant }) {
-                archive.conversations[index].messages[last].body += "\n\n— " + t("已撤銷這一輪的檔案變更") + " —"
+            try desk.undoRound(topic: topic.id, agent: agent, original: topic.workFolder, reviewedPaths: reviewedPaths)
+            let language = archive.settings.language
+            if let reviewedPaths {
+                let note = StudioI18n.t("使用者已撤銷選取檔案的變更，請先核對工作資料夾。",
+                                        "The user reverted selected file changes. Check the working folder before continuing.", language)
+                archive.conversations[index].sessionNotes.append(note)
+                statusMessage = StudioI18n.t("已撤銷選取的 \(reviewedPaths.count) 個檔案。", "Reverted \(reviewedPaths.count) selected files.", language)
+            } else {
+                if let last = archive.conversations[index].messages.lastIndex(where: { $0.role == .assistant }) {
+                    archive.conversations[index].messages[last].body += "\n\n— " + t("已撤銷這一輪的檔案變更") + " —"
+                }
+                // The CLI conversation still remembers those edits; tell it before the next message.
+                archive.conversations[index].sessionNotes.append(t("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）"))
+                statusMessage = t("已恢復到這一輪開始前的樣子。")
             }
-            // The CLI conversation still remembers those edits; tell it before the next message.
-            archive.conversations[index].sessionNotes.append(t("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）"))
-            statusMessage = t("已恢復到這一輪開始前的樣子。")
             persist()
         } catch { statusMessage = "\(t("無法撤銷")): \(error.localizedDescription)" }
         refreshDesk(topic.id)
@@ -611,7 +676,7 @@ final class WorkbenchModel: ObservableObject {
         refreshDesk(topic.id)
     }
 
-    private func reportDiscard(_ result: DeskWorkspace.DiscardResult) {
+    private func reportDiscard(_ result: DeskWorkspace.DiscardResult, prefix: String? = nil) {
         let language = archive.settings.language
         var lines: [String] = []
         if !result.trashedSnapshots.isEmpty {
@@ -622,7 +687,7 @@ final class WorkbenchModel: ObservableObject {
             lines.append(StudioI18n.t("無法移到垃圾桶，舊快照保留在原處", "Old snapshots could not be moved to Trash and remain in place", language))
             lines.append(contentsOf: result.remainingSnapshots.map(\.path))
         }
-        if !lines.isEmpty { statusMessage = lines.joined(separator: "\n") }
+        if !lines.isEmpty { statusMessage = ([prefix].compactMap { $0 } + lines).joined(separator: "\n") }
     }
 
     private func updateTopicSession(_ topicID: UUID, sessionID: String?, through: UUID?, profile: String? = nil) {
@@ -2607,20 +2672,69 @@ final class WorkbenchModel: ObservableObject {
     }
 
     var canRestore: Bool {
-        storageAvailable && !anythingRunning && !obs.showInProgress && proposingMemory.isEmpty
+        stateLoaded && persistence != nil && !anythingRunning && !obs.showInProgress && proposingMemory.isEmpty
     }
+
+    private enum RestoreSource {
+        case backup(URL)
+        case portable(PortableExport)
+    }
+    private var pendingRestore: RestoreSource?
+    @Published private(set) var unverifiedSafetyCopy: URL?
 
     /// The current data is backed up first. Schedules and member chat are paused so nothing
     /// from the restored data starts on its own.
     func restore(from file: URL) {
+        replaceState(from: .backup(file))
+    }
+
+    func confirmUnverifiedRestore() {
+        guard let source = pendingRestore, let copy = unverifiedSafetyCopy else { return }
+        cancelUnverifiedRestore()
+        replaceState(from: source, confirmedUnverifiedCopy: copy)
+    }
+
+    func cancelUnverifiedRestore() {
+        pendingRestore = nil
+        unverifiedSafetyCopy = nil
+    }
+
+    private func replaceState(from source: RestoreSource, confirmedUnverifiedCopy: URL? = nil) {
+        guard let persistence, canRestore else { return }
+        let drafts = pendingBackupDrafts()
         do {
-            guard let persistence, canRestore else { return }
-            let scoped = file.startAccessingSecurityScopedResource()
-            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
             var paused = false
-            let restored = try persistence.restore(from: file) { paused = Self.prepareRestoredState(&$0) }
-            adopt(restored, paused: paused, done: t("恢復完成，原本的資料已先備份。請重新核對各 CLI 登入狀態。"))
-        } catch { statusMessage = "\(t("恢復失敗")): \(error.localizedDescription)" }
+            let prepare: (inout SavedState) -> Void = { paused = Self.prepareRestoredState(&$0) }
+            let restored: SavedState
+            let done: String
+            switch source {
+            case .backup(let file):
+                let scoped = file.startAccessingSecurityScopedResource()
+                defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+                restored = try persistence.restore(from: file, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
+                                                   drafts: drafts, prepare: prepare)
+                done = StudioI18n.t("恢復完成，請重新核對各 CLI 登入狀態。",
+                                    "Restore complete. Check the CLI sign-ins on this Mac.", archive.settings.language)
+            case .portable(let export):
+                restored = try persistence.importPortable(export, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
+                                                          drafts: drafts, prepare: prepare)
+                done = t("匯入完成，原本的資料已先備份。請在這台 Mac 重新登入各 CLI。")
+            }
+            let result = confirmedUnverifiedCopy == nil ? done :
+                StudioI18n.t("資料替換完成，原始副本仍保存在備份清單。", "Data replaced. The raw copy is still in the backup list.", archive.settings.language)
+            adopt(restored, paused: paused, done: result)
+        } catch LocalBackupError.unverifiedSafetyBackup(let file) {
+            // A previously scheduled draft save must not replace the unreadable file while the user decides.
+            draftSaveWork?.cancel()
+            draftSaveWork = nil
+            storageAvailable = false
+            pendingRestore = source
+            unverifiedSafetyCopy = file
+            statusMessage = LocalBackupError.unverifiedSafetyBackup(file).localizedDescription
+        } catch {
+            statusMessage = StudioI18n.t("無法替換目前資料", "Could not replace current data", archive.settings.language)
+                + " · " + error.localizedDescription
+        }
     }
 
     /// Prepare before the first write of the restored state.
@@ -2636,7 +2750,10 @@ final class WorkbenchModel: ObservableObject {
     private func adopt(_ restored: SavedState, paused: Bool, done: String) {
         draftSaveWork?.cancel()
         draftSaveWork = nil
+        dirtyDrafts.removeAll()
         archive = restored
+        storageAvailable = true
+        try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         selectedRoomID = archive.rooms.first(where: \.isLounge)?.id
         roomTarget = nil
         roomDraft = ""
@@ -2649,6 +2766,7 @@ final class WorkbenchModel: ObservableObject {
             if let topic = activeTopic(for: agent) { refreshDesk(topic.id) }
         }
         persist()
+        if startsBackgroundWork { startAutomationTimer() }
         statusMessage = done + (paused ? t("排程與成員閒聊已暫停，需要時到「排程與直播」重新打開。") : "")
     }
 
@@ -2672,12 +2790,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func importPortable(_ export: PortableExport) {
-        do {
-            guard let persistence, canRestore else { return }
-            var paused = false
-            let restored = try persistence.importPortable(export) { paused = Self.prepareRestoredState(&$0) }
-            adopt(restored, paused: paused, done: t("匯入完成，原本的資料已先備份。請在這台 Mac 重新登入各 CLI。"))
-        } catch { statusMessage = "\(t("匯入失敗")): \(error.localizedDescription)" }
+        replaceState(from: .portable(export))
     }
 
     private func setProjectReport(id: UUID, text: String) {

@@ -81,6 +81,8 @@ public enum LocalBackupError: LocalizedError {
     case externalBackupTooLarge(maximumMiB: Int)
     case invalidBackupFile(String)
     case couldNotPreserveCurrentState(String)
+    case unreadableCurrentState(String)
+    case unverifiedSafetyBackup(URL)
 
     public var errorDescription: String? {
         switch self {
@@ -90,7 +92,37 @@ public enum LocalBackupError: LocalizedError {
             return "無法讀取備份檔案：\(name)"
         case .couldNotPreserveCurrentState(let reason):
             return "無法建立還原前的保險備份，目前資料仍保留：\(reason)"
+        case .unreadableCurrentState(let reason):
+            return "目前的存檔無法讀取，備份未建立：\(reason)"
+        case .unverifiedSafetyBackup(let file):
+            return "目前的存檔無法讀取，已保留未驗證的副本：\(file.path)"
         }
+    }
+}
+
+public struct BackupDrafts {
+    fileprivate let state: SavedState
+    private let topics: Set<UUID>
+
+    public init(state: SavedState, topics: Set<UUID>) {
+        self.state = state
+        self.topics = topics
+    }
+
+    fileprivate func merging(into disk: SavedState) -> SavedState {
+        var result = disk
+        for draft in state.conversations where topics.contains(draft.id) {
+            if let index = result.conversations.firstIndex(where: { $0.id == draft.id }) {
+                result.conversations[index].draft = draft.draft
+                result.conversations[index].draftAttachments = draft.draftAttachments
+            } else {
+                // Keep a draft whose topic was removed on disk without changing the active desk topic.
+                var archived = draft
+                archived.archived = true
+                result.conversations.append(archived)
+            }
+        }
+        return result
     }
 }
 
@@ -183,57 +215,103 @@ public final class LocalStateStore {
     public var backupDirectory: URL { root.appendingPathComponent("backups", isDirectory: true) }
     static let maximumExternalBackupBytes = 128 * 1024 * 1024
     static let beforeRestoreTag = "-before-restore"
+    private static let unverifiedTag = "-unverified"
+    private static let backupPrefix = "AIROOM-backup-"
 
     public func backup(beforeRestore: Bool = false) throws -> URL {
+        try makeBackup(beforeRestore: beforeRestore)
+    }
+
+    private func makeBackup(beforeRestore: Bool, drafts: BackupDrafts? = nil,
+                            currentAlreadyPreserved: Bool = false) throws -> URL {
         let fm = FileManager.default
         let target = backupDirectory
         try fm.createDirectory(at: target, withIntermediateDirectories: true)
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path)
-        let date = ISO8601DateFormatter().string(from: .now).replacingOccurrences(of: ":", with: "-")
-        let name = "AIROOM-backup-\(date)-\(UUID().uuidString)\(beforeRestore ? Self.beforeRestoreTag : "")"
-        let file = target.appendingPathComponent(name + (protector == nil ? ".json" : ".airoombackup"))
+        let now = Date()
+        let date = ISO8601DateFormatter().string(from: now).replacingOccurrences(of: ":", with: "-")
+        let name = "\(Self.backupPrefix)\(date)-\(UUID().uuidString)\(beforeRestore ? Self.beforeRestoreTag : "")"
+        let suffix = protector == nil ? ".json" : ".airoombackup"
+        let file = target.appendingPathComponent(name + suffix)
         let source = protector == nil ? legacyState : protectedState
         if protector != nil, !fm.fileExists(atPath: source.path), fm.fileExists(atPath: legacyState.path) {
             _ = try load() // Migrate before making an encrypted backup.
         }
-        guard fm.fileExists(atPath: source.path) else {
-            try protectedWrite(try encode(SavedState()), to: file)
-            return file
-        }
-
-        // State is already sealed on disk. Copy this exact version so a large
-        // current state can be preserved without decrypting/re-encoding it again.
-        let values = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true else {
-            throw LocalBackupError.invalidBackupFile(source.lastPathComponent)
-        }
         let temporary = target.appendingPathComponent(".backup-\(UUID())")
         defer { try? fm.removeItem(at: temporary) }
-        try fm.copyItem(at: source, to: temporary)
-        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporary.path)
+        let copyFromDisk = !currentAlreadyPreserved && fm.fileExists(atPath: source.path)
+        if copyFromDisk {
+            let values = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                throw LocalBackupError.invalidBackupFile(source.lastPathComponent)
+            }
+            try fm.copyItem(at: source, to: temporary)
+        } else {
+            try protectedWrite(try encode(drafts?.state ?? SavedState()), to: temporary)
+        }
+        try fm.setAttributes([.posixPermissions: 0o600, .creationDate: now, .modificationDate: now], ofItemAtPath: temporary.path)
+        let decoded: SavedState
+        do {
+            // Validate the exact bytes we will publish without re-encrypting or applying the external-file size limit.
+            decoded = try decode(Data(contentsOf: temporary, options: .mappedIfSafe))
+        } catch {
+            guard beforeRestore else { throw LocalBackupError.unreadableCurrentState(error.localizedDescription) }
+            let unverified = target.appendingPathComponent(name + Self.unverifiedTag + suffix)
+            try fm.moveItem(at: temporary, to: unverified)
+            throw LocalBackupError.unverifiedSafetyBackup(unverified)
+        }
+        if let drafts, copyFromDisk {
+            try protectedWrite(try encode(drafts.merging(into: decoded)), to: temporary)
+            try fm.setAttributes([.creationDate: now, .modificationDate: now], ofItemAtPath: temporary.path)
+            _ = try decode(Data(contentsOf: temporary, options: .mappedIfSafe))
+        }
         try fm.moveItem(at: temporary, to: file)
         return file
     }
 
-    private func preserveCurrentState() throws {
-        do { _ = try backup(beforeRestore: true) }
+    private func preserveCurrentState(confirmedUnverifiedCopy: URL?, drafts: BackupDrafts?) throws {
+        do {
+            let current = protector == nil ? legacyState : protectedState
+            if let confirmedUnverifiedCopy,
+               let copy = backups().first(where: {
+                   $0.beforeRestore && $0.unverified
+                       && $0.url.resolvingSymlinksInPath().path == confirmedUnverifiedCopy.resolvingSymlinksInPath().path
+               }),
+               (try? WorkspaceDirectory.equal(copy.url, current)) == true {
+                // The explicit approval only covers these exact bytes of the current state.
+                if let drafts { _ = try makeBackup(beforeRestore: true, drafts: drafts, currentAlreadyPreserved: true) }
+            } else {
+                _ = try makeBackup(beforeRestore: true, drafts: drafts)
+            }
+        }
+        catch LocalBackupError.unverifiedSafetyBackup(let file) { throw LocalBackupError.unverifiedSafetyBackup(file) }
         catch { throw LocalBackupError.couldNotPreserveCurrentState(error.localizedDescription) }
     }
 
     private static func hasBackupName(_ url: URL) -> Bool {
-        ["airoombackup", "json"].contains(url.pathExtension) && url.lastPathComponent.hasPrefix("AIROOM-backup-")
+        ["airoombackup", "json"].contains(url.pathExtension) && url.lastPathComponent.hasPrefix(backupPrefix)
     }
 
     /// Backups in the backup folder, newest first.
     public func backups() -> [BackupFile] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .creationDateKey, .contentModificationDateKey]
         let files = (try? FileManager.default.contentsOfDirectory(at: backupDirectory, includingPropertiesForKeys: keys)) ?? []
+        let isoDate = ISO8601DateFormatter()
         return files.compactMap { url -> BackupFile? in
             guard Self.hasBackupName(url),
                   let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
-            return BackupFile(url: url, createdAt: values.creationDate ?? values.contentModificationDate ?? .distantPast,
+            let name = url.deletingPathExtension().lastPathComponent
+            let unverified = name.hasSuffix(Self.unverifiedTag)
+            let baseName = unverified ? String(name.dropLast(Self.unverifiedTag.count)) : name
+            let stamp = name.dropFirst(Self.backupPrefix.count).prefix(20)
+            let time = stamp.dropFirst(11).replacingOccurrences(of: "-", with: ":")
+            let namedDate = isoDate.date(from: String(stamp.prefix(11)) + time)
+            let fileDate = values.creationDate ?? values.contentModificationDate ?? .distantPast
+            // Older copies may still carry the source file's creation time. Keep fractional seconds for new copies.
+            let createdAt = namedDate.map { abs(fileDate.timeIntervalSince($0)) < 1 ? fileDate : $0 } ?? fileDate
+            return BackupFile(url: url, createdAt: createdAt,
                               bytes: values.fileSize ?? 0,
-                              beforeRestore: url.deletingPathExtension().lastPathComponent.hasSuffix(Self.beforeRestoreTag))
+                              beforeRestore: baseName.hasSuffix(Self.beforeRestoreTag), unverified: unverified)
         }
         .sorted { $0.createdAt > $1.createdAt }
     }
@@ -244,10 +322,11 @@ public final class LocalStateStore {
         BackupSummary(try decodeBackup(file))
     }
 
-    public func restore(from file: URL, prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
+    public func restore(from file: URL, confirmedUnverifiedCopy: URL? = nil, drafts: BackupDrafts? = nil,
+                        prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
         var restored = try decodeBackup(file)
         prepare(&restored)
-        try preserveCurrentState()
+        try preserveCurrentState(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
         try save(restored)
         return restored
     }
@@ -289,8 +368,9 @@ public final class LocalStateStore {
     /// Backs up the current data first, stores the attachments under this Mac's key,
     /// then replaces the state. Attachments already here are kept. Program paths and
     /// the default work folder are not taken from the file (see clearMachineSettings).
-    public func importPortable(_ export: PortableExport, prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
-        try preserveCurrentState()
+    public func importPortable(_ export: PortableExport, confirmedUnverifiedCopy: URL? = nil, drafts: BackupDrafts? = nil,
+                               prepare: (inout SavedState) -> Void = { _ in }) throws -> SavedState {
+        try preserveCurrentState(confirmedUnverifiedCopy: confirmedUnverifiedCopy, drafts: drafts)
         for (name, data) in export.attachments {
             guard let id = UUID(uuidString: name) else { continue }
             try storeAttachment(data, id: id)
@@ -333,6 +413,7 @@ public struct BackupFile: Identifiable, Equatable, Sendable {
     public var bytes: Int
     /// Made automatically just before a restore replaced the data.
     public var beforeRestore: Bool
+    public var unverified = false
 }
 
 /// What a backup holds, to look at before restoring it.
