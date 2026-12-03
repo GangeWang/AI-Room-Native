@@ -1,0 +1,106 @@
+import Combine
+import Foundation
+import AIROOMCore
+
+@MainActor
+final class ArchiveStore: ObservableObject {
+    @Published var archive = SavedState() {
+        didSet {
+            if archive.members != oldValue.members { MemberSettings.apply(archive, to: runner) }
+            if archive.settings.releasedFiles != oldValue.settings.releasedFiles {
+                ReleasedFiles.shared.replace(with: Set(archive.settings.releasedFiles.map(\.digest)))
+            }
+        }
+    }
+    @Published var storageAvailable = false
+    @Published var chatDrafts: [MemberID: String] = [:]
+    @Published var chatAttachments: [MemberID: [ChatAttachment]] = [:]
+
+    let persistence: LocalStateStore?
+    private let runner: any CLIRunning
+    private let status: WorkbenchStatus
+    private var draftSaveWork: DispatchWorkItem?
+    private var dirtyDrafts: Set<MemberID> = []
+
+    init(persistence: LocalStateStore?, runner: any CLIRunning, status: WorkbenchStatus) {
+        self.persistence = persistence
+        self.runner = runner
+        self.status = status
+    }
+
+    func loadInBackground(_ didLoad: @escaping @MainActor @Sendable (Result<SavedState, Error>) -> Void) {
+        // Decrypting can block on a Keychain prompt; keep the window responsive.
+        let persistence = persistence
+        Task.detached(priority: .userInitiated) {
+            let result: Result<SavedState, Error> = persistence.map { store in Result { try store.load() } }
+                ?? .failure(WorkspaceError.missing("Application Support/AIROOMNative"))
+            await didLoad(result)
+        }
+    }
+
+    func acceptLoadedState(_ loaded: SavedState) {
+        archive = loaded
+        MemberSettings.apply(archive, to: runner)
+        storageAvailable = true
+    }
+
+    func persist() {
+        guard storageAvailable, let persistence else { return }
+        do { try persistence.save(archive) }
+        catch { status.message = "\(status.text("無法儲存本機對話紀錄", language: archive.settings.language)): \(error.localizedDescription)" }
+    }
+
+    func openTopicIndex(for agent: MemberID) -> Int? {
+        archive.conversations.lastIndex(where: { $0.agent == agent && !$0.archived })
+    }
+
+    /// Drafts are saved shortly after typing stops (each save re-encrypts the state).
+    func draftChanged(_ agent: MemberID) {
+        dirtyDrafts.insert(agent)
+        draftSaveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            for member in self.dirtyDrafts { self.flushDraft(member) }
+            self.dirtyDrafts.removeAll()
+            self.draftSaveWork = nil
+            self.persist()
+        }
+        draftSaveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(800), execute: work)
+    }
+
+    func flushDraft(_ agent: MemberID) {
+        guard let index = openTopicIndex(for: agent) else { return }
+        archive.conversations[index].draft = String((chatDrafts[agent] ?? "").prefix(30_000))
+        archive.conversations[index].draftAttachments = chatAttachments[agent] ?? []
+    }
+
+    func pendingBackupDrafts() -> BackupDrafts? {
+        guard !dirtyDrafts.isEmpty else { return nil }
+        var current = archive
+        var topics: Set<UUID> = []
+        for agent in dirtyDrafts {
+            guard let index = openTopicIndex(for: agent) else { continue }
+            current.conversations[index].draft = String((chatDrafts[agent] ?? "").prefix(30_000))
+            current.conversations[index].draftAttachments = chatAttachments[agent] ?? []
+            topics.insert(current.conversations[index].id)
+        }
+        return BackupDrafts(state: current, topics: topics)
+    }
+
+    func loadDraft(_ agent: MemberID) {
+        let open = openTopicIndex(for: agent).map { archive.conversations[$0] }
+        chatDrafts[agent] = open?.draft ?? ""
+        chatAttachments[agent] = open?.draftAttachments ?? []
+    }
+
+    func cancelDraftSave() {
+        draftSaveWork?.cancel()
+        draftSaveWork = nil
+    }
+
+    func discardPendingDrafts() {
+        cancelDraftSave()
+        dirtyDrafts.removeAll()
+    }
+}

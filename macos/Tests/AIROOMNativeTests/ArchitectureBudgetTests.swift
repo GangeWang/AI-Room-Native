@@ -4,13 +4,13 @@ import XCTest
 final class ArchitectureBudgetTests: XCTestCase {
     private static let defaultLineLimit = 800
     private static let testLineLimit = 1_200
-    private static let workbenchFunctionLimit = 239
-    private static let workbenchPublishedLimit = 48
+    private static let workbenchFunctionLimit = 236
+    private static let workbenchPublishedLimit = 37
 
     // Temporary exceptions. Lower these as each file is split and remove the
     // exception once the file fits the default limit.
     private static let temporaryLineLimits = [
-        "AIROOMNative/WorkbenchModel.swift": 3_816,
+        "AIROOMNative/WorkbenchModel.swift": 3_784,
         "AIROOMNative/MembersView.swift": 835,
     ]
 

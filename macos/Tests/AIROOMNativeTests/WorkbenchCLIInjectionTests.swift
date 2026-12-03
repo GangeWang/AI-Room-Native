@@ -28,6 +28,7 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         model.chatDrafts[.claude] = prompt
         model.submit(to: .claude)
         XCTAssertTrue(model.busyAgents.contains(.claude))
+        XCTAssertFalse(model.canRestore)
 
         try await waitFor { runner.requests.count == 1 }
         let request = try XCTUnwrap(runner.requests.first)
@@ -37,6 +38,7 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         runner.release(request.id)
 
         try await waitFor { !model.busyAgents.contains(.claude) }
+        XCTAssertTrue(model.canRestore)
         let topic = try XCTUnwrap(model.activeTopic(for: .claude))
         XCTAssertEqual(topic.messages.map(\.body), [prompt, reply.text])
         XCTAssertEqual(topic.messages.last?.modelUsed, reply.model)
