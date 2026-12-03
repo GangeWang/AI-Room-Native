@@ -105,6 +105,7 @@ public enum NativeCLIError: Error, LocalizedError {
     case executableMissing(String)
     case invalidWorkspace(String)
     case invalidPrompt
+    case cancelled
     case processFailed(String)
     case noResponse(String)
 
@@ -120,6 +121,7 @@ public enum NativeCLIError: Error, LocalizedError {
             return "找不到可執行的 \(name)。可使用 ChatGPT.app / Codex.app 內附的 codex-cli，或在設定指定完整執行檔路徑。"
         case .invalidWorkspace(let directory): return "工作資料夾不存在：\(directory)"
         case .invalidPrompt: return "請輸入內容（最多 30,000 字）。"
+        case .cancelled: return "已停止"
         case .processFailed(let message): return message
         case .noResponse(let name): return "\(name) 未輸出可辨識的回覆，沒有自動重送請求。"
         }

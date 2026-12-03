@@ -1,19 +1,25 @@
 import Foundation
 
-/// Member-desk working folders, as upstream AIROOM defines them:
-/// - the member's **personal folder** is edited in place;
-/// - **any other folder** is edited in a per-topic task copy, written back
-///   only on request (conflict-checked by WorkspaceStaging).
-/// Each round that may write is preceded by a snapshot, so "undo last round"
-/// restores the working folder and, if that round was already written back,
-/// the original files too.
+/// Personal folders are edited in place. Other folders are edited in a per-topic
+/// copy and written back only on request.
 public final class DeskWorkspace {
     public let root: URL
     public let staging: WorkspaceStaging
     private let fm = FileManager.default
+    private let trashSnapshot: (URL) throws -> URL
 
-    public init(root: URL) throws {
+    public struct DiscardResult {
+        public let trashedSnapshots: [URL]
+        public let remainingSnapshots: [URL]
+    }
+
+    public convenience init(root: URL) throws {
+        try self.init(root: root, trashSnapshot: Self.moveToTrash)
+    }
+
+    init(root: URL, trashSnapshot: @escaping (URL) throws -> URL) throws {
         self.root = root.standardizedFileURL
+        self.trashSnapshot = trashSnapshot
         try fm.createDirectory(at: self.root, withIntermediateDirectories: true)
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: self.root.path)
         staging = try WorkspaceStaging(storage: self.root.appendingPathComponent("copies", isDirectory: true))
@@ -27,7 +33,6 @@ public final class DeskWorkspace {
 
     public func hasCopy(topic: UUID) -> Bool { fm.fileExists(atPath: staging.workingDirectory(topic).path) }
 
-    /// The folder the CLI works in for this topic (creating the task copy on first use).
     public func workingFolder(topic: UUID, agent: MemberID, original: String) throws -> URL {
         guard !original.isEmpty else { return try personalFolder(agent) }
         if hasCopy(topic: topic) { return staging.workingDirectory(topic) }
@@ -38,105 +43,158 @@ public final class DeskWorkspace {
         hasCopy(topic: topic) ? try staging.changes(id: topic) : []
     }
 
-    // MARK: Rounds and undo
-
     private func roundDirectory(_ topic: UUID) -> URL {
         root.appendingPathComponent("rounds/\(topic.uuidString)", isDirectory: true)
     }
-    private var manifestName: String { "applied.json" }
 
-    public func canUndo(topic: UUID) -> Bool { fm.fileExists(atPath: roundDirectory(topic).path) }
+    private func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path) }
 
-    /// Snapshot before a writing round; replaces the previous round's snapshot.
-    public func beginRound(topic: UUID, agent: MemberID, original: String) throws {
-        let round = roundDirectory(topic)
-        if fm.fileExists(atPath: round.path) { try fm.removeItem(at: round) }
-        try fm.createDirectory(at: round, withIntermediateDirectories: true)
-        if original.isEmpty {
-            try fm.copyItem(at: try personalFolder(agent), to: round.appendingPathComponent("work"))
-        } else {
-            _ = try workingFolder(topic: topic, agent: agent, original: original)
-            try fm.copyItem(at: staging.workingDirectory(topic), to: round.appendingPathComponent("work"))
-            try fm.copyItem(at: staging.baselineDirectory(topic), to: round.appendingPathComponent("baseline"))
-        }
+    private func checkJournal(_ topic: UUID) throws {
+        let journals = [roundDirectory(topic).appendingPathComponent("undo.json"),
+                        staging.stageDirectory(topic).appendingPathComponent("write-back.json")]
+        if let journal = journals.first(where: exists) { throw WorkspaceError.recoveryRequired(journal.path) }
     }
 
-    /// Writes the copy's changes back to the original folder, then treats the
-    /// written state as the new baseline so later rounds diff from here.
+    public func canUndo(topic: UUID) -> Bool {
+        let round = roundDirectory(topic)
+        guard (try? checkJournal(topic)) != nil,
+              !exists(round.appendingPathComponent("applied.json")) else { return false }
+        return (exists(round.appendingPathComponent("baseline")) && exists(round.appendingPathComponent("work")))
+            || exists(round.appendingPathComponent("personal-after"))
+    }
+
+    /// Keep the previous snapshot if preparation fails. Retain legacy snapshots
+    /// with ambiguous write-back information for manual recovery.
+    public func beginRound(topic: UUID, agent: MemberID, original: String) throws {
+        try checkJournal(topic)
+        let round = roundDirectory(topic)
+        let parent = round.deletingLastPathComponent()
+        let pending = parent.appendingPathComponent("pending-\(UUID().uuidString)")
+        try fm.createDirectory(at: pending, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: pending) }
+        let work = try workingFolder(topic: topic, agent: agent, original: original)
+        try fm.copyItem(at: work, to: pending.appendingPathComponent("work"))
+        if !original.isEmpty {
+            try fm.copyItem(at: staging.baselineDirectory(topic), to: pending.appendingPathComponent("baseline"))
+        }
+        if exists(round), !canUndo(topic: topic) {
+            try fm.moveItem(at: round, to: parent.appendingPathComponent("retained-\(topic)-\(UUID())"))
+        }
+        try WorkspaceStaging.replaceSnapshots([(round, pending)])
+    }
+
+    /// The completed turn is the reference for a later conflict check on the shared home.
+    public func finishRound(topic: UUID, agent: MemberID, original: String) throws {
+        guard original.isEmpty else { return }
+        let round = roundDirectory(topic)
+        guard exists(round.appendingPathComponent("work")) else { throw WorkspaceError.invalidPhase }
+        try WorkspaceStaging.replaceSnapshots([(round.appendingPathComponent("personal-after"), try personalFolder(agent))])
+    }
+
     @discardableResult
     public func apply(topic: UUID, original: String) throws -> [FileChange] {
-        let folder = URL(fileURLWithPath: original)
-        let changed = try staging.changes(id: topic)
-        guard !changed.isEmpty else { return [] }
-        // Keep the originals of this write-back so undo can restore them.
+        try checkJournal(topic)
         let round = roundDirectory(topic)
-        let saved = round.appendingPathComponent("applied-originals", isDirectory: true)
-        if canUndo(topic: topic) {
-            if fm.fileExists(atPath: saved.path) { try fm.removeItem(at: saved) }
-            try fm.createDirectory(at: saved, withIntermediateDirectories: true)
-            // Every path that exists now, added ones included: write-back refuses to replace a
-            // file the round didn't start from, but undo must never depend on that alone.
-            for change in changed {
-                let source = folder.appendingPathComponent(change.path)
-                guard fm.fileExists(atPath: source.path) else { continue }
-                let target = saved.appendingPathComponent(change.path)
-                try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try fm.copyItem(at: source, to: target)
-            }
+        let manifest = round.appendingPathComponent("written-paths.json")
+        if exists(round.appendingPathComponent("applied.json")) {
+            throw WorkspaceError.recoveryRequired(round.path)
         }
-        let applied = try staging.apply(id: topic, original: folder)
-        try staging.rebaseline(id: topic)
-        if canUndo(topic: topic) {
-            try JSONEncoder().encode(applied).write(to: round.appendingPathComponent(manifestName))
+        let hasSnapshot = canUndo(topic: topic)
+        let prior = try exists(manifest) ? JSONDecoder().decode([String].self, from: Data(contentsOf: manifest)) : []
+        return try staging.apply(id: topic, original: URL(fileURLWithPath: original), rebaseline: true) { applied in
+            guard hasSnapshot else { return }
+            let paths = Set(prior).union(applied.map(\.path)).sorted()
+            try JSONEncoder().encode(paths).write(to: manifest, options: .atomic)
         }
-        return applied
     }
 
-    /// Restores the state from before the last writing round. If that round
-    /// was written back, the original files are restored as well — but only
-    /// when they still hold exactly what AIROOM wrote.
     public func undoRound(topic: UUID, agent: MemberID, original: String) throws {
+        try checkJournal(topic)
+        guard canUndo(topic: topic) else { throw WorkspaceError.invalidPhase }
         let round = roundDirectory(topic)
-        guard fm.fileExists(atPath: round.path) else { throw WorkspaceError.invalidPhase }
-        let manifest = round.appendingPathComponent(manifestName)
-        if !original.isEmpty, let data = try? Data(contentsOf: manifest) {
-            let applied = try JSONDecoder().decode([FileChange].self, from: data)
-            let folder = URL(fileURLWithPath: original)
-            let written = staging.workingDirectory(topic)
-            let conflicts = applied.filter { change in
-                let current = folder.appendingPathComponent(change.path)
-                if change.kind == .deleted { return fm.fileExists(atPath: current.path) }
-                return !fm.contentsEqual(atPath: current.path, andPath: written.appendingPathComponent(change.path).path)
-            }
-            guard conflicts.isEmpty else { throw WorkspaceError.conflict(conflicts.map(\.path)) }
-            let saved = round.appendingPathComponent("applied-originals")
-            for change in applied {
-                let current = folder.appendingPathComponent(change.path)
-                if fm.fileExists(atPath: current.path) { try fm.removeItem(at: current) }
-                if change.kind != .added {
-                    try fm.createDirectory(at: current.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try fm.copyItem(at: saved.appendingPathComponent(change.path), to: current)
-                }
-            }
-        }
+        let work = round.appendingPathComponent("work")
+        let journal = round.appendingPathComponent("undo.json")
         if original.isEmpty {
-            try replace(try personalFolder(agent), with: round.appendingPathComponent("work"))
+            let before = try snapshotFiles(work)
+            let after = try snapshotFiles(round.appendingPathComponent("personal-after"))
+            let edits = try WorkspaceStaging.compare(before, after).map {
+                WorkspaceDirectory.Edit(path: $0.path, before: after[$0.path], after: before[$0.path])
+            }
+            try WorkspaceDirectory(personalFolder(agent)).transact(edits, journal: journal)
         } else {
-            try replace(staging.workingDirectory(topic), with: round.appendingPathComponent("work"))
-            try replace(staging.baselineDirectory(topic), with: round.appendingPathComponent("baseline"))
+            let baseline = round.appendingPathComponent("baseline")
+            let current = staging.baselineDirectory(topic)
+            let manifest = round.appendingPathComponent("written-paths.json")
+            let paths = try exists(manifest) ? JSONDecoder().decode([String].self, from: Data(contentsOf: manifest)) : []
+            // Keep the reference for the files on disk stable while replacing the private copy.
+            let savedCurrent = round.appendingPathComponent("undo-expected")
+            if exists(savedCurrent) { try fm.removeItem(at: savedCurrent) }
+            try fm.copyItem(at: current, to: savedCurrent)
+            defer { if !exists(journal) { try? fm.removeItem(at: savedCurrent) } }
+            let expected = try snapshotFiles(savedCurrent), restored = try snapshotFiles(baseline)
+            let edits = paths.compactMap { path -> WorkspaceDirectory.Edit? in
+                guard expected[path] != nil || restored[path] != nil else { return nil }
+                return .init(path: path, before: expected[path], after: restored[path])
+            }
+            try WorkspaceDirectory(URL(fileURLWithPath: original)).transact(edits, journal: journal) {
+                try WorkspaceStaging.replaceSnapshots([(staging.workingDirectory(topic), work), (current, baseline)])
+            }
         }
         try fm.removeItem(at: round)
     }
 
-    /// Drops the task copy (and any undo snapshot). The original is untouched.
-    public func discard(topic: UUID) throws {
-        try staging.discard(id: topic)
-        let round = roundDirectory(topic)
-        if fm.fileExists(atPath: round.path) { try fm.removeItem(at: round) }
+    /// Undo manages regular files only. A link or special file at a target
+    /// is refused by WorkspaceDirectory when the edit is checked.
+    private func snapshotFiles(_ folder: URL) throws -> [String: URL] {
+        let directory = folder.resolvingSymlinksInPath()
+        var failure: Error?
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey]
+        guard let entries = fm.enumerator(at: directory, includingPropertiesForKeys: keys, errorHandler: { _, error in
+            failure = error
+            return false
+        }) else { throw WorkspaceError.missing(folder.path) }
+        var files: [String: URL] = [:]
+        for case let url as URL in entries {
+            let values = try url.resourceValues(forKeys: Set(keys))
+            if values.isSymbolicLink == true { entries.skipDescendants() }
+            guard values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+            let path = url.resolvingSymlinksInPath().path
+            let prefix = directory.path + "/"
+            guard path.hasPrefix(prefix) else { throw WorkspaceError.unsafeFile(path) }
+            files[String(path.dropFirst(prefix.count))] = url
+        }
+        if let failure { throw failure }
+        return files
     }
 
-    private func replace(_ folder: URL, with snapshot: URL) throws {
-        if fm.fileExists(atPath: folder.path) { try fm.removeItem(at: folder) }
-        try fm.copyItem(at: snapshot, to: folder)
+    @discardableResult
+    public func discard(topic: UUID) throws -> DiscardResult {
+        try checkJournal(topic)
+        let round = roundDirectory(topic)
+        let directory = round.deletingLastPathComponent()
+        let prefix = "retained-\(topic.uuidString)-"
+        let entries = exists(directory) ? try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) : []
+        let retained = entries.filter {
+            $0.lastPathComponent.hasPrefix(prefix)
+                && UUID(uuidString: String($0.lastPathComponent.dropFirst(prefix.count))) != nil
+        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        try staging.discard(id: topic)
+        if exists(round) { try fm.removeItem(at: round) }
+        var trashed: [URL] = [], remaining: [URL] = []
+        for snapshot in retained {
+            do { trashed.append(try trashSnapshot(snapshot)) }
+            catch { remaining.append(snapshot) }
+        }
+        return DiscardResult(trashedSnapshots: trashed, remainingSnapshots: remaining)
+    }
+
+    private static func moveToTrash(_ snapshot: URL) throws -> URL {
+        #if os(macOS)
+        var destination: NSURL?
+        try FileManager.default.trashItem(at: snapshot, resultingItemURL: &destination)
+        return destination.map { $0 as URL } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
+        #else
+        throw CocoaError(.featureUnsupported)
+        #endif
     }
 }

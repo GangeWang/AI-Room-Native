@@ -15,16 +15,18 @@ final class StdinWriter: @unchecked Sendable {
     private let input: Data
     private let group = DispatchGroup()
     private let lock = NSLock()
+    private let shouldWrite: @Sendable () -> Bool
     private let onWritten: @Sendable () -> Void
     private var succeeded = false
-    init(handle: FileHandle, input: Data, onWritten: @escaping @Sendable () -> Void) {
-        self.handle = handle; self.input = input; self.onWritten = onWritten
+    init(handle: FileHandle, input: Data, shouldWrite: @escaping @Sendable () -> Bool = { true },
+         onWritten: @escaping @Sendable () -> Void) {
+        self.handle = handle; self.input = input; self.shouldWrite = shouldWrite; self.onWritten = onWritten
     }
 
     func start() {
         group.enter()
         DispatchQueue.global(qos: .userInitiated).async { [self] in
-            let ok = (try? handle.write(contentsOf: input)) != nil
+            let ok = shouldWrite() && (try? handle.write(contentsOf: input)) != nil
             if ok { onWritten() }
             try? handle.close()
             lock.lock(); succeeded = ok; lock.unlock()
@@ -47,7 +49,7 @@ final class DeliveryFlag: @unchecked Sendable {
 
 public final class CLIProcessRunner {
     private let lock = NSLock()
-    private var active: [UUID: Process] = [:]
+    private let runs = CLIRunRegistry()
     private let codexServer = CodexAppServerRunner()
     /// DeepSeek read-only copies in use (see runBlocking).
     private var stableCopies: Set<String> = []
@@ -97,37 +99,54 @@ public final class CLIProcessRunner {
         fallbackWorkspace: URL, access: ExecutionAccess = .readOnly, options: CLIRunOptions = CLIRunOptions(),
         onUpdate: @escaping (String) -> Void
     ) async throws -> CLIRunResult {
+        let cancellation = runs.reserve(id)
+        defer { runs.finish(id) }
+        return try await withTaskCancellationHandler {
+            try cancellation.check()
+            try Self.validate(prompt)
+            let member = defaults(for: agent)
+            var options = options.inheriting(model: member.model, effort: member.effort)
+            do {
+                return try await runObserved(cancellation: cancellation, agent: agent, prompt: prompt, settings: settings,
+                                             fallbackWorkspace: fallbackWorkspace, access: access, options: options, onUpdate: onUpdate)
+            } catch is SessionUnavailable {
+                // The original request never reached the model. Reuse the same cancellation state.
+                try cancellation.check()
+                guard let plan = options.session, plan.resumeID != nil else { throw SessionUnavailable() }
+                try Self.validate(plan.fallbackPrompt)
+                options.session = SessionPlan(resumeID: nil, fallbackPrompt: plan.fallbackPrompt)
+                return try await runObserved(cancellation: cancellation, agent: agent, prompt: plan.fallbackPrompt, settings: settings,
+                                             fallbackWorkspace: fallbackWorkspace, access: access, options: options, onUpdate: onUpdate)
+            }
+        } onCancel: {
+            cancellation.cancel()
+        }
+    }
+
+    /// Reserve before asynchronous preparation in the UI, so Stop can cancel work
+    /// that is still preparing its prompt. runDetailed finishes the reservation.
+    public func reserve(_ id: UUID) { _ = runs.reserve(id) }
+
+    private static func validate(_ prompt: String) throws {
         guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, prompt.count <= 30_000 else {
             throw NativeCLIError.invalidPrompt
         }
         try PrivacyGuard.validatePrompt(prompt)
-        let member = defaults(for: agent)
-        let options = options.inheriting(model: member.model, effort: member.effort)
-        do {
-            return try await runObserved(id: id, agent: agent, prompt: prompt, settings: settings,
-                                         fallbackWorkspace: fallbackWorkspace, access: access, options: options, onUpdate: onUpdate)
-        } catch is SessionUnavailable {
-            // The earlier conversation is gone and the model was never reached:
-            // start a new one with the full prompt. Any other error is not retried.
-            guard let plan = options.session else { throw SessionUnavailable() }
-            var fresh = options
-            fresh.session = SessionPlan(resumeID: nil, fallbackPrompt: plan.fallbackPrompt)
-            return try await runDetailed(id: id, agent: agent, prompt: plan.fallbackPrompt, settings: settings,
-                                         fallbackWorkspace: fallbackWorkspace, access: access, options: fresh, onUpdate: onUpdate)
-        }
     }
 
-    private func runObserved(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings,
+    private func runObserved(cancellation: CLIRunCancellation, agent: MemberID, prompt: String, settings: NativeSettings,
                              fallbackWorkspace: URL, access: ExecutionAccess, options: CLIRunOptions,
                              onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
+        try cancellation.check()
         let observer = self.observer
         let flag = DeliveryFlag()
         observer?(agent, .attempt)
         let delivered: @Sendable () -> Void = { if flag.set() { observer?(agent, .delivered) } }
         do {
-            var result = try await perform(id: id, agent: agent, prompt: prompt, settings: settings,
+            var result = try await perform(cancellation: cancellation, agent: agent, prompt: prompt, settings: settings,
                                            fallbackWorkspace: fallbackWorkspace, access: access, options: options,
                                            delivered: delivered, onUpdate: onUpdate)
+            try cancellation.check()
             result.resumed = options.session?.resumeID != nil
             observer?(agent, .completed)
             return result
@@ -137,11 +156,12 @@ public final class CLIProcessRunner {
         } catch {
             // Sent but unconfirmed is "unknown": it may have been processed.
             observer?(agent, flag.isSet ? .unknown : .notSent)
+            try cancellation.check()
             throw error
         }
     }
 
-    private func perform(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings,
+    private func perform(cancellation: CLIRunCancellation, agent: MemberID, prompt: String, settings: NativeSettings,
                          fallbackWorkspace: URL, access: ExecutionAccess, options: CLIRunOptions,
                          delivered: @escaping @Sendable () -> Void,
                          onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
@@ -152,14 +172,14 @@ public final class CLIProcessRunner {
             if let pdf = options.attachments.first(where: { $0.attachment.kind == .pdf }) {
                 throw AttachmentError.pdfNotSupported(pdf.attachment.fileName)
             }
-            return try await codexServer.runDetailed(id: id, binary: binary, cwd: cwd, prompt: prompt,
+            return try await codexServer.runDetailed(cancellation: cancellation, binary: binary, cwd: cwd, prompt: prompt,
                                                      access: access, options: options, delivered: delivered,
                                                      onUpdate: onUpdate)
         }
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
-                    let result = try self.runBlocking(id: id, agent: executor, member: agent, binary: binary, cwd: cwd, prompt: prompt,
+                    let result = try self.runBlocking(cancellation: cancellation, agent: executor, member: agent, binary: binary, cwd: cwd, prompt: prompt,
                                                       access: access, options: options, delivered: delivered,
                                                       onUpdate: onUpdate)
                     continuation.resume(returning: result)
@@ -170,7 +190,7 @@ public final class CLIProcessRunner {
         }
     }
 
-    private func runBlocking(id: UUID, agent: Executor, member: MemberID, binary: URL, cwd: URL, prompt: String,
+    private func runBlocking(cancellation: CLIRunCancellation, agent: Executor, member: MemberID, binary: URL, cwd: URL, prompt: String,
                              access: ExecutionAccess, options: CLIRunOptions, delivered: @escaping @Sendable () -> Void,
                              onUpdate: (String) -> Void) throws -> CLIRunResult {
         if !agent.acceptsFiles, let file = options.attachments.first {
@@ -199,7 +219,7 @@ public final class CLIProcessRunner {
             scratch = temporary
             do {
                 let copy = try WorkspaceStaging(storage: temporary)
-                actualCWD = try copy.prepare(id: claimed == nil ? UUID() : DeepSeekHarness.stableCopyID, source: cwd)
+                actualCWD = try copy.prepare(id: claimed == nil ? UUID() : DeepSeekHarness.stableCopyID, source: cwd, checkCancellation: cancellation.check)
             } catch {
                 try? FileManager.default.removeItem(at: temporary)
                 if let claimed { lock.lock(); stableCopies.remove(claimed); lock.unlock() }
@@ -210,16 +230,16 @@ public final class CLIProcessRunner {
             if let scratch { try? FileManager.default.removeItem(at: scratch) }
             if let claimed { lock.lock(); stableCopies.remove(claimed); lock.unlock() }
         }
+        try cancellation.check()
         if agent == .zcode {
             guard let auth = ZCode.loadAuth(appVersion: ZCode.appVersion(for: binary)) else {
                 throw NativeCLIError.processFailed("ZCode 尚未登入：請先在 ZCode 桌面版登入 Z.AI。")
             }
-            defer { lock.lock(); active.removeValue(forKey: id); lock.unlock() }
             return try ZCode.runTurn(executable: binary, auth: auth, prompt: prompt, cwd: actualCWD,
                                      model: ModelCatalog.sanitize(options.model), effort: ModelCatalog.sanitize(options.effort),
                                      access: access, resumeID: options.session?.resumeID,
                                      environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary),
-                                     register: { process in self.lock.lock(); self.active[id] = process; self.lock.unlock() },
+                                     cancellation: cancellation,
                                      delivered: delivered, onUpdate: onUpdate)
         }
         // DSH reads its model and credential settings from a per-run overlay file.
@@ -247,10 +267,9 @@ public final class CLIProcessRunner {
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = stderr
-        try process.run()
-        lock.lock(); active[id] = process; lock.unlock()
+        try cancellation.launch(process)
         defer {
-            lock.lock(); active.removeValue(forKey: id); lock.unlock()
+            cancellation.detach()
             try? stdin.fileHandleForWriting.close()
             try? stdout.fileHandleForReading.close()
             try? stderr.fileHandleForReading.close()
@@ -268,7 +287,8 @@ public final class CLIProcessRunner {
         // than the pipe buffer would otherwise wait on a CLI that is itself waiting for us to
         // read its output. The throwing write turns a CLI that already quit (EPIPE) into a
         // failed run; the old `write(_:)` raised an Objective-C exception that aborted the app.
-        let writer = StdinWriter(handle: stdin.fileHandleForWriting, input: input, onWritten: delivered)
+        let writer = StdinWriter(handle: stdin.fileHandleForWriting, input: input,
+                                 shouldWrite: { !cancellation.isCancelled }, onWritten: delivered)
         writer.start()
 
         var parser = CLIEventAccumulator(agent: agent)
@@ -300,6 +320,7 @@ public final class CLIProcessRunner {
         process.waitUntilExit()
         errorGroup.wait()
         writer.wait()
+        try cancellation.check()
         if let stdoutReadError { throw stdoutReadError }
         if process.terminationStatus != 0 || parser.failure != nil {
             let stderrText = String(decoding: errorOutput.snapshot(), as: UTF8.self)
@@ -401,11 +422,5 @@ public final class CLIProcessRunner {
     }
 
     /// Stops the direct CLI process. Descendant process cleanup is NOT yet guaranteed in this MVP.
-    @discardableResult public func cancel(id: UUID) -> Bool {
-        if codexServer.cancel(id: id) { return true }
-        lock.lock(); let process = active[id]; lock.unlock()
-        guard let process, process.isRunning else { return false }
-        process.terminate()
-        return true
-    }
+    @discardableResult public func cancel(id: UUID) -> Bool { runs.cancel(id) }
 }

@@ -135,9 +135,10 @@ struct LiveStageView: View {
                         Task { await obs.connect(current) }
                     }
                     .buttonStyle(.studioPrimary)
-                    .disabled(!obsSettings.enabled || obs.connection == .connecting)
+                    .disabled(!obsSettings.enabled || obs.connection == .connecting || obs.showInProgress)
                     if obs.isConnected {
                         Button(t("中斷", "Disconnect")) { Task { await obs.disconnect() } }
+                            .disabled(obs.showInProgress)
                     }
                     Spacer()
                 }
@@ -170,6 +171,12 @@ struct LiveStageView: View {
                 }
                 if let status = obs.outputStatus {
                     Label(status, systemImage: "record.circle").font(.caption).foregroundStyle(.secondary)
+                }
+                if obs.canRetryStop {
+                    HStack {
+                        Button(t("重試停止 OBS 輸出", "Retry stopping OBS outputs")) { obs.retryStop() }
+                        Button(t("我已在 OBS 確認", "I checked in OBS")) { obs.confirmOutputsStopped() }
+                    }
                 }
                 if let warning = obs.lastWarning {
                     Label(warning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)

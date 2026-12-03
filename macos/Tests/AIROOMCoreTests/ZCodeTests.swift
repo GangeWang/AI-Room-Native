@@ -256,7 +256,7 @@ final class ZCodeTests: XCTestCase {
                       resume: String? = nil) throws -> CLIRunResult {
         try ZCode.runTurn(executable: exe, auth: auth, prompt: prompt, cwd: dir, model: "", effort: "low", access: access,
                           resumeID: resume, environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: exe),
-                          register: { _ in }, delivered: {}, onUpdate: { _ in })
+                          cancellation: CLIRunCancellation(), delivered: {}, onUpdate: { _ in })
     }
 
     func testLiveReplyAndResumeAcrossProcesses() throws {

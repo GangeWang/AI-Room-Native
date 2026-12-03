@@ -5,6 +5,7 @@ public enum WorkspaceError: Error, LocalizedError {
     case exceedsLimit(String)
     case missing(String)
     case conflict([String])
+    case recoveryRequired(String)
     case invalidPhase
     public var errorDescription: String? {
         switch self {
@@ -12,6 +13,7 @@ public enum WorkspaceError: Error, LocalizedError {
         case .exceedsLimit(let name): return "專案超出安全複製限制：\(name)"
         case .missing(let name): return "找不到工作區：\(name)"
         case .conflict(let files): return "原資料夾已有異動，未寫入：\(files.joined(separator: ", "))"
+        case .recoveryRequired(let journal): return "工作區有未完成的復原紀錄：\(journal)"
         case .invalidPhase: return "目前狀態不允許此操作"
         }
     }
@@ -59,10 +61,11 @@ public final class WorkspaceStaging {
     public static func generated(_ name: String) -> Bool { generatedNames.contains(name) }
 
     /// Rejects links before copying, so copying cannot dereference a link outside the project.
-    private func inventory(_ directory: URL, ignoreSensitive: Bool = false) throws -> [String: URL] {
+    private func inventory(_ directory: URL, ignoreSensitive: Bool = false, checkCancellation: () throws -> Void = {}) throws -> [String: URL] {
+        try requireDirectory(directory)
         var withheld: [WithheldFile] = []
         return try Self.walk(directory, ignoreSensitive: ignoreSensitive, releases: releases, maximumFiles: maximumFiles,
-                             maximumBytes: maximumBytes, withheld: &withheld)
+                             maximumBytes: maximumBytes, withheld: &withheld, checkCancellation: checkCancellation)
     }
 
     /// What a copy of `folder` would leave out, without copying anything. `.git` isn't
@@ -80,16 +83,18 @@ public final class WorkspaceStaging {
     /// a member worked in): a sensitive name, or a file holding a credential by its format,
     /// is a hard error, never silently dropped from a review or a write-back.
     private static func walk(_ directory: URL, ignoreSensitive: Bool, releases: ReleasedFiles, maximumFiles: Int,
-                             maximumBytes: Int64, withheld: inout [WithheldFile]) throws -> [String: URL] {
+                             maximumBytes: Int64, withheld: inout [WithheldFile], checkCancellation: () throws -> Void = {}) throws -> [String: URL] {
         let fm = FileManager.default
         var files: [String: URL] = [:]
         var total: Int64 = 0
         let root = directory.standardizedFileURL
         var queue: [URL] = [root]
         while !queue.isEmpty {
+            try checkCancellation()
             let next = queue.removeFirst()
             let items = try fm.contentsOfDirectory(at: next, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey, .isDirectoryKey, .fileSizeKey], options: [])
             for file in items {
+                try checkCancellation()
                 let path = file.standardizedFileURL.path
                 guard path.hasPrefix(root.path + "/") else { throw WorkspaceError.unsafeFile(path) }
                 let relative = String(path.dropFirst(root.path.count + 1))
@@ -139,13 +144,13 @@ public final class WorkspaceStaging {
         }
     }
 
-    public func prepare(id: UUID, source: URL) throws -> URL {
+    public func prepare(id: UUID, source: URL, checkCancellation: () throws -> Void = {}) throws -> URL {
         let folder = source.standardizedFileURL
         if folder.path == storage.path || folder.path.hasPrefix(storage.path + "/") || storage.path.hasPrefix(folder.path + "/") {
             throw WorkspaceError.unsafeFile("專案與工作副本存放位置不能互相包含")
         }
         try requireDirectory(folder)
-        let approved = try inventory(folder, ignoreSensitive: true)
+        let approved = try inventory(folder, ignoreSensitive: true, checkCancellation: checkCancellation)
         let stage = stageDirectory(id)
         if fm.fileExists(atPath: stage.path) { throw WorkspaceError.unsafeFile("已有同一工作區，拒絕覆寫") }
         try fm.createDirectory(at: stage, withIntermediateDirectories: true)
@@ -157,6 +162,7 @@ public final class WorkspaceStaging {
             // Never call copyItem() on the source root: it would copy .env,
             // credentials, cloud profiles and hidden VCS internals as well.
             for path in approved.keys.sorted() {
+                try checkCancellation()
                 let sourceFile = approved[path]!
                 for destinationRoot in [baseline, work] {
                     let destination = destinationRoot.appendingPathComponent(path)
@@ -171,30 +177,16 @@ public final class WorkspaceStaging {
         }
     }
 
-    private func equalFiles(_ a: URL, _ b: URL) throws -> Bool {
-        let x = try a.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1
-        let y = try b.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1
-        guard x == y else { return false }
-        let f1 = try FileHandle(forReadingFrom: a), f2 = try FileHandle(forReadingFrom: b)
-        defer { try? f1.close(); try? f2.close() }
-        while true {
-            let left = try f1.read(upToCount: 65536) ?? Data()
-            let right = try f2.read(upToCount: 65536) ?? Data()
-            if left != right { return false }
-            if left.isEmpty { return true }
+    static func compare(_ before: [String: URL], _ after: [String: URL]) throws -> [FileChange] {
+        try Set(before.keys).union(after.keys).sorted().compactMap { path in
+            guard let old = before[path] else { return FileChange(path: path, kind: .added) }
+            guard let new = after[path] else { return FileChange(path: path, kind: .deleted) }
+            return try WorkspaceDirectory.equal(old, new) ? nil : FileChange(path: path, kind: .modified)
         }
     }
 
     public func changes(id: UUID) throws -> [FileChange] {
-        let baseline = baselineDirectory(id), work = workingDirectory(id)
-        try requireDirectory(baseline); try requireDirectory(work)
-        let before = try inventory(baseline), after = try inventory(work)
-        return try Set(before.keys).union(after.keys).sorted().compactMap { path in
-            if before[path] == nil { return FileChange(path: path, kind: .added) }
-            if after[path] == nil { return FileChange(path: path, kind: .deleted) }
-            if try equalFiles(before[path]!, after[path]!) { return nil }
-            return FileChange(path: path, kind: .modified)
-        }
+        try Self.compare(inventory(baselineDirectory(id)), inventory(workingDirectory(id)))
     }
 
     /// Human-readable preview only. Binary files are identified but not emitted.
@@ -212,84 +204,91 @@ public final class WorkspaceStaging {
         return (read(baselineDirectory(id)), read(workingDirectory(id)))
     }
 
-    /// Refuses every changed path if the original differs from the preserved baseline.
-    /// Applies a verified, user-approved changeset. On error, restores pre-apply files.
+    /// Refuses the entire write-back if even one path differs from its baseline.
     public func apply(id: UUID, original: URL) throws -> [FileChange] {
-        let folder = original.standardizedFileURL
-        try requireDirectory(folder)
-        if folder.path == storage.path || folder.path.hasPrefix(storage.path + "/") || storage.path.hasPrefix(folder.path + "/") {
-            throw WorkspaceError.unsafeFile("來源與工作副本路徑互相包含")
-        }
-        let changed = try changes(id: id)
-        let initial = try inventory(baselineDirectory(id))
-        let modified = changed.map(\.path)
-        // Judged against the files really on disk, never a filtered listing: a file the copy
-        // withheld (it looked like a secret) is absent from the baseline but still there, and
-        // a run that "added" the same path must not replace it.
-        let conflicts = try modified.filter { path in
-            let target = folder.appendingPathComponent(path)
-            var isDirectory: ObjCBool = false
-            let exists = fm.fileExists(atPath: target.path, isDirectory: &isDirectory)
-            // A directory at an expected file path must never be replaced/deleted.
-            if exists && isDirectory.boolValue { return true }
-            if exists, (try? target.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { return true }
-            switch (initial[path], exists) {
-            case (nil, false): return false
-            case (let old?, true): return try !equalFiles(old, target)
-            default: return true // appeared since (or was withheld), or deleted since
-            }
-        }
-        if !conflicts.isEmpty { throw WorkspaceError.conflict(conflicts) }
-        // Capture each changed file before writing, to permit rollback on I/O errors.
-        let rollback = stageDirectory(id).appendingPathComponent("rollback", isDirectory: true)
-        if fm.fileExists(atPath: rollback.path) { throw WorkspaceError.unsafeFile("回復暫存目錄已存在") }
-        try fm.createDirectory(at: rollback, withIntermediateDirectories: true)
-        let originalExists = Set(modified.filter { fm.fileExists(atPath: folder.appendingPathComponent($0).path) })
-        for path in modified where originalExists.contains(path) {
-            let dest = rollback.appendingPathComponent(path)
-            try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try fm.copyItem(at: folder.appendingPathComponent(path), to: dest)
-        }
-        var applied: [String] = []
-        do {
-            for change in changed {
-                let destination = folder.appendingPathComponent(change.path)
-                applied.append(change.path)
-                if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
-                if change.kind != .deleted {
-                    try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try fm.copyItem(at: workingDirectory(id).appendingPathComponent(change.path), to: destination)
-                }
-            }
-        } catch {
-            for path in applied.reversed() {
-                let destination = folder.appendingPathComponent(path)
-                if fm.fileExists(atPath: destination.path) { try? fm.removeItem(at: destination) }
-                if originalExists.contains(path) {
-                    try? fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try? fm.copyItem(at: rollback.appendingPathComponent(path), to: destination)
-                }
-            }
-            throw error
-        }
-        try? fm.removeItem(at: rollback)
-        return changed
+        try apply(id: id, original: original, rebaseline: false) { _ in }
     }
 
-    /// After a write-back, the written state becomes the new baseline.
-    public func rebaseline(id: UUID) throws {
-        let baseline = baselineDirectory(id), work = workingDirectory(id)
-        try requireDirectory(work)
-        _ = try inventory(work) // refuse links / sensitive files before copying
-        let fresh = stageDirectory(id).appendingPathComponent("baseline-next", isDirectory: true)
-        if fm.fileExists(atPath: fresh.path) { try fm.removeItem(at: fresh) }
-        try fm.copyItem(at: work, to: fresh)
-        if fm.fileExists(atPath: baseline.path) { try fm.removeItem(at: baseline) }
-        try fm.moveItem(at: fresh, to: baseline)
+    func apply(id: UUID, original: URL, rebaseline: Bool, commit: ([FileChange]) throws -> Void) throws -> [FileChange] {
+        let folder = original.standardizedFileURL
+        try requireDirectory(folder)
+        let destination = folder.resolvingSymlinksInPath().path
+        let stagingPath = storage.resolvingSymlinksInPath().path
+        guard destination != stagingPath, !destination.hasPrefix(stagingPath + "/"),
+              !stagingPath.hasPrefix(destination + "/") else { throw WorkspaceError.unsafeFile(folder.path) }
+        let target = try WorkspaceDirectory(folder)
+        let work = workingDirectory(id), old = baselineDirectory(id)
+        let stage = stageDirectory(id)
+        let journal = stage.appendingPathComponent("write-back.json")
+        guard !fm.fileExists(atPath: journal.path) else { throw WorkspaceError.recoveryRequired(journal.path) }
+        let next = stage.appendingPathComponent("baseline-next")
+        let previous = stage.appendingPathComponent("baseline-previous")
+        defer {
+            if rebaseline, !fm.fileExists(atPath: journal.path) {
+                try? fm.removeItem(at: next)
+                try? fm.removeItem(at: previous)
+            }
+        }
+        if rebaseline {
+            _ = try inventory(work)
+            if fm.fileExists(atPath: next.path) { try fm.removeItem(at: next) }
+            if fm.fileExists(atPath: previous.path) { try fm.removeItem(at: previous) }
+            try fm.copyItem(at: old, to: previous)
+            try fm.copyItem(at: work, to: next)
+        }
+        let before = try inventory(rebaseline ? previous : old)
+        let after = try inventory(rebaseline ? next : work)
+        let changes = try Self.compare(before, after)
+        guard !changes.isEmpty else { return [] }
+        let edits = changes.map { WorkspaceDirectory.Edit(path: $0.path, before: before[$0.path], after: after[$0.path]) }
+        try target.transact(edits, journal: journal) {
+            if rebaseline {
+                try Self.replaceSnapshots([(old, next)]) { try commit(changes) }
+            } else {
+                try commit(changes)
+            }
+        }
+        return changes
+    }
+
+    /// Replace private snapshots with prepared copies. Preserve the existing folders
+    /// until all replacements and the accompanying metadata write succeed.
+    static func replaceSnapshots(_ pairs: [(destination: URL, snapshot: URL)], commit: () throws -> Void = {}) throws {
+        let fm = FileManager.default
+        let replacements = pairs.map { pair -> (URL, URL, URL) in
+            let parent = pair.destination.deletingLastPathComponent()
+            let fresh = parent.appendingPathComponent("snapshot-next-\(UUID().uuidString)")
+            let backup = parent.appendingPathComponent("snapshot-previous-\(UUID().uuidString)")
+            return (pair.destination, fresh, backup)
+        }
+        defer { for (_, fresh, _) in replacements { try? fm.removeItem(at: fresh) } }
+        for (pair, (_, fresh, _)) in zip(pairs, replacements) { try fm.copyItem(at: pair.snapshot, to: fresh) }
+        var marked: [(URL, URL)] = []
+        do {
+            for (destination, fresh, backup) in replacements {
+                if fm.fileExists(atPath: destination.path) { try fm.moveItem(at: destination, to: backup) }
+                marked.append((destination, backup))
+                try fm.moveItem(at: fresh, to: destination)
+            }
+            try commit()
+        } catch {
+            var unresolved: URL?
+            for (destination, backup) in marked.reversed() {
+                do {
+                    if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
+                    if fm.fileExists(atPath: backup.path) { try fm.moveItem(at: backup, to: destination) }
+                } catch { unresolved = backup }
+            }
+            if let unresolved { throw WorkspaceError.recoveryRequired(unresolved.path) }
+            throw error
+        }
+        for (_, backup) in marked { try? fm.removeItem(at: backup) }
     }
 
     public func discard(id: UUID) throws {
         let directory = stageDirectory(id)
+        let journal = directory.appendingPathComponent("write-back.json")
+        guard !fm.fileExists(atPath: journal.path) else { throw WorkspaceError.recoveryRequired(journal.path) }
         guard directory.deletingLastPathComponent().standardizedFileURL == storage else { throw WorkspaceError.unsafeFile(directory.path) }
         if fm.fileExists(atPath: directory.path) { try fm.removeItem(at: directory) }
     }

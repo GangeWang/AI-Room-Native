@@ -116,6 +116,14 @@ public struct RoundtableTopic: Identifiable, Codable, Equatable, Sendable {
     public var completed: Int { submissions.filter(\.succeeded).count }
     /// Everyone prepared (successfully or not); content may be revealed.
     public var allPrepared: Bool { members.allSatisfy { agent in submissions.contains { $0.agent == agent } } }
+    public var pendingPreparations: [MemberID] { members.filter { submission($0)?.succeeded != true } }
+    public var pendingPeerReviews: [MemberID] {
+        guard peerReview else { return [] }
+        return members.filter { member in
+            submissions.contains { $0.agent != member && $0.succeeded }
+                && !peerReviews.contains { $0.agent == member && $0.succeeded }
+        }
+    }
     public var findingCount: Int { RoundtableFlow.countFindings(findings) }
 }
 
