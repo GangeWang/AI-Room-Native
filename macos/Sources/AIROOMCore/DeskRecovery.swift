@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The journal names only files in this topic's recovery directory and known private destinations.
@@ -22,6 +23,12 @@ final class DeskRecovery {
         let snapshots: [Snapshot]
         var rolledBack = false
         var legacyCleanup: Bool? = nil
+    }
+
+    struct JournalRevision: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let digest: SHA256.Digest
     }
 
     private let folder: URL
@@ -100,8 +107,7 @@ final class DeskRecovery {
         case legacy(Legacy)
     }
 
-    private func readJournal() throws -> Journal {
-        let data = try Self.journalData(journal)
+    private func decodeJournal(_ data: Data) throws -> Journal {
         let destination = folder.standardizedFileURL.path
         if let record = try? JSONDecoder().decode(Record.self, from: data) {
             guard record.destination == destination,
@@ -118,31 +124,31 @@ final class DeskRecovery {
         return .legacy(legacy)
     }
 
-    private static func journalData(_ journal: URL) throws -> Data {
-        try requireRegularJournal(journal)
-        return try Data(contentsOf: journal)
+    static func journalSnapshot(_ journal: URL) throws -> (data: Data, revision: JournalRevision) {
+        let file = try WorkspaceDirectory.readRegularFile(journal)
+        return (file.data, JournalRevision(device: file.device, inode: file.inode, digest: SHA256.hash(data: file.data)))
     }
 
-    private static func requireRegularJournal(_ journal: URL) throws {
-        let values = try journal.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        guard values.isRegularFile == true, values.isSymbolicLink != true else { throw WorkspaceError.unsafeFile(journal.path) }
-    }
-
-    static func archiveManualRecovery(journal: URL, incompleteStage: URL?,
+    static func archiveManualRecovery(journal: URL, revision: JournalRevision, incompleteStage: URL?,
                                       trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
         let directory = journal.deletingLastPathComponent()
-        try requireRegularJournal(journal)
+        let snapshot = try journalSnapshot(journal)
+        guard snapshot.revision == revision else { throw WorkspaceError.recoveryRequired(journal.path) }
+        // Check again before each move, since Trash can take time and the journal is moved last.
+        func trashConfirmed(_ item: URL) throws -> URL {
+            guard try journalSnapshot(journal).revision == revision else { throw WorkspaceError.recoveryRequired(journal.path) }
+            return try trash(item)
+        }
         if let incompleteStage, incompleteStage.path == directory.path {
-            return moveToTrash([incompleteStage], trash: trash)
+            return moveToTrash([incompleteStage], trash: trashConfirmed)
         }
 
         var files = [incompleteStage].compactMap { $0 }
         let decoder = JSONDecoder()
-        let data = try? Data(contentsOf: journal)
-        let current = data.flatMap { try? decoder.decode(Record.self, from: $0) }
+        let current = try? decoder.decode(Record.self, from: snapshot.data)
         if let current, current.legacyCleanup != true {
             files.append(transactionFolder(current.id, beside: journal))
-        } else if current?.legacyCleanup == true || data.flatMap({ try? decoder.decode(Legacy.self, from: $0) }) != nil {
+        } else if current?.legacyCleanup == true || (try? decoder.decode(Legacy.self, from: snapshot.data)) != nil {
             let names = journal.lastPathComponent == "write-back.json"
                 ? ["baseline-previous", "baseline-next"] : ["undo-expected"]
             files.append(contentsOf: names.map { directory.appendingPathComponent($0, isDirectory: true) })
@@ -152,11 +158,11 @@ final class DeskRecovery {
             guard values.isDirectory == true, values.isSymbolicLink != true else { throw WorkspaceError.unsafeFile(item.path) }
         }
         // Keep the journal as the lock until all identified data has moved.
-        return moveToTrash(files + [journal], trash: trash)
+        return moveToTrash(files + [journal], trash: trashConfirmed)
     }
 
-    func availableAction() -> DeskWorkspace.RecoveryNotice.Action {
-        guard let record = try? readJournal() else { return .inspectUnavailable }
+    func availableAction(_ data: Data) -> DeskWorkspace.RecoveryNotice.Action {
+        guard let record = try? decodeJournal(data) else { return .inspectUnavailable }
         switch record {
         case .current(let current):
             return current.rolledBack || (try? requireTransactionFolder(current.id)) != nil ? .recover : .inspectUnavailable
@@ -167,7 +173,7 @@ final class DeskRecovery {
     }
 
     func recover(trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
-        let value = try readJournal()
+        let value = try decodeJournal(WorkspaceDirectory.readRegularFile(journal).data)
         guard case .current(var record) = value else {
             if case .legacy(let legacy) = value { return try recoverLegacy(legacy, trash: trash) }
             throw WorkspaceError.recoveryRequired(journal.path)

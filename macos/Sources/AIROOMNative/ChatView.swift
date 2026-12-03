@@ -179,7 +179,7 @@ struct ChatView: View {
                     if notice.action == .recover {
                         Button(t("回復到操作前", "Recover previous state")) { model.recoverDesk(agent) }
                             .buttonStyle(.studioPrimary).disabled(busy)
-                    } else {
+                    } else if notice.canFinishManually {
                         Button(t("我已手動處理", "I finished manual recovery")) {
                             manualRecovery = ManualRecovery(topicID: topic.id, notice: notice)
                             confirmManualRecovery = true

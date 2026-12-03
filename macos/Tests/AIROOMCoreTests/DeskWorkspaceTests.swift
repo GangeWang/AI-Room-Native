@@ -532,10 +532,12 @@ extension DeskWorkspaceTests {
     func testManualRecoveryArchivesIncompleteCopyWithMissingTransaction() throws {
         let (topic, _, baseline, _, transaction) = try interruptedWriteBack()
         let stage = desk.staging.stageDirectory(topic)
+        let round = desk.root.appendingPathComponent("rounds/\(topic)")
         try fm.removeItem(at: transaction)
         try fm.removeItem(at: baseline)
         let notice = try XCTUnwrap(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path))
         XCTAssertEqual(notice.action, .inspectUnavailable)
+        XCTAssertThrowsError(try desk.workingFolder(topic: topic, agent: .claude, original: original.path))
 
         let report = try desk.finishManualRecovery(topic: topic, agent: .claude, original: original.path, notice: notice)
 
@@ -544,8 +546,55 @@ extension DeskWorkspaceTests {
         XCTAssertTrue(fm.fileExists(atPath: archivedCopy.appendingPathComponent("write-back.json").path))
         XCTAssertEqual(read(archivedCopy.appendingPathComponent("work/a.txt")), "v2")
         XCTAssertFalse(desk.hasCopy(topic: topic))
+        XCTAssertFalse(desk.canUndo(topic: topic))
+        XCTAssertThrowsError(try desk.undoRound(topic: topic, agent: .claude, original: original.path)) {
+            guard case WorkspaceError.invalidPhase = $0 else { return XCTFail("Unexpected undo error: \($0)") }
+        }
+        XCTAssertNil(desk.recoveryJournal(topic: topic))
+        XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
+        try write("previous round contents", to: round.appendingPathComponent("work/a.txt"))
         try desk.beginRound(topic: topic, agent: .claude, original: original.path)
+        XCTAssertTrue(desk.canUndo(topic: topic))
         XCTAssertEqual(read(desk.staging.workingDirectory(topic).appendingPathComponent("a.txt")), "v1")
+        let retained = try fm.contentsOfDirectory(at: round.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+            .first { $0.lastPathComponent.hasPrefix("retained-\(topic)-") }
+        XCTAssertEqual(read(try XCTUnwrap(retained).appendingPathComponent("work/a.txt")), "previous round contents")
+    }
+
+    func testManualRecoveryRejectsEditedJournalWithSameAction() throws {
+        try useFixtureTrash()
+        let (topic, journal) = try createLegacyWriteBack(swappedBaseline: true)
+        let notice = try XCTUnwrap(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path))
+        let replacement = try JSONSerialization.data(withJSONObject: ["destination": original.path, "edits": []])
+        try replacement.write(to: journal)
+        XCTAssertEqual(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path)?.action, notice.action)
+        XCTAssertThrowsError(try desk.finishManualRecovery(topic: topic, agent: .claude, original: original.path, notice: notice))
+        XCTAssertEqual(try Data(contentsOf: journal), replacement)
+        let refreshed = try XCTUnwrap(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path))
+        let report = try desk.finishManualRecovery(topic: topic, agent: .claude, original: original.path, notice: refreshed)
+        XCTAssertTrue(report.remainingSnapshots.isEmpty)
+        XCTAssertNil(desk.recoveryJournal(topic: topic))
+    }
+
+    func testManualRecoveryStopsIfJournalIsReplacedDuringTrash() throws {
+        let (topic, journal) = try createLegacyWriteBack(swappedBaseline: true)
+        let originalBytes = try Data(contentsOf: journal)
+        let trash = base.appendingPathComponent("fixture-trash")
+        try fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        let manager = fm
+        desk = try DeskWorkspace(root: desk.root) { path in
+            let archived = trash.appendingPathComponent(path.lastPathComponent)
+            try manager.moveItem(at: path, to: archived)
+            if path.lastPathComponent == "baseline-previous" { try originalBytes.write(to: journal, options: .atomic) }
+            return archived
+        }
+        let notice = try XCTUnwrap(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path))
+        let result = try desk.finishManualRecovery(topic: topic, agent: .claude, original: original.path, notice: notice)
+
+        XCTAssertEqual(result.trashedSnapshots.map(\.lastPathComponent), ["baseline-previous"])
+        XCTAssertEqual(result.remainingSnapshots.map(\.lastPathComponent), ["baseline-next", "write-back.json"])
+        XCTAssertEqual(try Data(contentsOf: journal), originalBytes)
+        XCTAssertNotEqual(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path), notice)
     }
 
     func testManualRecoveryRefusesWhenTheRecordCanNowBeRecovered() throws {

@@ -18,6 +18,8 @@ public final class DeskWorkspace {
         public enum Action: Equatable { case recover, inspectLegacyWriteBack, inspectLegacyUndo, inspectUnavailable }
         public let journal: URL
         public let action: Action
+        fileprivate let revision: DeskRecovery.JournalRevision?
+        public var canFinishManually: Bool { action != .recover && revision != nil }
     }
 
     public convenience init(root: URL) throws {
@@ -40,9 +42,13 @@ public final class DeskWorkspace {
 
     public func hasCopy(topic: UUID) -> Bool { fm.fileExists(atPath: staging.workingDirectory(topic).path) }
 
+    public func hasCompleteCopy(topic: UUID) -> Bool {
+        [staging.stageDirectory(topic), staging.workingDirectory(topic), staging.baselineDirectory(topic)].allSatisfy(isRegularDirectory)
+    }
+
     public func workingFolder(topic: UUID, agent: MemberID, original: String) throws -> URL {
         guard !original.isEmpty else { return try personalFolder(agent) }
-        if hasCopy(topic: topic) { return staging.workingDirectory(topic) }
+        if hasCompleteCopy(topic: topic) { return staging.workingDirectory(topic) }
         return try staging.prepare(id: topic, source: URL(fileURLWithPath: original))
     }
 
@@ -65,8 +71,12 @@ public final class DeskWorkspace {
 
     public func recoveryNotice(topic: UUID, agent: MemberID, original: String) -> RecoveryNotice? {
         guard let journal = recoveryJournal(topic: topic) else { return nil }
+        guard let snapshot = try? DeskRecovery.journalSnapshot(journal) else {
+            return RecoveryNotice(journal: journal, action: .inspectUnavailable, revision: nil)
+        }
         let transaction = try? recovery(for: journal, topic: topic, agent: agent, original: original)
-        return RecoveryNotice(journal: journal, action: transaction?.availableAction() ?? .inspectUnavailable)
+        return RecoveryNotice(journal: journal, action: transaction?.availableAction(snapshot.data) ?? .inspectUnavailable,
+                              revision: snapshot.revision)
     }
 
     private func checkJournal(_ topic: UUID) throws {
@@ -81,7 +91,9 @@ public final class DeskWorkspace {
 
     public func finishManualRecovery(topic: UUID, agent: MemberID, original: String,
                                      notice: RecoveryNotice) throws -> DiscardResult {
-        guard notice.action != .recover, !runningPersonalRounds.contains(topic) else { throw WorkspaceError.invalidPhase }
+        guard notice.canFinishManually, let revision = notice.revision, !runningPersonalRounds.contains(topic) else {
+            throw WorkspaceError.invalidPhase
+        }
         guard let current = recoveryNotice(topic: topic, agent: agent, original: original) else {
             return DiscardResult(trashedSnapshots: [], remainingSnapshots: [])
         }
@@ -95,7 +107,7 @@ public final class DeskWorkspace {
         var incompleteStage: URL?
         if !original.isEmpty, exists(stage),
            isWriteBack || !exists(stage.appendingPathComponent("write-back.json")),
-           ![staging.workingDirectory(topic), staging.baselineDirectory(topic)].allSatisfy(isRegularDirectory) {
+           !hasCompleteCopy(topic: topic) {
             // An incomplete copy cannot start another round. Save it intact so the next round can rebuild from disk.
             try requirePrivateRecoveryDirectory(stage, under: "copies", topic: topic)
             incompleteStage = stage
@@ -109,7 +121,7 @@ public final class DeskWorkspace {
                 }
             }
         }
-        return try DeskRecovery.archiveManualRecovery(journal: current.journal, incompleteStage: incompleteStage,
+        return try DeskRecovery.archiveManualRecovery(journal: current.journal, revision: revision, incompleteStage: incompleteStage,
                                                       trash: trashSnapshot)
     }
 
@@ -143,9 +155,10 @@ public final class DeskWorkspace {
     public func canUndo(topic: UUID) -> Bool {
         let round = roundDirectory(topic)
         guard (try? checkJournal(topic)) != nil,
-              !exists(round.appendingPathComponent("applied.json")) else { return false }
-        return (exists(round.appendingPathComponent("baseline")) && exists(round.appendingPathComponent("work")))
-            || exists(round.appendingPathComponent("personal-after"))
+              !exists(round.appendingPathComponent("applied.json")),
+              isRegularDirectory(round.appendingPathComponent("work")) else { return false }
+        if isRegularDirectory(round.appendingPathComponent("baseline")) { return hasCompleteCopy(topic: topic) }
+        return isRegularDirectory(round.appendingPathComponent("personal-after"))
     }
 
     /// Keep the previous snapshot if preparation fails. Retain legacy snapshots
@@ -155,6 +168,10 @@ public final class DeskWorkspace {
         try recoverInterruptedRound(topic: topic, agent: agent, original: original)
         let round = roundDirectory(topic)
         let parent = round.deletingLastPathComponent()
+        // A rebuilt copy must never make snapshots from an older copy eligible again.
+        if exists(round), !canUndo(topic: topic) {
+            try fm.moveItem(at: round, to: parent.appendingPathComponent("retained-\(topic)-\(UUID())"))
+        }
         let pending = parent.appendingPathComponent("pending-\(UUID().uuidString)")
         try fm.createDirectory(at: pending, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: pending) }
@@ -162,9 +179,6 @@ public final class DeskWorkspace {
         try fm.copyItem(at: work, to: pending.appendingPathComponent("work"))
         if !original.isEmpty {
             try fm.copyItem(at: staging.baselineDirectory(topic), to: pending.appendingPathComponent("baseline"))
-        }
-        if exists(round), !canUndo(topic: topic) {
-            try fm.moveItem(at: round, to: parent.appendingPathComponent("retained-\(topic)-\(UUID())"))
         }
         try WorkspaceStaging.replaceSnapshots([(round, pending)])
         if original.isEmpty { runningPersonalRounds.insert(topic) }

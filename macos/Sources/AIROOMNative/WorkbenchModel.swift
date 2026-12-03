@@ -112,7 +112,8 @@ final class WorkbenchModel: ObservableObject {
     /// a Keychain approval). Nothing is written before then.
     @Published var stateLoaded = false
 
-    init(store: LocalStateStore? = try? LocalStateStore(), startsBackgroundWork: Bool = true) {
+    init(store: LocalStateStore? = try? LocalStateStore(), startsBackgroundWork: Bool = true,
+         deskWorkspace: DeskWorkspace? = nil) {
         self.startsBackgroundWork = startsBackgroundWork
         let root = store?.root ?? FileManager.default.temporaryDirectory
         self.workspace = root.appendingPathComponent("workspace", isDirectory: true)
@@ -120,6 +121,7 @@ final class WorkbenchModel: ObservableObject {
         self.archive = SavedState()
         self.selectedRoomID = archive.rooms.first?.id
         self.storageAvailable = false
+        if let deskWorkspace { self.desk = deskWorkspace }
         // Decrypting can block on a Keychain prompt; keep the window responsive.
         Task.detached(priority: .userInitiated) { [weak self] in
             let result: Result<SavedState, Error> = store.map { store in Result { try store.load() } }
@@ -460,10 +462,11 @@ final class WorkbenchModel: ObservableObject {
         guard prompt.count <= 30_000 else { statusMessage = t("輸入文字不可超過 30,000 字。"); return }
         let topic = archive.conversations[index]
         let history = topic.messages.filter { !$0.body.isEmpty }
+        let needsNewCopy = !topic.workFolder.isEmpty && desk?.hasCompleteCopy(topic: topic.id) != true
         // Images from the last couple of user turns are re-sent so follow-up
         // questions about them still work (each run is a fresh CLI request).
         // Continuing the CLI conversation: earlier images are already in it.
-        let resumeID = topic.canContinueSession ? topic.sessionID : nil
+        let resumeID = !needsNewCopy && topic.canContinueSession ? topic.sessionID : nil
         let recent = resumeID != nil ? [] : history.filter { $0.role == .user }.suffix(2).flatMap(\.attachments).filter { $0.kind != .text }
         var files = Array((recent + attachments.filter { $0.kind != .text }).reduce(into: [ChatAttachment]()) { list, item in
             if !list.contains(where: { $0.id == item.id }) { list.append(item) }
@@ -473,7 +476,10 @@ final class WorkbenchModel: ObservableObject {
         let texts = attachments.filter { $0.kind == .text }.compactMap { item in
             (try? persistence.loadAttachment(id: item.id)).map { (item, $0) }
         }
-        let question = [prompt.isEmpty ? t("請看附件。") : prompt, AttachmentPolicy.inline(texts)]
+        let copyNote = needsNewCopy && !history.isEmpty
+            ? StudioI18n.t("工作副本剛從原資料夾重建，請先核對目前檔案。", "The task copy was rebuilt from the original folder. Check the current files first.", archive.settings.language)
+            : ""
+        let question = [copyNote, prompt.isEmpty ? t("請看附件。") : prompt, AttachmentPolicy.inline(texts)]
             .filter { !$0.isEmpty }.joined(separator: "\n\n")
         let persona = archive.members.first(where: { $0.agent == agent })?.persona ?? ""
         let profile = memberProfile(agent)
@@ -624,6 +630,10 @@ final class WorkbenchModel: ObservableObject {
                 statusMessage = StudioI18n.t("這份復原紀錄已處理，話題還有其他待處理的紀錄。", "This recovery record is cleared. Another record still needs attention.", language)
             }
             reportDiscard(result, prefix: statusMessage)
+            if !topic.workFolder.isEmpty, !desk.hasCompleteCopy(topic: topicID) {
+                updateTopicSession(topicID, sessionID: nil, through: nil)
+                persist()
+            }
         } catch { statusMessage = error.localizedDescription }
     }
 

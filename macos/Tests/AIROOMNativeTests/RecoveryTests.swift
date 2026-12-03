@@ -1,6 +1,6 @@
 import CryptoKit
 import XCTest
-import AIROOMCore
+@testable import AIROOMCore
 @testable import AIROOMNative
 
 private actor TestOBS: OBSControlClient {
@@ -149,6 +149,70 @@ final class RecoveryTests: XCTestCase {
             guard ContinuousClock.now < deadline else { throw CancellationError() }
             try await Task.sleep(for: .milliseconds(5))
         }
+    }
+
+    @MainActor
+    func testManualRecoveryClearsPersistedSessionWhenCopyMustBeRebuilt() async throws {
+        try await verifyManualRecoverySession(incompleteCopy: true)
+    }
+
+    @MainActor
+    func testManualRecoveryKeepsSessionWhenTheSameCopySurvives() async throws {
+        try await verifyManualRecoverySession(incompleteCopy: false)
+    }
+
+    @MainActor
+    private func verifyManualRecoverySession(incompleteCopy: Bool) async throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let original = folder.appendingPathComponent("original")
+        let trash = folder.appendingPathComponent("fixture-trash")
+        defer { try? fm.removeItem(at: folder) }
+        try fm.createDirectory(at: original, withIntermediateDirectories: true)
+        try fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        try Data("original".utf8).write(to: original.appendingPathComponent("answer.txt"))
+        let store = try LocalStateStore(root: folder.appendingPathComponent("state"), protector: TestStateProtector())
+        let reply = ChatMessage(role: .assistant, body: "I saved my changes in answer.txt.")
+        var topic = Conversation(agent: .claude, messages: [reply], workFolder: original.path)
+        topic.sessionID = "old-session"
+        topic.sessionThrough = reply.id
+        topic.sessionProfile = "old-profile"
+        topic.sessionNotes = ["Check the edited copy."]
+        try store.save(SavedState(conversations: [topic]))
+        let desk = try DeskWorkspace(root: store.root.appendingPathComponent("desk")) { path in
+            let archived = trash.appendingPathComponent(path.lastPathComponent)
+            try fm.moveItem(at: path, to: archived)
+            return archived
+        }
+        try desk.beginRound(topic: topic.id, agent: .claude, original: original.path)
+        let staged = desk.staging.workingDirectory(topic.id).appendingPathComponent("answer.txt")
+        try Data("edited copy".utf8).write(to: staged)
+        if incompleteCopy { try fm.removeItem(at: desk.staging.baselineDirectory(topic.id)) }
+        let journal = desk.staging.stageDirectory(topic.id).appendingPathComponent("write-back.json")
+        try Data("malformed recovery record".utf8).write(to: journal)
+
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false, deskWorkspace: desk)
+        try await waitFor { model.stateLoaded }
+        XCTAssertEqual(model.activeTopic(for: .claude)?.canContinueSession, true)
+        model.refreshDesk(topic.id)
+        let notice = try XCTUnwrap(model.deskRecoveryNotices[topic.id])
+        model.finishManualDeskRecovery(.claude, topicID: topic.id, notice: notice)
+
+        XCTAssertNil(model.deskRecoveryNotices[topic.id])
+        XCTAssertEqual(desk.hasCompleteCopy(topic: topic.id), !incompleteCopy)
+        XCTAssertEqual(model.deskUndoable.contains(topic.id), !incompleteCopy)
+        let active = try XCTUnwrap(model.activeTopic(for: .claude))
+        let saved = try XCTUnwrap(try store.load().conversations.first { $0.id == topic.id })
+        for recovered in [active, saved] {
+            XCTAssertEqual(recovered.messages, [reply])
+            XCTAssertEqual(recovered.canContinueSession, !incompleteCopy)
+            XCTAssertEqual(recovered.sessionID, incompleteCopy ? nil : topic.sessionID)
+            XCTAssertEqual(recovered.sessionThrough, incompleteCopy ? nil : topic.sessionThrough)
+            XCTAssertEqual(recovered.sessionProfile, incompleteCopy ? nil : topic.sessionProfile)
+            XCTAssertEqual(recovered.sessionNotes, incompleteCopy ? [] : topic.sessionNotes)
+        }
+        try desk.beginRound(topic: topic.id, agent: .claude, original: original.path)
+        XCTAssertEqual(try String(contentsOf: staged, encoding: .utf8), incompleteCopy ? "original" : "edited copy")
     }
 
     @MainActor

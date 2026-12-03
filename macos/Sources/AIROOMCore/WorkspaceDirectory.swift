@@ -48,6 +48,12 @@ final class WorkspaceDirectory {
         return try equal(a, b, checkPermissions: checkPermissions)
     }
 
+    static func readRegularFile(_ url: URL) throws -> (data: Data, device: dev_t, inode: ino_t) {
+        guard let handle = try openFile(at: AT_FDCWD, path: url.path) else { throw WorkspaceError.missing(url.path) }
+        let info = try fileStatus(handle)
+        return (try handle.readToEnd() ?? Data(), info.st_dev, info.st_ino)
+    }
+
     func transact(_ edits: [Edit], journal: URL, commit: () throws -> Void = {}) throws {
         guard !FileManager.default.fileExists(atPath: journal.path) else {
             throw WorkspaceError.recoveryRequired(journal.path)
