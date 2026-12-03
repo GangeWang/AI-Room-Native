@@ -69,6 +69,12 @@ final class ArchiveStore: ObservableObject {
         return profile.isEmpty ? identity : identity + "\n" + profile
     }
 
+    /// Persona plus profile for work steps (reviews, plans, reports).
+    func workPersona(_ agent: MemberID) -> String {
+        guard let card = card(agent) else { return "" }
+        return MemberLife.workPersona(card, profile: memberProfile(agent))
+    }
+
     func openTopicIndex(for agent: MemberID) -> Int? {
         archive.conversations.lastIndex(where: { $0.agent == agent && !$0.archived })
     }
@@ -159,5 +165,12 @@ final class ArchiveStore: ObservableObject {
             return PreparedAttachment(attachment: item, file: file)
         }
         return (files, AttachmentPolicy.inline(texts), scratch)
+    }
+
+    func finishRoundtableMinutes(_ id: UUID, text: String) {
+        guard let topic = archive.roundtableTopics.firstIndex(where: { $0.id == id }) else { return }
+        archive.roundtableTopics[topic].conclusion = text
+        archive.roundtableTopics[topic].status = .conclusion
+        archive.roundtableTopics[topic].calls += 1
     }
 }
