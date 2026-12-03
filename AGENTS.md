@@ -33,3 +33,5 @@
  882 windows/AIROOMCore/ZCode.cs
  835 macos/Sources/AIROOMNative/MembersView.swift
 ```
+
+macOS `WorkbenchModel` member baseline (including extensions): 240 functions and 48 `@Published` properties.
