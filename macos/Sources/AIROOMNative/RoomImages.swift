@@ -46,7 +46,7 @@ struct RoomImageView: View {
             }
         }
         .task(id: image.id) {
-            if let data = store.imageData(image), let loaded = NSImage(data: data) { picture = loaded } else { missing = true }
+            if let data = store.imageGeneration.imageData(image), let loaded = NSImage(data: data) { picture = loaded } else { missing = true }
         }
     }
 }
@@ -84,7 +84,7 @@ private struct RoomImageViewer: View {
     }
 
     private func save() {
-        guard let data = store.imageData(image) else { return }
+        guard let data = store.imageGeneration.imageData(image) else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = image.attachment.fileName
         if let type = UTType(mimeType: image.attachment.mediaType) { panel.allowedContentTypes = [type] }
@@ -92,7 +92,7 @@ private struct RoomImageViewer: View {
     }
 
     private func copy() {
-        guard let data = store.imageData(image), let picture = NSImage(data: data) else { return }
+        guard let data = store.imageGeneration.imageData(image), let picture = NSImage(data: data) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([picture])
     }
@@ -145,7 +145,7 @@ struct ImageRequestSheet: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.png, .jpeg, .webP], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             for url in urls.prefix(4 - references.count) {
-                if let image = store.storeImageReference(url) { references.append(image) }
+                if let image = store.imageGeneration.storeImageReference(url) { references.append(image) }
             }
         }
     }

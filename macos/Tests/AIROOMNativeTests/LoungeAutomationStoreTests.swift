@@ -108,22 +108,63 @@ final class LoungeAutomationStoreTests: XCTestCase {
     func testGeneratedPictureRemainsAnEncryptedRoomAttachment() async throws {
         let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2UAAAAASUVORK5CYII="
         let payload = GeneratedImagePayload(itemID: "fixture-image", base64: png, revisedPrompt: "A fixture pixel")
-        let runner = FakeCLIRunner([.codex: .init(result: .success(CLIRunResult(text: "Fixture art", images: [payload])))])
+        let runner = FakeCLIRunner([.codex: .init(
+            result: .success(CLIRunResult(text: "Fixture art", images: [payload])), waitsForRelease: true)])
+        defer { runner.requests.forEach { runner.release($0.id) } }
         let room = TeamRoom(title: "Fixture image", participants: [.codex])
         let (model, persistence) = try await makeModel(state: SavedState(rooms: [room]), runner: runner)
+        let bytes = try XCTUnwrap(Data(base64Encoded: png))
+        let file = persistence.root.appendingPathComponent("reference.png")
+        try bytes.write(to: file)
+        let reference = try XCTUnwrap(model.lounge.imageGeneration.storeImageReference(file))
 
         XCTAssertTrue(model.lounge.canGenerateImage)
-        model.lounge.generateImage(request: "Draw a single fixture pixel.", references: [])
-        try await waitFor { !model.roomRunning }
+        model.lounge.roomDraft = "Draw a single fixture pixel."
+        model.lounge.generateImage(request: model.lounge.roomDraft, references: [reference])
+        XCTAssertEqual(model.lounge.roomDraft, "")
+        XCTAssertFalse(model.lounge.canGenerateImage)
+        try await waitFor { !runner.requests.isEmpty }
 
         let request = try XCTUnwrap(runner.requests.first)
         XCTAssertTrue(request.options.imageGeneration)
         XCTAssertEqual(request.access, .readOnly)
-        let entry = try XCTUnwrap(try persistence.load().rooms.first?.entries.last)
+        let staged = try XCTUnwrap(request.options.attachments.first)
+        XCTAssertEqual(staged.attachment, reference.attachment)
+        XCTAssertEqual(try Data(contentsOf: staged.file), bytes)
+        runner.release(request.id)
+        try await waitFor { !model.roomRunning }
+
+        let entries = try XCTUnwrap(try persistence.load().rooms.first?.entries)
+        let entry = try XCTUnwrap(entries.last)
         let image = try XCTUnwrap(entry.images.first)
+        XCTAssertEqual(entries.first?.images, [reference])
         XCTAssertEqual(entry.delivery, .completed)
         XCTAssertEqual(image.revisedPrompt, "A fixture pixel")
-        XCTAssertEqual(model.lounge.imageData(image), Data(base64Encoded: png))
+        XCTAssertEqual(model.lounge.imageGeneration.imageData(image), bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.file.deletingLastPathComponent().path))
+    }
+
+    @MainActor
+    func testStopAllCancelsImageAndSettlesThePlaceholderWithoutRetry() async throws {
+        let runner = FakeCLIRunner([.codex: .init(
+            result: .success(CLIRunResult(text: "Fixture art")), waitsForRelease: true)])
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let room = TeamRoom(title: "Fixture image", participants: [.codex])
+        let (model, persistence) = try await makeModel(state: SavedState(rooms: [room]), runner: runner)
+
+        model.lounge.generateImage(request: "Draw the fixture.", references: [])
+        try await waitFor { runner.requests.count == 1 }
+        XCTAssertEqual(model.lounge.roomEntries().last?.delivery, .inProgress)
+        model.stopAll()
+        XCTAssertEqual(model.lounge.roomEntries().last?.delivery, .interrupted)
+        try await waitFor { !model.anythingRunning }
+
+        XCTAssertEqual(runner.cancellations, runner.requests.map(\.id))
+        XCTAssertEqual(runner.requests.count, 1)
+        XCTAssertTrue(model.lounge.canGenerateImage)
+        let entry = try XCTUnwrap(try persistence.load().rooms.first?.entries.last)
+        XCTAssertEqual(entry.delivery, .interrupted)
+        XCTAssertTrue(entry.images.isEmpty)
     }
 
     private func once(_ name: String, roomID: UUID, at: Date) -> ScheduledActivity {
