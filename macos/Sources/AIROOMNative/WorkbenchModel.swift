@@ -9,6 +9,8 @@ final class WorkbenchModel: ObservableObject {
     let live: LiveStore
     let desk: DeskStore
     let quotas: AccountQuotaStore
+    let lounge: LoungeStore
+    let automation: AutomationStore
     private let status: WorkbenchStatus
     private let activity: AgentActivity
     private var sharedStateChanges: AnyCancellable?
@@ -62,21 +64,12 @@ final class WorkbenchModel: ObservableObject {
     @Published var modelCatalogs: [Executor: [ModelChoice]] = [:]
     @Published var modelCatalogLoading: Set<Executor> = []
     @Published var workflowDiscussionDraft = ""
-    @Published var roomDraft = ""
-    @Published var selectedRoomID: UUID?
-    @Published var roomTarget: MemberID?
     /// Desk topics a member is reading for memory proposals.
     @Published var proposingMemory: Set<UUID> = []
     /// Member card to open on the members page (from a needs-attention item).
     @Published var focusedMember: MemberID?
     /// Bumped by Settings… (⌘,) in the app menu; the window then shows the settings page.
     @Published var settingsRequest = 0
-    /// Pending lounge question the human is answering with the next message.
-    @Published var answeringQuestionID: UUID?
-    /// Inline lounge progress (summaries etc.), shown without a modal alert.
-    @Published var loungeActivity: String?
-    /// The member bubble currently "thinking", so Stop can settle it at once.
-    private var loungePlaceholder: (room: UUID, entry: UUID)?
     @Published var projectTitleDraft = ""
     @Published var projectTaskDraft = ""
     @Published var projectFolderDraft = ""
@@ -90,15 +83,12 @@ final class WorkbenchModel: ObservableObject {
     private let runner: any CLIRunning
     /// Roundtable calls running now; preparation and peer review run side by side.
     private var roundtableRunIDs: Set<UUID> = []
-    private var roomRunID: UUID?
     private var projectRunID: UUID?
-    private var cancelRoomQueue = false
     private var cancelRoundtableQueue = false
     private var pendingProjectID: UUID?
     /// Decrypted member portraits and avatars, by attachment id.
     private var memberImages: [UUID: NSImage] = [:]
     private let workspace: URL
-    private var scheduleTimer: Task<Void, Never>?
     /// False until the encrypted state has been decrypted (which may wait for
     /// a Keychain approval). Nothing is written before then.
     @Published var stateLoaded = false
@@ -121,17 +111,26 @@ final class WorkbenchModel: ObservableObject {
         self.activity = activity
         let quotas = AccountQuotaStore(archiveStore: archiveStore, reader: quotaReader)
         self.quotas = quotas
-        self.live = LiveStore(archiveStore: archiveStore, activity: activity, quotas: quotas,
-                              status: status, runner: runner, workspace: workspace)
+        let live = LiveStore(archiveStore: archiveStore, activity: activity, quotas: quotas,
+                             status: status, runner: runner, workspace: workspace)
+        self.live = live
+        let lounge = LoungeStore(archiveStore: archiveStore, activity: activity, status: status,
+                                 runner: runner, workspace: workspace, notify: notify)
+        self.lounge = lounge
+        self.automation = AutomationStore(archiveStore: archiveStore, activity: activity, status: status,
+                                          quotas: quotas, lounge: lounge, live: live, notify: notify)
         self.desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
                               workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
-        self.selectedRoomID = archive.rooms.first?.id
         // Existing views still observe the workbench. Forward each child's
         // will-change event synchronously while these property bridges exist.
         sharedStateChanges = Publishers.Merge4(archiveStore.objectWillChange, activity.objectWillChange,
                                                status.objectWillChange, quotas.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
         archiveStore.loadInBackground { [weak self] result in self?.finishLoading(result) }
+    }
+
+    private func startAutomationTimer() {
+        automation.start { [weak self] now in self?.flowQuotaTick(now: now) }
     }
 
     private func finishLoading(_ result: Result<SavedState, Error>) {
@@ -144,11 +143,7 @@ final class WorkbenchModel: ObservableObject {
             archiveStore.storageAvailable = false
             statusMessage = "無法解密本機資料，已停止寫入：\(error.localizedDescription) / Keychain unlock failed"
         }
-        selectedRoomID = archive.rooms.first(where: \.isLounge)?.id
-        if archive.rooms.isEmpty {
-            archive.rooms = [TeamRoom()]
-            selectedRoomID = archive.rooms[0].id
-        }
+        lounge.selectInitialRoom()
 
         // A previous process may have died while streaming. Never promote an
         // unconfirmed response into another member's shared context.
@@ -324,88 +319,6 @@ final class WorkbenchModel: ObservableObject {
         return image
     }
 
-    private var activeRoomIndex: Int? {
-        if let selectedRoomID {
-            return archive.rooms.firstIndex(where: { $0.id == selectedRoomID })
-        }
-        return archive.rooms.firstIndex(where: \.isLounge)
-    }
-
-    /// Lounge topics only; roundtable deliberation rooms live under the roundtable.
-    var loungeRooms: [TeamRoom] { archive.rooms.filter(\.isLounge) }
-
-    var activeRoom: TeamRoom? { activeRoomIndex.map { archive.rooms[$0] } }
-
-    func roomEntries() -> [RoomEntry] { activeRoom?.entries ?? [] }
-
-    /// New topic. By default the previous topic's summary is carried over so
-    /// members need not start from scratch ("不再延續" opens it blank).
-    func createRoom(carryOver: Bool = true) {
-        guard storageAvailable, !roomRunning else { return }
-        let previous = activeRoom
-        let count = archive.rooms.count + 1
-        let title = archive.settings.language == .english ? "Discussion \(count)" : "討論室 \(count)"
-        var room = TeamRoom(title: title, participants: previous?.participants ?? enabledMemberIDs,
-                            lounge: LoungeState(style: previous?.lounge.style ?? .chat))
-        room.lounge.handRaise = previous?.lounge.handRaise ?? true
-        room.lounge.hostPick = previous?.lounge.hostPick ?? false
-        archive.rooms.insert(room, at: 0)
-        selectedRoomID = room.id
-        roomTarget = nil
-        roomDraft = ""
-        answeringQuestionID = nil
-        persist()
-        guard carryOver, let previous, previous.entries.contains(where: { $0.speaker != .system && $0.delivery == .completed }) else { return }
-        let upToDate = previous.summaryThroughEntryID == previous.entries.last(where: { $0.delivery == .completed })?.id
-        if upToDate && !previous.summary.isEmpty {
-            setCarriedSummary(room.id, previous.summary)
-        } else {
-            summarizeRoom(previous.id, carryInto: room.id)
-        }
-    }
-
-    private func setCarriedSummary(_ roomID: UUID, _ summary: String) {
-        guard let index = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
-        archive.rooms[index].carriedSummary = String(summary.prefix(5_000))
-        archive.rooms[index].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM",
-            body: t("已帶入上一個話題的摘要，成員不用從頭了解。")))
-        persist()
-    }
-
-    func selectRoom(_ id: UUID) {
-        // Only lounge topics: the live show and roundtables have their own pages.
-        guard !roomRunning, archive.rooms.contains(where: { $0.id == id && $0.isLounge }) else { return }
-        selectedRoomID = id
-        roomTarget = nil
-        roomDraft = ""
-        answeringQuestionID = nil
-    }
-
-    func sendToRoom() {
-        guard storageAvailable, !liveActive, let room = activeRoom else { return }
-        // A chat accepts interjections at any time; a meeting round must finish first.
-        guard !roomRunning || room.lounge.style == .chat else {
-            statusMessage = t("會議正在進行，請等這一輪結束或按停止。"); return
-        }
-        let question = roomDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, question.count <= 8_000 else {
-            statusMessage = "共用對話室每則訊息需介於 1 至 8,000 字。"; return
-        }
-        do { try PrivacyGuard.validatePrompt(question) }
-        catch { statusMessage = error.localizedDescription; return }
-        roomDraft = ""
-        let answering = answeringQuestionID
-        answeringQuestionID = nil
-        dispatchRoomMessage(roomID: room.id, question: question, target: roomTarget, displayName: t("你"),
-                            answering: answering)
-    }
-
-    private func presentMembers(in roomIndex: Int) -> [MemberCard] {
-        let participants = archive.rooms[roomIndex].participants
-        return archive.members.filter { $0.enabled && participants.contains($0.agent) }
-            .sorted { participants.firstIndex(of: $0.agent)! < participants.firstIndex(of: $1.agent)! }
-    }
-
     private var ownerName: String { archive.settings.ownerName }
 
     func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
@@ -443,7 +356,7 @@ final class WorkbenchModel: ObservableObject {
     /// 全部中止: stops every member's current work. Nothing is resent.
     func stopAll() {
         for agent in busyAgents { desk.stop(agent: agent) }
-        if roomRunning { stopRoom() }
+        if roomRunning { lounge.stopRoom() }
         if roundtableRunning { stopRoundtable() }
         if projectBusy { stopProject() }
         if flowRunning { stopFlow() }
@@ -468,522 +381,6 @@ final class WorkbenchModel: ObservableObject {
         }
     }
 
-    private func dispatchRoomMessage(roomID: UUID, question: String, target: MemberID?,
-                                     displayName: String, answering: UUID? = nil) {
-        guard storageAvailable, !liveActive,
-              let roomIndex = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
-        let members = presentMembers(in: roomIndex)
-        guard !members.isEmpty else { statusMessage = "請先啟用至少一位成員"; return }
-        do { try PrivacyGuard.validatePrompt(question) }
-        catch { statusMessage = error.localizedDescription; return }
-        let entryID = UUID()
-        archive.rooms[roomIndex].entries.append(RoomEntry(id: entryID, speaker: .user, displayName: displayName, body: question))
-        archive.rooms[roomIndex].updatedAt = .now
-        let mentions = target.map { [$0] } ?? LoungeEngine.mentions(in: question, members: members)
-        LoungeEngine.humanSpoke(&archive.rooms[roomIndex].lounge, mentions: mentions,
-                                present: members.map(\.agent), entryID: entryID, answering: answering)
-        persist()
-        // A running chat picks the new message up on its next turn.
-        if !roomRunning { startLounge(roomID) }
-    }
-
-    private func startLounge(_ roomID: UUID) {
-        roomRunning = true
-        cancelRoomQueue = false
-        Task { await runLounge(roomID) }
-    }
-
-    /// One member at a time until the chat winds down, the meeting round (and
-    /// hand raising) ends, the human stops it, or a reply cannot be confirmed.
-    private func runLounge(_ roomID: UUID) async {
-        defer { roomRunID = nil; roomRunning = false; persist() }
-        let settings = archive.settings
-        while !cancelRoomQueue, let index = archive.rooms.firstIndex(where: { $0.id == roomID }) {
-            let members = presentMembers(in: index)
-            let present = members.map(\.agent)
-            let state = archive.rooms[index].lounge
-            guard state.phase == .talking || state.phase == .closing else { break }
-            if state.style == .chat && state.phase == .talking && state.calls >= LoungeEngine.chatBudget {
-                archive.rooms[index].lounge.phase = .paused
-                archive.rooms[index].lounge.reason = t("這段聊天已經聊了一陣子，先停下來等你。說句話或按「繼續聊」就會接著聊。")
-                break
-            }
-            let preferences = Dictionary(members.map { ($0.agent, $0.talkativeness) }, uniquingKeysWith: { a, _ in a })
-            guard let speaker = LoungeEngine.nextSpeaker(state, present: present, talkativeness: preferences),
-                  let member = members.first(where: { $0.agent == speaker }) else {
-                if state.style == .meeting && state.phase == .talking {
-                    if await raiseHands(roomID) { continue }
-                } else {
-                    archive.rooms[index].lounge.phase = .idle
-                }
-                break
-            }
-            let runID = UUID(), entryID = UUID()
-            runner.reserve(runID)
-            roomRunID = runID
-            // Everything up to here is what this member's CLI conversation will have seen.
-            let seenThrough = archive.rooms[index].entries.last?.id
-            archive.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant, agent: speaker,
-                displayName: member.name, body: t("正在想……"), delivery: .inProgress))
-            loungePlaceholder = (roomID, entryID)
-            persist()
-            defer { loungePlaceholder = nil }
-            let prompt = LoungeEngine.turnPrompt(room: archive.rooms[index], member: member, present: members,
-                                                 state: state, ownerName: ownerName, language: settings.language)
-            let session = archive.rooms[index].sessions[speaker.rawValue]
-            let resumeID = session.flatMap { s in archive.rooms[index].entries.contains(where: { $0.id == s.through }) ? s.id : nil }
-            let profile = member.profile(team: members, ownerName: ownerName)
-            let fingerprint = MemberLife.fingerprint(persona: member.persona, profile: profile)
-            let sentPrompt = resumeID.map { _ in
-                let delta = LoungeEngine.turnDelta(room: archive.rooms[index], member: member, state: state,
-                                                   since: session!.through, ownerName: ownerName, language: settings.language)
-                return MemberLife.needsRefresh(seen: session?.profile, persona: member.persona, profile: profile)
-                    ? MemberLife.refreshNote(persona: member.persona, profile: profile, ownerName: ownerName) + "\n\n" + delta : delta
-            } ?? prompt
-            // A project room may read a filtered copy of the project folder.
-            var turnSettings = settings
-            let readFolder = archive.rooms[index].readFolder
-            if !readFolder.isEmpty { turnSettings.workspacePath = readFolder }
-            let turnPrompt = readFolder.isEmpty ? sentPrompt : await WorkspaceStaging.promptWithWithheldFiles(sentPrompt, folder: readFolder)
-            let turnFallback = readFolder.isEmpty ? prompt : await WorkspaceStaging.promptWithWithheldFiles(prompt, folder: readFolder)
-            do {
-                let result = try await runner.runDetailed(id: runID, agent: speaker, prompt: turnPrompt, settings: turnSettings,
-                    // A roundtable room works like the preparation: every tool, on a throwaway copy.
-                    fallbackWorkspace: workspace,
-                    access: readFolder.isEmpty ? .readOnly : archive.rooms[index].roundtableID != nil ? .scratch : .readFiles,
-                    options: CLIRunOptions(session: SessionPlan(resumeID: resumeID, fallbackPrompt: turnFallback)), onUpdate: { _ in })
-                let text = result.text
-                guard let current = archive.rooms.firstIndex(where: { $0.id == roomID }) else { break }
-                if let id = result.sessionID, let seenThrough {
-                    archive.rooms[current].sessions[speaker.rawValue] = RoomSession(id: id, through: seenThrough, profile: fingerprint)
-                }
-                if cancelRoomQueue {
-                    archiveStore.finishRoomReply(roomID: roomID, entryID: entryID, text: t("已停止；這則回覆沒有轉交。"), delivery: .interrupted)
-                    break
-                }
-                let reply = LoungeEngine.parseReply(text)
-                let questionsBefore = archive.rooms[current].lounge.pendingQuestions.count
-                let outcome = LoungeEngine.apply(reply, from: speaker, present: present,
-                                                 state: &archive.rooms[current].lounge, entryID: entryID, names: memberNames)
-                if archive.rooms[current].lounge.pendingQuestions.count > questionsBefore {
-                    notify("\(member.name) \(t("問你"))", reply.body)
-                }
-                switch outcome {
-                case .show(let body):
-                    archiveStore.finishRoomReply(roomID: roomID, entryID: entryID, text: body, delivery: .completed)
-                case .reaction(let emoji):
-                    archiveStore.finishRoomReply(roomID: roomID, entryID: entryID, text: emoji, delivery: .completed)
-                    if let entry = archive.rooms[current].entries.firstIndex(where: { $0.id == entryID }) {
-                        archive.rooms[current].entries[entry].isReaction = true
-                    }
-                case .silent:
-                    archive.rooms[current].entries.removeAll { $0.id == entryID }
-                case .ended(let reason):
-                    if reply.body.isEmpty { archive.rooms[current].entries.removeAll { $0.id == entryID } }
-                    else { archiveStore.finishRoomReply(roomID: roomID, entryID: entryID, text: reply.body, delivery: .completed) }
-                    archive.rooms[current].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM", body: t(reason)))
-                }
-                persist()
-            } catch {
-                if let current = archive.rooms.firstIndex(where: { $0.id == roomID }) {
-                    archive.rooms[current].sessions[speaker.rawValue] = nil // unconfirmed: start fresh next time
-                }
-                if cancelRoomQueue { break } // Stop already settled the bubble.
-                archiveStore.finishRoomReply(roomID: roomID, entryID: entryID, text: "結果待核對: \(error.localizedDescription)",
-                                delivery: .failed)
-                if let current = archive.rooms.firstIndex(where: { $0.id == roomID }) {
-                    archive.rooms[current].lounge.phase = .paused
-                    archive.rooms[current].lounge.reason = t("\(member.name) 這次沒有完成回覆，已暫停，沒有自動重送。檢查連線或額度後可按「繼續」。")
-                }
-                break
-            }
-        }
-        if !cancelRoomQueue, let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
-           [.waitingUser, .awaitingHost, .paused].contains(archive.rooms[index].lounge.phase) {
-            notify(t("茶歇室在等你"), archive.rooms[index].lounge.reason ?? archive.rooms[index].title)
-        }
-        if cancelRoomQueue, let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
-           [.talking, .closing, .raising].contains(archive.rooms[index].lounge.phase) {
-            archive.rooms[index].lounge.phase = .paused
-            archive.rooms[index].lounge.reason = t("你已停止討論。")
-        }
-    }
-
-    /// Meeting hand raising. Returns true when someone was chosen to add something.
-    private func raiseHands(_ roomID: UUID) async -> Bool {
-        guard let index = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return false }
-        let state = archive.rooms[index].lounge
-        let members = presentMembers(in: index)
-        let candidates = members.filter { !state.supplemented.contains($0.agent) }
-        guard state.handRaise, !state.mentionedOnly, !candidates.isEmpty else {
-            archive.rooms[index].lounge.phase = .waitingUser
-            return false
-        }
-        archive.rooms[index].lounge.phase = .raising
-        archive.rooms[index].lounge.hands = [:]
-        persist()
-        let settings = archive.settings
-        var votes: [String: HandVote] = [:]
-        for member in candidates {
-            if cancelRoomQueue { return false }
-            guard let current = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return false }
-            let runID = UUID()
-            roomRunID = runID
-            let prompt = LoungeEngine.handPrompt(room: archive.rooms[current], member: member,
-                                                 state: archive.rooms[current].lounge, language: settings.language)
-            // A failed or unreadable bid counts as "no hand", never as a guess.
-            let text = try? await runner.run(id: runID, agent: member.agent, prompt: prompt, settings: settings,
-                                             fallbackWorkspace: workspace, onUpdate: { _ in })
-            votes[member.agent.rawValue] = text.flatMap(LoungeEngine.parseHand) ?? HandVote(want: 0, why: t("沒有回覆"))
-            archive.rooms[current].lounge.hands = votes
-        }
-        guard let current = archive.rooms.firstIndex(where: { $0.id == roomID }), !cancelRoomQueue else { return false }
-        var lounge = archive.rooms[current].lounge
-        let raised = votes.contains { $0.value.want > 0 }
-        if !raised {
-            lounge.phase = .waitingUser
-            lounge.reason = t("這一輪大家都沒有要補充的，等你說話。")
-        } else if lounge.hostPick {
-            lounge.phase = .awaitingHost
-            lounge.reason = t("有人舉手了，請點名誰補充。")
-        } else if let chosen = LoungeEngine.chooseHand(votes, state: lounge, present: members.map(\.agent)) {
-            lounge.supplemented.append(chosen)
-            lounge.meetingPending = [chosen]
-            lounge.phase = .talking
-        } else {
-            lounge.phase = .waitingUser
-        }
-        archive.rooms[current].lounge = lounge
-        persist()
-        return lounge.phase == .talking
-    }
-
-    // MARK: Lounge controls
-    func setLoungeStyle(_ style: LoungeStyle) {
-        guard !roomRunning, let index = activeRoomIndex, archive.rooms[index].lounge.style != style else { return }
-        var lounge = LoungeState(style: style)
-        lounge.handRaise = archive.rooms[index].lounge.handRaise
-        lounge.hostPick = archive.rooms[index].lounge.hostPick
-        lounge.questions = archive.rooms[index].lounge.questions
-        archive.rooms[index].lounge = lounge
-        archive.rooms[index].sessions = [:] // the rules changed: members start new CLI conversations
-        persist()
-    }
-
-    func setLoungeOption(handRaise: Bool? = nil, hostPick: Bool? = nil) {
-        guard let index = activeRoomIndex else { return }
-        if let handRaise { archive.rooms[index].lounge.handRaise = handRaise }
-        if let hostPick { archive.rooms[index].lounge.hostPick = hostPick }
-        persist()
-    }
-
-    /// Resume a paused chat or meeting without a new human message.
-    func continueLounge(in roomID: UUID? = nil) {
-        guard !roomRunning,
-              let index = roomID.flatMap({ id in archive.rooms.firstIndex(where: { $0.id == id }) }) ?? activeRoomIndex else { return }
-        var lounge = archive.rooms[index].lounge
-        guard lounge.phase == .paused else { return }
-        lounge.phase = lounge.proposalFrom != nil ? .closing : .talking
-        lounge.calls = 0
-        lounge.reason = nil
-        if lounge.style == .meeting && lounge.meetingPending.isEmpty { lounge.phase = .waitingUser }
-        archive.rooms[index].lounge = lounge
-        persist()
-        if lounge.phase != .waitingUser { startLounge(archive.rooms[index].id) }
-    }
-
-    /// Host picks who adds something after hands went up (nil = nobody).
-    func pickHand(_ agent: MemberID?, in roomID: UUID? = nil) {
-        guard !roomRunning, let index = roomID.flatMap({ id in archive.rooms.firstIndex(where: { $0.id == id }) }) ?? activeRoomIndex,
-              archive.rooms[index].lounge.phase == .awaitingHost else { return }
-        if let agent {
-            archive.rooms[index].lounge.supplemented.append(agent)
-            archive.rooms[index].lounge.meetingPending = [agent]
-            archive.rooms[index].lounge.phase = .talking
-            archive.rooms[index].lounge.reason = nil
-            persist()
-            startLounge(archive.rooms[index].id)
-        } else {
-            archive.rooms[index].lounge.phase = .waitingUser
-            archive.rooms[index].lounge.reason = nil
-            persist()
-        }
-    }
-
-    func answerQuestion(_ question: LoungeQuestion) {
-        answeringQuestionID = question.id
-        let name = archive.members.first(where: { $0.agent == question.from })?.name ?? question.from.rawValue
-        if !roomDraft.hasPrefix("@") { roomDraft = "@\(name) " + roomDraft }
-    }
-
-    func dismissQuestion(_ id: UUID) {
-        guard let index = activeRoomIndex,
-              let question = archive.rooms[index].lounge.questions.firstIndex(where: { $0.id == id }) else { return }
-        archive.rooms[index].lounge.questions[question].answered = true
-        if answeringQuestionID == id { answeringQuestionID = nil }
-        persist()
-    }
-
-    /// Ends the meeting: one member writes conclusions, disagreements and next steps.
-    func writeMinutes(by agent: MemberID, in roomID: UUID? = nil) {
-        guard storageAvailable, !roomRunning,
-              let index = roomID.flatMap({ id in archive.rooms.firstIndex(where: { $0.id == id }) }) ?? activeRoomIndex,
-              let member = presentMembers(in: index).first(where: { $0.agent == agent }) else { return }
-        let roomID = archive.rooms[index].id
-        let attendees = presentMembers(in: index)
-        let prompt = LoungeEngine.minutesPrompt(room: archive.rooms[index], state: archive.rooms[index].lounge,
-                                                attendees: attendees, ownerName: ownerName, language: archive.settings.language)
-        archive.rooms[index].lounge.phase = .summarizing
-        archive.rooms[index].lounge.reason = nil
-        let entryID = UUID(), runID = UUID()
-        archive.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant, agent: agent,
-            displayName: member.name, body: t("正在整理會議紀要……"), delivery: .inProgress, isMinutes: true))
-        roomRunning = true
-        cancelRoomQueue = false
-        roomRunID = runID
-        persist()
-        let settings = archive.settings
-        Task {
-            defer { roomRunID = nil; roomRunning = false; persist() }
-            do {
-                let text = try await runner.run(id: runID, agent: agent, prompt: prompt, settings: settings,
-                                                fallbackWorkspace: workspace) { [weak self] output in
-                    Task { @MainActor [weak self] in self?.archiveStore.updateRoomReply(roomID: roomID, entryID: entryID, text: output) }
-                }
-                archiveStore.finishRoomReply(roomID: roomID, entryID: entryID, text: text, delivery: .completed)
-                if let current = archive.rooms.firstIndex(where: { $0.id == roomID }) {
-                    archive.rooms[current].lounge.phase = .idle
-                    archive.rooms[current].lounge.meetingStartEntryID = nil
-                    archive.rooms[current].lounge.reason = t("會議紀要已整理，會議結束。")
-                    // A roundtable's minutes become its conclusion, awaiting confirmation.
-                    if let topicID = archive.rooms[current].roundtableID,
-                       let topic = archive.roundtableTopics.firstIndex(where: { $0.id == topicID }) {
-                        archive.roundtableTopics[topic].conclusion = text
-                        archive.roundtableTopics[topic].status = .conclusion
-                        archive.roundtableTopics[topic].calls += 1
-                    }
-                }
-                notify(t("會議紀要已整理"), text)
-            } catch {
-                archiveStore.finishRoomReply(roomID: roomID, entryID: entryID, text: "結果待核對: \(error.localizedDescription)",
-                                delivery: cancelRoomQueue ? .interrupted : .failed)
-                if let current = archive.rooms.firstIndex(where: { $0.id == roomID }) {
-                    archive.rooms[current].lounge.phase = .waitingUser
-                }
-            }
-        }
-    }
-
-    /// Compress context: a member summarises the topic; later prompts use the
-    /// summary plus newer messages. The original messages are kept.
-    func compressRoom() {
-        guard let room = activeRoom else { return }
-        summarizeRoom(room.id, carryInto: nil)
-    }
-
-    private func summarizeRoom(_ roomID: UUID, carryInto target: UUID?) {
-        guard storageAvailable, !roomRunning, let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
-              let member = archive.members.first(where: { $0.enabled && archive.rooms[index].participants.contains($0.agent) })
-                ?? archive.members.first(where: \.enabled),
-              let last = archive.rooms[index].entries.last(where: { $0.delivery == .completed && $0.speaker != .system }) else { return }
-        let prompt = LoungeEngine.summaryPrompt(room: archive.rooms[index], language: archive.settings.language)
-        let runID = UUID()
-        roomRunning = true
-        cancelRoomQueue = false
-        roomRunID = runID
-        loungeActivity = target == nil ? t("正在壓縮上下文……") : t("正在整理上一個話題的摘要……")
-        let settings = archive.settings
-        Task {
-            defer { roomRunID = nil; roomRunning = false; loungeActivity = nil; persist() }
-            do {
-                let summary = try await runner.run(id: runID, agent: member.agent, prompt: prompt, settings: settings,
-                                                   fallbackWorkspace: workspace, onUpdate: { _ in })
-                guard !cancelRoomQueue, let current = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
-                archive.rooms[current].summary = String(summary.prefix(5_000))
-                archive.rooms[current].summaryThroughEntryID = last.id
-                if let target { setCarriedSummary(target, summary) }
-                else {
-                    archive.rooms[current].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM",
-                        body: t("已壓縮上下文：之後成員會從摘要繼續，原本的訊息都保留。")))
-                }
-            } catch {
-                statusMessage = "\(t("摘要沒有完成")): \(error.localizedDescription)"
-            }
-        }
-    }
-
-    func clearRoom() {
-        guard !roomRunning, let index = activeRoomIndex else { return }
-        let old = archive.rooms[index].lounge
-        var lounge = LoungeState(style: old.style)
-        lounge.handRaise = old.handRaise
-        lounge.hostPick = old.hostPick
-        archive.rooms[index].entries = []
-        archive.rooms[index].lounge = lounge
-        archive.rooms[index].summary = ""
-        archive.rooms[index].summaryThroughEntryID = nil
-        archive.rooms[index].carriedSummary = ""
-        archive.rooms[index].sessions = [:]
-        archive.rooms[index].updatedAt = .now
-        answeringQuestionID = nil
-        persist()
-    }
-
-    func roomMarkdown() -> String { activeRoom.map { LoungeEngine.markdown(room: $0) } ?? "" }
-
-    // MARK: Local scheduling and low-frequency idle chat
-    private func startAutomationTimer() {
-        guard scheduleTimer == nil else { return }
-        scheduleTimer = Task { [weak self] in
-            while !Task.isCancelled {
-                self?.automationTick()
-                do { try await Task.sleep(nanoseconds: 15_000_000_000) }
-                catch { break }
-            }
-        }
-    }
-
-    /// Adds a schedule, or replaces the one with `id`. Daily fires at hour:minute, once at `onceAt`,
-    /// interval every `intervalMinutes` starting that long from now.
-    func saveSchedule(id: UUID? = nil, name: String, text: String, kind: ScheduleKind = .daily, hour: Int, minute: Int,
-                      onceAt: Date? = nil, intervalMinutes: Int = 60, action: ScheduleAction, target: MemberID?) {
-        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard storageAvailable, (0...23).contains(hour), (0...59).contains(minute),
-              !label.isEmpty, !message.isEmpty, message.count <= 8_000 else {
-            statusMessage = "請填寫有效的排程名稱、時間與內容（最多 8000 字）。"; return
-        }
-        if kind == .once, (onceAt ?? .distantPast) <= .now { statusMessage = t("一次性排程要選未來的時間。"); return }
-        do { try PrivacyGuard.validatePrompt(message) }
-        catch { statusMessage = error.localizedDescription; return }
-        let existing = id.flatMap { id in archive.schedules.firstIndex(where: { $0.id == id }) }
-        var item = ScheduledActivity(id: existing.map { archive.schedules[$0].id } ?? UUID(), name: label, action: action, text: message,
-            hour: hour, minute: minute, enabled: existing.map { archive.schedules[$0].enabled } ?? true,
-            roomID: existing.flatMap { archive.schedules[$0].roomID } ?? activeRoom?.id, target: target,
-            kind: kind, onceAt: kind == .once ? onceAt : nil, intervalMinutes: intervalMinutes)
-        if kind == .interval { item.nextAt = Date.now.addingTimeInterval(TimeInterval(item.intervalMinutes * 60)) }
-        if kind == .once { item.enabled = true }
-        if let existing { archive.schedules[existing] = item } else { archive.schedules.append(item) }
-        persist()
-    }
-
-    /// Records a trigger and moves the schedule on.
-    private func finishSchedule(_ index: Int, _ outcome: ScheduleRun.Outcome, _ reason: String, now: Date) {
-        let item = archive.schedules[index]
-        archive.scheduleRuns.append(ScheduleRun(scheduleID: item.id, name: item.name, at: now, outcome: outcome, reason: reason))
-        archive.scheduleRuns = Array(archive.scheduleRuns.suffix(40))
-        LocalAutomation.advance(&archive.schedules[index], now: now)
-        persist()
-    }
-
-    func setSchedulesPaused(_ paused: Bool) {
-        archive.schedulesPaused = paused
-        persist()
-    }
-
-    func setSchedule(id: UUID, enabled: Bool) {
-        guard let index = archive.schedules.firstIndex(where: { $0.id == id }) else { return }
-        archive.schedules[index].enabled = enabled
-        // Switching an interval back on counts from now, so nothing missed while off fires at once.
-        if enabled, archive.schedules[index].kind == .interval {
-            archive.schedules[index].nextAt = Date.now.addingTimeInterval(TimeInterval(archive.schedules[index].intervalMinutes * 60))
-        }
-        persist()
-    }
-
-    func deleteSchedule(id: UUID) {
-        archive.schedules.removeAll { $0.id == id }
-        persist()
-    }
-
-    func configureIdleChat(enabled: Bool, intervalMinutes: Int, dailyLimit: Int) {
-        guard !liveActive else { return }
-        archive.autoChat.enabled = enabled
-        archive.autoChat.roomID = activeRoom?.id
-        archive.autoChat.intervalMinutes = min(1440, max(60, intervalMinutes))
-        archive.autoChat.dailyLimit = min(6, max(1, dailyLimit))
-        persist()
-    }
-
-    private func automationTick(now: Date = .now) {
-        guard storageAvailable else { return }
-        flowQuotaTick(now: now)
-        for idx in archive.schedules.indices {
-            let item = archive.schedules[idx]
-            let due = LocalAutomation.evaluate(item, now: now)
-            guard due != .notYet else { continue }
-            if due == .missed {
-                finishSchedule(idx, .skipped, t("約定的時間已錯過（App 關閉或 Mac 睡眠），這次跳過，不會補發。"), now: now)
-                continue
-            }
-            if archive.schedulesPaused {
-                finishSchedule(idx, .skipped, t("排程已全部暫停，這次跳過。"), now: now)
-                continue
-            }
-            if item.action == .roomMessage {
-                guard let roomID = item.roomID, let room = archive.rooms.first(where: { $0.id == roomID }) else {
-                    finishSchedule(idx, .failed, t("找不到原本的聊天室，沒有送出。"), now: now)
-                    continue
-                }
-                // A busy room keeps the trigger waiting; past the grace period it counts as missed.
-                if roomRunning { continue }
-                if liveActive {
-                    // During a live show a scheduled message becomes a viewer-like
-                    // prompt; it does not spawn a competing CLI process.
-                    guard live.enqueueScheduledMessage(roomID: roomID, text: item.text) else { continue }
-                } else {
-                    dispatchRoomMessage(roomID: roomID, question: item.text,
-                                        target: item.target, displayName: "定時任務")
-                }
-                finishSchedule(idx, .done, t("已送到「\(room.title)」。"), now: now)
-            } else {
-                statusMessage = "排程提醒 · \(item.name)：\(item.text)"
-                notify(t("排程提醒 · \(item.name)"), item.text)
-                finishSchedule(idx, .done, t("已提醒。"), now: now)
-            }
-        }
-        // Occasional idle chat is distinct from the manually started, long-lived
-        // co-host live show. It never resumes missed runs after app exit.
-        let rule = archive.autoChat
-        guard !roomRunning, !liveActive, let roomID = rule.roomID,
-              let room = archive.rooms.first(where: { $0.id == roomID }) else { return }
-        let enabledMembers = room.participants.filter { agent in
-            archive.members.contains(where: { $0.enabled && $0.agent == agent })
-        }
-        let quotaOK = enabledMembers.allSatisfy { agent in
-            guard let quota = quotas.quota(of: agent), quota.status == .ready,
-                  quota.isFresh(at: now) else { return true } // unknown is not zero
-            return !quota.windows.contains(where: \.exhausted)
-        }
-        guard enabledMembers.count >= 2,
-              LocalAutomation.shouldAutoChat(rule, now: now, roomExists: true, quotaAvailable: quotaOK) else { return }
-        archive.autoChat.lastFiredAt = now
-        let key = LocalAutomation.dayKey(now)
-        archive.autoChat.firedDays = archive.autoChat.firedDays.filter { $0.key >= LocalAutomation.dayKey(now.addingTimeInterval(-7 * 86_400)) }
-        archive.autoChat.firedDays[key, default: 0] += 1
-        persist()
-        Task { await runMemberChat(roomID: roomID) }
-    }
-
-    func stopRoom() {
-        cancelRoomQueue = true
-        if let id = roomRunID { _ = runner.cancel(id: id) }
-        // Don't leave a bubble spinning while the CLI winds down.
-        if let pending = loungePlaceholder {
-            archiveStore.finishRoomReply(roomID: pending.room, entryID: pending.entry, text: t("已停止，這則回覆沒有轉交。"), delivery: .interrupted)
-            loungePlaceholder = nil
-            persist()
-        }
-    }
-
-    func setRoomParticipant(_ agent: MemberID, included: Bool) {
-        guard !roomRunning, let index = activeRoomIndex else { return }
-        archive.rooms[index].participants.removeAll(where: { $0 == agent })
-        if included { archive.rooms[index].participants.append(agent) }
-        if !included && roomTarget == agent { roomTarget = nil }
-        persist()
-    }
-
     // MARK: Roundtable (new-style topics)
     @Published var selectedRoundtableID: UUID?
     // Project room (new-style flows)
@@ -999,7 +396,7 @@ final class WorkbenchModel: ObservableObject {
     /// A round to pick up again once the current flow job ends (a ruling arrived meanwhile).
     private var pendingFlowRun: UUID?
     var roundtableNames: [MemberID: String] {
-        Dictionary(memberIDs.map { ($0, memberName($0)) }, uniquingKeysWith: { first, _ in first })
+        archiveStore.memberNames
     }
 
     private func topicIndex(_ id: UUID) -> Int? { archive.roundtableTopics.firstIndex(where: { $0.id == id }) }
@@ -1045,7 +442,7 @@ final class WorkbenchModel: ObservableObject {
         Task {
             defer { roundtableRunning = false; persist() }
             let prepared: (files: [PreparedAttachment], inline: String, scratch: URL?)
-            do { prepared = try prepareAttachments(topic.attachments) }
+            do { prepared = try archiveStore.prepareAttachments(topic.attachments) }
             catch { statusMessage = error.localizedDescription; return }
             defer { if let scratch = prepared.scratch { try? FileManager.default.removeItem(at: scratch) } }
             var material = topic
@@ -1151,23 +548,23 @@ final class WorkbenchModel: ObservableObject {
     private func startDeliberation(_ id: UUID) {
         guard let index = topicIndex(id), archive.roundtableTopics[index].roomID == nil else { return }
         let topic = archive.roundtableTopics[index]
-        var lounge = LoungeState(style: .meeting)
-        lounge.handRaise = true
-        let room = TeamRoom(title: "圓桌：\(topic.title)", participants: topic.members, lounge: lounge,
+        var discussion = LoungeState(style: .meeting)
+        discussion.handRaise = true
+        let room = TeamRoom(title: "圓桌：\(topic.title)", participants: topic.members, lounge: discussion,
                             roundtableID: topic.id, briefing: RoundtableFlow.briefing(topic, names: roundtableNames),
                             readFolder: topic.folder)
         archive.rooms.append(room)
         archive.roundtableTopics[index].roomID = room.id
         archive.roundtableTopics[index].status = .discussing
         persist()
-        dispatchRoomMessage(roomID: room.id, question: RoundtableFlow.deliberationOpening(topic), target: nil, displayName: t("你"))
+        lounge.dispatchRoomMessage(roomID: room.id, question: RoundtableFlow.deliberationOpening(topic), target: nil, displayName: t("你"))
     }
 
     func sendToDeliberation(_ id: UUID, text: String) {
         guard let index = topicIndex(id), let roomID = archive.roundtableTopics[index].roomID, !roomRunning else { return }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.count <= 8_000 else { return }
-        dispatchRoomMessage(roomID: roomID, question: value, target: nil, displayName: t("你"))
+        lounge.dispatchRoomMessage(roomID: roomID, question: value, target: nil, displayName: t("你"))
     }
 
     func adoptCandidate(_ id: UUID, agent: MemberID?) {
@@ -1179,7 +576,7 @@ final class WorkbenchModel: ObservableObject {
 
     func concludeRoundtable(_ id: UUID, by agent: MemberID) {
         guard let index = topicIndex(id), let roomID = archive.roundtableTopics[index].roomID else { return }
-        writeMinutes(by: agent, in: roomID)
+        lounge.writeMinutes(by: agent, in: roomID)
     }
 
     func confirmConclusion(_ id: UUID) {
@@ -1233,25 +630,6 @@ final class WorkbenchModel: ObservableObject {
         } catch {
             return RoundtableSubmission(agent: agent, error: cancelRoundtableQueue ? t("已停止") : error.localizedDescription)
         }
-    }
-
-    /// Decrypts image/PDF attachments to a private temp folder; text files are inlined.
-    private func prepareAttachments(_ items: [ChatAttachment]) throws -> (files: [PreparedAttachment], inline: String, scratch: URL?) {
-        guard let persistence, !items.isEmpty else { return ([], "", nil) }
-        let texts = items.filter { $0.kind == .text }.compactMap { item in
-            (try? persistence.loadAttachment(id: item.id)).map { (item, $0) }
-        }
-        let binaries = items.filter { $0.kind != .text }
-        guard !binaries.isEmpty else { return ([], AttachmentPolicy.inline(texts), nil) }
-        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-attachments-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let files = try binaries.map { item -> PreparedAttachment in
-            let ext = item.kind == .pdf ? "pdf" : (item.fileName as NSString).pathExtension.lowercased()
-            let file = scratch.appendingPathComponent("\(item.id.uuidString).\(ext)")
-            try persistence.loadAttachment(id: item.id).write(to: file, options: .atomic)
-            return PreparedAttachment(attachment: item, file: file)
-        }
-        return (files, AttachmentPolicy.inline(texts), scratch)
     }
 
     /// Stores files picked for a new roundtable topic (same sealed store as desk attachments).
@@ -1654,10 +1032,7 @@ final class WorkbenchModel: ObservableObject {
         archive = restored
         archiveStore.storageAvailable = true
         try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
-        selectedRoomID = archive.rooms.first(where: \.isLounge)?.id
-        roomTarget = nil
-        roomDraft = ""
-        answeringQuestionID = nil
+        lounge.reloadAfterRestore()
         selectedRoundtableID = nil
         selectedFlowID = nil
         memberImages.removeAll()
@@ -1749,7 +1124,7 @@ extension WorkbenchModel {
         guard let index = flowIndex(id), let roomID = archive.projectFlows[index].roomID, !roomRunning, !flowRunning else { return }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.count <= 8_000 else { return }
-        dispatchRoomMessage(roomID: roomID, question: value, target: nil, displayName: t("你"))
+        lounge.dispatchRoomMessage(roomID: roomID, question: value, target: nil, displayName: t("你"))
     }
 
     /// Step 2 → 3: the chosen lead drafts the plan.
@@ -2476,188 +1851,10 @@ extension WorkbenchModel {
         persist()
     }
 
-    // MARK: Daily opening and member chat
-
-    func configureDailyOpening(enabled: Bool) {
-        archive.dailyOpening.enabled = enabled
-        archive.dailyOpening.roomID = activeRoom?.id ?? archive.dailyOpening.roomID
-        persist()
-    }
-
     /// The window was opened (or the app brought forward): the first time each day, one member greets.
     func windowOpened(now: Date = .now) {
         checkForUpdates(manual: false, now: now)
-        guard storageAvailable else { return }
-        let due = archive.dailyOpening.opened(now: now)
-        persist()
-        guard due, !liveActive, !roomRunning else { return }
-        Task { await runDailyOpening(now: now) }
+        lounge.handleWindowOpened(now: now)
     }
 
-    /// The configured room, or the most recently used lounge room.
-    private func dailyLifeRoom(_ preferred: UUID?) -> Int? {
-        if let preferred, let index = archive.rooms.firstIndex(where: { $0.id == preferred && $0.isLounge }) { return index }
-        return archive.rooms.indices.filter { archive.rooms[$0].isLounge }.max { archive.rooms[$0].updatedAt < archive.rooms[$1].updatedAt }
-    }
-
-    private func runDailyOpening(now: Date) async {
-        guard let roomIndex = dailyLifeRoom(archive.dailyOpening.roomID) else { return }
-        let present = presentMembers(in: roomIndex)
-        guard let agent = MemberLife.nextGreeter(present.map(\.agent), last: archive.dailyOpening.lastAgent),
-              let member = present.first(where: { $0.agent == agent }) else { return }
-        archive.dailyOpening.lastAgent = agent
-        let roomID = archive.rooms[roomIndex].id
-        let prompt = MemberLife.openingPrompt(member: member, team: archive.members, room: archive.rooms[roomIndex],
-                                              ownerName: ownerName, now: now)
-        _ = await postLifeLine(roomID: roomID, member: member, prompt: prompt)
-        resumeLoungeIfAsked(roomID)
-    }
-
-    /// Two lines of small talk between two members, using their routines and relations.
-    func runMemberChat(roomID: UUID) async {
-        guard !roomRunning, let roomIndex = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
-        let pair = presentMembers(in: roomIndex).shuffled().prefix(2)
-        guard pair.count == 2, let first = pair.first, let second = pair.last else { return }
-        let opener = MemberLife.chatPrompt(member: first, other: second, team: archive.members, ownerName: ownerName)
-        if let line = await postLifeLine(roomID: roomID, member: first, prompt: opener), !cancelRoomQueue {
-            let answer = MemberLife.chatPrompt(member: second, other: first, team: archive.members, ownerName: ownerName, reply: line)
-            _ = await postLifeLine(roomID: roomID, member: second, prompt: answer)
-        }
-        resumeLoungeIfAsked(roomID)
-    }
-
-    /// One stateless line in the room. Returns the text, or nil when it failed or was stopped
-    /// (a failed line is removed; nothing is retried).
-    private func postLifeLine(roomID: UUID, member: MemberCard, prompt: String) async -> String? {
-        guard !roomRunning, let index = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return nil }
-        let runID = UUID(), entryID = UUID()
-        roomRunning = true
-        cancelRoomQueue = false
-        roomRunID = runID
-        archive.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant, agent: member.agent,
-            displayName: member.name, body: t("正在想……"), delivery: .inProgress))
-        loungePlaceholder = (roomID, entryID)
-        persist()
-        defer { roomRunID = nil; roomRunning = false; loungePlaceholder = nil; persist() }
-        do {
-            let text = try await runner.run(id: runID, agent: member.agent, prompt: String(prompt.prefix(30_000)),
-                                            settings: archive.settings, fallbackWorkspace: workspace, onUpdate: { _ in })
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !cancelRoomQueue, !text.isEmpty else {
-                if !cancelRoomQueue { archive.rooms.indices.forEach { archive.rooms[$0].entries.removeAll { $0.id == entryID } } }
-                return nil
-            }
-            archiveStore.finishRoomReply(roomID: roomID, entryID: entryID, text: String(text.prefix(2_000)), delivery: .completed)
-            // This member's continued conversation never sees its own lines; let it start afresh with the full room.
-            if let current = archive.rooms.firstIndex(where: { $0.id == roomID }) {
-                archive.rooms[current].sessions[member.agent.rawValue] = nil
-            }
-            return text
-        } catch {
-            if !cancelRoomQueue { archive.rooms.indices.forEach { archive.rooms[$0].entries.removeAll { $0.id == entryID } } }
-            statusMessage = t("\(member.name) 的日常發言沒有完成：\(error.localizedDescription)")
-            return nil
-        }
-    }
-
-    /// The owner spoke while a daily line was running: answer now.
-    private func resumeLoungeIfAsked(_ roomID: UUID) {
-        guard !cancelRoomQueue, !roomRunning, let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
-              archive.rooms[index].lounge.phase == .talking else { return }
-        startLounge(roomID)
-    }
-}
-
-// MARK: Codex image generation in the lounge
-extension WorkbenchModel {
-    /// Codex can draw here: a visible lounge room, Codex enabled and present, nothing else running.
-    var canGenerateImage: Bool {
-        guard storageAvailable, !roomRunning, !liveActive, let index = activeRoomIndex, archive.rooms[index].isLounge else { return false }
-        return presentMembers(in: index).contains { $0.executor == .codex }
-    }
-
-    /// Stores a picked picture as a reference for an image request (PNG, JPG or WebP, up to 5 MB).
-    func storeImageReference(_ url: URL) -> RoomImage? {
-        guard let persistence else { return nil }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), data.count <= 5 * 1_048_576 else {
-            statusMessage = t("參考圖片需在 5 MB 以內。"); return nil
-        }
-        guard let type = GeneratedImages.imageType(data) else {
-            statusMessage = t("參考圖片只支援 PNG、JPG 或 WebP。"); return nil
-        }
-        let attachment = ChatAttachment(fileName: url.lastPathComponent, kind: .image, mediaType: type.mediaType, byteCount: data.count)
-        do { try persistence.storeAttachment(data, id: attachment.id) }
-        catch { statusMessage = error.localizedDescription; return nil }
-        return RoomImage(attachment: attachment)
-    }
-
-    func imageData(_ image: RoomImage) -> Data? { try? persistence?.loadAttachment(id: image.attachment.id) }
-
-    /// Asks a member who runs on Codex for one picture. A failed or stopped request is never re-sent.
-    func generateImage(request: String, references: [RoomImage]) {
-        let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canGenerateImage, let index = activeRoomIndex, !request.isEmpty, request.count <= 4_000,
-              let member = presentMembers(in: index).first(where: { $0.executor == .codex }) else { return }
-        do { try PrivacyGuard.validatePrompt(request) }
-        catch { statusMessage = error.localizedDescription; return }
-        let roomID = archive.rooms[index].id, entryID = UUID(), runID = UUID()
-        archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: t("你"), body: request,
-                                                      isImageRequest: true, images: references))
-        archive.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant, agent: member.agent, displayName: member.name,
-                                                      body: t("正在畫圖……"), delivery: .inProgress, isImageRequest: true))
-        archive.rooms[index].updatedAt = .now
-        if archive.rooms[index].entries.count == 2 { archive.rooms[index].title = TopicNaming.title(from: request) }
-        roomDraft = ""
-        roomRunning = true
-        cancelRoomQueue = false
-        roomRunID = runID
-        loungePlaceholder = (roomID, entryID)
-        persist()
-        let prompt = GeneratedImages.prompt(request: request, member: member, team: archive.members,
-                                            ownerName: ownerName, references: references.count)
-        let settings = archive.settings
-        Task {
-            defer { roomRunID = nil; roomRunning = false; loungePlaceholder = nil; persist() }
-            var scratch: URL?
-            defer { if let scratch { try? FileManager.default.removeItem(at: scratch) } }
-            do {
-                let prepared = try prepareAttachments(references.map(\.attachment))
-                scratch = prepared.scratch
-                let result = try await runner.runDetailed(id: runID, agent: member.agent, prompt: prompt, settings: settings,
-                    fallbackWorkspace: workspace, access: .readOnly,
-                    options: CLIRunOptions(attachments: prepared.files, imageGeneration: true), onUpdate: { _ in })
-                guard !cancelRoomQueue else { return } // Stop already settled the bubble.
-                let images = try saveGeneratedImages(result.images)
-                let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                archiveStore.finishRoomReply(roomID: roomID, entryID: entryID, text: text.isEmpty ? t("畫好了。") : String(text.prefix(4_000)),
-                                delivery: .completed)
-                if let room = archive.rooms.firstIndex(where: { $0.id == roomID }),
-                   let entry = archive.rooms[room].entries.firstIndex(where: { $0.id == entryID }) {
-                    archive.rooms[room].entries[entry].images = images
-                    // Codex's continued room conversation never sees its own lines; start it afresh.
-                    archive.rooms[room].sessions[member.agent.rawValue] = nil
-                }
-                notify(t("\(member.name) 畫好了"), text)
-            } catch {
-                guard !cancelRoomQueue else { return }
-                archiveStore.finishRoomReply(roomID: roomID, entryID: entryID,
-                                text: t("圖片沒有完成，沒有自動重送：") + error.localizedDescription, delivery: .failed)
-            }
-        }
-    }
-
-    private func saveGeneratedImages(_ payloads: [GeneratedImagePayload]) throws -> [RoomImage] {
-        guard let persistence else { throw StateProtectionError.encryptionUnavailable }
-        let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
-        return try payloads.prefix(10).map { payload in
-            let image = try GeneratedImages.bytes(of: payload, codexHome: home)
-            let attachment = ChatAttachment(fileName: "AIROOM-圖片.\(image.fileExtension)", kind: .image,
-                                            mediaType: image.mediaType, byteCount: image.data.count)
-            try persistence.storeAttachment(image.data, id: attachment.id)
-            return RoomImage(attachment: attachment, revisedPrompt: payload.revisedPrompt)
-        }
-    }
 }

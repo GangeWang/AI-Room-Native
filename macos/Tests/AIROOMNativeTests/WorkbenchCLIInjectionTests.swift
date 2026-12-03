@@ -107,8 +107,8 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         let (model, _) = try await makeModel(state: SavedState(rooms: [room]), runner: runner)
 
         let prompt = "Discuss the fixture."
-        model.roomDraft = prompt
-        model.sendToRoom()
+        model.lounge.roomDraft = prompt
+        model.lounge.sendToRoom()
         XCTAssertTrue(model.roomRunning)
         try await waitFor { !model.roomRunning }
 
@@ -116,7 +116,7 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         XCTAssertEqual(runner.requests.count, 1)
         XCTAssertTrue(request.prompt.contains(prompt))
         XCTAssertEqual(request.access, .readOnly)
-        let updated = try XCTUnwrap(model.activeRoom)
+        let updated = try XCTUnwrap(model.lounge.activeRoom)
         XCTAssertEqual(updated.entries.map(\.body), [prompt, text])
         XCTAssertEqual(updated.entries.last?.delivery, .completed)
         XCTAssertEqual(updated.lounge.phase, .waitingUser)
