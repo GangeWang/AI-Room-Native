@@ -1,0 +1,586 @@
+{
+  "attentionDismissals" : {
+
+  },
+  "autoChat" : {
+    "dailyLimit" : 2,
+    "enabled" : false,
+    "firedDays" : {
+
+    },
+    "intervalMinutes" : 120
+  },
+  "calls" : {
+    "days" : {
+
+    }
+  },
+  "conversations" : [
+    {
+      "agent" : "m-0c4040",
+      "archived" : false,
+      "draft" : "Pending fixture draft",
+      "draftAttachments" : [
+        {
+          "byteCount" : 256,
+          "fileName" : "draft.png",
+          "id" : "00000000-0000-4000-8000-000000000004",
+          "kind" : "image",
+          "mediaType" : "image/png"
+        }
+      ],
+      "effort" : "low",
+      "id" : "00000000-0000-4000-8000-000000000007",
+      "messages" : [
+        {
+          "attachments" : [
+            {
+              "byteCount" : 42,
+              "fileName" : "brief.txt",
+              "id" : "00000000-0000-4000-8000-000000000003",
+              "kind" : "text",
+              "mediaType" : "text/plain"
+            }
+          ],
+          "body" : "Review the fixture brief.",
+          "createdAt" : 800000000,
+          "id" : "00000000-0000-4000-8000-000000000005",
+          "role" : "user"
+        },
+        {
+          "attachments" : [
+
+          ],
+          "body" : "Fixture brief reviewed.",
+          "createdAt" : 800000000,
+          "id" : "00000000-0000-4000-8000-000000000006",
+          "modelUsed" : "fixture-model",
+          "role" : "assistant"
+        }
+      ],
+      "model" : "fixture-model",
+      "sessionID" : "fixture-desk-session",
+      "sessionNotes" : [
+        "Check the fixture copy."
+      ],
+      "sessionProfile" : "fixture-profile",
+      "sessionThrough" : "00000000-0000-4000-8000-000000000006",
+      "title" : "Fixture desk",
+      "titleLocked" : true,
+      "updatedAt" : 800000000,
+      "workFolder" : "/fixture/project"
+    }
+  ],
+  "dailyOpening" : {
+    "enabled" : false
+  },
+  "formerMembers" : {
+
+  },
+  "liveShow" : {
+    "maxDurationMinutes" : 120,
+    "maxTurns" : 12,
+    "roomID" : "00000000-0000-4000-8000-000000000010",
+    "summary" : "",
+    "topic" : "Fixture live topic",
+    "turnDelaySeconds" : 3
+  },
+  "liveStage" : {
+    "agentBodies" : false,
+    "characters" : [
+      {
+        "agent" : "m-0c4040",
+        "aiRig" : true,
+        "drivesAvatar" : true,
+        "emotionHotkeys" : {
+
+        },
+        "mouthParameter" : "MouthOpen",
+        "pitch" : 1,
+        "speechRate" : 0.45,
+        "voiceIdentifier" : "",
+        "vtsModelID" : "",
+        "vtsModelName" : "",
+        "vtsPort" : 8099,
+        "vtsToken" : ""
+      },
+      {
+        "agent" : "Claude Code",
+        "aiRig" : true,
+        "drivesAvatar" : true,
+        "emotionHotkeys" : {
+
+        },
+        "mouthParameter" : "MouthOpen",
+        "pitch" : 1,
+        "speechRate" : 0.5,
+        "voiceIdentifier" : "",
+        "vtsModelID" : "",
+        "vtsModelName" : "",
+        "vtsPort" : 8002,
+        "vtsToken" : ""
+      },
+      {
+        "agent" : "Codex",
+        "aiRig" : true,
+        "drivesAvatar" : true,
+        "emotionHotkeys" : {
+
+        },
+        "mouthParameter" : "MouthOpen",
+        "pitch" : 1,
+        "speechRate" : 0.5,
+        "voiceIdentifier" : "",
+        "vtsModelID" : "",
+        "vtsModelName" : "",
+        "vtsPort" : 8001,
+        "vtsToken" : ""
+      }
+    ],
+    "obs" : {
+      "enabled" : true,
+      "notes" : false,
+      "output" : "record",
+      "password" : "",
+      "port" : 4460
+    },
+    "speechEnabled" : true,
+    "vtsEnabled" : false
+  },
+  "members" : [
+    {
+      "agent" : "Claude Code",
+      "cardHidden" : false,
+      "color" : "",
+      "defaultEffort" : "",
+      "defaultModel" : "",
+      "enabled" : true,
+      "executor" : "Claude Code",
+      "id" : "00000000-0000-4000-8000-000000000020",
+      "memories" : [
+
+      ],
+      "memoryProposals" : [
+
+      ],
+      "motto" : "",
+      "name" : "Fixture Reviewer",
+      "persona" : "",
+      "quirks" : [
+
+      ],
+      "relations" : [
+
+      ],
+      "routine" : {
+
+      },
+      "talkativeness" : "normal",
+      "template" : "claudia",
+      "userTitle" : ""
+    },
+    {
+      "agent" : "m-0c4040",
+      "cardHidden" : false,
+      "color" : "",
+      "defaultEffort" : "",
+      "defaultModel" : "",
+      "enabled" : true,
+      "executor" : "Codex",
+      "id" : "00000000-0000-4000-8000-000000000001",
+      "memories" : [
+        {
+          "createdAt" : 800000000,
+          "id" : "00000000-0000-4000-8000-000000000002",
+          "off" : false,
+          "origin" : "Fixture notes",
+          "source" : "imported",
+          "text" : "Use synthetic examples."
+        }
+      ],
+      "memoryProposals" : [
+
+      ],
+      "motto" : "",
+      "name" : "Fixture Writer",
+      "persona" : "",
+      "quirks" : [
+
+      ],
+      "relations" : [
+
+      ],
+      "routine" : {
+
+      },
+      "talkativeness" : "normal",
+      "userTitle" : ""
+    }
+  ],
+  "projectFlows" : [
+    {
+      "calls" : 0,
+      "completionReport" : "",
+      "createdAt" : 800000000,
+      "currentRound" : 0,
+      "folder" : "/fixture/project",
+      "id" : "00000000-0000-4000-8000-000000000013",
+      "lead" : "m-0c4040",
+      "materials" : [
+
+      ],
+      "maxParallel" : 2,
+      "members" : [
+        "Claude Code",
+        "m-0c4040"
+      ],
+      "paused" : false,
+      "plan" : {
+        "acceptance" : [
+          "Synthetic content"
+        ],
+        "deliverables" : [
+          "review.txt"
+        ],
+        "objective" : "Validate a sample",
+        "rounds" : [
+          {
+            "changes" : [
+
+            ],
+            "goal" : "Review the brief",
+            "id" : "00000000-0000-4000-8000-000000000014",
+            "key" : "r1",
+            "report" : "",
+            "startNote" : "",
+            "status" : "pending",
+            "title" : "Fixture round",
+            "userOpinion" : ""
+          }
+        ],
+        "scope" : "Fixture only",
+        "tasks" : [
+          {
+            "changes" : [
+
+            ],
+            "criteria" : [
+              "Keep synthetic data"
+            ],
+            "dependencies" : [
+
+            ],
+            "disputes" : [
+
+            ],
+            "files" : [
+              "brief.txt"
+            ],
+            "findings" : "",
+            "goal" : "Write a short review",
+            "id" : "00000000-0000-4000-8000-000000000015",
+            "key" : "t1",
+            "member" : "m-0c4040",
+            "openFindings" : [
+
+            ],
+            "returns" : 0,
+            "roundKey" : "r1",
+            "rulings" : [
+
+            ],
+            "status" : "done",
+            "summary" : "",
+            "supplements" : [
+
+            ],
+            "title" : "Fixture task",
+            "waivers" : 0
+          }
+        ],
+        "version" : 1
+      },
+      "planRequests" : [
+
+      ],
+      "previousSummary" : "",
+      "quotaWaits" : [
+
+      ],
+      "reviewLevel" : "standard",
+      "segment" : 1,
+      "step" : "acceptance",
+      "title" : "Fixture project room"
+    }
+  ],
+  "projects" : [
+    {
+      "agent" : "m-0c4040",
+      "createdAt" : 800000000,
+      "id" : "00000000-0000-4000-8000-000000000012",
+      "originalFolder" : "/fixture/project",
+      "phase" : "reviewing",
+      "report" : "Fixture project report",
+      "task" : "Review the brief",
+      "title" : "Fixture project"
+    }
+  ],
+  "rooms" : [
+    {
+      "briefing" : "",
+      "carriedSummary" : "",
+      "entries" : [
+        {
+          "agent" : "m-0c4040",
+          "body" : "Fixture lounge reply.",
+          "createdAt" : 800000000,
+          "delivery" : "completed",
+          "displayName" : "Fixture Writer",
+          "id" : "00000000-0000-4000-8000-000000000008",
+          "images" : [
+
+          ],
+          "isImageRequest" : false,
+          "isMinutes" : false,
+          "isReaction" : false,
+          "speaker" : "assistant"
+        }
+      ],
+      "id" : "00000000-0000-4000-8000-000000000009",
+      "isLiveRoom" : false,
+      "lounge" : {
+        "accepted" : [
+
+        ],
+        "calls" : 0,
+        "handRaise" : true,
+        "hands" : {
+
+        },
+        "hostPick" : false,
+        "lastSpoke" : {
+
+        },
+        "meetingPending" : [
+
+        ],
+        "mentionedOnly" : false,
+        "passed" : [
+
+        ],
+        "phase" : "idle",
+        "priority" : [
+
+        ],
+        "questions" : [
+
+        ],
+        "style" : "chat",
+        "supplemented" : [
+
+        ]
+      },
+      "participants" : [
+        "Claude Code",
+        "m-0c4040"
+      ],
+      "readFolder" : "",
+      "sessions" : {
+        "m-0c4040" : {
+          "id" : "fixture-room-session",
+          "through" : "00000000-0000-4000-8000-000000000008"
+        }
+      },
+      "summary" : "Fixture lounge summary",
+      "summaryThroughEntryID" : "00000000-0000-4000-8000-000000000008",
+      "title" : "Fixture lounge",
+      "updatedAt" : 800000000
+    },
+    {
+      "briefing" : "",
+      "carriedSummary" : "",
+      "entries" : [
+
+      ],
+      "id" : "00000000-0000-4000-8000-000000000010",
+      "isLiveRoom" : true,
+      "lounge" : {
+        "accepted" : [
+
+        ],
+        "calls" : 0,
+        "handRaise" : true,
+        "hands" : {
+
+        },
+        "hostPick" : false,
+        "lastSpoke" : {
+
+        },
+        "meetingPending" : [
+
+        ],
+        "mentionedOnly" : false,
+        "passed" : [
+
+        ],
+        "phase" : "idle",
+        "priority" : [
+
+        ],
+        "questions" : [
+
+        ],
+        "style" : "chat",
+        "supplemented" : [
+
+        ]
+      },
+      "participants" : [
+        "Claude Code",
+        "m-0c4040"
+      ],
+      "readFolder" : "",
+      "sessions" : {
+
+      },
+      "summary" : "",
+      "title" : "Fixture live room",
+      "updatedAt" : 800000000
+    }
+  ],
+  "roundtableTopics" : [
+    {
+      "adopted" : "m-0c4040",
+      "attachments" : [
+        {
+          "byteCount" : 42,
+          "fileName" : "brief.txt",
+          "id" : "00000000-0000-4000-8000-000000000003",
+          "kind" : "text",
+          "mediaType" : "text/plain"
+        }
+      ],
+      "calls" : 0,
+      "conclusion" : "Use the sample.",
+      "createdAt" : 800000000,
+      "findings" : "",
+      "folder" : "/fixture/project",
+      "handoffProjectID" : "00000000-0000-4000-8000-000000000013",
+      "id" : "00000000-0000-4000-8000-000000000016",
+      "kind" : "proposals",
+      "lead" : "m-0c4040",
+      "material" : "Synthetic options",
+      "members" : [
+        "Claude Code",
+        "m-0c4040"
+      ],
+      "peerReview" : true,
+      "peerReviews" : [
+
+      ],
+      "status" : "confirmed",
+      "submissions" : [
+        {
+          "agent" : "m-0c4040",
+          "id" : "00000000-0000-4000-8000-000000000017",
+          "text" : "Sample proposal"
+        }
+      ],
+      "title" : "Fixture comparison"
+    }
+  ],
+  "roundtables" : [
+    {
+      "adopted" : "m-0c4040",
+      "createdAt" : 800000000,
+      "id" : "00000000-0000-4000-8000-000000000018",
+      "question" : "Fixture archived roundtable",
+      "results" : [
+        {
+          "agent" : "m-0c4040",
+          "id" : "00000000-0000-4000-8000-000000000019",
+          "text" : "Fixture result"
+        }
+      ],
+      "reviews" : [
+
+      ]
+    }
+  ],
+  "scheduleRuns" : [
+    {
+      "at" : 800000000,
+      "id" : "00000000-0000-4000-8000-000000000021",
+      "name" : "Fixture schedule",
+      "outcome" : "skipped",
+      "reason" : "Fixture schedule was paused.",
+      "scheduleID" : "00000000-0000-4000-8000-000000000011"
+    }
+  ],
+  "schedules" : [
+    {
+      "action" : "roomMessage",
+      "enabled" : false,
+      "hour" : 9,
+      "id" : "00000000-0000-4000-8000-000000000011",
+      "intervalMinutes" : 90,
+      "kind" : "interval",
+      "minute" : 15,
+      "name" : "Fixture schedule",
+      "nextAt" : 800000000,
+      "roomID" : "00000000-0000-4000-8000-000000000009",
+      "target" : "m-0c4040",
+      "text" : "Fixture reminder",
+      "weekdays" : [
+
+      ]
+    }
+  ],
+  "schedulesPaused" : true,
+  "settings" : {
+    "antigravityPath" : "",
+    "checkForUpdates" : true,
+    "claudePath" : "",
+    "codexPath" : "",
+    "deepseekPath" : "",
+    "language" : "zh-Hant",
+    "releasedFiles" : [
+
+    ],
+    "userName" : "",
+    "workspacePath" : "/fixture/project",
+    "zcodePath" : ""
+  },
+  "teamWorkflows" : [
+    {
+      "approved" : true,
+      "discussion" : [
+        {
+          "agent" : "m-0c4040",
+          "body" : "Fixture lounge reply.",
+          "createdAt" : 800000000,
+          "delivery" : "completed",
+          "displayName" : "Fixture Writer",
+          "id" : "00000000-0000-4000-8000-000000000008",
+          "images" : [
+
+          ],
+          "isImageRequest" : false,
+          "isMinutes" : false,
+          "isReaction" : false,
+          "speaker" : "assistant"
+        }
+      ],
+      "id" : "00000000-0000-4000-8000-000000000012",
+      "leader" : "m-0c4040",
+      "participants" : [
+        "Claude Code",
+        "m-0c4040"
+      ],
+      "proposal" : "Fixture proposal",
+      "reviewRejected" : false,
+      "step" : "review"
+    }
+  ]
+}
