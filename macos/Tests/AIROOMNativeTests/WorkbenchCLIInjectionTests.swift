@@ -3,14 +3,14 @@ import XCTest
 import AIROOMCore
 @testable import AIROOMNative
 
+struct FakeQuotaReader: AccountQuotaReading {
+    let result: AccountQuota
+    func query(agent: Executor, settings: NativeSettings, timeout: TimeInterval) async -> AccountQuota { result }
+}
+
 final class WorkbenchCLIInjectionTests: XCTestCase {
     private struct FixtureError: LocalizedError {
         var errorDescription: String? { "Synthetic CLI failure" }
-    }
-
-    private struct FakeQuotaReader: AccountQuotaReading {
-        let result: AccountQuota
-        func query(agent: Executor, settings: NativeSettings, timeout: TimeInterval) async -> AccountQuota { result }
     }
 
     @MainActor
@@ -157,10 +157,10 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         let result = AccountQuota(agent: .codex, checkedAt: Date(timeIntervalSince1970: 1_800_000_000), windows: [])
         let runner = FakeCLIRunner([:])
         let (model, _) = try await makeModel(runner: runner, quotaReader: FakeQuotaReader(result: result))
-        model.refreshQuota(for: .codex)
-        XCTAssertTrue(model.quotaRefreshing.contains(.codex))
-        try await waitFor { !model.quotaRefreshing.contains(.codex) }
-        XCTAssertEqual(model.accountQuotas[.codex], result)
+        model.quotas.refresh(for: .codex)
+        XCTAssertTrue(model.quotas.refreshing.contains(.codex))
+        try await waitFor { !model.quotas.refreshing.contains(.codex) }
+        XCTAssertEqual(model.quotas.samples[.codex], result)
         XCTAssertTrue(runner.requests.isEmpty)
     }
 

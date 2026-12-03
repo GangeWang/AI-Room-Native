@@ -70,7 +70,7 @@ struct ContentView: View {
                     case .roundtable: RoundtableView()
                     case .projects: ProjectRoomView(initialProjectID: selectedProjectID)
                     case .members: MembersView()
-                    case .quota: StudioQuotaView()
+                    case .quota: StudioQuotaView(store: model.quotas)
                     case .automation: AutomationView()
                     case .live: LiveRoomView(store: model.live)
                     case .attention: StudioAttentionView(onOpen: openAttention)
@@ -194,7 +194,7 @@ struct ContentView: View {
                 }
             }
             Spacer(minLength: 0)
-            StudioQuotaCompact(quota: model.quota(of: agent))
+            StudioQuotaCompact(quota: model.quotas.quota(of: agent))
             Button { memberSheet = agent } label: {
                 Image(systemName: "person.text.rectangle")
             }

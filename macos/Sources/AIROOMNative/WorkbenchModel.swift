@@ -8,6 +8,7 @@ final class WorkbenchModel: ObservableObject {
     private let archiveStore: ArchiveStore
     let live: LiveStore
     let desk: DeskStore
+    let quotas: AccountQuotaStore
     private let status: WorkbenchStatus
     private let activity: AgentActivity
     private var sharedStateChanges: AnyCancellable?
@@ -57,11 +58,6 @@ final class WorkbenchModel: ObservableObject {
     /// The result of the last check the owner asked for.
     @Published var updateStatus: String?
     @Published var officialCLIStatuses: [Executor: OfficialCLIStatus] = [:]
-    var accountQuotas: [Executor: AccountQuota] {
-        get { activity.accountQuotas }
-        set { activity.accountQuotas = newValue }
-    }
-    @Published var quotaRefreshing: Set<Executor> = []
     /// Live model catalogs reported by each official CLI (refreshed on launch).
     @Published var modelCatalogs: [Executor: [ModelChoice]] = [:]
     @Published var modelCatalogLoading: Set<Executor> = []
@@ -92,7 +88,6 @@ final class WorkbenchModel: ObservableObject {
     /// Where this app keeps its data (Application Support/AIROOMNative), if storage is available.
     var stateRoot: URL? { persistence?.root }
     private let runner: any CLIRunning
-    private let quotaReader: any AccountQuotaReading
     /// Roundtable calls running now; preparation and peer review run side by side.
     private var roundtableRunIDs: Set<UUID> = []
     private var roomRunID: UUID?
@@ -119,19 +114,22 @@ final class WorkbenchModel: ObservableObject {
         self.archiveStore = archiveStore
         self.startsBackgroundWork = startsBackgroundWork
         self.runner = runner
-        self.quotaReader = quotaReader
         let root = store?.root ?? FileManager.default.temporaryDirectory
         let workspace = root.appendingPathComponent("workspace", isDirectory: true)
         self.workspace = workspace
         let activity = AgentActivity()
         self.activity = activity
-        self.live = LiveStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner, workspace: workspace)
+        let quotas = AccountQuotaStore(archiveStore: archiveStore, reader: quotaReader)
+        self.quotas = quotas
+        self.live = LiveStore(archiveStore: archiveStore, activity: activity, quotas: quotas,
+                              status: status, runner: runner, workspace: workspace)
         self.desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
                               workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
         self.selectedRoomID = archive.rooms.first?.id
         // Existing views still observe the workbench. Forward each child's
         // will-change event synchronously while these property bridges exist.
-        sharedStateChanges = Publishers.Merge3(archiveStore.objectWillChange, activity.objectWillChange, status.objectWillChange)
+        sharedStateChanges = Publishers.Merge4(archiveStore.objectWillChange, activity.objectWillChange,
+                                               status.objectWillChange, quotas.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
         archiveStore.loadInBackground { [weak self] result in self?.finishLoading(result) }
     }
@@ -188,24 +186,6 @@ final class WorkbenchModel: ObservableObject {
     func callUsage(_ executor: Executor, day: String? = nil) -> CallUsage {
         archive.members.filter { $0.executor == executor }
             .map { archive.calls.usage($0.agent, day: day) }.reduce(CallUsage(), +)
-    }
-
-    /// The account quota of the program a member runs on.
-    func quota(of agent: MemberID) -> AccountQuota? { accountQuotas[executor(of: agent)] }
-
-    func refreshQuota(for agent: Executor) {
-        guard !quotaRefreshing.contains(agent) else { return }
-        quotaRefreshing.insert(agent)
-        let settings = archive.settings
-        Task { [weak self] in
-            guard let self else { return }
-            let latest = await quotaReader.query(agent: agent, settings: settings)
-            // A user can switch accounts or CLI paths while a probe is running.
-            if self.archive.settings.configuredPath(for: agent) == settings.configuredPath(for: agent) {
-                self.accountQuotas[agent] = latest
-            }
-            self.quotaRefreshing.remove(agent)
-        }
     }
 
     func updateSettings(_ edit: (inout NativeSettings) -> Void) {
@@ -971,7 +951,7 @@ final class WorkbenchModel: ObservableObject {
             archive.members.contains(where: { $0.enabled && $0.agent == agent })
         }
         let quotaOK = enabledMembers.allSatisfy { agent in
-            guard let quota = quota(of: agent), quota.status == .ready,
+            guard let quota = quotas.quota(of: agent), quota.status == .ready,
                   quota.isFresh(at: now) else { return true } // unknown is not zero
             return !quota.windows.contains(where: \.exhausted)
         }
@@ -1857,7 +1837,7 @@ extension WorkbenchModel {
     func resumeFlow(_ id: UUID) {
         guard let index = flowIndex(id), !flowRunning else { return }
         archive.projectFlows[index].paused = false
-        for executor in Set(archive.projectFlows[index].quotaWaits.map { executor(of: $0.agent) }) { refreshQuota(for: executor) }
+        for executor in Set(archive.projectFlows[index].quotaWaits.map { executor(of: $0.agent) }) { quotas.refresh(for: executor) }
         archive.projectFlows[index].quotaWaits = []
         // A round report that stopped part-way is written again from the finished tasks.
         if archive.projectFlows[index].activeRound?.status == .checking {
@@ -1957,7 +1937,7 @@ extension WorkbenchModel {
         let waiting = Set(waits.filter { !$0.ready }.map { executor(of: $0.agent) })
         var out = Set(waits.filter { !$0.ready }.map(\.agent))
         out.formUnion(archive.projectFlows[index].members.filter { waiting.contains(executor(of: $0)) })
-        for agent in archive.projectFlows[index].members where !out.contains(agent) && QuotaSignal.blocks(quota(of: agent)) {
+        for agent in archive.projectFlows[index].members where !out.contains(agent) && QuotaSignal.blocks(quotas.quota(of: agent)) {
             if !waits.contains(where: { $0.agent == agent }) {
                 addQuotaWait(id, agent: agent, stage: t("派新任務前"), message: t("最新的官方額度顯示已用完，沒有派新任務給 TA。"))
             }
@@ -2143,7 +2123,7 @@ extension WorkbenchModel {
 
     private func addQuotaWait(_ id: UUID, agent: MemberID, stage: String, message: String) {
         guard let index = flowIndex(id) else { return }
-        let reset = QuotaSignal.resetHint(message) ?? QuotaSignal.resetAt(quota(of: agent))
+        let reset = QuotaSignal.resetHint(message) ?? QuotaSignal.resetAt(quotas.quota(of: agent))
         let wait = FlowQuotaWait(agent: agent, stage: stage, resetAt: reset, message: message)
         archive.projectFlows[index].quotaWaits.removeAll { $0.agent == agent }
         archive.projectFlows[index].quotaWaits.append(wait)
@@ -2155,8 +2135,7 @@ extension WorkbenchModel {
         let executor = executor(of: agent)
         Task { [weak self] in
             guard let self else { return }
-            let latest = await self.quotaReader.query(agent: executor, settings: settings)
-            self.accountQuotas[executor] = latest
+            let latest = await self.quotas.queryForRecovery(executor, settings: settings)
             guard let reset = QuotaSignal.resetAt(latest), let f = self.flowIndex(id),
                   let w = self.archive.projectFlows[f].quotaWaits.firstIndex(where: { $0.id == wait.id }) else { return }
             self.archive.projectFlows[f].quotaWaits[w].resetAt = reset
@@ -2170,7 +2149,7 @@ extension WorkbenchModel {
         for f in archive.projectFlows.indices {
             for w in archive.projectFlows[f].quotaWaits.indices where !archive.projectFlows[f].quotaWaits[w].ready {
                 let wait = archive.projectFlows[f].quotaWaits[w]
-                guard QuotaSignal.recovered(wait, quota: quota(of: wait.agent), now: now) else { continue }
+                guard QuotaSignal.recovered(wait, quota: quotas.quota(of: wait.agent), now: now) else { continue }
                 archive.projectFlows[f].quotaWaits[w].ready = true
                 changed = true
                 notify(t("\(memberName(wait.agent)) 的額度應該恢復了"),

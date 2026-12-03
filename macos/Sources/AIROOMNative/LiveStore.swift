@@ -6,6 +6,7 @@ import AIROOMCore
 final class LiveStore: ObservableObject {
     private let archiveStore: ArchiveStore
     private let activity: AgentActivity
+    private let quotas: AccountQuotaStore
     private let status: WorkbenchStatus
     private let runner: any CLIRunning
     private let workspace: URL
@@ -40,12 +41,13 @@ final class LiveStore: ObservableObject {
     @Published var liveBodyNotes: [MemberID: String] = [:]
     private var liveTask: Task<Void, Never>?
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus, runner: any CLIRunning,
-         workspace: URL, obs: OBSController? = nil, bodyExecutable: @escaping () -> URL? = {
+    init(archiveStore: ArchiveStore, activity: AgentActivity, quotas: AccountQuotaStore,
+         status: WorkbenchStatus, runner: any CLIRunning, workspace: URL, obs: OBSController? = nil, bodyExecutable: @escaping () -> URL? = {
              Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("airoom-body")
          }) {
         self.archiveStore = archiveStore
         self.activity = activity
+        self.quotas = quotas
         self.status = status
         self.runner = runner
         self.workspace = workspace
@@ -82,7 +84,6 @@ final class LiveStore: ObservableObject {
 
     private func t(_ key: String) -> String { status.text(key, language: language) }
     private func persist() { archiveStore.persist() }
-    private func quota(of agent: MemberID) -> AccountQuota? { activity.accountQuotas[archiveStore.executor(of: agent)] }
 
     // MARK: Live room (直播間): the live show's own transcript, apart from the lounge topics.
 
@@ -280,7 +281,7 @@ final class LiveStore: ObservableObject {
               let speaker = LiveShowPolicy.nextSpeaker(participants: eligible, last: last) else { return nil }
         // A confirmed fresh 100% sample is an actual rate limit. Unknown quota
         // is NOT interpreted as 0%; bounded manual live sessions may continue.
-        if let quota = quota(of: speaker), quota.status == .ready, quota.isFresh(),
+        if let quota = quotas.quota(of: speaker), quota.status == .ready, quota.isFresh(),
            quota.windows.contains(where: \.exhausted) {
             statusMessage = "\(speaker.rawValue) 的官方額度已用盡，直播已暫停。"
             return nil
