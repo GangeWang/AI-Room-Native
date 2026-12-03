@@ -35,9 +35,9 @@ struct ChatView: View {
                 set: { model.chatDrafts[agent] = $0; model.draftChanged(agent) })
     }
     private var pendingAttachments: [ChatAttachment] { model.chatAttachments[agent] ?? [] }
-    private var recoveryJournal: URL? { topic.flatMap { model.deskRecoveryJournals[$0.id] } }
+    private var recoveryNotice: DeskWorkspace.RecoveryNotice? { topic.flatMap { model.deskRecoveryNotices[$0.id] } }
     private var canSend: Bool {
-        !busy && recoveryJournal == nil
+        !busy && recoveryNotice == nil
             && (!draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
     }
 
@@ -156,14 +156,15 @@ struct ChatView: View {
 
     /// Task-copy changes and round actions, shown above the composer.
     @ViewBuilder private var deskStrip: some View {
-        if let journal = recoveryJournal {
+        if let notice = recoveryNotice {
             VStack(alignment: .leading, spacing: 8) {
-                StudioNotice(icon: "exclamationmark.triangle",
-                             message: t("上次的寫回或撤銷沒有完成。", "The previous write-back or undo did not finish."))
+                StudioNotice(icon: "exclamationmark.triangle", message: recoveryMessage(notice.action))
                 HStack {
-                    Button(t("回復到操作前", "Recover previous state")) { model.recoverDesk(agent) }
-                        .buttonStyle(.studioPrimary).disabled(busy)
-                    Button(t("在 Finder 顯示", "Show in Finder")) { model.revealDeskRecovery(journal) }
+                    if notice.action == .recover {
+                        Button(t("回復到操作前", "Recover previous state")) { model.recoverDesk(agent) }
+                            .buttonStyle(.studioPrimary).disabled(busy)
+                    }
+                    Button(t("在 Finder 顯示", "Show in Finder")) { model.revealDeskRecovery(notice.journal) }
                 }
             }
         } else if let topic {
@@ -217,6 +218,22 @@ struct ChatView: View {
                 .padding(10)
                 .background(agent.studioColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
+        }
+    }
+
+    private func recoveryMessage(_ action: DeskWorkspace.RecoveryNotice.Action) -> String {
+        switch action {
+        case .recover:
+            return t("上次的寫回或撤銷沒有完成。", "The previous write-back or undo did not finish.")
+        case .inspectLegacyWriteBack:
+            return t("舊版寫回紀錄缺少可核對的基準。請在 Finder 查看紀錄並比對基準快照與原檔。",
+                     "This older write-back record lacks a verifiable baseline. In Finder, inspect the record and compare the baseline snapshots with the original files.")
+        case .inspectLegacyUndo:
+            return t("舊版撤銷紀錄缺少操作前的工作副本。請在 Finder 查看撤銷紀錄和快照。",
+                     "This older undo record lacks a copy of the pre-undo workspace. In Finder, inspect the undo record and snapshots.")
+        case .inspectUnavailable:
+            return t("目前無法讀取完整的復原資料。請在 Finder 查看紀錄和快照。",
+                     "The complete recovery data is unavailable. In Finder, inspect the record and snapshots.")
         }
     }
 

@@ -14,6 +14,12 @@ public final class DeskWorkspace {
         public let remainingSnapshots: [URL]
     }
 
+    public struct RecoveryNotice: Equatable {
+        public enum Action: Equatable { case recover, inspectLegacyWriteBack, inspectLegacyUndo, inspectUnavailable }
+        public let journal: URL
+        public let action: Action
+    }
+
     public convenience init(root: URL) throws {
         try self.init(root: root, trashSnapshot: Self.moveToTrash)
     }
@@ -55,6 +61,12 @@ public final class DeskWorkspace {
     public func recoveryJournal(topic: UUID) -> URL? {
         [roundDirectory(topic).appendingPathComponent("undo.json"),
          staging.stageDirectory(topic).appendingPathComponent("write-back.json")].first(where: exists)
+    }
+
+    public func recoveryNotice(topic: UUID, agent: MemberID, original: String) -> RecoveryNotice? {
+        guard let journal = recoveryJournal(topic: topic) else { return nil }
+        let transaction = try? recovery(for: journal, topic: topic, agent: agent, original: original)
+        return RecoveryNotice(journal: journal, action: transaction?.availableAction() ?? .inspectUnavailable)
     }
 
     private func checkJournal(_ topic: UUID) throws {

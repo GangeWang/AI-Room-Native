@@ -36,7 +36,11 @@ final class OBSController: ObservableObject {
     /// What AI Room did with OBS's output this show ("錄影中", "收播時已停止錄影。").
     @Published private(set) var outputStatus: String?
     @Published private(set) var showInProgress = false
-    @Published private(set) var canRetryStop = false
+    enum StopActions: Equatable {
+        case confirm, retryOrConfirm
+    }
+    @Published private(set) var stopActions: StopActions?
+    var canRetryStop: Bool { stopActions == .retryOrConfirm }
 
     private typealias Output = OBSOutputEvent.Output
 
@@ -400,7 +404,7 @@ final class OBSController: ObservableObject {
     }
 
     func confirmOutputsStopped() {
-        guard canRetryStop, stopping == nil else { return }
+        guard stopActions != nil else { return }
         outputs.removeAll()
         lifecycles.removeAll()
         startAttempts.removeAll()
@@ -460,11 +464,12 @@ final class OBSController: ObservableObject {
     private func updateOutputStatus() {
         guard showSettings != nil else { return }
         if stopRequested {
-            canRetryStop = stopping == nil && !outputs.isEmpty
             if stopping != nil {
+                stopActions = nil
                 outputStatus = "OBS 收播處理中……"
             } else if !outputs.isEmpty {
-                outputStatus = "OBS 停止待確認"
+                stopActions = isConnected && outputs.values.contains(.retryable) ? .retryOrConfirm : .confirm
+                outputStatus = connectionID == nil ? "OBS 連線中斷，輸出狀態待確認" : "OBS 停止待確認"
                 lastWarning = "請到 OBS 確認" + outputs.keys.map(\.title).sorted().joined(separator: "、") + "是否已停止。"
             } else {
                 let stopped = confirmedStops.map(\.title).sorted()
@@ -474,6 +479,8 @@ final class OBSController: ObservableObject {
             }
         } else if outputs.isEmpty {
             outputStatus = nil
+        } else if connectionID == nil {
+            outputStatus = "OBS 連線中斷，輸出狀態待確認"
         } else {
             let active = outputs.filter { $0.value == .active }.keys.map { $0.title + "中" }.sorted()
             outputStatus = active.isEmpty ? "OBS 輸出啟動待確認" : active.joined(separator: "、")
@@ -482,7 +489,7 @@ final class OBSController: ObservableObject {
 
     private func finishShow() {
         showSettings = nil
-        canRetryStop = false
+        stopActions = nil
         showInProgress = false
     }
 

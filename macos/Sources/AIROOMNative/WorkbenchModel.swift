@@ -29,7 +29,7 @@ final class WorkbenchModel: ObservableObject {
     /// Pending task-copy changes and undo availability, per topic.
     @Published var deskChanges: [UUID: [FileChange]] = [:]
     @Published var deskUndoable: Set<UUID> = []
-    @Published private(set) var deskRecoveryJournals: [UUID: URL] = [:]
+    @Published private(set) var deskRecoveryNotices: [UUID: DeskWorkspace.RecoveryNotice] = [:]
     @Published var busyAgents: Set<MemberID> = []
     @Published var roundtableRunning = false
     @Published var workflowDiscussionDraft = ""
@@ -395,7 +395,7 @@ final class WorkbenchModel: ObservableObject {
         chatAttachments.removeAll()
         deskChanges.removeAll()
         deskUndoable.removeAll()
-        deskRecoveryJournals.removeAll()
+        deskRecoveryNotices.removeAll()
         for agent in memberIDs {
             if !archive.conversations.contains(where: { $0.agent == agent && !$0.archived }) {
                 archive.conversations.append(Conversation(agent: agent))
@@ -584,8 +584,14 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func refreshDesk(_ topicID: UUID) {
-        guard let desk else { return }
-        deskRecoveryJournals[topicID] = desk.recoveryJournal(topic: topicID)
+        guard let desk, let topic = archive.conversations.first(where: { $0.id == topicID }) else { return }
+        let notice = desk.recoveryNotice(topic: topicID, agent: topic.agent, original: topic.workFolder)
+        deskRecoveryNotices[topicID] = notice
+        if notice != nil {
+            deskChanges.removeValue(forKey: topicID)
+            deskUndoable.remove(topicID)
+            return
+        }
         deskChanges[topicID] = (try? desk.changes(topic: topicID)) ?? []
         if desk.canUndo(topic: topicID) { deskUndoable.insert(topicID) } else { deskUndoable.remove(topicID) }
     }

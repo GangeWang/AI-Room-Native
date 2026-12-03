@@ -91,22 +91,51 @@ final class DeskRecovery {
         catch { throw WorkspaceError.recoveryRequired(journal.path) }
     }
 
-    func recover(trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
+    private enum Journal {
+        case current(Record)
+        case legacy(Legacy)
+    }
+
+    private func readJournal() throws -> Journal {
         let values = try journal.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true else { throw WorkspaceError.unsafeFile(journal.path) }
         let data = try Data(contentsOf: journal)
-        guard var record = try? JSONDecoder().decode(Record.self, from: data) else {
-            return try recoverLegacy(data, trash: trash)
+        let destination = folder.standardizedFileURL.path
+        if let record = try? JSONDecoder().decode(Record.self, from: data) {
+            guard record.destination == destination,
+                  Set(record.edits.map(\.path)).count == record.edits.count,
+                  Set(record.snapshots.map(\.target)).count == record.snapshots.count,
+                  record.snapshots.allSatisfy({ targets[$0.target] != nil }) else {
+                throw WorkspaceError.unsafeFile(journal.path)
+            }
+            return .current(record)
         }
-        guard record.destination == folder.standardizedFileURL.path,
-              Set(record.edits.map(\.path)).count == record.edits.count,
-              Set(record.snapshots.map(\.target)).count == record.snapshots.count else {
-            throw WorkspaceError.unsafeFile(journal.path)
+        guard let legacy = try? JSONDecoder().decode(Legacy.self, from: data), legacy.destination == destination else {
+            throw WorkspaceError.recoveryRequired(journal.path)
+        }
+        return .legacy(legacy)
+    }
+
+    func availableAction() -> DeskWorkspace.RecoveryNotice.Action {
+        guard let record = try? readJournal() else { return .inspectUnavailable }
+        switch record {
+        case .current(let current):
+            return current.rolledBack || (try? requireTransactionFolder(current.id)) != nil ? .recover : .inspectUnavailable
+        case .legacy:
+            if (try? legacySnapshots()) != nil { return .recover }
+            return isWriteBack ? .inspectLegacyWriteBack : .inspectLegacyUndo
+        }
+    }
+
+    func recover(trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
+        let value = try readJournal()
+        guard case .current(var record) = value else {
+            if case .legacy(let legacy) = value { return try recoverLegacy(legacy, trash: trash) }
+            throw WorkspaceError.recoveryRequired(journal.path)
         }
         let transaction = transactionFolder(record.id)
         if !record.rolledBack {
-            let values = try transaction.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-            guard values.isDirectory == true, values.isSymbolicLink != true else { throw WorkspaceError.unsafeFile(transaction.path) }
+            try requireTransactionFolder(record.id)
             let destination = try WorkspaceDirectory(folder)
             let edits = try destination.recoveryEdits(fileEdits(record, transaction))
             let snapshots = try snapshotsToRestore(record, transaction)
@@ -121,6 +150,12 @@ final class DeskRecovery {
                                 directory.appendingPathComponent("baseline-next"), journal], trash: trash)
         }
         return moveToTrash([transaction, journal], trash: trash)
+    }
+
+    private func requireTransactionFolder(_ id: UUID) throws {
+        let folder = transactionFolder(id)
+        let values = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values.isDirectory == true, values.isSymbolicLink != true else { throw WorkspaceError.unsafeFile(folder.path) }
     }
 
     private func fileEdits(_ record: Record, _ transaction: URL) -> [WorkspaceDirectory.Edit] {
@@ -218,22 +253,32 @@ final class DeskRecovery {
         let edits: [Edit]
     }
 
-    private func recoverLegacy(_ data: Data, trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
+    private var isWriteBack: Bool { journal.lastPathComponent == "write-back.json" }
+
+    private func legacySnapshots() throws -> (before: URL, after: URL) {
         // The old format did not record the work or manifest before swapping private snapshots.
         // Only recover automatically when that older transaction's private state can be verified.
         let directory = journal.deletingLastPathComponent()
-        guard let legacy = try? JSONDecoder().decode(Legacy.self, from: data),
-              legacy.destination == folder.standardizedFileURL.path else { throw WorkspaceError.recoveryRequired(journal.path) }
-        let before: URL, after: URL
-        if journal.lastPathComponent == "write-back.json" {
-            before = directory.appendingPathComponent("baseline-previous")
-            after = directory.appendingPathComponent("baseline-next")
-            guard try sameSnapshot(targetURL(.baseline), before) else { throw WorkspaceError.recoveryRequired(journal.path) }
-        } else {
-            guard targets.isEmpty else { throw WorkspaceError.recoveryRequired(journal.path) }
-            before = directory.appendingPathComponent("personal-after")
-            after = directory.appendingPathComponent("work")
+        if isWriteBack {
+            let before = directory.appendingPathComponent("baseline-previous")
+            let after = directory.appendingPathComponent("baseline-next")
+            guard fm.fileExists(atPath: after.path), try sameSnapshot(targetURL(.baseline), before) else {
+                throw WorkspaceError.recoveryRequired(journal.path)
+            }
+            return (before, after)
         }
+        guard targets.isEmpty else { throw WorkspaceError.recoveryRequired(journal.path) }
+        let before = directory.appendingPathComponent("personal-after")
+        let after = directory.appendingPathComponent("work")
+        guard fm.fileExists(atPath: before.path), fm.fileExists(atPath: after.path) else {
+            throw WorkspaceError.recoveryRequired(journal.path)
+        }
+        return (before, after)
+    }
+
+    private func recoverLegacy(_ legacy: Legacy, trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
+        let directory = journal.deletingLastPathComponent()
+        let (before, after) = try legacySnapshots()
         let edits = try legacy.edits.map { edit in
             try WorkspaceDirectory.pathComponents(edit.path)
             func side(_ path: String, in parent: URL) throws -> URL? {
@@ -250,7 +295,7 @@ final class DeskRecovery {
         }
         let destination = try WorkspaceDirectory(folder)
         try destination.recover(destination.recoveryEdits(edits))
-        if journal.lastPathComponent == "write-back.json" {
+        if isWriteBack {
             let cleanup = Record(id: UUID(), destination: legacy.destination, edits: [], snapshots: [],
                                  rolledBack: true, legacyCleanup: true)
             try JSONEncoder().encode(cleanup).write(to: journal, options: .atomic)

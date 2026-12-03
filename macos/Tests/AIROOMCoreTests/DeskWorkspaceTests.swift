@@ -408,3 +408,76 @@ extension DeskWorkspaceTests {
         XCTAssertEqual(read(notes), "before")
     }
 }
+
+extension DeskWorkspaceTests {
+    func testRecoveryNoticeForOlderUndoPointsToFinderAndKeepsTheRecord() throws {
+        let topic = UUID()
+        try desk.beginRound(topic: topic, agent: .claude, original: original.path)
+        let journal = desk.root.appendingPathComponent("rounds/\(topic.uuidString)/undo.json")
+        let record = try JSONSerialization.data(withJSONObject: ["destination": original.path, "edits": []])
+        try record.write(to: journal)
+
+        let notice = try XCTUnwrap(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path))
+        XCTAssertEqual(notice.action, .inspectLegacyUndo)
+        XCTAssertEqual(notice.journal.path, journal.path)
+        XCTAssertThrowsError(try desk.recover(topic: topic, agent: .claude, original: original.path))
+        XCTAssertEqual(try Data(contentsOf: journal), record)
+    }
+
+    func testOlderWriteBackWithIntactBaselineCanRecover() throws {
+        try useFixtureTrash()
+        let (topic, _) = try createLegacyWriteBack(swappedBaseline: false)
+        XCTAssertEqual(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path)?.action, .recover)
+        try desk.recover(topic: topic, agent: .claude, original: original.path)
+        XCTAssertNil(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path))
+        XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
+    }
+
+    func testRecoveryNoticeForOlderWriteBackWithSwappedBaselinePointsToFinder() throws {
+        let (topic, journal) = try createLegacyWriteBack(swappedBaseline: true)
+        let notice = try XCTUnwrap(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path))
+        XCTAssertEqual(notice.action, .inspectLegacyWriteBack)
+        XCTAssertEqual(notice.journal.path, journal.path)
+        XCTAssertThrowsError(try desk.recover(topic: topic, agent: .claude, original: original.path))
+        XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v2")
+        XCTAssertTrue(fm.fileExists(atPath: journal.path))
+    }
+
+    private func createLegacyWriteBack(swappedBaseline: Bool) throws -> (UUID, URL) {
+        let topic = UUID()
+        try desk.beginRound(topic: topic, agent: .claude, original: original.path)
+        let stage = desk.staging.stageDirectory(topic)
+        let before = stage.appendingPathComponent("baseline-previous/a.txt")
+        let after = stage.appendingPathComponent("baseline-next/a.txt")
+        try write("v1", to: before)
+        try write("v2", to: after)
+        try write("v2", to: original.appendingPathComponent("a.txt"))
+        if swappedBaseline { try write("v2", to: desk.staging.baselineDirectory(topic).appendingPathComponent("a.txt")) }
+
+        let journal = stage.appendingPathComponent("write-back.json")
+        let entries = [["path": "a.txt", "before": before.path, "after": after.path]]
+        try JSONSerialization.data(withJSONObject: ["destination": original.path, "edits": entries]).write(to: journal)
+        return (topic, journal)
+    }
+
+    func testWorkspaceModeChecksAreLimitedToKnownMacFileSystems() {
+        XCTAssertTrue(WorkspaceDirectory.canComparePOSIXPermissions(on: "apfs"))
+        XCTAssertTrue(WorkspaceDirectory.canComparePOSIXPermissions(on: "hfs"))
+        for kind in ["exfat", "msdos", "smbfs", "ntfs", ""] {
+            XCTAssertFalse(WorkspaceDirectory.canComparePOSIXPermissions(on: kind))
+        }
+    }
+
+    func testFileComparisonChecksBytesEvenAtTheSameSizeAndModificationTime() throws {
+        let first = original.appendingPathComponent("a.txt")
+        let second = original.appendingPathComponent("b.txt")
+        try write("v2", to: second)
+        let date = Date(timeIntervalSince1970: 100)
+        for file in [first, second] { try fm.setAttributes([.modificationDate: date], ofItemAtPath: file.path) }
+        XCTAssertFalse(try WorkspaceDirectory.equal(first, second))
+        try write("v1 is longer", to: second)
+        XCTAssertFalse(try WorkspaceDirectory.equal(first, second))
+        try write("v1", to: second)
+        XCTAssertTrue(try WorkspaceDirectory.equal(first, second))
+    }
+}

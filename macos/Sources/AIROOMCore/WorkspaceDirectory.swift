@@ -25,9 +25,9 @@ final class WorkspaceDirectory {
             let kind = withUnsafeBytes(of: volume.f_fstypename) {
                 String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
             }
-            supportsPermissions = kind != "exfat" && kind != "msdos"
+            supportsPermissions = Self.canComparePOSIXPermissions(on: kind)
         } else {
-            supportsPermissions = true
+            supportsPermissions = false
         }
         #else
         supportsPermissions = true
@@ -35,6 +35,11 @@ final class WorkspaceDirectory {
     }
 
     deinit { close(root) }
+
+    static func canComparePOSIXPermissions(on fileSystem: String) -> Bool {
+        // A mounted volume may report synthesized mode bits even when chmod has no effect.
+        fileSystem == "apfs" || fileSystem == "hfs"
+    }
 
     static func equal(_ first: URL, _ second: URL, checkPermissions: Bool = false) throws -> Bool {
         let a = try openFile(at: AT_FDCWD, path: first.path)
@@ -289,7 +294,9 @@ final class WorkspaceDirectory {
     }
 
     private static func equal(_ first: FileHandle, _ second: FileHandle, checkPermissions: Bool) throws -> Bool {
-        if checkPermissions, try permissions(first) != permissions(second) { return false }
+        let a = try fileStatus(first), b = try fileStatus(second)
+        guard a.st_size == b.st_size else { return false }
+        if checkPermissions, a.st_mode & 0o777 != b.st_mode & 0o777 { return false }
         while true {
             let a = try first.read(upToCount: 65_536) ?? Data()
             let b = try second.read(upToCount: 65_536) ?? Data()
@@ -304,9 +311,13 @@ final class WorkspaceDirectory {
     }
 
     private static func permissions(_ handle: FileHandle) throws -> Int {
+        Int(try fileStatus(handle).st_mode & 0o777)
+    }
+
+    private static func fileStatus(_ handle: FileHandle) throws -> stat {
         var info = stat()
         guard fstat(handle.fileDescriptor, &info) == 0 else { throw fileError("fstat") }
-        return Int(info.st_mode & 0o777)
+        return info
     }
 
     private static func save(_ source: FileHandle, to file: URL) throws {

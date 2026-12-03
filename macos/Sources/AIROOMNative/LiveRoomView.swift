@@ -9,7 +9,7 @@ struct LiveRoomView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: Tab = .show
     @State private var obsShowInProgress = false
-    @State private var obsStopPending = false
+    @State private var obsStopActions: OBSController.StopActions?
     private var lang: InterfaceLanguage { model.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
@@ -34,7 +34,7 @@ struct LiveRoomView: View {
         }
         .onAppear { model.ensureLiveRoom() }
         .onReceive(model.obs.$showInProgress) { obsShowInProgress = $0 }
-        .onReceive(model.obs.$canRetryStop) { obsStopPending = $0 }
+        .onReceive(model.obs.$stopActions) { obsStopActions = $0 }
     }
 
     // MARK: Show
@@ -74,11 +74,13 @@ struct LiveRoomView: View {
                     .help(model.roomRunning ? t("茶歇室正在進行，結束後才能開播", "Wait for the lounge to finish") : "")
                 }
             }
-            if !model.liveActive && obsStopPending {
+            if !model.liveActive, let obsStopActions {
                 HStack {
                     Text(t("請先到 OBS 確認上一場的輸出狀態。", "Check the previous show's outputs in OBS."))
                         .font(.caption).foregroundStyle(.secondary)
-                    Button(t("重試停止", "Retry stop")) { model.obs.retryStop() }
+                    if obsStopActions == .retryOrConfirm {
+                        Button(t("重試停止", "Retry stop")) { model.obs.retryStop() }
+                    }
                     Button(t("我已在 OBS 確認", "I checked in OBS")) { model.obs.confirmOutputsStopped() }
                 }
             }
