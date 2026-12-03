@@ -605,7 +605,7 @@ struct NewFlowSheet: View {
             WithheldFilesNotice(folder: folder)
             TextField(t("專案名稱（可留空，用資料夾名稱）", "Name (optional)"), text: $title).textFieldStyle(.roundedBorder)
             HStack(alignment: .center, spacing: 14) {
-                Text(t("參加成員（至少兩位）", "Members (at least two)"))
+                Text(t("參加成員（至少兩位）", "Members (at least two)")).fixedSize()
                 MemberPicker(candidates: model.enabledMemberIDs, selection: $members)
             }
             Picker(t("複核程度", "Review level"), selection: $level) {
