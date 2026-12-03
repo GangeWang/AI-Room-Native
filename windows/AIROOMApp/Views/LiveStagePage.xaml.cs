@@ -499,7 +499,7 @@ public sealed partial class LiveStagePage : Page
         {
             Content = live ? "■ 停止直播" : "▶ 開始直播",
             Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
-            IsEnabled = live || Model.StorageAvailable,
+            IsEnabled = live || (Model.StorageAvailable && !Model.ObsMayOwnOutput),
         };
         start.Click += (_, _) =>
         {
@@ -516,6 +516,11 @@ public sealed partial class LiveStagePage : Page
         top.Children.Add(topic);
         top.Children.Add(start);
         ShowHeader.Children.Add(top);
+        if (!live && Model.ObsMayOwnOutput)
+        {
+            ShowHeader.Children.Add(new TextBlock { Text = Model.ObsStatus, TextWrapping = TextWrapping.Wrap });
+            ShowHeader.Children.Add(new StudioWrapPanel { Children = { MakeObsStopButton(), MakeObsConfirmButton() } });
+        }
 
         var hosts = new StudioWrapPanel();
         hosts.Children.Add(new TextBlock { Text = "主持", Margin = new Thickness(0, 6, 12, 0),

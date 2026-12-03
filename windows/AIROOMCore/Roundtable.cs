@@ -53,6 +53,7 @@ public class RoundtableSubmission
     public MemberID Agent { get; set; }
     public string Text { get; set; } = "";
     public string? Error { get; set; }
+    public List<string> WithheldFiles { get; set; } = [];
 
     public RoundtableSubmission() { }
     public RoundtableSubmission(MemberID agent, string text = "", string? error = null)
@@ -132,6 +133,10 @@ public class RoundtableTopic
     /// <summary>Everyone prepared (successfully or not); content may be revealed.</summary>
     [JsonIgnore]
     public bool AllPrepared => Members.All(agent => Submissions.Any(submission => submission.Agent == agent));
+
+    [JsonIgnore]
+    public bool CanRetryPreparation => Status is RoundtableStatus.Preparing or RoundtableStatus.Prepared
+        && Members.Any(member => Submission(member)?.Succeeded != true);
 
     [JsonIgnore]
     public int FindingCount => RoundtableFlow.CountFindings(Findings);

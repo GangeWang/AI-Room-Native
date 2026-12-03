@@ -458,6 +458,113 @@ public class CoreTests
     // MARK: Desk workspace rounds and undo.
 
     [Fact]
+    public void WriteBackWillNotReplaceAWithheldOriginal()
+    {
+        var root = NewTempDirectory();
+        var source = NewTempDirectory();
+        try
+        {
+            const string name = "setup.txt";
+            var original = Path.Combine(source, name);
+            const string protectedText = "PASSWORD=fixture-only-sensitive-value";
+            File.WriteAllText(original, protectedText);
+            var staging = new WorkspaceStaging(root);
+            var id = Guid.NewGuid();
+            var work = staging.Prepare(id, source);
+            Assert.Contains(name, staging.Withheld(id));
+            Assert.False(File.Exists(Path.Combine(work, name)));
+            File.WriteAllText(Path.Combine(work, name), "a different public file");
+            Assert.Throws<WorkspaceError>(() => staging.Apply(id, source));
+            Assert.Equal(protectedText, File.ReadAllText(original));
+        }
+        finally { TryDelete(root); TryDelete(source); }
+    }
+
+    [Fact]
+    public void DeskUndoSurvivesMultipleAppliesAndARejectedApply()
+    {
+        var root = NewTempDirectory();
+        var source = NewTempDirectory();
+        try
+        {
+            var desk = new DeskWorkspace(root);
+            var topic = Guid.NewGuid();
+            var original = Path.Combine(source, "draft.txt");
+            File.WriteAllText(original, "before");
+            desk.BeginRound(topic, MemberID.Claude, source);
+            var work = desk.WorkingFolder(topic, MemberID.Claude, source);
+            File.WriteAllText(Path.Combine(work, "draft.txt"), "applied once");
+            desk.Apply(topic, source);
+            File.WriteAllText(Path.Combine(work, "extra.txt"), "applied twice");
+            desk.Apply(topic, source);
+
+            File.WriteAllText(original, "owner's conflicting edit");
+            File.WriteAllText(Path.Combine(work, "draft.txt"), "third proposed edit");
+            Assert.Throws<WorkspaceError>(() => desk.Apply(topic, source));
+            Assert.Throws<WorkspaceError>(() => desk.UndoRound(topic, MemberID.Claude, source));
+            Assert.Equal("owner's conflicting edit", File.ReadAllText(original));
+            File.WriteAllText(original, "applied once");
+
+            desk.UndoRound(topic, MemberID.Claude, source);
+            Assert.Equal("before", File.ReadAllText(original));
+            Assert.False(File.Exists(Path.Combine(source, "extra.txt")));
+        }
+        finally { TryDelete(root); TryDelete(source); }
+    }
+
+    [Fact]
+    public void PersonalUndoKeepsOtherTopicsWorkAndDetectsOverlappingEdits()
+    {
+        var root = NewTempDirectory();
+        try
+        {
+            var desk = new DeskWorkspace(root);
+            var first = Guid.NewGuid();
+            var agent = MemberID.Claude;
+            var folder = desk.PersonalFolder(agent);
+            var firstFile = Path.Combine(folder, "first.txt");
+            var laterFile = Path.Combine(folder, "other-topic.txt");
+            File.WriteAllText(firstFile, "before");
+            desk.BeginRound(first, agent, "");
+            File.WriteAllText(firstFile, "after");
+            desk.CompleteRound(first, agent, "");
+
+            File.WriteAllText(laterFile, "independent edit");
+            File.WriteAllText(firstFile, "overlap");
+            Assert.Throws<WorkspaceError>(() => desk.UndoRound(first, agent, ""));
+            File.WriteAllText(firstFile, "after");
+            desk.UndoRound(first, agent, "");
+            Assert.Equal("before", File.ReadAllText(firstFile));
+            Assert.Equal("independent edit", File.ReadAllText(laterFile));
+        }
+        finally { TryDelete(root); }
+    }
+
+    [Fact]
+    public void FailedBaselineCommitRestoresTheOriginalAndKeepsTheCopy()
+    {
+        var root = NewTempDirectory();
+        var source = NewTempDirectory();
+        try
+        {
+            var desk = new DeskWorkspace(root);
+            var topic = Guid.NewGuid();
+            var original = Path.Combine(source, "doc.txt");
+            File.WriteAllText(original, "before");
+            desk.BeginRound(topic, MemberID.Claude, source);
+            var edited = Path.Combine(desk.WorkingFolder(topic, MemberID.Claude, source), "doc.txt");
+            File.WriteAllText(edited, "candidate");
+            Directory.CreateDirectory(Path.Combine(desk.Staging.StageDirectory(topic), "baseline-next"));
+
+            Assert.Throws<WorkspaceError>(() => desk.Apply(topic, source));
+            Assert.Equal("before", File.ReadAllText(original));
+            Assert.Equal("candidate", File.ReadAllText(edited));
+            Assert.True(desk.CanUndo(topic));
+        }
+        finally { TryDelete(root); TryDelete(source); }
+    }
+
+    [Fact]
     public void DeskRoundApplyAndUndo()
     {
         var root = NewTempDirectory();
@@ -707,6 +814,58 @@ public class CoreTests
             Assert.True(result.Resumed is false);
         }
         finally { TryDelete(home); }
+    }
+
+    [Fact]
+    public async Task EarlyExitReportsCliFailureEvenWhenStdinCloses()
+    {
+        var home = NewTempDirectory();
+        try
+        {
+            var fake = Path.Combine(home, "early-exit.cmd");
+            File.WriteAllLines(fake, ["@echo off", "echo auth refused 1>&2", "exit /b 42"]);
+            var settings = new NativeSettings { ClaudePath = fake };
+            var runner = new CliProcessRunner();
+            var error = await Assert.ThrowsAsync<NativeCLIError>(() =>
+                runner.RunAsync(agent: MemberID.Claude, prompt: new string('x', 28_000),
+                    settings: settings, fallbackWorkspace: home).WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Contains("auth refused", error.Message);
+        }
+        finally { TryDelete(home); }
+    }
+
+    [Fact]
+    public async Task CodexSilenceIsBounded()
+    {
+        var home = NewTempDirectory();
+        try
+        {
+            var fake = Path.Combine(home, "silent-codex.cmd");
+            File.WriteAllLines(fake, ["@echo off", """powershell.exe -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 20" """]);
+            var settings = new NativeSettings { CodexPath = fake };
+            var runner = new CliProcessRunner(TimeSpan.FromMilliseconds(750));
+            var error = await Assert.ThrowsAsync<NativeCLIError>(() =>
+                runner.RunAsync(agent: MemberID.Codex, prompt: "local fixture",
+                    settings: settings, fallbackWorkspace: home).WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Contains("未回傳任何進度", error.Message);
+
+            var run = Guid.NewGuid();
+            var stoppedRunner = new CliProcessRunner(TimeSpan.FromSeconds(30));
+            var stopped = stoppedRunner.RunAsync(id: run, agent: MemberID.Codex, prompt: "local fixture",
+                settings: settings, fallbackWorkspace: home);
+            Assert.True(stoppedRunner.Cancel(run));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stopped.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally { TryDelete(home); }
+    }
+
+    [Fact]
+    public async Task CancelledCallDoesNotResolveOrLaunchAnExecutable()
+    {
+        var runner = new CliProcessRunner();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => runner.RunAsync(
+            agent: MemberID.Claude, prompt: "local fixture", fallbackWorkspace: "",
+            cancellationToken: new CancellationToken(canceled: true)));
     }
 
     [Fact]

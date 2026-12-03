@@ -504,6 +504,7 @@ public static class ZCodeAppServerClient
         startInfo.Environment["ZCODE_APP_VERSION"] = ZCode.AppVersion;
         if (auth.DeviceMid.Length > 0) startInfo.Environment["ZCODE_TELEMETRY_DEVICE_MID"] = auth.DeviceMid;
 
+        cancellationToken.ThrowIfCancellationRequested();
         using var process = new Process { StartInfo = startInfo };
         if (!process.Start()) throw NativeCLIError.ProcessFailed("ZCode app-server 無法啟動");
 
@@ -642,7 +643,7 @@ public static class ZCodeAppServerClient
                 {
                     await Send("session/resume", new Dictionary<string, object> { ["sessionId"] = resumeId });
                 }
-                catch
+                catch (Exception) when (!cancellationToken.IsCancellationRequested)
                 {
                     // The earlier conversation is gone; start a fresh one and
                     // let the caller decide whether to restate the context.

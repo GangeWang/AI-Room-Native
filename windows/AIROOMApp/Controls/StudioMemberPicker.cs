@@ -15,7 +15,7 @@ public sealed class StudioMemberPicker : ContentControl
 
     public StudioMemberPicker(WorkbenchModel model)
     {
-        var panel = new StudioWrapPanel();
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         foreach (var member in model.EnabledMemberIDs)
         {
             var name = model.MemberName(member);
@@ -78,7 +78,16 @@ public sealed class StudioMemberPicker : ContentControl
             members.Add((member, button));
             panel.Children.Add(button);
         }
-        Content = panel;
+        Content = new ScrollViewer
+        {
+            Content = panel,
+            MaxWidth = 344,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalScrollMode = ScrollMode.Enabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollMode = ScrollMode.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
     }
 

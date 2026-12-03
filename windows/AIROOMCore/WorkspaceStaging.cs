@@ -60,7 +60,8 @@ public sealed class WorkspaceStaging
     /// Rejects links before copying, so copying cannot dereference a link
     /// outside the project. Returns relativePath → absolute path.
     /// </summary>
-    Dictionary<string, string> Inventory(string directory, bool ignoreSensitive = false)
+    Dictionary<string, string> Inventory(string directory, bool ignoreSensitive = false,
+        CancellationToken cancellation = default, List<string>? withheld = null)
     {
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         long total = 0;
@@ -71,8 +72,9 @@ public sealed class WorkspaceStaging
         while (queue.Count > 0)
         {
             var next = queue.Dequeue();
-            foreach (var entry in SafeEntries(next))
+            foreach (var entry in Directory.EnumerateFileSystemEntries(next))
             {
+                cancellation.ThrowIfCancellationRequested();
                 var full = Path.GetFullPath(entry);
                 if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 {
@@ -84,7 +86,12 @@ public sealed class WorkspaceStaging
                 // silently omitted from the review or accepted on writeback.
                 if (PrivacyGuard.BlockedRelativePath(relative))
                 {
-                    if (ignoreSensitive) continue;
+                    if (ignoreSensitive)
+                    {
+                        if (!string.Equals(Path.GetFileName(entry), ".git", StringComparison.OrdinalIgnoreCase))
+                            withheld?.Add(relative);
+                        continue;
+                    }
                     throw new NativeCLIError($"禁止存取機密檔案：{relative} / Sensitive path blocked");
                 }
                 if (GeneratedNames.Contains(Path.GetFileName(entry))) continue;
@@ -97,7 +104,11 @@ public sealed class WorkspaceStaging
                 }
                 if (PrivacyGuard.UnsafeContent(full, info.Length))
                 {
-                    if (ignoreSensitive) continue;
+                    if (ignoreSensitive)
+                    {
+                        withheld?.Add(relative);
+                        continue;
+                    }
                     throw new NativeCLIError($"禁止存取機密檔案：{relative} / Sensitive path blocked");
                 }
                 total += info.Length;
@@ -108,39 +119,35 @@ public sealed class WorkspaceStaging
         return files;
     }
 
-    static IEnumerable<string> SafeEntries(string directory)
-    {
-        try
-        {
-            return Directory.EnumerateFileSystemEntries(directory);
-        }
-        catch (Exception)
-        {
-            return [];
-        }
-    }
+    static void RequireDirectory(string directory) => WorkspaceFileTransaction.RequirePlainDirectory(directory);
 
-    static void RequireDirectory(string directory)
+    string WithheldList(Guid id) => Path.Combine(StageDirectory(id), "withheld.json");
+
+    public IReadOnlyList<string> Withheld(Guid id)
     {
-        var info = new DirectoryInfo(directory);
-        if (!info.Exists) throw WorkspaceError.Missing(directory);
-        if (info.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw WorkspaceError.UnsafeFile(directory);
+        try { return CoreJson.Deserialize<List<string>>(File.ReadAllText(WithheldList(id))); }
+        catch (FileNotFoundException) { return []; }
+        catch (DirectoryNotFoundException) { return []; }
     }
 
     /// <summary>Creates a stage with a verified baseline and an editable work copy.</summary>
-    public string Prepare(Guid id, string source) => Prepare(id, source, keepBaseline: true);
+    public string Prepare(Guid id, string source, CancellationToken cancellation = default) =>
+        Prepare(id, source, keepBaseline: true, cancellation);
 
-    internal string PrepareTemporary(Guid id, string source) => Prepare(id, source, keepBaseline: false);
+    internal string PrepareTemporary(Guid id, string source, CancellationToken cancellation, List<string>? report = null) =>
+        Prepare(id, source, keepBaseline: false, cancellation, report);
 
-    string Prepare(Guid id, string source, bool keepBaseline)
+    string Prepare(Guid id, string source, bool keepBaseline, CancellationToken cancellation, List<string>? report = null)
     {
+        cancellation.ThrowIfCancellationRequested();
         var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
         if (SameOrNested(folder, Storage) || SameOrNested(Storage, folder))
         {
             throw WorkspaceError.UnsafeFile("專案與工作副本存放位置不能互相包含");
         }
         RequireDirectory(folder);
-        var approved = Inventory(folder, ignoreSensitive: true);
+        var withheld = keepBaseline ? new List<string>() : report;
+        var approved = Inventory(folder, ignoreSensitive: true, cancellation, withheld);
         var stage = StageDirectory(id);
         if (Directory.Exists(stage)) throw WorkspaceError.UnsafeFile("已有同一工作區，拒絕覆寫");
         var baseline = BaselineDirectory(id);
@@ -153,13 +160,21 @@ public sealed class WorkspaceStaging
             // cloud profiles and hidden VCS internals along as well.
             foreach (var relative in approved.Keys.Order())
             {
+                cancellation.ThrowIfCancellationRequested();
                 var sourceFile = approved[relative];
+                _ = WorkspaceFileTransaction.ExistingFile(folder, relative) ?? throw WorkspaceError.Missing(relative);
                 foreach (var destinationRoot in destinations)
                 {
                     var destination = Path.Combine(destinationRoot, relative);
                     Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                     File.Copy(sourceFile, destination, overwrite: false);
                 }
+            }
+            if (keepBaseline && withheld is { Count: > 0 })
+            {
+                var list = WithheldList(id);
+                File.WriteAllText(list + ".tmp", CoreJson.Serialize(withheld));
+                File.Move(list + ".tmp", list);
             }
         }
         catch
@@ -174,8 +189,9 @@ public sealed class WorkspaceStaging
         inner.StartsWith(Path.EndsInDirectorySeparator(outer) ? outer : outer + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
         || string.Equals(inner, outer, StringComparison.OrdinalIgnoreCase);
 
-    static bool EqualFiles(string a, string b)
+    internal static bool EqualFiles(string? a, string? b)
     {
+        if (a is null || b is null) return a is null && b is null;
         using var left = new FileStream(a, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
         using var right = new FileStream(b, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
         if (left.Length != right.Length) return false;
@@ -242,7 +258,9 @@ public sealed class WorkspaceStaging
     /// baseline. Applies a verified, user-approved changeset. On error, restores
     /// pre-apply files.
     /// </summary>
-    public List<FileChange> Apply(Guid id, string original)
+    public List<FileChange> Apply(Guid id, string original) => Apply(id, original, null);
+
+    internal List<FileChange> Apply(Guid id, string original, Action<List<FileChange>>? commit)
     {
         var folder = Path.GetFullPath(original);
         RequireDirectory(folder);
@@ -251,71 +269,11 @@ public sealed class WorkspaceStaging
             throw WorkspaceError.UnsafeFile("來源與工作副本路徑互相包含");
         }
         var changed = Changes(id);
-        var initial = Inventory(BaselineDirectory(id));
-        var current = Inventory(folder, ignoreSensitive: true);
-        var modified = changed.Select(change => change.Path).ToList();
-        var conflicts = modified.Where(path =>
-        {
-            // A directory at an expected file path must never be replaced/deleted.
-            var target = Path.Combine(folder, path);
-            if (Directory.Exists(target)) return true;
-            switch ((initial.ContainsKey(path), current.ContainsKey(path)))
-            {
-                case (false, false): return false;
-                case (true, true): return !EqualFiles(initial[path], current[path]);
-                default: return true;
-            }
-        }).ToList();
-        if (conflicts.Count > 0) throw WorkspaceError.Conflict(conflicts);
-
-        // Capture each changed file before writing, to permit rollback on I/O errors.
-        var rollback = Path.Combine(StageDirectory(id), "rollback");
-        if (Directory.Exists(rollback)) throw WorkspaceError.UnsafeFile("回復暫存目錄已存在");
-        Directory.CreateDirectory(rollback);
-        var originalExists = current.Keys.ToHashSet(StringComparer.Ordinal);
-        foreach (var path in modified.Where(originalExists.Contains))
-        {
-            var destination = Path.Combine(rollback, path);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(Path.Combine(folder, path), destination, overwrite: false);
-        }
-        var applied = new List<string>();
-        try
-        {
-            foreach (var change in changed)
-            {
-                var destination = Path.Combine(folder, change.Path);
-                applied.Add(change.Path);
-                if (File.Exists(destination)) File.Delete(destination);
-                else if (Directory.Exists(destination)) Directory.Delete(destination, recursive: true);
-                if (change.Kind != ChangeKind.Deleted)
-                {
-                    var source = Path.Combine(WorkingDirectory(id), change.Path);
-                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                    File.Copy(source, destination, overwrite: false);
-                }
-            }
-        }
-        catch
-        {
-            foreach (var path in applied.AsEnumerable().Reverse())
-            {
-                var destination = Path.Combine(folder, path);
-                try
-                {
-                    if (File.Exists(destination)) File.Delete(destination);
-                    else if (Directory.Exists(destination)) Directory.Delete(destination, recursive: true);
-                    if (originalExists.Contains(path))
-                    {
-                        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                        File.Copy(Path.Combine(rollback, path), destination, overwrite: false);
-                    }
-                }
-                catch { /* best-effort rollback */ }
-            }
-            throw;
-        }
-        try { Directory.Delete(rollback, recursive: true); } catch { /* best effort */ }
+        var stage = StageDirectory(id);
+        if (Directory.Exists(Path.Combine(stage, "rollback")))
+            throw WorkspaceError.UnsafeFile($"上次操作仍待回復：{stage}");
+        WorkspaceFileTransaction.Apply(folder, BaselineDirectory(id), WorkingDirectory(id),
+            changed.Select(change => change.Path).ToList(), Path.Combine(stage, "write-back.json"), () => commit?.Invoke(changed));
         return changed;
     }
 
@@ -325,12 +283,34 @@ public sealed class WorkspaceStaging
         var baseline = BaselineDirectory(id);
         var work = WorkingDirectory(id);
         RequireDirectory(work);
-        _ = Inventory(work); // refuse links / sensitive files before copying
+        var files = Inventory(work);
         var fresh = Path.Combine(StageDirectory(id), "baseline-next");
-        if (Directory.Exists(fresh)) Directory.Delete(fresh, recursive: true);
-        CopyDirectory(work, fresh);
-        if (Directory.Exists(baseline)) Directory.Delete(baseline, recursive: true);
-        Directory.Move(fresh, baseline);
+        var previous = Path.Combine(StageDirectory(id), "baseline-previous");
+        if (Directory.Exists(fresh) || Directory.Exists(previous))
+            throw WorkspaceError.UnsafeFile("已有待確認的工作副本基準");
+        Directory.CreateDirectory(fresh);
+        try
+        {
+            foreach (var (relative, source) in files)
+            {
+                var destination = Path.Combine(fresh, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(source, destination, overwrite: false);
+            }
+            Directory.Move(baseline, previous);
+            try { Directory.Move(fresh, baseline); }
+            catch
+            {
+                Directory.Move(previous, baseline);
+                throw;
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(fresh)) Directory.Delete(fresh, recursive: true);
+        }
+        try { Directory.Delete(previous, recursive: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { /* retained for recovery */ }
     }
 
     public void Discard(Guid id)
@@ -340,21 +320,9 @@ public sealed class WorkspaceStaging
         {
             throw WorkspaceError.UnsafeFile(directory);
         }
+        if (File.Exists(Path.Combine(directory, "write-back.json")) || Directory.Exists(Path.Combine(directory, "rollback")))
+            throw WorkspaceError.UnsafeFile($"上次操作仍待回復：{directory}");
         if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
     }
 
-    static void CopyDirectory(string source, string destination)
-    {
-        Directory.CreateDirectory(destination);
-        foreach (var directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
-        {
-            var relative = Path.GetRelativePath(source, directory);
-            Directory.CreateDirectory(Path.Combine(destination, relative));
-        }
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            var relative = Path.GetRelativePath(source, file);
-            File.Copy(file, Path.Combine(destination, relative), overwrite: false);
-        }
-    }
 }

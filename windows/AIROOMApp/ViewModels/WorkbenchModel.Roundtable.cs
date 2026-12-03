@@ -84,7 +84,7 @@ public sealed partial class WorkbenchModel
         lock (Archive)
         {
             var topic = FindRoundtable(id);
-            if (roundtableRunning || topic is null) return;
+            if (roundtableRunning || topic?.CanRetryPreparation != true) return;
             pending = topic.Members
                 .Where(agent => !(topic.Submission(agent)?.Succeeded ?? false)).ToList();
             if (pending.Count == 0) return;
@@ -137,7 +137,7 @@ public sealed partial class WorkbenchModel
                     }
                     lock (Archive)
                     {
-                        if (FindRoundtable(id) is { } done && done.AllPrepared)
+                        if (FindRoundtable(id) is { } done && done.AllPrepared && done.Completed > 0)
                         {
                             done.Status = RoundtableStatus.Prepared;
                             Notify("圓桌準備完成", done.Title);
@@ -156,12 +156,12 @@ public sealed partial class WorkbenchModel
     }
 
     /// <summary>Reveal: optional peer review, then the lead's issue list, then deliberation.</summary>
-    public void RevealRoundtable(Guid id)
+    public void RevealRoundtable(Guid id, bool skipPendingReviews = false)
     {
         lock (Archive)
         {
             var topic = FindRoundtable(id);
-            if (roundtableRunning || topic is null || topic.Status != RoundtableStatus.Prepared
+            if (roundtableRunning || topic is null || topic.Status is not (RoundtableStatus.Prepared or RoundtableStatus.Reviewing)
                 || topic.Completed < 1) return;
             topic.Status = RoundtableStatus.Reviewing;
             roundtableRunning = true;
@@ -174,7 +174,7 @@ public sealed partial class WorkbenchModel
             try
             {
                 var (names, members, topicCopy) = SnapshotFor(id);
-                if (topicCopy.PeerReview)
+                if (topicCopy.PeerReview && !skipPendingReviews)
                 {
                     // Each member reviews the others' drafts; the reviews don't depend on one another.
                     var reviewers = topicCopy.Members
@@ -202,16 +202,11 @@ public sealed partial class WorkbenchModel
                     }
                 }
                 if (cancelRoundtableQueue) return;
-                await CompileFindings(id);
+                if (topicCopy.Findings.Length == 0) await CompileFindings(id);
                 if (!cancelRoundtableQueue) StartDeliberation(id);
             }
             finally
             {
-                lock (Archive)
-                {
-                    if (cancelRoundtableQueue && FindRoundtable(id) is { Status: RoundtableStatus.Reviewing } stopped)
-                        stopped.Status = RoundtableStatus.Prepared;
-                }
                 roundtableRunning = false;
                 Persist();
                 BumpRoundtable();
@@ -395,7 +390,7 @@ public sealed partial class WorkbenchModel
             var result = await runner.RunDetailedAsync(runID, agent, Clamp(prompt, 30_000), settings,
                 fallbackWorkspace: workspace, access: folder.Length == 0 ? ExecutionAccess.ReadOnly : ExecutionAccess.Scratch,
                 options: new CLIRunOptions("", "", files.ToList(), null), cancellationToken: cancellation.Token);
-            return new RoundtableSubmission(agent, result.Text);
+            return new RoundtableSubmission(agent, result.Text) { WithheldFiles = result.WithheldFiles.ToList() };
         }
         catch (Exception error)
         {

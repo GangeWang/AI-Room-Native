@@ -344,7 +344,11 @@ public sealed partial class WorkbenchModel : ObservableObject
         if (Persistence is null || !StorageAvailable) return null;
         try
         {
-            return Persistence.Backup();
+            lock (stateWriteGate)
+            {
+                FlushPendingState();
+                return Persistence.Backup();
+            }
         }
         catch (Exception error)
         {
@@ -394,22 +398,12 @@ public sealed partial class WorkbenchModel : ObservableObject
         }
         try
         {
-            Archive = Persistence.Restore(file);
-            ApplyMemberSettings();
-            ChatDrafts.Clear();
-            ChatAttachments.Clear();
-            activeRuns.Clear();
-            runCancellations.Clear();
-            BusyAgents.Clear();
-            queuedSends.Clear();
-            DeskUndoable.Clear();
-            DeskChanges.Clear();
-            Persist();
-            OnPropertyChanged(nameof(MemberIDs));
-            OnPropertyChanged(nameof(TopicsVersion));
-            OnPropertyChanged(nameof(CallUsageText));
-            OnPropertyChanged(nameof(AttachmentsVersion));
-            StatusMessage = "已恢復備份（恢復前的資料已自動存一份備份）。";
+            lock (stateWriteGate)
+            {
+                FlushPendingState();
+                Adopt(Persistence.Restore(file));
+            }
+            StatusMessage = "已還原，原本的資料已先備份。排程、成員閒聊與每日開場已暫停。";
         }
         catch (Exception error)
         {
@@ -700,20 +694,6 @@ public sealed partial class WorkbenchModel : ObservableObject
             language: Archive.Settings.Language, canWrite: true,
             userName: Archive.Settings.UserName, persona: persona, profile: profile);
 
-        // Rounds may edit the topic's folder: snapshot first so the round can be undone.
-        string folder;
-        try
-        {
-            Desk.BeginRound(topic.Id, agent, topic.WorkFolder);
-            folder = Desk.WorkingFolder(topic.Id, agent, topic.WorkFolder);
-            if (!DeskUndoable.Contains(topic.Id)) DeskUndoable.Add(topic.Id);
-        }
-        catch (Exception error)
-        {
-            StatusMessage = $"無法準備工作資料夾: {error.Message}";
-            return;
-        }
-
         var scratch = Path.Combine(Path.GetTempPath(), "airoom-attachments-" + Guid.NewGuid().ToString("D"));
         var prepared = new List<PreparedAttachment>();
         try
@@ -764,13 +744,19 @@ public sealed partial class WorkbenchModel : ObservableObject
         OnPropertyChanged(nameof(TopicsVersion));
         OnPropertyChanged(nameof(AttachmentsVersion));
 
-        var settings = CloneSettingsWithWorkspace(folder);
+        var settings = CloneSettingsWithWorkspace("");
         var topicID = topic.Id;
+        var originalFolder = topic.WorkFolder;
         var succeeded = false;
         _ = Task.Run(async () =>
         {
+            var preparedFolder = false;
             try
             {
+                Desk.BeginRound(topicID, agent, originalFolder, cancellations.Token);
+                preparedFolder = true;
+                var folder = Desk.WorkingFolder(topicID, agent, originalFolder);
+                settings.WorkspacePath = folder;
                 var result = await runner.RunDetailedAsync(runID, agent, sentPrompt, settings,
                     fallbackWorkspace: folder, access: ExecutionAccess.StagedWrite, options: options,
                     onUpdate: text => RunOnDispatcher(() => UpdateReply(agent, replyID, text)),
@@ -788,8 +774,9 @@ public sealed partial class WorkbenchModel : ObservableObject
             {
                 RunOnDispatcher(() =>
                 {
-                    UpdateReply(agent, replyID,
-                        $"執行失敗／結果尚待確認: {error.Message}", force: true);
+                    var stopped = cancellations.IsCancellationRequested || error is OperationCanceledException;
+                    UpdateReply(agent, replyID, stopped ? "已停止。" :
+                        $"執行失敗／結果尚待確認：{error.Message}", force: true);
                     UpdateTopicSession(topicID, null, null);
                     Notify($"{MemberName(agent)} 的回覆未完成", "結果待核對，沒有自動重送。");
                 });
@@ -797,12 +784,18 @@ public sealed partial class WorkbenchModel : ObservableObject
             finally
             {
                 TryDelete(scratch);
+                if (preparedFolder)
+                {
+                    try { Desk.CompleteRound(topicID, agent, originalFolder); }
+                    catch (Exception error) { RunOnDispatcher(() => StatusMessage = $"無法保留撤銷快照：{error.Message}"); }
+                }
                 RunOnDispatcher(() =>
                 {
-                    RefreshDesk(topicID);
                     activeRuns.Remove(agent);
                     runCancellations.Remove(runID);
+                    cancellations.Dispose();
                     BusyAgents.Remove(agent);
+                    RefreshDesk(topicID);
                     Persist();
                     // A send pressed while this run was working goes out now.
                     // Only on success: after a failure the queued text returns
@@ -869,13 +862,24 @@ public sealed partial class WorkbenchModel : ObservableObject
 
     // MARK: Desk folders
 
+    public IReadOnlyList<string> DeskWithheld(Guid topicID) => Staging?.Withheld(topicID) ?? [];
+
     public void RefreshDesk(Guid topicID)
     {
         if (Desk is null) return;
-        DeskChanges[topicID] = Desk.Changes(topicID);
-        var undoable = Desk.CanUndo(topicID);
-        if (undoable && !DeskUndoable.Contains(topicID)) DeskUndoable.Add(topicID);
-        else if (!undoable) DeskUndoable.Remove(topicID);
+        try
+        {
+            DeskChanges[topicID] = Desk.Changes(topicID);
+            var undoable = Desk.CanUndo(topicID);
+            if (undoable && !DeskUndoable.Contains(topicID)) DeskUndoable.Add(topicID);
+            else if (!undoable) DeskUndoable.Remove(topicID);
+        }
+        catch (Exception error)
+        {
+            DeskChanges.Remove(topicID);
+            DeskUndoable.Remove(topicID);
+            StatusMessage = $"無法讀取工作副本：{error.Message}";
+        }
         OnPropertyChanged(nameof(DeskChanges));
     }
 
@@ -1115,6 +1119,13 @@ public sealed partial class WorkbenchModel : ObservableObject
     /// <summary>Coalesces bursts of writes; the state file is small but the
     /// attachments make an immediate save on every keystroke pointless.</summary>
     System.Timers.Timer? persistTimer;
+    readonly object stateWriteGate = new();
+
+    void FlushPendingState()
+    {
+        persistTimer?.Stop();
+        lock (Archive) Persistence?.Save(Archive);
+    }
 
     public void Persist()
     {
@@ -1126,9 +1137,9 @@ public sealed partial class WorkbenchModel : ObservableObject
             {
                 try
                 {
-                    lock (Archive)
+                    lock (stateWriteGate)
                     {
-                        Persistence.Save(Archive);
+                        lock (Archive) Persistence.Save(Archive);
                     }
                 }
                 catch (Exception error)

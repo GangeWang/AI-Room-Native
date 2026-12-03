@@ -315,6 +315,8 @@ public sealed partial class ProjectsPage : Page
         Grid.SetColumn(actions, 1);
         titleRow.Children.Add(actions);
         panel.Children.Add(titleRow);
+        if (flow.ActiveRound is { } round && WithheldFilesNotice.Create(Model.FlowWithheld(flow.Id, round.Id)) is { } withheld)
+            panel.Children.Add(withheld);
 
         var steps = new StudioWrapPanel { Spacing = 5 };
         var all = Enum.GetValues<FlowStep>();

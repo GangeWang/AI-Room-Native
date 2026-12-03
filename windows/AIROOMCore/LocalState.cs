@@ -211,8 +211,17 @@ public sealed class LocalStateStore
 
     static void ProtectedWrite(byte[] data, string file)
     {
-        using var stream = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.None);
-        stream.Write(data);
+        var staged = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(data);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(staged, file, overwrite: true);
+        }
+        finally { File.Delete(staged); }
     }
 
     public SavedState Load()
@@ -278,9 +287,7 @@ public sealed class LocalStateStore
     /// <summary>Opens an export without changing anything; a wrong password fails here.</summary>
     public PortableExport OpenPortable(string file, string password)
     {
-        var bytes = File.ReadAllBytes(file);
-        if (bytes.Length > PortableExportCodec.MaximumBytes) throw PortableExportError.TooLarge;
-        return PortableExportCodec.Open(bytes, password);
+        return PortableExportCodec.Open(ReadBoundedFile(file, PortableExportCodec.MaximumBytes), password);
     }
 
     /// <summary>Backs up the current data first, stores the attachments under this
@@ -288,14 +295,25 @@ public sealed class LocalStateStore
     /// Program paths and the default work folder are not taken from the file.</summary>
     public SavedState ImportPortable(PortableExport export)
     {
-        Backup(beforeRestore: true);
+        var attachments = new Dictionary<Guid, byte[]>();
+        var existing = AttachmentIDs().ToHashSet();
         foreach (var (name, data) in export.Attachments)
         {
             if (!Guid.TryParse(name, out var id)) continue;
-            StoreAttachment(data, id);
+            if (existing.Contains(id))
+            {
+                if (!LoadAttachment(id).AsSpan().SequenceEqual(data))
+                    throw new StateProtectionError("匯入的附件和這台電腦上的同一份附件內容不同。");
+                continue;
+            }
+            if (!attachments.TryAdd(id, data) && !attachments[id].AsSpan().SequenceEqual(data))
+                throw new StateProtectionError("匯入檔含有重複但內容不同的附件。");
         }
+        Backup(beforeRestore: true);
+        foreach (var (id, data) in attachments) StoreAttachment(data, id);
         var state = export.State;
         state.ClearMachineSettings();
+        PauseRestoredAutomation(state);
         Save(state);
         return state;
     }
@@ -305,10 +323,20 @@ public sealed class LocalStateStore
     public string Backup(bool beforeRestore = false)
     {
         Directory.CreateDirectory(BackupDirectory);
-        var date = DateTimeOffset.Now.ToString("yyyy-MM-ddTHH-mm-ss.fffZ").Replace(":", "-");
-        var name = $"AIROOM-backup-{date}{(beforeRestore ? "-before-restore" : "")}";
+        var date = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH-mm-ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+        var name = $"AIROOM-backup-{date}-{Guid.NewGuid():N}{(beforeRestore ? "-before-restore" : "")}";
         var file = Path.Combine(BackupDirectory, name + (protector is null ? ".json" : ".airoombackup"));
-        ProtectedWrite(Encode(Load()), file);
+        if (File.Exists(protectedState))
+        {
+            var staged = file + ".tmp";
+            try
+            {
+                File.Copy(protectedState, staged);
+                File.Move(staged, file);
+            }
+            finally { File.Delete(staged); }
+        }
+        else ProtectedWrite(Encode(Load()), file);
         return file;
     }
 
@@ -321,6 +349,7 @@ public sealed class LocalStateStore
             {
                 var extension = Path.GetExtension(file);
                 return extension is ".airoombackup" or ".json"
+                    && IsLocalBackup(file)
                     && Path.GetFileName(file).StartsWith("AIROOM-backup-", StringComparison.Ordinal);
             })
             .Select(file => new FileInfo(file))
@@ -342,6 +371,7 @@ public sealed class LocalStateStore
     {
         var restored = DecodeBackup(file);
         _ = Backup(beforeRestore: true);
+        PauseRestoredAutomation(restored);
         Save(restored);
         return restored;
     }
@@ -360,8 +390,32 @@ public sealed class LocalStateStore
 
     SavedState DecodeBackup(string file)
     {
-        var data = File.ReadAllBytes(file);
-        if (data.Length > 50 * 1024 * 1024) throw new NativeCLIError($"專案超出安全複製限制：{Path.GetFileName(file)}");
-        return Decode(data);
+        const int externalLimit = 128 * 1024 * 1024;
+        return Decode(ReadBoundedFile(file, IsLocalBackup(file) ? Array.MaxLength : externalLimit));
+    }
+
+    bool IsLocalBackup(string file)
+    {
+        var full = Path.GetFullPath(file);
+        return string.Equals(Path.GetDirectoryName(full), Path.GetFullPath(BackupDirectory), StringComparison.OrdinalIgnoreCase)
+            && (File.GetAttributes(BackupDirectory) & FileAttributes.ReparsePoint) == 0
+            && (File.GetAttributes(full) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) == 0;
+    }
+
+    static byte[] ReadBoundedFile(string file, int limit)
+    {
+        using var source = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (source.Length > limit) throw PortableExportError.TooLarge;
+        var data = new byte[checked((int)source.Length)];
+        source.ReadExactly(data);
+        return data;
+    }
+
+    static void PauseRestoredAutomation(SavedState state)
+    {
+        if (state.AutoChat is { } chat) chat.Enabled = false;
+        if (state.DailyOpening is { } opening) opening.Enabled = false;
+        foreach (var item in state.Schedules ?? []) item.Enabled = false;
+        state.SchedulesPaused = true;
     }
 }

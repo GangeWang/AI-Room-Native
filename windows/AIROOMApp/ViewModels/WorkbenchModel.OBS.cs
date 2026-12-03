@@ -132,6 +132,16 @@ public sealed partial class WorkbenchModel
         await FinishObsShowAsync();
     }
 
+    public Task ConfirmObsOutputsStoppedAsync() => RunObsAsync(() =>
+    {
+        if (LiveActive || !ObsMayOwnOutput || obsScene is not { } scene) return Task.CompletedTask;
+        scene.ForgetOutputs();
+        activeObsSettings = null;
+        obsMayOwnOutput = false;
+        SetObsStatus("已清除上一場輸出的追蹤。");
+        return Task.CompletedTask;
+    });
+
     void ShowObsCaption(string speaker, string text)
     {
         if (!obsShowReady || activeObsSettings is not { } settings || obsScene is not { } scene) return;

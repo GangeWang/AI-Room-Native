@@ -80,6 +80,7 @@
                 <StackPanel Padding="0,12,0,14" Spacing="9">
                     <StackPanel x:Name="DeskBar" Visibility="Collapsed" Spacing="6">
                         <TextBlock x:Name="DeskChangesText" Style="{StaticResource StudioSubtitle}" />
+                        <ContentControl x:Name="DeskWithheldNotice" HorizontalContentAlignment="Stretch" />
                         <StackPanel Orientation="Horizontal" Spacing="7">
                             <Button x:Name="ApplyDeskButton" Content="應用到原資料夾" Click="OnApplyDesk" />
                             <Button x:Name="UndoDeskButton" Content="撤銷上一輪" Click="OnUndoDesk" />

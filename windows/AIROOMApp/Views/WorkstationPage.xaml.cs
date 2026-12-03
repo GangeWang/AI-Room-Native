@@ -487,6 +487,9 @@ public sealed partial class WorkstationPage : Page
         DeskChangesText.Text = folderSet
             ? changes.Count == 0 ? "工作副本沒有變更" : $"工作副本有 {changes.Count} 個檔案變更"
             : "個人資料夾（直接修改）";
+        var withheld = folderSet ? WithheldFilesNotice.Create(Model.DeskWithheld(selectedTopic.Id)) : null;
+        DeskWithheldNotice.Content = withheld;
+        DeskWithheldNotice.Visibility = withheld is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     void OnDeskFolder(object sender, RoutedEventArgs e)

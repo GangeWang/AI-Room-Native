@@ -13,6 +13,7 @@ public sealed partial class LiveStagePage
     Button? obsDisconnectButton;
     Button? obsBuildButton;
     Button? obsFinishButton;
+    Button? obsConfirmButton;
     ToggleSwitch? obsEnabledSwitch;
 
     UIElement BuildObsPanel()
@@ -84,16 +85,13 @@ public sealed partial class LiveStagePage
         obsDisconnectButton.Click += async (_, _) => await Model.DisconnectObsAsync();
         obsBuildButton = new Button { Content = "建立直播場景" };
         obsBuildButton.Click += async (_, _) => await Model.BuildObsSceneAsync(topicDraft);
-        obsFinishButton = new Button { Content = "停止上一場輸出" };
-        obsFinishButton.Click += async (_, _) =>
-        {
-            await Model.StopObsForExitAsync();
-            _ = DispatcherQueue.TryEnqueue(Render);
-        };
+        obsFinishButton = MakeObsStopButton();
+        obsConfirmButton = MakeObsConfirmButton();
         actions.Children.Add(obsConnectButton);
         actions.Children.Add(obsDisconnectButton);
         actions.Children.Add(obsBuildButton);
         actions.Children.Add(obsFinishButton);
+        actions.Children.Add(obsConfirmButton);
         panel.Children.Add(actions);
         obsStatusLine = new TextBlock { TextWrapping = TextWrapping.Wrap };
         panel.Children.Add(obsStatusLine);
@@ -116,5 +114,35 @@ public sealed partial class LiveStagePage
         obsDisconnectButton!.IsEnabled = idle && Model.ObsConnected;
         obsBuildButton!.IsEnabled = canConnect;
         obsFinishButton!.Visibility = !Model.LiveActive && Model.ObsMayOwnOutput ? Visibility.Visible : Visibility.Collapsed;
+        obsConfirmButton!.Visibility = obsFinishButton.Visibility;
+    }
+
+    Button MakeObsStopButton()
+    {
+        var button = new Button { Content = "重試停止上一場輸出" };
+        button.Click += async (_, _) =>
+        {
+            await Model.StopObsForExitAsync();
+            Render();
+        };
+        return button;
+    }
+
+    Button MakeObsConfirmButton()
+    {
+        var button = new Button { Content = "我已在 OBS 確認" };
+        button.Click += async (_, _) =>
+        {
+            var confirm = new ContentDialog
+            {
+                XamlRoot = XamlRoot, Title = "上一場 OBS 輸出已停止？",
+                Content = "請先在 OBS 確認推流與錄影都已停止。確認後將清除 AI Room 對上一場的追蹤。",
+                PrimaryButtonText = "清除追蹤", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close,
+            };
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+            await Model.ConfirmObsOutputsStoppedAsync();
+            Render();
+        };
+        return button;
     }
 }

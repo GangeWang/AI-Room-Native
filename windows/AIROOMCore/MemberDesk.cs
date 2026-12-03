@@ -196,7 +196,10 @@ public sealed record CLIRunResult(
     string Text,
     string? Model = null,
     string? SessionID = null,
-    bool Resumed = false);
+    bool Resumed = false)
+{
+    public IReadOnlyList<string> WithheldFiles { get; init; } = [];
+}
 
 public static class ClaudeStreamInput
 {

@@ -202,6 +202,11 @@ public sealed partial class WorkbenchModel
 
     void AutomationTick()
     {
+        lock (stateWriteGate) EvaluateAutomationTick();
+    }
+
+    void EvaluateAutomationTick()
+    {
         if (!StorageAvailable) return;
         FlowQuotaTick();
         var now = DateTimeOffset.Now;

@@ -248,6 +248,8 @@ public sealed partial class RoundtablePage : Page
                 FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
             });
         }
+        if (WithheldFilesNotice.Create(topic.Submissions.Concat(topic.PeerReviews).SelectMany(entry => entry.WithheldFiles)) is { } withheld)
+            content.Children.Add(withheld);
         stack.Children.Add(new Expander
         {
             Header = "材料／要求",
@@ -266,7 +268,7 @@ public sealed partial class RoundtablePage : Page
                 : "準備被中斷了，可以繼續讓還沒交的成員準備。",
             TextWrapping = TextWrapping.Wrap,
         }));
-        if (!Model.RoundtableRunning)
+        if (!Model.RoundtableRunning && topic.CanRetryPreparation)
         {
             var go = new Button { Content = "繼續準備", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
             go.Click += (_, _) => Model.PrepareRoundtable(topic.Id);
@@ -282,7 +284,7 @@ public sealed partial class RoundtablePage : Page
             Spacing = 4,
             Children =
             {
-                new TextBlock { Text = "大家都交了", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                new TextBlock { Text = $"已收到 {topic.Completed} 份準備結果", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                 new TextBlock
                 {
                     Text = topic.PeerReview
@@ -298,6 +300,12 @@ public sealed partial class RoundtablePage : Page
         reveal.IsEnabled = !Model.RoundtableRunning && topic.Completed > 0;
         row.Children.Add(reveal);
         Stage.Children.Add(Panel(row));
+        if (!Model.RoundtableRunning && topic.CanRetryPreparation)
+        {
+            var retry = new Button { Content = "重試尚未完成的準備" };
+            retry.Click += (_, _) => Model.PrepareRoundtable(topic.Id);
+            Stage.Children.Add(retry);
+        }
     }
 
     void RenderRevealed(RoundtableTopic topic)
@@ -385,11 +393,28 @@ public sealed partial class RoundtablePage : Page
 
         if (topic.Status == RoundtableStatus.Reviewing)
         {
-            Stage.Children.Add(Panel(new TextBlock
+            var recovery = new StackPanel { Spacing = 8 };
+            recovery.Children.Add(new TextBlock
             {
-                Text = "正在互評並整理問題清單，完成後會自動開始審議。",
+                Text = Model.RoundtableRunning ? "正在互評並整理問題清單，完成後會自動開始審議。"
+                    : "互評或整理問題清單中斷，已完成的結果仍保留。",
                 TextWrapping = TextWrapping.Wrap,
-            }));
+            });
+            if (!Model.RoundtableRunning)
+            {
+                var actions = new StudioWrapPanel();
+                var resume = new Button { Content = topic.PeerReview ? "繼續互評" : "繼續整理問題清單" };
+                resume.Click += (_, _) => Model.RevealRoundtable(topic.Id);
+                actions.Children.Add(resume);
+                if (topic.PeerReview)
+                {
+                    var skip = new Button { Content = "略過未完成的互評" };
+                    skip.Click += (_, _) => Model.RevealRoundtable(topic.Id, skipPendingReviews: true);
+                    actions.Children.Add(skip);
+                }
+                recovery.Children.Add(actions);
+            }
+            Stage.Children.Add(Panel(recovery));
         }
 
         // Deliberation: the hidden meeting room, shown in place.

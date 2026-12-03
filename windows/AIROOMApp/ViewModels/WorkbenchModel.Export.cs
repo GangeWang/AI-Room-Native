@@ -12,7 +12,8 @@ public sealed partial class WorkbenchModel
 {
     /// <summary>Importing replaces everything, so it waits for a fully idle app.</summary>
     public bool CanRestore =>
-        StorageAvailable && !flowRunning && !roomRunning && BusyAgents.Count == 0 && !liveActive;
+        StorageAvailable && !flowRunning && !roomRunning && !roundtableRunning
+        && BusyAgents.Count == 0 && !liveActive && !ObsMayOwnOutput;
 
     public bool ExportPortable(string path, string password)
     {
@@ -42,9 +43,12 @@ public sealed partial class WorkbenchModel
         try
         {
             if (Persistence is null || !CanRestore) return;
-            var incoming = Persistence.ImportPortable(export);
-            Adopt(incoming);
-            StatusMessage = "匯入完成，原本的資料已先備份。請在這台電腦重新登入各 CLI。";
+            lock (stateWriteGate)
+            {
+                FlushPendingState();
+                Adopt(Persistence.ImportPortable(export));
+            }
+            StatusMessage = "匯入完成，原本的資料已先備份。排程、成員閒聊與每日開場已暫停。";
         }
         catch (Exception error)
         {
@@ -56,25 +60,30 @@ public sealed partial class WorkbenchModel
     /// chat arrive off (they were paused for the import), the desk starts clean.</summary>
     void Adopt(SavedState incoming)
     {
-        var restored = incoming;
-        var paused = (restored.AutoChat?.Enabled ?? false)
-            || (restored.Schedules ?? []).Any(schedule => schedule.Enabled);
-        if (restored.AutoChat is { } chat) chat.Enabled = false;
-        foreach (var schedule in restored.Schedules ?? []) schedule.Enabled = false;
-        Archive = restored;
-        if ((Archive.Rooms ?? []).Count == 0) Archive.Rooms = [new TeamRoom()];
-        selectedRoomID = Archive.Rooms![0].Id;
+        ChatDrafts.Clear();
+        ChatAttachments.Clear();
+        queuedSends.Clear();
+        DeskUndoable.Clear();
+        DeskChanges.Clear();
+        Archive = incoming;
+        if (Archive.Rooms?.Any(room => room.IsLounge) != true) (Archive.Rooms ??= []).Add(new TeamRoom());
+        selectedRoomID = Archive.Rooms.First(room => room.IsLounge).Id;
+        selectedFlowID = null;
+        selectedRoundtableID = null;
         ApplyMemberSettings();
         Persist();
         RunOnDispatcher(() =>
         {
             OnPropertyChanged(nameof(TopicsVersion));
             OnPropertyChanged(nameof(CallUsageText));
+            OnPropertyChanged(nameof(AttachmentsVersion));
+            OnPropertyChanged(nameof(MemberIDs));
+            OnPropertyChanged(nameof(SelectedFlowID));
         });
         BumpRooms();
         BumpAutomation();
         BumpFlows();
+        BumpRoundtable();
         RefreshCLIStatuses();
-        StatusMessage = paused ? "排程與成員閒聊已暫停，需要時到「排程與閒聊」重新打開。" : StatusMessage ?? "";
     }
 }
