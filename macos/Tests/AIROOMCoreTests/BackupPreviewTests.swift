@@ -1,8 +1,11 @@
 import XCTest
+#if os(macOS)
+import CryptoKit
+#endif
 @testable import AIROOMCore
 
 /// Stands in for the Keychain key; another instance with a different byte can't open its files.
-private struct XORProtector: StateProtector {
+struct BackupTestProtector: StateProtector {
     var key: UInt8 = 0x5A
     func seal(_ plaintext: Data) throws -> Data { Data([key]) + Data(plaintext.map { $0 ^ key }) }
     func open(_ ciphertext: Data) throws -> Data {
@@ -11,8 +14,20 @@ private struct XORProtector: StateProtector {
     }
 }
 
+#if os(macOS)
+private struct AESProtector: StateProtector {
+    let key = SymmetricKey(size: .bits256)
+    func seal(_ plaintext: Data) throws -> Data {
+        try XCTUnwrap(AES.GCM.seal(plaintext, using: key).combined)
+    }
+    func open(_ ciphertext: Data) throws -> Data {
+        try AES.GCM.open(AES.GCM.SealedBox(combined: ciphertext), using: key)
+    }
+}
+#endif
+
 final class BackupPreviewTests: XCTestCase {
-    private func store(_ protector: XORProtector = XORProtector()) throws -> (LocalStateStore, URL) {
+    private func store(_ protector: BackupTestProtector = BackupTestProtector()) throws -> (LocalStateStore, URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-backup-\(UUID())")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
@@ -61,11 +76,81 @@ final class BackupPreviewTests: XCTestCase {
         let (store, _) = try store()
         try store.save(sample())
         let file = try store.backup()
-        let (other, _) = try self.store(XORProtector(key: 0x33))
+        let (other, _) = try self.store(BackupTestProtector(key: 0x33))
         XCTAssertThrowsError(try other.preview(file), "sealed with another key")
         try Data("garbage".utf8).write(to: file)
         XCTAssertThrowsError(try store.preview(file))
         XCTAssertThrowsError(try store.restore(from: file))
+    }
+
+    #if os(macOS)
+    func testOldFormatBackupOverFiftyMiBCanBePreviewedAndRestored() throws {
+        let (_, folder) = try store()
+        let store = try LocalStateStore(root: folder, protector: AESProtector())
+        var value = sample()
+        let line = String(repeating: "a", count: 52 * 1024)
+        value.conversations[0].messages = (0..<1024).map { _ in ChatMessage(role: .assistant, body: line) }
+        try store.save(value)
+        let backup = try store.backup()
+        XCTAssertGreaterThan(try backup.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0, 50 * 1024 * 1024)
+        try store.save(sample())
+        XCTAssertEqual(try store.preview(backup).deskMessages, 1024)
+        XCTAssertEqual(try store.restore(from: backup).conversations[0].messages.count, 1024)
+        XCTAssertEqual(try store.load().conversations[0].messages.last?.body, line)
+    }
+    #endif
+
+    #if os(macOS)
+    func testLargeLocalStateCanBeBackedUpAndRestoredInBothDirections() throws {
+        let (_, folder) = try store()
+        let store = try LocalStateStore(root: folder, protector: AESProtector())
+        let small = sample()
+        try store.save(small)
+        let oldBackup = try store.backup()
+        var large = sample()
+        let text = String(repeating: "a", count: 1024 * 1024)
+        large.conversations[0].messages = (0..<129).map { _ in ChatMessage(role: .assistant, body: text) }
+        try store.save(large)
+
+        let manual = try store.backup()
+        XCTAssertGreaterThan(try manual.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0, 128 * 1024 * 1024)
+        XCTAssertEqual(try store.preview(manual).deskMessages, 129)
+        XCTAssertEqual(try store.restore(from: oldBackup), small)
+        let safety = try XCTUnwrap(store.backups().first(where: \.beforeRestore))
+        XCTAssertEqual(try store.preview(safety.url).deskMessages, 129)
+        XCTAssertEqual(try store.restore(from: safety.url).conversations[0].messages.count, 129)
+        XCTAssertEqual(try store.load().conversations[0].messages.last?.body.count, text.count)
+    }
+    #endif
+
+    func testOversizeExternalBackupHasBackupSpecificError() throws {
+        let (store, folder) = try store()
+        let external = folder.appendingPathComponent("external.airoombackup")
+        try Data().write(to: external)
+        let handle = try FileHandle(forWritingTo: external)
+        try handle.truncate(atOffset: UInt64(LocalStateStore.maximumExternalBackupBytes) + 1)
+        try handle.close()
+        XCTAssertThrowsError(try store.preview(external)) {
+            guard case LocalBackupError.externalBackupTooLarge(128) = $0 else { return XCTFail("\($0)") }
+        }
+    }
+
+    func testRestoreLeavesCurrentStateWhenSafetyBackupFails() throws {
+        let (store, folder) = try store()
+        try store.save(sample())
+        let created = try store.backup()
+        let external = folder.appendingPathComponent("external.airoombackup")
+        try FileManager.default.copyItem(at: created, to: external)
+        try FileManager.default.moveItem(at: store.backupDirectory, to: folder.appendingPathComponent("saved-backups"))
+        try Data().write(to: store.backupDirectory)
+        var current = sample()
+        current.settings.userName = "keep this"
+        try store.save(current)
+
+        XCTAssertThrowsError(try store.restore(from: external)) {
+            guard case LocalBackupError.couldNotPreserveCurrentState = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(try store.load(), current)
     }
 
     func testOnlyFilesInTheBackupFolderCanBeDeleted() throws {

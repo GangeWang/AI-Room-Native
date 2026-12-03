@@ -294,6 +294,9 @@ struct ChatView: View {
     private var composer: some View {
         VStack(spacing: 9) {
             deskStrip
+            if let folder = topic?.workFolder, !folder.isEmpty {
+                WithheldFilesNotice(folder: folder).frame(maxWidth: .infinity, alignment: .leading)
+            }
             if !pendingAttachments.isEmpty { attachmentStrip(pendingAttachments, removable: true) }
             TextEditor(text: draft)
                 .font(.body)

@@ -14,6 +14,20 @@ final class RoundtableTests: XCTestCase {
         return topic
     }
 
+    func testRetriesSkipSubmittedDraftsAndSuccessfulPeerReviews() {
+        var topic = RoundtableTopic(title: "Fixture", kind: .review, material: "Fixture",
+                                    members: [.claude, .codex], lead: .claude, peerReview: true)
+        topic.submissions = [
+            RoundtableSubmission(agent: .claude, text: "draft"),
+            RoundtableSubmission(agent: .codex, error: "failed"),
+        ]
+        XCTAssertEqual(topic.pendingPreparations, [.codex])
+        XCTAssertEqual(topic.pendingPeerReviews, [.codex])
+        topic.submissions[1] = RoundtableSubmission(agent: .codex, text: "draft")
+        topic.peerReviews = [RoundtableSubmission(agent: .codex, text: "review")]
+        XCTAssertEqual(topic.pendingPeerReviews, [.claude])
+    }
+
     func testPreparationIsIndependent() {
         var draft = topic()
         draft.submissions = [RoundtableSubmission(agent: .claude, text: "CLAUDE_PLAN")]

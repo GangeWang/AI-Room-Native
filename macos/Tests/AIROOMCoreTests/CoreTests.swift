@@ -55,7 +55,7 @@ final class CoreTests: XCTestCase {
     func testStateRoundTrip() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: url) }
-        let store = try LocalStateStore(root: url)
+        let store = try LocalStateStore(root: url, protector: BackupTestProtector())
         let value = SavedState(settings: NativeSettings(workspacePath: "/tmp"), conversations: [Conversation(agent: .claude, title: "示範")])
         try store.save(value)
         XCTAssertEqual(try store.load(), value)
@@ -141,7 +141,7 @@ final class CoreTests: XCTestCase {
                                      access: .readOnly, timeoutSeconds: 1.2) { _ in }
             XCTFail("Silent server must time out")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("timed out"))
+            XCTAssertTrue(error.localizedDescription.contains("沒有任何動靜"), error.localizedDescription)
         }
     }
 
@@ -288,7 +288,7 @@ final class CollaborationTests: XCTestCase {
     }
     func testBackupAndRestore() throws {
         let dir = try temp(); defer { try? FileManager.default.removeItem(at: dir) }
-        let store = try LocalStateStore(root: dir)
+        let store = try LocalStateStore(root: dir, protector: BackupTestProtector())
         try store.save(SavedState(rooms: [TeamRoom(title: "討論室 A")]))
         let backup = try store.backup()
         try store.save(SavedState(rooms: [TeamRoom(title: "討論室 B")]))

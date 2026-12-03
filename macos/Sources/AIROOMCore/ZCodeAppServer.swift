@@ -70,8 +70,8 @@ final class ZCodeAppServer {
     var sessionFromServer: String? { lock.lock(); defer { lock.unlock() }; return reportedSession }
     var failure: String? { lock.lock(); defer { lock.unlock() }; return turnFailure }
 
-    func start() throws {
-        try process.run()
+    func start(cancellation: CLIRunCancellation) throws {
+        try cancellation.launch(process)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.readLoop() }
     }
 
@@ -208,17 +208,15 @@ final class ZCodeAppServer {
 }
 
 extension ZCode {
-    /// Runs one turn and returns its reply. `register` hands the process to the
-    /// caller so Stop can end it.
+    /// Runs one turn and returns its reply.
     static func runTurn(executable: URL, auth: Auth, prompt: String, cwd: URL, model: String, effort: String,
                         access: ExecutionAccess, resumeID: String?, environment: [String: String],
-                        register: (Process) -> Void, delivered: () -> Void,
+                        cancellation: CLIRunCancellation, delivered: () -> Void,
                         onUpdate: (String) -> Void) throws -> CLIRunResult {
         let server = ZCodeAppServer(runtime: runtime(app: executable), script: script(for: executable), cwd: cwd,
                                     auth: auth, access: access, environment: environment)
-        try server.start()
-        register(server.underlyingProcess)
-        defer { server.stop() }
+        try server.start(cancellation: cancellation)
+        defer { server.stop(); cancellation.detach() }
 
         var session: String
         if let resumeID {
@@ -232,6 +230,7 @@ extension ZCode {
             let deadline = Date().addingTimeInterval(10)
             var found = server.sessionFromServer ?? (created["sessionId"] as? String)
             while found == nil, Date() < deadline {
+                try cancellation.check()
                 Thread.sleep(forTimeInterval: 0.1)
                 found = server.sessionFromServer
             }
@@ -254,6 +253,7 @@ extension ZCode {
         try server.request("session/setMode", ["sessionId": session, "mode": mode(for: access)])
         // Subscribing must reach the server before the send, or the turn's notifications never arrive.
         try server.notify("session/subscribe", ["sessionId": session])
+        try cancellation.check()
         try server.post("session/send", ["sessionId": session, "content": prompt, "toolDenylist": disallowedTools])
         delivered()
 
@@ -261,6 +261,7 @@ extension ZCode {
         var finished = false
         let deadline = Date().addingTimeInterval(60 * 60)
         while !finished {
+            try cancellation.check()
             Thread.sleep(forTimeInterval: 0.9)
             if let failure = server.failure { throw NativeCLIError.processFailed("ZCode 執行失敗：\(failure)") }
             guard server.underlyingProcess.isRunning else { throw NativeCLIError.processFailed("ZCode 在回覆前就結束了") }
