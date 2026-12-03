@@ -70,6 +70,23 @@ public final class WorkspaceStaging {
                              maximumBytes: maximumBytes, withheld: &withheld, checkCancellation: checkCancellation)
     }
 
+    /// Appends what a copy of `original` leaves out, so members don't take a missing file
+    /// for a clean one (or "add" a file over it).
+    public static func promptWithWithheldFiles(_ prompt: String, folder original: String) async -> String {
+        let note = await withheldNote(folder: original)
+        guard !note.isEmpty else { return prompt }
+        return String(prompt.prefix(max(0, 30_000 - note.count - 2))) + "\n\n" + note
+    }
+
+    /// The note for members: what their copy of `folder` really lacks (releases applied).
+    private static func withheldNote(folder: String) async -> String {
+        guard !folder.isEmpty else { return "" }
+        let files = await Task.detached(priority: .utility) {
+            (try? WorkspaceStaging.survey(URL(fileURLWithPath: (folder as NSString).expandingTildeInPath))) ?? []
+        }.value
+        return WithheldFile.note(files)
+    }
+
     /// What a copy of `folder` would leave out, without copying anything. `.git` isn't
     /// listed (no copy ever has it, and members are told so).
     public static func survey(_ folder: URL, releases: ReleasedFiles = .shared,

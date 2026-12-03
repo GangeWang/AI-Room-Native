@@ -65,7 +65,7 @@ struct ContentView: View {
                                         onMembers: { route = .members },
                                         onMemberCard: { memberSheet = $0 },
                                         onSettings: { route = .settings })
-                    case .chat(let agent): ChatView(agent: agent)
+                    case .chat(let agent): ChatView(agent: agent, store: model.desk)
                     case .room: RoomView()
                     case .roundtable: RoundtableView()
                     case .projects: ProjectRoomView(initialProjectID: selectedProjectID)

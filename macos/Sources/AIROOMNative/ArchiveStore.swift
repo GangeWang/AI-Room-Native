@@ -56,6 +56,15 @@ final class ArchiveStore: ObservableObject {
 
     func executor(of agent: MemberID) -> Executor { card(agent)?.executor ?? agent.builtInExecutor ?? .claude }
 
+    /// The member's memory and life settings, as sent with their persona.
+    func memberProfile(_ agent: MemberID) -> String {
+        guard let card = archive.members.first(where: { $0.agent == agent }) else { return "" }
+        // Several members can run on one program: each must know which one they are.
+        let identity = "【名字】你在 AIROOM 裡的名字是「\(card.name)」，由 \(card.executor.rawValue) 執行；自我介紹時用這個名字。"
+        let profile = card.profile(team: archive.members, ownerName: archive.settings.ownerName)
+        return profile.isEmpty ? identity : identity + "\n" + profile
+    }
+
     func openTopicIndex(for agent: MemberID) -> Int? {
         archive.conversations.lastIndex(where: { $0.agent == agent && !$0.archived })
     }

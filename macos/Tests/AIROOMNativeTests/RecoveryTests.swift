@@ -193,15 +193,15 @@ final class RecoveryTests: XCTestCase {
 
         let model = WorkbenchModel(store: store, startsBackgroundWork: false, deskWorkspace: desk)
         try await waitFor { model.stateLoaded }
-        XCTAssertEqual(model.activeTopic(for: .claude)?.canContinueSession, true)
-        model.refreshDesk(topic.id)
-        let notice = try XCTUnwrap(model.deskRecoveryNotices[topic.id])
-        model.finishManualDeskRecovery(.claude, topicID: topic.id, notice: notice)
+        XCTAssertEqual(model.desk.activeTopic(for: .claude)?.canContinueSession, true)
+        model.desk.refreshDesk(topic.id)
+        let notice = try XCTUnwrap(model.desk.deskRecoveryNotices[topic.id])
+        model.desk.finishManualDeskRecovery(.claude, topicID: topic.id, notice: notice)
 
-        XCTAssertNil(model.deskRecoveryNotices[topic.id])
+        XCTAssertNil(model.desk.deskRecoveryNotices[topic.id])
         XCTAssertEqual(desk.hasCompleteCopy(topic: topic.id), !incompleteCopy)
-        XCTAssertEqual(model.deskUndoable.contains(topic.id), !incompleteCopy)
-        let active = try XCTUnwrap(model.activeTopic(for: .claude))
+        XCTAssertEqual(model.desk.deskUndoable.contains(topic.id), !incompleteCopy)
+        let active = try XCTUnwrap(model.desk.activeTopic(for: .claude))
         let saved = try XCTUnwrap(try store.load().conversations.first { $0.id == topic.id })
         for recovered in [active, saved] {
             XCTAssertEqual(recovered.messages, [reply])
@@ -347,15 +347,15 @@ final class RecoveryTests: XCTestCase {
         try store.save(SavedState(conversations: [current]))
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
         try await waitFor { model.stateLoaded }
-        model.chatDrafts[.claude] = "pending text"
-        model.draftChanged(.claude)
+        model.desk.chatDrafts[.claude] = "pending text"
+        model.desk.draftChanged(.claude)
         model.restore(from: backup)
         let safety = try XCTUnwrap(store.backups().first(where: { $0.beforeRestore }))
         let isolated = try LocalStateStore(root: folder.appendingPathComponent("restore-check"), protector: protector)
         let saved = try isolated.restore(from: safety.url)
         XCTAssertEqual(saved.conversations.first(where: { $0.agent == .claude })?.draft, "pending text")
-        XCTAssertEqual(model.chatDrafts[.claude], old.draft)
-        XCTAssertEqual(model.chatAttachments[.claude], [attachment])
+        XCTAssertEqual(model.desk.chatDrafts[.claude], old.draft)
+        XCTAssertEqual(model.desk.chatAttachments[.claude], [attachment])
         try await Task.sleep(for: .milliseconds(900))
         XCTAssertEqual(try store.load().conversations.first(where: { $0.agent == .claude })?.draft, old.draft)
     }
@@ -398,10 +398,10 @@ final class RecoveryTests: XCTestCase {
         try store.save(SavedState(conversations: [Conversation(agent: .claude), Conversation(agent: .codex)]))
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
         try await waitFor { model.stateLoaded }
-        model.chatDrafts[.claude] = "first desk"
-        model.draftChanged(.claude)
-        model.chatDrafts[.codex] = "second desk"
-        model.draftChanged(.codex)
+        model.desk.chatDrafts[.claude] = "first desk"
+        model.desk.draftChanged(.claude)
+        model.desk.chatDrafts[.codex] = "second desk"
+        model.desk.draftChanged(.codex)
         model.importPortable(PortableExport(state: SavedState(), attachments: [:]))
         let safety = try XCTUnwrap(store.backups().first(where: \.beforeRestore))
         let isolated = try LocalStateStore(root: folder.appendingPathComponent("restore-check"), protector: protector)
@@ -547,8 +547,8 @@ extension RecoveryTests {
         var latest = try store.load()
         latest.settings.userName = "newer on-disk setting"
         try store.save(latest)
-        model.chatDrafts[.claude] = "draft from the workbench"
-        model.draftChanged(.claude)
+        model.desk.chatDrafts[.claude] = "draft from the workbench"
+        model.desk.draftChanged(.claude)
         model.restore(from: backup)
         let safety = try XCTUnwrap(store.backups().first(where: \.beforeRestore))
         let isolated = try LocalStateStore(root: folder.appendingPathComponent("restore-check"), protector: protector)
