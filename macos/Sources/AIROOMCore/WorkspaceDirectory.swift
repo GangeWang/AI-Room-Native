@@ -7,37 +7,75 @@ final class WorkspaceDirectory {
         var path: String
         var before: URL?
         var after: URL?
+        var checkPermissions = false
     }
 
     private let root: Int32
     private let rootPath: String
+    private let supportsPermissions: Bool
 
     init(_ folder: URL) throws {
         rootPath = folder.path
-        root = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard root >= 0 else { throw Self.fileError(folder.path) }
+        let descriptor = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { throw Self.fileError(folder.path) }
+        root = descriptor
+        #if canImport(Darwin)
+        var volume = statfs()
+        if fstatfs(descriptor, &volume) == 0 {
+            let kind = withUnsafeBytes(of: volume.f_fstypename) {
+                String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+            }
+            supportsPermissions = Self.canComparePOSIXPermissions(on: kind)
+        } else {
+            supportsPermissions = false
+        }
+        #else
+        supportsPermissions = true
+        #endif
     }
 
     deinit { close(root) }
 
-    static func equal(_ first: URL, _ second: URL) throws -> Bool {
+    static func canComparePOSIXPermissions(on fileSystem: String) -> Bool {
+        // A mounted volume may report synthesized mode bits even when chmod has no effect.
+        fileSystem == "apfs" || fileSystem == "hfs"
+    }
+
+    static func equal(_ first: URL, _ second: URL, checkPermissions: Bool = false) throws -> Bool {
         let a = try openFile(at: AT_FDCWD, path: first.path)
         let b = try openFile(at: AT_FDCWD, path: second.path)
         guard let a, let b else { throw WorkspaceError.missing(a == nil ? first.path : second.path) }
-        return try equal(a, b)
+        return try equal(a, b, checkPermissions: checkPermissions)
+    }
+
+    static func readRegularFile(_ url: URL) throws -> (data: Data, device: dev_t, inode: ino_t) {
+        guard let handle = try openFile(at: AT_FDCWD, path: url.path) else { throw WorkspaceError.missing(url.path) }
+        let info = try fileStatus(handle)
+        return (try handle.readToEnd() ?? Data(), info.st_dev, info.st_ino)
     }
 
     func transact(_ edits: [Edit], journal: URL, commit: () throws -> Void = {}) throws {
         guard !FileManager.default.fileExists(atPath: journal.path) else {
             throw WorkspaceError.recoveryRequired(journal.path)
         }
-        let conflicts = try edits.filter { try !matches($0.path, $0.before) }.map(\.path)
-        guard conflicts.isEmpty else { throw WorkspaceError.conflict(conflicts) }
+        try preflight(edits)
         let entries = edits.map {
             ["path": $0.path, "before": $0.before?.path ?? "", "after": $0.after?.path ?? ""]
         }
         let data = try JSONSerialization.data(withJSONObject: ["destination": rootPath, "edits": entries],
                                               options: [.prettyPrinted, .sortedKeys])
+        try Self.writeJournal(data, to: journal)
+        try applyJournaled(edits, journal: journal, commit: commit)
+        do { try FileManager.default.removeItem(at: journal) }
+        catch { throw WorkspaceError.recoveryRequired(journal.path) }
+    }
+
+    func preflight(_ edits: [Edit]) throws {
+        let conflicts = try edits.filter { try !matches($0.path, $0.before, checkPermissions: $0.checkPermissions) }.map(\.path)
+        guard conflicts.isEmpty else { throw WorkspaceError.conflict(conflicts) }
+    }
+
+    static func writeJournal(_ data: Data, to journal: URL) throws {
         let fd = open(journal.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         if fd < 0, errno == EEXIST { throw WorkspaceError.recoveryRequired(journal.path) }
         guard fd >= 0 else { throw Self.fileError(journal.path) }
@@ -50,17 +88,21 @@ final class WorkspaceDirectory {
             try? FileManager.default.removeItem(at: journal)
             throw error
         }
+    }
+
+    func applyJournaled(_ edits: [Edit], journal: URL, commit: () throws -> Void) throws {
         var applied: [Edit] = []
         do {
+            try preflight(edits)
             for edit in edits {
-                try replace(edit.path, expected: edit.before, with: edit.after)
+                try replace(edit.path, expected: edit.before, with: edit.after, checkPermissions: edit.checkPermissions)
                 applied.append(edit)
             }
             try commit()
         } catch {
             var restored = true
             for edit in applied.reversed() {
-                do { try replace(edit.path, expected: edit.after, with: edit.before) }
+                do { try replace(edit.path, expected: edit.after, with: edit.before, checkPermissions: edit.checkPermissions) }
                 catch { restored = false }
             }
             if case WorkspaceError.recoveryRequired = error { throw error }
@@ -68,27 +110,83 @@ final class WorkspaceDirectory {
             try? FileManager.default.removeItem(at: journal)
             throw error
         }
-        do { try FileManager.default.removeItem(at: journal) }
-        catch { throw WorkspaceError.recoveryRequired(journal.path) }
     }
 
-    private func matches(_ path: String, _ expected: URL?) throws -> Bool {
+    /// Capture the on-disk original and the exact replacement before exposing a recovery record.
+    func snapshot(_ edits: [Edit], inside folder: URL, preserveUnchangedPermissions: Bool) throws -> [Edit] {
+        try preflight(edits)
+        return try edits.enumerated().map { index, edit in
+            var before: URL?
+            if let expected = edit.before {
+                let saved = folder.appendingPathComponent("before-\(index)")
+                let captured = try withParent(edit.path, create: false) { parent, name in
+                    guard let actual = try Self.openFile(at: parent, path: name),
+                          let old = try Self.openFile(at: AT_FDCWD, path: expected.path),
+                          try Self.equal(actual, old, checkPermissions: supportsPermissions && edit.checkPermissions) else {
+                        throw WorkspaceError.conflict([edit.path])
+                    }
+                    try actual.seek(toOffset: 0)
+                    try Self.save(actual, to: saved)
+                    return true
+                }
+                guard captured == true else { throw WorkspaceError.conflict([edit.path]) }
+                before = saved
+            }
+            var after: URL?
+            if let replacement = edit.after {
+                let saved = folder.appendingPathComponent("after-\(index)")
+                guard let source = try Self.openFile(at: AT_FDCWD, path: replacement.path) else {
+                    throw WorkspaceError.missing(replacement.path)
+                }
+                try Self.save(source, to: saved)
+                if preserveUnchangedPermissions, let expected = edit.before, let before,
+                   try Self.permissions(expected) == Self.permissions(replacement) {
+                    try FileManager.default.setAttributes([.posixPermissions: try Self.permissions(before)], ofItemAtPath: saved.path)
+                }
+                after = saved
+            }
+            return Edit(path: edit.path, before: before, after: after, checkPermissions: true)
+        }
+    }
+
+    /// Classify all paths before recovery writes anything. Return the reverse edits still needed.
+    func recoveryEdits(_ edits: [Edit]) throws -> [Edit] {
+        var needed: [Edit] = [], conflicts: [String] = []
+        for edit in edits.reversed() {
+            if try matches(edit.path, edit.before, checkPermissions: edit.checkPermissions) { continue }
+            if try matches(edit.path, edit.after, checkPermissions: edit.checkPermissions) {
+                needed.append(Edit(path: edit.path, before: edit.after, after: edit.before, checkPermissions: edit.checkPermissions))
+            } else {
+                conflicts.append(edit.path)
+            }
+        }
+        guard conflicts.isEmpty else { throw WorkspaceError.conflict(conflicts) }
+        return needed
+    }
+
+    func recover(_ edits: [Edit]) throws {
+        for edit in edits {
+            try replace(edit.path, expected: edit.before, with: edit.after, checkPermissions: edit.checkPermissions)
+        }
+    }
+
+    private func matches(_ path: String, _ expected: URL?, checkPermissions: Bool) throws -> Bool {
         try withParent(path, create: false) { parent, name in
-            try Self.matches(parent, name, expected)
+            try Self.matches(parent, name, expected, checkPermissions: supportsPermissions && checkPermissions)
         } ?? (expected == nil)
     }
 
-    private static func matches(_ parent: Int32, _ name: String, _ expected: URL?) throws -> Bool {
+    private static func matches(_ parent: Int32, _ name: String, _ expected: URL?, checkPermissions: Bool) throws -> Bool {
         let actual = try openFile(at: parent, path: name)
         guard let expected else { return actual == nil }
         guard let saved = try openFile(at: AT_FDCWD, path: expected.path) else {
             throw WorkspaceError.missing(expected.path)
         }
         guard let actual else { return false }
-        return try equal(saved, actual)
+        return try equal(saved, actual, checkPermissions: checkPermissions)
     }
 
-    private func replace(_ path: String, expected: URL?, with replacement: URL?) throws {
+    private func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool) throws {
         let found = try withParent(path, create: replacement != nil) { parent, name in
             if let replacement {
                 let temporary = ".airoom-\(UUID().uuidString)"
@@ -99,14 +197,18 @@ final class WorkspaceDirectory {
                 guard out >= 0 else { throw Self.fileError(path) }
                 defer { close(out); _ = unlinkat(parent, temporary, 0) }
                 try Self.copy(source, to: out, path: path)
-                guard try Self.matches(parent, name, expected) else { throw WorkspaceError.conflict([path]) }
+                guard try Self.matches(parent, name, expected, checkPermissions: supportsPermissions && checkPermissions) else {
+                    throw WorkspaceError.conflict([path])
+                }
                 if expected == nil {
                     try installNewFile(parent: parent, temporary: temporary, name: name, prepared: out, path: path)
                 } else if renameat(parent, temporary, parent, name) != 0 {
                     throw Self.fileError(path)
                 }
             } else {
-                guard try Self.matches(parent, name, expected) else { throw WorkspaceError.conflict([path]) }
+                guard try Self.matches(parent, name, expected, checkPermissions: supportsPermissions && checkPermissions) else {
+                    throw WorkspaceError.conflict([path])
+                }
                 if expected != nil, unlinkat(parent, name, 0) != 0 { throw Self.fileError(path) }
             }
             return true
@@ -155,11 +257,8 @@ final class WorkspaceDirectory {
     }
 
     private func withParent<T>(_ path: String, create: Bool, _ action: (Int32, String) throws -> T) throws -> T? {
-        let components = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard let name = components.last,
-              components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\0") }) else {
-            throw WorkspaceError.unsafeFile(path)
-        }
+        let components = try Self.pathComponents(path)
+        let name = components[components.count - 1]
         var parent = fcntl(root, F_DUPFD_CLOEXEC, 0)
         guard parent >= 0 else { throw Self.fileError(path) }
         defer { close(parent) }
@@ -178,6 +277,16 @@ final class WorkspaceDirectory {
         return try action(parent, name)
     }
 
+    @discardableResult
+    static func pathComponents(_ path: String) throws -> [String] {
+        let components = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        guard !components.isEmpty,
+              components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\0") }) else {
+            throw WorkspaceError.unsafeFile(path)
+        }
+        return components
+    }
+
     private static func openFile(at parent: Int32, path: String) throws -> FileHandle? {
         let fd = openat(parent, path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
         if fd < 0, errno == ENOENT { return nil }
@@ -190,13 +299,38 @@ final class WorkspaceDirectory {
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
-    private static func equal(_ first: FileHandle, _ second: FileHandle) throws -> Bool {
+    private static func equal(_ first: FileHandle, _ second: FileHandle, checkPermissions: Bool) throws -> Bool {
+        let a = try fileStatus(first), b = try fileStatus(second)
+        guard a.st_size == b.st_size else { return false }
+        if checkPermissions, a.st_mode & 0o777 != b.st_mode & 0o777 { return false }
         while true {
             let a = try first.read(upToCount: 65_536) ?? Data()
             let b = try second.read(upToCount: 65_536) ?? Data()
             if a != b { return false }
             if a.isEmpty { return true }
         }
+    }
+
+    private static func permissions(_ file: URL) throws -> Int {
+        guard let handle = try openFile(at: AT_FDCWD, path: file.path) else { throw WorkspaceError.missing(file.path) }
+        return try permissions(handle)
+    }
+
+    private static func permissions(_ handle: FileHandle) throws -> Int {
+        Int(try fileStatus(handle).st_mode & 0o777)
+    }
+
+    private static func fileStatus(_ handle: FileHandle) throws -> stat {
+        var info = stat()
+        guard fstat(handle.fileDescriptor, &info) == 0 else { throw fileError("fstat") }
+        return info
+    }
+
+    private static func save(_ source: FileHandle, to file: URL) throws {
+        let out = open(file.path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+        guard out >= 0 else { throw fileError(file.path) }
+        defer { close(out) }
+        try copy(source, to: out, path: file.path)
     }
 
     private static func copy(_ source: FileHandle, to output: Int32, path: String) throws {

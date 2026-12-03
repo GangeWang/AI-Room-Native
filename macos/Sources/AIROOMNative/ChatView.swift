@@ -13,6 +13,15 @@ struct ChatView: View {
     @State private var dropTargeted = false
     @State private var choosingFolder = false
     @State private var confirmDiscard = false
+    @State private var confirmManualRecovery = false
+    @State private var manualRecovery: ManualRecovery?
+    @State private var undoReview: WorkbenchModel.InterruptedUndoReview?
+    @State private var undoSelection: Set<String> = []
+
+    private struct ManualRecovery {
+        let topicID: UUID
+        let notice: DeskWorkspace.RecoveryNotice
+    }
 
     private var lang: InterfaceLanguage { model.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
@@ -33,8 +42,10 @@ struct ChatView: View {
                 set: { model.chatDrafts[agent] = $0; model.draftChanged(agent) })
     }
     private var pendingAttachments: [ChatAttachment] { model.chatAttachments[agent] ?? [] }
+    private var recoveryNotice: DeskWorkspace.RecoveryNotice? { topic.flatMap { model.deskRecoveryNotices[$0.id] } }
     private var canSend: Bool {
-        !busy && (!draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
+        !busy && recoveryNotice == nil
+            && (!draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
     }
 
     var body: some View {
@@ -56,6 +67,18 @@ struct ChatView: View {
         .confirmationDialog(t("丟棄這份工作副本的所有改動？原資料夾不受影響。", "Discard every change in this task copy? The original folder is untouched."),
                             isPresented: $confirmDiscard) {
             Button(t("丟棄工作副本", "Discard task copy"), role: .destructive) { model.discardDeskCopy(agent) }
+        }
+        .confirmationDialog(t("已確認手動處理完畢？", "Confirm manual recovery?"),
+                            isPresented: $confirmManualRecovery, presenting: manualRecovery) { confirmation in
+            Button(t("移到垃圾桶並繼續", "Move to Trash and continue"), role: .destructive) {
+                model.finishManualDeskRecovery(agent, topicID: confirmation.topicID, notice: confirmation.notice)
+            }
+        } message: { _ in
+            Text(t("請先確認工作目錄裡的檔案已處理完成。復原紀錄和可辨識的快照會移到垃圾桶。不完整的工作副本也會保存在垃圾桶，下一輪會重新建立副本。",
+                   "Check the files in your workspace first. The recovery record and identifiable snapshots will move to Trash. Any incomplete task copy will also be kept in Trash and recreated next round."))
+        }
+        .sheet(item: $undoReview) { review in
+            interruptedUndoSheet(review)
         }
         .alert(t("重新命名話題", "Rename topic"), isPresented: $renaming) {
             TextField(t("話題名稱", "Topic name"), text: $renameText)
@@ -149,7 +172,24 @@ struct ChatView: View {
 
     /// Task-copy changes and round actions, shown above the composer.
     @ViewBuilder private var deskStrip: some View {
-        if let topic {
+        if let topic, let notice = recoveryNotice {
+            VStack(alignment: .leading, spacing: 8) {
+                StudioNotice(icon: "exclamationmark.triangle", message: recoveryMessage(notice.action))
+                HStack {
+                    if notice.action == .recover {
+                        Button(t("回復到操作前", "Recover previous state")) { model.recoverDesk(agent) }
+                            .buttonStyle(.studioPrimary).disabled(busy)
+                    } else if notice.canFinishManually {
+                        Button(t("我已手動處理", "I finished manual recovery")) {
+                            manualRecovery = ManualRecovery(topicID: topic.id, notice: notice)
+                            confirmManualRecovery = true
+                        }
+                        .disabled(busy)
+                    }
+                    Button(t("在 Finder 顯示", "Show in Finder")) { model.revealDeskRecovery(notice.journal) }
+                }
+            }
+        } else if let topic {
             let changes = model.deskChanges[topic.id] ?? []
             let undoable = model.deskUndoable.contains(topic.id)
             if !changes.isEmpty || undoable {
@@ -184,7 +224,10 @@ struct ChatView: View {
                             .buttonStyle(.studioPrimary).controlSize(.small)
                     }
                     if undoable {
-                        Button(t("撤銷最近一輪", "Undo last round")) { model.undoDeskRound(agent) }
+                        Button(t("撤銷最近一輪", "Undo last round")) {
+                            undoSelection = []
+                            undoReview = model.requestDeskUndo(agent)
+                        }
                             .controlSize(.small)
                             .help(t("恢復到這一輪開始前的樣子；已寫回的原檔案也一起恢復", "Restore the state before this round, including files already applied"))
                     }
@@ -198,6 +241,55 @@ struct ChatView: View {
                 .background(agent.studioColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
             }
         }
+    }
+
+    private func recoveryMessage(_ action: DeskWorkspace.RecoveryNotice.Action) -> String {
+        switch action {
+        case .recover:
+            return t("上次的寫回或撤銷沒有完成。", "The previous write-back or undo did not finish.")
+        case .inspectLegacyWriteBack:
+            return t("舊版寫回紀錄缺少可核對的基準。請在 Finder 查看紀錄並比對基準快照與原檔。",
+                     "This older write-back record lacks a verifiable baseline. In Finder, inspect the record and compare the baseline snapshots with the original files.")
+        case .inspectLegacyUndo:
+            return t("舊版撤銷紀錄缺少操作前的工作副本。請在 Finder 查看撤銷紀錄和快照。",
+                     "This older undo record lacks a copy of the pre-undo workspace. In Finder, inspect the undo record and snapshots.")
+        case .inspectUnavailable:
+            return t("目前無法讀取完整的復原資料。請在 Finder 查看紀錄和快照。",
+                     "The complete recovery data is unavailable. In Finder, inspect the record and snapshots.")
+        }
+    }
+
+    private func interruptedUndoSheet(_ review: WorkbenchModel.InterruptedUndoReview) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(t("選擇要撤銷的檔案", "Choose files to undo")).font(.headline)
+            Text(t("這一輪曾中斷，清單也可能包含 App 關閉期間的變更。", "This round was interrupted. The list may include changes made while the app was closed."))
+                .foregroundStyle(.secondary)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(review.changes) { change in
+                        let action = change.kind == .added ? t("刪除", "Remove") : t("還原", "Restore")
+                        Toggle(isOn: Binding(get: { undoSelection.contains(change.path) }, set: { selected in
+                            if selected { undoSelection.insert(change.path) }
+                            else { undoSelection.remove(change.path) }
+                        })) {
+                            Text(action + " · " + change.path).textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+            .frame(minHeight: 110, maxHeight: 300)
+            HStack {
+                Spacer()
+                Button(t("取消", "Cancel")) { undoReview = nil }.keyboardShortcut(.cancelAction)
+                Button(t("撤銷選取的檔案", "Undo selected files"), role: .destructive) {
+                    model.undoDeskRound(agent, topicID: review.id, reviewedPaths: undoSelection)
+                    undoReview = nil
+                }
+                .disabled(undoSelection.isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 510)
     }
 
     // MARK: Transcript

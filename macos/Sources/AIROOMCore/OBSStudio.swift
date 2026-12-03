@@ -115,7 +115,8 @@ public enum OBSProtocol {
     }
 
     public static func identify(password: String, hello: JSONValue) throws -> String {
-        var d: [String: JSONValue] = ["rpcVersion": .number(Double(rpcVersion)), "eventSubscriptions": .number(0)]
+        // obs-websocket v5 EventSubscription::Outputs.
+        var d: [String: JSONValue] = ["rpcVersion": .number(Double(rpcVersion)), "eventSubscriptions": .number(Double(1 << 6))]
         if let auth = hello["authentication"], let salt = auth["salt"]?.string, let challenge = auth["challenge"]?.string {
             d["authentication"] = .string(authentication(password: password, salt: salt, challenge: challenge))
         }
@@ -303,6 +304,42 @@ public enum OBSLog {
     #endif
 }
 
+public struct OBSOutputEvent: Sendable {
+    public enum Output: String, CaseIterable, Sendable {
+        case stream = "Stream", record = "Record"
+    }
+
+    public enum State: String, Sendable {
+        case starting = "OBS_WEBSOCKET_OUTPUT_STARTING"
+        case started = "OBS_WEBSOCKET_OUTPUT_STARTED"
+        case stopping = "OBS_WEBSOCKET_OUTPUT_STOPPING"
+        case stopped = "OBS_WEBSOCKET_OUTPUT_STOPPED"
+    }
+
+    public let output: Output
+    public let state: State
+    /// Local identity for one observed lifecycle on this WebSocket connection.
+    public let lifecycle: UUID?
+
+    public init(output: Output, state: State, lifecycle: UUID? = nil) {
+        self.output = output
+        self.state = state
+        self.lifecycle = lifecycle
+    }
+
+    init?(_ payload: JSONValue) {
+        guard let type = payload["eventType"]?.string,
+              let output = Output.allCases.first(where: { type == "\($0.rawValue)StateChanged" }),
+              let value = payload["eventData"]?["outputState"]?.string, let state = State(rawValue: value) else { return nil }
+        self.init(output: output, state: state)
+    }
+}
+
+public enum OBSStartReply: Sendable {
+    case accepted
+    case rejected(String)
+}
+
 public actor OBSClient {
     public typealias TransportFactory = @Sendable (Int) -> any VTSTransport
 
@@ -310,6 +347,11 @@ public actor OBSClient {
     private var transport: (any VTSTransport)?
     private var receiver: Task<Void, Never>?
     private var pending: [String: CheckedContinuation<JSONValue, Error>] = [:]
+    private struct OutputStart {
+        let requestID: String
+        let receive: @Sendable (OBSStartReply) -> Void
+    }
+    private var outputStarts: [OBSOutputEvent.Output: OutputStart] = [:]
     private var hello: CheckedContinuation<JSONValue, Error>?
     private var identified: CheckedContinuation<Void, Error>?
     /// Hello / Identified can arrive before anyone waits for them.
@@ -318,6 +360,8 @@ public actor OBSClient {
     /// Bumped on every connect, so a late timeout from an earlier attempt is ignored.
     private var generation = 0
     private var onLost: (@Sendable () -> Void)?
+    private var onOutputEvent: (@Sendable (OBSOutputEvent) -> Void)?
+    private var outputLifecycles: [OBSOutputEvent.Output: UUID] = [:]
     public private(set) var connected = false
 
     public init(makeTransport: @escaping TransportFactory) { self.makeTransport = makeTransport }
@@ -329,6 +373,7 @@ public actor OBSClient {
     #endif
 
     public func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) { onLost = handler }
+    public func setOnOutputEvent(_ handler: (@Sendable (OBSOutputEvent) -> Void)?) { onOutputEvent = handler }
 
     /// Connects, answers the Hello (with the password when OBS asks for one) and waits
     /// for Identified. Returns OBS's version.
@@ -341,7 +386,7 @@ public actor OBSClient {
             while !Task.isCancelled {
                 do {
                     let text = try await link.receive()
-                    await self?.deliver(text)
+                    await self?.deliver(text, from: link)
                 } catch {
                     await self?.connectionLost(link)
                     return
@@ -349,13 +394,15 @@ public actor OBSClient {
             }
         }
         let greeting = try await awaitHello(timeout: timeout)
+        guard transport === link else { throw OBSError.disconnected }
         try await link.send(try OBSProtocol.identify(password: password, hello: greeting))
         do {
             try await awaitIdentified(timeout: timeout)
         } catch {
-            disconnect()
+            if transport === link { disconnect() }
             throw OBSError.authenticationFailed
         }
+        guard transport === link else { throw OBSError.disconnected }
         connected = true
         let version = try? await request("GetVersion")
         return version?["obsVersion"]?.string ?? ""
@@ -365,6 +412,8 @@ public actor OBSClient {
         receiver?.cancel(); receiver = nil
         transport?.close(); transport = nil
         connected = false
+        outputLifecycles.removeAll()
+        outputStarts.removeAll()
         earlyHello = nil; earlyIdentified = false
         hello?.resume(throwing: OBSError.disconnected); hello = nil
         identified?.resume(throwing: OBSError.disconnected); identified = nil
@@ -374,6 +423,22 @@ public actor OBSClient {
 
     @discardableResult
     public func request(_ type: String, _ data: [String: JSONValue] = [:], timeout: TimeInterval = 10) async throws -> JSONValue {
+        try await request(type, data, timeout: timeout, output: nil)
+    }
+
+    public func stopOutput(_ output: OBSOutputEvent.Output, lifecycle: UUID, timeout: TimeInterval) async throws {
+        _ = try await request("Stop\(output.rawValue)", [:], timeout: timeout, output: (output, lifecycle))
+    }
+
+    /// A request timeout releases the waiter. The same connection can still deliver its eventual reply.
+    public func startOutput(_ output: OBSOutputEvent.Output, timeout: TimeInterval,
+                            onReply: @escaping @Sendable (OBSStartReply) -> Void) async throws {
+        _ = try await request("Start\(output.rawValue)", [:], timeout: timeout, output: nil, start: (output, onReply))
+    }
+
+    private func request(_ type: String, _ data: [String: JSONValue], timeout: TimeInterval,
+                         output: (OBSOutputEvent.Output, UUID)?,
+                         start: (OBSOutputEvent.Output, @Sendable (OBSStartReply) -> Void)? = nil) async throws -> JSONValue {
         guard let transport else { throw OBSError.disconnected }
         let id = UUID().uuidString
         let text = try OBSProtocol.request(type, id: id, data: data)
@@ -384,7 +449,7 @@ public actor OBSClient {
             await self?.expire(id, type)
         }
         return try await withCheckedThrowingContinuation { continuation in
-            Task { await self.register(id, continuation, send: text, over: transport) }
+            Task { await self.register(id, continuation, send: text, over: transport, output: output, start: start) }
         }
     }
 
@@ -395,7 +460,22 @@ public actor OBSClient {
     }
 
     private func register(_ id: String, _ waiter: CheckedContinuation<JSONValue, Error>, send text: String,
-                          over link: any VTSTransport) async {
+                          over link: any VTSTransport, output: (OBSOutputEvent.Output, UUID)?,
+                          start: (OBSOutputEvent.Output, @Sendable (OBSStartReply) -> Void)?) async {
+        guard transport === link else { waiter.resume(throwing: OBSError.disconnected); return }
+        if let (kind, lifecycle) = output, outputLifecycles[kind] != lifecycle {
+            waiter.resume(throwing: OBSError.requestFailed("Stop\(kind.rawValue)", "OBS 輸出已變更。"))
+            return
+        }
+        if let (kind, receive) = start {
+            if outputLifecycles[kind] != nil {
+                let reason = "OBS 輸出已啟用。"
+                receive(.rejected(reason))
+                waiter.resume(throwing: OBSError.requestFailed("Start\(kind.rawValue)", reason))
+                return
+            }
+            outputStarts[kind] = OutputStart(requestID: id, receive: receive)
+        }
         pending[id] = waiter
         do { try await link.send(text) }
         catch { pending.removeValue(forKey: id)?.resume(throwing: error) }
@@ -425,23 +505,38 @@ public actor OBSClient {
         identified?.resume(throwing: OBSError.timedOut("Identify")); identified = nil
     }
 
-    private func deliver(_ text: String) {
-        guard let data = text.data(using: .utf8), let message = try? JSONDecoder().decode(JSONValue.self, from: data),
+    private func deliver(_ text: String, from link: any VTSTransport) {
+        guard transport === link,
+              let data = text.data(using: .utf8), let message = try? JSONDecoder().decode(JSONValue.self, from: data),
               let op = message["op"]?.number, let d = message["d"] else { return }
         switch Int(op) {
         case 0:
             if let waiter = hello { hello = nil; waiter.resume(returning: d) } else { earlyHello = d }
         case 2:
             if let waiter = identified { identified = nil; waiter.resume() } else { earlyIdentified = true }
+        case 5:
+            if let event = OBSOutputEvent(d) {
+                if event.state == .starting || (event.state == .started && outputLifecycles[event.output] == nil) {
+                    outputLifecycles[event.output] = UUID()
+                }
+                let lifecycle = outputLifecycles[event.output]
+                if event.state == .stopped { outputLifecycles.removeValue(forKey: event.output) }
+                onOutputEvent?(.init(output: event.output, state: event.state, lifecycle: lifecycle))
+            }
         case 7:
-            guard let id = d["requestId"]?.string, let waiter = pending.removeValue(forKey: id) else { return }
+            guard let id = d["requestId"]?.string else { return }
+            let waiter = pending.removeValue(forKey: id)
+            let start = outputStarts.first { $0.value.requestID == id }.flatMap { outputStarts.removeValue(forKey: $0.key) }
+            guard waiter != nil || start != nil else { return }
             let status = d["requestStatus"]
             OBSLog.note("← \(d["requestType"]?.string ?? "?") ok=\(status?["result"]?.bool ?? false) code=\(Int(status?["code"]?.number ?? 0)) \(status?["comment"]?.string ?? "")")
             if status?["result"]?.bool == true {
-                waiter.resume(returning: d["responseData"] ?? .object([:]))
+                start?.receive(.accepted)
+                waiter?.resume(returning: d["responseData"] ?? .object([:]))
             } else {
-                waiter.resume(throwing: OBSError.requestFailed(d["requestType"]?.string ?? "?",
-                                                               status?["comment"]?.string ?? "code \(Int(status?["code"]?.number ?? 0))"))
+                let reason = status?["comment"]?.string ?? "code \(Int(status?["code"]?.number ?? 0))"
+                if status?["result"]?.bool == false { start?.receive(.rejected(reason)) }
+                waiter?.resume(throwing: OBSError.requestFailed(d["requestType"]?.string ?? "?", reason))
             }
         default: break
         }

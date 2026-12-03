@@ -92,6 +92,17 @@ struct SettingsView: View {
             .frame(maxWidth: 990)
             .frame(maxWidth: .infinity)
         }
+        .alert(t("目前存檔無法驗證", "Current data could not be verified"),
+               isPresented: Binding(get: { model.unverifiedSafetyCopy != nil }, set: { _ in }),
+               presenting: model.unverifiedSafetyCopy) { _ in
+            Button(t("繼續覆蓋目前資料", "Replace current data"), role: .destructive) {
+                model.confirmUnverifiedRestore()
+            }
+            Button(t("取消", "Cancel"), role: .cancel) { model.cancelUnverifiedRestore() }
+        } message: { file in
+            Text(t("未驗證的原始副本保存在 \(file.path)。繼續後，目前存檔會被覆蓋，這份副本可能無法還原。",
+                   "The unverified copy is at \(file.path). Continuing replaces the current data. This copy may not be restorable."))
+        }
     }
 
     private var connections: some View {
@@ -315,6 +326,10 @@ private struct BackupsPanel: View {
                         Text((file.beforeRestore ? t("恢復前自動備份", "Automatic, before a restore") : t("手動備份", "Manual"))
                              + " · " + ByteCountFormatter.string(fromByteCount: Int64(file.bytes), countStyle: .file))
                             .font(.caption).foregroundStyle(.secondary)
+                        if file.unverified {
+                            Label(t("未驗證的原始副本", "Unverified raw copy"), systemImage: "exclamationmark.triangle")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
                     }
                     Spacer()
                     Button(t("預覽", "Preview")) { inspect(file.url) }
@@ -329,6 +344,7 @@ private struct BackupsPanel: View {
             }
         }
         .onAppear(perform: reload)
+        .onChange(of: model.unverifiedSafetyCopy) { _, _ in reload() }
         .confirmationDialog(t("恢復 \(selected.map(title) ?? "") 的備份？", "Restore the backup from \(selected.map(title) ?? "")?"),
                             isPresented: $confirmingRestore) {
             Button(t("先備份目前資料，再恢復", "Back up current data, then restore"), role: .destructive) {
