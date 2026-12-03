@@ -126,7 +126,7 @@ private actor TestOBS: OBSControlClient {
     func release(_ type: String) { waiters.removeValue(forKey: type)?.resume() }
 }
 
-private struct TestStateProtector: StateProtector {
+struct TestStateProtector: StateProtector {
     let key = SymmetricKey(size: .bits256)
 
     func seal(_ plaintext: Data) throws -> Data {

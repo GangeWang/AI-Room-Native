@@ -6,7 +6,7 @@ import AIROOMCore
 final class WorkbenchModel: ObservableObject {
     @Published var archive = SavedState() {
         didSet {
-            if archive.members != oldValue.members { applyMemberSettings() }
+            if archive.members != oldValue.members { MemberSettings.apply(archive, to: runner) }
             if archive.settings.releasedFiles != oldValue.settings.releasedFiles {
                 ReleasedFiles.shared.replace(with: Set(archive.settings.releasedFiles.map(\.digest)))
             }
@@ -71,10 +71,13 @@ final class WorkbenchModel: ObservableObject {
     private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
     private var persistence: LocalStateStore?
     private let startsBackgroundWork: Bool
+    private var notify: @MainActor (String, String) -> Void {
+        startsBackgroundWork ? Notifier.post : { _, _ in }
+    }
     /// Where this app keeps its data (Application Support/AIROOMNative), if storage is available.
     var stateRoot: URL? { persistence?.root }
-    private let runner = CLIProcessRunner()
-    private let quotaReader = AccountQuotaReader()
+    private let runner: any CLIRunning
+    private let quotaReader: any AccountQuotaReading
     private var activeRuns: [MemberID: UUID] = [:]
     /// Roundtable calls running now; preparation and peer review run side by side.
     private var roundtableRunIDs: Set<UUID> = []
@@ -113,8 +116,11 @@ final class WorkbenchModel: ObservableObject {
     @Published var stateLoaded = false
 
     init(store: LocalStateStore? = try? LocalStateStore(), startsBackgroundWork: Bool = true,
-         deskWorkspace: DeskWorkspace? = nil) {
+         deskWorkspace: DeskWorkspace? = nil, runner: any CLIRunning = CLIProcessRunner(),
+         quotaReader: any AccountQuotaReading = AccountQuotaReader()) {
         self.startsBackgroundWork = startsBackgroundWork
+        self.runner = runner
+        self.quotaReader = quotaReader
         let root = store?.root ?? FileManager.default.temporaryDirectory
         self.workspace = root.appendingPathComponent("workspace", isDirectory: true)
         self.persistence = store
@@ -135,7 +141,7 @@ final class WorkbenchModel: ObservableObject {
         switch result {
         case .success(let loaded):
             archive = loaded
-            applyMemberSettings()
+            MemberSettings.apply(archive, to: runner)
             storageAvailable = true
         case .failure(let error):
             // Never overwrite encrypted history with an empty default state.
@@ -567,12 +573,12 @@ final class WorkbenchModel: ObservableObject {
                 setReplyModel(agent: agent, replyID: replyID,
                               model: result.model ?? (options.model.isEmpty ? nil : options.model))
                 updateTopicSession(topicID, sessionID: result.sessionID, through: replyID, profile: fingerprint)
-                Notifier.post("\(memberName(agent)) \(t("回覆了"))", result.text)
+                notify("\(memberName(agent)) \(t("回覆了"))", result.text)
             } catch {
                 updateReply(agent: agent, replyID: replyID, text: "\(t("執行失敗／結果尚待確認")): \(error.localizedDescription)", force: true)
                 // An unconfirmed exchange may or may not be in the CLI conversation: start fresh next time.
                 updateTopicSession(topicID, sessionID: nil, through: nil)
-                Notifier.post("\(memberName(agent)) \(t("的回覆未完成"))", t("結果待核對，沒有自動重送。"))
+                notify("\(memberName(agent)) \(t("的回覆未完成"))", t("結果待核對，沒有自動重送。"))
             }
             do { try desk?.finishRound(topic: topicID, agent: agent, original: topic.workFolder) }
             catch { statusMessage = error.localizedDescription }
@@ -757,15 +763,6 @@ final class WorkbenchModel: ObservableObject {
         guard let idx = archive.members.firstIndex(where: { $0.id == member.id }) else { return }
         archive.members[idx] = member.normalized()
         persist()
-    }
-
-    /// Member defaults reach every CLI call; chosen colors reach every view.
-    private func applyMemberSettings() {
-        for member in archive.members {
-            runner.setDefaults(member.agent, executor: member.executor, model: member.defaultModel, effort: member.defaultEffort)
-        }
-        MemberDirectory.cards = Dictionary(archive.members.map { ($0.agent, $0) }, uniquingKeysWith: { first, _ in first })
-        MemberDirectory.formerNames = archive.formerMembers
     }
 
     /// Back to the card's starting point: persona, memories, life, pictures and defaults are
@@ -1112,7 +1109,7 @@ final class WorkbenchModel: ObservableObject {
                 let outcome = LoungeEngine.apply(reply, from: speaker, present: present,
                                                  state: &archive.rooms[current].lounge, entryID: entryID, names: memberNames)
                 if archive.rooms[current].lounge.pendingQuestions.count > questionsBefore {
-                    Notifier.post("\(member.name) \(t("問你"))", reply.body)
+                    notify("\(member.name) \(t("問你"))", reply.body)
                 }
                 switch outcome {
                 case .show(let body):
@@ -1146,7 +1143,7 @@ final class WorkbenchModel: ObservableObject {
         }
         if !cancelRoomQueue, let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
            [.waitingUser, .awaitingHost, .paused].contains(archive.rooms[index].lounge.phase) {
-            Notifier.post(t("茶歇室在等你"), archive.rooms[index].lounge.reason ?? archive.rooms[index].title)
+            notify(t("茶歇室在等你"), archive.rooms[index].lounge.reason ?? archive.rooms[index].title)
         }
         if cancelRoomQueue, let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
            [.talking, .closing, .raising].contains(archive.rooms[index].lounge.phase) {
@@ -1309,7 +1306,7 @@ final class WorkbenchModel: ObservableObject {
                         archive.roundtableTopics[topic].calls += 1
                     }
                 }
-                Notifier.post(t("會議紀要已整理"), text)
+                notify(t("會議紀要已整理"), text)
             } catch {
                 finishRoomReply(roomID: roomID, entryID: entryID, text: "結果待核對: \(error.localizedDescription)",
                                 delivery: cancelRoomQueue ? .interrupted : .failed)
@@ -1487,7 +1484,7 @@ final class WorkbenchModel: ObservableObject {
                 finishSchedule(idx, .done, t("已送到「\(room.title)」。"), now: now)
             } else {
                 statusMessage = "排程提醒 · \(item.name)：\(item.text)"
-                Notifier.post(t("排程提醒 · \(item.name)"), item.text)
+                notify(t("排程提醒 · \(item.name)"), item.text)
                 finishSchedule(idx, .done, t("已提醒。"), now: now)
             }
         }
@@ -2203,7 +2200,7 @@ final class WorkbenchModel: ObservableObject {
             if let current = topicIndex(id), archive.roundtableTopics[current].allPrepared,
                archive.roundtableTopics[current].completed > 0 {
                 archive.roundtableTopics[current].status = .prepared
-                Notifier.post(t("圓桌準備完成"), archive.roundtableTopics[current].title)
+                notify(t("圓桌準備完成"), archive.roundtableTopics[current].title)
             }
         }
     }
@@ -2573,7 +2570,7 @@ final class WorkbenchModel: ObservableObject {
                 setProjectReport(id: id, text: output)
                 if let idx = archive.projects.firstIndex(where: { $0.id == id }) {
                     archive.projects[idx].phase = .reviewing
-                    Notifier.post(t("專案等你驗收"), archive.projects[idx].title)
+                    notify(t("專案等你驗收"), archive.projects[idx].title)
                 }
                 if let wf = archive.teamWorkflows.firstIndex(where: { $0.id == id }),
                    archive.teamWorkflows[wf].step == .execution {
@@ -2952,7 +2949,7 @@ extension WorkbenchModel {
             archive.projectFlows[current].plan = plan
             archive.projectFlows[current].step = .plan
             postFlowRecord(id, from: lead, ProjectFlowEngine.planCard(plan))
-            Notifier.post(t("方案寫好了"), flow.title)
+            notify(t("方案寫好了"), flow.title)
         }
     }
 
@@ -3154,7 +3151,7 @@ extension WorkbenchModel {
                         needsWork = ruled.status == .fixing
                         continue
                     }
-                    Notifier.post(t("有複核異議等你裁定"), "\(flow.title)：\(current.title)")
+                    notify(t("有複核異議等你裁定"), "\(flow.title)：\(current.title)")
                     return
                 }
             }
@@ -3283,7 +3280,7 @@ extension WorkbenchModel {
         archive.projectFlows[index].quotaWaits.removeAll { $0.agent == agent }
         archive.projectFlows[index].quotaWaits.append(wait)
         persist()
-        Notifier.post(t("\(memberName(agent)) 的額度用完了"), t("專案「\(archive.projectFlows[index].title)」：TA 的工作先等著，不會自動重送。"))
+        notify(t("\(memberName(agent)) 的額度用完了"), t("專案「\(archive.projectFlows[index].title)」：TA 的工作先等著，不會自動重送。"))
         guard reset == nil else { return }
         // Ask the official quota when it resets (no prompt is sent).
         let settings = archive.settings
@@ -3308,7 +3305,7 @@ extension WorkbenchModel {
                 guard QuotaSignal.recovered(wait, quota: quota(of: wait.agent), now: now) else { continue }
                 archive.projectFlows[f].quotaWaits[w].ready = true
                 changed = true
-                Notifier.post(t("\(memberName(wait.agent)) 的額度應該恢復了"),
+                notify(t("\(memberName(wait.agent)) 的額度應該恢復了"),
                               t("專案「\(archive.projectFlows[f].title)」：按「接著做」繼續，不會自動重送。"))
             }
         }
@@ -3338,7 +3335,7 @@ extension WorkbenchModel {
             postFlowRecord(id, from: lead, ProjectFlowEngine.roundReportCard(reported))
         }
         archive.projectFlows[current].step = .acceptance
-        Notifier.post(t("專案等你驗收"), "\(flow.title)：\(round.title)")
+        notify(t("專案等你驗收"), "\(flow.title)：\(round.title)")
     }
 
     func flowRoundChanges(_ id: UUID) -> [FileChange] {
@@ -3411,7 +3408,7 @@ extension WorkbenchModel {
             archive.projectFlows[current].completionReport = summary
             archive.projectFlows[current].step = .completed
             postFlowRecord(id, from: lead, ProjectFlowEngine.completionCard(summary))
-            Notifier.post(t("專案完成"), flow.title)
+            notify(t("專案完成"), flow.title)
         }
     }
 
@@ -3593,7 +3590,7 @@ extension WorkbenchModel {
                 archive.members[index].memoryProposals += fresh.map { MemoryEntry(text: $0, source: .proposed, origin: origin) }
                 persist()
                 statusMessage = t("\(member.name) 提議了 \(fresh.count) 條記憶，到「成員」頁確認。")
-                Notifier.post(t("\(member.name) 提議了新的記憶"), fresh.joined(separator: "\n"))
+                notify(t("\(member.name) 提議了新的記憶"), fresh.joined(separator: "\n"))
             } catch {
                 statusMessage = t("記憶提議沒有完成：\(error.localizedDescription)")
             }
@@ -3795,7 +3792,7 @@ extension WorkbenchModel {
                     // Codex's continued room conversation never sees its own lines; start it afresh.
                     archive.rooms[room].sessions[member.agent.rawValue] = nil
                 }
-                Notifier.post(t("\(member.name) 畫好了"), text)
+                notify(t("\(member.name) 畫好了"), text)
             } catch {
                 guard !cancelRoomQueue else { return }
                 finishRoomReply(roomID: roomID, entryID: entryID,
