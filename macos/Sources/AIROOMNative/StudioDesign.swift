@@ -407,22 +407,103 @@ struct StudioAvatar: View {
 /// Who takes part: one token per member, all the same width (avatar over name), instead of
 /// checkboxes whose labels of different lengths made a ragged row. Selection shows as a ring
 /// in the member's colour plus a checkmark, so it doesn't rest on colour alone.
+///
+/// The row scrolls sideways inside whatever width its container gives it, so a long roster
+/// can't widen a fixed-width sheet (which pushed the whole form off its left edge). When the
+/// tokens don't fit, arrows page through them (a mouse wheel can't scroll sideways) and the
+/// cut-off edge fades out so it reads as "more this way".
 struct MemberPicker: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let candidates: [MemberID]
     @Binding var selection: Set<MemberID>
+    @State private var row = MemberRowGeometry()
+    private static let space = "MemberPicker.scroll"
+    private var step: CGFloat { StudioMetrics.memberTokenWidth + StudioMetrics.memberTokenSpacing }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
 
     var body: some View {
-        HStack(spacing: StudioMetrics.memberTokenSpacing) {
-            ForEach(candidates) { agent in
-                MemberToken(agent: agent, name: model.memberName(agent), executor: model.executor(of: agent),
-                            selected: selection.contains(agent)) {
-                    if selection.contains(agent) { selection.remove(agent) } else { selection.insert(agent) }
+        ScrollViewReader { proxy in
+            HStack(spacing: 2) {
+                if row.overflows {
+                    pageButton(t("上一組成員", "Previous members"), "chevron.left", enabled: !row.atStart) { page(-1, proxy) }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: StudioMetrics.memberTokenSpacing) {
+                        ForEach(candidates) { agent in
+                            MemberToken(agent: agent, name: model.memberName(agent), executor: model.executor(of: agent),
+                                        selected: selection.contains(agent)) {
+                                if selection.contains(agent) { selection.remove(agent) } else { selection.insert(agent) }
+                            }
+                            .id(agent)
+                        }
+                    }
+                    // Measured directly: a preference sent from inside the scroll view
+                    // never reached the outside here, so the arrows never appeared.
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { frame in
+                        row.offset = max(0, -frame.minX)
+                        row.contentWidth = frame.width
+                    }
+                }
+                .coordinateSpace(name: Self.space)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { row.viewportWidth = $0 }
+                .mask(edgeFade)
+                if row.overflows {
+                    pageButton(t("下一組成員", "Next members"), "chevron.right", enabled: !row.atEnd) { page(1, proxy) }
                 }
             }
         }
     }
+
+    /// Fade only an edge that has tokens hidden past it.
+    private var edgeFade: some View {
+        HStack(spacing: 0) {
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                .frame(width: row.atStart ? 0 : 18)
+            Rectangle()
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: row.atEnd ? 0 : 18)
+        }
+    }
+
+    private func pageButton(_ label: String, _ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                // Set explicitly: the app's tint kept a disabled arrow looking pressable.
+                .foregroundStyle(enabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
+                .frame(width: 18, height: 38)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(!enabled)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    /// Move by one screenful of tokens, keeping a whole token at the leading edge.
+    private func page(_ direction: Int, _ proxy: ScrollViewProxy) {
+        guard !candidates.isEmpty else { return }
+        let first = Int((row.offset / step).rounded())
+        let visible = max(1, Int(row.viewportWidth / step))
+        let target = min(max(first + direction * visible, 0), candidates.count - 1)
+        if reduceMotion {
+            proxy.scrollTo(candidates[target], anchor: .leading)
+        } else {
+            withAnimation(StudioMotion.easeOut(0.25)) { proxy.scrollTo(candidates[target], anchor: .leading) }
+        }
+    }
 }
+
+private struct MemberRowGeometry: Equatable {
+    var offset: CGFloat = 0
+    var contentWidth: CGFloat = 0
+    var viewportWidth: CGFloat = 0
+    var overflows: Bool { contentWidth > viewportWidth + 1 }
+    var atStart: Bool { offset <= 1 }
+    var atEnd: Bool { offset >= contentWidth - viewportWidth - 1 }
+}
+
 
 private struct MemberToken: View {
     let agent: MemberID

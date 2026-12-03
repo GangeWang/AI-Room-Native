@@ -510,7 +510,7 @@ struct NewRoundtableSheet: View {
                 WithheldFilesNotice(folder: folder)
             }
             HStack(alignment: .center, spacing: 14) {
-                Text(t("參加成員", "Members")).font(.subheadline)
+                Text(t("參加成員", "Members")).font(.subheadline).fixedSize()
                 MemberPicker(candidates: model.enabledMemberIDs, selection: $members)
                 Spacer(minLength: 0)
                 Picker(t("匯總成員", "Lead"), selection: $lead) {
