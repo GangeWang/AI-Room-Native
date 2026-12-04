@@ -68,7 +68,7 @@ struct ContentView: View {
                     case .chat(let agent): ChatView(agent: agent, store: model.desk)
                     case .room: RoomView(store: model.lounge)
                     case .roundtable: RoundtableView(store: model.roundtable)
-                    case .projects: ProjectRoomView(initialProjectID: selectedProjectID)
+                    case .projects: ProjectRoomView(store: model.projectFlow, legacyProjects: model.legacyProjects, initialProjectID: selectedProjectID)
                     case .members: MembersView()
                     case .quota: StudioQuotaView(store: model.quotas)
                     case .automation: AutomationView(store: model.automation)
@@ -230,7 +230,7 @@ struct ContentView: View {
             switch item {
             case .route(let destination): route = destination
             case .project(let id):
-                model.selectedFlowID = id; selectedProjectID = id; route = .projects
+                model.projectFlow.selectedFlowID = id; selectedProjectID = id; route = .projects
             }
         })
     }
@@ -241,7 +241,7 @@ struct ContentView: View {
             if model.live.liveRoom?.id == id { route = .live } else { model.lounge.selectRoom(id); route = .room }
         case .roundtable(let id): model.roundtable.selectedRoundtableID = id; route = .roundtable
         case .project(let id):
-            if model.archive.projectFlows.contains(where: { $0.id == id }) { model.selectedFlowID = id }
+            if model.archive.projectFlows.contains(where: { $0.id == id }) { model.projectFlow.selectedFlowID = id }
             selectedProjectID = id; route = .projects
         case .settings: route = .settings
         case .member(let agent): route = .chat(agent)

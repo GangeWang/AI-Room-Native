@@ -71,10 +71,10 @@ final class WorkbenchSharedStateTests: XCTestCase {
     }
 
     @MainActor
-    func testEachWorkflowFlagStillBlocksRestore() async throws {
+    func testRoomRoundtableAndBroadcastFlagsStillBlockRestore() async throws {
         let (model, _) = try await makeModel()
         let flags: [ReferenceWritableKeyPath<WorkbenchModel, Bool>] = [
-            \.roomRunning, \.roundtableRunning, \.projectBusy, \.flowRunning, \.liveActive
+            \.roomRunning, \.roundtableRunning, \.liveActive
         ]
         XCTAssertTrue(model.canRestore)
         for flag in flags {

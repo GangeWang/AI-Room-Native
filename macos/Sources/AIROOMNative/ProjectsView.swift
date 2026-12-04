@@ -4,29 +4,29 @@ import AIROOMCore
 
 struct ProjectsView: View {
     var initialProjectID: UUID? = nil
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: LegacyProjectStore
     @Environment(\.colorScheme) private var scheme
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: model.archive.settings.language) }
+    private func t(_ key: String) -> String { LocalizedUI.text(key, language: store.language) }
     @State private var selectedID: UUID?
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 StudioPageHeading(title: t("專案工作區"),
                     subtitle: t("先在副本執行，逐檔驗收後才能寫回原資料夾。"))
-                TextField(t("專案名稱"), text: $model.projectTitleDraft)
+                TextField(t("專案名稱"), text: $store.projectTitleDraft)
                 HStack {
-                    TextField(t("原始資料夾"), text: $model.projectFolderDraft)
+                    TextField(t("原始資料夾"), text: $store.projectFolderDraft)
                     Button(t("選取")) { chooseFolder() }
                 }
-                WithheldFilesNotice(folder: model.projectFolderDraft)
-                Button(t("建立專案")) { model.addProject() }
+                WithheldFilesNotice(folder: store.projectFolderDraft)
+                Button(t("建立專案")) { store.addProject() }
                     .buttonStyle(.studioPrimary)
                 Divider()
                 List(selection: $selectedID) {
-                    ForEach(model.archive.projects) { project in
+                    ForEach(store.projects) { project in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(project.title).font(.headline)
-                            Text(LocalizedUI.phase(project.phase, language: model.archive.settings.language)).font(.caption).foregroundStyle(.secondary)
+                            Text(LocalizedUI.phase(project.phase, language: store.language)).font(.caption).foregroundStyle(.secondary)
                         }.tag(project.id)
                     }
                 }
@@ -35,15 +35,15 @@ struct ProjectsView: View {
             .frame(minWidth: 265, idealWidth: 295, maxWidth: 340)
             .background(StudioTheme.sidebar(scheme))
             Divider()
-            if let project = model.archive.projects.first(where: { $0.id == selectedID }) {
-                ProjectDetailView(project: project)
+            if let project = store.projects.first(where: { $0.id == selectedID }) {
+                ProjectDetailView(store: store, project: project)
             } else {
                 ContentUnavailableView(t("選擇或建立專案"), systemImage: "folder.badge.gearshape", description: Text(t("建立專案後，輸入需求即可在獨立副本執行。")))
             }
         }
         .onAppear {
             if selectedID == nil {
-                selectedID = initialProjectID ?? model.archive.projects.first?.id
+                selectedID = initialProjectID ?? store.projects.first?.id
             }
         }
         .onChange(of: initialProjectID) { _, newValue in
@@ -55,21 +55,21 @@ struct ProjectsView: View {
         picker.canChooseFiles = false
         picker.canChooseDirectories = true
         picker.allowsMultipleSelection = false
-        if picker.runModal() == .OK, let url = picker.url { model.projectFolderDraft = url.path }
+        if picker.runModal() == .OK, let url = picker.url { store.projectFolderDraft = url.path }
     }
 }
 
 private struct ProjectDetailView: View {
-    @EnvironmentObject private var model: WorkbenchModel
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: model.archive.settings.language) }
+    @ObservedObject var store: LegacyProjectStore
+    private func t(_ key: String) -> String { LocalizedUI.text(key, language: store.language) }
     let project: ProjectRecord
     @State private var selectedChange: String?
     @State private var confirmWriteback = false
     private var task: Binding<String> {
-        Binding(get: { model.archive.projects.first(where: { $0.id == project.id })?.task ?? "" },
-                set: { model.updateProjectTask(id: project.id, task: $0) })
+        Binding(get: { store.projects.first(where: { $0.id == project.id })?.task ?? "" },
+                set: { store.updateProjectTask(id: project.id, task: $0) })
     }
-    private var changes: [FileChange] { (try? model.projectChanges(id: project.id)) ?? [] }
+    private var changes: [FileChange] { (try? store.projectChanges(id: project.id)) ?? [] }
     private func stepTitle(_ step: TeamProjectStep) -> String {
         switch step {
         case .discussion: return t("討論")
@@ -84,7 +84,7 @@ private struct ProjectDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(project.title).font(.title.bold())
-                if let workflow = model.workflow(for: project.id) {
+                if let workflow = store.workflow(for: project.id) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 6) {
                             ForEach(TeamProjectStep.allCases, id: \.self) { step in
@@ -95,11 +95,11 @@ private struct ProjectDetailView: View {
                         }
                         Text("目前階段：" + stepTitle(workflow.step)).font(.headline)
                         if workflow.step == .discussion {
-                            TextEditor(text: $model.workflowDiscussionDraft)
+                            TextEditor(text: $store.workflowDiscussionDraft)
                                 .frame(height: 70).padding(6)
                                 .background(StudioWell(), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            Button(t("請 Claude 和 Codex 討論需求")) { model.discussProject(id: project.id) }
-                                .disabled(model.projectBusy || model.workflowDiscussionDraft.isEmpty)
+                            Button(t("請 Claude 和 Codex 討論需求")) { store.discussProject(id: project.id) }
+                                .disabled(store.projectBusy || store.workflowDiscussionDraft.isEmpty)
                             ForEach(workflow.discussion.suffix(12)) { entry in
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(entry.displayName).font(.caption.weight(.semibold))
@@ -109,27 +109,27 @@ private struct ProjectDetailView: View {
                             HStack {
                                 Text(t("討論足夠後選負責人："))
                                 ForEach(workflow.participants) { agent in
-                                    Button(agent.shortName) { model.chooseWorkflowLeader(id: project.id, agent: agent) }
-                                        .disabled(model.projectBusy)
+                                    Button(agent.shortName) { store.chooseWorkflowLeader(id: project.id, agent: agent) }
+                                        .disabled(store.projectBusy)
                                 }
                             }
                         } else if workflow.step == .leader {
                             Text("負責人：" + (workflow.leader?.shortName ?? "未選擇"))
-                            Button(t("由負責人擬定可驗收方案")) { model.generateWorkflowProposal(id: project.id) }
-                                .buttonStyle(.studioPrimary).disabled(model.projectBusy)
+                            Button(t("由負責人擬定可驗收方案")) { store.generateWorkflowProposal(id: project.id) }
+                                .buttonStyle(.studioPrimary).disabled(store.projectBusy)
                         } else if workflow.step == .proposal {
                             Text(t("工作方案（請確認後才允許執行）")).font(.headline)
                             Text(workflow.proposal).textSelection(.enabled)
-                            Button(t("核准方案並在副本執行")) { model.approveWorkflowAndRun(id: project.id) }
-                                .buttonStyle(.studioPrimary).disabled(model.projectBusy)
+                            Button(t("核准方案並在副本執行")) { store.approveWorkflowAndRun(id: project.id) }
+                                .buttonStyle(.studioPrimary).disabled(store.projectBusy)
                             if workflow.reviewRejected { Text(t("上一輪被駁回，請重新檢查方案。"))
                                 .foregroundStyle(.orange).font(.caption) }
                         } else if workflow.step == .execution {
                             Text(t("已核准方案；Codex 在獨立副本執行中。"))
                                 .font(.caption).foregroundStyle(.secondary)
                             if project.phase == .failed {
-                                Button(t("重新在副本執行本輪任務")) { model.startProject(id: project.id) }
-                                    .disabled(model.projectBusy)
+                                Button(t("重新在副本執行本輪任務")) { store.startProject(id: project.id) }
+                                    .disabled(store.projectBusy)
                             }
                         } else if workflow.step == .review {
                             Text(t("執行完畢；必須逐檔檢查，由你決定驗收或駁回。"))
@@ -140,34 +140,34 @@ private struct ProjectDetailView: View {
                         }
                     }
                 }
-                StudioPhasePill(phase: project.phase, language: model.archive.settings.language)
+                StudioPhasePill(phase: project.phase, language: store.language)
                 LabeledContent(t("原始路徑"), value: project.originalFolder)
                     .textSelection(.enabled)
-                LabeledContent(t("狀態"), value: LocalizedUI.phase(project.phase, language: model.archive.settings.language))
+                LabeledContent(t("狀態"), value: LocalizedUI.phase(project.phase, language: store.language))
                 Text(t("工作需求")).font(.headline)
                 TextEditor(text: task)
                     .frame(height: 120)
                     .padding(6)
                     .background(StudioWell(), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .disabled(project.phase != .draft || (model.workflow(for: project.id)?.step != .discussion && model.workflow(for: project.id) != nil))
+                    .disabled(project.phase != .draft || (store.workflow(for: project.id)?.step != .discussion && store.workflow(for: project.id) != nil))
                 HStack {
-                    if model.workflow(for: project.id) == nil && (project.phase == .draft || project.phase == .rejected || project.phase == .failed) {
-                        Button(t("在獨立副本執行（Codex）")) { model.startProject(id: project.id) }
+                    if store.workflow(for: project.id) == nil && (project.phase == .draft || project.phase == .rejected || project.phase == .failed) {
+                        Button(t("在獨立副本執行（Codex）")) { store.startProject(id: project.id) }
                             .buttonStyle(.studioPrimary)
-                            .disabled(model.projectBusy)
+                            .disabled(store.projectBusy)
                     }
                     if project.phase == .executing {
                         ProgressView().controlSize(.small)
-                        Button(t("中止"), role: .destructive) { model.stopProject() }
+                        Button(t("中止"), role: .destructive) { store.stopProject() }
                     }
                     if project.phase == .reviewing {
                         Button(t("確認套用到原資料夾")) { confirmWriteback = true }
                             .buttonStyle(.studioPrimary)
-                            .disabled(model.projectBusy)
-                        Button(t("請 Claude 進行唯讀審查")) { model.reviewProjectWithClaude(id: project.id) }
-                            .disabled(model.projectBusy)
-                        Button(t("駁回這次修改")) { model.rejectProject(id: project.id) }
-                            .disabled(model.projectBusy)
+                            .disabled(store.projectBusy)
+                        Button(t("請 Claude 進行唯讀審查")) { store.reviewProjectWithClaude(id: project.id) }
+                            .disabled(store.projectBusy)
+                        Button(t("駁回這次修改")) { store.rejectProject(id: project.id) }
+                            .disabled(store.projectBusy)
                     }
                 }
                 Text(t("注意：這是工作副本與人工驗收機制，不是 macOS 系統沙箱。Codex CLI 仍以本機使用者權限啟動；不要用於不可信任的任務。"))
@@ -182,15 +182,15 @@ private struct ProjectDetailView: View {
                     Text(t("審查意見")).font(.headline)
                     Text(review).textSelection(.enabled)
                 }
-                if model.projectBusy && project.phase == .reviewing {
-                    Button(t("中止"), role: .destructive) { model.stopProject() }
+                if store.projectBusy && project.phase == .reviewing {
+                    Button(t("中止"), role: .destructive) { store.stopProject() }
                 }
                 if project.phase == .reviewing || project.phase == .accepted || project.phase == .rejected {
                     Divider()
                     Text("\(t("檔案變更")) (\(changes.count))").font(.headline)
                     ForEach(changes) { item in
                         HStack {
-                            Text(LocalizedUI.change(item.kind, language: model.archive.settings.language)).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Text(LocalizedUI.change(item.kind, language: store.language)).font(.caption.monospaced()).foregroundStyle(.secondary)
                             Button(item.path) { selectedChange = item.path }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(.tint)
@@ -204,7 +204,7 @@ private struct ProjectDetailView: View {
         }
         .alert(t("確認寫回原始專案？"), isPresented: $confirmWriteback) {
             Button(t("取消"), role: .cancel) { }
-            Button(t("核准寫回")) { model.acceptProject(id: project.id) }
+            Button(t("核准寫回")) { store.acceptProject(id: project.id) }
         } message: {
             Text(t("只有差異檢查中列出的檔案會寫入。若原始檔案已改變，系統將拒絕寫回。請先檢查每個變更。"))
         }
@@ -212,7 +212,7 @@ private struct ProjectDetailView: View {
             get: { selectedChange.map { SelectedFile(path: $0) } },
             set: { selectedChange = $0?.path }
         )) { item in
-            FilePreviewView(projectID: project.id, path: item.path)
+            FilePreviewView(store: store, projectID: project.id, path: item.path)
                 .frame(minWidth: 850, minHeight: 560)
         }
     }
@@ -224,13 +224,13 @@ private struct SelectedFile: Identifiable {
 }
 
 private struct FilePreviewView: View {
-    @EnvironmentObject private var model: WorkbenchModel
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: model.archive.settings.language) }
+    @ObservedObject var store: LegacyProjectStore
+    private func t(_ key: String) -> String { LocalizedUI.text(key, language: store.language) }
     @Environment(\.dismiss) private var dismiss
     let projectID: UUID
     let path: String
     var body: some View {
-        let pair = try? model.projectPreview(id: projectID, path: path)
+        let pair = try? store.projectPreview(id: projectID, path: path)
         VStack {
             HStack {
                 Text("\(t("變更審查")): \(path)").font(.headline)
