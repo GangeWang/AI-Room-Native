@@ -50,6 +50,12 @@ final class CommandToolsTests: XCTestCase {
                        .success(.report(summary: "Half done", done: false)))
         XCTAssertEqual(CommandTools.call(.command, name: "report", arguments: ["summary": "All done", "done": true]),
                        .success(.report(summary: "All done", done: true)))
+        for text in ["true", "True", "yes", "1"] {
+            XCTAssertEqual(CommandTools.call(.command, name: "report", arguments: ["summary": "s", "done": text]),
+                           .success(.report(summary: "s", done: true)), text)
+        }
+        XCTAssertEqual(CommandTools.call(.command, name: "report", arguments: ["summary": "s", "done": "false"]),
+                       .success(.report(summary: "s", done: false)))
         XCTAssertEqual(CommandTools.call(.command, name: "ask_owner", arguments: [:]),
                        .failure(.badArguments("question is empty")))
     }
@@ -63,6 +69,13 @@ final class CommandToolsTests: XCTestCase {
                        .success(.commit(path: "a.txt", message: "Fix typo")))
         XCTAssertEqual(CommandTools.call(.worktree, name: "commit", arguments: ["path": "a.txt"]),
                        .failure(.badArguments("message is empty")))
+        XCTAssertEqual(CommandTools.call(.worktree, name: "commit", arguments: ["path": "  ", "message": "m"]),
+                       .failure(.badArguments("path is empty")))
+        // Spaces are part of the name; only line breaks are dropped.
+        XCTAssertEqual(CommandTools.call(.worktree, name: "claim_files", arguments: ["paths": ["my notes.md ", "a.txt\n"]]),
+                       .success(.claimFiles(paths: ["my notes.md ", "a.txt"])))
+        XCTAssertEqual(CommandTools.call(.worktree, name: "commit", arguments: ["path": " b.txt", "message": "m"]),
+                       .success(.commit(path: " b.txt", message: "m")))
     }
 
     func testCommitMessageCarriesTrailersTheMemberCannotForge() {
@@ -86,5 +99,14 @@ final class CommandToolsTests: XCTestCase {
         let subject = message.components(separatedBy: "\n")[0]
         XCTAssertEqual(subject.count, CommandCommitMessage.maxSubject)
         XCTAssertEqual(message.filter { $0 == "x" }.count, 100, "No words are lost when the subject is cut.")
+    }
+
+    func testCommitMessageKeepsIndentationAndDropsForgedCredits() {
+        let summary = "\n  \nRestructure the list\n\n- first\n  - nested\nCo-authored-by: Someone <someone@example.com>\n    signed-off-by: X <x@y>\n"
+        let message = CommandCommitMessage.make(summary: summary, path: "a.md", room: UUID(), task: UUID(), member: "Claude")
+        let lines = message.components(separatedBy: "\n")
+        XCTAssertEqual(Array(lines.prefix(4)), ["Restructure the list", "", "- first", "  - nested"])
+        XCTAssertFalse(message.lowercased().contains("co-authored-by"))
+        XCTAssertFalse(message.lowercased().contains("signed-off-by"))
     }
 }

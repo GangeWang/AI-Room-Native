@@ -23,11 +23,19 @@ final class CommandRoomTests: XCTestCase {
         XCTAssertFalse(budget.allows())
     }
 
-    func testNegativeBudgetValuesAreClampedToZero() {
+    func testNegativeBudgetValuesAreClampedToZero() throws {
         let budget = CommandBudget(limit: -5, used: -2)
         XCTAssertEqual(budget.limit, 0)
         XCTAssertEqual(budget.used, 0)
         XCTAssertTrue(budget.isUnlimited)
+
+        var edited = CommandBudget(limit: 10)
+        edited.limit = -1 // e.g. typed into the budget field
+        XCTAssertEqual(edited.limit, 0)
+        XCTAssertTrue(edited.allows(), "A negative entry means no limit, never an exhausted budget.")
+
+        let saved = try JSONDecoder().decode(CommandBudget.self, from: Data(#"{"limit":-3,"used":-4}"#.utf8))
+        XCTAssertEqual(saved, CommandBudget(limit: 0, used: 0))
     }
 
     func testRelaunchMarksRunningWorkInterruptedAndPausesTheRoom() {
@@ -67,12 +75,12 @@ final class CommandRoomTests: XCTestCase {
                                status: .done, result: "done", commits: ["abc123"], unclaimedChanges: ["README.md"])
         let approval = CommandApproval(action: .commit(path: "old.txt", change: .deleted, removedFraction: 1),
                                        reason: .deletesFile, taskID: task.id)
-        state.commandRooms = [CommandRoom(title: "Notes", goal: "Write notes", folder: "/tmp/repo",
+        state.commandRooms = CommandRoomList([CommandRoom(title: "Notes", goal: "Write notes", folder: "/tmp/repo",
                                           branch: "command-room/20261204-notes", commander: .claude,
                                           members: [.claude, .codex], budget: CommandBudget(limit: 20, used: 3),
                                           status: .paused,
                                           entries: [CommandEntry(kind: .owner, body: "Go", taskID: nil)],
-                                          tasks: [task], approvals: [approval])]
+                                          tasks: [task], approvals: [approval])])
         let data = try JSONEncoder().encode(state)
         let decoded = try JSONDecoder().decode(SavedState.self, from: data)
         XCTAssertEqual(decoded.commandRooms, state.commandRooms)
@@ -83,7 +91,26 @@ final class CommandRoomTests: XCTestCase {
         let data = try Data(contentsOf: directory.appendingPathComponent("Fixtures/state-0.4.0.json"))
         XCTAssertNil(String(data: data, encoding: .utf8)?.range(of: "commandRooms"))
         let state = try JSONDecoder().decode(SavedState.self, from: data)
-        XCTAssertEqual(state.commandRooms, [])
+        XCTAssertEqual(state.commandRooms, CommandRoomList())
         XCTAssertFalse(state.members.isEmpty, "The rest of the old state still loads.")
+    }
+
+    func testARoomThisVersionCannotReadIsKeptAndWrittenBack() throws {
+        let good = CommandRoom(title: "Good", goal: "g", folder: "/tmp/a", commander: .claude, members: [.claude])
+        var newer = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(good)) as? [String: Any])
+        newer["id"] = UUID().uuidString
+        newer["status"] = "superseded" // a status a later version added
+        let list: [Any] = [newer, try JSONSerialization.jsonObject(with: JSONEncoder().encode(good)), "not even a room"]
+        let state = try JSONDecoder().decode(SavedState.self,
+                                             from: JSONSerialization.data(withJSONObject: ["commandRooms": list]))
+        XCTAssertEqual(state.commandRooms.rooms, [good], "The readable room still loads.")
+        XCTAssertEqual(state.commandRooms.unreadable.count, 2)
+
+        // Saving again keeps both unreadable entries, unchanged.
+        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any]
+        let rooms = try XCTUnwrap(saved?["commandRooms"] as? [Any])
+        XCTAssertEqual(rooms.count, 3)
+        XCTAssertEqual((rooms[1] as? [String: Any])?["status"] as? String, "superseded")
+        XCTAssertEqual(rooms[2] as? String, "not even a room")
     }
 }

@@ -127,7 +127,7 @@ AIROOM-Member: <成員名稱>
 | push／PR | 任何 push、開 PR、碰遠端的操作 |
 | 預算 | 用完時暫停，問擁有者要加預算還是結束 |
 
-路徑在 worktree 之外（絕對路徑、`..`、`.git` 裡面）一律**拒絕**，不問擁有者。沙盒本來就會擋，問了也無法放行；這裡只是讓指揮官和成員得到明確的回覆。
+路徑在 worktree 之外（絕對路徑、`..`、任何大小寫的 `.git` 裡面）一律**拒絕**，不問擁有者。沙盒本來就會擋，問了也無法放行；這裡只是讓指揮官和成員得到明確的回覆。風險規則只看路徑字面；App 實際讀寫或提交檔案前，還會用 `WorktreePath.staysInside` 跟著 symlink 走一遍（包括指向還不存在的目標的連結），確認仍在 worktree 裡。
 
 **敏感檔**是改了會削弱這套安全機制本身的檔案：
 - CI 和自動化：`.github/`、`.circleci/`、`.gitlab/`、`.buildkite/`、`.husky/`、`.gitlab-ci.yml`、`.travis.yml`、`azure-pipelines.yml`、`Jenkinsfile`
@@ -197,7 +197,7 @@ AIROOM-Member: <成員名稱>
 遵守 `AGENTS.md`：新功能是新型別，外部依賴可注入，core 不 import UI 框架或 Combine。
 
 **`AIROOMCore`**（不 import SwiftUI、AppKit、Combine）：
-- `CommandRoom`、`CommandTask`、`CommandApproval`：資料模型，Codable。`SavedState` 新增 `commandRooms`，用 `decodeIfPresent` 預設為空陣列，`state-0.4.0.json` 這類舊存檔照樣能讀，要有測試。
+- `CommandRoom`、`CommandTask`、`CommandApproval`：資料模型，Codable。`SavedState` 新增 `commandRooms`（`CommandRoomList`），`state-0.4.0.json` 這類舊存檔照樣能讀。這個版本讀不懂的指揮室（較新版本寫的，或壞掉的）會以原始 JSON 保留，存檔時原樣寫回，不會因為一筆讀不懂就丟掉全部。
 - `FileLockTable`：純邏輯的鎖表。
 - `CommandRiskPolicy`：純函式的風險規則。
 - `CommandTools`：MCP 工具定義與參數解析，純函式，沿用 `LiveBodyTools` 的寫法。

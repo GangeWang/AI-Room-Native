@@ -4,8 +4,8 @@ import Foundation
 // who edit an AIROOM-owned git worktree on a `command-room/…` branch.
 // Design: docs/COMMAND_ROOM.md. These are the saved records only.
 //
-// Fields added later must decode with `decodeIfPresent` and a default:
-// `SavedState` drops the whole list when one record fails to decode.
+// Fields added later must decode with `decodeIfPresent` and a default. A room
+// that still fails to decode is kept as raw JSON by `CommandRoomList`.
 
 public enum CommandRoomStatus: String, Codable, Sendable {
     case preparing, running, paused, finished, stopped
@@ -21,12 +21,21 @@ public enum CommandTaskStatus: String, Codable, Sendable {
 
 /// How many CLI calls the room may make. `limit == 0` means no limit.
 public struct CommandBudget: Codable, Equatable, Sendable {
-    public var limit: Int
+    /// Never negative: a negative entry means no limit, like 0.
+    public var limit: Int { didSet { if limit < 0 { limit = 0 } } }
     public private(set) var used: Int
 
     public init(limit: Int = 0, used: Int = 0) {
         self.limit = max(0, limit)
         self.used = max(0, used)
+    }
+
+    private enum CodingKeys: String, CodingKey { case limit, used }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(limit: try container.decodeIfPresent(Int.self, forKey: .limit) ?? 0,
+                  used: try container.decodeIfPresent(Int.self, forKey: .used) ?? 0)
     }
 
     public var isUnlimited: Bool { limit == 0 }

@@ -7,11 +7,44 @@ final class FileLockTableTests: XCTestCase {
 
     func testPathsAreNormalizedInsideTheWorktree() {
         XCTAssertEqual(WorktreePath.normalize("notes.md"), "notes.md")
-        XCTAssertEqual(WorktreePath.normalize("./docs//guide.md "), "docs/guide.md")
+        XCTAssertEqual(WorktreePath.normalize("./docs//guide.md\n"), "docs/guide.md")
         XCTAssertEqual(WorktreePath.normalize("src/./a.swift"), "src/a.swift")
-        for outside in ["", "  ", "/etc/passwd", "~/x", "../x", "a/../../x", "a/..", ".git/config", "a/.git/HEAD", ".", "a\0b"] {
+        XCTAssertEqual(WorktreePath.normalize(" a.txt "), " a.txt ", "Spaces can be part of a file name.")
+        for outside in ["", "  ", "/etc/passwd", "~/x", "../x", "a/../../x", "a/..", ".git/config", "a/.git/HEAD",
+                        ".GIT/config", "a/.Git/HEAD", ".gIt", ".", "a\0b", "src/", "a\nb"] {
             XCTAssertNil(WorktreePath.normalize(outside), outside)
         }
+    }
+
+    func testSymlinksPointingOutsideAreCaught() throws {
+        let fm = FileManager.default
+        let sandbox = fm.temporaryDirectory.appendingPathComponent("worktree-\(UUID().uuidString)")
+        let root = sandbox.appendingPathComponent("work"), outside = sandbox.appendingPathComponent("outside")
+        try fm.createDirectory(at: root.appendingPathComponent("src"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: sandbox) }
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("out").path, withDestinationPath: outside.path)
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("up").path, withDestinationPath: "../outside")
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("dangling").path,
+                                 withDestinationPath: outside.appendingPathComponent("not-yet").path)
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("docs").path, withDestinationPath: "src")
+
+        XCTAssertTrue(WorktreePath.staysInside("src/new.swift", root: root))
+        XCTAssertTrue(WorktreePath.staysInside("docs/new.md", root: root), "A link to a folder inside is fine.")
+        XCTAssertTrue(WorktreePath.staysInside("brand/new/file.txt", root: root))
+        XCTAssertFalse(WorktreePath.staysInside("out/x.txt", root: root))
+        XCTAssertFalse(WorktreePath.staysInside("up/x.txt", root: root))
+        XCTAssertFalse(WorktreePath.staysInside("dangling", root: root), "Writing through it would land outside.")
+    }
+
+    func testSymlinkLoopsAreNotInside() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("loop-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("a").path, withDestinationPath: "b")
+        try fm.createSymbolicLink(atPath: root.appendingPathComponent("b").path, withDestinationPath: "a")
+        XCTAssertFalse(WorktreePath.staysInside("a/x", root: root))
     }
 
     func testCaseAndUnicodeSpellingsShareOneLock() {

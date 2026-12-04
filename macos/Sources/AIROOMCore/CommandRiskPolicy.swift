@@ -8,7 +8,9 @@ public enum CommandAction: Codable, Equatable, Sendable {
     case commit(path: String, change: ChangeKind, removedFraction: Double)
     /// Make CLI calls (a commander turn or a dispatched task).
     case spend(calls: Int)
-    /// Touch a path the member named, e.g. in a claim or a dispatch.
+    /// Touch a path the member named, e.g. in a claim or a dispatch. The check
+    /// here is lexical; whoever then touches the file also checks
+    /// `WorktreePath.staysInside`, so a symlink cannot lead outside.
     case touch(path: String)
     case push(branch: String)
     case openPullRequest(branch: String)

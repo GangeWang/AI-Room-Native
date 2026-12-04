@@ -3,19 +3,50 @@ import Foundation
 /// A path inside a command room's worktree, as members and the app name it.
 public enum WorktreePath {
     /// Relative, without `.`/`..` steps, outside `.git`; nil when it would leave
-    /// the worktree or is not a file path at all.
+    /// the worktree or is not a file path at all. Lexical only: a symlink inside
+    /// the worktree can still point outside it, so whoever touches the file
+    /// checks `staysInside` as well.
     public static func normalize(_ raw: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.hasPrefix("/"), !trimmed.hasPrefix("~"), !trimmed.contains("\0") else { return nil }
+        // Spaces belong to file names; only a stray line break is dropped.
+        let trimmed = raw.trimmingCharacters(in: .newlines)
+        guard !trimmed.trimmingCharacters(in: .whitespaces).isEmpty, !trimmed.hasPrefix("/"), !trimmed.hasPrefix("~"),
+              !trimmed.hasSuffix("/"), !trimmed.contains("\0"), !trimmed.contains("\n") else { return nil }
         var parts: [String] = []
         for part in trimmed.split(separator: "/", omittingEmptySubsequences: true) {
-            switch part {
-            case ".": continue
-            case "..", ".git": return nil
-            default: parts.append(String(part))
-            }
+            if part == "." { continue }
+            // APFS ignores case, so `.GIT` is the same entry as `.git`.
+            if part == ".." || part.lowercased() == ".git" { return nil }
+            parts.append(String(part))
         }
         return parts.isEmpty ? nil : parts.joined(separator: "/")
+    }
+
+    /// Whether a normalized path still lands inside `root` after following
+    /// symlinks, including links whose target does not exist yet (writing
+    /// through one would create the file wherever it points).
+    public static func staysInside(_ normalized: String, root: URL) -> Bool {
+        guard let base = resolve(root.path, hops: 0),
+              let target = resolve(base + "/" + normalized, hops: 0) else { return false }
+        return target.hasPrefix(base + "/")
+    }
+
+    /// Follows symlinks one component at a time; nil after too many hops (a loop).
+    static func resolve(_ path: String, hops: Int) -> String? {
+        guard hops < 32 else { return nil }
+        let parts = path.split(separator: "/").map(String.init)
+        var resolved = "/"
+        for (index, part) in parts.enumerated() {
+            if part == "." { continue }
+            if part == ".." { resolved = (resolved as NSString).deletingLastPathComponent; continue }
+            let next = (resolved as NSString).appendingPathComponent(part)
+            if let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: next) {
+                let absolute = destination.hasPrefix("/") ? destination : (resolved as NSString).appendingPathComponent(destination)
+                let rest = parts[(index + 1)...].joined(separator: "/")
+                return resolve(rest.isEmpty ? absolute : absolute + "/" + rest, hops: hops + 1)
+            }
+            resolved = next
+        }
+        return resolved
     }
 
     /// Two spellings of one file share a key. APFS, the only Mac file system the

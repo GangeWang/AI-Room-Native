@@ -108,9 +108,16 @@ public enum CommandTools {
         func text(_ key: String, max: Int) -> String {
             String((arguments[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(max))
         }
+        // Paths keep their spaces (they can be part of a file name); blank entries are dropped.
         func list(_ key: String) -> [String] {
             (arguments[key] as? [Any] ?? []).compactMap { $0 as? String }
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                .map { $0.trimmingCharacters(in: .newlines) }
+                .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        }
+        func flag(_ key: String) -> Bool {
+            if let number = arguments[key] as? NSNumber { return number.boolValue }
+            let text = (arguments[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return ["true", "yes", "1", "on"].contains(text)
         }
         func required(_ key: String, max: Int) -> Result<String, ToolError> {
             let value = text(key, max: max)
@@ -135,17 +142,16 @@ public enum CommandTools {
         case "ask_owner":
             return required("question", max: maxText).map { .askOwner(question: $0) }
         case "report":
-            let done = (arguments["done"] as? NSNumber)?.boolValue ?? false
-            return required("summary", max: maxText).map { .report(summary: $0, done: done) }
+            return required("summary", max: maxText).map { .report(summary: $0, done: flag("done")) }
         case "claim_files":
             let paths = list("paths")
             guard !paths.isEmpty else { return .failure(.badArguments("paths is empty")) }
             guard paths.count <= maxFiles else { return .failure(.badArguments("at most \(maxFiles) paths")) }
             return .success(.claimFiles(paths: paths))
         case "commit":
-            return required("path", max: 512).flatMap { path in
-                required("message", max: maxText).map { .commit(path: path, message: $0) }
-            }
+            let path = String((arguments["path"] as? String ?? "").trimmingCharacters(in: .newlines).prefix(512))
+            guard !path.trimmingCharacters(in: .whitespaces).isEmpty else { return .failure(.badArguments("path is empty")) }
+            return required("message", max: maxText).map { .commit(path: path, message: $0) }
         default:
             return .failure(.unknownTool(name))
         }
