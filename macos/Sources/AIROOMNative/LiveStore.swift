@@ -222,7 +222,7 @@ final class LiveStore: ObservableObject {
         liveStopRequested = true
         obs.showEnded()
         for id in liveRunIDs { _ = runner.cancel(id: id) }
-        liveHub?.setFloor(nil)
+        liveHub?.stop()
         for session in liveSessions.values { session.stop() }
         stage.stop()
         liveTask?.cancel()

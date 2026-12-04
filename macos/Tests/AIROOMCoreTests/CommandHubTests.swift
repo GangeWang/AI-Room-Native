@@ -146,6 +146,25 @@ final class CommandHubTests: XCTestCase {
         XCTAssertNotEqual(hub.register(caller), secret, "Registering again gives a new secret.")
     }
 
+    func testRegisteringAgainClosesThePreviousConnection() throws {
+        let hub = try hub(CallLog())
+        defer { hub.stop() }
+        let caller = CommandCaller.commander(room: UUID())
+        let first = try XCTUnwrap(Peer(path: hub.path))
+        first.hello(hub.register(caller), server: "command")
+        first.call("ready", "list_members")
+        XCTAssertEqual(first.replies(1).count, 1)
+
+        let replacement = hub.register(caller)
+        XCTAssertTrue(first.isClosed)
+        XCTAssertTrue(hub.connectedCallers.isEmpty)
+        let second = try XCTUnwrap(Peer(path: hub.path))
+        second.hello(replacement, server: "command")
+        second.call("ready", "list_members")
+        XCTAssertEqual(second.replies(1).count, 1)
+        XCTAssertEqual(hub.connectedCallers, [caller])
+    }
+
     func testStoppingRemovesTheSocket() throws {
         let hub = try hub(CallLog())
         XCTAssertTrue(FileManager.default.fileExists(atPath: hub.path))

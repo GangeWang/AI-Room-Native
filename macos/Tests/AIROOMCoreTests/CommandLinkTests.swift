@@ -8,6 +8,7 @@ private final class BridgeRecorder: @unchecked Sendable {
     private var outputs: [[String: Any]] = []
     private var sentMessages: [CommandLinkMessage] = []
     var linkUp = true
+    var beforeSend: (() -> Void)?
 
     func output(_ data: Data) {
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
@@ -15,6 +16,7 @@ private final class BridgeRecorder: @unchecked Sendable {
     }
 
     func send(_ message: CommandLinkMessage) -> Bool {
+        beforeSend?()
         lock.lock(); defer { lock.unlock() }
         guard linkUp else { return false }
         sentMessages.append(message)
@@ -90,6 +92,15 @@ final class CommandLinkTests: XCTestCase {
         XCTAssertEqual(toolResult(out[1])?.isError, true)
     }
 
+    func testDisconnectAndFailedWriteCompleteTheRequestOnlyOnce() {
+        let (bridge, recorder) = bridge(.command)
+        recorder.linkUp = false
+        recorder.beforeSend = { [weak bridge] in bridge?.linkClosed() }
+        bridge.handle(["jsonrpc": "2.0", "id": 18, "method": "tools/call", "params": ["name": "list_members"]])
+        XCTAssertEqual(recorder.written.map { $0["id"] as? Int }, [18])
+        XCTAssertEqual(recorder.written.first.flatMap(toolResult)?.isError, true)
+    }
+
     func testWithoutAIRoomEveryCallFailsAtOnce() {
         let (offline, offlineRecorder) = bridge(.command, linked: false)
         offline.handle(["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": "list_members"]])
@@ -116,7 +127,10 @@ final class CommandAgentPlanTests: XCTestCase {
     }
 
     func testTheClaudeCommanderReadsButCannotWriteOrRunCommands() throws {
-        let args = CommandAgentPlan.commander(launch: launch, model: "opus", effort: "high").claudeArguments
+        let plan = CommandAgentPlan.commander(launch: launch, model: "opus", effort: "high")
+        let args = plan.claudeArguments
+        XCTAssertEqual(plan.claudeEnvironment, launch.environment)
+        XCTAssertFalse(args.contains { $0.contains("s3cret") })
         XCTAssertEqual(args[args.firstIndex(of: "--tools")! + 1], "Read,Glob,Grep")
         XCTAssertEqual(args[args.firstIndex(of: "--allowedTools")! + 1], "mcp__command",
                        "Only the command tools are pre-approved; reading outside the folder needs a permission no one gives.")
@@ -127,6 +141,8 @@ final class CommandAgentPlanTests: XCTestCase {
         let config = try XCTUnwrap(args[args.firstIndex(of: "--mcp-config")! + 1].data(using: .utf8))
         let servers = try XCTUnwrap((JSONSerialization.jsonObject(with: config) as? [String: Any])?["mcpServers"] as? [String: Any])
         XCTAssertEqual(Array(servers.keys), ["command"])
+        let server = try XCTUnwrap(servers["command"] as? [String: Any])
+        XCTAssertEqual(server["env"] as? [String: String], [CommandHub.secretVariable: "${AIROOM_COMMAND_SECRET}"])
         XCTAssertEqual(args.suffix(4), ["--model", "opus", "--effort", "high"])
     }
 
@@ -175,7 +191,7 @@ final class AgentSessionReplyTests: XCTestCase {
     }
 
     /// A stand-in "claude" that answers every message with a closing text.
-    func testTheAgentsClosingTextIsHandedOverOncePerTurn() async throws {
+    func testOnlySuccessfulClosingTextIsHandedOver() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -186,7 +202,11 @@ final class AgentSessionReplyTests: XCTestCase {
         while IFS= read -r line; do
           n=$((n+1))
           printf '{"type":"assistant","message":{"content":[{"type":"text","text":"thinking"}]}}\\n'
-          printf '{"type":"result","subtype":"success","result":"Turn %s done"}\\n' "$n"
+          if [ "$n" = 2 ]; then
+            printf '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Interrupted"}\\n'
+          else
+            printf '{"type":"result","subtype":"success","result":"Turn %s done"}\\n' "$n"
+          fi
         done
         """.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
@@ -199,7 +219,43 @@ final class AgentSessionReplyTests: XCTestCase {
         defer { session.stop() }
         let first = await session.sendAndWait("goal", timeout: 10)
         let second = await session.sendAndWait("[擁有者] 繼續", timeout: 10)
+        let third = await session.sendAndWait("[擁有者] 再試一次", timeout: 10)
+        XCTAssertTrue(first && second && third)
+        XCTAssertEqual(box.texts, ["Turn 1 done", "Turn 3 done"])
+    }
+
+    func testCodexDropsTextFromAnInterruptedTurn() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("codex")
+        try #"""
+        #!/bin/sh
+        if [ "$1" != app-server ]; then printf '[]\n'; exit 0; fi
+        n=0
+        while IFS= read -r line; do
+          case "$line" in
+            *'"initialize"'*) printf '{"id":1,"result":{}}\n' ;;
+            *'"thread/start"'*) printf '{"id":2,"result":{"thread":{"id":"fixture"}}}\n' ;;
+            *'"turn/start"'*)
+              n=$((n+1))
+              printf '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Reply %s"}}}\n' "$n"
+              if [ "$n" = 1 ]; then status=interrupted; else status=completed; fi
+              printf '{"method":"turn/completed","params":{"turn":{"status":"%s"}}}\n' "$status" ;;
+          esac
+        done
+        """#.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = AgentSession(kind: .codex, binary: script, cwd: folder,
+                                   plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
+        let box = Box()
+        session.onReply = { box.add($0) }
+        try session.start()
+        defer { session.stop() }
+        let first = await session.sendAndWait("First", timeout: 5)
+        let second = await session.sendAndWait("Second", timeout: 5)
         XCTAssertTrue(first && second)
-        XCTAssertEqual(box.texts, ["Turn 1 done", "Turn 2 done"])
+        XCTAssertEqual(box.texts, ["Reply 2"])
     }
 }

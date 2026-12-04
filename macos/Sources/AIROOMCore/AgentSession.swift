@@ -30,7 +30,10 @@ public enum AgentSessionArguments {
     public static func claude(server: String, launch: MCPServerLaunch, builtInTools: String,
                               model: String, effort: String) -> [String] {
         var entry: [String: Any] = ["command": launch.command, "args": launch.arguments]
-        if !launch.environment.isEmpty { entry["env"] = launch.environment }
+        if !launch.environment.isEmpty {
+            // Claude Code expands these references from the session environment.
+            entry["env"] = Dictionary(uniqueKeysWithValues: launch.environment.keys.map { ($0, "${\($0)}") })
+        }
         let config = ["mcpServers": [server: entry]]
         let json = (try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys, .withoutEscapingSlashes]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? #"{"mcpServers":{}}"#
@@ -80,11 +83,14 @@ public enum AgentSessionArguments {
 /// MCP server AI Room provides, whose startup is watched.
 public struct AgentSessionPlan: @unchecked Sendable {
     public var claudeArguments: [String]
+    public var claudeEnvironment: [String: String]
     public var codexThreadConfig: @Sendable ([String]) -> [String: Any]
     public var server: String
 
-    public init(claudeArguments: [String], codexThreadConfig: @escaping @Sendable ([String]) -> [String: Any], server: String) {
+    public init(claudeArguments: [String], claudeEnvironment: [String: String] = [:],
+                codexThreadConfig: @escaping @Sendable ([String]) -> [String: Any], server: String) {
         self.claudeArguments = claudeArguments
+        self.claudeEnvironment = claudeEnvironment
         self.codexThreadConfig = codexThreadConfig
         self.server = server
     }
@@ -138,11 +144,14 @@ public final class AgentSession: @unchecked Sendable {
         process.currentDirectoryURL = cwd
         var environment = PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
         environment["MCP_TOOL_TIMEOUT"] = String(AgentSessionArguments.toolTimeoutSeconds * 1000)
-        process.environment = environment
         switch kind {
-        case .claude: process.arguments = plan.claudeArguments
-        case .codex: process.arguments = ["app-server", "--listen", "stdio://"]
+        case .claude:
+            process.arguments = plan.claudeArguments
+            environment.merge(plan.claudeEnvironment) { _, plannedValue in plannedValue }
+        case .codex:
+            process.arguments = ["app-server", "--listen", "stdio://"]
         }
+        process.environment = environment
         let stdin = Pipe(), stdout = Pipe()
         process.standardInput = stdin
         process.standardOutput = stdout
@@ -172,14 +181,20 @@ public final class AgentSession: @unchecked Sendable {
     }
 
     /// Queues `text`; it is sent as soon as the agent is free.
-    public func send(_ text: String) { _ = enqueue(text) }
+    public func send(_ text: String) {
+        lock.lock()
+        if !stopped { pending.append((UUID(), text)) }
+        lock.unlock()
+        pump()
+    }
 
     /// Sends `text` and waits for the end of the turn that carries it.
     /// Returns false on timeout or when the session ends first.
     public func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool {
-        let id = enqueue(text)
+        let id = UUID()
         let timer = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(max(1, timeout) * 1_000_000_000))
+            do { try await Task.sleep(nanoseconds: UInt64(max(1, timeout) * 1_000_000_000)) }
+            catch { return }
             self?.resume(id, false)
         }
         defer { timer.cancel() }
@@ -187,7 +202,9 @@ public final class AgentSession: @unchecked Sendable {
             lock.lock()
             if stopped { lock.unlock(); continuation.resume(returning: false); return }
             waiters[id] = continuation
+            pending.append((id, text))
             lock.unlock()
+            pump()
         }
     }
 
@@ -209,13 +226,6 @@ public final class AgentSession: @unchecked Sendable {
     }
 
     // MARK: Delivery
-
-    private func enqueue(_ text: String) -> UUID {
-        let id = UUID()
-        lock.lock(); pending.append((id, text)); lock.unlock()
-        pump()
-        return id
-    }
 
     private func pump() {
         lock.lock()
@@ -294,7 +304,10 @@ public final class AgentSession: @unchecked Sendable {
         case .claude:
             let type = event["type"] as? String
             if type == "result" {
-                if let text = event["result"] as? String, !text.isEmpty { onReply?(text) }
+                if event["subtype"] as? String == "success", event["is_error"] as? Bool != true,
+                   let text = event["result"] as? String, !text.isEmpty {
+                    onReply?(text)
+                }
                 turnEnded()
             }
             if type == "system", event["subtype"] as? String == "init",
@@ -316,8 +329,12 @@ public final class AgentSession: @unchecked Sendable {
         if let id = frame["id"] as? Int {
             if let error = frame["error"] as? [String: Any] {
                 onNote?("codex error: \(error["message"] ?? error)")
-                if id == 2 { finished("thread/start failed") }
-                else { turnEnded() }
+                if id == 2 {
+                    finished("thread/start failed")
+                } else {
+                    _ = takeCodexReply()
+                    turnEnded()
+                }
                 return
             }
             if id == 1 {
@@ -340,8 +357,9 @@ public final class AgentSession: @unchecked Sendable {
                 lock.lock(); codexReply.append(text); lock.unlock()
             }
         case "turn/completed":
-            lock.lock(); let reply = codexReply.joined(separator: "\n\n"); codexReply = []; lock.unlock()
-            if !reply.isEmpty { onReply?(reply) }
+            let reply = takeCodexReply()
+            let turn = (frame["params"] as? [String: Any])?["turn"] as? [String: Any]
+            if turn?["status"] as? String == "completed", !reply.isEmpty { onReply?(reply) }
             turnEnded()
         case "mcpServer/startupStatus/updated":
             if let params = frame["params"] as? [String: Any], params["name"] as? String == plan.server,
@@ -350,6 +368,13 @@ public final class AgentSession: @unchecked Sendable {
             }
         default: break
         }
+    }
+
+    private func takeCodexReply() -> String {
+        lock.lock(); defer { lock.unlock() }
+        let reply = codexReply.joined(separator: "\n\n")
+        codexReply.removeAll()
+        return reply
     }
 
     private static func codexLine(_ object: [String: Any]) -> Data {

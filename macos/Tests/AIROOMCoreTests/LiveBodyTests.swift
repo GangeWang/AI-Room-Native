@@ -140,7 +140,9 @@ final class LiveAgentPlanTests: XCTestCase {
         XCTAssertEqual(Array(servers.keys), ["body"])
         let server = try XCTUnwrap(servers["body"] as? [String: Any])
         XCTAssertEqual(server["command"] as? String, body.command)
-        XCTAssertEqual((server["env"] as? [String: String])?["AIROOM_BODY_SECRET"], "s")
+        XCTAssertEqual((server["env"] as? [String: String])?["AIROOM_BODY_SECRET"], "${AIROOM_BODY_SECRET}")
+        let plan = LiveAgentPlan.session(body: body, model: "sonnet", effort: "")
+        XCTAssertEqual(plan.claudeEnvironment, body.environment)
     }
 
     func testCodexTurnsOffEveryOtherToolSource() {

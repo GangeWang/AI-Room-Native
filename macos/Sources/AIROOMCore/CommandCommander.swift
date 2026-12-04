@@ -29,6 +29,7 @@ public enum CommandAgentPlan {
         return AgentSessionPlan(
             claudeArguments: AgentSessionArguments.claude(server: server, launch: launch, builtInTools: commanderClaudeTools,
                                                           model: model, effort: effort),
+            claudeEnvironment: launch.environment,
             codexThreadConfig: { AgentSessionArguments.codexThreadConfig(server: server, launch: launch, userServers: $0,
                                                                          featuresOff: codexCommanderFeaturesOff) },
             server: server)

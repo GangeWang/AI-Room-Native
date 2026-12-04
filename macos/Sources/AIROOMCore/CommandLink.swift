@@ -117,10 +117,12 @@ public final class CommandMCPBridge: @unchecked Sendable {
             let open = linkOpen
             if open { pending[linkID] = id }
             lock.unlock()
-            guard open, send(CommandLinkMessage(kind: .call, id: linkID, tool: params["name"] as? String ?? "", arguments: json)) else {
-                lock.lock(); pending[linkID] = nil; lock.unlock()
+            guard open else {
                 output(MCPWire.result(id: id, MCPWire.toolResult(unreachable, isError: true)))
                 return
+            }
+            if !send(CommandLinkMessage(kind: .call, id: linkID, tool: params["name"] as? String ?? "", arguments: json)) {
+                received(CommandLinkMessage(kind: .reply, id: linkID, text: unreachable, isError: true))
             }
         case "ping":
             output(MCPWire.result(id: id, [:]))

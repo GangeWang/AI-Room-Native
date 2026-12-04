@@ -14,6 +14,8 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
     case branchExists(String)
     /// A command room works from the top of a repository, where its WIP area can be ignored.
     case notRepositoryRoot(String)
+    case invalidWithheldPath(String)
+    case withheldPathStaged
     case gitFailed(String)
 
     public var errorDescription: String? {
@@ -27,6 +29,8 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
             return "房間分支被 AI Room 以外的操作移動了（應為 \(expected.prefix(8))，實際是 \(actual.prefix(8))），已停止提交。"
         case .branchExists(let branch): return "你的 repo 已經有「\(branch)」這個分支，沒有覆蓋。"
         case .notRepositoryRoot(let path): return "「\(path)」不是 repo 的最上層資料夾，指揮室要從 repo 的最上層開。"
+        case .invalidWithheldPath(let path): return "無法排除無效的敏感檔路徑「\(path)」，已停止建立初始提交。"
+        case .withheldPathStaged: return "Git 暫存區內有應排除的敏感檔，已停止建立初始提交。"
         case .gitFailed(let message): return "git 失敗：\(message)"
         }
     }
@@ -106,15 +110,42 @@ public actor CommandWorktree {
         try run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: repository).succeeded
     }
 
-    /// Makes `folder` a repository with one commit of everything except the
-    /// withheld files (secrets), which go to `.git/info/exclude` so the owner's
-    /// own files, `.gitignore` included, stay exactly as they were.
+    /// Creates an initial commit from eligible files. The explicit staging
+    /// selection enforces withholding independently of the owner's ignore rules.
     public func initializeRepository(at folder: URL, excluding withheld: [String]) throws {
+        let paths = try withheld.map { raw in
+            let path = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+            guard let normalized = WorktreePath.normalize(path), normalized == path else {
+                throw CommandWorktreeError.invalidWithheldPath(raw)
+            }
+            return normalized
+        }
+        let withheldKeys = Set(paths.map(WorktreePath.lockKey))
+        func isWithheld(_ path: Data.SubSequence) -> Bool {
+            let key = WorktreePath.lockKey(String(decoding: path, as: UTF8.self))
+            return withheldKeys.contains { key == $0 || key.hasPrefix($0 + "/") }
+        }
+
         try check(["init", "--quiet"], in: folder)
-        try appendExclude(["# Withheld by AI Room: never committed"] + withheld.map(Self.excludePattern),
-                          in: folder, skipIfEmpty: withheld.isEmpty)
-        try check(["add", "--all"], in: folder)
-        try check(try identity(in: folder) + ["commit", "--quiet", "--allow-empty", "-m", Self.initialCommitMessage], in: folder)
+        try appendExclude(["# Withheld by AI Room"] + paths.map(Self.excludePattern),
+                          in: folder, skipIfEmpty: paths.isEmpty)
+        let candidates = try check(["ls-files", "--others", "--exclude-standard", "-z"], in: folder).stdout
+        var selection = Data()
+        for path in candidates.split(separator: 0) where !isWithheld(path) {
+            selection.append(contentsOf: path)
+            selection.append(0)
+        }
+        if !selection.isEmpty {
+            try check(["add", "--pathspec-from-file=-", "--pathspec-file-nul"], in: folder, input: selection)
+        }
+        let tree = try check(["write-tree"], in: folder).output.trimmingCharacters(in: .newlines)
+        let staged = try check(["ls-tree", "-rz", "--name-only", tree], in: folder).stdout
+        guard !staged.split(separator: 0).contains(where: isWithheld) else {
+            throw CommandWorktreeError.withheldPathStaged
+        }
+        let commit = try check(try identity(in: folder) + ["commit-tree", tree, "-m", Self.initialCommitMessage], in: folder)
+            .output.trimmingCharacters(in: .newlines)
+        try check(["update-ref", "HEAD", commit, ""], in: folder)
     }
 
     /// A gitignore pattern that matches exactly this path from the root.
@@ -249,11 +280,17 @@ public actor CommandWorktree {
     /// moment cannot slip a commit of its own into what AI Room records.
     @discardableResult
     public func commit(path: String, message: String, in workspace: RoomWorkspace, expectedHead: String) throws -> String {
-        guard let normalized = WorktreePath.normalize(path),
-              WorktreePath.staysInside(normalized, root: workspace.work) else { throw CommandWorktreeError.outsideWorktree(path) }
+        guard let requested = WorktreePath.normalize(path),
+              let resolved = WorktreePath.resolveInside(requested, root: workspace.work, files: files) else {
+            throw CommandWorktreeError.outsideWorktree(path)
+        }
         let actual = try head(of: workspace)
         guard actual == expectedHead else { throw CommandWorktreeError.headMoved(expected: expectedHead, actual: actual) }
-        guard try changes(in: workspace).contains(where: { $0.path == normalized }) else {
+        let changed = try changes(in: workspace)
+        // Git can track a changed symlink itself. Otherwise an alias refers to
+        // the changed file at the path that the lock table also uses.
+        let normalized = changed.contains { $0.path == requested } ? requested : resolved
+        guard changed.contains(where: { $0.path == normalized }) else {
             throw CommandWorktreeError.nothingToCommit(normalized)
         }
         let scoped = Self.scoped(workspace)

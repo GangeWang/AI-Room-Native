@@ -12,6 +12,7 @@ final class LiveBodyHub {
     private let configs: [MemberID: LiveBodyConfig]
     private let listener: LineSocketListener
     private var links: [MemberID: LineSocket] = [:]
+    private var connections: [ObjectIdentifier: LineSocket] = [:]
     /// Which member each introduced connection speaks for.
     private var members: [ObjectIdentifier: MemberID] = [:]
     private(set) var floor: MemberID?
@@ -35,15 +36,24 @@ final class LiveBodyHub {
         }
         let hub = WeakHub(self)
         listener.acceptLoop { socket in
-            Thread {
-                // A body sends short lines; anything huge is not a body.
-                socket.readLines(limit: 1_000_000) { line in
-                    guard let message = LiveBodyMessage.parse(line) else { return }
-                    Task { @MainActor in hub.value?.received(message, from: socket) }
-                }
-                Task { @MainActor in hub.value?.dropped(socket) }
-            }.start()
+            Task { @MainActor in
+                guard let hub = hub.value else { socket.close(); return }
+                hub.serve(socket)
+            }
         }
+    }
+
+    private func serve(_ socket: LineSocket) {
+        guard !closed else { socket.close(); return }
+        connections[ObjectIdentifier(socket)] = socket
+        let hub = WeakHub(self)
+        Thread {
+            socket.readLines { line in
+                guard let message = LiveBodyMessage.parse(line) else { return }
+                Task { @MainActor in hub.value?.received(message, from: socket) }
+            }
+            Task { @MainActor in hub.value?.dropped(socket) }
+        }.start()
     }
 
     var connected: Set<MemberID> { Set(links.keys) }
@@ -56,22 +66,25 @@ final class LiveBodyHub {
     func stop() {
         guard !closed else { return }
         closed = true
-        setFloor(nil)
-        for link in links.values { link.close() }
+        floor = nil
+        for socket in connections.values { socket.close() }
+        connections = [:]
         links = [:]
         members = [:]
         listener.close()
     }
 
     private func received(_ message: LiveBodyMessage, from socket: LineSocket) {
-        guard !closed else { return }
+        let key = ObjectIdentifier(socket)
+        guard !closed, connections[key] != nil else { return }
         if message.kind == .hello {
+            guard members[key] == nil else { return }
             guard message.secret == secret, let raw = message.member,
                   let config = configs[MemberID(rawValue: raw)] else { socket.close(); return }
             let member = MemberID(rawValue: raw)
             links[member]?.close()
             links[member] = socket
-            members[ObjectIdentifier(socket)] = member
+            members[key] = member
             socket.send(LiveBodyMessage(kind: .config, config: config).encoded())
             socket.send(LiveBodyMessage(kind: .floor, granted: floor == member).encoded())
             return
@@ -87,7 +100,9 @@ final class LiveBodyHub {
     }
 
     private func dropped(_ socket: LineSocket) {
-        guard let member = members.removeValue(forKey: ObjectIdentifier(socket)), links[member] === socket else { return }
+        let key = ObjectIdentifier(socket)
+        connections.removeValue(forKey: key)
+        guard let member = members.removeValue(forKey: key), links[member] === socket else { return }
         links[member] = nil
     }
 }
