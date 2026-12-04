@@ -1,0 +1,225 @@
+# 指揮室設計稿
+
+狀態：草稿，尚未實作。方向已在 2026-12-04 與擁有者確認，這份文件把它寫成可以分階段實作的規格。實作前若發現與現有程式衝突，先改這份文件再動手。
+
+## 目的與定位
+
+指揮室讓一位 AI 成員擔任指揮官。指揮官和擁有者對話，自己決定把工作派給哪些成員，收回結果後再追問、改派或回報。它和「專案」都是多位 AI 分工，差別在誰掌舵：
+
+| | 專案 | 指揮室 |
+|---|---|---|
+| 流程 | App 固定的六步：討論 → 定負責人 → 方案 → 執行 → 驗收 → 完成 | 沒有固定步驟，由指揮官決定下一步 |
+| 派工 | App 依方案的任務表派工 | 指揮官透過 MCP 工具直接派工 |
+| 擁有者 | 每一輪按「通過／駁回」才往下 | 下目標、設預算，中途可插話；只有風險動作要核准 |
+| 改檔 | 在 AIROOM 的副本上做，驗收後套回原資料夾 | 在 AIROOM 管理的 git worktree 上直接改，每個檔案一筆 commit，最後走 PR |
+| 適合 | 範圍明確、要留驗收紀錄的交付 | 探索型、需要邊做邊調整的工作 |
+
+指揮室討論出明確範圍後，可以「升級」成專案，走正式驗收（見〈升級成專案〉）。
+
+## 已定案的決定
+
+1. 指揮官預設是 Claude，擁有者可以換成其他成員（限制見〈指揮官〉）。
+2. 開始時有預算欄，`0` 代表無上限。指揮官自己派工，不必逐次核准。
+3. 自主程度比照 Claude Code 的 auto 模式：一般動作直接做，有風險的動作停下來問擁有者。
+4. **沒有 full access 模式**。任何情況都不加 `--dangerously-*`、`--full-auto`、`bypassPermissions`，各執行器的沙盒照舊開著。
+5. 成員像一般 agent 一樣直接改檔，但要對檔案加鎖以防競態，而且每個檔案改完都要有一筆說明改了什麼的 commit。
+6. 資料夾不是 git repo 時，App 先告知擁有者，再自動 `git init`。
+7. 所有改動都在獨立分支上，最後開 PR；push 和開 PR 必須經擁有者核准。
+
+## 整體流程
+
+```text
+擁有者：選資料夾、指揮官、成員、預算，寫下目標
+  → App：確認是 git repo（不是就告知後 init），從目前 HEAD 開分支 command-room/<日期>-<名稱>，
+         在 AIROOM 的資料夾建立 git worktree
+  → 指揮官常駐對話開始，拿到目標、成員名單、額度狀態和 MCP 工具
+  → 指揮官 dispatch 任務 → App 用該成員的 CLI 在 worktree 裡執行
+      → 成員改檔前 claim_files，改完一個檔 commit，App 在持鎖狀態下替它 git commit
+      → 任務結束，App 核對 git status，把結果交回指揮官
+  → 指揮官繼續派工、追問，或用 ask_owner 問擁有者
+  → 風險動作（刪檔、push、開 PR……）變成核准卡，等擁有者按
+  → 指揮官 report 完成 → 擁有者核准後 App push 分支、開 PR，移除 worktree（分支保留）
+```
+
+## 指揮官
+
+**誰能當**：第一版限 Claude Code 和 Codex 成員。這兩個執行器已經在直播模式中接過 App 提供的 MCP 伺服器（`LiveAgentPlan.claudeArguments`、`LiveAgentPlan.codexThreadConfig`）。DeepSeek Harness、Antigravity、ZCode 能不能掛 MCP 還沒確認，見〈未知事項〉。
+
+**對話方式**：沿用 `LiveAgentSession` 的模式，一間指揮室一段常駐對話，一次只處理一則訊息。等待期間發生的事件（任務完成、擁有者插話、核准結果、額度恢復）會在這一輪結束後合併成一則送出。
+
+**指揮官自己的工具**：
+- 讀取工具，讓它能看 worktree：Claude Code 給 `Read,Glob,Grep`；Codex 用唯讀沙盒。
+- 一個 MCP 伺服器 `command`。
+
+指揮官不直接改檔，也沒有 shell。要改檔時就派工，也可以派給自己的成員，那會是另一次獨立的工作者執行。這樣所有寫入都經過同一個鎖和 commit 的流程。
+
+**MCP 工具（`command` 伺服器）**：
+
+| 工具 | 作用 | 會被風險判斷攔下的情況 |
+|---|---|---|
+| `list_members` | 成員名單、執行器、目前是否有空、額度狀態 | — |
+| `dispatch(member, instruction, files?)` | 派一個任務，立即回傳任務 ID。`files` 是預計要改的檔案，不能掛 MCP 的成員必填 | 預算用完；成員額度用完 |
+| `wait(task_ids?, timeout)` | 等任一（或指定）任務結束，最多 `timeout` 秒（上限同直播的 180 秒），回傳結束的任務 | — |
+| `task_status(task_id)` | 查單一任務的狀態、已提交的 commit、違規紀錄 | — |
+| `cancel(task_id)` | 中止一個任務 | — |
+| `ask_owner(question)` | 問擁有者，答覆會以事件送回 | — |
+| `report(summary, done)` | 回報進度；`done=true` 代表目標完成，App 接著準備 PR | 開 PR 一律要核准 |
+
+## 工作者
+
+**在哪裡改檔**：在這間指揮室專屬的 git worktree，位置在 `Application Support/AIROOMNative/command/<指揮室 ID>/work`，檢出 `command-room/…` 分支。理由：
+
+- 成員用的是真實 repo 裡的真實檔案和一般的編輯工具，就是「像一般 agent 一樣直接改」。
+- 擁有者自己的 checkout、目前分支和未提交的改動完全不受影響，也不必幫他切分支或 stash。
+- 現有的不變式「寫入只發生在 AIROOM 管理的資料夾」（見 `ExecutionAccess.writes` 的註解）照樣成立。
+- 新開的 worktree 不含未追蹤或已忽略的檔案，`.env` 這類通常被 git 忽略的機密，本來就不會出現在成員面前。
+
+**沙盒照舊**，每個執行器沿用現有的寫入設定，不放寬：
+
+| 執行器 | 寫入時的限制 |
+|---|---|
+| Claude Code | `--permission-mode acceptEdits` 加工具白名單；`.scratch` 層級的 Bash 只在 Claude Code 沙盒內執行 |
+| Codex | `--sandbox workspace-write` |
+| Antigravity | `--sandbox`、`toolPermission: request-review`、`allowNonWorkspaceAccess: false` |
+| DeepSeek Harness | `DSH_PERMISSION_MODE` |
+| ZCode | 現有寫入規則：可以改檔，不能執行指令 |
+
+worktree 的 `.git` 是一個指回擁有者 repo 的檔案，共用的 refs 在 worktree 之外。沙盒只允許寫 worktree 本身，所以成員就算在 shell 裡跑 `git branch -D` 或 `git reset`，也動不到擁有者的分支。這一點要在第二階段用實機測試確認，不能只靠推論。
+
+## 鎖與 commit
+
+**兩種成員，兩條路**：
+
+1. **能掛 MCP 的成員**（Claude Code、Codex）另外拿到一個小的 MCP 伺服器 `worktree`，有兩個工具：
+   - `claim_files(paths)`：改檔前申請。全部拿到才算成功；有人持有時回傳持有者和任務，成員可以等或回報指揮官。
+   - `commit(path, message)`：一個檔案改完就呼叫。App 檢查這個檔案確實由這個任務持有，再在 git 佇列裡執行 `git add -- <path>` 和 `git commit -m <message> -- <path>`，然後釋放這個檔案的鎖。
+2. **不能掛 MCP 的成員**：由 App 代勞。
+   - 派工時以 `dispatch` 的 `files` 先替成員申請好鎖；申請不到，任務就排隊。
+   - 任務結束後，App 對每個改動的檔案各做一筆 commit，說明取自成員的最終回報。
+
+**git 佇列**：所有 git 操作（commit、狀態檢查、push）都排進同一條序列佇列，避免 `index.lock` 衝突。`git commit -- <path>` 只提交指定路徑，其他成員尚未提交的改動不受影響。
+
+**事後核對**：每個任務結束時，App 執行 `git status --porcelain`，比對這個任務實際改了哪些檔：
+- 改到沒申請的檔：不提交，標記成違規，告訴指揮官，並在畫面上提示擁有者。
+- 申請了卻沒提交的改動：提醒指揮官。任務被中止時，改動留在 worktree，讓擁有者看。
+- 任務結束時，它持有的鎖全部釋放。
+
+**commit 訊息格式**：第一行是成員寫的說明，後面加 trailer，方便日後追查：
+
+```text
+把 notes.md 第 2 行改成具體的改進建議
+
+AIROOM-Room: <指揮室 ID>
+AIROOM-Task: <任務 ID>
+AIROOM-Member: <成員名稱>
+```
+
+**鎖的範圍**：第一版只鎖單一檔案，新檔案也用路徑申請。資料夾層級的鎖，以及同時跑建置造成的建置目錄衝突，留到〈未知事項〉。
+
+## 風險判斷（比照 auto 模式）
+
+一般動作直接進行：派工、讀檔、在 worktree 裡改檔、commit、在沙盒內跑測試或建置。風險判斷只放在 App 掌控的幾個關卡，不去猜成員的每個工具呼叫：
+
+| 關卡 | 一定要擁有者核准 |
+|---|---|
+| commit | 這筆 commit 會刪除檔案；單次改動超過門檻（例如刪掉一個檔案一半以上的內容）；路徑落在 `.github/`、CI 設定、簽章或發佈腳本這類敏感位置 |
+| push／PR | 任何 push、開 PR、碰遠端的操作 |
+| 範圍 | 要求碰 worktree 以外的路徑（沙盒本來就擋，這裡是讓指揮官的請求有明確的回覆） |
+| 預算 | 用完時暫停，問擁有者要加預算還是結束 |
+
+被攔下的動作變成一張核准卡，寫明誰要做什麼、為什麼被攔。擁有者按允許或拒絕，結果以事件送回指揮官。被拒絕時，指揮官要換方法或回報，不能繞路做同一件事。這條寫進指揮官的系統提示。
+
+第一版的判斷全部是固定規則，在 core 裡以純函式 `CommandRiskPolicy` 實作，附單元測試。auto 模式那種用模型判斷「是否偏離目標」的審查員，留到之後評估，因為它本身也要花一次 CLI 呼叫。
+
+## 預算與額度
+
+- **單位**：這間指揮室發出的每一次 CLI 呼叫，包括指揮官的每一輪和每個工作者任務。畫面顯示「已用 N／預算 M 次」，和專案、圓桌的「呼叫 N 次」一致。
+- **`0` 代表無上限**。不論有沒有上限，「全部中止」都會停掉指揮官和所有任務。
+- **用完時**：不再接受 `dispatch`，指揮官收到通知，房間暫停並出現核准卡（加預算或結束）。
+- **額度**：沿用 `ProjectQuotaWaits` 的規則。額度用完的成員不會被派到新任務，`list_members` 和 `dispatch` 的回應會說明原因和預估恢復時間。同一個帳號的成員一起等。
+
+## Git 與 PR
+
+- **不是 repo**：
+  1. App 告知擁有者後執行 `git init`。
+  2. 用 `WorkspaceStaging.survey` 找出機密檔，寫進 `.git/info/exclude`，不改 `.gitignore`，擁有者的檔案看不出任何變化。
+  3. 建立第一筆 commit。機密檔從一開始就不會進入歷史。
+- **開分支**：`git worktree add -b command-room/<yyyyMMdd>-<名稱> <worktree 路徑> HEAD`。擁有者 checkout 裡還沒提交的改動不會帶進去，開工時要明確告知。
+- **結束**：
+  1. 指揮官 `report(done: true)`。
+  2. App 列出分支上的 commit 和改動摘要，出現核准卡。
+  3. 擁有者核准後，App 執行 `git push -u origin <分支>`。有 `gh` 就開 PR，沒有就顯示 GitHub 的比較連結。沒有 remote 的話，分支只留在本機，並告知擁有者。
+- **收尾**：移除 worktree，分支保留。任何時候都不碰擁有者的 main，也不合併 PR。
+
+## 共用紀錄與上下文
+
+- 指揮室有一條共用紀錄，記錄擁有者和指揮官的對話、每次派工、每個任務的結果、核准卡和決定。這是擁有者看的主畫面，也是存檔的一部分。
+- 工作者**不**收到整條紀錄，只收到：
+  - 任務說明，
+  - 指揮官附上的相關片段，
+  - 目標摘要，
+  - 自己的成員設定（人格和工作設定，沿用 `MemberPersona.workPersona`）。
+
+  這樣省 token，也避免成員被其他人的對話帶偏。
+- 指揮官的常駐對話自己記得前後文。App 重啟後不自動接續（見〈中止、重啟與復原〉）。
+
+## 畫面
+
+- 左側是擁有者和指揮官的對話，以及核准卡。
+- 右側是任務看板：每張卡是一次派工，顯示成員、狀態（排隊、執行中、等額度、完成、失敗、已中止）、持有的鎖、已提交的 commit、違規標記。
+- 頂端顯示目標、分支名稱、預算使用量，以及「暫停」和「中止」按鈕。
+- 開新指揮室的表單有：資料夾、指揮官、參加成員、預算（`0` = 無上限）、目標。
+
+## 中止、重啟與復原
+
+- **全部中止**：`WorkbenchModel.stopAll()` 加上指揮室，中止指揮官和所有任務，釋放所有鎖。worktree 裡沒提交的改動保留，不自動提交也不丟棄。
+- **重啟**：比照 `recoverInterruptedRuns()` 的原則，沒有任何東西會自動重送。
+  - 執行中的任務標記為「已中斷」。
+  - 指揮官的對話不自動接續。
+  - 鎖表清空。
+  - 擁有者按「繼續」時，指揮官以新對話收到目前的紀錄摘要和任務狀態。
+- **未提交的改動**：重啟後列在畫面上，讓擁有者決定提交、丟棄（移到垃圾桶）或交給指揮官處理。
+
+## 升級成專案
+
+指揮室可以一鍵把目前的目標、紀錄摘要和分支，轉成一個新專案。專案的資料夾指向這條分支的 worktree，從「1 討論」開始走正式流程，指揮室保留為唯讀紀錄。這一步屬於最後一個階段，細節到時候再定。
+
+## 程式結構
+
+遵守 `AGENTS.md`：新功能是新型別，外部依賴可注入，core 不 import UI 框架或 Combine。
+
+**`AIROOMCore`**（不 import SwiftUI、AppKit、Combine）：
+- `CommandRoom`、`CommandTask`、`CommandApproval`：資料模型，Codable。`SavedState` 新增 `commandRooms`，用 `decodeIfPresent` 預設為空陣列，`state-0.4.0.json` 這類舊存檔照樣能讀，要有測試。
+- `FileLockTable`：純邏輯的鎖表。
+- `CommandRiskPolicy`：純函式的風險規則。
+- `CommandTools`：MCP 工具定義與參數解析，純函式，沿用 `LiveBodyTools` 的寫法。
+- `GitRunning` 協定，正式實作是 `GitProcessRunner`，測試用假的實作。負責 init、worktree、commit、status、push。
+
+**新的執行檔 `AIROOMCommand`**：stdio MCP 伺服器，沿用 `AIROOMBody` 的模式，由指揮官或工作者的 CLI 啟動。它透過本機 socket 加隨機密語連回 App，同一支程式依參數提供 `command` 或 `worktree` 工具組。
+
+**`AIROOMNative`**：
+- `CommandRoomStore`：ObservableObject，注入 `ArchiveStore`、`AgentActivity`、`WorkbenchStatus`、`CLIRunning`、`AccountQuotaStore`、`GitRunning`。
+- `CommandHub`：socket 端，沿用 `LiveBodyHub` 的模式。
+- `CommandRoomView`：畫面。
+
+**`WorkbenchModel`**：只多一個 `let commandRoom` 和 `stopAll()` 裡的一行呼叫。不新增函式、`var` 和 `@Published`，符合 `ArchitectureBudgetTests` 的棘輪。
+
+存檔多了新欄位，所以這是功能 PR，不是重構 PR。
+
+## 分階段 PR
+
+| 階段 | 內容 | 驗證 |
+|---|---|---|
+| 1 | core 模型、`FileLockTable`、`CommandRiskPolicy`、`CommandTools`、存檔欄位 | 單元測試；舊存檔仍可讀 |
+| 2 | `GitRunning` 與 worktree 生命週期：init、排除機密、開分支、按檔 commit、status 核對、移除 | 假的實作加上用暫存 repo 的整合測試；實測沙盒擋得住成員改共用 refs |
+| 3 | `AIROOMCommand` MCP 伺服器、`CommandHub`、Claude Code 和 Codex 的指揮官常駐對話 | 與直播相同的隔離測試；實機呼叫各工具一次 |
+| 4 | `CommandRoomStore`：派工、鎖、commit、預算、額度、全部中止、重啟復原 | 替身執行器的流程測試；實機跑一個小目標 |
+| 5 | `CommandRoomView` 與核准卡 | 實機操作，淺色與深色都要看 |
+| 6 | 結束流程（push、開 PR）與升級成專案 | 在測試 repo 上開一次真的 PR，經擁有者核准 |
+
+## 未知事項
+
+- **MCP 支援**：DeepSeek Harness、Antigravity、ZCode 能不能掛 MCP，決定它們能否當指揮官，以及能否自己 `claim_files`／`commit`。在那之前，它們只能當工作者，由 App 代為加鎖和提交。
+- **同時建置**：多位成員在同一個 worktree 裡同時跑建置或測試，可能互相覆蓋建置目錄。第一版先限制同一時間只有一個任務能跑 shell，或由指揮官自行排程。到第四階段再依實測決定。
+- **Codex 的 shell**：Codex 在 `workspace-write` 沙盒裡有 shell，它的沙盒是否擋得住寫入 worktree 之外的 `.git` 共用目錄，要在第二階段實測。
+- **大型 repo**：第一次建立 worktree 的時間和磁碟用量，需要在擁有者實際的專案上量一次。
