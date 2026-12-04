@@ -145,8 +145,8 @@ final class CommandAgentPlanTests: XCTestCase {
     }
 
     func testTheLivePlanIsUnchanged() {
-        let body = LiveBodyLaunch(command: "/b", arguments: ["--member", "claude"], environment: ["K": "V"])
-        let plan = AgentSessionPlan.live(body: body, model: "sonnet", effort: "")
+        let body = MCPServerLaunch(command: "/b", arguments: ["--member", "claude"], environment: ["K": "V"])
+        let plan = LiveAgentPlan.session(body: body, model: "sonnet", effort: "")
         XCTAssertEqual(plan.server, "body")
         XCTAssertEqual(plan.claudeArguments, LiveAgentPlan.claudeArguments(body: body, model: "sonnet", effort: ""))
         XCTAssertEqual(plan.claudeArguments[plan.claudeArguments.firstIndex(of: "--tools")! + 1], "")
@@ -190,8 +190,8 @@ final class AgentSessionReplyTests: XCTestCase {
         done
         """.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        let launch = LiveBodyLaunch(command: "/bin/true", arguments: [], environment: [:])
-        let session = LiveAgentSession(kind: .claude, binary: script, cwd: folder,
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = AgentSession(kind: .claude, binary: script, cwd: folder,
                                        plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
         let box = Box()
         session.onReply = { box.add($0) }

@@ -46,12 +46,12 @@
 
 **誰能當**：第一版限 Claude Code 和 Codex 成員。這兩個執行器已經在直播模式中接過 App 提供的 MCP 伺服器（`LiveAgentPlan.claudeArguments`、`LiveAgentPlan.codexThreadConfig`）。DeepSeek Harness、Antigravity、ZCode 能不能掛 MCP 還沒確認，見〈未知事項〉。
 
-**對話方式**：沿用 `LiveAgentSession` 的模式，一間指揮室一段常駐對話，一次只處理一則訊息。等待期間發生的事件（任務完成、擁有者插話、核准結果、額度恢復）會在這一輪結束後合併成一則送出。
+**對話方式**：沿用直播的常駐對話（`AgentSession`，原名 `LiveAgentSession`），一間指揮室一段常駐對話，一次只處理一則訊息。等待期間發生的事件（任務完成、擁有者插話、核准結果、額度恢復）會在這一輪結束後合併成一則送出。
 
 **指揮官自己的工具**：
 - 讀取工具，讓它能看 WIP 區：Claude Code 給 `Read,Glob,Grep`，只預先允許 `command` 的工具，所以讀工作資料夾外的檔案需要沒人能給的權限，會被拒絕（第 3 階段實測：讀 `../outside.txt` 被擋）；Codex 靠 shell 讀檔，所以保留 shell，但在唯讀沙盒裡，其他會帶來工具的功能都關掉。
 - 一個 MCP 伺服器 `command`。
-- 每一輪最後的文字會交給 App（`LiveAgentSession.onReply`），顯示在共用紀錄裡給擁有者看。
+- 每一輪最後的文字會交給 App（`AgentSession.onReply`），顯示在共用紀錄裡給擁有者看。
 
 指揮官不直接改檔，也沒有 shell。要改檔時就派工，也可以派給自己的成員，那會是另一次獨立的工作者執行。這樣所有寫入都經過同一個鎖和 commit 的流程。
 
@@ -217,10 +217,10 @@ AIROOM-Member: <成員名稱>
 - `CommandTools`：MCP 工具定義與參數解析，純函式，沿用 `LiveBodyTools` 的寫法。
 - `GitRunning` 協定，正式實作是 `GitProcessRunner`，測試用假的實作。負責 init、clone 到 WIP 區、commit、status、push。
 
-- `LineSocket`、`LineSocketListener`：一行一則 JSON 的本機 socket（權限 0600）。
+- `LineSocket`、`LineSocketListener`：一行一則 JSON 的本機 socket（權限 0600）。直播的 `LiveBodyHub` 和 `airoom-body` 也改用它，原本各自的一份 socket 程式已刪除。
 - `CommandHub`：App 那一端的 socket，原本規劃放在 `AIROOMNative`，因為它不碰畫面，改放 core，才能在 core 測試裡跟真的執行檔連起來測。每位呼叫者（指揮官，或某個任務的工作者）都有自己的隨機密語。連線的身分由它出示的密語決定，不看它自稱是誰，而且只能呼叫自己那一組工具。參數不對或不是自己的工具，會在 hub 直接回錯誤，不會交給處理者。
 - `CommandMCPBridge`：執行檔裡的 MCP 邏輯，回答 `initialize`、`tools/list`，把 `tools/call` 轉給 App；一個慢的 `wait` 不會卡住其他呼叫。App 斷線時，等待中的呼叫都會收到錯誤。
-- `CommandAgentPlan`、`CommandPrompt`：指揮官的啟動參數與訊息。`LiveAgentSession` 改成依 `AgentSessionPlan` 啟動，直播的參數完全不變（有測試比對）。
+- `CommandAgentPlan`、`CommandPrompt`：指揮官的啟動參數與訊息。常駐對話的通用零件改成中性的名字：`AgentSession`（原 `LiveAgentSession`）、`MCPServerLaunch`（原 `LiveBodyLaunch`）、`AgentSessionArguments`（原本 `LiveAgentPlan` 裡的通用部分），`MCPWire` 也搬到自己的檔案；直播專用的只剩 `LiveAgentPlan`。對話依 `AgentSessionPlan` 啟動，直播的參數完全不變（有測試比對）。
 
 **新的執行檔 `AIROOMCommand`**（`airoom-command`）：stdio MCP 伺服器，由指揮官或工作者的 CLI 啟動，打包時和 `airoom-body` 一起放進 App、一起簽章。它不做任何工作，只用 `CommandHub` 給的密語（放在環境變數 `AIROOM_COMMAND_SECRET`，不放參數，所以不會出現在程序列表的參數裡）連回 App，轉送工具呼叫。同一支程式依 `--server` 提供 `command` 或 `worktree` 工具組。
 
@@ -252,5 +252,4 @@ AIROOM-Member: <成員名稱>
 - **Codex 指揮官**：第 3 階段只用真的 Claude Code 實測過（七個工具各呼叫一次、讀資料夾內可以、讀資料夾外被擋）。Codex 沒有額度，它的指揮官設定只有單元測試，還沒實機跑過。
 - **使用者自己的 CLAUDE.md**：Claude Code 會載入擁有者全域的 `~/.claude/CLAUDE.md`，以及 WIP 區裡專案的 `CLAUDE.md`。實測時指揮官的語氣和語言就跟著擁有者的全域設定走。專案的規則對指揮官有幫助；全域設定要不要隔開，到第 5 階段看實際對話再決定。
 - **密語能否被讀到**：密語放在 MCP 伺服器的環境變數裡。同一個使用者的其他程序（例如另一位成員的 shell）能不能讀到別的程序的環境變數，要在第 4 階段開放工作者 shell 時一起實測。讀到也只能冒充那一位呼叫者，碰不到別的工具組。
-- **socket 程式重複**：`LiveBodyHub` 和 `AIROOMBody` 還有自己的一份 socket 程式，跟 `LineSocket` 做的事一樣。改用 `LineSocket` 是重構，照規則另開 PR。
 - **專案工具掃到 WIP 區**：`.airoom-wip/` 在專案資料夾裡。有些工具（例如 TypeScript 的 `include: **`、部分測試執行器）可能掃到裡面那份副本，必要時請擁有者把它加進該工具的忽略清單。

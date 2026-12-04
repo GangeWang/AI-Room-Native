@@ -19,7 +19,7 @@ final class CommandToolServerTests: XCTestCase {
 
     /// Starts the tool server, sends `requests` one line each, and returns the
     /// answers (by request ID) once `expected` have arrived.
-    private func run(_ launch: LiveBodyLaunch, _ requests: [[String: Any]], expected: Int) throws -> [Int: [String: Any]] {
+    private func run(_ launch: MCPServerLaunch, _ requests: [[String: Any]], expected: Int) throws -> [Int: [String: Any]] {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: launch.command)
         process.arguments = launch.arguments
@@ -149,7 +149,7 @@ final class CommandCommanderLiveTests: XCTestCase {
         let launch = CommandAgentPlan.launch(executable: CommandToolServerTests.executable, server: .command, socket: hub.path,
                                              secret: hub.register(.commander(room: room)), english: true)
         let binary = try CommandPlan.resolveExecutable(agent: .claude, settings: NativeSettings())
-        let session = LiveAgentSession(kind: .claude, binary: binary, cwd: work,
+        let session = AgentSession(kind: .claude, binary: binary, cwd: work,
                                        plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
         session.onReply = { calls.reply($0) }
         try session.start()

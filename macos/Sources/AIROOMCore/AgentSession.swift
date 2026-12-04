@@ -2,7 +2,7 @@ import Foundation
 
 /// How an MCP server AI Room provides (a member's body, or the command tools)
 /// is started by the member's own CLI.
-public struct LiveBodyLaunch: Sendable, Equatable {
+public struct MCPServerLaunch: Sendable, Equatable {
     public var command: String
     public var arguments: [String]
     public var environment: [String: String]
@@ -11,22 +11,24 @@ public struct LiveBodyLaunch: Sendable, Equatable {
     }
 }
 
-/// Command lines and configuration for a show-long agent session whose only
-/// tools are its body. Pure, so the isolation rules are unit-tested.
-public enum LiveAgentPlan {
-    /// MCP tools can take as long as a spoken line.
+/// Command lines and configuration for a long-lived agent session whose MCP
+/// tools come from AI Room. Pure, so the isolation rules are unit-tested.
+public enum AgentSessionArguments {
+    /// MCP tools can take as long as a spoken line, or a command room's `wait`.
     public static let toolTimeoutSeconds = 180
 
-    public static func claudeArguments(body: LiveBodyLaunch, model: String, effort: String) -> [String] {
-        // No built-in tools at all; only this MCP server, and only its tools are allowed.
-        claudeArguments(server: LiveBodyTools.server, launch: body, builtInTools: "", model: model, effort: effort)
-    }
+    /// Codex features that bring their own tools. A live session turns all of them off.
+    public static let codexToolFeatures = [
+        "plugins", "apps", "computer_use", "browser_use", "browser_use_external", "in_app_browser",
+        "multi_agent", "shell_tool", "unified_exec", "image_generation", "code_mode_host", "hooks",
+        "skill_mcp_dependency_install", "tool_suggest", "goals", "sleep_tool", "web_search_request",
+    ]
 
-    /// A long-lived Claude Code session whose only MCP server is `server`.
-    /// `builtInTools` is Claude Code's `--tools` list; built-in tools that need
-    /// no permission (reading inside the working folder) work, others are refused.
-    public static func claudeArguments(server: String, launch: LiveBodyLaunch, builtInTools: String,
-                                       model: String, effort: String) -> [String] {
+    /// A Claude Code session whose only MCP server is `server`. `builtInTools`
+    /// is Claude Code's `--tools` list; built-in tools that need no permission
+    /// (reading inside the working folder) work, others are refused.
+    public static func claude(server: String, launch: MCPServerLaunch, builtInTools: String,
+                              model: String, effort: String) -> [String] {
         var entry: [String: Any] = ["command": launch.command, "args": launch.arguments]
         if !launch.environment.isEmpty { entry["env"] = launch.environment }
         let config = ["mcpServers": [server: entry]]
@@ -40,22 +42,10 @@ public enum LiveAgentPlan {
         return args
     }
 
-    /// Codex features that bring their own tools; all off for a live session.
-    public static let codexFeaturesOff = [
-        "plugins", "apps", "computer_use", "browser_use", "browser_use_external", "in_app_browser",
-        "multi_agent", "shell_tool", "unified_exec", "image_generation", "code_mode_host", "hooks",
-        "skill_mcp_dependency_install", "tool_suggest", "goals", "sleep_tool", "web_search_request",
-    ]
-
-    /// `thread/start` config. `userServers` are the MCP servers in the user's
-    /// own Codex config (from `codex -c features.plugins=false mcp list --json`);
-    /// each is turned off so the body is the only tool.
-    public static func codexThreadConfig(body: LiveBodyLaunch, userServers: [String]) -> [String: Any] {
-        codexThreadConfig(server: LiveBodyTools.server, launch: body, userServers: userServers, featuresOff: codexFeaturesOff)
-    }
-
-    /// `thread/start` config whose only MCP server is `server`, with the given features off.
-    public static func codexThreadConfig(server: String, launch: LiveBodyLaunch, userServers: [String],
+    /// Codex `thread/start` config whose only MCP server is `server`. `userServers`
+    /// are the MCP servers in the user's own Codex config (from
+    /// `codex -c features.plugins=false mcp list --json`); each is turned off.
+    public static func codexThreadConfig(server: String, launch: MCPServerLaunch, userServers: [String],
                                          featuresOff: [String]) -> [String: Any] {
         var config: [String: Any] = ["web_search": "disabled"]
         for feature in featuresOff { config["features.\(feature)"] = false }
@@ -98,19 +88,12 @@ public struct AgentSessionPlan: @unchecked Sendable {
         self.codexThreadConfig = codexThreadConfig
         self.server = server
     }
-
-    /// A live show: the member's body is its only tool.
-    public static func live(body: LiveBodyLaunch, model: String, effort: String) -> AgentSessionPlan {
-        AgentSessionPlan(claudeArguments: LiveAgentPlan.claudeArguments(body: body, model: model, effort: effort),
-                         codexThreadConfig: { LiveAgentPlan.codexThreadConfig(body: body, userServers: $0) },
-                         server: LiveBodyTools.server)
-    }
 }
 
-/// One member's agent, alive for a whole show or command room. AI Room feeds
+/// One agent, alive for a whole show or command room. AI Room feeds
 /// it what happens; one message is in flight at a time and whatever arrives
 /// meanwhile is delivered together when that turn ends. Codex runs read-only.
-public final class LiveAgentSession: @unchecked Sendable {
+public final class AgentSession: @unchecked Sendable {
     public enum Kind: Sendable { case claude, codex }
 
     public let kind: Kind
@@ -140,11 +123,6 @@ public final class LiveAgentSession: @unchecked Sendable {
     /// The agent's own text at the end of each turn (a commander's answer to the owner).
     public var onReply: (@Sendable (String) -> Void)?
 
-    public convenience init(kind: Kind, binary: URL, cwd: URL, body: LiveBodyLaunch, model: String = "", effort: String = "") {
-        self.init(kind: kind, binary: binary, cwd: cwd, plan: .live(body: body, model: model, effort: effort),
-                  model: model, effort: effort)
-    }
-
     /// `model` and `effort` are sent with each Codex turn; for Claude Code they belong in the plan's arguments.
     public init(kind: Kind, binary: URL, cwd: URL, plan: AgentSessionPlan, model: String = "", effort: String = "") {
         self.kind = kind; self.binary = binary; self.cwd = cwd; self.plan = plan
@@ -159,7 +137,7 @@ public final class LiveAgentSession: @unchecked Sendable {
         process.executableURL = binary
         process.currentDirectoryURL = cwd
         var environment = PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
-        environment["MCP_TOOL_TIMEOUT"] = String(LiveAgentPlan.toolTimeoutSeconds * 1000)
+        environment["MCP_TOOL_TIMEOUT"] = String(AgentSessionArguments.toolTimeoutSeconds * 1000)
         process.environment = environment
         switch kind {
         case .claude: process.arguments = plan.claudeArguments
@@ -181,7 +159,7 @@ public final class LiveAgentSession: @unchecked Sendable {
         lock.unlock()
         let fd = stdout.fileHandleForReading.fileDescriptor
         let reader = Thread { [weak self] in self?.readLoop(fd: fd) }
-        reader.name = "AIROOM live agent"
+        reader.name = "AIROOM agent session"
         reader.start()
         switch kind {
         case .claude:
@@ -245,11 +223,11 @@ public final class LiveAgentSession: @unchecked Sendable {
         let batch = pending; pending = []
         busy = true
         inFlight = batch.map(\.id)
-        let text = LiveBodyPrompt.batch(batch.map(\.text))
+        let text = batch.map(\.text).joined(separator: "\n")
         lock.unlock()
         switch kind {
         case .claude:
-            write(LiveAgentPlan.claudeUserMessage(text))
+            write(AgentSessionArguments.claudeUserMessage(text))
         case .codex:
             lock.lock()
             let id = nextID; nextID += 1
@@ -394,6 +372,6 @@ public final class LiveAgentSession: @unchecked Sendable {
         do { try process.run() } catch { return [] }
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return LiveAgentPlan.enabledCodexServers(fromListJSON: data)
+        return AgentSessionArguments.enabledCodexServers(fromListJSON: data)
     }
 }

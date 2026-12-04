@@ -114,15 +114,15 @@ final class LiveBodyToolTests: XCTestCase {
                                     mouthParameter: "MouthOpen", voiceIdentifier: "", speechRate: 0.5, pitch: 1, english: false,
                                     arms: LivePoseAnimator.ArmInputs(member: .claude).all)
         let message = LiveBodyMessage(kind: .config, config: config)
-        let line = try message.line()
-        XCTAssertEqual(line.last, 0x0A)
-        XCTAssertEqual(LiveBodyMessage.parse(line.dropLast()), message)
+        let line = message.encoded()
+        XCTAssertFalse(line.contains(0x0A), "One message is one line.")
+        XCTAssertEqual(LiveBodyMessage.parse(line), message)
         XCTAssertNil(LiveBodyMessage.parse(Data("{\"kind\":\"steal\"}".utf8)))
     }
 }
 
 final class LiveAgentPlanTests: XCTestCase {
-    let body = LiveBodyLaunch(command: "/Apps/AI Room.app/Contents/MacOS/airoom-body",
+    let body = MCPServerLaunch(command: "/Apps/AI Room.app/Contents/MacOS/airoom-body",
                               arguments: ["--member", "claude", "--socket", "/tmp/x.sock"],
                               environment: ["AIROOM_BODY_SECRET": "s"])
 
@@ -158,8 +158,8 @@ final class LiveAgentPlanTests: XCTestCase {
 
     func testCodexServerListParsing() {
         let json = Data(#"[{"name":"codex_app","enabled":false},{"name":"computer-use","enabled":true},{"name":"node_repl"}]"#.utf8)
-        XCTAssertEqual(LiveAgentPlan.enabledCodexServers(fromListJSON: json), ["computer-use", "node_repl"])
-        XCTAssertEqual(LiveAgentPlan.enabledCodexServers(fromListJSON: Data("oops".utf8)), [])
+        XCTAssertEqual(AgentSessionArguments.enabledCodexServers(fromListJSON: json), ["computer-use", "node_repl"])
+        XCTAssertEqual(AgentSessionArguments.enabledCodexServers(fromListJSON: Data("oops".utf8)), [])
     }
 
     func testBriefTeachesTheBodyAndTheFloor() {
@@ -186,7 +186,7 @@ final class LiveAgentPlanTests: XCTestCase {
     }
 }
 
-final class LiveAgentSessionTests: XCTestCase {
+final class AgentSessionTests: XCTestCase {
     /// A stand-in "claude" that ends a turn for every message it reads and
     /// records what it got.
     private func fakeClaude() throws -> (binary: URL, log: URL, folder: URL) {
@@ -209,8 +209,9 @@ final class LiveAgentSessionTests: XCTestCase {
     func testOneMessageInFlightAndTheRestBatched() async throws {
         let fake = try fakeClaude()
         defer { try? FileManager.default.removeItem(at: fake.folder) }
-        let session = LiveAgentSession(kind: .claude, binary: fake.binary, cwd: fake.folder,
-                                       body: LiveBodyLaunch(command: "/bin/true", arguments: [], environment: [:]))
+        let session = AgentSession(kind: .claude, binary: fake.binary, cwd: fake.folder,
+                                   plan: LiveAgentPlan.session(body: MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:]),
+                                                               model: "", effort: ""))
         try session.start()
         defer { session.stop() }
         session.send("first")
@@ -231,8 +232,9 @@ final class LiveAgentSessionTests: XCTestCase {
         let script = folder.appendingPathComponent("claude")
         try "#!/bin/sh\nread line\nexit 3\n".write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        let session = LiveAgentSession(kind: .claude, binary: script, cwd: folder,
-                                       body: LiveBodyLaunch(command: "/bin/true", arguments: [], environment: [:]))
+        let session = AgentSession(kind: .claude, binary: script, cwd: folder,
+                                   plan: LiveAgentPlan.session(body: MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:]),
+                                                               model: "", effort: ""))
         try session.start()
         defer { session.stop() }
         let ended = await session.sendAndWait("hello", timeout: 10)

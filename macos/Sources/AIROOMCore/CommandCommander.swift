@@ -13,24 +13,24 @@ public enum CommandAgentPlan {
 
     /// Codex reads files through its shell, so the commander keeps the shell,
     /// inside Codex's read-only sandbox; every other tool-bringing feature is off.
-    public static let codexCommanderFeaturesOff = LiveAgentPlan.codexFeaturesOff.filter { !["shell_tool", "unified_exec"].contains($0) }
+    public static let codexCommanderFeaturesOff = AgentSessionArguments.codexToolFeatures.filter { !["shell_tool", "unified_exec"].contains($0) }
 
     /// `airoom-command` for one caller. The secret travels in the environment,
     /// not the arguments, so it does not show in a process list.
     public static func launch(executable: URL, server: CommandTools.Server, socket: String, secret: String,
-                              english: Bool) -> LiveBodyLaunch {
-        LiveBodyLaunch(command: executable.path,
+                              english: Bool) -> MCPServerLaunch {
+        MCPServerLaunch(command: executable.path,
                        arguments: ["--server", server.rawValue, "--socket", socket] + (english ? ["--english"] : []),
                        environment: [CommandHub.secretVariable: secret])
     }
 
-    public static func commander(launch: LiveBodyLaunch, model: String, effort: String) -> AgentSessionPlan {
+    public static func commander(launch: MCPServerLaunch, model: String, effort: String) -> AgentSessionPlan {
         let server = CommandTools.Server.command.rawValue
         return AgentSessionPlan(
-            claudeArguments: LiveAgentPlan.claudeArguments(server: server, launch: launch, builtInTools: commanderClaudeTools,
-                                                           model: model, effort: effort),
-            codexThreadConfig: { LiveAgentPlan.codexThreadConfig(server: server, launch: launch, userServers: $0,
-                                                                 featuresOff: codexCommanderFeaturesOff) },
+            claudeArguments: AgentSessionArguments.claude(server: server, launch: launch, builtInTools: commanderClaudeTools,
+                                                          model: model, effort: effort),
+            codexThreadConfig: { AgentSessionArguments.codexThreadConfig(server: server, launch: launch, userServers: $0,
+                                                                         featuresOff: codexCommanderFeaturesOff) },
             server: server)
     }
 }

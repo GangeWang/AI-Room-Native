@@ -38,7 +38,7 @@ final class CommandToolsTests: XCTestCase {
     }
 
     func testWaitIsClampedBelowTheToolTimeout() {
-        XCTAssertLessThan(CommandTools.maxWaitSeconds, LiveAgentPlan.toolTimeoutSeconds)
+        XCTAssertLessThan(CommandTools.maxWaitSeconds, AgentSessionArguments.toolTimeoutSeconds)
         XCTAssertEqual(CommandTools.call(.command, name: "wait", arguments: ["timeout_seconds": 9_999]),
                        .success(.wait(taskIDs: [], timeoutSeconds: CommandTools.maxWaitSeconds)))
         XCTAssertEqual(CommandTools.call(.command, name: "wait", arguments: ["task_ids": ["t1"], "timeout_seconds": 0]),

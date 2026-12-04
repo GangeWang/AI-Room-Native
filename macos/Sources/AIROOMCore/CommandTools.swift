@@ -32,7 +32,7 @@ public enum CommandTools {
     public static let maxInstruction = 8_000
     public static let maxText = 4_000
     public static let maxFiles = 50
-    /// `wait` must answer before the CLI's MCP tool timeout (`LiveAgentPlan.toolTimeoutSeconds`).
+    /// `wait` must answer before the CLI's MCP tool timeout (`AgentSessionArguments.toolTimeoutSeconds`).
     public static let maxWaitSeconds = 150
 
     public static func names(_ server: Server) -> [String] {
