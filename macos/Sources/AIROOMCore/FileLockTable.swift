@@ -72,7 +72,9 @@ public enum WorktreePath {
 /// lock. A link made after a claim can change where a path lands, so every
 /// check compares against where each held path lands now as well as where it
 /// landed when it was claimed.
-public struct FileLockTable: Equatable, Sendable {
+// Unchecked only for `files`: FileManager's link lookups are thread-safe, and
+// the table itself is a value type.
+public struct FileLockTable: Equatable, @unchecked Sendable {
     private struct Hold: Equatable, Sendable {
         /// Where the claim landed when it was made.
         var path: String

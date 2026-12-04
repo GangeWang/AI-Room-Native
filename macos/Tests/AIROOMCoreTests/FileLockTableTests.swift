@@ -7,7 +7,7 @@ final class FileLockTableTests: XCTestCase {
     private let virtualRoot = URL(fileURLWithPath: "/airoom-lock-fixture", isDirectory: true)
 
     /// Symlinks that exist only in the test, so a link can appear between two claims.
-    private final class LinkedFiles: FileManager, @unchecked Sendable {
+    private final class LinkedFiles: FileManager {
         private let lock = NSLock()
         private var links: [String: String] = [:]
         func link(_ path: String, to destination: String?) { lock.lock(); links[path] = destination; lock.unlock() }
