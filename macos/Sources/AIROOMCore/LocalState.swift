@@ -24,6 +24,8 @@ public struct SavedState: Codable, Equatable, Sendable {
     public var scheduleRuns: [ScheduleRun]
     /// Names of removed members, by id, so their old lines still say who wrote them.
     public var formerMembers: [String: String]
+    /// 指揮室 sessions (docs/COMMAND_ROOM.md).
+    public var commandRooms: CommandRoomList
     public init(settings: NativeSettings = NativeSettings(), conversations: [Conversation] = [],
                 members: [MemberCard] = MemberCard.defaults, rooms: [TeamRoom] = [TeamRoom()],
                 projects: [ProjectRecord] = [], roundtables: [StoredRoundtable] = [],
@@ -51,8 +53,9 @@ public struct SavedState: Codable, Equatable, Sendable {
         schedulesPaused = false
         scheduleRuns = []
         formerMembers = [:]
+        commandRooms = CommandRoomList()
     }
-    private enum CodingKeys: String, CodingKey { case settings, conversations, members, rooms, projects, roundtables, schedules, autoChat, teamWorkflows, liveShow, liveStage, calls, roundtableTopics, projectFlows, dailyOpening, attentionDismissals, schedulesPaused, scheduleRuns, formerMembers }
+    private enum CodingKeys: String, CodingKey { case settings, conversations, members, rooms, projects, roundtables, schedules, autoChat, teamWorkflows, liveShow, liveStage, calls, roundtableTopics, projectFlows, dailyOpening, attentionDismissals, schedulesPaused, scheduleRuns, formerMembers, commandRooms }
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         settings = try container.decodeIfPresent(NativeSettings.self, forKey: .settings) ?? NativeSettings()
@@ -74,6 +77,7 @@ public struct SavedState: Codable, Equatable, Sendable {
         schedulesPaused = (try? container.decodeIfPresent(Bool.self, forKey: .schedulesPaused)) ?? false
         scheduleRuns = (try? container.decodeIfPresent([ScheduleRun].self, forKey: .scheduleRuns)) ?? []
         formerMembers = (try? container.decodeIfPresent([String: String].self, forKey: .formerMembers)) ?? [:]
+        commandRooms = (try? container.decodeIfPresent(CommandRoomList.self, forKey: .commandRooms)) ?? CommandRoomList()
     }
 }
 
