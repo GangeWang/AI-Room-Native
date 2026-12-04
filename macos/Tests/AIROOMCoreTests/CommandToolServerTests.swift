@@ -106,6 +106,71 @@ final class CommandToolServerTests: XCTestCase {
     }
 }
 
+/// The real `airoom-command`, one request at a time, against a stand-in AI
+/// Room that drops the first link: the next call must reconnect, not fail.
+final class CommandToolServerReconnectTests: XCTestCase {
+    private final class Lines: @unchecked Sendable {
+        private let lock = NSLock()
+        private var objects: [[String: Any]] = []
+        func add(_ object: [String: Any]) { lock.lock(); objects.append(object); lock.unlock() }
+        func answer(_ id: Int) -> [String: Any]? { lock.lock(); defer { lock.unlock() }; return objects.first { $0["id"] as? Int == id } }
+    }
+
+    func testAfterAIRoomDropsTheLinkTheNextCallIsAnswered() throws {
+        let room = try DroppingRoom()
+        defer { room.close() }
+        let launch = CommandAgentPlan.launch(executable: CommandToolServerTests.executable, server: .command,
+                                             socket: room.path, secret: "s3cret", english: true)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: launch.command)
+        process.arguments = launch.arguments
+        process.environment = launch.environment
+        let input = Pipe(), output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        defer { try? input.fileHandleForWriting.close(); process.waitUntilExit() }
+        let lines = Lines()
+        let handle = output.fileHandleForReading
+        Thread {
+            var buffer = Data()
+            while true {
+                let chunk = handle.availableData
+                if chunk.isEmpty { return }
+                buffer.append(chunk)
+                while let newline = buffer.firstIndex(of: 0x0A) {
+                    let line = Data(buffer[buffer.startIndex..<newline])
+                    buffer.removeSubrange(buffer.startIndex...newline)
+                    if let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] { lines.add(object) }
+                }
+            }
+        }.start()
+        func call(_ id: Int, _ tool: String) throws -> (text: String, isError: Bool)? {
+            var line = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "method": "tools/call",
+                                                                   "params": ["name": tool, "arguments": [:]]])
+            line.append(0x0A)
+            input.fileHandleForWriting.write(line)
+            for _ in 0..<100 {
+                if let result = lines.answer(id)?["result"] as? [String: Any],
+                   let text = (result["content"] as? [[String: Any]])?.first?["text"] as? String {
+                    return (text, result["isError"] as? Bool ?? false)
+                }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+            return nil
+        }
+        let dropped = try call(1, "wait")
+        XCTAssertEqual(dropped?.isError, true, "The call on the dropped link fails.")
+        XCTAssertTrue(dropped?.text.contains("AI Room cannot be reached") ?? false)
+        let next = try call(2, "list_members")
+        XCTAssertEqual(next?.text, "answer to list_members")
+        XCTAssertEqual(next?.isError, false)
+        XCTAssertEqual(room.received.count, 2)
+        XCTAssertEqual(room.received.last?.first?.secret, "s3cret", "The new link presents the same secret.")
+    }
+}
+
 /// A real Claude Code commander, with the command tools and nothing else.
 /// Uses the owner's Claude login and one session of quota. Skipped unless AIROOM_LIVE_CLI=1.
 final class CommandCommanderLiveTests: XCTestCase {

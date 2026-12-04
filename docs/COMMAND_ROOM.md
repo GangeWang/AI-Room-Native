@@ -212,17 +212,19 @@ AIROOM-Member: <成員名稱>
 
 **`AIROOMCore`**（不 import SwiftUI、AppKit、Combine）：
 - `CommandRoom`、`CommandTask`、`CommandApproval`：資料模型，Codable。`SavedState` 新增 `commandRooms`（`CommandRoomList`），`state-0.4.0.json` 這類舊存檔照樣能讀。這個版本讀不懂的指揮室（較新版本寫的，或壞掉的）會以原始 JSON 保留，存檔時原樣寫回，不會因為一筆讀不懂就丟掉全部。
-- `FileLockTable`：純邏輯的鎖表。
+- `FileLockTable`：鎖表。路徑會跟著符號連結解析，兩種寫法指向同一個檔案就共用一把鎖。認領之後才建立或改指的連結也算數：每次檢查都比對持有路徑「認領當時」和「現在」的落點。檔案系統可注入，測試用假的連結表。
 - `CommandRiskPolicy`：純函式的風險規則。
 - `CommandTools`：MCP 工具定義與參數解析，純函式，沿用 `LiveBodyTools` 的寫法。
 - `GitRunning` 協定，正式實作是 `GitProcessRunner`，測試用假的實作。負責 init、clone 到 WIP 區、commit、status、push。
 
 - `LineSocket`、`LineSocketListener`：一行一則 JSON 的本機 socket（權限 0600）。直播的 `LiveBodyHub` 和 `airoom-body` 也改用它，原本各自的一份 socket 程式已刪除。
+  macOS 上，對監聽中的 socket 做 `shutdown` 叫不醒卡在 `accept` 的執行緒，所以 listener 改成用 `poll` 同時等連線和一條喚醒用的 pipe；關閉時寫入 pipe，執行緒結束後才歸還 fd。寫入有 2 秒期限，逾時就關閉這條連線，避免主執行緒被卡住。
 - `CommandHub`：App 那一端的 socket，原本規劃放在 `AIROOMNative`，因為它不碰畫面，改放 core，才能在 core 測試裡跟真的執行檔連起來測。每位呼叫者（指揮官，或某個任務的工作者）都有自己的隨機密語。連線的身分由它出示的密語決定，不看它自稱是誰，而且只能呼叫自己那一組工具。參數不對或不是自己的工具，會在 hub 直接回錯誤，不會交給處理者。
 - `CommandMCPBridge`：執行檔裡的 MCP 邏輯，回答 `initialize`、`tools/list`，把 `tools/call` 轉給 App；一個慢的 `wait` 不會卡住其他呼叫。App 斷線時，等待中的呼叫都會收到錯誤。
 - `CommandAgentPlan`、`CommandPrompt`：指揮官的啟動參數與訊息。常駐對話的通用零件改成中性的名字：`AgentSession`（原 `LiveAgentSession`）、`MCPServerLaunch`（原 `LiveBodyLaunch`）、`AgentSessionArguments`（原本 `LiveAgentPlan` 裡的通用部分），`MCPWire` 也搬到自己的檔案；直播專用的只剩 `LiveAgentPlan`。對話依 `AgentSessionPlan` 啟動，直播的參數完全不變（有測試比對）。
 
 **新的執行檔 `AIROOMCommand`**（`airoom-command`）：stdio MCP 伺服器，由指揮官或工作者的 CLI 啟動，打包時和 `airoom-body` 一起放進 App、一起簽章。它不做任何工作，只用 `CommandHub` 給的密語（放在環境變數 `AIROOM_COMMAND_SECRET`，不放參數，所以不會出現在程序列表的參數裡）連回 App，轉送工具呼叫。同一支程式依 `--server` 提供 `command` 或 `worktree` 工具組。
+連線由 `CommandLinkClient` 管理：App 關掉連線時（例如回覆送不出去而逾時），只有那條連線上還在等的呼叫回錯誤，下一次呼叫會重新連線、再出示一次密語。密語已經撤銷時，App 會拒絕新連線，所以無法靠重連繞過撤銷。
 
 **`AIROOMNative`**：
 - `CommandRoomStore`：ObservableObject，注入 `ArchiveStore`、`AgentActivity`、`WorkbenchStatus`、`CLIRunning`、`AccountQuotaStore`、`GitRunning`。

@@ -6,6 +6,44 @@ final class FileLockTableTests: XCTestCase {
     private let a = UUID(), b = UUID()
     private let virtualRoot = URL(fileURLWithPath: "/airoom-lock-fixture", isDirectory: true)
 
+    /// Symlinks that exist only in the test, so a link can appear between two claims.
+    private final class LinkedFiles: FileManager, @unchecked Sendable {
+        private let lock = NSLock()
+        private var links: [String: String] = [:]
+        func link(_ path: String, to destination: String?) { lock.lock(); links[path] = destination; lock.unlock() }
+        override func destinationOfSymbolicLink(atPath path: String) throws -> String {
+            lock.lock(); defer { lock.unlock() }
+            guard let destination = links[path] else { throw CocoaError(.fileReadNoSuchFile) }
+            return destination
+        }
+    }
+
+    func testALinkMadeAfterAClaimCannotOpenASecondLockOnTheSameFile() {
+        let files = LinkedFiles()
+        var table = FileLockTable(root: virtualRoot, files: files)
+        XCTAssertEqual(table.claim(["docs/x.md"], for: a), .granted(["docs/x.md"]))
+        files.link(virtualRoot.path + "/docs", to: "src")
+        XCTAssertEqual(table.claim(["src/x.md"], for: b), .busy(["docs/x.md": a]), "docs/x.md now lands on src/x.md.")
+        XCTAssertEqual(table.holder(of: "src/x.md"), a)
+        XCTAssertEqual(table.claim(["src/x.md"], for: a), .granted(["docs/x.md"]), "The holder may name it either way.")
+        XCTAssertEqual(table.paths(heldBy: a), ["docs/x.md"])
+        XCTAssertTrue(table.release("src/x.md", for: a))
+        XCTAssertTrue(table.isEmpty)
+    }
+
+    func testRepointingALinkAfterAClaimKeepsTheFileItNowReaches() {
+        let files = LinkedFiles()
+        files.link(virtualRoot.path + "/docs", to: "src")
+        var table = FileLockTable(root: virtualRoot, files: files)
+        XCTAssertEqual(table.claim(["docs/x.md"], for: a), .granted(["src/x.md"]))
+        files.link(virtualRoot.path + "/docs", to: "lib")
+        XCTAssertEqual(table.claim(["lib/x.md"], for: b), .busy(["src/x.md": a]), "What A asked for now lands on lib/x.md.")
+        XCTAssertEqual(table.claim(["src/x.md"], for: b), .busy(["src/x.md": a]), "Where it landed stays held too.")
+        XCTAssertNil(table.holder(of: "lib/y.md"))
+        files.link(virtualRoot.path + "/docs", to: "/etc")
+        XCTAssertEqual(table.claim(["lib/x.md"], for: b), .granted(["lib/x.md"]), "A link out of the worktree covers nothing here.")
+    }
+
     func testPathsAreNormalizedInsideTheWorktree() {
         XCTAssertEqual(WorktreePath.normalize("notes.md"), "notes.md")
         XCTAssertEqual(WorktreePath.normalize("./docs//guide.md\n"), "docs/guide.md")

@@ -10,8 +10,12 @@ private final class Peer: @unchecked Sendable {
     private var closed = false
     private let arrived = DispatchSemaphore(value: 0)
 
-    init?(path: String) {
+    convenience init?(path: String) {
         guard let socket = LineSocket.connect(to: path) else { return nil }
+        self.init(socket: socket)
+    }
+
+    init(socket: LineSocket) {
         self.socket = socket
         Thread { [self] in
             socket.readLines { line in
@@ -47,6 +51,28 @@ private final class Peer: @unchecked Sendable {
         _ = replies(Int.max, timeout: 1)
         lock.lock(); defer { lock.unlock() }
         return closed
+    }
+}
+
+/// A listener that hands the hub one end of a socket pair whenever the test
+/// asks, so a connection can arrive at any moment the test chooses.
+private final class HandOverListener: LineSocketListening, @unchecked Sendable {
+    let path = "/airoom-fixture/command.sock"
+    private let lock = NSLock()
+    private var handler: (@Sendable (LineSocket) -> Void)?
+    private var isClosed = false
+
+    func acceptLoop(_ handle: @escaping @Sendable (LineSocket) -> Void) { lock.lock(); handler = handle; lock.unlock() }
+    func close() { lock.lock(); isClosed = true; lock.unlock() }
+    var closed: Bool { lock.lock(); defer { lock.unlock() }; return isClosed }
+
+    /// Hands one end to the hub as if it had just been accepted; returns the other.
+    func connect() throws -> LineSocket {
+        var ends: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else { throw LineSocketError.cannotListen(path) }
+        lock.lock(); let handler = handler; lock.unlock()
+        handler?(LineSocket(fd: ends[0]))
+        return LineSocket(fd: ends[1])
     }
 }
 
@@ -173,5 +199,27 @@ final class CommandHubTests: XCTestCase {
         hub.stop()
         XCTAssertFalse(FileManager.default.fileExists(atPath: hub.path))
         XCTAssertNil(LineSocket.connect(to: hub.path))
+    }
+
+    func testAConnectionArrivingAsTheHubStopsIsClosedAndNeverServed() throws {
+        let listener = HandOverListener()
+        let log = CallLog()
+        let hub = try CommandHub(makeListener: { _ in listener }) { caller, call in
+            log.add(caller, call)
+            return CommandToolReply("handled")
+        }
+        XCTAssertEqual(hub.path, listener.path)
+        let secret = hub.register(.commander(room: UUID()))
+        let before = Peer(socket: try listener.connect())
+        before.hello(secret, server: "command")
+        before.call("1", "list_members")
+        XCTAssertEqual(before.replies(1).map(\.text), ["handled"])
+
+        hub.stop()
+        XCTAssertTrue(listener.closed)
+        XCTAssertTrue(before.isClosed)
+        let late = Peer(socket: try listener.connect())
+        XCTAssertTrue(late.isClosed, "A connection handed over after stop is closed at once, not left waiting.")
+        XCTAssertEqual(log.all.count, 1)
     }
 }

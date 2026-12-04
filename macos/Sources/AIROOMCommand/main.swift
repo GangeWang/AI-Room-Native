@@ -25,23 +25,17 @@ guard let serverName = option("--server"), let server = CommandTools.Server(rawV
 let secret = ProcessInfo.processInfo.environment[CommandHub.secretVariable] ?? ""
 
 let outputLock = NSLock()
-let link = LineSocket.connect(to: socketPath)
-if link == nil { note("cannot reach AI Room at \(socketPath); every tool call will fail") }
+let link = CommandLinkClient(path: socketPath, secret: secret, server: server)
 let bridge = CommandMCPBridge(
-    server: server, english: arguments.contains("--english"), linked: link != nil,
-    send: { message in link?.send(message.encoded()) ?? false },
+    server: server, english: arguments.contains("--english"),
+    send: { message in link.send(message) },
     output: { data in
         outputLock.lock(); defer { outputLock.unlock() }
         FileHandle.standardOutput.write(data)
     })
-
-if let link {
-    link.send(CommandLinkMessage(kind: .hello, secret: secret, server: server.rawValue).encoded())
-    Thread {
-        link.readLines { line in if let message = CommandLinkMessage.parse(line) { bridge.received(message) } }
-        bridge.linkClosed()
-    }.start()
-}
+link.onReply = { bridge.received($0) }
+link.onLost = { bridge.linkLost($0) }
+if !link.connect() { note("cannot reach AI Room at \(socketPath); tool calls will fail until it can be reached") }
 
 // MCP on stdin, one JSON message per line. Calls are relayed without waiting,
 // so `wait` on one task never holds up another call.
@@ -58,5 +52,5 @@ while true {
     }
 }
 // The agent's CLI closed us.
-link?.close()
+link.close()
 exit(0)

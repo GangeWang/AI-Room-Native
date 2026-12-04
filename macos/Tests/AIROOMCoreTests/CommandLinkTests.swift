@@ -8,7 +8,7 @@ private final class BridgeRecorder: @unchecked Sendable {
     private var outputs: [[String: Any]] = []
     private var sentMessages: [CommandLinkMessage] = []
     var linkUp = true
-    var beforeSend: (() -> Void)?
+    var beforeSend: ((CommandLinkMessage) -> Void)?
 
     func output(_ data: Data) {
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
@@ -16,7 +16,7 @@ private final class BridgeRecorder: @unchecked Sendable {
     }
 
     func send(_ message: CommandLinkMessage) -> Bool {
-        beforeSend?()
+        beforeSend?(message)
         lock.lock(); defer { lock.unlock() }
         guard linkUp else { return false }
         sentMessages.append(message)
@@ -31,7 +31,7 @@ final class CommandLinkTests: XCTestCase {
     private func bridge(_ server: CommandTools.Server, linked: Bool = true) -> (CommandMCPBridge, BridgeRecorder) {
         let recorder = BridgeRecorder()
         recorder.linkUp = linked
-        let bridge = CommandMCPBridge(server: server, english: false, linked: linked,
+        let bridge = CommandMCPBridge(server: server, english: false,
                                       send: { recorder.send($0) }, output: { recorder.output($0) })
         return (bridge, recorder)
     }
@@ -95,7 +95,7 @@ final class CommandLinkTests: XCTestCase {
     func testDisconnectAndFailedWriteCompleteTheRequestOnlyOnce() {
         let (bridge, recorder) = bridge(.command)
         recorder.linkUp = false
-        recorder.beforeSend = { [weak bridge] in bridge?.linkClosed() }
+        recorder.beforeSend = { [weak bridge] message in bridge?.linkLost([message.id ?? ""]) }
         bridge.handle(["jsonrpc": "2.0", "id": 18, "method": "tools/call", "params": ["name": "list_members"]])
         XCTAssertEqual(recorder.written.map { $0["id"] as? Int }, [18])
         XCTAssertEqual(recorder.written.first.flatMap(toolResult)?.isError, true)
@@ -104,15 +104,29 @@ final class CommandLinkTests: XCTestCase {
     func testWithoutAIRoomEveryCallFailsAtOnce() {
         let (offline, offlineRecorder) = bridge(.command, linked: false)
         offline.handle(["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": "list_members"]])
+        XCTAssertEqual(offlineRecorder.written.map { $0["id"] as? Int }, [1])
         XCTAssertEqual(toolResult(offlineRecorder.written[0])?.isError, true)
+    }
 
+    /// A lost link fails only the calls it carried; the next call goes out again
+    /// (the link client reconnects) and gets AI Room's real answer.
+    func testALostLinkFailsItsWaitingCallsAndLaterCallsAreSentAgain() {
         let (bridge, recorder) = bridge(.command)
         bridge.handle(["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": "wait"]])
-        bridge.linkClosed()
-        bridge.handle(["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "list_members"]])
+        bridge.handle(["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "task_status"]])
+        let carried = recorder.sent
+        XCTAssertEqual(carried.count, 2)
+        bridge.linkLost([carried[0].id ?? ""])
+        bridge.linkLost([carried[0].id ?? ""])
+        bridge.handle(["jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": ["name": "list_members"]])
+        XCTAssertEqual(recorder.sent.count, 3, "The call after the loss was sent, not refused.")
+        bridge.received(CommandLinkMessage(kind: .reply, id: recorder.sent[2].id, text: "Gemini: free"))
+        bridge.received(CommandLinkMessage(kind: .reply, id: carried[1].id, text: "T1 running"))
         let out = recorder.written
-        XCTAssertEqual(out.map { $0["id"] as? Int }, [1, 2], "The waiting call and the later one are both answered.")
-        XCTAssertTrue(out.allSatisfy { toolResult($0)?.isError == true })
+        XCTAssertEqual(out.map { $0["id"] as? Int }, [1, 3, 2], "Each call is answered exactly once.")
+        XCTAssertEqual(toolResult(out[0])?.isError, true)
+        XCTAssertEqual(toolResult(out[1])?.text, "Gemini: free")
+        XCTAssertEqual(toolResult(out[2])?.text, "T1 running")
     }
 }
 
