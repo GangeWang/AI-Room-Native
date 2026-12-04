@@ -184,6 +184,73 @@ final class ProjectStoresTests: XCTestCase {
     }
 
     @MainActor
+    func testQuotaHandoverLeavesSharedAccountWaitingWhileAnotherExecutorWorks() async throws {
+        let alias = MemberID(rawValue: "fixture-claude-alias")
+        let cards = MemberCard.defaults + [MemberCard(agent: alias, executor: .claude)]
+        let runner = FakeCLIRunner([.codex: .init(result: .success(CLIRunResult(text: "Fixture work.")))])
+        let (model, persistence, source) = try await makeModel(state: SavedState(members: cards), runner: runner)
+        let project = model.projectFlow
+        project.createFlow(title: "Fixture handover", folder: source.deletingLastPathComponent().path,
+                           members: [.claude, .codex, alias], reviewLevel: .standard)
+        var flow = try XCTUnwrap(project.flows.first)
+        flow.lead = .codex
+        flow.step = .executing
+        flow.paused = true
+        flow.plan = try ProjectFlowEngine.parsePlan("""
+            {"rounds":[{"key":"one","title":"Fixture round","goal":"Review fixtures"}],
+             "tasks":[{"key":"first","round":"one","title":"First","member":"claude","goal":"First task","files":["sample.txt"]},
+                      {"key":"second","round":"one","title":"Second","member":"\(alias.rawValue)","goal":"Second task","files":["other.txt"]}]}
+            """, members: flow.members)
+        flow.plan?.rounds[0].status = .executing
+        let wait = FlowQuotaWait(agent: .claude, stage: "Fixture wait", resetAt: .now.addingTimeInterval(600), message: "Quota exceeded.")
+        flow.quotaWaits = [wait]
+        model.archive.projectFlows[0] = flow
+
+        project.handOverQuotaWork(flow.id, from: .claude, to: .codex)
+        try await waitFor { !project.flowRunning }
+        let saved = try XCTUnwrap(try persistence.load().projectFlows.first)
+        XCTAssertEqual(saved.quotaWaits, [wait])
+        XCTAssertTrue(saved.paused)
+        XCTAssertEqual(runner.requests.map(\.agent), [.codex])
+        XCTAssertEqual(saved.plan?.tasks.first { $0.key == "first" }?.status, .done)
+        XCTAssertEqual(saved.plan?.tasks.first { $0.key == "second" }?.status, .pending)
+    }
+
+    @MainActor
+    func testProjectQuotaFailureQueriesResetAndClearsWaitOnlyOnContinue() async throws {
+        let reset = Date().addingTimeInterval(600)
+        let reader = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [
+            QuotaWindow(id: "fixture", label: "Fixture quota", usedPercent: 100, resetsAt: reset),
+        ]))
+        let runner = FakeCLIRunner([.claude: .init(result: .failure(NativeCLIError.processFailed("Fixture usage limit reached")))])
+        let (model, persistence, source) = try await makeModel(runner: runner, quotaReader: reader)
+        let project = model.projectFlow
+        project.createFlow(title: "Fixture quota failure", folder: source.deletingLastPathComponent().path,
+                           members: [.claude, .codex], reviewLevel: .standard)
+        let id = try XCTUnwrap(project.flows.first?.id)
+
+        project.chooseFlowLead(id, agent: .claude)
+        try await waitFor { !project.flowRunning && project.flows.first?.quotaWaits.first?.resetAt == reset }
+        let wait = try XCTUnwrap(try persistence.load().projectFlows.first?.quotaWaits.first)
+        XCTAssertEqual(wait.agent, .claude)
+        XCTAssertEqual(wait.resetAt, reset)
+        XCTAssertFalse(wait.ready)
+        XCTAssertEqual(model.quotas.quota(of: .claude), reader.result)
+        XCTAssertEqual(runner.requests.count, 1)
+
+        model.automation.tick(now: reset) { project.flowQuotaTick(now: $0) }
+        XCTAssertEqual(try persistence.load().projectFlows.first?.quotaWaits.first?.ready, true)
+        XCTAssertTrue(project.flows.first?.paused == true)
+        XCTAssertEqual(runner.requests.count, 1)
+
+        project.resumeFlow(id)
+        try await waitFor { model.quotas.refreshing.isEmpty }
+        XCTAssertEqual(try persistence.load().projectFlows.first?.quotaWaits, [])
+        XCTAssertEqual(project.flows.first?.paused, false)
+        XCTAssertEqual(runner.requests.count, 1)
+    }
+
+    @MainActor
     func testOlderInterruptedProjectRecoversWithoutSendingWork() async throws {
         let interrupted = ProjectRecord(title: "Interrupted fixture", originalFolder: "/unused-fixture", phase: .executing)
         let untouched = ProjectRecord(title: "Awaiting review fixture", originalFolder: "/unused-fixture", phase: .reviewing)
@@ -196,7 +263,8 @@ final class ProjectStoresTests: XCTestCase {
     }
 
     @MainActor
-    private func makeModel(state: SavedState = SavedState(), runner: FakeCLIRunner)
+    private func makeModel(state: SavedState = SavedState(), runner: FakeCLIRunner,
+                           quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
         async throws -> (WorkbenchModel, LocalStateStore, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-project-stores-\(UUID())", isDirectory: true)
         let original = root.appendingPathComponent("original", isDirectory: true)
@@ -206,7 +274,7 @@ final class ProjectStoresTests: XCTestCase {
         try Data("Original fixture".utf8).write(to: source)
         let persistence = try LocalStateStore(root: root.appendingPathComponent("state"), protector: TestStateProtector())
         try persistence.save(state)
-        let model = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner)
+        let model = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner, quotaReader: quotaReader)
         try await waitFor { model.stateLoaded }
         XCTAssertTrue(model.storageAvailable)
         return (model, persistence, source)

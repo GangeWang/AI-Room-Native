@@ -12,6 +12,7 @@ final class ProjectFlowStore: ObservableObject {
     private let notify: @MainActor (String, String) -> Void
     private var sharedChanges: AnyCancellable?
     let quotas: AccountQuotaStore
+    private let quotaWaits: ProjectQuotaWaits
     let lounge: LoungeStore
 
     @Published var selectedFlowID: UUID?
@@ -35,6 +36,7 @@ final class ProjectFlowStore: ObservableObject {
         self.runner = runner
         self.workspace = workspace
         self.quotas = quotas
+        quotaWaits = ProjectQuotaWaits(archiveStore: archiveStore, quotas: quotas, status: status, notify: notify)
         self.lounge = lounge
         self.notify = notify
         sharedChanges = Publishers.Merge3(archiveStore.objectWillChange, activity.objectWillChange, quotas.objectWillChange)
@@ -189,7 +191,7 @@ final class ProjectFlowStore: ObservableObject {
         archive.projectFlows[index].plan = plan
         archive.projectFlows[index].step = .executing
         archive.projectFlows[index].paused = false
-        archive.projectFlows[index].quotaWaits = []
+        quotaWaits.clear(id)
         persist()
         runRound(id)
     }
@@ -205,8 +207,7 @@ final class ProjectFlowStore: ObservableObject {
     func resumeFlow(_ id: UUID) {
         guard let index = flowIndex(id), !flowRunning else { return }
         archive.projectFlows[index].paused = false
-        for executor in Set(archive.projectFlows[index].quotaWaits.map { executor(of: $0.agent) }) { quotas.refresh(for: executor) }
-        archive.projectFlows[index].quotaWaits = []
+        quotaWaits.clear(id, refreshingAccounts: true)
         // A round report that stopped part-way is written again from the finished tasks.
         if archive.projectFlows[index].activeRound?.status == .checking {
             archive.projectFlows[index].plan?.rounds[archive.projectFlows[index].currentRound].status = .executing
@@ -258,7 +259,7 @@ final class ProjectFlowStore: ObservableObject {
                        let plan = archive.projectFlows[current].plan {
                         let ready = ProjectFlowEngine.readyTasks(in: round, plan: plan, active: active,
                                                                  maxParallel: archive.projectFlows[current].maxParallel,
-                                                                 unavailable: unavailableMembers(id))
+                                                                 unavailable: quotaWaits.unavailableMembers(id))
                         for task in ready {
                             active.insert(task.id)
                             group.addTask { @MainActor [self] in
@@ -297,23 +298,6 @@ final class ProjectFlowStore: ObservableObject {
         }
     }
 
-    /// Members who get no new task: out of quota (a wait not yet recovered, or a fresh sample at 100%).
-    private func unavailableMembers(_ id: UUID) -> Set<MemberID> {
-        guard let index = flowIndex(id) else { return [] }
-        let waits = archive.projectFlows[index].quotaWaits
-        // Members on the same program share its account, so one member's wait holds them all.
-        let waiting = Set(waits.filter { !$0.ready }.map { executor(of: $0.agent) })
-        var out = Set(waits.filter { !$0.ready }.map(\.agent))
-        out.formUnion(archive.projectFlows[index].members.filter { waiting.contains(executor(of: $0)) })
-        for agent in archive.projectFlows[index].members where !out.contains(agent) && QuotaSignal.blocks(quotas.quota(of: agent)) {
-            if !waits.contains(where: { $0.agent == agent }) {
-                addQuotaWait(id, agent: agent, stage: t("派新任務前"), message: t("最新的官方額度顯示已用完，沒有派新任務給 TA。"))
-            }
-            out.insert(agent)
-        }
-        return out
-    }
-
     private func updateTask(_ id: UUID, _ taskID: UUID, _ change: (inout FlowTask) -> Void) {
         guard let index = flowIndex(id), let task = archive.projectFlows[index].plan?.tasks.firstIndex(where: { $0.id == taskID }) else { return }
         change(&archive.projectFlows[index].plan!.tasks[task])
@@ -342,7 +326,7 @@ final class ProjectFlowStore: ObservableObject {
         updateTask(id, taskID) { $0.error = nil; $0.failedAt = nil }
         while true {
             guard let current = task(id, taskID), let flow = flowIndex(id).map({ archive.projectFlows[$0] }) else { return }
-            if needsWork && unavailableMembers(id).contains(current.member) {
+            if needsWork && quotaWaits.unavailableMembers(id).contains(current.member) {
                 // Out of quota: the task waits where it stands; nothing is sent.
                 if current.status == .running { updateTask(id, taskID) { $0.status = .pending } }
                 return
@@ -375,9 +359,9 @@ final class ProjectFlowStore: ObservableObject {
             // 深入複核: another member checks each task; up to two returns.
             guard level == .deep, let checked = task(id, taskID) else { break }
             let reviewer = ProjectFlowEngine.reviewer(for: checked, lead: lead, members: members,
-                                                      assigned: flow.plan?.tasks ?? [], unavailable: unavailableMembers(id))
+                                                      assigned: flow.plan?.tasks ?? [], unavailable: quotaWaits.unavailableMembers(id))
             updateTask(id, taskID) { $0.status = .reviewing; $0.reviewer = reviewer }
-            if unavailableMembers(id).contains(reviewer) { return }
+            if quotaWaits.unavailableMembers(id).contains(reviewer) { return }
             setFlowActivity(taskID, t("\(memberName(reviewer)) 正在複核「\(checked.title)」……"))
             let review = ProjectFlowEngine.parseReview(try await flowCall(id, agent: reviewer,
                 prompt: ProjectFlowEngine.taskReviewPrompt(checked, reviewer: reviewer, names: memberNames, ownerName: archive.settings.ownerName,
@@ -412,7 +396,7 @@ final class ProjectFlowStore: ObservableObject {
                 for d in task.disputes.indices where task.disputes[d].leadNote == nil { task.disputes[d].leadNote = note }
             }
         }
-        if unavailableMembers(id).contains(lead) {
+        if quotaWaits.unavailableMembers(id).contains(lead) {
             handBack(t("負責人 \(memberName(lead)) 的額度用完了，沒有裁定。")); return false
         }
         leadRulings[taskID] = lead
@@ -489,43 +473,7 @@ final class ProjectFlowStore: ObservableObject {
         if flowRunning { pendingFlowRun = id } else { runRound(id) }
     }
 
-    private func addQuotaWait(_ id: UUID, agent: MemberID, stage: String, message: String) {
-        guard let index = flowIndex(id) else { return }
-        let reset = QuotaSignal.resetHint(message) ?? QuotaSignal.resetAt(quotas.quota(of: agent))
-        let wait = FlowQuotaWait(agent: agent, stage: stage, resetAt: reset, message: message)
-        archive.projectFlows[index].quotaWaits.removeAll { $0.agent == agent }
-        archive.projectFlows[index].quotaWaits.append(wait)
-        persist()
-        notify(t("\(memberName(agent)) 的額度用完了"), t("專案「\(archive.projectFlows[index].title)」：TA 的工作先等著，不會自動重送。"))
-        guard reset == nil else { return }
-        // Ask the official quota when it resets (no prompt is sent).
-        let settings = archive.settings
-        let executor = executor(of: agent)
-        Task { [weak self] in
-            guard let self else { return }
-            let latest = await self.quotas.queryForRecovery(executor, settings: settings)
-            guard let reset = QuotaSignal.resetAt(latest), let f = self.flowIndex(id),
-                  let w = self.archive.projectFlows[f].quotaWaits.firstIndex(where: { $0.id == wait.id }) else { return }
-            self.archive.projectFlows[f].quotaWaits[w].resetAt = reset
-            self.persist()
-        }
-    }
-
-    /// Tells the owner when a member's quota should be back; the work still waits for 接著做.
-    func flowQuotaTick(now: Date = .now) {
-        var changed = false
-        for f in archive.projectFlows.indices {
-            for w in archive.projectFlows[f].quotaWaits.indices where !archive.projectFlows[f].quotaWaits[w].ready {
-                let wait = archive.projectFlows[f].quotaWaits[w]
-                guard QuotaSignal.recovered(wait, quota: quotas.quota(of: wait.agent), now: now) else { continue }
-                archive.projectFlows[f].quotaWaits[w].ready = true
-                changed = true
-                notify(t("\(memberName(wait.agent)) 的額度應該恢復了"),
-                              t("專案「\(archive.projectFlows[f].title)」：按「接著做」繼續，不會自動重送。"))
-            }
-        }
-        if changed { persist() }
-    }
+    func flowQuotaTick(now: Date = .now) { quotaWaits.tick(now: now) }
 
     /// Round report (checked against the files unless 快速推進), then the user's acceptance.
     private func checkRound(_ id: UUID, round: FlowRound, workspace: ProjectWorkspace) async throws {
@@ -729,7 +677,7 @@ final class ProjectFlowStore: ObservableObject {
         } catch {
             // Out of quota: the member waits for a reset; nothing is re-sent by itself.
             if QuotaSignal.isQuotaFailure(error.localizedDescription) {
-                addQuotaWait(id, agent: agent, stage: stage.isEmpty ? flowActivity ?? t("專案工作") : stage, message: error.localizedDescription)
+                quotaWaits.recordWait(id, agent: agent, stage: stage.isEmpty ? flowActivity ?? t("專案工作") : stage, message: error.localizedDescription)
             }
             throw error
         }
