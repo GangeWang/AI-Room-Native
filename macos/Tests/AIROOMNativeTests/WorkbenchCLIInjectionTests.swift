@@ -132,7 +132,7 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         ])
         let (model, store) = try await makeModel(runner: runner)
         let material = "Compare the fixture alternatives."
-        model.openRoundtable(title: "Fixture roundtable", kind: .proposals, material: material, attachments: [],
+        model.roundtable.openRoundtable(title: "Fixture roundtable", kind: .proposals, material: material, attachments: [],
                              members: [.claude, .codex], lead: .claude, peerReview: false)
         XCTAssertTrue(model.roundtableRunning)
         try await waitFor { !model.roundtableRunning }

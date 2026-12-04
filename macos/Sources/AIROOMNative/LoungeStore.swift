@@ -256,8 +256,9 @@ final class LoungeStore: ObservableObject {
                 }
                 let reply = LoungeEngine.parseReply(text)
                 let questionsBefore = archive.rooms[current].lounge.pendingQuestions.count
+                let names = MemberPersona.names(in: archive)
                 let outcome = LoungeEngine.apply(reply, from: speaker, present: present,
-                                                 state: &archive.rooms[current].lounge, entryID: entryID, names: archiveStore.memberNames)
+                                                 state: &archive.rooms[current].lounge, entryID: entryID, names: names)
                 if archive.rooms[current].lounge.pendingQuestions.count > questionsBefore {
                     notify("\(member.name) \(t("問你"))", reply.body)
                 }
@@ -449,11 +450,8 @@ final class LoungeStore: ObservableObject {
                     archive.rooms[current].lounge.meetingStartEntryID = nil
                     archive.rooms[current].lounge.reason = t("會議紀要已整理，會議結束。")
                     // A roundtable's minutes become its conclusion, awaiting confirmation.
-                    if let topicID = archive.rooms[current].roundtableID,
-                       let topic = archive.roundtableTopics.firstIndex(where: { $0.id == topicID }) {
-                        archive.roundtableTopics[topic].conclusion = text
-                        archive.roundtableTopics[topic].status = .conclusion
-                        archive.roundtableTopics[topic].calls += 1
+                    if let topicID = archive.rooms[current].roundtableID {
+                        archiveStore.finishRoundtableMinutes(topicID, text: text)
                     }
                 }
                 notify(t("會議紀要已整理"), text)
