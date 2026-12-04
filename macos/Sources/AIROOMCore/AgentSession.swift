@@ -58,6 +58,10 @@ public enum AgentSessionArguments {
         config["\(key).args"] = launch.arguments
         if !launch.environment.isEmpty { config["\(key).env"] = launch.environment }
         config["\(key).tool_timeout_sec"] = toolTimeoutSeconds
+        // AI Room's own tools are checked by AI Room itself. Without this, Codex
+        // asks for approval on every tool not marked read-only, and with no one
+        // to ask (approval policy "never") refuses dispatch, say and the rest.
+        config["\(key).default_tools_approval_mode"] = "approve"
         return config
     }
 
@@ -96,6 +100,17 @@ public struct AgentSessionPlan: @unchecked Sendable {
     }
 }
 
+public enum AgentSessionError: Error, LocalizedError, Equatable {
+    case serverListTimedOut(Int)
+
+    public var errorDescription: String? {
+        switch self {
+        case .serverListTimedOut(let seconds):
+            return "Codex 在 \(seconds) 秒內沒有列出它的 MCP 伺服器，已停止啟動，避免在沒關掉其他工具的情況下開工。"
+        }
+    }
+}
+
 /// One agent, alive for a whole show or command room. AI Room feeds
 /// it what happens; one message is in flight at a time and whatever arrives
 /// meanwhile is delivered together when that turn ends. Codex runs read-only.
@@ -129,16 +144,21 @@ public final class AgentSession: @unchecked Sendable {
     /// The agent's own text at the end of each turn (a commander's answer to the owner).
     public var onReply: (@Sendable (String) -> Void)?
 
+    /// How long `codex mcp list` may take before starting gives up.
+    private let serverListTimeout: TimeInterval
+
     /// `model` and `effort` are sent with each Codex turn; for Claude Code they belong in the plan's arguments.
-    public init(kind: Kind, binary: URL, cwd: URL, plan: AgentSessionPlan, model: String = "", effort: String = "") {
+    public init(kind: Kind, binary: URL, cwd: URL, plan: AgentSessionPlan, model: String = "", effort: String = "",
+                serverListTimeout: TimeInterval = 20) {
         self.kind = kind; self.binary = binary; self.cwd = cwd; self.plan = plan
         self.model = model; self.effort = effort
+        self.serverListTimeout = serverListTimeout
     }
 
     public var isBusy: Bool { lock.lock(); defer { lock.unlock() }; return busy || !pending.isEmpty }
 
     public func start() throws {
-        if kind == .codex { userServers = Self.codexUserServers(binary: binary, cwd: cwd) }
+        if kind == .codex { userServers = try Self.codexUserServers(binary: binary, cwd: cwd, timeout: serverListTimeout) }
         let process = Process()
         process.executableURL = binary
         process.currentDirectoryURL = cwd
@@ -384,7 +404,9 @@ public final class AgentSession: @unchecked Sendable {
     }
 
     /// MCP servers in the user's own Codex config, so each can be switched off.
-    private static func codexUserServers(binary: URL, cwd: URL) -> [String] {
+    /// A list that does not come back in time stops the start: going on
+    /// without it would leave the user's own servers switched on.
+    private static func codexUserServers(binary: URL, cwd: URL, timeout: TimeInterval) throws -> [String] {
         let process = Process()
         process.executableURL = binary
         process.currentDirectoryURL = cwd
@@ -395,8 +417,27 @@ public final class AgentSession: @unchecked Sendable {
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
         do { try process.run() } catch { return [] }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let collected = ListOutput()
+        let done = DispatchSemaphore(value: 0)
+        let reader = output.fileHandleForReading
+        Thread {
+            collected.set(reader.readDataToEndOfFile())
+            done.signal()
+        }.start()
+        guard done.wait(timeout: .now() + max(0.1, timeout)) == .success else {
+            process.terminate()
+            let pid = process.processIdentifier
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if process.isRunning { kill(pid, SIGKILL) } }
+            throw AgentSessionError.serverListTimedOut(Int(timeout.rounded(.up)))
+        }
         process.waitUntilExit()
-        return AgentSessionArguments.enabledCodexServers(fromListJSON: data)
+        return AgentSessionArguments.enabledCodexServers(fromListJSON: collected.data)
+    }
+
+    private final class ListOutput: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = Data()
+        func set(_ data: Data) { lock.lock(); value = data; lock.unlock() }
+        var data: Data { lock.lock(); defer { lock.unlock() }; return value }
     }
 }

@@ -49,8 +49,8 @@
 **對話方式**：沿用直播的常駐對話（`AgentSession`，原名 `LiveAgentSession`），一間指揮室一段常駐對話，一次只處理一則訊息。等待期間發生的事件（任務完成、擁有者插話、核准結果、額度恢復）會在這一輪結束後合併成一則送出。
 
 **指揮官自己的工具**：
-- 讀取工具，讓它能看 WIP 區：Claude Code 給 `Read,Glob,Grep`，只預先允許 `command` 的工具，所以讀工作資料夾外的檔案需要沒人能給的權限，會被拒絕（第 3 階段實測：讀 `../outside.txt` 被擋）；Codex 靠 shell 讀檔，所以保留 shell，但在唯讀沙盒裡，其他會帶來工具的功能都關掉。
-- 一個 MCP 伺服器 `command`。
+- 讀取工具，讓它能看 WIP 區：Claude Code 給 `Read,Glob,Grep`，只預先允許 `command` 的工具，所以讀工作資料夾外的檔案需要沒人能給的權限，會被拒絕（第 3 階段實測：讀 `../outside.txt` 被擋）；Codex 靠 shell 讀檔，所以保留 shell，但在唯讀沙盒裡，其他會帶來工具的功能都關掉。給指揮官的開場說明依代理種類寫：Claude 用 Read、Glob、Grep，Codex 用唯讀的 shell 指令（2026-12-05 實測，說明寫成 Read、Glob、Grep 時 Codex 以為自己讀不到檔）。**Codex 唯讀沙盒不擋讀取：實測讀得到工作資料夾外的檔案。** 這是已知限制，Codex 沒有能限制讀取範圍的設定。
+- 一個 MCP 伺服器 `command`。Codex 對這個伺服器設 `default_tools_approval_mode = "approve"`：Codex 預設要求核准沒標成唯讀的工具，而指揮官的核准政策是 `never`，結果 `dispatch`、`cancel`、`report` 全被拒絕（2026-12-05 實測）。只放行 AI Room 自己的伺服器，因為每次呼叫都會由 hub 再檢查身分與權限。直播的身體工具用同一份設定，所以 Codex 成員的 `say` 等工具也一起修好。
 - 每一輪最後的文字會交給 App（`AgentSession.onReply`），顯示在共用紀錄裡給擁有者看。
 
 指揮官不直接改檔，也沒有 shell。要改檔時就派工，也可以派給自己的成員，那會是另一次獨立的工作者執行。這樣所有寫入都經過同一個鎖和 commit 的流程。
@@ -251,7 +251,7 @@ AIROOM-Member: <成員名稱>
 - **同時建置**：多位成員在同一個 WIP 區裡同時跑建置或測試，可能互相覆蓋建置目錄。第一版先限制同一時間只有一個任務能跑 shell，或由指揮官自行排程。到第四階段再依實測決定。
 - **Codex 的 shell**：Codex 在 `workspace-write` 沙盒裡有 shell，它的沙盒是否擋得住寫入 WIP 區外的房間 git 資料和擁有者的 repo，還要實測；第 2 階段時 Codex 沒有額度，只測了 Claude Code。
 - **大型 repo**：clone 走 git 的傳輸協定，房間的物件和擁有者的完全分開，代價是第一次開工的時間和磁碟用量，需要在擁有者實際的專案上量一次。
-- **Codex 指揮官**：第 3 階段只用真的 Claude Code 實測過（七個工具各呼叫一次、讀資料夾內可以、讀資料夾外被擋）。Codex 沒有額度，它的指揮官設定只有單元測試，還沒實機跑過。
+- **Codex 指揮官**：2026-12-05 實機跑過（`testACodexCommanderCallsEveryToolAndCannotWrite`）：七個工具都打到 AI Room，讀資料夾內可以，寫入被擋，**讀資料夾外的檔案沒有被擋**（見上）。啟動前的 `codex mcp list` 加了 20 秒上限，逾時就停止啟動，避免在主執行緒上卡死。
 - **使用者自己的 CLAUDE.md**：Claude Code 會載入擁有者全域的 `~/.claude/CLAUDE.md`，以及 WIP 區裡專案的 `CLAUDE.md`。實測時指揮官的語氣和語言就跟著擁有者的全域設定走。專案的規則對指揮官有幫助；全域設定要不要隔開，到第 5 階段看實際對話再決定。
 - **密語能否被讀到**：密語放在 MCP 伺服器的環境變數裡。同一個使用者的其他程序（例如另一位成員的 shell）能不能讀到別的程序的環境變數，要在第 4 階段開放工作者 shell 時一起實測。讀到也只能冒充那一位呼叫者，碰不到別的工具組。
 - **專案工具掃到 WIP 區**：`.airoom-wip/` 在專案資料夾裡。有些工具（例如 TypeScript 的 `include: **`、部分測試執行器）可能掃到裡面那份副本，必要時請擁有者把它加進該工具的忽略清單。

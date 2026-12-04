@@ -40,10 +40,23 @@ public enum CommandAgentPlan {
 public enum CommandPrompt {
     public static func ownerLabel(english: Bool) -> String { english ? "Owner" : "擁有者" }
 
+    /// How the commander looks at files: Claude Code has Read, Glob and Grep;
+    /// Codex has only its shell, inside the read-only sandbox.
+    static func reading(_ kind: AgentSession.Kind, english: Bool) -> String {
+        switch (kind, english) {
+        case (.claude, true): return "You may read files here with Read, Glob and Grep. You cannot change files or run commands yourself: dispatch a member for that."
+        case (.claude, false): return "你可以用 Read、Glob、Grep 看這裡的檔案。你不能自己改檔或執行指令，要改就派工給成員。"
+        case (.codex, true): return "You may read files here with read-only shell commands such as ls, cat and rg; your shell cannot change anything. To change files, dispatch a member."
+        case (.codex, false): return "你可以用 ls、cat、rg 這類唯讀的 shell 指令看這裡的檔案；你的 shell 不能改任何東西。要改檔就派工給成員。"
+        }
+    }
+
     /// The first message: the goal, the team, the budget, and how to work.
-    public static func brief(goal: String, branch: String, members: [String], budget: CommandBudget, english: Bool) -> String {
+    public static func brief(goal: String, branch: String, members: [String], budget: CommandBudget,
+                             commander: AgentSession.Kind, english: Bool) -> String {
         let goal = String(goal.prefix(CommandTools.maxInstruction))
         let owner = ownerLabel(english: english)
+        let reading = reading(commander, english: english)
         if english {
             let limit = budget.limit == 0 ? "no limit" : "\(budget.used) of \(budget.limit) calls used"
             return """
@@ -52,7 +65,7 @@ public enum CommandPrompt {
             Working folder: your current folder, a checkout on the branch \(branch). The owner's own files are elsewhere and are not touched.
             Members: \(members.isEmpty ? "(none)" : members.joined(separator: ", "))
             Budget: \(limit). Every call counts, your own turns included.
-            You may read files here with Read, Glob and Grep. You cannot change files or run commands yourself: dispatch a member for that.
+            \(reading)
             Your tools (`command`):
             - list_members: who can work now, and their quota.
             - dispatch: give one member one task, with what to do, the background they need, and the files it will change. Returns a task ID at once.
@@ -73,7 +86,7 @@ public enum CommandPrompt {
         工作資料夾：你目前所在的資料夾，是分支 \(branch) 的 checkout。擁有者自己的檔案在別處，不會被動到。
         成員：\(members.isEmpty ? "（無）" : members.joined(separator: "、"))
         預算：\(limit)。每一次呼叫都算，包括你自己的每一輪。
-        你可以用 Read、Glob、Grep 看這裡的檔案。你不能自己改檔或執行指令，要改就派工給成員。
+        \(reading)
         你的工具（`command`）：
         - list_members：誰現在能接工作，以及他們的額度。
         - dispatch：派一個任務給一位成員，寫清楚要做什麼、需要的背景，以及會改哪些檔。會立刻回傳任務 ID。

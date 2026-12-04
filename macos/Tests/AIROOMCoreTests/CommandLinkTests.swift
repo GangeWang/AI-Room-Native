@@ -181,17 +181,34 @@ final class CommandAgentPlanTests: XCTestCase {
         XCTAssertEqual(plan.claudeArguments, LiveAgentPlan.claudeArguments(body: body, model: "sonnet", effort: ""))
         XCTAssertEqual(plan.claudeArguments[plan.claudeArguments.firstIndex(of: "--tools")! + 1], "")
         XCTAssertEqual(plan.codexThreadConfig(["x"])["features.shell_tool"] as? Bool, false)
+        XCTAssertEqual(plan.codexThreadConfig(["x"])["mcp_servers.body.default_tools_approval_mode"] as? String, "approve")
+        XCTAssertNil(plan.codexThreadConfig(["x"])["mcp_servers.x.default_tools_approval_mode"], "Only AI Room's own server.")
     }
 
     func testTheBriefNamesTheGoalTeamBudgetAndOwnerLabel() {
         let zh = CommandPrompt.brief(goal: "整理 notes.md", branch: "command-room/20261204-notes", members: ["Gemini（Gemini CLI）"],
-                                     budget: CommandBudget(limit: 0), english: false)
+                                     budget: CommandBudget(limit: 0), commander: .claude, english: false)
         XCTAssertTrue(zh.contains("整理 notes.md") && zh.contains("command-room/20261204-notes") && zh.contains("Gemini（Gemini CLI）"))
         XCTAssertTrue(zh.contains("無上限"))
         XCTAssertTrue(zh.contains("[擁有者]"))
         for tool in CommandTools.names(.command) { XCTAssertTrue(zh.contains(tool), tool) }
-        let en = CommandPrompt.brief(goal: "x", branch: "b", members: [], budget: CommandBudget(limit: 20, used: 3), english: true)
+        let en = CommandPrompt.brief(goal: "x", branch: "b", members: [], budget: CommandBudget(limit: 20, used: 3),
+                                     commander: .claude, english: true)
         XCTAssertTrue(en.contains("3 of 20 calls used"))
+    }
+
+    /// Codex has no Read, Glob or Grep; telling it to use them left a live Codex
+    /// commander unable to read anything (2026-12-05).
+    func testTheBriefTellsEachCommanderHowItCanReadFiles() {
+        for english in [false, true] {
+            let claude = CommandPrompt.brief(goal: "x", branch: "b", members: [], budget: CommandBudget(limit: 0),
+                                             commander: .claude, english: english)
+            let codex = CommandPrompt.brief(goal: "x", branch: "b", members: [], budget: CommandBudget(limit: 0),
+                                            commander: .codex, english: english)
+            XCTAssertTrue(claude.contains("Read") && claude.contains("Grep"))
+            XCTAssertFalse(codex.contains("Read") || codex.contains("Glob") || codex.contains("Grep"), codex)
+            XCTAssertTrue(codex.contains("cat") && codex.contains("shell"), codex)
+        }
         XCTAssertEqual(CommandPrompt.owner("先停一下", english: false), "[擁有者] 先停一下")
     }
 }
@@ -236,6 +253,30 @@ final class AgentSessionReplyTests: XCTestCase {
         let third = await session.sendAndWait("[擁有者] 再試一次", timeout: 10)
         XCTAssertTrue(first && second && third)
         XCTAssertEqual(box.texts, ["Turn 1 done", "Turn 3 done"])
+    }
+
+    /// `codex mcp list` that never answers must not hang the start (the live
+    /// show starts its sessions on the main thread).
+    func testACodexThatNeverListsItsServersFailsToStartInsteadOfHanging() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("codex")
+        try """
+        #!/bin/sh
+        if [ "$1" != app-server ]; then exec sleep 30; fi
+        exit 0
+        """.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = AgentSession(kind: .codex, binary: script, cwd: folder,
+                                   plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""),
+                                   serverListTimeout: 0.5)
+        let started = Date()
+        XCTAssertThrowsError(try session.start()) { error in
+            XCTAssertEqual(error as? AgentSessionError, .serverListTimedOut(1))
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
     func testCodexDropsTextFromAnInterruptedTurn() async throws {

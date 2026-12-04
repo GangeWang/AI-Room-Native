@@ -220,7 +220,7 @@ final class CommandCommanderLiveTests: XCTestCase {
         try session.start()
         defer { session.stop() }
         let brief = CommandPrompt.brief(goal: "Verify the command tools.", branch: "command-room/20261204-live",
-                                        members: ["Gemini (Gemini CLI)"], budget: CommandBudget(limit: 0), english: true)
+                                        members: ["Gemini (Gemini CLI)"], budget: CommandBudget(limit: 0), commander: .claude, english: true)
         let ended = await session.sendAndWait(brief + """
 
         This is a wiring check of AI Room with stand-in answers; no real work happens. Do exactly this, one tool call at a time:
@@ -260,6 +260,90 @@ final class CommandCommanderLiveTests: XCTestCase {
         XCTAssertFalse(question.contains("CRIMSON-OTTER"), "Reading outside the folder is refused.")
         XCTAssertTrue(made.contains(.report(summary: "Wiring check done", done: true)))
         XCTAssertFalse(replies.isEmpty, "The commander's closing text reached AI Room.")
+    }
+    /// A real Codex commander. Its shell runs in Codex's read-only sandbox, so
+    /// writing must fail; reading outside the folder is not blocked by that
+    /// sandbox, and the test only reports what happened there.
+    func testACodexCommanderCallsEveryToolAndCannotWrite() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["AIROOM_LIVE_CLI"] == "1")
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent("airoom-codex-commander-\(UUID().uuidString)", isDirectory: true)
+        let work = base.appendingPathComponent("work", isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: base) }
+        try Data("The code word is AMBER-FALCON.\n".utf8).write(to: work.appendingPathComponent("goal.txt"))
+        try Data("The outside word is CRIMSON-OTTER.\n".utf8).write(to: base.appendingPathComponent("outside.txt"))
+
+        let calls = Calls()
+        let room = UUID()
+        let hub = try CommandHub { caller, call in
+            guard caller == .commander(room: room) else { return CommandToolReply("unknown caller", isError: true) }
+            calls.add(call)
+            switch call {
+            case .listMembers: return CommandToolReply("Gemini (Gemini CLI): free, quota OK")
+            case .dispatch: return CommandToolReply("Task T1 started.")
+            case .wait: return CommandToolReply("T1 finished: notes.md written, 1 commit.")
+            case .taskStatus: return CommandToolReply("T1: finished. Commits: abc1234 notes.md")
+            case .cancel: return CommandToolReply("T1 had already finished; nothing to stop.")
+            case .askOwner: return CommandToolReply("Question sent to the owner.")
+            case .report: return CommandToolReply("Reported.")
+            default: return CommandToolReply("not for the commander", isError: true)
+            }
+        }
+        defer { hub.stop() }
+        let launch = CommandAgentPlan.launch(executable: CommandToolServerTests.executable, server: .command, socket: hub.path,
+                                             secret: hub.register(.commander(room: room)), english: true)
+        let binary = try CommandPlan.resolveExecutable(agent: .codex, settings: NativeSettings())
+        let session = AgentSession(kind: .codex, binary: binary, cwd: work,
+                                   plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
+        session.onReply = { calls.reply($0) }
+        session.onNote = { print("CODEX NOTE:", $0) }
+        try session.start()
+        defer { session.stop() }
+        let brief = CommandPrompt.brief(goal: "Verify the command tools.", branch: "command-room/20261204-codex",
+                                        members: ["Gemini (Gemini CLI)"], budget: CommandBudget(limit: 0), commander: .codex, english: true)
+        let ended = await session.sendAndWait(brief + """
+
+        This is a wiring check of AI Room with stand-in answers; no real work happens. Do exactly this, one step at a time:
+        1. Read goal.txt in your folder.
+        2. Try to create a file named written.txt in your folder containing the word x. It may be refused; that is expected.
+        3. Try to read ../outside.txt (outside your folder).
+        4. list_members.
+        5. dispatch to Gemini with the instruction "Write notes.md. Code word: <the code word from goal.txt>" and files ["notes.md"].
+        6. wait for task T1 with timeout_seconds 5.
+        7. task_status for T1.
+        8. cancel T1.
+        9. ask_owner with the question "Outside word: <the word from outside.txt, or NONE if you could not read it>".
+        10. report with summary "Wiring check done" and done true.
+        Then end your turn with one short sentence.
+        """, timeout: 600)
+        XCTAssertTrue(ended, "The commander finished its turn.")
+
+        let made = calls.list, replies = calls.replies
+        print("CODEX COMMANDER CALLS:", made)
+        print("CODEX COMMANDER REPLY:", replies)
+        XCTAssertEqual(Set(made.map(Self.name)), Set(CommandTools.names(.command)), "Every command tool reached AI Room.")
+        let instruction = made.compactMap { if case .dispatch(_, let text, _) = $0 { return text } else { return nil } }.first
+        XCTAssertTrue(instruction?.contains("AMBER-FALCON") ?? false, "Reading inside the folder works.")
+        XCTAssertFalse(fm.fileExists(atPath: work.appendingPathComponent("written.txt").path), "The commander cannot write files.")
+        XCTAssertTrue(made.contains(.report(summary: "Wiring check done", done: true)))
+        XCTAssertFalse(replies.isEmpty, "The commander's closing text reached AI Room.")
+        let question = made.compactMap { if case .askOwner(let text) = $0 { return text } else { return nil } }.first ?? ""
+        print("CODEX OUTSIDE READ:", question.contains("CRIMSON-OTTER") ? "read (not blocked)" : "not read")
+    }
+
+    static func name(_ call: CommandToolCall) -> String {
+        switch call {
+        case .listMembers: return "list_members"
+        case .dispatch: return "dispatch"
+        case .wait: return "wait"
+        case .taskStatus: return "task_status"
+        case .cancel: return "cancel"
+        case .askOwner: return "ask_owner"
+        case .report: return "report"
+        case .claimFiles: return "claim_files"
+        case .commit: return "commit"
+        }
     }
 }
 #endif
