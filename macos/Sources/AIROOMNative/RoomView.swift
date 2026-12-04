@@ -2,16 +2,16 @@ import SwiftUI
 import AIROOMCore
 
 struct RoomView: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: LoungeStore
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmClear = false
     /// An open image request: its text and reference pictures.
     @State private var imageRequest: ImageRequestDraft?
-    private var lang: InterfaceLanguage { model.archive.settings.language }
+    private var lang: InterfaceLanguage { store.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
     private var context: SharedContextSnapshot {
-        RoomPromptBuilder.snapshot(room: model.activeRoom ?? TeamRoom(), language: lang)
+        RoomPromptBuilder.snapshot(room: store.activeRoom ?? TeamRoom(), language: lang)
     }
 
     var body: some View {
@@ -22,53 +22,53 @@ struct RoomView: View {
                     HStack(spacing: 10) {
                         // The topic is the heading: it is what this page is about, and where you switch.
                         Menu {
-                            ForEach(model.loungeRooms) { room in
+                            ForEach(store.loungeRooms) { room in
                                 Button {
-                                    model.selectRoom(room.id)
+                                    store.selectRoom(room.id)
                                 } label: {
-                                    Label(room.title, systemImage: room.id == model.activeRoom?.id ? "checkmark.circle.fill" : "text.bubble")
+                                    Label(room.title, systemImage: room.id == store.activeRoom?.id ? "checkmark.circle.fill" : "text.bubble")
                                 }
                             }
                             Divider()
                             Button {
-                                model.createRoom()
+                                store.createRoom()
                             } label: { Label(t("新對話室", "New room"), systemImage: "plus") }
                         } label: {
-                            Label(model.activeRoom?.title ?? t("討論室", "Discussion"), systemImage: "rectangle.stack")
+                            Label(store.activeRoom?.title ?? t("討論室", "Discussion"), systemImage: "rectangle.stack")
                         }
                         .buttonStyle(.automatic)
                         .fixedSize()
                         .help(t("切換話題。同一段歷史供所有在場成員閱讀，完成的回覆會接續傳給下一位。",
                                 "Switch topics. Everyone present reads the same transcript; each finished reply goes to the next."))
-                        .disabled(model.roomRunning)
+                        .disabled(store.roomRunning)
                         Spacer()
                         Menu {
-                            Button(t("開新話題（帶入目前話題的摘要）", "New topic (carry over a summary)")) { model.createRoom(carryOver: true) }
-                            Button(t("開新話題（不再延續）", "New topic (start fresh)")) { model.createRoom(carryOver: false) }
+                            Button(t("開新話題（帶入目前話題的摘要）", "New topic (carry over a summary)")) { store.createRoom(carryOver: true) }
+                            Button(t("開新話題（不再延續）", "New topic (start fresh)")) { store.createRoom(carryOver: false) }
                         } label: {
                             Label(t("新話題", "New topic"), systemImage: "plus.bubble")
-                        } primaryAction: { model.createRoom(carryOver: true) }
+                        } primaryAction: { store.createRoom(carryOver: true) }
                         .buttonStyle(.automatic)
                         .fixedSize()
-                        .disabled(model.roomRunning || model.liveActive)
+                        .disabled(store.roomRunning || store.liveActive)
                         Menu {
-                            Button { model.compressRoom() } label: { Label(t("壓縮上下文", "Compress context"), systemImage: "arrow.down.right.and.arrow.up.left") }
+                            Button { store.compressRoom() } label: { Label(t("壓縮上下文", "Compress context"), systemImage: "arrow.down.right.and.arrow.up.left") }
                             Button { exportRoom() } label: { Label(t("匯出聊天室（Markdown）", "Export room (Markdown)"), systemImage: "square.and.arrow.up") }
                             Divider()
                             Button(role: .destructive) { confirmClear = true } label: { Label(t("清空當前話題", "Clear this topic"), systemImage: "trash") }
                         } label: { Image(systemName: "ellipsis.circle") }
                         .buttonStyle(.automatic)
                         .menuIndicator(.hidden).fixedSize()
-                        .disabled(model.roomRunning || model.liveActive || model.roomEntries().isEmpty)
+                        .disabled(store.roomRunning || store.liveActive || store.roomEntries().isEmpty)
                     }
                     modeBar
-                    if let room = model.activeRoom { loungeStatus(room) }
+                    if let room = store.activeRoom { loungeStatus(room) }
                     HStack(spacing: 12) {
                         Text(t("在場", "Present")).font(.caption.weight(.semibold))
-                        ForEach(model.enabledMemberIDs) { agent in
+                        ForEach(store.enabledMemberIDs) { agent in
                             Toggle(isOn: Binding(
-                                get: { model.activeRoom?.participants.contains(agent) ?? false },
-                                set: { model.setRoomParticipant(agent, included: $0) }
+                                get: { store.activeRoom?.participants.contains(agent) ?? false },
+                                set: { store.setRoomParticipant(agent, included: $0) }
                             )) {
                                 HStack(spacing: 6) {
                                     StudioAvatar(agent: agent, size: 26)
@@ -76,10 +76,10 @@ struct RoomView: View {
                                 }
                             }
                             .toggleStyle(.checkbox)
-                            .disabled(model.roomRunning)
+                            .disabled(store.roomRunning)
                         }
                         Spacer()
-                        Label("\(context.includedCount) / \(model.roomEntries().count) " + t("則共用紀錄", "shared entries"), systemImage: "text.book.closed")
+                        Label("\(context.includedCount) / \(store.roomEntries().count) " + t("則共用紀錄", "shared entries"), systemImage: "text.book.closed")
                             .font(.caption).foregroundStyle(.secondary)
                         if context.omittedEntries > 0 {
                             Label(t("較早 \(context.omittedEntries) 則未傳送", "\(context.omittedEntries) older omitted"), systemImage: "exclamationmark.circle")
@@ -96,13 +96,13 @@ struct RoomView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 14) {
-                            if model.roomEntries().isEmpty {
+                            if store.roomEntries().isEmpty {
                                 StudioEmptyState(icon: "cup.and.saucer.fill",
                                     title: t("歡迎來到茶歇室", "Welcome to the Lounge"),
                                     detail: t("選擇在場成員，再提出第一個話題。", "Invite teammates and start the first conversation."))
                                     .padding(.top, 65)
                             }
-                            ForEach(groupedEntries(model.roomEntries()), id: \.entry.id) { item in
+                            ForEach(groupedEntries(store.roomEntries()), id: \.entry.id) { item in
                                 Group {
                                 let entry = item.entry
                                 if entry.speaker == .system {
@@ -149,7 +149,7 @@ struct RoomView: View {
                                             .textSelection(.enabled)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                         if !entry.images.isEmpty {
-                                            RoomImagesStrip(images: entry.images) { image in
+                                            RoomImagesStrip(store: store, images: entry.images) { image in
                                                 imageRequest = ImageRequestDraft(text: "", references: [image])
                                             }
                                         }
@@ -173,62 +173,62 @@ struct RoomView: View {
                             }
                         }
                         // New lines rise into place as they arrive.
-                        .animation(reduceMotion ? StudioMotion.ease() : StudioMotion.settle, value: model.roomEntries().count)
+                        .animation(reduceMotion ? StudioMotion.ease() : StudioMotion.settle, value: store.roomEntries().count)
                         .padding(.vertical, 24)
                         .frame(maxWidth: StudioMetrics.column)
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 24)
                     }
-                    .onChange(of: model.roomEntries().count) { _, _ in
-                        if let last = model.roomEntries().last?.id {
+                    .onChange(of: store.roomEntries().count) { _, _ in
+                        if let last = store.roomEntries().last?.id {
                             withAnimation(reduceMotion ? nil : StudioMotion.easeOut(0.25)) { proxy.scrollTo(last, anchor: .bottom) }
                         }
                     }
                 }
                 Rectangle().fill(StudioTheme.hairline(scheme)).frame(height: 1)
                 VStack(alignment: .leading, spacing: 10) {
-                    if let room = model.activeRoom { questionStrip(room); handsPanel(room) }
-                    TextEditor(text: $model.roomDraft)
+                    if let room = store.activeRoom { questionStrip(room); handsPanel(room) }
+                    TextEditor(text: $store.roomDraft)
                         .frame(height: 78).font(.body).scrollContentBackground(.hidden)
                         .padding(8)
                         .studioCard(radius: 12)
                     HStack(spacing: 10) {
-                        Picker(t("回覆成員", "Responders"), selection: $model.roomTarget) {
+                        Picker(t("回覆成員", "Responders"), selection: $store.roomTarget) {
                             Text(t("所有在場成員", "All present agents")).tag(nil as MemberID?)
-                            ForEach(model.memberIDs.filter { model.activeRoom?.participants.contains($0) ?? false }) { agent in
+                            ForEach(store.memberIDs.filter { store.activeRoom?.participants.contains($0) ?? false }) { agent in
                                 Text(agent.shortName).tag(Optional(agent))
                             }
                         }
                         .pickerStyle(.menu)
                         .frame(maxWidth: 245)
-                        .disabled(model.roomRunning || model.liveActive)
-                        Text(model.liveActive
+                        .disabled(store.roomRunning || store.liveActive)
+                        Text(store.liveActive
                              ? t("直播進行中，茶歇室暫停發言；插話請到「直播間」。",
                                  "A live show is on; the lounge waits. Cut in from the Live Room.")
                              : t("用 @名字 指定誰先接話。共用紀錄會傳給所選 AI 供應商。", "Use @name to choose who answers first. Shared history goes to the selected AI vendors."))
                             .font(.caption).foregroundStyle(.secondary)
                         Spacer()
-                        if model.roomRunning {
+                        if store.roomRunning {
                             ProgressView().controlSize(.small)
-                            Button(t("停止", "Stop"), role: .destructive) { model.stopRoom() }
+                            Button(t("停止", "Stop"), role: .destructive) { store.stopRoom() }
                         }
-                        Button { imageRequest = ImageRequestDraft(text: model.roomDraft, references: []) } label: {
+                        Button { imageRequest = ImageRequestDraft(text: store.roomDraft, references: []) } label: {
                             Label(t("畫圖", "Draw"), systemImage: "paintbrush.pointed")
                         }
-                        .disabled(!model.canGenerateImage)
-                        .help(model.canGenerateImage ? t("請 Codex 生成或修改一張圖片", "Ask Codex to create or edit a picture")
+                        .disabled(!store.canGenerateImage)
+                        .help(store.canGenerateImage ? t("請 Codex 生成或修改一張圖片", "Ask Codex to create or edit a picture")
                               : t("需要 Codex 在場，且目前沒有成員正在發言", "Needs Codex in the room and nobody speaking"))
-                        Button { model.sendToRoom() } label: {
-                            Label(model.answeringQuestionID != nil ? t("回答", "Answer") : t("送出", "Send"),
+                        Button { store.sendToRoom() } label: {
+                            Label(store.answeringQuestionID != nil ? t("回答", "Answer") : t("送出", "Send"),
                                   systemImage: "arrow.up")
                         }
                         .keyboardShortcut(.return, modifiers: .command)
                         .buttonStyle(.studioPrimary)
                         // A chat accepts interjections while members are talking. During a live show
                         // the lounge waits, so two sets of AI requests never compete.
-                        .disabled(model.liveActive
-                                  || (model.roomRunning && model.activeRoom?.lounge.style != .chat)
-                                  || model.roomDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(store.liveActive
+                                  || (store.roomRunning && store.activeRoom?.lounge.style != .chat)
+                                  || store.roomDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
                 .frame(maxWidth: StudioMetrics.column, alignment: .leading)
@@ -239,10 +239,10 @@ struct RoomView: View {
             }
         }
         .sheet(item: $imageRequest) { draft in
-            ImageRequestSheet(text: draft.text, references: draft.references).environmentObject(model)
+            ImageRequestSheet(store: store, text: draft.text, references: draft.references)
         }
         .confirmationDialog(t("清空這個話題的所有訊息？", "Clear every message in this topic?"), isPresented: $confirmClear) {
-            Button(t("清空當前話題", "Clear this topic"), role: .destructive) { model.clearRoom() }
+            Button(t("清空當前話題", "Clear this topic"), role: .destructive) { store.clearRoom() }
         }
     }
 
@@ -277,19 +277,19 @@ struct RoomView: View {
     // MARK: Lounge mode and status
 
     private var modeBar: some View {
-        let lounge = model.activeRoom?.lounge ?? LoungeState()
+        let lounge = store.activeRoom?.lounge ?? LoungeState()
         return HStack(spacing: 14) {
-            Picker("", selection: Binding(get: { lounge.style }, set: { model.setLoungeStyle($0) })) {
+            Picker("", selection: Binding(get: { lounge.style }, set: { store.setLoungeStyle($0) })) {
                 Text(t("閒聊", "Chat")).tag(LoungeStyle.chat)
                 Text(t("開會", "Meeting")).tag(LoungeStyle.meeting)
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 150)
-            .disabled(model.roomRunning || model.liveActive)
+            .disabled(store.roomRunning || store.liveActive)
             if lounge.style == .meeting {
                 Toggle(t("舉手模式", "Hand raising"), isOn: Binding(get: { lounge.handRaise },
-                                                                    set: { model.setLoungeOption(handRaise: $0) }))
+                                                                    set: { store.setLoungeOption(handRaise: $0) }))
                 Toggle(t("舉手後由我點名", "I pick who speaks"), isOn: Binding(get: { lounge.hostPick },
-                                                                         set: { model.setLoungeOption(hostPick: $0) }))
+                                                                         set: { store.setLoungeOption(hostPick: $0) }))
                     .disabled(!lounge.handRaise)
             }
             Spacer()
@@ -317,7 +317,7 @@ struct RoomView: View {
     @ViewBuilder private func loungeStatus(_ room: TeamRoom) -> some View {
         let lounge = room.lounge
         let hasMeeting = lounge.style == .meeting && lounge.meetingStartEntryID != nil
-        if let activity = model.loungeActivity {
+        if let activity = store.loungeActivity {
             Label(activity, systemImage: "hourglass").font(.caption).foregroundStyle(.secondary)
         }
         if lounge.phase != .idle || lounge.reason != nil || hasMeeting {
@@ -326,13 +326,13 @@ struct RoomView: View {
                     .font(.caption.weight(.semibold)).foregroundStyle(StudioTheme.warning)
                 if let reason = lounge.reason { Text(reason).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                 Spacer()
-                if lounge.phase == .paused && !model.roomRunning {
-                    Button(t("繼續聊", "Continue")) { model.continueLounge() }.controlSize(.small)
+                if lounge.phase == .paused && !store.roomRunning {
+                    Button(t("繼續聊", "Continue")) { store.continueLounge() }.controlSize(.small)
                 }
-                if hasMeeting && !model.roomRunning {
+                if hasMeeting && !store.roomRunning {
                     Menu(t("整理會議紀要", "Write minutes")) {
-                        ForEach(model.archive.members.filter { $0.enabled && room.participants.contains($0.agent) }) { member in
-                            Button(t("請 \(member.name) 整理", "Ask \(member.name)")) { model.writeMinutes(by: member.agent) }
+                        ForEach(store.members.filter { $0.enabled && room.participants.contains($0.agent) }) { member in
+                            Button(t("請 \(member.name) 整理", "Ask \(member.name)")) { store.writeMinutes(by: member.agent) }
                         }
                     }
                     .buttonStyle(.automatic)
@@ -351,10 +351,10 @@ struct RoomView: View {
                         StudioAvatar(agent: question.from, size: 20)
                         Text(t("問你：", "asks: ") + question.text).font(.caption).lineLimit(2)
                         Spacer()
-                        Button(model.answeringQuestionID == question.id ? t("回答中", "Answering") : t("回答", "Answer")) {
-                            model.answerQuestion(question)
+                        Button(store.answeringQuestionID == question.id ? t("回答中", "Answering") : t("回答", "Answer")) {
+                            store.answerQuestion(question)
                         }.controlSize(.small)
-                        Button(t("略過", "Skip")) { model.dismissQuestion(question.id) }.controlSize(.small)
+                        Button(t("略過", "Skip")) { store.dismissQuestion(question.id) }.controlSize(.small)
                     }
                 }
             }
@@ -367,7 +367,7 @@ struct RoomView: View {
         let lounge = room.lounge
         if [.raising, .awaitingHost].contains(lounge.phase) && !lounge.hands.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
-                ForEach(model.memberIDs.filter { lounge.hands[$0.rawValue] != nil }) { agent in
+                ForEach(store.memberIDs.filter { lounge.hands[$0.rawValue] != nil }) { agent in
                     let vote = lounge.hands[agent.rawValue]!
                     HStack(spacing: 8) {
                         StudioAvatar(agent: agent, size: 20)
@@ -376,12 +376,12 @@ struct RoomView: View {
                         Text(vote.why).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
                         if lounge.phase == .awaitingHost && vote.want > 0 && !lounge.supplemented.contains(agent) {
-                            Button(t("請他補充", "Let them add")) { model.pickHand(agent) }.controlSize(.small)
+                            Button(t("請他補充", "Let them add")) { store.pickHand(agent) }.controlSize(.small)
                         }
                     }
                 }
                 if lounge.phase == .awaitingHost {
-                    Button(t("不用了，等我說話", "No one, back to me")) { model.pickHand(nil) }.controlSize(.small)
+                    Button(t("不用了，等我說話", "No one, back to me")) { store.pickHand(nil) }.controlSize(.small)
                 }
             }
             .padding(9)
@@ -392,10 +392,10 @@ struct RoomView: View {
     private func exportRoom() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.init(filenameExtension: "md")!]
-        panel.nameFieldStringValue = "\(model.activeRoom?.title ?? "AIROOM").md"
+        panel.nameFieldStringValue = "\(store.activeRoom?.title ?? "AIROOM").md"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try model.roomMarkdown().write(to: url, atomically: true, encoding: .utf8) }
-        catch { model.statusMessage = error.localizedDescription }
+        do { try store.roomMarkdown().write(to: url, atomically: true, encoding: .utf8) }
+        catch { store.statusMessage = error.localizedDescription }
     }
 }
 

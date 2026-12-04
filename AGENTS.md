@@ -24,7 +24,7 @@
 
 ## Current size baselines
 ```
-2663 macos/Sources/AIROOMNative/WorkbenchModel.swift
+1860 macos/Sources/AIROOMNative/WorkbenchModel.swift
 1341 windows/AIROOMApp/ViewModels/WorkbenchModel.Project.cs
 1190 windows/AIROOMApp/ViewModels/WorkbenchModel.cs
 1139 windows/AIROOMApp/Views/ProjectsPage.xaml.cs
@@ -34,4 +34,4 @@
  835 macos/Sources/AIROOMNative/MembersView.swift
 ```
 
-macOS `WorkbenchModel` member baseline (including extensions): 172 functions, 66 instance `var` properties (including computed properties), and 24 `@Published` properties.
+macOS `WorkbenchModel` member baseline (including extensions): 131 functions, 53 instance `var` properties (including computed properties), and 19 `@Published` properties.

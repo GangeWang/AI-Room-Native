@@ -66,12 +66,12 @@ struct ContentView: View {
                                         onMemberCard: { memberSheet = $0 },
                                         onSettings: { route = .settings })
                     case .chat(let agent): ChatView(agent: agent, store: model.desk)
-                    case .room: RoomView()
+                    case .room: RoomView(store: model.lounge)
                     case .roundtable: RoundtableView()
                     case .projects: ProjectRoomView(initialProjectID: selectedProjectID)
                     case .members: MembersView()
                     case .quota: StudioQuotaView(store: model.quotas)
-                    case .automation: AutomationView()
+                    case .automation: AutomationView(store: model.automation)
                     case .live: LiveRoomView(store: model.live)
                     case .attention: StudioAttentionView(onOpen: openAttention)
                     case .settings: SettingsView()
@@ -238,7 +238,7 @@ struct ContentView: View {
     private func openAttention(_ target: AttentionItem.Target) {
         switch target {
         case .room(let id):
-            if model.live.liveRoom?.id == id { route = .live } else { model.selectRoom(id); route = .room }
+            if model.live.liveRoom?.id == id { route = .live } else { model.lounge.selectRoom(id); route = .room }
         case .roundtable(let id): model.selectedRoundtableID = id; route = .roundtable
         case .project(let id):
             if model.archive.projectFlows.contains(where: { $0.id == id }) { model.selectedFlowID = id }
