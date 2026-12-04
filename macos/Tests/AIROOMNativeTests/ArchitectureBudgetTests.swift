@@ -4,16 +4,10 @@ import XCTest
 final class ArchitectureBudgetTests: XCTestCase {
     private static let defaultLineLimit = 800
     private static let testLineLimit = 1_200
-    private static let workbenchFunctionLimit = 59
-    private static let workbenchPublishedLimit = 11
-    private static let workbenchPropertyLimit = 33
+    private static let workbenchFunctionLimit = 51
+    private static let workbenchPublishedLimit = 10
+    private static let workbenchPropertyLimit = 31
     private static let instanceProperties = #"(?m)^ {4}(?:(?!(?:class|static)\b)@?\w+(?:\([^\r\n)]*\))?[ \t]+)*var[ \t]+"#
-
-    // Temporary exceptions. Lower these as each file is split and remove the
-    // exception once the file fits the default limit.
-    private static let temporaryLineLimits = [
-        "AIROOMNative/MembersView.swift": 835,
-    ]
 
     private var macOS: URL {
         URL(fileURLWithPath: #filePath)
@@ -25,16 +19,11 @@ final class ArchitectureBudgetTests: XCTestCase {
     private var sources: URL { macOS.appendingPathComponent("Sources", isDirectory: true) }
 
     func testSourceFilesStayWithinLineBudgets() throws {
-        var checked: Set<String> = []
         for file in try swiftFiles(in: sources) {
             let relativePath = String(file.path.dropFirst(sources.path.count + 1))
-            checked.insert(relativePath)
             let lineCount = try sourceLines(in: file).count
-            let limit = Self.temporaryLineLimits[relativePath] ?? Self.defaultLineLimit
+            let limit = Self.defaultLineLimit
             XCTAssertLessThanOrEqual(lineCount, limit, "\(relativePath) has \(lineCount) lines (limit: \(limit)).")
-        }
-        for relativePath in Self.temporaryLineLimits.keys.sorted() {
-            XCTAssertTrue(checked.contains(relativePath), "Remove the obsolete line limit for \(relativePath).")
         }
     }
 
