@@ -74,10 +74,21 @@ final class SavedStateCompatibilityTests: XCTestCase {
 
         // Compare JSON values so a renamed key or a dropped field fails even
         // when the current decoder could still read its own encoder's output.
-        let originalJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture) as? NSDictionary)
-        let reencodedJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: reencoded) as? NSDictionary)
-        XCTAssertEqual(reencodedJSON, originalJSON)
+        let originalJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture) as? [String: Any])
+        var reencodedJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])
+        // Fields added since 0.4.0 may appear, empty; everything else must match.
+        let added = Set(reencodedJSON.keys).subtracting(originalJSON.keys)
+        XCTAssertEqual(added, Self.fieldsAddedAfter040, "List a new top-level field here once it is meant to be saved.")
+        for key in added {
+            let value = reencodedJSON.removeValue(forKey: key)
+            XCTAssertTrue((value as? [Any])?.isEmpty ?? (value as? [String: Any])?.isEmpty ?? false,
+                          "\(key) must start empty for a 0.4.0 state.")
+        }
+        XCTAssertEqual(reencodedJSON as NSDictionary, originalJSON as NSDictionary)
     }
+
+    /// Top-level `SavedState` fields added after 0.4.0, in the order they were added.
+    private static let fieldsAddedAfter040: Set<String> = ["commandRooms"]
 
     // Synthetic SavedState encoded with the 0.4.0 types. Keep this fixture
     // fixed so these assertions also exercise reads by future versions.

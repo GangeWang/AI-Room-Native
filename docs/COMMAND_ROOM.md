@@ -60,7 +60,7 @@
 |---|---|---|
 | `list_members` | 成員名單、執行器、目前是否有空、額度狀態 | — |
 | `dispatch(member, instruction, files?)` | 派一個任務，立即回傳任務 ID。`files` 是預計要改的檔案，不能掛 MCP 的成員必填 | 預算用完；成員額度用完 |
-| `wait(task_ids?, timeout)` | 等任一（或指定）任務結束，最多 `timeout` 秒（上限同直播的 180 秒），回傳結束的任務 | — |
+| `wait(task_ids?, timeout)` | 等任一（或指定）任務結束，最多 `timeout` 秒（上限 150 秒，要比 MCP 工具逾時的 180 秒短），回傳結束的任務 | — |
 | `task_status(task_id)` | 查單一任務的狀態、已提交的 commit、違規紀錄 | — |
 | `cancel(task_id)` | 中止一個任務 | — |
 | `ask_owner(question)` | 問擁有者，答覆會以事件送回 | — |
@@ -123,10 +123,17 @@ AIROOM-Member: <成員名稱>
 
 | 關卡 | 一定要擁有者核准 |
 |---|---|
-| commit | 這筆 commit 會刪除檔案；單次改動超過門檻（例如刪掉一個檔案一半以上的內容）；路徑落在 `.github/`、CI 設定、簽章或發佈腳本這類敏感位置 |
+| commit | 這筆 commit 會刪除檔案；刪掉一個檔案超過一半的行；路徑是敏感檔（見下方） |
 | push／PR | 任何 push、開 PR、碰遠端的操作 |
-| 範圍 | 要求碰 worktree 以外的路徑（沙盒本來就擋，這裡是讓指揮官的請求有明確的回覆） |
 | 預算 | 用完時暫停，問擁有者要加預算還是結束 |
+
+路徑在 worktree 之外（絕對路徑、`..`、`.git` 裡面）一律**拒絕**，不問擁有者。沙盒本來就會擋，問了也無法放行；這裡只是讓指揮官和成員得到明確的回覆。
+
+**敏感檔**是改了會削弱這套安全機制本身的檔案：
+- CI 和自動化：`.github/`、`.circleci/`、`.gitlab/`、`.buildkite/`、`.husky/`、`.gitlab-ci.yml`、`.travis.yml`、`azure-pipelines.yml`、`Jenkinsfile`
+- git 的忽略與屬性：`.gitignore`、`.gitattributes`、`.gitmodules`。改了可能讓機密開始被提交。
+- agent 的指示：`AGENTS.md`、`CLAUDE.md`、`CLAUDE.local.md`、`GEMINI.md`
+- 簽章：`*.entitlements`、`*.mobileprovision`
 
 被攔下的動作變成一張核准卡，寫明誰要做什麼、為什麼被攔。擁有者按允許或拒絕，結果以事件送回指揮官。被拒絕時，指揮官要換方法或回報，不能繞路做同一件事。這條寫進指揮官的系統提示。
 
