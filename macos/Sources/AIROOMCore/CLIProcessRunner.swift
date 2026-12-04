@@ -47,7 +47,7 @@ final class DeliveryFlag: @unchecked Sendable {
     func set() -> Bool { lock.lock(); defer { lock.unlock() }; let first = !value; value = true; return first }
 }
 
-public final class CLIProcessRunner {
+public final class CLIProcessRunner: CLIRunning {
     private let lock = NSLock()
     private let runs = CLIRunRegistry()
     private let codexServer = CodexAppServerRunner()
@@ -82,14 +82,6 @@ public final class CLIProcessRunner {
     public func modelChoice(for agent: MemberID) -> (model: String, effort: String) {
         let member = defaults(for: agent)
         return (member.model, member.effort)
-    }
-
-    public func run(
-        id: UUID = UUID(), agent: MemberID, prompt: String, settings: NativeSettings,
-        fallbackWorkspace: URL, access: ExecutionAccess = .readOnly, onUpdate: @escaping (String) -> Void
-    ) async throws -> String {
-        try await runDetailed(id: id, agent: agent, prompt: prompt, settings: settings,
-                              fallbackWorkspace: fallbackWorkspace, access: access, onUpdate: onUpdate).text
     }
 
     /// Like `run`, with per-topic model/effort, image/PDF attachments, and the
@@ -349,7 +341,7 @@ public final class CLIProcessRunner {
 
     /// Asks Claude Code for its model catalog through the SDK `initialize`
     /// control request. No user message is sent and no tokens are spent.
-    public func antigravityModels(settings: NativeSettings, timeout: TimeInterval = 15) async throws -> [ModelChoice] {
+    public func antigravityModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] {
         let binary = try CommandPlan.resolveExecutable(agent: .antigravity, settings: settings)
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
@@ -375,7 +367,7 @@ public final class CLIProcessRunner {
         }
     }
 
-    public func claudeModels(settings: NativeSettings, timeout: TimeInterval = 10) async throws -> [ModelChoice] {
+    public func claudeModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] {
         let binary = try CommandPlan.resolveExecutable(agent: .claude, settings: settings)
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
