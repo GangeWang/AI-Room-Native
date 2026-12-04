@@ -11,7 +11,7 @@
 | 流程 | App 固定的六步：討論 → 定負責人 → 方案 → 執行 → 驗收 → 完成 | 沒有固定步驟，由指揮官決定下一步 |
 | 派工 | App 依方案的任務表派工 | 指揮官透過 MCP 工具直接派工 |
 | 擁有者 | 每一輪按「通過／駁回」才往下 | 下目標、設預算，中途可插話；只有風險動作要核准 |
-| 改檔 | 在 AIROOM 的副本上做，驗收後套回原資料夾 | 在 AIROOM 管理的 git worktree 上直接改，每個檔案一筆 commit，最後走 PR |
+| 改檔 | 在 AIROOM 的副本上做，驗收後套回原資料夾 | 在專案裡的 WIP 區直接改（房間自己的 clone），每個檔案一筆 commit，最後走 PR |
 | 適合 | 範圍明確、要留驗收紀錄的交付 | 探索型、需要邊做邊調整的工作 |
 
 指揮室討論出明確範圍後，可以「升級」成專案，走正式驗收（見〈升級成專案〉）。
@@ -25,21 +25,21 @@
 5. 成員像一般 agent 一樣直接改檔，但要對檔案加鎖以防競態，而且每個檔案改完都要有一筆說明改了什麼的 commit。
 6. 資料夾不是 git repo 時，App 先告知擁有者，再自動 `git init`。
 7. 所有改動都在獨立分支上，最後開 PR；push 和開 PR 必須經擁有者核准。
-8. 成員在 AIROOM 管理的 git worktree 上改檔，不在擁有者的原資料夾上切分支（見〈工作者〉）。
+8. 成員在專案裡的 WIP 區（`.airoom-wip/`，擁有者的 git 不管）改檔；房間的 git 資料放在 AIROOM 那邊；最後把分支交回擁有者的 repo 並開 PR（見〈工作者〉）。這取代了原本的 git worktree 做法，原因見〈工作者〉。
 
 ## 整體流程
 
 ```text
 擁有者：選資料夾、指揮官、成員、預算，寫下目標
-  → App：確認是 git repo（不是就告知後 init），從目前 HEAD 開分支 command-room/<日期>-<名稱>，
-         在 AIROOM 的資料夾建立 git worktree
+  → App：確認是 git repo（不是就告知後 init），把 /.airoom-wip/ 加進擁有者的 info/exclude，
+         從最後一次 commit clone 到 .airoom-wip/<名稱>（git 資料放 Application Support），開分支 command-room/<日期>-<名稱>
   → 指揮官常駐對話開始，拿到目標、成員名單、額度狀態和 MCP 工具
-  → 指揮官 dispatch 任務 → App 用該成員的 CLI 在 worktree 裡執行
+  → 指揮官 dispatch 任務 → App 用該成員的 CLI 在 WIP 區裡執行
       → 成員改檔前 claim_files，改完一個檔 commit，App 在持鎖狀態下替它 git commit
       → 任務結束，App 核對 git status，把結果交回指揮官
   → 指揮官繼續派工、追問，或用 ask_owner 問擁有者
   → 風險動作（刪檔、push、開 PR……）變成核准卡，等擁有者按
-  → 指揮官 report 完成 → 擁有者核准後 App push 分支、開 PR，移除 worktree（分支保留）
+  → 指揮官 report 完成 → 擁有者核准後 App 把分支交回擁有者 repo、push、開 PR，WIP 區移到垃圾桶（分支保留）
 ```
 
 ## 指揮官
@@ -49,7 +49,7 @@
 **對話方式**：沿用 `LiveAgentSession` 的模式，一間指揮室一段常駐對話，一次只處理一則訊息。等待期間發生的事件（任務完成、擁有者插話、核准結果、額度恢復）會在這一輪結束後合併成一則送出。
 
 **指揮官自己的工具**：
-- 讀取工具，讓它能看 worktree：Claude Code 給 `Read,Glob,Grep`；Codex 用唯讀沙盒。
+- 讀取工具，讓它能看 WIP 區：Claude Code 給 `Read,Glob,Grep`；Codex 用唯讀沙盒。
 - 一個 MCP 伺服器 `command`。
 
 指揮官不直接改檔，也沒有 shell。要改檔時就派工，也可以派給自己的成員，那會是另一次獨立的工作者執行。這樣所有寫入都經過同一個鎖和 commit 的流程。
@@ -68,12 +68,18 @@
 
 ## 工作者
 
-**在哪裡改檔**：在這間指揮室專屬的 git worktree，位置在 `Application Support/AIROOMNative/command/<指揮室 ID>/work`，檢出 `command-room/…` 分支。理由：
+**在哪裡改檔**：在擁有者專案裡的 WIP 區 `.airoom-wip/<分支名稱最後一段>/`。這是房間專屬的一份完整 checkout，在 `command-room/…` 分支上（擁有者在 2026-12-04 決定，取代原本的 git worktree）。
 
-- 成員用的是真實 repo 裡的真實檔案和一般的編輯工具，就是「像一般 agent 一樣直接改」。
-- 擁有者自己的 checkout、目前分支和未提交的改動完全不受影響，也不必幫他切分支或 stash。
-- 現有的不變式「寫入只發生在 AIROOM 管理的資料夾」（見 `ExecutionAccess.writes` 的註解）照樣成立。
-- 新開的 worktree 不含未追蹤或已忽略的檔案，`.env` 這類通常被 git 忽略的機密，本來就不會出現在成員面前。
+- 成員用的是真實的檔案和一般的編輯工具，就是「像一般 agent 一樣直接改」，而且 WIP 區就在專案旁邊，擁有者看得到、找得到。
+- 擁有者的 git 不管這個資料夾：App 把 `/.airoom-wip/` 寫進擁有者 repo 的 `.git/info/exclude`，不改 `.gitignore`。
+- **房間的 git 資料不在 WIP 區裡**，而是放在 `Application Support/AIROOMNative/command/<指揮室 ID>/git`。它是擁有者 repo 的獨立 clone（`--separate-git-dir`），WIP 區裡只有一個指向它的 `.git` 檔。clone 走 git 自己的傳輸協定（`--no-local --single-branch --no-tags`），不直接複製物件資料夾，所以只會帶進目前分支的歷史。擁有者的其他分支，以及沒被引用的物件（例如曾經 `git add` 又撤掉的機密檔），都不會出現在房間裡。這一點已用暫存 repo 實測。
+- 擁有者自己的 checkout、目前分支和未提交的改動完全不受影響，WIP 區從擁有者最後一次 commit 開始。
+- checkout 不含未追蹤或已忽略的檔案，`.env` 這類通常被 git 忽略的機密不會出現在成員面前。
+
+**為什麼不用 git worktree**：第 2 階段實測發現，Claude Code 的 shell 沙盒會放行 git worktree 共用的 `.git/refs`。成員在 worktree 裡可以刪除、移動、建立擁有者的分支，只有 config 和 worktree 外的檔案被擋下。改成獨立 clone、git 資料放在工作資料夾外之後，同一組實測（`CommandWorktreeSandboxLiveTests`，2026-12-04）裡，七項操作全部被擋：
+- 擁有者 repo 的刪除、移動、建立分支和改 config；
+- 寫入專案裡 WIP 區以外的位置；
+- 房間自己 repo 的建分支和改 config。
 
 **沙盒照舊**，每個執行器沿用現有的寫入設定，不放寬：
 
@@ -85,7 +91,13 @@
 | DeepSeek Harness | `DSH_PERMISSION_MODE` |
 | ZCode | 現有寫入規則：可以改檔，不能執行指令 |
 
-worktree 的 `.git` 是一個指回擁有者 repo 的檔案，共用的 refs 在 worktree 之外。沙盒只允許寫 worktree 本身，所以成員就算在 shell 裡跑 `git branch -D` 或 `git reset`，也動不到擁有者的分支。這一點要在第二階段用實機測試確認，不能只靠推論。
+**App 不信任 WIP 區裡的任何東西**：
+- App 自己的 git 指令一律明確指定 `--git-dir` 和 `--work-tree`，不跟隨 `.git` 指標檔。
+- 指標檔仍會核對：它是任何成員都改得到的一般檔案，被改過就代表有人在動手腳，App 會停止在這裡執行 git。
+- 每次 commit 前確認 HEAD 仍是 App 上次留下的 commit，否則拒絕。commit 之後再確認新的 commit 只有一個上一筆（就是預期的那筆）、只改了那一個檔、訊息就是 App 給的那份；不符合就不記錄。成員在 App 檢查和 commit 之間偷偷 commit 或 amend，這樣也帶不進去。
+- 交回擁有者 repo 時用的是 App 記錄的 commit hash，不是分支名稱。成員就算改了房間 repo 的 refs，也影響不到交回的內容。
+
+**就地執行的模式**：目前只有 `.stagedWrite` 會就地執行（不先複製），而 Claude Code 在這個模式下只有檔案工具、沒有 shell。工作者若需要在 WIP 區裡跑測試或建置，要新增一個「就地執行，並附沙盒 shell」的模式，放在第 4 階段處理。
 
 ## 鎖與 commit
 
@@ -102,7 +114,7 @@ worktree 的 `.git` 是一個指回擁有者 repo 的檔案，共用的 refs 在
 
 **事後核對**：每個任務結束時，App 執行 `git status --porcelain`，比對這個任務實際改了哪些檔：
 - 改到沒申請的檔：不提交，標記成違規，告訴指揮官，並在畫面上提示擁有者。
-- 申請了卻沒提交的改動：提醒指揮官。任務被中止時，改動留在 worktree，讓擁有者看。
+- 申請了卻沒提交的改動：提醒指揮官。任務被中止時，改動留在 WIP 區，讓擁有者看。
 - 任務結束時，它持有的鎖全部釋放。
 
 **commit 訊息格式**：第一行是成員寫的說明，後面加 trailer，方便日後追查：
@@ -119,7 +131,7 @@ AIROOM-Member: <成員名稱>
 
 ## 風險判斷（比照 auto 模式）
 
-一般動作直接進行：派工、讀檔、在 worktree 裡改檔、commit、在沙盒內跑測試或建置。風險判斷只放在 App 掌控的幾個關卡，不去猜成員的每個工具呼叫：
+一般動作直接進行：派工、讀檔、在 WIP 區裡改檔、commit、在沙盒內跑測試或建置。風險判斷只放在 App 掌控的幾個關卡，不去猜成員的每個工具呼叫：
 
 | 關卡 | 一定要擁有者核准 |
 |---|---|
@@ -127,7 +139,7 @@ AIROOM-Member: <成員名稱>
 | push／PR | 任何 push、開 PR、碰遠端的操作 |
 | 預算 | 用完時暫停，問擁有者要加預算還是結束 |
 
-路徑在 worktree 之外（絕對路徑、`..`、任何大小寫的 `.git` 裡面）一律**拒絕**，不問擁有者。沙盒本來就會擋，問了也無法放行；這裡只是讓指揮官和成員得到明確的回覆。風險規則只看路徑字面；App 實際讀寫或提交檔案前，還會用 `WorktreePath.staysInside` 跟著 symlink 走一遍（包括指向還不存在的目標的連結），確認仍在 worktree 裡。
+路徑在 WIP 區之外（絕對路徑、`..`、任何大小寫的 `.git` 裡面）一律**拒絕**，不問擁有者。沙盒本來就會擋，問了也無法放行；這裡只是讓指揮官和成員得到明確的回覆。風險規則只看路徑字面；App 實際讀寫或提交檔案前，還會用 `WorktreePath.staysInside` 跟著 symlink 走一遍（包括指向還不存在的目標的連結），確認仍在 worktree 裡。
 
 **敏感檔**是改了會削弱這套安全機制本身的檔案：
 - CI 和自動化：`.github/`、`.circleci/`、`.gitlab/`、`.buildkite/`、`.husky/`、`.gitlab-ci.yml`、`.travis.yml`、`azure-pipelines.yml`、`Jenkinsfile`
@@ -152,12 +164,13 @@ AIROOM-Member: <成員名稱>
   1. App 告知擁有者後執行 `git init`。
   2. 用 `WorkspaceStaging.survey` 找出機密檔，寫進 `.git/info/exclude`，不改 `.gitignore`，擁有者的檔案看不出任何變化。
   3. 建立第一筆 commit。機密檔從一開始就不會進入歷史。
-- **開分支**：`git worktree add -b command-room/<yyyyMMdd>-<名稱> <worktree 路徑> HEAD`。擁有者 checkout 裡還沒提交的改動不會帶進去，開工時要明確告知。
+- **開工**：指揮室一律從 repo 的最上層開，因為 `/.airoom-wip/` 這條排除規則是從 repo 最上層算起的。擁有者選的資料夾如果在某個 repo 裡面，App 改用那個 repo 的最上層，並告知擁有者。App 先把 `/.airoom-wip/` 加進擁有者 repo 的 `info/exclude`。接著把擁有者最後一次 commit clone 到 WIP 區，git 資料放在 Application Support，並開出 `command-room/<yyyyMMdd>-<名稱>` 分支。分支名稱或 WIP 資料夾已存在時，加上 `-2`、`-3`。擁有者 checkout 裡還沒提交的改動不會帶進去，開工時要明確告知。
+- **App 自己執行的 git**：每個指令都帶 `core.hooksPath=/dev/null` 和 `core.fsmonitor=false`，不執行 repo 的 hook 或 fsmonitor。指令也都帶 `--literal-pathspecs`，所以檔名就只是那一個檔名：`*.txt` 或 `:/` 這類路徑不會被當成萬用字元，連帶提交到別的檔。成員可能動過這些設定，App 不能替它在沙盒外執行程式。讀舊檔用 `cat-file`，diff 加 `--no-ext-diff --no-textconv`。這些指令也關閉簽章（`commit.gpgsign=false`），因為背景執行時跳出簽章提示會卡住。git 沒有設定 `user.email` 時，改用中性的 `AI Room <airoom@localhost>`；有設定就用擁有者自己的身分。所有 git 指令都由同一個 actor 依序執行。
 - **結束**：
   1. 指揮官 `report(done: true)`。
   2. App 列出分支上的 commit 和改動摘要，出現核准卡。
-  3. 擁有者核准後，App 執行 `git push -u origin <分支>`。有 `gh` 就開 PR，沒有就顯示 GitHub 的比較連結。沒有 remote 的話，分支只留在本機，並告知擁有者。
-- **收尾**：移除 worktree，分支保留。任何時候都不碰擁有者的 main，也不合併 PR。
+  3. 擁有者核准後，App 先把 App 記錄的最後一個 commit 以新分支 `command-room/…` 交回擁有者的 repo；做法是先 fetch 到 App 自己的暫存 ref（不寫入擁有者的 FETCH_HEAD），再用「舊值必須不存在」的 `update-ref` 建立分支，最後刪掉暫存 ref。所以就算擁有者在同一瞬間建了同名分支，也只會被拒絕，不會被移動。接著執行 `git push -u origin <分支>`。有 `gh` 就開 PR，沒有就顯示 GitHub 的比較連結。沒有 remote 的話，分支只留在本機，並告知擁有者。
+- **收尾**：確認沒有未提交的改動後，把 WIP 資料夾和房間的 git 資料移到垃圾桶（不直接刪除）。交回的分支保留。任何時候都不碰擁有者的 main，也不合併 PR。
 
 ## 共用紀錄與上下文
 
@@ -180,7 +193,7 @@ AIROOM-Member: <成員名稱>
 
 ## 中止、重啟與復原
 
-- **全部中止**：`WorkbenchModel.stopAll()` 加上指揮室，中止指揮官和所有任務，釋放所有鎖。worktree 裡沒提交的改動保留，不自動提交也不丟棄。
+- **全部中止**：`WorkbenchModel.stopAll()` 加上指揮室，中止指揮官和所有任務，釋放所有鎖。WIP 區裡沒提交的改動保留，不自動提交也不丟棄。
 - **重啟**：比照 `recoverInterruptedRuns()` 的原則，沒有任何東西會自動重送。
   - 執行中的任務標記為「已中斷」。
   - 指揮官的對話不自動接續。
@@ -190,7 +203,7 @@ AIROOM-Member: <成員名稱>
 
 ## 升級成專案
 
-指揮室可以一鍵把目前的目標、紀錄摘要和分支，轉成一個新專案。專案的資料夾指向這條分支的 worktree，從「1 討論」開始走正式流程，指揮室保留為唯讀紀錄。這一步屬於最後一個階段，細節到時候再定。
+指揮室可以一鍵把目前的目標、紀錄摘要和分支，轉成一個新專案。專案的資料夾指向這間指揮室的 WIP 區，從「1 討論」開始走正式流程，指揮室保留為唯讀紀錄。這一步屬於最後一個階段，細節到時候再定。
 
 ## 程式結構
 
@@ -201,7 +214,7 @@ AIROOM-Member: <成員名稱>
 - `FileLockTable`：純邏輯的鎖表。
 - `CommandRiskPolicy`：純函式的風險規則。
 - `CommandTools`：MCP 工具定義與參數解析，純函式，沿用 `LiveBodyTools` 的寫法。
-- `GitRunning` 協定，正式實作是 `GitProcessRunner`，測試用假的實作。負責 init、worktree、commit、status、push。
+- `GitRunning` 協定，正式實作是 `GitProcessRunner`，測試用假的實作。負責 init、clone 到 WIP 區、commit、status、push。
 
 **新的執行檔 `AIROOMCommand`**：stdio MCP 伺服器，沿用 `AIROOMBody` 的模式，由指揮官或工作者的 CLI 啟動。它透過本機 socket 加隨機密語連回 App，同一支程式依參數提供 `command` 或 `worktree` 工具組。
 
@@ -219,7 +232,7 @@ AIROOM-Member: <成員名稱>
 | 階段 | 內容 | 驗證 |
 |---|---|---|
 | 1 | core 模型、`FileLockTable`、`CommandRiskPolicy`、`CommandTools`、存檔欄位 | 單元測試；舊存檔仍可讀 |
-| 2 | `GitRunning` 與 worktree 生命週期：init、排除機密、開分支、按檔 commit、status 核對、移除 | 假的實作加上用暫存 repo 的整合測試；實測沙盒擋得住成員改共用 refs |
+| 2 | `GitRunning` 與 WIP 區生命週期：init、排除機密、clone 開分支、按檔 commit、status 核對、交回分支、移到垃圾桶 | 假的實作加上用暫存 repo 的整合測試；實測沙盒擋得住成員改擁有者的 refs |
 | 3 | `AIROOMCommand` MCP 伺服器、`CommandHub`、Claude Code 和 Codex 的指揮官常駐對話 | 與直播相同的隔離測試；實機呼叫各工具一次 |
 | 4 | `CommandRoomStore`：派工、鎖、commit、預算、額度、全部中止、重啟復原 | 替身執行器的流程測試；實機跑一個小目標 |
 | 5 | `CommandRoomView` 與核准卡 | 實機操作，淺色與深色都要看 |
@@ -228,6 +241,7 @@ AIROOM-Member: <成員名稱>
 ## 未知事項
 
 - **MCP 支援**：DeepSeek Harness、Antigravity、ZCode 能不能掛 MCP，決定它們能否當指揮官，以及能否自己 `claim_files`／`commit`。在那之前，它們只能當工作者，由 App 代為加鎖和提交。
-- **同時建置**：多位成員在同一個 worktree 裡同時跑建置或測試，可能互相覆蓋建置目錄。第一版先限制同一時間只有一個任務能跑 shell，或由指揮官自行排程。到第四階段再依實測決定。
-- **Codex 的 shell**：Codex 在 `workspace-write` 沙盒裡有 shell，它的沙盒是否擋得住寫入 worktree 之外的 `.git` 共用目錄，要在第二階段實測。
-- **大型 repo**：第一次建立 worktree 的時間和磁碟用量，需要在擁有者實際的專案上量一次。
+- **同時建置**：多位成員在同一個 WIP 區裡同時跑建置或測試，可能互相覆蓋建置目錄。第一版先限制同一時間只有一個任務能跑 shell，或由指揮官自行排程。到第四階段再依實測決定。
+- **Codex 的 shell**：Codex 在 `workspace-write` 沙盒裡有 shell，它的沙盒是否擋得住寫入 WIP 區外的房間 git 資料和擁有者的 repo，還要實測；第 2 階段時 Codex 沒有額度，只測了 Claude Code。
+- **大型 repo**：clone 走 git 的傳輸協定，房間的物件和擁有者的完全分開，代價是第一次開工的時間和磁碟用量，需要在擁有者實際的專案上量一次。
+- **專案工具掃到 WIP 區**：`.airoom-wip/` 在專案資料夾裡。有些工具（例如 TypeScript 的 `include: **`、部分測試執行器）可能掃到裡面那份副本，必要時請擁有者把它加進該工具的忽略清單。
