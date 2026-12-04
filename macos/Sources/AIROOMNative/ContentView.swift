@@ -72,7 +72,7 @@ struct ContentView: View {
                     case .members: MembersView()
                     case .quota: StudioQuotaView()
                     case .automation: AutomationView()
-                    case .live: LiveRoomView()
+                    case .live: LiveRoomView(store: model.live)
                     case .attention: StudioAttentionView(onOpen: openAttention)
                     case .settings: SettingsView()
                     }
@@ -238,7 +238,7 @@ struct ContentView: View {
     private func openAttention(_ target: AttentionItem.Target) {
         switch target {
         case .room(let id):
-            if model.liveRoom?.id == id { route = .live } else { model.selectRoom(id); route = .room }
+            if model.live.liveRoom?.id == id { route = .live } else { model.selectRoom(id); route = .room }
         case .roundtable(let id): model.selectedRoundtableID = id; route = .roundtable
         case .project(let id):
             if model.archive.projectFlows.contains(where: { $0.id == id }) { model.selectedFlowID = id }

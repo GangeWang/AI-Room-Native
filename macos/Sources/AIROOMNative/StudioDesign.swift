@@ -325,18 +325,11 @@ struct AvatarSource {
 }
 
 extension WorkbenchModel {
-    func card(_ agent: MemberID) -> MemberCard? { archive.members.first { $0.agent == agent } }
-
     /// Every member, in card order.
     var memberIDs: [MemberID] { archive.members.map(\.agent) }
 
-    /// Members who can be asked to take part (their card is switched on).
-    var enabledMemberIDs: [MemberID] { archive.members.filter(\.enabled).map(\.agent) }
-
     /// Members whose card shows on the home page and in the sidebar.
     var visibleAgents: [MemberID] { archive.members.filter { !$0.cardHidden }.map(\.agent) }
-
-    func executor(of agent: MemberID) -> Executor { card(agent)?.executor ?? agent.builtInExecutor ?? .claude }
 
     /// The uploaded portrait, else the built-in art.
     func portraitImage(_ agent: MemberID) -> NSImage? {

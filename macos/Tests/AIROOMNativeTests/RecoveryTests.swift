@@ -3,7 +3,7 @@ import XCTest
 @testable import AIROOMCore
 @testable import AIROOMNative
 
-private actor TestOBS: OBSControlClient {
+actor TestOBS: OBSControlClient {
     private var waiters: [String: CheckedContinuation<Void, Never>] = [:]
     private var calls: [String] = []
     var recording: Bool

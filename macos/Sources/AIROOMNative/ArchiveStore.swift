@@ -50,6 +50,12 @@ final class ArchiveStore: ObservableObject {
         catch { status.message = "\(status.text("無法儲存本機對話紀錄", language: archive.settings.language)): \(error.localizedDescription)" }
     }
 
+    func card(_ agent: MemberID) -> MemberCard? { archive.members.first { $0.agent == agent } }
+
+    var enabledMemberIDs: [MemberID] { archive.members.filter(\.enabled).map(\.agent) }
+
+    func executor(of agent: MemberID) -> Executor { card(agent)?.executor ?? agent.builtInExecutor ?? .claude }
+
     func openTopicIndex(for agent: MemberID) -> Int? {
         archive.conversations.lastIndex(where: { $0.agent == agent && !$0.archived })
     }
@@ -102,5 +108,24 @@ final class ArchiveStore: ObservableObject {
     func discardPendingDrafts() {
         cancelDraftSave()
         dirtyDrafts.removeAll()
+    }
+
+    func updateRoomReply(roomID: UUID, entryID: UUID, text: String) {
+        guard let room = archive.rooms.firstIndex(where: { $0.id == roomID }),
+              let idx = archive.rooms[room].entries.firstIndex(where: { $0.id == entryID }),
+              archive.rooms[room].entries[idx].delivery == .inProgress else { return }
+        let old = archive.rooms[room].entries[idx].body
+        if old == status.text("執行中……", language: archive.settings.language) || text.count >= old.count {
+            archive.rooms[room].entries[idx].body = text
+            archive.rooms[room].updatedAt = .now
+        }
+    }
+
+    func finishRoomReply(roomID: UUID, entryID: UUID, text: String, delivery: RoomDelivery) {
+        guard let room = archive.rooms.firstIndex(where: { $0.id == roomID }),
+              let idx = archive.rooms[room].entries.firstIndex(where: { $0.id == entryID }) else { return }
+        archive.rooms[room].entries[idx].body = text
+        archive.rooms[room].entries[idx].delivery = delivery
+        archive.rooms[room].updatedAt = .now
     }
 }
