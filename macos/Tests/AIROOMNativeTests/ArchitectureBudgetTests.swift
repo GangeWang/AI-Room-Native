@@ -4,15 +4,14 @@ import XCTest
 final class ArchitectureBudgetTests: XCTestCase {
     private static let defaultLineLimit = 800
     private static let testLineLimit = 1_200
-    private static let workbenchFunctionLimit = 114
-    private static let workbenchPublishedLimit = 18
-    private static let workbenchPropertyLimit = 49
+    private static let workbenchFunctionLimit = 59
+    private static let workbenchPublishedLimit = 11
+    private static let workbenchPropertyLimit = 33
     private static let instanceProperties = #"(?m)^ {4}(?:(?!(?:class|static)\b)@?\w+(?:\([^\r\n)]*\))?[ \t]+)*var[ \t]+"#
 
     // Temporary exceptions. Lower these as each file is split and remove the
     // exception once the file fits the default limit.
     private static let temporaryLineLimits = [
-        "AIROOMNative/WorkbenchModel.swift": 1_593,
         "AIROOMNative/MembersView.swift": 835,
     ]
 

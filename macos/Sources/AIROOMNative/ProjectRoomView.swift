@@ -4,16 +4,17 @@ import AIROOMCore
 
 /// 項目會議室: projects on the left; the selected project's six steps on the right.
 struct ProjectRoomView: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: ProjectFlowStore
     @Environment(\.colorScheme) private var scheme
+    let legacyProjects: LegacyProjectStore
     var initialProjectID: UUID? = nil
     @State private var creating = false
     @State private var showingLegacy = false
     @State private var confirmDelete: UUID?
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     private var selected: ProjectFlow? {
-        model.archive.projectFlows.first { $0.id == model.selectedFlowID } ?? model.archive.projectFlows.first
+        store.flows.first { $0.id == store.selectedFlowID } ?? store.flows.first
     }
 
     var body: some View {
@@ -26,8 +27,8 @@ struct ProjectRoomView: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(model.archive.projectFlows) { flow in
-                            Button { model.selectedFlowID = flow.id } label: {
+                        ForEach(store.flows) { flow in
+                            Button { store.selectedFlowID = flow.id } label: {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(flow.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                                     Text("\(flow.step.title) · \((flow.folder as NSString).lastPathComponent)")
@@ -43,7 +44,7 @@ struct ProjectRoomView: View {
                         }
                     }
                 }
-                if !model.archive.projects.isEmpty {
+                if !legacyProjects.projects.isEmpty {
                     Button(t("舊版專案紀錄", "Older projects")) { showingLegacy = true }.font(.caption)
                 }
             }
@@ -51,24 +52,24 @@ struct ProjectRoomView: View {
             .background(StudioTheme.surface(scheme).opacity(0.6))
             Divider()
             // .id: each project gets fresh view state (e.g. its own review level).
-            if let flow = selected { FlowDetailView(flow: flow).id(flow.id) }
+            if let flow = selected { FlowDetailView(store: store, flow: flow).id(flow.id) }
             else {
                 StudioEmptyState(icon: "folder.badge.person.crop", title: t("請大家一起來", "Bring the team in"),
                                  detail: t("新增一個專案資料夾、選至少兩位成員，就能進入會議室。", "Add a project folder and at least two members to open its room."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .onAppear { if let id = initialProjectID, model.archive.projectFlows.contains(where: { $0.id == id }) { model.selectedFlowID = id } }
-        .sheet(isPresented: $creating) { NewFlowSheet().environmentObject(model) }
+        .onAppear { if let id = initialProjectID, store.flows.contains(where: { $0.id == id }) { store.selectedFlowID = id } }
+        .sheet(isPresented: $creating) { NewFlowSheet(store: store) }
         .sheet(isPresented: $showingLegacy) {
             VStack(alignment: .trailing) {
                 Button(t("關閉", "Close")) { showingLegacy = false }.padding(10)
-                ProjectsView().environmentObject(model)
+                ProjectsView(store: legacyProjects)
             }.frame(minWidth: 960, minHeight: 640)
         }
         .confirmationDialog(t("刪除這個專案的紀錄和副本？原始資料夾不受影響。", "Delete this project's record and copies? The original folder is untouched."),
                             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
-            Button(t("刪除", "Delete"), role: .destructive) { if let id = confirmDelete { model.deleteFlow(id) } }
+            Button(t("刪除", "Delete"), role: .destructive) { if let id = confirmDelete { store.deleteFlow(id) } }
         }
     }
 }
@@ -76,7 +77,7 @@ struct ProjectRoomView: View {
 // MARK: One project
 
 struct FlowDetailView: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: ProjectFlowStore
     @Environment(\.colorScheme) private var scheme
     let flow: ProjectFlow
     @State private var tab = 0
@@ -84,8 +85,8 @@ struct FlowDetailView: View {
     @State private var opinion = ""
     @State private var level: ReviewLevel = .standard
     @State private var preview: (path: String, before: String, after: String)?
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
-    private var busy: Bool { model.flowRunning || model.roomRunning }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
+    private var busy: Bool { store.flowRunning || store.roomRunning }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -101,9 +102,9 @@ struct FlowDetailView: View {
                     }.pickerStyle(.segmented).labelsHidden().frame(width: 330)
                     StudioTabContent(selection: tab, order: [0, 1, 2]) { tab in
                         switch tab {
-                        case 1: FlowBoard(flow: flow)
-                        case 2: FlowReports(flow: flow)
-                        default: FlowRoom(flow: flow)
+                        case 1: FlowBoard(store: store, flow: flow)
+                        case 2: FlowReports(store: store, flow: flow)
+                        default: FlowRoom(store: store, flow: flow)
                         }
                     }
                 }.padding(18)
@@ -135,13 +136,13 @@ struct FlowDetailView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 if flow.step == .executing {
                     if flow.paused {
-                        Button(t("繼續", "Resume")) { model.resumeFlow(flow.id) }.disabled(model.flowRunning)
-                    } else if model.flowRunning {
-                        Button(t("暫停", "Pause")) { model.pauseFlow(flow.id) }
+                        Button(t("繼續", "Resume")) { store.resumeFlow(flow.id) }.disabled(store.flowRunning)
+                    } else if store.flowRunning {
+                        Button(t("暫停", "Pause")) { store.pauseFlow(flow.id) }
                             .help(t("做完正在做的任務後，不再派新任務", "Finish the current task, then stop dispatching"))
                     }
                 }
-                if model.flowRunning { Button(t("中止", "Stop"), role: .destructive) { model.stopFlow() } }
+                if store.flowRunning { Button(t("中止", "Stop"), role: .destructive) { store.stopFlow() } }
             }
             HStack(spacing: 6) {
                 ForEach(Array(FlowStep.allCases.enumerated()), id: \.offset) { index, step in
@@ -153,7 +154,7 @@ struct FlowDetailView: View {
                     if index < FlowStep.allCases.count - 1 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary) }
                 }
             }
-            if let activity = model.flowActivity, model.flowRunning {
+            if let activity = store.flowActivity, store.flowRunning {
                 HStack(spacing: 6) { ProgressView().controlSize(.small); Text(activity).font(.caption) }
             }
         }
@@ -171,8 +172,8 @@ struct FlowDetailView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         ForEach(flow.members, id: \.self) { agent in
-                            Button(t("請 \(model.memberName(agent)) 當負責人，起草方案", "Ask \(model.memberName(agent)) to lead")) {
-                                model.chooseFlowLead(flow.id, agent: agent)
+                            Button(t("請 \(store.memberName(agent)) 當負責人，起草方案", "Ask \(store.memberName(agent)) to lead")) {
+                                store.chooseFlowLead(flow.id, agent: agent)
                             }.disabled(busy)
                         }
                     }
@@ -185,7 +186,7 @@ struct FlowDetailView: View {
                 case .completed:
                     Text(t("整段工作總結", "Work summary")).font(.headline)
                     RichText(flow.completionReport, font: .callout).textSelection(.enabled)
-                    Button(t("開始新的一段工作", "Start a new segment of work")) { model.startNewSegment(flow.id) }.disabled(busy)
+                    Button(t("開始新的一段工作", "Start a new segment of work")) { store.startNewSegment(flow.id) }.disabled(busy)
                 }
             }
         }
@@ -193,7 +194,7 @@ struct FlowDetailView: View {
 
     @ViewBuilder private var planCard: some View {
         if let plan = flow.plan {
-            Text(t("方案（第 \(plan.version) 版，負責人：\(flow.lead.map(model.memberName) ?? "")）", "Plan v\(plan.version)")).font(.headline)
+            Text(t("方案（第 \(plan.version) 版，負責人：\(flow.lead.map(store.memberName) ?? "")）", "Plan v\(plan.version)")).font(.headline)
             RichText("**目標**：\(plan.objective)\n**範圍**：\(plan.scope)", font: .callout)
             if !plan.deliverables.isEmpty { Text(t("交付：", "Deliverables: ") + plan.deliverables.joined(separator: "；")).font(.callout) }
             if !plan.acceptance.isEmpty { Text(t("怎樣算完成：", "Done when: ") + plan.acceptance.joined(separator: "；")).font(.callout) }
@@ -220,12 +221,12 @@ struct FlowDetailView: View {
             parallelControl
             HStack {
                 TextField(t("給第一輪的附言（可留空）", "Note for the first round (optional)"), text: $note).textFieldStyle(.roundedBorder)
-                Button(t("確認方案，開工", "Confirm plan and start")) { model.confirmPlan(flow.id, reviewLevel: level, note: note); note = "" }
+                Button(t("確認方案，開工", "Confirm plan and start")) { store.confirmPlan(flow.id, reviewLevel: level, note: note); note = "" }
                     .buttonStyle(.studioPrimary).disabled(busy)
             }
             HStack {
                 TextField(t("要改一下：寫下要負責人改什麼", "Request changes to the plan"), text: $opinion).textFieldStyle(.roundedBorder)
-                Button(t("要改一下", "Request changes")) { model.requestPlanChange(flow.id, note: opinion); opinion = "" }
+                Button(t("要改一下", "Request changes")) { store.requestPlanChange(flow.id, note: opinion); opinion = "" }
                     .disabled(busy || opinion.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -236,15 +237,15 @@ struct FlowDetailView: View {
             let tasks = flow.plan?.tasks(in: round) ?? []
             Text(t("第 \(flow.currentRound + 1) 輪：\(round.title)", "Round \(flow.currentRound + 1): \(round.title)")).font(.headline)
             Text(round.goal).font(.callout).foregroundStyle(.secondary)
-            if round.status == .pending && !model.flowRunning {
+            if round.status == .pending && !store.flowRunning {
                 Text(t("下一步：開始這一輪前，確認按原計劃開始還是要求修改方案。附言會交給這一輪的成員，並在檢查時核對。",
                        "Next: start as planned or request plan changes. A note goes to this round's members."))
                     .font(.caption)
                 HStack {
                     TextField(t("附言（可留空）", "Note (optional)"), text: $note).textFieldStyle(.roundedBorder)
-                    Button(t("按原計劃開始", "Start as planned")) { model.startRound(flow.id, note: note); note = "" }
+                    Button(t("按原計劃開始", "Start as planned")) { store.startRound(flow.id, note: note); note = "" }
                         .buttonStyle(.studioPrimary).disabled(busy)
-                    Button(t("要求修改方案", "Request plan changes")) { model.requestPlanChange(flow.id, note: note); note = "" }
+                    Button(t("要求修改方案", "Request plan changes")) { store.requestPlanChange(flow.id, note: note); note = "" }
                         .disabled(busy || note.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } else {
@@ -254,21 +255,21 @@ struct FlowDetailView: View {
                     Spacer()
                     parallelControl
                 }
-                ForEach(flow.quotaWaits) { wait in FlowQuotaBanner(flow: flow, wait: wait) }
+                ForEach(flow.quotaWaits) { wait in FlowQuotaBanner(store: store, flow: flow, wait: wait) }
                 ForEach(tasks.filter { $0.status == .disputed }) { task in
-                    if let lead = model.leadRulings[task.id] {
-                        Label(t("「\(task.title)」的複核異議由負責人 \(model.memberName(lead)) 裁定中……", "\(model.memberName(lead)) is ruling on \(task.title)"),
+                    if let lead = store.leadRulings[task.id] {
+                        Label(t("「\(task.title)」的複核異議由負責人 \(store.memberName(lead)) 裁定中……", "\(store.memberName(lead)) is ruling on \(task.title)"),
                               systemImage: "scale.3d").font(.caption)
                     } else {
-                        DisputeRulingCard(flow: flow, task: task)
+                        DisputeRulingCard(store: store, flow: flow, task: task)
                     }
                 }
                 if let failed = tasks.first(where: { $0.status == .failed }) {
                     Label(t("「\(failed.title)」沒有完成：\(failed.error ?? "")", "\(failed.title) failed: \(failed.error ?? "")"), systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
-                    Button(t("繼續（重新派這一輪未完成的任務）", "Continue (re-dispatch unfinished tasks)")) { model.resumeFlow(flow.id) }
-                        .disabled(model.flowRunning)
-                } else if flow.paused && !model.flowRunning {
+                    Button(t("繼續（重新派這一輪未完成的任務）", "Continue (re-dispatch unfinished tasks)")) { store.resumeFlow(flow.id) }
+                        .disabled(store.flowRunning)
+                } else if flow.paused && !store.flowRunning {
                     Text(t("已暫停。按「繼續」接著派任務。", "Paused. Press Resume to continue.")).font(.caption)
                 }
             }
@@ -279,7 +280,7 @@ struct FlowDetailView: View {
     private var parallelControl: some View {
         HStack(spacing: 8) {
             Text(t("同時進行的任務", "Tasks at once")).font(.caption)
-            Picker("", selection: Binding(get: { flow.maxParallel }, set: { model.setFlowParallel(flow.id, $0) })) {
+            Picker("", selection: Binding(get: { flow.maxParallel }, set: { store.setFlowParallel(flow.id, $0) })) {
                 ForEach(1...3, id: \.self) { Text("\($0)").tag($0) }
             }.pickerStyle(.segmented).labelsHidden().frame(width: 110)
         }
@@ -291,11 +292,11 @@ struct FlowDetailView: View {
         if let round = flow.activeRound {
             Text(t("下一步：查看第 \(flow.currentRound + 1) 輪成品並驗收", "Next: review round \(flow.currentRound + 1) and accept")).font(.headline)
             RichText(round.report, font: .callout).textSelection(.enabled)
-            let changes = model.flowRoundChanges(flow.id)
+            let changes = store.flowRoundChanges(flow.id)
             Text(t("改動的檔案（點一下看前後對比）：", "Changed files (click to compare):")).font(.caption.weight(.semibold))
             ForEach(changes) { change in
                 Button {
-                    if let result = model.flowPreview(flow.id, path: change.path) { preview = (change.path, result.before, result.after) }
+                    if let result = store.flowPreview(flow.id, path: change.path) { preview = (change.path, result.before, result.after) }
                 } label: {
                     Label(change.path, systemImage: change.kind == .added ? "plus.circle" : change.kind == .deleted ? "minus.circle" : "pencil.circle")
                         .font(.caption.monospaced())
@@ -305,9 +306,9 @@ struct FlowDetailView: View {
             Text(t("通過後才會寫進你的專案資料夾；寫入前會檢查衝突。", "Only a pass writes into your project folder, after a conflict check."))
                 .font(.caption2).foregroundStyle(.secondary)
             HStack {
-                Button(t("通過", "Accept")) { model.acceptRound(flow.id) }.buttonStyle(.studioPrimary).disabled(busy)
+                Button(t("通過", "Accept")) { store.acceptRound(flow.id) }.buttonStyle(.studioPrimary).disabled(busy)
                 TextField(t("駁回意見：哪裡要改", "What needs to change"), text: $opinion).textFieldStyle(.roundedBorder)
-                Button(t("駁回", "Return")) { model.returnRound(flow.id, opinion: opinion); opinion = "" }
+                Button(t("駁回", "Return")) { store.returnRound(flow.id, opinion: opinion); opinion = "" }
                     .disabled(busy || opinion.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -318,16 +319,16 @@ struct FlowDetailView: View {
 
 /// The author disputed review findings; the owner rules on each one.
 struct DisputeRulingCard: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: ProjectFlowStore
     let flow: ProjectFlow
     let task: FlowTask
     @State private var verdicts: [String: FlowVerdict] = [:]
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(t("「\(task.title)」：\(model.memberName(task.member)) 對複核意見有異議，等你裁定",
-                    "\(task.title): \(model.memberName(task.member)) disputes the review"), systemImage: "scale.3d")
+            Label(t("「\(task.title)」：\(store.memberName(task.member)) 對複核意見有異議，等你裁定",
+                    "\(task.title): \(store.memberName(task.member)) disputes the review"), systemImage: "scale.3d")
                 .font(.subheadline.weight(.semibold))
             Text(t("支持作者：這條不用改，並返還一次退回次數（每項任務最多 \(ProjectFlowEngine.maxWaivers) 次，已用 \(task.waivers) 次）。維持複核：作者必須修正，不能再提異議。",
                    "Side with the author: no change needed, one return refunded (at most \(ProjectFlowEngine.maxWaivers) per task). Uphold: the author must fix it."))
@@ -335,7 +336,7 @@ struct DisputeRulingCard: View {
             ForEach(task.disputes, id: \.findingID) { dispute in
                 if let finding = task.openFindings.first(where: { $0.id == dispute.findingID }) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(task.reviewer.map(model.memberName) ?? t("複核者", "Reviewer"))：\(finding.location.isEmpty ? "" : finding.location + "：")\(finding.request)")
+                        Text("\(task.reviewer.map(store.memberName) ?? t("複核者", "Reviewer"))：\(finding.location.isEmpty ? "" : finding.location + "：")\(finding.request)")
                             .font(.callout)
                         Text(t("作者異議：", "Author: ") + dispute.reason).font(.callout).foregroundStyle(.secondary)
                         if let note = dispute.leadNote {
@@ -359,7 +360,7 @@ struct DisputeRulingCard: View {
                 Button(t("支持全部異議", "Side with the author on all")) { rule(.author) }
                 Button(t("維持全部複核意見", "Uphold all")) { rule(.review) }
                 Spacer()
-                Button(t("提交逐條裁定", "Submit rulings")) { model.ruleDisputes(flow.id, taskID: task.id, verdicts: verdicts) }
+                Button(t("提交逐條裁定", "Submit rulings")) { store.ruleDisputes(flow.id, taskID: task.id, verdicts: verdicts) }
                     .buttonStyle(.studioPrimary)
                     .disabled(task.disputes.contains { verdicts[$0.findingID] == nil })
             }
@@ -369,23 +370,23 @@ struct DisputeRulingCard: View {
     }
 
     private func rule(_ verdict: FlowVerdict) {
-        model.ruleDisputes(flow.id, taskID: task.id, verdicts: Dictionary(uniqueKeysWithValues: task.disputes.map { ($0.findingID, verdict) }))
+        store.ruleDisputes(flow.id, taskID: task.id, verdicts: Dictionary(uniqueKeysWithValues: task.disputes.map { ($0.findingID, verdict) }))
     }
 }
 
 /// A member ran out of quota; their work waits until the owner continues or hands it over.
 struct FlowQuotaBanner: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: ProjectFlowStore
     let flow: ProjectFlow
     let wait: FlowQuotaWait
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
     private var hasWorkToHand: Bool {
         guard let round = flow.activeRound, let plan = flow.plan else { return false }
         return plan.tasks.contains { $0.roundKey == round.key && $0.member == wait.agent && [.pending, .failed, .fixing].contains($0.status) }
     }
 
     var body: some View {
-        let name = model.memberName(wait.agent)
+        let name = store.memberName(wait.agent)
         VStack(alignment: .leading, spacing: 6) {
             Label(wait.ready ? t("\(name) 的額度應該恢復了", "\(name)'s quota should be back") : t("\(name) 的額度用完了", "\(name) is out of quota"),
                   systemImage: wait.ready ? "checkmark.circle" : "hourglass")
@@ -399,16 +400,16 @@ struct FlowQuotaBanner: View {
             Text(t("不會自動重送。其他成員的任務照常進行。", "Nothing is re-sent by itself. Other members keep working."))
                 .font(.caption2).foregroundStyle(.secondary)
             HStack {
-                Button(t("接著做", "Continue")) { model.resumeFlow(flow.id) }
-                    .buttonStyle(.studioPrimary).disabled(model.flowRunning)
+                Button(t("接著做", "Continue")) { store.resumeFlow(flow.id) }
+                    .buttonStyle(.studioPrimary).disabled(store.flowRunning)
                 ForEach(flow.members.filter { $0 != wait.agent }, id: \.self) { other in
-                    Button(t("交給 \(model.memberName(other)) 接手", "Hand to \(model.memberName(other))")) {
-                        model.handOverQuotaWork(flow.id, from: wait.agent, to: other)
+                    Button(t("交給 \(store.memberName(other)) 接手", "Hand to \(store.memberName(other))")) {
+                        store.handOverQuotaWork(flow.id, from: wait.agent, to: other)
                     }
                     .disabled(!hasWorkToHand)
                 }
-                Button(t("重新查詢額度", "Check quota")) { model.quotas.refresh(for: model.executor(of: wait.agent)) }
-                    .disabled(model.quotas.refreshing.contains(model.executor(of: wait.agent)))
+                Button(t("重新查詢額度", "Check quota")) { store.quotas.refresh(for: store.executor(of: wait.agent)) }
+                    .disabled(store.quotas.refreshing.contains(store.executor(of: wait.agent)))
             }
         }
         .padding(10)
@@ -419,14 +420,14 @@ struct FlowQuotaBanner: View {
 // MARK: 會議室
 
 struct FlowRoom: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: ProjectFlowStore
     let flow: ProjectFlow
     @State private var draft = ""
     @State private var purpose = 0
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
-    private var room: TeamRoom? { flow.roomID.flatMap { id in model.archive.rooms.first { $0.id == id } } }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
+    private var room: TeamRoom? { store.room(for: flow) }
     private var mentioned: MemberID? {
-        LoungeEngine.mentions(in: draft, members: model.archive.members.filter { flow.members.contains($0.agent) }).first
+        LoungeEngine.mentions(in: draft, members: store.members.filter { flow.members.contains($0.agent) }).first
     }
     private var working: Bool { flow.step == .executing || flow.step == .acceptance }
 
@@ -456,17 +457,17 @@ struct FlowRoom: View {
                         Text(t("安排新任務", "New task")).tag(1)
                         Text(t("補充到他目前的任務", "Add to current task")).tag(2)
                     }.pickerStyle(.segmented).frame(maxWidth: 460)
-                    Text(purpose == 0 ? t("\(model.memberName(member)) 只回答，不改任務。", "Answers only.")
-                         : purpose == 1 ? t("追加一項任務到本輪，交給 \(model.memberName(member))。", "Adds a task to this round.")
-                         : t("把補充要求送到 \(model.memberName(member)) 正在做的任務。", "Sends the extra requirement to their current task."))
+                    Text(purpose == 0 ? t("\(store.memberName(member)) 只回答，不改任務。", "Answers only.")
+                         : purpose == 1 ? t("追加一項任務到本輪，交給 \(store.memberName(member))。", "Adds a task to this round.")
+                         : t("把補充要求送到 \(store.memberName(member)) 正在做的任務。", "Sends the extra requirement to their current task."))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 HStack {
                     TextField(t("在會議室發言（用 @名字 點名）", "Speak in the room (@name to address)"), text: $draft)
                         .textFieldStyle(.roundedBorder).onSubmit(send)
-                    if model.roomRunning { Button(t("停止", "Stop"), role: .destructive) { model.lounge.stopRoom() } }
+                    if store.roomRunning { Button(t("停止", "Stop"), role: .destructive) { store.lounge.stopRoom() } }
                     Button(t("送出", "Send"), action: send)
-                        .disabled(model.roomRunning || model.flowRunning && purpose == 0 || draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(store.roomRunning || store.flowRunning && purpose == 0 || draft.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
@@ -476,11 +477,11 @@ struct FlowRoom: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if working, let member = mentioned, purpose != 0 {
-            let body = text.replacingOccurrences(of: "@\(model.memberName(member))", with: "").trimmingCharacters(in: .whitespaces)
-            if purpose == 1 { model.addFlowTask(flow.id, member: member, goal: body) }
-            else { model.supplementFlowTask(flow.id, member: member, text: body) }
+            let body = text.replacingOccurrences(of: "@\(store.memberName(member))", with: "").trimmingCharacters(in: .whitespaces)
+            if purpose == 1 { store.addFlowTask(flow.id, member: member, goal: body) }
+            else { store.supplementFlowTask(flow.id, member: member, text: body) }
         } else {
-            model.sayInProject(flow.id, text: text)
+            store.sayInProject(flow.id, text: text)
         }
         draft = ""
         purpose = 0
@@ -490,9 +491,9 @@ struct FlowRoom: View {
 // MARK: 看板
 
 struct FlowBoard: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: ProjectFlowStore
     let flow: ProjectFlow
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     var body: some View {
         let tasks = flow.plan?.tasks ?? []
@@ -528,11 +529,11 @@ struct FlowBoard: View {
         switch task.status {
         case .pending: return t("待開始", "To do")
         case .running: return t("執行中", "Running")
-        case .reviewing: return t("複核中", "Reviewing") + (task.reviewer.map { "（\(model.memberName($0))）" } ?? "")
+        case .reviewing: return t("複核中", "Reviewing") + (task.reviewer.map { "（\(store.memberName($0))）" } ?? "")
         case .fixing: return t("依複核修正（第 \(task.returns) 次退回）", "Fixing (return \(task.returns))")
         case .done: return t("完成", "Done") + (task.changes.isEmpty ? "" : t(" · 改了 \(task.changes.count) 個檔案", " · \(task.changes.count) files"))
         case .failed: return t("沒有完成：", "Failed: ") + (task.error ?? "")
-        case .disputed: return model.leadRulings[task.id] != nil
+        case .disputed: return store.leadRulings[task.id] != nil
             ? t("對複核有異議，負責人裁定中", "Disputed, the lead is ruling")
             : t("對複核有異議，等你裁定", "Disputed, waiting for your ruling")
         }
@@ -542,18 +543,18 @@ struct FlowBoard: View {
 // MARK: 成員匯報
 
 struct FlowReports: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: ProjectFlowStore
     let flow: ProjectFlow
     @State private var questions: [MemberID: String] = [:]
     @State private var answers: [MemberID: String] = [:]
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(flow.members, id: \.self) { agent in
                 StudioPanel {
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack { StudioAvatar(agent: agent, size: 26); Text(model.memberName(agent)).font(.headline) }
+                        HStack { StudioAvatar(agent: agent, size: 26); Text(store.memberName(agent)).font(.headline) }
                         let mine = (flow.plan?.tasks ?? []).filter { $0.member == agent }
                         if mine.isEmpty { Text(t("還沒有分到任務。", "No tasks yet.")).font(.caption).foregroundStyle(.secondary) }
                         ForEach(mine) { task in
@@ -569,8 +570,8 @@ struct FlowReports: View {
                             Button(t("提問", "Ask")) {
                                 let question = questions[agent] ?? ""
                                 questions[agent] = ""
-                                model.askFlowMember(flow.id, member: agent, question: question) { answers[agent] = $0 }
-                            }.disabled(model.flowRunning || (questions[agent] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+                                store.askFlowMember(flow.id, member: agent, question: question) { answers[agent] = $0 }
+                            }.disabled(store.flowRunning || (questions[agent] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
                         }
                         if let answer = answers[agent] { RichText(answer, font: .callout).textSelection(.enabled) }
                     }
@@ -583,13 +584,13 @@ struct FlowReports: View {
 // MARK: New project
 
 struct NewFlowSheet: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: ProjectFlowStore
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var folder = ""
     @State private var members = Set(MemberID.builtIn)
     @State private var level: ReviewLevel = .standard
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -606,7 +607,7 @@ struct NewFlowSheet: View {
             TextField(t("專案名稱（可留空，用資料夾名稱）", "Name (optional)"), text: $title).textFieldStyle(.roundedBorder)
             HStack(alignment: .center, spacing: 14) {
                 Text(t("參加成員（至少兩位）", "Members (at least two)")).fixedSize()
-                MemberPicker(candidates: model.enabledMemberIDs, selection: $members)
+                MemberPicker(candidates: store.enabledMemberIDs, selection: $members)
             }
             Picker(t("複核程度", "Review level"), selection: $level) {
                 ForEach(ReviewLevel.allCases) { Text($0.title).tag($0) }
@@ -618,7 +619,7 @@ struct NewFlowSheet: View {
                 Spacer()
                 Button(t("取消", "Cancel")) { dismiss() }
                 Button(t("進入會議室", "Open room")) {
-                    model.createFlow(title: title, folder: folder, members: Array(members), reviewLevel: level)
+                    store.createFlow(title: title, folder: folder, members: Array(members), reviewLevel: level)
                     dismiss()
                 }
                 .buttonStyle(.studioPrimary).disabled(members.count < 2 || folder.isEmpty)
