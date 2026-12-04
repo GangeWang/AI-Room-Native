@@ -30,7 +30,6 @@
 1065 windows/AIROOMCore/ProjectFlow.cs
  892 windows/AIROOMApp/ViewModels/WorkbenchModel.Lounge.cs
  882 windows/AIROOMCore/ZCode.cs
- 835 macos/Sources/AIROOMNative/MembersView.swift
 ```
 
-macOS `WorkbenchModel` member baseline (including extensions): 59 functions, 33 instance `var` properties (including computed properties), and 11 `@Published` properties.
+macOS `WorkbenchModel` member baseline (including extensions): 51 functions, 31 instance `var` properties (including computed properties), and 10 `@Published` properties.
