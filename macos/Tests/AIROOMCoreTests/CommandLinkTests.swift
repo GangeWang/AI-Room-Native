@@ -1,0 +1,205 @@
+import Foundation
+import XCTest
+@testable import AIROOMCore
+
+/// Collects what a bridge writes to stdout and sends to AI Room.
+private final class BridgeRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var outputs: [[String: Any]] = []
+    private var sentMessages: [CommandLinkMessage] = []
+    var linkUp = true
+
+    func output(_ data: Data) {
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        lock.lock(); outputs.append(object); lock.unlock()
+    }
+
+    func send(_ message: CommandLinkMessage) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard linkUp else { return false }
+        sentMessages.append(message)
+        return true
+    }
+
+    var written: [[String: Any]] { lock.lock(); defer { lock.unlock() }; return outputs }
+    var sent: [CommandLinkMessage] { lock.lock(); defer { lock.unlock() }; return sentMessages }
+}
+
+final class CommandLinkTests: XCTestCase {
+    private func bridge(_ server: CommandTools.Server, linked: Bool = true) -> (CommandMCPBridge, BridgeRecorder) {
+        let recorder = BridgeRecorder()
+        recorder.linkUp = linked
+        let bridge = CommandMCPBridge(server: server, english: false, linked: linked,
+                                      send: { recorder.send($0) }, output: { recorder.output($0) })
+        return (bridge, recorder)
+    }
+
+    private func toolResult(_ object: [String: Any]) -> (text: String, isError: Bool)? {
+        guard let result = object["result"] as? [String: Any],
+              let text = (result["content"] as? [[String: Any]])?.first?["text"] as? String else { return nil }
+        return (text, result["isError"] as? Bool ?? false)
+    }
+
+    func testMessagesRoundTripAndArgumentsDecodeAsAnObject() {
+        let message = CommandLinkMessage(kind: .call, id: "1", tool: "dispatch", arguments: #"{"member":"Gemini","files":["a b.txt"]}"#)
+        XCTAssertEqual(CommandLinkMessage.parse(message.encoded()), message)
+        XCTAssertEqual(message.argumentObject["member"] as? String, "Gemini")
+        XCTAssertEqual(message.argumentObject["files"] as? [String], ["a b.txt"])
+        XCTAssertTrue(CommandLinkMessage(kind: .call, arguments: "[1]").argumentObject.isEmpty)
+        XCTAssertNil(CommandLinkMessage.parse(Data("not json".utf8)))
+        XCTAssertEqual(CommandCaller.commander(room: UUID()).server, .command)
+        XCTAssertEqual(CommandCaller.worker(room: UUID(), task: UUID()).server, .worktree)
+    }
+
+    func testTheBridgeAnswersTheHandshakeAndListsOnlyItsOwnTools() {
+        let (bridge, recorder) = bridge(.worktree)
+        bridge.handle(["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-06-18"]])
+        bridge.handle(["jsonrpc": "2.0", "method": "notifications/initialized"])
+        bridge.handle(["jsonrpc": "2.0", "id": 2, "method": "tools/list"])
+        bridge.handle(["jsonrpc": "2.0", "id": 3, "method": "resources/list"])
+        let out = recorder.written
+        XCTAssertEqual(out.count, 3, "A notification gets no answer.")
+        let info = (out[0]["result"] as? [String: Any])?["serverInfo"] as? [String: Any]
+        XCTAssertEqual(info?["name"] as? String, "airoom-worktree")
+        let tools = ((out[1]["result"] as? [String: Any])?["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
+        XCTAssertEqual(tools, ["claim_files", "commit"])
+        XCTAssertEqual((out[2]["error"] as? [String: Any])?["code"] as? Int, -32601)
+        XCTAssertTrue(recorder.sent.isEmpty, "Nothing goes to AI Room until a tool is called.")
+    }
+
+    func testACallIsRelayedAndAnsweredWithAIRoomsReplyEvenOutOfOrder() throws {
+        let (bridge, recorder) = bridge(.command)
+        bridge.handle(["jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                       "params": ["name": "wait", "arguments": ["timeout_seconds": 30]]])
+        bridge.handle(["jsonrpc": "2.0", "id": "b", "method": "tools/call", "params": ["name": "list_members"]])
+        let sent = recorder.sent
+        XCTAssertEqual(sent.map(\.tool), ["wait", "list_members"])
+        XCTAssertEqual(sent[0].argumentObject["timeout_seconds"] as? Int, 30)
+        XCTAssertNotEqual(sent[0].id, sent[1].id)
+        XCTAssertTrue(recorder.written.isEmpty, "No answer before AI Room replies.")
+
+        bridge.received(CommandLinkMessage(kind: .reply, id: sent[1].id, text: "Gemini: free"))
+        bridge.received(CommandLinkMessage(kind: .reply, id: "unknown", text: "stray"))
+        bridge.received(CommandLinkMessage(kind: .reply, id: sent[0].id, text: "nothing finished", isError: true))
+        bridge.received(CommandLinkMessage(kind: .reply, id: sent[0].id, text: "twice"))
+        let out = recorder.written
+        XCTAssertEqual(out.count, 2, "Each call is answered once; stray and repeated replies are dropped.")
+        XCTAssertEqual(out[0]["id"] as? String, "b")
+        XCTAssertEqual(toolResult(out[0])?.text, "Gemini: free")
+        XCTAssertEqual(out[1]["id"] as? Int, 7)
+        XCTAssertEqual(toolResult(out[1])?.isError, true)
+    }
+
+    func testWithoutAIRoomEveryCallFailsAtOnce() {
+        let (offline, offlineRecorder) = bridge(.command, linked: false)
+        offline.handle(["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": "list_members"]])
+        XCTAssertEqual(toolResult(offlineRecorder.written[0])?.isError, true)
+
+        let (bridge, recorder) = bridge(.command)
+        bridge.handle(["jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": ["name": "wait"]])
+        bridge.linkClosed()
+        bridge.handle(["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "list_members"]])
+        let out = recorder.written
+        XCTAssertEqual(out.map { $0["id"] as? Int }, [1, 2], "The waiting call and the later one are both answered.")
+        XCTAssertTrue(out.allSatisfy { toolResult($0)?.isError == true })
+    }
+}
+
+final class CommandAgentPlanTests: XCTestCase {
+    private let launch = CommandAgentPlan.launch(executable: URL(fileURLWithPath: "/App/airoom-command"), server: .command,
+                                                 socket: "/tmp/s.sock", secret: "s3cret", english: true)
+
+    func testTheSecretTravelsInTheEnvironmentNotTheArguments() {
+        XCTAssertEqual(launch.command, "/App/airoom-command")
+        XCTAssertEqual(launch.arguments, ["--server", "command", "--socket", "/tmp/s.sock", "--english"])
+        XCTAssertEqual(launch.environment, [CommandHub.secretVariable: "s3cret"])
+    }
+
+    func testTheClaudeCommanderReadsButCannotWriteOrRunCommands() throws {
+        let args = CommandAgentPlan.commander(launch: launch, model: "opus", effort: "high").claudeArguments
+        XCTAssertEqual(args[args.firstIndex(of: "--tools")! + 1], "Read,Glob,Grep")
+        XCTAssertEqual(args[args.firstIndex(of: "--allowedTools")! + 1], "mcp__command",
+                       "Only the command tools are pre-approved; reading outside the folder needs a permission no one gives.")
+        XCTAssertTrue(args.contains("--strict-mcp-config"))
+        for forbidden in ["Bash", "Edit", "Write", "--dangerously-skip-permissions", "bypassPermissions", "acceptEdits"] {
+            XCTAssertFalse(args.contains { $0.contains(forbidden) && !$0.hasPrefix("{") }, forbidden)
+        }
+        let config = try XCTUnwrap(args[args.firstIndex(of: "--mcp-config")! + 1].data(using: .utf8))
+        let servers = try XCTUnwrap((JSONSerialization.jsonObject(with: config) as? [String: Any])?["mcpServers"] as? [String: Any])
+        XCTAssertEqual(Array(servers.keys), ["command"])
+        XCTAssertEqual(args.suffix(4), ["--model", "opus", "--effort", "high"])
+    }
+
+    func testTheCodexCommanderKeepsOnlyItsReadOnlyShellAndTheCommandTools() {
+        let config = CommandAgentPlan.commander(launch: launch, model: "", effort: "").codexThreadConfig(["github", "command"])
+        XCTAssertNil(config["features.shell_tool"], "Codex reads files through its shell (read-only sandbox).")
+        XCTAssertNil(config["features.unified_exec"])
+        for feature in ["plugins", "apps", "computer_use", "multi_agent", "hooks", "web_search_request"] {
+            XCTAssertEqual(config["features.\(feature)"] as? Bool, false, feature)
+        }
+        XCTAssertEqual(config["mcp_servers.github.enabled"] as? Bool, false)
+        XCTAssertNil(config["mcp_servers.command.enabled"])
+        XCTAssertEqual(config["mcp_servers.command.command"] as? String, "/App/airoom-command")
+        XCTAssertEqual(config["mcp_servers.command.env"] as? [String: String], [CommandHub.secretVariable: "s3cret"])
+        XCTAssertEqual(config["web_search"] as? String, "disabled")
+    }
+
+    func testTheLivePlanIsUnchanged() {
+        let body = LiveBodyLaunch(command: "/b", arguments: ["--member", "claude"], environment: ["K": "V"])
+        let plan = AgentSessionPlan.live(body: body, model: "sonnet", effort: "")
+        XCTAssertEqual(plan.server, "body")
+        XCTAssertEqual(plan.claudeArguments, LiveAgentPlan.claudeArguments(body: body, model: "sonnet", effort: ""))
+        XCTAssertEqual(plan.claudeArguments[plan.claudeArguments.firstIndex(of: "--tools")! + 1], "")
+        XCTAssertEqual(plan.codexThreadConfig(["x"])["features.shell_tool"] as? Bool, false)
+    }
+
+    func testTheBriefNamesTheGoalTeamBudgetAndOwnerLabel() {
+        let zh = CommandPrompt.brief(goal: "整理 notes.md", branch: "command-room/20261204-notes", members: ["Gemini（Gemini CLI）"],
+                                     budget: CommandBudget(limit: 0), english: false)
+        XCTAssertTrue(zh.contains("整理 notes.md") && zh.contains("command-room/20261204-notes") && zh.contains("Gemini（Gemini CLI）"))
+        XCTAssertTrue(zh.contains("無上限"))
+        XCTAssertTrue(zh.contains("[擁有者]"))
+        for tool in CommandTools.names(.command) { XCTAssertTrue(zh.contains(tool), tool) }
+        let en = CommandPrompt.brief(goal: "x", branch: "b", members: [], budget: CommandBudget(limit: 20, used: 3), english: true)
+        XCTAssertTrue(en.contains("3 of 20 calls used"))
+        XCTAssertEqual(CommandPrompt.owner("先停一下", english: false), "[擁有者] 先停一下")
+    }
+}
+
+final class AgentSessionReplyTests: XCTestCase {
+    private final class Box: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [String] = []
+        func add(_ text: String) { lock.lock(); list.append(text); lock.unlock() }
+        var texts: [String] { lock.lock(); defer { lock.unlock() }; return list }
+    }
+
+    /// A stand-in "claude" that answers every message with a closing text.
+    func testTheAgentsClosingTextIsHandedOverOncePerTurn() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("claude")
+        try """
+        #!/bin/sh
+        n=0
+        while IFS= read -r line; do
+          n=$((n+1))
+          printf '{"type":"assistant","message":{"content":[{"type":"text","text":"thinking"}]}}\\n'
+          printf '{"type":"result","subtype":"success","result":"Turn %s done"}\\n' "$n"
+        done
+        """.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let launch = LiveBodyLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = LiveAgentSession(kind: .claude, binary: script, cwd: folder,
+                                       plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
+        let box = Box()
+        session.onReply = { box.add($0) }
+        try session.start()
+        defer { session.stop() }
+        let first = await session.sendAndWait("goal", timeout: 10)
+        let second = await session.sendAndWait("[擁有者] 繼續", timeout: 10)
+        XCTAssertTrue(first && second)
+        XCTAssertEqual(box.texts, ["Turn 1 done", "Turn 2 done"])
+    }
+}

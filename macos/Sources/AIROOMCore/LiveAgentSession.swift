@@ -1,6 +1,7 @@
 import Foundation
 
-/// How a member's body is started as an MCP server by that member's own CLI.
+/// How an MCP server AI Room provides (a member's body, or the command tools)
+/// is started by the member's own CLI.
 public struct LiveBodyLaunch: Sendable, Equatable {
     public var command: String
     public var arguments: [String]
@@ -17,15 +18,23 @@ public enum LiveAgentPlan {
     public static let toolTimeoutSeconds = 180
 
     public static func claudeArguments(body: LiveBodyLaunch, model: String, effort: String) -> [String] {
-        var server: [String: Any] = ["command": body.command, "args": body.arguments]
-        if !body.environment.isEmpty { server["env"] = body.environment }
-        let config = ["mcpServers": [LiveBodyTools.server: server]]
+        // No built-in tools at all; only this MCP server, and only its tools are allowed.
+        claudeArguments(server: LiveBodyTools.server, launch: body, builtInTools: "", model: model, effort: effort)
+    }
+
+    /// A long-lived Claude Code session whose only MCP server is `server`.
+    /// `builtInTools` is Claude Code's `--tools` list; built-in tools that need
+    /// no permission (reading inside the working folder) work, others are refused.
+    public static func claudeArguments(server: String, launch: LiveBodyLaunch, builtInTools: String,
+                                       model: String, effort: String) -> [String] {
+        var entry: [String: Any] = ["command": launch.command, "args": launch.arguments]
+        if !launch.environment.isEmpty { entry["env"] = launch.environment }
+        let config = ["mcpServers": [server: entry]]
         let json = (try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys, .withoutEscapingSlashes]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? #"{"mcpServers":{}}"#
-        // No built-in tools at all; only this MCP server, and only its tools are allowed.
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                    "--tools", "", "--strict-mcp-config", "--mcp-config", json,
-                    "--allowedTools", "mcp__\(LiveBodyTools.server)"]
+                    "--tools", builtInTools, "--strict-mcp-config", "--mcp-config", json,
+                    "--allowedTools", "mcp__\(server)"]
         if !model.isEmpty { args += ["--model", model] }
         if !effort.isEmpty { args += ["--effort", effort] }
         return args
@@ -42,13 +51,19 @@ public enum LiveAgentPlan {
     /// own Codex config (from `codex -c features.plugins=false mcp list --json`);
     /// each is turned off so the body is the only tool.
     public static func codexThreadConfig(body: LiveBodyLaunch, userServers: [String]) -> [String: Any] {
+        codexThreadConfig(server: LiveBodyTools.server, launch: body, userServers: userServers, featuresOff: codexFeaturesOff)
+    }
+
+    /// `thread/start` config whose only MCP server is `server`, with the given features off.
+    public static func codexThreadConfig(server: String, launch: LiveBodyLaunch, userServers: [String],
+                                         featuresOff: [String]) -> [String: Any] {
         var config: [String: Any] = ["web_search": "disabled"]
-        for feature in codexFeaturesOff { config["features.\(feature)"] = false }
-        for name in userServers where name != LiveBodyTools.server { config["mcp_servers.\(name).enabled"] = false }
-        let key = "mcp_servers.\(LiveBodyTools.server)"
-        config["\(key).command"] = body.command
-        config["\(key).args"] = body.arguments
-        if !body.environment.isEmpty { config["\(key).env"] = body.environment }
+        for feature in featuresOff { config["features.\(feature)"] = false }
+        for name in userServers where name != server { config["mcp_servers.\(name).enabled"] = false }
+        let key = "mcp_servers.\(server)"
+        config["\(key).command"] = launch.command
+        config["\(key).args"] = launch.arguments
+        if !launch.environment.isEmpty { config["\(key).env"] = launch.environment }
         config["\(key).tool_timeout_sec"] = toolTimeoutSeconds
         return config
     }
@@ -70,16 +85,38 @@ public enum LiveAgentPlan {
     }
 }
 
-/// One member's agent, alive for the whole show. AI Room feeds it what
-/// happens in the room; one message is in flight at a time and whatever
-/// arrives meanwhile is delivered together when that turn ends.
+/// How a long-lived agent session is started: its Claude Code arguments, its
+/// Codex thread config (given the user's own Codex MCP servers), and the one
+/// MCP server AI Room provides, whose startup is watched.
+public struct AgentSessionPlan: @unchecked Sendable {
+    public var claudeArguments: [String]
+    public var codexThreadConfig: @Sendable ([String]) -> [String: Any]
+    public var server: String
+
+    public init(claudeArguments: [String], codexThreadConfig: @escaping @Sendable ([String]) -> [String: Any], server: String) {
+        self.claudeArguments = claudeArguments
+        self.codexThreadConfig = codexThreadConfig
+        self.server = server
+    }
+
+    /// A live show: the member's body is its only tool.
+    public static func live(body: LiveBodyLaunch, model: String, effort: String) -> AgentSessionPlan {
+        AgentSessionPlan(claudeArguments: LiveAgentPlan.claudeArguments(body: body, model: model, effort: effort),
+                         codexThreadConfig: { LiveAgentPlan.codexThreadConfig(body: body, userServers: $0) },
+                         server: LiveBodyTools.server)
+    }
+}
+
+/// One member's agent, alive for a whole show or command room. AI Room feeds
+/// it what happens; one message is in flight at a time and whatever arrives
+/// meanwhile is delivered together when that turn ends. Codex runs read-only.
 public final class LiveAgentSession: @unchecked Sendable {
     public enum Kind: Sendable { case claude, codex }
 
     public let kind: Kind
     private let binary: URL
     private let cwd: URL
-    private let body: LiveBodyLaunch
+    private let plan: AgentSessionPlan
     private let model: String
     private let effort: String
     private let lock = NSLock()
@@ -95,13 +132,22 @@ public final class LiveAgentSession: @unchecked Sendable {
     private var nextID = 10
     private var threadID: String?
     private var userServers: [String] = []
+    private var codexReply: [String] = []
 
     /// Called on the session's reader thread.
     public var onExit: (@Sendable (String) -> Void)?
     public var onNote: (@Sendable (String) -> Void)?
+    /// The agent's own text at the end of each turn (a commander's answer to the owner).
+    public var onReply: (@Sendable (String) -> Void)?
 
-    public init(kind: Kind, binary: URL, cwd: URL, body: LiveBodyLaunch, model: String = "", effort: String = "") {
-        self.kind = kind; self.binary = binary; self.cwd = cwd; self.body = body
+    public convenience init(kind: Kind, binary: URL, cwd: URL, body: LiveBodyLaunch, model: String = "", effort: String = "") {
+        self.init(kind: kind, binary: binary, cwd: cwd, plan: .live(body: body, model: model, effort: effort),
+                  model: model, effort: effort)
+    }
+
+    /// `model` and `effort` are sent with each Codex turn; for Claude Code they belong in the plan's arguments.
+    public init(kind: Kind, binary: URL, cwd: URL, plan: AgentSessionPlan, model: String = "", effort: String = "") {
+        self.kind = kind; self.binary = binary; self.cwd = cwd; self.plan = plan
         self.model = model; self.effort = effort
     }
 
@@ -116,7 +162,7 @@ public final class LiveAgentSession: @unchecked Sendable {
         environment["MCP_TOOL_TIMEOUT"] = String(LiveAgentPlan.toolTimeoutSeconds * 1000)
         process.environment = environment
         switch kind {
-        case .claude: process.arguments = LiveAgentPlan.claudeArguments(body: body, model: model, effort: effort)
+        case .claude: process.arguments = plan.claudeArguments
         case .codex: process.arguments = ["app-server", "--listen", "stdio://"]
         }
         let stdin = Pipe(), stdout = Pipe()
@@ -269,11 +315,14 @@ public final class LiveAgentSession: @unchecked Sendable {
         switch kind {
         case .claude:
             let type = event["type"] as? String
-            if type == "result" { turnEnded() }
+            if type == "result" {
+                if let text = event["result"] as? String, !text.isEmpty { onReply?(text) }
+                turnEnded()
+            }
             if type == "system", event["subtype"] as? String == "init",
                let servers = event["mcp_servers"] as? [[String: Any]] {
-                let body = servers.first { $0["name"] as? String == LiveBodyTools.server }
-                if (body?["status"] as? String) != "connected" { onNote?("body tool not connected: \(body?["status"] ?? "missing")") }
+                let tools = servers.first { $0["name"] as? String == plan.server }
+                if (tools?["status"] as? String) != "connected" { onNote?("\(plan.server) tool not connected: \(tools?["status"] ?? "missing")") }
             }
         case .codex:
             handleCodex(event)
@@ -297,7 +346,7 @@ public final class LiveAgentSession: @unchecked Sendable {
                 write(Self.codexLine(["method": "initialized"]))
                 write(Self.codexLine(["id": 2, "method": "thread/start", "params": [
                     "cwd": cwd.path, "approvalPolicy": "never", "sandbox": "read-only", "ephemeral": true,
-                    "config": LiveAgentPlan.codexThreadConfig(body: body, userServers: userServers),
+                    "config": plan.codexThreadConfig(userServers),
                 ]]))
             } else if id == 2, let result = frame["result"] as? [String: Any],
                       let thread = (result["thread"] as? [String: Any])?["id"] as? String {
@@ -307,11 +356,19 @@ public final class LiveAgentSession: @unchecked Sendable {
             return
         }
         switch frame["method"] as? String {
-        case "turn/completed": turnEnded()
+        case "item/completed":
+            if let item = (frame["params"] as? [String: Any])?["item"] as? [String: Any],
+               item["type"] as? String == "agentMessage", let text = item["text"] as? String, !text.isEmpty {
+                lock.lock(); codexReply.append(text); lock.unlock()
+            }
+        case "turn/completed":
+            lock.lock(); let reply = codexReply.joined(separator: "\n\n"); codexReply = []; lock.unlock()
+            if !reply.isEmpty { onReply?(reply) }
+            turnEnded()
         case "mcpServer/startupStatus/updated":
-            if let params = frame["params"] as? [String: Any], params["name"] as? String == LiveBodyTools.server,
+            if let params = frame["params"] as? [String: Any], params["name"] as? String == plan.server,
                params["status"] as? String == "failed" {
-                onNote?("body tool failed to start")
+                onNote?("\(plan.server) tool failed to start")
             }
         default: break
         }
