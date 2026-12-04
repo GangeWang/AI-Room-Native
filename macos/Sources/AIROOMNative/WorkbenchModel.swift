@@ -1,18 +1,54 @@
+import Combine
 import Foundation
 import SwiftUI
 import AIROOMCore
 
 @MainActor
 final class WorkbenchModel: ObservableObject {
-    @Published var archive = SavedState() {
-        didSet {
-            if archive.members != oldValue.members { MemberSettings.apply(archive, to: runner) }
-            if archive.settings.releasedFiles != oldValue.settings.releasedFiles {
-                ReleasedFiles.shared.replace(with: Set(archive.settings.releasedFiles.map(\.digest)))
-            }
-        }
+    private let archiveStore: ArchiveStore
+    private let status: WorkbenchStatus
+    private let activity = AgentActivity()
+    private var sharedStateChanges: AnyCancellable?
+
+    var archive: SavedState {
+        get { archiveStore.archive }
+        set { archiveStore.archive = newValue }
     }
-    @Published var storageAvailable = true
+    var storageAvailable: Bool { archiveStore.storageAvailable }
+    var chatDrafts: [MemberID: String] {
+        get { archiveStore.chatDrafts }
+        set { archiveStore.chatDrafts = newValue }
+    }
+    var chatAttachments: [MemberID: [ChatAttachment]] {
+        get { archiveStore.chatAttachments }
+        set { archiveStore.chatAttachments = newValue }
+    }
+    var statusMessage: String? {
+        get { status.message }
+        set { status.message = newValue }
+    }
+    var busyAgents: Set<MemberID> { activity.busyAgents }
+    var roundtableRunning: Bool {
+        get { activity.roundtableRunning }
+        set { activity.roundtableRunning = newValue }
+    }
+    var roomRunning: Bool {
+        get { activity.roomRunning }
+        set { activity.roomRunning = newValue }
+    }
+    var projectBusy: Bool {
+        get { activity.projectBusy }
+        set { activity.projectBusy = newValue }
+    }
+    var flowRunning: Bool {
+        get { activity.flowRunning }
+        set { activity.flowRunning = newValue }
+    }
+    var liveActive: Bool {
+        get { activity.liveActive }
+        set { activity.liveActive = newValue }
+    }
+
     /// A newer release on GitHub the owner hasn't skipped (see UpdateReminder.swift).
     @Published var availableUpdate: ReleaseInfo?
     @Published var updateChecking = false
@@ -21,8 +57,6 @@ final class WorkbenchModel: ObservableObject {
     @Published var officialCLIStatuses: [Executor: OfficialCLIStatus] = [:]
     @Published var accountQuotas: [Executor: AccountQuota] = [:]
     @Published var quotaRefreshing: Set<Executor> = []
-    @Published var chatDrafts: [MemberID: String] = [:]
-    @Published var chatAttachments: [MemberID: [ChatAttachment]] = [:]
     /// Live model catalogs reported by each official CLI (refreshed on launch).
     @Published var modelCatalogs: [Executor: [ModelChoice]] = [:]
     @Published var modelCatalogLoading: Set<Executor> = []
@@ -30,14 +64,10 @@ final class WorkbenchModel: ObservableObject {
     @Published var deskChanges: [UUID: [FileChange]] = [:]
     @Published var deskUndoable: Set<UUID> = []
     @Published private(set) var deskRecoveryNotices: [UUID: DeskWorkspace.RecoveryNotice] = [:]
-    @Published var busyAgents: Set<MemberID> = []
-    @Published var roundtableRunning = false
     @Published var workflowDiscussionDraft = ""
-    @Published var statusMessage: String?
     @Published var roomDraft = ""
     @Published var selectedRoomID: UUID?
     @Published var roomTarget: MemberID?
-    @Published var roomRunning = false
     /// Desk topics a member is reading for memory proposals.
     @Published var proposingMemory: Set<UUID> = []
     /// Member card to open on the members page (from a needs-attention item).
@@ -50,9 +80,6 @@ final class WorkbenchModel: ObservableObject {
     @Published var loungeActivity: String?
     /// The member bubble currently "thinking", so Stop can settle it at once.
     private var loungePlaceholder: (room: UUID, entry: UUID)?
-    @Published var projectBusy = false
-    // Live broadcast runs only after explicit Start; never auto-resumes after a crash/restart.
-    @Published var liveActive = false
     @Published var liveTurns = 0
     @Published var liveSubtitle = ""
     @Published var liveAudienceDraft = ""
@@ -68,8 +95,8 @@ final class WorkbenchModel: ObservableObject {
     @Published var projectTaskDraft = ""
     @Published var projectFolderDraft = ""
 
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
-    private var persistence: LocalStateStore?
+    private func t(_ key: String) -> String { status.text(key, language: archive.settings.language) }
+    private var persistence: LocalStateStore? { archiveStore.persistence }
     private let startsBackgroundWork: Bool
     private var notify: @MainActor (String, String) -> Void {
         startsBackgroundWork ? Notifier.post : { _, _ in }
@@ -78,7 +105,6 @@ final class WorkbenchModel: ObservableObject {
     var stateRoot: URL? { persistence?.root }
     private let runner: any CLIRunning
     private let quotaReader: any AccountQuotaReading
-    private var activeRuns: [MemberID: UUID] = [:]
     /// Roundtable calls running now; preparation and peer review run side by side.
     private var roundtableRunIDs: Set<UUID> = []
     private var roomRunID: UUID?
@@ -105,8 +131,6 @@ final class WorkbenchModel: ObservableObject {
     @Published var liveBodyNotes: [MemberID: String] = [:]
     private var liveTask: Task<Void, Never>?
     private var scheduleTimer: Task<Void, Never>?
-    private var draftSaveWork: DispatchWorkItem?
-    private var dirtyDrafts: Set<MemberID> = []
     private lazy var desk: DeskWorkspace? = persistence.flatMap {
         try? DeskWorkspace(root: $0.root.appendingPathComponent("desk", isDirectory: true))
     }
@@ -118,34 +142,31 @@ final class WorkbenchModel: ObservableObject {
     init(store: LocalStateStore? = try? LocalStateStore(), startsBackgroundWork: Bool = true,
          deskWorkspace: DeskWorkspace? = nil, runner: any CLIRunning = CLIProcessRunner(),
          quotaReader: any AccountQuotaReading = AccountQuotaReader()) {
+        let status = WorkbenchStatus()
+        self.status = status
+        self.archiveStore = ArchiveStore(persistence: store, runner: runner, status: status)
         self.startsBackgroundWork = startsBackgroundWork
         self.runner = runner
         self.quotaReader = quotaReader
         let root = store?.root ?? FileManager.default.temporaryDirectory
         self.workspace = root.appendingPathComponent("workspace", isDirectory: true)
-        self.persistence = store
-        self.archive = SavedState()
         self.selectedRoomID = archive.rooms.first?.id
-        self.storageAvailable = false
         if let deskWorkspace { self.desk = deskWorkspace }
-        // Decrypting can block on a Keychain prompt; keep the window responsive.
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let result: Result<SavedState, Error> = store.map { store in Result { try store.load() } }
-                ?? .failure(WorkspaceError.missing("Application Support/AIROOMNative"))
-            await self?.finishLoading(result)
-        }
+        // Existing views still observe the workbench. Forward each child's
+        // will-change event synchronously while these property bridges exist.
+        sharedStateChanges = Publishers.Merge3(archiveStore.objectWillChange, activity.objectWillChange, status.objectWillChange)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+        archiveStore.loadInBackground { [weak self] result in self?.finishLoading(result) }
     }
 
     private func finishLoading(_ result: Result<SavedState, Error>) {
         defer { stateLoaded = true }
         switch result {
         case .success(let loaded):
-            archive = loaded
-            MemberSettings.apply(archive, to: runner)
-            storageAvailable = true
+            archiveStore.acceptLoadedState(loaded)
         case .failure(let error):
             // Never overwrite encrypted history with an empty default state.
-            storageAvailable = false
+            archiveStore.storageAvailable = false
             statusMessage = "無法解密本機資料，已停止寫入：\(error.localizedDescription) / Keychain unlock failed"
         }
         selectedRoomID = archive.rooms.first(where: \.isLounge)?.id
@@ -276,23 +297,23 @@ final class WorkbenchModel: ObservableObject {
     func resetConversation(for agent: MemberID) { newTopic(for: agent) }
 
     func newTopic(for agent: MemberID) {
-        guard !busyAgents.contains(agent) else { return }
-        flushDraft(agent)
+        guard activity.isDeskIdle(agent) else { return }
+        archiveStore.flushDraft(agent)
         if let index = index(of: agent) {
             // An untouched empty topic is reused rather than archived.
             if archive.conversations[index].messages.isEmpty { return }
             archive.conversations[index].archived = true
         }
         archive.conversations.append(Conversation(agent: agent))
-        loadDraft(agent)
+        archiveStore.loadDraft(agent)
         persist()
     }
 
     func openTopic(_ id: UUID) {
         guard let target = archive.conversations.firstIndex(where: { $0.id == id }) else { return }
         let agent = archive.conversations[target].agent
-        guard !busyAgents.contains(agent), archive.conversations[target].archived else { return }
-        flushDraft(agent)
+        guard activity.isDeskIdle(agent), archive.conversations[target].archived else { return }
+        archiveStore.flushDraft(agent)
         if let current = index(of: agent) {
             if archive.conversations[current].messages.isEmpty && archive.conversations[current].draft.isEmpty
                 && archive.conversations[current].draftAttachments.isEmpty {
@@ -305,7 +326,7 @@ final class WorkbenchModel: ObservableObject {
         archive.conversations[reopened].archived = false
         // Move to the end so index(of:) (last open topic) resolves to it.
         archive.conversations.append(archive.conversations.remove(at: reopened))
-        loadDraft(agent)
+        archiveStore.loadDraft(agent)
         persist()
     }
 
@@ -364,39 +385,7 @@ final class WorkbenchModel: ObservableObject {
         }
     }
 
-    /// Drafts are saved shortly after typing stops (each save re-encrypts the state).
-    func draftChanged(_ agent: MemberID) {
-        dirtyDrafts.insert(agent)
-        draftSaveWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            for member in self.dirtyDrafts { self.flushDraft(member) }
-            self.dirtyDrafts.removeAll()
-            self.draftSaveWork = nil
-            self.persist()
-        }
-        draftSaveWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(800), execute: work)
-    }
-
-    private func flushDraft(_ agent: MemberID) {
-        guard let index = index(of: agent) else { return }
-        archive.conversations[index].draft = String((chatDrafts[agent] ?? "").prefix(30_000))
-        archive.conversations[index].draftAttachments = chatAttachments[agent] ?? []
-    }
-
-    private func pendingBackupDrafts() -> BackupDrafts? {
-        guard !dirtyDrafts.isEmpty else { return nil }
-        var current = archive
-        var topics: Set<UUID> = []
-        for agent in dirtyDrafts {
-            guard let index = index(of: agent) else { continue }
-            current.conversations[index].draft = String((chatDrafts[agent] ?? "").prefix(30_000))
-            current.conversations[index].draftAttachments = chatAttachments[agent] ?? []
-            topics.insert(current.conversations[index].id)
-        }
-        return BackupDrafts(state: current, topics: topics)
-    }
+    func draftChanged(_ agent: MemberID) { archiveStore.draftChanged(agent) }
 
     private func reloadDeskDrafts() {
         chatDrafts.removeAll()
@@ -408,17 +397,8 @@ final class WorkbenchModel: ObservableObject {
             if !archive.conversations.contains(where: { $0.agent == agent && !$0.archived }) {
                 archive.conversations.append(Conversation(agent: agent))
             }
-            if let open = archive.conversations.last(where: { $0.agent == agent && !$0.archived }) {
-                chatDrafts[agent] = open.draft
-                chatAttachments[agent] = open.draftAttachments
-            }
+            archiveStore.loadDraft(agent)
         }
-    }
-
-    private func loadDraft(_ agent: MemberID) {
-        let open = index(of: agent).map { archive.conversations[$0] }
-        chatDrafts[agent] = open?.draft ?? ""
-        chatAttachments[agent] = open?.draftAttachments ?? []
     }
 
     // MARK: Attachments
@@ -447,20 +427,20 @@ final class WorkbenchModel: ObservableObject {
             }
         }
         chatAttachments[agent] = list
-        flushDraft(agent)
+        archiveStore.flushDraft(agent)
         persist()
     }
 
     func removeDraftAttachment(_ id: UUID, from agent: MemberID) {
         chatAttachments[agent]?.removeAll { $0.id == id }
-        flushDraft(agent)
+        archiveStore.flushDraft(agent)
         persist()
     }
 
     func attachmentData(_ id: UUID) -> Data? { try? persistence?.loadAttachment(id: id) }
 
     func submit(to agent: MemberID) {
-        guard storageAvailable, !busyAgents.contains(agent), let index = index(of: agent),
+        guard storageAvailable, activity.isDeskIdle(agent), let index = index(of: agent),
               let persistence else { return }
         let prompt = (chatDrafts[agent] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let attachments = chatAttachments[agent] ?? []
@@ -544,10 +524,10 @@ final class WorkbenchModel: ObservableObject {
         archive.conversations[index].updatedAt = .now
         chatDrafts[agent] = ""
         chatAttachments[agent] = []
-        flushDraft(agent)
-        busyAgents.insert(agent)
+        archiveStore.flushDraft(agent)
+        activity.busyAgents.insert(agent)
         runner.reserve(runID)
-        activeRuns[agent] = runID
+        activity.activeRuns[agent] = runID
         persist()
         var settings = archive.settings
         settings.workspacePath = folder.path
@@ -582,8 +562,8 @@ final class WorkbenchModel: ObservableObject {
             }
             do { try desk?.finishRound(topic: topicID, agent: agent, original: topic.workFolder) }
             catch { statusMessage = error.localizedDescription }
-            activeRuns.removeValue(forKey: agent)
-            busyAgents.remove(agent)
+            activity.activeRuns.removeValue(forKey: agent)
+            activity.busyAgents.remove(agent)
             persist()
         }
     }
@@ -609,7 +589,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func recoverDesk(_ agent: MemberID) {
-        guard !busyAgents.contains(agent), let topic = activeTopic(for: agent), let desk else { return }
+        guard activity.isDeskIdle(agent), let topic = activeTopic(for: agent), let desk else { return }
         do {
             let result = try desk.recover(topic: topic.id, agent: agent, original: topic.workFolder)
             statusMessage = StudioI18n.t("已回復到中斷的操作之前。", "Recovered the state before the interrupted operation.", archive.settings.language)
@@ -623,7 +603,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func finishManualDeskRecovery(_ agent: MemberID, topicID: UUID, notice: DeskWorkspace.RecoveryNotice) {
-        guard !busyAgents.contains(agent), let topic = activeTopic(for: agent), topic.id == topicID, let desk else { return }
+        guard activity.isDeskIdle(agent), let topic = activeTopic(for: agent), topic.id == topicID, let desk else { return }
         defer { refreshDesk(topicID) }
         do {
             let result = try desk.finishManualRecovery(topic: topicID, agent: agent, original: topic.workFolder, notice: notice)
@@ -645,7 +625,7 @@ final class WorkbenchModel: ObservableObject {
 
     /// nil = personal folder. A topic with unapplied copy changes must apply or discard first.
     func setTopicFolder(_ agent: MemberID, to url: URL?) {
-        guard !busyAgents.contains(agent), let index = index(of: agent), let desk else { return }
+        guard activity.isDeskIdle(agent), let index = index(of: agent), let desk else { return }
         let topic = archive.conversations[index]
         if !(deskChanges[topic.id] ?? []).isEmpty {
             statusMessage = t("工作副本還有未套用的變更，請先「應用到原資料夾」或「丟棄工作副本」。")
@@ -660,7 +640,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func applyDeskChanges(_ agent: MemberID) {
-        guard !busyAgents.contains(agent), let topic = activeTopic(for: agent), !topic.workFolder.isEmpty, let desk else { return }
+        guard activity.isDeskIdle(agent), let topic = activeTopic(for: agent), !topic.workFolder.isEmpty, let desk else { return }
         do {
             let applied = try desk.apply(topic: topic.id, original: topic.workFolder)
             statusMessage = "\(t("已應用到原資料夾")): \(applied.count) \(t("個檔案"))"
@@ -674,7 +654,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func requestDeskUndo(_ agent: MemberID) -> InterruptedUndoReview? {
-        guard !busyAgents.contains(agent), let topic = activeTopic(for: agent), let desk else { return nil }
+        guard activity.isDeskIdle(agent), let topic = activeTopic(for: agent), let desk else { return nil }
         do {
             if let changes = try desk.interruptedUndoChanges(topic: topic.id), !changes.isEmpty {
                 return InterruptedUndoReview(id: topic.id, changes: changes)
@@ -685,7 +665,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func undoDeskRound(_ agent: MemberID, topicID: UUID, reviewedPaths: Set<String>? = nil) {
-        guard !busyAgents.contains(agent), let index = index(of: agent), let desk else { return }
+        guard activity.isDeskIdle(agent), let index = index(of: agent), let desk else { return }
         let topic = archive.conversations[index]
         guard topic.id == topicID else { return }
         do {
@@ -710,7 +690,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func discardDeskCopy(_ agent: MemberID) {
-        guard !busyAgents.contains(agent), let topic = activeTopic(for: agent), let desk else { return }
+        guard activity.isDeskIdle(agent), let topic = activeTopic(for: agent), let desk else { return }
         do { reportDiscard(try desk.discard(topic: topic.id)) } catch { statusMessage = error.localizedDescription }
         refreshDesk(topic.id)
     }
@@ -745,7 +725,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func stop(agent: MemberID) {
-        if let id = activeRuns[agent] {
+        if let id = activity.activeRuns[agent] {
             if runner.cancel(id: id) {
                 statusMessage = "\(t("已要求停止")) \(memberName(agent)). \(t("尚未確認的工作結果不會自動重送。"))"
             } else {
@@ -791,7 +771,7 @@ final class WorkbenchModel: ObservableObject {
 
     func removeMember(_ agent: MemberID) {
         guard storageAvailable else { return }
-        guard !busyAgents.contains(agent) else { statusMessage = t("這位成員正在工作，請先停止。"); return }
+        guard activity.isDeskIdle(agent) else { statusMessage = t("這位成員正在工作，請先停止。"); return }
         do {
             try archive.removeMember(agent)
             chatDrafts[agent] = nil
@@ -803,7 +783,7 @@ final class WorkbenchModel: ObservableObject {
     /// Switches the program a member runs on; their CLI conversations start afresh.
     func setExecutor(_ executor: Executor, for agent: MemberID) {
         guard storageAvailable else { return }
-        guard !busyAgents.contains(agent) else { statusMessage = t("這位成員正在工作，請先停止。"); return }
+        guard activity.isDeskIdle(agent) else { statusMessage = t("這位成員正在工作，請先停止。"); return }
         archive.setExecutor(executor, for: agent)
         persist()
     }
@@ -979,9 +959,7 @@ final class WorkbenchModel: ObservableObject {
         persist()
     }
 
-    var anythingRunning: Bool {
-        !busyAgents.isEmpty || roomRunning || roundtableRunning || projectBusy || flowRunning || liveActive
-    }
+    var anythingRunning: Bool { activity.anythingRunning }
 
     /// 全部中止: stops every member's current work. Nothing is resent.
     func stopAll() {
@@ -2114,7 +2092,6 @@ final class WorkbenchModel: ObservableObject {
     @Published var selectedRoundtableID: UUID?
     // Project room (new-style flows)
     @Published var selectedFlowID: UUID?
-    @Published var flowRunning = false
     /// What the project room is doing right now, shown inline.
     @Published var flowActivity: String?
     /// Disputed tasks the lead is ruling on right now (task → lead); the owner's card waits.
@@ -2731,7 +2708,7 @@ final class WorkbenchModel: ObservableObject {
 
     private func replaceState(from source: RestoreSource, confirmedUnverifiedCopy: URL? = nil) {
         guard let persistence, canRestore else { return }
-        let drafts = pendingBackupDrafts()
+        let drafts = archiveStore.pendingBackupDrafts()
         do {
             var paused = false
             let prepare: (inout SavedState) -> Void = { paused = Self.prepareRestoredState(&$0) }
@@ -2755,9 +2732,8 @@ final class WorkbenchModel: ObservableObject {
             adopt(restored, paused: paused, done: result)
         } catch LocalBackupError.unverifiedSafetyBackup(let file) {
             // A previously scheduled draft save must not replace the unreadable file while the user decides.
-            draftSaveWork?.cancel()
-            draftSaveWork = nil
-            storageAvailable = false
+            archiveStore.cancelDraftSave()
+            archiveStore.storageAvailable = false
             pendingRestore = source
             unverifiedSafetyCopy = file
             statusMessage = LocalBackupError.unverifiedSafetyBackup(file).localizedDescription
@@ -2778,11 +2754,9 @@ final class WorkbenchModel: ObservableObject {
     }
 
     private func adopt(_ restored: SavedState, paused: Bool, done: String) {
-        draftSaveWork?.cancel()
-        draftSaveWork = nil
-        dirtyDrafts.removeAll()
+        archiveStore.discardPendingDrafts()
         archive = restored
-        storageAvailable = true
+        archiveStore.storageAvailable = true
         try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         selectedRoomID = archive.rooms.first(where: \.isLounge)?.id
         roomTarget = nil
@@ -2841,15 +2815,9 @@ final class WorkbenchModel: ObservableObject {
         archive.conversations[index].updatedAt = .now
     }
 
-    private func index(of agent: MemberID) -> Int? {
-        archive.conversations.lastIndex(where: { $0.agent == agent && !$0.archived })
-    }
+    private func index(of agent: MemberID) -> Int? { archiveStore.openTopicIndex(for: agent) }
 
-    private func persist() {
-        guard storageAvailable, let persistence else { return }
-        do { try persistence.save(archive) }
-        catch { statusMessage = "\(t("無法儲存本機對話紀錄")): \(error.localizedDescription)" }
-    }
+    private func persist() { archiveStore.persist() }
 }
 
 
@@ -3571,7 +3539,7 @@ extension WorkbenchModel {
     /// Asks the topic's member which facts are worth keeping; they wait on the card for the owner.
     func proposeMemories(topicID: UUID) {
         guard storageAvailable, let topic = archive.conversations.first(where: { $0.id == topicID }),
-              !busyAgents.contains(topic.agent), !proposingMemory.contains(topicID),
+              activity.isDeskIdle(topic.agent), !proposingMemory.contains(topicID),
               let member = archive.members.first(where: { $0.agent == topic.agent }),
               topic.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) else { return }
         proposingMemory.insert(topicID)
