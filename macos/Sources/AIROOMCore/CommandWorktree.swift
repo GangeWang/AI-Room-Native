@@ -12,6 +12,8 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
     /// Someone moved HEAD in the room's repository (a commit or checkout AI Room did not make).
     case headMoved(expected: String, actual: String)
     case branchExists(String)
+    /// A command room works from the top of a repository, where its WIP area can be ignored.
+    case notRepositoryRoot(String)
     case gitFailed(String)
 
     public var errorDescription: String? {
@@ -24,6 +26,7 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
         case .headMoved(let expected, let actual):
             return "房間分支被 AI Room 以外的操作移動了（應為 \(expected.prefix(8))，實際是 \(actual.prefix(8))），已停止提交。"
         case .branchExists(let branch): return "你的 repo 已經有「\(branch)」這個分支，沒有覆蓋。"
+        case .notRepositoryRoot(let path): return "「\(path)」不是 repo 的最上層資料夾，指揮室要從 repo 的最上層開。"
         case .gitFailed(let message): return "git 失敗：\(message)"
         }
     }
@@ -72,18 +75,22 @@ public struct RoomWorkspace: Equatable, Sendable {
 /// adds one new branch at the end. It never deletes or overwrites a branch.
 public actor CommandWorktree {
     private let git: any GitRunning
+    private let files: FileManager
 
-    public init(git: any GitRunning = GitProcessRunner()) {
+    public init(git: any GitRunning = GitProcessRunner(), files: FileManager = .default) {
         self.git = git
+        self.files = files
     }
 
     /// Prefixed to every git command: config a member might have written must
-    /// not make AI Room run a program outside the sandbox.
-    static let guarded = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+    /// not make AI Room run a program outside the sandbox, and a path is only
+    /// ever that one path (`*.txt` or `:/` must not match other files).
+    static let guarded = ["--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
                           "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
     static let fallbackIdentity = ["-c", "user.name=AI Room", "-c", "user.email=airoom@localhost"]
     public static let initialCommitMessage = "AI Room: initial commit"
     static let deliverRef = "refs/airoom/deliver"
+    static let incomingRef = "refs/airoom/incoming"
 
     // MARK: The owner's repository
 
@@ -128,7 +135,7 @@ public actor CommandWorktree {
         var candidate = base
         var number = 2
         while try run(["show-ref", "--verify", "--quiet", "refs/heads/\(candidate)"], in: repository).succeeded
-                || FileManager.default.fileExists(atPath: RoomWorkspace.workFolder(in: repository, branch: candidate).path) {
+                || files.fileExists(atPath: RoomWorkspace.workFolder(in: repository, branch: candidate).path) {
             candidate = "\(base)-\(number)"
             number += 1
         }
@@ -154,15 +161,23 @@ public actor CommandWorktree {
     /// Clones the owner's last commit into the WIP area, on a new branch, with
     /// the git data in `gitDirectory`. The owner's checkout, branch and
     /// uncommitted changes are not touched. Returns the starting commit.
+    /// `repository` must be the top of the repository: the WIP area is
+    /// ignored by a pattern anchored there.
     @discardableResult
     public func createWorkspace(_ workspace: RoomWorkspace, from repository: URL, branch: String) throws -> String {
+        guard let root = try repositoryRoot(of: repository),
+              WorktreePath.resolve(root.path, hops: 0) == WorktreePath.resolve(repository.path, hops: 0) else {
+            throw CommandWorktreeError.notRepositoryRoot(repository.path)
+        }
         guard try hasCommits(repository) else { throw CommandWorktreeError.noCommits(repository.path) }
         try appendExclude(["# AI Room command rooms work here", "/\(RoomWorkspace.areaName)/"], in: repository, skipIfEmpty: false)
-        let fm = FileManager.default
-        try fm.createDirectory(at: workspace.work.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try fm.createDirectory(at: workspace.gitDirectory.deletingLastPathComponent(), withIntermediateDirectories: true)
-        // No hard links: the room's objects never share a file with the owner's.
-        try check(["clone", "--quiet", "--no-hardlinks", "--separate-git-dir", workspace.gitDirectory.path,
+        try files.createDirectory(at: workspace.work.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try files.createDirectory(at: workspace.gitDirectory.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Through git's own transport, not a copy of the object folder: only
+        // the current branch's history comes along, never the owner's other
+        // branches or loose objects (a secret once staged and then unstaged).
+        try check(["clone", "--quiet", "--no-local", "--single-branch", "--no-tags",
+                   "--separate-git-dir", workspace.gitDirectory.path,
                    repository.path, workspace.work.path], in: workspace.work.deletingLastPathComponent())
         try check(Self.scoped(workspace) + ["checkout", "--quiet", "-b", branch], in: workspace.work)
         return try head(of: workspace)
@@ -218,7 +233,7 @@ public actor CommandWorktree {
         let scoped = Self.scoped(workspace)
         let old = try run(scoped + ["cat-file", "blob", "HEAD:\(normalized)"], in: workspace.work)
         guard old.succeeded else { return 0 } // not in HEAD: a new file
-        guard FileManager.default.fileExists(atPath: workspace.work.appendingPathComponent(normalized).path) else { return 1 }
+        guard files.fileExists(atPath: workspace.work.appendingPathComponent(normalized).path) else { return 1 }
         let stat = try check(scoped + ["diff", "--no-ext-diff", "--no-textconv", "--numstat", "HEAD", "--", normalized],
                              in: workspace.work).output
         let columns = stat.split(separator: "\t")
@@ -229,7 +244,9 @@ public actor CommandWorktree {
     }
 
     /// Commits one file, alone, on top of `expectedHead` (where AI Room last
-    /// left the room), with the message exactly as given. Returns the new commit.
+    /// left the room), with the message exactly as given. Returns the new commit,
+    /// after checking it is exactly that: a member committing at the same
+    /// moment cannot slip a commit of its own into what AI Room records.
     @discardableResult
     public func commit(path: String, message: String, in workspace: RoomWorkspace, expectedHead: String) throws -> String {
         guard let normalized = WorktreePath.normalize(path),
@@ -244,31 +261,62 @@ public actor CommandWorktree {
         try check(try identity(in: workspace.work, scoped: scoped)
                   + scoped + ["commit", "--quiet", "--cleanup=verbatim", "-F", "-", "--", normalized],
                   in: workspace.work, input: Data(message.utf8))
-        return try head(of: workspace)
+        let made = try head(of: workspace)
+        guard try isOwnCommit(made, parent: expectedHead, path: normalized, message: message, in: workspace) else {
+            throw CommandWorktreeError.headMoved(expected: expectedHead, actual: made)
+        }
+        return made
+    }
+
+    /// Whether `commit` has `parent` as its only parent, changes only `path`,
+    /// and carries `message`.
+    private func isOwnCommit(_ commit: String, parent: String, path: String, message: String,
+                             in workspace: RoomWorkspace) throws -> Bool {
+        let scoped = Self.scoped(workspace)
+        let parents = try check(scoped + ["rev-list", "--parents", "-n", "1", commit], in: workspace.work).output
+            .split(whereSeparator: \.isWhitespace).map(String.init)
+        guard parents == [commit, parent] else { return false }
+        let touched = try check(scoped + ["diff-tree", "-r", "-z", "--name-only", "--no-renames", parent, commit],
+                                in: workspace.work).stdout
+            .split(separator: 0, omittingEmptySubsequences: true).map { String(decoding: $0, as: UTF8.self) }
+        guard touched == [path] else { return false }
+        let raw = try check(scoped + ["cat-file", "commit", commit], in: workspace.work).output
+        guard let body = raw.range(of: "\n\n") else { return false }
+        return raw[body.upperBound...].trimmingCharacters(in: .newlines) == message.trimmingCharacters(in: .newlines)
     }
 
     /// Adds `branch` to the owner's repository at `head`, the room's last
-    /// commit as AI Room recorded it. Refuses when the branch already exists.
+    /// commit as AI Room recorded it. Refuses when the branch already exists,
+    /// even one created a moment before; the owner's FETCH_HEAD is left alone.
     public func deliver(_ workspace: RoomWorkspace, head: String, as branch: String, to repository: URL) throws {
-        if try run(["show-ref", "--verify", "--quiet", "refs/heads/\(branch)"], in: repository).succeeded {
+        let target = "refs/heads/\(branch)"
+        if try run(["show-ref", "--verify", "--quiet", target], in: repository).succeeded {
             throw CommandWorktreeError.branchExists(branch)
         }
         try check(Self.scoped(workspace) + ["update-ref", Self.deliverRef, head], in: workspace.work)
-        try check(["fetch", "--quiet", "--no-tags", workspace.gitDirectory.path, "\(Self.deliverRef):refs/heads/\(branch)"],
-                  in: repository)
-        let delivered = try check(["rev-parse", "refs/heads/\(branch)"], in: repository).output
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard delivered == head else { throw CommandWorktreeError.headMoved(expected: head, actual: delivered) }
+        // Fetch into a ref of AI Room's own, then create the branch only if it
+        // does not exist (an empty old value), so nothing of the owner's moves.
+        let incoming = "\(Self.incomingRef)/\(UUID().uuidString)"
+        try check(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", workspace.gitDirectory.path,
+                   "+\(Self.deliverRef):\(incoming)"], in: repository)
+        defer { _ = try? run(["update-ref", "-d", incoming], in: repository) }
+        let fetched = try check(["rev-parse", incoming], in: repository).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard fetched == head else { throw CommandWorktreeError.headMoved(expected: head, actual: fetched) }
+        guard try run(["update-ref", target, head, ""], in: repository).succeeded else {
+            throw CommandWorktreeError.branchExists(branch)
+        }
     }
 
-    /// Moves the WIP folder and the room's git data to the Trash, once nothing
-    /// is uncommitted. Deliver the branch first. Never deletes outright.
-    public func retireWorkspace(_ workspace: RoomWorkspace,
-                                moveAside: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) throws {
+    /// Moves the WIP folder and the room's git data to the Trash (or where
+    /// `moveAside` puts them), once nothing is uncommitted. Deliver the branch
+    /// first. Never deletes outright.
+    public func retireWorkspace(_ workspace: RoomWorkspace, moveAside: ((URL) throws -> Void)? = nil) throws {
         let pending = try changes(in: workspace)
         guard pending.isEmpty else { throw CommandWorktreeError.uncommittedChanges(pending.map(\.path)) }
-        try moveAside(workspace.work)
-        try moveAside(workspace.gitDirectory)
+        let files = self.files
+        let move = moveAside ?? { try files.trashItem(at: $0, resultingItemURL: nil) }
+        try move(workspace.work)
+        try move(workspace.gitDirectory)
     }
 
     // MARK: The work area's link
@@ -278,7 +326,7 @@ public actor CommandWorktree {
     /// tampering, so git stops here and the room shows it.
     public func verifyLink(_ workspace: RoomWorkspace) throws {
         let dotGit = workspace.work.appendingPathComponent(".git")
-        let attributes = try? FileManager.default.attributesOfItem(atPath: dotGit.path)
+        let attributes = try? files.attributesOfItem(atPath: dotGit.path)
         guard attributes?[.type] as? FileAttributeType == .typeRegular,
               let text = try? String(contentsOf: dotGit, encoding: .utf8), text.hasPrefix("gitdir: ") else {
             throw CommandWorktreeError.worktreeLinkChanged(workspace.work.path)
@@ -311,7 +359,7 @@ public actor CommandWorktree {
         let relative = try check(["rev-parse", "--git-path", "info/exclude"], in: repository).output
             .trimmingCharacters(in: .newlines)
         let exclude = relative.hasPrefix("/") ? URL(fileURLWithPath: relative) : repository.appendingPathComponent(relative)
-        try FileManager.default.createDirectory(at: exclude.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try files.createDirectory(at: exclude.deletingLastPathComponent(), withIntermediateDirectories: true)
         let existing = (try? String(contentsOf: exclude, encoding: .utf8)) ?? ""
         let missing = lines.filter { !existing.components(separatedBy: "\n").contains($0) }
         guard missing.contains(where: { !$0.hasPrefix("#") }) else { return }

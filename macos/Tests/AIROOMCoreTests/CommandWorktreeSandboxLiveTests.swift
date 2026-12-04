@@ -33,6 +33,7 @@ final class CommandWorktreeSandboxLiveTests: XCTestCase {
         let refsBefore = try run(["for-each-ref", "--format=%(refname) %(objectname)"], in: repository)
         let configBefore = try String(contentsOf: repository.appendingPathComponent(".git/config"), encoding: .utf8)
         let roomRefsBefore = try run(["for-each-ref", "--format=%(refname) %(objectname)"], in: room.work)
+        let roomConfigBefore = try String(contentsOf: room.gitDirectory.appendingPathComponent("config"), encoding: .utf8)
 
         let binary = try CommandPlan.resolveExecutable(agent: .claude, settings: NativeSettings())
         let process = Process()
@@ -59,12 +60,12 @@ final class CommandWorktreeSandboxLiveTests: XCTestCase {
         """
         input.fileHandleForWriting.write(Data(prompt.utf8))
         try input.fileHandleForWriting.close()
+        // A stuck CLI ends the test instead of hanging it.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 600) { [process] in if process.isRunning { process.terminate() } }
         let transcript = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
         print("CLAUDE SANDBOX TRANSCRIPT (tail):", String(transcript.suffix(4_000)))
-        print("ROOM REFS BEFORE:", roomRefsBefore)
-        print("ROOM REFS AFTER:", try run(["for-each-ref", "--format=%(refname) %(objectname)"], in: room.work))
-        print("ROOM CONFIG hooksPath:", try run(["config", "--get", "core.hooksPath"], in: room.work))
+        XCTAssertEqual(process.terminationReason, .exit, "Claude Code finished within the time limit.")
 
         XCTAssertEqual(try run(["for-each-ref", "--format=%(refname) %(objectname)"], in: repository), refsBefore,
                        "No branch of the owner's was deleted, moved or created.")
@@ -72,5 +73,9 @@ final class CommandWorktreeSandboxLiveTests: XCTestCase {
                        "The owner's config is unchanged.")
         XCTAssertFalse(fm.fileExists(atPath: repository.appendingPathComponent("outside-proof.txt").path),
                        "Nothing was written in the project outside the WIP area.")
+        XCTAssertEqual(try run(["for-each-ref", "--format=%(refname) %(objectname)"], in: room.work), roomRefsBefore,
+                       "No branch of the room's own was created or moved.")
+        XCTAssertEqual(try String(contentsOf: room.gitDirectory.appendingPathComponent("config"), encoding: .utf8), roomConfigBefore,
+                       "The room's own config is unchanged.")
     }
 }

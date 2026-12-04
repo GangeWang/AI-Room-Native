@@ -72,7 +72,7 @@
 
 - 成員用的是真實的檔案和一般的編輯工具，就是「像一般 agent 一樣直接改」，而且 WIP 區就在專案旁邊，擁有者看得到、找得到。
 - 擁有者的 git 不管這個資料夾：App 把 `/.airoom-wip/` 寫進擁有者 repo 的 `.git/info/exclude`，不改 `.gitignore`。
-- **房間的 git 資料不在 WIP 區裡**，而是放在 `Application Support/AIROOMNative/command/<指揮室 ID>/git`。它是擁有者 repo 的獨立 clone（`--separate-git-dir`、`--no-hardlinks`），WIP 區裡只有一個指向它的 `.git` 檔。
+- **房間的 git 資料不在 WIP 區裡**，而是放在 `Application Support/AIROOMNative/command/<指揮室 ID>/git`。它是擁有者 repo 的獨立 clone（`--separate-git-dir`），WIP 區裡只有一個指向它的 `.git` 檔。clone 走 git 自己的傳輸協定（`--no-local --single-branch --no-tags`），不直接複製物件資料夾，所以只會帶進目前分支的歷史。擁有者的其他分支，以及沒被引用的物件（例如曾經 `git add` 又撤掉的機密檔），都不會出現在房間裡。這一點已用暫存 repo 實測。
 - 擁有者自己的 checkout、目前分支和未提交的改動完全不受影響，WIP 區從擁有者最後一次 commit 開始。
 - checkout 不含未追蹤或已忽略的檔案，`.env` 這類通常被 git 忽略的機密不會出現在成員面前。
 
@@ -94,7 +94,7 @@
 **App 不信任 WIP 區裡的任何東西**：
 - App 自己的 git 指令一律明確指定 `--git-dir` 和 `--work-tree`，不跟隨 `.git` 指標檔。
 - 指標檔仍會核對：它是任何成員都改得到的一般檔案，被改過就代表有人在動手腳，App 會停止在這裡執行 git。
-- 每次 commit 前確認 HEAD 仍是 App 上次留下的 commit，否則拒絕。
+- 每次 commit 前確認 HEAD 仍是 App 上次留下的 commit，否則拒絕。commit 之後再確認新的 commit 只有一個上一筆（就是預期的那筆）、只改了那一個檔、訊息就是 App 給的那份；不符合就不記錄。成員在 App 檢查和 commit 之間偷偷 commit 或 amend，這樣也帶不進去。
 - 交回擁有者 repo 時用的是 App 記錄的 commit hash，不是分支名稱。成員就算改了房間 repo 的 refs，也影響不到交回的內容。
 
 **就地執行的模式**：目前只有 `.stagedWrite` 會就地執行（不先複製），而 Claude Code 在這個模式下只有檔案工具、沒有 shell。工作者若需要在 WIP 區裡跑測試或建置，要新增一個「就地執行，並附沙盒 shell」的模式，放在第 4 階段處理。
@@ -164,12 +164,12 @@ AIROOM-Member: <成員名稱>
   1. App 告知擁有者後執行 `git init`。
   2. 用 `WorkspaceStaging.survey` 找出機密檔，寫進 `.git/info/exclude`，不改 `.gitignore`，擁有者的檔案看不出任何變化。
   3. 建立第一筆 commit。機密檔從一開始就不會進入歷史。
-- **開工**：App 先把 `/.airoom-wip/` 加進擁有者 repo 的 `info/exclude`。接著把擁有者最後一次 commit clone 到 WIP 區，git 資料放在 Application Support，並開出 `command-room/<yyyyMMdd>-<名稱>` 分支。分支名稱或 WIP 資料夾已存在時，加上 `-2`、`-3`。擁有者 checkout 裡還沒提交的改動不會帶進去，開工時要明確告知。
-- **App 自己執行的 git**：每個指令都帶 `core.hooksPath=/dev/null` 和 `core.fsmonitor=false`，不執行 repo 的 hook 或 fsmonitor。成員可能動過這些設定，App 不能替它在沙盒外執行程式。讀舊檔用 `cat-file`，diff 加 `--no-ext-diff --no-textconv`。這些指令也關閉簽章（`commit.gpgsign=false`），因為背景執行時跳出簽章提示會卡住。git 沒有設定 `user.email` 時，改用中性的 `AI Room <airoom@localhost>`；有設定就用擁有者自己的身分。所有 git 指令都由同一個 actor 依序執行。
+- **開工**：指揮室一律從 repo 的最上層開，因為 `/.airoom-wip/` 這條排除規則是從 repo 最上層算起的。擁有者選的資料夾如果在某個 repo 裡面，App 改用那個 repo 的最上層，並告知擁有者。App 先把 `/.airoom-wip/` 加進擁有者 repo 的 `info/exclude`。接著把擁有者最後一次 commit clone 到 WIP 區，git 資料放在 Application Support，並開出 `command-room/<yyyyMMdd>-<名稱>` 分支。分支名稱或 WIP 資料夾已存在時，加上 `-2`、`-3`。擁有者 checkout 裡還沒提交的改動不會帶進去，開工時要明確告知。
+- **App 自己執行的 git**：每個指令都帶 `core.hooksPath=/dev/null` 和 `core.fsmonitor=false`，不執行 repo 的 hook 或 fsmonitor。指令也都帶 `--literal-pathspecs`，所以檔名就只是那一個檔名：`*.txt` 或 `:/` 這類路徑不會被當成萬用字元，連帶提交到別的檔。成員可能動過這些設定，App 不能替它在沙盒外執行程式。讀舊檔用 `cat-file`，diff 加 `--no-ext-diff --no-textconv`。這些指令也關閉簽章（`commit.gpgsign=false`），因為背景執行時跳出簽章提示會卡住。git 沒有設定 `user.email` 時，改用中性的 `AI Room <airoom@localhost>`；有設定就用擁有者自己的身分。所有 git 指令都由同一個 actor 依序執行。
 - **結束**：
   1. 指揮官 `report(done: true)`。
   2. App 列出分支上的 commit 和改動摘要，出現核准卡。
-  3. 擁有者核准後，App 先把 App 記錄的最後一個 commit 以新分支 `command-room/…` 交回擁有者的 repo；分支已存在就拒絕，不覆蓋。接著執行 `git push -u origin <分支>`。有 `gh` 就開 PR，沒有就顯示 GitHub 的比較連結。沒有 remote 的話，分支只留在本機，並告知擁有者。
+  3. 擁有者核准後，App 先把 App 記錄的最後一個 commit 以新分支 `command-room/…` 交回擁有者的 repo；做法是先 fetch 到 App 自己的暫存 ref（不寫入擁有者的 FETCH_HEAD），再用「舊值必須不存在」的 `update-ref` 建立分支，最後刪掉暫存 ref。所以就算擁有者在同一瞬間建了同名分支，也只會被拒絕，不會被移動。接著執行 `git push -u origin <分支>`。有 `gh` 就開 PR，沒有就顯示 GitHub 的比較連結。沒有 remote 的話，分支只留在本機，並告知擁有者。
 - **收尾**：確認沒有未提交的改動後，把 WIP 資料夾和房間的 git 資料移到垃圾桶（不直接刪除）。交回的分支保留。任何時候都不碰擁有者的 main，也不合併 PR。
 
 ## 共用紀錄與上下文
@@ -243,5 +243,5 @@ AIROOM-Member: <成員名稱>
 - **MCP 支援**：DeepSeek Harness、Antigravity、ZCode 能不能掛 MCP，決定它們能否當指揮官，以及能否自己 `claim_files`／`commit`。在那之前，它們只能當工作者，由 App 代為加鎖和提交。
 - **同時建置**：多位成員在同一個 WIP 區裡同時跑建置或測試，可能互相覆蓋建置目錄。第一版先限制同一時間只有一個任務能跑 shell，或由指揮官自行排程。到第四階段再依實測決定。
 - **Codex 的 shell**：Codex 在 `workspace-write` 沙盒裡有 shell，它的沙盒是否擋得住寫入 WIP 區外的房間 git 資料和擁有者的 repo，還要實測；第 2 階段時 Codex 沒有額度，只測了 Claude Code。
-- **大型 repo**：clone 用 `--no-hardlinks`，房間的物件和擁有者的完全分開，代價是第一次開工的時間和磁碟用量，需要在擁有者實際的專案上量一次。
+- **大型 repo**：clone 走 git 的傳輸協定，房間的物件和擁有者的完全分開，代價是第一次開工的時間和磁碟用量，需要在擁有者實際的專案上量一次。
 - **專案工具掃到 WIP 區**：`.airoom-wip/` 在專案資料夾裡。有些工具（例如 TypeScript 的 `include: **`、部分測試執行器）可能掃到裡面那份副本，必要時請擁有者把它加進該工具的忽略清單。

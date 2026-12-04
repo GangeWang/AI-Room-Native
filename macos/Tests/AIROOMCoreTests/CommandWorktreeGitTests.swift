@@ -166,6 +166,9 @@ final class CommandWorktreeGitTests: XCTestCase {
         XCTAssertEqual(try git(["log", "--format=%s", branch], in: repository), "Rewrite notes\n\(CommandWorktree.initialCommitMessage)\n")
         XCTAssertEqual(try git(["rev-parse", "HEAD"], in: repository), ownerHead, "The owner's checkout did not move.")
         XCTAssertEqual(try git(["branch", "--show-current"], in: repository), ownerBranch)
+        XCTAssertFalse(fm.fileExists(atPath: repository.appendingPathComponent(".git/FETCH_HEAD").path),
+                       "The owner's FETCH_HEAD is not written.")
+        XCTAssertEqual(try git(["for-each-ref", "refs/airoom"], in: repository), "", "No ref of AI Room's is left behind.")
         do {
             try await worktree.deliver(room, head: recorded, as: branch, to: repository)
             XCTFail("should refuse")
@@ -231,5 +234,51 @@ final class CommandWorktreeGitTests: XCTestCase {
         try original.write(to: dotGit)
         _ = try await worktree.commit(path: "notes.md", message: "Back in the room", in: room, expectedHead: start)
         XCTAssertEqual(try git(["rev-parse", "HEAD"], in: repository), ownerHead)
+    }
+
+    func testTheRoomGetsOnlyTheCurrentBranchNotLooseObjectsOrOtherBranches() async throws {
+        let repository = try await makeRepository()
+        try git(["branch", "private-work"], in: repository)
+        try write("TOKEN=secret\n", ".env", in: repository)
+        try git(["add", ".env"], in: repository)
+        let secret = try git(["rev-parse", ":.env"], in: repository).trimmingCharacters(in: .newlines)
+        try git(["rm", "-q", "--cached", ".env"], in: repository)
+        let (room, _, _) = try await makeRoom(repository)
+
+        let probe = try GitProcessRunner().run(["--git-dir=\(room.gitDirectory.path)", "cat-file", "-e", secret], in: room.work, input: nil)
+        XCTAssertFalse(probe.succeeded, "A blob the owner staged and unstaged is not in the room's git data.")
+        XCTAssertFalse(try git(["for-each-ref", "--format=%(refname)"], in: room.work).contains("private-work"),
+                       "The owner's other branches stay out of the room.")
+    }
+
+    func testAPathThatLooksLikeAPatternCommitsOnlyThatFile() async throws {
+        let repository = try await makeRepository()
+        let (room, _, start) = try await makeRoom(repository)
+        try write("changed\n", "notes.md", in: room.work)
+        try write("odd name\n", "*.md", in: room.work)
+        let made = try await worktree.commit(path: "*.md", message: "Add the odd file", in: room, expectedHead: start)
+        XCTAssertEqual(try git(["show", "--name-only", "--format=", made], in: room.work), "*.md\n")
+        let left = try await worktree.changes(in: room)
+        XCTAssertEqual(left, [WorktreeChange(path: "notes.md", kind: .modified)], "notes.md was not swept in.")
+    }
+
+    func testAWorkspaceStartsOnlyAtTheTopOfARepository() async throws {
+        let repository = try await makeRepository()
+        let sub = repository.appendingPathComponent("app", isDirectory: true)
+        try fm.createDirectory(at: sub, withIntermediateDirectories: true)
+        let room = RoomWorkspace(work: RoomWorkspace.workFolder(in: sub, branch: "command-room/x"),
+                                 gitDirectory: sandbox.appendingPathComponent("support/git"))
+        do {
+            try await worktree.createWorkspace(room, from: sub, branch: "command-room/x")
+            XCTFail("should refuse")
+        } catch {
+            XCTAssertEqual(error as? CommandWorktreeError, .notRepositoryRoot(sub.path))
+        }
+        XCTAssertFalse(fm.fileExists(atPath: room.work.path))
+    }
+
+    func testGitThatIgnoresItsInputNeitherBlocksNorKillsTheApp() throws {
+        let result = try GitProcessRunner(timeout: 30).run(["--version"], in: sandbox, input: Data(count: 4 << 20))
+        XCTAssertTrue(result.succeeded)
     }
 }

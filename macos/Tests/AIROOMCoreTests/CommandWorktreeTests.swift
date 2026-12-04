@@ -41,6 +41,13 @@ final class CommandWorktreeTests: XCTestCase {
     private func isHead(_ arguments: [String]) -> Bool { arguments.suffix(2) == ["rev-parse", "HEAD"] }
     private func isStatus(_ arguments: [String]) -> Bool { arguments.contains("status") }
 
+    /// Answers for the check after a commit: `made` on top of `parent`, touching `path`, with `message`.
+    private func scriptOwnCommit(_ git: FakeGitRunner, made: String, parent: String, path: String, message: String) {
+        git.on({ $0.contains("rev-list") }, GitResult(status: 0, stdout: Data("\(made) \(parent)\n".utf8)))
+        git.on({ $0.contains("diff-tree") }, GitResult(status: 0, stdout: Data("\(path)\0".utf8)))
+        git.on({ $0.contains("cat-file") }, GitResult(status: 0, stdout: Data("tree t\nparent \(parent)\n\n\(message)\n".utf8)))
+    }
+
     func testStatusParsingHandlesSpacesRenamesAndUntrackedFiles() {
         let raw = " M notes.md\0?? new file.txt\0 D gone.txt\0R  moved.txt\0old.txt\0A  staged.txt\0UU both.txt\0"
         XCTAssertEqual(CommandWorktree.parseStatus(Data(raw.utf8)), [
@@ -79,6 +86,7 @@ final class CommandWorktreeTests: XCTestCase {
         git.on({ $0.suffix(2) == ["config", "user.email"] }, GitResult(status: 1))
         git.on(isHead, GitResult(status: 0, stdout: Data("abc\n".utf8)))
         git.on(isStatus, GitResult(status: 0, stdout: Data("?? a.txt\0".utf8)))
+        scriptOwnCommit(git, made: "abc", parent: "abc", path: "a.txt", message: "# kept\nAdd a")
         let room = try workspace()
         _ = try await CommandWorktree(git: git).commit(path: "a.txt", message: "# kept\nAdd a", in: room, expectedHead: "abc")
         XCTAssertFalse(git.calls.isEmpty)
@@ -97,6 +105,7 @@ final class CommandWorktreeTests: XCTestCase {
         configured.on({ $0.suffix(2) == ["config", "user.email"] }, GitResult(status: 0, stdout: Data("me@example.com\n".utf8)))
         configured.on(isHead, GitResult(status: 0, stdout: Data("abc\n".utf8)))
         configured.on(isStatus, GitResult(status: 0, stdout: Data("?? a.txt\0".utf8)))
+        scriptOwnCommit(configured, made: "abc", parent: "abc", path: "a.txt", message: "m")
         _ = try await CommandWorktree(git: configured).commit(path: "a.txt", message: "m", in: room, expectedHead: "abc")
         let own = try XCTUnwrap(configured.calls.first { $0.arguments.contains("commit") })
         XCTAssertFalse(own.arguments.contains { $0.hasPrefix("user.") }, "The owner's own identity is used.")
@@ -119,6 +128,54 @@ final class CommandWorktreeTests: XCTestCase {
         XCTAssertFalse(git.calls.contains { $0.arguments.contains("commit") })
     }
 
+    /// A member commits between AI Room's HEAD check and its own commit (or
+    /// amends right after): what AI Room finds is not its commit, so it is not recorded.
+    func testACommitSlippedInAtTheSameMomentIsNotRecorded() async throws {
+        let room = try workspace()
+        for (parents, touched, message) in [("new rogue", "a.txt", "m"), ("new abc", "a.txt\0b.txt", "m"), ("new abc", "a.txt", "forged")] {
+            let git = FakeGitRunner()
+            var heads = 0
+            git.on({ [self] arguments in
+                guard isHead(arguments) else { return false }
+                heads += 1
+                return heads == 1
+            }, GitResult(status: 0, stdout: Data("abc\n".utf8)))
+            git.on(isHead, GitResult(status: 0, stdout: Data("new\n".utf8)))
+            git.on(isStatus, GitResult(status: 0, stdout: Data(" M a.txt\0".utf8)))
+            git.on({ $0.contains("rev-list") }, GitResult(status: 0, stdout: Data("\(parents)\n".utf8)))
+            git.on({ $0.contains("diff-tree") }, GitResult(status: 0, stdout: Data("\(touched)\0".utf8)))
+            git.on({ $0.contains("cat-file") }, GitResult(status: 0, stdout: Data("tree t\n\n\(message)\n".utf8)))
+            do {
+                _ = try await CommandWorktree(git: git).commit(path: "a.txt", message: "m", in: room, expectedHead: "abc")
+                XCTFail(parents + touched + message)
+            } catch {
+                XCTAssertEqual(error as? CommandWorktreeError, .headMoved(expected: "abc", actual: "new"))
+            }
+        }
+    }
+
+    func testDeliveryNeverMovesABranchCreatedAMomentBefore() async throws {
+        let git = FakeGitRunner()
+        git.on({ $0.contains("show-ref") }, GitResult(status: 1))
+        git.on({ $0.contains("rev-parse") }, GitResult(status: 0, stdout: Data("abc\n".utf8)))
+        git.on({ $0.contains("update-ref") && $0.contains("refs/heads/command-room/x") },
+               GitResult(status: 128, stderr: "reference already exists"))
+        let repository = URL(fileURLWithPath: "/p")
+        do {
+            try await CommandWorktree(git: git).deliver(try workspace(), head: "abc", as: "command-room/x", to: repository)
+            XCTFail("should refuse")
+        } catch {
+            XCTAssertEqual(error as? CommandWorktreeError, .branchExists("command-room/x"))
+        }
+        let create = try XCTUnwrap(git.calls.first { $0.arguments.contains("refs/heads/command-room/x") && $0.arguments.contains("update-ref") })
+        XCTAssertEqual(Array(create.arguments.suffix(3)), ["refs/heads/command-room/x", "abc", ""], "Only created, never moved.")
+        let fetch = try XCTUnwrap(git.calls.first { $0.arguments.contains("fetch") })
+        XCTAssertTrue(fetch.arguments.contains("--no-write-fetch-head"))
+        XCTAssertFalse(fetch.arguments.contains { $0.hasSuffix(":refs/heads/command-room/x") })
+        XCTAssertTrue(git.calls.contains { $0.arguments.contains("-d") && $0.arguments.contains { $0.hasPrefix(CommandWorktree.incomingRef + "/") } },
+                      "AI Room's own incoming ref is removed.")
+    }
+
     func testGitFailuresCarryGitsOwnMessage() async throws {
         let git = FakeGitRunner()
         git.on(isStatus, GitResult(status: 128, stderr: "fatal: not a git repository\n"))
@@ -131,6 +188,7 @@ final class CommandWorktreeTests: XCTestCase {
         git.on({ $0.contains("--verify") }, GitResult(status: 1))
         let room = try workspace()
         let repository = room.work.deletingLastPathComponent().deletingLastPathComponent()
+        git.on({ $0.contains("--show-toplevel") }, GitResult(status: 0, stdout: Data("\(repository.path)\n".utf8)))
         do {
             try await CommandWorktree(git: git).createWorkspace(room, from: repository, branch: "command-room/x")
             XCTFail("should fail")

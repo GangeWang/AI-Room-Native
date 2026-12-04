@@ -37,9 +37,12 @@ public struct GitProcessRunner: GitRunning {
     public var executable: URL
     public var timeout: TimeInterval
 
+    /// Git may exit before reading its input; with SIGPIPE ignored that write
+    /// fails with EPIPE instead of killing AI Room.
     public init(executable: URL = URL(fileURLWithPath: "/usr/bin/git"), timeout: TimeInterval = 120) {
         self.executable = executable
         self.timeout = timeout
+        _ = signal(SIGPIPE, SIG_IGN)
     }
 
     static let passedEnvironment = ["HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "USER", "LOGNAME"]
@@ -60,13 +63,17 @@ public struct GitProcessRunner: GitRunning {
         let finished = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in finished.signal() }
         try process.run()
-        // Read both pipes while git runs so a large output cannot fill a pipe and stall it.
+        // Read both pipes while git runs so a large output cannot fill a pipe and
+        // stall it, and write the input on its own thread so a git that never
+        // reads it still runs into the time limit instead of blocking here.
         let reads = DispatchGroup()
         let out = OutputBox(), err = OutputBox()
         DispatchQueue.global().async(group: reads) { out.data = stdout.fileHandleForReading.readDataToEndOfFile() }
         DispatchQueue.global().async(group: reads) { err.data = stderr.fileHandleForReading.readDataToEndOfFile() }
-        if let input { stdin.fileHandleForWriting.write(input) }
-        try? stdin.fileHandleForWriting.close()
+        DispatchQueue.global().async(group: reads) {
+            if let input { try? stdin.fileHandleForWriting.write(contentsOf: input) }
+            try? stdin.fileHandleForWriting.close()
+        }
         if finished.wait(timeout: .now() + timeout) == .timedOut {
             process.terminate()
             _ = finished.wait(timeout: .now() + 5)
