@@ -16,6 +16,7 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
     case notRepositoryRoot(String)
     case invalidWithheldPath(String)
     case withheldPathStaged
+    case temporaryCodexWorkspace(String)
     case gitFailed(String)
 
     public var errorDescription: String? {
@@ -31,6 +32,7 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
         case .notRepositoryRoot(let path): return "「\(path)」不是 repo 的最上層資料夾，指揮室要從 repo 的最上層開。"
         case .invalidWithheldPath(let path): return "無法排除無效的敏感檔路徑「\(path)」，已停止建立初始提交。"
         case .withheldPathStaged: return "Git 暫存區內有應排除的敏感檔，已停止建立初始提交。"
+        case .temporaryCodexWorkspace(let path): return "Codex 工作者不能使用暫存資料夾內的指揮室路徑「\(path)」。"
         case .gitFailed(let message): return "git 失敗：\(message)"
         }
     }
@@ -195,7 +197,11 @@ public actor CommandWorktree {
     /// `repository` must be the top of the repository: the WIP area is
     /// ignored by a pattern anchored there.
     @discardableResult
-    public func createWorkspace(_ workspace: RoomWorkspace, from repository: URL, branch: String) throws -> String {
+    public func createWorkspace(_ workspace: RoomWorkspace, from repository: URL, branch: String,
+                                workerExecutors: Set<Executor>) throws -> String {
+        if workerExecutors.contains(.codex) {
+            try validateCodexWorkerLocations([repository, workspace.work, workspace.gitDirectory])
+        }
         guard let root = try repositoryRoot(of: repository),
               WorktreePath.resolve(root.path, hops: 0) == WorktreePath.resolve(repository.path, hops: 0) else {
             throw CommandWorktreeError.notRepositoryRoot(repository.path)
@@ -212,6 +218,21 @@ public actor CommandWorktree {
                    repository.path, workspace.work.path], in: workspace.work.deletingLastPathComponent())
         try check(Self.scoped(workspace) + ["checkout", "--quiet", "-b", branch], in: workspace.work)
         return try head(of: workspace)
+    }
+
+    private func validateCodexWorkerLocations(_ locations: [URL]) throws {
+        let temp = ["/tmp", files.temporaryDirectory.path].compactMap {
+            WorktreePath.resolve($0, hops: 0, files: files).map(WorktreePath.lockKey)
+        }
+        for location in locations {
+            guard let path = WorktreePath.resolve(location.path, hops: 0, files: files) else {
+                throw CommandWorktreeError.outsideWorktree(location.path)
+            }
+            let key = WorktreePath.lockKey(path)
+            if temp.contains(where: { key == $0 || key.hasPrefix($0 == "/" ? "/" : $0 + "/") }) {
+                throw CommandWorktreeError.temporaryCodexWorkspace(location.path)
+            }
+        }
     }
 
     /// The room's current commit, read from its own git data.

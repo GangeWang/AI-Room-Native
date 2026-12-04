@@ -42,6 +42,25 @@ private final class ClientLog: @unchecked Sendable {
     var losses: [[String]] { lock.lock(); defer { lock.unlock() }; return lostList }
 }
 
+private final class FakeCommandConnection: CommandLinkConnection, @unchecked Sendable {
+    private let ended = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var sent: [String] = []
+    private let rejectCalls: Bool
+
+    init(rejectCalls: Bool) { self.rejectCalls = rejectCalls }
+
+    func send(_ line: Data) -> Bool {
+        guard let message = CommandLinkMessage.parse(line) else { return false }
+        if let id = message.id { lock.withLock { sent.append(id) } }
+        return message.kind == .hello || !rejectCalls
+    }
+
+    func readCommandLines(_ handle: (Data) -> Void) { ended.wait() }
+    func close() { ended.signal() }
+    var attemptedCalls: [String] { lock.withLock { sent } }
+}
+
 final class CommandLinkClientTests: XCTestCase {
     func testADroppedLinkLosesOnlyItsCallsAndTheNextCallReconnects() throws {
         let room = try DroppingRoom()
@@ -70,6 +89,20 @@ final class CommandLinkClientTests: XCTestCase {
             XCTAssertEqual(messages.first?.secret, "s3cret")
             XCTAssertEqual(messages.first?.server, "command")
         }
+    }
+
+    func testFailedSendIsNotReplayedOnTheNextConnection() {
+        let first = FakeCommandConnection(rejectCalls: true)
+        let second = FakeCommandConnection(rejectCalls: false)
+        let client = CommandLinkClient(path: "/fixture", secret: "fixture", server: .command) { _ in
+            first.attemptedCalls.isEmpty ? first : second
+        }
+        defer { client.close() }
+        XCTAssertFalse(client.send(CommandLinkMessage(kind: .call, id: "one", tool: "list_members")))
+        XCTAssertEqual(first.attemptedCalls, ["one"])
+        XCTAssertTrue(second.attemptedCalls.isEmpty)
+        XCTAssertTrue(client.send(CommandLinkMessage(kind: .call, id: "two", tool: "list_members")))
+        XCTAssertEqual(second.attemptedCalls, ["two"])
     }
 
     func testWithoutAIRoomSendingFailsAndAClosedClientStaysClosed() throws {

@@ -11,9 +11,8 @@ public enum CommandAgentPlan {
     /// permission no one is there to give, so it is refused.
     public static let commanderClaudeTools = "Read,Glob,Grep"
 
-    /// Codex reads files through its shell, so the commander keeps the shell,
-    /// inside Codex's read-only sandbox; every other tool-bringing feature is off.
-    public static let codexCommanderFeaturesOff = AgentSessionArguments.codexToolFeatures.filter { !["shell_tool", "unified_exec"].contains($0) }
+    /// Codex uses AI Room's own worktree readers. Shell and other built-in tool sources stay off.
+    public static let codexCommanderFeaturesOff = AgentSessionArguments.codexToolFeatures
 
     /// `airoom-command` for one caller. The secret travels in the environment,
     /// not the arguments, so it does not show in a process list.
@@ -32,7 +31,7 @@ public enum CommandAgentPlan {
             claudeEnvironment: launch.environment,
             codexThreadConfig: { AgentSessionArguments.codexThreadConfig(server: server, launch: launch, userServers: $0,
                                                                          featuresOff: codexCommanderFeaturesOff) },
-            server: server)
+            server: server, codexWorktreeTools: true)
     }
 }
 
@@ -41,13 +40,13 @@ public enum CommandPrompt {
     public static func ownerLabel(english: Bool) -> String { english ? "Owner" : "擁有者" }
 
     /// How the commander looks at files: Claude Code has Read, Glob and Grep;
-    /// Codex has only its shell, inside the read-only sandbox.
+    /// Codex uses AI Room's scoped file tools.
     static func reading(_ kind: AgentSession.Kind, english: Bool) -> String {
         switch (kind, english) {
         case (.claude, true): return "You may read files here with Read, Glob and Grep. You cannot change files or run commands yourself: dispatch a member for that."
         case (.claude, false): return "你可以用 Read、Glob、Grep 看這裡的檔案。你不能自己改檔或執行指令，要改就派工給成員。"
-        case (.codex, true): return "You may read files here with read-only shell commands such as ls, cat and rg; your shell cannot change anything. To change files, dispatch a member."
-        case (.codex, false): return "你可以用 ls、cat、rg 這類唯讀的 shell 指令看這裡的檔案；你的 shell 不能改任何東西。要改檔就派工給成員。"
+        case (.codex, true): return "Use list_worktree_directory to find project files and read_worktree_file to read them. To change files, dispatch a member."
+        case (.codex, false): return "用 list_worktree_directory 找檔案，再用 read_worktree_file 讀取內容。要改檔就派工給成員。"
         }
     }
 

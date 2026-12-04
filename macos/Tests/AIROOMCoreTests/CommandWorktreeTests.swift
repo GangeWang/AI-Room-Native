@@ -190,7 +190,7 @@ final class CommandWorktreeTests: XCTestCase {
         let repository = room.work.deletingLastPathComponent().deletingLastPathComponent()
         git.on({ $0.contains("--show-toplevel") }, GitResult(status: 0, stdout: Data("\(repository.path)\n".utf8)))
         do {
-            try await CommandWorktree(git: git).createWorkspace(room, from: repository, branch: "command-room/x")
+            try await CommandWorktree(git: git).createWorkspace(room, from: repository, branch: "command-room/x", workerExecutors: [.claude])
             XCTFail("should fail")
         } catch { XCTAssertEqual(error as? CommandWorktreeError, .noCommits(repository.path)) }
         XCTAssertFalse(git.calls.contains { $0.arguments.contains("clone") })

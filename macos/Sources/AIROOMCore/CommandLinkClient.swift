@@ -1,5 +1,15 @@
 import Foundation
 
+protocol CommandLinkConnection: AnyObject, Sendable {
+    func send(_ line: Data) -> Bool
+    func readCommandLines(_ handle: (Data) -> Void)
+    func close()
+}
+
+extension LineSocket: CommandLinkConnection {
+    func readCommandLines(_ handle: (Data) -> Void) { readLines(handle) }
+}
+
 /// `airoom-command`'s link to AI Room. It connects and introduces itself on
 /// demand, so when AI Room drops a link (a reply it could not deliver in time),
 /// the next call opens a new one instead of failing for the rest of the session.
@@ -7,8 +17,9 @@ import Foundation
 public final class CommandLinkClient: @unchecked Sendable {
     private let path: String
     private let hello: CommandLinkMessage
+    private let open: @Sendable (String) -> (any CommandLinkConnection)?
     private let lock = NSLock()
-    private var socket: LineSocket?
+    private var socket: (any CommandLinkConnection)?
     /// Call IDs sent on each open link and not answered yet.
     private var outstanding: [ObjectIdentifier: Set<String>] = [:]
     private var closed = false
@@ -18,8 +29,14 @@ public final class CommandLinkClient: @unchecked Sendable {
     /// Call IDs whose link closed before AI Room answered them.
     public var onLost: (@Sendable ([String]) -> Void)?
 
-    public init(path: String, secret: String, server: CommandTools.Server) {
+    public convenience init(path: String, secret: String, server: CommandTools.Server) {
+        self.init(path: path, secret: secret, server: server, open: { LineSocket.connect(to: $0) })
+    }
+
+    init(path: String, secret: String, server: CommandTools.Server,
+         open: @escaping @Sendable (String) -> (any CommandLinkConnection)?) {
         self.path = path
+        self.open = open
         hello = CommandLinkMessage(kind: .hello, secret: secret, server: server.rawValue)
     }
 
@@ -30,24 +47,23 @@ public final class CommandLinkClient: @unchecked Sendable {
         return openLocked() != nil
     }
 
-    /// Sends one message, reconnecting first if the link is down. False when
-    /// it could not be delivered; the caller answers that call itself.
+    /// Sends once on the current link, opening it first when necessary.
+    /// A failed attempt is never replayed. A later call can open a new link.
     public func send(_ message: CommandLinkMessage) -> Bool {
-        // A link AI Room just closed may not have been noticed yet: one retry on a fresh link.
-        for _ in 0..<2 {
-            lock.lock()
-            guard let socket = openLocked() else { lock.unlock(); return false }
-            let key = ObjectIdentifier(socket)
-            let callID = message.kind == .call ? message.id : nil
-            if let callID { outstanding[key, default: []].insert(callID) }
-            lock.unlock()
-            if socket.send(message.encoded()) { return true }
-            lock.lock()
-            if let callID { outstanding[key]?.remove(callID) }
-            // Its reader thread still holds it, so no new link can reuse its identity.
-            if self.socket === socket { self.socket = nil }
-            lock.unlock()
-        }
+        lock.lock()
+        guard let socket = openLocked() else { lock.unlock(); return false }
+        let key = ObjectIdentifier(socket)
+        let callID = message.kind == .call ? message.id : nil
+        if let callID { outstanding[key, default: []].insert(callID) }
+        lock.unlock()
+
+        if socket.send(message.encoded()) { return true }
+
+        lock.lock()
+        if let callID { outstanding[key]?.remove(callID) }
+        if self.socket === socket { self.socket = nil }
+        lock.unlock()
+        socket.close()
         return false
     }
 
@@ -62,14 +78,14 @@ public final class CommandLinkClient: @unchecked Sendable {
     }
 
     /// Called with the lock held.
-    private func openLocked() -> LineSocket? {
+    private func openLocked() -> (any CommandLinkConnection)? {
         if let socket { return socket }
-        guard !closed, let fresh = LineSocket.connect(to: path) else { return nil }
+        guard !closed, let fresh = open(path) else { return nil }
         guard fresh.send(hello.encoded()) else { fresh.close(); return nil }
         socket = fresh
         outstanding[ObjectIdentifier(fresh)] = []
         let thread = Thread { [weak self] in
-            fresh.readLines { line in
+            fresh.readCommandLines { line in
                 guard let message = CommandLinkMessage.parse(line) else { return }
                 self?.received(message, on: fresh)
             }
@@ -80,14 +96,13 @@ public final class CommandLinkClient: @unchecked Sendable {
         return fresh
     }
 
-    private func received(_ message: CommandLinkMessage, on link: LineSocket) {
-        if message.kind == .reply, let id = message.id {
-            lock.lock(); outstanding[ObjectIdentifier(link)]?.remove(id); lock.unlock()
-        }
-        onReply?(message)
+    private func received(_ message: CommandLinkMessage, on link: any CommandLinkConnection) {
+        guard message.kind == .reply, let id = message.id else { return }
+        let accepted = lock.withLock { outstanding[ObjectIdentifier(link)]?.remove(id) != nil }
+        if accepted { onReply?(message) }
     }
 
-    private func ended(_ link: LineSocket) {
+    private func ended(_ link: any CommandLinkConnection) {
         lock.lock()
         let lost = outstanding.removeValue(forKey: ObjectIdentifier(link)) ?? []
         if socket === link { socket = nil }

@@ -44,6 +44,31 @@ final class FileLockTableTests: XCTestCase {
         XCTAssertEqual(table.claim(["lib/x.md"], for: b), .granted(["lib/x.md"]), "A link out of the worktree covers nothing here.")
     }
 
+    func testRetargetedClaimsReportBothOwnersAndHaveNoExclusiveHolder() {
+        let files = LinkedFiles()
+        var table = FileLockTable(root: virtualRoot, files: files)
+        XCTAssertEqual(table.claim(["draft.md"], for: a), .granted(["draft.md"]))
+        XCTAssertEqual(table.claim(["report.md"], for: b), .granted(["report.md"]))
+
+        files.link(virtualRoot.path + "/draft.md", to: "report.md")
+        XCTAssertEqual(table.holders(of: "report.md"), [a, b])
+        XCTAssertNil(table.holder(of: "report.md"))
+        XCTAssertEqual(table.claim(["report.md"], for: a), .busy(["report.md": b]))
+    }
+
+    func testReleasingAnExactClaimLeavesTheOtherClaimHeld() {
+        let files = LinkedFiles()
+        var table = FileLockTable(root: virtualRoot, files: files)
+        XCTAssertEqual(table.claim(["draft.md", "report.md"], for: a), .granted(["draft.md", "report.md"]))
+
+        files.link(virtualRoot.path + "/draft.md", to: "report.md")
+        XCTAssertTrue(table.release("report.md", for: a))
+        XCTAssertEqual(table.paths(heldBy: a), ["draft.md"])
+        XCTAssertEqual(table.holder(of: "report.md"), a)
+        XCTAssertTrue(table.release("draft.md", for: a))
+        XCTAssertTrue(table.isEmpty)
+    }
+
     func testPathsAreNormalizedInsideTheWorktree() {
         XCTAssertEqual(WorktreePath.normalize("notes.md"), "notes.md")
         XCTAssertEqual(WorktreePath.normalize("./docs//guide.md\n"), "docs/guide.md")

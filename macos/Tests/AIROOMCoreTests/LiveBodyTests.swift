@@ -158,10 +158,10 @@ final class LiveAgentPlanTests: XCTestCase {
         XCTAssertTrue(JSONSerialization.isValidJSONObject(config))
     }
 
-    func testCodexServerListParsing() {
+    func testCodexServerListParsing() throws {
         let json = Data(#"[{"name":"codex_app","enabled":false},{"name":"computer-use","enabled":true},{"name":"node_repl"}]"#.utf8)
-        XCTAssertEqual(AgentSessionArguments.enabledCodexServers(fromListJSON: json), ["computer-use", "node_repl"])
-        XCTAssertEqual(AgentSessionArguments.enabledCodexServers(fromListJSON: Data("oops".utf8)), [])
+        XCTAssertEqual(try AgentSessionArguments.enabledCodexServers(fromListJSON: json), ["computer-use", "node_repl"])
+        XCTAssertThrowsError(try AgentSessionArguments.enabledCodexServers(fromListJSON: Data("oops".utf8)))
     }
 
     func testBriefTeachesTheBodyAndTheFloor() {
@@ -214,7 +214,7 @@ final class AgentSessionTests: XCTestCase {
         let session = AgentSession(kind: .claude, binary: fake.binary, cwd: fake.folder,
                                    plan: LiveAgentPlan.session(body: MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:]),
                                                                model: "", effort: ""))
-        try session.start()
+        try await session.start()
         defer { session.stop() }
         session.send("first")
         session.send("second")
@@ -237,7 +237,7 @@ final class AgentSessionTests: XCTestCase {
         let session = AgentSession(kind: .claude, binary: script, cwd: folder,
                                    plan: LiveAgentPlan.session(body: MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:]),
                                                                model: "", effort: ""))
-        try session.start()
+        try await session.start()
         defer { session.stop() }
         let ended = await session.sendAndWait("hello", timeout: 10)
         XCTAssertFalse(ended)

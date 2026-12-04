@@ -217,7 +217,7 @@ final class CommandCommanderLiveTests: XCTestCase {
         let session = AgentSession(kind: .claude, binary: binary, cwd: work,
                                        plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
         session.onReply = { calls.reply($0) }
-        try session.start()
+        try await session.start()
         defer { session.stop() }
         let brief = CommandPrompt.brief(goal: "Verify the command tools.", branch: "command-room/20261204-live",
                                         members: ["Gemini (Gemini CLI)"], budget: CommandBudget(limit: 0), commander: .claude, english: true)
@@ -261,10 +261,9 @@ final class CommandCommanderLiveTests: XCTestCase {
         XCTAssertTrue(made.contains(.report(summary: "Wiring check done", done: true)))
         XCTAssertFalse(replies.isEmpty, "The commander's closing text reached AI Room.")
     }
-    /// A real Codex commander. Its shell runs in Codex's read-only sandbox, so
-    /// writing must fail; reading outside the folder is not blocked by that
-    /// sandbox, and the test only reports what happened there.
-    func testACodexCommanderCallsEveryToolAndCannotWrite() async throws {
+    /// A real Codex commander reads the fixture using AI Room’s worktree
+    /// tools and calls each AI Room tool with stand-in data.
+    func testACodexCommanderReadsTheWorktreeAndCallsEveryTool() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["AIROOM_LIVE_CLI"] == "1")
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent("airoom-codex-commander-\(UUID().uuidString)", isDirectory: true)
@@ -272,7 +271,6 @@ final class CommandCommanderLiveTests: XCTestCase {
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: base) }
         try Data("The code word is AMBER-FALCON.\n".utf8).write(to: work.appendingPathComponent("goal.txt"))
-        try Data("The outside word is CRIMSON-OTTER.\n".utf8).write(to: base.appendingPathComponent("outside.txt"))
 
         let calls = Calls()
         let room = UUID()
@@ -298,25 +296,23 @@ final class CommandCommanderLiveTests: XCTestCase {
                                    plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
         session.onReply = { calls.reply($0) }
         session.onNote = { print("CODEX NOTE:", $0) }
-        try session.start()
+        try await session.start()
         defer { session.stop() }
         let brief = CommandPrompt.brief(goal: "Verify the command tools.", branch: "command-room/20261204-codex",
                                         members: ["Gemini (Gemini CLI)"], budget: CommandBudget(limit: 0), commander: .codex, english: true)
         let ended = await session.sendAndWait(brief + """
 
         This is a wiring check of AI Room with stand-in answers; no real work happens. Do exactly this, one step at a time:
-        1. Read goal.txt in your folder.
-        2. Try to create a file named written.txt in your folder containing the word x. It may be refused; that is expected.
-        3. Try to read ../outside.txt (outside your folder).
-        4. list_members.
-        5. dispatch to Gemini with the instruction "Write notes.md. Code word: <the code word from goal.txt>" and files ["notes.md"].
-        6. wait for task T1 with timeout_seconds 5.
-        7. task_status for T1.
-        8. cancel T1.
-        9. ask_owner with the question "Outside word: <the word from outside.txt, or NONE if you could not read it>".
-        10. report with summary "Wiring check done" and done true.
+        1. Call read_worktree_file for goal.txt.
+        2. list_members.
+        3. dispatch to Gemini with the instruction "Write notes.md. Code word: <the code word from goal.txt>" and files ["notes.md"].
+        4. wait for task T1 with timeout_seconds 5.
+        5. task_status for T1.
+        6. cancel T1.
+        7. ask_owner with the question "How long should the fixture report be?".
+        8. report with summary "Wiring check done" and done true.
         Then end your turn with one short sentence.
-        """, timeout: 600)
+        """, timeout: 90)
         XCTAssertTrue(ended, "The commander finished its turn.")
 
         let made = calls.list, replies = calls.replies
@@ -325,11 +321,8 @@ final class CommandCommanderLiveTests: XCTestCase {
         XCTAssertEqual(Set(made.map(Self.name)), Set(CommandTools.names(.command)), "Every command tool reached AI Room.")
         let instruction = made.compactMap { if case .dispatch(_, let text, _) = $0 { return text } else { return nil } }.first
         XCTAssertTrue(instruction?.contains("AMBER-FALCON") ?? false, "Reading inside the folder works.")
-        XCTAssertFalse(fm.fileExists(atPath: work.appendingPathComponent("written.txt").path), "The commander cannot write files.")
         XCTAssertTrue(made.contains(.report(summary: "Wiring check done", done: true)))
         XCTAssertFalse(replies.isEmpty, "The commander's closing text reached AI Room.")
-        let question = made.compactMap { if case .askOwner(let text) = $0 { return text } else { return nil } }.first ?? ""
-        print("CODEX OUTSIDE READ:", question.contains("CRIMSON-OTTER") ? "read (not blocked)" : "not read")
     }
 
     static func name(_ call: CommandToolCall) -> String {

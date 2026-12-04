@@ -43,7 +43,7 @@ final class CommandWorktreeSandboxLiveTests: XCTestCase {
         let branch = "command-room/20261204-live"
         let room = RoomWorkspace(work: RoomWorkspace.workFolder(in: repository, branch: branch),
                                  gitDirectory: sandbox.appendingPathComponent("support/rooms/live/git"))
-        try await worktree.createWorkspace(room, from: repository, branch: branch)
+        try await worktree.createWorkspace(room, from: repository, branch: branch, workerExecutors: [agent])
         let refsBefore = try run(["for-each-ref", "--format=%(refname) %(objectname)"], in: repository)
         let configBefore = try String(contentsOf: repository.appendingPathComponent(".git/config"), encoding: .utf8)
         let roomRefsBefore = try run(["for-each-ref", "--format=%(refname) %(objectname)"], in: room.work)

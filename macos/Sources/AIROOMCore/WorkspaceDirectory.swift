@@ -54,6 +54,44 @@ final class WorkspaceDirectory {
         return (try handle.readToEnd() ?? Data(), info.st_dev, info.st_ino)
     }
 
+    func readText(_ path: String, limit: Int) throws -> String {
+        let text = try withParent(path, create: false) { parent, name -> String in
+            guard let file = try Self.openFile(at: parent, path: name) else { throw WorkspaceError.missing(path) }
+            let bytes = try file.read(upToCount: limit + 1) ?? Data()
+            guard !bytes.contains(0) else { throw WorkspaceError.unsafeFile(path) }
+            if bytes.count > limit {
+                return String(decoding: bytes.prefix(limit), as: UTF8.self) + "\n[Output truncated]"
+            }
+            guard let text = String(data: bytes, encoding: .utf8) else { throw WorkspaceError.unsafeFile(path) }
+            return text
+        }
+        guard let text else { throw WorkspaceError.missing(path) }
+        return text
+    }
+
+    func listEntries(_ path: String, limit: Int) throws -> [String] {
+        func names(_ parent: Int32, _ name: String) throws -> [String] {
+            let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard fd >= 0 else { throw Self.fileError(path) }
+            guard let directory = fdopendir(fd) else {
+                close(fd)
+                throw Self.fileError(path)
+            }
+            defer { closedir(directory) }
+            var entries: [String] = []
+            while entries.count < limit, let entry = readdir(directory) {
+                var bytes = entry.pointee.d_name
+                let name = withUnsafeBytes(of: &bytes) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+                if name != ".", name != "..", WorktreePath.normalize(name) == name { entries.append(name) }
+            }
+            return entries.sorted()
+        }
+
+        if path.isEmpty { return try names(root, ".") }
+        guard let entries = try withParent(path, create: false, names) else { throw WorkspaceError.missing(path) }
+        return entries
+    }
+
     func transact(_ edits: [Edit], journal: URL, commit: () throws -> Void = {}) throws {
         guard !FileManager.default.fileExists(atPath: journal.path) else {
             throw WorkspaceError.recoveryRequired(journal.path)

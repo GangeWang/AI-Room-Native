@@ -45,7 +45,7 @@ final class CommandWorktreeGitTests: XCTestCase {
         let branch = try await worktree.uniqueBranch(title: title, in: repository)
         let room = RoomWorkspace(work: RoomWorkspace.workFolder(in: repository, branch: branch),
                                  gitDirectory: sandbox.appendingPathComponent("support/rooms/\(UUID().uuidString)/git"))
-        let head = try await worktree.createWorkspace(room, from: repository, branch: branch)
+        let head = try await worktree.createWorkspace(room, from: repository, branch: branch, workerExecutors: [.claude])
         return (room, branch, head)
     }
 
@@ -102,6 +102,20 @@ final class CommandWorktreeGitTests: XCTestCase {
         try await worktree.initializeRepository(at: folder, excluding: [])
         let committed = try await worktree.hasCommits(folder)
         XCTAssertTrue(committed)
+    }
+
+    func testCodexWorkerRoomRejectsATemporaryProjectBeforeCreatingTheWorkspace() async throws {
+        let repository = try await makeRepository()
+        let branch = "command-room/fixture"
+        let room = RoomWorkspace(work: RoomWorkspace.workFolder(in: repository, branch: branch),
+                                 gitDirectory: sandbox.appendingPathComponent("support/git"))
+        do {
+            try await worktree.createWorkspace(room, from: repository, branch: branch, workerExecutors: [.claude, .codex])
+            XCTFail("A temporary project must be rejected for a Codex worker.")
+        } catch {
+            XCTAssertEqual(error as? CommandWorktreeError, .temporaryCodexWorkspace(repository.path))
+        }
+        XCTAssertFalse(fm.fileExists(atPath: room.work.path))
     }
 
     func testTheRoomWorksInAWIPAreaTheOwnersGitIgnores() async throws {
@@ -297,7 +311,7 @@ final class CommandWorktreeGitTests: XCTestCase {
         let room = RoomWorkspace(work: RoomWorkspace.workFolder(in: sub, branch: "command-room/x"),
                                  gitDirectory: sandbox.appendingPathComponent("support/git"))
         do {
-            try await worktree.createWorkspace(room, from: sub, branch: "command-room/x")
+            try await worktree.createWorkspace(room, from: sub, branch: "command-room/x", workerExecutors: [.claude])
             XCTFail("should refuse")
         } catch {
             XCTAssertEqual(error as? CommandWorktreeError, .notRepositoryRoot(sub.path))

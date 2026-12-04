@@ -160,10 +160,12 @@ final class CommandAgentPlanTests: XCTestCase {
         XCTAssertEqual(args.suffix(4), ["--model", "opus", "--effort", "high"])
     }
 
-    func testTheCodexCommanderKeepsOnlyItsReadOnlyShellAndTheCommandTools() {
-        let config = CommandAgentPlan.commander(launch: launch, model: "", effort: "").codexThreadConfig(["github", "command"])
-        XCTAssertNil(config["features.shell_tool"], "Codex reads files through its shell (read-only sandbox).")
-        XCTAssertNil(config["features.unified_exec"])
+    func testTheCodexCommanderUsesAppFileToolsWithShellDisabled() {
+        let plan = CommandAgentPlan.commander(launch: launch, model: "", effort: "")
+        let config = plan.codexThreadConfig(["github", "command"])
+        XCTAssertTrue(plan.codexWorktreeTools)
+        XCTAssertEqual(config["features.shell_tool"] as? Bool, false)
+        XCTAssertEqual(config["features.unified_exec"] as? Bool, false)
         for feature in ["plugins", "apps", "computer_use", "multi_agent", "hooks", "web_search_request"] {
             XCTAssertEqual(config["features.\(feature)"] as? Bool, false, feature)
         }
@@ -207,7 +209,7 @@ final class CommandAgentPlanTests: XCTestCase {
                                             commander: .codex, english: english)
             XCTAssertTrue(claude.contains("Read") && claude.contains("Grep"))
             XCTAssertFalse(codex.contains("Read") || codex.contains("Glob") || codex.contains("Grep"), codex)
-            XCTAssertTrue(codex.contains("cat") && codex.contains("shell"), codex)
+            XCTAssertTrue(codex.contains("list_worktree_directory") && codex.contains("read_worktree_file"), codex)
         }
         XCTAssertEqual(CommandPrompt.owner("先停一下", english: false), "[擁有者] 先停一下")
     }
@@ -246,7 +248,7 @@ final class AgentSessionReplyTests: XCTestCase {
                                        plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
         let box = Box()
         session.onReply = { box.add($0) }
-        try session.start()
+        try await session.start()
         defer { session.stop() }
         let first = await session.sendAndWait("goal", timeout: 10)
         let second = await session.sendAndWait("[擁有者] 繼續", timeout: 10)
@@ -257,14 +259,14 @@ final class AgentSessionReplyTests: XCTestCase {
 
     /// `codex mcp list` that never answers must not hang the start (the live
     /// show starts its sessions on the main thread).
-    func testACodexThatNeverListsItsServersFailsToStartInsteadOfHanging() throws {
+    func testACodexThatNeverListsItsServersFailsToStartInsteadOfHanging() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let script = folder.appendingPathComponent("codex")
         try """
         #!/bin/sh
-        if [ "$1" != app-server ]; then exec sleep 30; fi
+        if [ "$1" != app-server ]; then exec 1>&-; exec sleep 30; fi
         exit 0
         """.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
@@ -273,10 +275,77 @@ final class AgentSessionReplyTests: XCTestCase {
                                    plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""),
                                    serverListTimeout: 0.5)
         let started = Date()
-        XCTAssertThrowsError(try session.start()) { error in
+        do {
+            try await session.start()
+            XCTFail("A stalled inventory must stop startup.")
+            session.stop()
+        } catch {
             XCTAssertEqual(error as? AgentSessionError, .serverListTimedOut(1))
         }
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+    }
+
+    func testAnUnsuccessfulCodexInventoryStopsStartup() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-inventory-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("codex")
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        for (inventory, expected) in [
+            ("printf '[]'; exit 1", AgentSessionError.serverListFailed),
+            ("printf 'invalid'; exit 0", AgentSessionError.serverListInvalid),
+        ] {
+            try "#!/bin/sh\n\(inventory)\n".write(to: script, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+            let session = AgentSession(kind: .codex, binary: script, cwd: folder,
+                                       plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
+            defer { session.stop() }
+            do {
+                try await session.start()
+                XCTFail("A failed MCP inventory must prevent startup.")
+            } catch {
+                XCTAssertEqual(error as? AgentSessionError, expected)
+            }
+        }
+    }
+
+    func testCodexCommanderReadsAProjectFileThroughTheApp() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-reader-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("local fixture only".utf8).write(to: folder.appendingPathComponent("goal.txt"))
+        let script = folder.appendingPathComponent("codex")
+        try #"""
+        #!/bin/sh
+        if [ "$1" != app-server ]; then printf '[]\n'; exit 0; fi
+        while IFS= read -r line; do
+          case "$line" in
+            *'"initialize"'*) printf '{"id":1,"result":{}}\n' ;;
+            *'"thread/start"'*)
+              case "$line" in
+                *'"dynamicTools"'*) ;;
+                *) exit 5 ;;
+              esac
+              case "$line" in
+                *'"environments":[]'*) ;;
+                *) exit 6 ;;
+              esac
+              printf '{"id":2,"result":{"thread":{"id":"fixture"}}}\n' ;;
+            *'"turn/start"'*)
+              printf '{"id":"read","method":"item/tool/call","params":{"tool":"read_worktree_file","threadId":"fixture","arguments":{"path":"goal.txt"}}}\n' ;;
+            *'local fixture only'*)
+              printf '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}\n' ;;
+          esac
+        done
+        """#.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = AgentSession(kind: .codex, binary: script, cwd: folder,
+                                   plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
+        try await session.start()
+        defer { session.stop() }
+        let finished = await session.sendAndWait("Fixture request", timeout: 5)
+        XCTAssertTrue(finished)
     }
 
     func testCodexDropsTextFromAnInterruptedTurn() async throws {
@@ -303,10 +372,10 @@ final class AgentSessionReplyTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .codex, binary: script, cwd: folder,
-                                   plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
+                                   plan: LiveAgentPlan.session(body: launch, model: "", effort: ""))
         let box = Box()
         session.onReply = { box.add($0) }
-        try session.start()
+        try await session.start()
         defer { session.stop() }
         let first = await session.sendAndWait("First", timeout: 5)
         let second = await session.sendAndWait("Second", timeout: 5)

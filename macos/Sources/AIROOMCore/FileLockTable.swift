@@ -122,7 +122,7 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
         if !busy.isEmpty { return .busy(busy) }
         var granted: [String] = []
         for item in wanted {
-            if let own = holding(item.key).first {
+            if let own = holds[item.key] ?? holding(item.key).min(by: { $0.path < $1.path }) {
                 granted.append(own.path)
             } else {
                 holds[item.key] = Hold(path: item.path, requested: item.requested, task: task)
@@ -132,23 +132,45 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
         return .granted(granted)
     }
 
+    /// The exclusive owner, if exactly one task holds this file. Use
+    /// holders(of:) when a free file must be distinguished from a conflict.
     public func holder(of path: String) -> UUID? {
-        guard let resolved = WorktreePath.resolveInside(path, root: root, files: files) else { return nil }
-        return holding(WorktreePath.lockKey(resolved)).first?.task
+        let tasks = holders(of: path)
+        return tasks.count == 1 ? tasks.first : nil
+    }
+
+    public func holders(of path: String) -> Set<UUID> {
+        guard let resolved = WorktreePath.resolveInside(path, root: root, files: files) else { return [] }
+        return Set(holding(WorktreePath.lockKey(resolved)).map(\.task))
     }
 
     public func paths(heldBy task: UUID) -> [String] {
         holds.values.filter { $0.task == task }.map(\.path).sorted()
     }
 
-    /// Releases one file; false when this task did not hold it.
+    /// Releases one claim. Prefer its original canonical path, then its
+    /// original requested path. A current alias must identify a single claim.
     @discardableResult
     public mutating func release(_ path: String, for task: UUID) -> Bool {
-        guard let resolved = WorktreePath.resolveInside(path, root: root, files: files) else { return false }
-        let key = WorktreePath.lockKey(resolved)
-        let mine = holds.filter { $0.value.task == task && landings(of: $0.value).contains(key) }
-        guard !mine.isEmpty else { return false }
-        for held in mine.keys { holds[held] = nil }
+        guard let requested = WorktreePath.normalize(path) else { return false }
+        let requestedKey = WorktreePath.lockKey(requested)
+        if holds[requestedKey]?.task == task {
+            holds.removeValue(forKey: requestedKey)
+            return true
+        }
+
+        let mine = holds.filter { $0.value.task == task }
+        let exact = mine.filter { WorktreePath.lockKey($0.value.requested) == requestedKey }
+        let matches: [String: Hold]
+        if !exact.isEmpty {
+            matches = exact
+        } else {
+            guard let resolved = WorktreePath.resolveInside(requested, root: root, files: files) else { return false }
+            let key = WorktreePath.lockKey(resolved)
+            matches = mine.filter { landings(of: $0.value).contains(key) }
+        }
+        guard matches.count == 1, let key = matches.keys.first else { return false }
+        holds.removeValue(forKey: key)
         return true
     }
 

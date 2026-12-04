@@ -468,8 +468,11 @@ final class LiveStore: ObservableObject {
                 session.onNote = { [weak self] text in
                     Task { @MainActor in self?.liveBodyNotes[agent] = text }
                 }
-                try session.start()
+                try await session.start()
+                guard !liveStopRequested, !Task.isCancelled else { session.stop(); return }
                 liveSessions[agent] = session
+            } catch is CancellationError {
+                return
             } catch {
                 statusMessage = t("\(memberName(agent)) 的 agent 無法啟動：") + error.localizedDescription
                 return

@@ -66,12 +66,14 @@ public enum AgentSessionArguments {
     }
 
     /// Enabled servers from `codex mcp list --json`.
-    public static func enabledCodexServers(fromListJSON data: Data) -> [String] {
-        guard let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
-        return list.compactMap { entry in
-            guard let name = entry["name"] as? String, (entry["enabled"] as? Bool) ?? true else { return nil }
-            return name
+    public static func enabledCodexServers(fromListJSON data: Data) throws -> [String] {
+        struct Server: Decodable {
+            let name: String
+            let enabled: Bool?
         }
+        guard let list = try? JSONDecoder().decode([Server].self, from: data),
+              list.allSatisfy({ !$0.name.isEmpty }) else { throw AgentSessionError.serverListInvalid }
+        return list.filter { $0.enabled != false }.map(\.name)
     }
 
     public static func claudeUserMessage(_ text: String) -> Data {
@@ -90,23 +92,35 @@ public struct AgentSessionPlan: @unchecked Sendable {
     public var claudeEnvironment: [String: String]
     public var codexThreadConfig: @Sendable ([String]) -> [String: Any]
     public var server: String
+    let codexWorktreeTools: Bool
 
     public init(claudeArguments: [String], claudeEnvironment: [String: String] = [:],
-                codexThreadConfig: @escaping @Sendable ([String]) -> [String: Any], server: String) {
+                codexThreadConfig: @escaping @Sendable ([String]) -> [String: Any], server: String,
+                codexWorktreeTools: Bool = false) {
         self.claudeArguments = claudeArguments
         self.claudeEnvironment = claudeEnvironment
         self.codexThreadConfig = codexThreadConfig
         self.server = server
+        self.codexWorktreeTools = codexWorktreeTools
     }
 }
 
 public enum AgentSessionError: Error, LocalizedError, Equatable {
     case serverListTimedOut(Int)
+    case serverListFailed
+    case serverListInvalid
+    case alreadyStarted
 
     public var errorDescription: String? {
         switch self {
         case .serverListTimedOut(let seconds):
-            return "Codex 在 \(seconds) 秒內沒有列出它的 MCP 伺服器，已停止啟動，避免在沒關掉其他工具的情況下開工。"
+            return "Codex 在 \(seconds) 秒內沒有列出它的 MCP 伺服器，已停止啟動。"
+        case .serverListFailed:
+            return "Codex 無法列出 MCP 伺服器，已停止啟動。"
+        case .serverListInvalid:
+            return "Codex 回傳的 MCP 伺服器清單格式不符，已停止啟動。"
+        case .alreadyStarted:
+            return "這個代理工作階段已經啟動。"
         }
     }
 }
@@ -137,6 +151,7 @@ public final class AgentSession: @unchecked Sendable {
     private var threadID: String?
     private var userServers: [String] = []
     private var codexReply: [String] = []
+    private var codexWorktreeReader: CommandWorktreeReader?
 
     /// Called on the session's reader thread.
     public var onExit: (@Sendable (String) -> Void)?
@@ -157,8 +172,20 @@ public final class AgentSession: @unchecked Sendable {
 
     public var isBusy: Bool { lock.lock(); defer { lock.unlock() }; return busy || !pending.isEmpty }
 
-    public func start() throws {
-        if kind == .codex { userServers = try Self.codexUserServers(binary: binary, cwd: cwd, timeout: serverListTimeout) }
+    public func start() async throws {
+        let servers: [String]
+        if kind == .codex {
+            let output = try await CodexServerInventory().read(binary: binary, cwd: cwd, timeout: serverListTimeout)
+            servers = try AgentSessionArguments.enabledCodexServers(fromListJSON: output)
+        } else {
+            servers = []
+        }
+        try Task.checkCancellation()
+        try launch(userServers: servers)
+    }
+
+    private func launch(userServers: [String]) throws {
+        let worktreeReader = kind == .codex && plan.codexWorktreeTools ? try CommandWorktreeReader(root: cwd) : nil
         let process = Process()
         process.executableURL = binary
         process.currentDirectoryURL = cwd
@@ -179,13 +206,17 @@ public final class AgentSession: @unchecked Sendable {
         process.terminationHandler = { [weak self] proc in
             self?.finished("exited (\(proc.terminationStatus))")
         }
-        try process.run()
+        try lock.withLock {
+            guard !stopped else { throw CancellationError() }
+            guard self.process == nil else { throw AgentSessionError.alreadyStarted }
+            try process.run()
+            self.process = process
+            self.input = stdin.fileHandleForWriting
+            self.userServers = userServers
+            self.codexWorktreeReader = worktreeReader
+        }
         try? stdin.fileHandleForReading.close()
         try? stdout.fileHandleForWriting.close()
-        lock.lock()
-        self.process = process
-        self.input = stdin.fileHandleForWriting
-        lock.unlock()
         let fd = stdout.fileHandleForReading.fileDescriptor
         let reader = Thread { [weak self] in self?.readLoop(fd: fd) }
         reader.name = "AIROOM agent session"
@@ -195,8 +226,9 @@ public final class AgentSession: @unchecked Sendable {
             lock.lock(); ready = true; lock.unlock()
             pump()
         case .codex:
-            write(Self.codexLine(["id": 1, "method": "initialize",
-                                   "params": ["clientInfo": ["name": "airoom_native", "title": "AI Room Native", "version": "0.2.0"]]]))
+            var params: [String: Any] = ["clientInfo": ["name": "airoom_native", "title": "AI Room Native", "version": "0.2.0"]]
+            if plan.codexWorktreeTools { params["capabilities"] = ["experimentalApi": true] }
+            write(Self.codexLine(["id": 1, "method": "initialize", "params": params]))
         }
     }
 
@@ -342,15 +374,23 @@ public final class AgentSession: @unchecked Sendable {
 
     private func handleCodex(_ frame: [String: Any]) {
         if let method = frame["method"] as? String, let id = frame["id"] {
-            // A server request (approval, elicitation): never granted here.
+            if method == "item/tool/call", let reader = codexWorktreeReader,
+               let params = frame["params"] as? [String: Any],
+               let requestThread = params["threadId"] as? String,
+               requestThread == lock.withLock({ stopped ? nil : threadID }) {
+                write(Self.codexLine(["id": id, "result": reader.reply(to: params)]))
+                return
+            }
+            // Other server requests (approval, elicitation) are never granted.
             if let line = try? CodexServerWire.rejectServerRequest(id: id, method: method) { write(line) }
             return
         }
         if let id = frame["id"] as? Int {
             if let error = frame["error"] as? [String: Any] {
                 onNote?("codex error: \(error["message"] ?? error)")
-                if id == 2 {
-                    finished("thread/start failed")
+                if id == 1 || id == 2 {
+                    finished(id == 1 ? "initialize failed" : "thread/start failed")
+                    stop()
                 } else {
                     _ = takeCodexReply()
                     turnEnded()
@@ -359,12 +399,14 @@ public final class AgentSession: @unchecked Sendable {
             }
             if id == 1 {
                 write(Self.codexLine(["method": "initialized"]))
-                write(Self.codexLine(["id": 2, "method": "thread/start", "params": [
-                    "cwd": cwd.path, "approvalPolicy": "never", "sandbox": "read-only", "ephemeral": true,
-                    "config": plan.codexThreadConfig(userServers),
-                ]]))
-            } else if id == 2, let result = frame["result"] as? [String: Any],
-                      let thread = (result["thread"] as? [String: Any])?["id"] as? String {
+                write(Self.codexLine(["id": 2, "method": "thread/start", "params": codexThreadParameters()]))
+            } else if id == 2 {
+                guard let result = frame["result"] as? [String: Any],
+                      let thread = (result["thread"] as? [String: Any])?["id"] as? String else {
+                    finished("Codex 未回傳工作階段")
+                    stop()
+                    return
+                }
                 lock.lock(); threadID = thread; ready = true; lock.unlock()
                 pump()
             }
@@ -380,6 +422,8 @@ public final class AgentSession: @unchecked Sendable {
             let reply = takeCodexReply()
             let turn = (frame["params"] as? [String: Any])?["turn"] as? [String: Any]
             if turn?["status"] as? String == "completed", !reply.isEmpty { onReply?(reply) }
+            if turn?["status"] as? String == "failed", let error = turn?["error"] as? [String: Any],
+               let message = error["message"] as? String { onNote?("codex error: \(message)") }
             turnEnded()
         case "mcpServer/startupStatus/updated":
             if let params = frame["params"] as? [String: Any], params["name"] as? String == plan.server,
@@ -388,6 +432,18 @@ public final class AgentSession: @unchecked Sendable {
             }
         default: break
         }
+    }
+
+    private func codexThreadParameters() -> [String: Any] {
+        var params: [String: Any] = [
+            "cwd": cwd.path, "approvalPolicy": "never", "ephemeral": true, "sandbox": "read-only",
+            "config": plan.codexThreadConfig(userServers),
+        ]
+        if plan.codexWorktreeTools {
+            params["dynamicTools"] = CommandWorktreeReader.tools
+            params["environments"] = []
+        }
+        return params
     }
 
     private func takeCodexReply() -> String {
@@ -401,43 +457,5 @@ public final class AgentSession: @unchecked Sendable {
         var data = (try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes])) ?? Data()
         data.append(0x0A)
         return data
-    }
-
-    /// MCP servers in the user's own Codex config, so each can be switched off.
-    /// A list that does not come back in time stops the start: going on
-    /// without it would leave the user's own servers switched on.
-    private static func codexUserServers(binary: URL, cwd: URL, timeout: TimeInterval) throws -> [String] {
-        let process = Process()
-        process.executableURL = binary
-        process.currentDirectoryURL = cwd
-        process.arguments = ["-c", "features.plugins=false", "mcp", "list", "--json"]
-        process.environment = PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return [] }
-        let collected = ListOutput()
-        let done = DispatchSemaphore(value: 0)
-        let reader = output.fileHandleForReading
-        Thread {
-            collected.set(reader.readDataToEndOfFile())
-            done.signal()
-        }.start()
-        guard done.wait(timeout: .now() + max(0.1, timeout)) == .success else {
-            process.terminate()
-            let pid = process.processIdentifier
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if process.isRunning { kill(pid, SIGKILL) } }
-            throw AgentSessionError.serverListTimedOut(Int(timeout.rounded(.up)))
-        }
-        process.waitUntilExit()
-        return AgentSessionArguments.enabledCodexServers(fromListJSON: collected.data)
-    }
-
-    private final class ListOutput: @unchecked Sendable {
-        private let lock = NSLock()
-        private var value = Data()
-        func set(_ data: Data) { lock.lock(); value = data; lock.unlock() }
-        var data: Data { lock.lock(); defer { lock.unlock() }; return value }
     }
 }
