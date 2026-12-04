@@ -20,6 +20,7 @@ struct StudioQuotaCompact: View {
 
 struct StudioQuotaView: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: AccountQuotaStore
     private var lang: InterfaceLanguage { model.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
@@ -49,12 +50,12 @@ struct StudioQuotaView: View {
                                 }
                                 Spacer()
                                 Button {
-                                    model.refreshQuota(for: agent)
+                                    store.refresh(for: agent)
                                 } label: {
                                     Label(t("刷新額度", "Refresh Quota"), systemImage: "arrow.clockwise")
                                 }
-                                .disabled(model.quotaRefreshing.contains(agent) || agent == .deepseek || agent == .antigravity || agent == .zcode)
-                                if model.quotaRefreshing.contains(agent) { ProgressView().controlSize(.small) }
+                                .disabled(store.refreshing.contains(agent) || agent == .deepseek || agent == .antigravity || agent == .zcode)
+                                if store.refreshing.contains(agent) { ProgressView().controlSize(.small) }
                             }
                             VStack(alignment: .leading, spacing: 3) {
                                 Label(t("今天：", "Today: ") + model.callUsage(agent, day: LocalAutomation.dayKey(tick.date)).label(lang),
@@ -62,7 +63,7 @@ struct StudioQuotaView: View {
                                 Text(t("近 60 天：", "Last 60 days: ") + model.callUsage(agent).label(lang))
                                     .font(.caption2).foregroundStyle(.secondary)
                             }
-                            if let quota = model.accountQuotas[agent] {
+                            if let quota = store.samples[agent] {
                                 if !quota.isFresh(at: tick.date) {
                                     Label(t("上次資料已過期，請重新整理；過期不代表額度耗盡。", "Previous sample is stale; refresh it. Stale data does not mean exhausted quota."), systemImage: "clock")
                                         .font(.caption).foregroundStyle(.secondary)

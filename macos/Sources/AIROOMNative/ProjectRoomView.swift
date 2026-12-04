@@ -407,8 +407,8 @@ struct FlowQuotaBanner: View {
                     }
                     .disabled(!hasWorkToHand)
                 }
-                Button(t("重新查詢額度", "Check quota")) { model.refreshQuota(for: model.executor(of: wait.agent)) }
-                    .disabled(model.quotaRefreshing.contains(model.executor(of: wait.agent)))
+                Button(t("重新查詢額度", "Check quota")) { model.quotas.refresh(for: model.executor(of: wait.agent)) }
+                    .disabled(model.quotas.refreshing.contains(model.executor(of: wait.agent)))
             }
         }
         .padding(10)

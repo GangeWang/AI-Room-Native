@@ -65,12 +65,12 @@ struct ContentView: View {
                                         onMembers: { route = .members },
                                         onMemberCard: { memberSheet = $0 },
                                         onSettings: { route = .settings })
-                    case .chat(let agent): ChatView(agent: agent)
+                    case .chat(let agent): ChatView(agent: agent, store: model.desk)
                     case .room: RoomView()
                     case .roundtable: RoundtableView()
                     case .projects: ProjectRoomView(initialProjectID: selectedProjectID)
                     case .members: MembersView()
-                    case .quota: StudioQuotaView()
+                    case .quota: StudioQuotaView(store: model.quotas)
                     case .automation: AutomationView()
                     case .live: LiveRoomView(store: model.live)
                     case .attention: StudioAttentionView(onOpen: openAttention)
@@ -194,7 +194,7 @@ struct ContentView: View {
                 }
             }
             Spacer(minLength: 0)
-            StudioQuotaCompact(quota: model.quota(of: agent))
+            StudioQuotaCompact(quota: model.quotas.quota(of: agent))
             Button { memberSheet = agent } label: {
                 Image(systemName: "person.text.rectangle")
             }

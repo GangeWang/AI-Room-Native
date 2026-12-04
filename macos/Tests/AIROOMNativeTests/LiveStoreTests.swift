@@ -110,9 +110,11 @@ final class LiveStoreTests: XCTestCase {
     @MainActor
     func testFreshExhaustedQuotaStopsBeforeStartingARequest() async throws {
         let runner = FakeCLIRunner([:])
-        let fixture = try Fixture(runner: runner)
         let daily = QuotaWindow(id: "fixture", label: "Fixture window", usedPercent: 100, resetsAt: nil)
-        fixture.activity.accountQuotas[.claude] = AccountQuota(agent: .claude, windows: [daily])
+        let quota = AccountQuota(agent: .claude, windows: [daily])
+        let fixture = try Fixture(runner: runner, quotaReader: FakeQuotaReader(result: quota))
+        fixture.quotas.refresh(for: .claude)
+        try await waitFor { !fixture.quotas.refreshing.contains(.claude) }
 
         fixture.live.startLiveShow()
         XCTAssertTrue(fixture.live.liveActive)
@@ -139,6 +141,7 @@ final class LiveStoreTests: XCTestCase {
     @MainActor
     private final class Fixture {
         let live: LiveStore
+        let quotas: AccountQuotaStore
         let activity = AgentActivity()
         let status = WorkbenchStatus()
         let persistence: LocalStateStore
@@ -146,7 +149,8 @@ final class LiveStoreTests: XCTestCase {
         private let root: URL
 
         init(runner: FakeCLIRunner, obs: OBSController? = nil,
-             stage: LiveStageSettings = LiveStageSettings(agentBodies: false), hosts: [MemberID] = [.claude]) throws {
+             stage: LiveStageSettings = LiveStageSettings(agentBodies: false), hosts: [MemberID] = [.claude],
+             quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: []))) throws {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             self.root = root
             persistence = try LocalStateStore(root: root, protector: TestStateProtector())
@@ -155,7 +159,8 @@ final class LiveStoreTests: XCTestCase {
                 rooms: [TeamRoom(title: "Fixture live room", participants: hosts, isLiveRoom: true)],
                 liveShow: LiveShowSettings(topic: "Fixture topic", turnDelaySeconds: 0, maxTurns: 2),
                 liveStage: stage))
-            live = LiveStore(archiveStore: archive, activity: activity, status: status,
+            quotas = AccountQuotaStore(archiveStore: archive, reader: quotaReader)
+            live = LiveStore(archiveStore: archive, activity: activity, quotas: quotas, status: status,
                              runner: runner, workspace: root, obs: obs, bodyExecutable: { nil })
         }
 

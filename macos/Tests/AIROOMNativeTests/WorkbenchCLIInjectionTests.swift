@@ -3,14 +3,14 @@ import XCTest
 import AIROOMCore
 @testable import AIROOMNative
 
+struct FakeQuotaReader: AccountQuotaReading {
+    let result: AccountQuota
+    func query(agent: Executor, settings: NativeSettings, timeout: TimeInterval) async -> AccountQuota { result }
+}
+
 final class WorkbenchCLIInjectionTests: XCTestCase {
     private struct FixtureError: LocalizedError {
         var errorDescription: String? { "Synthetic CLI failure" }
-    }
-
-    private struct FakeQuotaReader: AccountQuotaReading {
-        let result: AccountQuota
-        func query(agent: Executor, settings: NativeSettings, timeout: TimeInterval) async -> AccountQuota { result }
     }
 
     @MainActor
@@ -25,8 +25,8 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         XCTAssertEqual(runner.modelChoice(for: .claude).model, "fixture-default")
 
         let prompt = "Review the fixture."
-        model.chatDrafts[.claude] = prompt
-        model.submit(to: .claude)
+        model.desk.chatDrafts[.claude] = prompt
+        model.desk.submit(to: .claude)
         XCTAssertTrue(model.busyAgents.contains(.claude))
         XCTAssertFalse(model.canRestore)
 
@@ -39,7 +39,7 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
 
         try await waitFor { !model.busyAgents.contains(.claude) }
         XCTAssertTrue(model.canRestore)
-        let topic = try XCTUnwrap(model.activeTopic(for: .claude))
+        let topic = try XCTUnwrap(model.desk.activeTopic(for: .claude))
         XCTAssertEqual(topic.messages.map(\.body), [prompt, reply.text])
         XCTAssertEqual(topic.messages.last?.modelUsed, reply.model)
         XCTAssertEqual(topic.sessionID, reply.sessionID)
@@ -55,21 +55,21 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         let (model, _) = try await makeModel(runner: runner)
         defer { runner.requests.forEach { runner.release($0.id) } }
 
-        model.chatDrafts[.claude] = "Wait for cancellation."
-        model.submit(to: .claude)
-        try await waitFor { model.messages(for: .claude).last?.body == partial }
+        model.desk.chatDrafts[.claude] = "Wait for cancellation."
+        model.desk.submit(to: .claude)
+        try await waitFor { model.desk.messages(for: .claude).last?.body == partial }
         let request = try XCTUnwrap(runner.requests.first)
-        model.stop(agent: .claude)
+        model.desk.stop(agent: .claude)
         XCTAssertEqual(runner.cancellations, [request.id])
         XCTAssertFalse((model.statusMessage ?? "").isEmpty)
 
         try await waitFor { !model.busyAgents.contains(.claude) }
-        let messages = model.messages(for: .claude)
+        let messages = model.desk.messages(for: .claude)
         XCTAssertEqual(messages.map(\.role), [.user, .assistant])
         let reply = try XCTUnwrap(messages.last)
         XCTAssertFalse(reply.body.contains(partial))
         XCTAssertTrue(reply.body.contains(CancellationError().localizedDescription))
-        XCTAssertNil(model.activeTopic(for: .claude)?.sessionID)
+        XCTAssertNil(model.desk.activeTopic(for: .claude)?.sessionID)
     }
 
     @MainActor
@@ -81,13 +81,13 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         let runner = FakeCLIRunner([.claude: .init(result: .failure(FixtureError()))])
         let (model, _) = try await makeModel(state: SavedState(conversations: [previousTopic]), runner: runner)
         let prompt = "Return the fixture error."
-        model.chatDrafts[.claude] = prompt
-        model.submit(to: .claude)
+        model.desk.chatDrafts[.claude] = prompt
+        model.desk.submit(to: .claude)
 
         try await waitFor { !model.busyAgents.contains(.claude) }
         let request = try XCTUnwrap(runner.requests.first)
         XCTAssertEqual(request.options.session?.resumeID, "previous-session")
-        let topic = try XCTUnwrap(model.activeTopic(for: .claude))
+        let topic = try XCTUnwrap(model.desk.activeTopic(for: .claude))
         XCTAssertEqual(topic.messages.count, 3)
         XCTAssertEqual(topic.messages.first, previousReply)
         XCTAssertEqual(topic.messages.dropFirst().first?.body, prompt)
@@ -157,10 +157,10 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         let result = AccountQuota(agent: .codex, checkedAt: Date(timeIntervalSince1970: 1_800_000_000), windows: [])
         let runner = FakeCLIRunner([:])
         let (model, _) = try await makeModel(runner: runner, quotaReader: FakeQuotaReader(result: result))
-        model.refreshQuota(for: .codex)
-        XCTAssertTrue(model.quotaRefreshing.contains(.codex))
-        try await waitFor { !model.quotaRefreshing.contains(.codex) }
-        XCTAssertEqual(model.accountQuotas[.codex], result)
+        model.quotas.refresh(for: .codex)
+        XCTAssertTrue(model.quotas.refreshing.contains(.codex))
+        try await waitFor { !model.quotas.refreshing.contains(.codex) }
+        XCTAssertEqual(model.quotas.samples[.codex], result)
         XCTAssertTrue(runner.requests.isEmpty)
     }
 

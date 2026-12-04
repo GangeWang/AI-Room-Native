@@ -4,13 +4,15 @@ import XCTest
 final class ArchitectureBudgetTests: XCTestCase {
     private static let defaultLineLimit = 800
     private static let testLineLimit = 1_200
-    private static let workbenchFunctionLimit = 208
-    private static let workbenchPublishedLimit = 28
+    private static let workbenchFunctionLimit = 172
+    private static let workbenchPublishedLimit = 24
+    private static let workbenchPropertyLimit = 66
+    private static let instanceProperties = #"(?m)^ {4}(?:(?!(?:class|static)\b)@?\w+(?:\([^\r\n)]*\))?[ \t]+)*var[ \t]+"#
 
     // Temporary exceptions. Lower these as each file is split and remove the
     // exception once the file fits the default limit.
     private static let temporaryLineLimits = [
-        "AIROOMNative/WorkbenchModel.swift": 3_170,
+        "AIROOMNative/WorkbenchModel.swift": 2_663,
         "AIROOMNative/MembersView.swift": 835,
     ]
 
@@ -75,7 +77,10 @@ final class ArchitectureBudgetTests: XCTestCase {
             pattern: #"(?m)^ {4}(?:@\w+(?:\([^\r\n)]*\))?[ \t]+)*@Published\b"#
         )
 
+        let properties = try NSRegularExpression(pattern: Self.instanceProperties)
+
         var functionCount = 0
+        var propertyCount = 0
         var publishedCount = 0
         for file in try swiftFiles(in: native) {
             let contents = try String(contentsOf: file, encoding: .utf8)
@@ -84,12 +89,33 @@ final class ArchitectureBudgetTests: XCTestCase {
                 let bodyRange = section.range(at: 1)
                 functionCount += functions.numberOfMatches(in: contents, range: bodyRange)
                 publishedCount += published.numberOfMatches(in: contents, range: bodyRange)
+                propertyCount += properties.numberOfMatches(in: contents, range: bodyRange)
             }
         }
         XCTAssertEqual(functionCount, Self.workbenchFunctionLimit,
                        "WorkbenchModel has \(functionCount) functions (baseline: \(Self.workbenchFunctionLimit)). Update the baseline only when the count decreases.")
         XCTAssertEqual(publishedCount, Self.workbenchPublishedLimit,
                        "WorkbenchModel has \(publishedCount) @Published properties (baseline: \(Self.workbenchPublishedLimit)). Update the baseline only when the count decreases.")
+        XCTAssertEqual(propertyCount, Self.workbenchPropertyLimit,
+                       "WorkbenchModel has \(propertyCount) instance var properties (baseline: \(Self.workbenchPropertyLimit)). Update the baseline only when the count decreases.")
+    }
+
+    func testPropertyBudgetCountsBridgesAndExcludesTypeAndNestedMembers() throws {
+        let source = """
+        extension WorkbenchModel {
+            private(set) var stored = false
+            @Published var observing = false
+            var forwarded: Bool { child.enabled }
+            @MainActor var isolated: Bool { child.enabled }
+            private static var typeProperty = false
+            class var otherTypeProperty: Bool { false }
+            func example() {
+                var local = false
+            }
+        }
+        """
+        let regex = try NSRegularExpression(pattern: Self.instanceProperties)
+        XCTAssertEqual(regex.numberOfMatches(in: source, range: NSRange(source.startIndex..., in: source)), 4)
     }
 
     private func sourceLines(in file: URL) throws -> ArraySlice<Substring> {

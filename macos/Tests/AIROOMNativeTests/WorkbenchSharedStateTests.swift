@@ -14,13 +14,13 @@ final class WorkbenchSharedStateTests: XCTestCase {
         var messages: [String?] = []
         let subscription = model.objectWillChange.sink {
             ownerNames.append(model.archive.settings.userName)
-            drafts.append(model.chatDrafts[.claude])
+            drafts.append(model.desk.chatDrafts[.claude])
             running.append(model.anythingRunning)
             messages.append(model.statusMessage)
         }
 
         model.archive.settings.userName = "Fixture owner"
-        model.chatDrafts[.claude] = "Fixture draft"
+        model.desk.chatDrafts[.claude] = "Fixture draft"
         model.roomRunning = true
         model.statusMessage = "Fixture notice"
 
@@ -36,13 +36,13 @@ final class WorkbenchSharedStateTests: XCTestCase {
     func testDebouncedSaveWritesCurrentDraftsAndAttachmentsForBothDesks() async throws {
         let (model, store) = try await makeModel()
         let attachment = ChatAttachment(fileName: "fixture.txt", kind: .text, mediaType: "text/plain", byteCount: 7)
-        model.chatDrafts[.claude] = "First edit"
-        model.draftChanged(.claude)
-        model.chatDrafts[.codex] = "Other desk"
-        model.chatAttachments[.codex] = [attachment]
-        model.draftChanged(.codex)
-        model.chatDrafts[.claude] = "Latest edit"
-        model.draftChanged(.claude)
+        model.desk.chatDrafts[.claude] = "First edit"
+        model.desk.draftChanged(.claude)
+        model.desk.chatDrafts[.codex] = "Other desk"
+        model.desk.chatAttachments[.codex] = [attachment]
+        model.desk.draftChanged(.codex)
+        model.desk.chatDrafts[.claude] = "Latest edit"
+        model.desk.draftChanged(.claude)
 
         XCTAssertEqual(try store.load().conversations.first { $0.agent == .claude }?.draft, "")
         try await waitFor {

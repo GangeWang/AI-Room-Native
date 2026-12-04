@@ -9,11 +9,8 @@ final class AgentActivity: ObservableObject {
     @Published var roundtableRunning = false
     @Published var projectBusy = false
     @Published var flowRunning = false
-    @Published var accountQuotas: [Executor: AccountQuota] = [:]
     // A broadcast starts only after an explicit action and never resumes at launch.
     @Published var liveActive = false
-
-    var activeRuns: [MemberID: UUID] = [:]
 
     var anythingRunning: Bool {
         !busyAgents.isEmpty || roomRunning || roundtableRunning || projectBusy || flowRunning || liveActive

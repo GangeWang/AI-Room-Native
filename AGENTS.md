@@ -22,9 +22,9 @@
 - Old save files kept as test fixtures must still load after every refactor.
 - Work on a branch and open a PR; never push to main.
 
-## Current baseline (main 03aa7e8)
+## Current size baselines
 ```
-3170 macos/Sources/AIROOMNative/WorkbenchModel.swift
+2663 macos/Sources/AIROOMNative/WorkbenchModel.swift
 1341 windows/AIROOMApp/ViewModels/WorkbenchModel.Project.cs
 1190 windows/AIROOMApp/ViewModels/WorkbenchModel.cs
 1139 windows/AIROOMApp/Views/ProjectsPage.xaml.cs
@@ -34,4 +34,4 @@
  835 macos/Sources/AIROOMNative/MembersView.swift
 ```
 
-macOS `WorkbenchModel` member baseline (including extensions): 208 functions and 28 `@Published` properties.
+macOS `WorkbenchModel` member baseline (including extensions): 172 functions, 66 instance `var` properties (including computed properties), and 24 `@Published` properties.
