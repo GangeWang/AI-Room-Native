@@ -161,6 +161,7 @@ public final class AgentSession: @unchecked Sendable {
 
     /// How long `codex mcp list` may take before starting gives up.
     private let serverListTimeout: TimeInterval
+    private var serverInventory: CodexServerInventory?
 
     /// `model` and `effort` are sent with each Codex turn; for Claude Code they belong in the plan's arguments.
     public init(kind: Kind, binary: URL, cwd: URL, plan: AgentSessionPlan, model: String = "", effort: String = "",
@@ -173,9 +174,24 @@ public final class AgentSession: @unchecked Sendable {
     public var isBusy: Bool { lock.lock(); defer { lock.unlock() }; return busy || !pending.isEmpty }
 
     public func start() async throws {
+        try Task.checkCancellation()
+        let inventory = kind == .codex ? CodexServerInventory() : nil
+        try lock.withLock {
+            guard !stopped else { throw CancellationError() }
+            guard process == nil, serverInventory == nil else { throw AgentSessionError.alreadyStarted }
+            serverInventory = inventory
+        }
+        defer {
+            if let inventory {
+                lock.withLock {
+                    if serverInventory === inventory { serverInventory = nil }
+                }
+            }
+        }
+
         let servers: [String]
-        if kind == .codex {
-            let output = try await CodexServerInventory().read(binary: binary, cwd: cwd, timeout: serverListTimeout)
+        if let inventory {
+            let output = try await inventory.read(binary: binary, cwd: cwd, timeout: serverListTimeout)
             servers = try AgentSessionArguments.enabledCodexServers(fromListJSON: output)
         } else {
             servers = []
@@ -265,8 +281,10 @@ public final class AgentSession: @unchecked Sendable {
         stopped = true
         let process = self.process
         let input = self.input
+        let inventory = serverInventory
         let all = waiters; waiters = [:]
         lock.unlock()
+        inventory?.cancel()
         for (_, waiter) in all { waiter.resume(returning: false) }
         try? input?.close()
         if let process, process.isRunning {

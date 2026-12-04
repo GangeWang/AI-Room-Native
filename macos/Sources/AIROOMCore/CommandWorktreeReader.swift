@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 /// Read-only dynamic tools. The workspace descriptor stays pinned for the
 /// session, and WorkspaceDirectory opens every relative component without links.
@@ -11,19 +12,20 @@ final class CommandWorktreeReader {
 
     static var tools: [[String: Any]] {
         [
-            tool("list_worktree_directory", "List up to 200 entries in a project directory. Omit path for the project root.", required: false),
-            tool("read_worktree_file", "Read up to 64 KiB of a UTF-8 text file in the project.", required: true),
+            tool("list_worktree_directory", "List up to 200 entries. Omit path for the project root. Pass the returned nextAfter as after to continue.",
+                 required: [], extra: ["after": ["type": "string", "description": "The nextAfter cursor returned for the same directory."]]),
+            tool("read_worktree_file", "Read up to 64 KiB of a UTF-8 text file. Pass the returned nextOffset as offset to continue.",
+                 required: ["path"], extra: ["offset": ["type": "integer", "minimum": 0,
+                                                        "description": "A byte offset returned for the same file. Omit it to start at the beginning."]]),
         ]
     }
 
-    private static func tool(_ name: String, _ description: String, required: Bool) -> [String: Any] {
-        [
+    private static func tool(_ name: String, _ description: String, required: [String], extra: [String: Any]) -> [String: Any] {
+        var properties = extra
+        properties["path"] = ["type": "string", "description": "A worktree-relative path."]
+        return [
             "type": "function", "name": name, "description": description,
-            "inputSchema": [
-                "type": "object", "additionalProperties": false,
-                "required": required ? ["path"] : [],
-                "properties": ["path": ["type": "string", "description": "A worktree-relative path."]],
-            ],
+            "inputSchema": ["type": "object", "additionalProperties": false, "required": required, "properties": properties],
         ]
     }
 
@@ -34,17 +36,36 @@ final class CommandWorktreeReader {
             switch params["tool"] as? String {
             case "list_worktree_directory":
                 let path = requested.isEmpty || requested == "." ? "" : try relativePath(requested)
-                let entries = try directory.listEntries(path, limit: 200)
-                let data = try JSONEncoder().encode(entries)
-                return Self.result(String(decoding: data, as: UTF8.self), success: true)
+                let after = arguments["after"] as? String
+                if arguments["after"] != nil, after == nil {
+                    return Self.result("Expected the nextAfter cursor from the previous page.", success: false)
+                }
+                let page = try directory.listEntries(path, after: after, limit: 200)
+                return try Self.pageResult(page)
             case "read_worktree_file":
-                return Self.result(try directory.readText(relativePath(requested), limit: 65_536), success: true)
+                let offset: Int
+                if let value = arguments["offset"] {
+                    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                          let bytes = value as? Int, bytes >= 0 else {
+                        return Self.result("Expected a nonnegative byte offset.", success: false)
+                    }
+                    offset = bytes
+                } else {
+                    offset = 0
+                }
+                let page = try directory.readText(relativePath(requested), offset: offset, limit: 65_536)
+                return try Self.pageResult(page)
             default:
                 return Self.result("This worktree tool is unavailable.", success: false)
             }
         } catch {
             return Self.result("Unable to read that worktree path.", success: false)
         }
+    }
+
+    private static func pageResult(_ page: some Encodable) throws -> [String: Any] {
+        let data = try JSONEncoder().encode(page)
+        return result(String(decoding: data, as: UTF8.self), success: true)
     }
 
     private func relativePath(_ path: String) throws -> String {

@@ -54,42 +54,85 @@ final class WorkspaceDirectory {
         return (try handle.readToEnd() ?? Data(), info.st_dev, info.st_ino)
     }
 
-    func readText(_ path: String, limit: Int) throws -> String {
-        let text = try withParent(path, create: false) { parent, name -> String in
-            guard let file = try Self.openFile(at: parent, path: name) else { throw WorkspaceError.missing(path) }
-            let bytes = try file.read(upToCount: limit + 1) ?? Data()
-            guard !bytes.contains(0) else { throw WorkspaceError.unsafeFile(path) }
-            if bytes.count > limit {
-                return String(decoding: bytes.prefix(limit), as: UTF8.self) + "\n[Output truncated]"
-            }
-            guard let text = String(data: bytes, encoding: .utf8) else { throw WorkspaceError.unsafeFile(path) }
-            return text
-        }
-        guard let text else { throw WorkspaceError.missing(path) }
-        return text
+    struct TextPage: Encodable {
+        let text: String
+        let nextOffset: Int?
     }
 
-    func listEntries(_ path: String, limit: Int) throws -> [String] {
-        func names(_ parent: Int32, _ name: String) throws -> [String] {
+    func readText(_ path: String, offset: Int, limit: Int) throws -> TextPage {
+        guard offset >= 0 else { throw WorkspaceError.unsafeFile(path) }
+        let page = try withParent(path, create: false) { parent, name -> TextPage in
+            guard let file = try Self.openFile(at: parent, path: name) else { throw WorkspaceError.missing(path) }
+            try file.seek(toOffset: UInt64(offset))
+            var bytes = Data()
+            while bytes.count <= limit {
+                guard let part = try file.read(upToCount: limit + 1 - bytes.count), !part.isEmpty else { break }
+                bytes.append(part)
+            }
+            guard !bytes.contains(0) else { throw WorkspaceError.unsafeFile(path) }
+
+            if bytes.count <= limit, let text = String(data: bytes, encoding: .utf8) {
+                return TextPage(text: text, nextOffset: nil)
+            }
+            if bytes.count > limit {
+                // Back up to a UTF-8 scalar boundary. The next page starts at
+                // the first byte that was left out of this page.
+                for end in stride(from: limit, through: max(1, limit - 3), by: -1) {
+                    let (nextOffset, overflow) = offset.addingReportingOverflow(end)
+                    if !overflow, let text = String(data: bytes.prefix(end), encoding: .utf8) {
+                        return TextPage(text: text, nextOffset: nextOffset)
+                    }
+                }
+            }
+            throw WorkspaceError.unsafeFile(path)
+        }
+        guard let page else { throw WorkspaceError.missing(path) }
+        return page
+    }
+
+    struct DirectoryPage: Encodable {
+        let entries: [String]
+        let nextAfter: String?
+    }
+
+    func listEntries(_ path: String, after: String?, limit: Int) throws -> DirectoryPage {
+        // Use the same byte order for sorting and the cursor comparison.
+        func precedes(_ a: String, _ b: String) -> Bool { a.utf8.lexicographicallyPrecedes(b.utf8) }
+
+        func names(_ parent: Int32, _ name: String) throws -> DirectoryPage {
             let fd = openat(parent, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
             guard fd >= 0 else { throw Self.fileError(path) }
             guard let directory = fdopendir(fd) else {
+                let error = Self.fileError(path)
                 close(fd)
-                throw Self.fileError(path)
+                throw error
             }
             defer { closedir(directory) }
             var entries: [String] = []
-            while entries.count < limit, let entry = readdir(directory) {
+            while true {
+                errno = 0
+                guard let entry = readdir(directory) else {
+                    if errno != 0 { throw Self.fileError(path) }
+                    break
+                }
                 var bytes = entry.pointee.d_name
-                let name = withUnsafeBytes(of: &bytes) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-                if name != ".", name != "..", WorktreePath.normalize(name) == name { entries.append(name) }
+                guard let name = withUnsafeBytes(of: &bytes, { String(bytes: $0.prefix { $0 != 0 }, encoding: .utf8) }),
+                      name != ".", name != "..", WorktreePath.normalize(name) == name,
+                      after.map({ precedes($0, name) }) ?? true else { continue }
+                entries.append(name)
+                // Only the first page and one lookahead entry can matter.
+                if entries.count == 2 * (limit + 1) {
+                    entries.sort(by: precedes)
+                    entries.removeLast(limit + 1)
+                }
             }
-            return entries.sorted()
+            let page = Array(entries.sorted(by: precedes).prefix(limit))
+            return DirectoryPage(entries: page, nextAfter: entries.count > limit ? page.last : nil)
         }
 
         if path.isEmpty { return try names(root, ".") }
-        guard let entries = try withParent(path, create: false, names) else { throw WorkspaceError.missing(path) }
-        return entries
+        guard let page = try withParent(path, create: false, names) else { throw WorkspaceError.missing(path) }
+        return page
     }
 
     func transact(_ edits: [Edit], journal: URL, commit: () throws -> Void = {}) throws {

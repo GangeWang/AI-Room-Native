@@ -49,7 +49,7 @@
 **對話方式**：沿用直播的常駐對話（`AgentSession`，原名 `LiveAgentSession`），一間指揮室一段常駐對話，一次只處理一則訊息。等待期間發生的事件（任務完成、擁有者插話、核准結果、額度恢復）會在這一輪結束後合併成一則送出。
 
 **指揮官自己的工具**：
-- Claude Code 用 Read、Glob、Grep 看 WIP 區，只預先允許指揮室的 MCP 工具。Codex 指揮官透過 AI Room 的檔案工具查看 WIP 區，shell 關閉。檔案工具從已開啟的工作區目錄讀取，不跟隨符號連結。
+- Claude Code 用 Read、Glob、Grep 看 WIP 區，只預先允許指揮室的 MCP 工具。Codex 指揮官透過 AI Room 的檔案工具查看 WIP 區，shell 關閉。檔案工具從已開啟的工作區目錄讀取，不跟隨符號連結。目錄回傳 nextAfter 時可傳回 after 查下一頁，檔案回傳 nextOffset 時可傳回 offset 續讀。
 - 一個 MCP 伺服器 `command`。Codex 對這個伺服器設 `default_tools_approval_mode = "approve"`：Codex 預設要求核准沒標成唯讀的工具，而指揮官的核准政策是 `never`，結果 `dispatch`、`cancel`、`report` 全被拒絕（2026-12-05 實測）。只放行 AI Room 自己的伺服器，因為每次呼叫都會由 hub 再檢查身分與權限。直播的身體工具用同一份設定，所以 Codex 成員的 `say` 等工具也一起修好。
 - 每一輪最後的文字會交給 App（`AgentSession.onReply`），顯示在共用紀錄裡給擁有者看。
 
@@ -252,7 +252,7 @@ App 斷線時，`CommandLinkClient` 只回報該連線未完成的請求。送�
 - **Codex 的 shell**：2026-12-05 實測（`testSandboxedCodexInTheWIPAreaCannotChangeTheOwnersRepository`）：在 WIP 區裡，Codex 的 `workspace-write` 沙盒擋下全部七個越界動作（刪、移、建擁有者的分支，改擁有者與房間的 git 設定，寫 WIP 區外的檔案）。
   建立含 Codex 工作者的指揮室時，`CommandWorktree.createWorkspace` 會拒絕位於系統暫存區的原專案、WIP 區或房間 Git 資料。第 4 階段須傳入實際工作者清單，若日後允許換人，也要在啟動新工作者前重驗位置。
 - **大型 repo**：clone 走 git 的傳輸協定，房間的物件和擁有者的完全分開，代價是第一次開工的時間和磁碟用量，需要在擁有者實際的專案上量一次。
-- **Codex 啟動檢查**。背景查詢必須在期限內讀完 MCP 清單並收到程序成功退出，才允許啟動。逾時、取消、程序失敗或清單格式錯誤都會停止啟動。
+- **Codex 啟動檢查**。背景查詢必須在期限內讀完 MCP 清單並收到程序成功退出，才允許啟動。逾時、取消、程序失敗或清單格式錯誤都會停止啟動。停止代理工作階段會直接取消尚在執行的查詢。
 - **使用者自己的 CLAUDE.md**：Claude Code 會載入擁有者全域的 `~/.claude/CLAUDE.md`，以及 WIP 區裡專案的 `CLAUDE.md`。實測時指揮官的語氣和語言就跟著擁有者的全域設定走。專案的規則對指揮官有幫助；全域設定要不要隔開，到第 5 階段看實際對話再決定。
 - **密語能否被讀到**：密語放在 MCP 伺服器的環境變數裡。同一個使用者的其他程序（例如另一位成員的 shell）能不能讀到別的程序的環境變數，要在第 4 階段開放工作者 shell 時一起實測。讀到也只能冒充那一位呼叫者，碰不到別的工具組。
 - **專案工具掃到 WIP 區**：`.airoom-wip/` 在專案資料夾裡。有些工具（例如 TypeScript 的 `include: **`、部分測試執行器）可能掃到裡面那份副本，必要時請擁有者把它加進該工具的忽略清單。

@@ -285,6 +285,46 @@ final class AgentSessionReplyTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
+    func testStoppingTheSessionCancelsAnInventoryInProgress() async throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("airoom-inventory-stop-\(UUID())")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("codex")
+        try """
+        #!/bin/sh
+        if [ "$1" = app-server ]; then
+          touch agent-started
+          exit 0
+        fi
+        touch inventory-started
+        exec sleep 30
+        """.write(to: script, atomically: true, encoding: .utf8)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = AgentSession(kind: .codex, binary: script, cwd: folder,
+                                   plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""),
+                                   serverListTimeout: 8)
+        let starting = Task { try await session.start() }
+        defer { starting.cancel(); session.stop() }
+        let marker = folder.appendingPathComponent("inventory-started")
+        let deadline = ContinuousClock.now + .seconds(4)
+        while !files.fileExists(atPath: marker.path), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(files.fileExists(atPath: marker.path))
+        let stopped = ContinuousClock.now
+        session.stop()
+        do {
+            try await starting.value
+            XCTFail("The stopped session must not finish starting.")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertLessThan(stopped.duration(to: .now), .seconds(3))
+        XCTAssertFalse(files.fileExists(atPath: folder.appendingPathComponent("agent-started").path))
+    }
+
     func testAnUnsuccessfulCodexInventoryStopsStartup() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-inventory-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

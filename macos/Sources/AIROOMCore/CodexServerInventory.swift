@@ -23,9 +23,17 @@ final class CodexServerInventory: @unchecked Sendable {
                 }
             }
         } onCancel: {
-            lock.withLock { cancelled = true }
-            changed.signal()
+            cancel()
         }
+    }
+
+    func cancel() {
+        let wake = lock.withLock {
+            guard !cancelled else { return false }
+            cancelled = true
+            return true
+        }
+        if wake { changed.signal() }
     }
 
     private func readProcess(binary: URL, cwd: URL, timeout: TimeInterval) throws -> Data {
