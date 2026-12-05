@@ -7,7 +7,6 @@ final class CommandCommitQueue {
     private var pending = 0
     private let changed: () -> Void
     private(set) var generation = 0
-    var deciding: Set<UUID> = []
     var isPending: Bool { pending > 0 }
 
     init(changed: @escaping () -> Void) { self.changed = changed }

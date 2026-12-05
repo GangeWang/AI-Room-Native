@@ -1,6 +1,9 @@
 import Foundation
 
-/// Coordinates one command room on the main actor. Git and CLIs run separately.
+/// Owns one command room's conversation, task scheduling, and published record.
+///
+/// The main actor serializes room state while Git and the CLIs do their work asynchronously.
+/// The commit service also serializes Git writes so two tasks never advance the same HEAD at once.
 @MainActor
 public final class CommandRoomEngine {
     public private(set) var room: CommandRoom {
@@ -18,7 +21,10 @@ public final class CommandRoomEngine {
     static let turnTimeout: TimeInterval = 3_600
 
     private let services: CommandRoomServices
-    private var locks: FileLockTable?
+    private var locks: FileLockTable? {
+        get { commits.locks }
+        set { commits.locks = newValue }
+    }
     private var hub: CommandHub?
     private var commander: (any CommanderSession)?
     private var commanderBusy = false
@@ -27,8 +33,14 @@ public final class CommandRoomEngine {
     private let waits = CommandTaskWaits()
     /// Unclaimed changes already reported, by lock key, so one stray file is blamed once.
     private var strays: Set<String> = []
-    private lazy var commits = CommandCommitQueue { [weak self] in
+    private lazy var commits = CommandRoomCommits(services: services) { [weak self] in
         if let self { self.onChange?(self.room) }
+    }
+    private var commitContext: CommandRoomCommits.Context {
+        .init(room: { self.room }, updateRoom: { $0(&self.room) }, workspace: { self.workspace },
+              isRunning: { self.runningIndex($0) != nil }, schedule: self.schedule,
+              appendEntry: self.log, deliver: self.deliver,
+              notify: { self.onNotice?($0, $1) }, failed: self.failed)
     }
     private var starting = false
     private var startCancelled = false
@@ -76,7 +88,7 @@ public final class CommandRoomEngine {
         if locks == nil { locks = FileLockTable(root: workspace.work) }
         for approval in room.pendingApprovals where approval.snapshot != nil {
             if case .commit(let path, _, _) = approval.action, let task = approval.taskID {
-                _ = reserveApprovalPath(path, task: task)
+                _ = commits.reserveApprovalPath(path, task: task, workspace: workspace)
             }
         }
         // Changes already in the worktree (from before a stop or relaunch) are not blamed on the next task.
@@ -213,6 +225,7 @@ public final class CommandRoomEngine {
         pumpCommander()
     }
 
+    /// Cancels tasks and closes the conversation, keeping the room and its uncommitted work for Continue.
     public func stopAll() {
         let hadWork = isStarting || commander != nil || !runs.isEmpty || room.tasks.contains { !$0.status.isFinished }
         startCancelled = true
@@ -270,8 +283,7 @@ public final class CommandRoomEngine {
         defer { commits.deciding.remove(approvalID) }
         let approval = room.approvals[index]
         if case .commit(let path, _, _) = approval.action, approve, let task = approval.taskID {
-            _ = await commits.submit({ await self.approveCommit(approval, task: task, path: path, generation: $0) },
-                                     cancelled: stoppedCommit())
+            _ = await commits.submitApproval(approval, task: task, path: path, in: commitContext)
             return
         }
         room.decideApproval(approvalID, as: approve ? .approved : .rejected, at: services.now())
@@ -393,8 +405,7 @@ public final class CommandRoomEngine {
         case (.worker(_, let task), .claimFiles(let paths)): return claim(paths, for: task)
         case (.worker(_, let task), .commit(let path, let message)):
             guard runningIndex(task) != nil else { return error(t("這個任務已經結束，不能再提交。", "This task has ended; it cannot commit any more.")) }
-            return await commits.submit({ await self.commitFile(task, path: path, summary: message, generation: $0) },
-                                        cancelled: stoppedCommit())
+            return await commits.submitFile(task, path: path, summary: message, in: commitContext)
         default: return error(t("這個工具不是給你用的。", "This tool is not yours to call."))
         }
     }
@@ -547,92 +558,6 @@ public final class CommandRoomEngine {
         }
     }
 
-    // MARK: Commits
-
-    private func stoppedCommit() -> CommandToolReply {
-        error(t("這次提交已中止。", "This commit was stopped."))
-    }
-
-    private func reserveApprovalPath(_ path: String, task: UUID) -> Bool {
-        if locks == nil, let workspace { locks = FileLockTable(root: workspace.work) }
-        if case .granted? = locks?.claim([path], for: task) { return true }
-        return false
-    }
-
-    private func expire(_ approval: CommandApproval, path: String) -> CommandToolReply {
-        room.decideApproval(approval.id, as: .expired, at: services.now())
-        if let task = approval.taskID, runningIndex(task) == nil { locks?.release(path, for: task); schedule() }
-        let text = t("「\(path)」的核准已失效。請重新送出目前的改動。", "Approval for \(path) expired. Submit the current change again.")
-        log(.approval, text, taskID: approval.taskID)
-        deliver(text)
-        return error(text)
-    }
-
-    private func approveCommit(_ approval: CommandApproval, task: UUID, path: String, generation: Int) async -> CommandToolReply {
-        guard let workspace, let head = room.head else { return stoppedCommit() }
-        guard let snapshot = approval.snapshot, reserveApprovalPath(path, task: task) else { return expire(approval, path: path) }
-        do {
-            let prepared = try await services.worktree.prepareCommit(path: path, in: workspace, expectedHead: head)
-            guard generation == commits.generation else { return stoppedCommit() }
-            guard prepared.path == path, prepared.snapshot == snapshot, locks?.holders(of: path) == [task] else {
-                return expire(approval, path: path)
-            }
-            let reply = await performCommit(task, prepared: prepared, summary: approval.message ?? "Update \(path)", in: workspace)
-            if !reply.isError { room.decideApproval(approval.id, as: .approved, at: services.now()); schedule() }
-            log(.approval, reply.text, taskID: task)
-            deliver(t("[AI Room] 擁有者核准了 \(path) 的提交：", "[AI Room] The owner approved the commit of \(path): ") + reply.text)
-            return reply
-        } catch CommandWorktreeError.nothingToCommit(_), CommandWorktreeError.outsideWorktree(_) {
-            return generation == commits.generation ? expire(approval, path: path) : stoppedCommit()
-        } catch {
-            return failed(error)
-        }
-    }
-
-    private func commitFile(_ taskID: UUID, path: String, summary: String, generation: Int) async -> CommandToolReply {
-        guard let workspace, let head = room.head, runningIndex(taskID) != nil else { return stoppedCommit() }
-        let holders = locks?.holders(of: path) ?? []
-        guard holders == [taskID] else {
-            return error(holders.isEmpty ? t("先用 claim_files 申請「\(path)」再提交。", "Claim \(path) with claim_files before you commit it.")
-                                         : t("「\(path)」由別的任務持有。", "Another task holds \(path)."))
-        }
-        let prepared: PreparedCommandCommit
-        do { prepared = try await services.worktree.prepareCommit(path: path, in: workspace, expectedHead: head) }
-        catch { return failed(error) }
-        guard generation == commits.generation, runningIndex(taskID) != nil else { return stoppedCommit() }
-        let selected = prepared.path
-        guard locks?.holders(of: selected) == [taskID] else { return stoppedCommit() }
-        switch services.policy.verdict(for: prepared.action, budget: room.budget) {
-        case .deny(let reason):
-            return error(t("不能提交「\(selected)」：\(replies.reason(reason))。", "You cannot commit \(selected): \(replies.reason(reason))."))
-        case .ask(let reason):
-            let approval = CommandApproval(action: prepared.action, reason: reason, taskID: taskID, requestedAt: services.now(),
-                                           message: String(summary.prefix(CommandTools.maxText)), snapshot: prepared.snapshot)
-            room.approvals.append(approval)
-            log(.approval, t("要提交「\(selected)」需要你核准：\(replies.reason(reason))。", "Committing \(selected) needs your approval: \(replies.reason(reason))."),
-                author: room.tasks.first { $0.id == taskID }?.member, taskID: taskID)
-            onNotice?(t("指揮室有一張核准卡", "A command room needs your approval"), selected)
-            return CommandToolReply(t("這個提交要等擁有者核准。在那之前不要再改這個檔案。",
-                                      "This commit needs the owner's approval. Leave this file alone until then."))
-        case .allow:
-            return await performCommit(taskID, prepared: prepared, summary: summary, in: workspace)
-        }
-    }
-
-    private func performCommit(_ taskID: UUID, prepared: PreparedCommandCommit, summary: String, in workspace: RoomWorkspace) async -> CommandToolReply {
-        guard let task = room.tasks.first(where: { $0.id == taskID }) else { return stoppedCommit() }
-        let path = prepared.path
-        let message = CommandCommitMessage.make(summary: summary, path: path, room: room.id, task: taskID,
-                                                member: services.memberName(task.member))
-        do {
-            let made = try await services.worktree.commit(prepared, message: message, in: workspace)
-            room.head = made
-            if let index = room.tasks.firstIndex(where: { $0.id == taskID }) { room.tasks[index].commits.append(made) }
-            locks?.release(path, for: taskID)
-            return CommandToolReply(t("已提交「\(path)」（\(made.prefix(8))），已釋放檔案鎖。", "Committed \(path) (\(made.prefix(8))) and released its lock."))
-        } catch { return failed(error) }
-    }
-
     /// A git step failed. Signs of tampering stop the room.
     private func failed(_ error: Error) -> CommandToolReply {
         if let error = error as? CommandWorktreeError {
@@ -650,6 +575,7 @@ public final class CommandRoomEngine {
 
     // MARK: Tasks
 
+    /// Starts queued tasks whose member and declared paths are free while there is budget left.
     private func schedule() {
         guard room.status == .running, let workspace, locks != nil else { return }
         for index in room.tasks.indices where room.tasks[index].status == .queued {
@@ -713,6 +639,7 @@ public final class CommandRoomEngine {
         runs[task.id] = (runID, completion)
     }
 
+    /// Settles the worker after its final commits and status checks, then wakes waiters and schedules the next task.
     private func runEnded(_ taskID: UUID, outcome: Result<String, Error>) async {
         hub?.revoke(.worker(room: room.id, task: taskID))
         guard let index = room.tasks.firstIndex(where: { $0.id == taskID }) else { runs[taskID] = nil; return }
@@ -721,8 +648,7 @@ public final class CommandRoomEngine {
            !CommandWorkerRun.loadsTools(services.executor(member)) {
             let summary = CommandWorkerPrompt.summaryLine(text)
             for path in locks?.paths(heldBy: taskID) ?? [] {
-                _ = await commits.submit({ await self.commitFile(taskID, path: path, summary: summary, generation: $0) },
-                                         cancelled: stoppedCommit())
+                _ = await commits.submitFile(taskID, path: path, summary: summary, in: commitContext)
             }
         }
         var uncommitted: [String] = []
