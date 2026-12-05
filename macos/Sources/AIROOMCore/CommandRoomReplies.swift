@@ -30,6 +30,20 @@ public struct CommandRoomReplies {
 
     func list(_ items: [String]) -> String { items.joined(separator: english ? ", " : "、") }
 
+    func summary(_ entry: CommandEntry) -> String {
+        if entry.kind == .owner { return CommandPrompt.owner(entry.body, english: english) }
+        return "\(entry.author.map(name) ?? "AI Room"): \(entry.body)"
+    }
+
+    func delivery(_ outcome: CommandDeliveryOutcome) -> String {
+        var lines = [t("分支 \(outcome.branch) 已交回你的 repo（\(outcome.head.prefix(8))）。", "The branch \(outcome.branch) is in your repository (\(outcome.head.prefix(8))).")]
+        if outcome.pushed { lines.append(t("已推送到 origin。", "Pushed to origin.")) }
+        if let url = outcome.pullRequestURL { lines.append(t("PR：", "Pull request: ") + url) }
+        else if let url = outcome.compareURL { lines.append(t("開 PR 的連結：", "Open a pull request: ") + url) }
+        if outcome.retired { lines.append(t("WIP 區和房間的 git 資料已移到垃圾桶。", "The worktree and the room's git data are in the Trash.")) }
+        return (lines + outcome.problems).joined(separator: "\n")
+    }
+
     /// One line per task: ID, member, status.
     public func line(_ task: CommandTask) -> String {
         "\(task.id.uuidString.lowercased()) · \(name(task.member)) · \(status(task.status))"

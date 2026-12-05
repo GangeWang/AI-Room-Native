@@ -8,6 +8,7 @@ struct CommandRoomView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var selectedID: UUID?
     @State private var creating = false
+    @State private var confirmingRepository = false
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     private var rooms: [CommandRoom] { store.rooms.sorted { $0.updatedAt > $1.updatedAt } }
@@ -33,10 +34,12 @@ struct CommandRoomView: View {
         .sheet(isPresented: $creating) {
             NewCommandRoomSheet(store: store) { id in selectedID = id }
         }
+        .onChange(of: store.pendingRepository, initial: true) { _, pending in
+            confirmingRepository = pending != nil
+        }
         .alert(t("這個資料夾還不是 git repo", "This folder is not a git repository yet"),
-               isPresented: Binding(get: { store.pendingRepository != nil }, set: { if !$0 { store.cancelRepositoryInitialization() } }),
-               presenting: store.pendingRepository.flatMap(store.room)) { room in
-            Button(t("初始化並開始", "Initialise and start")) { Task { await store.initializeRepository(room.id) } }
+               isPresented: $confirmingRepository, presenting: store.pendingRepository.flatMap(store.room)) { room in
+            Button(t("初始化並開始", "Initialise and start")) { store.initializeRepository(room.id) }
             Button(t("取消", "Cancel"), role: .cancel) { store.cancelRepositoryInitialization() }
         } message: { room in
             Text(t("AI Room 會在「\(room.folder)」執行 git init，把機密檔寫進 .git/info/exclude（不改 .gitignore），再用其他檔案建立第一筆 commit。機密檔不會進入歷史，資料夾裡的檔案也不會被改動。",

@@ -472,6 +472,7 @@ final class WorkbenchModel: ObservableObject {
         archiveStore.discardPendingDrafts()
         archive = restored
         archiveStore.storageAvailable = true
+        commandRoom.reloadAfterRestore()
         try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         lounge.reloadAfterRestore()
         roundtable.selectedRoundtableID = nil

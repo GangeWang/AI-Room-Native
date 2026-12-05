@@ -16,7 +16,7 @@ final class CommandRoomDeliveryTests: XCTestCase {
         var opened: [(branch: String, title: String, body: String, directory: URL)] = []
         var failure: String?
         init(isAvailable: Bool = true) { self.isAvailable = isAvailable }
-        func open(branch: String, title: String, body: String, in directory: URL) throws -> String {
+        func open(branch: String, title: String, body: String, repository: String?, in directory: URL) throws -> String {
             if let failure { throw CommandWorktreeError.gitFailed(failure) }
             opened.append((branch, title, body, directory))
             return "https://github.com/example/notes/pull/7"
@@ -85,6 +85,39 @@ final class CommandRoomDeliveryTests: XCTestCase {
         XCTAssertEqual(plan.remote, origin.path)
         XCTAssertFalse(plan.branchExists)
         XCTAssertFalse(plan.canOpenPullRequest, "origin is not on GitHub")
+    }
+
+    func testAChangedPreviewDoesNotCreateOrPushTheBranch() async throws {
+        try git(["remote", "add", "origin", origin.path], in: repository)
+        let (room, workspace) = try await makeRoom()
+        let delivery = CommandRoomDelivery(pullRequests: StandInPullRequests())
+        let approved = try await delivery.plan(for: room, workspace: workspace)
+        try Data("draft\n".utf8).write(to: workspace.work.appendingPathComponent("draft.md"))
+        do {
+            _ = try await delivery.deliver(room, workspace: workspace, approved: approved, push: true, openPullRequest: false,
+                                           title: "Notes", body: "")
+            XCTFail("A changed preview requires a new confirmation.")
+        } catch CommandDeliveryError.planChanged {}
+        XCTAssertEqual(try git(["branch", "--list", room.branch], in: repository), "")
+        XCTAssertEqual(try git(["ls-remote", "--heads", origin.path], in: repository), "")
+        XCTAssertTrue(fm.fileExists(atPath: workspace.work.path))
+    }
+
+    func testPreviewIncludesEveryPushDestination() async throws {
+        let mirror = sandbox.appendingPathComponent("mirror.git")
+        try git(["init", "--quiet", "--bare", mirror.path], in: sandbox)
+        try git(["remote", "add", "origin", origin.path], in: repository)
+        try git(["remote", "set-url", "--add", "--push", "origin", origin.path], in: repository)
+        try git(["remote", "set-url", "--add", "--push", "origin", mirror.path], in: repository)
+        let (room, workspace) = try await makeRoom()
+        let delivery = CommandRoomDelivery(pullRequests: StandInPullRequests())
+        let plan = try await delivery.plan(for: room, workspace: workspace)
+        XCTAssertEqual(plan.pushDestinations, [origin.path, mirror.path])
+        let outcome = try await delivery.deliver(room, workspace: workspace, approved: plan, push: true, openPullRequest: false,
+                                                 title: "Notes", body: "", retire: false)
+        XCTAssertTrue(outcome.pushed, outcome.problems.joined(separator: "\n"))
+        XCTAssertEqual(try git(["rev-parse", room.branch], in: origin), room.head)
+        XCTAssertEqual(try git(["rev-parse", room.branch], in: mirror), room.head)
     }
 
     func testDeliveringPushesOpensThePullRequestAndRetiresTheWorktree() async throws {
@@ -214,5 +247,15 @@ final class CommandRoomDeliveryTests: XCTestCase {
         XCTAssertNil(CommandRoomDelivery.gitHubRepository("/tmp/origin.git"))
         XCTAssertEqual(CommandRoomDelivery.compareURL(remote: "git@github.com:o/r.git", branch: "command-room/20261205-notes"),
                        "https://github.com/o/r/compare/command-room/20261205-notes?expand=1")
+    }
+}
+
+private extension CommandRoomDelivery {
+    func deliver(_ room: CommandRoom, workspace: RoomWorkspace, push: Bool, openPullRequest: Bool,
+                 title: String, body: String, retire: Bool = true, moveAside: (@Sendable (URL) throws -> Void)? = nil)
+        async throws -> CommandDeliveryOutcome {
+        let approved = try await plan(for: room, workspace: workspace)
+        return try await deliver(room, workspace: workspace, approved: approved, push: push, openPullRequest: openPullRequest,
+                                 title: title, body: body, retire: retire, moveAside: moveAside)
     }
 }

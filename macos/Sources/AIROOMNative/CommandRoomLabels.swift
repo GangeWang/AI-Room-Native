@@ -94,6 +94,7 @@ struct CommandRoomLabels {
         switch approval.decision {
         case .approved: return t("已核准", "Approved")
         case .rejected: return t("已拒絕", "Rejected")
+        case .expired: return t("已失效", "Expired")
         case nil: return nil
         }
     }

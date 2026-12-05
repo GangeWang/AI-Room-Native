@@ -120,7 +120,7 @@ struct CommandRoomDetail: View {
                         Label(room.branch.isEmpty ? t("開始", "Start") : t("繼續", "Continue"), systemImage: "play.fill")
                     }
                     .buttonStyle(.studioPrimary)
-                    .disabled(starting || room.status == .preparing && !room.branch.isEmpty)
+                    .disabled(starting || store.isInitializing(room.id) || room.status == .preparing && !room.branch.isEmpty)
                     .help(open ? t("讓房間繼續派工。", "Let the room hand out work again.")
                                : t("開一段新的指揮官對話，附上目前的紀錄和任務摘要。", "Starts a new commander conversation with a summary of the log and tasks."))
                 }

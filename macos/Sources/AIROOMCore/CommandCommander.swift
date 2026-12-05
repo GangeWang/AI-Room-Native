@@ -103,7 +103,10 @@ public enum CommandPrompt {
     /// The first message of a new conversation for a room that already ran
     /// (after a pause, a stop or a relaunch): the brief, then where things stand.
     public static func resume(brief: String, log: [String], tasks: [String], english: Bool) -> String {
-        let recent = log.suffix(20).map { String($0.prefix(400)) }
+        let owner = "[\(ownerLabel(english: english))] "
+        let recent = log.suffix(20).map { entry in
+            String(entry.prefix(entry.hasPrefix(owner) ? CommandTools.maxInstruction + owner.count : 400))
+        }
         var text = brief + "\n\n"
         text += english ? "This is a new conversation for a room that has already been working. Nothing was re-sent by itself.\n"
                         : "這是一段新的對話，這間指揮室之前已經在工作。沒有任何東西被自動重送。\n"

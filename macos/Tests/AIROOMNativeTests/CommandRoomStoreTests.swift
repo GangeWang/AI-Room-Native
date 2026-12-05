@@ -15,6 +15,7 @@ final class CommandRoomStoreTests: XCTestCase {
     private var commanders: [Commander] = []
 
     final class Commander: CommanderSession {
+        var onNote: (@Sendable (String) -> Void)?
         var onReply: (@Sendable (String) -> Void)?
         var onExit: (@Sendable (String) -> Void)?
         var sent: [String] = []
@@ -43,7 +44,7 @@ final class CommandRoomStoreTests: XCTestCase {
 
     final class NoPullRequests: PullRequestOpening, @unchecked Sendable {
         var isAvailable: Bool { false }
-        func open(branch: String, title: String, body: String, in directory: URL) throws -> String { XCTFail("no gh here"); return "" }
+        func open(branch: String, title: String, body: String, repository: String?, in directory: URL) throws -> String { XCTFail("no gh here"); return "" }
     }
 
     final class Moved: @unchecked Sendable { var urls: [URL] = [] }
@@ -165,7 +166,7 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: plain.appendingPathComponent(".git").path), "nothing is initialised before the owner agrees")
         store.cancelRepositoryInitialization()
         XCTAssertNil(store.pendingRepository)
-        await store.initializeRepository(id)
+        await store.initializeRepository(id)?.value
         XCTAssertFalse(FileManager.default.fileExists(atPath: plain.appendingPathComponent(".git").path), "a cancelled request initialises nothing")
     }
 
@@ -177,7 +178,10 @@ final class CommandRoomStoreTests: XCTestCase {
         let store = makeStore()
         let id = store.create(title: "Plain", goal: "g", folder: plain.path, commander: .claude, members: [.claude], budgetLimit: 0)
         await store.start(id)
-        await store.initializeRepository(id)
+        let initialization = try XCTUnwrap(store.initializeRepository(id))
+        XCTAssertNil(store.pendingRepository, "The button consumes consent synchronously.")
+        store.cancelRepositoryInitialization()
+        await initialization.value
         XCTAssertNil(store.lastError, store.lastError ?? "")
         XCTAssertEqual(store.room(id)?.status, .running)
         XCTAssertEqual(commanders.count, 1)
@@ -201,7 +205,7 @@ final class CommandRoomStoreTests: XCTestCase {
         let plan = try await store.deliveryPlan(id).get()
         XCTAssertEqual(plan.commits.map(\.subject), ["Add world"])
         XCTAssertFalse(plan.canOpenPullRequest, "origin is not on GitHub")
-        let done = await store.deliver(id, push: true, openPullRequest: true, title: "Readme", body: "body")
+        let done = await store.deliver(id, approved: plan, push: true, openPullRequest: true, title: "Readme", body: "body")
         XCTAssertTrue(done)
         XCTAssertNil(store.lastError)
 
@@ -220,6 +224,47 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertEqual(try persistence.load().commandRooms.rooms.first?.delivery?.pushed, true, "the outcome is saved at once")
     }
 
+    func testAFailedPushKeepsDeliveryAvailableForRetry() async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        try git(["remote", "add", "origin", root.appendingPathComponent("missing.git").path], in: repository)
+        let moved = Moved()
+        let store = makeStore(moved: moved)
+        let id = try await pausedRoomWithACommit(in: repository)
+        let first = try await store.deliveryPlan(id).get()
+        let handedBack = await store.deliver(id, approved: first, push: true, openPullRequest: false, title: "Readme", body: "")
+        XCTAssertTrue(handedBack, "Local hand-back succeeded.")
+        XCTAssertEqual(store.room(id)?.delivery?.pushed, false)
+        XCTAssertEqual(store.room(id)?.delivery?.retired, false)
+        XCTAssertTrue(store.canDeliver(id))
+        XCTAssertTrue(moved.urls.isEmpty)
+
+        let origin = root.appendingPathComponent("origin.git", isDirectory: true)
+        try git(["init", "--quiet", "--bare", origin.path], in: root)
+        try git(["remote", "set-url", "origin", origin.path], in: repository)
+        let retry = try await store.deliveryPlan(id).get()
+        let done = await store.deliver(id, approved: retry, push: true, openPullRequest: false, title: "Readme", body: "")
+        XCTAssertTrue(done)
+        XCTAssertEqual(store.room(id)?.delivery?.pushed, true)
+        XCTAssertEqual(try git(["rev-parse", retry.branch], in: origin), first.head)
+    }
+
+    func testReplacingTheArchiveDiscardsOldCommandRoomEngines() async throws {
+        let store = makeStore()
+        let repository = try await makeRepository()
+        let id = store.create(title: "Notes", goal: "Original", folder: repository.path, commander: .claude,
+                              members: [.claude], budgetLimit: 0)
+        var restored = archive.archive
+        restored.commandRooms.rooms[0].goal = "Restored"
+        await store.start(id)
+        store.stop(id)
+        store.send(id, "Only in the current room")
+        archive.archive = restored
+        store.reloadAfterRestore()
+        store.send(id, "After restore")
+        XCTAssertEqual(store.room(id)?.goal, "Restored")
+        XCTAssertEqual(store.room(id)?.entries.map(\.body), ["After restore"])
+    }
+
     func testUpgradingMakesAProjectOnTheWorktreeAndEndsTheRoom() async throws {
         let repository = try await makeRepository(outsideTemporary: true)
         var made: [(title: String, folder: String, members: [MemberID])] = []
@@ -228,6 +273,7 @@ final class CommandRoomStoreTests: XCTestCase {
             self.archive.archive.projectFlows.insert(ProjectFlow(title: title, folder: folder, members: members, reviewLevel: .standard), at: 0)
         })
         let id = try await pausedRoomWithACommit(in: repository)
+        let plan = try await store.deliveryPlan(id).get()
         XCTAssertTrue(store.canUpgrade(id))
         store.upgradeToProject(id)
         let room = try XCTUnwrap(store.room(id))
@@ -239,7 +285,7 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertFalse(store.anyRunning)
         XCTAssertFalse(store.canDeliver(id), "the WIP area is the project's folder now")
         XCTAssertFalse(store.canUpgrade(id))
-        let refused = await store.deliver(id, push: false, openPullRequest: false, title: "x", body: "")
+        let refused = await store.deliver(id, approved: plan, push: false, openPullRequest: false, title: "x", body: "")
         XCTAssertFalse(refused, "delivering would move the project's folder to the Trash")
         XCTAssertNil(store.room(id)?.delivery)
     }

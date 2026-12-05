@@ -18,7 +18,13 @@ public struct GitResult: Equatable, Sendable {
 /// Runs git. The command room's worktree logic goes through this, so tests
 /// can script git's answers.
 public protocol GitRunning: Sendable {
-    func run(_ arguments: [String], in directory: URL, input: Data?) throws -> GitResult
+    func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult
+}
+
+extension GitRunning {
+    public func run(_ arguments: [String], in directory: URL, input: Data?) throws -> GitResult {
+        try run(arguments, in: directory, input: input, environment: [:])
+    }
 }
 
 public enum GitRunError: Error, LocalizedError, Equatable {
@@ -54,7 +60,7 @@ public struct GitProcessRunner: GitRunning {
 
     public static let passedEnvironment = ["HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "USER", "LOGNAME"]
 
-    public func run(_ arguments: [String], in directory: URL, input: Data?) throws -> GitResult {
+    public func run(_ arguments: [String], in directory: URL, input: Data?, environment overrides: [String: String]) throws -> GitResult {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
@@ -63,6 +69,7 @@ public struct GitProcessRunner: GitRunning {
         environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["GIT_OPTIONAL_LOCKS"] = "0"
         environment.merge(extraEnvironment) { _, new in new }
+        environment.merge(overrides) { _, new in new }
         process.environment = environment
         let stdout = Pipe(), stderr = Pipe(), stdin = Pipe()
         process.standardOutput = stdout

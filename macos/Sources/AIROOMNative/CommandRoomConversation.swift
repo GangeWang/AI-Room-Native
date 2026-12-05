@@ -72,7 +72,7 @@ struct CommandRoomConversation: View {
             event(icon: task?.status == .done ? "checkmark.circle" : "exclamationmark.circle",
                   tint: task.map { labels.tint($0.status) } ?? StudioTheme.slate,
                   title: "\(entry.author.map(store.memberName) ?? "?") · \(task.map { labels.status($0.status) } ?? "")",
-                  body: task?.result.isEmpty == false ? task!.result : entry.body)
+                  body: entry.body, lineLimit: nil)
         case .approval:
             event(icon: "checkmark.shield", tint: StudioTheme.orange, title: nil, body: entry.body)
         case .system:
@@ -104,12 +104,12 @@ struct CommandRoomConversation: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func event(icon: String, tint: Color, title: String?, body: String) -> some View {
+    private func event(icon: String, tint: Color, title: String?, body: String, lineLimit: Int? = 6) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon).foregroundStyle(tint).frame(width: 26)
             VStack(alignment: .leading, spacing: 3) {
                 if let title { Text(title).font(.caption.weight(.semibold)) }
-                Text(body).font(.caption).foregroundStyle(.secondary).lineLimit(6)
+                Text(body).font(.caption).foregroundStyle(.secondary).lineLimit(lineLimit)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
         }

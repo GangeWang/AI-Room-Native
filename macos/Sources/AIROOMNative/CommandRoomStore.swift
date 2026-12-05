@@ -29,6 +29,8 @@ final class CommandRoomStore: ObservableObject {
     /// Makes a project (title, folder, members); the project store checks the folder and members.
     private let createProject: (String, String, [MemberID]) -> Void
     private var engines: [UUID: CommandRoomEngine] = [:]
+    private var deliveringRooms: Set<UUID> = []
+    private var repositoryStarts: [UUID: Task<Void, Never>] = [:]
     private var pendingSave: Task<Void, Never>?
     private var sharedChanges: AnyCancellable?
 
@@ -85,11 +87,12 @@ final class CommandRoomStore: ObservableObject {
     func isOpen(_ id: UUID) -> Bool { engines[id] != nil }
     /// A room is running, its commander's CLI is still open (a paused room keeps it), or a
     /// task is still running (a paused room lets running tasks finish). Stop All ends all three.
-    var anyRunning: Bool { engines.keys.contains(where: hasWorkToStop) }
+    var anyRunning: Bool { !deliveringRooms.isEmpty || !repositoryStarts.isEmpty || engines.keys.contains(where: hasWorkToStop) }
     /// Whether Stop has anything to stop in this room.
     func hasWorkToStop(_ id: UUID) -> Bool {
+        if isInitializing(id) { return true }
         guard let engine = engines[id] else { return false }
-        return engine.room.status == .running || engine.hasCommander || engine.room.tasks.contains { $0.status == .running }
+        return engine.isSettling || engine.room.status == .running || engine.hasCommander
     }
     var pendingApprovalCount: Int { rooms.reduce(0) { $0 + $1.pendingApprovals.count } }
 
@@ -122,10 +125,12 @@ final class CommandRoomStore: ObservableObject {
 
     /// Starts a new room, or continues a paused one with a new commander conversation.
     func start(_ id: UUID) async {
-        guard let engine = engine(for: id) else { return }
+        guard !deliveringRooms.contains(id), let engine = engine(for: id) else { return }
         lastError = nil
         do {
             try await engine.resume()
+        } catch is CancellationError {
+            saveNow()
         } catch CommandRoomError.notRepository {
             pendingRepository = id
             saveNow()
@@ -138,20 +143,35 @@ final class CommandRoomStore: ObservableObject {
 
     /// The owner agreed: `git init` the room's folder with sensitive files left
     /// out through `.git/info/exclude`, make the first commit, then start.
-    func initializeRepository(_ id: UUID) async {
-        guard pendingRepository == id, let room = room(id) else { return }
+    @discardableResult
+    func initializeRepository(_ id: UUID) -> Task<Void, Never>? {
+        guard pendingRepository == id, !isInitializing(id), let room = room(id) else { return nil }
         pendingRepository = nil
         let folder = URL(fileURLWithPath: room.folder, isDirectory: true)
-        do {
-            let withheld = try await Task.detached { try WorkspaceStaging.survey(folder).map(\.path) }.value
-            try await worktree.initializeRepository(at: folder, excluding: withheld)
-        } catch {
-            lastError = error.localizedDescription
-            return
+        let startup = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.repositoryStarts[id] = nil
+                self.refreshActivity()
+            }
+            do {
+                let withheld = try await Task.detached { try WorkspaceStaging.survey(folder).map(\.path) }.value
+                try Task.checkCancellation()
+                try await self.worktree.initializeRepository(at: folder, excluding: withheld)
+                try Task.checkCancellation()
+                await self.start(id)
+            } catch is CancellationError {
+                return
+            } catch {
+                self.lastError = error.localizedDescription
+            }
         }
-        await start(id)
+        repositoryStarts[id] = startup
+        refreshActivity()
+        return startup
     }
 
+    func isInitializing(_ id: UUID) -> Bool { repositoryStarts[id] != nil }
     func cancelRepositoryInitialization() { pendingRepository = nil }
     func clearError() { lastError = nil }
 
@@ -160,23 +180,27 @@ final class CommandRoomStore: ObservableObject {
     func setBudget(_ id: UUID, limit: Int) { engine(for: id)?.setBudgetLimit(limit) }
 
     func decide(_ id: UUID, approval: UUID, approve: Bool) async {
+        guard !deliveringRooms.contains(id) else { return }
         await engine(for: id)?.decide(approval, approve: approve)
     }
 
     /// Stops one room's commander and tasks; it can be continued later.
     func stop(_ id: UUID) {
+        repositoryStarts[id]?.cancel()
         engines[id]?.stopAll()
         saveNow()
     }
 
     /// Ends a room for good. Its branch and worktree stay where they are.
     func end(_ id: UUID) {
+        repositoryStarts[id]?.cancel()
         engine(for: id)?.end()
         saveNow()
     }
 
     /// Stop All: every room's commander and tasks, and every lock.
     func stopAll() {
+        repositoryStarts.values.forEach { $0.cancel() }
         engines.values.forEach { $0.stopAll() }
         saveNow()
     }
@@ -194,21 +218,43 @@ final class CommandRoomStore: ObservableObject {
         if changed { archiveStore.persist() }
     }
 
+    func reloadAfterRestore(now: Date = .now) {
+        pendingSave?.cancel()
+        pendingSave = nil
+        for engine in engines.values {
+            engine.onChange = nil
+            engine.onNotice = nil
+            engine.stopAll()
+        }
+        engines.removeAll()
+        pendingRepository = nil
+        lastError = nil
+        recoverAfterLaunch(now: now)
+        refreshActivity()
+    }
+
     // MARK: The end
 
     /// The branch can go back to the owner: the room made one, did not become a
     /// project (whose folder is the WIP area), and an earlier delivery did not finish.
     func canDeliver(_ id: UUID) -> Bool {
-        guard let room = room(id), !room.branch.isEmpty, room.project == nil else { return false }
+        guard !deliveringRooms.contains(id), let room = room(id), room.head != nil, !room.branch.isEmpty, room.project == nil else { return false }
         guard let done = room.delivery else { return true }
         return !done.retired && !done.pushed
     }
 
     /// What handing the branch back would deliver, for the owner to review.
     func deliveryPlan(_ id: UUID) async -> Result<CommandDeliveryPlan, Error> {
-        guard let engine = engine(for: id), let workspace = engine.workspace else { return .failure(CommandDeliveryError.notStarted) }
-        let room = engine.room
-        do { return .success(try await delivery.plan(for: room, workspace: workspace)) }
+        guard !deliveringRooms.contains(id) else { return .failure(CommandDeliveryError.busy) }
+        guard canDeliver(id), let engine = engine(for: id), let workspace = engine.workspace else {
+            return .failure(CommandDeliveryError.notStarted)
+        }
+        deliveringRooms.insert(id)
+        refreshActivity()
+        defer { deliveringRooms.remove(id); refreshActivity() }
+        await engine.stopForDelivery()
+        saveNow()
+        do { return .success(try await delivery.plan(for: engine.room, workspace: workspace)) }
         catch { return .failure(error) }
     }
 
@@ -219,12 +265,16 @@ final class CommandRoomStore: ObservableObject {
     /// Stops the room, hands its branch back to the owner's repository, and
     /// pushes / opens the pull request / retires the WIP area as the owner chose.
     @discardableResult
-    func deliver(_ id: UUID, push: Bool, openPullRequest: Bool, title: String, body: String) async -> Bool {
+    func deliver(_ id: UUID, approved: CommandDeliveryPlan, push: Bool, openPullRequest: Bool, title: String, body: String) async -> Bool {
         guard canDeliver(id), let engine = engine(for: id), let workspace = engine.workspace else { return false }
+        deliveringRooms.insert(id)
+        refreshActivity()
+        defer { deliveringRooms.remove(id); refreshActivity() }
         lastError = nil
-        engine.stopAll()
+        await engine.stopForDelivery()
         do {
-            let outcome = try await delivery.deliver(engine.room, workspace: workspace, push: push, openPullRequest: openPullRequest,
+            let outcome = try await delivery.deliver(engine.room, workspace: workspace, approved: approved,
+                                                     push: push, openPullRequest: openPullRequest,
                                                      title: title, body: body, english: english, moveAside: moveAside)
             engine.delivered(outcome)
             notify(t("分支已交回", "The branch is handed back"), outcome.pullRequestURL ?? outcome.branch)
@@ -245,7 +295,7 @@ final class CommandRoomStore: ObservableObject {
     }
 
     func canUpgrade(_ id: UUID) -> Bool {
-        guard let room = room(id) else { return false }
+        guard !deliveringRooms.contains(id), let room = room(id) else { return false }
         return !room.branch.isEmpty && room.project == nil && room.delivery?.retired != true && projectMembers(id).count >= 2
     }
 
@@ -307,7 +357,8 @@ final class CommandRoomStore: ObservableObject {
     private func scheduleSave() {
         guard pendingSave == nil else { return }
         pendingSave = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            do { try await Task.sleep(nanoseconds: 500_000_000) }
+            catch { return }
             self?.saveNow()
         }
     }

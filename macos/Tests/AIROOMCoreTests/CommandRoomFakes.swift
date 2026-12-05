@@ -65,6 +65,7 @@ final class ScriptedRunner: CLIRunning, @unchecked Sendable {
 
 /// A commander whose turns end at once. `onSend` can call the command tools.
 final class StandInCommander: CommanderSession, @unchecked Sendable {
+    var onNote: (@Sendable (String) -> Void)?
     var onReply: (@Sendable (String) -> Void)?
     var onExit: (@Sendable (String) -> Void)?
     var onSend: ((String) async -> Void)?

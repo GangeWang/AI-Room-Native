@@ -27,6 +27,7 @@ struct CommandRoomDeliverySheet: View {
                     else if let loadError {
                         Label(loadError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                             .textSelection(.enabled)
+                        Button(t("重新查看", "Review again")) { Task { await load() } }
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
                     }
@@ -35,7 +36,8 @@ struct CommandRoomDeliverySheet: View {
             }
             Divider()
             HStack {
-                Text(t("交回會停下這間指揮室。不會動到你其他分支，也不會合併。", "Handing back ends this room. Your other branches are not touched and nothing is merged."))
+                Text(t("預覽前會停止房間的工作。取消後，可按「繼續」恢復工作。",
+                       "The room stops before previewing. If you cancel, use Continue to resume."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 12)
                 if working { ProgressView().controlSize(.small) }
@@ -62,8 +64,10 @@ struct CommandRoomDeliverySheet: View {
             }
             GridRow {
                 Text(t("遠端", "Remote")).foregroundStyle(.secondary)
-                Text(plan.remote ?? t("沒有 origin，只會交回本機 repo。", "No origin: the branch only goes to your local repository."))
-                    .font(.callout.monospaced()).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+                Text(plan.pushDestinations.isEmpty
+                     ? t("沒有 origin，只會交回本機 repo。", "No origin: the branch only goes to your local repository.")
+                     : plan.pushDestinations.joined(separator: "\n"))
+                    .font(.callout.monospaced()).textSelection(.enabled)
             }
             GridRow {
                 Text(t("改動", "Changes")).foregroundStyle(.secondary)
@@ -158,6 +162,7 @@ struct CommandRoomDeliverySheet: View {
     }
 
     private func load() async {
+        loadError = nil
         switch await store.deliveryPlan(room.id) {
         case .success(let found):
             plan = found
@@ -175,10 +180,12 @@ struct CommandRoomDeliverySheet: View {
         working = true
         Task {
             let pushing = push && plan.remote != nil
-            let done = await store.deliver(room.id, push: pushing, openPullRequest: pushing && openPullRequest && plan.canOpenPullRequest,
+            let done = await store.deliver(room.id, approved: plan, push: pushing,
+                                           openPullRequest: pushing && openPullRequest && plan.canOpenPullRequest,
                                            title: title.trimmingCharacters(in: .whitespacesAndNewlines), body: description)
             working = false
-            if done { dismiss() } else { loadError = store.lastError; self.plan = nil }
+            if done { dismiss() }
+            else { loadError = store.lastError ?? CommandDeliveryError.planChanged.localizedDescription; self.plan = nil }
         }
     }
 }

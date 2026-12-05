@@ -27,8 +27,9 @@ public struct CommandDeliveryPlan: Equatable, Sendable {
     /// Changes still uncommitted in the WIP area. They are not delivered, and
     /// the WIP area is kept while they are there.
     public var uncommitted: [String]
-    /// The owner's `origin`, or nil when the repository has none.
-    public var remote: String?
+    /// The destinations Git will use when pushing to `origin`.
+    public var pushDestinations: [String]
+    public var remote: String? { pushDestinations.first }
     /// The owner's repository already has a branch of this name.
     public var branchExists: Bool
     /// `gh` was found and `origin` is on GitHub.
@@ -65,11 +66,15 @@ public struct CommandDeliveryOutcome: Codable, Equatable, Sendable {
 public enum CommandDeliveryError: Error, LocalizedError, Equatable {
     case nothingToDeliver
     case notStarted
+    case planChanged
+    case busy
 
     public var errorDescription: String? {
         switch self {
         case .nothingToDeliver: return "這間指揮室的分支上還沒有任何 commit，沒有東西可以交回。"
         case .notStarted: return "這間指揮室還沒開始，沒有分支可以交回。"
+        case .planChanged: return "交回內容已有變更，請重新查看後再確認。"
+        case .busy: return "這間指揮室正在準備交回，請稍候。"
         }
     }
 }
@@ -78,7 +83,7 @@ public enum CommandDeliveryError: Error, LocalizedError, Equatable {
 public protocol PullRequestOpening: Sendable {
     var isAvailable: Bool { get }
     /// Opens a pull request for `branch` from the repository at `directory` and returns its URL.
-    func open(branch: String, title: String, body: String, in directory: URL) throws -> String
+    func open(branch: String, title: String, body: String, repository: String?, in directory: URL) throws -> String
 }
 
 /// GitHub's own CLI, run with its prompts off. AI Room never sees the token: `gh` reads its own login.
@@ -93,12 +98,14 @@ public struct GitHubCLI: PullRequestOpening {
 
     public var isAvailable: Bool { executable != nil }
 
-    public func open(branch: String, title: String, body: String, in directory: URL) throws -> String {
+    public func open(branch: String, title: String, body: String, repository: String?, in directory: URL) throws -> String {
         guard let executable else { throw CommandWorktreeError.gitFailed("gh was not found") }
+        guard let repository else { throw CommandDeliveryError.planChanged }
         let runner = GitProcessRunner(executable: executable, timeout: 90,
                                       passing: GitProcessRunner.passedEnvironment + ["SSH_AUTH_SOCK"],
                                       extraEnvironment: ["GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1"])
-        let result = try runner.run(["pr", "create", "--head", branch, "--title", title, "--body-file", "-"],
+        let result = try runner.run(["pr", "create", "--repo", "github.com/\(repository)", "--head", branch,
+                                     "--title", title, "--body-file", "-"],
                                     in: directory, input: Data(body.utf8))
         guard result.succeeded else {
             let detail = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -128,29 +135,32 @@ public actor CommandRoomDelivery {
 
     public func plan(for room: CommandRoom, workspace: RoomWorkspace) async throws -> CommandDeliveryPlan {
         guard !room.branch.isEmpty, let head = room.head else { throw CommandDeliveryError.notStarted }
+        let actual = try await worktree.head(of: workspace)
+        guard actual == head else { throw CommandWorktreeError.headMoved(expected: head, actual: actual) }
         let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
         let (commits, base) = try roomCommits(room.id, head: head, in: workspace)
         let files = base.isEmpty ? [] : try check(CommandWorktree.scoped(workspace)
             + ["diff", "--no-ext-diff", "--no-textconv", "--name-only", base, head], in: workspace.work)
             .output.split(separator: "\n").map(String.init)
         let uncommitted = try await worktree.changes(in: workspace).map(\.path)
-        let remote = try? check(["remote", "get-url", "origin"], in: repository).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let destinations = try pushDestinations(in: repository)
         let exists = try run(["show-ref", "--verify", "--quiet", "refs/heads/\(room.branch)"], in: repository).succeeded
         return CommandDeliveryPlan(branch: room.branch, head: head, base: base, commits: commits, files: files,
-                                   uncommitted: uncommitted, remote: remote.flatMap { $0.isEmpty ? nil : $0 }, branchExists: exists,
-                                   canOpenPullRequest: pullRequests.isAvailable && remote.flatMap(Self.gitHubRepository) != nil)
+                                   uncommitted: uncommitted, pushDestinations: destinations, branchExists: exists,
+                                   canOpenPullRequest: pullRequests.isAvailable && destinations.first.flatMap(Self.gitHubRepository) != nil)
     }
 
     /// Hands the branch back, then pushes, opens the pull request and retires
     /// the WIP area as asked. A step that fails is recorded and the rest that
     /// do not depend on it still run. Throws only when the branch itself
     /// cannot be handed back.
-    public func deliver(_ room: CommandRoom, workspace: RoomWorkspace, push: Bool, openPullRequest: Bool,
+    public func deliver(_ room: CommandRoom, workspace: RoomWorkspace, approved: CommandDeliveryPlan, push: Bool, openPullRequest: Bool,
                         title: String, body: String, retire: Bool = true,
                         english: Bool = false, moveAside: (@Sendable (URL) throws -> Void)? = nil,
                         now: Date = .now) async throws -> CommandDeliveryOutcome {
         func t(_ zh: String, _ en: String) -> String { english ? en : zh }
         let plan = try await plan(for: room, workspace: workspace)
+        guard plan == approved else { throw CommandDeliveryError.planChanged }
         guard !plan.commits.isEmpty else { throw CommandDeliveryError.nothingToDeliver }
         let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
         var outcome = CommandDeliveryOutcome(branch: plan.branch, head: plan.head, at: now)
@@ -166,11 +176,17 @@ public actor CommandRoomDelivery {
             if plan.remote == nil {
                 outcome.problems.append(t("這個 repo 沒有 origin，分支只留在本機。", "The repository has no origin; the branch stays local."))
             } else {
-                let result = try run(["push", "--set-upstream", "origin", "refs/heads/\(plan.branch):refs/heads/\(plan.branch)"], in: repository)
-                if result.succeeded {
+                guard try pushDestinations(in: repository) == plan.pushDestinations else { throw CommandDeliveryError.planChanged }
+                do {
+                    try check(["push", "origin", "\(plan.head):refs/heads/\(plan.branch)"], in: repository)
                     outcome.pushed = true
-                } else {
-                    outcome.problems.append(t("推送失敗：", "The push failed: ") + result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))
+                    do {
+                        try check(["branch", "--set-upstream-to=origin/\(plan.branch)", plan.branch], in: repository)
+                    } catch {
+                        outcome.problems.append(t("已推送，但無法設定追蹤分支：", "Pushed, but could not set the upstream: ") + error.localizedDescription)
+                    }
+                } catch {
+                    outcome.problems.append(t("推送失敗：", "The push failed: ") + error.localizedDescription)
                 }
             }
         }
@@ -179,7 +195,8 @@ public actor CommandRoomDelivery {
             if openPullRequest {
                 if pullRequests.isAvailable {
                     do {
-                        outcome.pullRequestURL = try pullRequests.open(branch: plan.branch, title: title, body: body, in: repository)
+                        outcome.pullRequestURL = try pullRequests.open(branch: plan.branch, title: title, body: body,
+                                                                      repository: Self.gitHubRepository(remote), in: repository)
                     } catch {
                         outcome.problems.append(t("開 PR 失敗：", "Opening the pull request failed: ") + error.localizedDescription)
                     }
@@ -188,10 +205,12 @@ public actor CommandRoomDelivery {
                 }
             }
         }
-        if retire {
+        if retire, push && !outcome.pushed {
+            outcome.problems.append(t("WIP 區保留在原處，可以再次交回來重試推送。", "The worktree stays in place so delivery can retry the push."))
+        } else if retire {
             if plan.uncommitted.isEmpty {
                 do {
-                    try await worktree.retireWorkspace(workspace, moveAside: moveAside)
+                    try await worktree.retireWorkspace(workspace, expectedHead: plan.head, moveAside: moveAside)
                     outcome.retired = true
                 } catch {
                     outcome.problems.append(t("WIP 區沒有移到垃圾桶：", "The worktree was not moved to the Trash: ") + error.localizedDescription)
@@ -266,6 +285,11 @@ public actor CommandRoomDelivery {
     }
 
     // MARK: Git
+
+    private func pushDestinations(in repository: URL) throws -> [String] {
+        let result = try run(["remote", "get-url", "--push", "--all", "origin"], in: repository)
+        return result.succeeded ? result.output.split(separator: "\n").map(String.init) : []
+    }
 
     private func run(_ arguments: [String], in directory: URL) throws -> GitResult {
         try git.run(CommandWorktree.guarded + arguments, in: directory, input: nil)
