@@ -64,7 +64,7 @@ struct CommandRoomLabels {
         case .spend: return t("預算用完了", "The budget is used up")
         case .touch(let path): return t("動到 \(path)", "Touch \(path)")
         case .push(let branch): return t("推送 \(branch)", "Push \(branch)")
-        case .openPullRequest(let branch): return t("為 \(branch) 開 PR", "Open a pull request for \(branch)")
+        case .openPullRequest(let branch): return t("交回分支 \(branch)", "Hand back \(branch)")
         }
     }
 
@@ -79,7 +79,12 @@ struct CommandRoomLabels {
             }
             return t("這筆改動刪掉這個檔案一半以上的行。", "This change removes more than half of the file's lines.")
         case .sensitivePath: return t("這是敏感檔（CI、git 設定或 agent 指示）。", "This is a sensitive file (CI, git settings or agent instructions).")
-        case .remote: return t("這會動到遠端。", "This touches a remote.")
+        case .remote:
+            if case .openPullRequest = approval.action {
+                return t("指揮官回報完成。看過 commit，再決定要不要把分支交回你的 repo、推送並開 PR。",
+                         "The commander reports the goal reached. Look over the commits, then decide whether to hand the branch back, push it and open a pull request.")
+            }
+            return t("這會動到遠端。", "This touches a remote.")
         case .outsideWorktree: return t("這在 WIP 區之外。", "This is outside the worktree.")
         case .budgetExhausted: return t("房間暫停了。要繼續，先調高預算再核准。", "The room is paused. Raise the budget, then approve to continue.")
         }

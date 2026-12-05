@@ -23,6 +23,11 @@ final class CommandRoomStore: ObservableObject {
     private let socketFolder: URL
     private let toolExecutable: () -> URL?
     private let makeCommander: (Executor, URL, AgentSessionPlan, String, String, NativeSettings) throws -> any CommanderSession
+    private let delivery: CommandRoomDelivery
+    /// Puts the retired WIP area aside; nil means the Trash.
+    private let moveAside: (@Sendable (URL) throws -> Void)?
+    /// Makes a project (title, folder, members); the project store checks the folder and members.
+    private let createProject: (String, String, [MemberID]) -> Void
     private var engines: [UUID: CommandRoomEngine] = [:]
     private var pendingSave: Task<Void, Never>?
     private var sharedChanges: AnyCancellable?
@@ -33,6 +38,9 @@ final class CommandRoomStore: ObservableObject {
          toolExecutable: @escaping () -> URL? = CommandRoomStore.bundledTool,
          makeCommander: @escaping (Executor, URL, AgentSessionPlan, String, String, NativeSettings) throws -> any CommanderSession
             = CommandRoomServices.agentSession,
+         delivery: CommandRoomDelivery = CommandRoomDelivery(),
+         moveAside: (@Sendable (URL) throws -> Void)? = nil,
+         createProject: @escaping (String, String, [MemberID]) -> Void = { _, _, _ in },
          notify: @escaping @MainActor (String, String) -> Void) {
         self.archiveStore = archiveStore
         self.activity = activity
@@ -43,6 +51,9 @@ final class CommandRoomStore: ObservableObject {
         self.worktree = worktree
         self.toolExecutable = toolExecutable
         self.makeCommander = makeCommander
+        self.delivery = delivery
+        self.moveAside = moveAside
+        self.createProject = createProject
         self.notify = notify
         sharedChanges = archiveStore.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
@@ -181,6 +192,75 @@ final class CommandRoomStore: ObservableObject {
             changed = changed || archive.commandRooms.rooms[index] != before
         }
         if changed { archiveStore.persist() }
+    }
+
+    // MARK: The end
+
+    /// The branch can go back to the owner: the room made one, did not become a
+    /// project (whose folder is the WIP area), and an earlier delivery did not finish.
+    func canDeliver(_ id: UUID) -> Bool {
+        guard let room = room(id), !room.branch.isEmpty, room.project == nil else { return false }
+        guard let done = room.delivery else { return true }
+        return !done.retired && !done.pushed
+    }
+
+    /// What handing the branch back would deliver, for the owner to review.
+    func deliveryPlan(_ id: UUID) async -> Result<CommandDeliveryPlan, Error> {
+        guard let engine = engine(for: id), let workspace = engine.workspace else { return .failure(CommandDeliveryError.notStarted) }
+        let room = engine.room
+        do { return .success(try await delivery.plan(for: room, workspace: workspace)) }
+        catch { return .failure(error) }
+    }
+
+    func pullRequestBody(_ id: UUID, plan: CommandDeliveryPlan) -> String {
+        CommandRoomDelivery.pullRequestBody(goal: room(id)?.goal ?? "", commits: plan.commits, english: english)
+    }
+
+    /// Stops the room, hands its branch back to the owner's repository, and
+    /// pushes / opens the pull request / retires the WIP area as the owner chose.
+    @discardableResult
+    func deliver(_ id: UUID, push: Bool, openPullRequest: Bool, title: String, body: String) async -> Bool {
+        guard canDeliver(id), let engine = engine(for: id), let workspace = engine.workspace else { return false }
+        lastError = nil
+        engine.stopAll()
+        do {
+            let outcome = try await delivery.deliver(engine.room, workspace: workspace, push: push, openPullRequest: openPullRequest,
+                                                     title: title, body: body, english: english, moveAside: moveAside)
+            engine.delivered(outcome)
+            notify(t("分支已交回", "The branch is handed back"), outcome.pullRequestURL ?? outcome.branch)
+            saveNow()
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            saveNow()
+            return false
+        }
+    }
+
+    /// Members a project made from this room would have: its members and its commander.
+    func projectMembers(_ id: UUID) -> [MemberID] {
+        guard let room = room(id) else { return [] }
+        let wanted = Set(room.members + [room.commander])
+        return enabledMemberIDs.filter(wanted.contains)
+    }
+
+    func canUpgrade(_ id: UUID) -> Bool {
+        guard let room = room(id) else { return false }
+        return !room.branch.isEmpty && room.project == nil && room.delivery?.retired != true && projectMembers(id).count >= 2
+    }
+
+    /// Ends the room and opens a project on its WIP area, which then goes
+    /// through the project's own steps from the discussion on.
+    func upgradeToProject(_ id: UUID) {
+        guard canUpgrade(id), let engine = engine(for: id), let workspace = engine.workspace else { return }
+        let before = Set(archive.projectFlows.map(\.id))
+        createProject(engine.room.title, workspace.work.path, projectMembers(id))
+        guard let project = archive.projectFlows.first(where: { !before.contains($0.id) }) else {
+            lastError = t("沒有建立專案。", "No project was created.")
+            return
+        }
+        engine.upgraded(to: project.id, title: project.title)
+        saveNow()
     }
 
     // MARK: Engines

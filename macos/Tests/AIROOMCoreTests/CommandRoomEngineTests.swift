@@ -432,6 +432,47 @@ final class CommandRoomEngineTests: XCTestCase {
         let listed = await tools.call("list_members") ?? ""
         XCTAssertTrue(listed.contains("Pat") && listed.contains("files"), listed)
     }
+
+    // MARK: The end
+
+    func testReportingDoneAsksToHandTheBranchBackAndDeliveryEndsTheRoom() async throws {
+        let engine = makeEngine()
+        try await engine.start()
+        let commander = commanders.last
+        await until("the brief") { commander.sent.count == 1 }
+        let tools = try commandTools(engine)
+        _ = await tools.call("report", ["summary": "All done", "done": true])
+        _ = await tools.call("report", ["summary": "Still done", "done": true])
+        let cards = engine.room.pendingApprovals.filter { $0.action == .openPullRequest(branch: engine.room.branch) }
+        XCTAssertEqual(cards.count, 1, "one card, however often the commander reports")
+        XCTAssertEqual(cards.first?.reason, .remote)
+
+        let outcome = CommandDeliveryOutcome(branch: engine.room.branch, head: engine.room.head ?? "", pushed: true,
+                                             pullRequestURL: "https://github.com/o/r/pull/1", retired: true)
+        engine.delivered(outcome)
+        XCTAssertTrue(commander.stopped)
+        XCTAssertEqual(engine.room.status, .finished)
+        XCTAssertEqual(engine.room.delivery, outcome)
+        XCTAssertTrue(engine.room.pendingApprovals.isEmpty)
+        XCTAssertTrue(engine.room.entries.last?.body.contains("https://github.com/o/r/pull/1") == true)
+        try await engine.resume()
+        XCTAssertEqual(commanders.all.count, 1, "a finished room cannot be continued")
+        let after = await tools.call("dispatch", ["member": "Tess", "instruction": "More"])
+        XCTAssertNotEqual(after.map { $0.hasPrefix("ERROR:") }, false, "the commander's link is closed")
+    }
+
+    func testRejectingTheHandBackKeepsTheRoomGoing() async throws {
+        let engine = makeEngine()
+        try await engine.start()
+        await until("the brief") { self.commanders.last.sent.count == 1 }
+        let tools = try commandTools(engine)
+        _ = await tools.call("report", ["summary": "All done", "done": true])
+        let card = try XCTUnwrap(engine.room.pendingApprovals.first)
+        await engine.decide(card.id, approve: false)
+        XCTAssertEqual(engine.room.status, .running)
+        XCTAssertNil(engine.room.delivery)
+        XCTAssertEqual(engine.room.approvals.first?.decision, .rejected)
+    }
 }
 
 private final class Gate: @unchecked Sendable {

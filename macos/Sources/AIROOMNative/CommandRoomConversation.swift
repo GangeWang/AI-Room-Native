@@ -6,6 +6,8 @@ import AIROOMCore
 struct CommandRoomConversation: View {
     @ObservedObject var store: CommandRoomStore
     let room: CommandRoom
+    /// Opens the delivery sheet. It lives with the room, not the card, which goes away once delivery is done.
+    var handBack: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = ""
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
@@ -121,7 +123,7 @@ struct CommandRoomConversation: View {
         ScrollView {
             VStack(spacing: 10) {
                 ForEach(room.pendingApprovals) { approval in
-                    CommandApprovalCard(store: store, room: room, approval: approval)
+                    CommandApprovalCard(store: store, room: room, approval: approval, handBack: handBack)
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
@@ -167,6 +169,7 @@ struct CommandApprovalCard: View {
     @ObservedObject var store: CommandRoomStore
     let room: CommandRoom
     let approval: CommandApproval
+    var handBack: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
     @State private var deciding = false
     @State private var limit = 0
@@ -174,6 +177,13 @@ struct CommandApprovalCard: View {
     private var labels: CommandRoomLabels { store.labels }
     private var task: CommandTask? { room.tasks.first { $0.id == approval.taskID } }
     private var isBudget: Bool { approval.reason == .budgetExhausted }
+    /// Pushing and opening a pull request go through the delivery sheet, where the owner sees what leaves.
+    private var isHandBack: Bool {
+        switch approval.action {
+        case .push, .openPullRequest: return true
+        default: return false
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -208,11 +218,20 @@ struct CommandApprovalCard: View {
                 }
                 Spacer(minLength: 0)
                 if deciding { ProgressView().controlSize(.small) }
-                Button(isBudget ? t("維持暫停", "Stay paused") : t("拒絕", "Reject")) { decide(false) }
-                    .disabled(deciding)
-                Button(isBudget ? t("調高並繼續", "Raise and continue") : t("核准", "Approve")) { decide(true) }
-                    .buttonStyle(.studioPrimary)
-                    .disabled(deciding || isBudget && limit != 0 && limit <= room.budget.used)
+                if isHandBack {
+                    Button(t("先不要", "Not Now")) { decide(false) }
+                        .disabled(deciding)
+                        .help(t("指揮室繼續，分支留在 WIP 區。", "The room goes on and the branch stays in the worktree."))
+                    Button(t("查看並交回…", "Review and Hand Back…")) { handBack() }
+                        .buttonStyle(.studioPrimary)
+                        .disabled(deciding || !store.canDeliver(room.id))
+                } else {
+                    Button(isBudget ? t("維持暫停", "Stay paused") : t("拒絕", "Reject")) { decide(false) }
+                        .disabled(deciding)
+                    Button(isBudget ? t("調高並繼續", "Raise and continue") : t("核准", "Approve")) { decide(true) }
+                        .buttonStyle(.studioPrimary)
+                        .disabled(deciding || isBudget && limit != 0 && limit <= room.budget.used)
+                }
             }
         }
         .padding(12)

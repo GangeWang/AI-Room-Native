@@ -1,6 +1,6 @@
 # 指揮室設計稿
 
-狀態：第 1–5 階段已實作（第 4 階段：派工、鎖、commit、預算、額度、全部中止、重啟復原；第 5 階段：畫面與核准卡）；結束流程（第 6 階段）尚未實作。方向已在 2026-12-04 與擁有者確認。實作前若發現與現有程式衝突，先改這份文件再動手。
+狀態：第 1–6 階段都已實作（第 4 階段：派工、鎖、commit、預算、額度、全部中止、重啟復原；第 5 階段：畫面與核准卡；第 6 階段：交回分支、push、開 PR、收尾、升級成專案）。方向已在 2026-12-04 與擁有者確認。實作前若發現與現有程式衝突，先改這份文件再動手。
 
 ## 目的與定位
 
@@ -172,8 +172,9 @@ AIROOM-Member: <成員名稱>
 - **App 自己執行的 git**：每個指令都帶 `core.hooksPath=/dev/null` 和 `core.fsmonitor=false`，不執行 repo 的 hook 或 fsmonitor。指令也都帶 `--literal-pathspecs`，所以檔名就只是那一個檔名：`*.txt` 或 `:/` 這類路徑不會被當成萬用字元，連帶提交到別的檔。成員可能動過這些設定，App 不能替它在沙盒外執行程式。讀舊檔用 `cat-file`，diff 加 `--no-ext-diff --no-textconv`。這些指令也關閉簽章（`commit.gpgsign=false`），因為背景執行時跳出簽章提示會卡住。git 沒有設定 `user.email` 時，改用中性的 `AI Room <airoom@localhost>`；有設定就用擁有者自己的身分。所有 git 指令都由同一個 actor 依序執行。
 - **結束**：
   1. 指揮官 `report(done: true)`。
-  2. App 列出分支上的 commit 和改動摘要，出現核准卡。
-  3. 擁有者核准後，App 先把 App 記錄的最後一個 commit 以新分支 `command-room/…` 交回擁有者的 repo；做法是先 fetch 到 App 自己的暫存 ref（不寫入擁有者的 FETCH_HEAD），再用「舊值必須不存在」的 `update-ref` 建立分支，最後刪掉暫存 ref。所以就算擁有者在同一瞬間建了同名分支，也只會被拒絕，不會被移動。接著執行 `git push -u origin <分支>`。有 `gh` 就開 PR，沒有就顯示 GitHub 的比較連結。沒有 remote 的話，分支只留在本機，並告知擁有者。
+  2. 出現「交回分支」核准卡。按「先不要」，房間照常繼續；按「查看並交回…」，打開交回表單：列出分支、遠端、這間指揮室的 commit（以 `AIROOM-Room` trailer 認定，算到第一筆不是房間做的 commit 為止）、改動的檔案、WIP 區還沒提交的改動，以及擁有者 repo 是否已有同名分支。擁有者可以關掉 push 或 PR，也可以改 PR 標題和說明（預設是目標加上 commit 清單）。只交回 App 記錄的最後一個 commit，成員繞過 App 做的 commit 不算。
+  3. 擁有者按「交回」後，App 先停下這間指揮室，再App 先把 App 記錄的最後一個 commit 以新分支 `command-room/…` 交回擁有者的 repo；做法是先 fetch 到 App 自己的暫存 ref（不寫入擁有者的 FETCH_HEAD），再用「舊值必須不存在」的 `update-ref` 建立分支，最後刪掉暫存 ref。所以就算擁有者在同一瞬間建了同名分支，也只會被拒絕，不會被移動。擁有者 repo 已有同名分支時，只有它正好指向同一個 commit 才繼續（例如上次 push 失敗後重試），否則停下、不覆蓋。接著執行 `git push --set-upstream origin refs/heads/<分支>:refs/heads/<分支>`，一樣帶上面那組防護參數，所以**不會執行擁有者 repo 的 pre-push hook**，表單上會寫明。push 需要的 `SSH_AUTH_SOCK` 會傳給 git，其他環境變數照舊過濾。有 `gh`、origin 又在 GitHub 上，就用 `gh pr create --head <分支> --title … --body-file -` 開 PR（設 `GH_PROMPT_DISABLED`，不會卡在互動提示）；否則推送後顯示 GitHub 的比較連結。沒有 remote 的話，分支只留在本機，並告知擁有者。每一步失敗都記在結果裡，不影響其他不相依的步驟；結果存在房間的 `delivery`，畫面頂端常駐顯示，有 PR 或比較連結就能直接點開。
+  4. 也可以不等指揮官回報，從頂端「⋯」選單的「交回分支…」手動交回，房間已結束也可以。交回已完成（已 push 或已收尾）、或房間已升級成專案時，這個選項會停用。
 - **收尾**：確認沒有未提交的改動後，把 WIP 資料夾和房間的 git 資料移到垃圾桶（不直接刪除）。交回的分支保留。任何時候都不碰擁有者的 main，也不合併 PR。
 
 ## 共用紀錄與上下文
@@ -195,7 +196,7 @@ AIROOM-Member: <成員名稱>
 - 頂端顯示目標、分支名稱、預算使用量，以及「暫停」和「中止」按鈕。
 - 開新指揮室的表單有：資料夾、指揮官、參加成員、預算（`0` = 無上限）、目標。指揮官選單只列 Claude Code 和 Codex 成員；選到不能掛工具的成員時，表單會說明指揮官派工要列出檔案。
 - 資料夾還不是 git repo 時，按「開始」會先跳出確認，說明 App 會 `git init`、把機密檔寫進 `.git/info/exclude`、建立第一筆 commit；擁有者同意才動手。
-- 核准卡疊在對話下方。預算用完的卡片自帶預算欄，「調高並繼續」會先調預算再核准，免得核准後立刻又停。
+- 核准卡疊在對話下方。「交回分支」的卡片不直接核准，而是打開交回表單，讓擁有者先看清楚會送出什麼。預算用完的卡片自帶預算欄，「調高並繼續」會先調預算再核准，免得核准後立刻又停。
 - 側欄「指揮室」和房間列表都顯示待核准的張數。
 - 房間在跑、指揮官的 CLI 還開著（暫停中也算），或還有任務在跑，都算「工作中」：選單列圖示會亮，「全部中止」可以按。頁面上的「中止」只在有東西可停時出現。
 
@@ -211,7 +212,12 @@ AIROOM-Member: <成員名稱>
 
 ## 升級成專案
 
-指揮室可以一鍵把目前的目標、紀錄摘要和分支，轉成一個新專案。專案的資料夾指向這間指揮室的 WIP 區，從「1 討論」開始走正式流程，指揮室保留為唯讀紀錄。這一步屬於最後一個階段，細節到時候再定。
+頂端「⋯」選單的「升級成專案…」，確認後：
+
+- 這間指揮室結束（停下指揮官和所有任務），保留為紀錄，`project` 記下新專案的 ID。
+- 新專案的標題沿用房間名稱，資料夾就是這間指揮室的 WIP 區，成員是指揮官加上房裡的成員（只算目前啟用的），審查等級用「標準」，從「1 討論」開始走正式流程。專案至少要兩位成員，不夠時選項停用。
+- 建立專案交給 `ProjectFlowStore.createFlow`，以閉包注入 `CommandRoomStore`；專案那邊拒絕（資料夾不存在、成員不足）時，房間保持原狀並顯示錯誤。
+- 升級之後不能再從這間指揮室交回分支，因為 WIP 區已是專案的資料夾，交回的收尾會把它移到垃圾桶。已經交回並收尾的房間也不能升級。
 
 ## 程式結構
 
@@ -236,6 +242,8 @@ AIROOM-Member: <成員名稱>
   - 提交依序進行，每一筆都疊在上一筆上面。需要核准的提交會保留那個檔案的鎖，等擁有者決定；核准卡會存下成員的說明，重啟後核准也能照常提交。
   - 偵測到 AI Room 以外的 git 操作（HEAD 被移動、`.git` 指標被改）時，房間會暫停。
   - 每送一則訊息給指揮官、每開始一個任務，都算一次呼叫。預算用完時房間暫停，出現核准卡；擁有者調高預算再核准後繼續。
+- `CommandTaskWaits`（第 6 階段從引擎拆出，行為不變）：指揮官的 `wait` 與 `task_status` 記得哪些已結束的任務回報過，以及掛起等待中的 `wait`。
+- `CommandRoomDelivery`（第 6 階段，actor）：交回分支的 plan 與 deliver，見「Git 與 PR」。開 PR 透過 `PullRequestOpening` 協定，正式實作 `GitHubCLI`（在 `/opt/homebrew/bin`、`/usr/local/bin`、`/usr/bin` 找 `gh`），測試用替身；移到垃圾桶的動作也可注入。`GitProcessRunner` 多了 `passing`／`extraEnvironment` 參數，交回時才多傳 `SSH_AUTH_SOCK`。
 - `CommandWorkerRun`、`CommandWorkerPrompt`、`CommandRoomReplies`：工作者的工具與遮蔽路徑、工作者收到的任務說明，以及回給指揮官的文字。後兩者都是純函式。
 - `CommandAgentPlan`、`CommandPrompt`：指揮官的啟動參數與訊息。常駐對話的通用零件改成中性的名字：`AgentSession`（原 `LiveAgentSession`）、`MCPServerLaunch`（原 `LiveBodyLaunch`）、`AgentSessionArguments`（原本 `LiveAgentPlan` 裡的通用部分），`MCPWire` 也搬到自己的檔案；直播專用的只剩 `LiveAgentPlan`。對話依 `AgentSessionPlan` 啟動，直播的參數完全不變（有測試比對）。
 
@@ -245,7 +253,7 @@ App 斷線時，`CommandLinkClient` 只回報該連線未完成的請求。送�
 **`AIROOMNative`**：
 - `CommandRoomStore`：ObservableObject，只負責發布、存檔，以及提供成員、設定和額度。注入 `ArchiveStore`、`AccountQuotaStore`、`CLIRunning`、`CommandWorktree`、工具程式位置和指揮官的建立方式。房間每次變動後隔 0.5 秒存檔一次；「全部中止」和重啟復原則立即存檔。
 - 額度等待沿用專案的規則（同一個執行程式的成員共用帳號，一起等；最新的官方額度顯示用完就不派工），存在 `SavedState.commandQuotaWaits`，所有指揮室共用，重啟後仍記得哪個帳號在等。等待中的任務重啟後一樣標成「已中斷」，不會自動重送。
-- `CommandRoomView`（房間列表、新增表單、git init 確認）、`CommandRoomDetail`（頂部控制列與預算）、`CommandRoomConversation`（紀錄、核准卡、輸入框）、`CommandRoomBoard`（任務看板）、`CommandRoomLabels`（狀態與核准卡的文字和顏色）。`AgentActivity` 多一個 `commandRoomRunning`，由 store 依房間狀態更新。
+- `CommandRoomView`（房間列表、新增表單、git init 確認）、`CommandRoomDetail`（頂部控制列與預算）、`CommandRoomConversation`（紀錄、核准卡、輸入框）、`CommandRoomBoard`（任務看板）、`CommandRoomLabels`（狀態與核准卡的文字和顏色）、`CommandRoomDeliverySheet`（交回表單與結果橫幅）。交回表單從房間頁面開，不從核准卡開，因為交回完成後卡片會消失。`AgentActivity` 多一個 `commandRoomRunning`，由 store 依房間狀態更新。
 
 **`WorkbenchModel`**：只多一個 `let commandRoom` 和 `stopAll()` 裡的一行呼叫。不新增函式、`var` 和 `@Published`，符合 `ArchitectureBudgetTests` 的棘輪。
 

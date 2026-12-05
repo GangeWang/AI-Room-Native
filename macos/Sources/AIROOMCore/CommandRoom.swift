@@ -149,6 +149,10 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
     /// The room's last commit as AI Room made or recorded it; commits go on top
     /// of exactly this one. Nil until the workspace exists.
     public var head: String?
+    /// What handing the branch back did; set once, when the room finishes.
+    public var delivery: CommandDeliveryOutcome?
+    /// The project this room was upgraded to, if any.
+    public var project: UUID?
 
     public init(id: UUID = UUID(), title: String, goal: String, folder: String, branch: String = "",
                 commander: MemberID, members: [MemberID], budget: CommandBudget = CommandBudget(),

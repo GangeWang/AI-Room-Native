@@ -263,9 +263,43 @@ public final class CommandRoomEngine {
             } else {
                 log(.approval, t("預算用完，房間維持暫停。", "The budget is used up; the room stays paused."))
             }
-        case .touch, .push, .openPullRequest:
+        case .push, .openPullRequest:
+            // Approving happens through delivery (`delivered`); here only "not now".
+            if !approve { log(.approval, t("擁有者先不交回分支。", "The owner is not handing the branch back for now.")) }
+        case .touch:
             break
         }
+    }
+
+    // MARK: The end
+
+    /// The branch was handed back (`CommandRoomDelivery`): the room stops for good.
+    public func delivered(_ outcome: CommandDeliveryOutcome) {
+        stopAll()
+        for index in room.approvals.indices where room.approvals[index].decision == nil {
+            switch room.approvals[index].action {
+            case .push, .openPullRequest:
+                room.approvals[index].decision = .approved
+                room.approvals[index].decidedAt = services.now()
+            default: break
+            }
+        }
+        room.delivery = outcome
+        room.status = .finished
+        var lines = [t("分支 \(outcome.branch) 已交回你的 repo（\(outcome.head.prefix(8))）。", "The branch \(outcome.branch) is in your repository (\(outcome.head.prefix(8))).")]
+        if outcome.pushed { lines.append(t("已推送到 origin。", "Pushed to origin.")) }
+        if let url = outcome.pullRequestURL { lines.append(t("PR：", "Pull request: ") + url) }
+        else if let url = outcome.compareURL { lines.append(t("開 PR 的連結：", "Open a pull request: ") + url) }
+        if outcome.retired { lines.append(t("WIP 區和房間的 git 資料已移到垃圾桶。", "The worktree and the room's git data are in the Trash.")) }
+        log(.system, (lines + outcome.problems).joined(separator: "\n"))
+    }
+
+    /// The room became a project: it ends and stays as a read-only record.
+    public func upgraded(to project: UUID, title: String) {
+        end()
+        room.project = project
+        log(.system, t("已升級成專案「\(title)」，專案資料夾就是這間指揮室的 WIP 區。這間指揮室保留為紀錄。",
+                       "Upgraded to the project \(title), whose folder is this room's worktree. This room stays as a record."))
     }
 
     // MARK: The commander's conversation
@@ -454,6 +488,9 @@ public final class CommandRoomEngine {
         log(.commander, summary, author: room.commander)
         if done {
             log(.system, t("指揮官回報目標完成，等你看過分支再決定。", "The commander reports the goal reached; the branch waits for your review."))
+            if room.delivery == nil, !room.pendingApprovals.contains(where: { $0.action == .openPullRequest(branch: room.branch) }) {
+                room.approvals.append(CommandApproval(action: .openPullRequest(branch: room.branch), reason: .remote, requestedAt: services.now()))
+            }
             onNotice?(t("指揮室回報完成", "The command room reports done"), room.title)
         }
         return CommandToolReply(t("已轉達擁有者。", "Passed on to the owner."))
