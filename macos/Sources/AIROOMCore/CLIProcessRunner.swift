@@ -195,7 +195,7 @@ public final class CLIProcessRunner: CLIRunning {
         var actualCWD = cwd
         var scratch: URL?
         var claimed: String?
-        if access != .stagedWrite {
+        if !access.editsInPlace {
             // DSH resumes a session only from the folder it started in, so a DeepSeek
             // member's copy of a folder always lands at the same path (fresh contents
             // each run). If that path is busy, a one-off copy is used and the session restarts.
@@ -246,7 +246,7 @@ public final class CLIProcessRunner: CLIRunning {
         process.executableURL = binary
         // A copied run must not read the original either: it holds what the copy filtered out.
         process.arguments = CommandPlan.arguments(for: agent, access: access, options: options, patch: patch?.path,
-                                                  shielded: access == .stagedWrite ? nil : cwd.path)
+                                                  shielded: access.editsInPlace ? nil : cwd.path)
         let input = agent == .antigravity ? try Antigravity.userMessage(prompt: prompt)
             : options.attachments.isEmpty ? Data(prompt.utf8)
             : try ClaudeStreamInput.userMessage(prompt: prompt, attachments: options.attachments)
@@ -254,6 +254,8 @@ public final class CLIProcessRunner: CLIRunning {
         var environment = PrivacyGuard.cliEnvironment(
             from: ProcessInfo.processInfo.environment, executable: binary)
         if agent == .deepseek { environment = DeepSeekHarness.environment(base: environment, access: access) }
+        // A command room worker's tool server reads its secret from the CLI's environment.
+        if access == .inPlace, agent == .claude { environment.merge(options.worker?.environment ?? [:]) { $1 } }
         process.environment = environment
         let stdout = Pipe(), stderr = Pipe(), stdin = Pipe()
         process.standardInput = stdin

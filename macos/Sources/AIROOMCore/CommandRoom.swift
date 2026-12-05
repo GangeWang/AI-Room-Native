@@ -112,9 +112,12 @@ public struct CommandApproval: Identifiable, Codable, Equatable, Sendable {
     public var decision: CommandApprovalDecision?
     public var requestedAt: Date
     public var decidedAt: Date?
+    /// For a commit: the member's own message, used once the owner approves.
+    public var message: String?
 
     public init(id: UUID = UUID(), action: CommandAction, reason: CommandRiskReason, taskID: UUID? = nil,
-                decision: CommandApprovalDecision? = nil, requestedAt: Date = .now, decidedAt: Date? = nil) {
+                decision: CommandApprovalDecision? = nil, requestedAt: Date = .now, decidedAt: Date? = nil,
+                message: String? = nil) {
         self.id = id
         self.action = action
         self.reason = reason
@@ -122,6 +125,7 @@ public struct CommandApproval: Identifiable, Codable, Equatable, Sendable {
         self.decision = decision
         self.requestedAt = requestedAt
         self.decidedAt = decidedAt
+        self.message = message
     }
 }
 
@@ -142,6 +146,9 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
     public var approvals: [CommandApproval]
     public var createdAt: Date
     public var updatedAt: Date
+    /// The room's last commit as AI Room made or recorded it; commits go on top
+    /// of exactly this one. Nil until the workspace exists.
+    public var head: String?
 
     public init(id: UUID = UUID(), title: String, goal: String, folder: String, branch: String = "",
                 commander: MemberID, members: [MemberID], budget: CommandBudget = CommandBudget(),

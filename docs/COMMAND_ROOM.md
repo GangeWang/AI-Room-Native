@@ -1,6 +1,6 @@
 # 指揮室設計稿
 
-狀態：草稿，尚未實作。方向已在 2026-12-04 與擁有者確認，這份文件把它寫成可以分階段實作的規格。實作前若發現與現有程式衝突，先改這份文件再動手。
+狀態：第 1–4 階段已實作（第 4 階段：派工、鎖、commit、預算、額度、全部中止、重啟復原）；畫面（第 5 階段）與結束流程（第 6 階段）尚未實作。方向已在 2026-12-04 與擁有者確認。實作前若發現與現有程式衝突，先改這份文件再動手。
 
 ## 目的與定位
 
@@ -73,7 +73,7 @@
 
 - 成員用的是真實的檔案和一般的編輯工具，就是「像一般 agent 一樣直接改」，而且 WIP 區就在專案旁邊，擁有者看得到、找得到。
 - 擁有者的 git 不管這個資料夾：App 把 `/.airoom-wip/` 寫進擁有者 repo 的 `.git/info/exclude`，不改 `.gitignore`。
-- **房間的 git 資料不在 WIP 區裡**，而是放在 `Application Support/AIROOMNative/command/<指揮室 ID>/git`。它是擁有者 repo 的獨立 clone（`--separate-git-dir`），WIP 區裡只有一個指向它的 `.git` 檔。clone 走 git 自己的傳輸協定（`--no-local --single-branch --no-tags`），不直接複製物件資料夾，所以只會帶進目前分支的歷史。擁有者的其他分支，以及沒被引用的物件（例如曾經 `git add` 又撤掉的機密檔），都不會出現在房間裡。這一點已用暫存 repo 實測。
+- **房間的 git 資料不在 WIP 區裡**，而是放在 `Application Support/AIROOMNative/command-rooms/<指揮室 ID>.git`。它是擁有者 repo 的獨立 clone（`--separate-git-dir`），WIP 區裡只有一個指向它的 `.git` 檔。clone 走 git 自己的傳輸協定（`--no-local --single-branch --no-tags`），不直接複製物件資料夾，所以只會帶進目前分支的歷史。擁有者的其他分支，以及沒被引用的物件（例如曾經 `git add` 又撤掉的機密檔），都不會出現在房間裡。這一點已用暫存 repo 實測。
 - 擁有者自己的 checkout、目前分支和未提交的改動完全不受影響，WIP 區從擁有者最後一次 commit 開始。
 - checkout 不含未追蹤或已忽略的檔案，`.env` 這類通常被 git 忽略的機密不會出現在成員面前。
 
@@ -86,7 +86,7 @@
 
 | 執行器 | 寫入時的限制 |
 |---|---|
-| Claude Code | `--permission-mode acceptEdits` 加工具白名單；`.scratch` 層級的 Bash 只在 Claude Code 沙盒內執行 |
+| Claude Code | `--permission-mode acceptEdits` 加工具白名單；Bash 只在 Claude Code 沙盒內執行（`.inPlace`，同 `.scratch` 的規則） |
 | Codex | `--sandbox workspace-write` |
 | Antigravity | `--sandbox`、`toolPermission: request-review`、`allowNonWorkspaceAccess: false` |
 | DeepSeek Harness | `DSH_PERMISSION_MODE` |
@@ -98,7 +98,10 @@
 - 每次 commit 前確認 HEAD 仍是 App 上次留下的 commit，否則拒絕。commit 之後再確認新的 commit 只有一個上一筆（就是預期的那筆）、只改了那一個檔、訊息就是 App 給的那份；不符合就不記錄。成員在 App 檢查和 commit 之間偷偷 commit 或 amend，這樣也帶不進去。
 - 交回擁有者 repo 時用的是 App 記錄的 commit hash，不是分支名稱。成員就算改了房間 repo 的 refs，也影響不到交回的內容。
 
-**就地執行的模式**：目前只有 `.stagedWrite` 會就地執行（不先複製），而 Claude Code 在這個模式下只有檔案工具、沒有 shell。工作者若需要在 WIP 區裡跑測試或建置，要新增一個「就地執行，並附沙盒 shell」的模式，放在第 4 階段處理。
+**就地執行的模式 `ExecutionAccess.inPlace`**（第 4 階段）：工作者直接在 WIP 區執行，不先複製。各執行器的權限和 `.scratch` 相同：Claude Code 有沙盒內的 Bash 與檔案工具，Codex 是 `workspace-write`，其他執行器照各自的寫入設定。
+- Claude Code 另外被禁止讀取 WIP 區旁邊的東西：擁有者 repo 最上層除了 `.airoom-wip` 以外的每一項（包括擁有者的 `.git`），以及其他房間的 WIP 資料夾。每一項都同時列出原本寫法和解析 symlink 後的真實路徑。開工之後才新增的項目不在清單裡。路徑含 glob 字元時沙盒擋不住 Bash，那一次就不給 shell。
+- Codex 的 `workspace-write` 沙盒本身可以讀整台電腦，這個模式沒有改變這一點，和其他 Codex 寫入工作相同。
+- Claude Code 和 Codex 工作者各自拿到一個 `worktree` 工具伺服器（`CommandWorkerRun`）。Claude Code 加 `--strict-mcp-config`，只載入這一個；Codex 工作者保留擁有者自己的 Codex MCP 伺服器，和其他 Codex 工作一樣，另外加上 `worktree` 並設 `default_tools_approval_mode = "approve"`。密語放在環境變數或 stdin 的 JSON-RPC 裡，不會出現在命令列參數。
 
 ## 鎖與 commit
 
@@ -221,13 +224,23 @@ AIROOM-Member: <成員名稱>
   macOS 上，對監聽中的 socket 做 `shutdown` 叫不醒卡在 `accept` 的執行緒，所以 listener 改成用 `poll` 同時等連線和一條喚醒用的 pipe；關閉時寫入 pipe，執行緒結束後才歸還 fd。寫入有 2 秒期限，逾時就關閉這條連線，避免主執行緒被卡住。
 - `CommandHub`：App 那一端的 socket，原本規劃放在 `AIROOMNative`，因為它不碰畫面，改放 core，才能在 core 測試裡跟真的執行檔連起來測。每位呼叫者（指揮官，或某個任務的工作者）都有自己的隨機密語。連線的身分由它出示的密語決定，不看它自稱是誰，而且只能呼叫自己那一組工具。參數不對或不是自己的工具，會在 hub 直接回錯誤，不會交給處理者。
 - `CommandMCPBridge`：執行檔裡的 MCP 邏輯，回答 `initialize`、`tools/list`，把 `tools/call` 轉給 App；一個慢的 `wait` 不會卡住其他呼叫。App 斷線時，等待中的呼叫都會收到錯誤。
+- `CommandRoomEngine`（第 4 階段）：一間指揮室的實際運作，在 main actor 上逐步執行。原本規劃放在 App 層的 `CommandRoomStore`，改放 core，整個流程才能用替身 CLI、真的 git 和真的 socket 測試（`CommandRoomEngineTests`）。外部依賴集中在 `CommandRoomServices`；指揮官的對話透過 `CommanderSession` 協定注入，正式實作是 `AgentSession`。
+  - 工具 socket 不放系統暫存資料夾，改放 `~/Library/Caches/AIROOMNative`。Claude Code 和 Codex 的沙盒都能寫暫存資料夾；工作者若能刪掉 socket、換上自己的，就能攔截指揮官的密語。
+  - 每位成員同一時間只跑一個任務；不同成員的任務同時進行。
+  - 沒有 MCP 的成員：派工時替它申請 `files` 列出的檔案，拿不到就排隊；任務結束後，App 以它最終回答的第一句當說明，逐檔提交這些檔案。每一筆提交都經過風險判斷。
+  - 任務結束時核對 `git status`。沒有任何任務持有的改動算在這個任務頭上，標成違規、不提交，同一個檔案只記一次。被中止任務留下的改動、被擁有者拒絕提交的改動、開工或繼續時 WIP 區裡已有的改動，都先記下來，不會算到下一個任務頭上。
+  - 提交依序進行，每一筆都疊在上一筆上面。需要核准的提交會保留那個檔案的鎖，等擁有者決定；核准卡會存下成員的說明，重啟後核准也能照常提交。
+  - 偵測到 AI Room 以外的 git 操作（HEAD 被移動、`.git` 指標被改）時，房間會暫停。
+  - 每送一則訊息給指揮官、每開始一個任務，都算一次呼叫。預算用完時房間暫停，出現核准卡；擁有者調高預算再核准後繼續。
+- `CommandWorkerRun`、`CommandWorkerPrompt`、`CommandRoomReplies`：工作者的工具與遮蔽路徑、工作者收到的任務說明，以及回給指揮官的文字。後兩者都是純函式。
 - `CommandAgentPlan`、`CommandPrompt`：指揮官的啟動參數與訊息。常駐對話的通用零件改成中性的名字：`AgentSession`（原 `LiveAgentSession`）、`MCPServerLaunch`（原 `LiveBodyLaunch`）、`AgentSessionArguments`（原本 `LiveAgentPlan` 裡的通用部分），`MCPWire` 也搬到自己的檔案；直播專用的只剩 `LiveAgentPlan`。對話依 `AgentSessionPlan` 啟動，直播的參數完全不變（有測試比對）。
 
 **新的執行檔 `AIROOMCommand`**（`airoom-command`）：stdio MCP 伺服器，由指揮官或工作者的 CLI 啟動，打包時和 `airoom-body` 一起放進 App、一起簽章。它不做任何工作，只用 `CommandHub` 給的密語（放在環境變數 `AIROOM_COMMAND_SECRET`，不放參數，所以不會出現在程序列表的參數裡）連回 App，轉送工具呼叫。同一支程式依 `--server` 提供 `command` 或 `worktree` 工具組。
 App 斷線時，`CommandLinkClient` 只回報該連線未完成的請求。送出失敗的請求以錯誤結束，下次有新請求才重新連線和出示密語。
 
 **`AIROOMNative`**：
-- `CommandRoomStore`：ObservableObject，注入 `ArchiveStore`、`AgentActivity`、`WorkbenchStatus`、`CLIRunning`、`AccountQuotaStore`、`GitRunning`。
+- `CommandRoomStore`：ObservableObject，只負責發布、存檔，以及提供成員、設定和額度。注入 `ArchiveStore`、`AccountQuotaStore`、`CLIRunning`、`CommandWorktree`、工具程式位置和指揮官的建立方式。房間每次變動後隔 0.5 秒存檔一次；「全部中止」和重啟復原則立即存檔。
+- 額度等待沿用專案的規則（同一個執行程式的成員共用帳號，一起等；最新的官方額度顯示用完就不派工），但目前只放在記憶體裡。重啟後任務本來就標成「已中斷」，不會自動重送。
 - `CommandRoomView`：畫面。
 
 **`WorkbenchModel`**：只多一個 `let commandRoom` 和 `stopAll()` 裡的一行呼叫。不新增函式、`var` 和 `@Published`，符合 `ArchitectureBudgetTests` 的棘輪。
@@ -248,12 +261,12 @@ App 斷線時，`CommandLinkClient` 只回報該連線未完成的請求。送�
 ## 未知事項
 
 - **MCP 支援**：DeepSeek Harness、Antigravity、ZCode 能不能掛 MCP，決定它們能否當指揮官，以及能否自己 `claim_files`／`commit`。在那之前，它們只能當工作者，由 App 代為加鎖和提交。
-- **同時建置**：多位成員在同一個 WIP 區裡同時跑建置或測試，可能互相覆蓋建置目錄。第一版先限制同一時間只有一個任務能跑 shell，或由指揮官自行排程。到第四階段再依實測決定。
+- **同時建置**：多位成員在同一個 WIP 區裡同時跑建置或測試，可能互相覆蓋建置目錄。第 4 階段只限制同一位成員一次一個任務，不同成員可以同時跑 shell，由指揮官自行排程。實機跑過之後再決定要不要收緊。
 - **Codex 的 shell**：2026-12-05 實測（`testSandboxedCodexInTheWIPAreaCannotChangeTheOwnersRepository`）：在 WIP 區裡，Codex 的 `workspace-write` 沙盒擋下全部七個越界動作（刪、移、建擁有者的分支，改擁有者與房間的 git 設定，寫 WIP 區外的檔案）。
   建立含 Codex 工作者的指揮室時，`CommandWorktree.createWorkspace` 會拒絕位於系統暫存區的原專案、WIP 區或房間 Git 資料。第 4 階段須傳入實際工作者清單，若日後允許換人，也要在啟動新工作者前重驗位置。
 - **大型 repo**：clone 走 git 的傳輸協定，房間的物件和擁有者的完全分開，代價是第一次開工的時間和磁碟用量，需要在擁有者實際的專案上量一次。
 - **Codex 子代理（2026-12-05 實測）**：Codex 會自己開子代理（`collaboration.spawn_agent`），而且 thread 設定裡的 `features.multi_agent`、`multi_agent_v2`，以及 app-server 啟動時的同名 `-c` 開關、`agents.max_depth=0` 都關不掉；子代理真的會執行（實測回了 PONG）。子代理的事件走同一條串流，原本會被 `AgentSession` 當成自己的回合結束，提早結束指揮官的這一輪。現在 `AgentSession` 只處理自己 thread 的事件，子代理的回合一開始就送 `turn/interrupt` 中斷它，並在指揮官說明裡要它改用派工。實測：子代理沒能回覆，指揮官的回合照常完成。中斷要等 Codex 回報那個子代理回合結束才算數：回報 `interrupted` 才顯示「已中斷」，中斷請求被拒，或送出後 15 秒沒有回報，都會提示它可能還在執行。逾時後收到終止事件仍會更新狀態。之後再實測時，Codex 本身三次都開不了子代理（`no rollout found for thread id`，指揮官的 thread 不留紀錄），所以「回報結束」這一段只有單元測試驗證。直播的 Codex 成員用同一個 `AgentSession`，一起受這個保護。
 - **Codex 啟動檢查**。背景查詢必須在期限內讀完 MCP 清單並收到程序成功退出，才允許啟動。逾時、取消、程序失敗或清單格式錯誤都會停止啟動。停止代理工作階段會直接取消尚在執行的查詢。
 - **使用者自己的 CLAUDE.md**：Claude Code 會載入擁有者全域的 `~/.claude/CLAUDE.md`，以及 WIP 區裡專案的 `CLAUDE.md`。實測時指揮官的語氣和語言就跟著擁有者的全域設定走。專案的規則對指揮官有幫助；全域設定要不要隔開，到第 5 階段看實際對話再決定。
-- **密語能否被讀到**：密語放在 MCP 伺服器的環境變數裡。同一個使用者的其他程序（例如另一位成員的 shell）能不能讀到別的程序的環境變數，要在第 4 階段開放工作者 shell 時一起實測。讀到也只能冒充那一位呼叫者，碰不到別的工具組。
+- **密語能否被讀到**：密語放在 MCP 伺服器的環境變數裡。2026-12-05 在這台 Mac（Darwin 27）上實測：同一個使用者、沒有沙盒的 shell，用 `ps eww` 和 `ps -E` 都看不到另一個程序的環境變數。除錯器附加這類需要額外權限的方法沒有測。讀到也只能冒充那一位呼叫者，碰不到別的工具組。
 - **專案工具掃到 WIP 區**：`.airoom-wip/` 在專案資料夾裡。有些工具（例如 TypeScript 的 `include: **`、部分測試執行器）可能掃到裡面那份副本，必要時請擁有者把它加進該工具的忽略清單。
