@@ -238,7 +238,6 @@ final class CommandRoomStore: ObservableObject {
         var changed = false
         for index in archive.commandRooms.rooms.indices {
             let before = archive.commandRooms.rooms[index]
-            guard before.status != .finished, before.status != .stopped else { continue }
             archive.commandRooms.rooms[index].markInterrupted(at: now)
             changed = changed || archive.commandRooms.rooms[index] != before
         }

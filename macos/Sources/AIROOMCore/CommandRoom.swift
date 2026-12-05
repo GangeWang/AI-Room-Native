@@ -191,9 +191,36 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
         approvals[index].decidedAt = date
     }
 
+    /// Close outstanding cards against the recorded result. A requested but
+    /// unfinished remote action expired; an explicitly skipped action was declined.
+    mutating func closeApprovals(at date: Date) {
+        for index in approvals.indices where approvals[index].decision == nil {
+            let decision: CommandApprovalDecision
+            switch approvals[index].action {
+            case .push where delivery?.pushed == true:
+                decision = .approved
+            case .openPullRequest where delivery?.pullRequestURL != nil:
+                decision = .approved
+            case .push where delivery?.pushRequested == false,
+                 .openPullRequest where delivery?.pullRequestRequested == false:
+                decision = .rejected
+            default:
+                decision = .expired
+            }
+            approvals[index].decision = decision
+            approvals[index].decidedAt = date
+        }
+    }
+
     /// After a relaunch nothing resumes by itself: running work is marked
     /// interrupted and the room waits for the owner.
     public mutating func markInterrupted(at now: Date = .now) {
+        if status == .finished || status == .stopped {
+            guard !pendingApprovals.isEmpty else { return }
+            closeApprovals(at: now)
+            updatedAt = now
+            return
+        }
         let interrupted = tasks.indices.filter { [.queued, .running, .waitingQuota].contains(tasks[$0].status) }
         guard status == .running || status == .preparing || !interrupted.isEmpty else { return }
         for index in interrupted {

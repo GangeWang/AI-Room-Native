@@ -41,6 +41,9 @@ public struct CommandDeliveryOutcome: Codable, Equatable, Sendable {
     public var branch: String
     public var head: String
     public var pushed: Bool
+    /// The owner's choices, absent on deliveries saved before they were recorded.
+    public var pushRequested: Bool?
+    public var pullRequestRequested: Bool?
     public var pullRequestURL: String?
     /// GitHub's page to open a pull request by hand, when one was not opened.
     public var compareURL: String?
@@ -51,10 +54,13 @@ public struct CommandDeliveryOutcome: Codable, Equatable, Sendable {
     public var at: Date
 
     public init(branch: String, head: String, pushed: Bool = false, pullRequestURL: String? = nil, compareURL: String? = nil,
-                retired: Bool = false, problems: [String] = [], at: Date = .now) {
+                retired: Bool = false, problems: [String] = [], at: Date = .now,
+                pushRequested: Bool? = nil, pullRequestRequested: Bool? = nil) {
         self.branch = branch
         self.head = head
         self.pushed = pushed
+        self.pushRequested = pushRequested
+        self.pullRequestRequested = pullRequestRequested
         self.pullRequestURL = pullRequestURL
         self.compareURL = compareURL
         self.retired = retired
@@ -163,7 +169,8 @@ public actor CommandRoomDelivery {
         guard plan == approved else { throw CommandDeliveryError.planChanged }
         guard !plan.commits.isEmpty else { throw CommandDeliveryError.nothingToDeliver }
         let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
-        var outcome = CommandDeliveryOutcome(branch: plan.branch, head: plan.head, at: now)
+        var outcome = CommandDeliveryOutcome(branch: plan.branch, head: plan.head, at: now,
+                                             pushRequested: push, pullRequestRequested: push && openPullRequest)
         if plan.branchExists {
             // Delivered before (e.g. a push failed and the owner tries again): fine only if it is this very commit.
             let existing = try check(["rev-parse", "refs/heads/\(plan.branch)"], in: repository).output

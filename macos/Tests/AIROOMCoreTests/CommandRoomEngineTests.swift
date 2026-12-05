@@ -595,6 +595,54 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertNotEqual(after.map { $0.hasPrefix("ERROR:") }, false, "the commander's link is closed")
     }
 
+    func testTerminalApprovalsMatchTheDeliveryOutcome() {
+        let remote = [
+            CommandApproval(action: .push(branch: "notes"), reason: .remote),
+            CommandApproval(action: .openPullRequest(branch: "notes"), reason: .remote),
+        ]
+        let historical = CommandApproval(action: .openPullRequest(branch: "older"), reason: .remote, decision: .approved)
+        let pending = remote + [CommandApproval(action: .spend(calls: 1), reason: .budgetExhausted), historical]
+        let room = CommandRoom(title: "Notes", goal: goal, folder: repository.path,
+                               commander: boss, members: [tess], approvals: pending)
+        let outcomes: [(CommandDeliveryOutcome, [CommandApprovalDecision?])] = [
+            (.init(branch: "notes", head: "head", pushRequested: false, pullRequestRequested: false),
+             [.rejected, .rejected, .expired, .approved]),
+            (.init(branch: "notes", head: "head", pushRequested: true, pullRequestRequested: true),
+             [.expired, .expired, .expired, .approved]),
+            (.init(branch: "notes", head: "head", pushed: true, pushRequested: true, pullRequestRequested: false),
+             [.approved, .rejected, .expired, .approved]),
+        ]
+        for (outcome, expected) in outcomes {
+            let engine = makeEngine(room: room)
+            engine.delivered(outcome)
+            XCTAssertEqual(engine.room.approvals.map(\.decision), expected)
+            XCTAssertTrue(engine.room.pendingApprovals.isEmpty)
+        }
+
+        var legacy = room
+        legacy.status = .finished
+        legacy.delivery = CommandDeliveryOutcome(branch: "notes", head: "head", pushed: true)
+        legacy.markInterrupted()
+        XCTAssertEqual(legacy.approvals.map(\.decision), [.approved, .expired, .expired, .approved])
+    }
+
+    func testEndingOrUpgradingExpiresPendingApprovals() {
+        let approval = CommandApproval(action: .openPullRequest(branch: "notes"), reason: .remote)
+        let room = CommandRoom(title: "Notes", goal: goal, folder: repository.path,
+                               commander: boss, members: [tess], approvals: [approval])
+        let ended = makeEngine(room: room)
+        ended.end()
+        XCTAssertEqual(ended.room.status, .stopped)
+        XCTAssertEqual(ended.room.approvals.first?.decision, .expired)
+        XCTAssertTrue(ended.room.pendingApprovals.isEmpty)
+
+        let upgraded = makeEngine(room: room)
+        upgraded.upgraded(to: UUID(), title: "Notes project")
+        XCTAssertEqual(upgraded.room.status, .stopped)
+        XCTAssertEqual(upgraded.room.approvals.first?.decision, .expired)
+        XCTAssertTrue(upgraded.room.pendingApprovals.isEmpty)
+    }
+
     func testRejectingTheHandBackKeepsTheRoomGoing() async throws {
         let engine = makeEngine()
         try await engine.start()

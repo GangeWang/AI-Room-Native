@@ -259,6 +259,7 @@ public final class CommandRoomEngine {
     /// Ends the room for good. Its branch and worktree stay.
     public func end() {
         stopAll()
+        room.closeApprovals(at: services.now())
         room.status = .stopped
     }
 
@@ -317,15 +318,8 @@ public final class CommandRoomEngine {
     /// The branch was handed back (`CommandRoomDelivery`): the room stops for good.
     public func delivered(_ outcome: CommandDeliveryOutcome) {
         stopAll()
-        for index in room.approvals.indices where room.approvals[index].decision == nil {
-            switch room.approvals[index].action {
-            case .push, .openPullRequest:
-                room.approvals[index].decision = .approved
-                room.approvals[index].decidedAt = services.now()
-            default: break
-            }
-        }
         room.delivery = outcome
+        room.closeApprovals(at: outcome.at)
         room.status = .finished
         log(.system, replies.delivery(outcome))
     }
