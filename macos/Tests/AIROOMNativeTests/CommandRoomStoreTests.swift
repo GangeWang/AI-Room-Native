@@ -9,6 +9,7 @@ final class CommandRoomStoreTests: XCTestCase {
     private var persistence: LocalStateStore!
     private var archive: ArchiveStore!
     private var quotas: AccountQuotaStore!
+    private var activity: AgentActivity!
     private var commanders: [Commander] = []
 
     final class Commander: CommanderSession {
@@ -29,6 +30,7 @@ final class CommandRoomStoreTests: XCTestCase {
         persistence = try LocalStateStore(root: folder.appendingPathComponent("state"), protector: TestStateProtector())
         archive = ArchiveStore(persistence: persistence, runner: FakeCLIRunner([:]), status: WorkbenchStatus())
         archive.acceptLoadedState(SavedState())
+        activity = AgentActivity()
         quotas = AccountQuotaStore(archiveStore: archive, reader: FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
     }
 
@@ -37,7 +39,7 @@ final class CommandRoomStoreTests: XCTestCase {
     }
 
     private func makeStore() -> CommandRoomStore {
-        CommandRoomStore(archiveStore: archive, quotas: quotas, runner: FakeCLIRunner([:]),
+        CommandRoomStore(archiveStore: archive, activity: activity, quotas: quotas, runner: FakeCLIRunner([:]),
                          dataFolder: root.appendingPathComponent("support", isDirectory: true),
                          socketFolder: FileManager.default.temporaryDirectory,
                          toolExecutable: { URL(fileURLWithPath: "/usr/bin/true") },
@@ -90,22 +92,54 @@ final class CommandRoomStoreTests: XCTestCase {
         for _ in 0..<100 where commander.sent.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(commander.sent.first?.contains("Polish the readme") == true)
         XCTAssertTrue(store.anyRunning)
+        XCTAssertTrue(activity.anythingRunning, "a running room counts as work in progress (menu bar, Stop All)")
+        store.pause(id)
+        XCTAssertTrue(store.anyRunning, "a paused room still has its commander's CLI open")
+        XCTAssertTrue(activity.commandRoomRunning, "so Stop All stays available")
+        XCTAssertTrue(store.hasWorkToStop(id))
 
         store.stopAll()
         XCTAssertTrue(commander.stopped)
         XCTAssertFalse(store.anyRunning)
+        XCTAssertFalse(activity.commandRoomRunning)
+        XCTAssertFalse(store.hasWorkToStop(id), "after Stop there is nothing left to stop")
         XCTAssertEqual(try persistence.load().commandRooms.rooms.first?.status, .paused, "Stop All is saved at once")
     }
 
-    func testAFolderThatIsNotARepositoryIsReported() async throws {
+    func testAFolderThatIsNotARepositoryWaitsForTheOwner() async throws {
         let plain = root.appendingPathComponent("plain", isDirectory: true)
         try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
         let store = makeStore()
         let id = store.create(title: "", goal: "g", folder: plain.path, commander: .claude, members: [], budgetLimit: 0)
         await store.start(id)
-        XCTAssertNotNil(store.lastError)
+        XCTAssertEqual(store.pendingRepository, id)
+        XCTAssertNil(store.lastError)
         XCTAssertEqual(store.room(id)?.status, .paused)
         XCTAssertTrue(commanders.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: plain.appendingPathComponent(".git").path), "nothing is initialised before the owner agrees")
+        store.cancelRepositoryInitialization()
+        XCTAssertNil(store.pendingRepository)
+        await store.initializeRepository(id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: plain.appendingPathComponent(".git").path), "a cancelled request initialises nothing")
+    }
+
+    func testInitialisingLeavesSensitiveFilesOutOfHistoryThenStarts() async throws {
+        let plain = root.appendingPathComponent("plain", isDirectory: true)
+        try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
+        try Data("notes\n".utf8).write(to: plain.appendingPathComponent("notes.md"))
+        try Data("PASSWORD=crimson-otter\n".utf8).write(to: plain.appendingPathComponent(".env"))
+        let store = makeStore()
+        let id = store.create(title: "Plain", goal: "g", folder: plain.path, commander: .claude, members: [.claude], budgetLimit: 0)
+        await store.start(id)
+        await store.initializeRepository(id)
+        XCTAssertNil(store.lastError, store.lastError ?? "")
+        XCTAssertEqual(store.room(id)?.status, .running)
+        XCTAssertEqual(commanders.count, 1)
+        let tracked = try GitProcessRunner().run(["ls-files"], in: plain, input: nil).output
+        XCTAssertEqual(tracked.split(separator: "\n").map(String.init), ["notes.md"], "the secret never entered history")
+        XCTAssertEqual(try GitProcessRunner().run(["status", "--porcelain"], in: plain, input: nil).output, "",
+                       "the owner's files show no change: the secret is excluded, not added to .gitignore")
+        store.stopAll()
     }
 
     func testCodexWorkersAreRefusedAProjectInATemporaryFolder() async throws {
