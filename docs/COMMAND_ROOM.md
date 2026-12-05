@@ -160,6 +160,7 @@ AIROOM-Member: <成員名稱>
 - **單位**：這間指揮室發出的每一次 CLI 呼叫，包括指揮官的每一輪和每個工作者任務。畫面顯示「已用 N／預算 M 次」，和專案、圓桌的「呼叫 N 次」一致。
 - **`0` 代表無上限**。不論有沒有上限，「全部中止」都會停掉指揮官和所有任務。
 - **用完時**：不再接受 `dispatch`，指揮官收到通知，房間暫停並出現核准卡（加預算或結束）。
+- 指揮官的回合未能確認完成時，房間暫停並等待擁有者繼續。能確認訊息尚未送出時退回該次預算。
 - **額度**：沿用 `ProjectQuotaWaits` 的規則。派工及開始排隊任務時都會查額度，用完時不啟動 CLI，也不扣房間預算。`list_members` 和 `dispatch` 的回應會說明原因和預估恢復時間。同一個帳號的成員一起等。
 
 ## Git 與 PR
@@ -172,10 +173,10 @@ AIROOM-Member: <成員名稱>
 - **App 自己執行的 git**：每個指令都帶 `core.hooksPath=/dev/null` 和 `core.fsmonitor=false`，不執行 repo 的 hook 或 fsmonitor。指令也都帶 `--literal-pathspecs`，所以檔名就只是那一個檔名：`*.txt` 或 `:/` 這類路徑不會被當成萬用字元，連帶提交到別的檔。成員可能動過這些設定，App 不能替它在沙盒外執行程式。讀舊檔用 `cat-file`，diff 加 `--no-ext-diff --no-textconv`。這些指令也關閉簽章（`commit.gpgsign=false`），因為背景執行時跳出簽章提示會卡住。git 沒有設定 `user.email` 時，改用中性的 `AI Room <airoom@localhost>`；有設定就用擁有者自己的身分。所有 git 指令都由同一個 actor 依序執行。
 - **結束**：
   1. 指揮官 `report(done: true)`。
-  2. 出現「交回分支」核准卡。按「先不要」，房間照常繼續。按「查看並交回…」會停止工作，等已開始的提交完成，再打開交回表單列出分支、推送遠端、這間指揮室的 commit（以 `AIROOM-Room` trailer 認定，算到第一筆不是房間做的 commit 為止）、改動的檔案、WIP 區還沒提交的改動，以及擁有者 repo 是否已有同名分支。擁有者可以關掉 push 或 PR，也可以改 PR 標題和說明（預設是目標加上 commit 清單）。只交回 App 記錄的最後一個 commit，成員繞過 App 做的 commit 不算。
-  3. 擁有者按「交回」後，App 核對表單預覽的 commit 與推送遠端等資料。內容有變時先請擁有者重新查看。App 把核准的 commit 以新分支 `command-room/…` 交回擁有者的 repo；做法是先 fetch 到 App 自己的暫存 ref（不寫入擁有者的 FETCH_HEAD），再用「舊值必須不存在」的 `update-ref` 建立分支，最後刪掉暫存 ref。所以就算擁有者在同一瞬間建了同名分支，也只會被拒絕，不會被移動。擁有者 repo 已有同名分支時，只有它正好指向同一個 commit 才繼續（例如上次 push 失敗後重試），否則停下、不覆蓋。接著用核准的 commit hash 推送到 `origin` 上的目標分支，推送成功後設定追蹤分支。推送一樣帶上面那組防護參數，所以**不會執行擁有者 repo 的 pre-push hook**，表單上會寫明。push 需要的 `SSH_AUTH_SOCK` 會傳給 git，其他環境變數照舊過濾。有 `gh`、origin 又在 GitHub 上，就用 `gh pr create --repo <推送的 GitHub repo> --head <分支> --title … --body-file -` 開 PR（設 `GH_PROMPT_DISABLED`，不會卡在互動提示）；否則推送後顯示 GitHub 的比較連結。沒有 remote 的話，分支只留在本機，並告知擁有者。每一步失敗都記在結果裡，不影響其他不相依的步驟；結果存在房間的 `delivery`，畫面頂端常駐顯示，有 PR 或比較連結就能直接點開。
+  2. 出現「交回分支」核准卡。按「查看並交回…」會打開唯讀預覽，房間照常工作。預覽列出分支、推送目的地、房間的 commit、改動的檔案、WIP 區的未提交改動及忽略檔，以及擁有者 repo 的同名分支狀態。擁有者可調整推送與開 PR 的選項，也可編輯 PR 標題與說明。交回以 App 記錄的最後一個 commit 為準。
+  3. 擁有者按「交回」後，App 停止房間並等已開始的提交收尾，再核對預覽。內容有變時，顯示差異和新預覽，保留已編輯的 PR 標題與說明，等待擁有者再次確認。推送目的地變更時，擁有者需重新選擇是否推送。App 把核准的 commit 以新分支 `command-room/…` 交回擁有者的 repo；做法是先 fetch 到 App 自己的暫存 ref（不寫入擁有者的 FETCH_HEAD），再用「舊值必須不存在」的 `update-ref` 建立分支，最後刪掉暫存 ref。所以就算擁有者在同一瞬間建了同名分支，也只會被拒絕，不會被移動。擁有者 repo 已有同名分支時，只有它正好指向同一個 commit 才繼續（例如上次 push 失敗後重試），否則停下、不覆蓋。接著用核准的 commit hash 推送到 `origin` 上的目標分支，推送成功後設定追蹤分支。推送一樣帶上面那組防護參數，所以**不會執行擁有者 repo 的 pre-push hook**，表單上會寫明。push 需要的 `SSH_AUTH_SOCK` 會傳給 git，其他環境變數照舊過濾。有 `gh`、origin 又在 GitHub 上，就用 `gh pr create --repo <推送的 GitHub repo> --head <分支> --title … --body-file -` 開 PR（設 `GH_PROMPT_DISABLED`，不會卡在互動提示）；否則推送後顯示 GitHub 的比較連結。沒有 remote 的話，分支只留在本機，並告知擁有者。每一步失敗都記在結果裡，不影響其他不相依的步驟；結果存在房間的 `delivery`，畫面頂端常駐顯示，有 PR 或比較連結就能直接點開。
   4. 也可以不等指揮官回報，從頂端「⋯」選單的「交回分支…」手動交回，房間已結束也可以。交回已完成（已 push 或已收尾）、或房間已升級成專案時，這個選項會停用。
-- **收尾**：有要求推送但推送失敗時，WIP 區會保留，可以再次交回重試。成功交回且沒有未提交的改動時，把 WIP 資料夾和房間的 git 資料移到垃圾桶。交回的分支保留。
+- **收尾**：有要求推送但推送失敗時，WIP 區會保留，可以再次交回重試。成功交回且 WIP 區沒有未提交的改動或 Git 忽略的本機檔案時，把 WIP 資料夾和房間的 git 資料移到垃圾桶。有忽略檔時保留 WIP 區，結果列出檔名。交回的分支保留。
 
 ## 共用紀錄與上下文
 
@@ -215,9 +216,9 @@ AIROOM-Member: <成員名稱>
 
 頂端「⋯」選單的「升級成專案…」，確認後：
 
-- 這間指揮室結束（停下指揮官和所有任務），保留為紀錄，`project` 記下新專案的 ID。
+- 停止指揮官，等工作者和已開始的提交收尾。新專案、會議室及指揮室的 `project` 關聯一起寫入存檔，成功後才會關閉指揮室並顯示專案。
 - 新專案的標題沿用房間名稱，資料夾就是這間指揮室的 WIP 區，成員是指揮官加上房裡的成員（只算目前啟用的），審查等級用「標準」，從「1 討論」開始走正式流程。專案至少要兩位成員，不夠時選項停用。
-- 建立專案交給 `ProjectFlowStore.createFlow`，以閉包注入 `CommandRoomStore`；專案那邊拒絕（資料夾不存在、成員不足）時，房間保持原狀並顯示錯誤。
+- `ProjectFlowStore.prepareFlow` 驗證資料夾和成員，準備新專案與會議室的資料。資料夾不存在或成員不足時，畫面顯示錯誤，房間維持原狀。
 - 升級之後不能再從這間指揮室交回分支，因為 WIP 區已是專案的資料夾，交回的收尾會把它移到垃圾桶。已經交回並收尾的房間也不能升級。
 
 ## 程式結構
@@ -252,6 +253,7 @@ AIROOM-Member: <成員名稱>
 App 斷線時，`CommandLinkClient` 只回報該連線未完成的請求。送出失敗的請求以錯誤結束，下次有新請求才重新連線和出示密語。
 
 **`AIROOMNative`**：
+- `CommandRoomCommits` 管理檔案鎖、核准快照與提交佇列。引擎保留房間狀態及任務排程。
 - `CommandRoomStore`：ObservableObject，只負責發布、存檔，以及提供成員、設定和額度。注入 `ArchiveStore`、`AccountQuotaStore`、`CLIRunning`、`CommandWorktree`、工具程式位置和指揮官的建立方式。房間每次變動後隔 0.5 秒存檔一次；「全部中止」和重啟復原則立即存檔。
 - 額度等待沿用專案的規則（同一個執行程式的成員共用帳號，一起等；最新的官方額度顯示用完就不派工），存在 `SavedState.commandQuotaWaits`，所有指揮室共用，重啟後仍記得哪個帳號在等。等待中的任務重啟後一樣標成「已中斷」，不會自動重送。
 - `CommandRoomView`（房間列表、新增表單、git init 確認）、`CommandRoomDetail`（頂部控制列與預算）、`CommandRoomConversation`（紀錄、核准卡、輸入框）、`CommandRoomBoard`（任務看板）、`CommandRoomLabels`（狀態與核准卡的文字和顏色）、`CommandRoomDeliverySheet`（交回表單與結果橫幅）。交回表單從房間頁面開，不從核准卡開，因為交回完成後卡片會消失。`AgentActivity` 多一個 `commandRoomRunning`，由 store 依房間狀態更新。
@@ -438,3 +440,22 @@ main 既有的第 2 項（Git 管線逾時）和第 3 項（還原舊專案備�
 - **未驗證**：還沒在安裝好的 App 實際試「存檔鎖住時按建立」的畫面。照約定，八項全部修完後一起重裝驗證。
 
 下一項：第 2 項，拆出 `CommandRoomCommits`（純重構）。
+
+## Codex 修復與驗證紀錄（2026-12-06）
+
+| 項目 | Commit | Swift 通過／列入 | 跳過 | OBS 本機錄影 | 驗證重點 |
+| --- | --- | ---: | ---: | --- | --- |
+| 1．存檔成功才開工 | [`d5efb62`](https://github.com/GangeWang/AI-Room-Native/commit/d5efb622e204f01df37bbc9ca0926afbaad4f8df) | 619／632 | 13 | 兩個情境通過 | Store 在存檔鎖住或寫入失敗時回報錯誤，Git 與 CLI 不會啟動。 |
+| 2．拆出提交協調 | [`6ec17ee`](https://github.com/GangeWang/AI-Room-Native/commit/6ec17ee199fce5e80ffccab87802f9e99d7b59f6) | 619／632 | 13 | 通過 | 提交流程移入 `CommandRoomCommits`，保留排程、停止與工作區行為。 |
+| 3．結案核准紀錄 | [`b4cca4b`](https://github.com/GangeWang/AI-Room-Native/commit/b4cca4b65e9bbe94d843ef57ac629789b4cbd21a) | 621／634 | 13 | 通過 | 本機交回、推送失敗、正常推送、手動結束及升級的核准狀態。 |
+| 4．保留被 Git 忽略的檔案 | [`971664b`](https://github.com/GangeWang/AI-Room-Native/commit/971664b253287a3de7436a2c7d2c81bf7a79e37c) | 622／635 | 13 | 通過 | 本機忽略檔在預覽與結果列出，收尾前再檢查一次。 |
+| 5．排空工作後升級專案 | [`6ad456d`](https://github.com/GangeWang/AI-Room-Native/commit/6ad456d37c93bad3306fff9a5a65a8d62741f145) | 623／636 | 13 | 通過 | 先停指揮官，再等工作者與已開始的提交。以單次寫入保存專案、會議室和指揮室關聯。 |
+| 6．指揮官逾時與預算 | [`19a8d21`](https://github.com/GangeWang/AI-Room-Native/commit/19a8d219506996298d388a716acc33443a319bc8) | 625／638 | 13 | 通過 | 佇列內逾時會撤回並退預算。已送出而未確認完成會暫停，保留預算。 |
+| 7．交回預覽與重新確認 | [`1405484`](https://github.com/GangeWang/AI-Room-Native/commit/1405484486f162a50b605ceedf9a5eaab49ebf6c) | 626／639 | 13 | 通過 | 單看預覽仍可工作。目的地或 WIP 變更時先換新預覽。由程式路徑查核 PR 標題及說明的保留方式。 |
+| 8．指揮官回呼順序 | [`b096874`](https://github.com/GangeWang/AI-Room-Native/commit/b096874001c0e3c50790ff862feb56972eeb135e) | 627／640 | 13 | 通過 | 中斷警告、回覆、終止更新、離開訊息依序記錄。 |
+
+每項 Swift 測試皆為 0 失敗。13 個 opt-in 測試自第 1 項起維持相同，涵蓋真實 CLI、VTS 與 GitHub 發布資訊。隔離 OBS 驗證使用本機錄影，確認開始、字幕、停止及恢復原本 Profile／Scene Collection。舊版存檔 fixture 隨 Swift 全套重跑。
+
+`CommandRoomEngine.swift` 由 799 行降至拆分後的 725 行，最後為 759 行。來源及測試檔均低於專案上限，Core 未引入 UI 框架，`WorkbenchModel` 成員數維持原值。新增指揮室的表單錯誤改為表單自身保存，已併入第 5 項。
+
+待正式安裝版驗收的重點包括存檔鎖住時的建立畫面、更新交回預覽時的表單保留，以及本機 origin 和測試 GitHub repo 的完整交回流程。依交接由 Claude 重跑並補上驗收版本與結果。
