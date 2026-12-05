@@ -45,8 +45,8 @@ public enum CommandPrompt {
         switch (kind, english) {
         case (.claude, true): return "You may read files here with Read, Glob and Grep. You cannot change files or run commands yourself: dispatch a member for that."
         case (.claude, false): return "你可以用 Read、Glob、Grep 看這裡的檔案。你不能自己改檔或執行指令，要改就派工給成員。"
-        case (.codex, true): return "Use list_worktree_directory to find project files and read_worktree_file to read them. Continue with the cursor or byte offset returned by the tool. To change files, dispatch a member."
-        case (.codex, false): return "用 list_worktree_directory 找檔案，再用 read_worktree_file 讀取內容。工具回傳游標或位元組位置時，可以繼續讀取。要改檔就派工給成員。"
+        case (.codex, true): return "Use list_worktree_directory to find project files and read_worktree_file to read them. Continue with the cursor or byte offset returned by the tool. To change files, dispatch a member. Do not start sub-agents: AI Room stops them; dispatch a member instead."
+        case (.codex, false): return "用 list_worktree_directory 找檔案，再用 read_worktree_file 讀取內容。工具回傳游標或位元組位置時，可以繼續讀取。要改檔就派工給成員。不要開子代理：AI Room 會中止它們，請改成派工給成員。"
         }
     }
 

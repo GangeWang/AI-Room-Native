@@ -114,11 +114,11 @@ public enum AgentSessionError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .serverListTimedOut(let seconds):
-            return "Codex 在 \(seconds) 秒內沒有列出它的 MCP 伺服器，已停止啟動。"
+            return "Codex 在 \(seconds) 秒內沒有列出它的 MCP 伺服器，已停止啟動。可以在終端機執行 `codex mcp list` 看是哪裡卡住。"
         case .serverListFailed:
-            return "Codex 無法列出 MCP 伺服器，已停止啟動。"
+            return "Codex 無法列出 MCP 伺服器，已停止啟動。通常是 ~/.codex/config.toml 裡有 MCP 設定讀不了；請在終端機執行 `codex mcp list` 看錯誤訊息。"
         case .serverListInvalid:
-            return "Codex 回傳的 MCP 伺服器清單格式不符，已停止啟動。"
+            return "Codex 回傳的 MCP 伺服器清單格式不符，已停止啟動。請在終端機執行 `codex mcp list --json` 確認輸出，或更新 Codex。"
         case .alreadyStarted:
             return "這個代理工作階段已經啟動。"
         }
@@ -151,6 +151,8 @@ public final class AgentSession: @unchecked Sendable {
     private var threadID: String?
     private var userServers: [String] = []
     private var codexReply: [String] = []
+    /// Requests that interrupt sub-agent turns; their answers are not this session's.
+    private var interruptRequests: Set<Int> = []
     private var codexWorktreeReader: CommandWorktreeReader?
 
     /// Called on the session's reader thread.
@@ -404,6 +406,7 @@ public final class AgentSession: @unchecked Sendable {
             return
         }
         if let id = frame["id"] as? Int {
+            if lock.withLock({ interruptRequests.remove(id) != nil }) { return }
             if let error = frame["error"] as? [String: Any] {
                 onNote?("codex error: \(error["message"] ?? error)")
                 if id == 1 || id == 2 {
@@ -427,6 +430,19 @@ public final class AgentSession: @unchecked Sendable {
                 }
                 lock.lock(); threadID = thread; ready = true; lock.unlock()
                 pump()
+            }
+            return
+        }
+        // Sub-agents Codex starts on its own report through the same stream.
+        // Their messages and turn ends are not this session's.
+        if let eventThread = (frame["params"] as? [String: Any])?["threadId"] as? String,
+           eventThread != lock.withLock({ threadID }) {
+            // No setting turns Codex's sub-agents off (tried 2026-12-05), so each
+            // of their turns is interrupted as it starts: they would spend the
+            // owner's quota outside AI Room's view.
+            if frame["method"] as? String == "turn/started",
+               let turn = ((frame["params"] as? [String: Any])?["turn"] as? [String: Any])?["id"] as? String {
+                interruptSubAgent(thread: eventThread, turn: turn)
             }
             return
         }
@@ -462,6 +478,18 @@ public final class AgentSession: @unchecked Sendable {
             params["environments"] = []
         }
         return params
+    }
+
+    private func interruptSubAgent(thread: String, turn: String) {
+        let id: Int? = lock.withLock {
+            guard !stopped else { return nil }
+            let id = nextID; nextID += 1
+            interruptRequests.insert(id)
+            return id
+        }
+        guard let id else { return }
+        onNote?("Codex 開了子代理，AI Room 已中斷它")
+        write(Self.codexLine(["id": id, "method": "turn/interrupt", "params": ["threadId": thread, "turnId": turn]]))
     }
 
     private func takeCodexReply() -> String {

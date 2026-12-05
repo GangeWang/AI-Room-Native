@@ -325,6 +325,14 @@ final class AgentSessionReplyTests: XCTestCase {
         XCTAssertFalse(files.fileExists(atPath: folder.appendingPathComponent("agent-started").path))
     }
 
+    /// A Codex that cannot list its servers no longer starts at all, so the
+    /// message has to tell the owner where to look.
+    func testInventoryErrorsTellTheOwnerWhatToRun() {
+        for error in [AgentSessionError.serverListTimedOut(20), .serverListFailed, .serverListInvalid] {
+            XCTAssertTrue(error.localizedDescription.contains("codex mcp list"), error.localizedDescription)
+        }
+    }
+
     func testAnUnsuccessfulCodexInventoryStopsStartup() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-inventory-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -386,6 +394,51 @@ final class AgentSessionReplyTests: XCTestCase {
         defer { session.stop() }
         let finished = await session.sendAndWait("Fixture request", timeout: 5)
         XCTAssertTrue(finished)
+    }
+
+    /// Codex can start sub-agents, whose events share the stream. A
+    /// sub-agent's turn end must not end the session's turn, and its text is
+    /// not the session's reply (found live 2026-12-05).
+    func testEventsFromAnotherCodexThreadAreIgnored() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("codex")
+        try #"""
+        #!/bin/sh
+        if [ "$1" != app-server ]; then printf '[]\n'; exit 0; fi
+        while IFS= read -r line; do
+          case "$line" in
+            *'"initialize"'*) printf '{"id":1,"result":{}}\n' ;;
+            *'"thread/start"'*) printf '{"id":2,"result":{"thread":{"id":"commander"}}}\n' ;;
+            *'"turn/start"'*)
+              printf '{"method":"turn/started","params":{"threadId":"helper","turn":{"id":"helper-turn"}}}\n'
+              IFS= read -r interrupt
+              printf '%s\n' "$interrupt" > interrupt.json
+              id=$(printf '%s' "$interrupt" | sed -E 's/.*"id":([0-9]+).*/\1/')
+              printf '{"id":%s,"error":{"message":"already finished"}}\n' "$id"
+              printf '{"method":"item/completed","params":{"threadId":"helper","item":{"type":"agentMessage","text":"Helper text"}}}\n'
+              printf '{"method":"turn/completed","params":{"threadId":"helper","turn":{"status":"completed"}}}\n'
+              sleep 0.5
+              printf '{"method":"item/completed","params":{"threadId":"commander","item":{"type":"agentMessage","text":"Commander reply"}}}\n'
+              printf '{"method":"turn/completed","params":{"threadId":"commander","turn":{"status":"completed"}}}\n' ;;
+          esac
+        done
+        """#.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = AgentSession(kind: .codex, binary: script, cwd: folder,
+                                   plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
+        let box = Box()
+        session.onReply = { box.add($0) }
+        try await session.start()
+        defer { session.stop() }
+        let ended = await session.sendAndWait("Go", timeout: 5)
+        XCTAssertTrue(ended)
+        XCTAssertEqual(box.texts, ["Commander reply"], "The turn ended on the commander's own completion, with its own text.")
+        let interrupt = try JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("interrupt.json"))) as? [String: Any]
+        XCTAssertEqual(interrupt?["method"] as? String, "turn/interrupt", "The sub-agent's turn was interrupted.")
+        XCTAssertEqual(interrupt?["params"] as? [String: String], ["threadId": "helper", "turnId": "helper-turn"])
     }
 
     func testCodexDropsTextFromAnInterruptedTurn() async throws {
