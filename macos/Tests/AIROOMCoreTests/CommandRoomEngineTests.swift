@@ -369,6 +369,33 @@ final class CommandRoomEngineTests: XCTestCase {
         }
     }
 
+    func testCommanderRecordsInterruptWarningReplyAndFinalUpdateBeforeExit() async throws {
+        let engine = makeEngine()
+        try await engine.start()
+        let commander = commanders.last
+        await until("the initial turn ended") { commander.sent.count == 1 && !engine.isCommanderBusy }
+        let warning = "中斷逾時"
+        let reply = "已收到派工結果"
+        let stopped = "已中斷 Codex 開的子代理"
+        let exit = "fixture exit"
+        let onNote = try XCTUnwrap(commander.onNote)
+        let onReply = try XCTUnwrap(commander.onReply)
+        let onExit = try XCTUnwrap(commander.onExit)
+        await withCheckedContinuation { (enqueued: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                onNote(warning)
+                onReply(reply)
+                onNote(stopped)
+                onExit(exit)
+                enqueued.resume()
+            }
+        }
+        await until("the commander exit") { engine.room.status == .paused }
+        let recorded = engine.room.entries.map(\.body)
+        XCTAssertEqual(Array(recorded.suffix(4).prefix(3)), [warning, reply, stopped])
+        XCTAssertTrue(recorded.last?.contains(exit) == true)
+    }
+
     func testUnfinishedCommanderTurnsPauseAndRefundOnlyUnsentRequests() async throws {
         for (outcome, used) in [(AgentTurnOutcome.notSent, 1), (.completionUnconfirmed, 2)] {
             let engine = makeEngine()

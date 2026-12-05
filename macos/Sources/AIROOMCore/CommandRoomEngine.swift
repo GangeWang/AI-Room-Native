@@ -155,11 +155,12 @@ public final class CommandRoomEngine {
         let session: any CommanderSession
         do { session = try services.makeCommander(executor, workspace.work, plan, choice.model, choice.effort, settings) }
         catch { hub.revoke(caller); throw error }
+        // Enqueue each callback on the same FIFO so an exit cannot overtake a reported note.
         session.onReply = { [weak self, weak session] text in
-            Task { @MainActor in if let session { self?.commanderReplied(text, from: session) } }
+            DispatchQueue.main.async { if let session { self?.commanderReplied(text, from: session) } }
         }
         session.onExit = { [weak self, weak session] reason in
-            Task { @MainActor in if let session { self?.commanderExited(reason, from: session) } }
+            DispatchQueue.main.async { if let session { self?.commanderExited(reason, from: session) } }
         }
         session.onNote = { [weak self, weak session] note in
             DispatchQueue.main.async {
@@ -361,16 +362,24 @@ public final class CommandRoomEngine {
         commanderBusy = true
         commanderTurn = Task { @MainActor [weak self] in
             let outcome = await session.sendAndAwaitTurn(text, timeout: Self.turnTimeout)
-            guard let self else { return }
-            if outcome == .notSent { self.room.budget.refundCall() }
-            guard self.commander === session else { return }
-            self.commanderTurn = nil
-            self.commanderBusy = false
-            if outcome == .completed {
-                self.pumpCommander()
-            } else {
-                self.pauseAfterUnfinishedTurn(outcome, session: session)
+            await withCheckedContinuation { (handled: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.async { [weak self] in
+                    self?.commanderTurnEnded(outcome, from: session)
+                    handled.resume()
+                }
             }
+        }
+    }
+
+    private func commanderTurnEnded(_ outcome: AgentTurnOutcome, from session: any CommanderSession) {
+        if outcome == .notSent { room.budget.refundCall() }
+        guard commander === session else { return }
+        commanderTurn = nil
+        commanderBusy = false
+        if outcome == .completed {
+            pumpCommander()
+        } else {
+            pauseAfterUnfinishedTurn(outcome, session: session)
         }
     }
 

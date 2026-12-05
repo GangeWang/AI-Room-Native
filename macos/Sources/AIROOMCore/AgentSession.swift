@@ -185,10 +185,10 @@ public final class AgentSession: @unchecked Sendable {
     private var subAgentStops: [SubAgentTurn: SubAgentStop] = [:]
     private var interruptRequests: [Int: SubAgentTurn] = [:]
     private let subAgentStopTimeout: TimeInterval
-    private let subAgentNotes = DispatchQueue(label: "AIROOM sub-agent status")
+    private let callbacks = DispatchQueue(label: "AIROOM agent session callbacks")
     private var codexWorktreeReader: CommandWorktreeReader?
 
-    /// Called on the session's reader thread.
+    /// Callbacks from the session arrive in submission order.
     public var onExit: (@Sendable (String) -> Void)?
     public var onNote: (@Sendable (String) -> Void)?
     /// The agent's own text at the end of each turn (a commander's answer to the owner).
@@ -415,8 +415,8 @@ public final class AgentSession: @unchecked Sendable {
         let wasStopped = stopped
         let all = stopDelivery(unsentTurn: unsentTurn)
         lock.unlock()
+        if !wasStopped { callbacks.sync { onExit?(reason) } }
         for (waiter, outcome) in all { waiter.finish(outcome) }
-        if !wasStopped { onExit?(reason) }
     }
 
     private func write(_ data: Data, turn: [UUID] = [], sent: (@Sendable () -> Void)? = nil) {
@@ -457,14 +457,14 @@ public final class AgentSession: @unchecked Sendable {
             if type == "result" {
                 if event["subtype"] as? String == "success", event["is_error"] as? Bool != true,
                    let text = event["result"] as? String, !text.isEmpty {
-                    onReply?(text)
+                    reportReply(text)
                 }
                 turnEnded()
             }
             if type == "system", event["subtype"] as? String == "init",
                let servers = event["mcp_servers"] as? [[String: Any]] {
                 let tools = servers.first { $0["name"] as? String == plan.server }
-                if (tools?["status"] as? String) != "connected" { onNote?("\(plan.server) tool not connected: \(tools?["status"] ?? "missing")") }
+                if (tools?["status"] as? String) != "connected" { reportNote("\(plan.server) tool not connected: \(tools?["status"] ?? "missing")") }
             }
         case .codex:
             handleCodex(event)
@@ -493,7 +493,7 @@ public final class AgentSession: @unchecked Sendable {
             }
             if let error = frame["error"] as? [String: Any] {
                 guard id == 1 || id == 2 || isTurnStart else { return }
-                onNote?("codex error: \(error["message"] ?? error)")
+                reportNote("codex error: \(error["message"] ?? error)")
                 if id == 1 || id == 2 {
                     finished(id == 1 ? "initialize failed" : "thread/start failed")
                     stop()
@@ -546,14 +546,14 @@ public final class AgentSession: @unchecked Sendable {
         case "turn/completed":
             let reply = takeCodexReply()
             let turn = (frame["params"] as? [String: Any])?["turn"] as? [String: Any]
-            if turn?["status"] as? String == "completed", !reply.isEmpty { onReply?(reply) }
+            if turn?["status"] as? String == "completed", !reply.isEmpty { reportReply(reply) }
             if turn?["status"] as? String == "failed", let error = turn?["error"] as? [String: Any],
-               let message = error["message"] as? String { onNote?("codex error: \(message)") }
+               let message = error["message"] as? String { reportNote("codex error: \(message)") }
             turnEnded()
         case "mcpServer/startupStatus/updated":
             if let params = frame["params"] as? [String: Any], params["name"] as? String == plan.server,
                params["status"] as? String == "failed" {
-                onNote?("\(plan.server) tool failed to start")
+                reportNote("\(plan.server) tool failed to start")
             }
         default: break
         }
@@ -628,12 +628,18 @@ public final class AgentSession: @unchecked Sendable {
         }
     }
 
-    /// Enqueue under the state lock so a final update follows any warning.
+    private func reportReply(_ text: String) {
+        callbacks.sync { onReply?(text) }
+    }
+
+    private func reportNote(_ text: String) {
+        callbacks.sync { onNote?(text) }
+    }
+
+    /// Sub-agent state changes submit notes while holding the state lock.
+    /// Enqueue without waiting so callbacks can safely call back into the session.
     private func noteSubAgent(_ text: String) {
-        subAgentNotes.async { [weak self] in
-            guard let self, !self.lock.withLock({ self.stopped }) else { return }
-            self.onNote?(text)
-        }
+        callbacks.async { [weak self] in self?.onNote?(text) }
     }
 
     private func takeCodexReply() -> String {
