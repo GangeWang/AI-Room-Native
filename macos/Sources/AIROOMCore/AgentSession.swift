@@ -139,7 +139,7 @@ public final class AgentSession: @unchecked Sendable {
     private let effort: String
     private let lock = NSLock()
     private var process: Process?
-    private var input: FileHandle?
+    private var input: AgentSessionInput?
     private var ready = false
     private var busy = false
     private var stopped = false
@@ -149,18 +149,22 @@ public final class AgentSession: @unchecked Sendable {
     // Codex
     private var nextID = 10
     private var threadID: String?
+    private var turnStartRequestID: Int?
     private var userServers: [String] = []
     private var codexReply: [String] = []
-    /// Sub-agent turns AI Room asked Codex to stop, by turn ID, until Codex
-    /// reports how each one ended.
-    private var subAgentStops: [String: Int] = [:]
-    /// Interrupt requests in flight: request ID → sub-agent turn ID. Their
-    /// answers are not this session's own.
-    private var interruptRequests: [Int: String] = [:]
+    private struct SubAgentTurn: Hashable, Sendable {
+        let thread: String
+        let turn: String
+    }
+    private struct SubAgentStop {
+        enum Phase { case queued, awaitingEnd, uncertain }
+        let requestID: Int
+        var phase: Phase = .queued
+    }
+    private var subAgentStops: [SubAgentTurn: SubAgentStop] = [:]
+    private var interruptRequests: [Int: SubAgentTurn] = [:]
     private let subAgentStopTimeout: TimeInterval
-    /// Every message to the agent goes through this one queue, so each arrives
-    /// whole and in order, and the reader thread never waits on a full pipe.
-    private let writeQueue = DispatchQueue(label: "AIROOM agent session input")
+    private let subAgentNotes = DispatchQueue(label: "AIROOM sub-agent status")
     private var codexWorktreeReader: CommandWorktreeReader?
 
     /// Called on the session's reader thread.
@@ -229,6 +233,7 @@ public final class AgentSession: @unchecked Sendable {
         }
         process.environment = environment
         let stdin = Pipe(), stdout = Pipe()
+        let input = try AgentSessionInput(stdin.fileHandleForWriting)
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
@@ -240,7 +245,7 @@ public final class AgentSession: @unchecked Sendable {
             guard self.process == nil else { throw AgentSessionError.alreadyStarted }
             try process.run()
             self.process = process
-            self.input = stdin.fileHandleForWriting
+            self.input = input
             self.userServers = userServers
             self.codexWorktreeReader = worktreeReader
         }
@@ -291,17 +296,12 @@ public final class AgentSession: @unchecked Sendable {
 
     public func stop() {
         lock.lock()
-        stopped = true
         let process = self.process
-        let input = self.input
         let inventory = serverInventory
-        let all = waiters; waiters = [:]
+        let all = stopDelivery()
         lock.unlock()
         inventory?.cancel()
-        for (_, waiter) in all { waiter.resume(returning: false) }
-        // After whatever is already queued: closing under a write in progress
-        // could hand its descriptor number to something else.
-        writeQueue.async { try? input?.close() }
+        for waiter in all { waiter.resume(returning: false) }
         if let process, process.isRunning {
             process.terminate()
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
@@ -325,10 +325,10 @@ public final class AgentSession: @unchecked Sendable {
             write(AgentSessionArguments.claudeUserMessage(text))
         case .codex:
             lock.lock()
+            guard !stopped, let thread = threadID else { lock.unlock(); return }
             let id = nextID; nextID += 1
-            let thread = threadID
+            turnStartRequestID = id
             lock.unlock()
-            guard let thread else { return }
             var params: [String: Any] = ["threadId": thread, "input": [["type": "text", "text": text]]]
             if !model.isEmpty { params["model"] = model }
             if !effort.isEmpty { params["effort"] = effort }
@@ -339,6 +339,7 @@ public final class AgentSession: @unchecked Sendable {
     private func turnEnded() {
         lock.lock()
         busy = false
+        turnStartRequestID = nil
         let done = inFlight; inFlight = []
         lock.unlock()
         for id in done { resume(id, true) }
@@ -352,22 +353,41 @@ public final class AgentSession: @unchecked Sendable {
         waiter?.resume(returning: value)
     }
 
+    /// Called with the session lock held.
+    private func stopDelivery() -> [CheckedContinuation<Bool, Never>] {
+        stopped = true
+        input?.close()
+        input = nil
+        busy = false
+        pending.removeAll()
+        inFlight.removeAll()
+        turnStartRequestID = nil
+        interruptRequests.removeAll()
+        subAgentStops.removeAll()
+        let all = Array(waiters.values)
+        waiters.removeAll()
+        return all
+    }
+
     private func finished(_ reason: String) {
         lock.lock()
         let wasStopped = stopped
-        stopped = true
-        let all = waiters; waiters = [:]
+        let all = stopDelivery()
         lock.unlock()
-        for (_, waiter) in all { waiter.resume(returning: false) }
+        for waiter in all { waiter.resume(returning: false) }
         if !wasStopped { onExit?(reason) }
     }
 
-    private func write(_ data: Data) {
-        guard let input = lock.withLock({ self.input }) else { return }
-        writeQueue.async { [weak self] in
-            do { try input.write(contentsOf: data) } catch {
-                guard let self, !self.lock.withLock({ self.stopped }) else { return }
-                self.onNote?("write failed: \(error.localizedDescription)")
+    private func write(_ data: Data, sent: (@Sendable () -> Void)? = nil) {
+        guard let input = lock.withLock({ stopped ? nil : self.input }) else { return }
+        input.send(data) { [weak self] result in
+            switch result {
+            case .success:
+                sent?()
+            case .failure(let error):
+                guard let self, !(error is CancellationError) else { return }
+                self.finished("write failed: \(error.localizedDescription)")
+                self.stop()
             }
         }
     }
@@ -424,16 +444,14 @@ public final class AgentSession: @unchecked Sendable {
             return
         }
         if let id = frame["id"] as? Int {
-            if let turn = lock.withLock({ interruptRequests.removeValue(forKey: id) }) {
-                if let error = frame["error"] as? [String: Any] {
-                    // Unless Codex already reported the turn over, it may still run.
-                    if lock.withLock({ subAgentStops.removeValue(forKey: turn) }) != nil {
-                        onNote?("AI Room 無法中斷 Codex 的子代理（\(error["message"] ?? "未知錯誤")），它可能還在執行並用掉額度。")
-                    }
-                }
-                return
+            if handleInterruptResponse(id: id, error: frame["error"] as? [String: Any]) { return }
+            let isTurnStart = lock.withLock {
+                guard turnStartRequestID == id else { return false }
+                turnStartRequestID = nil
+                return true
             }
             if let error = frame["error"] as? [String: Any] {
+                guard id == 1 || id == 2 || isTurnStart else { return }
                 onNote?("codex error: \(error["message"] ?? error)")
                 if id == 1 || id == 2 {
                     finished(id == 1 ? "initialize failed" : "thread/start failed")
@@ -469,12 +487,10 @@ public final class AgentSession: @unchecked Sendable {
             let turn = (frame["params"] as? [String: Any])?["turn"] as? [String: Any]
             switch frame["method"] as? String {
             case "turn/started":
-                if let id = turn?["id"] as? String { interruptSubAgent(thread: eventThread, turn: id) }
+                if let id = turn?["id"] as? String { interruptSubAgent(SubAgentTurn(thread: eventThread, turn: id)) }
             case "turn/completed":
-                if let id = turn?["id"] as? String, lock.withLock({ subAgentStops.removeValue(forKey: id) }) != nil {
-                    let status = turn?["status"] as? String ?? "unknown"
-                    onNote?(status == "interrupted" ? "已中斷 Codex 開的子代理。"
-                                                    : "Codex 的子代理在中斷生效前就結束了（\(status)）。")
+                if let id = turn?["id"] as? String {
+                    subAgentEnded(SubAgentTurn(thread: eventThread, turn: id), status: turn?["status"] as? String ?? "unknown")
                 }
             default: break
             }
@@ -514,22 +530,68 @@ public final class AgentSession: @unchecked Sendable {
         return params
     }
 
-    private func interruptSubAgent(thread: String, turn: String) {
+    private func interruptSubAgent(_ turn: SubAgentTurn) {
         let id: Int? = lock.withLock {
-            guard !stopped else { return nil }
+            guard !stopped, subAgentStops[turn] == nil else { return nil }
             let id = nextID; nextID += 1
             interruptRequests[id] = turn
-            subAgentStops[turn] = id
+            subAgentStops[turn] = SubAgentStop(requestID: id)
+            noteSubAgent("Codex 開了子代理，AI Room 正在中斷它。")
             return id
         }
         guard let id else { return }
-        onNote?("Codex 開了子代理，AI Room 正在中斷它。")
-        write(Self.codexLine(["id": id, "method": "turn/interrupt", "params": ["threadId": thread, "turnId": turn]]))
-        // Confirmed only when Codex reports the turn over; silence is reported too.
+        write(Self.codexLine(["id": id, "method": "turn/interrupt", "params": ["threadId": turn.thread, "turnId": turn.turn]])) { [weak self] in
+            self?.interruptWasSent(id: id, turn: turn)
+        }
+    }
+
+    private func interruptWasSent(id: Int, turn: SubAgentTurn) {
+        let waiting = lock.withLock {
+            guard !stopped, let stop = subAgentStops[turn],
+                  stop.requestID == id, stop.phase == .queued else { return false }
+            subAgentStops[turn]?.phase = .awaitingEnd
+            return true
+        }
+        guard waiting else { return }
+
         let timeout = subAgentStopTimeout
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self] in
-            guard let self, self.lock.withLock({ !self.stopped && self.subAgentStops.removeValue(forKey: turn) == id }) else { return }
-            self.onNote?("AI Room 在 \(Int(timeout.rounded())) 秒內沒等到 Codex 的子代理停下，它可能還在執行並用掉額度。")
+            guard let self else { return }
+            self.lock.withLock {
+                guard !self.stopped, let stop = self.subAgentStops[turn],
+                      stop.requestID == id, stop.phase == .awaitingEnd else { return }
+                self.subAgentStops[turn]?.phase = .uncertain
+                self.interruptRequests.removeValue(forKey: id)
+                self.noteSubAgent("AI Room 在 \(Int(timeout.rounded())) 秒內沒等到 Codex 的子代理停下，它可能還在執行並用掉額度。")
+            }
+        }
+    }
+
+    private func handleInterruptResponse(id: Int, error: [String: Any]?) -> Bool {
+        lock.withLock {
+            guard let turn = interruptRequests.removeValue(forKey: id) else { return false }
+            if let error, subAgentStops[turn]?.requestID == id {
+                subAgentStops[turn]?.phase = .uncertain
+                noteSubAgent("AI Room 無法中斷 Codex 的子代理（\(error["message"] ?? "未知錯誤")），它可能還在執行並用掉額度。")
+            }
+            return true
+        }
+    }
+
+    private func subAgentEnded(_ turn: SubAgentTurn, status: String) {
+        lock.withLock {
+            guard let stop = subAgentStops.removeValue(forKey: turn) else { return }
+            interruptRequests.removeValue(forKey: stop.requestID)
+            noteSubAgent(status == "interrupted" ? "已中斷 Codex 開的子代理。"
+                                               : "Codex 的子代理在中斷生效前就結束了（\(status)）。")
+        }
+    }
+
+    /// Enqueue under the state lock so a final update follows any warning.
+    private func noteSubAgent(_ text: String) {
+        subAgentNotes.async { [weak self] in
+            guard let self, !self.lock.withLock({ self.stopped }) else { return }
+            self.onNote?(text)
         }
     }
 

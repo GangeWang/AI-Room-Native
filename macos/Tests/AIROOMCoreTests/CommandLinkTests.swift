@@ -504,6 +504,83 @@ final class AgentSessionReplyTests: XCTestCase {
         XCTAssertFalse(notes.contains { $0.contains("已中斷") }, "\(notes)")
     }
 
+    func testLateSubAgentCompletionUpdatesItsTimeoutWarning() async throws {
+        let notes = try await subAgentNotes(onInterrupt: """
+              printf '{"id":%s,"result":{}}\\n' "$id"
+              sleep 0.6
+              printf '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"helper-turn","status":"interrupted"}}}\\n'
+        """, stopTimeout: 0.2, settle: 1_200_000_000)
+        let warning = try XCTUnwrap(notes.firstIndex { $0.contains("沒等到") }, "\(notes)")
+        let stopped = try XCTUnwrap(notes.firstIndex { $0.contains("已中斷") }, "\(notes)")
+        XCTAssertLessThan(warning, stopped)
+    }
+
+    func testSubAgentDeadlineWaitsForInterruptToLeaveThePipe() async throws {
+        let files = FileManager.default
+        let folder = files.temporaryDirectory.appendingPathComponent("airoom-input-delay-\(UUID())")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("codex")
+        let resume = folder.appendingPathComponent("resume-reading")
+        try Data(String(repeating: "\\", count: 65_500).utf8).write(to: folder.appendingPathComponent("large.txt"))
+        try #"""
+        #!/usr/bin/python3 -I
+        import json, os, sys, time
+        if len(sys.argv) < 2 or sys.argv[1] != "app-server":
+            print("[]"); sys.exit(0)
+        def emit(obj):
+            print(json.dumps(obj), flush=True)
+        for line in sys.stdin:
+            msg = json.loads(line)
+            method = msg.get("method")
+            if method == "initialize":
+                emit({"id": 1, "result": {}})
+            elif method == "thread/start":
+                emit({"id": 2, "result": {"thread": {"id": "main"}}})
+            elif method == "turn/start":
+                emit({"id": "worktree", "method": "item/tool/call", "params": {
+                    "tool": "read_worktree_file", "threadId": "main", "arguments": {"path": "large.txt"}}})
+                emit({"method": "turn/started", "params": {"threadId": "helper", "turn": {"id": "child"}}})
+                deadline = time.monotonic() + 6
+                while not os.path.exists("resume-reading"):
+                    if time.monotonic() >= deadline:
+                        sys.exit(3)
+                    time.sleep(0.01)
+            elif method == "turn/interrupt":
+                emit({"id": msg["id"], "result": {}})
+                emit({"method": "turn/completed", "params": {
+                    "threadId": "helper", "turn": {"id": "child", "status": "interrupted"}}})
+                emit({"method": "turn/completed", "params": {
+                    "threadId": "main", "turn": {"id": "parent", "status": "completed"}}})
+        """#.write(to: script, atomically: true, encoding: .utf8)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = AgentSession(kind: .codex, binary: script, cwd: folder,
+                                   plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""),
+                                   subAgentStopTimeout: 0.25)
+        let notes = Box()
+        session.onNote = { notes.add($0) }
+        try await session.start()
+        defer { session.stop() }
+        let parent = Task { await session.sendAndWait("Go", timeout: 8) }
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !notes.texts.contains(where: { $0.contains("正在中斷") }), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(notes.texts.contains { $0.contains("正在中斷") })
+        try await Task.sleep(for: .milliseconds(550))
+        XCTAssertFalse(notes.texts.contains { $0.contains("沒等到") })
+        try Data().write(to: resume)
+        let completed = await parent.value
+        XCTAssertTrue(completed)
+        let ended = ContinuousClock.now + .seconds(2)
+        while !notes.texts.contains(where: { $0.contains("已中斷") }), ContinuousClock.now < ended {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(notes.texts.contains { $0.contains("已中斷") }, "\(notes.texts)")
+        XCTAssertFalse(notes.texts.contains { $0.contains("沒等到") })
+    }
+
     func testConcurrentMessagesToCodexNeverInterleave() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
