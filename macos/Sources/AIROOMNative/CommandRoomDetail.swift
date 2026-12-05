@@ -12,6 +12,8 @@ struct CommandRoomDetail: View {
     @State private var editingBudget = false
     @State private var budgetDraft = 0
     @State private var goalExpanded = false
+    @State private var delivering = false
+    @State private var confirmUpgrade = false
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
     private var labels: CommandRoomLabels { store.labels }
     private var open: Bool { store.isOpen(room.id) }
@@ -23,7 +25,7 @@ struct CommandRoomDetail: View {
                 .padding(.horizontal, 20).padding(.vertical, 14)
             Divider()
             HStack(spacing: 0) {
-                CommandRoomConversation(store: store, room: room)
+                CommandRoomConversation(store: store, room: room) { delivering = true }
                     .frame(maxWidth: .infinity)
                 Divider()
                 CommandRoomBoard(store: store, room: room)
@@ -37,6 +39,13 @@ struct CommandRoomDetail: View {
             Text(t("指揮官和所有任務都會停下，之後不能再繼續。分支 \(room.branch) 和 WIP 區都留在原處，不會刪除。",
                    "The commander and every task stop, and the room cannot be continued. The branch \(room.branch) and the worktree stay where they are."))
         }
+        .confirmationDialog(t("升級成專案？", "Upgrade to a project?"), isPresented: $confirmUpgrade) {
+            Button(t("升級", "Upgrade")) { store.upgradeToProject(room.id) }
+        } message: {
+            Text(t("這間指揮室會結束並留作紀錄。新專案用它的 WIP 區當資料夾，成員是指揮官和房裡的成員，從討論開始走專案的步驟。",
+                   "This room ends and stays as a record. The new project uses its worktree as the folder, with the commander and the room's members, and starts from the discussion."))
+        }
+        .sheet(isPresented: $delivering) { CommandRoomDeliverySheet(store: store, room: room) }
     }
 
     // MARK: Header
@@ -74,6 +83,13 @@ struct CommandRoomDetail: View {
             }
             .font(.caption).foregroundStyle(.secondary)
             .lineLimit(1)
+            if let outcome = room.delivery {
+                CommandDeliveryBanner(language: store.language, outcome: outcome)
+            }
+            if room.project != nil {
+                Label(t("已升級成專案，到「專案」繼續。", "Upgraded to a project: carry on in Projects."), systemImage: "folder.badge.gearshape")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if let error = store.lastError {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -90,9 +106,9 @@ struct CommandRoomDetail: View {
         }
     }
 
-    @ViewBuilder private var controls: some View {
-        if !ended {
-            HStack(spacing: 8) {
+    private var controls: some View {
+        HStack(spacing: 8) {
+            if !ended {
                 if room.status == .running && open {
                     Button { store.pause(room.id) } label: { Label(t("暫停", "Pause"), systemImage: "pause.fill") }
                         .help(t("不開始新任務，也不送訊息給指揮官；執行中的任務會做完。", "No new task starts and the commander gets no messages; running tasks finish."))
@@ -104,7 +120,7 @@ struct CommandRoomDetail: View {
                         Label(room.branch.isEmpty ? t("開始", "Start") : t("繼續", "Continue"), systemImage: "play.fill")
                     }
                     .buttonStyle(.studioPrimary)
-                    .disabled(starting || room.status == .preparing && !room.branch.isEmpty)
+                    .disabled(starting || store.isInitializing(room.id) || room.status == .preparing && !room.branch.isEmpty)
                     .help(open ? t("讓房間繼續派工。", "Let the room hand out work again.")
                                : t("開一段新的指揮官對話，附上目前的紀錄和任務摘要。", "Starts a new commander conversation with a summary of the log and tasks."))
                 }
@@ -113,17 +129,24 @@ struct CommandRoomDetail: View {
                     Button(role: .destructive) { store.stop(room.id) } label: { Label(t("中止", "Stop"), systemImage: "stop.fill") }
                         .help(t("停下指揮官和所有任務，釋放所有鎖。沒提交的改動留在 WIP 區。", "Stops the commander and every task and releases every lock. Uncommitted changes stay in the worktree."))
                 }
-                Menu {
-                    Button(t("結束這間指揮室…", "End This Room…"), role: .destructive) { confirmEnd = true }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(t("更多", "More"))
-                .accessibilityLabel(t("更多動作", "More actions"))
             }
+            Menu {
+                Button(t("交回分支…", "Hand Back the Branch…")) { delivering = true }
+                    .disabled(!store.canDeliver(room.id))
+                Button(t("升級成專案…", "Upgrade to a Project…")) { confirmUpgrade = true }
+                    .disabled(!store.canUpgrade(room.id))
+                if !ended {
+                    Divider()
+                    Button(t("結束這間指揮室…", "End This Room…"), role: .destructive) { confirmEnd = true }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(t("更多", "More"))
+            .accessibilityLabel(t("更多動作", "More actions"))
         }
     }
 

@@ -5,6 +5,7 @@ import Foundation
 public protocol CommanderSession: AnyObject {
     /// The agent's own text at the end of each turn.
     var onReply: (@Sendable (String) -> Void)? { get set }
+    var onNote: (@Sendable (String) -> Void)? { get set }
     /// The conversation ended by itself (the CLI quit, a write failed).
     var onExit: (@Sendable (String) -> Void)? { get set }
     func start() async throws

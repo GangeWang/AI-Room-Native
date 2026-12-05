@@ -54,15 +54,18 @@ final class CommandRoomEngineTests: XCTestCase {
         return result.output
     }
 
-    private func makeEngine(budget: Int = 0, room existing: CommandRoom? = nil) -> CommandRoomEngine {
+    private func makeEngine(budget: Int = 0, room existing: CommandRoom? = nil,
+                            worktree: CommandWorktree = CommandWorktree(),
+                            unavailable: @escaping @MainActor (MemberID) -> String? = { _ in nil },
+                            quotaFailure: @escaping @MainActor (MemberID, String) -> Void = { _, _ in }) -> CommandRoomEngine {
         let names = ["m-tess": "Tess", "m-tom": "Tom", "m-pat": "Pat", "m-boss": "Boss"]
         let pat = self.pat
         let commanders = self.commanders!
         let services = CommandRoomServices(
-            runner: runner, dataFolder: sandbox.appendingPathComponent("support", isDirectory: true),
+            runner: runner, worktree: worktree, dataFolder: sandbox.appendingPathComponent("support", isDirectory: true),
             socketFolder: fm.temporaryDirectory, toolExecutable: { URL(fileURLWithPath: "/usr/bin/true") },
             settings: { NativeSettings() }, executor: { $0 == pat ? .zcode : .claude },
-            memberName: { names[$0.rawValue] ?? $0.rawValue },
+            memberName: { names[$0.rawValue] ?? $0.rawValue }, unavailable: unavailable, quotaFailure: quotaFailure,
             makeCommander: { _, _, plan, _, _, _ in
                 let commander = StandInCommander(secret: plan.claudeEnvironment[CommandHub.secretVariable] ?? "")
                 commanders.all.append(commander)
@@ -91,6 +94,68 @@ final class CommandRoomEngineTests: XCTestCase {
     }
 
     // MARK: The happy path
+
+    private final class GatedGit: GitRunning, @unchecked Sendable {
+        let operation: String
+        let release = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var entered = false
+        var isWaiting: Bool { lock.withLock { entered } }
+
+        init(_ operation: String) { self.operation = operation }
+
+        func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult {
+            if arguments.contains(operation), lock.withLock({ () -> Bool in
+                guard !entered else { return false }
+                entered = true
+                return true
+            }) {
+                guard release.wait(timeout: .now() + 10) == .success else { throw GitRunError.timedOut(arguments) }
+            }
+            return try GitProcessRunner().run(arguments, in: directory, input: input, environment: environment)
+        }
+    }
+
+    func testEndDuringWorkspaceCreationDoesNotLaunchTheCommander() async throws {
+        let git = GatedGit("clone")
+        let engine = makeEngine(worktree: CommandWorktree(git: git))
+        let starting = Task { try await engine.start() }
+        await until("the initial clone", timeout: 3) { git.isWaiting }
+        engine.end()
+        git.release.signal()
+        do { try await starting.value; XCTFail("The pending start should be cancelled.") }
+        catch is CancellationError {}
+        XCTAssertEqual(engine.room.status, .stopped)
+        XCTAssertNotNil(engine.room.head, "The completed checkout is kept in the record.")
+        XCTAssertTrue(commanders.all.isEmpty)
+        XCTAssertEqual(engine.room.budget.used, 0)
+    }
+
+    func testDeliveryWaitsForAnAlreadyStartedCommit() async throws {
+        let git = GatedGit("commit-tree")
+        let engine = makeEngine(worktree: CommandWorktree(git: git))
+        runner.script = { request in
+            let link = try XCTUnwrap(request.options.workerLink)
+            let tools = try ToolClient(path: link.path, secret: link.secret, server: .worktree)
+            _ = await tools.call("claim_files", ["paths": ["notes.md"]])
+            let notes = URL(fileURLWithPath: request.settings.workspacePath).appendingPathComponent("notes.md")
+            let original = try String(contentsOf: notes, encoding: .utf8)
+            try Data((original + "one more line\n").utf8).write(to: notes)
+            return await tools.call("commit", ["path": "notes.md", "message": "Add a line"]) ?? ""
+        }
+        try await engine.start()
+        let old = try XCTUnwrap(engine.room.head)
+        let tools = try commandTools(engine)
+        _ = await tools.call("dispatch", ["member": "Tess", "instruction": "Add a line"])
+        await until("the commit starting", timeout: 3) { git.isWaiting }
+        let stopped = Task { await engine.stopForDelivery(); return engine.room.head }
+        await until("the delivery pause", timeout: 3) { engine.room.status == .paused }
+        XCTAssertEqual(engine.room.head, old)
+        git.release.signal()
+        let head = await stopped.value
+        XCTAssertNotEqual(head, old)
+        XCTAssertEqual(engine.room.tasks.first?.commits, head.map { [$0] })
+    }
 
     func testAWorkerClaimsCommitsAndTheCommanderHearsTheResult() async throws {
         runner.script = { request in
@@ -233,6 +298,75 @@ final class CommandRoomEngineTests: XCTestCase {
         let second = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Look around"]))
         _ = await tools.call("wait", ["task_ids": [second], "timeout_seconds": 10])
         XCTAssertEqual(engine.room.tasks[1].unclaimedChanges, [], "the rejected change is not the next task's")
+    }
+
+    func testAnApprovalExpiresWhenTheSavedChangeNoLongerMatches() async throws {
+        deletingWorker()
+        let engine = makeEngine()
+        try await engine.start()
+        let workspace = try XCTUnwrap(engine.workspace)
+        let tools = try commandTools(engine)
+        let task = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
+        _ = await tools.call("wait", ["task_ids": [task], "timeout_seconds": 10])
+        let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
+        XCTAssertNotNil(approval.snapshot)
+        engine.stopAll()
+        let restored = makeEngine(room: engine.room)
+        try write("A revised brief.\n", "brief.txt", in: workspace.work)
+        await restored.decide(approval.id, approve: true)
+        XCTAssertEqual(restored.room.head, engine.room.head)
+        XCTAssertEqual(restored.room.approvals.first?.decision, .expired)
+        XCTAssertEqual(try String(contentsOf: workspace.work.appendingPathComponent("brief.txt"), encoding: .utf8), "A revised brief.\n")
+    }
+
+    func testReleasingAnApprovalLockStartsTheWaitingTask() async throws {
+        deletingWorker()
+        let engine = makeEngine()
+        try await engine.start()
+        let tools = try commandTools(engine)
+        let first = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
+        _ = await tools.call("wait", ["task_ids": [first], "timeout_seconds": 10])
+        let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
+        runner.script = { _ in "Checked the brief." }
+        _ = await tools.call("dispatch", ["member": "Pat", "instruction": "Check the brief", "files": ["brief.txt"]])
+        XCTAssertEqual(engine.room.tasks.last?.status, .queued)
+        await engine.decide(approval.id, approve: false)
+        await until("the waiting task to finish") { engine.room.tasks.last?.status == .done }
+    }
+
+    func testQueuedWorkChecksQuotaAgainBeforeItRuns() async throws {
+        var unavailable = false
+        let runner = runner!
+        runner.script = { request in
+            await runner.untilCancelled(request.id)
+            throw NativeCLIError.processFailed("rate limit reached")
+        }
+        let engine = makeEngine(unavailable: { _ in unavailable ? "Waiting for account quota" : nil },
+                                quotaFailure: { _, _ in unavailable = true })
+        try await engine.start()
+        let tools = try commandTools(engine)
+        _ = await tools.call("dispatch", ["member": "Tess", "instruction": "First"])
+        _ = await tools.call("dispatch", ["member": "Tess", "instruction": "Second"])
+        XCTAssertEqual(engine.room.tasks.last?.status, .queued)
+        await until("the first worker") { runner.requests.count == 1 }
+        _ = runner.cancel(id: try XCTUnwrap(runner.requests.first?.id))
+        await until("the queued task showing the quota wait") { engine.room.tasks.last?.status == .waitingQuota }
+        XCTAssertEqual(runner.requests.count, 1)
+        XCTAssertEqual(engine.room.tasks.last?.result, "Waiting for account quota")
+        engine.stopAll()
+    }
+
+    func testTheFirstTurnIncludesQueuedOwnerMessagesAndPublishesNotes() async throws {
+        let engine = makeEngine()
+        let instruction = "Keep the brief unchanged. " + String(repeating: "a", count: 450) + " Final instruction."
+        engine.ownerSays(instruction)
+        try await engine.start()
+        await until("the first commander turn") { self.commanders.last.sent.count == 1 }
+        XCTAssertTrue(commanders.last.sent[0].contains("[擁有者] " + instruction))
+        commanders.last.onNote?("The fixture could not confirm the interrupt.")
+        await until("the note appearing in the room") {
+            engine.room.entries.contains { $0.kind == .system && $0.body == "The fixture could not confirm the interrupt." }
+        }
     }
 
     func testAFileHeldByOneTaskCannotBeClaimedByAnother() async throws {
@@ -431,6 +565,47 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertEqual(notices.count, 1)
         let listed = await tools.call("list_members") ?? ""
         XCTAssertTrue(listed.contains("Pat") && listed.contains("files"), listed)
+    }
+
+    // MARK: The end
+
+    func testReportingDoneAsksToHandTheBranchBackAndDeliveryEndsTheRoom() async throws {
+        let engine = makeEngine()
+        try await engine.start()
+        let commander = commanders.last
+        await until("the brief") { commander.sent.count == 1 }
+        let tools = try commandTools(engine)
+        _ = await tools.call("report", ["summary": "All done", "done": true])
+        _ = await tools.call("report", ["summary": "Still done", "done": true])
+        let cards = engine.room.pendingApprovals.filter { $0.action == .openPullRequest(branch: engine.room.branch) }
+        XCTAssertEqual(cards.count, 1, "one card, however often the commander reports")
+        XCTAssertEqual(cards.first?.reason, .remote)
+
+        let outcome = CommandDeliveryOutcome(branch: engine.room.branch, head: engine.room.head ?? "", pushed: true,
+                                             pullRequestURL: "https://github.com/o/r/pull/1", retired: true)
+        engine.delivered(outcome)
+        XCTAssertTrue(commander.stopped)
+        XCTAssertEqual(engine.room.status, .finished)
+        XCTAssertEqual(engine.room.delivery, outcome)
+        XCTAssertTrue(engine.room.pendingApprovals.isEmpty)
+        XCTAssertTrue(engine.room.entries.last?.body.contains("https://github.com/o/r/pull/1") == true)
+        try await engine.resume()
+        XCTAssertEqual(commanders.all.count, 1, "a finished room cannot be continued")
+        let after = await tools.call("dispatch", ["member": "Tess", "instruction": "More"])
+        XCTAssertNotEqual(after.map { $0.hasPrefix("ERROR:") }, false, "the commander's link is closed")
+    }
+
+    func testRejectingTheHandBackKeepsTheRoomGoing() async throws {
+        let engine = makeEngine()
+        try await engine.start()
+        await until("the brief") { self.commanders.last.sent.count == 1 }
+        let tools = try commandTools(engine)
+        _ = await tools.call("report", ["summary": "All done", "done": true])
+        let card = try XCTUnwrap(engine.room.pendingApprovals.first)
+        await engine.decide(card.id, approve: false)
+        XCTAssertEqual(engine.room.status, .running)
+        XCTAssertNil(engine.room.delivery)
+        XCTAssertEqual(engine.room.approvals.first?.decision, .rejected)
     }
 }
 

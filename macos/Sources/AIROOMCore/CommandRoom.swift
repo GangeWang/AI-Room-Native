@@ -101,7 +101,13 @@ public struct CommandEntry: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-public enum CommandApprovalDecision: String, Codable, Sendable { case approved, rejected }
+public enum CommandApprovalDecision: String, Codable, Sendable { case approved, rejected, expired }
+
+/// Git object IDs and file modes for the exact change on a commit approval.
+public struct CommandApprovalSnapshot: Codable, Equatable, Sendable {
+    let before: String
+    let after: String
+}
 
 /// An action the risk policy stopped, waiting for the owner.
 public struct CommandApproval: Identifiable, Codable, Equatable, Sendable {
@@ -114,10 +120,11 @@ public struct CommandApproval: Identifiable, Codable, Equatable, Sendable {
     public var decidedAt: Date?
     /// For a commit: the member's own message, used once the owner approves.
     public var message: String?
+    public var snapshot: CommandApprovalSnapshot?
 
     public init(id: UUID = UUID(), action: CommandAction, reason: CommandRiskReason, taskID: UUID? = nil,
                 decision: CommandApprovalDecision? = nil, requestedAt: Date = .now, decidedAt: Date? = nil,
-                message: String? = nil) {
+                message: String? = nil, snapshot: CommandApprovalSnapshot? = nil) {
         self.id = id
         self.action = action
         self.reason = reason
@@ -126,6 +133,7 @@ public struct CommandApproval: Identifiable, Codable, Equatable, Sendable {
         self.requestedAt = requestedAt
         self.decidedAt = decidedAt
         self.message = message
+        self.snapshot = snapshot
     }
 }
 
@@ -149,6 +157,10 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
     /// The room's last commit as AI Room made or recorded it; commits go on top
     /// of exactly this one. Nil until the workspace exists.
     public var head: String?
+    /// What handing the branch back did; set once, when the room finishes.
+    public var delivery: CommandDeliveryOutcome?
+    /// The project this room was upgraded to, if any.
+    public var project: UUID?
 
     public init(id: UUID = UUID(), title: String, goal: String, folder: String, branch: String = "",
                 commander: MemberID, members: [MemberID], budget: CommandBudget = CommandBudget(),
@@ -173,10 +185,18 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
     public var pendingApprovals: [CommandApproval] { approvals.filter { $0.decision == nil } }
     public var activeTasks: [CommandTask] { tasks.filter { !$0.status.isFinished } }
 
+    mutating func decideApproval(_ id: UUID, as decision: CommandApprovalDecision, at date: Date) {
+        guard let index = approvals.firstIndex(where: { $0.id == id }) else { return }
+        approvals[index].decision = decision
+        approvals[index].decidedAt = date
+    }
+
     /// After a relaunch nothing resumes by itself: running work is marked
     /// interrupted and the room waits for the owner.
     public mutating func markInterrupted(at now: Date = .now) {
-        for index in tasks.indices where [.queued, .running, .waitingQuota].contains(tasks[index].status) {
+        let interrupted = tasks.indices.filter { [.queued, .running, .waitingQuota].contains(tasks[$0].status) }
+        guard status == .running || status == .preparing || !interrupted.isEmpty else { return }
+        for index in interrupted {
             tasks[index].status = .interrupted
             tasks[index].finishedAt = now
         }

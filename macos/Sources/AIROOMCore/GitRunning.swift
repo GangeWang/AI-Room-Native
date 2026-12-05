@@ -18,7 +18,13 @@ public struct GitResult: Equatable, Sendable {
 /// Runs git. The command room's worktree logic goes through this, so tests
 /// can script git's answers.
 public protocol GitRunning: Sendable {
-    func run(_ arguments: [String], in directory: URL, input: Data?) throws -> GitResult
+    func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult
+}
+
+extension GitRunning {
+    public func run(_ arguments: [String], in directory: URL, input: Data?) throws -> GitResult {
+        try run(arguments, in: directory, input: input, environment: [:])
+    }
 }
 
 public enum GitRunError: Error, LocalizedError, Equatable {
@@ -36,25 +42,34 @@ public enum GitRunError: Error, LocalizedError, Equatable {
 public struct GitProcessRunner: GitRunning {
     public var executable: URL
     public var timeout: TimeInterval
+    /// Variables passed through from AI Room's own environment.
+    public var passing: [String]
+    /// Set on top, e.g. to turn off a tool's prompts.
+    public var extraEnvironment: [String: String]
 
     /// Git may exit before reading its input; with SIGPIPE ignored that write
     /// fails with EPIPE instead of killing AI Room.
-    public init(executable: URL = URL(fileURLWithPath: "/usr/bin/git"), timeout: TimeInterval = 120) {
+    public init(executable: URL = URL(fileURLWithPath: "/usr/bin/git"), timeout: TimeInterval = 120,
+                passing: [String] = GitProcessRunner.passedEnvironment, extraEnvironment: [String: String] = [:]) {
         self.executable = executable
         self.timeout = timeout
+        self.passing = passing
+        self.extraEnvironment = extraEnvironment
         _ = signal(SIGPIPE, SIG_IGN)
     }
 
-    static let passedEnvironment = ["HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "USER", "LOGNAME"]
+    public static let passedEnvironment = ["HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "USER", "LOGNAME"]
 
-    public func run(_ arguments: [String], in directory: URL, input: Data?) throws -> GitResult {
+    public func run(_ arguments: [String], in directory: URL, input: Data?, environment overrides: [String: String]) throws -> GitResult {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
         process.currentDirectoryURL = directory
-        var environment = ProcessInfo.processInfo.environment.filter { Self.passedEnvironment.contains($0.key) }
+        var environment = ProcessInfo.processInfo.environment.filter { passing.contains($0.key) }
         environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["GIT_OPTIONAL_LOCKS"] = "0"
+        environment.merge(extraEnvironment) { _, new in new }
+        environment.merge(overrides) { _, new in new }
         process.environment = environment
         let stdout = Pipe(), stderr = Pipe(), stdin = Pipe()
         process.standardOutput = stdout

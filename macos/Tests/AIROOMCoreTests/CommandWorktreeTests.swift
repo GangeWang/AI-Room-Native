@@ -11,7 +11,7 @@ final class FakeGitRunner: GitRunning, @unchecked Sendable {
 
     func on(_ match: @escaping ([String]) -> Bool, _ result: GitResult) { rules.append((match, result)) }
 
-    func run(_ arguments: [String], in directory: URL, input: Data?) throws -> GitResult {
+    func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult {
         lock.lock(); defer { lock.unlock() }
         calls.append(Call(arguments: arguments, input: input.map { String(decoding: $0, as: UTF8.self) }))
         return rules.first { $0.match(arguments) }?.result ?? GitResult(status: 0)

@@ -1,13 +1,6 @@
 import Foundation
 
-/// Runs one command room: its workspace, the commander's conversation, the
-/// tasks it dispatches, file locks, commits, the budget and the owner's
-/// approvals. Everything happens on the main actor, one step at a time; git
-/// runs on `CommandWorktree`'s own actor and the CLIs in the background.
-///
-/// Nothing resumes by itself: after a stop or a relaunch the room is paused
-/// until the owner continues it, and a continued room starts a new
-/// conversation with a summary.
+/// Coordinates one command room on the main actor. Git and CLIs run separately.
 @MainActor
 public final class CommandRoomEngine {
     public private(set) var room: CommandRoom {
@@ -30,15 +23,15 @@ public final class CommandRoomEngine {
     private var commander: (any CommanderSession)?
     private var commanderBusy = false
     private var outbox: [String] = []
-    /// Running tasks: task ID → CLI run ID.
-    private var runIDs: [UUID: UUID] = [:]
-    private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
-    /// Settled tasks the commander has already been told about through `wait` or `task_status`.
-    private var reported: Set<UUID> = []
+    private var runs: [UUID: (id: UUID, completion: Task<Void, Never>)] = [:]
+    private let waits = CommandTaskWaits()
     /// Unclaimed changes already reported, by lock key, so one stray file is blamed once.
     private var strays: Set<String> = []
-    /// Commits run one after another: each goes on top of the last.
-    private var commitChain: Task<Void, Never>?
+    private lazy var commits = CommandCommitQueue { [weak self] in
+        if let self { self.onChange?(self.room) }
+    }
+    private var starting = false
+    private var startCancelled = false
 
     public init(room: CommandRoom, services: CommandRoomServices) {
         self.room = room
@@ -61,6 +54,8 @@ public final class CommandRoomEngine {
     public var isCommanderBusy: Bool { commanderBusy }
     /// A commander conversation (a CLI process) is open, even while the room is paused.
     public var hasCommander: Bool { commander != nil }
+    public var isStarting: Bool { starting && !startCancelled }
+    public var isSettling: Bool { starting || !runs.isEmpty || commits.isPending }
     /// Files `task` holds right now, for the owner's task board.
     public func heldFiles(of task: UUID) -> [String] { locks?.paths(heldBy: task) ?? [] }
 
@@ -69,20 +64,39 @@ public final class CommandRoomEngine {
     /// Creates the workspace the first time, then starts a commander
     /// conversation: the brief for a new room, a summary for one that ran before.
     public func start() async throws {
+        guard !starting, room.status != .stopped, room.status != .finished else { return }
         guard commander == nil else { resumeWork(); return }
+        starting = true
+        startCancelled = false
+        defer { starting = false; onChange?(room) }
+        onChange?(room)
         if room.branch.isEmpty { try await prepareWorkspace() }
+        try checkStartup()
         guard let workspace else { return }
         if locks == nil { locks = FileLockTable(root: workspace.work) }
+        for approval in room.pendingApprovals where approval.snapshot != nil {
+            if case .commit(let path, _, _) = approval.action, let task = approval.taskID {
+                _ = reserveApprovalPath(path, task: task)
+            }
+        }
         // Changes already in the worktree (from before a stop or relaunch) are not blamed on the next task.
         if let changes = try? await services.worktree.changes(in: workspace) {
             strays.formUnion(changes.map { WorktreePath.lockKey($0.path) })
         }
+        try checkStartup()
         try await startCommander(in: workspace)
+    }
+
+    private func checkStartup() throws {
+        guard !startCancelled else { throw CancellationError() }
+        try Task.checkCancellation()
     }
 
     private func prepareWorkspace() async throws {
         room.status = .preparing
-        guard let root = try await services.worktree.repositoryRoot(of: repository) else {
+        let root = try await services.worktree.repositoryRoot(of: repository)
+        try checkStartup()
+        guard let root else {
             room.status = .paused
             throw CommandRoomError.notRepository(room.folder)
         }
@@ -91,6 +105,7 @@ public final class CommandRoomEngine {
             room.folder = root.path
         }
         let branch = try await services.worktree.uniqueBranch(title: room.title, date: services.now(), in: root)
+        try checkStartup()
         room.branch = branch
         guard let workspace else { return }
         do {
@@ -98,7 +113,7 @@ public final class CommandRoomEngine {
             room.head = try await services.worktree.createWorkspace(workspace, from: root, branch: branch, workerExecutors: executors)
         } catch {
             room.branch = ""
-            room.status = .paused
+            if !startCancelled { room.status = .paused }
             throw error
         }
         log(.system, t("WIP 區已建立：\(workspace.work.path)，分支 \(branch)。你 checkout 裡還沒提交的改動不會帶進來。",
@@ -130,9 +145,16 @@ public final class CommandRoomEngine {
         session.onExit = { [weak self, weak session] reason in
             Task { @MainActor in if let session { self?.commanderExited(reason, from: session) } }
         }
+        session.onNote = { [weak self, weak session] note in
+            DispatchQueue.main.async {
+                guard let self, let session, self.commander === session else { return }
+                self.log(.system, note)
+            }
+        }
         commander = session
-        commanderBusy = false
-        let resuming = !room.tasks.isEmpty || room.entries.contains { $0.kind == .commander }
+        commanderBusy = true
+        let log = room.entries
+        let resuming = !room.tasks.isEmpty || log.contains { $0.kind == .commander || $0.kind == .owner }
         outbox = []
         room.status = .running
         do {
@@ -140,6 +162,7 @@ public final class CommandRoomEngine {
         } catch {
             if commander === session {
                 commander = nil
+                commanderBusy = false
                 hub.revoke(caller)
                 room.status = .paused
             }
@@ -149,14 +172,11 @@ public final class CommandRoomEngine {
         let names = room.members.map(services.memberName)
         let brief = CommandPrompt.brief(goal: room.goal, branch: room.branch, members: names, budget: room.budget,
                                         commander: kind, english: english)
-        deliver(resuming ? CommandPrompt.resume(brief: brief, log: room.entries.map(summaryLine),
-                                                tasks: room.tasks.map(replies.line), english: english) : brief)
+        outbox.insert(resuming ? CommandPrompt.resume(brief: brief, log: log.map(replies.summary),
+                                                       tasks: room.tasks.map(replies.line), english: english) : brief, at: 0)
+        commanderBusy = false
+        pumpCommander()
         schedule()
-    }
-
-    private func summaryLine(_ entry: CommandEntry) -> String {
-        let who = entry.author.map(services.memberName) ?? (entry.kind == .owner ? CommandPrompt.ownerLabel(english: english) : "AI Room")
-        return "\(who): \(entry.body)"
     }
 
     private func ensureHub() throws -> CommandHub {
@@ -193,12 +213,12 @@ public final class CommandRoomEngine {
         pumpCommander()
     }
 
-    /// Stops the commander and every task and releases every lock. Changes
-    /// not yet committed stay in the worktree.
     public func stopAll() {
-        let hadWork = commander != nil || !runIDs.isEmpty || room.tasks.contains { !$0.status.isFinished }
+        let hadWork = isStarting || commander != nil || !runs.isEmpty || room.tasks.contains { !$0.status.isFinished }
+        startCancelled = true
+        commits.stop()
         for index in room.tasks.indices where !room.tasks[index].status.isFinished {
-            if let run = runIDs[room.tasks[index].id] { services.runner.cancel(id: run) }
+            if let run = runs[room.tasks[index].id] { services.runner.cancel(id: run.id) }
             room.tasks[index].status = .cancelled
             room.tasks[index].finishedAt = services.now()
         }
@@ -215,6 +235,12 @@ public final class CommandRoomEngine {
             log(.system, t("已全部中止。WIP 區裡還沒提交的改動都保留著。按「繼續」會開新的指揮官對話。",
                            "Everything was stopped. Uncommitted changes stay in the worktree. Continue starts a new commander conversation."))
         }
+    }
+
+    public func stopForDelivery() async {
+        stopAll()
+        await commits.drain()
+        for run in runs.values { await run.completion.value }
     }
 
     /// Ends the room for good. Its branch and worktree stay.
@@ -238,26 +264,27 @@ public final class CommandRoomEngine {
     }
 
     public func decide(_ approvalID: UUID, approve: Bool) async {
-        guard let index = room.approvals.firstIndex(where: { $0.id == approvalID }), room.approvals[index].decision == nil else { return }
-        room.approvals[index].decision = approve ? .approved : .rejected
-        room.approvals[index].decidedAt = services.now()
+        guard room.status != .stopped, room.status != .finished,
+              let index = room.approvals.firstIndex(where: { $0.id == approvalID }),
+              room.approvals[index].decision == nil, commits.deciding.insert(approvalID).inserted else { return }
+        defer { commits.deciding.remove(approvalID) }
         let approval = room.approvals[index]
+        if case .commit(let path, _, _) = approval.action, approve, let task = approval.taskID {
+            _ = await commits.submit({ await self.approveCommit(approval, task: task, path: path, generation: $0) },
+                                     cancelled: stoppedCommit())
+            return
+        }
+        room.decideApproval(approvalID, as: approve ? .approved : .rejected, at: services.now())
         switch approval.action {
         case .commit(let path, _, _):
-            guard let taskID = approval.taskID else { return }
-            if approve {
-                let summary = approval.message ?? "Update \(path)"
-                let reply = await serialized { await self.performCommit(taskID, path: path, summary: summary) }
-                log(.approval, t("擁有者核准提交 \(path)。", "The owner approved committing \(path).") + " " + reply.text, taskID: taskID)
-                deliver(t("[AI Room] 擁有者核准了 \(path) 的提交：", "[AI Room] The owner approved the commit of \(path): ") + reply.text)
-            } else {
+            if let taskID = approval.taskID {
                 locks?.release(path, for: taskID)
+                schedule()
                 strays.insert(WorktreePath.lockKey(path))
                 log(.approval, t("擁有者拒絕提交 \(path)，改動留在 WIP 區。", "The owner rejected committing \(path); the change stays in the worktree."), taskID: taskID)
                 deliver(t("[AI Room] 擁有者拒絕提交 \(path)（\(replies.reason(approval.reason))）。改動留在 WIP 區沒有提交。不要繞路做同一件事：換個方法，或回報擁有者。",
                           "[AI Room] The owner rejected the commit of \(path) (\(replies.reason(approval.reason))). The change stays uncommitted in the worktree. Do not do the same thing another way: change approach or report to the owner."))
             }
-            if room.tasks.first(where: { $0.id == taskID })?.status.isFinished ?? true { locks?.release(path, for: taskID) }
         case .spend:
             if approve {
                 log(.approval, t("擁有者讓房間繼續。", "The owner let the room continue."))
@@ -265,9 +292,38 @@ public final class CommandRoomEngine {
             } else {
                 log(.approval, t("預算用完，房間維持暫停。", "The budget is used up; the room stays paused."))
             }
-        case .touch, .push, .openPullRequest:
+        case .push, .openPullRequest:
+            // Approving happens through delivery (`delivered`); here only "not now".
+            if !approve { log(.approval, t("擁有者先不交回分支。", "The owner is not handing the branch back for now.")) }
+        case .touch:
             break
         }
+    }
+
+    // MARK: The end
+
+    /// The branch was handed back (`CommandRoomDelivery`): the room stops for good.
+    public func delivered(_ outcome: CommandDeliveryOutcome) {
+        stopAll()
+        for index in room.approvals.indices where room.approvals[index].decision == nil {
+            switch room.approvals[index].action {
+            case .push, .openPullRequest:
+                room.approvals[index].decision = .approved
+                room.approvals[index].decidedAt = services.now()
+            default: break
+            }
+        }
+        room.delivery = outcome
+        room.status = .finished
+        log(.system, replies.delivery(outcome))
+    }
+
+    /// The room became a project: it ends and stays as a read-only record.
+    public func upgraded(to project: UUID, title: String) {
+        end()
+        room.project = project
+        log(.system, t("已升級成專案「\(title)」，專案資料夾就是這間指揮室的 WIP 區。這間指揮室保留為紀錄。",
+                       "Upgraded to the project \(title), whose folder is this room's worktree. This room stays as a record."))
     }
 
     // MARK: The commander's conversation
@@ -337,7 +393,8 @@ public final class CommandRoomEngine {
         case (.worker(_, let task), .claimFiles(let paths)): return claim(paths, for: task)
         case (.worker(_, let task), .commit(let path, let message)):
             guard runningIndex(task) != nil else { return error(t("這個任務已經結束，不能再提交。", "This task has ended; it cannot commit any more.")) }
-            return await serialized { await self.commitFile(task, path: path, summary: message) }
+            return await commits.submit({ await self.commitFile(task, path: path, summary: message, generation: $0) },
+                                        cancelled: stoppedCommit())
         default: return error(t("這個工具不是給你用的。", "This tool is not yours to call."))
         }
     }
@@ -396,65 +453,28 @@ public final class CommandRoomEngine {
                                   "Dispatched to \(services.memberName(member)); task ID \(task.id.uuidString.lowercased()) (\(replies.status(state))). Use wait to wait for it."))
     }
 
-    /// A task by its full ID or a unique prefix of at least eight characters.
-    private func taskIndex(_ raw: String) -> Int? {
-        let key = raw.trimmingCharacters(in: .whitespaces).lowercased()
-        if let id = UUID(uuidString: key) { return room.tasks.firstIndex { $0.id == id } }
-        guard key.count >= 8 else { return nil }
-        let matches = room.tasks.indices.filter { room.tasks[$0].id.uuidString.lowercased().hasPrefix(key) }
-        return matches.count == 1 ? matches[0] : nil
-    }
+    private func taskIndex(_ raw: String) -> Int? { CommandTaskWaits.index(of: raw, in: room.tasks) }
 
     private func runningIndex(_ id: UUID) -> Int? {
         room.tasks.firstIndex { $0.id == id && $0.status == .running }
     }
 
-    private static func settled(_ task: CommandTask) -> Bool { task.status.isFinished || task.status == .waitingQuota }
-
     private func wait(_ raw: [String], seconds: Int) async -> CommandToolReply {
-        var targets: Set<UUID> = []
-        for id in raw {
-            guard let index = taskIndex(id) else { return error(t("沒有這個任務：\(id)", "No such task: \(id)")) }
-            targets.insert(room.tasks[index].id)
-        }
-        let deadline = Date().addingTimeInterval(TimeInterval(seconds))
-        while true {
-            let ready = room.tasks.filter { Self.settled($0) && (targets.isEmpty ? !reported.contains($0.id) : targets.contains($0.id)) }
-            if !ready.isEmpty {
-                ready.forEach { reported.insert($0.id) }
-                return CommandToolReply(ready.map { replies.detail($0) }.joined(separator: "\n\n"))
-            }
-            let open = room.tasks.filter { !Self.settled($0) && (targets.isEmpty || targets.contains($0.id)) }
-            if open.isEmpty { return CommandToolReply(t("沒有執行中或排隊中的任務。", "No task is running or queued.")) }
-            if Date() >= deadline || hub == nil {
-                return CommandToolReply(t("還沒結束：", "Still going: ") + "\n" + open.map(replies.line).joined(separator: "\n"))
-            }
-            await waitForChange(until: deadline)
+        switch await waits.wait(for: raw, seconds: seconds, tasks: { [unowned self] in room.tasks }, linkOpen: { [unowned self] in hub != nil }) {
+        case .unknown(let id): return error(t("沒有這個任務：\(id)", "No such task: \(id)"))
+        case .ready(let tasks): return CommandToolReply(tasks.map { replies.detail($0) }.joined(separator: "\n\n"))
+        case .idle: return CommandToolReply(t("沒有執行中或排隊中的任務。", "No task is running or queued."))
+        case .stillGoing(let open):
+            return CommandToolReply(t("還沒結束：", "Still going: ") + "\n" + open.map(replies.line).joined(separator: "\n"))
         }
     }
 
-    private func waitForChange(until deadline: Date) async {
-        let id = UUID()
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            waiters[id] = continuation
-            let nanoseconds = UInt64(max(0, deadline.timeIntervalSinceNow) * 1_000_000_000)
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: nanoseconds)
-                self?.waiters.removeValue(forKey: id)?.resume()
-            }
-        }
-    }
-
-    private func wakeWaiters() {
-        let all = waiters
-        waiters = [:]
-        all.values.forEach { $0.resume() }
-    }
+    private func wakeWaiters() { waits.wakeAll() }
 
     private func taskStatus(_ raw: String) -> CommandToolReply {
         guard let index = taskIndex(raw) else { return error(t("沒有這個任務：\(raw)", "No such task: \(raw)")) }
         let task = room.tasks[index]
-        if Self.settled(task) { reported.insert(task.id) }
+        waits.noteSeen(task)
         let held = locks?.paths(heldBy: task.id) ?? []
         var text = replies.detail(task)
         if !held.isEmpty { text += "\n" + t("持有的檔案：", "Holds: ") + replies.list(held) }
@@ -475,7 +495,7 @@ public final class CommandRoomEngine {
             return CommandToolReply(t("已中止，它還沒開始。", "Cancelled before it started."))
         case .running:
             room.tasks[index].status = .cancelled
-            if let run = runIDs[task.id] { services.runner.cancel(id: run) }
+            if let run = runs[task.id] { services.runner.cancel(id: run.id) }
             return CommandToolReply(t("正在中止。它沒提交的改動會留在 WIP 區；結束時會以訊息通知你。",
                                       "Stopping it. Its uncommitted changes stay in the worktree; you get a message when it has ended."))
         case .done, .failed, .cancelled, .interrupted:
@@ -493,6 +513,9 @@ public final class CommandRoomEngine {
         log(.commander, summary, author: room.commander)
         if done {
             log(.system, t("指揮官回報目標完成，等你看過分支再決定。", "The commander reports the goal reached; the branch waits for your review."))
+            if room.delivery == nil, !room.pendingApprovals.contains(where: { $0.action == .openPullRequest(branch: room.branch) }) {
+                room.approvals.append(CommandApproval(action: .openPullRequest(branch: room.branch), reason: .remote, requestedAt: services.now()))
+            }
             onNotice?(t("指揮室回報完成", "The command room reports done"), room.title)
         }
         return CommandToolReply(t("已轉達擁有者。", "Passed on to the owner."))
@@ -526,79 +549,88 @@ public final class CommandRoomEngine {
 
     // MARK: Commits
 
-    /// Runs `body` after every earlier commit step has finished.
-    private func serialized<T>(_ body: @escaping @MainActor () async -> T) async -> T {
-        let previous = commitChain
-        let step = Task { @MainActor in
-            _ = await previous?.value
-            return await body()
-        }
-        commitChain = Task { _ = await step.value }
-        return await step.value
+    private func stoppedCommit() -> CommandToolReply {
+        error(t("這次提交已中止。", "This commit was stopped."))
     }
 
-    /// Checks one file a task holds against the risk policy, then commits it
-    /// or turns it into an approval card.
-    private func commitFile(_ taskID: UUID, path raw: String, summary: String) async -> CommandToolReply {
-        guard let workspace, let locks else { return error(t("房間沒有在執行。", "The room is not running.")) }
-        guard let path = WorktreePath.normalize(raw),
-              let resolved = WorktreePath.resolveInside(path, root: workspace.work) else {
-            return error(t("「\(raw)」不在 WIP 區裡。", "\(raw) is outside the worktree."))
+    private func reserveApprovalPath(_ path: String, task: UUID) -> Bool {
+        if locks == nil, let workspace { locks = FileLockTable(root: workspace.work) }
+        if case .granted? = locks?.claim([path], for: task) { return true }
+        return false
+    }
+
+    private func expire(_ approval: CommandApproval, path: String) -> CommandToolReply {
+        room.decideApproval(approval.id, as: .expired, at: services.now())
+        if let task = approval.taskID, runningIndex(task) == nil { locks?.release(path, for: task); schedule() }
+        let text = t("「\(path)」的核准已失效。請重新送出目前的改動。", "Approval for \(path) expired. Submit the current change again.")
+        log(.approval, text, taskID: approval.taskID)
+        deliver(text)
+        return error(text)
+    }
+
+    private func approveCommit(_ approval: CommandApproval, task: UUID, path: String, generation: Int) async -> CommandToolReply {
+        guard let workspace, let head = room.head else { return stoppedCommit() }
+        guard let snapshot = approval.snapshot, reserveApprovalPath(path, task: task) else { return expire(approval, path: path) }
+        do {
+            let prepared = try await services.worktree.prepareCommit(path: path, in: workspace, expectedHead: head)
+            guard generation == commits.generation else { return stoppedCommit() }
+            guard prepared.path == path, prepared.snapshot == snapshot, locks?.holders(of: path) == [task] else {
+                return expire(approval, path: path)
+            }
+            let reply = await performCommit(task, prepared: prepared, summary: approval.message ?? "Update \(path)", in: workspace)
+            if !reply.isError { room.decideApproval(approval.id, as: .approved, at: services.now()); schedule() }
+            log(.approval, reply.text, taskID: task)
+            deliver(t("[AI Room] 擁有者核准了 \(path) 的提交：", "[AI Room] The owner approved the commit of \(path): ") + reply.text)
+            return reply
+        } catch CommandWorktreeError.nothingToCommit(_), CommandWorktreeError.outsideWorktree(_) {
+            return generation == commits.generation ? expire(approval, path: path) : stoppedCommit()
+        } catch {
+            return failed(error)
         }
-        let holders = locks.holders(of: path)
+    }
+
+    private func commitFile(_ taskID: UUID, path: String, summary: String, generation: Int) async -> CommandToolReply {
+        guard let workspace, let head = room.head, runningIndex(taskID) != nil else { return stoppedCommit() }
+        let holders = locks?.holders(of: path) ?? []
         guard holders == [taskID] else {
             return error(holders.isEmpty ? t("先用 claim_files 申請「\(path)」再提交。", "Claim \(path) with claim_files before you commit it.")
                                          : t("「\(path)」由別的任務持有。", "Another task holds \(path)."))
         }
-        let change: WorktreeChange
-        let fraction: Double
-        do {
-            let changes = try await services.worktree.changes(in: workspace)
-            guard let found = changes.first(where: { $0.path == path }) ?? changes.first(where: { $0.path == resolved }) else {
-                return error(t("「\(path)」沒有可以提交的改動。", "\(path) has no change to commit."))
-            }
-            change = found
-            switch found.kind {
-            case .added: fraction = 0
-            case .deleted: fraction = 1
-            case .modified: fraction = try await services.worktree.removedFraction(of: found.path, in: workspace)
-            }
-        } catch {
-            return failed(error)
-        }
-        let action = CommandAction.commit(path: change.path, change: change.kind, removedFraction: fraction)
-        switch services.policy.verdict(for: action, budget: room.budget) {
+        let prepared: PreparedCommandCommit
+        do { prepared = try await services.worktree.prepareCommit(path: path, in: workspace, expectedHead: head) }
+        catch { return failed(error) }
+        guard generation == commits.generation, runningIndex(taskID) != nil else { return stoppedCommit() }
+        let selected = prepared.path
+        guard locks?.holders(of: selected) == [taskID] else { return stoppedCommit() }
+        switch services.policy.verdict(for: prepared.action, budget: room.budget) {
         case .deny(let reason):
-            return error(t("不能提交「\(path)」：\(replies.reason(reason))。", "\(path) cannot be committed: \(replies.reason(reason))."))
+            return error(t("不能提交「\(selected)」：\(replies.reason(reason))。", "You cannot commit \(selected): \(replies.reason(reason))."))
         case .ask(let reason):
-            let approval = CommandApproval(action: action, reason: reason, taskID: taskID, requestedAt: services.now(),
-                                           message: String(summary.prefix(CommandTools.maxText)))
+            let approval = CommandApproval(action: prepared.action, reason: reason, taskID: taskID, requestedAt: services.now(),
+                                           message: String(summary.prefix(CommandTools.maxText)), snapshot: prepared.snapshot)
             room.approvals.append(approval)
-            log(.approval, t("要提交「\(change.path)」需要你核准：\(replies.reason(reason))。", "Committing \(change.path) needs your approval: \(replies.reason(reason))."),
+            log(.approval, t("要提交「\(selected)」需要你核准：\(replies.reason(reason))。", "Committing \(selected) needs your approval: \(replies.reason(reason))."),
                 author: room.tasks.first { $0.id == taskID }?.member, taskID: taskID)
-            onNotice?(t("指揮室有一張核准卡", "A command room needs your approval"), change.path)
-            return CommandToolReply(t("這個提交要等擁有者核准（\(replies.reason(reason))）。核准後 AI Room 會替你提交；在那之前不要再改這個檔案，先做別的。",
-                                      "This commit waits for the owner's approval (\(replies.reason(reason))). AI Room commits it if approved; until then leave this file alone and carry on with other work."))
+            onNotice?(t("指揮室有一張核准卡", "A command room needs your approval"), selected)
+            return CommandToolReply(t("這個提交要等擁有者核准。在那之前不要再改這個檔案。",
+                                      "This commit needs the owner's approval. Leave this file alone until then."))
         case .allow:
-            return await performCommit(taskID, path: change.path, summary: summary)
+            return await performCommit(taskID, prepared: prepared, summary: summary, in: workspace)
         }
     }
 
-    private func performCommit(_ taskID: UUID, path: String, summary: String) async -> CommandToolReply {
-        guard let workspace, let head = room.head, let index = room.tasks.firstIndex(where: { $0.id == taskID }) else {
-            return error(t("房間沒有在執行。", "The room is not running."))
-        }
+    private func performCommit(_ taskID: UUID, prepared: PreparedCommandCommit, summary: String, in workspace: RoomWorkspace) async -> CommandToolReply {
+        guard let task = room.tasks.first(where: { $0.id == taskID }) else { return stoppedCommit() }
+        let path = prepared.path
         let message = CommandCommitMessage.make(summary: summary, path: path, room: room.id, task: taskID,
-                                                member: services.memberName(room.tasks[index].member))
+                                                member: services.memberName(task.member))
         do {
-            let made = try await services.worktree.commit(path: path, message: message, in: workspace, expectedHead: head)
+            let made = try await services.worktree.commit(prepared, message: message, in: workspace)
             room.head = made
             if let index = room.tasks.firstIndex(where: { $0.id == taskID }) { room.tasks[index].commits.append(made) }
             locks?.release(path, for: taskID)
-            return CommandToolReply(t("已提交「\(path)」（\(made.prefix(8))），這個檔案的申請已釋放。", "Committed \(path) (\(made.prefix(8))); its claim is released."))
-        } catch {
-            return failed(error)
-        }
+            return CommandToolReply(t("已提交「\(path)」（\(made.prefix(8))），已釋放檔案鎖。", "Committed \(path) (\(made.prefix(8))) and released its lock."))
+        } catch { return failed(error) }
     }
 
     /// A git step failed. Signs of tampering stop the room.
@@ -618,13 +650,15 @@ public final class CommandRoomEngine {
 
     // MARK: Tasks
 
-    /// Starts queued tasks whose member is free (and, for members without
-    /// tools, whose files can be claimed), while the budget allows.
     private func schedule() {
         guard room.status == .running, let workspace, locks != nil else { return }
         for index in room.tasks.indices where room.tasks[index].status == .queued {
             let task = room.tasks[index]
-            if room.tasks.contains(where: { $0.member == task.member && $0.status == .running }) { continue }
+            if room.tasks.contains(where: { $0.member == task.member && runs[$0.id] != nil }) { continue }
+            if let why = services.unavailable(task.member) {
+                settle(task.id, status: .waitingQuota, result: why)
+                continue
+            }
             let usesTools = CommandWorkerRun.loadsTools(services.executor(task.member))
             if !usesTools {
                 switch locks?.claim(task.declaredFiles, for: task.id) {
@@ -665,8 +699,7 @@ public final class CommandRoomEngine {
         let runID = UUID()
         let runner = services.runner
         runner.reserve(runID)
-        runIDs[task.id] = runID
-        Task { @MainActor [weak self] in
+        let completion = Task { @MainActor [weak self] in
             let outcome: Result<String, Error>
             do {
                 outcome = .success(try await runner.runDetailed(
@@ -677,23 +710,21 @@ public final class CommandRoomEngine {
             }
             await self?.runEnded(task.id, outcome: outcome)
         }
+        runs[task.id] = (runID, completion)
     }
 
-    /// A worker's run ended: commit for members without tools, compare the
-    /// worktree with what the task claimed, release its locks, and tell the commander.
     private func runEnded(_ taskID: UUID, outcome: Result<String, Error>) async {
-        runIDs[taskID] = nil
         hub?.revoke(.worker(room: room.id, task: taskID))
-        guard let index = room.tasks.firstIndex(where: { $0.id == taskID }) else { return }
+        guard let index = room.tasks.firstIndex(where: { $0.id == taskID }) else { runs[taskID] = nil; return }
         let member = room.tasks[index].member
         if case .success(let text) = outcome, room.tasks[index].status == .running,
            !CommandWorkerRun.loadsTools(services.executor(member)) {
             let summary = CommandWorkerPrompt.summaryLine(text)
             for path in locks?.paths(heldBy: taskID) ?? [] {
-                _ = await serialized { await self.commitFile(taskID, path: path, summary: summary) }
+                _ = await commits.submit({ await self.commitFile(taskID, path: path, summary: summary, generation: $0) },
+                                         cancelled: stoppedCommit())
             }
         }
-        let stopped = room.tasks.first { $0.id == taskID }?.status == .cancelled
         var uncommitted: [String] = []
         var unclaimed: [String] = []
         if let workspace, let changes = try? await services.worktree.changes(in: workspace) {
@@ -708,7 +739,7 @@ public final class CommandRoomEngine {
                 } else if holders.isEmpty, !strays.contains(WorktreePath.lockKey(change.path)) {
                     // A stopped task's leftovers are not blamed on it, nor later on anyone else.
                     strays.insert(WorktreePath.lockKey(change.path))
-                    if !stopped { unclaimed.append(change.path) }
+                    if room.tasks[index].status != .cancelled { unclaimed.append(change.path) }
                 }
             }
             // What it leaves uncommitted is known from now on; no later task is blamed for it.
@@ -720,6 +751,7 @@ public final class CommandRoomEngine {
             locks?.releaseAll(for: taskID)
         }
         guard let index = room.tasks.firstIndex(where: { $0.id == taskID }) else { return }
+        let stopped = room.tasks[index].status == .cancelled
         switch outcome {
         case .success(let text):
             if !stopped { room.tasks[index].status = .done }
@@ -739,6 +771,7 @@ public final class CommandRoomEngine {
         room.tasks[index].unclaimedChanges = unclaimed
         room.tasks[index].finishedAt = services.now()
         let task = room.tasks[index]
+        runs.removeValue(forKey: taskID)
         log(.taskResult, replies.detail(task, uncommitted: uncommitted), author: member, taskID: taskID)
         if !unclaimed.isEmpty {
             onNotice?(t("有成員改了沒申請的檔案", "A member changed files it did not claim"), replies.list(unclaimed))
