@@ -26,10 +26,10 @@ final class CommandRoomStore: ObservableObject {
     private let delivery: CommandRoomDelivery
     /// Puts the retired WIP area aside; nil means the Trash.
     private let moveAside: (@Sendable (URL) throws -> Void)?
-    /// Makes a project (title, folder, members); the project store checks the folder and members.
-    private let createProject: (String, String, [MemberID]) -> Void
+    private let prepareProject: (String, String, [MemberID]) -> ProjectFlowStore.Draft?
+    private let selectProject: (UUID) -> Void
     private var engines: [UUID: CommandRoomEngine] = [:]
-    private var deliveringRooms: Set<UUID> = []
+    private var finishingRooms: Set<UUID> = []
     private var repositoryStarts: [UUID: Task<Void, Never>] = [:]
     private var pendingSave: Task<Void, Never>?
     private var sharedChanges: AnyCancellable?
@@ -42,7 +42,8 @@ final class CommandRoomStore: ObservableObject {
             = CommandRoomServices.agentSession,
          delivery: CommandRoomDelivery = CommandRoomDelivery(),
          moveAside: (@Sendable (URL) throws -> Void)? = nil,
-         createProject: @escaping (String, String, [MemberID]) -> Void = { _, _, _ in },
+         prepareProject: @escaping (String, String, [MemberID]) -> ProjectFlowStore.Draft? = { _, _, _ in nil },
+         selectProject: @escaping (UUID) -> Void = { _ in },
          notify: @escaping @MainActor (String, String) -> Void) {
         self.archiveStore = archiveStore
         self.activity = activity
@@ -55,7 +56,8 @@ final class CommandRoomStore: ObservableObject {
         self.makeCommander = makeCommander
         self.delivery = delivery
         self.moveAside = moveAside
-        self.createProject = createProject
+        self.prepareProject = prepareProject
+        self.selectProject = selectProject
         self.notify = notify
         sharedChanges = archiveStore.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
@@ -87,7 +89,7 @@ final class CommandRoomStore: ObservableObject {
     func isOpen(_ id: UUID) -> Bool { engines[id] != nil }
     /// A room is running, its commander's CLI is still open (a paused room keeps it), or a
     /// task is still running (a paused room lets running tasks finish). Stop All ends all three.
-    var anyRunning: Bool { !deliveringRooms.isEmpty || !repositoryStarts.isEmpty || engines.keys.contains(where: hasWorkToStop) }
+    var anyRunning: Bool { !finishingRooms.isEmpty || !repositoryStarts.isEmpty || engines.keys.contains(where: hasWorkToStop) }
     /// Whether Stop has anything to stop in this room.
     func hasWorkToStop(_ id: UUID) -> Bool {
         if isInitializing(id) { return true }
@@ -129,7 +131,7 @@ final class CommandRoomStore: ObservableObject {
 
     /// Starts a new room, or continues a paused one with a new commander conversation.
     func start(_ id: UUID) async {
-        guard !deliveringRooms.contains(id), room(id) != nil, checkpoint(),
+        guard !finishingRooms.contains(id), room(id) != nil, checkpoint(),
               let engine = engine(for: id) else { return }
         lastError = nil
         do {
@@ -202,12 +204,18 @@ final class CommandRoomStore: ObservableObject {
         }
     }
 
-    func send(_ id: UUID, _ text: String) { engine(for: id)?.ownerSays(text) }
+    func send(_ id: UUID, _ text: String) {
+        guard !finishingRooms.contains(id) else { return }
+        engine(for: id)?.ownerSays(text)
+    }
     func pause(_ id: UUID) { engines[id]?.pause() }
-    func setBudget(_ id: UUID, limit: Int) { engine(for: id)?.setBudgetLimit(limit) }
+    func setBudget(_ id: UUID, limit: Int) {
+        guard !finishingRooms.contains(id) else { return }
+        engine(for: id)?.setBudgetLimit(limit)
+    }
 
     func decide(_ id: UUID, approval: UUID, approve: Bool) async {
-        guard !deliveringRooms.contains(id) else { return }
+        guard !finishingRooms.contains(id) else { return }
         await engine(for: id)?.decide(approval, approve: approve)
     }
 
@@ -220,6 +228,7 @@ final class CommandRoomStore: ObservableObject {
 
     /// Ends a room for good. Its branch and worktree stay where they are.
     func end(_ id: UUID) {
+        guard !finishingRooms.contains(id) else { return }
         repositoryStarts[id]?.cancel()
         engine(for: id)?.end()
         saveNow()
@@ -264,20 +273,20 @@ final class CommandRoomStore: ObservableObject {
     /// The branch can go back to the owner: the room made one, did not become a
     /// project (whose folder is the WIP area), and an earlier delivery did not finish.
     func canDeliver(_ id: UUID) -> Bool {
-        guard !deliveringRooms.contains(id), let room = room(id), room.head != nil, !room.branch.isEmpty, room.project == nil else { return false }
+        guard !finishingRooms.contains(id), let room = room(id), room.head != nil, !room.branch.isEmpty, room.project == nil else { return false }
         guard let done = room.delivery else { return true }
         return !done.retired && !done.pushed
     }
 
     /// What handing the branch back would deliver, for the owner to review.
     func deliveryPlan(_ id: UUID) async -> Result<CommandDeliveryPlan, Error> {
-        guard !deliveringRooms.contains(id) else { return .failure(CommandDeliveryError.busy) }
+        guard !finishingRooms.contains(id) else { return .failure(CommandDeliveryError.busy) }
         guard canDeliver(id), let engine = engine(for: id), let workspace = engine.workspace else {
             return .failure(CommandDeliveryError.notStarted)
         }
-        deliveringRooms.insert(id)
+        finishingRooms.insert(id)
         refreshActivity()
-        defer { deliveringRooms.remove(id); refreshActivity() }
+        defer { finishingRooms.remove(id); refreshActivity() }
         await engine.stopForDelivery()
         saveNow()
         do { return .success(try await delivery.plan(for: engine.room, workspace: workspace)) }
@@ -293,9 +302,9 @@ final class CommandRoomStore: ObservableObject {
     @discardableResult
     func deliver(_ id: UUID, approved: CommandDeliveryPlan, push: Bool, openPullRequest: Bool, title: String, body: String) async -> Bool {
         guard canDeliver(id), let engine = engine(for: id), let workspace = engine.workspace else { return false }
-        deliveringRooms.insert(id)
+        finishingRooms.insert(id)
         refreshActivity()
-        defer { deliveringRooms.remove(id); refreshActivity() }
+        defer { finishingRooms.remove(id); refreshActivity() }
         lastError = nil
         await engine.stopForDelivery()
         do {
@@ -321,22 +330,45 @@ final class CommandRoomStore: ObservableObject {
     }
 
     func canUpgrade(_ id: UUID) -> Bool {
-        guard !deliveringRooms.contains(id), let room = room(id) else { return false }
-        return !room.branch.isEmpty && room.project == nil && room.delivery?.retired != true && projectMembers(id).count >= 2
+        guard !finishingRooms.contains(id), let room = room(id) else { return false }
+        return room.head != nil && !room.branch.isEmpty && room.project == nil && room.delivery?.retired != true && projectMembers(id).count >= 2
     }
 
     /// Ends the room and opens a project on its WIP area, which then goes
     /// through the project's own steps from the discussion on.
-    func upgradeToProject(_ id: UUID) {
-        guard canUpgrade(id), let engine = engine(for: id), let workspace = engine.workspace else { return }
-        let before = Set(archive.projectFlows.map(\.id))
-        createProject(engine.room.title, workspace.work.path, projectMembers(id))
-        guard let project = archive.projectFlows.first(where: { !before.contains($0.id) }) else {
+    func upgradeToProject(_ id: UUID) async {
+        guard canUpgrade(id), checkStorage(), let engine = engine(for: id), let workspace = engine.workspace else { return }
+        lastError = nil
+        let members = projectMembers(id)
+        // Preparing the values only validates inputs. Neither project record exists yet.
+        guard let draft = prepareProject(engine.room.title, workspace.work.path, members) else {
             lastError = t("沒有建立專案。", "No project was created.")
             return
         }
-        engine.upgraded(to: project.id, title: project.title)
-        saveNow()
+        finishingRooms.insert(id)
+        refreshActivity()
+        defer { finishingRooms.remove(id); refreshActivity() }
+        await engine.stopForDelivery()
+        do {
+            try await worktree.verifyLink(workspace)
+            guard engines[id] === engine, projectMembers(id) == members,
+                  let index = archive.commandRooms.rooms.firstIndex(where: { $0.id == id }) else {
+                lastError = t("升級期間指揮室或成員有變更，請重新確認。", "The room or its members changed during the upgrade. Review it again.")
+                return
+            }
+            var next = archive
+            next.rooms.append(draft.room)
+            next.projectFlows.insert(draft.flow, at: 0)
+            next.commandRooms.rooms[index] = engine.upgradedRecord(to: draft.flow.id, title: draft.flow.title)
+            try archiveStore.saveArchive(next)
+            engine.onChange = nil
+            engine.onNotice = nil
+            engines.removeValue(forKey: id)
+            archive = next
+            selectProject(draft.flow.id)
+        } catch {
+            lastError = t("沒有建立專案。", "No project was created.") + " " + error.localizedDescription
+        }
     }
 
     // MARK: Engines

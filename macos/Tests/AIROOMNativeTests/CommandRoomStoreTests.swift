@@ -61,7 +61,8 @@ final class CommandRoomStoreTests: XCTestCase {
 
     final class Moved: @unchecked Sendable { var urls: [URL] = [] }
 
-    private func makeStore(moved: Moved = Moved(), createProject: @escaping (String, String, [MemberID]) -> Void = { _, _, _ in })
+    private func makeStore(moved: Moved = Moved(), prepareProject: @escaping (String, String, [MemberID]) -> ProjectFlowStore.Draft? = { _, _, _ in nil },
+                           selectProject: @escaping (UUID) -> Void = { _ in })
         -> CommandRoomStore {
         CommandRoomStore(archiveStore: archive, activity: activity, quotas: quotas, runner: FakeCLIRunner([:]),
                          dataFolder: (cache ?? root).appendingPathComponent("support", isDirectory: true),
@@ -74,7 +75,7 @@ final class CommandRoomStoreTests: XCTestCase {
                          },
                          delivery: CommandRoomDelivery(pullRequests: NoPullRequests()),
                          moveAside: { moved.urls.append($0) },
-                         createProject: createProject,
+                         prepareProject: prepareProject, selectProject: selectProject,
                          notify: { _, _ in })
     }
 
@@ -325,20 +326,24 @@ final class CommandRoomStoreTests: XCTestCase {
 
     func testUpgradingMakesAProjectOnTheWorktreeAndEndsTheRoom() async throws {
         let repository = try await makeRepository(outsideTemporary: true)
-        var made: [(title: String, folder: String, members: [MemberID])] = []
-        let store = makeStore(createProject: { [unowned self] title, folder, members in
-            made.append((title, folder, members))
-            self.archive.archive.projectFlows.insert(ProjectFlow(title: title, folder: folder, members: members, reviewLevel: .standard), at: 0)
-        })
+        var selected: UUID?
+        let store = makeStore(prepareProject: projectDraft, selectProject: { selected = $0 })
         let id = try await pausedRoomWithACommit(in: repository)
         let plan = try await store.deliveryPlan(id).get()
+        await store.start(id)
+        let commander = try XCTUnwrap(commanders.last)
         XCTAssertTrue(store.canUpgrade(id))
-        store.upgradeToProject(id)
+        await store.upgradeToProject(id)
         let room = try XCTUnwrap(store.room(id))
-        XCTAssertEqual(made.count, 1)
-        XCTAssertEqual(made.first?.folder, RoomWorkspace.workFolder(in: repository, branch: room.branch).path)
-        XCTAssertEqual(Set(made.first?.members ?? []), [.claude, .codex], "the commander and the room's members")
-        XCTAssertEqual(room.project, archive.archive.projectFlows.first?.id)
+        let saved = try persistence.load()
+        let project = try XCTUnwrap(saved.projectFlows.first)
+        XCTAssertTrue(commander.stopped)
+        XCTAssertEqual(project.folder, RoomWorkspace.workFolder(in: repository, branch: room.branch).path)
+        XCTAssertEqual(Set(project.members), [.claude, .codex], "the commander and the room's members")
+        XCTAssertEqual(room.project, project.id)
+        XCTAssertEqual(saved.commandRooms.rooms.first?.project, selected)
+        XCTAssertEqual(saved.commandRooms.rooms.first?.status, .stopped)
+        XCTAssertEqual(saved.rooms.first(where: { $0.id == project.roomID })?.projectID, project.id)
         XCTAssertEqual(room.status, .stopped)
         XCTAssertFalse(store.anyRunning)
         XCTAssertFalse(store.canDeliver(id), "the WIP area is the project's folder now")
@@ -348,13 +353,37 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertNil(store.room(id)?.delivery)
     }
 
+    func testAWriteFailureLeavesTheProjectAndItsLinkUnpublished() async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        let store = makeStore(prepareProject: projectDraft, selectProject: { _ in XCTFail("No saved project to select") })
+        let id = try await pausedRoomWithACommit(in: repository)
+        let oldRooms = archive.archive.rooms
+        protector.failsWrites = true
+        await store.upgradeToProject(id)
+        XCTAssertNotNil(store.lastError)
+        XCTAssertNil(store.room(id)?.project)
+        XCTAssertEqual(store.room(id)?.status, .paused)
+        XCTAssertTrue(archive.archive.projectFlows.isEmpty)
+        XCTAssertEqual(archive.archive.rooms, oldRooms)
+        let saved = try persistence.load()
+        XCTAssertTrue(saved.projectFlows.isEmpty)
+        XCTAssertNil(saved.commandRooms.rooms.first?.project)
+    }
+
+    private func projectDraft(_ title: String, _ folder: String, _ members: [MemberID]) -> ProjectFlowStore.Draft? {
+        var flow = ProjectFlow(title: title, folder: folder, members: members, reviewLevel: .standard)
+        let room = TeamRoom(title: title, participants: members, projectID: flow.id, readFolder: folder)
+        flow.roomID = room.id
+        return (flow, room)
+    }
+
     func testARoomOfOneMemberCannotBecomeAProject() async throws {
         let repository = try await makeRepository(outsideTemporary: true)
-        let store = makeStore(createProject: { _, _, _ in XCTFail("no project for one member") })
+        let store = makeStore(prepareProject: { _, _, _ in XCTFail("no project for one member"); return nil })
         let id = try await pausedRoomWithACommit(in: repository, members: [.claude])
         XCTAssertEqual(store.projectMembers(id), [.claude], "the commander working alone")
         XCTAssertFalse(store.canUpgrade(id), "a project needs two members")
-        store.upgradeToProject(id)
+        await store.upgradeToProject(id)
         XCTAssertNil(store.room(id)?.project)
     }
 
@@ -362,7 +391,7 @@ final class CommandRoomStoreTests: XCTestCase {
         let repository = try await makeRepository(outsideTemporary: true)
         let store = makeStore()
         let id = try await pausedRoomWithACommit(in: repository)
-        store.upgradeToProject(id)
+        await store.upgradeToProject(id)
         XCTAssertNotNil(store.lastError)
         XCTAssertNil(store.room(id)?.project)
         XCTAssertEqual(store.room(id)?.status, .paused)

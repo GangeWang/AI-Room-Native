@@ -110,6 +110,7 @@ struct NewCommandRoomSheet: View {
     @State private var members: Set<MemberID> = []
     @State private var budget = 30
     @State private var goal = ""
+    @State private var creationError: String?
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     private var commanders: [MemberID] { store.enabledMemberIDs.filter(store.canCommand) }
@@ -175,7 +176,7 @@ struct NewCommandRoomSheet: View {
                     Text(t("\(withoutTools.map(store.memberName).joined(separator: "、")) 的執行程式不能掛 AI Room 的工具：指揮官派工給他們時要列出檔案，由 AI Room 代為加鎖與提交。",
                            "\(withoutTools.map(store.memberName).joined(separator: ", ")) cannot load AI Room's tools: the commander lists the files when it hands them work, and AI Room claims and commits them."))
                 }
-                if let error = store.lastError {
+                if let error = creationError {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 }
             }
@@ -217,7 +218,10 @@ struct NewCommandRoomSheet: View {
         let ordered = store.enabledMemberIDs.filter(members.contains)
         guard let id = store.create(title: title, goal: goal.trimmingCharacters(in: .whitespacesAndNewlines),
                               folder: (folder as NSString).expandingTildeInPath, commander: commander,
-                              members: ordered, budgetLimit: max(0, budget)) else { return }
+                              members: ordered, budgetLimit: max(0, budget)) else {
+            creationError = store.lastError
+            return
+        }
         onCreated(id)
         dismiss()
         Task { await store.start(id) }

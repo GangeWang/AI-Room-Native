@@ -50,9 +50,9 @@ final class ArchiveStore: ObservableObject {
         catch { status.message = "\(status.text("無法儲存本機對話紀錄", language: archive.settings.language)): \(error.localizedDescription)" }
     }
 
-    func saveArchive() throws {
+    func saveArchive(_ state: SavedState? = nil) throws {
         guard storageAvailable, let persistence else { throw CocoaError(.fileWriteNoPermission) }
-        try persistence.save(archive)
+        try persistence.save(state ?? archive)
     }
 
     func card(_ agent: MemberID) -> MemberCard? { archive.members.first { $0.agent == agent } }

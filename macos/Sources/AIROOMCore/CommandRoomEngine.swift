@@ -43,6 +43,7 @@ public final class CommandRoomEngine {
               notify: { self.onNotice?($0, $1) }, failed: self.failed)
     }
     private var starting = false
+    private var startupWaiters: [CheckedContinuation<Void, Never>] = []
     private var startCancelled = false
 
     public init(room: CommandRoom, services: CommandRoomServices) {
@@ -80,7 +81,13 @@ public final class CommandRoomEngine {
         guard commander == nil else { resumeWork(); return }
         starting = true
         startCancelled = false
-        defer { starting = false; onChange?(room) }
+        defer {
+            starting = false
+            onChange?(room)
+            let waiting = startupWaiters
+            startupWaiters.removeAll()
+            for waiter in waiting { waiter.resume() }
+        }
         onChange?(room)
         if room.branch.isEmpty { try await prepareWorkspace() }
         try checkStartup()
@@ -252,6 +259,7 @@ public final class CommandRoomEngine {
 
     public func stopForDelivery() async {
         stopAll()
+        if starting { await withCheckedContinuation { startupWaiters.append($0) } }
         await commits.drain()
         for run in runs.values { await run.completion.value }
     }
@@ -324,12 +332,18 @@ public final class CommandRoomEngine {
         log(.system, replies.delivery(outcome))
     }
 
-    /// The room became a project: it ends and stays as a read-only record.
-    public func upgraded(to project: UUID, title: String) {
-        end()
-        room.project = project
-        log(.system, t("已升級成專案「\(title)」，專案資料夾就是這間指揮室的 WIP 區。這間指揮室保留為紀錄。",
-                       "Upgraded to the project \(title), whose folder is this room's worktree. This room stays as a record."))
+    /// Produces the project's room record after the caller has stopped and drained the engine.
+    public func upgradedRecord(to project: UUID, title: String) -> CommandRoom {
+        var record = room
+        let now = services.now()
+        record.closeApprovals(at: now)
+        record.status = .stopped
+        record.project = project
+        record.updatedAt = now
+        let body = t("已升級成專案「\(title)」，專案資料夾就是這間指揮室的 WIP 區。這間指揮室保留為紀錄。",
+                     "Upgraded to the project \(title), whose folder is this room's worktree. This room stays as a record.")
+        record.entries.append(CommandEntry(kind: .system, body: body, at: now))
+        return record
     }
 
     // MARK: The commander's conversation

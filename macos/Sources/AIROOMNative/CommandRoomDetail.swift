@@ -40,7 +40,7 @@ struct CommandRoomDetail: View {
                    "The commander and every task stop, and the room cannot be continued. The branch \(room.branch) and the worktree stay where they are."))
         }
         .confirmationDialog(t("升級成專案？", "Upgrade to a project?"), isPresented: $confirmUpgrade) {
-            Button(t("升級", "Upgrade")) { store.upgradeToProject(room.id) }
+            Button(t("升級", "Upgrade")) { Task { await store.upgradeToProject(room.id) } }
         } message: {
             Text(t("這間指揮室會結束並留作紀錄。新專案用它的 WIP 區當資料夾，成員是指揮官和房裡的成員，從討論開始走專案的步驟。",
                    "This room ends and stays as a record. The new project uses its worktree as the folder, with the commander and the room's members, and starts from the discussion."))

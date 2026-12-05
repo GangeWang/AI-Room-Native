@@ -636,11 +636,10 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertEqual(ended.room.approvals.first?.decision, .expired)
         XCTAssertTrue(ended.room.pendingApprovals.isEmpty)
 
-        let upgraded = makeEngine(room: room)
-        upgraded.upgraded(to: UUID(), title: "Notes project")
-        XCTAssertEqual(upgraded.room.status, .stopped)
-        XCTAssertEqual(upgraded.room.approvals.first?.decision, .expired)
-        XCTAssertTrue(upgraded.room.pendingApprovals.isEmpty)
+        let upgraded = makeEngine(room: room).upgradedRecord(to: UUID(), title: "Notes project")
+        XCTAssertEqual(upgraded.status, .stopped)
+        XCTAssertEqual(upgraded.approvals.first?.decision, .expired)
+        XCTAssertTrue(upgraded.pendingApprovals.isEmpty)
     }
 
     func testRejectingTheHandBackKeepsTheRoomGoing() async throws {
