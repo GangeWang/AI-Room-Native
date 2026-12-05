@@ -286,3 +286,47 @@ App 斷線時，`CommandLinkClient` 只回報該連線未完成的請求。送�
   - 指揮官回報完成後，又對任務結果多回了兩輪，並自己估了一個錯的預算數字（說 9／30，實際 4／30）。畫面上的預算數字以 App 記錄為準。
 - **密語能否被讀到**：密語放在 MCP 伺服器的環境變數裡。2026-12-05 在這台 Mac（Darwin 27）上實測：同一個使用者、沒有沙盒的 shell，用 `ps eww` 和 `ps -E` 都看不到另一個程序的環境變數。除錯器附加這類需要額外權限的方法沒有測。讀到也只能冒充那一位呼叫者，碰不到別的工具組。
 - **專案工具掃到 WIP 區**：`.airoom-wip/` 在專案資料夾裡。有些工具（例如 TypeScript 的 `include: **`、部分測試執行器）可能掃到裡面那份副本，必要時請擁有者把它加進該工具的忽略清單。
+
+## 以 main 為基準的整串審查
+
+審查日期為 2026-12-05。基準是遠端 `main` 的 `8cf7f1c`，範圍涵蓋 macOS 指揮室、共用 CLI 與直播流程，以及相關存檔與 Git 邏輯。依序檢查 [#86](https://github.com/GangeWang/AI-Room-Native/pull/86)、[#88](https://github.com/GangeWang/AI-Room-Native/pull/88)、[#89](https://github.com/GangeWang/AI-Room-Native/pull/89) 和 [#90](https://github.com/GangeWang/AI-Room-Native/pull/90)。[#87](https://github.com/GangeWang/AI-Room-Native/pull/87) 已合進 #86。受測的 `a7f09b1` 與推到 #90 的 `d48e352` 檔案樹完全一致。整串差異未涉及 Windows。
+
+### 已提交的修正
+
+- **P1**。停止房間會取消尚在準備的啟動流程。提交核准會核對當時的 Git 物件與檔案模式。交回會先等已開始的提交工作完成，並推送擁有者核准的 commit。
+- **P2**。推送失敗會保留 WIP 區及重試入口。排隊任務開始前重查額度，核准卡解鎖後重新排程。還原備份會重建指揮室引擎。首輪會帶上擁有者的留言，指揮室會顯示指揮官狀態及未提交警告。初始化同意已改為由確認按鈕同步接收。
+- P1 階段的 Swift 驗證共 623 項，610 通過、13 跳過、0 失敗。P2 階段共 629 項，616 通過、13 跳過、0 失敗。兩階段都有一般直播和直播身體的 OBS 本機錄影。
+
+### 這串新增、仍待修的問題
+
+1. **P1｜存檔無法使用時仍能開工。** 指揮室建立與啟動沒有檢查儲存狀態。解鎖失敗時仍可建立 Git 工作區並啟動 CLI，但房間紀錄無法保存。開始有副作用的操作前，先確認初始紀錄可持久化，並用儲存失敗的替身驗證工作區與 CLI 都不會啟動。 [建立與啟動](https://github.com/GangeWang/AI-Room-Native/blob/d48e352b24bdf81d5b79687bec4dd22c93b6724a/macos/Sources/AIROOMNative/CommandRoomStore.swift#L117-L141)
+2. **P2｜升級成專案可能與舊房間的工作重疊。** 目前先建立並儲存使用同一個 WIP 區的新專案，之後才中止房間。應等工作者與已開始的提交收尾，再保存新專案與房間的關聯。 [升級流程](https://github.com/GangeWang/AI-Room-Native/blob/d48e352b24bdf81d5b79687bec4dd22c93b6724a/macos/Sources/AIROOMNative/CommandRoomStore.swift#L297-L313)
+3. **P2｜指揮官逾時後仍會送下一則並扣預算。** 引擎捨棄 `sendAndWait` 的失敗結果。上一輪仍在執行時，下一則可能只進佇列，App 卻已計入預算。應回報逾時並暫停後續送出。 [訊息派送](https://github.com/GangeWang/AI-Room-Native/blob/d48e352b24bdf81d5b79687bec4dd22c93b6724a/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L337-L349)
+4. **P2｜房間結案後的核准紀錄不符合實際決定。** 結束或升級後，未處理的核准卡仍有顯示，按下後引擎會拒絕。只交回本機分支時，開 PR 的卡也可能被標成已核准。應按已執行、拒絕或失效的實際狀態結案。 [房間結案](https://github.com/GangeWang/AI-Room-Native/blob/d48e352b24bdf81d5b79687bec4dd22c93b6724a/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L305-L326) · [核准卡](https://github.com/GangeWang/AI-Room-Native/blob/d48e352b24bdf81d5b79687bec4dd22c93b6724a/macos/Sources/AIROOMNative/CommandRoomConversation.swift#L41-L44)
+
+### main 已有、仍待修的問題
+
+1. **P2｜Git 收尾漏看被忽略的本機檔案。** 已用合成草稿實測，收尾使用的 `git status --untracked-files=all` 會略過 `.gitignore` 排除的檔案。因此 Git 狀態乾淨時，即使仍有只在本機的檔案，WIP 區也可能被移到垃圾桶。第 6 階段把這個既有判斷接上了自動收尾。 [main 的檔案檢查](https://github.com/GangeWang/AI-Room-Native/blob/8cf7f1c1cdd99306f33a918283ae40244f5124d7/macos/Sources/AIROOMCore/CommandWorktree.swift#L192-L199) · [main 的收尾](https://github.com/GangeWang/AI-Room-Native/blob/8cf7f1c1cdd99306f33a918283ae40244f5124d7/macos/Sources/AIROOMCore/CommandWorktree.swift#L310-L320)
+2. **P2｜Git 逾時只涵蓋主程序退出。** 若主程序已離開，但另一個程序仍持有輸出管線，`reads.wait()` 仍可無限等待。這串的推送與開 PR 沿用相同的 runner。 [main 的 Git runner](https://github.com/GangeWang/AI-Room-Native/blob/8cf7f1c1cdd99306f33a918283ae40244f5124d7/macos/Sources/AIROOMCore/GitRunning.swift#L69-L83)
+3. **P2｜還原舊專案備份可能停留在「執行中」。** 啟動時會把殘留的 `.executing` 改為中斷，還原備份時沒有套用同樣的復原流程。還原執行中建立的備份，可能留下進度畫面並隱藏重試入口。 [main 的還原流程](https://github.com/GangeWang/AI-Room-Native/blob/8cf7f1c1cdd99306f33a918283ae40244f5124d7/macos/Sources/AIROOMNative/WorkbenchModel.swift#L463-L475) · [啟動復原](https://github.com/GangeWang/AI-Room-Native/blob/8cf7f1c1cdd99306f33a918283ae40244f5124d7/macos/Sources/AIROOMNative/LegacyProjectStore.swift#L53-L59)
+
+### SOLID 檢查
+
+| 原則 | 判定 | 審查依據 |
+|---|---|---|
+| S 單一職責 | 需改善 | `CommandRoomEngine` 同時管理 CLI 生命週期、派工、檔案鎖、提交與核准。這些流程應重用同一個等待工作收尾的入口。 |
+| O 開放封閉 | 部分符合 | 指揮官工廠具下注入點，但新增執行器還會改到畫面、工廠及工作者能力判斷。可集中宣告執行器能力。 |
+| L 里氏替換 | 部分符合 | 正式與替身 `CommanderSession` 有成功路徑的替換驗證。逾時和取消的契約仍需定義與測試，尤其是呼叫端對失敗結果的處理。 |
+| I 介面隔離 | 需改善 | 指揮室的派工依賴 `CLIRunning`，這個介面也包含模型目錄及全域設定。可讓派工依賴只負責執行、取消和選擇模型的介面。 |
+| D 依賴反轉 | 部分符合 | Git、指揮官和開 PR 已可使用替身。引擎仍直接建目錄和建立 `CommandHub`，應透過可注入的檔案系統與連線建立方式，並保留正式預設實作。 |
+
+兩版都通過 macOS 來源與測試檔行數限制、Core 禁用 UI framework、`WorkbenchModel` 成員預算和舊存檔相容測試。待修事項以先補行為與測試、再補架構切分為順序。
+
+### 驗證與範圍
+
+| 比對版本 | Swift 全套 | OBS 33.0.3 |
+|---|---|---|
+| `main` `8cf7f1c` | 524 項，515 通過、9 個選擇性測試跳過、0 失敗 | 一般直播與直播身體均通過 |
+| 整串修正 `a7f09b1`／`d48e352` | 629 項，616 通過、13 個選擇性測試跳過、0 失敗 | 同一套一般直播與直播身體均通過 |
+
+兩版都使用已核對簽章的套件，OBS 以合成資料驗證字幕及由 AI Room 開始、停止本機錄影，並在結束後復原原設定。四段錄影的音軌為靜音，實際收音仍待驗證。初始化同意有流程測試，正式 App 的對話框點擊仍待驗證。上列待修事項中，Git 略過被忽略檔案已用合成 Git 工作區實測，其餘為程式碼查證。
