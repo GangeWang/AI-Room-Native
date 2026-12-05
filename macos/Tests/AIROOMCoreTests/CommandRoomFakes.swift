@@ -69,6 +69,7 @@ final class StandInCommander: CommanderSession, @unchecked Sendable {
     var onReply: (@Sendable (String) -> Void)?
     var onExit: (@Sendable (String) -> Void)?
     var onSend: ((String) async -> Void)?
+    var turnOutcome: AgentTurnOutcome = .completed
     private let lock = NSLock()
     private var messages: [String] = []
     private(set) var started = false
@@ -81,10 +82,10 @@ final class StandInCommander: CommanderSession, @unchecked Sendable {
 
     func start() async throws { started = true }
 
-    func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool {
+    func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome {
         lock.withLock { messages.append(text) }
         await onSend?(text)
-        return true
+        return turnOutcome
     }
 
     func stop() { stopped = true }

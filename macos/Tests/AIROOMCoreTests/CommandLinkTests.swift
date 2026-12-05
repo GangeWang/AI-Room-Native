@@ -257,6 +257,42 @@ final class AgentSessionReplyTests: XCTestCase {
         XCTAssertEqual(box.texts, ["Turn 1 done", "Turn 3 done"])
     }
 
+    func testTimedOutQueuedTextIsWithdrawnButSentTextMayHaveUsedACall() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-turn-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("claude")
+        try #"""
+        #!/bin/sh
+        while IFS= read -r line; do
+          printf '%s\n' "$line" >> messages.log
+          if [ ! -e first-turn ]; then
+            touch first-turn
+            while [ ! -e release ]; do sleep 0.05; done
+          fi
+          printf '{"type":"result","subtype":"success","result":"Turn finished"}\n'
+        done
+        """#.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = AgentSession(kind: .claude, binary: script, cwd: folder,
+                                   plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
+        try await session.start()
+        defer { session.stop() }
+        let sent = await session.sendAndAwaitTurn("sent request", timeout: 1)
+        XCTAssertEqual(sent, .completionUnconfirmed)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("first-turn").path))
+        let queued = await session.sendAndAwaitTurn("expired request", timeout: 1)
+        XCTAssertEqual(queued, .notSent)
+        try Data().write(to: folder.appendingPathComponent("release"))
+        let completed = await session.sendAndAwaitTurn("fresh request", timeout: 5)
+        XCTAssertEqual(completed, .completed)
+        let messages = try String(contentsOf: folder.appendingPathComponent("messages.log"), encoding: .utf8)
+        XCTAssertTrue(messages.contains("sent request"))
+        XCTAssertTrue(messages.contains("fresh request"))
+        XCTAssertFalse(messages.contains("expired request"))
+    }
+
     /// `codex mcp list` that never answers must not hang the start (the live
     /// show starts its sessions on the main thread).
     func testACodexThatNeverListsItsServersFailsToStartInsteadOfHanging() async throws {

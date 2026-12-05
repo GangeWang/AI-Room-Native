@@ -10,7 +10,7 @@ public protocol CommanderSession: AnyObject {
     var onExit: (@Sendable (String) -> Void)? { get set }
     func start() async throws
     /// Sends `text` and waits for the end of the turn that carries it.
-    func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool
+    func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome
     func stop()
 }
 

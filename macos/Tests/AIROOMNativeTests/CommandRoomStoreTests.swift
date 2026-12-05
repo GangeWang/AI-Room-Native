@@ -32,7 +32,7 @@ final class CommandRoomStoreTests: XCTestCase {
         var sent: [String] = []
         var stopped = false
         func start() async throws {}
-        func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool { sent.append(text); return true }
+        func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome { sent.append(text); return .completed }
         func stop() { stopped = true }
     }
 

@@ -8,6 +8,11 @@ import Glibc
 /// Serializes complete JSON lines. Non-blocking writes let close discard
 /// queued messages and release stdin even when the child stops reading.
 final class AgentSessionInput: @unchecked Sendable {
+    struct SendFailure: Error {
+        let underlying: Error
+        let bytesWritten: Int
+    }
+
     private enum WriteError: LocalizedError {
         case timedOut
         case pipe(Int32)
@@ -36,9 +41,15 @@ final class AgentSessionInput: @unchecked Sendable {
         self.timeout = timeout
     }
 
-    func send(_ data: Data, completion: @escaping @Sendable (Result<Void, Error>) -> Void) {
+    func send(_ data: Data, completion: @escaping @Sendable (Result<Void, SendFailure>) -> Void) {
         queue.async { [self] in
-            completion(Result { try sendLine(data) })
+            var offset = 0
+            do {
+                try sendLine(data, offset: &offset)
+                completion(.success(()))
+            } catch {
+                completion(.failure(SendFailure(underlying: error, bytesWritten: offset)))
+            }
         }
     }
 
@@ -51,10 +62,9 @@ final class AgentSessionInput: @unchecked Sendable {
         if changed { queue.async { [handle] in try? handle.close() } }
     }
 
-    private func sendLine(_ data: Data) throws {
+    private func sendLine(_ data: Data, offset: inout Int) throws {
         let deadline = DispatchTime.now() + timeout
         try data.withUnsafeBytes { bytes in
-            var offset = 0
             while offset < bytes.count {
                 let now = DispatchTime.now().uptimeNanoseconds
                 guard now < deadline.uptimeNanoseconds else { throw WriteError.timedOut }

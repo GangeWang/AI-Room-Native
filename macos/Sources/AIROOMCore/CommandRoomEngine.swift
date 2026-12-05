@@ -28,6 +28,7 @@ public final class CommandRoomEngine {
     private var hub: CommandHub?
     private var commander: (any CommanderSession)?
     private var commanderBusy = false
+    private var commanderTurn: Task<Void, Never>?
     private var outbox: [String] = []
     private var runs: [UUID: (id: UUID, completion: Task<Void, Never>)] = [:]
     private let waits = CommandTaskWaits()
@@ -260,6 +261,7 @@ public final class CommandRoomEngine {
     public func stopForDelivery() async {
         stopAll()
         if starting { await withCheckedContinuation { startupWaiters.append($0) } }
+        await commanderTurn?.value
         await commits.drain()
         for run in runs.values { await run.completion.value }
     }
@@ -361,12 +363,31 @@ public final class CommandRoomEngine {
         let text = outbox.joined(separator: "\n\n")
         outbox = []
         commanderBusy = true
-        Task { @MainActor [weak self] in
-            _ = await session.sendAndWait(text, timeout: Self.turnTimeout)
-            guard let self, self.commander === session else { return }
+        commanderTurn = Task { @MainActor [weak self] in
+            let outcome = await session.sendAndAwaitTurn(text, timeout: Self.turnTimeout)
+            guard let self else { return }
+            if outcome == .notSent { self.room.budget.refundCall() }
+            guard self.commander === session else { return }
+            self.commanderTurn = nil
             self.commanderBusy = false
-            self.pumpCommander()
+            if outcome == .completed {
+                self.pumpCommander()
+            } else {
+                self.pauseAfterUnfinishedTurn(outcome, session: session)
+            }
         }
+    }
+
+    private func pauseAfterUnfinishedTurn(_ outcome: AgentTurnOutcome, session: any CommanderSession) {
+        commander = nil
+        hub?.revoke(.commander(room: room.id))
+        session.stop()
+        if room.status == .running { room.status = .paused }
+        let message = outcome == .notSent
+            ? t("訊息未送出，已退回本輪預算。", "The message was not sent. This call was refunded.")
+            : t("無法確認指揮官是否完成這一輪，本輪預算保留。", "The commander's turn did not finish in time or was interrupted. This call still counts.")
+        log(.system, message + t(" 房間已暫停。按「繼續」會開新的對話。", " The room is paused. Continue starts a new conversation."))
+        onNotice?(t("指揮官停下來了", "The commander stopped"), room.title)
     }
 
     private func commanderReplied(_ text: String, from session: any CommanderSession) {

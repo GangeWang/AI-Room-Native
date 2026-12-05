@@ -369,6 +369,29 @@ final class CommandRoomEngineTests: XCTestCase {
         }
     }
 
+    func testUnfinishedCommanderTurnsPauseAndRefundOnlyUnsentRequests() async throws {
+        for (outcome, used) in [(AgentTurnOutcome.notSent, 1), (.completionUnconfirmed, 2)] {
+            let engine = makeEngine()
+            try await engine.start()
+            let commander = commanders.last
+            await until("the initial turn ended") { commander.sent.count == 1 && !engine.isCommanderBusy }
+            let gate = Gate()
+            commander.turnOutcome = outcome
+            commander.onSend = { _ in await gate.wait() }
+            engine.ownerSays("Check this fixture")
+            await until("the next turn began") { commander.sent.count == 2 }
+            engine.ownerSays("Save this for later")
+            gate.open()
+            await until("the room paused") { engine.room.status == .paused }
+
+            XCTAssertEqual(engine.room.budget.used, used)
+            XCTAssertEqual(commander.sent.count, 2, "a failed turn must not dispatch the next message")
+            XCTAssertTrue(commander.stopped)
+            XCTAssertTrue(engine.room.entries.last?.body.contains(outcome == .notSent ? "已退回" : "預算保留") == true)
+            engine.stopAll()
+        }
+    }
+
     func testAFileHeldByOneTaskCannotBeClaimedByAnother() async throws {
         let replies = Replies()
         let tess = self.tess

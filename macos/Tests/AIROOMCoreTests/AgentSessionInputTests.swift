@@ -17,7 +17,8 @@ final class AgentSessionInputTests: XCTestCase {
         let marker = Data("queued line\n".utf8)
         input.send(Data(repeating: 120, count: 1_048_576)) { result in
             if case .failure(let error) = result {
-                XCTAssertTrue(error is CancellationError)
+                XCTAssertTrue(error.underlying is CancellationError)
+                XCTAssertGreaterThan(error.bytesWritten, 0)
             } else {
                 XCTFail("The blocked write completed successfully.")
             }
@@ -28,7 +29,8 @@ final class AgentSessionInputTests: XCTestCase {
         XCTAssertEqual(poll(&readable, 1, 2_000), 1, "The first message entered a pipe that the test has not drained.")
         input.send(marker) { result in
             if case .failure(let error) = result {
-                XCTAssertTrue(error is CancellationError)
+                XCTAssertTrue(error.underlying is CancellationError)
+                XCTAssertEqual(error.bytesWritten, 0)
             } else {
                 XCTFail("The queued write completed successfully.")
             }

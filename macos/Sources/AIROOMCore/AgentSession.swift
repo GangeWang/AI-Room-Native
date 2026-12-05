@@ -130,6 +130,13 @@ public enum AgentSessionError: Error, LocalizedError, Equatable {
     }
 }
 
+/// Whether a request reached a terminal response, stayed local, or may have spent a call.
+public enum AgentTurnOutcome: Equatable, Sendable {
+    case completed
+    case notSent
+    case completionUnconfirmed
+}
+
 /// One agent, alive for a whole show or command room. AI Room feeds
 /// it what happens; one message is in flight at a time and whatever arrives
 /// meanwhile is delivered together when that turn ends. Codex runs read-only.
@@ -150,7 +157,16 @@ public final class AgentSession: @unchecked Sendable {
     private var stopped = false
     private var pending: [(id: UUID, text: String)] = []
     private var inFlight: [UUID] = []
-    private var waiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
+    private struct TurnWaiter {
+        let continuation: CheckedContinuation<AgentTurnOutcome, Never>
+        let timer: Task<Void, Never>
+
+        func finish(_ outcome: AgentTurnOutcome) {
+            timer.cancel()
+            continuation.resume(returning: outcome)
+        }
+    }
+    private var waiters: [UUID: TurnWaiter] = [:]
     // Codex
     private var nextID = 10
     private var threadID: String?
@@ -279,23 +295,35 @@ public final class AgentSession: @unchecked Sendable {
         pump()
     }
 
-    /// Sends `text` and waits for the end of the turn that carries it.
-    /// Returns false on timeout or when the session ends first.
+    /// Compatibility for callers that only need to know if the turn ended.
     public func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool {
+        await sendAndAwaitTurn(text, timeout: timeout) == .completed
+    }
+
+    /// Withdraws a request that is still queued at its deadline. A request
+    /// given to the writer may already have reached the CLI.
+    public func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome {
         let id = UUID()
-        let timer = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: UInt64(max(1, timeout) * 1_000_000_000)) }
-            catch { return }
-            self?.resume(id, false)
-        }
-        defer { timer.cancel() }
-        return await withCheckedContinuation { continuation in
-            lock.lock()
-            if stopped { lock.unlock(); continuation.resume(returning: false); return }
-            waiters[id] = continuation
-            pending.append((id, text))
-            lock.unlock()
-            pump()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                lock.lock()
+                guard !stopped, !Task.isCancelled else {
+                    lock.unlock()
+                    continuation.resume(returning: .notSent)
+                    return
+                }
+                let timer = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(max(1, timeout))) }
+                    catch { return }
+                    self?.expire(id)
+                }
+                waiters[id] = TurnWaiter(continuation: continuation, timer: timer)
+                pending.append((id, text))
+                lock.unlock()
+                pump()
+            }
+        } onCancel: {
+            self.expire(id)
         }
     }
 
@@ -306,7 +334,7 @@ public final class AgentSession: @unchecked Sendable {
         let all = stopDelivery()
         lock.unlock()
         inventory?.cancel()
-        for waiter in all { waiter.resume(returning: false) }
+        for (waiter, outcome) in all { waiter.finish(outcome) }
         if let process, process.isRunning {
             process.terminate()
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
@@ -322,12 +350,13 @@ public final class AgentSession: @unchecked Sendable {
         guard ready, !busy, !stopped, !pending.isEmpty else { lock.unlock(); return }
         let batch = pending; pending = []
         busy = true
-        inFlight = batch.map(\.id)
+        let turn = batch.map(\.id)
+        inFlight = turn
         let text = batch.map(\.text).joined(separator: "\n")
         lock.unlock()
         switch kind {
         case .claude:
-            write(AgentSessionArguments.claudeUserMessage(text))
+            write(AgentSessionArguments.claudeUserMessage(text), turn: turn)
         case .codex:
             lock.lock()
             guard !stopped, let thread = threadID else { lock.unlock(); return }
@@ -337,7 +366,7 @@ public final class AgentSession: @unchecked Sendable {
             var params: [String: Any] = ["threadId": thread, "input": [["type": "text", "text": text]]]
             if !model.isEmpty { params["model"] = model }
             if !effort.isEmpty { params["effort"] = effort }
-            write(Self.codexLine(["id": id, "method": "turn/start", "params": params]))
+            write(Self.codexLine(["id": id, "method": "turn/start", "params": params]), turn: turn)
         }
     }
 
@@ -345,53 +374,60 @@ public final class AgentSession: @unchecked Sendable {
         lock.lock()
         busy = false
         turnStartRequestID = nil
-        let done = inFlight; inFlight = []
+        let done = inFlight.compactMap { waiters.removeValue(forKey: $0) }
+        inFlight.removeAll()
         lock.unlock()
-        for id in done { resume(id, true) }
+        for waiter in done { waiter.finish(.completed) }
         pump()
     }
 
-    private func resume(_ id: UUID, _ value: Bool) {
-        lock.lock()
-        let waiter = waiters.removeValue(forKey: id)
-        lock.unlock()
-        waiter?.resume(returning: value)
+    private func expire(_ id: UUID) {
+        let (waiter, outcome) = lock.withLock { () -> (TurnWaiter?, AgentTurnOutcome) in
+            guard let waiter = waiters.removeValue(forKey: id) else { return (nil, .notSent) }
+            if let index = pending.firstIndex(where: { $0.id == id }) {
+                pending.remove(at: index)
+                return (waiter, .notSent)
+            }
+            return (waiter, .completionUnconfirmed)
+        }
+        waiter?.finish(outcome)
     }
 
     /// Called with the session lock held.
-    private func stopDelivery() -> [CheckedContinuation<Bool, Never>] {
+    private func stopDelivery(unsentTurn: [UUID] = []) -> [(TurnWaiter, AgentTurnOutcome)] {
         stopped = true
         input?.close()
         input = nil
         busy = false
+        let unsent = Set(pending.map(\.id) + unsentTurn)
         pending.removeAll()
         inFlight.removeAll()
         turnStartRequestID = nil
         interruptRequests.removeAll()
         subAgentStops.removeAll()
-        let all = Array(waiters.values)
+        let all = waiters.map { ($0.value, unsent.contains($0.key) ? AgentTurnOutcome.notSent : .completionUnconfirmed) }
         waiters.removeAll()
         return all
     }
 
-    private func finished(_ reason: String) {
+    private func finished(_ reason: String, unsentTurn: [UUID] = []) {
         lock.lock()
         let wasStopped = stopped
-        let all = stopDelivery()
+        let all = stopDelivery(unsentTurn: unsentTurn)
         lock.unlock()
-        for waiter in all { waiter.resume(returning: false) }
+        for (waiter, outcome) in all { waiter.finish(outcome) }
         if !wasStopped { onExit?(reason) }
     }
 
-    private func write(_ data: Data, sent: (@Sendable () -> Void)? = nil) {
+    private func write(_ data: Data, turn: [UUID] = [], sent: (@Sendable () -> Void)? = nil) {
         guard let input = lock.withLock({ stopped ? nil : self.input }) else { return }
         input.send(data) { [weak self] result in
             switch result {
             case .success:
                 sent?()
             case .failure(let error):
-                guard let self, !(error is CancellationError) else { return }
-                self.finished("write failed: \(error.localizedDescription)")
+                guard let self, !(error.underlying is CancellationError) else { return }
+                self.finished("write failed: \(error.underlying.localizedDescription)", unsentTurn: error.bytesWritten == 0 ? turn : [])
                 self.stop()
             }
         }

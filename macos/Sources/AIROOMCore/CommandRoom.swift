@@ -43,6 +43,7 @@ public struct CommandBudget: Codable, Equatable, Sendable {
     public var remaining: Int? { isUnlimited ? nil : max(0, limit - used) }
     public func allows(_ calls: Int = 1) -> Bool { isUnlimited || used + calls <= limit }
     public mutating func spend(_ calls: Int = 1) { used += max(0, calls) }
+    mutating func refundCall() { used = max(0, used - 1) }
 }
 
 public struct CommandTask: Identifiable, Codable, Equatable, Sendable {
