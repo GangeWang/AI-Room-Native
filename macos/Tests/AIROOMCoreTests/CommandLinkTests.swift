@@ -429,16 +429,132 @@ final class AgentSessionReplyTests: XCTestCase {
         let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
         let session = AgentSession(kind: .codex, binary: script, cwd: folder,
                                    plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
-        let box = Box()
+        let box = Box(), notes = Box()
         session.onReply = { box.add($0) }
+        session.onNote = { notes.add($0) }
         try await session.start()
         defer { session.stop() }
         let ended = await session.sendAndWait("Go", timeout: 5)
         XCTAssertTrue(ended)
         XCTAssertEqual(box.texts, ["Commander reply"], "The turn ended on the commander's own completion, with its own text.")
+        XCTAssertTrue(notes.texts.contains { $0.contains("無法中斷") }, "A refused interrupt is reported: \(notes.texts)")
+        XCTAssertFalse(notes.texts.contains { $0.contains("已中斷") }, "Nothing claims the sub-agent was stopped.")
         let interrupt = try JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("interrupt.json"))) as? [String: Any]
         XCTAssertEqual(interrupt?["method"] as? String, "turn/interrupt", "The sub-agent's turn was interrupted.")
         XCTAssertEqual(interrupt?["params"] as? [String: String], ["threadId": "helper", "turnId": "helper-turn"])
+    }
+
+    /// Messages to Codex come from the caller's thread (a new turn) and the
+    /// reader thread (tool replies, sub-agent interrupts). Each must reach
+    /// Codex as one whole line, even when Codex reads slowly and the pipe fills.
+    /// A fake Codex whose sub-agent starts a turn on every turn/start; how it
+    /// answers AI Room's interrupt is `onInterrupt` (shell lines, `$id` set).
+    private func subAgentCodex(in folder: URL, onInterrupt: String) throws -> URL {
+        let script = folder.appendingPathComponent("codex")
+        try """
+        #!/bin/sh
+        if [ "$1" != app-server ]; then printf '[]\\n'; exit 0; fi
+        while IFS= read -r line; do
+          case "$line" in
+            *'"initialize"'*) printf '{"id":1,"result":{}}\\n' ;;
+            *'"thread/start"'*) printf '{"id":2,"result":{"thread":{"id":"commander"}}}\\n' ;;
+            *'"turn/interrupt"'*)
+              id=$(printf '%s' "$line" | sed -E 's/.*"id":([0-9]+).*/\\1/')
+              \(onInterrupt) ;;
+            *'"turn/start"'*)
+              printf '{"method":"turn/started","params":{"threadId":"helper","turn":{"id":"helper-turn"}}}\\n'
+              printf '{"method":"turn/completed","params":{"threadId":"commander","turn":{"id":"own","status":"completed"}}}\\n' ;;
+          esac
+        done
+        """.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        return script
+    }
+
+    private func subAgentNotes(onInterrupt: String, stopTimeout: TimeInterval = 15, settle: UInt64 = 500_000_000) async throws -> [String] {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = AgentSession(kind: .codex, binary: try subAgentCodex(in: folder, onInterrupt: onInterrupt), cwd: folder,
+                                   plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""),
+                                   subAgentStopTimeout: stopTimeout)
+        let notes = Box()
+        session.onNote = { notes.add($0) }
+        try await session.start()
+        defer { session.stop() }
+        _ = await session.sendAndWait("Go", timeout: 5)
+        try await Task.sleep(nanoseconds: settle)
+        return notes.texts
+    }
+
+    func testASubAgentIsReportedStoppedOnlyWhenCodexSaysSo() async throws {
+        let notes = try await subAgentNotes(onInterrupt: """
+              printf '{"id":%s,"result":{}}\\n' "$id"
+              printf '{"method":"turn/completed","params":{"threadId":"helper","turn":{"id":"helper-turn","status":"interrupted"}}}\\n'
+        """)
+        XCTAssertTrue(notes.contains { $0.contains("已中斷") }, "\(notes)")
+        XCTAssertFalse(notes.contains { $0.contains("無法中斷") || $0.contains("沒等到") }, "\(notes)")
+    }
+
+    func testASubAgentThatNeverStopsIsReportedAfterTheTimeout() async throws {
+        let notes = try await subAgentNotes(onInterrupt: #"printf '{"id":%s,"result":{}}\n' "$id""#,
+                                            stopTimeout: 0.3, settle: 900_000_000)
+        XCTAssertTrue(notes.contains { $0.contains("沒等到") }, "Silence is reported: \(notes)")
+        XCTAssertFalse(notes.contains { $0.contains("已中斷") }, "\(notes)")
+    }
+
+    func testConcurrentMessagesToCodexNeverInterleave() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-fake-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("codex")
+        try #"""
+        #!/usr/bin/python3 -I
+        import json, sys, time
+        if len(sys.argv) < 2 or sys.argv[1] != "app-server":
+            print("[]"); sys.exit(0)
+        out = sys.stdout
+        def emit(obj):
+            out.write(json.dumps(obj) + "\n"); out.flush()
+        turns = 0
+        for line in sys.stdin:
+            try:
+                msg = json.loads(line)
+            except Exception:
+                open("bad.log", "a").write(line[:200] + "\n")
+                continue
+            method = msg.get("method")
+            if method == "initialize":
+                emit({"id": 1, "result": {}})
+            elif method == "thread/start":
+                emit({"id": 2, "result": {"thread": {"id": "main"}}})
+            elif method == "turn/start":
+                turns += 1
+                open("turns.log", "a").write("turn\n")
+                emit({"method": "turn/completed", "params": {"threadId": "main", "turn": {"status": "completed"}}})
+                for n in range(40):
+                    emit({"method": "turn/started", "params": {"threadId": "helper", "turn": {"id": "t%d-%d" % (turns, n)}}})
+                time.sleep(0.2)  # read slowly, so the pipe fills while both sides write
+            elif method == "turn/interrupt":
+                emit({"id": msg["id"], "result": {}})
+        """#.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = AgentSession(kind: .codex, binary: script, cwd: folder,
+                                   plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
+        try await session.start()
+        defer { session.stop() }
+        let big = String(repeating: "x", count: 300_000)
+        for round in 0..<12 {
+            _ = await session.sendAndWait("\(round) " + big, timeout: 10)
+        }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let bad = folder.appendingPathComponent("bad.log")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bad.path),
+                       "Codex got a broken line: \((try? String(contentsOf: bad, encoding: .utf8)) ?? "")")
+        let turns = (try? String(contentsOf: folder.appendingPathComponent("turns.log"), encoding: .utf8)) ?? ""
+        XCTAssertEqual(turns.split(separator: "\n").count, 12, "Every turn reached Codex.")
     }
 
     func testCodexDropsTextFromAnInterruptedTurn() async throws {

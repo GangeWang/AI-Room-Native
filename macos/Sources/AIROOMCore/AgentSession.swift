@@ -151,8 +151,16 @@ public final class AgentSession: @unchecked Sendable {
     private var threadID: String?
     private var userServers: [String] = []
     private var codexReply: [String] = []
-    /// Requests that interrupt sub-agent turns; their answers are not this session's.
-    private var interruptRequests: Set<Int> = []
+    /// Sub-agent turns AI Room asked Codex to stop, by turn ID, until Codex
+    /// reports how each one ended.
+    private var subAgentStops: [String: Int] = [:]
+    /// Interrupt requests in flight: request ID → sub-agent turn ID. Their
+    /// answers are not this session's own.
+    private var interruptRequests: [Int: String] = [:]
+    private let subAgentStopTimeout: TimeInterval
+    /// Every message to the agent goes through this one queue, so each arrives
+    /// whole and in order, and the reader thread never waits on a full pipe.
+    private let writeQueue = DispatchQueue(label: "AIROOM agent session input")
     private var codexWorktreeReader: CommandWorktreeReader?
 
     /// Called on the session's reader thread.
@@ -167,9 +175,12 @@ public final class AgentSession: @unchecked Sendable {
 
     /// `model` and `effort` are sent with each Codex turn; for Claude Code they belong in the plan's arguments.
     public init(kind: Kind, binary: URL, cwd: URL, plan: AgentSessionPlan, model: String = "", effort: String = "",
-                serverListTimeout: TimeInterval = 20) {
+                serverListTimeout: TimeInterval = 20, subAgentStopTimeout: TimeInterval = 15) {
+        // A write that reaches a CLI which has just exited must fail, not end the app.
+        _ = signal(SIGPIPE, SIG_IGN)
         self.kind = kind; self.binary = binary; self.cwd = cwd; self.plan = plan
         self.model = model; self.effort = effort
+        self.subAgentStopTimeout = subAgentStopTimeout
         self.serverListTimeout = serverListTimeout
     }
 
@@ -288,7 +299,9 @@ public final class AgentSession: @unchecked Sendable {
         lock.unlock()
         inventory?.cancel()
         for (_, waiter) in all { waiter.resume(returning: false) }
-        try? input?.close()
+        // After whatever is already queued: closing under a write in progress
+        // could hand its descriptor number to something else.
+        writeQueue.async { try? input?.close() }
         if let process, process.isRunning {
             process.terminate()
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
@@ -350,8 +363,13 @@ public final class AgentSession: @unchecked Sendable {
     }
 
     private func write(_ data: Data) {
-        lock.lock(); let input = self.input; lock.unlock()
-        do { try input?.write(contentsOf: data) } catch { onNote?("write failed: \(error.localizedDescription)") }
+        guard let input = lock.withLock({ self.input }) else { return }
+        writeQueue.async { [weak self] in
+            do { try input.write(contentsOf: data) } catch {
+                guard let self, !self.lock.withLock({ self.stopped }) else { return }
+                self.onNote?("write failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     // MARK: Reading
@@ -406,7 +424,15 @@ public final class AgentSession: @unchecked Sendable {
             return
         }
         if let id = frame["id"] as? Int {
-            if lock.withLock({ interruptRequests.remove(id) != nil }) { return }
+            if let turn = lock.withLock({ interruptRequests.removeValue(forKey: id) }) {
+                if let error = frame["error"] as? [String: Any] {
+                    // Unless Codex already reported the turn over, it may still run.
+                    if lock.withLock({ subAgentStops.removeValue(forKey: turn) }) != nil {
+                        onNote?("AI Room 無法中斷 Codex 的子代理（\(error["message"] ?? "未知錯誤")），它可能還在執行並用掉額度。")
+                    }
+                }
+                return
+            }
             if let error = frame["error"] as? [String: Any] {
                 onNote?("codex error: \(error["message"] ?? error)")
                 if id == 1 || id == 2 {
@@ -440,9 +466,17 @@ public final class AgentSession: @unchecked Sendable {
             // No setting turns Codex's sub-agents off (tried 2026-12-05), so each
             // of their turns is interrupted as it starts: they would spend the
             // owner's quota outside AI Room's view.
-            if frame["method"] as? String == "turn/started",
-               let turn = ((frame["params"] as? [String: Any])?["turn"] as? [String: Any])?["id"] as? String {
-                interruptSubAgent(thread: eventThread, turn: turn)
+            let turn = (frame["params"] as? [String: Any])?["turn"] as? [String: Any]
+            switch frame["method"] as? String {
+            case "turn/started":
+                if let id = turn?["id"] as? String { interruptSubAgent(thread: eventThread, turn: id) }
+            case "turn/completed":
+                if let id = turn?["id"] as? String, lock.withLock({ subAgentStops.removeValue(forKey: id) }) != nil {
+                    let status = turn?["status"] as? String ?? "unknown"
+                    onNote?(status == "interrupted" ? "已中斷 Codex 開的子代理。"
+                                                    : "Codex 的子代理在中斷生效前就結束了（\(status)）。")
+                }
+            default: break
             }
             return
         }
@@ -484,12 +518,19 @@ public final class AgentSession: @unchecked Sendable {
         let id: Int? = lock.withLock {
             guard !stopped else { return nil }
             let id = nextID; nextID += 1
-            interruptRequests.insert(id)
+            interruptRequests[id] = turn
+            subAgentStops[turn] = id
             return id
         }
         guard let id else { return }
-        onNote?("Codex 開了子代理，AI Room 已中斷它")
+        onNote?("Codex 開了子代理，AI Room 正在中斷它。")
         write(Self.codexLine(["id": id, "method": "turn/interrupt", "params": ["threadId": thread, "turnId": turn]]))
+        // Confirmed only when Codex reports the turn over; silence is reported too.
+        let timeout = subAgentStopTimeout
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self] in
+            guard let self, self.lock.withLock({ !self.stopped && self.subAgentStops.removeValue(forKey: turn) == id }) else { return }
+            self.onNote?("AI Room 在 \(Int(timeout.rounded())) 秒內沒等到 Codex 的子代理停下，它可能還在執行並用掉額度。")
+        }
     }
 
     private func takeCodexReply() -> String {
