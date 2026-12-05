@@ -114,18 +114,23 @@ final class CommandRoomStore: ObservableObject {
     // MARK: Rooms
 
     @discardableResult
-    func create(title: String, goal: String, folder: String, commander: MemberID, members: [MemberID], budgetLimit: Int) -> UUID {
+    func create(title: String, goal: String, folder: String, commander: MemberID, members: [MemberID], budgetLimit: Int) -> UUID? {
+        guard checkStorage() else { return nil }
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let room = CommandRoom(title: title.isEmpty ? t("指揮室", "Command room") : title, goal: goal, folder: folder,
                                commander: commander, members: members, budget: CommandBudget(limit: budgetLimit))
         archive.commandRooms.rooms.append(room)
-        archiveStore.persist()
+        guard checkpoint() else {
+            archive.commandRooms.rooms.removeAll { $0.id == room.id }
+            return nil
+        }
         return room.id
     }
 
     /// Starts a new room, or continues a paused one with a new commander conversation.
     func start(_ id: UUID) async {
-        guard !deliveringRooms.contains(id), let engine = engine(for: id) else { return }
+        guard !deliveringRooms.contains(id), room(id) != nil, checkpoint(),
+              let engine = engine(for: id) else { return }
         lastError = nil
         do {
             try await engine.resume()
@@ -147,6 +152,7 @@ final class CommandRoomStore: ObservableObject {
     func initializeRepository(_ id: UUID) -> Task<Void, Never>? {
         guard pendingRepository == id, !isInitializing(id), let room = room(id) else { return nil }
         pendingRepository = nil
+        guard checkStorage() else { return nil }
         let folder = URL(fileURLWithPath: room.folder, isDirectory: true)
         let startup = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -157,6 +163,7 @@ final class CommandRoomStore: ObservableObject {
             do {
                 let withheld = try await Task.detached { try WorkspaceStaging.survey(folder).map(\.path) }.value
                 try Task.checkCancellation()
+                guard self.checkpoint() else { return }
                 try await self.worktree.initializeRepository(at: folder, excluding: withheld)
                 try Task.checkCancellation()
                 await self.start(id)
@@ -174,6 +181,26 @@ final class CommandRoomStore: ObservableObject {
     func isInitializing(_ id: UUID) -> Bool { repositoryStarts[id] != nil }
     func cancelRepositoryInitialization() { pendingRepository = nil }
     func clearError() { lastError = nil }
+
+    private func checkStorage() -> Bool {
+        guard archiveStore.storageAvailable else {
+            lastError = t("無法儲存指揮室。請先解鎖本機存檔。", "Command rooms cannot be saved. Unlock local storage before starting.")
+            return false
+        }
+        return true
+    }
+
+    private func checkpoint() -> Bool {
+        guard checkStorage() else { return false }
+        do {
+            try archiveStore.saveArchive()
+            lastError = nil
+            return true
+        } catch {
+            lastError = t("無法儲存指揮室。", "The command room could not be saved.") + " " + error.localizedDescription
+            return false
+        }
+    }
 
     func send(_ id: UUID, _ text: String) { engine(for: id)?.ownerSays(text) }
     func pause(_ id: UUID) { engines[id]?.pause() }

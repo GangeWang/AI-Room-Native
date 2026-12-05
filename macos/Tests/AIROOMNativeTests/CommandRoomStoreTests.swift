@@ -13,6 +13,17 @@ final class CommandRoomStoreTests: XCTestCase {
     private var quotas: AccountQuotaStore!
     private var activity: AgentActivity!
     private var commanders: [Commander] = []
+    private var protector: WriteControlledProtector!
+
+    private final class WriteControlledProtector: StateProtector {
+        private let backing = TestStateProtector()
+        var failsWrites = false
+        func seal(_ plaintext: Data) throws -> Data {
+            if failsWrites { throw CocoaError(.fileWriteOutOfSpace) }
+            return try backing.seal(plaintext)
+        }
+        func open(_ ciphertext: Data) throws -> Data { try backing.open(ciphertext) }
+    }
 
     final class Commander: CommanderSession {
         var onNote: (@Sendable (String) -> Void)?
@@ -30,7 +41,8 @@ final class CommandRoomStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         folder = folder.resolvingSymlinksInPath()
         root = folder
-        persistence = try LocalStateStore(root: folder.appendingPathComponent("state"), protector: TestStateProtector())
+        protector = WriteControlledProtector()
+        persistence = try LocalStateStore(root: folder.appendingPathComponent("state"), protector: protector)
         archive = ArchiveStore(persistence: persistence, runner: FakeCLIRunner([:]), status: WorkbenchStatus())
         archive.acceptLoadedState(SavedState())
         activity = AgentActivity()
@@ -125,8 +137,8 @@ final class CommandRoomStoreTests: XCTestCase {
     func testStartingARoomBuildsItsWorktreeAndStopAllStopsAndSavesIt() async throws {
         let repository = try await makeRepository()
         let store = makeStore()
-        let id = store.create(title: "Readme", goal: "Polish the readme", folder: repository.path, commander: .claude,
-                              members: [.claude], budgetLimit: 10)
+        let id = try XCTUnwrap(store.create(title: "Readme", goal: "Polish the readme", folder: repository.path, commander: .claude,
+                              members: [.claude], budgetLimit: 10))
         await store.start(id)
         XCTAssertNil(store.lastError)
         let room = try XCTUnwrap(store.room(id))
@@ -153,11 +165,57 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertEqual(try persistence.load().commandRooms.rooms.first?.status, .paused, "Stop All is saved at once")
     }
 
+    func testUnavailableStorageRefusesACommandRoomBeforeGitOrCLI() async throws {
+        let repository = try await makeRepository()
+        let store = makeStore()
+        let id = try XCTUnwrap(store.create(title: "Readme", goal: "g", folder: repository.path, commander: .claude,
+                                            members: [.claude], budgetLimit: 0))
+        archive.storageAvailable = false
+        XCTAssertNil(store.create(title: "Blocked", goal: "g", folder: repository.path, commander: .claude,
+                                  members: [.claude], budgetLimit: 0))
+        await store.start(id)
+        XCTAssertNotNil(store.lastError)
+        XCTAssertEqual(store.rooms.map(\.id), [id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: repository.appendingPathComponent(RoomWorkspace.areaName).path))
+        XCTAssertTrue(commanders.isEmpty)
+    }
+
+    func testFailedArchiveWriteStopsBeforeCreatingOrStartingACommandRoom() async throws {
+        let repository = try await makeRepository()
+        let store = makeStore()
+        let id = try XCTUnwrap(store.create(title: "Readme", goal: "g", folder: repository.path, commander: .claude,
+                                            members: [.claude], budgetLimit: 0))
+        protector.failsWrites = true
+        XCTAssertNil(store.create(title: "Blocked", goal: "g", folder: repository.path, commander: .claude,
+                                  members: [.claude], budgetLimit: 0))
+        await store.start(id)
+        XCTAssertNotNil(store.lastError)
+        XCTAssertEqual(try persistence.load().commandRooms.rooms.map(\.id), [id])
+        XCTAssertEqual(store.rooms.map(\.id), [id])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: repository.appendingPathComponent(RoomWorkspace.areaName).path))
+        XCTAssertTrue(commanders.isEmpty)
+    }
+
+    func testFailedArchiveWriteStopsConfirmedInitialisationBeforeGitInit() async throws {
+        let plain = root.appendingPathComponent("plain", isDirectory: true)
+        try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
+        let store = makeStore()
+        let id = try XCTUnwrap(store.create(title: "Plain", goal: "g", folder: plain.path, commander: .claude,
+                                            members: [.claude], budgetLimit: 0))
+        await store.start(id)
+        XCTAssertEqual(store.pendingRepository, id)
+        protector.failsWrites = true
+        await store.initializeRepository(id)?.value
+        XCTAssertNotNil(store.lastError)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: plain.appendingPathComponent(".git").path))
+        XCTAssertTrue(commanders.isEmpty)
+    }
+
     func testAFolderThatIsNotARepositoryWaitsForTheOwner() async throws {
         let plain = root.appendingPathComponent("plain", isDirectory: true)
         try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
         let store = makeStore()
-        let id = store.create(title: "", goal: "g", folder: plain.path, commander: .claude, members: [], budgetLimit: 0)
+        let id = try XCTUnwrap(store.create(title: "", goal: "g", folder: plain.path, commander: .claude, members: [], budgetLimit: 0))
         await store.start(id)
         XCTAssertEqual(store.pendingRepository, id)
         XCTAssertNil(store.lastError)
@@ -176,7 +234,7 @@ final class CommandRoomStoreTests: XCTestCase {
         try Data("notes\n".utf8).write(to: plain.appendingPathComponent("notes.md"))
         try Data("PASSWORD=crimson-otter\n".utf8).write(to: plain.appendingPathComponent(".env"))
         let store = makeStore()
-        let id = store.create(title: "Plain", goal: "g", folder: plain.path, commander: .claude, members: [.claude], budgetLimit: 0)
+        let id = try XCTUnwrap(store.create(title: "Plain", goal: "g", folder: plain.path, commander: .claude, members: [.claude], budgetLimit: 0))
         await store.start(id)
         let initialization = try XCTUnwrap(store.initializeRepository(id))
         XCTAssertNil(store.pendingRepository, "The button consumes consent synchronously.")
@@ -251,8 +309,8 @@ final class CommandRoomStoreTests: XCTestCase {
     func testReplacingTheArchiveDiscardsOldCommandRoomEngines() async throws {
         let store = makeStore()
         let repository = try await makeRepository()
-        let id = store.create(title: "Notes", goal: "Original", folder: repository.path, commander: .claude,
-                              members: [.claude], budgetLimit: 0)
+        let id = try XCTUnwrap(store.create(title: "Notes", goal: "Original", folder: repository.path, commander: .claude,
+                              members: [.claude], budgetLimit: 0))
         var restored = archive.archive
         restored.commandRooms.rooms[0].goal = "Restored"
         await store.start(id)
@@ -313,7 +371,7 @@ final class CommandRoomStoreTests: XCTestCase {
     func testCodexWorkersAreRefusedAProjectInATemporaryFolder() async throws {
         let repository = try await makeRepository() // under the temporary folder, which Codex's sandbox may write
         let store = makeStore()
-        let id = store.create(title: "Temp", goal: "g", folder: repository.path, commander: .claude, members: [.codex], budgetLimit: 0)
+        let id = try XCTUnwrap(store.create(title: "Temp", goal: "g", folder: repository.path, commander: .claude, members: [.codex], budgetLimit: 0))
         await store.start(id)
         XCTAssertTrue(store.lastError?.contains("Codex") == true, store.lastError ?? "nil")
         XCTAssertEqual(store.room(id)?.branch, "")
