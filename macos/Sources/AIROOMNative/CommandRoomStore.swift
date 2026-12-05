@@ -2,6 +2,12 @@ import Combine
 import Foundation
 import AIROOMCore
 
+enum CommandDeliverySubmission: Equatable {
+    case delivered
+    case previewChanged(CommandDeliveryPlan)
+    case failed(String)
+}
+
 /// The command rooms (指揮室): the saved rooms, and a running engine for each
 /// room the owner has started or continued. The work itself is
 /// `CommandRoomEngine`'s; this store publishes it, saves it, and supplies
@@ -281,15 +287,10 @@ final class CommandRoomStore: ObservableObject {
     /// What handing the branch back would deliver, for the owner to review.
     func deliveryPlan(_ id: UUID) async -> Result<CommandDeliveryPlan, Error> {
         guard !finishingRooms.contains(id) else { return .failure(CommandDeliveryError.busy) }
-        guard canDeliver(id), let engine = engine(for: id), let workspace = engine.workspace else {
+        guard canDeliver(id), let room = room(id), let workspace = RoomWorkspace(room: room, dataFolder: dataFolder) else {
             return .failure(CommandDeliveryError.notStarted)
         }
-        finishingRooms.insert(id)
-        refreshActivity()
-        defer { finishingRooms.remove(id); refreshActivity() }
-        await engine.stopForDelivery()
-        saveNow()
-        do { return .success(try await delivery.plan(for: engine.room, workspace: workspace)) }
+        do { return .success(try await delivery.preview(for: room, workspace: workspace)) }
         catch { return .failure(error) }
     }
 
@@ -300,8 +301,11 @@ final class CommandRoomStore: ObservableObject {
     /// Stops the room, hands its branch back to the owner's repository, and
     /// pushes / opens the pull request / retires the WIP area as the owner chose.
     @discardableResult
-    func deliver(_ id: UUID, approved: CommandDeliveryPlan, push: Bool, openPullRequest: Bool, title: String, body: String) async -> Bool {
-        guard canDeliver(id), let engine = engine(for: id), let workspace = engine.workspace else { return false }
+    func deliver(_ id: UUID, approved: CommandDeliveryPlan, push: Bool, openPullRequest: Bool, title: String, body: String) async -> CommandDeliverySubmission {
+        guard !finishingRooms.contains(id) else { return .failed(CommandDeliveryError.busy.localizedDescription) }
+        guard canDeliver(id), let engine = engine(for: id), let workspace = engine.workspace else {
+            return .failed(CommandDeliveryError.notStarted.localizedDescription)
+        }
         finishingRooms.insert(id)
         refreshActivity()
         defer { finishingRooms.remove(id); refreshActivity() }
@@ -314,12 +318,21 @@ final class CommandRoomStore: ObservableObject {
             engine.delivered(outcome)
             notify(t("分支已交回", "The branch is handed back"), outcome.pullRequestURL ?? outcome.branch)
             saveNow()
-            return true
-        } catch {
-            lastError = error.localizedDescription
+            return .delivered
+        } catch CommandDeliveryError.planChanged {
             saveNow()
-            return false
+            do { return .previewChanged(try await delivery.plan(for: engine.room, workspace: workspace)) }
+            catch { return deliveryFailed(error) }
+        } catch {
+            saveNow()
+            return deliveryFailed(error)
         }
+    }
+
+    private func deliveryFailed(_ error: Error) -> CommandDeliverySubmission {
+        let message = error.localizedDescription
+        lastError = message
+        return .failed(message)
     }
 
     /// Members a project made from this room would have: its members and its commander.

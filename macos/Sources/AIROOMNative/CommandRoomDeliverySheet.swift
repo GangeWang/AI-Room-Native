@@ -9,6 +9,7 @@ struct CommandRoomDeliverySheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var plan: CommandDeliveryPlan?
     @State private var loadError: String?
+    @State private var previousPlan: CommandDeliveryPlan?
     @State private var push = true
     @State private var openPullRequest = true
     @State private var title = ""
@@ -21,14 +22,19 @@ struct CommandRoomDeliverySheet: View {
             Text(t("交回分支", "Hand Back the Branch")).font(.title3.weight(.semibold))
                 .padding([.horizontal, .top], 20).padding(.bottom, 12)
             Divider()
+            if let previousPlan, let plan {
+                note(previewChanges(from: previousPlan, to: plan))
+                    .padding(.horizontal, 20).padding(.top, 12)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if let plan { content(plan) }
-                    else if let loadError {
+                    if let loadError {
                         Label(loadError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                             .textSelection(.enabled)
-                        Button(t("重新查看", "Review again")) { Task { await load() } }
-                    } else {
+                        if plan == nil { Button(t("重新查看", "Review again")) { Task { await load() } } }
+                    }
+                    if let plan { content(plan) }
+                    else if loadError == nil {
                         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
                     }
                 }
@@ -36,8 +42,8 @@ struct CommandRoomDeliverySheet: View {
             }
             Divider()
             HStack {
-                Text(t("預覽前會停止房間的工作。取消後，可按「繼續」恢復工作。",
-                       "The room stops before previewing. If you cancel, use Continue to resume."))
+                Text(t("按下「交回」才會停止工作，並核對最新的交回內容。",
+                       "Hand Back stops the room and verifies the latest delivery details."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 12)
                 if working { ProgressView().controlSize(.small) }
@@ -48,7 +54,7 @@ struct CommandRoomDeliverySheet: View {
                     .buttonStyle(.studioPrimary)
                     .keyboardShortcut(.defaultAction)
                     .disabled(working || plan == nil || plan?.commits.isEmpty == true
-                              || openPullRequest && push && title.trimmingCharacters(in: .whitespaces).isEmpty)
+                              || plan.map(pullRequestOn) == true && title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(16)
         }
@@ -146,6 +152,30 @@ struct CommandRoomDeliverySheet: View {
             .font(.caption).foregroundStyle(.secondary)
     }
 
+    private func previewChanges(from previous: CommandDeliveryPlan, to current: CommandDeliveryPlan) -> String {
+        var lines = [t("交回內容已更新，請查看後再次確認。", "Delivery details changed. Review them and confirm again.")]
+        let previousHashes = Set(previous.commits.map(\.hash))
+        let added = current.commits.filter { !previousHashes.contains($0.hash) }
+        if !added.isEmpty {
+            let summary = added.prefix(4).map { "\($0.hash.prefix(8)) \($0.subject)" }.joined(separator: "、")
+            lines.append(t("新增 \(added.count) 個 commit（\(summary)）", "\(added.count) new commits (\(summary))"))
+        } else if previous.commits != current.commits || previous.head != current.head {
+            lines.append(t("分支上的 commit 已變更。", "The commits on the branch changed."))
+        }
+        if previous.pushDestinations != current.pushDestinations {
+            lines.append(t("推送目的地已變更，請重新選擇是否推送。", "Push destinations changed. Choose again whether to push."))
+        } else if previous.canOpenPullRequest != current.canOpenPullRequest {
+            lines.append(t("開 PR 的可用狀態已變更。", "Pull request availability changed."))
+        }
+        if previous.uncommitted != current.uncommitted || previous.ignored != current.ignored {
+            lines.append(t("WIP 區的本機檔案狀態已變更。", "Local files in the worktree changed."))
+        }
+        if previous.localBranchHead != current.localBranchHead {
+            lines.append(t("本機 repo 裡的同名分支有變更。", "The branch of the same name in the local repository changed."))
+        }
+        return lines.joined(separator: "\n")
+    }
+
     private func pullRequestOn(_ plan: CommandDeliveryPlan) -> Bool {
         plan.remote != nil && push && openPullRequest && plan.canOpenPullRequest
     }
@@ -184,14 +214,23 @@ struct CommandRoomDeliverySheet: View {
     private func deliver() {
         guard let plan else { return }
         working = true
+        loadError = nil
         Task {
             let pushing = push && plan.remote != nil
-            let done = await store.deliver(room.id, approved: plan, push: pushing,
+            let result = await store.deliver(room.id, approved: plan, push: pushing,
                                            openPullRequest: pushing && openPullRequest && plan.canOpenPullRequest,
                                            title: title.trimmingCharacters(in: .whitespacesAndNewlines), body: description)
             working = false
-            if done { dismiss() }
-            else { loadError = store.lastError ?? CommandDeliveryError.planChanged.localizedDescription; self.plan = nil }
+            switch result {
+            case .delivered:
+                dismiss()
+            case .previewChanged(let updated):
+                previousPlan = plan
+                if updated.pushDestinations != plan.pushDestinations { push = false }
+                self.plan = updated
+            case .failed(let error):
+                loadError = error
+            }
         }
     }
 }

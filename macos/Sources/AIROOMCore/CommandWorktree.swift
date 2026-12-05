@@ -71,6 +71,13 @@ public struct RoomWorkspace: Equatable, Sendable {
         self.gitDirectory = gitDirectory
     }
 
+    public init?(room: CommandRoom, dataFolder: URL) {
+        guard !room.branch.isEmpty else { return nil }
+        let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
+        self.init(work: Self.workFolder(in: repository, branch: room.branch),
+                  gitDirectory: dataFolder.appendingPathComponent("\(room.id.uuidString).git", isDirectory: true))
+    }
+
     /// `<repository>/.airoom-wip/<last part of the branch name>`.
     public static func workFolder(in repository: URL, branch: String) -> URL {
         let name = branch.split(separator: "/").last.map(String.init) ?? branch
@@ -252,10 +259,10 @@ public actor CommandWorktree {
     }
 
     /// Every uncommitted change in the WIP area. A rename counts as a deleted
-    /// file and an added one.
+    /// file and an added one. Reading status leaves Git's index cache alone.
     public func changes(in workspace: RoomWorkspace) throws -> [WorktreeChange] {
         try verifyLink(workspace)
-        let result = try check(Self.scoped(workspace) + ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        let result = try check(Self.scoped(workspace) + ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
                                in: workspace.work)
         return Self.parseStatus(result.stdout)
     }

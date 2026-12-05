@@ -265,7 +265,7 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertEqual(plan.commits.map(\.subject), ["Add world"])
         XCTAssertFalse(plan.canOpenPullRequest, "origin is not on GitHub")
         let done = await store.deliver(id, approved: plan, push: true, openPullRequest: true, title: "Readme", body: "body")
-        XCTAssertTrue(done)
+        XCTAssertEqual(done, .delivered)
         XCTAssertNil(store.lastError)
 
         let room = try XCTUnwrap(store.room(id))
@@ -283,6 +283,46 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertEqual(try persistence.load().commandRooms.rooms.first?.delivery?.pushed, true, "the outcome is saved at once")
     }
 
+    func testPreviewLeavesAWorkingRoomRunningAndReconfirmsChangedFilesAndRemote() async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        let original = root.appendingPathComponent("original.git")
+        let changed = root.appendingPathComponent("changed.git")
+        for remote in [original, changed] {
+            try git(["init", "--quiet", "--bare", remote.path], in: root)
+        }
+        try git(["remote", "add", "origin", original.path], in: repository)
+        let moved = Moved()
+        let store = makeStore(moved: moved)
+        let id = try await pausedRoomWithACommit(in: repository)
+        let idle = try await store.deliveryPlan(id).get()
+        XCTAssertFalse(store.isOpen(id), "previewing a closed room creates no engine")
+        await store.start(id)
+        let running = try XCTUnwrap(commanders.last)
+        let approved = try await store.deliveryPlan(id).get()
+        XCTAssertEqual(idle, approved)
+        XCTAssertEqual(store.room(id)?.status, .running)
+        XCTAssertFalse(running.stopped)
+        // Leaving a preview does not stop the room, even if the user later opens another one.
+        store.send(id, "Fixture instruction")
+        XCTAssertTrue(store.room(id)?.entries.contains { $0.body == "Fixture instruction" } == true)
+        let workspace = RoomWorkspace.workFolder(in: repository, branch: approved.branch)
+        try Data("local uncommitted draft".utf8).write(to: workspace.appendingPathComponent("draft.md"))
+        try git(["remote", "set-url", "origin", changed.path], in: repository)
+        let stale = await store.deliver(id, approved: approved, push: true, openPullRequest: false, title: "Edited", body: "Edited text")
+        guard case .previewChanged(let refreshed) = stale else { return XCTFail("Expected the new preview, got \(stale)") }
+        XCTAssertEqual(refreshed.pushDestinations, [changed.path])
+        XCTAssertEqual(refreshed.uncommitted, ["draft.md"])
+        XCTAssertFalse(refreshed.branchExists)
+        XCTAssertTrue(running.stopped)
+        XCTAssertEqual(store.room(id)?.status, .paused)
+        XCTAssertNil(store.room(id)?.delivery)
+        XCTAssertEqual(try git(["branch", "--list", approved.branch], in: repository), "")
+        XCTAssertEqual(try git(["ls-remote", "--heads", original.path], in: repository), "")
+        XCTAssertEqual(try git(["ls-remote", "--heads", changed.path], in: repository), "")
+        XCTAssertTrue(moved.urls.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: workspace.path))
+    }
+
     func testAFailedPushKeepsDeliveryAvailableForRetry() async throws {
         let repository = try await makeRepository(outsideTemporary: true)
         try git(["remote", "add", "origin", root.appendingPathComponent("missing.git").path], in: repository)
@@ -291,7 +331,7 @@ final class CommandRoomStoreTests: XCTestCase {
         let id = try await pausedRoomWithACommit(in: repository)
         let first = try await store.deliveryPlan(id).get()
         let handedBack = await store.deliver(id, approved: first, push: true, openPullRequest: false, title: "Readme", body: "")
-        XCTAssertTrue(handedBack, "Local hand-back succeeded.")
+        XCTAssertEqual(handedBack, .delivered, "Local hand-back succeeded.")
         XCTAssertEqual(store.room(id)?.delivery?.pushed, false)
         XCTAssertEqual(store.room(id)?.delivery?.retired, false)
         XCTAssertTrue(store.canDeliver(id))
@@ -302,7 +342,7 @@ final class CommandRoomStoreTests: XCTestCase {
         try git(["remote", "set-url", "origin", origin.path], in: repository)
         let retry = try await store.deliveryPlan(id).get()
         let done = await store.deliver(id, approved: retry, push: true, openPullRequest: false, title: "Readme", body: "")
-        XCTAssertTrue(done)
+        XCTAssertEqual(done, .delivered)
         XCTAssertEqual(store.room(id)?.delivery?.pushed, true)
         XCTAssertEqual(try git(["rev-parse", retry.branch], in: origin), first.head)
     }
@@ -349,7 +389,7 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertFalse(store.canDeliver(id), "the WIP area is the project's folder now")
         XCTAssertFalse(store.canUpgrade(id))
         let refused = await store.deliver(id, approved: plan, push: false, openPullRequest: false, title: "x", body: "")
-        XCTAssertFalse(refused, "delivering would move the project's folder to the Trash")
+        guard case .failed = refused else { return XCTFail("The project's worktree cannot be delivered.") }
         XCTAssertNil(store.room(id)?.delivery)
     }
 

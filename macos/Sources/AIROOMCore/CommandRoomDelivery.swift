@@ -32,8 +32,9 @@ public struct CommandDeliveryPlan: Equatable, Sendable {
     /// The destinations Git will use when pushing to `origin`.
     public var pushDestinations: [String]
     public var remote: String? { pushDestinations.first }
-    /// The owner's repository already has a branch of this name.
-    public var branchExists: Bool
+    /// The current commit of the same-named branch in the owner's repository, if it exists.
+    public var localBranchHead: String?
+    public var branchExists: Bool { localBranchHead != nil }
     /// `gh` was found and `origin` is on GitHub.
     public var canOpenPullRequest: Bool
 }
@@ -142,9 +143,22 @@ public actor CommandRoomDelivery {
     }
 
     public func plan(for room: CommandRoom, workspace: RoomWorkspace) async throws -> CommandDeliveryPlan {
+        try await makePlan(for: room, workspace: workspace, confirmHead: true)
+    }
+
+    /// A running room may make a new commit while this is on screen.
+    /// Use the room's last recorded commit here and verify the current HEAD on confirmation.
+    public func preview(for room: CommandRoom, workspace: RoomWorkspace) async throws -> CommandDeliveryPlan {
+        try await makePlan(for: room, workspace: workspace, confirmHead: false)
+    }
+
+    private func makePlan(for room: CommandRoom, workspace: RoomWorkspace, confirmHead: Bool) async throws -> CommandDeliveryPlan {
         guard !room.branch.isEmpty, let head = room.head else { throw CommandDeliveryError.notStarted }
-        let actual = try await worktree.head(of: workspace)
-        guard actual == head else { throw CommandWorktreeError.headMoved(expected: head, actual: actual) }
+        try await worktree.verifyLink(workspace)
+        if confirmHead {
+            let actual = try await worktree.head(of: workspace)
+            guard actual == head else { throw CommandWorktreeError.headMoved(expected: head, actual: actual) }
+        }
         let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
         let (commits, base) = try roomCommits(room.id, head: head, in: workspace)
         let files = base.isEmpty ? [] : try check(CommandWorktree.scoped(workspace)
@@ -153,9 +167,10 @@ public actor CommandRoomDelivery {
         let uncommitted = try await worktree.changes(in: workspace).map(\.path)
         let ignored = try await worktree.ignoredFiles(in: workspace)
         let destinations = try pushDestinations(in: repository)
-        let exists = try run(["show-ref", "--verify", "--quiet", "refs/heads/\(room.branch)"], in: repository).succeeded
+        let local = try run(["rev-parse", "--verify", "--quiet", "refs/heads/\(room.branch)"], in: repository)
+        let localHead = local.succeeded ? local.output.trimmingCharacters(in: .newlines) : nil
         return CommandDeliveryPlan(branch: room.branch, head: head, base: base, commits: commits, files: files,
-                                   uncommitted: uncommitted, ignored: ignored, pushDestinations: destinations, branchExists: exists,
+                                   uncommitted: uncommitted, ignored: ignored, pushDestinations: destinations, localBranchHead: localHead,
                                    canOpenPullRequest: pullRequests.isAvailable && destinations.first.flatMap(Self.gitHubRepository) != nil)
     }
 
@@ -174,20 +189,28 @@ public actor CommandRoomDelivery {
         let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
         var outcome = CommandDeliveryOutcome(branch: plan.branch, head: plan.head, at: now,
                                              pushRequested: push, pullRequestRequested: push && openPullRequest)
-        if plan.branchExists {
-            // Delivered before (e.g. a push failed and the owner tries again): fine only if it is this very commit.
-            let existing = try check(["rev-parse", "refs/heads/\(plan.branch)"], in: repository).output
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+        if push, try pushDestinations(in: repository) != plan.pushDestinations { throw CommandDeliveryError.planChanged }
+        if let existing = plan.localBranchHead {
+            // A previous local delivery can be retried only at the same commit.
             guard existing == plan.head else { throw CommandWorktreeError.branchExists(plan.branch) }
+            let current = try run(["rev-parse", "--verify", "--quiet", "refs/heads/\(plan.branch)"], in: repository)
+            guard current.succeeded, current.output.trimmingCharacters(in: .newlines) == existing else {
+                throw CommandDeliveryError.planChanged
+            }
         } else {
-            try await worktree.deliver(workspace, head: plan.head, as: plan.branch, to: repository)
+            do {
+                try await worktree.deliver(workspace, head: plan.head, as: plan.branch, to: repository)
+            } catch CommandWorktreeError.branchExists {
+                throw CommandDeliveryError.planChanged
+            }
         }
         if push {
             if plan.remote == nil {
                 outcome.problems.append(t("這個 repo 沒有 origin，分支只留在本機。", "The repository has no origin; the branch stays local."))
             } else {
-                guard try pushDestinations(in: repository) == plan.pushDestinations else { throw CommandDeliveryError.planChanged }
                 do {
+                    // A configuration change after the local hand-back must not be reported as a push.
+                    guard try pushDestinations(in: repository) == plan.pushDestinations else { throw CommandDeliveryError.planChanged }
                     try check(["push", "origin", "\(plan.head):refs/heads/\(plan.branch)"], in: repository)
                     outcome.pushed = true
                     do {

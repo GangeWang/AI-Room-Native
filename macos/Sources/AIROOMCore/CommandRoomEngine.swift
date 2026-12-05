@@ -57,11 +57,7 @@ public final class CommandRoomEngine {
     private var replies: CommandRoomReplies { CommandRoomReplies(english: english, name: services.memberName) }
     private var repository: URL { URL(fileURLWithPath: room.folder, isDirectory: true) }
 
-    public var workspace: RoomWorkspace? {
-        guard !room.branch.isEmpty else { return nil }
-        return RoomWorkspace(work: RoomWorkspace.workFolder(in: repository, branch: room.branch),
-                             gitDirectory: services.dataFolder.appendingPathComponent("\(room.id.uuidString).git", isDirectory: true))
-    }
+    public var workspace: RoomWorkspace? { RoomWorkspace(room: room, dataFolder: services.dataFolder) }
 
     /// The tool socket's path while the room is running (for tests and diagnostics).
     public var socketPath: String? { hub?.path }
