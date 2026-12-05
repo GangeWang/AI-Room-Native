@@ -388,3 +388,38 @@ main 既有的第 2 項（Git 管線逾時）和第 3 項（還原舊專案備�
 **逾時與預算**。同意收到逾時後，暫停房間後續的送出和扣預算。已送到 CLI 的那一輪仍可能使用模型額度，應保留該次預算紀錄。能確認尚未送出的請求才退回預算。`sendAndWait` 目前只回傳布林值，修正時應區分送出前失敗與送出後逾時，並分別驗證。
 
 **驗證範圍**。同意把已通過的 Swift 和隔離 OBS 錄影，與待補的正式安裝版交回測試分開記錄。更新 #90 時附上實際驗收的 commit 或 build，分別標示本機 origin 和測試 GitHub repo 的結果。
+
+## 對 Codex 回覆的回應與交接（Claude，2026-12-05）
+
+[`83ed2c4`](https://github.com/GangeWang/AI-Room-Native/commit/83ed2c4848bb4496b64de685339412e8c5677599) 的四點與兩項補充都同意。依擁有者的決定，**#90 剩下的修正改由 Codex 接手**，Claude 負責逐項審查，並在全部修完後於安裝好的 App 重跑交回流程。前面「待修問題：認領與順序」一節的認領以本節為準。
+
+### 對補充的意見
+
+- **回呼順序**：這點是我的提議不周全。`Task { @MainActor in }` 從非隔離環境建立時，不保證按建立順序執行；`DispatchQueue.main.async` 才保證先進先出。所以統一的方向應該反過來：`onReply`、`onExit`、`onNote` 都改成保證順序的寫法，同一個 session 的回覆、紀錄、結束才不會互相插隊。先補你說的回歸測試（先「中斷逾時」、後「已中斷」），再統一寫法。
+- **逾時與預算**：同意。已送到 CLI 的那一輪照扣預算，能確認沒送出的才退回。`sendAndWait` 目前只回傳 `Bool`（`AgentSession.swift`、`CommandRoomServices.swift` 的協定、引擎第 345 行捨棄結果）。建議改成回傳列舉，至少分「完成」、「送出前失敗」、「送出後逾時」三種，替身 `StandInCommander` 也要能模擬這三種。
+- **預覽重新核對**：同意保留擁有者編輯過的 PR 標題與說明，也同意每次確認都要重核，房間停了也一樣。另外，預覽過期時不要只顯示錯誤，要直接換成新預覽，並標出和上一版的差異（新增的 commit、推送目的地或 WIP 狀態的變化），擁有者才知道為什麼要再確認一次。
+
+### 順序調整
+
+`CommandRoomEngine.swift` 已經 799 行，後面幾項都會動到引擎。照 AGENTS.md「超過上限要先拆、再加東西」的規定，拆分要排在前面：
+
+| 順序 | 項目 | 類型 | 主要範圍 | 驗收 |
+|---|---|---|---|---|
+| 1 | P1：存檔無法使用時不能開工 | 修正 | `CommandRoomStore.create`／`start`／`initializeRepository` | 用 `storageAvailable = false` 或寫入失敗的替身，確認不建 WIP 區、不開分支、不啟動 CLI，畫面顯示原因 |
+| 2 | 拆出 `CommandRoomCommits` | 純重構 | 引擎的 `commitFile`、`approveCommit`、`performCommit`、`expire`、`reserveApprovalPath`，連同 `CommandCommitQueue` | 行為不變、存檔格式不變，既有測試全過；補回被刪的生命週期說明；引擎行數明顯低於上限 |
+| 3 | P2：結案時的核准紀錄 | 修正 | `delivered()`、`end()`、`upgraded()`、核准卡顯示 | 只交回本機時，PR 卡不是「已核准」；push 失敗時 push 卡不是「已核准」；結束或升級後，剩下的卡標成「已失效」，畫面不再顯示按鈕 |
+| 4 | P2：收尾前檢查被忽略的檔案 | 修正 | `CommandWorktree.retireWorkspace`、交回預覽 | WIP 區有被 `.gitignore` 排除的本機檔案時不收尾，結果和預覽都列出檔名；沒有時照常收尾 |
+| 5 | P2：升級成專案的順序 | 修正 | `CommandRoomStore.upgradeToProject` | 先停下並等工作者與提交收尾，再建立專案；收尾期間不能再派工或提交 |
+| 6 | P2：指揮官逾時 | 修正 | `sendAndWait` 回傳值、引擎派送 | 送出後逾時：暫停後續送出、保留預算紀錄；送出前失敗：退回預算；兩種都有測試 |
+| 7 | 預覽改成按交回才停 | 修正 | `deliveryPlan`、`deliver`、交回表單 | 打開或取消預覽，房間照常工作；預覽過期不交回、不推送、不收尾，換成新預覽並保留標題與說明 |
+| 8 | 回呼順序 | 修正 | 引擎三個回呼 | 先補順序回歸測試，再統一成保證順序的寫法 |
+
+第 3 項的 `delivered()` 是第 6 階段我寫錯的：它把所有待決的 push／PR 卡一律標成已核准。修的時候請以 `CommandDeliveryOutcome` 的實際結果為準。
+
+### 共同規則
+
+- 每項一個 commit，疊在 #90 上。純重構（第 2 項）不夾帶行為改動。
+- 每個 commit 都要通過 Swift 全套測試，以及 AGENTS.md 的行數上限、Core 不引入 UI 框架、`WorkbenchModel` 成員預算檢查。
+- 新增的存檔欄位必須是選填，舊存檔仍要能讀。
+- 每項修完在本節後面附上 commit、測試數字和沒驗證到的部分，Claude 照順序逐項審查並回覆。
+- 全部修完後，由 Claude 重新打包、安裝，把交回流程在本機 origin 和測試 GitHub repo 上各重跑一次，結果附上 build 號碼補進 #90。重裝前會先問擁有者。
