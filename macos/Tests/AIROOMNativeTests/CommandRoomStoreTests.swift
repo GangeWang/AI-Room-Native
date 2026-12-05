@@ -132,5 +132,7 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertNotNil(store.unavailable(.claude))
         XCTAssertNotNil(store.unavailable(second.agent), "members on one program share its account")
         XCTAssertNil(store.unavailable(.codex))
+        XCTAssertEqual(try persistence.load().commandQuotaWaits.map(\.agent), [.claude], "the wait survives a relaunch")
+        XCTAssertNotNil(makeStore().unavailable(.claude))
     }
 }

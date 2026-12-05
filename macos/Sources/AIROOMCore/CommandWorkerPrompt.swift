@@ -24,11 +24,12 @@ public enum CommandWorkerPrompt {
                     "- claim_files: claim a file before you change it (new files too). If another task holds it, change something else or stop and say so.",
                     "- commit: once a file is finished, call it with that file and a one or two sentence message. AI Room commits it alone.",
                     "Do not run git commit or other commands that change git yourself: they cannot work here. Changes you never claimed are not committed and are reported.",
+                    "These two are your only AI Room tools. You do not report through a tool: your final answer goes to the commander.",
                 ]
             } else {
                 lines += [
                     "Change only the files listed above. AI Room commits them for you when you finish; any other change is not committed and is reported.",
-                    "Begin your final answer with one sentence that says what you changed: it becomes the commit message.",
+                    "Begin your final answer with one sentence that says what you changed: it becomes the commit message. Your final answer goes to the commander; there are no AI Room tools to call.",
                 ]
             }
             lines.append("Finish with a short report: what you did, and anything left or uncertain.")
@@ -46,11 +47,12 @@ public enum CommandWorkerPrompt {
                     "- claim_files：改檔（包括新增檔案）之前先申請。被其他任務持有時，先改別的，或停下來說明。",
                     "- commit：一個檔案改完就呼叫，附上一兩句說明。AI Room 會單獨提交這個檔案。",
                     "不要自己執行 git commit 或其他會改動 git 的指令，在這裡不會成功。沒有申請就改的檔案不會被提交，而且會被回報。",
+                    "你的 AI Room 工具只有這兩個。回報不用工具：你最後的回答會交給指揮官。",
                 ]
             } else {
                 lines += [
                     "只改上面列出的檔案。任務結束後 AI Room 會替你提交；其他改動不會被提交，而且會被回報。",
-                    "最後的回答第一句請說明你改了什麼，它會成為 commit 說明。",
+                    "最後的回答第一句請說明你改了什麼，它會成為 commit 說明。你最後的回答會交給指揮官；沒有要呼叫的 AI Room 工具。",
                 ]
             }
             lines.append("最後簡短回報：做了什麼，還有什麼沒做完或不確定。")

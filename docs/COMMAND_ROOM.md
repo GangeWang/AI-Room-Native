@@ -240,7 +240,7 @@ App 斷線時，`CommandLinkClient` 只回報該連線未完成的請求。送�
 
 **`AIROOMNative`**：
 - `CommandRoomStore`：ObservableObject，只負責發布、存檔，以及提供成員、設定和額度。注入 `ArchiveStore`、`AccountQuotaStore`、`CLIRunning`、`CommandWorktree`、工具程式位置和指揮官的建立方式。房間每次變動後隔 0.5 秒存檔一次；「全部中止」和重啟復原則立即存檔。
-- 額度等待沿用專案的規則（同一個執行程式的成員共用帳號，一起等；最新的官方額度顯示用完就不派工），但目前只放在記憶體裡。重啟後任務本來就標成「已中斷」，不會自動重送。
+- 額度等待沿用專案的規則（同一個執行程式的成員共用帳號，一起等；最新的官方額度顯示用完就不派工），存在 `SavedState.commandQuotaWaits`，所有指揮室共用，重啟後仍記得哪個帳號在等。等待中的任務重啟後一樣標成「已中斷」，不會自動重送。
 - `CommandRoomView`：畫面。
 
 **`WorkbenchModel`**：只多一個 `let commandRoom` 和 `stopAll()` 裡的一行呼叫。不新增函式、`var` 和 `@Published`，符合 `ArchitectureBudgetTests` 的棘輪。

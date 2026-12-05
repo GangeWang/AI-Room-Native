@@ -20,8 +20,6 @@ final class CommandRoomStore: ObservableObject {
     private let toolExecutable: () -> URL?
     private let makeCommander: (Executor, URL, AgentSessionPlan, String, String, NativeSettings) throws -> any CommanderSession
     private var engines: [UUID: CommandRoomEngine] = [:]
-    /// Members out of quota, by program: members on one program share its account.
-    private var quotaWaits: [Executor: FlowQuotaWait] = [:]
     private var pendingSave: Task<Void, Never>?
 
     init(archiveStore: ArchiveStore, quotas: AccountQuotaStore, runner: any CLIRunning, dataFolder: URL,
@@ -182,12 +180,15 @@ final class CommandRoomStore: ObservableObject {
 
     // MARK: Quota (the same rules as project quota waits)
 
-    /// Why a member gets no new task now, or nil.
+    /// Why a member gets no new task now, or nil. Members on one program share
+    /// its account, so one member's wait holds them all. Saved, so a relaunch keeps it.
     func unavailable(_ member: MemberID) -> String? {
         let executor = archiveStore.executor(of: member)
-        if let wait = quotaWaits[executor] {
+        if let index = archive.commandQuotaWaits.firstIndex(where: { archiveStore.executor(of: $0.agent) == executor }) {
+            let wait = archive.commandQuotaWaits[index]
             if QuotaSignal.recovered(wait, quota: quotas.quota(of: member)) {
-                quotaWaits[executor] = nil
+                archive.commandQuotaWaits.remove(at: index)
+                archiveStore.persist()
             } else if let reset = wait.resetAt {
                 return t("額度用完了，預計 \(reset.formatted(date: .omitted, time: .shortened)) 恢復。",
                          "Out of quota until about \(reset.formatted(date: .omitted, time: .shortened)).")
@@ -205,7 +206,9 @@ final class CommandRoomStore: ObservableObject {
         let executor = archiveStore.executor(of: member)
         let reset = QuotaSignal.resetHint(message) ?? QuotaSignal.resetAt(quotas.quota(of: member))
         let wait = FlowQuotaWait(agent: member, stage: t("指揮室", "Command room"), resetAt: reset, message: message)
-        quotaWaits[executor] = wait
+        archive.commandQuotaWaits.removeAll { archiveStore.executor(of: $0.agent) == executor }
+        archive.commandQuotaWaits.append(wait)
+        archiveStore.persist()
         notify(t("\(archive.memberName(member)) 的額度用完了", "\(archive.memberName(member)) is out of quota"),
                t("指揮室裡 TA 的工作先停下，不會自動重送。", "Its command room work stops here; nothing is re-sent by itself."))
         guard reset == nil else { return }
@@ -213,8 +216,10 @@ final class CommandRoomStore: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             let latest = await self.quotas.queryForRecovery(executor, settings: settings)
-            guard let reset = QuotaSignal.resetAt(latest), self.quotaWaits[executor]?.id == wait.id else { return }
-            self.quotaWaits[executor]?.resetAt = reset
+            guard let reset = QuotaSignal.resetAt(latest),
+                  let index = self.archive.commandQuotaWaits.firstIndex(where: { $0.id == wait.id }) else { return }
+            self.archive.commandQuotaWaits[index].resetAt = reset
+            self.archiveStore.persist()
         }
     }
 }
