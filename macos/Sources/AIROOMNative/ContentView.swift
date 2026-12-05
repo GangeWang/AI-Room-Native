@@ -2,7 +2,7 @@ import SwiftUI
 import AIROOMCore
 
 private enum StudioRoute: Hashable {
-    case home, chat(MemberID), room, roundtable, projects, members, attention, quota, automation, live, settings
+    case home, chat(MemberID), room, roundtable, projects, commandRoom, members, attention, quota, automation, live, settings
 }
 
 private enum SidebarItem: Hashable {
@@ -69,6 +69,7 @@ struct ContentView: View {
                     case .room: RoomView(store: model.lounge)
                     case .roundtable: RoundtableView(store: model.roundtable)
                     case .projects: ProjectRoomView(store: model.projectFlow, legacyProjects: model.legacyProjects, initialProjectID: selectedProjectID)
+                    case .commandRoom: CommandRoomView(store: model.commandRoom)
                     case .members: MembersView()
                     case .quota: StudioQuotaView(store: model.quotas)
                     case .automation: AutomationView(store: model.automation)
@@ -151,6 +152,9 @@ struct ContentView: View {
             }
             Section {
                 Label(t("專案工作區", "Project Workspace"), systemImage: "folder").tag(SidebarItem.route(.projects))
+                Label(t("指揮室", "Command Rooms"), systemImage: "person.3.sequence")
+                    .badge(model.commandRoom.pendingApprovalCount)
+                    .tag(SidebarItem.route(.commandRoom))
                 ForEach(model.archive.projectFlows.prefix(8)) { project in
                     HStack(spacing: 6) {
                         Label(project.title, systemImage: "doc.text").lineLimit(1)
@@ -292,6 +296,7 @@ struct ContentView: View {
         case .room: return t("茶歇室", "Lounge")
         case .roundtable: return t("圓桌", "Roundtable")
         case .projects: return t("專案工作區", "Projects")
+        case .commandRoom: return t("指揮室", "Command Rooms")
         case .members: return t("成員管理", "Members")
         case .quota: return t("用量與額度", "Usage & Quotas")
         case .attention: return t("待你處理", "Needs Attention")
@@ -304,6 +309,7 @@ struct ContentView: View {
         let key = text.lowercased()
         if key.contains("claude") { route = .chat(.claude) }
         else if key.contains("codex") { route = .chat(.codex) }
+        else if key.contains("指揮") || key.contains("command") { route = .commandRoom }
         else if key.contains("專案") || key.contains("project") { route = .projects }
         else if key.contains("茶") || key.contains("room") || key.contains("lounge") { route = .room }
         else if key.contains("圓") || key.contains("round") { route = .roundtable }

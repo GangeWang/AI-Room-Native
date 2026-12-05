@@ -59,6 +59,10 @@ public final class CommandRoomEngine {
     /// The tool socket's path while the room is running (for tests and diagnostics).
     public var socketPath: String? { hub?.path }
     public var isCommanderBusy: Bool { commanderBusy }
+    /// A commander conversation (a CLI process) is open, even while the room is paused.
+    public var hasCommander: Bool { commander != nil }
+    /// Files `task` holds right now, for the owner's task board.
+    public func heldFiles(of task: UUID) -> [String] { locks?.paths(heldBy: task) ?? [] }
 
     // MARK: Starting and stopping
 

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import AIROOMCore
 
@@ -9,8 +10,11 @@ import AIROOMCore
 final class CommandRoomStore: ObservableObject {
     /// The last thing that kept a room from starting, for the owner to read.
     @Published private(set) var lastError: String?
+    /// A room whose folder is not a git repository yet, waiting for the owner to let AI Room initialise it.
+    @Published private(set) var pendingRepository: UUID?
 
     private let archiveStore: ArchiveStore
+    private let activity: AgentActivity
     private let quotas: AccountQuotaStore
     private let notify: @MainActor (String, String) -> Void
     private let runner: any CLIRunning
@@ -21,8 +25,9 @@ final class CommandRoomStore: ObservableObject {
     private let makeCommander: (Executor, URL, AgentSessionPlan, String, String, NativeSettings) throws -> any CommanderSession
     private var engines: [UUID: CommandRoomEngine] = [:]
     private var pendingSave: Task<Void, Never>?
+    private var sharedChanges: AnyCancellable?
 
-    init(archiveStore: ArchiveStore, quotas: AccountQuotaStore, runner: any CLIRunning, dataFolder: URL,
+    init(archiveStore: ArchiveStore, activity: AgentActivity, quotas: AccountQuotaStore, runner: any CLIRunning, dataFolder: URL,
          socketFolder: URL = CommandRoomStore.defaultSocketFolder,
          worktree: CommandWorktree = CommandWorktree(),
          toolExecutable: @escaping () -> URL? = CommandRoomStore.bundledTool,
@@ -30,6 +35,7 @@ final class CommandRoomStore: ObservableObject {
             = CommandRoomServices.agentSession,
          notify: @escaping @MainActor (String, String) -> Void) {
         self.archiveStore = archiveStore
+        self.activity = activity
         self.quotas = quotas
         self.runner = runner
         self.dataFolder = dataFolder
@@ -38,6 +44,7 @@ final class CommandRoomStore: ObservableObject {
         self.toolExecutable = toolExecutable
         self.makeCommander = makeCommander
         self.notify = notify
+        sharedChanges = archiveStore.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     /// Not a temporary folder: members' sandboxes may write there.
@@ -57,14 +64,38 @@ final class CommandRoomStore: ObservableObject {
         set { archiveStore.archive = newValue }
     }
 
-    private var english: Bool { archive.settings.language == .english }
+    var language: InterfaceLanguage { archive.settings.language }
+    private var english: Bool { language == .english }
     private func t(_ zh: String, _ en: String) -> String { english ? en : zh }
 
     var rooms: [CommandRoom] { archive.commandRooms.rooms }
     func room(_ id: UUID) -> CommandRoom? { rooms.first { $0.id == id } }
     /// Whether the room has a live engine (started or continued since launch).
     func isOpen(_ id: UUID) -> Bool { engines[id] != nil }
-    var anyRunning: Bool { engines.values.contains { $0.room.status == .running } }
+    /// A room is running, its commander's CLI is still open (a paused room keeps it), or a
+    /// task is still running (a paused room lets running tasks finish). Stop All ends all three.
+    var anyRunning: Bool { engines.keys.contains(where: hasWorkToStop) }
+    /// Whether Stop has anything to stop in this room.
+    func hasWorkToStop(_ id: UUID) -> Bool {
+        guard let engine = engines[id] else { return false }
+        return engine.room.status == .running || engine.hasCommander || engine.room.tasks.contains { $0.status == .running }
+    }
+    var pendingApprovalCount: Int { rooms.reduce(0) { $0 + $1.pendingApprovals.count } }
+
+    // MARK: Members
+
+    var enabledMemberIDs: [MemberID] { archiveStore.enabledMemberIDs }
+    var ownerName: String { archive.settings.ownerName }
+    var labels: CommandRoomLabels { CommandRoomLabels(language: language, name: { [unowned self] in self.memberName($0) }) }
+    func memberName(_ member: MemberID) -> String { archive.memberName(member) }
+    func executor(of member: MemberID) -> Executor { archiveStore.executor(of: member) }
+    /// Commanders need MCP tools, which only Claude Code and Codex load today.
+    func canCommand(_ member: MemberID) -> Bool { [.claude, .codex].contains(executor(of: member)) }
+    /// Members without MCP tools can work, but AI Room claims and commits their declared files.
+    func usesTools(_ member: MemberID) -> Bool { CommandWorkerRun.loadsTools(executor(of: member)) }
+
+    /// Files a task holds right now; empty when the room is not open.
+    func heldFiles(_ room: UUID, task: UUID) -> [String] { engines[room]?.heldFiles(of: task) ?? [] }
 
     // MARK: Rooms
 
@@ -84,11 +115,34 @@ final class CommandRoomStore: ObservableObject {
         lastError = nil
         do {
             try await engine.resume()
+        } catch CommandRoomError.notRepository {
+            pendingRepository = id
+            saveNow()
         } catch {
             lastError = error.localizedDescription
             saveNow()
         }
+        refreshActivity()
     }
+
+    /// The owner agreed: `git init` the room's folder with sensitive files left
+    /// out through `.git/info/exclude`, make the first commit, then start.
+    func initializeRepository(_ id: UUID) async {
+        guard pendingRepository == id, let room = room(id) else { return }
+        pendingRepository = nil
+        let folder = URL(fileURLWithPath: room.folder, isDirectory: true)
+        do {
+            let withheld = try await Task.detached { try WorkspaceStaging.survey(folder).map(\.path) }.value
+            try await worktree.initializeRepository(at: folder, excluding: withheld)
+        } catch {
+            lastError = error.localizedDescription
+            return
+        }
+        await start(id)
+    }
+
+    func cancelRepositoryInitialization() { pendingRepository = nil }
+    func clearError() { lastError = nil }
 
     func send(_ id: UUID, _ text: String) { engine(for: id)?.ownerSays(text) }
     func pause(_ id: UUID) { engines[id]?.pause() }
@@ -160,7 +214,13 @@ final class CommandRoomStore: ObservableObject {
     private func update(_ room: CommandRoom) {
         guard let index = archive.commandRooms.rooms.firstIndex(where: { $0.id == room.id }) else { return }
         archive.commandRooms.rooms[index] = room
+        refreshActivity()
         scheduleSave()
+    }
+
+    private func refreshActivity() {
+        let running = anyRunning
+        if activity.commandRoomRunning != running { activity.commandRoomRunning = running }
     }
 
     /// Rooms change with every log line; saving waits a moment so a burst is written once.

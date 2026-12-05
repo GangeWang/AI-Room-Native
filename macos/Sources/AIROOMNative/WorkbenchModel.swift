@@ -115,7 +115,7 @@ final class WorkbenchModel: ObservableObject {
         self.memberLife = memberLife
         self.desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
                               workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
-        self.commandRoom = CommandRoomStore(archiveStore: archiveStore, quotas: quotas, runner: runner,
+        self.commandRoom = CommandRoomStore(archiveStore: archiveStore, activity: activity, quotas: quotas, runner: runner,
                                             dataFolder: root.appendingPathComponent("command-rooms", isDirectory: true), notify: notify)
         // Existing views still observe the workbench. Forward each child's
         // will-change event synchronously while these property bridges exist.
