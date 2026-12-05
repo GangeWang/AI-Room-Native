@@ -32,9 +32,7 @@ public final class CommandRoomEngine {
     private var outbox: [String] = []
     /// Running tasks: task ID → CLI run ID.
     private var runIDs: [UUID: UUID] = [:]
-    private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
-    /// Settled tasks the commander has already been told about through `wait` or `task_status`.
-    private var reported: Set<UUID> = []
+    private let waits = CommandTaskWaits()
     /// Unclaimed changes already reported, by lock key, so one stray file is blamed once.
     private var strays: Set<String> = []
     /// Commits run one after another: each goes on top of the last.
@@ -396,65 +394,28 @@ public final class CommandRoomEngine {
                                   "Dispatched to \(services.memberName(member)); task ID \(task.id.uuidString.lowercased()) (\(replies.status(state))). Use wait to wait for it."))
     }
 
-    /// A task by its full ID or a unique prefix of at least eight characters.
-    private func taskIndex(_ raw: String) -> Int? {
-        let key = raw.trimmingCharacters(in: .whitespaces).lowercased()
-        if let id = UUID(uuidString: key) { return room.tasks.firstIndex { $0.id == id } }
-        guard key.count >= 8 else { return nil }
-        let matches = room.tasks.indices.filter { room.tasks[$0].id.uuidString.lowercased().hasPrefix(key) }
-        return matches.count == 1 ? matches[0] : nil
-    }
+    private func taskIndex(_ raw: String) -> Int? { CommandTaskWaits.index(of: raw, in: room.tasks) }
 
     private func runningIndex(_ id: UUID) -> Int? {
         room.tasks.firstIndex { $0.id == id && $0.status == .running }
     }
 
-    private static func settled(_ task: CommandTask) -> Bool { task.status.isFinished || task.status == .waitingQuota }
-
     private func wait(_ raw: [String], seconds: Int) async -> CommandToolReply {
-        var targets: Set<UUID> = []
-        for id in raw {
-            guard let index = taskIndex(id) else { return error(t("沒有這個任務：\(id)", "No such task: \(id)")) }
-            targets.insert(room.tasks[index].id)
-        }
-        let deadline = Date().addingTimeInterval(TimeInterval(seconds))
-        while true {
-            let ready = room.tasks.filter { Self.settled($0) && (targets.isEmpty ? !reported.contains($0.id) : targets.contains($0.id)) }
-            if !ready.isEmpty {
-                ready.forEach { reported.insert($0.id) }
-                return CommandToolReply(ready.map { replies.detail($0) }.joined(separator: "\n\n"))
-            }
-            let open = room.tasks.filter { !Self.settled($0) && (targets.isEmpty || targets.contains($0.id)) }
-            if open.isEmpty { return CommandToolReply(t("沒有執行中或排隊中的任務。", "No task is running or queued.")) }
-            if Date() >= deadline || hub == nil {
-                return CommandToolReply(t("還沒結束：", "Still going: ") + "\n" + open.map(replies.line).joined(separator: "\n"))
-            }
-            await waitForChange(until: deadline)
+        switch await waits.wait(for: raw, seconds: seconds, tasks: { [unowned self] in room.tasks }, linkOpen: { [unowned self] in hub != nil }) {
+        case .unknown(let id): return error(t("沒有這個任務：\(id)", "No such task: \(id)"))
+        case .ready(let tasks): return CommandToolReply(tasks.map { replies.detail($0) }.joined(separator: "\n\n"))
+        case .idle: return CommandToolReply(t("沒有執行中或排隊中的任務。", "No task is running or queued."))
+        case .stillGoing(let open):
+            return CommandToolReply(t("還沒結束：", "Still going: ") + "\n" + open.map(replies.line).joined(separator: "\n"))
         }
     }
 
-    private func waitForChange(until deadline: Date) async {
-        let id = UUID()
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            waiters[id] = continuation
-            let nanoseconds = UInt64(max(0, deadline.timeIntervalSinceNow) * 1_000_000_000)
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: nanoseconds)
-                self?.waiters.removeValue(forKey: id)?.resume()
-            }
-        }
-    }
-
-    private func wakeWaiters() {
-        let all = waiters
-        waiters = [:]
-        all.values.forEach { $0.resume() }
-    }
+    private func wakeWaiters() { waits.wakeAll() }
 
     private func taskStatus(_ raw: String) -> CommandToolReply {
         guard let index = taskIndex(raw) else { return error(t("沒有這個任務：\(raw)", "No such task: \(raw)")) }
         let task = room.tasks[index]
-        if Self.settled(task) { reported.insert(task.id) }
+        waits.noteSeen(task)
         let held = locks?.paths(heldBy: task.id) ?? []
         var text = replies.detail(task)
         if !held.isEmpty { text += "\n" + t("持有的檔案：", "Holds: ") + replies.list(held) }
