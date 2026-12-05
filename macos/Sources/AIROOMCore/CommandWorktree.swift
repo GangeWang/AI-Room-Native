@@ -7,6 +7,7 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
     case nothingToCommit(String)
     /// The work area still has uncommitted changes; it is left in place.
     case uncommittedChanges([String])
+    case ignoredFiles([String])
     /// The work area's `.git` file no longer points at the room's own git data.
     case worktreeLinkChanged(String)
     /// Someone moved HEAD in the room's repository (a commit or checkout AI Room did not make).
@@ -25,6 +26,7 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
         case .outsideWorktree(let path): return "「\(path)」不在這間指揮室的 WIP 區裡。"
         case .nothingToCommit(let path): return "「\(path)」沒有可以提交的改動。"
         case .uncommittedChanges(let paths): return "WIP 區還有沒提交的改動：\(paths.joined(separator: "、"))"
+        case .ignoredFiles(let paths): return "WIP 區有被 Git 忽略的本機檔案：\(paths.joined(separator: "、"))"
         case .worktreeLinkChanged(let path): return "「\(path)」的 .git 指標被改過，已停止在這裡執行 git。"
         case .headMoved(let expected, let actual):
             return "房間分支被 AI Room 以外的操作移動了（應為 \(expected.prefix(8))，實際是 \(actual.prefix(8))），已停止提交。"
@@ -258,6 +260,14 @@ public actor CommandWorktree {
         return Self.parseStatus(result.stdout)
     }
 
+    /// Ignored untracked files are absent from normal status but still live in the WIP folder.
+    public func ignoredFiles(in workspace: RoomWorkspace) throws -> [String] {
+        try verifyLink(workspace)
+        let result = try check(Self.scoped(workspace) + ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"],
+                               in: workspace.work)
+        return result.stdout.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }.sorted()
+    }
+
     static func parseStatus(_ data: Data) -> [WorktreeChange] {
         let fields = data.split(separator: 0, omittingEmptySubsequences: true).map { String(decoding: $0, as: UTF8.self) }
         var changes: [WorktreeChange] = []
@@ -444,12 +454,14 @@ public actor CommandWorktree {
     }
 
     /// Moves the WIP folder and the room's git data to the Trash (or where
-    /// `moveAside` puts them), once nothing is uncommitted. Deliver the branch
-    /// first. Never deletes outright.
+    /// `moveAside` puts them), after checking for uncommitted and ignored files.
+    /// Deliver the branch first. Never deletes outright.
     public func retireWorkspace(_ workspace: RoomWorkspace, expectedHead: String? = nil,
                                 moveAside: ((URL) throws -> Void)? = nil) throws {
         let pending = try changes(in: workspace)
         guard pending.isEmpty else { throw CommandWorktreeError.uncommittedChanges(pending.map(\.path)) }
+        let ignored = try ignoredFiles(in: workspace)
+        guard ignored.isEmpty else { throw CommandWorktreeError.ignoredFiles(ignored) }
         if let expectedHead {
             let actual = try head(of: workspace)
             guard expectedHead == actual else { throw CommandWorktreeError.headMoved(expected: expectedHead, actual: actual) }

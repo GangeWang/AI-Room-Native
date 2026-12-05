@@ -87,6 +87,37 @@ final class CommandRoomDeliveryTests: XCTestCase {
         XCTAssertFalse(plan.canOpenPullRequest, "origin is not on GitHub")
     }
 
+    func testIgnoredLocalFilesAreListedAndPreventRetiringTheWorktree() async throws {
+        let (room, workspace) = try await makeRoom()
+        let worktree = CommandWorktree()
+        let delivery = CommandRoomDelivery(worktree: worktree, pullRequests: StandInPullRequests())
+        let exclude = workspace.gitDirectory.appendingPathComponent("info/exclude")
+        try Data("/local notes.txt\n".utf8).write(to: exclude)
+        let cleanPlan = try await delivery.plan(for: room, workspace: workspace)
+        let local = workspace.work.appendingPathComponent("local notes.txt")
+        try Data("unfinished local notes\n".utf8).write(to: local)
+        let plan = try await delivery.plan(for: room, workspace: workspace)
+        XCTAssertEqual(plan.uncommitted, [])
+        XCTAssertEqual(plan.ignored, ["local notes.txt"])
+        XCTAssertNotEqual(plan, cleanPlan)
+
+        let moved = Moved()
+        do {
+            try await worktree.retireWorkspace(workspace, expectedHead: plan.head, moveAside: { moved.urls.append($0) })
+            XCTFail("Ignored local files must keep the worktree in place")
+        } catch {
+            XCTAssertEqual(error as? CommandWorktreeError, .ignoredFiles(["local notes.txt"]))
+        }
+
+        let outcome = try await delivery.deliver(room, workspace: workspace, approved: plan, push: false, openPullRequest: false,
+                                                 title: "Notes", body: "", moveAside: { moved.urls.append($0) })
+        XCTAssertFalse(outcome.retired)
+        XCTAssertTrue(outcome.problems.contains { $0.contains("local notes.txt") })
+        XCTAssertEqual(try git(["rev-parse", room.branch], in: repository), plan.head)
+        XCTAssertTrue(moved.urls.isEmpty)
+        XCTAssertTrue(fm.fileExists(atPath: local.path))
+    }
+
     func testAChangedPreviewDoesNotCreateOrPushTheBranch() async throws {
         try git(["remote", "add", "origin", origin.path], in: repository)
         let (room, workspace) = try await makeRoom()

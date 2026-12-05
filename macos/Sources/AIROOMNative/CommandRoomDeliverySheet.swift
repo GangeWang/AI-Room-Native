@@ -91,6 +91,12 @@ struct CommandRoomDeliverySheet: View {
                  + "\n" + plan.uncommitted.prefix(8).joined(separator: "\n") + (plan.uncommitted.count > 8 ? "\n…" : ""))
         }
 
+        if !plan.ignored.isEmpty {
+            note(t("WIP 區有被 Git 忽略的本機檔案，交回後會保留在原處。",
+                   "The worktree stays where it is because it contains ignored local files.")
+                 + "\n" + plan.ignored.joined(separator: "\n"))
+        }
+
         section(t("Commit", "Commits")) {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(plan.commits, id: \.hash) { commit in
@@ -134,9 +140,9 @@ struct CommandRoomDeliverySheet: View {
                 }
             }
         }
-        Text(plan.uncommitted.isEmpty
+        Text(plan.uncommitted.isEmpty && plan.ignored.isEmpty
              ? t("交回後，WIP 區和這間指揮室的 git 資料會移到垃圾桶。", "Afterwards the worktree and this room's git data go to the Trash.")
-             : t("WIP 區有沒提交的改動，交回後會留著。", "The worktree has uncommitted changes and stays after delivery."))
+             : t("交回後，WIP 區會留在目前的位置。", "Afterwards the worktree stays where it is."))
             .font(.caption).foregroundStyle(.secondary)
     }
 
