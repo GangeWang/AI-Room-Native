@@ -1,0 +1,85 @@
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
+
+/// Serializes complete JSON lines. Non-blocking writes let close discard
+/// queued messages and release stdin even when the child stops reading.
+final class AgentSessionInput: @unchecked Sendable {
+    private enum WriteError: LocalizedError {
+        case timedOut
+        case pipe(Int32)
+
+        var errorDescription: String? {
+            switch self {
+            case .timedOut: return "Agent stdin did not accept the message before the write deadline."
+            case .pipe(let code): return "Agent stdin: \(String(cString: strerror(code)))."
+            }
+        }
+    }
+
+    private let handle: FileHandle
+    private let fd: Int32
+    private let timeout: TimeInterval
+    private let queue = DispatchQueue(label: "AIROOM agent session input")
+    private let lock = NSLock()
+    private var closed = false
+
+    init(_ handle: FileHandle, timeout: TimeInterval = 10) throws {
+        let fd = handle.fileDescriptor
+        let flags = fcntl(fd, F_GETFL)
+        guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { throw WriteError.pipe(errno) }
+        self.handle = handle
+        self.fd = fd
+        self.timeout = timeout
+    }
+
+    func send(_ data: Data, completion: @escaping @Sendable (Result<Void, Error>) -> Void) {
+        queue.async { [self] in
+            completion(Result { try sendLine(data) })
+        }
+    }
+
+    func close() {
+        let changed = lock.withLock {
+            guard !closed else { return false }
+            closed = true
+            return true
+        }
+        if changed { queue.async { [handle] in try? handle.close() } }
+    }
+
+    private func sendLine(_ data: Data) throws {
+        let deadline = DispatchTime.now() + timeout
+        try data.withUnsafeBytes { bytes in
+            var offset = 0
+            while offset < bytes.count {
+                let now = DispatchTime.now().uptimeNanoseconds
+                guard now < deadline.uptimeNanoseconds else { throw WriteError.timedOut }
+                // Close and each syscall are ordered by the same lock. This
+                // write is non-blocking, so close never waits on the child.
+                let (count, code) = try lock.withLock {
+                    guard !closed else { throw CancellationError() }
+                    let count = write(fd, bytes.baseAddress! + offset, bytes.count - offset)
+                    return (count, errno)
+                }
+                if count > 0 {
+                    offset += count
+                    continue
+                }
+                if count < 0, code == EINTR { continue }
+                guard count < 0, code == EAGAIN || code == EWOULDBLOCK else {
+                    throw WriteError.pipe(count == 0 ? EPIPE : code)
+                }
+
+                let remaining = deadline.uptimeNanoseconds - now
+                let milliseconds = Int32(min(50, (remaining + 999_999) / 1_000_000))
+                var waiting = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                let result = poll(&waiting, 1, milliseconds)
+                if result < 0, errno != EINTR { throw WriteError.pipe(errno) }
+            }
+        }
+    }
+}

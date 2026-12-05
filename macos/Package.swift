@@ -10,12 +10,15 @@ let baseTargets: [Target] = [
 let products: [Product] = [
     .library(name: "AIROOMCore", targets: ["AIROOMCore"]),
     .executable(name: "AIROOMNative", targets: ["AIROOMNative"]),
-    .executable(name: "airoom-body", targets: ["AIROOMBody"])
+    .executable(name: "airoom-body", targets: ["AIROOMBody"]),
+    .executable(name: "airoom-command", targets: ["AIROOMCommand"])
 ]
 let targets = baseTargets + [
     .executableTarget(name: "AIROOMNative", dependencies: ["AIROOMCore"], resources: [.process("Resources")]),
     // A member's body during a live show: the MCP server its own agent CLI runs.
     .executableTarget(name: "AIROOMBody", dependencies: ["AIROOMCore"]),
+    // A command room's tools: the MCP server a commander's or worker's agent CLI runs.
+    .executableTarget(name: "AIROOMCommand", dependencies: ["AIROOMCore"]),
     .testTarget(name: "AIROOMNativeTests", dependencies: ["AIROOMNative", "AIROOMCore"])
 ]
 #else
