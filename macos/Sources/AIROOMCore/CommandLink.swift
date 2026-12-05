@@ -84,15 +84,13 @@ public final class CommandMCPBridge: @unchecked Sendable {
     private let lock = NSLock()
     /// Calls sent to AI Room, by link ID, waiting for a reply: the MCP request ID to answer.
     private var pending: [String: Any] = [:]
-    private var linkOpen: Bool
 
-    /// `send` delivers a message to AI Room (false when the link is down);
-    /// `output` writes one MCP message to stdout.
-    public init(server: CommandTools.Server, english: Bool, linked: Bool,
+    /// `send` delivers a message to AI Room, reconnecting if it must (false
+    /// when AI Room cannot be reached); `output` writes one MCP message to stdout.
+    public init(server: CommandTools.Server, english: Bool,
                 send: @escaping @Sendable (CommandLinkMessage) -> Bool, output: @escaping @Sendable (Data) -> Void) {
         self.server = server
         self.english = english
-        self.linkOpen = linked
         self.send = send
         self.output = output
     }
@@ -113,14 +111,9 @@ public final class CommandMCPBridge: @unchecked Sendable {
             let arguments = params["arguments"] as? [String: Any] ?? [:]
             let json = (try? JSONSerialization.data(withJSONObject: arguments)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             let linkID = UUID().uuidString
-            lock.lock()
-            let open = linkOpen
-            if open { pending[linkID] = id }
-            lock.unlock()
-            guard open, send(CommandLinkMessage(kind: .call, id: linkID, tool: params["name"] as? String ?? "", arguments: json)) else {
-                lock.lock(); pending[linkID] = nil; lock.unlock()
-                output(MCPWire.result(id: id, MCPWire.toolResult(unreachable, isError: true)))
-                return
+            lock.lock(); pending[linkID] = id; lock.unlock()
+            if !send(CommandLinkMessage(kind: .call, id: linkID, tool: params["name"] as? String ?? "", arguments: json)) {
+                received(CommandLinkMessage(kind: .reply, id: linkID, text: unreachable, isError: true))
             }
         case "ping":
             output(MCPWire.result(id: id, [:]))
@@ -139,15 +132,11 @@ public final class CommandMCPBridge: @unchecked Sendable {
         output(MCPWire.result(id: requestID, MCPWire.toolResult(message.text ?? "", isError: message.isError ?? false)))
     }
 
-    /// AI Room went away: every waiting call is answered with an error.
-    public func linkClosed() {
-        lock.lock()
-        linkOpen = false
-        let waiting = pending
-        pending = [:]
-        lock.unlock()
-        for (_, requestID) in waiting {
-            output(MCPWire.result(id: requestID, MCPWire.toolResult(unreachable, isError: true)))
+    /// The link carrying these calls closed before AI Room answered: each is
+    /// answered with an error. Later calls try a new link.
+    public func linkLost(_ linkIDs: [String]) {
+        for linkID in linkIDs {
+            received(CommandLinkMessage(kind: .reply, id: linkID, text: unreachable, isError: true))
         }
     }
 

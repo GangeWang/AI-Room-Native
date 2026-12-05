@@ -305,6 +305,7 @@ public enum LiveAgentPlan {
 
     public static func session(body: MCPServerLaunch, model: String, effort: String) -> AgentSessionPlan {
         AgentSessionPlan(claudeArguments: claudeArguments(body: body, model: model, effort: effort),
+                         claudeEnvironment: body.environment,
                          codexThreadConfig: { codexThreadConfig(body: body, userServers: $0) },
                          server: LiveBodyTools.server)
     }

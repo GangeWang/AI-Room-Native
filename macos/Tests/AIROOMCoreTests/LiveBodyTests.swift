@@ -140,7 +140,9 @@ final class LiveAgentPlanTests: XCTestCase {
         XCTAssertEqual(Array(servers.keys), ["body"])
         let server = try XCTUnwrap(servers["body"] as? [String: Any])
         XCTAssertEqual(server["command"] as? String, body.command)
-        XCTAssertEqual((server["env"] as? [String: String])?["AIROOM_BODY_SECRET"], "s")
+        XCTAssertEqual((server["env"] as? [String: String])?["AIROOM_BODY_SECRET"], "${AIROOM_BODY_SECRET}")
+        let plan = LiveAgentPlan.session(body: body, model: "sonnet", effort: "")
+        XCTAssertEqual(plan.claudeEnvironment, body.environment)
     }
 
     func testCodexTurnsOffEveryOtherToolSource() {
@@ -156,10 +158,10 @@ final class LiveAgentPlanTests: XCTestCase {
         XCTAssertTrue(JSONSerialization.isValidJSONObject(config))
     }
 
-    func testCodexServerListParsing() {
+    func testCodexServerListParsing() throws {
         let json = Data(#"[{"name":"codex_app","enabled":false},{"name":"computer-use","enabled":true},{"name":"node_repl"}]"#.utf8)
-        XCTAssertEqual(AgentSessionArguments.enabledCodexServers(fromListJSON: json), ["computer-use", "node_repl"])
-        XCTAssertEqual(AgentSessionArguments.enabledCodexServers(fromListJSON: Data("oops".utf8)), [])
+        XCTAssertEqual(try AgentSessionArguments.enabledCodexServers(fromListJSON: json), ["computer-use", "node_repl"])
+        XCTAssertThrowsError(try AgentSessionArguments.enabledCodexServers(fromListJSON: Data("oops".utf8)))
     }
 
     func testBriefTeachesTheBodyAndTheFloor() {
@@ -212,7 +214,7 @@ final class AgentSessionTests: XCTestCase {
         let session = AgentSession(kind: .claude, binary: fake.binary, cwd: fake.folder,
                                    plan: LiveAgentPlan.session(body: MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:]),
                                                                model: "", effort: ""))
-        try session.start()
+        try await session.start()
         defer { session.stop() }
         session.send("first")
         session.send("second")
@@ -235,7 +237,7 @@ final class AgentSessionTests: XCTestCase {
         let session = AgentSession(kind: .claude, binary: script, cwd: folder,
                                    plan: LiveAgentPlan.session(body: MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:]),
                                                                model: "", effort: ""))
-        try session.start()
+        try await session.start()
         defer { session.stop() }
         let ended = await session.sendAndWait("hello", timeout: 10)
         XCTAssertFalse(ended)

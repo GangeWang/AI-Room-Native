@@ -45,7 +45,7 @@ final class CommandWorktreeGitTests: XCTestCase {
         let branch = try await worktree.uniqueBranch(title: title, in: repository)
         let room = RoomWorkspace(work: RoomWorkspace.workFolder(in: repository, branch: branch),
                                  gitDirectory: sandbox.appendingPathComponent("support/rooms/\(UUID().uuidString)/git"))
-        let head = try await worktree.createWorkspace(room, from: repository, branch: branch)
+        let head = try await worktree.createWorkspace(room, from: repository, branch: branch, workerExecutors: [.claude])
         return (room, branch, head)
     }
 
@@ -68,12 +68,54 @@ final class CommandWorktreeGitTests: XCTestCase {
         XCTAssertEqual(try git(["status", "--porcelain", "--untracked-files=all"], in: folder), "")
     }
 
+    func testInitializingStagesOnlyEligibleFiles() async throws {
+        let folder = sandbox.appendingPathComponent("initial-staging", isDirectory: true)
+        try write("public text", "readme.txt", in: folder)
+        try write("synthetic draft", "Private/notes.txt", in: folder)
+        try write("another document", "Private notes.txt", in: folder)
+
+        try await worktree.initializeRepository(at: folder, excluding: ["Private/"])
+
+        let expected: Set<String> = ["Private notes.txt", "readme.txt"]
+        let staged = try git(["ls-files"], in: folder).split(separator: "\n").map(String.init)
+        let committed = try git(["ls-tree", "-r", "--name-only", "HEAD"], in: folder).split(separator: "\n").map(String.init)
+        XCTAssertEqual(Set(staged), expected)
+        XCTAssertEqual(Set(committed), expected)
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("Private/notes.txt"), encoding: .utf8), "synthetic draft")
+    }
+
+    func testCommittingThroughAnInternalDirectoryAliasStagesTheChangedFile() async throws {
+        let repository = try await makeRepository()
+        let (room, _, head) = try await makeRoom(repository)
+        try write("updated", "src/details.txt", in: room.work)
+        try fm.createSymbolicLink(atPath: room.work.appendingPathComponent("docs").path, withDestinationPath: "src")
+
+        let commit = try await worktree.commit(path: "docs/details.txt", message: "Add details",
+                                               in: room, expectedHead: head)
+
+        XCTAssertEqual(try git(["show", "--format=", "--name-only", commit], in: room.work), "src/details.txt\n")
+    }
+
     func testAnEmptyFolderStillGetsAFirstCommit() async throws {
         let folder = sandbox.appendingPathComponent("empty", isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         try await worktree.initializeRepository(at: folder, excluding: [])
         let committed = try await worktree.hasCommits(folder)
         XCTAssertTrue(committed)
+    }
+
+    func testCodexWorkerRoomRejectsATemporaryProjectBeforeCreatingTheWorkspace() async throws {
+        let repository = try await makeRepository()
+        let branch = "command-room/fixture"
+        let room = RoomWorkspace(work: RoomWorkspace.workFolder(in: repository, branch: branch),
+                                 gitDirectory: sandbox.appendingPathComponent("support/git"))
+        do {
+            try await worktree.createWorkspace(room, from: repository, branch: branch, workerExecutors: [.claude, .codex])
+            XCTFail("A temporary project must be rejected for a Codex worker.")
+        } catch {
+            XCTAssertEqual(error as? CommandWorktreeError, .temporaryCodexWorkspace(repository.path))
+        }
+        XCTAssertFalse(fm.fileExists(atPath: room.work.path))
     }
 
     func testTheRoomWorksInAWIPAreaTheOwnersGitIgnores() async throws {
@@ -269,7 +311,7 @@ final class CommandWorktreeGitTests: XCTestCase {
         let room = RoomWorkspace(work: RoomWorkspace.workFolder(in: sub, branch: "command-room/x"),
                                  gitDirectory: sandbox.appendingPathComponent("support/git"))
         do {
-            try await worktree.createWorkspace(room, from: sub, branch: "command-room/x")
+            try await worktree.createWorkspace(room, from: sub, branch: "command-room/x", workerExecutors: [.claude])
             XCTFail("should refuse")
         } catch {
             XCTAssertEqual(error as? CommandWorktreeError, .notRepositoryRoot(sub.path))
