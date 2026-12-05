@@ -29,20 +29,25 @@ public enum AgentSessionArguments {
     /// (reading inside the working folder) work, others are refused.
     public static func claude(server: String, launch: MCPServerLaunch, builtInTools: String,
                               model: String, effort: String) -> [String] {
+        var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                    "--tools", builtInTools] + claudeOnlyServer(server, launch: launch)
+        if !model.isEmpty { args += ["--model", model] }
+        if !effort.isEmpty { args += ["--effort", effort] }
+        return args
+    }
+
+    /// Claude Code options that load `server` as its only MCP server and allow
+    /// its tools without asking (AI Room checks every call itself).
+    static func claudeOnlyServer(_ server: String, launch: MCPServerLaunch) -> [String] {
         var entry: [String: Any] = ["command": launch.command, "args": launch.arguments]
         if !launch.environment.isEmpty {
-            // Claude Code expands these references from the session environment.
+            // Claude Code expands these references from its own environment.
             entry["env"] = Dictionary(uniqueKeysWithValues: launch.environment.keys.map { ($0, "${\($0)}") })
         }
         let config = ["mcpServers": [server: entry]]
         let json = (try? JSONSerialization.data(withJSONObject: config, options: [.sortedKeys, .withoutEscapingSlashes]))
             .flatMap { String(data: $0, encoding: .utf8) } ?? #"{"mcpServers":{}}"#
-        var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                    "--tools", builtInTools, "--strict-mcp-config", "--mcp-config", json,
-                    "--allowedTools", "mcp__\(server)"]
-        if !model.isEmpty { args += ["--model", model] }
-        if !effort.isEmpty { args += ["--effort", effort] }
-        return args
+        return ["--strict-mcp-config", "--mcp-config", json, "--allowedTools", "mcp__\(server)"]
     }
 
     /// Codex `thread/start` config whose only MCP server is `server`. `userServers`

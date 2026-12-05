@@ -26,6 +26,8 @@ public struct SavedState: Codable, Equatable, Sendable {
     public var formerMembers: [String: String]
     /// 指揮室 sessions (docs/COMMAND_ROOM.md).
     public var commandRooms: CommandRoomList
+    /// Command room members out of quota, one per account (program); see `QuotaSignal`.
+    public var commandQuotaWaits: [FlowQuotaWait]
     public init(settings: NativeSettings = NativeSettings(), conversations: [Conversation] = [],
                 members: [MemberCard] = MemberCard.defaults, rooms: [TeamRoom] = [TeamRoom()],
                 projects: [ProjectRecord] = [], roundtables: [StoredRoundtable] = [],
@@ -54,8 +56,9 @@ public struct SavedState: Codable, Equatable, Sendable {
         scheduleRuns = []
         formerMembers = [:]
         commandRooms = CommandRoomList()
+        commandQuotaWaits = []
     }
-    private enum CodingKeys: String, CodingKey { case settings, conversations, members, rooms, projects, roundtables, schedules, autoChat, teamWorkflows, liveShow, liveStage, calls, roundtableTopics, projectFlows, dailyOpening, attentionDismissals, schedulesPaused, scheduleRuns, formerMembers, commandRooms }
+    private enum CodingKeys: String, CodingKey { case settings, conversations, members, rooms, projects, roundtables, schedules, autoChat, teamWorkflows, liveShow, liveStage, calls, roundtableTopics, projectFlows, dailyOpening, attentionDismissals, schedulesPaused, scheduleRuns, formerMembers, commandRooms, commandQuotaWaits }
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         settings = try container.decodeIfPresent(NativeSettings.self, forKey: .settings) ?? NativeSettings()
@@ -78,6 +81,7 @@ public struct SavedState: Codable, Equatable, Sendable {
         scheduleRuns = (try? container.decodeIfPresent([ScheduleRun].self, forKey: .scheduleRuns)) ?? []
         formerMembers = (try? container.decodeIfPresent([String: String].self, forKey: .formerMembers)) ?? [:]
         commandRooms = (try? container.decodeIfPresent(CommandRoomList.self, forKey: .commandRooms)) ?? CommandRoomList()
+        commandQuotaWaits = (try? container.decodeIfPresent([FlowQuotaWait].self, forKey: .commandQuotaWaits)) ?? []
     }
 }
 

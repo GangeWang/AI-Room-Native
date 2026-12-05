@@ -88,7 +88,7 @@ final class SavedStateCompatibilityTests: XCTestCase {
     }
 
     /// Top-level `SavedState` fields added after 0.4.0, oldest first.
-    private static let fieldsAddedAfter040 = ["commandRooms"]
+    private static let fieldsAddedAfter040 = ["commandRooms", "commandQuotaWaits"]
 
     // Synthetic SavedState encoded with the 0.4.0 types. Keep this fixture
     // fixed so these assertions also exercise reads by future versions.

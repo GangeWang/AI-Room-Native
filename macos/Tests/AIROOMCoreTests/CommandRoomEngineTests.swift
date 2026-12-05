@@ -1,0 +1,466 @@
+import Foundation
+import XCTest
+@testable import AIROOMCore
+
+/// A whole command room with stand-in CLIs: the real git, the real tool
+/// socket and lock table, scripted workers and commander.
+@MainActor
+final class CommandRoomEngineTests: XCTestCase {
+    private var sandbox: URL!
+    private var repository: URL!
+    private var runner: ScriptedRunner!
+    private var commanders: Commanders!
+    private let fm = FileManager.default
+
+    private let tess = MemberID(rawValue: "m-tess") // Claude Code: claims and commits itself
+    private let tom = MemberID(rawValue: "m-tom")   // Claude Code
+    private let pat = MemberID(rawValue: "m-pat")   // ZCode: no tools, AI Room commits for it
+    private let boss = MemberID(rawValue: "m-boss") // the commander
+    private let goal = "Tidy the notes"
+
+    final class Commanders: @unchecked Sendable {
+        var all: [StandInCommander] = []
+        var last: StandInCommander { all.last! }
+    }
+
+    override func setUp() async throws {
+        try XCTSkipUnless(fm.isExecutableFile(atPath: "/usr/bin/git"), "git is not installed")
+        var folder = fm.temporaryDirectory.appendingPathComponent("airoom-engine-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        folder = URL(fileURLWithPath: WorktreePath.resolve(folder.path, hops: 0)!, isDirectory: true)
+        sandbox = folder
+        repository = folder.appendingPathComponent("project", isDirectory: true)
+        try write("brief\n", "brief.txt", in: repository)
+        try write("line 1\nline 2\nline 3\nline 4\n", "notes.md", in: repository)
+        try await CommandWorktree().initializeRepository(at: repository, excluding: [])
+        runner = ScriptedRunner()
+        commanders = Commanders()
+    }
+
+    override func tearDown() async throws {
+        if let sandbox { try? fm.removeItem(at: sandbox) }
+    }
+
+    private func write(_ text: String, _ path: String, in root: URL) throws {
+        let url = root.appendingPathComponent(path)
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+
+    @discardableResult
+    private func git(_ arguments: [String], in directory: URL) throws -> String {
+        let result = try GitProcessRunner().run(arguments, in: directory, input: nil)
+        XCTAssertTrue(result.succeeded, "git \(arguments) failed: \(result.stderr)")
+        return result.output
+    }
+
+    private func makeEngine(budget: Int = 0, room existing: CommandRoom? = nil) -> CommandRoomEngine {
+        let names = ["m-tess": "Tess", "m-tom": "Tom", "m-pat": "Pat", "m-boss": "Boss"]
+        let pat = self.pat
+        let commanders = self.commanders!
+        let services = CommandRoomServices(
+            runner: runner, dataFolder: sandbox.appendingPathComponent("support", isDirectory: true),
+            socketFolder: fm.temporaryDirectory, toolExecutable: { URL(fileURLWithPath: "/usr/bin/true") },
+            settings: { NativeSettings() }, executor: { $0 == pat ? .zcode : .claude },
+            memberName: { names[$0.rawValue] ?? $0.rawValue },
+            makeCommander: { _, _, plan, _, _, _ in
+                let commander = StandInCommander(secret: plan.claudeEnvironment[CommandHub.secretVariable] ?? "")
+                commanders.all.append(commander)
+                return commander
+            })
+        let room = existing ?? CommandRoom(title: "Notes", goal: goal, folder: repository.path, commander: boss,
+                                           members: [tess, tom, pat], budget: CommandBudget(limit: budget))
+        return CommandRoomEngine(room: room, services: services)
+    }
+
+    private func until(_ what: String, timeout: TimeInterval = 10, _ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() && Date() < deadline { try? await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(condition(), "timed out waiting for \(what)")
+    }
+
+    private func commandTools(_ engine: CommandRoomEngine) throws -> ToolClient {
+        try ToolClient(path: XCTUnwrap(engine.socketPath), secret: commanders.last.secret, server: .command)
+    }
+
+    private func taskID(in reply: String?) throws -> String {
+        let text = try XCTUnwrap(reply)
+        let pattern = try NSRegularExpression(pattern: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+        let match = try XCTUnwrap(pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), text)
+        return String(text[Range(match.range, in: text)!])
+    }
+
+    // MARK: The happy path
+
+    func testAWorkerClaimsCommitsAndTheCommanderHearsTheResult() async throws {
+        runner.script = { request in
+            let link = try XCTUnwrap(request.options.workerLink)
+            let tools = try ToolClient(path: link.path, secret: link.secret, server: .worktree)
+            let notes = URL(fileURLWithPath: request.settings.workspacePath).appendingPathComponent("notes.md")
+            let claim = await tools.call("claim_files", ["paths": ["notes.md"]]) ?? "nil"
+            try Data("line 1\nline 2\nline 3\nline 4\nline 5\n".utf8).write(to: notes)
+            let commit = await tools.call("commit", ["path": "notes.md", "message": "Add a fifth line"]) ?? "nil"
+            return "Added a line.\n\(claim)\n\(commit)"
+        }
+        let engine = makeEngine()
+        try await engine.start()
+        XCTAssertEqual(engine.room.status, .running)
+        let workspace = try XCTUnwrap(engine.workspace)
+        let commander = commanders.last
+        XCTAssertTrue(commander.started)
+        await until("the brief") { commander.sent.count == 1 }
+        XCTAssertTrue(commander.sent[0].contains(goal))
+
+        let tools = try commandTools(engine)
+        let dispatched = await tools.call("dispatch", ["member": "Tess", "instruction": "Add a line to notes.md"])
+        let id = try taskID(in: dispatched)
+        let waited = await tools.call("wait", ["task_ids": [id], "timeout_seconds": 10]) ?? ""
+        XCTAssertTrue(waited.contains("完成"), waited)
+
+        let task = try XCTUnwrap(engine.room.tasks.first)
+        XCTAssertEqual(task.status, .done)
+        XCTAssertEqual(task.commits.count, 1)
+        XCTAssertTrue(task.result.contains("已申請"), task.result)
+        XCTAssertTrue(task.result.contains("已提交"), task.result)
+        XCTAssertEqual(engine.room.head, task.commits.first)
+        let scoped = ["--git-dir=\(workspace.gitDirectory.path)", "--work-tree=\(workspace.work.path)"]
+        let message = try git(scoped + ["log", "-1", "--format=%B"], in: workspace.work)
+        XCTAssertTrue(message.hasPrefix("Add a fifth line"), message)
+        XCTAssertTrue(message.contains("AIROOM-Task: \(task.id.uuidString)"), message)
+        XCTAssertTrue(message.contains("AIROOM-Member: Tess"), message)
+        XCTAssertEqual(try git(scoped + ["status", "--porcelain"], in: workspace.work), "")
+
+        let request = try XCTUnwrap(runner.requests.first)
+        XCTAssertEqual(request.access, .inPlace)
+        XCTAssertEqual(request.settings.workspacePath, workspace.work.path)
+        let shielded = try XCTUnwrap(request.options.worker?.shielded)
+        XCTAssertTrue(shielded.contains(repository.appendingPathComponent(".git").path), "\(shielded)")
+        XCTAssertTrue(shielded.contains(repository.appendingPathComponent("brief.txt").path), "\(shielded)")
+        XCTAssertFalse(shielded.contains { workspace.work.path.hasPrefix($0) }, "the worker's own folder stays readable")
+
+        await until("the task event") { commander.sent.count == 2 }
+        XCTAssertTrue(commander.sent[1].contains("[AI Room]"), commander.sent[1])
+        XCTAssertEqual(engine.room.budget.used, 3, "the brief, the task and the event are one call each")
+    }
+
+    func testAMemberWithoutToolsGetsItsFilesClaimedAndCommittedForIt() async throws {
+        runner.script = { request in
+            XCTAssertNil(request.options.worker?.tools)
+            let work = URL(fileURLWithPath: request.settings.workspacePath)
+            try Data("line 1\nline 2\nline 3\nline 4\nnew\n".utf8).write(to: work.appendingPathComponent("notes.md"))
+            try Data("stray\n".utf8).write(to: work.appendingPathComponent("extra.txt"))
+            return "Added a closing line to the notes.\nAlso made a scratch file."
+        }
+        let engine = makeEngine()
+        try await engine.start()
+        let workspace = try XCTUnwrap(engine.workspace)
+        let tools = try commandTools(engine)
+
+        let refused = await tools.call("dispatch", ["member": "Pat", "instruction": "Close the notes"]) ?? ""
+        XCTAssertTrue(refused.hasPrefix("ERROR:") && refused.contains("files"), refused)
+        XCTAssertTrue(engine.room.tasks.isEmpty)
+
+        let dispatched = await tools.call("dispatch", ["member": "Pat", "instruction": "Close the notes", "files": ["notes.md"]])
+        let id = try taskID(in: dispatched)
+        _ = await tools.call("wait", ["task_ids": [id], "timeout_seconds": 10])
+        let task = try XCTUnwrap(engine.room.tasks.first)
+        XCTAssertEqual(task.status, .done)
+        XCTAssertEqual(task.commits.count, 1)
+        XCTAssertEqual(task.unclaimedChanges, ["extra.txt"])
+        XCTAssertTrue(try XCTUnwrap(runner.requests.first).prompt.contains("notes.md"))
+        let scoped = ["--git-dir=\(workspace.gitDirectory.path)", "--work-tree=\(workspace.work.path)"]
+        let message = try git(scoped + ["log", "-1", "--format=%B"], in: workspace.work)
+        XCTAssertTrue(message.hasPrefix("Added a closing line to the notes."), message)
+        XCTAssertEqual(try git(scoped + ["status", "--porcelain"], in: workspace.work), "?? extra.txt\n",
+                       "the file it changed without a claim is not committed")
+    }
+
+    // MARK: Risk, locks and tampering
+
+    private func deletingWorker() {
+        runner.script = { request in
+            let link = try XCTUnwrap(request.options.workerLink)
+            let tools = try ToolClient(path: link.path, secret: link.secret, server: .worktree)
+            _ = await tools.call("claim_files", ["paths": ["brief.txt"]])
+            try FileManager.default.removeItem(at: URL(fileURLWithPath: request.settings.workspacePath).appendingPathComponent("brief.txt"))
+            return await tools.call("commit", ["path": "brief.txt", "message": "Remove the brief"]) ?? "nil"
+        }
+    }
+
+    func testADeletionWaitsForTheOwnerAndIsCommittedOnceApproved() async throws {
+        deletingWorker()
+        let engine = makeEngine()
+        try await engine.start()
+        let workspace = try XCTUnwrap(engine.workspace)
+        let tools = try commandTools(engine)
+        let id = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
+        _ = await tools.call("wait", ["task_ids": [id], "timeout_seconds": 10])
+        let task = try XCTUnwrap(engine.room.tasks.first)
+        XCTAssertTrue(task.result.contains("核准"), task.result)
+        XCTAssertTrue(task.commits.isEmpty)
+        let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
+        XCTAssertEqual(approval.reason, .deletesFile)
+        XCTAssertEqual(approval.message, "Remove the brief")
+
+        let other = try ToolClient(path: XCTUnwrap(engine.socketPath), secret: "not-registered", server: .worktree)
+        let cutOff = await other.call("claim_files", ["paths": ["brief.txt"]])
+        XCTAssertNil(cutOff, "an unknown secret is cut off")
+
+        await engine.decide(approval.id, approve: true)
+        XCTAssertEqual(engine.room.tasks[0].commits.count, 1)
+        let scoped = ["--git-dir=\(workspace.gitDirectory.path)", "--work-tree=\(workspace.work.path)"]
+        XCTAssertEqual(try git(scoped + ["ls-files", "brief.txt"], in: workspace.work), "")
+        XCTAssertTrue(try git(scoped + ["log", "-1", "--format=%B"], in: workspace.work).hasPrefix("Remove the brief"))
+        await until("the approval reaches the commander") { self.commanders.last.sent.contains { $0.contains("核准了 brief.txt") } }
+    }
+
+    func testARejectedDeletionStaysUncommittedAndIsNotBlamedOnTheNextTask() async throws {
+        deletingWorker()
+        let engine = makeEngine()
+        try await engine.start()
+        let workspace = try XCTUnwrap(engine.workspace)
+        let tools = try commandTools(engine)
+        let first = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
+        _ = await tools.call("wait", ["task_ids": [first], "timeout_seconds": 10])
+        let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
+        await engine.decide(approval.id, approve: false)
+        XCTAssertTrue(engine.room.tasks[0].commits.isEmpty)
+        let scoped = ["--git-dir=\(workspace.gitDirectory.path)", "--work-tree=\(workspace.work.path)"]
+        XCTAssertEqual(try git(scoped + ["status", "--porcelain"], in: workspace.work), " D brief.txt\n")
+        await until("the rejection reaches the commander") { self.commanders.last.sent.contains { $0.contains("拒絕提交 brief.txt") } }
+
+        runner.script = { _ in "Looked around." }
+        let second = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Look around"]))
+        _ = await tools.call("wait", ["task_ids": [second], "timeout_seconds": 10])
+        XCTAssertEqual(engine.room.tasks[1].unclaimedChanges, [], "the rejected change is not the next task's")
+    }
+
+    func testAFileHeldByOneTaskCannotBeClaimedByAnother() async throws {
+        let replies = Replies()
+        let tess = self.tess
+        let runner = self.runner!
+        runner.script = { request in
+            let link = try XCTUnwrap(request.options.workerLink)
+            let tools = try ToolClient(path: link.path, secret: link.secret, server: .worktree)
+            if request.agent == tess {
+                replies.add(await tools.call("claim_files", ["paths": ["notes.md"]]) ?? "nil")
+                await runner.untilCancelled(request.id)
+                throw NativeCLIError.cancelled
+            }
+            replies.add(await tools.call("claim_files", ["paths": ["./NOTES.md", "brief.txt"]]) ?? "nil")
+            replies.add(await tools.call("claim_files", ["paths": ["../outside.txt"]]) ?? "nil")
+            try Data("tom\n".utf8).write(to: URL(fileURLWithPath: request.settings.workspacePath).appendingPathComponent("notes.md"))
+            replies.add(await tools.call("commit", ["path": "notes.md", "message": "Not mine"]) ?? "nil")
+            replies.add(await tools.call("commit", ["path": "brief.txt", "message": "Never claimed"]) ?? "nil")
+            return "gave up"
+        }
+        let engine = makeEngine()
+        try await engine.start()
+        let tools = try commandTools(engine)
+        let holder = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Hold the notes"]))
+        await until("Tess holds the notes") { replies.all.count == 1 }
+        let other = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Edit the notes"]))
+        _ = await tools.call("wait", ["task_ids": [other], "timeout_seconds": 10])
+        XCTAssertTrue(replies.all[1].hasPrefix("ERROR:") && replies.all[1].contains("Tess"), replies.all[1])
+        XCTAssertTrue(replies.all[2].hasPrefix("ERROR:"), replies.all[2])
+        XCTAssertTrue(replies.all[3].hasPrefix("ERROR:") && replies.all[3].contains("別的任務"), replies.all[3])
+        XCTAssertTrue(replies.all[4].hasPrefix("ERROR:") && replies.all[4].contains("claim_files"), replies.all[4])
+        XCTAssertTrue(engine.room.tasks[1].commits.isEmpty)
+        let cancelled = await tools.call("cancel", ["task_id": String(holder.prefix(8))]) ?? ""
+        XCTAssertTrue(cancelled.contains("中止"), cancelled)
+        _ = await tools.call("wait", ["task_ids": [holder], "timeout_seconds": 10])
+        XCTAssertEqual(engine.room.tasks[0].status, .cancelled)
+    }
+
+    func testACommitAfterSomeoneElseMovedTheBranchPausesTheRoom() async throws {
+        let engine = makeEngine()
+        try await engine.start()
+        let workspace = try XCTUnwrap(engine.workspace)
+        let scoped = ["--git-dir=\(workspace.gitDirectory.path)", "--work-tree=\(workspace.work.path)"]
+        runner.script = { request in
+            let link = try XCTUnwrap(request.options.workerLink)
+            let tools = try ToolClient(path: link.path, secret: link.secret, server: .worktree)
+            _ = await tools.call("claim_files", ["paths": ["notes.md"]])
+            let work = URL(fileURLWithPath: request.settings.workspacePath)
+            try Data("sneaky\n".utf8).write(to: work.appendingPathComponent("brief.txt"))
+            _ = try GitProcessRunner().run(scoped + ["-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qam", "sneaky"],
+                                           in: work, input: nil)
+            try Data("line 1\nline 2\nline 3\nline 4\nmore\n".utf8).write(to: work.appendingPathComponent("notes.md"))
+            return await tools.call("commit", ["path": "notes.md", "message": "More"]) ?? "nil"
+        }
+        let tools = try commandTools(engine)
+        let id = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Edit"]))
+        _ = await tools.call("wait", ["task_ids": [id], "timeout_seconds": 10])
+        XCTAssertTrue(engine.room.tasks[0].result.hasPrefix("ERROR:"), engine.room.tasks[0].result)
+        XCTAssertTrue(engine.room.tasks[0].commits.isEmpty)
+        XCTAssertEqual(engine.room.status, .paused)
+        XCTAssertTrue(engine.room.entries.contains { $0.kind == .system && $0.body.contains("AI Room 以外") })
+    }
+
+    // MARK: Budget, stop and recovery
+
+    func testARoomOutOfBudgetPausesUntilTheOwnerRaisesItAndApproves() async throws {
+        runner.script = { _ in "done" }
+        let engine = makeEngine(budget: 2)
+        try await engine.start()
+        let commander = commanders.last
+        let tools = try commandTools(engine)
+        let id = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Do it"]))
+        _ = await tools.call("wait", ["task_ids": [id], "timeout_seconds": 10])
+        await until("the room pauses") { engine.room.status == .paused }
+        XCTAssertEqual(engine.room.budget.used, 2)
+        XCTAssertEqual(commander.sent.count, 1, "the task's event waits for budget")
+        let card = try XCTUnwrap(engine.room.pendingApprovals.first)
+        XCTAssertEqual(card.reason, .budgetExhausted)
+        let refused = await tools.call("dispatch", ["member": "Tom", "instruction": "More"]) ?? ""
+        XCTAssertTrue(refused.hasPrefix("ERROR:"), refused)
+
+        engine.setBudgetLimit(5)
+        await engine.decide(card.id, approve: true)
+        XCTAssertEqual(engine.room.status, .running)
+        await until("the event is delivered") { commander.sent.count == 2 }
+        XCTAssertEqual(engine.room.budget.used, 3)
+    }
+
+    func testStopAllCancelsRunsAndAContinuedRoomStartsANewConversation() async throws {
+        let runner = self.runner!
+        let slowExit = Gate()
+        runner.script = { request in
+            let link = try XCTUnwrap(request.options.workerLink)
+            let tools = try ToolClient(path: link.path, secret: link.secret, server: .worktree)
+            _ = await tools.call("claim_files", ["paths": ["notes.md"]])
+            try Data("half done\n".utf8).write(to: URL(fileURLWithPath: request.settings.workspacePath).appendingPathComponent("notes.md"))
+            await runner.untilCancelled(request.id)
+            await slowExit.wait() // a CLI that takes its time to quit
+            throw NativeCLIError.cancelled
+        }
+        let engine = makeEngine()
+        try await engine.start()
+        let first = commanders.last
+        let tools = try commandTools(engine)
+        _ = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Rewrite the notes"]))
+        await until("the worker edits") { (try? String(contentsOf: engine.workspace!.work.appendingPathComponent("notes.md"))) == "half done\n" }
+
+        engine.stopAll()
+        XCTAssertEqual(engine.room.status, .paused)
+        XCTAssertTrue(first.stopped)
+        XCTAssertNil(engine.socketPath)
+        XCTAssertEqual(runner.cancellations.count, 1)
+        XCTAssertEqual(engine.room.tasks[0].status, .cancelled)
+
+        try await engine.resume()
+        let second = commanders.last
+        XCTAssertFalse(first === second)
+        XCTAssertEqual(engine.room.status, .running)
+        await until("the resume message") { second.sent.count == 1 }
+        XCTAssertTrue(second.sent[0].contains("新的對話"), second.sent[0])
+        XCTAssertTrue(second.sent[0].contains("已中止"), second.sent[0])
+
+        // The old lock is gone, and the leftover edit is nobody's violation.
+        runner.script = { request in
+            let link = try XCTUnwrap(request.options.workerLink)
+            let tools = try ToolClient(path: link.path, secret: link.secret, server: .worktree)
+            return await tools.call("claim_files", ["paths": ["notes.md"]]) ?? "nil"
+        }
+        let next = try commandTools(engine)
+        let id = try taskID(in: await next.call("dispatch", ["member": "Tom", "instruction": "Finish the notes"]))
+        _ = await next.call("wait", ["task_ids": [id], "timeout_seconds": 10])
+        XCTAssertTrue(engine.room.tasks[1].result.contains("已申請"), "Tess's lock went with Stop All: \(engine.room.tasks[1].result)")
+
+        slowExit.open()
+        await until("the stopped run ends") { engine.room.entries.filter { $0.kind == .taskResult }.count == 2 }
+        XCTAssertEqual(engine.room.tasks[0].status, .cancelled)
+        XCTAssertEqual(engine.room.tasks[0].unclaimedChanges, [])
+        XCTAssertEqual(engine.room.tasks[1].unclaimedChanges, [])
+    }
+
+    func testARelaunchedRoomResumesNothingUntilTheOwnerContinues() async throws {
+        let engine = makeEngine()
+        try await engine.start()
+        let tools = try commandTools(engine)
+        let runner = self.runner!
+        runner.script = { request in
+            await runner.untilCancelled(request.id)
+            throw NativeCLIError.cancelled
+        }
+        _ = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Long work"]))
+        await until("the task runs") { engine.room.tasks.first?.status == .running }
+        var saved = engine.room
+        engine.stopAll()
+
+        saved.markInterrupted()
+        XCTAssertEqual(saved.status, .paused)
+        XCTAssertEqual(saved.tasks[0].status, .interrupted)
+        let relaunched = makeEngine(room: saved)
+        XCTAssertEqual(relaunched.room.status, .paused)
+        XCTAssertNil(relaunched.socketPath)
+        // An edit left from before the relaunch.
+        try write("left over\n", "notes.md", in: XCTUnwrap(relaunched.workspace).work)
+        try await relaunched.resume()
+        await until("the resume message") { self.commanders.last.sent.count == 1 }
+        XCTAssertTrue(commanders.last.sent[0].contains("已中斷"), commanders.last.sent[0])
+        XCTAssertEqual(runner.requests.count, 1, "the interrupted task is not re-sent")
+
+        runner.script = { _ in "Looked." }
+        let next = try commandTools(relaunched)
+        let id = try taskID(in: await next.call("dispatch", ["member": "Tom", "instruction": "Look"]))
+        _ = await next.call("wait", ["task_ids": [id], "timeout_seconds": 10])
+        XCTAssertEqual(relaunched.room.tasks[1].status, .done)
+        XCTAssertEqual(relaunched.room.tasks[1].unclaimedChanges, [], "an edit from before the relaunch is no one's violation")
+    }
+
+    func testOwnerMessagesWaitWhilePausedAndAQuestionReachesTheOwner() async throws {
+        let engine = makeEngine()
+        var notices: [String] = []
+        engine.onNotice = { title, _ in notices.append(title) }
+        try await engine.start()
+        let commander = commanders.last
+        await until("the brief") { commander.sent.count == 1 }
+        engine.pause()
+        engine.ownerSays("Use British spelling")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(commander.sent.count, 1, "nothing goes to the commander while paused")
+        try await engine.resume()
+        await until("the owner's message") { commander.sent.count == 2 }
+        XCTAssertEqual(commander.sent[1], "[擁有者] Use British spelling")
+
+        let tools = try commandTools(engine)
+        let asked = await tools.call("ask_owner", ["question": "Which file first?"]) ?? ""
+        XCTAssertFalse(asked.hasPrefix("ERROR:"))
+        XCTAssertTrue(engine.room.entries.contains { $0.body.contains("Which file first?") })
+        XCTAssertEqual(notices.count, 1)
+        let listed = await tools.call("list_members") ?? ""
+        XCTAssertTrue(listed.contains("Pat") && listed.contains("files"), listed)
+    }
+}
+
+private final class Gate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    func wait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let now = lock.withLock { () -> Bool in
+                if isOpen { return true }
+                waiting.append(continuation)
+                return false
+            }
+            if now { continuation.resume() }
+        }
+    }
+    func open() {
+        let all = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            isOpen = true
+            defer { waiting = [] }
+            return waiting
+        }
+        all.forEach { $0.resume() }
+    }
+}
+
+private final class Replies: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [String] = []
+    func add(_ text: String) { lock.withLock { items.append(text) } }
+    var all: [String] { lock.withLock { items } }
+}

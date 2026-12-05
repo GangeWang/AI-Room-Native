@@ -100,6 +100,22 @@ public enum CommandPrompt {
         """
     }
 
+    /// The first message of a new conversation for a room that already ran
+    /// (after a pause, a stop or a relaunch): the brief, then where things stand.
+    public static func resume(brief: String, log: [String], tasks: [String], english: Bool) -> String {
+        let recent = log.suffix(20).map { String($0.prefix(400)) }
+        var text = brief + "\n\n"
+        text += english ? "This is a new conversation for a room that has already been working. Nothing was re-sent by itself.\n"
+                        : "這是一段新的對話，這間指揮室之前已經在工作。沒有任何東西被自動重送。\n"
+        text += english ? "Recent log (oldest first):\n" : "最近的紀錄（由舊到新）：\n"
+        text += recent.isEmpty ? (english ? "(none)" : "（無）") : recent.map { "- " + $0 }.joined(separator: "\n")
+        text += english ? "\nTasks:\n" : "\n任務：\n"
+        text += tasks.isEmpty ? (english ? "(none)" : "（無）") : tasks.map { "- " + $0 }.joined(separator: "\n")
+        text += english ? "\nCheck the files before you rely on any of this, then carry on."
+                        : "\n採用之前先自己看過檔案，再接著做。"
+        return text
+    }
+
     public static func owner(_ text: String, english: Bool) -> String {
         "[\(ownerLabel(english: english))] \(text)"
     }

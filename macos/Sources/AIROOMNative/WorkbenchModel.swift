@@ -15,6 +15,7 @@ final class WorkbenchModel: ObservableObject {
     let projectFlow: ProjectFlowStore
     let legacyProjects: LegacyProjectStore
     let memberLife: MemberLifeStore
+    let commandRoom: CommandRoomStore
     private let status: WorkbenchStatus
     private let activity: AgentActivity
     private var sharedStateChanges: AnyCancellable?
@@ -114,6 +115,8 @@ final class WorkbenchModel: ObservableObject {
         self.memberLife = memberLife
         self.desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
                               workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
+        self.commandRoom = CommandRoomStore(archiveStore: archiveStore, quotas: quotas, runner: runner,
+                                            dataFolder: root.appendingPathComponent("command-rooms", isDirectory: true), notify: notify)
         // Existing views still observe the workbench. Forward each child's
         // will-change event synchronously while these property bridges exist.
         sharedStateChanges = Publishers.Merge4(archiveStore.objectWillChange, activity.objectWillChange,
@@ -156,6 +159,7 @@ final class WorkbenchModel: ObservableObject {
             }
         }
         legacyProjects.recoverInterruptedRuns()
+        commandRoom.recoverAfterLaunch()
         if storageAvailable {
             try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         }
@@ -345,6 +349,7 @@ final class WorkbenchModel: ObservableObject {
         if legacyProjects.projectBusy { legacyProjects.stopProject() }
         if projectFlow.flowRunning { projectFlow.stopFlow() }
         if liveActive { live.stopLiveShow() }
+        commandRoom.stopAll()
     }
 
     /// Opens the official CLI's own login in Terminal; AIROOM never sees credentials.
