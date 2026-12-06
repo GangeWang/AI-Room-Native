@@ -24,7 +24,7 @@ public final class CommandRoomEngine {
     private var hub: (any CommandRoomToolLink)?
     private lazy var commander = CommandRoomCommander { [weak self] event in self?.handleCommander(event) }
     private var runs: [UUID: (id: UUID, completion: Task<Void, Never>)] = [:]
-    private let waits = CommandTaskWaits()
+    private lazy var toolHandler = CommandRoomToolCalls(services: services, commits: commits)
     /// Unclaimed changes already reported, by lock key, so one stray file is blamed once.
     private var strays: Set<String> = []
     private lazy var commits = CommandRoomCommits(services: services) { [weak self] event in
@@ -199,7 +199,7 @@ public final class CommandRoomEngine {
         hub = nil
         commits.clearFileLocks()
         if room.status == .running || room.status == .preparing { room.status = .paused }
-        wakeWaiters()
+        toolHandler.wakeWaiters()
         if hadWork {
             log(.system, t("已全部中止。WIP 區裡還沒提交的改動都保留著。按「繼續」會開新的指揮官對話。",
                            "Everything was stopped. Uncommitted changes stay in the worktree. Continue starts a new commander conversation."))
@@ -387,169 +387,41 @@ public final class CommandRoomEngine {
     // MARK: Tool calls
 
     public func handle(_ caller: CommandCaller, _ call: CommandToolCall) async -> CommandToolReply {
-        guard caller.room == room.id else { return error(t("這不是你的指揮室。", "This is not your room.")) }
-        switch (caller, call) {
-        case (.commander, .listMembers): return listMembers()
-        case (.commander, .dispatch(let member, let instruction, let files)): return dispatch(member, instruction, files)
-        case (.commander, .wait(let ids, let seconds)): return await wait(ids, seconds: seconds)
-        case (.commander, .taskStatus(let id)): return taskStatus(id)
-        case (.commander, .cancel(let id)): return cancel(id)
-        case (.commander, .askOwner(let question)): return askOwner(question)
-        case (.commander, .report(let summary, let done)): return report(summary, done: done)
-        case (.worker(_, let task), .claimFiles(let paths)): return claim(paths, for: task)
-        case (.worker(_, let task), .commit(let path, let message)):
-            guard runningIndex(task) != nil else { return error(t("這個任務已經結束，不能再提交。", "This task has ended; it cannot commit any more.")) }
-            return await commits.submitFile(task, path: path, summary: message) { self.room }
-        default: return error(t("這個工具不是給你用的。", "This tool is not yours to call."))
-        }
+        await toolHandler.handle(caller, call, readRoom: { self.room }, linkOpen: { self.hub != nil }, apply: handleTool)
     }
 
-    private func error(_ text: String) -> CommandToolReply { CommandToolReply(text, isError: true) }
-
-    private func listMembers() -> CommandToolReply {
-        let states = room.members.map { member in
-            let executor = services.executor(member)
-            return CommandRoomReplies.MemberState(
-                member: member, executor: executor, usesTools: CommandWorkerRun.loadsTools(executor),
-                running: room.tasks.filter { $0.member == member && $0.status == .running }.count,
-                queued: room.tasks.filter { $0.member == member && $0.status == .queued }.count,
-                unavailable: services.unavailable(member))
-        }
-        return CommandToolReply(replies.members(states))
-    }
-
-    private func member(named raw: String) -> MemberID? {
-        let key = raw.trimmingCharacters(in: .whitespaces).lowercased()
-        return room.members.first { $0.rawValue.lowercased() == key }
-            ?? room.members.first { services.memberName($0).lowercased() == key }
-    }
-
-    private func dispatch(_ raw: String, _ instruction: String, _ rawFiles: [String]) -> CommandToolReply {
-        guard room.status == .running else { return error(t("房間暫停中，現在不能派工。", "The room is paused; nothing can be dispatched now.")) }
-        guard let member = member(named: raw) else {
-            return error(t("沒有這位成員：\(raw)。可以派工的有：", "No such member: \(raw). You can dispatch to: ")
-                         + replies.list(room.members.map(services.memberName)))
-        }
-        if let why = services.unavailable(member) {
-            return error(t("\(services.memberName(member)) 現在不能接工作：\(why)", "\(services.memberName(member)) cannot take work now: \(why)"))
-        }
-        var files: [String] = []
-        for path in rawFiles {
-            guard let normalized = WorktreePath.normalize(path) else {
-                return error(t("「\(path)」不在 WIP 區裡，不能派這個任務。", "\(path) is outside the worktree; this task cannot be dispatched."))
-            }
-            if !files.contains(normalized) { files.append(normalized) }
-        }
-        let usesTools = CommandWorkerRun.loadsTools(services.executor(member))
-        if !usesTools && files.isEmpty {
-            return error(t("\(services.memberName(member)) 不能自己申請檔案，派工時要在 files 列出它會改的檔案。",
-                           "\(services.memberName(member)) cannot claim files itself: list the files it will change in `files`."))
-        }
-        guard room.budget.allows(1) else {
+    private func handleTool(_ action: CommandRoomToolCalls.Action) {
+        switch action {
+        case .enqueue(let task):
+            room.tasks.append(task)
+            log(.dispatch, task.instruction, author: task.member, taskID: task.id)
+            schedule()
+        case .pauseForBudget:
             pauseForBudget()
-            return error(t("預算用完了，房間已暫停，等擁有者決定。", "The budget is used up; the room is paused until the owner decides."))
-        }
-        let task = CommandTask(member: member, instruction: instruction, declaredFiles: files, createdAt: services.now())
-        room.tasks.append(task)
-        log(.dispatch, instruction, author: member, taskID: task.id)
-        schedule()
-        let state = room.tasks.first { $0.id == task.id }?.status ?? .queued
-        return CommandToolReply(t("已派給 \(services.memberName(member))，任務 ID：\(task.id.uuidString.lowercased())（\(replies.status(state))）。用 wait 等它結束。",
-                                  "Dispatched to \(services.memberName(member)); task ID \(task.id.uuidString.lowercased()) (\(replies.status(state))). Use wait to wait for it."))
-    }
-
-    private func taskIndex(_ raw: String) -> Int? { CommandTaskWaits.index(of: raw, in: room.tasks) }
-
-    private func runningIndex(_ id: UUID) -> Int? {
-        room.tasks.firstIndex { $0.id == id && $0.status == .running }
-    }
-
-    private func wait(_ raw: [String], seconds: Int) async -> CommandToolReply {
-        switch await waits.wait(for: raw, seconds: seconds, tasks: { [unowned self] in room.tasks }, linkOpen: { [unowned self] in hub != nil }) {
-        case .unknown(let id): return error(t("沒有這個任務：\(id)", "No such task: \(id)"))
-        case .ready(let tasks): return CommandToolReply(tasks.map { replies.detail($0) }.joined(separator: "\n\n"))
-        case .idle: return CommandToolReply(t("沒有執行中或排隊中的任務。", "No task is running or queued."))
-        case .stillGoing(let open):
-            return CommandToolReply(t("還沒結束：", "Still going: ") + "\n" + open.map(replies.line).joined(separator: "\n"))
-        }
-    }
-
-    private func wakeWaiters() { waits.wakeAll() }
-
-    private func taskStatus(_ raw: String) -> CommandToolReply {
-        guard let index = taskIndex(raw) else { return error(t("沒有這個任務：\(raw)", "No such task: \(raw)")) }
-        let task = room.tasks[index]
-        waits.noteSeen(task)
-        let held = commits.heldFiles(of: task.id)
-        var text = replies.detail(task)
-        if !held.isEmpty { text += "\n" + t("持有的檔案：", "Holds: ") + replies.list(held) }
-        return CommandToolReply(text)
-    }
-
-    private func cancel(_ raw: String) -> CommandToolReply {
-        guard let index = taskIndex(raw) else { return error(t("沒有這個任務：\(raw)", "No such task: \(raw)")) }
-        let task = room.tasks[index]
-        switch task.status {
-        case .queued, .waitingQuota:
+        case .cancelPending(let task):
+            guard let index = room.tasks.firstIndex(where: { $0.id == task }) else { return }
             room.tasks[index].status = .cancelled
             room.tasks[index].finishedAt = services.now()
-            commits.releaseFiles(for: task.id)
-            log(.system, t("任務已中止。", "The task was cancelled."), taskID: task.id)
-            wakeWaiters()
+            commits.releaseFiles(for: task)
+            log(.system, t("任務已中止。", "The task was cancelled."), taskID: task)
+            toolHandler.wakeWaiters()
             schedule()
-            return CommandToolReply(t("已中止，它還沒開始。", "Cancelled before it started."))
-        case .running:
+        case .cancelRunning(let task):
+            guard let index = room.tasks.firstIndex(where: { $0.id == task }) else { return }
             room.tasks[index].status = .cancelled
-            if let run = runs[task.id] { services.runner.cancel(id: run.id) }
-            return CommandToolReply(t("正在中止。它沒提交的改動會留在 WIP 區；結束時會以訊息通知你。",
-                                      "Stopping it. Its uncommitted changes stay in the worktree; you get a message when it has ended."))
-        case .done, .failed, .cancelled, .interrupted:
-            return CommandToolReply(t("這個任務已經結束了。", "This task has already ended."))
-        }
-    }
-
-    private func askOwner(_ question: String) -> CommandToolReply {
-        log(.commander, t("想問你：", "Question for you: ") + question, author: room.commander)
-        onNotice?(t("指揮官有問題要問你", "The commander has a question"), String(question.prefix(200)))
-        return CommandToolReply(t("已轉給擁有者。請結束這一輪，答覆會以訊息送回。", "Sent to the owner. End your turn; the answer comes as a message."))
-    }
-
-    private func report(_ summary: String, done: Bool) -> CommandToolReply {
-        log(.commander, summary, author: room.commander)
-        if done {
-            log(.system, t("指揮官回報目標完成，等你看過分支再決定。", "The commander reports the goal reached; the branch waits for your review."))
-            if room.delivery == nil, !room.pendingApprovals.contains(where: { $0.action == .openPullRequest(branch: room.branch) }) {
-                room.approvals.append(CommandApproval(action: .openPullRequest(branch: room.branch), reason: .remote, requestedAt: services.now()))
+            if let run = runs[task] { services.runner.cancel(id: run.id) }
+        case .askOwner(let question):
+            log(.commander, t("想問你：", "Question for you: ") + question, author: room.commander)
+            onNotice?(t("指揮官有問題要問你", "The commander has a question"), String(question.prefix(200)))
+        case .report(let summary, let done):
+            log(.commander, summary, author: room.commander)
+            if done {
+                log(.system, t("指揮官回報目標完成，等你看過分支再決定。", "The commander reports the goal reached; the branch waits for your review."))
+                if room.delivery == nil, !room.pendingApprovals.contains(where: { $0.action == .openPullRequest(branch: room.branch) }) {
+                    room.approvals.append(CommandApproval(action: .openPullRequest(branch: room.branch), reason: .remote, requestedAt: services.now()))
+                }
+                onNotice?(t("指揮室回報完成", "The command room reports done"), room.title)
             }
-            onNotice?(t("指揮室回報完成", "The command room reports done"), room.title)
-        }
-        return CommandToolReply(t("已轉達擁有者。", "Passed on to the owner."))
-    }
-
-    private func claim(_ paths: [String], for taskID: UUID) -> CommandToolReply {
-        func taskEnded() -> CommandToolReply {
-            error(t("這個任務已經結束，不能再申請檔案。", "This task has ended; it cannot claim files."))
-        }
-        guard runningIndex(taskID) != nil, commits.hasLockTable else { return taskEnded() }
-        for path in paths {
-            if case .deny = services.policy.verdict(for: .touch(path: path), budget: room.budget) {
-                return error(t("「\(path)」不在 WIP 區裡，不能申請。", "\(path) is outside the worktree and cannot be claimed."))
-            }
-        }
-        switch commits.claimFiles(paths, for: taskID) {
-        case .granted(let held)?:
-            return CommandToolReply(t("已申請：", "Claimed: ") + replies.list(held))
-        case .busy(let holders)?:
-            let lines = holders.sorted { $0.key < $1.key }.map { path, holder in
-                let member = room.tasks.first { $0.id == holder }.map { services.memberName($0.member) } ?? "?"
-                return "\(path) ← \(member) (\(CommandRoomReplies.shortID(holder)))"
-            }
-            return error(t("這些檔案有別的任務持有，一個都沒申請到：", "Other tasks hold these files, so nothing was claimed: ")
-                         + "\n" + lines.joined(separator: "\n"))
-        case .invalid(let bad)?:
-            return error(t("這些路徑不能申請：", "These paths cannot be claimed: ") + replies.list(bad))
-        case nil:
-            return taskEnded()
         }
     }
 
@@ -695,7 +567,7 @@ public final class CommandRoomEngine {
             onNotice?(t("有成員改了沒申請的檔案", "A member changed files it did not claim"), replies.list(unclaimed))
         }
         deliver(replies.taskEvent(task, uncommitted: uncommitted))
-        wakeWaiters()
+        toolHandler.wakeWaiters()
         schedule()
     }
 
@@ -708,7 +580,7 @@ public final class CommandRoomEngine {
         commits.releaseFiles(for: taskID)
         log(.taskResult, replies.detail(room.tasks[index]), author: room.tasks[index].member, taskID: taskID)
         deliver(replies.taskEvent(room.tasks[index], uncommitted: []))
-        wakeWaiters()
+        toolHandler.wakeWaiters()
     }
 
     private func log(_ kind: CommandEntryKind, _ body: String, author: MemberID? = nil, taskID: UUID? = nil) {
