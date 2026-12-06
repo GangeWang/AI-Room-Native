@@ -98,4 +98,12 @@ struct CommandRoomLabels {
         case nil: return nil
         }
     }
+
+    func tint(_ decision: CommandApprovalDecision?) -> Color {
+        switch decision {
+        case .approved: return StudioTheme.moss
+        case .rejected: return .red
+        case .expired, nil: return StudioTheme.slate
+        }
+    }
 }
