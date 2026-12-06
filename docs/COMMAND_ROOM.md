@@ -955,3 +955,55 @@ Claude 先前回報的 8 個問題，7 個已經在 #102、#103 修掉；「不�
 | L 里氏替換 | 省略新參數時沿用既有決定契約。儲存和指揮官替身涵蓋失敗、恢復及成功續跑。 |
 | I 介面隔離 | 預算草稿是現有核准呼叫的選填值。工具、CLI 及存檔介面照舊。 |
 | D 依賴反轉 | Store 沿用已注入的存檔服務，引擎依既有服務管理指揮官生命週期。 |
+
+## 重構交接：PR #106，macOS SOLID（Claude 整理，給 Codex，2026-12-06）
+
+這份交接整合了三份 SOLID 審查：〈PR #82 至 #101 回歸與 SOLID 審查〉那一節，加上 Claude 在 #105（`1811ad3`）對整個 macOS 專案做的 SOLID 審查。擁有者決定先只處理 macOS，Windows 這次不動。
+
+### 結論：macOS 大致符合，有六處缺口
+
+已經符合的部分：
+- `WorkbenchModel` 只剩 509 行，負責把各功能串起來，工作拆給 11 個 Store。
+- 專案有 12 個協定；存檔、CLI、git、gh、額度查詢都能注入。
+- AIROOMCore 不依賴 UI；介面隔離（I）和里氏替換（L）沒有問題。
+
+缺口如下，連結都指向 `1811ad3`：
+
+| # | 原則 | 位置 | 問題 |
+| --- | --- | --- | --- |
+| R1 | D | [LiveStore 建構子](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMNative/LiveStore.swift#L44-L47) · [建立 hub](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMNative/LiveStore.swift#L430) · [建立會話](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMNative/LiveStore.swift#L461-L463) | `LiveStore` 在內部直接建立 `LiveBodyHub` 和 `AgentSession`，直播流程沒辦法注入替身測試。 |
+| R2 | S | [CommandRoomStore 額度段落](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMNative/CommandRoomStore.swift#L460-L503) · [ProjectQuotaWaits](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMNative/ProjectQuotaWaits.swift) | 指揮室的額度等待寫在 Store 裡，規則和 `ProjectQuotaWaits` 重複（註解自己寫了「the same rules as project quota waits」）。`unavailable()` 名為查詢，卻會刪除已恢復的等待並存檔。 |
+| R3 | S | [擁有者 repo 操作](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMCore/CommandWorktree.swift#L118-L207) · [交回](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMCore/CommandWorktree.swift#L444-L463) · [寫 exclude](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMCore/CommandWorktree.swift#L520-L531) | `CommandWorktree`（548 行）同時管理「擁有者的 repo」（init、排除、開分支名、交回分支）和「房間自己的工作區」（clone、status、提交、收尾），兩組操作的對象和風險都不同。 |
+| R4 | S、O | [AgentSession](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMCore/AgentSession.swift#L144) · [Claude 處理](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMCore/AgentSession.swift#L457-L480) · [Codex 處理](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMCore/AgentSession.swift#L482-L585) · [子代理中斷](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMCore/AgentSession.swift#L587-L642) | `AgentSession`（670 行）把程序與佇列管理、Claude 的 stream-json、Codex 的 app-server 協定和子代理中斷放在同一個型別。要加一種執行器，得改好幾個依 `kind` 分支的方法。 |
+| R5 | S | [任務排程與收尾](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L460-L603) | `CommandRoomEngine`（608 行）還同時負責啟停、核准，以及任務的排程、啟動、收尾。 |
+| R6 | D | [Draft](https://github.com/GangeWang/AI-Room-Native/blob/1811ad3bd588de6fe7140cbcb4c4f5240d23c54d/macos/Sources/AIROOMNative/ProjectFlowStore.swift#L90-L93) | 升級成專案用的草稿型別宣告在 `ProjectFlowStore` 裡（tuple 的 typealias），讓 `CommandRoomStore` 依賴到 `ProjectFlowStore`。 |
+
+另外，`ProjectFlowStore`（697 行）、`LiveStore`（682 行）、`StudioDesign`（765 行）已經接近 800 行的上限。這次不要求拆，但之後要加新功能時，一律放進新的型別。R1 完成後 `LiveStore` 應該會變小。
+
+### 規則
+
+- 開 **PR #106，疊在 #105（`codex/command-room-budget-approval`）上**。不要提交到本機的 `main`。
+- **純重構**：不改行為、不改存檔格式，舊存檔 fixture 都要能照常讀取。重構時發現的 bug 先記下來，另開修 bug 的 PR，不要夾在這個 PR 裡。
+- **一項一個 commit**，照下面的順序做，由風險低到高。每個 commit 都要能編譯，並通過 `swift test` 全套。
+- 既有測試的斷言不改；只能因為型別搬家而調整呼叫方式。新的注入點要補用替身寫的測試。
+- AGENTS.md：
+  - 責任要搬進新的型別，不能只拆成 extension。
+  - 新協定一定要有第二個實作，測試替身也算。
+  - AIROOMCore 不能 import UI 框架。
+  - `WorkbenchModel` 的成員數不能增加，檔案行數都要在上限內。
+
+### 各項做法與驗收
+
+| 順序 | # | 做法 | 驗收 |
+| --- | --- | --- | --- |
+| 1 | R6 | 把 `ProjectFlowStore.Draft` 改成一個具名的值型別（例如 `ProjectFlowDraft`），放在 `ProjectFlowStore` 之外；`CommandRoomStore` 的 `prepareProject` 改用它。 | `CommandRoomStore.swift` 裡不再出現 `ProjectFlowStore`。升級成專案的既有測試照常通過。 |
+| 2 | R2 | 把指揮室的額度等待搬進新型別（例如 `CommandQuotaWaits`），比照 `ProjectQuotaWaits`。兩邊真正相同的規則（恢復判斷、重置時間、查詢恢復）抽成兩邊共用的一份，各自保留不同的地方：指揮室依執行器與 #103 第 5 項的欄位，專案依成員。`unavailable()` 拆成兩步：不改資料的查詢，以及明確的「清掉已恢復的等待」。原本會呼叫 `unavailable()` 的地方，在同一個時間點先清再查，所以外部行為不變。 | 額度相關的既有測試全過。新增一個測試：只呼叫查詢時，存檔不會改變。`CommandRoomStore.swift` 不再有額度規則本身。 |
+| 3 | R3 | 擁有者 repo 的操作（`repositoryRoot`、`hasCommits`、`initializeRepository`、`excludePattern`、`uniqueBranch`、`branchName`、交回分支的 `deliver`、`appendExclude`）搬進新的 actor（例如 `OwnerRepository`）。房間工作區的操作留在 `CommandWorktree`。兩邊共用的「加上防護參數再跑 git」（`guarded`、`run`、`check`、`identity`），抽成一個兩邊都用的小型別，不要複製一份。兩個 actor 都用同一個注入的 `GitRunning`。 | `CommandWorktreeTests`、`CommandWorktreeGitTests`、交回與引擎的測試照常通過。所有 git 指令仍帶著 `guarded` 的參數，用 `GitRunning` 替身確認兩個 actor 送出的參數和重構前完全一樣。 |
+| 4 | R5 | 把任務的排程、啟動、收尾（`schedule`、`startRun`、`runEnded`、`settle`，以及 `runs`、`strays`）搬進新型別（例如 `CommandTaskRuns`），比照 `CommandRoomCommits` 的做法：用型別化的 Event 回報給引擎，房間資料仍由引擎擁有。 | `CommandRoomEngineTests` 全過，任務、鎖、預算、未申請改動的行為不變。`CommandRoomEngine.swift` 明顯變小，目標是 450 行以內。 |
+| 5 | R1 | 為直播會話和身體 hub 各定義一個只含 `LiveStore` 實際用到的方法的協定，並注入工廠：會話用 `start`、`send`、`sendAndWait`、`stop`、`onExit`、`onNote`；hub 用 `path`、`secret`、`floor`、`setFloor`、`stop` 和三個回呼。正式預設值是現在的 `AgentSession` 和 `LiveBodyHub`，第二個實作是測試替身。 | 新增用替身的 `LiveStore` 測試：開播時依序啟動每位成員的會話；在會話啟動途中停播，會話會被停掉、不會留下來；停播時 hub 和所有會話都會停。既有直播測試和 OBS 隔離錄影都通過。 |
+| 6 | R4 | 把 Claude 的 stream-json 處理和 Codex 的 app-server 處理，分別搬進兩個實作同一個協定的型別（兩個正式實作，所以這個抽象成立）。Codex 的子代理中斷、`turn/start` 的追蹤、`thread/start` 參數一起搬到 Codex 那邊。`AgentSession` 只保留程序、輸入、佇列、等待者，以及 `AgentTurnOutcome` 的結算。 | 所有會話相關測試全過，包括 #103 第 4 項的三種失敗回覆、直播 `sendAndWait` 的回傳值、子代理中斷、`.notSent`／`.completionUnconfirmed` 的預算規則。`AgentSession.swift` 目標是 400 行以內。另外跑 `CommandRoomLiveTests` 的真實 Claude／Codex 端對端測試。 |
+
+### 做完之後
+
+- 在本節最後補上每項的 commit hash、各檔案重構前後的行數、`swift test` 的數字（逐項和 #105 的 654／13／0 比對），以及沒有驗證到的部分。
+- 由 Claude 審查，並在正式安裝版上實機驗收：指揮室交回一次，直播開播、停播各一次。#102～#106 要不要合併、何時合併，由擁有者決定。
