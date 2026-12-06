@@ -32,7 +32,7 @@ final class CommandRoomStore: ObservableObject {
     private let delivery: CommandRoomDelivery
     /// Puts the retired WIP area aside; nil means the Trash.
     private let moveAside: (@Sendable (URL) throws -> Void)?
-    private let prepareProject: (String, String, [MemberID]) -> ProjectFlowStore.Draft?
+    private let prepareProject: (String, String, [MemberID]) -> ProjectFlowDraft?
     private let selectProject: (UUID) -> Void
     private var engines: [UUID: CommandRoomEngine] = [:]
     private var finishingRooms: Set<UUID> = []
@@ -49,7 +49,7 @@ final class CommandRoomStore: ObservableObject {
             = CommandRoomServices.agentSession,
          delivery: CommandRoomDelivery = CommandRoomDelivery(),
          moveAside: (@Sendable (URL) throws -> Void)? = nil,
-         prepareProject: @escaping (String, String, [MemberID]) -> ProjectFlowStore.Draft? = { _, _, _ in nil },
+         prepareProject: @escaping (String, String, [MemberID]) -> ProjectFlowDraft? = { _, _, _ in nil },
          selectProject: @escaping (UUID) -> Void = { _ in },
          notify: @escaping @MainActor (String, String) -> Void) {
         self.archiveStore = archiveStore

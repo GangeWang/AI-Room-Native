@@ -66,7 +66,7 @@ final class CommandRoomStoreTests: XCTestCase {
 
     final class Moved: @unchecked Sendable { var urls: [URL] = [] }
 
-    private func makeStore(moved: Moved = Moved(), prepareProject: @escaping (String, String, [MemberID]) -> ProjectFlowStore.Draft? = { _, _, _ in nil },
+    private func makeStore(moved: Moved = Moved(), prepareProject: @escaping (String, String, [MemberID]) -> ProjectFlowDraft? = { _, _, _ in nil },
                            selectProject: @escaping (UUID) -> Void = { _ in },
                            delivery: CommandRoomDelivery? = nil)
         -> CommandRoomStore {
@@ -492,11 +492,11 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertNil(saved.commandRooms.rooms.first?.project)
     }
 
-    private func projectDraft(_ title: String, _ folder: String, _ members: [MemberID]) -> ProjectFlowStore.Draft? {
+    private func projectDraft(_ title: String, _ folder: String, _ members: [MemberID]) -> ProjectFlowDraft? {
         var flow = ProjectFlow(title: title, folder: folder, members: members, reviewLevel: .standard)
         let room = TeamRoom(title: title, participants: members, projectID: flow.id, readFolder: folder)
         flow.roomID = room.id
-        return (flow, room)
+        return ProjectFlowDraft(flow: flow, room: room)
     }
 
     func testARoomOfOneMemberCannotBecomeAProject() async throws {
