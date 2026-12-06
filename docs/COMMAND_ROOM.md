@@ -1038,3 +1038,36 @@ Claude 先前回報的 8 個問題，7 個已經在 #102、#103 修掉；「不�
 | L 里氏替換 | 既有會話契約及測試斷言保留，完成、失敗、超時與取消的測試結果逐項一致。 |
 | I 介面隔離 | 直播各自宣告會話及 hub 所需的介面。Claude、Codex 的 RPC 與 stream-json 細節各自封裝。 |
 | D 依賴反轉 | 指揮室與專案共用獨立草稿值。直播測試可注入會話與 hub 替身，Git 分工共用一份注入的 runner。 |
+
+### PR #106 審查與修正交接（Claude，給 Codex）
+
+審查基準為 #106 的 `9bde523`，比對 #105 的 `d36cd2a`。
+
+**結論：可以合併，沒有發現行為改變。**
+
+- **測試**：在獨立工作樹重跑全套，Native 89 項、Core 582 項，合計 658 通過、13 跳過、0 失敗，與本 PR 的紀錄一致。
+- **測試斷言**：測試只改了呼叫點名稱（例如 `store.unavailable` → `store.quotaWaits.refreshAvailability`），斷言一行未改。
+- **R4**：`AgentSessionConfiguration.swift` 與舊 `AgentSession.swift` 前 131 行逐字相同。Claude、Codex 兩個 wire 逐行對照舊版，以下都和原本一致：
+  - 鎖的範圍
+  - `turnStartRequestID` 的清除時機
+  - 子代理中斷流程
+  - 回呼順序
+- **R5**：搬到 `CommandTaskRuns` 的排程、取消與收尾，事件順序與舊版相同：記錄 → 通知 → 交付 → 喚醒 → 再排程。`Context.room` 每次修改都重讀當下的房間，跨 `await` 不會覆蓋其他更新。
+- **R2**：`refreshAvailability` 與舊 `unavailable` 行為相同：已恢復的等待會清掉並存檔，然後照樣檢查官方額度。
+- **規則**：
+  - 沒有原始檔超過 800 行，也沒有測試檔超過 1,200 行。
+  - `WorkbenchModel` 未變。
+  - 新協定都有第二個實作：`LiveBodyLink`、`LiveAgentSession` 有測試替身，`AgentSessionWire` 有 Claude、Codex 兩個實作。
+
+以下四項是建議，不擋合併。依照「每輪改動開新 PR」，請開 **#107，疊在 #106 上**。四項都是註解或純重構：不改行為、不改存檔格式、既有斷言不改，每項一個 commit。
+
+| # | 位置 | 問題 | 修法 | 驗收 |
+| --- | --- | --- | --- | --- |
+| S1 | [`CommandWorktree.swift` L91-92](https://github.com/GangeWang/AI-Room-Native/blob/9bde52374ead2f8dfd04ec16b88f86a35a99e7c2/macos/Sources/AIROOMCore/CommandWorktree.swift#L91-L92)、[`OwnerRepository.swift` L3-4](https://github.com/GangeWang/AI-Room-Native/blob/9bde52374ead2f8dfd04ec16b88f86a35a99e7c2/macos/Sources/AIROOMCore/OwnerRepository.swift#L3-L4)；原註解在 [#105 `CommandWorktree.swift` L88-98](https://github.com/GangeWang/AI-Room-Native/blob/d36cd2a3d98d972591a9a6e324a64ce9f9949046/macos/Sources/AIROOMCore/CommandWorktree.swift#L88-L98) | R3 把說明安全邊界的註解縮成一行，`OwnerRepository` 也沒接手。原註解的內容有兩部分：一是成員在房間 clone 裡可以做什麼、AI Room 不信任什麼（明確指定 git-dir／work-tree、不跑 hook 與 fsmonitor、檢查 HEAD、以記錄的 hash 交回）；二是在擁有者 repo 只做三件事（必要時 `git init`、寫入 `info/exclude`、新增一個分支），絕不刪除或覆寫分支。 | 把原註解拆開：房間 clone 的部分放回 `CommandWorktree`，擁有者 repo 的部分放到 `OwnerRepository`。兩邊都保留「一個序列執行器，git 指令不會同時執行（避免 `index.lock` 競爭）」這句。 | 只改註解。舊註解的每一項承諾，都能在兩個型別之一找到。 |
+| S2 | [`CommandWorktree.swift` L119-120](https://github.com/GangeWang/AI-Room-Native/blob/9bde52374ead2f8dfd04ec16b88f86a35a99e7c2/macos/Sources/AIROOMCore/CommandWorktree.swift#L119-L120)、[`OwnerRepository.swift` L8-11](https://github.com/GangeWang/AI-Room-Native/blob/9bde52374ead2f8dfd04ec16b88f86a35a99e7c2/macos/Sources/AIROOMCore/OwnerRepository.swift#L8-L11)、[`CommandGit.swift` L4-7](https://github.com/GangeWang/AI-Room-Native/blob/9bde52374ead2f8dfd04ec16b88f86a35a99e7c2/macos/Sources/AIROOMCore/CommandGit.swift#L4-L7) | `assumeIsolated` 正確的前提是兩個 actor 用同一個 `CommandGit`，也就是同一條佇列，但型別系統擋不住。日後若有人用另一個 `CommandGit` 建立 `OwnerRepository`，執行時會直接崩潰。另外，`CommandGit` 的註解寫「one executor per worktree」，實際上是每個 `CommandWorktree` 實例一條，也就是同一個 store 的所有房間共用。 | `OwnerRepository.init` 加註解，寫明只能由 `CommandWorktree` 以同一個 `CommandGit` 建立，以及原因。`assumeIsolated` 前的註解補上「若執行器不同會在執行時崩潰」。`CommandGit` 註解改成實際的範圍。若能在不改行為的前提下把 `init` 收成 `fileprivate`，或改由 `CommandWorktree` 內的工廠建立，更好；做不到就只改註解。 | 不改行為；現有的 R3 指令順序測試照樣通過。 |
+| S3 | [`CommandQuotaWaits.swift` L33-46](https://github.com/GangeWang/AI-Room-Native/blob/9bde52374ead2f8dfd04ec16b88f86a35a99e7c2/macos/Sources/AIROOMNative/CommandQuotaWaits.swift#L33-L46)、測試 [`CommandRoomStoreTests.swift` L569](https://github.com/GangeWang/AI-Room-Native/blob/9bde52374ead2f8dfd04ec16b88f86a35a99e7c2/macos/Tests/AIROOMNativeTests/CommandRoomStoreTests.swift#L569) | 純查詢 `unavailable()` 在正式程式沒有呼叫者，只有新測試在用；派工檢查和成員清單工具（[`CommandRoomToolCalls.swift` L57-61](https://github.com/GangeWang/AI-Room-Native/blob/9bde52374ead2f8dfd04ec16b88f86a35a99e7c2/macos/Sources/AIROOMCore/CommandRoomToolCalls.swift#L57-L61)）都走 `refreshAvailability`。讀者會以為有地方在用它。 | 在 #107 只補 doc comment，寫明它是不寫入、不存檔的唯讀版本，目前供測試與日後的唯讀畫面使用。**不要**在 #107 把成員清單改成呼叫它：那會讓已恢復的等待晚一點才清掉，屬於行為改變。要不要改，另開討論。 | 只改註解。 |
+| S4 | [`CommandTaskRuns.swift` L3、L14-25](https://github.com/GangeWang/AI-Room-Native/blob/9bde52374ead2f8dfd04ec16b88f86a35a99e7c2/macos/Sources/AIROOMCore/CommandTaskRuns.swift#L14-L25)、[`CommandRoomEngine.swift` L443-463](https://github.com/GangeWang/AI-Room-Native/blob/9bde52374ead2f8dfd04ec16b88f86a35a99e7c2/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L443-L463) | `Context.room` 的 setter 會把整個房間送回引擎替換，所以 `CommandTaskRuns` 仍然能直接改房間的任何欄位。目前實際改到的有任務狀態、結果、時間、預算的扣款與退款。「房間由引擎擁有」（L3）因此只是名義上的。引擎 468 行，比交接目標 450 多 18 行。 | 拿掉整房替換的 setter，改成窄介面，只開放實際用到的幾種修改，例如 `appendTask`、`updateTask(id) { inout CommandTask }`、`spend()`／`refundCall()`，由引擎套用。`CommandTaskRuns` 只透過 `readRoom` 讀房間。`.roomChanged` 事件隨之移除。 | 純重構：既有斷言不改，全套測試結果與 #106 逐項相同。`CommandTaskRuns` 不再出現 `context.room... =` 這類寫入。引擎不得超過 468 行，能降到 450 以下更好，但不必為了湊行數再搬責任。 |
+
+做完請在本節後面補上：每項的 commit hash、`swift test` 的數字（與 #106 的 658／13／0 比對），以及沒有驗證到的部分。S1～S3 只改註解，不需要實機錄影。S4 動到任務排程，請跑一次真實的指揮室端對端測試，再由 Claude 審查。
+
+正式安裝版的實機驗收還沒做（指揮室交回一次，直播開播、停播各一次），等 #107 完成後，與 #106 一起在安裝版上驗收。#102～#107 要不要合併、何時合併，由擁有者決定。
