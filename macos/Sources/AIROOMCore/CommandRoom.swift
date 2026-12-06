@@ -183,6 +183,26 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
     }
 
+    /// Keeps the first task for every saved ID so existing log and approval links still resolve.
+    func reassigningDuplicateTaskIDs(makeID: () -> UUID = UUID.init) -> Self {
+        var reservedIDs = Set(tasks.map(\.id))
+        guard reservedIDs.count < tasks.count else { return self }
+
+        // Don't bind an existing unresolved reference to a different task.
+        reservedIDs.formUnion(entries.compactMap(\.taskID))
+        reservedIDs.formUnion(approvals.compactMap(\.taskID))
+        var repaired = self
+        var seen: Set<UUID> = []
+        for index in tasks.indices where !seen.insert(tasks[index].id).inserted {
+            var replacement = makeID()
+            while !reservedIDs.insert(replacement).inserted {
+                replacement = makeID()
+            }
+            repaired.tasks[index].id = replacement
+        }
+        return repaired
+    }
+
     public var pendingApprovals: [CommandApproval] { approvals.filter { $0.decision == nil } }
 
     func isTaskRunning(_ id: UUID) -> Bool {
