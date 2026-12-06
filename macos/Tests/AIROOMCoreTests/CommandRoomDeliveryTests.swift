@@ -15,9 +15,14 @@ final class CommandRoomDeliveryTests: XCTestCase {
         let isAvailable: Bool
         var opened: [(branch: String, title: String, body: String, directory: URL)] = []
         var failure: String?
-        init(isAvailable: Bool = true) { self.isAvailable = isAvailable }
+        private let onOpen: @Sendable () throws -> Void
+        init(isAvailable: Bool = true, onOpen: @escaping @Sendable () throws -> Void = {}) {
+            self.isAvailable = isAvailable
+            self.onOpen = onOpen
+        }
         func open(branch: String, title: String, body: String, repository: String?, in directory: URL) throws -> String {
             if let failure { throw CommandWorktreeError.gitFailed(failure) }
+            try onOpen()
             opened.append((branch, title, body, directory))
             return "https://github.com/example/notes/pull/7"
         }
@@ -92,13 +97,18 @@ final class CommandRoomDeliveryTests: XCTestCase {
         let worktree = CommandWorktree()
         let delivery = CommandRoomDelivery(worktree: worktree, pullRequests: StandInPullRequests())
         let exclude = workspace.gitDirectory.appendingPathComponent("info/exclude")
-        try Data("/local notes.txt\n".utf8).write(to: exclude)
+        try Data("/build cache/\n/empty/\n/local notes.txt\n".utf8).write(to: exclude)
+        try fm.createDirectory(at: workspace.work.appendingPathComponent("empty"), withIntermediateDirectories: true)
         let cleanPlan = try await delivery.plan(for: room, workspace: workspace)
+        XCTAssertTrue(cleanPlan.ignored.isEmpty)
+        let cache = workspace.work.appendingPathComponent("build cache")
+        try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+        for index in 1...500 { try Data().write(to: cache.appendingPathComponent("output-\(index)")) }
         let local = workspace.work.appendingPathComponent("local notes.txt")
         try Data("unfinished local notes\n".utf8).write(to: local)
         let plan = try await delivery.plan(for: room, workspace: workspace)
         XCTAssertEqual(plan.uncommitted, [])
-        XCTAssertEqual(plan.ignored, ["local notes.txt"])
+        XCTAssertEqual(plan.ignored, ["build cache/", "local notes.txt"])
         XCTAssertNotEqual(plan, cleanPlan)
 
         let moved = Moved()
@@ -106,16 +116,71 @@ final class CommandRoomDeliveryTests: XCTestCase {
             try await worktree.retireWorkspace(workspace, expectedHead: plan.head, moveAside: { moved.urls.append($0) })
             XCTFail("Ignored local files must keep the worktree in place")
         } catch {
-            XCTAssertEqual(error as? CommandWorktreeError, .ignoredFiles(["local notes.txt"]))
+            XCTAssertEqual(error as? CommandWorktreeError, .ignoredFiles(["build cache/", "local notes.txt"]))
         }
 
         let outcome = try await delivery.deliver(room, workspace: workspace, approved: plan, push: false, openPullRequest: false,
                                                  title: "Notes", body: "", moveAside: { moved.urls.append($0) })
         XCTAssertFalse(outcome.retired)
-        XCTAssertTrue(outcome.problems.contains { $0.contains("local notes.txt") })
+        let notice = try XCTUnwrap(outcome.problems.first)
+        XCTAssertTrue(notice.contains("build cache/"))
+        XCTAssertTrue(notice.contains("local notes.txt"))
+        XCTAssertFalse(notice.contains("output-1"))
         XCTAssertEqual(try git(["rev-parse", room.branch], in: repository), plan.head)
         XCTAssertTrue(moved.urls.isEmpty)
         XCTAssertTrue(fm.fileExists(atPath: local.path))
+    }
+
+    func testChangesBeyondTheIgnoredPathSummaryStillRequireConfirmation() async throws {
+        let (room, workspace) = try await makeRoom()
+        let delivery = CommandRoomDelivery(pullRequests: StandInPullRequests())
+        try Data("*.local\n".utf8).write(to: workspace.gitDirectory.appendingPathComponent("info/exclude"))
+        let names = (1...10).map { String(format: "draft-%02d.local", $0) }
+        for name in names.dropLast() { try Data().write(to: workspace.work.appendingPathComponent(name)) }
+        let approved = try await delivery.plan(for: room, workspace: workspace)
+        try Data().write(to: workspace.work.appendingPathComponent(try XCTUnwrap(names.last)))
+        let moved = Moved()
+        do {
+            _ = try await delivery.deliver(room, workspace: workspace, approved: approved, push: false, openPullRequest: false,
+                                           title: "Notes", body: "", moveAside: { moved.urls.append($0) })
+            XCTFail("A change after the first eight entries requires a new confirmation")
+        } catch CommandDeliveryError.planChanged {}
+        XCTAssertEqual(try git(["branch", "--list", room.branch], in: repository), "")
+        let updated = try await delivery.plan(for: room, workspace: workspace)
+        XCTAssertEqual(updated.ignored, names)
+
+        let outcome = try await delivery.deliver(room, workspace: workspace, approved: updated, push: false, openPullRequest: false,
+                                                 title: "Notes", body: "", english: true, moveAside: { moved.urls.append($0) })
+        try assertIgnoredNotice(in: outcome, names: names)
+        XCTAssertTrue(moved.urls.isEmpty)
+    }
+
+    func testRetirementRecheckSummarizesIgnoredFilesThatArriveDuringDelivery() async throws {
+        try git(["remote", "add", "origin", origin.path], in: repository)
+        let (room, workspace) = try await makeRoom()
+        try Data("*.local\n".utf8).write(to: workspace.gitDirectory.appendingPathComponent("info/exclude"))
+        let names = (1...10).map { String(format: "late-%02d.local", $0) }
+        let pulls = StandInPullRequests(onOpen: {
+            for name in names { try Data().write(to: workspace.work.appendingPathComponent(name)) }
+        })
+        let delivery = CommandRoomDelivery(pullRequests: pulls)
+        let approved = try await delivery.plan(for: room, workspace: workspace)
+        XCTAssertTrue(approved.ignored.isEmpty)
+        let moved = Moved()
+        let outcome = try await delivery.deliver(room, workspace: workspace, approved: approved, push: true, openPullRequest: true,
+                                                 title: "Notes", body: "", english: true, moveAside: { moved.urls.append($0) })
+        XCTAssertTrue(outcome.pushed)
+        XCTAssertEqual(pulls.opened.count, 1)
+        try assertIgnoredNotice(in: outcome, names: names)
+        XCTAssertTrue(moved.urls.isEmpty)
+    }
+
+    private func assertIgnoredNotice(in outcome: CommandDeliveryOutcome, names: [String]) throws {
+        XCTAssertFalse(outcome.retired)
+        let notice = try XCTUnwrap(outcome.problems.first { $0.contains("Git ignores") })
+        let lines = notice.components(separatedBy: "\n")
+        XCTAssertTrue(lines[0].contains("\(names.count) local entries"))
+        XCTAssertEqual(Array(lines.dropFirst()), Array(names.prefix(8)) + ["…"])
     }
 
     func testAChangedPreviewDoesNotCreateOrPushTheBranch() async throws {

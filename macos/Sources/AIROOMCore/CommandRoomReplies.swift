@@ -35,6 +35,16 @@ public struct CommandRoomReplies {
         return "\(entry.author.map(name) ?? "AI Room"): \(entry.body)"
     }
 
+    /// Used in the delivery preview and the saved result. The plan retains all entries for comparison.
+    public static func ignoredWorktreeNotice(_ paths: [String], english: Bool) -> String {
+        let heading = english
+            ? "The worktree stays in place. Git ignores \(paths.count) local entries."
+            : "Git 忽略了 \(paths.count) 筆本機項目，WIP 區會保留在原處。"
+        let listed = paths.prefix(8)
+        let remainder = paths.count > listed.count ? ["…"] : []
+        return ([heading] + listed + remainder).joined(separator: "\n")
+    }
+
     func delivery(_ outcome: CommandDeliveryOutcome) -> String {
         var lines = [t("分支 \(outcome.branch) 已交回你的 repo（\(outcome.head.prefix(8))）。", "The branch \(outcome.branch) is in your repository (\(outcome.head.prefix(8))).")]
         if outcome.pushed { lines.append(t("已推送到 origin。", "Pushed to origin.")) }

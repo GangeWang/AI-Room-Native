@@ -98,9 +98,7 @@ struct CommandRoomDeliverySheet: View {
         }
 
         if !plan.ignored.isEmpty {
-            note(t("WIP 區有被 Git 忽略的本機檔案，交回後會保留在原處。",
-                   "The worktree stays where it is because it contains ignored local files.")
-                 + "\n" + plan.ignored.joined(separator: "\n"))
+            note(CommandRoomReplies.ignoredWorktreeNotice(plan.ignored, english: store.language == .english))
         }
 
         section(t("Commit", "Commits")) {

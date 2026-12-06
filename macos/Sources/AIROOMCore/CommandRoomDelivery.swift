@@ -27,7 +27,7 @@ public struct CommandDeliveryPlan: Equatable, Sendable {
     /// Changes still uncommitted in the WIP area. They are not delivered, and
     /// the WIP area is kept while they are there.
     public var uncommitted: [String]
-    /// Local files excluded by Git. These also keep the WIP area from being retired.
+    /// All ignored entries, with nonempty ignored directories grouped. Used to recheck the approved preview.
     public var ignored: [String]
     /// The destinations Git will use when pushing to `origin`.
     public var pushDestinations: [String]
@@ -244,8 +244,7 @@ public actor CommandRoomDelivery {
                                           "The worktree has uncommitted changes (\(plan.uncommitted.joined(separator: ", "))), so it stays where it is."))
             }
             if !plan.ignored.isEmpty {
-                outcome.problems.append(t("WIP 區有被 Git 忽略的本機檔案（\(plan.ignored.joined(separator: "、"))），所以保留在原處。",
-                                          "The worktree contains ignored local files (\(plan.ignored.joined(separator: ", "))), so it stays where it is."))
+                outcome.problems.append(CommandRoomReplies.ignoredWorktreeNotice(plan.ignored, english: english))
             }
             if push && !outcome.pushed {
                 outcome.problems.append(t("WIP 區保留在原處，可以再次交回來重試推送。", "The worktree stays in place so delivery can retry the push."))
@@ -254,8 +253,7 @@ public actor CommandRoomDelivery {
                     try await worktree.retireWorkspace(workspace, expectedHead: plan.head, moveAside: moveAside)
                     outcome.retired = true
                 } catch CommandWorktreeError.ignoredFiles(let paths) {
-                    outcome.problems.append(t("交回時發現被 Git 忽略的本機檔案（\(paths.joined(separator: "、"))），WIP 區保留在原處。",
-                                              "Delivery found ignored local files (\(paths.joined(separator: ", "))), so the worktree stays where it is."))
+                    outcome.problems.append(CommandRoomReplies.ignoredWorktreeNotice(paths, english: english))
                 } catch {
                     outcome.problems.append(t("WIP 區沒有移到垃圾桶：", "The worktree was not moved to the Trash: ") + error.localizedDescription)
                 }

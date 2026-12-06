@@ -26,7 +26,7 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
         case .outsideWorktree(let path): return "「\(path)」不在這間指揮室的 WIP 區裡。"
         case .nothingToCommit(let path): return "「\(path)」沒有可以提交的改動。"
         case .uncommittedChanges(let paths): return "WIP 區還有沒提交的改動：\(paths.joined(separator: "、"))"
-        case .ignoredFiles(let paths): return "WIP 區有被 Git 忽略的本機檔案：\(paths.joined(separator: "、"))"
+        case .ignoredFiles(let paths): return CommandRoomReplies.ignoredWorktreeNotice(paths, english: false)
         case .worktreeLinkChanged(let path): return "「\(path)」的 .git 指標被改過，已停止在這裡執行 git。"
         case .headMoved(let expected, let actual):
             return "房間分支被 AI Room 以外的操作移動了（應為 \(expected.prefix(8))，實際是 \(actual.prefix(8))），已停止提交。"
@@ -267,10 +267,10 @@ public actor CommandWorktree {
         return Self.parseStatus(result.stdout)
     }
 
-    /// Ignored untracked files are absent from normal status but still live in the WIP folder.
+    /// Ignored entries are absent from normal status. A nonempty ignored directory counts as one entry.
     public func ignoredFiles(in workspace: RoomWorkspace) throws -> [String] {
         try verifyLink(workspace)
-        let result = try check(Self.scoped(workspace) + ["ls-files", "--others", "--ignored", "--exclude-standard", "-z"],
+        let result = try check(Self.scoped(workspace) + ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory", "-z"],
                                in: workspace.work)
         return result.stdout.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }.sorted()
     }
