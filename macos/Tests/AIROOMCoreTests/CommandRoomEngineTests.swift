@@ -363,6 +363,34 @@ final class CommandRoomEngineTests: XCTestCase {
         await until("the waiting task to finish") { engine.room.tasks.last?.status == .done }
     }
 
+    func testResumingRestoresTheClaimForAPendingApproval() async throws {
+        deletingWorker()
+        let engine = makeEngine()
+        try await engine.start()
+        let tools = try commandTools(engine)
+        let first = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
+        _ = await tools.call("wait", ["task_ids": [first], "timeout_seconds": 10])
+        let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
+        let task = try XCTUnwrap(approval.taskID)
+        XCTAssertEqual(engine.heldFiles(of: task), ["brief.txt"])
+        engine.stopAll()
+        XCTAssertTrue(engine.heldFiles(of: task).isEmpty)
+
+        let saved = try JSONEncoder().encode(engine.room)
+        let restored = makeEngine(room: try JSONDecoder().decode(CommandRoom.self, from: saved))
+        try await restored.resume()
+        defer { restored.stopAll() }
+        XCTAssertEqual(restored.heldFiles(of: task), ["brief.txt"])
+
+        runner.script = { _ in "Checked the brief." }
+        let resumedTools = try commandTools(restored)
+        _ = await resumedTools.call("dispatch", ["member": "Pat", "instruction": "Check the brief", "files": ["brief.txt"]])
+        XCTAssertEqual(restored.room.tasks.last?.status, .queued)
+        await restored.decide(approval.id, approve: false)
+        await until("the waiting task to finish after relaunch") { restored.room.tasks.last?.status == .done }
+        XCTAssertTrue(restored.heldFiles(of: task).isEmpty)
+    }
+
     func testQueuedWorkChecksQuotaAgainBeforeItRuns() async throws {
         var unavailable = false
         let runner = runner!

@@ -21,10 +21,6 @@ public final class CommandRoomEngine {
     static let turnTimeout: TimeInterval = 3_600
 
     private let services: CommandRoomServices
-    private var locks: FileLockTable? {
-        get { commits.locks }
-        set { commits.locks = newValue }
-    }
     private var hub: (any CommandRoomToolLink)?
     private lazy var commander = CommandRoomCommander { [weak self] event in self?.handleCommander(event) }
     private var runs: [UUID: (id: UUID, completion: Task<Void, Never>)] = [:]
@@ -64,7 +60,7 @@ public final class CommandRoomEngine {
     public var isStarting: Bool { starting && !startCancelled }
     public var isSettling: Bool { starting || !runs.isEmpty || commits.isPending }
     /// Files `task` holds right now, for the owner's task board.
-    public func heldFiles(of task: UUID) -> [String] { locks?.paths(heldBy: task) ?? [] }
+    public func heldFiles(of task: UUID) -> [String] { commits.heldFiles(of: task) }
 
     // MARK: Starting and stopping
 
@@ -86,12 +82,7 @@ public final class CommandRoomEngine {
         if room.branch.isEmpty { try await prepareWorkspace() }
         try checkStartup()
         guard let workspace else { return }
-        if locks == nil { locks = FileLockTable(root: workspace.work) }
-        for approval in room.pendingApprovals where approval.snapshot != nil {
-            if case .commit(let path, _, _) = approval.action, let task = approval.taskID {
-                _ = commits.reserveApprovalPath(path, task: task, workspace: workspace)
-            }
-        }
+        commits.prepareFileLocks(in: workspace, pendingApprovals: room.pendingApprovals)
         // Changes already in the worktree (from before a stop or relaunch) are not blamed on the next task.
         if let changes = try? await services.worktree.changes(in: workspace) {
             strays.formUnion(changes.map { WorktreePath.lockKey($0.path) })
@@ -212,7 +203,7 @@ public final class CommandRoomEngine {
         commander.stop()
         hub?.stop()
         hub = nil
-        locks?.clear()
+        commits.clearFileLocks()
         if room.status == .running || room.status == .preparing { room.status = .paused }
         wakeWaiters()
         if hadWork {
@@ -264,7 +255,7 @@ public final class CommandRoomEngine {
         switch approval.action {
         case .commit(let path, _, _):
             if let taskID = approval.taskID {
-                locks?.release(path, for: taskID)
+                commits.releaseFile(path, for: taskID)
                 schedule()
                 strays.insert(WorktreePath.lockKey(path))
                 log(.approval, t("擁有者拒絕提交 \(path)，改動留在 WIP 區。", "The owner rejected committing \(path); the change stays in the worktree."), taskID: taskID)
@@ -469,7 +460,7 @@ public final class CommandRoomEngine {
         guard let index = taskIndex(raw) else { return error(t("沒有這個任務：\(raw)", "No such task: \(raw)")) }
         let task = room.tasks[index]
         waits.noteSeen(task)
-        let held = locks?.paths(heldBy: task.id) ?? []
+        let held = commits.heldFiles(of: task.id)
         var text = replies.detail(task)
         if !held.isEmpty { text += "\n" + t("持有的檔案：", "Holds: ") + replies.list(held) }
         return CommandToolReply(text)
@@ -482,7 +473,7 @@ public final class CommandRoomEngine {
         case .queued, .waitingQuota:
             room.tasks[index].status = .cancelled
             room.tasks[index].finishedAt = services.now()
-            locks?.releaseAll(for: task.id)
+            commits.releaseFiles(for: task.id)
             log(.system, t("任務已中止。", "The task was cancelled."), taskID: task.id)
             wakeWaiters()
             schedule()
@@ -516,28 +507,29 @@ public final class CommandRoomEngine {
     }
 
     private func claim(_ paths: [String], for taskID: UUID) -> CommandToolReply {
-        guard runningIndex(taskID) != nil, var locks else {
-            return error(t("這個任務已經結束，不能再申請檔案。", "This task has ended; it cannot claim files."))
+        func taskEnded() -> CommandToolReply {
+            error(t("這個任務已經結束，不能再申請檔案。", "This task has ended; it cannot claim files."))
         }
+        guard runningIndex(taskID) != nil, commits.hasLockTable else { return taskEnded() }
         for path in paths {
             if case .deny = services.policy.verdict(for: .touch(path: path), budget: room.budget) {
                 return error(t("「\(path)」不在 WIP 區裡，不能申請。", "\(path) is outside the worktree and cannot be claimed."))
             }
         }
-        let result = locks.claim(paths, for: taskID)
-        self.locks = locks
-        switch result {
-        case .granted(let held):
+        switch commits.claimFiles(paths, for: taskID) {
+        case .granted(let held)?:
             return CommandToolReply(t("已申請：", "Claimed: ") + replies.list(held))
-        case .busy(let holders):
+        case .busy(let holders)?:
             let lines = holders.sorted { $0.key < $1.key }.map { path, holder in
                 let member = room.tasks.first { $0.id == holder }.map { services.memberName($0.member) } ?? "?"
                 return "\(path) ← \(member) (\(CommandRoomReplies.shortID(holder)))"
             }
             return error(t("這些檔案有別的任務持有，一個都沒申請到：", "Other tasks hold these files, so nothing was claimed: ")
                          + "\n" + lines.joined(separator: "\n"))
-        case .invalid(let bad):
+        case .invalid(let bad)?:
             return error(t("這些路徑不能申請：", "These paths cannot be claimed: ") + replies.list(bad))
+        case nil:
+            return taskEnded()
         }
     }
 
@@ -560,7 +552,7 @@ public final class CommandRoomEngine {
 
     /// Starts queued tasks whose member and declared paths are free while there is budget left.
     private func schedule() {
-        guard room.status == .running, let workspace, locks != nil else { return }
+        guard room.status == .running, let workspace, commits.hasLockTable else { return }
         for index in room.tasks.indices where room.tasks[index].status == .queued {
             let task = room.tasks[index]
             if room.tasks.contains(where: { $0.member == task.member && runs[$0.id] != nil }) { continue }
@@ -570,7 +562,7 @@ public final class CommandRoomEngine {
             }
             let usesTools = CommandWorkerRun.loadsTools(services.executor(task.member))
             if !usesTools {
-                switch locks?.claim(task.declaredFiles, for: task.id) {
+                switch commits.claimFiles(task.declaredFiles, for: task.id) {
                 case .granted?: break
                 case .busy?, nil: continue // waits until those files are free
                 case .invalid(let bad)?:
@@ -579,7 +571,7 @@ public final class CommandRoomEngine {
                 }
             }
             guard room.budget.allows(1) else {
-                locks?.releaseAll(for: task.id)
+                commits.releaseFiles(for: task.id)
                 pauseForBudget()
                 return
             }
@@ -630,7 +622,7 @@ public final class CommandRoomEngine {
         if case .success(let text) = outcome, room.tasks[index].status == .running,
            !CommandWorkerRun.loadsTools(services.executor(member)) {
             let summary = CommandWorkerPrompt.summaryLine(text)
-            for path in locks?.paths(heldBy: taskID) ?? [] {
+            for path in commits.heldFiles(of: taskID) {
                 _ = await commits.submitFile(taskID, path: path, summary: summary, in: commitContext)
             }
         }
@@ -642,7 +634,7 @@ public final class CommandRoomEngine {
                 return nil
             })
             for change in changes {
-                let holders = locks?.holders(of: change.path) ?? []
+                let holders = commits.holders(of: change.path)
                 if holders.contains(taskID) {
                     if !waiting.contains(WorktreePath.lockKey(change.path)) { uncommitted.append(change.path) }
                 } else if holders.isEmpty, !strays.contains(WorktreePath.lockKey(change.path)) {
@@ -653,11 +645,9 @@ public final class CommandRoomEngine {
             }
             // What it leaves uncommitted is known from now on; no later task is blamed for it.
             strays.formUnion(uncommitted.map(WorktreePath.lockKey))
-            for path in locks?.paths(heldBy: taskID) ?? [] where !waiting.contains(WorktreePath.lockKey(path)) {
-                locks?.release(path, for: taskID)
-            }
+            commits.releaseAfterRun(taskID, keeping: waiting)
         } else {
-            locks?.releaseAll(for: taskID)
+            commits.releaseFiles(for: taskID)
         }
         guard let index = room.tasks.firstIndex(where: { $0.id == taskID }) else { return }
         let stopped = room.tasks[index].status == .cancelled
@@ -696,7 +686,7 @@ public final class CommandRoomEngine {
         room.tasks[index].status = status
         room.tasks[index].result = result
         room.tasks[index].finishedAt = services.now()
-        locks?.releaseAll(for: taskID)
+        commits.releaseFiles(for: taskID)
         log(.taskResult, replies.detail(room.tasks[index]), author: room.tasks[index].member, taskID: taskID)
         deliver(replies.taskEvent(room.tasks[index], uncommitted: []))
         wakeWaiters()

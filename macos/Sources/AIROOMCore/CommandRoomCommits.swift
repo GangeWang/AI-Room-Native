@@ -19,7 +19,7 @@ final class CommandRoomCommits {
         }
     }
 
-    var locks: FileLockTable?
+    private var locks: FileLockTable?
     var deciding: Set<UUID> = []
     private let services: CommandRoomServices
     private let queue: CommandCommitQueue
@@ -28,6 +28,53 @@ final class CommandRoomCommits {
         self.services = services
         self.queue = CommandCommitQueue(changed: changed)
     }
+
+    // MARK: File locks
+
+    var hasLockTable: Bool { locks != nil }
+
+    /// Restore claims for pending snapshots before the room starts again.
+    func prepareFileLocks(in workspace: RoomWorkspace, pendingApprovals: [CommandApproval]) {
+        prepareLockTable(in: workspace)
+        for approval in pendingApprovals where approval.snapshot != nil {
+            if case .commit(let path, _, _) = approval.action, let task = approval.taskID {
+                _ = claimFiles([path], for: task)
+            }
+        }
+    }
+
+    func claimFiles(_ paths: [String], for task: UUID) -> FileLockTable.ClaimResult? {
+        locks?.claim(paths, for: task)
+    }
+
+    func heldFiles(of task: UUID) -> [String] { locks?.paths(heldBy: task) ?? [] }
+
+    func holders(of path: String) -> Set<UUID> { locks?.holders(of: path) ?? [] }
+
+    func releaseFile(_ path: String, for task: UUID) { locks?.release(path, for: task) }
+
+    func releaseFiles(for task: UUID) { locks?.releaseAll(for: task) }
+
+    func clearFileLocks() { locks?.clear() }
+
+    /// Keeps claims for edits that still need the owner's approval.
+    func releaseAfterRun(_ task: UUID, keeping approvalKeys: Set<String>) {
+        for path in heldFiles(of: task) where !approvalKeys.contains(WorktreePath.lockKey(path)) {
+            releaseFile(path, for: task)
+        }
+    }
+
+    private func prepareLockTable(in workspace: RoomWorkspace) {
+        if locks == nil { locks = FileLockTable(root: workspace.work) }
+    }
+
+    private func reserveApprovalPath(_ path: String, task: UUID, workspace: RoomWorkspace) -> Bool {
+        prepareLockTable(in: workspace)
+        if case .granted? = claimFiles([path], for: task) { return true }
+        return false
+    }
+
+    // MARK: Commit queue
 
     var isPending: Bool { queue.isPending }
     func stop() { queue.stop() }
@@ -52,16 +99,10 @@ final class CommandRoomCommits {
         error(t("這次提交已中止。", "This commit was stopped."))
     }
 
-    func reserveApprovalPath(_ path: String, task: UUID, workspace: RoomWorkspace?) -> Bool {
-        if locks == nil, let workspace { locks = FileLockTable(root: workspace.work) }
-        if case .granted? = locks?.claim([path], for: task) { return true }
-        return false
-    }
-
     private func expire(_ approval: CommandApproval, path: String, in context: Context) -> CommandToolReply {
         context.updateRoom { $0.decideApproval(approval.id, as: .expired, at: services.now()) }
         if let task = approval.taskID, !context.isRunning(task) {
-            locks?.release(path, for: task)
+            releaseFile(path, for: task)
             context.schedule()
         }
         let text = t("「\(path)」的核准已失效。請重新送出目前的改動。", "Approval for \(path) expired. Submit the current change again.")
@@ -76,7 +117,7 @@ final class CommandRoomCommits {
         do {
             let prepared = try await services.worktree.prepareCommit(path: path, in: workspace, expectedHead: head)
             guard generation == queue.generation else { return stoppedCommit() }
-            guard prepared.path == path, prepared.snapshot == snapshot, locks?.holders(of: path) == [task] else {
+            guard prepared.path == path, prepared.snapshot == snapshot, holders(of: path) == [task] else {
                 return expire(approval, path: path, in: context)
             }
             let reply = await performCommit(task, prepared: prepared, summary: approval.message ?? "Update \(path)", in: workspace, context: context)
@@ -96,9 +137,9 @@ final class CommandRoomCommits {
 
     private func commitFile(_ taskID: UUID, path: String, summary: String, generation: Int, in context: Context) async -> CommandToolReply {
         guard let workspace = context.workspace(), let head = context.room().head, context.isRunning(taskID) else { return stoppedCommit() }
-        let holders = locks?.holders(of: path) ?? []
-        guard holders == [taskID] else {
-            return error(holders.isEmpty ? t("先用 claim_files 申請「\(path)」再提交。", "Claim \(path) with claim_files before you commit it.")
+        let owners = holders(of: path)
+        guard owners == [taskID] else {
+            return error(owners.isEmpty ? t("先用 claim_files 申請「\(path)」再提交。", "Claim \(path) with claim_files before you commit it.")
                                          : t("「\(path)」由別的任務持有。", "Another task holds \(path)."))
         }
         let prepared: PreparedCommandCommit
@@ -106,7 +147,7 @@ final class CommandRoomCommits {
         catch { return context.failed(error) }
         guard generation == queue.generation, context.isRunning(taskID) else { return stoppedCommit() }
         let selected = prepared.path
-        guard locks?.holders(of: selected) == [taskID] else { return stoppedCommit() }
+        guard holders(of: selected) == [taskID] else { return stoppedCommit() }
         switch services.policy.verdict(for: prepared.action, budget: context.room().budget) {
         case .deny(let reason):
             return error(t("不能提交「\(selected)」：\(replies.reason(reason))。", "You cannot commit \(selected): \(replies.reason(reason))."))
@@ -135,7 +176,7 @@ final class CommandRoomCommits {
             if let index = context.room().tasks.firstIndex(where: { $0.id == taskID }) {
                 context.updateRoom { $0.tasks[index].commits.append(made) }
             }
-            locks?.release(path, for: taskID)
+            releaseFile(path, for: taskID)
             return CommandToolReply(t("已提交「\(path)」（\(made.prefix(8))），已釋放檔案鎖。", "Committed \(path) (\(made.prefix(8))) and released its lock."))
         } catch { return context.failed(error) }
     }
