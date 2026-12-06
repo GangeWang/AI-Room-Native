@@ -647,3 +647,33 @@ PR93、PR94 這一輪沒有要修的地方，可以封存。下一步不再是�
 - 交回預覽過期時換成新預覽，已編輯的 PR 標題與說明保留。
 - 在本機 origin 和測試 GitHub repo 上各跑一次完整交回流程。
 - 檢查 WIP 區含被忽略資料夾時的摘要畫面，以及只交回本機時交回卡顯示「已核准」。
+
+## 補交接：main 既有的兩項問題（Claude，2026-12-06）
+
+先前〈main 已有、仍待修的問題〉列了三項。第 1 項（收尾漏看被忽略的檔案）已在這串修好。第 2、3 項當時說好「不在這串修，另外各開 PR 對 main」，但到 PR94 都還沒處理。我在 PR94 的程式上重新確認過，兩個問題都還在，GitHub 上也沒有對應的 PR。這是審查方沒追到的疏漏。依擁有者的決定，這兩項交給 Codex。
+
+### 做法
+
+- 兩項各開一個修正 PR，都從 `main`（目前是 `8cf7f1c`）開分支，目標是 `main`，**不疊在指揮室這串上**。兩項互不相依，可以並行。
+- 和這串一樣：每項修正一個 commit，跑 Swift 全套與 AGENTS.md 檢查，PR 說明和逐項紀錄寫清楚測試數字和沒驗證到的部分。
+- 這串的 `GitRunning.swift` 改過（第 6 階段加了傳遞 `SSH_AUTH_SOCK`），第一項在 `main` 修完後，這串最後合併時可能會有小衝突。合併時兩邊的改動都要保留。
+
+### 一、Git 管線逾時只涵蓋主程序結束
+
+| 項目 | 內容 |
+| --- | --- |
+| 位置 | `macos/Sources/AIROOMCore/GitRunning.swift`，`GitProcessRunner.run` 的 `reads.wait()`。 |
+| 問題 | 時限只套用在等 git 主程序結束（`finished.wait(timeout:)`）。git 結束了，但它啟動的子程序（hook、credential helper、ssh 等）還拿著 stdout 或 stderr 管線時，`readDataToEndOfFile` 不會返回，`reads.wait()` 會無限期卡住。指揮室的推送、交回與工作區操作都走這個 runner。 |
+| 修法方向 | 讀取管線也要受同一個時限約束，例如用剩下的時間等 `reads`，逾時就結束整個程序群組，或讓讀取端能被中斷。不能只關閉 file handle 就假設讀取執行緒會返回，要用測試證明。逾時後回報 `GitRunError.timedOut`，不能洩漏一直卡住的執行緒或檔案描述元。 |
+| 驗收 | 新增測試：把 `GitProcessRunner.executable` 換成一個 shell script，讓它啟動一個繼承 stdout 並睡很久的背景子程序，自己立刻結束，`timeout` 設成幾秒。`run` 必須在時限內加一點寬限後返回（逾時錯誤或正常結果都要寫明理由），測試結束時不能留下還在跑的子程序。既有 git 測試全過。 |
+
+### 二、還原備份後，舊專案停在「執行中」
+
+| 項目 | 內容 |
+| --- | --- |
+| 位置 | `macos/Sources/AIROOMNative/WorkbenchModel.swift` 的 `adopt(_:paused:done:)`；`LegacyProjectStore.recoverInterruptedRuns()`。 |
+| 問題 | 啟動時會呼叫 `legacyProjects.recoverInterruptedRuns()`，把殘留的 `.executing` 改成 `.failed` 並說明結果未知。從備份還原或匯入時，`adopt` 重新載入了指揮室、茶歇室和工位，卻沒有做這一步。如果備份是在舊專案執行到一半時建立的，還原後會一直顯示進度，重試入口也不會出現。 |
+| 修法方向 | 在 `adopt` 中套用同樣的復原，順序放在寫入存檔之前，讓還原後的存檔不再留著 `.executing`。結果說明不要寫「App 重新啟動」，改成能涵蓋還原的說法（例如「執行被中斷，結果未知」），或用參數區分兩種情況。不新增 `WorkbenchModel` 的函式、`var` 或 `@Published`，AGENTS.md 的成員預算只能減少。 |
+| 驗收 | 新增測試：準備一份含 `.executing` 舊專案的備份（或可攜匯出），還原後該專案是 `.failed`、有說明，而且存檔裡也是 `.failed`。啟動時的復原行為不變。`ArchitectureBudgetTests` 通過。 |
+
+兩個 PR 推上後由 Claude 審查，審查寫在各自的 PR 上。之後的實機驗收照前一節，安裝前會先問擁有者。
