@@ -16,7 +16,7 @@ struct CommandRoomBoard: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if room.tasks.isEmpty {
+                if room.tasks.isEmpty && !room.approvals.contains(where: { $0.decision != nil }) {
                     VStack(spacing: 8) {
                         Image(systemName: "rectangle.stack").font(.title2).foregroundStyle(.secondary)
                         Text(t("還沒有任務", "No tasks yet")).font(.callout.weight(.semibold))
@@ -27,6 +27,7 @@ struct CommandRoomBoard: View {
                 } else {
                     section(t("進行中", "Open"), tasks: open)
                     section(t("已結束", "Finished"), tasks: finished)
+                    CommandApprovalHistory(labels: store.labels, approvals: room.approvals)
                 }
             }
             .padding(14)
