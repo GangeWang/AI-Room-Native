@@ -7,6 +7,7 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
     case nothingToCommit(String)
     /// The work area still has uncommitted changes; it is left in place.
     case uncommittedChanges([String])
+    case ignoredFiles([String])
     /// The work area's `.git` file no longer points at the room's own git data.
     case worktreeLinkChanged(String)
     /// Someone moved HEAD in the room's repository (a commit or checkout AI Room did not make).
@@ -14,6 +15,9 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
     case branchExists(String)
     /// A command room works from the top of a repository, where its WIP area can be ignored.
     case notRepositoryRoot(String)
+    case invalidWithheldPath(String)
+    case withheldPathStaged
+    case temporaryCodexWorkspace(String)
     case gitFailed(String)
 
     public var errorDescription: String? {
@@ -22,11 +26,15 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
         case .outsideWorktree(let path): return "「\(path)」不在這間指揮室的 WIP 區裡。"
         case .nothingToCommit(let path): return "「\(path)」沒有可以提交的改動。"
         case .uncommittedChanges(let paths): return "WIP 區還有沒提交的改動：\(paths.joined(separator: "、"))"
+        case .ignoredFiles(let paths): return CommandRoomReplies.ignoredWorktreeNotice(paths, english: false)
         case .worktreeLinkChanged(let path): return "「\(path)」的 .git 指標被改過，已停止在這裡執行 git。"
         case .headMoved(let expected, let actual):
             return "房間分支被 AI Room 以外的操作移動了（應為 \(expected.prefix(8))，實際是 \(actual.prefix(8))），已停止提交。"
         case .branchExists(let branch): return "你的 repo 已經有「\(branch)」這個分支，沒有覆蓋。"
         case .notRepositoryRoot(let path): return "「\(path)」不是 repo 的最上層資料夾，指揮室要從 repo 的最上層開。"
+        case .invalidWithheldPath(let path): return "無法排除無效的敏感檔路徑「\(path)」，已停止建立初始提交。"
+        case .withheldPathStaged: return "Git 暫存區內有應排除的敏感檔，已停止建立初始提交。"
+        case .temporaryCodexWorkspace(let path): return "Codex 工作者不能使用暫存資料夾內的指揮室路徑「\(path)」。"
         case .gitFailed(let message): return "git 失敗：\(message)"
         }
     }
@@ -41,6 +49,14 @@ public struct WorktreeChange: Equatable, Sendable {
     }
 }
 
+struct PreparedCommandCommit: Sendable {
+    let path: String
+    let parent: String
+    let tree: String
+    let snapshot: CommandApprovalSnapshot
+    let action: CommandAction
+}
+
 /// Where a command room works: a full checkout in a WIP area inside the
 /// owner's project (`.airoom-wip/<name>`, which the owner's git ignores), and
 /// the room's own git data outside it, where members cannot write.
@@ -53,6 +69,13 @@ public struct RoomWorkspace: Equatable, Sendable {
     public init(work: URL, gitDirectory: URL) {
         self.work = work
         self.gitDirectory = gitDirectory
+    }
+
+    public init?(room: CommandRoom, dataFolder: URL) {
+        guard !room.branch.isEmpty else { return nil }
+        let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
+        self.init(work: Self.workFolder(in: repository, branch: room.branch),
+                  gitDirectory: dataFolder.appendingPathComponent("\(room.id.uuidString).git", isDirectory: true))
     }
 
     /// `<repository>/.airoom-wip/<last part of the branch name>`.
@@ -106,15 +129,42 @@ public actor CommandWorktree {
         try run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: repository).succeeded
     }
 
-    /// Makes `folder` a repository with one commit of everything except the
-    /// withheld files (secrets), which go to `.git/info/exclude` so the owner's
-    /// own files, `.gitignore` included, stay exactly as they were.
+    /// Creates an initial commit from eligible files. The explicit staging
+    /// selection enforces withholding independently of the owner's ignore rules.
     public func initializeRepository(at folder: URL, excluding withheld: [String]) throws {
+        let paths = try withheld.map { raw in
+            let path = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+            guard let normalized = WorktreePath.normalize(path), normalized == path else {
+                throw CommandWorktreeError.invalidWithheldPath(raw)
+            }
+            return normalized
+        }
+        let withheldKeys = Set(paths.map(WorktreePath.lockKey))
+        func isWithheld(_ path: Data.SubSequence) -> Bool {
+            let key = WorktreePath.lockKey(String(decoding: path, as: UTF8.self))
+            return withheldKeys.contains { key == $0 || key.hasPrefix($0 + "/") }
+        }
+
         try check(["init", "--quiet"], in: folder)
-        try appendExclude(["# Withheld by AI Room: never committed"] + withheld.map(Self.excludePattern),
-                          in: folder, skipIfEmpty: withheld.isEmpty)
-        try check(["add", "--all"], in: folder)
-        try check(try identity(in: folder) + ["commit", "--quiet", "--allow-empty", "-m", Self.initialCommitMessage], in: folder)
+        try appendExclude(["# Withheld by AI Room"] + paths.map(Self.excludePattern),
+                          in: folder, skipIfEmpty: paths.isEmpty)
+        let candidates = try check(["ls-files", "--others", "--exclude-standard", "-z"], in: folder).stdout
+        var selection = Data()
+        for path in candidates.split(separator: 0) where !isWithheld(path) {
+            selection.append(contentsOf: path)
+            selection.append(0)
+        }
+        if !selection.isEmpty {
+            try check(["add", "--pathspec-from-file=-", "--pathspec-file-nul"], in: folder, input: selection)
+        }
+        let tree = try check(["write-tree"], in: folder).output.trimmingCharacters(in: .newlines)
+        let staged = try check(["ls-tree", "-rz", "--name-only", tree], in: folder).stdout
+        guard !staged.split(separator: 0).contains(where: isWithheld) else {
+            throw CommandWorktreeError.withheldPathStaged
+        }
+        let commit = try check(try identity(in: folder) + ["commit-tree", tree, "-m", Self.initialCommitMessage], in: folder)
+            .output.trimmingCharacters(in: .newlines)
+        try check(["update-ref", "HEAD", commit, ""], in: folder)
     }
 
     /// A gitignore pattern that matches exactly this path from the root.
@@ -164,7 +214,11 @@ public actor CommandWorktree {
     /// `repository` must be the top of the repository: the WIP area is
     /// ignored by a pattern anchored there.
     @discardableResult
-    public func createWorkspace(_ workspace: RoomWorkspace, from repository: URL, branch: String) throws -> String {
+    public func createWorkspace(_ workspace: RoomWorkspace, from repository: URL, branch: String,
+                                workerExecutors: Set<Executor>) throws -> String {
+        if workerExecutors.contains(.codex) {
+            try validateCodexWorkerLocations([repository, workspace.work, workspace.gitDirectory])
+        }
         guard let root = try repositoryRoot(of: repository),
               WorktreePath.resolve(root.path, hops: 0) == WorktreePath.resolve(repository.path, hops: 0) else {
             throw CommandWorktreeError.notRepositoryRoot(repository.path)
@@ -183,6 +237,21 @@ public actor CommandWorktree {
         return try head(of: workspace)
     }
 
+    private func validateCodexWorkerLocations(_ locations: [URL]) throws {
+        let temp = ["/tmp", files.temporaryDirectory.path].compactMap {
+            WorktreePath.resolve($0, hops: 0, files: files).map(WorktreePath.lockKey)
+        }
+        for location in locations {
+            guard let path = WorktreePath.resolve(location.path, hops: 0, files: files) else {
+                throw CommandWorktreeError.outsideWorktree(location.path)
+            }
+            let key = WorktreePath.lockKey(path)
+            if temp.contains(where: { key == $0 || key.hasPrefix($0 == "/" ? "/" : $0 + "/") }) {
+                throw CommandWorktreeError.temporaryCodexWorkspace(location.path)
+            }
+        }
+    }
+
     /// The room's current commit, read from its own git data.
     public func head(of workspace: RoomWorkspace) throws -> String {
         try check(Self.scoped(workspace) + ["rev-parse", "HEAD"], in: workspace.work).output
@@ -190,12 +259,20 @@ public actor CommandWorktree {
     }
 
     /// Every uncommitted change in the WIP area. A rename counts as a deleted
-    /// file and an added one.
+    /// file and an added one. Reading status leaves Git's index cache alone.
     public func changes(in workspace: RoomWorkspace) throws -> [WorktreeChange] {
         try verifyLink(workspace)
-        let result = try check(Self.scoped(workspace) + ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+        let result = try check(Self.scoped(workspace) + ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
                                in: workspace.work)
         return Self.parseStatus(result.stdout)
+    }
+
+    /// Ignored entries are absent from normal status. A nonempty ignored directory counts as one entry.
+    public func ignoredFiles(in workspace: RoomWorkspace) throws -> [String] {
+        try verifyLink(workspace)
+        let result = try check(Self.scoped(workspace) + ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "--no-empty-directory", "-z"],
+                               in: workspace.work)
+        return result.stdout.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }.sorted()
     }
 
     static func parseStatus(_ data: Data) -> [WorktreeChange] {
@@ -243,17 +320,93 @@ public actor CommandWorktree {
         return lines == 0 ? 0 : min(1, removed / Double(lines))
     }
 
+    /// Prepare a single immutable tree without disturbing the shared index.
+    func prepareCommit(path: String, in workspace: RoomWorkspace, expectedHead: String) throws -> PreparedCommandCommit {
+        try verifyLink(workspace)
+        guard let requested = WorktreePath.normalize(path),
+              let resolved = WorktreePath.resolveInside(requested, root: workspace.work, files: files) else {
+            throw CommandWorktreeError.outsideWorktree(path)
+        }
+        let actual = try head(of: workspace)
+        guard actual == expectedHead else { throw CommandWorktreeError.headMoved(expected: expectedHead, actual: actual) }
+        let paths = try changes(in: workspace).map(\.path)
+        let selected = paths.contains(requested) ? requested : resolved
+        guard paths.contains(selected) else { throw CommandWorktreeError.nothingToCommit(selected) }
+
+        let index = workspace.gitDirectory.appendingPathComponent("airoom-index-\(UUID())")
+        defer { try? files.removeItem(at: index) }
+        let environment = ["GIT_INDEX_FILE": index.path]
+        let scoped = Self.scoped(workspace)
+        func git(_ arguments: [String]) throws -> GitResult {
+            try check(scoped + arguments, in: workspace.work, environment: environment)
+        }
+        try git(["read-tree", expectedHead])
+        try git(["add", "--all", "--", selected])
+        let tree = try git(["write-tree"]).output.trimmingCharacters(in: .newlines)
+        let diff = ["diff-tree", "--no-commit-id", "-r", "--no-renames", "--no-ext-diff", "--no-textconv"]
+        let touched = try git(diff + ["--name-only", "-z", expectedHead, tree]).stdout
+            .split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+        guard touched == [selected] else { throw CommandWorktreeError.nothingToCommit(selected) }
+
+        let before = try git(["ls-tree", "-z", expectedHead, "--", selected]).output
+        let after = try git(["ls-tree", "-z", tree, "--", selected]).output
+        let change: ChangeKind = before.isEmpty ? .added : after.isEmpty ? .deleted : .modified
+        let removed: Double
+        switch change {
+        case .added: removed = 0
+        case .deleted: removed = 1
+        case .modified:
+            let stat = try git(diff + ["--numstat", expectedHead, tree, "--", selected]).output
+            let columns = stat.split(separator: "\t")
+            if columns.count >= 2, let deleted = Double(columns[1]) {
+                let old = try git(["cat-file", "blob", "\(expectedHead):\(selected)"]).stdout
+                let lines = old.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 } + (old.last.map { $0 == 0x0A ? 0 : 1 } ?? 0)
+                removed = lines == 0 ? 0 : min(1, deleted / Double(lines))
+            } else {
+                removed = 1
+            }
+        }
+        return PreparedCommandCommit(path: selected, parent: expectedHead, tree: tree,
+                                     snapshot: CommandApprovalSnapshot(before: before, after: after),
+                                     action: .commit(path: selected, change: change, removedFraction: removed))
+    }
+
+    /// Commit the tree that was checked, without reading worktree bytes again.
+    func commit(_ prepared: PreparedCommandCommit, message: String, in workspace: RoomWorkspace) throws -> String {
+        try verifyLink(workspace)
+        let scoped = Self.scoped(workspace)
+        let identity = try identity(in: workspace.work, scoped: scoped)
+        let made = try check(identity + scoped + ["commit-tree", prepared.tree, "-p", prepared.parent, "-F", "-"],
+                             in: workspace.work, input: Data(message.utf8)).output.trimmingCharacters(in: .newlines)
+        let updated = try run(scoped + ["update-ref", "HEAD", made, prepared.parent], in: workspace.work)
+        guard updated.succeeded else {
+            let actual = try head(of: workspace)
+            guard actual == prepared.parent else { throw CommandWorktreeError.headMoved(expected: prepared.parent, actual: actual) }
+            throw CommandWorktreeError.gitFailed(updated.stderr)
+        }
+        // The ref is already committed. Refresh just its index entry, leaving
+        // any other staged changes alone.
+        _ = try? run(scoped + ["reset", "--quiet", made, "--", prepared.path], in: workspace.work)
+        return made
+    }
+
     /// Commits one file, alone, on top of `expectedHead` (where AI Room last
     /// left the room), with the message exactly as given. Returns the new commit,
     /// after checking it is exactly that: a member committing at the same
     /// moment cannot slip a commit of its own into what AI Room records.
     @discardableResult
     public func commit(path: String, message: String, in workspace: RoomWorkspace, expectedHead: String) throws -> String {
-        guard let normalized = WorktreePath.normalize(path),
-              WorktreePath.staysInside(normalized, root: workspace.work) else { throw CommandWorktreeError.outsideWorktree(path) }
+        guard let requested = WorktreePath.normalize(path),
+              let resolved = WorktreePath.resolveInside(requested, root: workspace.work, files: files) else {
+            throw CommandWorktreeError.outsideWorktree(path)
+        }
         let actual = try head(of: workspace)
         guard actual == expectedHead else { throw CommandWorktreeError.headMoved(expected: expectedHead, actual: actual) }
-        guard try changes(in: workspace).contains(where: { $0.path == normalized }) else {
+        let changed = try changes(in: workspace)
+        // Git can track a changed symlink itself. Otherwise an alias refers to
+        // the changed file at the path that the lock table also uses.
+        let normalized = changed.contains { $0.path == requested } ? requested : resolved
+        guard changed.contains(where: { $0.path == normalized }) else {
             throw CommandWorktreeError.nothingToCommit(normalized)
         }
         let scoped = Self.scoped(workspace)
@@ -308,11 +461,18 @@ public actor CommandWorktree {
     }
 
     /// Moves the WIP folder and the room's git data to the Trash (or where
-    /// `moveAside` puts them), once nothing is uncommitted. Deliver the branch
-    /// first. Never deletes outright.
-    public func retireWorkspace(_ workspace: RoomWorkspace, moveAside: ((URL) throws -> Void)? = nil) throws {
+    /// `moveAside` puts them), after checking for uncommitted and ignored files.
+    /// Deliver the branch first. Never deletes outright.
+    public func retireWorkspace(_ workspace: RoomWorkspace, expectedHead: String? = nil,
+                                moveAside: ((URL) throws -> Void)? = nil) throws {
         let pending = try changes(in: workspace)
         guard pending.isEmpty else { throw CommandWorktreeError.uncommittedChanges(pending.map(\.path)) }
+        let ignored = try ignoredFiles(in: workspace)
+        guard ignored.isEmpty else { throw CommandWorktreeError.ignoredFiles(ignored) }
+        if let expectedHead {
+            let actual = try head(of: workspace)
+            guard expectedHead == actual else { throw CommandWorktreeError.headMoved(expected: expectedHead, actual: actual) }
+        }
         let files = self.files
         let move = moveAside ?? { try files.trashItem(at: $0, resultingItemURL: nil) }
         try move(workspace.work)
@@ -367,13 +527,15 @@ public actor CommandWorktree {
         try Data(text.utf8).write(to: exclude, options: .atomic)
     }
 
-    private func run(_ arguments: [String], in directory: URL, input: Data? = nil) throws -> GitResult {
-        try git.run(Self.guarded + arguments, in: directory, input: input)
+    private func run(_ arguments: [String], in directory: URL, input: Data? = nil,
+                     environment: [String: String] = [:]) throws -> GitResult {
+        try git.run(Self.guarded + arguments, in: directory, input: input, environment: environment)
     }
 
     @discardableResult
-    private func check(_ arguments: [String], in directory: URL, input: Data? = nil) throws -> GitResult {
-        let result = try run(arguments, in: directory, input: input)
+    private func check(_ arguments: [String], in directory: URL, input: Data? = nil,
+                       environment: [String: String] = [:]) throws -> GitResult {
+        let result = try run(arguments, in: directory, input: input, environment: environment)
         guard result.succeeded else {
             let detail = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             throw CommandWorktreeError.gitFailed(detail.isEmpty ? "git \(arguments.joined(separator: " ")) (\(result.status))" : detail)

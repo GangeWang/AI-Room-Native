@@ -15,6 +15,7 @@ final class WorkbenchModel: ObservableObject {
     let projectFlow: ProjectFlowStore
     let legacyProjects: LegacyProjectStore
     let memberLife: MemberLifeStore
+    let commandRoom: CommandRoomStore
     private let status: WorkbenchStatus
     private let activity: AgentActivity
     private var sharedStateChanges: AnyCancellable?
@@ -114,6 +115,13 @@ final class WorkbenchModel: ObservableObject {
         self.memberLife = memberLife
         self.desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
                               workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
+        self.commandRoom = CommandRoomStore(archiveStore: archiveStore, activity: activity, quotas: quotas, runner: runner,
+                                            dataFolder: root.appendingPathComponent("command-rooms", isDirectory: true),
+                                            prepareProject: { [weak projectFlow] title, folder, members in
+                                                projectFlow?.prepareFlow(title: title, folder: folder, members: members, reviewLevel: .standard)
+                                            },
+                                            selectProject: { [weak projectFlow] id in projectFlow?.selectedFlowID = id },
+                                            notify: notify)
         // Existing views still observe the workbench. Forward each child's
         // will-change event synchronously while these property bridges exist.
         sharedStateChanges = Publishers.Merge4(archiveStore.objectWillChange, activity.objectWillChange,
@@ -148,14 +156,9 @@ final class WorkbenchModel: ObservableObject {
 
         // A previous process may have died while streaming. Never promote an
         // unconfirmed response into another member's shared context.
-        for roomIndex in archive.rooms.indices {
-            for entryIndex in archive.rooms[roomIndex].entries.indices
-                where archive.rooms[roomIndex].entries[entryIndex].delivery == .inProgress {
-                archive.rooms[roomIndex].entries[entryIndex].delivery = .interrupted
-                archive.rooms[roomIndex].entries[entryIndex].body = "Interrupted by app restart; previous result was not confirmed."
-            }
-        }
-        legacyProjects.recoverInterruptedRuns()
+        TeamRoom.interruptUnfinishedReplies(in: &archive.rooms, reason: "Interrupted by app restart")
+        LegacyProjectStore.recoverInterruptedRuns(in: &archive, reason: "Interrupted by app restart")
+        commandRoom.recoverAfterLaunch()
         if storageAvailable {
             try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         }
@@ -345,6 +348,7 @@ final class WorkbenchModel: ObservableObject {
         if legacyProjects.projectBusy { legacyProjects.stopProject() }
         if projectFlow.flowRunning { projectFlow.stopFlow() }
         if liveActive { live.stopLiveShow() }
+        commandRoom.stopAll()
     }
 
     /// Opens the official CLI's own login in Terminal; AIROOM never sees credentials.
@@ -457,6 +461,8 @@ final class WorkbenchModel: ObservableObject {
         state.dailyOpening.enabled = false
         for index in state.schedules.indices { state.schedules[index].enabled = false }
         if state.rooms.isEmpty { state.rooms = [TeamRoom()] }
+        TeamRoom.interruptUnfinishedReplies(in: &state.rooms, reason: "Execution was interrupted")
+        LegacyProjectStore.recoverInterruptedRuns(in: &state, reason: "Execution was interrupted")
         return paused
     }
 
@@ -464,6 +470,7 @@ final class WorkbenchModel: ObservableObject {
         archiveStore.discardPendingDrafts()
         archive = restored
         archiveStore.storageAvailable = true
+        commandRoom.reloadAfterRestore()
         try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         lounge.reloadAfterRestore()
         roundtable.selectedRoundtableID = nil

@@ -33,7 +33,7 @@ final class LiveStore: ObservableObject {
     private var liveHostCutIns = 0
     /// Body-driven show: each member's show-long agent session and the hub
     /// that tells their bodies who holds the floor.
-    private var liveSessions: [MemberID: LiveAgentSession] = [:]
+    private var liveSessions: [MemberID: AgentSession] = [:]
     private var liveHub: LiveBodyHub?
     /// The room entry collecting the current floor holder's spoken lines.
     private var liveBodyEntry: (member: MemberID, entryID: UUID)?
@@ -222,7 +222,7 @@ final class LiveStore: ObservableObject {
         liveStopRequested = true
         obs.showEnded()
         for id in liveRunIDs { _ = runner.cancel(id: id) }
-        liveHub?.setFloor(nil)
+        liveHub?.stop()
         for session in liveSessions.values { session.stop() }
         stage.stop()
         liveTask?.cancel()
@@ -453,13 +453,14 @@ final class LiveStore: ObservableObject {
         for agent in members {
             let executor = runner.executor(for: agent)
             let choice = runner.modelChoice(for: agent)
-            let launch = LiveBodyLaunch(command: body.path,
+            let launch = MCPServerLaunch(command: body.path,
                                         arguments: ["--member", agent.rawValue, "--socket", hub.path] + (english ? ["--english"] : []),
                                         environment: ["AIROOM_BODY_SECRET": hub.secret])
             do {
                 let binary = try CommandPlan.resolveExecutable(agent: executor, settings: settings)
-                let session = LiveAgentSession(kind: executor == .codex ? .codex : .claude, binary: binary, cwd: cwd,
-                                               body: launch, model: choice.model, effort: choice.effort)
+                let session = AgentSession(kind: executor == .codex ? .codex : .claude, binary: binary, cwd: cwd,
+                                           plan: LiveAgentPlan.session(body: launch, model: choice.model, effort: choice.effort),
+                                           model: choice.model, effort: choice.effort)
                 let name = memberName(agent)
                 session.onExit = { [weak self] reason in
                     Task { @MainActor in self?.liveBodyNotes[agent] = "\(name) 的 agent 已結束：\(reason)" }
@@ -467,8 +468,11 @@ final class LiveStore: ObservableObject {
                 session.onNote = { [weak self] text in
                     Task { @MainActor in self?.liveBodyNotes[agent] = text }
                 }
-                try session.start()
+                try await session.start()
+                guard !liveStopRequested, !Task.isCancelled else { session.stop(); return }
                 liveSessions[agent] = session
+            } catch is CancellationError {
+                return
             } catch {
                 statusMessage = t("\(memberName(agent)) 的 agent 無法啟動：") + error.localizedDescription
                 return

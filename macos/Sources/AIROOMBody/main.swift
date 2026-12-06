@@ -25,54 +25,17 @@ let secret = ProcessInfo.processInfo.environment["AIROOM_BODY_SECRET"] ?? ""
 
 /// The local link to AI Room (the floor manager).
 final class RoomLink: @unchecked Sendable {
-    private let fd: Int32
-    private let lock = NSLock()
+    private let socket: LineSocket
     init?(path: String) {
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return nil }
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        let bytes = Array(path.utf8)
-        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { close(fd); return nil }
-        withUnsafeMutableBytes(of: &address.sun_path) { raw in
-            raw.copyBytes(from: bytes)
-            raw[bytes.count] = 0
-        }
-        let size = socklen_t(MemoryLayout<sockaddr_un>.size)
-        let result = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, size) }
-        }
-        guard result == 0 else { close(fd); return nil }
-        self.fd = fd
+        guard let socket = LineSocket.connect(to: path) else { return nil }
+        self.socket = socket
     }
 
-    func send(_ message: LiveBodyMessage) {
-        guard let data = try? message.line() else { return }
-        lock.lock(); defer { lock.unlock() }
-        data.withUnsafeBytes { raw in
-            var offset = 0
-            while offset < raw.count {
-                let written = write(fd, raw.baseAddress! + offset, raw.count - offset)
-                if written <= 0 { return }
-                offset += written
-            }
-        }
-    }
+    func send(_ message: LiveBodyMessage) { socket.send(message.encoded()) }
 
     /// Blocks; calls `handle` for each message until the socket closes.
     func readLoop(_ handle: @escaping (LiveBodyMessage) -> Void) {
-        var buffer = Data()
-        var chunk = [UInt8](repeating: 0, count: 16_384)
-        while true {
-            let count = read(fd, &chunk, chunk.count)
-            if count <= 0 { return }
-            buffer.append(contentsOf: chunk[0..<count])
-            while let newline = buffer.firstIndex(of: 0x0A) {
-                let line = Data(buffer[buffer.startIndex..<newline])
-                buffer.removeSubrange(buffer.startIndex...newline)
-                if let message = LiveBodyMessage.parse(line) { handle(message) }
-            }
-        }
+        socket.readLines { line in if let message = LiveBodyMessage.parse(line) { handle(message) } }
     }
 }
 

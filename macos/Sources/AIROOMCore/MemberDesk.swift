@@ -171,13 +171,16 @@ public struct CLIRunOptions: Sendable {
     public var session: SessionPlan?
     /// Codex only: turn on its hosted image tool for this run (everything else stays off).
     public var imageGeneration: Bool
+    /// A command room worker's tools and shielded paths (`.inPlace` runs only).
+    public var worker: CommandWorkerRun?
     public init(model: String = "", effort: String = "", attachments: [PreparedAttachment] = [], session: SessionPlan? = nil,
-                imageGeneration: Bool = false) {
+                imageGeneration: Bool = false, worker: CommandWorkerRun? = nil) {
         self.model = ModelCatalog.sanitize(model)
         self.effort = ModelCatalog.sanitize(effort)
         self.attachments = attachments.filter { $0.attachment.kind != .text }
         self.session = session
         self.imageGeneration = imageGeneration
+        self.worker = worker
     }
 
     /// Fills what the call left open with the member's defaults. When the call picked its own

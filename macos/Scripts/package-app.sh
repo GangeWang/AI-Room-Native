@@ -36,10 +36,13 @@ SDK_VERSION="$(xcrun --show-sdk-version)"
 LINK_SDK=(-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$SDK_VERSION")
 swift build -c release --product AIROOMNative "${LINK_SDK[@]}"
 swift build -c release --product airoom-body "${LINK_SDK[@]}"
+swift build -c release --product airoom-command "${LINK_SDK[@]}"
 BIN="$(swift build -c release --show-bin-path)/AIROOMNative"
 BODY_BIN="$(swift build -c release --show-bin-path)/airoom-body"
+COMMAND_BIN="$(swift build -c release --show-bin-path)/airoom-command"
 if [[ ! -x "$BIN" ]]; then echo "Missing build product: $BIN" >&2; exit 1; fi
 if [[ ! -x "$BODY_BIN" ]]; then echo "Missing build product: $BODY_BIN" >&2; exit 1; fi
+if [[ ! -x "$COMMAND_BIN" ]]; then echo "Missing build product: $COMMAND_BIN" >&2; exit 1; fi
 ARCHS="$(/usr/bin/lipo -archs "$BIN")"
 if [[ "$ARCHS" != "arm64" ]]; then
   echo "ERROR: Expected an arm64-only binary, got: $ARCHS" >&2
@@ -91,6 +94,9 @@ chmod 755 "$APP/Contents/MacOS/AIROOMNative"
 # A member's body during a live show: the MCP server its own agent CLI starts.
 cp "$BODY_BIN" "$APP/Contents/MacOS/airoom-body"
 chmod 755 "$APP/Contents/MacOS/airoom-body"
+# A command room's tools: the MCP server a commander's or worker's agent CLI starts.
+cp "$COMMAND_BIN" "$APP/Contents/MacOS/airoom-command"
+chmod 755 "$APP/Contents/MacOS/airoom-command"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -139,10 +145,12 @@ IDENTITY="${IDENTITY:-$(/usr/bin/security find-identity -p codesigning 2>/dev/nu
 # Nested executables are signed first, then the app around them.
 if [[ -n "$IDENTITY" ]]; then
   /usr/bin/codesign --force --sign "$IDENTITY" "$APP/Contents/MacOS/airoom-body"
+  /usr/bin/codesign --force --sign "$IDENTITY" "$APP/Contents/MacOS/airoom-command"
   /usr/bin/codesign --force --sign "$IDENTITY" "$APP"
 else
   echo "WARNING: no 'AIROOM Local Signing' identity; using ad-hoc signing (Keychain will ask again after each update)." >&2
   /usr/bin/codesign --force --sign - "$APP/Contents/MacOS/airoom-body"
+  /usr/bin/codesign --force --sign - "$APP/Contents/MacOS/airoom-command"
   /usr/bin/codesign --force --sign - "$APP"
 fi
 /usr/bin/codesign --verify --deep --strict --verbose=2 "$APP"

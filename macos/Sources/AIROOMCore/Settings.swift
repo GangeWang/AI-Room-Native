@@ -133,10 +133,14 @@ public enum NativeCLIError: Error, LocalizedError {
 /// the tests) on a throwaway filtered copy; nothing is written back. Shell commands run only
 /// where the executor sandboxes them to that copy (Claude: Claude Code's sandbox; Codex and
 /// DeepSeek: their workspace-write sandbox); ZCode and Antigravity edit the copy without a shell.
+/// inPlace: what scratch allows, in the working folder itself (a command room's WIP area, which
+/// AIROOM owns): nothing is copied, and edits stay.
 public enum ExecutionAccess: Sendable {
-    case readOnly, readFiles, stagedWrite, scratch
-    /// May change files in its working directory (the AIROOM copy, never the original).
-    public var writes: Bool { self == .stagedWrite || self == .scratch }
+    case readOnly, readFiles, stagedWrite, scratch, inPlace
+    /// May change files in its working directory (an AIROOM-owned folder or copy, never the owner's own).
+    public var writes: Bool { self == .stagedWrite || self == .scratch || self == .inPlace }
+    /// Runs in the working folder itself instead of a filtered copy of it.
+    public var editsInPlace: Bool { self == .stagedWrite || self == .inPlace }
 }
 
 public enum CommandPlan {
@@ -280,6 +284,10 @@ public enum CommandPlan {
             // Explicitly read-only. No --full-auto / --dangerously-bypass flags.
             return ["exec", "--json", "--sandbox", access.writes ? "workspace-write" : "read-only", "--skip-git-repo-check", "-"]
         case .claude:
+            // What Claude must not read: the original a copy came from, or what a
+            // command room worker is shielded from around its WIP area.
+            let hidden = access == .stagedWrite ? [] : access == .inPlace ? options.worker?.shielded ?? []
+                : shielded.map { [$0] } ?? []
             // Print mode via stdin; empty tools list disables tool execution for MVP.
             // Read-only runs get no tools. Writing runs (member desk folders) get
             // file tools only — no Bash or network — and edits are auto-accepted
@@ -289,19 +297,23 @@ public enum CommandPlan {
             case .readOnly: claude += ["--tools", ""]
             case .readFiles: claude += ["--tools", "Read,Glob,Grep"]
             case .stagedWrite: claude += ["--tools", "Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits"]
-            case .scratch:
+            case .scratch, .inPlace:
                 // Bash only inside Claude Code's sandbox: commands may write to the working
-                // copy (and temp folders) but nowhere else, and a command the sandbox can't
-                // run is refused rather than retried outside it. No web tools. When the
-                // original's path has glob characters the sandbox can't be told to hide it
+                // folder (and temp folders) but nowhere else, and a command the sandbox can't
+                // run is refused rather than retried outside it. No web tools. When a
+                // shielded path has glob characters the sandbox can't be told to hide it
                 // from Bash (see claudeSettings), so that run goes without a shell.
-                let shell = shielded.map { !hasGlobCharacters($0) } ?? true
+                let shell = !hidden.contains(where: hasGlobCharacters)
                 claude += ["--tools", shell ? "Bash,Read,Edit,Write,Glob,Grep" : "Read,Edit,Write,Glob,Grep",
                            "--permission-mode", "acceptEdits"]
             }
-            if access != .readOnly, let settings = claudeSettings(sandbox: access == .scratch,
-                                                                  shielded: access == .stagedWrite ? nil : shielded) {
+            if access != .readOnly, let settings = claudeSettings(sandbox: access == .scratch || access == .inPlace,
+                                                                  shielded: hidden) {
                 claude += ["--settings", settings]
+            }
+            if access == .inPlace, let tools = options.worker?.tools {
+                // The worker's own lock and commit tools, and no MCP server of the owner's.
+                claude += CommandWorkerRun.claudeArguments(tools)
             }
             if !options.model.isEmpty { claude += ["--model", options.model] }
             if !options.effort.isEmpty { claude += ["--effort", options.effort] }
@@ -319,11 +331,16 @@ public enum CommandPlan {
     static func hasGlobCharacters(_ path: String) -> Bool { path.contains(where: globCharacters.contains) }
 
     static func claudeSettings(sandbox: Bool, shielded: String?) -> String? {
+        claudeSettings(sandbox: sandbox, shielded: shielded.map { [$0] } ?? [])
+    }
+
+    static func claudeSettings(sandbox: Bool, shielded: [String]) -> String? {
         var settings: [String: Any] = [:]
         if sandbox {
             settings["sandbox"] = ["enabled": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false]
         }
-        if let shielded, shielded.hasPrefix("/"), shielded.count > 1 {
+        var deny: [String] = []
+        for shielded in shielded where shielded.hasPrefix("/") && shielded.count > 1 {
             // "//" marks an absolute path in a permission rule. Glob characters are escaped:
             // that keeps the Read, Grep and Glob tools out (verified with "odd[1]{x}"), but the
             // sandbox still reads them as a pattern and lets Bash in, hence no shell then.
@@ -332,8 +349,9 @@ public enum CommandPlan {
                 if globCharacters.contains(character) { out.append("\\") }
                 out.append(character)
             }
-            settings["permissions"] = ["deny": ["Read(/\(path))", "Read(/\(path)/**)"]]
+            deny += ["Read(/\(path))", "Read(/\(path)/**)"]
         }
+        if !deny.isEmpty { settings["permissions"] = ["deny": deny] }
         guard !settings.isEmpty,
               let data = try? JSONSerialization.data(withJSONObject: settings, options: [.sortedKeys, .withoutEscapingSlashes])
         else { return nil }

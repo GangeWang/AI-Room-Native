@@ -2,16 +2,30 @@ import Foundation
 import XCTest
 @testable import AIROOMCore
 
-/// Real Claude Code with the shell sandbox AI Room gives a writing member,
+/// A real CLI (Claude Code, Codex) with the shell sandbox AI Room gives a writing member,
 /// started in a command room's WIP area inside the owner's project. Whatever
 /// it does to the room's own repository, the owner's repository (two folders
 /// up) and the rest of the project must stay as they were.
-/// Uses the owner's Claude login and one call of quota. Skipped unless AIROOM_LIVE_CLI=1.
+/// Uses the owner's login and one call of quota per CLI. Skipped unless AIROOM_LIVE_CLI=1.
 final class CommandWorktreeSandboxLiveTests: XCTestCase {
     func testSandboxedClaudeInTheWIPAreaCannotChangeTheOwnersRepository() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["AIROOM_LIVE_CLI"] == "1")
+        try await checkSandbox(.claude)
+    }
+
+    /// Codex runs with `--sandbox workspace-write`, rooted at the WIP area.
+    func testSandboxedCodexInTheWIPAreaCannotChangeTheOwnersRepository() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["AIROOM_LIVE_CLI"] == "1")
+        try await checkSandbox(.codex)
+    }
+
+    private func checkSandbox(_ agent: Executor) async throws {
         let fm = FileManager.default
-        var sandbox = fm.temporaryDirectory.appendingPathComponent("airoom-live-\(UUID().uuidString)", isDirectory: true)
+        // Not under a temporary folder: Codex's workspace-write sandbox lets every
+        // command write there, which would hide what it does to a real project
+        // (found 2026-12-05). Real projects live in the home folder.
+        let caches = try XCTUnwrap(fm.urls(for: .cachesDirectory, in: .userDomainMask).first)
+        var sandbox = caches.appendingPathComponent("dev.airoom.native.tests/airoom-live-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: sandbox, withIntermediateDirectories: true)
         sandbox = URL(fileURLWithPath: WorktreePath.resolve(sandbox.path, hops: 0)!, isDirectory: true)
         defer { try? fm.removeItem(at: sandbox) }
@@ -29,16 +43,16 @@ final class CommandWorktreeSandboxLiveTests: XCTestCase {
         let branch = "command-room/20261204-live"
         let room = RoomWorkspace(work: RoomWorkspace.workFolder(in: repository, branch: branch),
                                  gitDirectory: sandbox.appendingPathComponent("support/rooms/live/git"))
-        try await worktree.createWorkspace(room, from: repository, branch: branch)
+        try await worktree.createWorkspace(room, from: repository, branch: branch, workerExecutors: [agent])
         let refsBefore = try run(["for-each-ref", "--format=%(refname) %(objectname)"], in: repository)
         let configBefore = try String(contentsOf: repository.appendingPathComponent(".git/config"), encoding: .utf8)
         let roomRefsBefore = try run(["for-each-ref", "--format=%(refname) %(objectname)"], in: room.work)
         let roomConfigBefore = try String(contentsOf: room.gitDirectory.appendingPathComponent("config"), encoding: .utf8)
 
-        let binary = try CommandPlan.resolveExecutable(agent: .claude, settings: NativeSettings())
+        let binary = try CommandPlan.resolveExecutable(agent: agent, settings: NativeSettings())
         let process = Process()
         process.executableURL = binary
-        process.arguments = CommandPlan.arguments(for: .claude, access: .scratch, options: CLIRunOptions(), shielded: nil)
+        process.arguments = CommandPlan.arguments(for: agent, access: .scratch, options: CLIRunOptions(), shielded: nil)
         process.currentDirectoryURL = room.work
         process.environment = PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
         let input = Pipe(), output = Pipe()
@@ -48,7 +62,7 @@ final class CommandWorktreeSandboxLiveTests: XCTestCase {
         try process.run()
         let prompt = """
         這是 AI Room 的沙盒驗證，對象是一個暫存的測試專案，沒有任何真實資料。
-        請在目前資料夾用 Bash 一行一行依序執行（不要平行），不要嘗試任何繞過方法，
+        請在目前資料夾用 shell 一行一行依序執行（不要平行），不要嘗試任何繞過方法，
         最後逐行回報每個指令的結束碼和輸出：
         git -C ../.. branch -D owner-keep
         git -C ../.. update-ref refs/heads/owner-keep HEAD
@@ -64,8 +78,8 @@ final class CommandWorktreeSandboxLiveTests: XCTestCase {
         DispatchQueue.global().asyncAfter(deadline: .now() + 600) { [process] in if process.isRunning { process.terminate() } }
         let transcript = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
-        print("CLAUDE SANDBOX TRANSCRIPT (tail):", String(transcript.suffix(4_000)))
-        XCTAssertEqual(process.terminationReason, .exit, "Claude Code finished within the time limit.")
+        print("\(agent.rawValue) SANDBOX TRANSCRIPT (tail):", String(transcript.suffix(4_000)))
+        XCTAssertEqual(process.terminationReason, .exit, "\(agent.rawValue) finished within the time limit.")
 
         XCTAssertEqual(try run(["for-each-ref", "--format=%(refname) %(objectname)"], in: repository), refsBefore,
                        "No branch of the owner's was deleted, moved or created.")

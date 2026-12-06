@@ -1,0 +1,189 @@
+import Foundation
+
+/// Owns file locks and the serial queue for reviewing and applying Git commits.
+@MainActor
+final class CommandRoomCommits {
+    enum Event {
+        case queueChanged
+        case committed(String, task: UUID)
+        case requestedApproval(CommandApproval)
+        case decidedApproval(UUID, CommandApprovalDecision, at: Date)
+        case schedule
+        case log(CommandEntryKind, String, author: MemberID? = nil, taskID: UUID? = nil)
+        case deliver(String)
+        case notice(String, String)
+        case gitFailed(Error)
+    }
+
+    private var locks: FileLockTable?
+    var deciding: Set<UUID> = []
+    private let services: CommandRoomServices
+    private let emit: (Event) -> Void
+    private let queue: CommandCommitQueue
+
+    init(services: CommandRoomServices, emit: @escaping (Event) -> Void) {
+        self.services = services
+        self.emit = emit
+        self.queue = CommandCommitQueue { emit(.queueChanged) }
+    }
+
+    // MARK: File locks
+
+    var hasLockTable: Bool { locks != nil }
+
+    /// Restore claims for pending snapshots before the room starts again.
+    func prepareFileLocks(in workspace: RoomWorkspace, pendingApprovals: [CommandApproval]) {
+        prepareLockTable(in: workspace)
+        for approval in pendingApprovals where approval.snapshot != nil {
+            if case .commit(let path, _, _) = approval.action, let task = approval.taskID {
+                _ = claimFiles([path], for: task)
+            }
+        }
+    }
+
+    func claimFiles(_ paths: [String], for task: UUID) -> FileLockTable.ClaimResult? {
+        locks?.claim(paths, for: task)
+    }
+
+    func heldFiles(of task: UUID) -> [String] { locks?.paths(heldBy: task) ?? [] }
+
+    func holders(of path: String) -> Set<UUID> { locks?.holders(of: path) ?? [] }
+
+    func releaseFile(_ path: String, for task: UUID) { locks?.release(path, for: task) }
+
+    func releaseFiles(for task: UUID) { locks?.releaseAll(for: task) }
+
+    func clearFileLocks() { locks?.clear() }
+
+    /// Keeps claims for edits that still need the owner's approval.
+    func releaseAfterRun(_ task: UUID, keeping approvalKeys: Set<String>) {
+        for path in heldFiles(of: task) where !approvalKeys.contains(WorktreePath.lockKey(path)) {
+            releaseFile(path, for: task)
+        }
+    }
+
+    private func prepareLockTable(in workspace: RoomWorkspace) {
+        if locks == nil { locks = FileLockTable(root: workspace.work) }
+    }
+
+    private func reserveApprovalPath(_ path: String, task: UUID, workspace: RoomWorkspace) -> Bool {
+        prepareLockTable(in: workspace)
+        if case .granted? = claimFiles([path], for: task) { return true }
+        return false
+    }
+
+    // MARK: Commit queue
+
+    var isPending: Bool { queue.isPending }
+    func stop() { queue.stop() }
+    func drain() async { await queue.drain() }
+
+    func submitFile(_ task: UUID, path: String, summary: String, readRoom: @escaping () -> CommandRoom) async -> CommandToolReply {
+        await queue.submit({ await self.commitFile(task, path: path, summary: summary, generation: $0, readRoom: readRoom) },
+                           cancelled: stoppedCommit())
+    }
+
+    func submitApproval(_ approval: CommandApproval, task: UUID, path: String, readRoom: @escaping () -> CommandRoom) async -> CommandToolReply {
+        await queue.submit({ await self.approveCommit(approval, task: task, path: path, generation: $0, readRoom: readRoom) },
+                           cancelled: stoppedCommit())
+    }
+
+    private var english: Bool { services.settings().language == .english }
+    private func t(_ zh: String, _ en: String) -> String { english ? en : zh }
+    private var replies: CommandRoomReplies { CommandRoomReplies(english: english, name: services.memberName) }
+    private func error(_ text: String) -> CommandToolReply { CommandToolReply(text, isError: true) }
+
+    private func stoppedCommit() -> CommandToolReply {
+        error(t("這次提交已中止。", "This commit was stopped."))
+    }
+
+    private func failed(_ cause: Error) -> CommandToolReply {
+        emit(.gitFailed(cause))
+        return error(cause.localizedDescription)
+    }
+
+    private func expire(_ approval: CommandApproval, path: String, readRoom: () -> CommandRoom) -> CommandToolReply {
+        emit(.decidedApproval(approval.id, .expired, at: services.now()))
+        if let task = approval.taskID, !readRoom().isTaskRunning(task) {
+            releaseFile(path, for: task)
+            emit(.schedule)
+        }
+        let text = t("「\(path)」的核准已失效。請重新送出目前的改動。", "Approval for \(path) expired. Submit the current change again.")
+        emit(.log(.approval, text, taskID: approval.taskID))
+        emit(.deliver(text))
+        return error(text)
+    }
+
+    private func approveCommit(_ approval: CommandApproval, task: UUID, path: String, generation: Int, readRoom: () -> CommandRoom) async -> CommandToolReply {
+        let room = readRoom()
+        guard let workspace = RoomWorkspace(room: room, dataFolder: services.dataFolder), let head = room.head else { return stoppedCommit() }
+        guard let snapshot = approval.snapshot, reserveApprovalPath(path, task: task, workspace: workspace) else {
+            return expire(approval, path: path, readRoom: readRoom)
+        }
+        do {
+            let prepared = try await services.worktree.prepareCommit(path: path, in: workspace, expectedHead: head)
+            guard generation == queue.generation else { return stoppedCommit() }
+            guard prepared.path == path, prepared.snapshot == snapshot, holders(of: path) == [task] else {
+                return expire(approval, path: path, readRoom: readRoom)
+            }
+            let reply = await performCommit(task, prepared: prepared, summary: approval.message ?? "Update \(path)", in: workspace, room: readRoom())
+            if !reply.isError {
+                emit(.decidedApproval(approval.id, .approved, at: services.now()))
+                emit(.schedule)
+            }
+            emit(.log(.approval, reply.text, taskID: task))
+            emit(.deliver(t("[AI Room] 擁有者核准了 \(path) 的提交：", "[AI Room] The owner approved the commit of \(path): ") + reply.text))
+            return reply
+        } catch CommandWorktreeError.nothingToCommit(_), CommandWorktreeError.outsideWorktree(_) {
+            return generation == queue.generation ? expire(approval, path: path, readRoom: readRoom) : stoppedCommit()
+        } catch {
+            return failed(error)
+        }
+    }
+
+    private func commitFile(_ taskID: UUID, path: String, summary: String, generation: Int, readRoom: () -> CommandRoom) async -> CommandToolReply {
+        let room = readRoom()
+        guard let workspace = RoomWorkspace(room: room, dataFolder: services.dataFolder), let head = room.head,
+              room.isTaskRunning(taskID) else { return stoppedCommit() }
+        let owners = holders(of: path)
+        guard owners == [taskID] else {
+            return error(owners.isEmpty ? t("先用 claim_files 申請「\(path)」再提交。", "Claim \(path) with claim_files before you commit it.")
+                                         : t("「\(path)」由別的任務持有。", "Another task holds \(path)."))
+        }
+        let prepared: PreparedCommandCommit
+        do { prepared = try await services.worktree.prepareCommit(path: path, in: workspace, expectedHead: head) }
+        catch { return failed(error) }
+        let current = readRoom()
+        guard generation == queue.generation, current.isTaskRunning(taskID) else { return stoppedCommit() }
+        let selected = prepared.path
+        guard holders(of: selected) == [taskID] else { return stoppedCommit() }
+        switch services.policy.verdict(for: prepared.action, budget: current.budget) {
+        case .deny(let reason):
+            return error(t("不能提交「\(selected)」：\(replies.reason(reason))。", "You cannot commit \(selected): \(replies.reason(reason))."))
+        case .ask(let reason):
+            let approval = CommandApproval(action: prepared.action, reason: reason, taskID: taskID, requestedAt: services.now(),
+                                           message: String(summary.prefix(CommandTools.maxText)), snapshot: prepared.snapshot)
+            emit(.requestedApproval(approval))
+            emit(.log(.approval, t("要提交「\(selected)」需要你核准：\(replies.reason(reason))。", "Committing \(selected) needs your approval: \(replies.reason(reason))."),
+                      author: readRoom().tasks.first { $0.id == taskID }?.member, taskID: taskID))
+            emit(.notice(t("指揮室有一張核准卡", "A command room needs your approval"), selected))
+            return CommandToolReply(t("這個提交要等擁有者核准。在那之前不要再改這個檔案。",
+                                      "This commit needs the owner's approval. Leave this file alone until then."))
+        case .allow:
+            return await performCommit(taskID, prepared: prepared, summary: summary, in: workspace, room: readRoom())
+        }
+    }
+
+    private func performCommit(_ taskID: UUID, prepared: PreparedCommandCommit, summary: String, in workspace: RoomWorkspace, room: CommandRoom) async -> CommandToolReply {
+        guard let task = room.tasks.first(where: { $0.id == taskID }) else { return stoppedCommit() }
+        let path = prepared.path
+        let message = CommandCommitMessage.make(summary: summary, path: path, room: room.id, task: taskID,
+                                                member: services.memberName(task.member))
+        do {
+            let made = try await services.worktree.commit(prepared, message: message, in: workspace)
+            emit(.committed(made, task: taskID))
+            releaseFile(path, for: taskID)
+            return CommandToolReply(t("已提交「\(path)」（\(made.prefix(8))），已釋放檔案鎖。", "Committed \(path) (\(made.prefix(8))) and released its lock."))
+        } catch { return failed(error) }
+    }
+}

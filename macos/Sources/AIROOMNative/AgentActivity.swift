@@ -11,9 +11,11 @@ final class AgentActivity: ObservableObject {
     @Published var flowRunning = false
     // A broadcast starts only after an explicit action and never resumes at launch.
     @Published var liveActive = false
+    /// A command room's commander or one of its tasks is running.
+    @Published var commandRoomRunning = false
 
     var anythingRunning: Bool {
-        !busyAgents.isEmpty || roomRunning || roundtableRunning || projectBusy || flowRunning || liveActive
+        !busyAgents.isEmpty || roomRunning || roundtableRunning || projectBusy || flowRunning || liveActive || commandRoomRunning
     }
 
     /// This is the per-member desk check. Other workflows retain their own gates.

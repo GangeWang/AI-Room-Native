@@ -197,7 +197,7 @@ public final class CodexAppServerRunner {
         try cancellation.check()
         var actualCWD = cwd
         var scratch: URL?
-        if access != .stagedWrite {
+        if !access.editsInPlace {
             let temp = FileManager.default.temporaryDirectory
                 .appendingPathComponent("airoom-server-readonly-\(UUID().uuidString)", isDirectory: true)
             let copy = try WorkspaceStaging(storage: temp)
@@ -348,6 +348,9 @@ public final class CodexAppServerRunner {
                                             "features.unified_exec": false, "features.multi_agent": false,
                                             "features.apps": false, "features.browser_use": false,
                                             "features.in_app_browser": false, "web_search": "disabled"] as [String: Any]
+                    } else if access == .inPlace, let tools = options.worker?.tools {
+                        // A command room worker's lock and commit tools.
+                        thread["config"] = CommandWorkerRun.codexThreadConfig(tools)
                     }
                     try input.fileHandleForWriting.write(contentsOf: CodexServerWire.request(
                         id: 2, method: options.session?.resumeID != nil ? "thread/resume" : "thread/start", params: thread))

@@ -80,14 +80,29 @@ final class ProjectFlowStore: ObservableObject {
     private var memberNames: [MemberID: String] { MemberPersona.names(in: archive) }
 
     func createFlow(title: String, folder: String, members: [MemberID], reviewLevel: ReviewLevel) {
-        guard storageAvailable else { return }
+        guard let draft = prepareFlow(title: title, folder: folder, members: members, reviewLevel: reviewLevel) else { return }
+        archive.rooms.append(draft.room)
+        archive.projectFlows.insert(draft.flow, at: 0)
+        selectedFlowID = draft.flow.id
+        persist()
+    }
+
+    typealias Draft = (flow: ProjectFlow, room: TeamRoom)
+
+    /// Validates the inputs and prepares the records without publishing or saving them.
+    func prepareFlow(title: String, folder: String, members: [MemberID], reviewLevel: ReviewLevel) -> Draft? {
+        guard storageAvailable else { return nil }
         let path = (folder as NSString).expandingTildeInPath
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            statusMessage = t("請選擇存在的專案資料夾。"); return
+            statusMessage = t("請選擇存在的專案資料夾。")
+            return nil
         }
         let chosen = enabledMemberIDs.filter(members.contains)
-        guard chosen.count >= 2 else { statusMessage = t("專案至少需要兩位已啟用的成員。"); return }
+        guard chosen.count >= 2 else {
+            statusMessage = t("專案至少需要兩位已啟用的成員。")
+            return nil
+        }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         var flow = ProjectFlow(title: name.isEmpty ? (path as NSString).lastPathComponent : name,
                                folder: path, members: chosen, reviewLevel: reviewLevel)
@@ -96,10 +111,7 @@ final class ProjectFlowStore: ObservableObject {
         let room = TeamRoom(title: "專案：\(flow.title)", participants: chosen, lounge: lounge,
                             projectID: flow.id, readFolder: path)
         flow.roomID = room.id
-        archive.rooms.append(room)
-        archive.projectFlows.insert(flow, at: 0)
-        selectedFlowID = flow.id
-        persist()
+        return (flow, room)
     }
 
     /// Step 1: talk it through. Members may read the project files but not change them.

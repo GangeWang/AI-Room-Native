@@ -43,6 +43,7 @@ public struct CommandBudget: Codable, Equatable, Sendable {
     public var remaining: Int? { isUnlimited ? nil : max(0, limit - used) }
     public func allows(_ calls: Int = 1) -> Bool { isUnlimited || used + calls <= limit }
     public mutating func spend(_ calls: Int = 1) { used += max(0, calls) }
+    mutating func refundCall() { used = max(0, used - 1) }
 }
 
 public struct CommandTask: Identifiable, Codable, Equatable, Sendable {
@@ -101,7 +102,13 @@ public struct CommandEntry: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-public enum CommandApprovalDecision: String, Codable, Sendable { case approved, rejected }
+public enum CommandApprovalDecision: String, Codable, Sendable { case approved, rejected, expired }
+
+/// Git object IDs and file modes for the exact change on a commit approval.
+public struct CommandApprovalSnapshot: Codable, Equatable, Sendable {
+    let before: String
+    let after: String
+}
 
 /// An action the risk policy stopped, waiting for the owner.
 public struct CommandApproval: Identifiable, Codable, Equatable, Sendable {
@@ -112,9 +119,13 @@ public struct CommandApproval: Identifiable, Codable, Equatable, Sendable {
     public var decision: CommandApprovalDecision?
     public var requestedAt: Date
     public var decidedAt: Date?
+    /// For a commit: the member's own message, used once the owner approves.
+    public var message: String?
+    public var snapshot: CommandApprovalSnapshot?
 
     public init(id: UUID = UUID(), action: CommandAction, reason: CommandRiskReason, taskID: UUID? = nil,
-                decision: CommandApprovalDecision? = nil, requestedAt: Date = .now, decidedAt: Date? = nil) {
+                decision: CommandApprovalDecision? = nil, requestedAt: Date = .now, decidedAt: Date? = nil,
+                message: String? = nil, snapshot: CommandApprovalSnapshot? = nil) {
         self.id = id
         self.action = action
         self.reason = reason
@@ -122,6 +133,8 @@ public struct CommandApproval: Identifiable, Codable, Equatable, Sendable {
         self.decision = decision
         self.requestedAt = requestedAt
         self.decidedAt = decidedAt
+        self.message = message
+        self.snapshot = snapshot
     }
 }
 
@@ -142,6 +155,13 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
     public var approvals: [CommandApproval]
     public var createdAt: Date
     public var updatedAt: Date
+    /// The room's last commit as AI Room made or recorded it; commits go on top
+    /// of exactly this one. Nil until the workspace exists.
+    public var head: String?
+    /// The recorded local hand-back, with the outcome of any remote steps.
+    public var delivery: CommandDeliveryOutcome?
+    /// The project this room was upgraded to, if any.
+    public var project: UUID?
 
     public init(id: UUID = UUID(), title: String, goal: String, folder: String, branch: String = "",
                 commander: MemberID, members: [MemberID], budget: CommandBudget = CommandBudget(),
@@ -164,12 +184,51 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
     }
 
     public var pendingApprovals: [CommandApproval] { approvals.filter { $0.decision == nil } }
+
+    func isTaskRunning(_ id: UUID) -> Bool {
+        tasks.contains { $0.id == id && $0.status == .running }
+    }
     public var activeTasks: [CommandTask] { tasks.filter { !$0.status.isFinished } }
+
+    mutating func decideApproval(_ id: UUID, as decision: CommandApprovalDecision, at date: Date) {
+        guard let index = approvals.firstIndex(where: { $0.id == id }) else { return }
+        approvals[index].decision = decision
+        approvals[index].decidedAt = date
+    }
+
+    /// Close pending cards when a room reaches a terminal state. The hand-back
+    /// card carries the historical `.openPullRequest` action and follows local
+    /// delivery. The push card follows the actual remote result.
+    mutating func closeApprovals(at date: Date) {
+        for index in approvals.indices where approvals[index].decision == nil {
+            let decision: CommandApprovalDecision
+            switch approvals[index].action {
+            case .push where delivery?.pushed == true:
+                decision = .approved
+            case .openPullRequest(let branch) where delivery?.branch == branch:
+                decision = .approved
+            case .push where delivery?.pushRequested == false:
+                decision = .rejected
+            default:
+                decision = .expired
+            }
+            approvals[index].decision = decision
+            approvals[index].decidedAt = date
+        }
+    }
 
     /// After a relaunch nothing resumes by itself: running work is marked
     /// interrupted and the room waits for the owner.
     public mutating func markInterrupted(at now: Date = .now) {
-        for index in tasks.indices where [.queued, .running, .waitingQuota].contains(tasks[index].status) {
+        if status == .finished || status == .stopped {
+            guard !pendingApprovals.isEmpty else { return }
+            closeApprovals(at: now)
+            updatedAt = now
+            return
+        }
+        let interrupted = tasks.indices.filter { [.queued, .running, .waitingQuota].contains(tasks[$0].status) }
+        guard status == .running || status == .preparing || !interrupted.isEmpty else { return }
+        for index in interrupted {
             tasks[index].status = .interrupted
             tasks[index].finishedAt = now
         }
