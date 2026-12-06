@@ -125,7 +125,7 @@ final class CommandRoomStoreTests: XCTestCase {
         let folder = parent.appendingPathComponent("project", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("hello\n".utf8).write(to: folder.appendingPathComponent("readme.md"))
-        try await CommandWorktree().initializeRepository(at: folder, excluding: [])
+        try await CommandWorktree().ownerRepository.initializeRepository(at: folder, excluding: [])
         return folder
     }
 

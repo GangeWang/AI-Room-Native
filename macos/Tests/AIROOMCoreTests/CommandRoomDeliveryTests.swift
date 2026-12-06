@@ -74,7 +74,7 @@ final class CommandRoomDeliveryTests: XCTestCase {
         repository = folder.appendingPathComponent("project", isDirectory: true)
         try fm.createDirectory(at: repository, withIntermediateDirectories: true)
         try Data("line 1\n".utf8).write(to: repository.appendingPathComponent("notes.md"))
-        try await CommandWorktree().initializeRepository(at: repository, excluding: [])
+        try await CommandWorktree().ownerRepository.initializeRepository(at: repository, excluding: [])
         origin = folder.appendingPathComponent("origin.git", isDirectory: true)
         try git(["init", "--quiet", "--bare", origin.path], in: folder)
     }

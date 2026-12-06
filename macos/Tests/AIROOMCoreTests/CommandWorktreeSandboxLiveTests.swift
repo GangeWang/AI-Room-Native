@@ -38,7 +38,7 @@ final class CommandWorktreeSandboxLiveTests: XCTestCase {
         try fm.createDirectory(at: repository, withIntermediateDirectories: true)
         try Data("hello\n".utf8).write(to: repository.appendingPathComponent("readme.txt"))
         let worktree = CommandWorktree()
-        try await worktree.initializeRepository(at: repository, excluding: [])
+        try await worktree.ownerRepository.initializeRepository(at: repository, excluding: [])
         _ = try run(["branch", "owner-keep"], in: repository)
         let branch = "command-room/20261204-live"
         let room = RoomWorkspace(work: RoomWorkspace.workFolder(in: repository, branch: branch),

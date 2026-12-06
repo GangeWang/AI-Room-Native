@@ -175,7 +175,7 @@ final class CommandRoomStore: ObservableObject {
                 let withheld = try await Task.detached { try WorkspaceStaging.survey(folder).map(\.path) }.value
                 try Task.checkCancellation()
                 guard self.checkpoint() else { return }
-                try await self.worktree.initializeRepository(at: folder, excluding: withheld)
+                try await self.worktree.ownerRepository.initializeRepository(at: folder, excluding: withheld)
                 try Task.checkCancellation()
                 await self.start(id)
             } catch is CancellationError {

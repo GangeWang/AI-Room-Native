@@ -93,7 +93,7 @@ public final class CommandRoomEngine {
 
     private func prepareWorkspace() async throws {
         room.status = .preparing
-        let root = try await services.worktree.repositoryRoot(of: repository)
+        let root = try await services.worktree.ownerRepository.repositoryRoot(of: repository)
         try checkStartup()
         guard let root else {
             room.status = .paused
@@ -103,7 +103,7 @@ public final class CommandRoomEngine {
             log(.system, t("指揮室要從 repo 的最上層開，已改用「\(root.path)」。", "A command room works from the top of the repository, so it uses \(root.path)."))
             room.folder = root.path
         }
-        let branch = try await services.worktree.uniqueBranch(title: room.title, date: services.now(), in: root)
+        let branch = try await services.worktree.ownerRepository.uniqueBranch(title: room.title, date: services.now(), in: root)
         try checkStartup()
         room.branch = branch
         guard let workspace else { return }

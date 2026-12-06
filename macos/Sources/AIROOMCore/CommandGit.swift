@@ -1,0 +1,43 @@
+import Dispatch
+import Foundation
+
+/// Command rooms run git with one set of safeguards and one executor per worktree.
+struct CommandGit: Sendable {
+    let git: any GitRunning
+    let queue = DispatchSerialQueue(label: "org.airoom.command-git")
+
+    /// Prefixed to every git command: config a member might have written must
+    /// not make AI Room run a program outside the sandbox, and a path is only
+    /// ever that one path (`*.txt` or `:/` must not match other files).
+    static let guarded = ["--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+                          "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
+    static let fallbackIdentity = ["-c", "user.name=AI Room", "-c", "user.email=airoom@localhost"]
+
+    /// Names the room's git data and work tree, so a `.git` pointer is never followed.
+    static func scoped(_ workspace: RoomWorkspace) -> [String] {
+        ["--git-dir=\(workspace.gitDirectory.path)", "--work-tree=\(workspace.work.path)"]
+    }
+
+    /// The owner's own identity when git has one; otherwise a neutral one, so
+    /// a commit never fails for lack of `user.email`.
+    func identity(in directory: URL, scoped: [String] = []) throws -> [String] {
+        let email = try run(scoped + ["config", "user.email"], in: directory)
+        return email.succeeded && !email.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : Self.fallbackIdentity
+    }
+
+    func run(_ arguments: [String], in directory: URL, input: Data? = nil,
+                     environment: [String: String] = [:]) throws -> GitResult {
+        try git.run(Self.guarded + arguments, in: directory, input: input, environment: environment)
+    }
+
+    @discardableResult
+    func check(_ arguments: [String], in directory: URL, input: Data? = nil,
+                       environment: [String: String] = [:]) throws -> GitResult {
+        let result = try run(arguments, in: directory, input: input, environment: environment)
+        guard result.succeeded else {
+            let detail = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw CommandWorktreeError.gitFailed(detail.isEmpty ? "git \(arguments.joined(separator: " ")) (\(result.status))" : detail)
+        }
+        return result
+    }
+}
