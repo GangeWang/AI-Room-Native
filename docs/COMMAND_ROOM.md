@@ -244,6 +244,10 @@ AIROOM-Member: <成員名稱>
   - 提交依序進行，每一筆都疊在上一筆上面。需要核准的提交會保留檔案鎖與當時的 Git 檔案版本。重啟後仍可核准。檔案持有者或內容已變更，或舊核准卡沒有記錄版本時，需要重新送出申請。
   - 偵測到 AI Room 以外的 git 操作（HEAD 被移動、`.git` 指標被改）時，房間會暫停。
   - 每送一則訊息給指揮官、每開始一個任務，都算一次呼叫。預算用完時房間暫停，出現核准卡；擁有者調高預算再核准後繼續。
+- `CommandRoomCommits` 管理檔案鎖、核准快照與提交佇列。引擎保留房間狀態及任務排程。
+- `CommandRoomCommander` 持有指揮官會話，依序接收回呼並派送待送訊息。房間狀態、預算及任務安排由引擎決定。
+- `CommandRoomCapabilities` 集中執行器能否擔任指揮官、載入工作者工具，以及會話所用的執行器類型。指揮室以 `CLITaskRunning` 取得執行、取消和模型選擇。
+- 引擎透過 `CommandRoomToolLink` 登記和撤銷工具呼叫者。預設工廠建立 socket 目錄並開啟 `CommandHub`，測試可替換工廠。
 - `CommandTaskWaits`（第 6 階段從引擎拆出，行為不變）：指揮官的 `wait` 與 `task_status` 記得哪些已結束的任務回報過，以及掛起等待中的 `wait`。
 - `CommandRoomDelivery`（第 6 階段，actor）：交回分支的 plan 與 deliver，見「Git 與 PR」。開 PR 透過 `PullRequestOpening` 協定，正式實作 `GitHubCLI`（在 `/opt/homebrew/bin`、`/usr/local/bin`、`/usr/bin` 找 `gh`），測試用替身；移到垃圾桶的動作也可注入。`GitProcessRunner` 多了 `passing`／`extraEnvironment` 參數，交回時才多傳 `SSH_AUTH_SOCK`。
 - `CommandWorkerRun`、`CommandWorkerPrompt`、`CommandRoomReplies`：工作者的工具與遮蔽路徑、工作者收到的任務說明，以及回給指揮官的文字。後兩者都是純函式。
@@ -253,8 +257,7 @@ AIROOM-Member: <成員名稱>
 App 斷線時，`CommandLinkClient` 只回報該連線未完成的請求。送出失敗的請求以錯誤結束，下次有新請求才重新連線和出示密語。
 
 **`AIROOMNative`**：
-- `CommandRoomCommits` 管理檔案鎖、核准快照與提交佇列。引擎保留房間狀態及任務排程。
-- `CommandRoomStore`：ObservableObject，只負責發布、存檔，以及提供成員、設定和額度。注入 `ArchiveStore`、`AccountQuotaStore`、`CLIRunning`、`CommandWorktree`、工具程式位置和指揮官的建立方式。房間每次變動後隔 0.5 秒存檔一次；「全部中止」和重啟復原則立即存檔。
+- `CommandRoomStore`：ObservableObject，只負責發布、存檔，以及提供成員、設定和額度。注入 `ArchiveStore`、`AccountQuotaStore`、`CLITaskRunning`、`CommandWorktree`、工具程式位置和指揮官的建立方式。房間每次變動後隔 0.5 秒存檔一次；「全部中止」和重啟復原則立即存檔。
 - 額度等待沿用專案的規則（同一個執行程式的成員共用帳號，一起等；最新的官方額度顯示用完就不派工），存在 `SavedState.commandQuotaWaits`，所有指揮室共用，重啟後仍記得哪個帳號在等。等待中的任務重啟後一樣標成「已中斷」，不會自動重送。
 - `CommandRoomView`（房間列表、新增表單、git init 確認）、`CommandRoomDetail`（頂部控制列與預算）、`CommandRoomConversation`（紀錄、核准卡、輸入框）、`CommandRoomBoard`（任務看板）、`CommandRoomLabels`（狀態與核准卡的文字和顏色）、`CommandRoomDeliverySheet`（交回表單與結果橫幅）。交回表單從房間頁面開，不從核准卡開，因為交回完成後卡片會消失。`AgentActivity` 多一個 `commandRoomRunning`，由 store 依房間狀態更新。
 
@@ -495,3 +498,25 @@ Swift 結果合計為 632 通過、0 失敗、8 未執行。剩餘 opt-in 項目
 | D 依賴反轉 | Git、指揮官及 PR 建立可用替身。 | 將工具連線及其目錄建立收進可注入的邊界。正式預設照原順序建立目錄並開啟工具連線，另用替身驗證失敗與收尾。 |
 
 後續以獨立重構 PR 交付，維持存檔格式、執行器支援、預算規則及房間行為，並重跑 Swift 全套、舊存檔相容性和隔離 OBS 本機錄影。
+
+## 指揮室 SOLID 後續重構驗證（Codex，2026-12-06）
+
+以 PR 90 的 `dcc3c80` 為基準，這次交付完成前段交接列出的架構調整。指揮室存檔格式和支援的執行器維持原契約。
+
+| 原則 | 本次改動 |
+| --- | --- |
+| S 單一職責 | `CommandRoomCommander` 管理會話生命週期、待送訊息與回呼順序。引擎協調房間狀態、預算和工作者。引擎由 759 行降至 708 行。 |
+| O 開放封閉 | `CommandRoomCapabilities` 提供同一處執行器能力，供指揮官選單、會話工廠及工作者工具使用。 |
+| L 里氏替換 | `CommanderSession` 明定停止或取消會結束等待。替身遵守同一契約，回歸測試涵蓋未送出退預算，以及交回中止後等待回合結果並保留已送出的預算。 |
+| I 介面隔離 | `CLITaskRunning` 提供執行、保留、取消及模型選擇。既有配置與模型清單仍由 `CLIRunning` 提供。 |
+| D 依賴反轉 | `CommandRoomToolLink` 和工廠封裝 socket 目錄及工具連線。替身驗證建立失敗、再次啟動、登記與清理。 |
+
+| Commit | Swift 通過／列入 | 隔離 OBS 本機錄影 |
+| --- | ---: | --- |
+| `374a289` 執行器能力與 CLI 介面 | 627／640 | 通過 |
+| `5b87ea6` 工具連線注入 | 628／641 | 通過 |
+| `0838b26` 指揮官會話與停止契約 | 630／643 | 通過 |
+
+三輪各有 13 個預設跳過、0 失敗。原有 640 項結果逐項一致，新增的 3 項回歸測試全過。舊存檔相容、檔案行數、Core UI 相依及 WorkbenchModel 成員限制均通過。
+
+另以真實 Claude 與 Codex 在合成 Git 專案各完成一筆 commit，並確認擁有者 checkout 完整。補錄 OBS 專案情境，驗到新舊專案流程的 Stop All、字幕、錄影啟停及設定還原。共補跑 1 項 opt-in，其餘 12 項沿用預設。正式安裝版驗收沿用前段交接。
