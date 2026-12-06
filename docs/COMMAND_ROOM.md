@@ -715,3 +715,33 @@ PR93、PR94 這一輪沒有要修的地方，可以封存。下一步不再是�
 - 只有降回 #99 之前的版本才會遇到，正常更新不受影響。
 - App 不會自動備份，只有手動按「立即備份」或還原前才會建立一份。降版前沒有手動備份的話，被蓋掉的指揮室資料救不回來。
 - 先記錄，不另外處理。以後只要新增會寫進存檔的 enum 值，都要先想好舊版讀到時會怎樣。
+
+## PR #82 至 #101 回歸與 SOLID 審查（Codex，2026-12-06）
+
+基線為 PR #82 合併點 `d93aa1c`，審查終點為 PR #101 合併點 `bfb6c10`。下列四項都在終點版本用暫存資料重現，未修復。[完整差異](https://github.com/GangeWang/AI-Room-Native/compare/d93aa1c...bfb6c10)
+
+### 回歸
+
+1. **P2｜「全部中止」後，交回仍會推送。** 交回重新核對預覽時，`finishingRooms` 讓全域中止按鈕保持可用，但 `stopAll()` 只停房間引擎。暫停在建立交回分支前、按中止再放行後，分支仍推到了本機 bare origin。驗收應確認中止發生在建立分支前時，擁有者 repo 與 origin 都沒有新增分支。[CommandRoomStore.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMNative/CommandRoomStore.swift#L306-L322)
+2. **P2｜首次啟動失敗後，指揮室可能卡在「準備中」。** WIP 區及分支先建立，缺少 `airoom-command` 或指揮官 CLI 路徑無效時，錯誤會在會話的啟動失敗回呼掛上前拋出。實測房間保持 `.preparing` 並寫入存檔。此時「繼續」停用，也沒有「中止」入口。驗收應確認修好啟動條件後，使用者能在同一次 App 啟動期間，從原有 WIP 區繼續。[啟動程式](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L121-L144) · [畫面條件](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMNative/CommandRoomDetail.swift#L116-L130)
+3. **P2｜指揮官的額度錯誤被當成正常結束。** 用 Claude CLI 替身回傳明確的額度錯誤後，房間仍顯示執行中，額度等待未建立，下一輪照樣送出並再次扣房間預算。驗收應確認明確失敗會回報原因，額度錯誤會讓房間等待擁有者，已送出與確認未送出的回合仍依原規則計算預算。[CLI 結果](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/AgentSession.swift#L453-L463) · [指揮室處理](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L315-L328)
+4. **P3｜切換執行器會把既有額度等待移到另一個帳號。** 額度紀錄只記成員，讀取時再查該成員目前的執行器。將額度用完的 Claude 成員改用 Codex 後，同帳號的其他 Claude 成員被放行，Codex 成員則被擋。驗收應確認成員換執行器後，等待仍套用到原本額度用完的帳號。[CommandRoomStore.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMNative/CommandRoomStore.swift#L447-L475)
+
+### SOLID
+
+| 原則 | 判定 |
+| --- | --- |
+| S 單一職責 | 部分符合。檔案鎖、提交、會話及工具處理已有各自型別。`CommandRoomStore` 仍同時管理存檔、啟停、交回、升級與額度等待，房間與交回的取消責任分散。 |
+| O 開放封閉 | 部分符合。`CommandRoomCapabilities` 集中支援判斷。新增能掛工具的執行器時，仍須修改會話實作和多處啟動參數。 |
+| L 里氏替換 | 停止與取消有共同契約。回合結果仍需表達明確失敗，讓呼叫端可以一致處理真實 CLI 與替身的結果。 |
+| I 介面隔離 | 符合。`CLITaskRunning` 提供指揮室所用的執行與取消介面，CLI 設定、模型目錄及觀察者由 `CLIRunning` 提供。 |
+| D 依賴反轉 | 大致符合。CLI、Git、指揮官、工具連線與 PR 建立皆可注入。升級所用的草稿型別仍由 `ProjectFlowStore` 宣告。 |
+
+### 驗證與範圍
+
+| 版本 | Swift 通過 | 預設跳過 | 失敗 |
+| --- | ---: | ---: | ---: |
+| #82 `d93aa1c` | 458 | 8 | 0 |
+| #101 `bfb6c10` | 641 | 13 | 0 |
+
+兩版共有的 464 項測試結果一致。`ArchitectureBudgetTests` 與舊存檔相容性檢查通過。基線、終點及四項補充驗證均完成 OBS 33.0.3 隔離本機錄影，涵蓋字幕、啟停、Stop All、錄影檔解碼及設定還原。#101 正式安裝版的核准紀錄畫面與遠端 GitHub 交回仍待本輪實機驗收。
