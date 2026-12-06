@@ -289,19 +289,28 @@ public actor CommandRoomDelivery {
     /// The room's own commits (they carry its `AIROOM-Room` trailer), newest
     /// first, and the first commit that is not one of them.
     private func roomCommits(_ room: UUID, head: String, in workspace: RoomWorkspace) throws -> ([CommandDeliveryCommit], String) {
-        let log = try check(CommandWorktree.scoped(workspace) + ["log", "--format=%H%x1f%s%x1f%B%x1e", head], in: workspace.work).output
+        let pageSize = 64
+        let scoped = CommandWorktree.scoped(workspace)
         var commits: [CommandDeliveryCommit] = []
-        for record in log.split(separator: "\u{1e}") {
-            let fields = record.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\u{1f}", maxSplits: 2,
-                                                                                    omittingEmptySubsequences: false)
-            guard fields.count == 3 else { continue }
-            let trailers = Self.trailers(String(fields[2]))
-            guard trailers["AIROOM-Room"]?.lowercased() == room.uuidString.lowercased() else {
-                return (commits, String(fields[0]))
+        var offset = 0
+        while true {
+            try Task.checkCancellation()
+            let page = try check(scoped + ["log", "--max-count=\(pageSize)", "--skip=\(offset)", "--format=%H%x1f%s%x1f%B%x1e", head],
+                                 in: workspace.work).output.trimmingCharacters(in: .newlines)
+            let records = page.split(separator: "\u{1e}")
+            for record in records {
+                let fields = record.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\u{1f}", maxSplits: 2,
+                                                                                        omittingEmptySubsequences: false)
+                guard fields.count == 3 else { continue }
+                let trailers = Self.trailers(String(fields[2]))
+                guard trailers["AIROOM-Room"]?.lowercased() == room.uuidString.lowercased() else {
+                    return (commits, String(fields[0]))
+                }
+                commits.append(CommandDeliveryCommit(hash: String(fields[0]), subject: String(fields[1]), member: trailers["AIROOM-Member"] ?? ""))
             }
-            commits.append(CommandDeliveryCommit(hash: String(fields[0]), subject: String(fields[1]), member: trailers["AIROOM-Member"] ?? ""))
+            if records.count < pageSize { return (commits, "") }
+            offset += pageSize
         }
-        return (commits, "")
     }
 
     static func trailers(_ message: String) -> [String: String] {

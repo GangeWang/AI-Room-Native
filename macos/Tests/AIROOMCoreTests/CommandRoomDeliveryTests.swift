@@ -125,6 +125,40 @@ final class CommandRoomDeliveryTests: XCTestCase {
         XCTAssertFalse(plan.canOpenPullRequest, "origin is not on GitHub")
     }
 
+    private final class LogRecorder: GitRunning, @unchecked Sendable {
+        private let lock = NSLock()
+        private var calls: [[String]] = []
+        var logCalls: [[String]] { lock.withLock { calls } }
+
+        func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult {
+            if arguments.contains("log") { lock.withLock { calls.append(arguments) } }
+            return try GitProcessRunner().run(arguments, in: directory, input: input, environment: environment)
+        }
+    }
+
+    func testDeliveryReadsMultipleBoundedPagesWithoutRelyingOnTaskRecords() async throws {
+        let fixture = try await makeRoom(commits: 0)
+        var room = fixture.0
+        let workspace = fixture.1
+        let base = try XCTUnwrap(room.head)
+        for index in 1...66 {
+            try git(["-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "-c", "commit.gpgsign=false",
+                     "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--allow-empty", "-m", "Room commit \(index)",
+                     "-m", "AIROOM-Room: \(room.id.uuidString)"], in: workspace.work)
+        }
+        room.head = try git(["rev-parse", "HEAD"], in: workspace.work)
+        XCTAssertTrue(room.tasks.isEmpty)
+        let recorder = LogRecorder()
+        let service = CommandRoomDelivery(git: recorder, pullRequests: StandInPullRequests())
+        let plan = try await service.plan(for: room, workspace: workspace)
+        XCTAssertEqual(plan.base, base)
+        XCTAssertEqual(plan.commits.count, 66)
+        XCTAssertEqual(plan.commits.first?.subject, "Room commit 66")
+        XCTAssertEqual(plan.commits.last?.subject, "Room commit 1")
+        XCTAssertEqual(recorder.logCalls.count, 2)
+        XCTAssertTrue(recorder.logCalls.allSatisfy { $0.contains("--max-count=64") })
+    }
+
     func testIgnoredLocalFilesAreListedAndPreventRetiringTheWorktree() async throws {
         let (room, workspace) = try await makeRoom()
         let worktree = CommandWorktree()
