@@ -494,6 +494,7 @@ public final class CommandRoomEngine {
         var tools: MCPServerLaunch?
         if usesTools {
             guard let executable = services.toolExecutable(), let hub = try? ensureHub() else {
+                room.budget.refundCall()
                 settle(task.id, status: .failed, result: CommandRoomError.toolsMissing.localizedDescription)
                 return
             }

@@ -724,6 +724,27 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertEqual(commanders.all.count, 1)
     }
 
+    func testMissingWorkerToolsRefundTheUnsentCall() async throws {
+        var toolAvailable = true
+        let engine = makeEngine(budget: 5, toolExecutable: {
+            toolAvailable ? URL(fileURLWithPath: "/usr/bin/true") : nil
+        })
+        try await engine.start()
+        defer { engine.stopAll() }
+        let commander = commanders.last
+        await until("the opening turn ends") { commander.sent.count == 1 && !engine.isCommanderBusy }
+        commander.holdTurns()
+        engine.ownerSays("Hold the commander while dispatching")
+        await until("the second turn is in flight") { commander.sent.count == 2 }
+        let used = engine.room.budget.used
+        toolAvailable = false
+        let tools = try commandTools(engine)
+        _ = await tools.call("dispatch", ["member": "Tess", "instruction": "No worker tool is installed"])
+        XCTAssertEqual(engine.room.tasks.last?.status, .failed)
+        XCTAssertEqual(engine.room.budget.used, used)
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
     func testApprovingBudgetAfterRelaunchStartsTheCommanderWithSavedContext() async throws {
         let engine = makeEngine(budget: 1)
         try await engine.start()
