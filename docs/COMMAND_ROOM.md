@@ -617,3 +617,33 @@ A、B、C 修完後，由 Claude 重新打包並安裝（安裝前會先問擁�
 - 額外補跑 1 項 opt-in。真實 Claude 與 Codex 在合成 Git 專案分別完成提交，擁有者的 checkout 完整。其餘 12 項沿用 PR #92 的預設跳過清單。
 - OBS 33.0.3 隔離本機錄影通過，驗證字幕、錄影啟停、Stop All、錄影檔可解碼及原設定還原。
 - 正式安裝版及透過 App 對本機 origin、測試 GitHub repo 的完整交回，沿用前段交接驗收。
+
+## PR93、PR94 審查（Claude，2026-12-06）
+
+審查對象：PR93 的 `45848b3`（修正 A、B）、PR94 的 `23273a9`（重構 C）。逐筆讀過 diff，並在本機各跑一次 Swift 全套：
+
+| 版本 | 列入 | 跳過 | 失敗 |
+| --- | ---: | ---: | ---: |
+| PR93 `45848b3` | 646 | 13 | 0 |
+| PR94 `23273a9` | 647 | 13 | 0 |
+
+與 Codex 回報的數字一致。來源檔都在 800 行以內（`CommandRoomEngine.swift` 698 行、`CommandRoomCommits.swift` 183 行），測試檔都在 1,200 行以內，Core 沒有引入 UI 框架，`WorkbenchModel` 沒有改動。
+
+### 逐項結論
+
+| 項目 | 結論 | 說明 |
+| --- | --- | --- |
+| A．被忽略項目摘要（`d613788`） | 通過 | `ls-files` 加上 `--directory --no-empty-directory`，含 500 個檔案的被忽略資料夾只算一筆。預覽、存檔結果和收尾複查共用 `ignoredWorktreeNotice`，只列總數和前 8 筆。`plan.ignored` 仍保留完整清單，第 8 筆之後的變動也會觸發重新確認，`testChangesBeyondTheIgnoredPathSummaryStillRequireConfirmation` 有涵蓋。 |
+| B．交回卡核准狀態（`b4f0084`） | 通過 | 交回卡改成看分支有沒有交回擁有者的 repo（`delivery.branch == branch`），推送卡照實際推送結果。只交回本機、推送但不開 PR、推送失敗三種情況，交回卡都標「已核准」。交回前就失敗時，卡片保持待處理，可以重試。結束或升級時沒有交回，才標「已失效」。這正是上一輪交接寫的驗收。 |
+| C．檔案鎖單一擁有者（`d57df19`） | 通過 | `FileLockTable` 改成 `CommandRoomCommits` 的 private 屬性，引擎裡已經沒有 `locks` 的直接存取（上一輪是 17 處）。逐處對照新舊呼叫：建立與還原的順序、申請、收尾時保留待核准的鎖、拒絕核准後釋放、`stopAll` 清空，行為都相同。`FileLockTable` 是值型別，原本 `claim` 先複製再寫回的做法，改成直接改存放的屬性，結果一樣。存檔格式沒有變。新增的 `testResumingRestoresTheClaimForAPendingApproval` 補上了重啟後還原鎖的路徑。 |
+
+修正與重構分在 PR93、PR94 兩層，每項一個 commit，符合 AGENTS.md 和擁有者「每輪改動疊一層新 PR」的規則。上一輪列的 A、B、C 都已完成。E（`CommandRoomCommits.Context` 改成事件列舉、工具呼叫處理抽出）仍為選做，不擋合併。
+
+### 這一輪結案
+
+PR93、PR94 這一輪沒有要修的地方，可以封存。下一步不再是程式改動，而是實機驗收：由 Claude 以 PR94 的程式重新打包並安裝（安裝前會先問擁有者），驗證以下幾項，結果和 build 號碼補進最上層的 PR：
+
+- 存檔鎖住時按「建立」，表單顯示原因，不建立 WIP 區。
+- 交回預覽過期時換成新預覽，已編輯的 PR 標題與說明保留。
+- 在本機 origin 和測試 GitHub repo 上各跑一次完整交回流程。
+- 檢查 WIP 區含被忽略資料夾時的摘要畫面，以及只交回本機時交回卡顯示「已核准」。
