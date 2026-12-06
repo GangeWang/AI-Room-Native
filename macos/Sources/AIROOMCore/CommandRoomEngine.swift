@@ -23,12 +23,13 @@ public final class CommandRoomEngine {
     private let services: CommandRoomServices
     private var hub: (any CommandRoomToolLink)?
     private lazy var commander = CommandRoomCommander { [weak self] event in self?.handleCommander(event) }
-    private var runs: [UUID: (id: UUID, completion: Task<Void, Never>)] = [:]
     private lazy var toolHandler = CommandRoomToolCalls(services: services, commits: commits)
-    /// Unclaimed changes already reported, by lock key, so one stray file is blamed once.
-    private var strays: Set<String> = []
     private lazy var commits = CommandRoomCommits(services: services) { [weak self] event in
         self?.handleCommit(event)
+    }
+    private lazy var taskRuns: CommandTaskRuns = CommandTaskRuns(services: services, commits: commits) { [weak self] task, outcome in
+        guard let self else { return }
+        await self.taskRuns.runEnded(task, outcome: outcome, in: self.taskContext)
     }
     private var starting = false
     private var startupWaiters: [CheckedContinuation<Void, Never>] = []
@@ -52,7 +53,7 @@ public final class CommandRoomEngine {
     /// A commander conversation (a CLI process) is open, even while the room is paused.
     public var hasCommander: Bool { commander.isOpen }
     public var isStarting: Bool { starting && !startCancelled }
-    public var isSettling: Bool { starting || !runs.isEmpty || commits.isPending }
+    public var isSettling: Bool { starting || taskRuns.isActive || commits.isPending }
     /// Files `task` holds right now, for the owner's task board.
     public func heldFiles(of task: UUID) -> [String] { commits.heldFiles(of: task) }
 
@@ -80,7 +81,7 @@ public final class CommandRoomEngine {
         commits.prepareFileLocks(in: workspace, pendingApprovals: room.pendingApprovals)
         // Changes already in the worktree (from before a stop or relaunch) are not blamed on the next task.
         if let changes = try? await services.worktree.changes(in: workspace) {
-            strays.formUnion(changes.map { WorktreePath.lockKey($0.path) })
+            taskRuns.rememberChanges(changes.map(\.path))
         }
         try checkStartup()
         try await startCommander(in: workspace)
@@ -150,7 +151,7 @@ public final class CommandRoomEngine {
         commander.prime(resuming ? CommandPrompt.resume(brief: brief, log: log.map(replies.summary),
                                                           tasks: room.tasks.map(replies.line), english: english) : brief)
         pumpCommander()
-        schedule()
+        taskRuns.schedule(in: taskContext)
     }
 
     private func ensureHub() throws -> any CommandRoomToolLink {
@@ -181,20 +182,16 @@ public final class CommandRoomEngine {
     private func resumeWork() {
         guard room.status == .paused || room.status == .preparing else { return }
         room.status = .running
-        schedule()
+        taskRuns.schedule(in: taskContext)
         pumpCommander()
     }
 
     /// Cancels tasks and closes the conversation, keeping the room and its uncommitted work for Continue.
     public func stopAll() {
-        let hadWork = isStarting || commander.isOpen || !runs.isEmpty || room.tasks.contains { !$0.status.isFinished }
+        let hadWork = isStarting || commander.isOpen || taskRuns.isActive || room.tasks.contains { !$0.status.isFinished }
         startCancelled = true
         commits.stop()
-        for index in room.tasks.indices where !room.tasks[index].status.isFinished {
-            if let run = runs[room.tasks[index].id] { services.runner.cancel(id: run.id) }
-            room.tasks[index].status = .cancelled
-            room.tasks[index].finishedAt = services.now()
-        }
+        taskRuns.cancelAll(in: taskContext)
         commander.stop()
         hub?.stop()
         hub = nil
@@ -212,7 +209,7 @@ public final class CommandRoomEngine {
         if starting { await withCheckedContinuation { startupWaiters.append($0) } }
         await commander.drainTurn()
         await commits.drain()
-        for run in runs.values { await run.completion.value }
+        await taskRuns.drain()
     }
 
     /// Ends the room for good. Its branch and worktree stay.
@@ -251,8 +248,8 @@ public final class CommandRoomEngine {
         case .commit(let path, _, _):
             if let taskID = approval.taskID {
                 commits.releaseFile(path, for: taskID)
-                schedule()
-                strays.insert(WorktreePath.lockKey(path))
+                taskRuns.schedule(in: taskContext)
+                taskRuns.rememberChanges([path])
                 log(.approval, t("擁有者拒絕提交 \(path)，改動留在 WIP 區。", "The owner rejected committing \(path); the change stays in the worktree."), taskID: taskID)
                 deliver(t("[AI Room] 擁有者拒絕提交 \(path)（\(replies.reason(approval.reason))）。改動留在 WIP 區沒有提交。不要繞路做同一件事：換個方法，或回報擁有者。",
                           "[AI Room] The owner rejected the commit of \(path) (\(replies.reason(approval.reason))). The change stays uncommitted in the worktree. Do not do the same thing another way: change approach or report to the owner."))
@@ -354,7 +351,7 @@ public final class CommandRoomEngine {
         case .decidedApproval(let id, let decision, let date):
             room.decideApproval(id, as: decision, at: date)
         case .schedule:
-            schedule()
+            taskRuns.schedule(in: taskContext)
         case .log(let kind, let text, let author, let task):
             log(kind, text, author: author, taskID: task)
         case .deliver(let text):
@@ -410,24 +407,10 @@ public final class CommandRoomEngine {
 
     private func handleTool(_ action: CommandRoomToolCalls.Action) {
         switch action {
-        case .enqueue(let task):
-            room.tasks.append(task)
-            log(.dispatch, task.instruction, author: task.member, taskID: task.id)
-            schedule()
-        case .pauseForBudget:
-            pauseForBudget()
-        case .cancelPending(let task):
-            guard let index = room.tasks.firstIndex(where: { $0.id == task }) else { return }
-            room.tasks[index].status = .cancelled
-            room.tasks[index].finishedAt = services.now()
-            commits.releaseFiles(for: task)
-            log(.system, t("任務已中止。", "The task was cancelled."), taskID: task)
-            toolHandler.wakeWaiters()
-            schedule()
-        case .cancelRunning(let task):
-            guard let index = room.tasks.firstIndex(where: { $0.id == task }) else { return }
-            room.tasks[index].status = .cancelled
-            if let run = runs[task] { services.runner.cancel(id: run.id) }
+        case .enqueue(let task): taskRuns.enqueue(task, in: taskContext)
+        case .pauseForBudget: pauseForBudget()
+        case .cancelPending(let task): taskRuns.cancel(task, running: false, in: taskContext)
+        case .cancelRunning(let task): taskRuns.cancel(task, running: true, in: taskContext)
         case .askOwner(let question):
             log(.commander, t("想問你：", "Question for you: ") + question, author: room.commander)
             onNotice?(t("指揮官有問題要問你", "The commander has a question"), String(question.prefix(200)))
@@ -457,149 +440,26 @@ public final class CommandRoomEngine {
         }
     }
 
-    // MARK: Tasks
-
-    /// Starts queued tasks whose member and declared paths are free while there is budget left.
-    private func schedule() {
-        guard room.status == .running, let workspace, commits.hasLockTable else { return }
-        for index in room.tasks.indices where room.tasks[index].status == .queued {
-            let task = room.tasks[index]
-            if room.tasks.contains(where: { $0.member == task.member && runs[$0.id] != nil }) { continue }
-            if let why = services.unavailable(task.member) {
-                settle(task.id, status: .waitingQuota, result: why)
-                continue
-            }
-            let usesTools = CommandWorkerRun.loadsTools(services.executor(task.member))
-            if !usesTools {
-                switch commits.claimFiles(task.declaredFiles, for: task.id) {
-                case .granted?: break
-                case .busy?, nil: continue // waits until those files are free
-                case .invalid(let bad)?:
-                    settle(task.id, status: .failed, result: t("這些路徑不能申請：", "These paths cannot be claimed: ") + replies.list(bad))
-                    continue
-                }
-            }
-            guard room.budget.allows(1) else {
-                commits.releaseFiles(for: task.id)
-                pauseForBudget()
-                return
-            }
-            room.budget.spend(1)
-            startRun(index, in: workspace, usesTools: usesTools)
-        }
+    private var taskContext: CommandTaskRuns.Context {
+        .init(readRoom: { self.room }, ensureHub: ensureHub, revoke: { self.hub?.revoke($0) }, emit: handleTaskRun)
     }
 
-    private func startRun(_ index: Int, in workspace: RoomWorkspace, usesTools: Bool) {
-        room.tasks[index].status = .running
-        let task = room.tasks[index]
-        var tools: MCPServerLaunch?
-        if usesTools {
-            guard let executable = services.toolExecutable(), let hub = try? ensureHub() else {
-                room.budget.refundCall()
-                settle(task.id, status: .failed, result: CommandRoomError.toolsMissing.localizedDescription)
-                return
+    private func handleTaskRun(_ event: CommandTaskRuns.Event) {
+        switch event {
+        case .roomChanged(let updated): room = updated
+        case .pauseForBudget: pauseForBudget()
+        case .dispatched(let task): log(.dispatch, task.instruction, author: task.member, taskID: task.id)
+        case .cancelled(let task):
+            log(.system, t("任務已中止。", "The task was cancelled."), taskID: task)
+            toolHandler.wakeWaiters()
+        case .settled(let task, let uncommitted, let unclaimed):
+            log(.taskResult, replies.detail(task, uncommitted: uncommitted), author: task.member, taskID: task.id)
+            if !unclaimed.isEmpty {
+                onNotice?(t("有成員改了沒申請的檔案", "A member changed files it did not claim"), replies.list(unclaimed))
             }
-            let secret = hub.register(.worker(room: room.id, task: task.id), english: english)
-            tools = CommandAgentPlan.launch(executable: executable, server: .worktree, socket: hub.path, secret: secret, english: english)
+            deliver(replies.taskEvent(task, uncommitted: uncommitted))
+            toolHandler.wakeWaiters()
         }
-        let worker = CommandWorkerRun(tools: tools, shielded: CommandWorkerRun.shieldedPaths(repository: repository, work: workspace.work))
-        let prompt = CommandWorkerPrompt.task(task, goal: room.goal, branch: room.branch, member: services.memberName(task.member),
-                                              persona: services.persona(task.member), usesTools: usesTools, english: english)
-        var settings = services.settings()
-        settings.workspacePath = workspace.work.path
-        let runID = UUID()
-        let runner = services.runner
-        runner.reserve(runID)
-        let completion = Task { @MainActor [weak self] in
-            let outcome: Result<String, Error>
-            do {
-                outcome = .success(try await runner.runDetailed(
-                    id: runID, agent: task.member, prompt: prompt, settings: settings, fallbackWorkspace: workspace.work,
-                    access: .inPlace, options: CLIRunOptions(worker: worker), onUpdate: { _ in }).text)
-            } catch {
-                outcome = .failure(error)
-            }
-            await self?.runEnded(task.id, outcome: outcome)
-        }
-        runs[task.id] = (runID, completion)
-    }
-
-    /// Settles the worker after its final commits and status checks, then wakes waiters and schedules the next task.
-    private func runEnded(_ taskID: UUID, outcome: Result<String, Error>) async {
-        hub?.revoke(.worker(room: room.id, task: taskID))
-        guard let index = room.tasks.firstIndex(where: { $0.id == taskID }) else { runs[taskID] = nil; return }
-        let member = room.tasks[index].member
-        if case .success(let text) = outcome, room.tasks[index].status == .running,
-           !CommandWorkerRun.loadsTools(services.executor(member)) {
-            let summary = CommandWorkerPrompt.summaryLine(text)
-            for path in commits.heldFiles(of: taskID) {
-                _ = await commits.submitFile(taskID, path: path, summary: summary) { self.room }
-            }
-        }
-        var uncommitted: [String] = []
-        var unclaimed: [String] = []
-        if let workspace, let changes = try? await services.worktree.changes(in: workspace) {
-            let waiting = Set(room.pendingApprovals.filter { $0.taskID == taskID }.compactMap { approval -> String? in
-                if case .commit(let path, _, _) = approval.action { return WorktreePath.lockKey(path) }
-                return nil
-            })
-            for change in changes {
-                let holders = commits.holders(of: change.path)
-                if holders.contains(taskID) {
-                    if !waiting.contains(WorktreePath.lockKey(change.path)) { uncommitted.append(change.path) }
-                } else if holders.isEmpty, !strays.contains(WorktreePath.lockKey(change.path)) {
-                    // A stopped task's leftovers are not blamed on it, nor later on anyone else.
-                    strays.insert(WorktreePath.lockKey(change.path))
-                    if room.tasks[index].status != .cancelled { unclaimed.append(change.path) }
-                }
-            }
-            // What it leaves uncommitted is known from now on; no later task is blamed for it.
-            strays.formUnion(uncommitted.map(WorktreePath.lockKey))
-            commits.releaseAfterRun(taskID, keeping: waiting)
-        } else {
-            commits.releaseFiles(for: taskID)
-        }
-        guard let index = room.tasks.firstIndex(where: { $0.id == taskID }) else { return }
-        let stopped = room.tasks[index].status == .cancelled
-        switch outcome {
-        case .success(let text):
-            if !stopped { room.tasks[index].status = .done }
-            room.tasks[index].result = String(text.prefix(6_000))
-        case .failure(let failure):
-            let message = failure.localizedDescription
-            if !stopped {
-                if QuotaSignal.isQuotaFailure(message) {
-                    room.tasks[index].status = .waitingQuota
-                    services.quotaFailure(member, message)
-                } else {
-                    room.tasks[index].status = .failed
-                }
-            }
-            room.tasks[index].result = String(message.prefix(2_000))
-        }
-        room.tasks[index].unclaimedChanges = unclaimed
-        room.tasks[index].finishedAt = services.now()
-        let task = room.tasks[index]
-        runs.removeValue(forKey: taskID)
-        log(.taskResult, replies.detail(task, uncommitted: uncommitted), author: member, taskID: taskID)
-        if !unclaimed.isEmpty {
-            onNotice?(t("有成員改了沒申請的檔案", "A member changed files it did not claim"), replies.list(unclaimed))
-        }
-        deliver(replies.taskEvent(task, uncommitted: uncommitted))
-        toolHandler.wakeWaiters()
-        schedule()
-    }
-
-    /// Ends a task that never ran.
-    private func settle(_ taskID: UUID, status: CommandTaskStatus, result: String) {
-        guard let index = room.tasks.firstIndex(where: { $0.id == taskID }) else { return }
-        room.tasks[index].status = status
-        room.tasks[index].result = result
-        room.tasks[index].finishedAt = services.now()
-        commits.releaseFiles(for: taskID)
-        log(.taskResult, replies.detail(room.tasks[index]), author: room.tasks[index].member, taskID: taskID)
-        deliver(replies.taskEvent(room.tasks[index], uncommitted: []))
-        toolHandler.wakeWaiters()
     }
 
     private func log(_ kind: CommandEntryKind, _ body: String, author: MemberID? = nil, taskID: UUID? = nil) {
