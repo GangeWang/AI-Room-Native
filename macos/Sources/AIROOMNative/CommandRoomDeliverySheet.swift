@@ -109,7 +109,7 @@ struct CommandRoomDeliverySheet: View {
                         Text(commit.hash.prefix(8)).font(.caption.monospaced()).foregroundStyle(.secondary)
                         Text(commit.subject).font(.callout).lineLimit(1)
                         Spacer(minLength: 0)
-                        if !commit.member.isEmpty { Text(store.memberName(MemberID(rawValue: commit.member))).font(.caption).foregroundStyle(.secondary) }
+                        if !commit.member.isEmpty { Text(commit.member).font(.caption).foregroundStyle(.secondary) }
                     }
                 }
             }
