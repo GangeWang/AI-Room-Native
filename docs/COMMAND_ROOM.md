@@ -708,34 +708,53 @@ PR93、PR94 這一輪沒有要修的地方，可以封存。下一步不再是�
 
 開播寧可失敗，也不要讓代理在使用者看不到的情況下拿到身體以外的工具，所以保留這個變更。代價是 Codex 設定有問題時，直播會開不起來，不會再勉強開播。
 
-### 已知風險：降版讀不到指揮室（推論，未實測）
+### 已知風險：降回 0.4.0 會丟掉指揮室（推論，未實測）
 
-`CommandApprovalDecision` 多了 `expired`。舊版 App 讀存檔時，`commandRooms` 是用 `try?` 解碼的，只要有一張核准卡是 `expired`，整個指揮室清單會被讀成空的。之後只要存一次檔，指揮室資料就被蓋掉了。
+> 更正：這一節原本說 `CommandApprovalDecision` 新增的 `expired` 會讓舊版把指揮室清單讀成空的，這是錯的。#84 起，`CommandRoomList` 會把讀不懂的房間原樣保留，存檔時寫回去，`CommandRoomTests` 有測試涵蓋。所以只要是 #84 之後的版本，讀到 `expired` 都不會丟資料。
 
-- 只有降回 #99 之前的版本才會遇到，正常更新不受影響。
-- App 不會自動備份，只有手動按「立即備份」或還原前才會建立一份。降版前沒有手動備份的話，被蓋掉的指揮室資料救不回來。
-- 先記錄，不另外處理。以後只要新增會寫進存檔的 enum 值，都要先想好舊版讀到時會怎樣。
+真正的風險在目前唯一的發行版 0.4.0（tag `macos-v0.4.0`，2026-12-03）。那一版的 `SavedState` 沒有 `commandRooms` 這個欄位，存檔也沒有版本保護。用它打開新版的存檔，只要存一次檔，所有指揮室資料都會消失，與 `expired` 無關。
 
-## PR #82 至 #101 回歸與 SOLID 審查（Codex，2026-12-06）
+- 正常更新不受影響，只有降回 0.4.0 或更早的版本才會遇到。
+- App 不會自動備份，只有手動按「立即備份」或還原前才會建立一份。降版前沒有手動備份的話，消失的指揮室資料救不回來。
+- 先記錄，不另外處理。以後只要新增會寫進存檔的欄位或 enum 值，都要先想好舊版讀到時會怎樣。
 
-基線為 PR #82 合併點 `d93aa1c`，審查終點為 PR #101 合併點 `bfb6c10`。下列四項都在終點版本用暫存資料重現，未修復。[完整差異](https://github.com/GangeWang/AI-Room-Native/compare/d93aa1c...bfb6c10)
+## PR #82 至 #101 回歸與 SOLID 審查（Codex、Claude，2026-12-06）
+
+基線為 PR #82 合併點 `d93aa1c`，審查終點為 PR #101 合併點 `bfb6c10`。Codex 和 Claude 各自審查後整合在這裡，每項標明發現者。重現方式寫在各項；全部都還沒修。[完整差異](https://github.com/GangeWang/AI-Room-Native/compare/d93aa1c...bfb6c10)
 
 ### 回歸
 
-1. **P2｜「全部中止」後，交回仍會推送。** 交回重新核對預覽時，`finishingRooms` 讓全域中止按鈕保持可用，但 `stopAll()` 只停房間引擎。暫停在建立交回分支前、按中止再放行後，分支仍推到了本機 bare origin。驗收應確認中止發生在建立分支前時，擁有者 repo 與 origin 都沒有新增分支。[CommandRoomStore.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMNative/CommandRoomStore.swift#L306-L322)
-2. **P2｜首次啟動失敗後，指揮室可能卡在「準備中」。** WIP 區及分支先建立，缺少 `airoom-command` 或指揮官 CLI 路徑無效時，錯誤會在會話的啟動失敗回呼掛上前拋出。實測房間保持 `.preparing` 並寫入存檔。此時「繼續」停用，也沒有「中止」入口。驗收應確認修好啟動條件後，使用者能在同一次 App 啟動期間，從原有 WIP 區繼續。[啟動程式](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L121-L144) · [畫面條件](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMNative/CommandRoomDetail.swift#L116-L130)
-3. **P2｜指揮官的額度錯誤被當成正常結束。** 用 Claude CLI 替身回傳明確的額度錯誤後，房間仍顯示執行中，額度等待未建立，下一輪照樣送出並再次扣房間預算。驗收應確認明確失敗會回報原因，額度錯誤會讓房間等待擁有者，已送出與確認未送出的回合仍依原規則計算預算。[CLI 結果](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/AgentSession.swift#L453-L463) · [指揮室處理](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L315-L328)
-4. **P3｜切換執行器會把既有額度等待移到另一個帳號。** 額度紀錄只記成員，讀取時再查該成員目前的執行器。將額度用完的 Claude 成員改用 Codex 後，同帳號的其他 Claude 成員被放行，Codex 成員則被擋。驗收應確認成員換執行器後，等待仍套用到原本額度用完的帳號。[CommandRoomStore.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMNative/CommandRoomStore.swift#L447-L475)
+**P2**
+
+1. **「全部中止」後，交回仍會推送。**（Codex，暫存資料重現）交回重新核對預覽時，`finishingRooms` 讓全域中止按鈕保持可用，但 `stopAll()` 只停房間引擎。暫停在建立交回分支前、按中止再放行後，分支仍推到了本機 bare origin。驗收應確認中止發生在建立分支前時，擁有者 repo 與 origin 都沒有新增分支。[CommandRoomStore.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMNative/CommandRoomStore.swift#L306-L322)
+2. **首次啟動失敗後，指揮室可能卡在「準備中」。**（Codex，暫存資料重現）WIP 區及分支先建立，缺少 `airoom-command` 或指揮官 CLI 路徑無效時，錯誤會在會話的啟動失敗回呼掛上前拋出。實測房間保持 `.preparing` 並寫入存檔。此時「繼續」停用，也沒有「中止」入口。驗收應確認修好啟動條件後，使用者能在同一次 App 啟動期間，從原有 WIP 區繼續。[啟動程式](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L121-L144) · [畫面條件](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMNative/CommandRoomDetail.swift#L116-L130)
+3. **重開 App 後核准預算卡，房間顯示「進行中」卻沒有指揮官。**（Claude，暫時測試重現）和第 2 項同類：狀態寫著在跑，實際上沒有指揮官。`decide` 的 `.spend` 分支只呼叫 `resumeWork()`，它只改狀態，假設指揮官已經開著。重開後的引擎沒有指揮官，核准後 `status == .running`、`hasCommander == false`，也不會開新的對話。畫面只剩「暫停」，要先暫停再繼續才會動；這段期間 `commandRoomRunning` 為真，還原備份等功能會被擋住。驗收應確認重開後核准預算卡，會開新的指揮官對話並送出待送的訊息。[CommandRoomEngine.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L259-L265)
+4. **指揮官的額度錯誤被當成正常結束。**（Codex，CLI 替身重現）用 Claude CLI 替身回傳明確的額度錯誤後，房間仍顯示執行中，額度等待未建立，下一輪照樣送出並再次扣房間預算。驗收應確認明確失敗會回報原因，額度錯誤會讓房間等待擁有者，已送出與確認未送出的回合仍依原規則計算預算。[CLI 結果](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/AgentSession.swift#L453-L463) · [指揮室處理](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L315-L328)
+
+**P3**
+
+5. **切換執行器會把既有額度等待移到另一個帳號。**（Codex，暫存資料重現）額度紀錄只記成員，讀取時再查該成員目前的執行器。將額度用完的 Claude 成員改用 Codex 後，同帳號的其他 Claude 成員被放行，Codex 成員則被擋。驗收應確認成員換執行器後，等待仍套用到原本額度用完的帳號。[CommandRoomStore.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMNative/CommandRoomStore.swift#L447-L475)
+6. **交回預覽會讀完整段 git 歷史。**（Claude，推論，未在大 repo 實測）`roomCommits` 跑沒有上限的 `git log --format=…%B head`。程式在第一個不屬於本房間的 commit 就停，但 git 已經把整段歷史連同完整訊息輸出。歷史很長的 repo，打開交回表單或按交回時可能很慢，甚至撞到 `GitProcessRunner` 的 120 秒時限。驗收應確認讀取量只跟房間的 commit 數有關，例如加上 `-n` 上限或分批讀取。[CommandRoomDelivery.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomDelivery.swift#L275-L291)
+7. **核准提交時 git 失敗，檔案鎖不會釋放。**（Claude，推論）`approveCommit` 先用 `reserveApprovalPath` 替任務重新申請檔案鎖。之後若 `prepareCommit` 或 `commit` 丟出 `nothingToCommit`／`outsideWorktree` 以外的錯誤（例如 HEAD 被移動），會直接回傳失敗，不釋放這個鎖。任務已結束的話，那個檔案會被鎖到中止或重開 App。驗收應確認失敗時，不在執行中的任務不會繼續持有鎖。[CommandRoomCommits.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomCommits.swift#L117-L142)
+8. **找不到工具程式時，任務失敗但預算沒退回。**（Claude，讀程式確認）`schedule()` 先扣 1 次預算才呼叫 `startRun`；`startRun` 找不到 `airoom-command` 或開不了工具連線時，任務直接失敗，沒有真的呼叫 CLI，預算卻沒有退回。驗收應確認這種情況會呼叫 `refundCall()`。[CommandRoomEngine.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L476-L482)
+
+**小問題（Claude）**
+
+- **檔案鎖的大小寫折疊不符合區分大小寫的 APFS。** `WorktreePath.lockKey` 依「APFS 預設不分大小寫」折疊大小寫，但擁有者這台 Mac 的資料碟是區分大小寫的 APFS。`Notes.md` 和 `notes.md` 會共用一把鎖，只會鎖得比較保守，不會損壞資料。至少要更正註解。[FileLockTable.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/FileLockTable.swift#L60-L65)
+- **在不分大小寫的磁碟上，路徑大小寫不同可能被誤判。** `createWorkspace` 用區分大小寫的字串比對 `rev-parse --show-toplevel` 和輸入的路徑；手打的路徑大小寫和實際不同時，可能誤判成「不是 repo 最上層」。擁有者的磁碟區分大小寫，所以不會遇到，也沒有實測。[CommandWorktree.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandWorktree.swift#L222-L225)
+- **交回表單把成員顯示名稱當成 ID 查。** `AIROOM-Member` trailer 存的是顯示名稱，表單卻用 `MemberID(rawValue:)` 再查一次名稱。查不到時會退回原字串，所以平常顯示正確；只有成員改名剛好等於另一位成員的 ID 時，才會顯示錯人。[CommandRoomDeliverySheet.swift](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMNative/CommandRoomDeliverySheet.swift#L111)
 
 ### SOLID
 
 | 原則 | 判定 |
 | --- | --- |
-| S 單一職責 | 部分符合。檔案鎖、提交、會話及工具處理已有各自型別。`CommandRoomStore` 仍同時管理存檔、啟停、交回、升級與額度等待，房間與交回的取消責任分散。 |
-| O 開放封閉 | 部分符合。`CommandRoomCapabilities` 集中支援判斷。新增能掛工具的執行器時，仍須修改會話實作和多處啟動參數。 |
-| L 里氏替換 | 停止與取消有共同契約。回合結果仍需表達明確失敗，讓呼叫端可以一致處理真實 CLI 與替身的結果。 |
-| I 介面隔離 | 符合。`CLITaskRunning` 提供指揮室所用的執行與取消介面，CLI 設定、模型目錄及觀察者由 `CLIRunning` 提供。 |
-| D 依賴反轉 | 大致符合。CLI、Git、指揮官、工具連線與 PR 建立皆可注入。升級所用的草稿型別仍由 `ProjectFlowStore` 宣告。 |
+| S 單一職責 | 部分符合。檔案鎖、提交、會話、工具處理、等待、交回及執行器能力都已有各自型別。仍偏重的有：`CommandRoomStore`（489 行）同時管理存檔、啟停、交回、升級與額度等待，房間與交回的取消責任分散（回歸 1）；額度等待和專案流程的規則重複，可抽成共用型別；`unavailable()` 名為查詢，卻會刪除等待並存檔。`CommandWorktree`（545 行）混合擁有者 repo 與房間工作區兩組 git 操作。`CommandRoomEngine`（589 行）仍同時負責啟停、排程與任務收尾。`AgentSession`（657 行）把 Claude 與 Codex 兩套協定和子代理中斷放在同一型別。 |
+| O 開放封閉 | 部分符合。`CommandRoomCapabilities` 集中支援判斷。新增能掛工具的執行器時，仍須修改 `AgentSession` 依執行器分支的多個方法和多處啟動參數。 |
+| L 里氏替換 | 停止與取消有共同契約，測試替身遵守協定的約定。回合結果仍需表達明確失敗（回歸 4），讓呼叫端可以一致處理真實 CLI 與替身的結果。 |
+| I 介面隔離 | 符合。`CLITaskRunning` 提供指揮室所用的執行與取消介面，CLI 設定、模型目錄及觀察者由 `CLIRunning` 提供。`CommanderSession`、`CommandRoomToolLink` 也只開放需要的方法。 |
+| D 依賴反轉 | 大致符合。CLI、Git、gh、指揮官、工具連線、時鐘與 PR 建立皆可注入。升級所用的草稿型別仍由 `ProjectFlowStore` 宣告。 |
+
+AGENTS.md 的硬性規則都通過：原始碼都在 800 行內、測試都在 1,200 行內；AIROOMCore 沒有 import UI 框架；macOS `WorkbenchModel` 仍是 38 個函式、28 個 `var`、10 個 `@Published`，與 #82 相同；新增的 8 個協定都有第二個實作（正式實作或測試替身）。
 
 ### 驗證與範圍
 
@@ -744,4 +763,11 @@ PR93、PR94 這一輪沒有要修的地方，可以封存。下一步不再是�
 | #82 `d93aa1c` | 458 | 8 | 0 |
 | #101 `bfb6c10` | 641 | 13 | 0 |
 
-兩版共有的 464 項測試結果一致。`ArchitectureBudgetTests` 與舊存檔相容性檢查通過。基線、終點及四項補充驗證均完成 OBS 33.0.3 隔離本機錄影，涵蓋字幕、啟停、Stop All、錄影檔解碼及設定還原。#101 正式安裝版的核准紀錄畫面與遠端 GitHub 交回仍待本輪實機驗收。
+- 兩版共有的 464 項測試結果一致。`ArchitectureBudgetTests` 與舊存檔相容性檢查通過。（Codex）
+- 基線、終點及四項補充驗證均完成 OBS 33.0.3 隔離本機錄影，涵蓋字幕、啟停、Stop All、錄影檔解碼及設定還原。（Codex）
+- 回歸 3 用暫時測試重現，測試未提交。（Claude）
+- 正式安裝版已實機驗收（Claude）：
+  - build 353（#100 的程式）：交回本機 bare origin 與交回測試 GitHub repo 都通過，開出 [airoom-command-room-test#2](https://github.com/GangeWang/airoom-command-room-test/pull/2)。
+  - build 358（#101 的程式）：三間指揮室的核准紀錄畫面都正確。
+  - 細節在 [#100 的留言](https://github.com/GangeWang/AI-Room-Native/pull/100#issuecomment-7453564646) 和 [#101 的留言](https://github.com/GangeWang/AI-Room-Native/pull/101)。
+- 未驗證：淺色模式下的核准紀錄；「已拒絕」「已失效」徽章的實機畫面；回歸 6、7 的實際觸發。
