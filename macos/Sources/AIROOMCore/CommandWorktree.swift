@@ -119,7 +119,9 @@ public actor CommandWorktree {
         if workerExecutors.contains(.codex) {
             try validateCodexWorkerLocations([repository, workspace.work, workspace.gitDirectory])
         }
-        // Each actor uses the same serial executor, so validation, exclude and clone don't interleave.
+        // The initializer gives both actors the same CommandGit queue. This
+        // keeps validation, exclude and clone together without suspension.
+        // assumeIsolated traps if the actors use different executors.
         try ownerRepository.assumeIsolated { try $0.prepareForWorkspace(in: repository) }
         try files.createDirectory(at: workspace.work.deletingLastPathComponent(), withIntermediateDirectories: true)
         try files.createDirectory(at: workspace.gitDirectory.deletingLastPathComponent(), withIntermediateDirectories: true)

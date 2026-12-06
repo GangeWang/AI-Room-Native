@@ -10,6 +10,9 @@ public actor OwnerRepository {
     private nonisolated let commands: CommandGit
     private let files: FileManager
 
+    /// Only `CommandWorktree` creates this actor, passing the same `CommandGit`
+    /// it uses itself. Its workspace preparation calls into this actor through
+    /// `assumeIsolated`, which requires the shared serial executor.
     init(commands: CommandGit, files: FileManager) {
         self.commands = commands
         self.files = files
