@@ -537,14 +537,14 @@ final class CommandRoomStoreTests: XCTestCase {
         state.members.append(second)
         archive.archive = state
         let store = makeStore()
-        XCTAssertNil(store.unavailable(.claude))
+        XCTAssertNil(store.quotaWaits.refreshAvailability(.claude))
         let reset = Int(Date().addingTimeInterval(3_600).timeIntervalSince1970)
-        store.recordQuotaWait(.claude, message: "You've hit your usage limit|\(reset)")
-        XCTAssertNotNil(store.unavailable(.claude))
-        XCTAssertNotNil(store.unavailable(second.agent), "members on one program share its account")
-        XCTAssertNil(store.unavailable(.codex))
+        store.quotaWaits.record(.claude, message: "You've hit your usage limit|\(reset)")
+        XCTAssertNotNil(store.quotaWaits.refreshAvailability(.claude))
+        XCTAssertNotNil(store.quotaWaits.refreshAvailability(second.agent), "members on one program share its account")
+        XCTAssertNil(store.quotaWaits.refreshAvailability(.codex))
         XCTAssertEqual(try persistence.load().commandQuotaWaits.map(\.agent), [.claude], "the wait survives a relaunch")
-        XCTAssertNotNil(makeStore().unavailable(.claude))
+        XCTAssertNotNil(makeStore().quotaWaits.refreshAvailability(.claude))
     }
 
     func testChangingExecutorsDoesNotTransferTheQuotaWait() throws {
@@ -556,14 +556,30 @@ final class CommandRoomStoreTests: XCTestCase {
         archive.archive.commandQuotaWaits = [try JSONDecoder().decode(FlowQuotaWait.self, from: JSONEncoder().encode(legacy))]
         XCTAssertNil(archive.archive.commandQuotaWaits.first?.executor)
         let store = makeStore()
-        XCTAssertNotNil(store.unavailable(second.agent))
+        XCTAssertNotNil(store.quotaWaits.refreshAvailability(second.agent))
 
-        store.recordQuotaWait(.claude, message: "You've hit your usage limit|\(Int(reset.timeIntervalSince1970))")
+        store.quotaWaits.record(.claude, message: "You've hit your usage limit|\(Int(reset.timeIntervalSince1970))")
         archive.archive.setExecutor(.codex, for: .claude)
-        XCTAssertNotNil(store.unavailable(second.agent))
-        XCTAssertNil(store.unavailable(.codex))
-        XCTAssertNil(store.unavailable(.claude))
+        XCTAssertNotNil(store.quotaWaits.refreshAvailability(second.agent))
+        XCTAssertNil(store.quotaWaits.refreshAvailability(.codex))
+        XCTAssertNil(store.quotaWaits.refreshAvailability(.claude))
         XCTAssertEqual(try persistence.load().commandQuotaWaits.map(\.executor), [.claude])
+    }
+
+    func testReadingQuotaDoesNotClearOrSaveARecoveredWait() throws {
+        let wait = FlowQuotaWait(agent: .claude, stage: "Command room", resetAt: Date().addingTimeInterval(-60),
+                                 message: "Usage limit", executor: .claude)
+        archive.archive.commandQuotaWaits = [wait]
+        try archive.saveArchive()
+        let quotaWaits = makeStore().quotaWaits
+
+        XCTAssertNil(quotaWaits.unavailable(.claude))
+        XCTAssertEqual(archive.archive.commandQuotaWaits, [wait])
+        XCTAssertEqual(try persistence.load().commandQuotaWaits, [wait])
+
+        XCTAssertNil(quotaWaits.refreshAvailability(.claude))
+        XCTAssertTrue(archive.archive.commandQuotaWaits.isEmpty)
+        XCTAssertTrue(try persistence.load().commandQuotaWaits.isEmpty)
     }
 
     func testStopAllCancelsDeliveryBeforeCreatingABranch() async throws {

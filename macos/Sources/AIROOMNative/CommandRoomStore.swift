@@ -21,7 +21,7 @@ final class CommandRoomStore: ObservableObject {
 
     private let archiveStore: ArchiveStore
     private let activity: AgentActivity
-    private let quotas: AccountQuotaStore
+    let quotaWaits: CommandQuotaWaits
     private let notify: @MainActor (String, String) -> Void
     private let runner: any CLITaskRunning
     private let worktree: CommandWorktree
@@ -54,7 +54,7 @@ final class CommandRoomStore: ObservableObject {
          notify: @escaping @MainActor (String, String) -> Void) {
         self.archiveStore = archiveStore
         self.activity = activity
-        self.quotas = quotas
+        quotaWaits = CommandQuotaWaits(archiveStore: archiveStore, quotas: quotas, notify: notify)
         self.runner = runner
         self.dataFolder = dataFolder
         self.socketFolder = socketFolder
@@ -424,8 +424,8 @@ final class CommandRoomStore: ObservableObject {
                 guard let self else { return "" }
                 return MemberPersona.workPersona(for: member, in: self.archive)
             },
-            unavailable: { [weak self] in self?.unavailable($0) },
-            quotaFailure: { [weak self] in self?.recordQuotaWait($0, message: $1) },
+            unavailable: { [weak quotaWaits] in quotaWaits?.refreshAvailability($0) },
+            quotaFailure: { [weak quotaWaits] in quotaWaits?.record($0, message: $1) },
             makeCommander: makeCommander)
     }
 
@@ -455,50 +455,5 @@ final class CommandRoomStore: ObservableObject {
         pendingSave?.cancel()
         pendingSave = nil
         archiveStore.persist()
-    }
-
-    // MARK: Quota (the same rules as project quota waits)
-
-    /// Why a member gets no new task now, or nil. Members on one program share
-    /// its account, so one member's wait holds them all. Saved, so a relaunch keeps it.
-    func unavailable(_ member: MemberID) -> String? {
-        let executor = archiveStore.executor(of: member)
-        if let index = archive.commandQuotaWaits.firstIndex(where: { ($0.executor ?? archiveStore.executor(of: $0.agent)) == executor }) {
-            let wait = archive.commandQuotaWaits[index]
-            if QuotaSignal.recovered(wait, quota: quotas.quota(of: member)) {
-                archive.commandQuotaWaits.remove(at: index)
-                archiveStore.persist()
-            } else if let reset = wait.resetAt {
-                return t("額度用完了，預計 \(reset.formatted(date: .omitted, time: .shortened)) 恢復。",
-                         "Out of quota until about \(reset.formatted(date: .omitted, time: .shortened)).")
-            } else {
-                return t("額度用完了，還不知道何時恢復。", "Out of quota; the reset time is not known yet.")
-            }
-        }
-        if QuotaSignal.blocks(quotas.quota(of: member)) {
-            return t("最新的官方額度顯示已經用完。", "The latest official quota sample shows none left.")
-        }
-        return nil
-    }
-
-    func recordQuotaWait(_ member: MemberID, message: String) {
-        let executor = archiveStore.executor(of: member)
-        let reset = QuotaSignal.resetHint(message) ?? QuotaSignal.resetAt(quotas.quota(of: member))
-        let wait = FlowQuotaWait(agent: member, stage: t("指揮室", "Command room"), resetAt: reset, message: message, executor: executor)
-        archive.commandQuotaWaits.removeAll { ($0.executor ?? archiveStore.executor(of: $0.agent)) == executor }
-        archive.commandQuotaWaits.append(wait)
-        archiveStore.persist()
-        notify(t("\(archive.memberName(member)) 的額度用完了", "\(archive.memberName(member)) is out of quota"),
-               t("指揮室裡 TA 的工作先停下，不會自動重送。", "Its command room work stops here; nothing is re-sent by itself."))
-        guard reset == nil else { return }
-        let settings = archive.settings
-        Task { [weak self] in
-            guard let self else { return }
-            let latest = await self.quotas.queryForRecovery(executor, settings: settings)
-            guard let reset = QuotaSignal.resetAt(latest),
-                  let index = self.archive.commandQuotaWaits.firstIndex(where: { $0.id == wait.id }) else { return }
-            self.archive.commandQuotaWaits[index].resetAt = reset
-            self.archiveStore.persist()
-        }
     }
 }

@@ -5,6 +5,7 @@ import AIROOMCore
 final class ProjectQuotaWaits {
     private let archiveStore: ArchiveStore
     private let quotas: AccountQuotaStore
+    private let recovery: QuotaWaitRecovery
     private let status: WorkbenchStatus
     private let notify: @MainActor (String, String) -> Void
 
@@ -12,6 +13,7 @@ final class ProjectQuotaWaits {
          notify: @escaping @MainActor (String, String) -> Void) {
         self.archiveStore = archiveStore
         self.quotas = quotas
+        recovery = QuotaWaitRecovery(quotas: quotas)
         self.status = status
         self.notify = notify
     }
@@ -44,7 +46,7 @@ final class ProjectQuotaWaits {
         let waiting = Set(waits.filter { !$0.ready }.map { executor(of: $0.agent) })
         var out = Set(waits.filter { !$0.ready }.map(\.agent))
         out.formUnion(archive.projectFlows[index].members.filter { waiting.contains(executor(of: $0)) })
-        for agent in archive.projectFlows[index].members where !out.contains(agent) && QuotaSignal.blocks(quotas.quota(of: agent)) {
+        for agent in archive.projectFlows[index].members where !out.contains(agent) && recovery.blocks(agent) {
             if !waits.contains(where: { $0.agent == agent }) {
                 recordWait(id, agent: agent, stage: t("派新任務前"), message: t("最新的官方額度顯示已用完，沒有派新任務給 TA。"))
             }
@@ -55,7 +57,7 @@ final class ProjectQuotaWaits {
 
     func recordWait(_ id: UUID, agent: MemberID, stage: String, message: String) {
         guard let index = flowIndex(id) else { return }
-        let reset = QuotaSignal.resetHint(message) ?? QuotaSignal.resetAt(quotas.quota(of: agent))
+        let reset = recovery.reset(for: agent, message: message)
         let wait = FlowQuotaWait(agent: agent, stage: stage, resetAt: reset, message: message)
         archive.projectFlows[index].quotaWaits.removeAll { $0.agent == agent }
         archive.projectFlows[index].quotaWaits.append(wait)
@@ -67,8 +69,7 @@ final class ProjectQuotaWaits {
         let executor = executor(of: agent)
         Task { [weak self] in
             guard let self else { return }
-            let latest = await self.quotas.queryForRecovery(executor, settings: settings)
-            guard let reset = QuotaSignal.resetAt(latest), let f = self.flowIndex(id),
+            guard let reset = await self.recovery.queryReset(executor, settings: settings), let f = self.flowIndex(id),
                   let w = self.archive.projectFlows[f].quotaWaits.firstIndex(where: { $0.id == wait.id }) else { return }
             self.archive.projectFlows[f].quotaWaits[w].resetAt = reset
             self.persist()
@@ -81,7 +82,7 @@ final class ProjectQuotaWaits {
         for f in archive.projectFlows.indices {
             for w in archive.projectFlows[f].quotaWaits.indices where !archive.projectFlows[f].quotaWaits[w].ready {
                 let wait = archive.projectFlows[f].quotaWaits[w]
-                guard QuotaSignal.recovered(wait, quota: quotas.quota(of: wait.agent), now: now) else { continue }
+                guard recovery.recovered(wait, checking: wait.agent, now: now) else { continue }
                 archive.projectFlows[f].quotaWaits[w].ready = true
                 changed = true
                 notify(t("\(memberName(wait.agent)) 的額度應該恢復了"),
