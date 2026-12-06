@@ -246,6 +246,8 @@ AIROOM-Member: <成員名稱>
   - 每送一則訊息給指揮官、每開始一個任務，都算一次呼叫。預算用完時房間暫停，出現核准卡；擁有者調高預算再核准後繼續。
 - `CommandRoomCommits` 管理檔案鎖、核准快照與提交佇列。引擎保留房間狀態及任務排程。
 - `FileLockTable` 由 `CommandRoomCommits` 持有。啟動時由提交協調器還原待核准的檔案鎖，工作者收尾時只保留待核准所需的鎖。
+- `CommandRoomCommits` 讀取當下的房間資料，以同步事件回報提交、核准與通知。引擎接收事件並寫入房間。
+- `CommandRoomToolCalls` 驗證工具呼叫、管理等待並組合回覆。派工、取消和預算等房間狀態轉換由引擎執行。
 - `CommandRoomCommander` 持有指揮官會話，依序接收回呼並派送待送訊息。房間狀態、預算及任務安排由引擎決定。
 - `CommandRoomCapabilities` 集中執行器能否擔任指揮官、載入工作者工具，以及會話所用的執行器類型。指揮室以 `CLITaskRunning` 取得執行、取消和模型選擇。
 - 引擎透過 `CommandRoomToolLink` 登記和撤銷工具呼叫者。預設工廠建立 socket 目錄並開啟 `CommandHub`，測試可替換工廠。
@@ -677,3 +679,17 @@ PR93、PR94 這一輪沒有要修的地方，可以封存。下一步不再是�
 | 驗收 | 新增測試：準備一份含 `.executing` 舊專案的備份（或可攜匯出），還原後該專案是 `.failed`、有說明，而且存檔裡也是 `.failed`。啟動時的復原行為不變。`ArchitectureBudgetTests` 通過。 |
 
 兩個 PR 推上後由 Claude 審查，審查寫在各自的 PR 上。之後的實機驗收照前一節，安裝前會先問擁有者。
+
+## 指揮室重構 E（Codex，2026-12-06）
+
+以 PR #94 的 `5e608c1` 為基準。前段兩項修正已各自開立以 `main` 為基底的 PR。[Git 逾時](https://github.com/GangeWang/AI-Room-Native/pull/95)、[備份還原](https://github.com/GangeWang/AI-Room-Native/pull/96)。
+
+| Commit | 改動 |
+| --- | --- |
+| `ef5a3b7` | 提交協調器改用即時唯讀房間資料及單一事件回呼。引擎依原順序更新 HEAD、任務提交紀錄與核准狀態，處理日誌、通知、排程及 Git 錯誤。 |
+| `14ab4f1` | `CommandRoomToolCalls` 接手工具分派、呼叫驗證、等待和回覆。引擎保留派工、取消、房間狀態和核准等狀態轉換。引擎由 698 行降到 589 行。 |
+
+- Swift 全套列入 647 項，634 項通過、13 項預設跳過、0 項失敗。與 #94 逐項比對，647 項結果一致。舊存檔相容性與 `ArchitectureBudgetTests` 通過。
+- 額外補跑真實 Claude／Codex 合成指揮室端對端測試。兩個任務都完成提交，擁有者的 checkout 完整。其餘 12 項沿用 #92 的預設跳過清單。
+- OBS 33.0.3 隔離本機錄影通過，涵蓋字幕、錄影啟停、Stop All、錄影檔解碼與原設定還原。
+- 正式安裝版與 App 交回本機 origin、測試 GitHub repo 的完整操作，沿用前段交接驗收。
