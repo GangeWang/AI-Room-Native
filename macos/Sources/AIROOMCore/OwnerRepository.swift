@@ -1,6 +1,11 @@
 import Foundation
 
-/// Git operations on the owner's repository, including handing back a branch.
+/// Manages the owner's repository. AI Room initializes a folder when needed,
+/// adds exclusions to `info/exclude`, and creates one branch at hand-back.
+/// The existing branches are preserved, and the new branch uses the recorded commit.
+///
+/// This actor shares its `CommandWorktree` instance's serial executor. Their Git
+/// commands run one at a time to avoid competing for `index.lock`.
 public actor OwnerRepository {
     private nonisolated let commands: CommandGit
     private let files: FileManager

@@ -85,10 +85,13 @@ public struct RoomWorkspace: Equatable, Sendable {
     }
 }
 
-/// The git side of a command room. An actor, so git commands never run at
-/// the same time (no `index.lock` races between members).
+/// Manages a command room's separate clone and its git data. Members can
+/// perform Git operations inside that clone. AI Room treats the clone's state
+/// as untrusted: it names the git-dir and work-tree explicitly, disables hooks
+/// and fsmonitor, checks HEAD against the recorded commit, and hands back that hash.
 ///
-/// Manages a command room's separate clone and its git data.
+/// This instance and its `OwnerRepository` share a serial executor. Their Git
+/// commands run one at a time to avoid competing for `index.lock`.
 public actor CommandWorktree {
     private nonisolated let commands: CommandGit
     private let files: FileManager
