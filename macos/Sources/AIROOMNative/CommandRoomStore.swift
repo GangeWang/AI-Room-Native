@@ -225,6 +225,8 @@ final class CommandRoomStore: ObservableObject {
 
     func decide(_ id: UUID, approval: UUID, approve: Bool) async {
         guard !finishingRooms.contains(id) else { return }
+        if approve, let pending = room(id)?.pendingApprovals.first(where: { $0.id == approval }),
+           case .spend = pending.action, !checkpoint() { return }
         await engine(for: id)?.decide(approval, approve: approve)
     }
 

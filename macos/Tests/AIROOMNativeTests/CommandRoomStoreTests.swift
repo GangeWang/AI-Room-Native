@@ -207,6 +207,41 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertTrue(commanders.isEmpty)
     }
 
+    func testBudgetApprovalUsesTheSameStorageCheckpointAsStart() async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        let id = try await pausedRoomWithACommit(in: repository, members: [.claude])
+        let approval = CommandApproval(action: .spend(calls: 1), reason: .budgetExhausted)
+        archive.archive.commandRooms.rooms[0].approvals.append(approval)
+        archive.archive.commandRooms.rooms[0].budget = CommandBudget(limit: 3, used: 1)
+        try archive.saveArchive()
+        let store = makeStore()
+        let before = try XCTUnwrap(store.room(id))
+
+        for storageAvailable in [false, true] {
+            archive.storageAvailable = storageAvailable
+            protector.failsWrites = storageAvailable
+            await store.start(id)
+            let startupError = try XCTUnwrap(store.lastError)
+            store.clearError()
+
+            await store.decide(id, approval: approval.id, approve: true)
+            XCTAssertEqual(store.lastError, startupError)
+            XCTAssertFalse(store.isOpen(id))
+            XCTAssertTrue(commanders.isEmpty)
+            XCTAssertEqual(store.room(id), before)
+            XCTAssertEqual(try persistence.load().commandRooms.rooms.first, before)
+        }
+
+        protector.failsWrites = false
+        await store.decide(id, approval: approval.id, approve: true)
+        defer { store.stopAll() }
+        XCTAssertNil(store.lastError)
+        XCTAssertEqual(store.room(id)?.approvals.first?.decision, .approved)
+        XCTAssertEqual(store.room(id)?.status, .running)
+        XCTAssertEqual(commanders.count, 1)
+        try await auditUntil { self.commanders.first?.sent.count == 1 }
+    }
+
     func testFailedArchiveWriteStopsConfirmedInitialisationBeforeGitInit() async throws {
         let plain = root.appendingPathComponent("plain", isDirectory: true)
         try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
