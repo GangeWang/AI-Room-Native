@@ -133,6 +133,7 @@ public enum AgentSessionError: Error, LocalizedError, Equatable {
 /// Whether a request reached a terminal response, stayed local, or may have spent a call.
 public enum AgentTurnOutcome: Equatable, Sendable {
     case completed
+    case failed(String)
     case notSent
     case completionUnconfirmed
 }
@@ -297,7 +298,10 @@ public final class AgentSession: @unchecked Sendable {
 
     /// Compatibility for callers that only need to know if the turn ended.
     public func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool {
-        await sendAndAwaitTurn(text, timeout: timeout) == .completed
+        switch await sendAndAwaitTurn(text, timeout: timeout) {
+        case .completed, .failed: return true
+        case .notSent, .completionUnconfirmed: return false
+        }
     }
 
     /// Withdraws a request that is still queued at its deadline. A request
@@ -370,14 +374,14 @@ public final class AgentSession: @unchecked Sendable {
         }
     }
 
-    private func turnEnded() {
+    private func turnEnded(_ outcome: AgentTurnOutcome = .completed) {
         lock.lock()
         busy = false
         turnStartRequestID = nil
         let done = inFlight.compactMap { waiters.removeValue(forKey: $0) }
         inFlight.removeAll()
         lock.unlock()
-        for waiter in done { waiter.finish(.completed) }
+        for waiter in done { waiter.finish(outcome) }
         pump()
     }
 
@@ -455,11 +459,15 @@ public final class AgentSession: @unchecked Sendable {
         case .claude:
             let type = event["type"] as? String
             if type == "result" {
-                if event["subtype"] as? String == "success", event["is_error"] as? Bool != true,
-                   let text = event["result"] as? String, !text.isEmpty {
-                    reportReply(text)
+                let subtype = event["subtype"] as? String
+                let text = event["result"] as? String
+                if event["is_error"] as? Bool == true || subtype?.hasPrefix("error") == true {
+                    let reason = text ?? (event["errors"] as? [String])?.joined(separator: "\n") ?? subtype ?? "Claude turn failed"
+                    turnEnded(.failed(reason))
+                } else {
+                    if subtype == "success", let text, !text.isEmpty { reportReply(text) }
+                    turnEnded()
                 }
-                turnEnded()
             }
             if type == "system", event["subtype"] as? String == "init",
                let servers = event["mcp_servers"] as? [[String: Any]] {
@@ -493,13 +501,14 @@ public final class AgentSession: @unchecked Sendable {
             }
             if let error = frame["error"] as? [String: Any] {
                 guard id == 1 || id == 2 || isTurnStart else { return }
-                reportNote("codex error: \(error["message"] ?? error)")
+                let reason = String(describing: error["message"] ?? error)
+                reportNote("codex error: \(reason)")
                 if id == 1 || id == 2 {
                     finished(id == 1 ? "initialize failed" : "thread/start failed")
                     stop()
                 } else {
                     _ = takeCodexReply()
-                    turnEnded()
+                    turnEnded(.failed(reason))
                 }
                 return
             }
@@ -547,9 +556,13 @@ public final class AgentSession: @unchecked Sendable {
             let reply = takeCodexReply()
             let turn = (frame["params"] as? [String: Any])?["turn"] as? [String: Any]
             if turn?["status"] as? String == "completed", !reply.isEmpty { reportReply(reply) }
-            if turn?["status"] as? String == "failed", let error = turn?["error"] as? [String: Any],
-               let message = error["message"] as? String { reportNote("codex error: \(message)") }
-            turnEnded()
+            if turn?["status"] as? String == "failed" {
+                let reason = (turn?["error"] as? [String: Any])?["message"] as? String ?? "Codex turn failed"
+                reportNote("codex error: \(reason)")
+                turnEnded(.failed(reason))
+            } else {
+                turnEnded()
+            }
         case "mcpServer/startupStatus/updated":
             if let params = frame["params"] as? [String: Any], params["name"] as? String == plan.server,
                params["status"] as? String == "failed" {

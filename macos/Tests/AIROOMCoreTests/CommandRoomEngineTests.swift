@@ -536,6 +536,28 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertTrue(standIn.sent.isEmpty)
     }
 
+    func testExplicitCommanderFailuresPauseAndChargeOnlyTheSentTurn() async throws {
+        for reason in ["Usage limit reached", "Turn failed"] {
+            var quotaFailures: [String] = []
+            let engine = makeEngine(budget: 5, quotaFailure: { _, reason in quotaFailures.append(reason) })
+            try await engine.start()
+            let commander = commanders.last
+            await until("the opening turn is done") { commander.sent.count == 1 && !engine.isCommanderBusy }
+            commander.holdTurns()
+            engine.ownerSays("Send this")
+            await until("the next turn reaches the commander") { commander.sent.count == 2 }
+            engine.ownerSays("Keep this queued")
+            commander.releaseTurns(with: .failed(reason))
+            await until("the room pauses on failure") { engine.room.status == .paused }
+            XCTAssertEqual(engine.room.budget.used, 2)
+            XCTAssertEqual(commander.sent.count, 2)
+            XCTAssertEqual(quotaFailures, reason.hasPrefix("Usage") ? [reason] : [])
+            XCTAssertTrue(engine.room.entries.contains { $0.body.contains(reason) })
+            XCTAssertFalse(engine.hasCommander)
+            engine.stopAll()
+        }
+    }
+
     func testStoppingForDeliveryWaitsForACommanderTurnWithoutStartingTheNext() async throws {
         let engine = makeEngine()
         try await engine.start()
