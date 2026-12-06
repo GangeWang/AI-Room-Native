@@ -95,6 +95,79 @@ final class CommandRoomTests: XCTestCase {
         XCTAssertFalse(state.members.isEmpty, "The rest of the old state still loads.")
     }
 
+    func testReassigningTaskIDsLeavesAUniqueRoomEqual() {
+        let room = CommandRoom(title: "Unique", goal: "g", folder: "/tmp/a", commander: .claude,
+                               members: [.claude], tasks: [CommandTask(member: .claude, instruction: "First"),
+                                                           CommandTask(member: .claude, instruction: "Second")])
+
+        let repaired = room.reassigningDuplicateTaskIDs {
+            XCTFail("Unique tasks already have their IDs.")
+            return UUID()
+        }
+
+        XCTAssertEqual(repaired, room)
+    }
+
+    func testReassigningThreeIdenticalTaskIDsPreservesRecordsAndReferences() {
+        let first = CommandTask(member: .claude, instruction: "First", status: .done, result: "Original result")
+        let second = CommandTask(id: first.id, member: .codex, instruction: "Second", declaredFiles: ["notes.md"],
+                                 status: .done, result: "Written", commits: ["abc123"], unclaimedChanges: ["draft.md"],
+                                 finishedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        let third = CommandTask(id: first.id, member: .claude, instruction: "Third")
+        let later = CommandTask(member: .codex, instruction: "Later unique task")
+        let missingTaskID = UUID()
+        let entries = [CommandEntry(kind: .taskResult, body: "Original result", taskID: first.id),
+                       CommandEntry(kind: .dispatch, body: "Missing task", taskID: missingTaskID)]
+        let approval = CommandApproval(action: .commit(path: "notes.md", change: .deleted, removedFraction: 1),
+                                       reason: .deletesFile, taskID: first.id)
+        let room = CommandRoom(title: "Repair", goal: "g", folder: "/tmp/a", commander: .claude,
+                               members: [.claude, .codex], entries: entries,
+                               tasks: [first, second, third, later], approvals: [approval])
+        let secondID = UUID()
+        let thirdID = UUID()
+        var candidates = [later.id, missingTaskID, secondID, secondID, thirdID].makeIterator()
+        var expected = room
+        expected.tasks[1].id = secondID
+        expected.tasks[2].id = thirdID
+
+        let repaired = room.reassigningDuplicateTaskIDs {
+            if let candidate = candidates.next() { return candidate }
+            XCTFail("The supplied IDs should be enough.")
+            return UUID()
+        }
+
+        XCTAssertEqual(repaired, expected)
+    }
+
+    func testRoomListRepairsDuplicateTaskIDsAndRoundTrips() throws {
+        let completed = CommandTask(member: .claude, instruction: "First", status: .done, result: "Done")
+        let queued = CommandTask(id: completed.id, member: .codex, instruction: "Second")
+        let room = CommandRoom(title: "Repair", goal: "g", folder: "/tmp/a", commander: .claude,
+                               members: [.claude, .codex], tasks: [completed, queued])
+        let otherRoom = CommandRoom(title: "Other room", goal: "g", folder: "/tmp/b", commander: .claude,
+                                    members: [.claude], tasks: [completed])
+        let unreadable = JSONValue.object(["status": .string("superseded"), "futureField": .array([.bool(true)])])
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        let readable = try decoder.decode([JSONValue].self, from: encoder.encode(CommandRoomList([room, otherRoom])))
+        let saved = try encoder.encode(readable + [unreadable])
+
+        let restored = try decoder.decode(CommandRoomList.self, from: saved)
+
+        let repaired = try XCTUnwrap(restored.rooms.first)
+        let reassigned = try XCTUnwrap(repaired.tasks.last)
+        XCTAssertEqual(repaired.tasks.first, completed)
+        XCTAssertNotEqual(reassigned.id, completed.id)
+        var expected = queued
+        expected.id = reassigned.id
+        XCTAssertEqual(reassigned, expected)
+        XCTAssertEqual(restored.rooms.last, otherRoom)
+        XCTAssertEqual(restored.unreadable, [unreadable])
+        let resaved = try encoder.encode(restored)
+        XCTAssertEqual(try decoder.decode(CommandRoomList.self, from: resaved), restored)
+        XCTAssertEqual(try decoder.decode([JSONValue].self, from: resaved).last, unreadable)
+    }
+
     func testARoomThisVersionCannotReadIsKeptAndWrittenBack() throws {
         let good = CommandRoom(title: "Good", goal: "g", folder: "/tmp/a", commander: .claude, members: [.claude])
         var newer = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(good)) as? [String: Any])

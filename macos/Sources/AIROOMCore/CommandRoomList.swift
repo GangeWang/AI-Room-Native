@@ -19,8 +19,11 @@ public struct CommandRoomList: Codable, Equatable, Sendable {
         var unreadable: [JSONValue] = []
         while !container.isAtEnd {
             // A failed decode does not move past the element, so it can be read again as raw JSON.
-            if let room = try? container.decode(CommandRoom.self) { rooms.append(room) }
-            else { unreadable.append(try container.decode(JSONValue.self)) }
+            if let room = try? container.decode(CommandRoom.self) {
+                rooms.append(room.reassigningDuplicateTaskIDs())
+            } else {
+                unreadable.append(try container.decode(JSONValue.self))
+            }
         }
         self.rooms = rooms
         self.unreadable = unreadable
