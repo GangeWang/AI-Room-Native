@@ -1007,3 +1007,34 @@ Claude 先前回報的 8 個問題，7 個已經在 #102、#103 修掉；「不�
 
 - 在本節最後補上每項的 commit hash、各檔案重構前後的行數、`swift test` 的數字（逐項和 #105 的 654／13／0 比對），以及沒有驗證到的部分。
 - 由 Claude 審查，並在正式安裝版上實機驗收：指揮室交回一次，直播開播、停播各一次。#102～#106 要不要合併、何時合併，由擁有者決定。
+
+### PR #106 完成紀錄（Codex）
+
+以 #105 的 `d36cd2a` 為基底。六項各一個程式碼 commit，交接另行提交。
+
+| 項目 | Commit | 主要檔案行數 | Swift 通過／預設跳過／失敗 | OBS 本機錄影 |
+| --- | --- | --- | --- | --- |
+| R6 專案草稿 | `097c501` | `ProjectFlowStore` 697 → 695，新增 `ProjectFlowDraft` 7 行 | 654／13／0 | 通過 |
+| R2 額度等待 | `46f13d7` | `CommandRoomStore` 504 → 459、`ProjectQuotaWaits` 93 → 94，新增 `CommandQuotaWaits` 79 行與 `QuotaWaitRecovery` 24 行 | 655／13／0 | 通過 |
+| R3 Git 職責 | `24c5cad` | `CommandWorktree` 548 → 373，新增 `OwnerRepository` 156 行與 `CommandGit` 43 行 | 656／13／0 | 通過 |
+| R5 任務排程與收尾 | `ef10601` | `CommandRoomEngine` 608 → 468，新增 `CommandTaskRuns` 227 行 | 656／13／0 | 通過 |
+| R1 直播會話與 hub | `906aba8` | `LiveStore` 682 → 676，新增 `LiveBodyServices` 50 行 | 658／13／0 | 通過 |
+| R4 CLI 會話協定 | `be4930a` | `AgentSession` 670 → 299，新增 `AgentSessionConfiguration` 131 行、`AgentSessionWire` 37 行、`ClaudeSessionWire` 37 行、`CodexSessionWire` 258 行 | 658／13／0 | 通過 |
+
+### 全局驗證
+
+- 六輪逐項比對 #105 的 667 項測試結果，既有結果全數一致。新增 4 項測試，涵蓋額度查詢無存檔副作用、兩個 Git actor 共用受保護的指令順序、直播成員依序開啟會話與停播，以及啟動途中停止，各自通過。舊存檔 fixture 及架構測試通過，Windows 與 `WorkbenchModel` 無差異。
+- R3 的兩個 actor 共用原本的 Git runner 並採用同一個序列執行器，clone 前的檢查和 exclude 寫入維持原本順序。新測試逐條比對初始化和建立工作區的 Git 參數。
+- 每輪實機用 OBS 33.0.3 錄影，確認字幕、錄影啟停、停止全部、設定還原，並解碼輸出的影片。
+- R4 額外實跑 Claude 與 Codex 的指揮室端對端測試。兩位成員各自完成提交，擁有者的 checkout 維持乾淨。其餘 12 個 opt-in 測試維持跳過。
+- 正式安裝版的指揮室交回、直播開播與停播留給 Claude 階段驗收。
+
+### SOLID 複查
+
+| 原則 | 結論 |
+| --- | --- |
+| S 單一職責 | 專案草稿、額度等待、擁有者 Git、任務生命週期、會話協定分別由各自型別處理。R5 保留引擎內的房間狀態、事件與通知，468 行比 450 行目標多 18 行。 |
+| O 開放封閉 | Claude 與 Codex 共用會話協定。切換實作集中在初始化，程序和佇列沿用同一份。 |
+| L 里氏替換 | 既有會話契約及測試斷言保留，完成、失敗、超時與取消的測試結果逐項一致。 |
+| I 介面隔離 | 直播各自宣告會話及 hub 所需的介面。Claude、Codex 的 RPC 與 stream-json 細節各自封裝。 |
+| D 依賴反轉 | 指揮室與專案共用獨立草稿值。直播測試可注入會話與 hub 替身，Git 分工共用一份注入的 runner。 |
