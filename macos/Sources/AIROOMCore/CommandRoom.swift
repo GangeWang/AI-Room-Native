@@ -190,6 +190,39 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
     }
     public var activeTasks: [CommandTask] { tasks.filter { !$0.status.isFinished } }
 
+    enum TaskRunEdit {
+        case append(CommandTask)
+        case update(UUID, TaskRunUpdate)
+        case spendCall
+        case refundCall
+    }
+
+    enum TaskRunUpdate {
+        case status(CommandTaskStatus)
+        case result(String)
+        case finishedAt(Date)
+        case unclaimedChanges([String])
+    }
+
+    mutating func applyTaskRunEdit(_ edit: TaskRunEdit) {
+        switch edit {
+        case .append(let task):
+            tasks.append(task)
+        case .update(let id, let update):
+            guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+            switch update {
+            case .status(let status): tasks[index].status = status
+            case .result(let result): tasks[index].result = result
+            case .finishedAt(let date): tasks[index].finishedAt = date
+            case .unclaimedChanges(let changes): tasks[index].unclaimedChanges = changes
+            }
+        case .spendCall:
+            budget.spend(1)
+        case .refundCall:
+            budget.refundCall()
+        }
+    }
+
     mutating func decideApproval(_ id: UUID, as decision: CommandApprovalDecision, at date: Date) {
         guard let index = approvals.firstIndex(where: { $0.id == id }) else { return }
         approvals[index].decision = decision
