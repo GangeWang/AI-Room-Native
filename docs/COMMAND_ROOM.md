@@ -693,3 +693,25 @@ PR93、PR94 這一輪沒有要修的地方，可以封存。下一步不再是�
 - 額外補跑真實 Claude／Codex 合成指揮室端對端測試。兩個任務都完成提交，擁有者的 checkout 完整。其餘 12 項沿用 #92 的預設跳過清單。
 - OBS 33.0.3 隔離本機錄影通過，涵蓋字幕、錄影啟停、Stop All、錄影檔解碼與原設定還原。
 - 正式安裝版與 App 交回本機 origin、測試 GitHub repo 的完整操作，沿用前段交接驗收。
+
+## 合併後審查（Claude，2026-12-06）
+
+#86 到 #97 這串堆疊，連同 main 的 [#95](https://github.com/GangeWang/AI-Room-Native/pull/95)、[#96](https://github.com/GangeWang/AI-Room-Native/pull/96)、[#98](https://github.com/GangeWang/AI-Room-Native/pull/98)，合成 [#99](https://github.com/GangeWang/AI-Room-Native/pull/99)。之後以 main（`8cf7f1c`）為基底審查合併後的差異，重點看會影響既有功能的共用程式碼。結果沒有發現新的錯誤，衝突處理和測試結果寫在 #99 的說明裡。審查時順便發現還原後聊天回覆停在「進行中」，這是 main 本來就有的問題，在 [#100](https://github.com/GangeWang/AI-Room-Native/pull/100) 修好了。
+
+### 刻意的行為變更：直播啟動
+
+直播改用 `AgentSession` 之後，Codex 成員的啟動多了一道檢查。
+
+| 情況 | main | 合併後 |
+| --- | --- | --- |
+| `codex mcp list` 失敗、逾時（20 秒）或輸出格式不符 | 略過錯誤，照常開播；使用者自己設定的 MCP 伺服器會繼續開著，直播時代理能用到身體以外的工具 | 該成員無法啟動，畫面顯示原因和要執行的指令（`codex mcp list`） |
+
+開播寧可失敗，也不要讓代理在使用者看不到的情況下拿到身體以外的工具，所以保留這個變更。代價是 Codex 設定有問題時，直播會開不起來，不會再勉強開播。
+
+### 已知風險：降版讀不到指揮室（推論，未實測）
+
+`CommandApprovalDecision` 多了 `expired`。舊版 App 讀存檔時，`commandRooms` 是用 `try?` 解碼的，只要有一張核准卡是 `expired`，整個指揮室清單會被讀成空的。之後只要存一次檔，指揮室資料就被蓋掉了。
+
+- 只有降回 #99 之前的版本才會遇到，正常更新不受影響。
+- 降版前的存檔會留在備份清單，資料救得回來，只是要手動還原。
+- 先記錄，不另外處理。以後只要新增會寫進存檔的 enum 值，都要先想好舊版讀到時會怎樣。
