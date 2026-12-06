@@ -47,9 +47,10 @@ struct CommandRoomDeliverySheet: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 12)
                 if working { ProgressView().controlSize(.small) }
-                Button(t("取消", "Cancel")) { dismiss() }
+                Button(working ? t("中止", "Stop") : t("取消", "Cancel")) {
+                    if working { store.stop(room.id) } else { dismiss() }
+                }
                     .keyboardShortcut(.cancelAction)
-                    .disabled(working)
                 Button(t("交回", "Hand Back"), action: deliver)
                     .buttonStyle(.studioPrimary)
                     .keyboardShortcut(.defaultAction)
@@ -108,7 +109,7 @@ struct CommandRoomDeliverySheet: View {
                         Text(commit.hash.prefix(8)).font(.caption.monospaced()).foregroundStyle(.secondary)
                         Text(commit.subject).font(.callout).lineLimit(1)
                         Spacer(minLength: 0)
-                        if !commit.member.isEmpty { Text(store.memberName(MemberID(rawValue: commit.member))).font(.caption).foregroundStyle(.secondary) }
+                        if !commit.member.isEmpty { Text(commit.member).font(.caption).foregroundStyle(.secondary) }
                     }
                 }
             }

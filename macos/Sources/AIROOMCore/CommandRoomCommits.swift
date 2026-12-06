@@ -104,14 +104,17 @@ final class CommandRoomCommits {
 
     private func expire(_ approval: CommandApproval, path: String, readRoom: () -> CommandRoom) -> CommandToolReply {
         emit(.decidedApproval(approval.id, .expired, at: services.now()))
-        if let task = approval.taskID, !readRoom().isTaskRunning(task) {
-            releaseFile(path, for: task)
-            emit(.schedule)
-        }
+        if let task = approval.taskID { releaseIfIdle(path, task: task, room: readRoom()) }
         let text = t("「\(path)」的核准已失效。請重新送出目前的改動。", "Approval for \(path) expired. Submit the current change again.")
         emit(.log(.approval, text, taskID: approval.taskID))
         emit(.deliver(text))
         return error(text)
+    }
+
+    private func releaseIfIdle(_ path: String, task: UUID, room: CommandRoom) {
+        guard !room.isTaskRunning(task) else { return }
+        releaseFile(path, for: task)
+        emit(.schedule)
     }
 
     private func approveCommit(_ approval: CommandApproval, task: UUID, path: String, generation: Int, readRoom: () -> CommandRoom) async -> CommandToolReply {
@@ -130,6 +133,8 @@ final class CommandRoomCommits {
             if !reply.isError {
                 emit(.decidedApproval(approval.id, .approved, at: services.now()))
                 emit(.schedule)
+            } else if generation == queue.generation {
+                releaseIfIdle(path, task: task, room: readRoom())
             }
             emit(.log(.approval, reply.text, taskID: task))
             emit(.deliver(t("[AI Room] 擁有者核准了 \(path) 的提交：", "[AI Room] The owner approved the commit of \(path): ") + reply.text))
@@ -137,7 +142,9 @@ final class CommandRoomCommits {
         } catch CommandWorktreeError.nothingToCommit(_), CommandWorktreeError.outsideWorktree(_) {
             return generation == queue.generation ? expire(approval, path: path, readRoom: readRoom) : stoppedCommit()
         } catch {
-            return failed(error)
+            let reply = failed(error)
+            if generation == queue.generation { releaseIfIdle(path, task: task, room: readRoom()) }
+            return reply
         }
     }
 

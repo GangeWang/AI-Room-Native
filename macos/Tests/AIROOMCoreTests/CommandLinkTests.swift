@@ -235,7 +235,7 @@ final class AgentSessionReplyTests: XCTestCase {
         while IFS= read -r line; do
           n=$((n+1))
           printf '{"type":"assistant","message":{"content":[{"type":"text","text":"thinking"}]}}\\n'
-          if [ "$n" = 2 ]; then
+          if [ "$n" = 2 ] || [ "$n" = 4 ]; then
             printf '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Interrupted"}\\n'
           else
             printf '{"type":"result","subtype":"success","result":"Turn %s done"}\\n' "$n"
@@ -254,7 +254,46 @@ final class AgentSessionReplyTests: XCTestCase {
         let second = await session.sendAndWait("[擁有者] 繼續", timeout: 10)
         let third = await session.sendAndWait("[擁有者] 再試一次", timeout: 10)
         XCTAssertTrue(first && second && third)
+        let failure = await session.sendAndAwaitTurn("Return a typed error", timeout: 10)
+        XCTAssertEqual(failure, .failed("Interrupted"))
         XCTAssertEqual(box.texts, ["Turn 1 done", "Turn 3 done"])
+    }
+
+    func testCodexReportsTurnRejectionAndFailedTurnReasons() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("codex")
+        try #"""
+        #!/bin/sh
+        if [ "$1" != app-server ]; then printf '[]\n'; exit 0; fi
+        n=0
+        while IFS= read -r line; do
+          case "$line" in
+            *'"initialize"'*) printf '{"id":1,"result":{}}\n' ;;
+            *'"thread/start"'*) printf '{"id":2,"result":{"thread":{"id":"fixture"}}}\n' ;;
+            *'"turn/start"'*)
+              n=$((n+1))
+              if [ "$n" = 1 ]; then
+                printf '{"id":10,"error":{"code":-1,"message":"Usage limit reached"}}\n'
+              else
+                printf '{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"Fixture failed"}}}}\n'
+              fi ;;
+          esac
+        done
+        """#.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        let launch = MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:])
+        let session = AgentSession(kind: .codex, binary: script, cwd: folder,
+                                   plan: LiveAgentPlan.session(body: launch, model: "", effort: ""))
+        try await session.start()
+        defer { session.stop() }
+        let rejected = await session.sendAndAwaitTurn("First", timeout: 5)
+        let failed = await session.sendAndAwaitTurn("Second", timeout: 5)
+        let legacyEnded = await session.sendAndWait("Third", timeout: 5)
+        XCTAssertEqual(rejected, .failed("Usage limit reached"))
+        XCTAssertEqual(failed, .failed("Fixture failed"))
+        XCTAssertTrue(legacyEnded)
     }
 
     func testTimedOutQueuedTextIsWithdrawnButSentTextMayHaveUsedACall() async throws {

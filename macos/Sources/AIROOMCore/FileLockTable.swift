@@ -57,9 +57,9 @@ public enum WorktreePath {
         return resolved
     }
 
-    /// Two spellings of one file share a key. APFS, the only Mac file system the
-    /// owner uses, ignores case and Unicode normalization by default, so
-    /// `Notes.md` and `notes.md` must never be locked by two tasks at once.
+    /// Normalize Unicode and fold case conservatively across APFS volumes.
+    /// `Notes.md` and `notes.md` share a lock even on case-sensitive volumes,
+    /// including the owner's Mac, where they can be separate files.
     public static func lockKey(_ normalized: String) -> String {
         normalized.precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: nil)
     }

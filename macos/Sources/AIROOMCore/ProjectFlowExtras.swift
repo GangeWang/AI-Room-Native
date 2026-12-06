@@ -68,6 +68,8 @@ public struct FlowReview: Equatable, Sendable {
 public struct FlowQuotaWait: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var agent: MemberID
+    /// The command room's executor when the quota failure occurred.
+    public var executor: Executor?
     /// What was being done (e.g. 執行任務「…」).
     public var stage: String
     public var since: Date
@@ -76,8 +78,9 @@ public struct FlowQuotaWait: Codable, Equatable, Identifiable, Sendable {
     /// The reset time passed (or a fresh quota sample shows room); the owner was told.
     public var ready: Bool
     public var message: String
-    public init(id: UUID = UUID(), agent: MemberID, stage: String, since: Date = .now, resetAt: Date? = nil, message: String) {
-        self.id = id; self.agent = agent; self.stage = String(stage.prefix(200)); self.since = since
+    public init(id: UUID = UUID(), agent: MemberID, stage: String, since: Date = .now, resetAt: Date? = nil,
+                message: String, executor: Executor? = nil) {
+        self.id = id; self.agent = agent; self.executor = executor; self.stage = String(stage.prefix(200)); self.since = since
         self.resetAt = resetAt; ready = false
         // The `|<unix seconds>` reset hint is read into resetAt; it isn't for reading.
         self.message = String(message.replacingOccurrences(of: #"\|\d{9,}"#, with: "", options: .regularExpression).prefix(600))

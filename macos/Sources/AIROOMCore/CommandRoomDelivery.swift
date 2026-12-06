@@ -183,13 +183,20 @@ public actor CommandRoomDelivery {
                         english: Bool = false, moveAside: (@Sendable (URL) throws -> Void)? = nil,
                         now: Date = .now) async throws -> CommandDeliveryOutcome {
         func t(_ zh: String, _ en: String) -> String { english ? en : zh }
+        try Task.checkCancellation()
         let plan = try await plan(for: room, workspace: workspace)
+        try Task.checkCancellation()
         guard plan == approved else { throw CommandDeliveryError.planChanged }
         guard !plan.commits.isEmpty else { throw CommandDeliveryError.nothingToDeliver }
         let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
         var outcome = CommandDeliveryOutcome(branch: plan.branch, head: plan.head, at: now,
                                              pushRequested: push, pullRequestRequested: push && openPullRequest)
+        func stopped() -> CommandDeliveryOutcome {
+            outcome.problems.append(t("交回已中止，WIP 區保留在原處。", "Delivery was stopped. The worktree stays in place."))
+            return outcome
+        }
         if push, try pushDestinations(in: repository) != plan.pushDestinations { throw CommandDeliveryError.planChanged }
+        try Task.checkCancellation()
         if let existing = plan.localBranchHead {
             // A previous local delivery can be retried only at the same commit.
             guard existing == plan.head else { throw CommandWorktreeError.branchExists(plan.branch) }
@@ -204,6 +211,7 @@ public actor CommandRoomDelivery {
                 throw CommandDeliveryError.planChanged
             }
         }
+        if Task.isCancelled { return stopped() }
         if push {
             if plan.remote == nil {
                 outcome.problems.append(t("這個 repo 沒有 origin，分支只留在本機。", "The repository has no origin; the branch stays local."))
@@ -211,8 +219,11 @@ public actor CommandRoomDelivery {
                 do {
                     // A configuration change after the local hand-back must not be reported as a push.
                     guard try pushDestinations(in: repository) == plan.pushDestinations else { throw CommandDeliveryError.planChanged }
+                    if Task.isCancelled { return stopped() }
                     try check(["push", "origin", "\(plan.head):refs/heads/\(plan.branch)"], in: repository)
                     outcome.pushed = true
+                    if let remote = plan.remote { outcome.compareURL = Self.compareURL(remote: remote, branch: plan.branch) }
+                    if Task.isCancelled { return stopped() }
                     do {
                         try check(["branch", "--set-upstream-to=origin/\(plan.branch)", plan.branch], in: repository)
                     } catch {
@@ -223,8 +234,8 @@ public actor CommandRoomDelivery {
                 }
             }
         }
+        if Task.isCancelled { return stopped() }
         if outcome.pushed, let remote = plan.remote {
-            outcome.compareURL = Self.compareURL(remote: remote, branch: plan.branch)
             if openPullRequest {
                 if pullRequests.isAvailable {
                     do {
@@ -238,6 +249,7 @@ public actor CommandRoomDelivery {
                 }
             }
         }
+        if Task.isCancelled { return stopped() }
         if retire {
             if !plan.uncommitted.isEmpty {
                 outcome.problems.append(t("WIP 區還有沒提交的改動（\(plan.uncommitted.joined(separator: "、"))），所以保留在原處。",
@@ -252,6 +264,8 @@ public actor CommandRoomDelivery {
                 do {
                     try await worktree.retireWorkspace(workspace, expectedHead: plan.head, moveAside: moveAside)
                     outcome.retired = true
+                } catch is CancellationError {
+                    return stopped()
                 } catch CommandWorktreeError.ignoredFiles(let paths) {
                     outcome.problems.append(CommandRoomReplies.ignoredWorktreeNotice(paths, english: english))
                 } catch {
@@ -275,19 +289,28 @@ public actor CommandRoomDelivery {
     /// The room's own commits (they carry its `AIROOM-Room` trailer), newest
     /// first, and the first commit that is not one of them.
     private func roomCommits(_ room: UUID, head: String, in workspace: RoomWorkspace) throws -> ([CommandDeliveryCommit], String) {
-        let log = try check(CommandWorktree.scoped(workspace) + ["log", "--format=%H%x1f%s%x1f%B%x1e", head], in: workspace.work).output
+        let pageSize = 64
+        let scoped = CommandWorktree.scoped(workspace)
         var commits: [CommandDeliveryCommit] = []
-        for record in log.split(separator: "\u{1e}") {
-            let fields = record.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\u{1f}", maxSplits: 2,
-                                                                                    omittingEmptySubsequences: false)
-            guard fields.count == 3 else { continue }
-            let trailers = Self.trailers(String(fields[2]))
-            guard trailers["AIROOM-Room"]?.lowercased() == room.uuidString.lowercased() else {
-                return (commits, String(fields[0]))
+        var offset = 0
+        while true {
+            try Task.checkCancellation()
+            let page = try check(scoped + ["log", "--max-count=\(pageSize)", "--skip=\(offset)", "--format=%H%x1f%s%x1f%B%x1e", head],
+                                 in: workspace.work).output.trimmingCharacters(in: .newlines)
+            let records = page.split(separator: "\u{1e}")
+            for record in records {
+                let fields = record.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\u{1f}", maxSplits: 2,
+                                                                                        omittingEmptySubsequences: false)
+                guard fields.count == 3 else { continue }
+                let trailers = Self.trailers(String(fields[2]))
+                guard trailers["AIROOM-Room"]?.lowercased() == room.uuidString.lowercased() else {
+                    return (commits, String(fields[0]))
+                }
+                commits.append(CommandDeliveryCommit(hash: String(fields[0]), subject: String(fields[1]), member: trailers["AIROOM-Member"] ?? ""))
             }
-            commits.append(CommandDeliveryCommit(hash: String(fields[0]), subject: String(fields[1]), member: trailers["AIROOM-Member"] ?? ""))
+            if records.count < pageSize { return (commits, "") }
+            offset += pageSize
         }
-        return (commits, "")
     }
 
     static func trailers(_ message: String) -> [String: String] {
