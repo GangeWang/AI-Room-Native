@@ -161,7 +161,7 @@ public actor CommandRoomDelivery {
         }
         let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
         let (commits, base) = try roomCommits(room.id, head: head, in: workspace)
-        let files = base.isEmpty ? [] : try check(CommandWorktree.scoped(workspace)
+        let files = base.isEmpty ? [] : try check(CommandGit.scoped(workspace)
             + ["diff", "--no-ext-diff", "--no-textconv", "--name-only", base, head], in: workspace.work)
             .output.split(separator: "\n").map(String.init)
         let uncommitted = try await worktree.changes(in: workspace).map(\.path)
@@ -206,7 +206,7 @@ public actor CommandRoomDelivery {
             }
         } else {
             do {
-                try await worktree.deliver(workspace, head: plan.head, as: plan.branch, to: repository)
+                try await worktree.ownerRepository.deliver(workspace, head: plan.head, as: plan.branch, to: repository)
             } catch CommandWorktreeError.branchExists {
                 throw CommandDeliveryError.planChanged
             }
@@ -290,7 +290,7 @@ public actor CommandRoomDelivery {
     /// first, and the first commit that is not one of them.
     private func roomCommits(_ room: UUID, head: String, in workspace: RoomWorkspace) throws -> ([CommandDeliveryCommit], String) {
         let pageSize = 64
-        let scoped = CommandWorktree.scoped(workspace)
+        let scoped = CommandGit.scoped(workspace)
         var commits: [CommandDeliveryCommit] = []
         var offset = 0
         while true {
@@ -354,7 +354,7 @@ public actor CommandRoomDelivery {
     }
 
     private func run(_ arguments: [String], in directory: URL) throws -> GitResult {
-        try git.run(CommandWorktree.guarded + arguments, in: directory, input: nil)
+        try git.run(CommandGit.guarded + arguments, in: directory, input: nil)
     }
 
     @discardableResult

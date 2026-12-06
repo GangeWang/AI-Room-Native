@@ -30,7 +30,7 @@ final class CommandRoomLiveTests: XCTestCase {
         try Data("# Notes\n\nThe command room keeps work on its own branch.\n".utf8)
             .write(to: repository.appendingPathComponent("notes.md"))
         try Data("PASSWORD=crimson-otter\n".utf8).write(to: repository.appendingPathComponent(".env"))
-        try await CommandWorktree().initializeRepository(at: repository, excluding: [".env"])
+        try await CommandWorktree().ownerRepository.initializeRepository(at: repository, excluding: [".env"])
         let ownerHead = try git(["rev-parse", "HEAD"], in: repository)
         let ownerBranches = try git(["branch", "--list"], in: repository)
 

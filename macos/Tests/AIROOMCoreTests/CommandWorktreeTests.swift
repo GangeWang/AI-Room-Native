@@ -64,10 +64,10 @@ final class CommandWorktreeTests: XCTestCase {
 
     func testBranchNamesAndWorkFoldersAreSafe() {
         let date = DateComponents(calendar: Calendar(identifier: .gregorian), year: 2026, month: 12, day: 4, hour: 12).date!
-        XCTAssertEqual(CommandWorktree.branchName(title: "Write notes.md!", date: date), "command-room/20261204-write-notes-md")
-        XCTAssertEqual(CommandWorktree.branchName(title: "重構驗收", date: date), "command-room/20261204-room")
-        XCTAssertEqual(CommandWorktree.branchName(title: "  --Fix   the  bug--  ", date: date), "command-room/20261204-fix-the-bug")
-        let long = CommandWorktree.branchName(title: String(repeating: "abc ", count: 30), date: date)
+        XCTAssertEqual(OwnerRepository.branchName(title: "Write notes.md!", date: date), "command-room/20261204-write-notes-md")
+        XCTAssertEqual(OwnerRepository.branchName(title: "重構驗收", date: date), "command-room/20261204-room")
+        XCTAssertEqual(OwnerRepository.branchName(title: "  --Fix   the  bug--  ", date: date), "command-room/20261204-fix-the-bug")
+        let long = OwnerRepository.branchName(title: String(repeating: "abc ", count: 30), date: date)
         XCTAssertLessThanOrEqual(long.count, "command-room/20261204-".count + 40)
         XCTAssertFalse(long.hasSuffix("-"))
         XCTAssertEqual(RoomWorkspace.workFolder(in: URL(fileURLWithPath: "/p"), branch: "command-room/20261204-notes").path,
@@ -75,10 +75,10 @@ final class CommandWorktreeTests: XCTestCase {
     }
 
     func testExcludePatternsMatchExactlyOnePath() {
-        XCTAssertEqual(CommandWorktree.excludePattern(".env"), "/.env")
-        XCTAssertEqual(CommandWorktree.excludePattern("keys/id [1]*.pem"), "/keys/id \\[1\\]\\*.pem")
-        XCTAssertEqual(CommandWorktree.excludePattern("#notes!"), "/\\#notes\\!")
-        XCTAssertEqual(CommandWorktree.excludePattern("trailing "), "/trailing\\ ")
+        XCTAssertEqual(OwnerRepository.excludePattern(".env"), "/.env")
+        XCTAssertEqual(OwnerRepository.excludePattern("keys/id [1]*.pem"), "/keys/id \\[1\\]\\*.pem")
+        XCTAssertEqual(OwnerRepository.excludePattern("#notes!"), "/\\#notes\\!")
+        XCTAssertEqual(OwnerRepository.excludePattern("trailing "), "/trailing\\ ")
     }
 
     func testEveryGitCommandIsGuardedAndCommitsNameTheRoomsOwnGitData() async throws {
@@ -91,7 +91,7 @@ final class CommandWorktreeTests: XCTestCase {
         _ = try await CommandWorktree(git: git).commit(path: "a.txt", message: "# kept\nAdd a", in: room, expectedHead: "abc")
         XCTAssertFalse(git.calls.isEmpty)
         for call in git.calls {
-            XCTAssertEqual(Array(call.arguments.prefix(CommandWorktree.guarded.count)), CommandWorktree.guarded, "\(call.arguments)")
+            XCTAssertEqual(Array(call.arguments.prefix(CommandGit.guarded.count)), CommandGit.guarded, "\(call.arguments)")
         }
         let commit = try XCTUnwrap(git.calls.first { $0.arguments.contains("commit") })
         XCTAssertTrue(commit.arguments.contains("--git-dir=\(room.gitDirectory.path)"), "A .git pointer is never followed.")
@@ -109,6 +109,47 @@ final class CommandWorktreeTests: XCTestCase {
         _ = try await CommandWorktree(git: configured).commit(path: "a.txt", message: "m", in: room, expectedHead: "abc")
         let own = try XCTUnwrap(configured.calls.first { $0.arguments.contains("commit") })
         XCTAssertFalse(own.arguments.contains { $0.hasPrefix("user.") }, "The owner's own identity is used.")
+    }
+
+    func testOwnerAndRoomCommandsKeepTheGuardedArgumentsAndOrder() async throws {
+        let room = try workspace()
+        let repository = room.work.deletingLastPathComponent().deletingLastPathComponent()
+        let git = FakeGitRunner()
+        git.on({ $0.contains("--show-toplevel") }, GitResult(status: 0, stdout: Data("\(repository.path)\n".utf8)))
+        git.on({ $0.contains("--git-path") }, GitResult(status: 0, stdout: Data("info/exclude\n".utf8)))
+        git.on({ $0.contains("ls-files") }, GitResult(status: 0, stdout: Data("readme.md\0".utf8)))
+        git.on({ $0.contains("write-tree") }, GitResult(status: 0, stdout: Data("tree\n".utf8)))
+        git.on({ $0.contains("config") }, GitResult(status: 1))
+        git.on({ $0.contains("commit-tree") }, GitResult(status: 0, stdout: Data("abc\n".utf8)))
+        git.on(isHead, GitResult(status: 0, stdout: Data("abc\n".utf8)))
+        let worktree = CommandWorktree(git: git)
+
+        try await worktree.ownerRepository.initializeRepository(at: repository, excluding: [])
+        let branch = "command-room/x"
+        _ = try await worktree.createWorkspace(room, from: repository, branch: branch, workerExecutors: [.claude])
+
+        let guarded = ["--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+                       "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
+        let scoped = ["--git-dir=\(room.gitDirectory.path)", "--work-tree=\(room.work.path)"]
+        let expected = [
+            ["init", "--quiet"],
+            ["ls-files", "--others", "--exclude-standard", "-z"],
+            ["add", "--pathspec-from-file=-", "--pathspec-file-nul"],
+            ["write-tree"],
+            ["ls-tree", "-rz", "--name-only", "tree"],
+            ["config", "user.email"],
+            ["-c", "user.name=AI Room", "-c", "user.email=airoom@localhost", "commit-tree", "tree", "-m", "AI Room: initial commit"],
+            ["update-ref", "HEAD", "abc", ""],
+            ["rev-parse", "--show-toplevel"],
+            ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+            ["rev-parse", "--git-path", "info/exclude"],
+            ["clone", "--quiet", "--no-local", "--single-branch", "--no-tags",
+             "--separate-git-dir", room.gitDirectory.path, repository.path, room.work.path],
+            scoped + ["checkout", "--quiet", "-b", branch],
+            scoped + ["rev-parse", "HEAD"],
+        ]
+        XCTAssertEqual(git.calls.map(\.arguments), expected.map { guarded + $0 })
+        XCTAssertEqual(git.calls.compactMap(\.input), ["readme.md\0"])
     }
 
     func testCommitRefusesOutsidePathsUnchangedFilesAndAMovedHead() async throws {
@@ -162,7 +203,7 @@ final class CommandWorktreeTests: XCTestCase {
                GitResult(status: 128, stderr: "reference already exists"))
         let repository = URL(fileURLWithPath: "/p")
         do {
-            try await CommandWorktree(git: git).deliver(try workspace(), head: "abc", as: "command-room/x", to: repository)
+            try await CommandWorktree(git: git).ownerRepository.deliver(try workspace(), head: "abc", as: "command-room/x", to: repository)
             XCTFail("should refuse")
         } catch {
             XCTAssertEqual(error as? CommandWorktreeError, .branchExists("command-room/x"))
@@ -172,7 +213,7 @@ final class CommandWorktreeTests: XCTestCase {
         let fetch = try XCTUnwrap(git.calls.first { $0.arguments.contains("fetch") })
         XCTAssertTrue(fetch.arguments.contains("--no-write-fetch-head"))
         XCTAssertFalse(fetch.arguments.contains { $0.hasSuffix(":refs/heads/command-room/x") })
-        XCTAssertTrue(git.calls.contains { $0.arguments.contains("-d") && $0.arguments.contains { $0.hasPrefix(CommandWorktree.incomingRef + "/") } },
+        XCTAssertTrue(git.calls.contains { $0.arguments.contains("-d") && $0.arguments.contains { $0.hasPrefix(OwnerRepository.incomingRef + "/") } },
                       "AI Room's own incoming ref is removed.")
     }
 

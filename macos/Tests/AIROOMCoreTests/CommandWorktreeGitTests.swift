@@ -37,12 +37,12 @@ final class CommandWorktreeGitTests: XCTestCase {
         let folder = sandbox.appendingPathComponent("project", isDirectory: true)
         try write("brief\n", "brief.txt", in: folder)
         try write("old line 1\nold line 2\nold line 3\nold line 4\n", "notes.md", in: folder)
-        try await worktree.initializeRepository(at: folder, excluding: [])
+        try await worktree.ownerRepository.initializeRepository(at: folder, excluding: [])
         return folder
     }
 
     private func makeRoom(_ repository: URL, title: String = "Notes") async throws -> (RoomWorkspace, String, String) {
-        let branch = try await worktree.uniqueBranch(title: title, in: repository)
+        let branch = try await worktree.ownerRepository.uniqueBranch(title: title, in: repository)
         let room = RoomWorkspace(work: RoomWorkspace.workFolder(in: repository, branch: branch),
                                  gitDirectory: sandbox.appendingPathComponent("support/rooms/\(UUID().uuidString)/git"))
         let head = try await worktree.createWorkspace(room, from: repository, branch: branch, workerExecutors: [.claude])
@@ -55,16 +55,16 @@ final class CommandWorktreeGitTests: XCTestCase {
         try write("TOKEN=1\n", ".env", in: folder)
         try write("key\n", "keys/id [1]*.pem", in: folder)
         try write("own rule\n", ".gitignore", in: folder)
-        let before = try await worktree.repositoryRoot(of: folder)
+        let before = try await worktree.ownerRepository.repositoryRoot(of: folder)
         XCTAssertNil(before)
 
-        try await worktree.initializeRepository(at: folder, excluding: [".env", "keys/id [1]*.pem"])
-        let root = try await worktree.repositoryRoot(of: folder)
+        try await worktree.ownerRepository.initializeRepository(at: folder, excluding: [".env", "keys/id [1]*.pem"])
+        let root = try await worktree.ownerRepository.repositoryRoot(of: folder)
         XCTAssertEqual(root?.path, folder.path)
         XCTAssertEqual(Set(try git(["ls-files"], in: folder).split(separator: "\n").map(String.init)), [".gitignore", "readme.txt"])
         XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent(".gitignore"), encoding: .utf8), "own rule\n",
                        "The owner's own .gitignore is untouched.")
-        XCTAssertEqual(try git(["log", "--format=%s"], in: folder), CommandWorktree.initialCommitMessage + "\n")
+        XCTAssertEqual(try git(["log", "--format=%s"], in: folder), OwnerRepository.initialCommitMessage + "\n")
         XCTAssertEqual(try git(["status", "--porcelain", "--untracked-files=all"], in: folder), "")
     }
 
@@ -74,7 +74,7 @@ final class CommandWorktreeGitTests: XCTestCase {
         try write("synthetic draft", "Private/notes.txt", in: folder)
         try write("another document", "Private notes.txt", in: folder)
 
-        try await worktree.initializeRepository(at: folder, excluding: ["Private/"])
+        try await worktree.ownerRepository.initializeRepository(at: folder, excluding: ["Private/"])
 
         let expected: Set<String> = ["Private notes.txt", "readme.txt"]
         let staged = try git(["ls-files"], in: folder).split(separator: "\n").map(String.init)
@@ -99,8 +99,8 @@ final class CommandWorktreeGitTests: XCTestCase {
     func testAnEmptyFolderStillGetsAFirstCommit() async throws {
         let folder = sandbox.appendingPathComponent("empty", isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        try await worktree.initializeRepository(at: folder, excluding: [])
-        let committed = try await worktree.hasCommits(folder)
+        try await worktree.ownerRepository.initializeRepository(at: folder, excluding: [])
+        let committed = try await worktree.ownerRepository.hasCommits(folder)
         XCTAssertTrue(committed)
     }
 
@@ -137,7 +137,7 @@ final class CommandWorktreeGitTests: XCTestCase {
         XCTAssertEqual(try git(["branch", "--show-current"], in: room.work), branch + "\n")
         XCTAssertEqual(try git(["rev-parse", "HEAD"], in: room.work).trimmingCharacters(in: .newlines), head)
         XCTAssertFalse(fm.fileExists(atPath: room.gitDirectory.appendingPathComponent("objects/info/alternates").path))
-        let again = try await worktree.uniqueBranch(title: "Notes", in: repository)
+        let again = try await worktree.ownerRepository.uniqueBranch(title: "Notes", in: repository)
         XCTAssertEqual(again, branch + "-2", "Its WIP folder already exists.")
     }
 
@@ -203,16 +203,16 @@ final class CommandWorktreeGitTests: XCTestCase {
         try git(["add", "rogue.txt"], in: room.work)
         try git(["-c", "user.name=m", "-c", "user.email=m@x", "commit", "-q", "-m", "rogue"], in: room.work)
 
-        try await worktree.deliver(room, head: recorded, as: branch, to: repository)
+        try await worktree.ownerRepository.deliver(room, head: recorded, as: branch, to: repository)
         XCTAssertEqual(try git(["rev-parse", branch], in: repository).trimmingCharacters(in: .newlines), recorded)
-        XCTAssertEqual(try git(["log", "--format=%s", branch], in: repository), "Rewrite notes\n\(CommandWorktree.initialCommitMessage)\n")
+        XCTAssertEqual(try git(["log", "--format=%s", branch], in: repository), "Rewrite notes\n\(OwnerRepository.initialCommitMessage)\n")
         XCTAssertEqual(try git(["rev-parse", "HEAD"], in: repository), ownerHead, "The owner's checkout did not move.")
         XCTAssertEqual(try git(["branch", "--show-current"], in: repository), ownerBranch)
         XCTAssertFalse(fm.fileExists(atPath: repository.appendingPathComponent(".git/FETCH_HEAD").path),
                        "The owner's FETCH_HEAD is not written.")
         XCTAssertEqual(try git(["for-each-ref", "refs/airoom"], in: repository), "", "No ref of AI Room's is left behind.")
         do {
-            try await worktree.deliver(room, head: recorded, as: branch, to: repository)
+            try await worktree.ownerRepository.deliver(room, head: recorded, as: branch, to: repository)
             XCTFail("should refuse")
         } catch {
             XCTAssertEqual(error as? CommandWorktreeError, .branchExists(branch))
