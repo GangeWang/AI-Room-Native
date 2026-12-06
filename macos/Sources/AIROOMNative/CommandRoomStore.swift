@@ -461,7 +461,7 @@ final class CommandRoomStore: ObservableObject {
     /// its account, so one member's wait holds them all. Saved, so a relaunch keeps it.
     func unavailable(_ member: MemberID) -> String? {
         let executor = archiveStore.executor(of: member)
-        if let index = archive.commandQuotaWaits.firstIndex(where: { archiveStore.executor(of: $0.agent) == executor }) {
+        if let index = archive.commandQuotaWaits.firstIndex(where: { ($0.executor ?? archiveStore.executor(of: $0.agent)) == executor }) {
             let wait = archive.commandQuotaWaits[index]
             if QuotaSignal.recovered(wait, quota: quotas.quota(of: member)) {
                 archive.commandQuotaWaits.remove(at: index)
@@ -482,8 +482,8 @@ final class CommandRoomStore: ObservableObject {
     func recordQuotaWait(_ member: MemberID, message: String) {
         let executor = archiveStore.executor(of: member)
         let reset = QuotaSignal.resetHint(message) ?? QuotaSignal.resetAt(quotas.quota(of: member))
-        let wait = FlowQuotaWait(agent: member, stage: t("指揮室", "Command room"), resetAt: reset, message: message)
-        archive.commandQuotaWaits.removeAll { archiveStore.executor(of: $0.agent) == executor }
+        let wait = FlowQuotaWait(agent: member, stage: t("指揮室", "Command room"), resetAt: reset, message: message, executor: executor)
+        archive.commandQuotaWaits.removeAll { ($0.executor ?? archiveStore.executor(of: $0.agent)) == executor }
         archive.commandQuotaWaits.append(wait)
         archiveStore.persist()
         notify(t("\(archive.memberName(member)) 的額度用完了", "\(archive.memberName(member)) is out of quota"),

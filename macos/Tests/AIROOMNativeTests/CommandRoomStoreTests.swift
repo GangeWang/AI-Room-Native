@@ -497,6 +497,25 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertNotNil(makeStore().unavailable(.claude))
     }
 
+    func testChangingExecutorsDoesNotTransferTheQuotaWait() throws {
+        var second = try XCTUnwrap(archive.archive.members.first { $0.agent == .claude })
+        second.agent = MemberID(rawValue: "m-quota-second")
+        archive.archive.members.append(second)
+        let reset = Date().addingTimeInterval(3_600)
+        let legacy = FlowQuotaWait(agent: .claude, stage: "Old wait", resetAt: reset, message: "Usage limit")
+        archive.archive.commandQuotaWaits = [try JSONDecoder().decode(FlowQuotaWait.self, from: JSONEncoder().encode(legacy))]
+        XCTAssertNil(archive.archive.commandQuotaWaits.first?.executor)
+        let store = makeStore()
+        XCTAssertNotNil(store.unavailable(second.agent))
+
+        store.recordQuotaWait(.claude, message: "You've hit your usage limit|\(Int(reset.timeIntervalSince1970))")
+        archive.archive.setExecutor(.codex, for: .claude)
+        XCTAssertNotNil(store.unavailable(second.agent))
+        XCTAssertNil(store.unavailable(.codex))
+        XCTAssertNil(store.unavailable(.claude))
+        XCTAssertEqual(try persistence.load().commandQuotaWaits.map(\.executor), [.claude])
+    }
+
     func testStopAllCancelsDeliveryBeforeCreatingABranch() async throws {
         let repository = try await makeRepository(outsideTemporary: true)
         let origin = root.appendingPathComponent("audit-origin.git", isDirectory: true)
