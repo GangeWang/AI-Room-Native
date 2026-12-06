@@ -285,6 +285,19 @@ public struct TeamRoom: Identifiable, Codable, Equatable, Sendable {
 
     /// Hidden from the lounge: roundtable, project and live rooms live in their own pages.
     public var isLounge: Bool { roundtableID == nil && projectID == nil && !isLiveRoom }
+
+    /// Replies still streaming when the state was loaded (after a relaunch, a
+    /// restore or an import) can never finish. Each is marked interrupted, so
+    /// it neither spins in the room nor reaches another member's context.
+    public static func interruptUnfinishedReplies(in rooms: inout [TeamRoom], reason: String) {
+        for roomIndex in rooms.indices {
+            for entryIndex in rooms[roomIndex].entries.indices
+                where rooms[roomIndex].entries[entryIndex].delivery == .inProgress {
+                rooms[roomIndex].entries[entryIndex].delivery = .interrupted
+                rooms[roomIndex].entries[entryIndex].body = "\(reason); previous result was not confirmed."
+            }
+        }
+    }
 }
 
 public enum ProjectPhase: String, Codable, Sendable {
