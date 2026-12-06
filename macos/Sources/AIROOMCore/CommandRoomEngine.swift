@@ -260,7 +260,16 @@ public final class CommandRoomEngine {
         case .spend:
             if approve {
                 log(.approval, t("擁有者讓房間繼續。", "The owner let the room continue."))
-                resumeWork()
+                guard room.budget.allows(1) else { pauseForBudget(); return }
+                do {
+                    try await resume()
+                } catch is CancellationError {
+                    return
+                } catch {
+                    let title = t("指揮官無法繼續", "The commander could not continue")
+                    log(.system, "\(title) · \(error.localizedDescription)")
+                    onNotice?(title, error.localizedDescription)
+                }
             } else {
                 log(.approval, t("預算用完，房間維持暫停。", "The budget is used up; the room stays paused."))
             }

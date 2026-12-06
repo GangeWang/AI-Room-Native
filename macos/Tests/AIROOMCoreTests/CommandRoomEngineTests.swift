@@ -645,6 +645,27 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertEqual(engine.room.status, .running)
         await until("the event is delivered") { commander.sent.count == 2 }
         XCTAssertEqual(engine.room.budget.used, 3)
+        XCTAssertEqual(commanders.all.count, 1)
+    }
+
+    func testApprovingBudgetAfterRelaunchStartsTheCommanderWithSavedContext() async throws {
+        let engine = makeEngine(budget: 1)
+        try await engine.start()
+        engine.ownerSays("Use the saved instruction")
+        await until("the budget card appears") { !engine.room.pendingApprovals.isEmpty }
+        let card = try XCTUnwrap(engine.room.pendingApprovals.first)
+        engine.stopAll()
+        var saved = engine.room
+        saved.markInterrupted()
+        let restored = makeEngine(room: try JSONDecoder().decode(CommandRoom.self, from: JSONEncoder().encode(saved)))
+        restored.setBudgetLimit(3)
+        await restored.decide(card.id, approve: true)
+        defer { restored.stopAll() }
+        XCTAssertTrue(restored.hasCommander)
+        XCTAssertEqual(restored.room.status, .running)
+        XCTAssertEqual(commanders.all.count, 2)
+        await until("the saved context is sent") { commanders.last.sent.count == 1 }
+        XCTAssertTrue(commanders.last.sent.first?.contains("Use the saved instruction") == true)
     }
 
     func testStopAllCancelsRunsAndAContinuedRoomStartsANewConversation() async throws {
