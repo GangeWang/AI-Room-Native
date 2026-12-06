@@ -236,7 +236,7 @@ public final class CommandRoomEngine {
         room.budget.limit = max(0, limit)
     }
 
-    public func decide(_ approvalID: UUID, approve: Bool) async {
+    public func decide(_ approvalID: UUID, approve: Bool, budgetLimit: Int? = nil) async {
         guard room.status != .stopped, room.status != .finished,
               let index = room.approvals.firstIndex(where: { $0.id == approvalID }),
               room.approvals[index].decision == nil, commits.deciding.insert(approvalID).inserted else { return }
@@ -259,6 +259,7 @@ public final class CommandRoomEngine {
             }
         case .spend:
             if approve {
+                if let budgetLimit { setBudgetLimit(budgetLimit) }
                 log(.approval, t("擁有者讓房間繼續。", "The owner let the room continue."))
                 guard room.budget.allows(1) else { pauseForBudget(); return }
                 do {
