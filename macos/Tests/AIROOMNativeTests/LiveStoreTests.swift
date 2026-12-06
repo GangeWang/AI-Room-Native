@@ -126,6 +126,127 @@ final class LiveStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testBodySessionsStartInOrderAndStopWithTheHub() async throws {
+        let bodies = BodyFixture()
+        let fixture = try Fixture(runner: FakeCLIRunner([:]), stage: LiveStageSettings(agentBodies: true),
+                                  hosts: [.claude, .codex], body: bodies)
+        let live = fixture.live
+        defer { live.stopLiveShow() }
+
+        live.startLiveShow()
+        try await waitFor { bodies.sessions.first?.turnStarted == true }
+        XCTAssertEqual(bodies.started, [.claude, .codex])
+        XCTAssertEqual(bodies.hub.floor, .claude)
+        XCTAssertTrue(bodies.sessions.allSatisfy { $0.briefCount == 1 })
+
+        live.stopLiveShow()
+        try await waitFor { !live.liveActive }
+        XCTAssertTrue(bodies.hub.stopped)
+        XCTAssertNil(bodies.hub.floor)
+        XCTAssertTrue(bodies.sessions.allSatisfy(\.stopped))
+    }
+
+    @MainActor
+    func testStopDuringBodyStartupStopsTheLateSessionWithoutStartingTheNext() async throws {
+        let bodies = BodyFixture(holdStartup: true)
+        let fixture = try Fixture(runner: FakeCLIRunner([:]), stage: LiveStageSettings(agentBodies: true),
+                                  hosts: [.claude, .codex], body: bodies)
+        let live = fixture.live
+        defer {
+            live.stopLiveShow()
+            bodies.sessions.first?.finishStarting()
+        }
+
+        live.startLiveShow()
+        try await waitFor { bodies.sessions.first?.waitingToStart == true }
+        XCTAssertEqual(bodies.started, [.claude])
+        live.stopLiveShow()
+        XCTAssertTrue(bodies.hub.stopped)
+        let session = try XCTUnwrap(bodies.sessions.first)
+        session.finishStarting()
+        try await waitFor { !live.liveActive }
+        XCTAssertTrue(session.stopped)
+        XCTAssertFalse(session.turnStarted)
+        XCTAssertEqual(session.briefCount, 0)
+        XCTAssertEqual(bodies.sessions.count, 1)
+    }
+
+    @MainActor
+    private final class BodyFixture {
+        let hub = BodyHub()
+        let holdStartup: Bool
+        var started: [Executor] = []
+        var sessions: [BodySession] = []
+
+        init(holdStartup: Bool = false) { self.holdStartup = holdStartup }
+
+        var services: LiveBodyServices {
+            LiveBodyServices(makeHub: { [self] _ in hub }, makeSession: { [self] executor, _, _, _, _, _ in
+                let session = BodySession(holdStartup: holdStartup) { [weak self] in self?.started.append(executor) }
+                sessions.append(session)
+                return session
+            })
+        }
+    }
+
+    @MainActor
+    private final class BodyHub: LiveBodyLink {
+        let path = "test-live-body"
+        let secret = "test-secret"
+        var floor: MemberID?
+        var onSpeech: ((MemberID, String, Bool) -> Void)?
+        var onToken: ((MemberID, String) -> Void)?
+        var onStatus: ((MemberID, String) -> Void)?
+        var stopped = false
+        func setFloor(_ member: MemberID?) { floor = member }
+        func stop() { stopped = true; floor = nil }
+    }
+
+    @MainActor
+    private final class BodySession: LiveAgentSession {
+        var onExit: (@Sendable (String) -> Void)?
+        var onNote: (@Sendable (String) -> Void)?
+        let holdStartup: Bool
+        let onStart: () -> Void
+        var startWaiter: CheckedContinuation<Void, Never>?
+        var turnWaiter: CheckedContinuation<Bool, Never>?
+        var waitingToStart: Bool { startWaiter != nil }
+        var turnStarted = false
+        var briefCount = 0
+        var stopped = false
+
+        init(holdStartup: Bool, onStart: @escaping () -> Void) {
+            self.holdStartup = holdStartup
+            self.onStart = onStart
+        }
+
+        func start() async throws {
+            onStart()
+            if holdStartup { await withCheckedContinuation { startWaiter = $0 } }
+        }
+
+        func finishStarting() {
+            let waiter = startWaiter
+            startWaiter = nil
+            waiter?.resume()
+        }
+
+        func send(_ text: String) { briefCount += 1 }
+
+        func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool {
+            turnStarted = true
+            return await withCheckedContinuation { turnWaiter = $0 }
+        }
+
+        func stop() {
+            stopped = true
+            let waiter = turnWaiter
+            turnWaiter = nil
+            waiter?.resume(returning: false)
+        }
+    }
+
+    @MainActor
     private func waitFor(_ ready: () async -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !(await ready()) {
@@ -150,7 +271,8 @@ final class LiveStoreTests: XCTestCase {
 
         init(runner: FakeCLIRunner, obs: OBSController? = nil,
              stage: LiveStageSettings = LiveStageSettings(agentBodies: false), hosts: [MemberID] = [.claude],
-             quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: []))) throws {
+             quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])),
+             body: BodyFixture? = nil) throws {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             self.root = root
             persistence = try LocalStateStore(root: root, protector: TestStateProtector())
@@ -161,7 +283,9 @@ final class LiveStoreTests: XCTestCase {
                 liveStage: stage))
             quotas = AccountQuotaStore(archiveStore: archive, reader: quotaReader)
             live = LiveStore(archiveStore: archive, activity: activity, quotas: quotas, status: status,
-                             runner: runner, workspace: root, obs: obs, bodyExecutable: { nil })
+                             runner: runner, workspace: root, obs: obs,
+                             bodyExecutable: { body.map { _ in URL(fileURLWithPath: "/usr/bin/true") } },
+                             bodyServices: body?.services ?? LiveBodyServices())
         }
 
         deinit { try? FileManager.default.removeItem(at: root) }
