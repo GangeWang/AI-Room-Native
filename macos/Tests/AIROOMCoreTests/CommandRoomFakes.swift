@@ -56,32 +56,70 @@ final class ScriptedRunner: CLITaskRunning, @unchecked Sendable {
     }
 }
 
-/// A commander whose turns end at once. `onSend` can call the command tools.
+/// A commander with immediate or manually released turns.
 final class StandInCommander: CommanderSession, @unchecked Sendable {
     var onNote: (@Sendable (String) -> Void)?
     var onReply: (@Sendable (String) -> Void)?
     var onExit: (@Sendable (String) -> Void)?
-    var onSend: ((String) async -> Void)?
-    var turnOutcome: AgentTurnOutcome = .completed
+    let secret: String
+
     private let lock = NSLock()
     private var messages: [String] = []
-    private(set) var started = false
-    private(set) var stopped = false
-    let secret: String
+    private var didStart = false
+    private var didStop = false
+    private var holding = false
+    private var waiting: [UUID: CheckedContinuation<AgentTurnOutcome, Never>] = [:]
 
     init(secret: String) { self.secret = secret }
 
     var sent: [String] { lock.withLock { messages } }
+    var started: Bool { lock.withLock { didStart } }
+    var stopped: Bool { lock.withLock { didStop } }
 
-    func start() async throws { started = true }
+    func start() async throws { lock.withLock { didStart = true } }
+    func holdTurns() { lock.withLock { holding = true } }
 
-    func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome {
-        lock.withLock { messages.append(text) }
-        await onSend?(text)
-        return turnOutcome
+    func releaseTurns(with outcome: AgentTurnOutcome = .completed) {
+        let all = lock.withLock {
+            holding = false
+            return takeWaiters()
+        }
+        for waiter in all { waiter.resume(returning: outcome) }
     }
 
-    func stop() { stopped = true }
+    func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome {
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let immediate = lock.withLock { () -> AgentTurnOutcome? in
+                    guard !didStop, !Task.isCancelled else { return .notSent }
+                    messages.append(text)
+                    guard holding else { return .completed }
+                    waiting[id] = continuation
+                    return nil
+                }
+                if let immediate { continuation.resume(returning: immediate) }
+            }
+        } onCancel: {
+            let waiter = self.lock.withLock { self.waiting.removeValue(forKey: id) }
+            waiter?.resume(returning: .completionUnconfirmed)
+        }
+    }
+
+    func stop() {
+        let all = lock.withLock {
+            didStop = true
+            return takeWaiters()
+        }
+        for waiter in all { waiter.resume(returning: .completionUnconfirmed) }
+    }
+
+    /// Called with the lock held.
+    private func takeWaiters() -> [CheckedContinuation<AgentTurnOutcome, Never>] {
+        let all = Array(waiting.values)
+        waiting.removeAll()
+        return all
+    }
 }
 
 final class StandInToolLink: CommandRoomToolLink {

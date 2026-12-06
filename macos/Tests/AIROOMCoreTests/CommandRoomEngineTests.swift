@@ -431,21 +431,73 @@ final class CommandRoomEngineTests: XCTestCase {
             try await engine.start()
             let commander = commanders.last
             await until("the initial turn ended") { commander.sent.count == 1 && !engine.isCommanderBusy }
-            let gate = Gate()
-            commander.turnOutcome = outcome
-            commander.onSend = { _ in await gate.wait() }
+            commander.holdTurns()
             engine.ownerSays("Check this fixture")
             await until("the next turn began") { commander.sent.count == 2 }
             engine.ownerSays("Save this for later")
-            gate.open()
+            var busyAtRefund: Bool?
+            if outcome == .notSent {
+                engine.onChange = { [weak engine] room in
+                    if room.budget.used == used, busyAtRefund == nil { busyAtRefund = engine?.isCommanderBusy }
+                }
+            }
+            commander.releaseTurns(with: outcome)
             await until("the room paused") { engine.room.status == .paused }
 
             XCTAssertEqual(engine.room.budget.used, used)
+            if outcome == .notSent { XCTAssertEqual(busyAtRefund, true) }
             XCTAssertEqual(commander.sent.count, 2, "a failed turn must not dispatch the next message")
             XCTAssertTrue(commander.stopped)
             XCTAssertTrue(engine.room.entries.last?.body.contains(outcome == .notSent ? "已退回" : "預算保留") == true)
             engine.stopAll()
         }
+    }
+
+    func testCommanderSessionsRejectCancelledAndStoppedRequestsBeforeSending() async {
+        let launch = MCPServerLaunch(command: "/usr/bin/true", arguments: [], environment: [:])
+        let real = AgentSession(kind: .claude, binary: URL(fileURLWithPath: "/usr/bin/true"), cwd: repository,
+                                plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
+        let standIn = StandInCommander(secret: "fixture")
+        let sessions: [any CommanderSession] = [real, standIn]
+        for session in sessions {
+            let gate = Gate()
+            let cancelled = Task {
+                await gate.wait()
+                return await session.sendAndAwaitTurn("cancelled", timeout: 1)
+            }
+            cancelled.cancel()
+            gate.open()
+            let cancelledOutcome = await cancelled.value
+            XCTAssertEqual(cancelledOutcome, .notSent)
+            session.stop()
+            let stoppedOutcome = await session.sendAndAwaitTurn("after stop", timeout: 1)
+            XCTAssertEqual(stoppedOutcome, .notSent)
+        }
+        XCTAssertTrue(standIn.sent.isEmpty)
+    }
+
+    func testStoppingForDeliveryWaitsForACommanderTurnWithoutStartingTheNext() async throws {
+        let engine = makeEngine()
+        try await engine.start()
+        let commander = commanders.last
+        await until("the opening brief") { commander.sent.count == 1 && !engine.isCommanderBusy }
+        commander.holdTurns()
+        engine.ownerSays("Review the fixture")
+        await until("the in-flight message") { commander.sent.count == 2 }
+        engine.ownerSays("Queue this after it")
+        var drained = false
+        let delivery = Task {
+            await engine.stopForDelivery()
+            drained = true
+        }
+        await until("the stopped commander released its turn", timeout: 2) { drained }
+        commander.releaseTurns()
+        await delivery.value
+        XCTAssertTrue(commander.stopped)
+        XCTAssertFalse(engine.isCommanderBusy)
+        XCTAssertEqual(engine.room.status, .paused)
+        XCTAssertEqual(commander.sent.count, 2)
+        XCTAssertEqual(engine.room.budget.used, 2)
     }
 
     func testAFileHeldByOneTaskCannotBeClaimedByAnother() async throws {

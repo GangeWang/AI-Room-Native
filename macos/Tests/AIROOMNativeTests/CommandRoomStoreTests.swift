@@ -32,7 +32,11 @@ final class CommandRoomStoreTests: XCTestCase {
         var sent: [String] = []
         var stopped = false
         func start() async throws {}
-        func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome { sent.append(text); return .completed }
+        func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome {
+            guard !stopped, !Task.isCancelled else { return .notSent }
+            sent.append(text)
+            return .completed
+        }
         func stop() { stopped = true }
     }
 

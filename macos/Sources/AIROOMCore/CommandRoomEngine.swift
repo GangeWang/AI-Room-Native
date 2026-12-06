@@ -1,6 +1,6 @@
 import Foundation
 
-/// Owns one command room's conversation, task scheduling, and published record.
+/// Coordinates a command room's task scheduling, tools, and published record.
 ///
 /// The main actor serializes room state while Git and the CLIs do their work asynchronously.
 /// The commit service also serializes Git writes so two tasks never advance the same HEAD at once.
@@ -26,10 +26,7 @@ public final class CommandRoomEngine {
         set { commits.locks = newValue }
     }
     private var hub: (any CommandRoomToolLink)?
-    private var commander: (any CommanderSession)?
-    private var commanderBusy = false
-    private var commanderTurn: Task<Void, Never>?
-    private var outbox: [String] = []
+    private lazy var commander = CommandRoomCommander { [weak self] event in self?.handleCommander(event) }
     private var runs: [UUID: (id: UUID, completion: Task<Void, Never>)] = [:]
     private let waits = CommandTaskWaits()
     /// Unclaimed changes already reported, by lock key, so one stray file is blamed once.
@@ -61,9 +58,9 @@ public final class CommandRoomEngine {
 
     /// The tool socket's path while the room is running (for tests and diagnostics).
     public var socketPath: String? { hub?.path }
-    public var isCommanderBusy: Bool { commanderBusy }
+    public var isCommanderBusy: Bool { commander.isBusy }
     /// A commander conversation (a CLI process) is open, even while the room is paused.
-    public var hasCommander: Bool { commander != nil }
+    public var hasCommander: Bool { commander.isOpen }
     public var isStarting: Bool { starting && !startCancelled }
     public var isSettling: Bool { starting || !runs.isEmpty || commits.isPending }
     /// Files `task` holds right now, for the owner's task board.
@@ -75,7 +72,7 @@ public final class CommandRoomEngine {
     /// conversation: the brief for a new room, a summary for one that ran before.
     public func start() async throws {
         guard !starting, room.status != .stopped, room.status != .finished else { return }
-        guard commander == nil else { resumeWork(); return }
+        guard !commander.isOpen else { resumeWork(); return }
         starting = true
         startCancelled = false
         defer {
@@ -152,43 +149,20 @@ public final class CommandRoomEngine {
         let session: any CommanderSession
         do { session = try services.makeCommander(executor, workspace.work, plan, choice.model, choice.effort, settings) }
         catch { hub.revoke(caller); throw error }
-        // Enqueue each callback on the same FIFO so an exit cannot overtake a reported note.
-        session.onReply = { [weak self, weak session] text in
-            DispatchQueue.main.async { if let session { self?.commanderReplied(text, from: session) } }
-        }
-        session.onExit = { [weak self, weak session] reason in
-            DispatchQueue.main.async { if let session { self?.commanderExited(reason, from: session) } }
-        }
-        session.onNote = { [weak self, weak session] note in
-            DispatchQueue.main.async {
-                guard let self, let session, self.commander === session else { return }
-                self.log(.system, note)
-            }
-        }
-        commander = session
-        commanderBusy = true
         let log = room.entries
         let resuming = !room.tasks.isEmpty || log.contains { $0.kind == .commander || $0.kind == .owner }
-        outbox = []
-        room.status = .running
-        do {
-            try await session.start()
-        } catch {
-            if commander === session {
-                commander = nil
-                commanderBusy = false
-                hub.revoke(caller)
-                room.status = .paused
-            }
-            throw error
-        }
-        guard commander === session else { session.stop(); return }
+        let opened = try await commander.start(session, starting: {
+            room.status = .running
+        }, failed: {
+            hub.revoke(caller)
+            room.status = .paused
+        })
+        guard opened else { return }
         let names = room.members.map(services.memberName)
         let brief = CommandPrompt.brief(goal: room.goal, branch: room.branch, members: names, budget: room.budget,
                                         commander: kind, english: english)
-        outbox.insert(resuming ? CommandPrompt.resume(brief: brief, log: log.map(replies.summary),
-                                                       tasks: room.tasks.map(replies.line), english: english) : brief, at: 0)
-        commanderBusy = false
+        commander.prime(resuming ? CommandPrompt.resume(brief: brief, log: log.map(replies.summary),
+                                                          tasks: room.tasks.map(replies.line), english: english) : brief)
         pumpCommander()
         schedule()
     }
@@ -215,7 +189,7 @@ public final class CommandRoomEngine {
     /// Continues a paused room; a room with no commander gets a new conversation.
     public func resume() async throws {
         guard room.status != .stopped, room.status != .finished else { return }
-        if commander == nil { try await start() } else { resumeWork() }
+        if commander.isOpen { resumeWork() } else { try await start() }
     }
 
     private func resumeWork() {
@@ -227,7 +201,7 @@ public final class CommandRoomEngine {
 
     /// Cancels tasks and closes the conversation, keeping the room and its uncommitted work for Continue.
     public func stopAll() {
-        let hadWork = isStarting || commander != nil || !runs.isEmpty || room.tasks.contains { !$0.status.isFinished }
+        let hadWork = isStarting || commander.isOpen || !runs.isEmpty || room.tasks.contains { !$0.status.isFinished }
         startCancelled = true
         commits.stop()
         for index in room.tasks.indices where !room.tasks[index].status.isFinished {
@@ -235,10 +209,7 @@ public final class CommandRoomEngine {
             room.tasks[index].status = .cancelled
             room.tasks[index].finishedAt = services.now()
         }
-        commander?.stop()
-        commander = nil
-        commanderBusy = false
-        outbox = []
+        commander.stop()
         hub?.stop()
         hub = nil
         locks?.clear()
@@ -253,7 +224,7 @@ public final class CommandRoomEngine {
     public func stopForDelivery() async {
         stopAll()
         if starting { await withCheckedContinuation { startupWaiters.append($0) } }
-        await commanderTurn?.value
+        await commander.drainTurn()
         await commits.drain()
         for run in runs.values { await run.completion.value }
     }
@@ -343,45 +314,38 @@ public final class CommandRoomEngine {
     // MARK: The commander's conversation
 
     private func deliver(_ text: String) {
-        outbox.append(text)
+        commander.enqueue(text)
         pumpCommander()
     }
 
-    /// Sends what is waiting as one message, when the commander is free. Each message is one call.
     private func pumpCommander() {
-        guard room.status == .running, let session = commander, !commanderBusy, !outbox.isEmpty else { return }
-        guard room.budget.allows(1) else { pauseForBudget(); return }
-        room.budget.spend(1)
-        let text = outbox.joined(separator: "\n\n")
-        outbox = []
-        commanderBusy = true
-        commanderTurn = Task { @MainActor [weak self] in
-            let outcome = await session.sendAndAwaitTurn(text, timeout: Self.turnTimeout)
-            await withCheckedContinuation { (handled: CheckedContinuation<Void, Never>) in
-                DispatchQueue.main.async { [weak self] in
-                    self?.commanderTurnEnded(outcome, from: session)
-                    handled.resume()
-                }
-            }
+        guard room.status == .running else { return }
+        commander.sendNext(timeout: Self.turnTimeout) {
+            guard room.budget.allows(1) else { pauseForBudget(); return false }
+            room.budget.spend(1)
+            return true
         }
     }
 
-    private func commanderTurnEnded(_ outcome: AgentTurnOutcome, from session: any CommanderSession) {
-        if outcome == .notSent { room.budget.refundCall() }
-        guard commander === session else { return }
-        commanderTurn = nil
-        commanderBusy = false
-        if outcome == .completed {
-            pumpCommander()
-        } else {
-            pauseAfterUnfinishedTurn(outcome, session: session)
+    private func handleCommander(_ event: CommandRoomCommander.Event) {
+        switch event {
+        case .reply(let text):
+            let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !line.isEmpty { log(.commander, String(line.prefix(8_000)), author: room.commander) }
+        case .note(let text):
+            log(.system, text)
+        case .exited(let reason):
+            commanderExited(reason)
+        case .messageNotSent:
+            room.budget.refundCall()
+        case .turnEnded(let outcome):
+            if outcome == .completed { pumpCommander() }
+            else { pauseAfterUnfinishedTurn(outcome) }
         }
     }
 
-    private func pauseAfterUnfinishedTurn(_ outcome: AgentTurnOutcome, session: any CommanderSession) {
-        commander = nil
-        hub?.revoke(.commander(room: room.id))
-        session.stop()
+    private func pauseAfterUnfinishedTurn(_ outcome: AgentTurnOutcome) {
+        commander.stopUnfinishedTurn { hub?.revoke(.commander(room: room.id)) }
         if room.status == .running { room.status = .paused }
         let message = outcome == .notSent
             ? t("訊息未送出，已退回本輪預算。", "The message was not sent. This call was refunded.")
@@ -390,17 +354,7 @@ public final class CommandRoomEngine {
         onNotice?(t("指揮官停下來了", "The commander stopped"), room.title)
     }
 
-    private func commanderReplied(_ text: String, from session: any CommanderSession) {
-        guard commander === session else { return }
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        log(.commander, String(text.prefix(8_000)), author: room.commander)
-    }
-
-    private func commanderExited(_ reason: String, from session: any CommanderSession) {
-        guard commander === session else { return }
-        commander = nil
-        commanderBusy = false
+    private func commanderExited(_ reason: String) {
         hub?.revoke(.commander(room: room.id))
         if QuotaSignal.isQuotaFailure(reason) { services.quotaFailure(room.commander, reason) }
         if room.status == .running { room.status = .paused }

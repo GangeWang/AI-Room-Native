@@ -9,7 +9,8 @@ public protocol CommanderSession: AnyObject {
     /// The conversation ended by itself (the CLI quit, a write failed).
     var onExit: (@Sendable (String) -> Void)? { get set }
     func start() async throws
-    /// Sends `text` and waits for the end of the turn that carries it.
+    /// Sends `text` and waits for a terminal response or the deadline.
+    /// Cancellation or stop releases the wait. Only confirmed unsent requests return `.notSent`.
     func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome
     func stop()
 }
