@@ -192,7 +192,7 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
 
     enum TaskRunEdit {
         case append(CommandTask)
-        case update(UUID, TaskRunUpdate)
+        case update(at: Int, TaskRunUpdate)
         case spendCall
         case refundCall
     }
@@ -208,8 +208,8 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
         switch edit {
         case .append(let task):
             tasks.append(task)
-        case .update(let id, let update):
-            guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        case .update(let index, let update):
+            guard tasks.indices.contains(index) else { return }
             switch update {
             case .status(let status): tasks[index].status = status
             case .result(let result): tasks[index].result = result

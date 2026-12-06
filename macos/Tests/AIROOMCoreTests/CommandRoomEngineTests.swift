@@ -765,6 +765,23 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertTrue(commanders.last.sent.first?.contains("Use the saved instruction") == true)
     }
 
+    func testStopAllPreservesCompletedTasksWithDuplicateSavedIDs() throws {
+        let id = UUID()
+        let completed = CommandTask(id: id, member: tess, instruction: "First task", status: .done,
+                                    result: "Already finished", finishedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        let queued = CommandTask(id: id, member: tom, instruction: "Second task")
+        let room = CommandRoom(title: "Notes", goal: goal, folder: repository.path, commander: boss,
+                               members: [tess, tom], status: .paused, tasks: [completed, queued])
+        let restored = try JSONDecoder().decode(CommandRoom.self, from: JSONEncoder().encode(room))
+        let engine = makeEngine(room: restored)
+
+        engine.stopAll()
+
+        XCTAssertEqual(engine.room.tasks.first, completed)
+        XCTAssertEqual(engine.room.tasks.last?.status, .cancelled)
+        XCTAssertNotNil(engine.room.tasks.last?.finishedAt)
+    }
+
     func testStopAllCancelsRunsAndAContinuedRoomStartsANewConversation() async throws {
         let runner = self.runner!
         let slowExit = Gate()
