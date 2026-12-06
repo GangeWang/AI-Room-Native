@@ -860,3 +860,49 @@ AGENTS.md 的硬性規則都通過：原始碼都在 800 行內、測試都在 1
 PR #102 原有 654 項結果逐一比對一致，新增十項回歸測試全過。舊存檔相容性與架構檢查通過。兩輪 OBS 都核對字幕、啟停、Stop All、錄影檔解碼及設定還原。
 
 另補跑真實 Claude／Codex 的合成指揮室任務。兩個任務各完成一筆提交，擁有者原 checkout 完整。其餘十二項 opt-in 維持預設跳過。正式安裝版的交回畫面及遠端 GitHub 交回尚待實機驗收。
+
+## PR #103 審查與實機驗收（Claude，2026-12-06）
+
+審查對象是 #103 的 `3fbc928`。十個修正 commit 都逐一對照 #102 的修正表檢查過，每一項都照規格做到，沒有會擋住合併的問題。
+
+### 程式審查
+
+| 項目 | 結論 |
+| --- | --- |
+| 1 交回中止 | 通過。交回改成可取消的 Task，房間的「中止」和「全部中止」都接上了；建立分支前、推送前、開 PR 前、移動 WIP 區前都有檢查。建立分支之後才中止時，會記成一筆交回紀錄，可以重試。 |
+| 2 啟動失敗 | 通過。啟動結束時若仍是「準備中」，改成「已暫停」，WIP 區和分支保留。 |
+| 3 重開後核准預算 | 通過。改走 `resume()`：指揮官沒開就開新對話，開著就沿用；核准前先確認預算。 |
+| 4 指揮官失敗 | 通過。三條失敗路都回報 `.failed(原因)`；額度錯誤會記下額度等待並暫停，這一輪照算預算。直播的 `sendAndWait` 遇到失敗仍回 true。 |
+| 5 額度歸屬 | 通過。`FlowQuotaWait` 使用自動產生的編解碼，選填欄位是 nil 時不寫入，專案流程的存檔格式不變。 |
+| 6 交回歷史 | 通過。每批最多 64 筆，讀到不屬於本房間的 commit 就停。 |
+| 7～10 | 通過。 |
+
+### 測試與規則
+
+- `swift test`：651 通過、13 跳過、0 失敗，與 Codex 的數字一致。
+- 原始碼最大的是 `AgentSession.swift` 670 行，測試檔最大的是 998 行，都在上限內。macOS `WorkbenchModel` 仍是 38 個函式、28 個 `var`、10 個 `@Published`。AIROOMCore 沒有 import UI 框架。
+
+### 實機驗收（正式安裝版 0.4.0 build 375，只用 Claude 成員）
+
+用測試 GitHub repo 開一間預算 2 的房間「Build 375 budget」：
+
+1. 指揮官開場和派工用完預算後，房間暫停，跳出預算卡。
+2. **第 9 項**：交回表單的 commit 顯示提交者「Claude」，也就是 trailer 的名稱。看完按取消，沒有交回。
+3. 經擁有者同意，結束並重新開啟 App。重開後房間是「已暫停」，預算卡和交回卡都還在。
+4. **第 3 項**：按「調高並繼續」，預算改成 22。房間變成「進行中」（3／22），開出新的指揮官對話並回了一則確認狀況的訊息；核准紀錄出現「預算用完了：已核准」。修正前，這個情況會卡在沒有指揮官的「進行中」。
+5. **遠端交回**：推送成功，開出 [airoom-command-room-test#3](https://github.com/GangeWang/airoom-command-room-test/pull/3)，head 是 `ab2ee147`。擁有者 checkout 仍在 main 且乾淨，新分支有追蹤 origin。WIP 區已從 `.airoom-wip` 移走；App 回報移到垃圾桶，但這個環境沒有權限列出垃圾桶，所以沒從外面確認。核准紀錄裡的交回卡也是「已核准」。
+
+沒驗到的：第 1、2 項的中止時機與啟動失敗，以及第 4～8 項，實機上不容易觸發，靠新增的測試涵蓋。淺色模式也還沒看。
+
+Claude 先前回報的 8 個問題，7 個已經在 #102、#103 修掉；「不分大小寫的磁碟上，路徑大小寫不同可能被誤判」照計畫不修。
+
+## 交接：PR #104（給 Codex）
+
+#103 審查時發現兩個小問題，都不擋合併。依「每一輪改動疊一層新 PR」的規則，請 Codex 開 **PR #104，疊在 #103（`codex/command-room-reviewed-fixes`）上**。規則同 #103：只修 bug、一項一個 commit、每個 commit 附測試、不改存檔格式、守住 AGENTS.md 的限制、不要提交到本機 `main`。
+
+| # | 問題 | 方向 | 驗收 |
+| --- | --- | --- | --- |
+| 1 | 交回進行中時，Esc 會中止交回 | 表單的「取消」在交回進行中變成「中止」，卻仍綁著 `.cancelAction`（Esc）。順手按 Esc 想關表單，會把交回中止掉。交回進行中時，「中止」不要綁 Esc，例如只在沒有進行中時才加上快捷鍵；要中止就得明確點按鈕。[Sheet](https://github.com/GangeWang/AI-Room-Native/blob/3fbc92892eef3df2adfb96cf9f5e27df0d761065/macos/Sources/AIROOMNative/CommandRoomDeliverySheet.swift#L50-L54) | 交回進行中按 Esc，交回不會被中止；點「中止」按鈕仍然能中止。沒有進行中時，Esc 照常關閉表單。用測試或實機說明確認方式。 |
+| 2 | 核准預算卡會開指揮官，但沒先確認存檔可寫入 | `CommandRoomStore.start` 會先 `checkpoint()`，確認存檔能寫入才開工；`decide` 走 `.spend` 核准時會經由 `resume()` 開指揮官，卻沒有做同樣的檢查。存檔鎖住時（例如還原到一半、等待擁有者確認），房間會開工但存不了檔。核准預算卡前，用和 `start` 相同的 `checkpoint()` 擋下，並顯示同樣的錯誤。[Store decide](https://github.com/GangeWang/AI-Room-Native/blob/3fbc92892eef3df2adfb96cf9f5e27df0d761065/macos/Sources/AIROOMNative/CommandRoomStore.swift#L226-L229) · [Store start](https://github.com/GangeWang/AI-Room-Native/blob/3fbc92892eef3df2adfb96cf9f5e27df0d761065/macos/Sources/AIROOMNative/CommandRoomStore.swift#L142-L146) · [Engine](https://github.com/GangeWang/AI-Room-Native/blob/3fbc92892eef3df2adfb96cf9f5e27df0d761065/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L260-L273) | 測試：`storageAvailable = false`（或寫入失敗的替身）時核准預算卡，不開指揮官、不送訊息、卡片維持待處理，畫面顯示和 `start` 相同的原因；存檔可寫入時，行為和現在一樣。 |
+
+做完之後，在本節最後補上 commit hash、`swift test` 的數字和沒驗證到的部分，由 Claude 審查。#102、#103、#104 要不要合併、何時合併，由擁有者決定。
