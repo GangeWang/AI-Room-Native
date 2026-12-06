@@ -163,7 +163,7 @@ final class WorkbenchModel: ObservableObject {
                 archive.rooms[roomIndex].entries[entryIndex].body = "Interrupted by app restart; previous result was not confirmed."
             }
         }
-        legacyProjects.recoverInterruptedRuns()
+        LegacyProjectStore.recoverInterruptedRuns(in: &archive, reason: "Interrupted by app restart")
         commandRoom.recoverAfterLaunch()
         if storageAvailable {
             try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
@@ -467,6 +467,7 @@ final class WorkbenchModel: ObservableObject {
         state.dailyOpening.enabled = false
         for index in state.schedules.indices { state.schedules[index].enabled = false }
         if state.rooms.isEmpty { state.rooms = [TeamRoom()] }
+        LegacyProjectStore.recoverInterruptedRuns(in: &state, reason: "Execution was interrupted")
         return paused
     }
 

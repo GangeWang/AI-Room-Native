@@ -50,11 +50,11 @@ final class LegacyProjectStore: ObservableObject {
     private func t(_ key: String) -> String { status.text(key, language: language) }
     private func persist() { archiveStore.persist() }
 
-    func recoverInterruptedRuns() {
+    static func recoverInterruptedRuns(in archive: inout SavedState, reason: String) {
         // Preserve staged files for inspection, but never replay an uncertain write.
         for index in archive.projects.indices where archive.projects[index].phase == .executing {
             archive.projects[index].phase = .failed
-            archive.projects[index].report = "Interrupted by app restart; outcome unknown. Inspect the working copy before retrying."
+            archive.projects[index].report = "\(reason); outcome unknown. Inspect the working copy before retrying."
         }
     }
 
