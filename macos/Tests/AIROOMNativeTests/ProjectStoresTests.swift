@@ -263,6 +263,35 @@ final class ProjectStoresTests: XCTestCase {
     }
 
     @MainActor
+    func testRestoringAndImportingRecoverOlderInterruptedProjects() async throws {
+        let interrupted = ProjectRecord(title: "Interrupted fixture", originalFolder: "/unused-fixture", phase: .executing)
+        let untouched = ProjectRecord(title: "Awaiting review fixture", originalFolder: "/unused-fixture", phase: .reviewing)
+        let saved = SavedState(projects: [interrupted, untouched])
+        let runner = FakeCLIRunner([:])
+        let (model, persistence, _) = try await makeModel(runner: runner)
+        let current = model.archive
+        try persistence.save(saved)
+        let backup = try persistence.backup()
+        try persistence.save(current)
+
+        model.restore(from: backup)
+        let recovered = try XCTUnwrap(model.legacyProjects.projects.first)
+        XCTAssertEqual(recovered.id, interrupted.id)
+        XCTAssertEqual(recovered.phase, .failed)
+        XCTAssertTrue(recovered.report.contains("Execution was interrupted; outcome unknown"))
+        XCTAssertEqual(try persistence.load().projects, [recovered, untouched])
+
+        let incoming = ProjectRecord(title: "Imported fixture", originalFolder: "/unused-fixture", phase: .executing)
+        model.importPortable(PortableExport(state: SavedState(projects: [incoming, untouched]), attachments: [:]))
+        let imported = try XCTUnwrap(model.legacyProjects.projects.first)
+        XCTAssertEqual(imported.id, incoming.id)
+        XCTAssertEqual(imported.phase, .failed)
+        XCTAssertEqual(imported.report, recovered.report)
+        XCTAssertEqual(try persistence.load().projects, [imported, untouched])
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    @MainActor
     private func makeModel(state: SavedState = SavedState(), runner: FakeCLIRunner,
                            quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
         async throws -> (WorkbenchModel, LocalStateStore, URL) {
