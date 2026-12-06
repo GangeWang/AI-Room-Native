@@ -39,7 +39,7 @@ public struct CommandDeliveryPlan: Equatable, Sendable {
     public var canOpenPullRequest: Bool
 }
 
-/// What delivery did. Saved with the room.
+/// Recorded once the branch is in the owner's repository. Includes the result of any remote steps.
 public struct CommandDeliveryOutcome: Codable, Equatable, Sendable {
     public var branch: String
     public var head: String

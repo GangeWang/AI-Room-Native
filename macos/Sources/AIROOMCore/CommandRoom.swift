@@ -158,7 +158,7 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
     /// The room's last commit as AI Room made or recorded it; commits go on top
     /// of exactly this one. Nil until the workspace exists.
     public var head: String?
-    /// What handing the branch back did; set once, when the room finishes.
+    /// The recorded local hand-back, with the outcome of any remote steps.
     public var delivery: CommandDeliveryOutcome?
     /// The project this room was upgraded to, if any.
     public var project: UUID?
@@ -192,18 +192,18 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
         approvals[index].decidedAt = date
     }
 
-    /// Close outstanding cards against the recorded result. A requested but
-    /// unfinished remote action expired; an explicitly skipped action was declined.
+    /// Close pending cards when a room reaches a terminal state. The hand-back
+    /// card carries the historical `.openPullRequest` action and follows local
+    /// delivery. The push card follows the actual remote result.
     mutating func closeApprovals(at date: Date) {
         for index in approvals.indices where approvals[index].decision == nil {
             let decision: CommandApprovalDecision
             switch approvals[index].action {
             case .push where delivery?.pushed == true:
                 decision = .approved
-            case .openPullRequest where delivery?.pullRequestURL != nil:
+            case .openPullRequest(let branch) where delivery?.branch == branch:
                 decision = .approved
-            case .push where delivery?.pushRequested == false,
-                 .openPullRequest where delivery?.pullRequestRequested == false:
+            case .push where delivery?.pushRequested == false:
                 decision = .rejected
             default:
                 decision = .expired

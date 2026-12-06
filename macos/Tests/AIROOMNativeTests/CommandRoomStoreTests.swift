@@ -91,10 +91,14 @@ final class CommandRoomStoreTests: XCTestCase {
     }
 
     /// A paused room whose branch has one commit the room made, as after a member committed through it.
-    private func pausedRoomWithACommit(in repository: URL, members: [MemberID] = [.codex]) async throws -> UUID {
+    private func pausedRoomWithACommit(in repository: URL, members: [MemberID] = [.codex],
+                                       withHandBackCard: Bool = false) async throws -> UUID {
         var room = CommandRoom(title: "Readme", goal: "Polish the readme", folder: repository.path, commander: .claude,
                                members: members, status: .paused)
         room.branch = "command-room/20261205-readme"
+        if withHandBackCard {
+            room.approvals.append(CommandApproval(action: .openPullRequest(branch: room.branch), reason: .remote))
+        }
         let workspace = RoomWorkspace(work: RoomWorkspace.workFolder(in: repository, branch: room.branch),
                                       gitDirectory: (cache ?? root).appendingPathComponent("support/\(room.id.uuidString).git", isDirectory: true))
         let worktree = CommandWorktree()
@@ -297,7 +301,7 @@ final class CommandRoomStoreTests: XCTestCase {
         try git(["remote", "add", "origin", original.path], in: repository)
         let moved = Moved()
         let store = makeStore(moved: moved)
-        let id = try await pausedRoomWithACommit(in: repository)
+        let id = try await pausedRoomWithACommit(in: repository, withHandBackCard: true)
         let idle = try await store.deliveryPlan(id).get()
         XCTAssertFalse(store.isOpen(id), "previewing a closed room creates no engine")
         await store.start(id)
@@ -320,6 +324,7 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertTrue(running.stopped)
         XCTAssertEqual(store.room(id)?.status, .paused)
         XCTAssertNil(store.room(id)?.delivery)
+        XCTAssertEqual(store.room(id)?.pendingApprovals.count, 1)
         XCTAssertEqual(try git(["branch", "--list", approved.branch], in: repository), "")
         XCTAssertEqual(try git(["ls-remote", "--heads", original.path], in: repository), "")
         XCTAssertEqual(try git(["ls-remote", "--heads", changed.path], in: repository), "")
@@ -327,17 +332,39 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: workspace.path))
     }
 
+    func testFailedLocalHandBackLeavesItsApprovalPendingForRetry() async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        let store = makeStore()
+        let id = try await pausedRoomWithACommit(in: repository, withHandBackCard: true)
+        let room = try XCTUnwrap(store.room(id))
+        let card = try XCTUnwrap(room.pendingApprovals.first)
+        let ownerHead = try git(["rev-parse", "HEAD"], in: repository)
+        try git(["branch", room.branch], in: repository)
+        let blocked = try await store.deliveryPlan(id).get()
+        XCTAssertEqual(blocked.localBranchHead, ownerHead)
+
+        let failed = await store.deliver(id, approved: blocked, push: false, openPullRequest: false, title: "Readme", body: "")
+        guard case .failed = failed else { return XCTFail("Expected the same-name branch to block delivery") }
+        XCTAssertEqual(try git(["rev-parse", room.branch], in: repository), ownerHead)
+        XCTAssertNil(store.room(id)?.delivery)
+        XCTAssertEqual(store.room(id)?.pendingApprovals.map(\.id), [card.id])
+        XCTAssertEqual(try persistence.load().commandRooms.rooms.first?.pendingApprovals.map(\.id), [card.id])
+        XCTAssertTrue(store.canDeliver(id))
+    }
+
     func testAFailedPushKeepsDeliveryAvailableForRetry() async throws {
         let repository = try await makeRepository(outsideTemporary: true)
         try git(["remote", "add", "origin", root.appendingPathComponent("missing.git").path], in: repository)
         let moved = Moved()
         let store = makeStore(moved: moved)
-        let id = try await pausedRoomWithACommit(in: repository)
+        let id = try await pausedRoomWithACommit(in: repository, withHandBackCard: true)
         let first = try await store.deliveryPlan(id).get()
         let handedBack = await store.deliver(id, approved: first, push: true, openPullRequest: false, title: "Readme", body: "")
         XCTAssertEqual(handedBack, .delivered, "Local hand-back succeeded.")
         XCTAssertEqual(store.room(id)?.delivery?.pushed, false)
         XCTAssertEqual(store.room(id)?.delivery?.retired, false)
+        XCTAssertEqual(store.room(id)?.approvals.first?.decision, .approved)
+        XCTAssertEqual(try persistence.load().commandRooms.rooms.first?.approvals.first?.decision, .approved)
         XCTAssertTrue(store.canDeliver(id))
         XCTAssertTrue(moved.urls.isEmpty)
 

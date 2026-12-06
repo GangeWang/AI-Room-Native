@@ -730,18 +730,19 @@ final class CommandRoomEngineTests: XCTestCase {
         let remote = [
             CommandApproval(action: .push(branch: "notes"), reason: .remote),
             CommandApproval(action: .openPullRequest(branch: "notes"), reason: .remote),
+            CommandApproval(action: .openPullRequest(branch: "different"), reason: .remote),
         ]
-        let historical = CommandApproval(action: .openPullRequest(branch: "older"), reason: .remote, decision: .approved)
+        let historical = CommandApproval(action: .openPullRequest(branch: "older"), reason: .remote, decision: .rejected)
         let pending = remote + [CommandApproval(action: .spend(calls: 1), reason: .budgetExhausted), historical]
         let room = CommandRoom(title: "Notes", goal: goal, folder: repository.path,
                                commander: boss, members: [tess], approvals: pending)
         let outcomes: [(CommandDeliveryOutcome, [CommandApprovalDecision?])] = [
             (.init(branch: "notes", head: "head", pushRequested: false, pullRequestRequested: false),
-             [.rejected, .rejected, .expired, .approved]),
+             [.rejected, .approved, .expired, .expired, .rejected]),
             (.init(branch: "notes", head: "head", pushRequested: true, pullRequestRequested: true),
-             [.expired, .expired, .expired, .approved]),
+             [.expired, .approved, .expired, .expired, .rejected]),
             (.init(branch: "notes", head: "head", pushed: true, pushRequested: true, pullRequestRequested: false),
-             [.approved, .rejected, .expired, .approved]),
+             [.approved, .approved, .expired, .expired, .rejected]),
         ]
         for (outcome, expected) in outcomes {
             let engine = makeEngine(room: room)
@@ -754,7 +755,7 @@ final class CommandRoomEngineTests: XCTestCase {
         legacy.status = .finished
         legacy.delivery = CommandDeliveryOutcome(branch: "notes", head: "head", pushed: true)
         legacy.markInterrupted()
-        XCTAssertEqual(legacy.approvals.map(\.decision), [.approved, .expired, .expired, .approved])
+        XCTAssertEqual(legacy.approvals.map(\.decision), [.approved, .approved, .expired, .expired, .rejected])
     }
 
     func testEndingOrUpgradingExpiresPendingApprovals() {
