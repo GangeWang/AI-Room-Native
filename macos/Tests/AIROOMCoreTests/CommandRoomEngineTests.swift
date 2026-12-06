@@ -716,9 +716,9 @@ final class CommandRoomEngineTests: XCTestCase {
         let refused = await tools.call("dispatch", ["member": "Tom", "instruction": "More"]) ?? ""
         XCTAssertTrue(refused.hasPrefix("ERROR:"), refused)
 
-        engine.setBudgetLimit(5)
-        await engine.decide(card.id, approve: true)
+        await engine.decide(card.id, approve: true, budgetLimit: 5)
         XCTAssertEqual(engine.room.status, .running)
+        XCTAssertEqual(engine.room.budget.limit, 5)
         await until("the event is delivered") { commander.sent.count == 2 }
         XCTAssertEqual(engine.room.budget.used, 3)
         XCTAssertEqual(commanders.all.count, 1)

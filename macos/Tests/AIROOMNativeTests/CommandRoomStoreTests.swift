@@ -212,7 +212,7 @@ final class CommandRoomStoreTests: XCTestCase {
         let id = try await pausedRoomWithACommit(in: repository, members: [.claude])
         let approval = CommandApproval(action: .spend(calls: 1), reason: .budgetExhausted)
         archive.archive.commandRooms.rooms[0].approvals.append(approval)
-        archive.archive.commandRooms.rooms[0].budget = CommandBudget(limit: 3, used: 1)
+        archive.archive.commandRooms.rooms[0].budget = CommandBudget(limit: 3, used: 3)
         try archive.saveArchive()
         let store = makeStore()
         let before = try XCTUnwrap(store.room(id))
@@ -224,22 +224,36 @@ final class CommandRoomStoreTests: XCTestCase {
             let startupError = try XCTUnwrap(store.lastError)
             store.clearError()
 
-            await store.decide(id, approval: approval.id, approve: true)
+            await store.decide(id, approval: approval.id, approve: true, budgetLimit: 23)
             XCTAssertEqual(store.lastError, startupError)
             XCTAssertFalse(store.isOpen(id))
             XCTAssertTrue(commanders.isEmpty)
             XCTAssertEqual(store.room(id), before)
             XCTAssertEqual(try persistence.load().commandRooms.rooms.first, before)
+
+            // A later save after storage recovers must still keep the original budget.
+            archive.storageAvailable = true
+            protector.failsWrites = false
+            archive.persist()
+            XCTAssertEqual(try persistence.load().commandRooms.rooms.first, before)
         }
 
-        protector.failsWrites = false
-        await store.decide(id, approval: approval.id, approve: true)
+        await store.decide(id, approval: approval.id, approve: true, budgetLimit: 23)
         defer { store.stopAll() }
         XCTAssertNil(store.lastError)
+        XCTAssertEqual(store.room(id)?.budget.limit, 23)
         XCTAssertEqual(store.room(id)?.approvals.first?.decision, .approved)
         XCTAssertEqual(store.room(id)?.status, .running)
         XCTAssertEqual(commanders.count, 1)
         try await auditUntil { self.commanders.first?.sent.count == 1 }
+
+        await store.decide(id, approval: approval.id, approve: true, budgetLimit: 99)
+        XCTAssertEqual(store.room(id)?.budget.limit, 23)
+        XCTAssertEqual(commanders.count, 1)
+        try await auditUntil {
+            let saved = try? self.persistence.load().commandRooms.rooms.first
+            return saved?.budget.limit == 23 && saved?.approvals.first?.decision == .approved
+        }
     }
 
     func testFailedArchiveWriteStopsConfirmedInitialisationBeforeGitInit() async throws {

@@ -223,11 +223,11 @@ final class CommandRoomStore: ObservableObject {
         engine(for: id)?.setBudgetLimit(limit)
     }
 
-    func decide(_ id: UUID, approval: UUID, approve: Bool) async {
+    func decide(_ id: UUID, approval: UUID, approve: Bool, budgetLimit: Int? = nil) async {
         guard !finishingRooms.contains(id) else { return }
         if approve, let pending = room(id)?.pendingApprovals.first(where: { $0.id == approval }),
            case .spend = pending.action, !checkpoint() { return }
-        await engine(for: id)?.decide(approval, approve: approve)
+        await engine(for: id)?.decide(approval, approve: approve, budgetLimit: budgetLimit)
     }
 
     /// Stops one room's commander and tasks; it can be continued later.
