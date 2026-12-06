@@ -8,7 +8,9 @@ public struct CommandWorkerRun: Sendable, Equatable {
 
     /// Claude Code and Codex load MCP servers; other executors run without, and
     /// AI Room claims and commits for them.
-    public static func loadsTools(_ executor: Executor) -> Bool { executor == .claude || executor == .codex }
+    public static func loadsTools(_ executor: Executor) -> Bool {
+        CommandRoomCapabilities(executor: executor).loadsWorkerTools
+    }
 
     /// The `worktree` server, or nil for executors that cannot load one.
     public var tools: MCPServerLaunch?

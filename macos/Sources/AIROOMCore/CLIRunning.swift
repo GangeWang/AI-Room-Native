@@ -1,10 +1,7 @@
 import Foundation
 
-public protocol CLIRunning: AnyObject {
-    var observer: (@Sendable (MemberID, CallEvent) -> Void)? { get set }
-
-    func setDefaults(_ agent: MemberID, executor: Executor?, model: String, effort: String)
-    func executor(for agent: MemberID) -> Executor
+/// The execution operations used by consumers that run work without configuring the CLI.
+public protocol CLITaskRunning: AnyObject {
     func modelChoice(for agent: MemberID) -> (model: String, effort: String)
 
     func reserve(_ id: UUID)
@@ -12,7 +9,13 @@ public protocol CLIRunning: AnyObject {
     func runDetailed(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings,
                      fallbackWorkspace: URL, access: ExecutionAccess, options: CLIRunOptions,
                      onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult
+}
 
+public protocol CLIRunning: CLITaskRunning {
+    var observer: (@Sendable (MemberID, CallEvent) -> Void)? { get set }
+
+    func setDefaults(_ agent: MemberID, executor: Executor?, model: String, effort: String)
+    func executor(for agent: MemberID) -> Executor
     func claudeModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice]
     func codexModels(settings: NativeSettings) async throws -> [ModelChoice]
     func antigravityModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice]

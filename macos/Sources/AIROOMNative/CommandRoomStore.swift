@@ -23,7 +23,7 @@ final class CommandRoomStore: ObservableObject {
     private let activity: AgentActivity
     private let quotas: AccountQuotaStore
     private let notify: @MainActor (String, String) -> Void
-    private let runner: any CLIRunning
+    private let runner: any CLITaskRunning
     private let worktree: CommandWorktree
     private let dataFolder: URL
     private let socketFolder: URL
@@ -40,7 +40,7 @@ final class CommandRoomStore: ObservableObject {
     private var pendingSave: Task<Void, Never>?
     private var sharedChanges: AnyCancellable?
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, quotas: AccountQuotaStore, runner: any CLIRunning, dataFolder: URL,
+    init(archiveStore: ArchiveStore, activity: AgentActivity, quotas: AccountQuotaStore, runner: any CLITaskRunning, dataFolder: URL,
          socketFolder: URL = CommandRoomStore.defaultSocketFolder,
          worktree: CommandWorktree = CommandWorktree(),
          toolExecutable: @escaping () -> URL? = CommandRoomStore.bundledTool,
@@ -112,7 +112,9 @@ final class CommandRoomStore: ObservableObject {
     func memberName(_ member: MemberID) -> String { archive.memberName(member) }
     func executor(of member: MemberID) -> Executor { archiveStore.executor(of: member) }
     /// Commanders need MCP tools, which only Claude Code and Codex load today.
-    func canCommand(_ member: MemberID) -> Bool { [.claude, .codex].contains(executor(of: member)) }
+    func canCommand(_ member: MemberID) -> Bool {
+        CommandRoomCapabilities(executor: executor(of: member)).canCommand
+    }
     /// Members without MCP tools can work, but AI Room claims and commits their declared files.
     func usesTools(_ member: MemberID) -> Bool { CommandWorkerRun.loadsTools(executor(of: member)) }
 

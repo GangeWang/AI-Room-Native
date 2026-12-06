@@ -33,7 +33,7 @@ public enum CommandRoomError: Error, LocalizedError, Equatable {
 /// Everything a command room uses from outside itself, passed in so tests
 /// can use stand-ins.
 public struct CommandRoomServices {
-    public var runner: any CLIRunning
+    public var runner: any CLITaskRunning
     public var worktree: CommandWorktree
     /// Where rooms keep their own git data. Members' sandboxes cannot write here.
     public var dataFolder: URL
@@ -56,7 +56,7 @@ public struct CommandRoomServices {
     public var policy: CommandRiskPolicy
     public var now: () -> Date
 
-    public init(runner: any CLIRunning, worktree: CommandWorktree = CommandWorktree(), dataFolder: URL, socketFolder: URL,
+    public init(runner: any CLITaskRunning, worktree: CommandWorktree = CommandWorktree(), dataFolder: URL, socketFolder: URL,
                 toolExecutable: @escaping () -> URL?,
                 settings: @escaping @MainActor () -> NativeSettings,
                 executor: @escaping @MainActor (MemberID) -> Executor,
@@ -86,11 +86,8 @@ public struct CommandRoomServices {
     /// The real commander: Claude Code or Codex, in a long-lived session.
     public static func agentSession(executor: Executor, cwd: URL, plan: AgentSessionPlan, model: String, effort: String,
                                     settings: NativeSettings) throws -> any CommanderSession {
-        let kind: AgentSession.Kind
-        switch executor {
-        case .claude: kind = .claude
-        case .codex: kind = .codex
-        default: throw CommandRoomError.commanderUnsupported(executor.rawValue)
+        guard let kind = CommandRoomCapabilities(executor: executor).commanderKind else {
+            throw CommandRoomError.commanderUnsupported(executor.rawValue)
         }
         let binary = try CommandPlan.resolveExecutable(agent: executor, settings: settings)
         return AgentSession(kind: kind, binary: binary, cwd: cwd, plan: plan, model: model, effort: effort)

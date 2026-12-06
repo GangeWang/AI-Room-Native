@@ -139,11 +139,8 @@ public final class CommandRoomEngine {
     private func startCommander(in workspace: RoomWorkspace) async throws {
         let settings = services.settings()
         let executor = services.executor(room.commander)
-        let kind: AgentSession.Kind
-        switch executor {
-        case .claude: kind = .claude
-        case .codex: kind = .codex
-        default: throw CommandRoomError.commanderUnsupported(services.memberName(room.commander))
+        guard let kind = CommandRoomCapabilities(executor: executor).commanderKind else {
+            throw CommandRoomError.commanderUnsupported(services.memberName(room.commander))
         }
         guard let tool = services.toolExecutable() else { throw CommandRoomError.toolsMissing }
         let hub = try ensureHub()

@@ -4,7 +4,7 @@ import XCTest
 
 /// A CLI runner whose runs are scripted by the test. A script can edit the
 /// worktree and call the worker's tools through the real socket.
-final class ScriptedRunner: CLIRunning, @unchecked Sendable {
+final class ScriptedRunner: CLITaskRunning, @unchecked Sendable {
     struct Request {
         let id: UUID
         let agent: MemberID
@@ -14,7 +14,6 @@ final class ScriptedRunner: CLIRunning, @unchecked Sendable {
         let options: CLIRunOptions
     }
 
-    var observer: (@Sendable (MemberID, CallEvent) -> Void)?
     var script: (Request) async throws -> String = { _ in "done" }
     private let lock = NSLock()
     private var recorded: [Request] = []
@@ -24,8 +23,6 @@ final class ScriptedRunner: CLIRunning, @unchecked Sendable {
     var requests: [Request] { lock.withLock { recorded } }
     var cancellations: Set<UUID> { lock.withLock { cancelled } }
 
-    func setDefaults(_ agent: MemberID, executor: Executor?, model: String, effort: String) {}
-    func executor(for agent: MemberID) -> Executor { .claude }
     func modelChoice(for agent: MemberID) -> (model: String, effort: String) { ("", "") }
     func reserve(_ id: UUID) {}
 
@@ -57,10 +54,6 @@ final class ScriptedRunner: CLIRunning, @unchecked Sendable {
         lock.withLock { recorded.append(request) }
         return CLIRunResult(text: try await script(request))
     }
-
-    func claudeModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] { [] }
-    func codexModels(settings: NativeSettings) async throws -> [ModelChoice] { [] }
-    func antigravityModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] { [] }
 }
 
 /// A commander whose turns end at once. `onSend` can call the command tools.

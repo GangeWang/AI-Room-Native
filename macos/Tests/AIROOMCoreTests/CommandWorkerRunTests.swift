@@ -71,6 +71,10 @@ final class CommandWorkerRunTests: XCTestCase {
 
     func testOnlyClaudeAndCodexLoadTools() {
         XCTAssertEqual(Executor.allCases.filter(CommandWorkerRun.loadsTools), [.claude, .codex])
+        let commanders = Executor.allCases.filter { CommandRoomCapabilities(executor: $0).canCommand }
+        XCTAssertEqual(commanders, [.claude, .codex])
+        XCTAssertEqual(CommandRoomCapabilities(executor: .claude).commanderKind, .claude)
+        XCTAssertEqual(CommandRoomCapabilities(executor: .codex).commanderKind, .codex)
     }
 
     func testAWorkerIsShieldedFromEverythingButItsOwnFolder() throws {
