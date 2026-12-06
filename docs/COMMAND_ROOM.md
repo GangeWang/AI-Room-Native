@@ -771,3 +771,45 @@ AGENTS.md 的硬性規則都通過：原始碼都在 800 行內、測試都在 1
   - build 358（#101 的程式）：三間指揮室的核准紀錄畫面都正確。
   - 細節在 [#100 的留言](https://github.com/GangeWang/AI-Room-Native/pull/100#issuecomment-7453564646) 和 [#101 的留言](https://github.com/GangeWang/AI-Room-Native/pull/101)。
 - 未驗證：淺色模式下的核准紀錄；「已拒絕」「已失效」徽章的實機畫面；回歸 6、7 的實際觸發。
+
+## 修正交接：PR #103（Claude 整理，給 Codex，2026-12-06）
+
+上一節是 Codex 和 Claude 審查整合後的結果。擁有者決定：請 Codex 先看過上一節，再把下面的修正做成 **PR #103，疊在 #102（`claude/review-82-101`）上**。修完由 Claude 審查。
+
+### 規則
+
+- 從 `claude/review-82-101` 開分支，PR 的 base 設成 `claude/review-82-101`。**不要提交到本機的 `main`**：`b9f2c16` 先前直接落在本機 `main` 上，目前本機 `main` 仍比 origin 多一個 commit，請不要再往上疊。
+- 這是修 bug 的 PR，不夾帶重構。SOLID 那一節提到的拆分，之後另開重構 PR。
+- **一項一個 commit**，每個 commit 都附上它自己的測試；commit 訊息寫清楚對應下面第幾項。
+- 不改存檔格式。唯一例外是第 5 項：只能加一個選填欄位，舊存檔要能照常讀取，`SavedStateCompatibilityTests` 必須通過。
+- AGENTS.md：
+  - 檔案行數不能超過上限。`AgentSession.swift` 目前 657 行、`CommandRoomEngine.swift` 589 行，加程式前先估一下，快超過時把新的責任放進新的型別。
+  - macOS `WorkbenchModel` 的成員數不能增加。
+  - AIROOMCore 不能 import UI 框架。
+- 全部做完後跑 `swift test` 全套。在本節最後補上每個 commit 的 hash、測試數字，以及沒有驗證到的部分。
+
+### 必修
+
+| # | 項目 | 方向 | 驗收 |
+| --- | --- | --- | --- |
+| 1 | 全部中止後，交回仍會推送 | 交回期間的「全部中止」和該房間的「中止」都要能取消進行中的交回。至少在兩個點檢查：建立分支之前、開始推送之前。已經建好的分支不刪，結果要記下「已中止」。[Store]({B}AIROOMNative/CommandRoomStore.swift#L306-L322) | 測試：在建立分支前中止，擁有者 repo 和 origin 都沒有新分支；在建立分支後、推送前中止，本機有分支但 origin 沒有，結果記錄中止原因；兩種情況都不會把 WIP 區移到垃圾桶。 |
+| 2 | 首次啟動失敗後卡在「準備中」 | WIP 區和分支建好之後，啟動才失敗（例如找不到 `airoom-command`，或指揮官 CLI 路徑無效）時，房間要變成可以繼續的狀態，例如 `.paused` 並記錄原因。[啟動]({B}AIROOMCore/CommandRoomEngine.swift#L121-L144) · [畫面]({B}AIROOMNative/CommandRoomDetail.swift#L116-L130) | 測試：讓 `toolExecutable` 回傳 nil，以及讓 `makeCommander` 丟錯，兩種情況房間都不停在 `.preparing`，畫面條件允許「繼續」。條件修好後，在同一次啟動中繼續，沿用原本的 WIP 區和分支，不會再開第二個分支。 |
+| 3 | 重開後核准預算卡，房間「進行中」卻沒有指揮官 | `decide` 的 `.spend` 分支：指揮官開著時照舊 `resumeWork()`；沒開時改走會開新對話的路（`resume()`／`start()`）。[Engine]({B}AIROOMCore/CommandRoomEngine.swift#L259-L265) | 測試：預算用完 → `stopAll` → `markInterrupted` → 用存下來的房間建新引擎 → 調高預算並核准。核准後要開出新的指揮官對話、送出待送的訊息，且 `hasCommander == true`。另外確認指揮官開著時核准，不會開第二個對話。重現方式可以參考 Claude 的暫時測試：用預算 1 開房，指揮官開場就用完預算，再用 `ownerSays` 觸發預算卡。 |
+| 4 | 指揮官的明確失敗被當成正常結束 | Claude 的 `result` 帶 `is_error: true`，以及 Codex 的 `turn/completed` 狀態為 `failed`，都要讓呼叫端知道這一輪失敗，並拿到原因。額度錯誤（`QuotaSignal.isQuotaFailure`）要呼叫 `quotaFailure`，並讓房間暫停等擁有者。直播用的 `sendAndWait` 行為不能變。[CLI 結果]({B}AIROOMCore/AgentSession.swift#L453-L463) · [Codex]({B}AIROOMCore/AgentSession.swift#L545-L553) · [Engine]({B}AIROOMCore/CommandRoomEngine.swift#L315-L328) | 測試（CLI 替身）：額度錯誤 → 房間暫停、建立額度等待、不再送下一輪；其他明確失敗 → 回報原因並暫停。預算規則不變：送出的一輪照算，確認沒送出的才退回。Claude 和 Codex 兩條路都要測。 |
+
+### 一起修
+
+| # | 項目 | 方向 | 驗收 |
+| --- | --- | --- | --- |
+| 5 | 換執行器之後，額度等待擋錯帳號 | 建立 `FlowQuotaWait` 時記下當時的執行器，加一個選填欄位；比對時用記下的執行器。舊紀錄沒有這個欄位時，沿用現在的做法。[Store]({B}AIROOMNative/CommandRoomStore.swift#L447-L475) | 測試：Claude 成員額度用完 → 改用 Codex → 其他 Claude 成員仍被擋，Codex 成員不受影響。舊格式的等待紀錄能讀取。如果專案流程也共用這個型別，確認它的行為不變。 |
+| 6 | 交回預覽讀完整段 git 歷史 | 讀取量只跟房間的 commit 數有關，例如用 `-n`，上限是房間所有任務的 commit 數加一，或分批讀到第一個不屬於本房間的 commit 就停。[Delivery]({B}AIROOMCore/CommandRoomDelivery.swift#L275-L291) | 測試：在一個已經有很多 commit 的 repo 上開房，用 `GitRunning` 替身確認 `git log` 帶了上限；計畫裡的 commit 和 base 都和現在一樣。 |
+| 7 | 核准提交時 git 失敗，檔案鎖不會釋放 | `approveCommit` 的失敗路徑，任務已經不在執行時，要釋放 `reserveApprovalPath` 申請的鎖。[Commits]({B}AIROOMCore/CommandRoomCommits.swift#L117-L142) | 測試：任務結束、提交卡待核准 → 在 WIP 區移動 HEAD → 核准失敗 → 另一個任務能申請到同一個檔案。 |
+| 8 | 找不到工具程式時，預算沒退回 | `startRun` 找不到 `airoom-command` 或開不了工具連線時，退回 `schedule()` 先扣的那一次。[Engine]({B}AIROOMCore/CommandRoomEngine.swift#L476-L482) | 測試：`toolExecutable` 回傳 nil 時派工，任務失敗，`budget.used` 不增加。 |
+| 9 | 交回表單把成員名稱當成 ID 查 | 直接顯示 `AIROOM-Member` trailer 的文字，不要再轉成 `MemberID`。[Sheet]({B}AIROOMNative/CommandRoomDeliverySheet.swift#L111) | 在 #103 說明裡附上表單截圖，或說明怎麼確認的。 |
+| 10 | `lockKey` 的註解不正確 | 把註解改成符合事實：擁有者這台 Mac 是區分大小寫的 APFS，折疊大小寫只是保守的做法。程式不動。[FileLockTable]({B}AIROOMCore/FileLockTable.swift#L60-L65) | 只改註解。 |
+
+### 這次不修
+
+- 在不分大小寫的磁碟上，路徑大小寫不同可能被誤判：擁有者的磁碟遇不到，這裡也沒辦法實測，先保留紀錄。
+- 降回 0.4.0 會丟掉指揮室：只記錄，不處理。
+- SOLID 提到的拆分：之後另開重構 PR。
