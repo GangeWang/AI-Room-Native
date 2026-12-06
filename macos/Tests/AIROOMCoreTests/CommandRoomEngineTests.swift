@@ -313,6 +313,60 @@ final class CommandRoomEngineTests: XCTestCase {
         }
     }
 
+    private final class FailingCommitGit: GitRunning, @unchecked Sendable {
+        private let lock = NSLock()
+        private var fails = false
+        func failCommit() { lock.withLock { fails = true } }
+
+        func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult {
+            if arguments.contains("commit-tree"), lock.withLock({ fails }) {
+                return GitResult(status: 1, stderr: "Fixture commit failure")
+            }
+            return try GitProcessRunner().run(arguments, in: directory, input: input, environment: environment)
+        }
+    }
+
+    func testFailedApprovalReleasesTheFileForAnotherTask() async throws {
+        for moveHead in [true, false] {
+            let fixture = FailingCommitGit()
+            deletingWorker()
+            let engine = makeEngine(worktree: CommandWorktree(git: fixture))
+            try await engine.start()
+            let tools = try commandTools(engine)
+            let first = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
+            _ = await tools.call("wait", ["task_ids": [first], "timeout_seconds": 10])
+            let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
+            let task = try XCTUnwrap(approval.taskID)
+            XCTAssertEqual(engine.heldFiles(of: task), ["brief.txt"])
+            let workspace = try XCTUnwrap(engine.workspace)
+            let head = try XCTUnwrap(engine.room.head)
+            if moveHead {
+                try git(["-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "-c", "commit.gpgsign=false",
+                         "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--allow-empty", "-m", "Other commit"],
+                        in: workspace.work)
+            } else {
+                fixture.failCommit()
+            }
+            await engine.decide(approval.id, approve: true)
+            XCTAssertTrue(engine.heldFiles(of: task).isEmpty)
+            XCTAssertTrue(engine.room.pendingApprovals.contains { $0.id == approval.id })
+            if moveHead {
+                XCTAssertEqual(engine.room.status, .paused)
+                try git(["update-ref", "HEAD", head], in: workspace.work)
+                try await engine.resume()
+            }
+            runner.script = { request in
+                let link = try XCTUnwrap(request.options.workerLink)
+                let tools = try ToolClient(path: link.path, secret: link.secret, server: .worktree)
+                return await tools.call("claim_files", ["paths": ["brief.txt"]]) ?? "No reply"
+            }
+            let second = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Check the brief"]))
+            _ = await tools.call("wait", ["task_ids": [second], "timeout_seconds": 10])
+            XCTAssertTrue(engine.room.tasks.last?.result.contains("已申請") == true)
+            engine.stopAll()
+        }
+    }
+
     func testADeletionWaitsForTheOwnerAndIsCommittedOnceApproved() async throws {
         deletingWorker()
         let engine = makeEngine()
