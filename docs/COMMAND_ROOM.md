@@ -906,3 +906,29 @@ Claude 先前回報的 8 個問題，7 個已經在 #102、#103 修掉；「不�
 | 2 | 核准預算卡會開指揮官，但沒先確認存檔可寫入 | `CommandRoomStore.start` 會先 `checkpoint()`，確認存檔能寫入才開工；`decide` 走 `.spend` 核准時會經由 `resume()` 開指揮官，卻沒有做同樣的檢查。存檔鎖住時（例如還原到一半、等待擁有者確認），房間會開工但存不了檔。核准預算卡前，用和 `start` 相同的 `checkpoint()` 擋下，並顯示同樣的錯誤。[Store decide](https://github.com/GangeWang/AI-Room-Native/blob/3fbc92892eef3df2adfb96cf9f5e27df0d761065/macos/Sources/AIROOMNative/CommandRoomStore.swift#L226-L229) · [Store start](https://github.com/GangeWang/AI-Room-Native/blob/3fbc92892eef3df2adfb96cf9f5e27df0d761065/macos/Sources/AIROOMNative/CommandRoomStore.swift#L142-L146) · [Engine](https://github.com/GangeWang/AI-Room-Native/blob/3fbc92892eef3df2adfb96cf9f5e27df0d761065/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L260-L273) | 測試：`storageAvailable = false`（或寫入失敗的替身）時核准預算卡，不開指揮官、不送訊息、卡片維持待處理，畫面顯示和 `start` 相同的原因；存檔可寫入時，行為和現在一樣。 |
 
 做完之後，在本節最後補上 commit hash、`swift test` 的數字和沒驗證到的部分，由 Claude 審查。#102、#103、#104 要不要合併、何時合併，由擁有者決定。
+
+### PR #104 修正紀錄（Codex，2026-12-06）
+
+以 PR #103 的 `bdc9995` 為基底，每項各一筆修正 commit。
+
+| 項目 | Commit | 驗證 |
+| --- | --- | --- |
+| 1 交回表單的 Esc | `fdcf7da` | 表單閒置時綁定 Esc，交回中取消按鍵綁定並停用互動關閉。測試驗證實際傳入 SwiftUI 的快捷鍵與房間中止對本機交回的效果。[SwiftUI 鍵盤快捷鍵](https://developer.apple.com/documentation/swiftui/view/keyboardshortcut(_:)-3vjx6) |
+| 2 預算核准的存檔檢查 | `46f83f3` | 核准前沿用 Start 的 `checkpoint()`。存檔未開放或寫入失敗時，錯誤與 Start 相同，房間、預算和核准卡維持原狀，也未建立指揮官。恢復可寫後，同一張卡可核准並送出開場訊息。 |
+
+### 全局驗證
+
+- macOS `swift test` 全套共 667 項，654 通過、13 個預設跳過、0 失敗。逐項比對 #103 的 664 項結果全部一致，新增的 3 項回歸測試全數通過。架構行數與成員預算、Core 不依賴 UI，以及存檔相容性測試通過。
+- 另啟用 Claude 與 Codex CLI 實跑 `CommandRoomLiveTests.testASmallGoalEndToEnd`，通過。因此其餘 12 項 opt-in 維持未跑，涵蓋指揮官工具、WIP 沙盒、模型清單、VTS、發布資料與 ZCode。
+- OBS 33.0.3 實機錄影與停止通過，並驗證字幕、停止全部、工位取消與隔離設定還原。錄影長度約 5.2 秒，1080p H.264 視訊與 AAC 音訊可解碼。
+- 交回使用本機 Git 驗證中止，正式安裝版的 Esc 按鍵及遠端 GitHub 交回留待實機驗收。
+
+### SOLID 複查
+
+| 原則 | 結論 |
+| --- | --- |
+| S 單一職責 | 快捷鍵與關閉行為留在表單，存檔檢查由原本管理存檔的 Store 執行，引擎持續管理核准後的狀態轉換。 |
+| O 開放封閉 | 核准預算使用既有 Start 檢查，其他卡片仍走原有處理。此次沒有增加執行器分支或要求 CLI 新增能力。 |
+| L 里氏替換 | 指揮官與存檔保護介面的契約照舊，用替身驗證拒絕寫入及恢復寫入時的結果。 |
+| I 介面隔離 | 快捷鍵規則只在 Native 表單，存檔檢查沒有擴充 Core、工具或 CLI 介面。 |
+| D 依賴反轉 | 繼續使用已注入的 `ArchiveStore` 與存檔保護替身，指揮室引擎不接觸儲存實作。 |

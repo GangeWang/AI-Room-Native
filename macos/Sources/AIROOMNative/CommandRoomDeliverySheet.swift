@@ -17,6 +17,10 @@ struct CommandRoomDeliverySheet: View {
     @State private var working = false
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
+    static func cancelShortcut(working: Bool) -> KeyboardShortcut? {
+        working ? nil : .cancelAction
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(t("交回分支", "Hand Back the Branch")).font(.title3.weight(.semibold))
@@ -50,7 +54,7 @@ struct CommandRoomDeliverySheet: View {
                 Button(working ? t("中止", "Stop") : t("取消", "Cancel")) {
                     if working { store.stop(room.id) } else { dismiss() }
                 }
-                    .keyboardShortcut(.cancelAction)
+                .keyboardShortcut(Self.cancelShortcut(working: working))
                 Button(t("交回", "Hand Back"), action: deliver)
                     .buttonStyle(.studioPrimary)
                     .keyboardShortcut(.defaultAction)
@@ -60,6 +64,7 @@ struct CommandRoomDeliverySheet: View {
             .padding(16)
         }
         .frame(width: 620, height: 640)
+        .interactiveDismissDisabled(working)
         .task { await load() }
     }
 
