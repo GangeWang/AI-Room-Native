@@ -1113,3 +1113,59 @@ Claude 先前回報的 8 個問題，7 個已經在 #102、#103 修掉；「不�
 #### SOLID 複查
 
 排程器選定任務，引擎持有房間並套用有限的欄位更新。變更限於更新事件的任務定位，重複 ID 案例恢復 #106 的停止行為。CLI、Git 與存檔依賴沿用原方式，逐項複查未發現新增的 SOLID 問題。
+
+### PR #108 審查與重複任務 ID 根本修正交接（Claude，給 Codex）
+
+審查對象為 `1d92240`，以 #107 的 `01cd754` 為基底。
+
+**結論：可以合併。**
+
+- **全套測試**：重跑結果為 Native 89 項、Core 583 項，合計 659 通過、13 跳過、0 失敗，與本 PR 的紀錄一致。
+- **新測試確實能重現回歸**：把原始碼換回 `01cd754` 後單獨跑 `testStopAllPreservesCompletedTasksWithDuplicateSavedIDs`，3 個斷言全部失敗：已完成的那筆被改成已取消、結束時間被覆蓋，排隊的那筆仍在排隊。換回 `1d92240` 後通過。
+- **按位置更新是安全的**：任務陣列只會往後加，不會刪除或重排（全專案沒有刪除或插入 `tasks` 的程式），所以同一段同步程式裡選到的位置不會跑掉。跨 `await` 的收尾也會重新定位。
+- **回歸的來源**：#107 S4 的 `updateTask(id)` 是 Claude 在 #106 交接裡建議的介面。回歸源自該建議，不是 Codex 的實作疏失。
+
+#### 還沒修到的重複 ID 問題（#106 以前就有，非回歸）
+
+以下由 Claude 讀程式碼推論，**沒有實測**。同一房間內兩筆任務 ID 相同時，下面幾處仍然用 ID 找第一筆，會改錯任務：
+
+| 位置 | 情境 | 結果 |
+| --- | --- | --- |
+| [`CommandTaskRuns.swift` L219-220](https://github.com/GangeWang/AI-Room-Native/blob/d07ad4f7f198c66265f12c44d597067f2d3137a1/macos/Sources/AIROOMCore/CommandTaskRuns.swift#L219-L220) `settle` | 排程時，排在後面的那筆因額度用完或路徑不合法而直接結束 | 前面那筆已完成的任務被改成等待額度或失敗，結果與結束時間被覆蓋；排隊的那筆一直留在佇列。 |
+| [`CommandTaskRuns.swift` L158-160](https://github.com/GangeWang/AI-Room-Native/blob/d07ad4f7f198c66265f12c44d597067f2d3137a1/macos/Sources/AIROOMCore/CommandTaskRuns.swift#L158-L160)、[L192](https://github.com/GangeWang/AI-Room-Native/blob/d07ad4f7f198c66265f12c44d597067f2d3137a1/macos/Sources/AIROOMCore/CommandTaskRuns.swift#L192) `runEnded` | 排在後面的那筆實際跑完 | 結果寫到前面那筆；真正跑完的那筆一直停在「執行中」。 |
+| [`CommandTaskRuns.swift` L61-62](https://github.com/GangeWang/AI-Room-Native/blob/d07ad4f7f198c66265f12c44d597067f2d3137a1/macos/Sources/AIROOMCore/CommandTaskRuns.swift#L61-L62) `cancel` | 指揮官取消後面那筆 | 取消的是前面那筆。 |
+| [`CommandTaskRuns.swift` L30](https://github.com/GangeWang/AI-Room-Native/blob/d07ad4f7f198c66265f12c44d597067f2d3137a1/macos/Sources/AIROOMCore/CommandTaskRuns.swift#L30)、[L97](https://github.com/GangeWang/AI-Room-Native/blob/d07ad4f7f198c66265f12c44d597067f2d3137a1/macos/Sources/AIROOMCore/CommandTaskRuns.swift#L97) `runs` | 執行紀錄以任務 ID 為鍵 | 兩筆同 ID 的任務無法同時有執行紀錄，「同成員一次一筆」的判斷也會互相干擾。 |
+
+任務 ID 都在建立時以 `UUID()` 產生，正常使用不會重複，只有存檔損壞或被手動改過才會出現。因此不逐一修補這些查找，而是從源頭保證「同一房間內任務 ID 唯一」。
+
+#### 修正交接：PR #109（修正 PR，疊在 #108 上）
+
+這是修正，不是重構：會改變載入後的資料，下次存檔時寫入新的 ID。請獨立成一個修正 PR，不要與重構混在同一個 PR。
+
+**做法**
+
+1. 在 Core 新增一個純函式，例如 `CommandRoom.reassigningDuplicateTaskIDs()`，規則如下：
+   - 每個 ID **第一次**出現的那筆保留原 ID；之後重複的各給一個新的 `UUID()`。
+   - 任務的其他欄位一律不動，包括狀態、結果、提交、時間與順序。
+   - `entries` 與 `approvals` 的 `taskID` 不改，繼續指向第一筆。重複的情況下本來就無法分辨原本指的是哪一筆，維持指向第一筆最保守，也不會刪任何紀錄。
+   - 只處理同一房間內的重複，不同房間的任務 ID 相同不必處理。
+2. 在 [`CommandRoomList.init(from:)` L16-27](https://github.com/GangeWang/AI-Room-Native/blob/d07ad4f7f198c66265f12c44d597067f2d3137a1/macos/Sources/AIROOMCore/CommandRoomList.swift#L16-L27) 每解碼一間房就套用一次。這是存檔載入房間的唯一入口，讀不懂的房間（`unreadable`）照舊原樣保留，不做處理。
+3. 不在 `CommandRoom` 本身加自訂解碼器（欄位多，容易漏），也不要拿掉 #108 按位置更新的做法，兩者並存。
+4. 不需要新的介面或畫面，也不需要通知擁有者。如果想留紀錄，最多在房間記錄寫一行系統訊息，但不寄通知。
+
+**驗收**
+
+- **純函式測試**：
+  - 兩筆同 ID → 第一筆的 ID 與整筆內容不變，第二筆只有 ID 改變。
+  - 三筆同 ID → 後兩筆各拿到不同的新 ID。
+  - 沒有重複時，整個房間與輸入完全相等。
+  - `entries`、`approvals` 的 `taskID` 不變。
+- **載入與存檔測試**：
+  - 以 `CommandRoomList` 解碼含重複 ID 的存檔，得到唯一 ID。
+  - 存檔後再載入，ID 維持一致：第二次載入不會再換一次。
+  - 讀不懂的房間原樣寫回。
+- **端到端測試**：用含重複 ID 的存檔經 `CommandRoomList` 還原房間，讓後面那筆排隊任務實際派工並跑完。確認結果寫回它自己，前面那筆已完成的任務整筆不變，且沒有任務卡在「執行中」。
+- **舊存檔 fixture**：`legacy-state-0.2.49.json`、`state-0.4.0.json` 照樣能載入，既有斷言不改。
+- 全套 `swift test` 結果與 #108 的 659／13／0 比對，只多出新增的測試。
+
+做完請在本節後面補上：commit hash、測試數字，以及沒有驗證到的部分。再由 Claude 審查。正式安裝版的實機驗收（指揮室交回一次、直播開播與停播各一次）仍待進行。#102～#109 要不要合併、何時合併，由擁有者決定。
