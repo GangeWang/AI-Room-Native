@@ -30,6 +30,9 @@ public enum CommandRoomError: Error, LocalizedError, Equatable {
     }
 }
 
+public typealias CommandRoomToolLinkFactory =
+    @MainActor (URL, @escaping CommandRoomToolHandler) throws -> any CommandRoomToolLink
+
 /// Everything a command room uses from outside itself, passed in so tests
 /// can use stand-ins.
 public struct CommandRoomServices {
@@ -42,6 +45,7 @@ public struct CommandRoomServices {
     public var socketFolder: URL
     /// `airoom-command`, or nil when it is missing.
     public var toolExecutable: () -> URL?
+    public var openToolLink: CommandRoomToolLinkFactory
     public var settings: @MainActor () -> NativeSettings
     public var executor: @MainActor (MemberID) -> Executor
     public var memberName: @MainActor (MemberID) -> String
@@ -66,6 +70,7 @@ public struct CommandRoomServices {
                 quotaFailure: @escaping @MainActor (MemberID, String) -> Void = { _, _ in },
                 makeCommander: @escaping (Executor, URL, AgentSessionPlan, String, String, NativeSettings) throws -> any CommanderSession
                     = CommandRoomServices.agentSession,
+                openToolLink: @escaping CommandRoomToolLinkFactory = CommandHub.openForRoom,
                 policy: CommandRiskPolicy = CommandRiskPolicy(), now: @escaping () -> Date = { .now }) {
         self.runner = runner
         self.worktree = worktree
@@ -79,6 +84,7 @@ public struct CommandRoomServices {
         self.unavailable = unavailable
         self.quotaFailure = quotaFailure
         self.makeCommander = makeCommander
+        self.openToolLink = openToolLink
         self.policy = policy
         self.now = now
     }

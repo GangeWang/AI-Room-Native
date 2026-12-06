@@ -25,7 +25,7 @@ public final class CommandRoomEngine {
         get { commits.locks }
         set { commits.locks = newValue }
     }
-    private var hub: CommandHub?
+    private var hub: (any CommandRoomToolLink)?
     private var commander: (any CommanderSession)?
     private var commanderBusy = false
     private var commanderTurn: Task<Void, Never>?
@@ -193,11 +193,9 @@ public final class CommandRoomEngine {
         schedule()
     }
 
-    private func ensureHub() throws -> CommandHub {
+    private func ensureHub() throws -> any CommandRoomToolLink {
         if let hub { return hub }
-        try FileManager.default.createDirectory(at: services.socketFolder, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
-        let hub = try CommandHub(folder: services.socketFolder) { [weak self] caller, call in
+        let hub = try services.openToolLink(services.socketFolder) { [weak self] caller, call in
             guard let self else { return CommandToolReply("AI Room closed this room.", isError: true) }
             return await self.handle(caller, call)
         }

@@ -56,6 +56,7 @@ final class CommandRoomEngineTests: XCTestCase {
 
     private func makeEngine(budget: Int = 0, room existing: CommandRoom? = nil,
                             worktree: CommandWorktree = CommandWorktree(),
+                            openToolLink: @escaping CommandRoomToolLinkFactory = CommandHub.openForRoom,
                             unavailable: @escaping @MainActor (MemberID) -> String? = { _ in nil },
                             quotaFailure: @escaping @MainActor (MemberID, String) -> Void = { _, _ in }) -> CommandRoomEngine {
         let names = ["m-tess": "Tess", "m-tom": "Tom", "m-pat": "Pat", "m-boss": "Boss"]
@@ -70,7 +71,7 @@ final class CommandRoomEngineTests: XCTestCase {
                 let commander = StandInCommander(secret: plan.claudeEnvironment[CommandHub.secretVariable] ?? "")
                 commanders.all.append(commander)
                 return commander
-            })
+            }, openToolLink: openToolLink)
         let room = existing ?? CommandRoom(title: "Notes", goal: goal, folder: repository.path, commander: boss,
                                            members: [tess, tom, pat], budget: CommandBudget(limit: budget))
         return CommandRoomEngine(room: room, services: services)
@@ -114,6 +115,34 @@ final class CommandRoomEngineTests: XCTestCase {
             }
             return try GitProcessRunner().run(arguments, in: directory, input: input, environment: environment)
         }
+    }
+
+    func testAToolLinkStartupFailureCanBeRetriedAndTheLinkStopsWithTheRoom() async throws {
+        let link = StandInToolLink()
+        var attempts = 0
+        let engine = makeEngine(openToolLink: { folder, _ in
+            XCTAssertEqual(folder, self.fm.temporaryDirectory)
+            attempts += 1
+            if attempts == 1 { throw CocoaError(.fileWriteNoPermission) }
+            return link
+        })
+        do {
+            try await engine.start()
+            XCTFail("Expected a tool-link startup error")
+        } catch {
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteNoPermission)
+        }
+        XCTAssertNil(engine.socketPath)
+        XCTAssertTrue(commanders.all.isEmpty)
+
+        try await engine.start()
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(engine.socketPath, link.path)
+        XCTAssertEqual(link.registered, [.commander(room: engine.room.id)])
+        XCTAssertEqual(commanders.all.last?.secret, "fixture-secret")
+        engine.stopAll()
+        XCTAssertNil(engine.socketPath)
+        XCTAssertTrue(link.stopped)
     }
 
     func testEndDuringWorkspaceCreationDoesNotLaunchTheCommander() async throws {

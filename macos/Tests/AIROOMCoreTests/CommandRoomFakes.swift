@@ -84,6 +84,20 @@ final class StandInCommander: CommanderSession, @unchecked Sendable {
     func stop() { stopped = true }
 }
 
+final class StandInToolLink: CommandRoomToolLink {
+    let path = "/fixture/command-room.sock"
+    private(set) var registered: [CommandCaller] = []
+    private(set) var stopped = false
+
+    func register(_ caller: CommandCaller, english: Bool) -> String {
+        registered.append(caller)
+        return "fixture-secret"
+    }
+
+    func revoke(_ caller: CommandCaller) { registered.removeAll { $0 == caller } }
+    func stop() { stopped = true; registered.removeAll() }
+}
+
 /// Speaks the tool socket the way `airoom-command` does.
 final class ToolClient: @unchecked Sendable {
     private let socket: LineSocket

@@ -1,11 +1,21 @@
 import Foundation
 
+public typealias CommandRoomToolHandler = @Sendable (CommandCaller, CommandToolCall) async -> CommandToolReply
+
+/// The part of a room's tool link used to issue and revoke caller registrations.
+public protocol CommandRoomToolLink: AnyObject {
+    var path: String { get }
+    func register(_ caller: CommandCaller, english: Bool) -> String
+    func revoke(_ caller: CommandCaller)
+    func stop()
+}
+
 /// AI Room's end of the command tools' local socket. Each commander or worker
 /// is registered with its own random secret; a connection becomes that caller
 /// only by presenting it, and may then call only its own tool set. The work
 /// itself is the handler's (the command room store).
-public final class CommandHub: @unchecked Sendable {
-    public typealias Handler = @Sendable (CommandCaller, CommandToolCall) async -> CommandToolReply
+public final class CommandHub: CommandRoomToolLink, @unchecked Sendable {
+    public typealias Handler = CommandRoomToolHandler
 
     public static let secretVariable = "AIROOM_COMMAND_SECRET"
 
@@ -25,6 +35,13 @@ public final class CommandHub: @unchecked Sendable {
         listener = try makeListener(path)
         self.handler = handler
         listener.acceptLoop { [weak self] socket in self?.serve(socket) }
+    }
+
+    /// Opens a command room's live tool link in the configured socket folder.
+    public static func openForRoom(in folder: URL, handler: @escaping Handler) throws -> any CommandRoomToolLink {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        return try CommandHub(folder: folder, handler: handler)
     }
 
     deinit { stop() }
