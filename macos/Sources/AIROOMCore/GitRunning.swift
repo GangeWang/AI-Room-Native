@@ -81,7 +81,18 @@ public struct GitProcessRunner: GitRunning {
         } catch {
             // Foundation launches Process in its own group. The group may still
             // own the pipes after its leader has already exited.
-            _ = kill(-process.processIdentifier, SIGKILL)
+            let group = -process.processIdentifier
+            if kill(group, SIGTERM) == 0 {
+                // Give Git time to clean up index and ref locks before forcing an exit.
+                let grace = ContinuousClock.now + .seconds(1)
+                while kill(group, 0) == 0 {
+                    if ContinuousClock.now >= grace {
+                        _ = kill(group, SIGKILL)
+                        break
+                    }
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
+            }
             _ = finished.wait(timeout: .now() + 1)
             throw error
         }
