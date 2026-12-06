@@ -27,14 +27,8 @@ public final class CommandRoomEngine {
     private let waits = CommandTaskWaits()
     /// Unclaimed changes already reported, by lock key, so one stray file is blamed once.
     private var strays: Set<String> = []
-    private lazy var commits = CommandRoomCommits(services: services) { [weak self] in
-        if let self { self.onChange?(self.room) }
-    }
-    private var commitContext: CommandRoomCommits.Context {
-        .init(room: { self.room }, updateRoom: { $0(&self.room) }, workspace: { self.workspace },
-              isRunning: { self.runningIndex($0) != nil }, schedule: self.schedule,
-              appendEntry: self.log, deliver: self.deliver,
-              notify: { self.onNotice?($0, $1) }, failed: self.failed)
+    private lazy var commits = CommandRoomCommits(services: services) { [weak self] event in
+        self?.handleCommit(event)
     }
     private var starting = false
     private var startupWaiters: [CheckedContinuation<Void, Never>] = []
@@ -248,7 +242,7 @@ public final class CommandRoomEngine {
         defer { commits.deciding.remove(approvalID) }
         let approval = room.approvals[index]
         if case .commit(let path, _, _) = approval.action, approve, let task = approval.taskID {
-            _ = await commits.submitApproval(approval, task: task, path: path, in: commitContext)
+            _ = await commits.submitApproval(approval, task: task, path: path) { self.room }
             return
         }
         room.decideApproval(approvalID, as: approve ? .approved : .rejected, at: services.now())
@@ -335,6 +329,32 @@ public final class CommandRoomEngine {
         }
     }
 
+    private func handleCommit(_ event: CommandRoomCommits.Event) {
+        switch event {
+        case .queueChanged:
+            onChange?(room)
+        case .committed(let head, let task):
+            room.head = head
+            if let index = room.tasks.firstIndex(where: { $0.id == task }) {
+                room.tasks[index].commits.append(head)
+            }
+        case .requestedApproval(let approval):
+            room.approvals.append(approval)
+        case .decidedApproval(let id, let decision, let date):
+            room.decideApproval(id, as: decision, at: date)
+        case .schedule:
+            schedule()
+        case .log(let kind, let text, let author, let task):
+            log(kind, text, author: author, taskID: task)
+        case .deliver(let text):
+            deliver(text)
+        case .notice(let title, let message):
+            onNotice?(title, message)
+        case .gitFailed(let cause):
+            handleGitFailure(cause)
+        }
+    }
+
     private func pauseAfterUnfinishedTurn(_ outcome: AgentTurnOutcome) {
         commander.stopUnfinishedTurn { hub?.revoke(.commander(room: room.id)) }
         if room.status == .running { room.status = .paused }
@@ -379,7 +399,7 @@ public final class CommandRoomEngine {
         case (.worker(_, let task), .claimFiles(let paths)): return claim(paths, for: task)
         case (.worker(_, let task), .commit(let path, let message)):
             guard runningIndex(task) != nil else { return error(t("這個任務已經結束，不能再提交。", "This task has ended; it cannot commit any more.")) }
-            return await commits.submitFile(task, path: path, summary: message, in: commitContext)
+            return await commits.submitFile(task, path: path, summary: message) { self.room }
         default: return error(t("這個工具不是給你用的。", "This tool is not yours to call."))
         }
     }
@@ -534,7 +554,7 @@ public final class CommandRoomEngine {
     }
 
     /// A git step failed. Signs of tampering stop the room.
-    private func failed(_ error: Error) -> CommandToolReply {
+    private func handleGitFailure(_ error: Error) {
         if let error = error as? CommandWorktreeError {
             switch error {
             case .headMoved, .worktreeLinkChanged:
@@ -545,7 +565,6 @@ public final class CommandRoomEngine {
             default: break
             }
         }
-        return self.error(error.localizedDescription)
     }
 
     // MARK: Tasks
@@ -623,7 +642,7 @@ public final class CommandRoomEngine {
            !CommandWorkerRun.loadsTools(services.executor(member)) {
             let summary = CommandWorkerPrompt.summaryLine(text)
             for path in commits.heldFiles(of: taskID) {
-                _ = await commits.submitFile(taskID, path: path, summary: summary, in: commitContext)
+                _ = await commits.submitFile(taskID, path: path, summary: summary) { self.room }
             }
         }
         var uncommitted: [String] = []

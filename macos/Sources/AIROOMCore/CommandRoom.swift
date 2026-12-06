@@ -184,6 +184,10 @@ public struct CommandRoom: Identifiable, Codable, Equatable, Sendable {
     }
 
     public var pendingApprovals: [CommandApproval] { approvals.filter { $0.decision == nil } }
+
+    func isTaskRunning(_ id: UUID) -> Bool {
+        tasks.contains { $0.id == id && $0.status == .running }
+    }
     public var activeTasks: [CommandTask] { tasks.filter { !$0.status.isFinished } }
 
     mutating func decideApproval(_ id: UUID, as decision: CommandApprovalDecision, at date: Date) {
