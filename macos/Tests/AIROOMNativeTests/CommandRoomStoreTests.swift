@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 import AIROOMCore
 @testable import AIROOMNative
@@ -517,6 +518,21 @@ final class CommandRoomStoreTests: XCTestCase {
     }
 
     func testStopAllCancelsDeliveryBeforeCreatingABranch() async throws {
+        try await assertDeliveryStopsBeforeCreatingABranch { store, _ in store.stopAll() }
+    }
+
+    func testRoomStopCancelsDeliveryBeforeCreatingABranch() async throws {
+        try await assertDeliveryStopsBeforeCreatingABranch { store, id in store.stop(id) }
+    }
+
+    func testDeliverySheetOnlyBindsEscapeWhenIdle() throws {
+        let idle = try XCTUnwrap(CommandRoomDeliverySheet.cancelShortcut(working: false))
+        XCTAssertEqual(idle.key, .escape)
+        XCTAssertTrue(idle.modifiers.isEmpty)
+        XCTAssertNil(CommandRoomDeliverySheet.cancelShortcut(working: true))
+    }
+
+    private func assertDeliveryStopsBeforeCreatingABranch(_ stop: (CommandRoomStore, UUID) -> Void) async throws {
         let repository = try await makeRepository(outsideTemporary: true)
         let origin = root.appendingPathComponent("audit-origin.git", isDirectory: true)
         try git(["init", "--quiet", "--bare", origin.path], in: root)
@@ -533,7 +549,7 @@ final class CommandRoomStoreTests: XCTestCase {
         let absent = try GitProcessRunner().run(["show-ref", "--verify", "--quiet", "refs/heads/" + plan.branch],
                                                 in: origin, input: nil)
         XCTAssertFalse(absent.succeeded)
-        store.stopAll()
+        stop(store, id)
         gate.proceed.signal()
         let outcome = await delivery.value
         guard case .failed(let message) = outcome else { return XCTFail("Delivery should stop before creating a branch") }
