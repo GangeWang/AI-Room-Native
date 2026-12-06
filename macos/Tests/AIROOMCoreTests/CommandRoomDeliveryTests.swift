@@ -32,6 +32,39 @@ final class CommandRoomDeliveryTests: XCTestCase {
         var urls: [URL] = []
     }
 
+    private final class DeliveryGate: GitRunning, @unchecked Sendable {
+        enum Stage: CaseIterable, Equatable { case beforeBranch, beforePush, afterPush }
+        let stage: Stage
+        let proceed = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private let git = GitProcessRunner()
+        private var armed = false
+        private var waiting = false
+        private var remoteReads = 0
+
+        init(_ stage: Stage) { self.stage = stage }
+        func arm() { lock.withLock { armed = true } }
+        var isWaiting: Bool { lock.withLock { waiting } }
+
+        func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult {
+            let shouldPause = lock.withLock {
+                guard armed, !waiting else { return false }
+                if arguments.contains("get-url") { remoteReads += 1 }
+                return switch stage {
+                case .beforeBranch: arguments.contains("log")
+                case .beforePush: remoteReads == 3 && arguments.contains("get-url")
+                case .afterPush: arguments.contains("push")
+                }
+            }
+            let result = try git.run(arguments, in: directory, input: input, environment: environment)
+            if shouldPause {
+                lock.withLock { waiting = true }
+                _ = proceed.wait(timeout: .now() + 5)
+            }
+            return result
+        }
+    }
+
     override func setUp() async throws {
         try XCTSkipUnless(fm.isExecutableFile(atPath: "/usr/bin/git"), "git is not installed")
         var folder = fm.temporaryDirectory.appendingPathComponent("airoom-deliver-\(UUID().uuidString.prefix(8))", isDirectory: true)
@@ -197,6 +230,54 @@ final class CommandRoomDeliveryTests: XCTestCase {
         XCTAssertEqual(try git(["branch", "--list", room.branch], in: repository), "")
         XCTAssertEqual(try git(["ls-remote", "--heads", origin.path], in: repository), "")
         XCTAssertTrue(fm.fileExists(atPath: workspace.work.path))
+    }
+
+    func testStoppingDeliveryPreservesOnlyTheStepsAlreadyCompleted() async throws {
+        for stage in DeliveryGate.Stage.allCases {
+            let folder = sandbox.appendingPathComponent(String(describing: stage))
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            let target = folder.appendingPathComponent("origin.git")
+            try git(["init", "--quiet", "--bare", target.path], in: folder)
+            try git(["remote", "add", "origin", target.path], in: repository)
+            let (room, workspace) = try await makeRoom()
+            let gate = DeliveryGate(stage)
+            let prs = StandInPullRequests()
+            let moved = Moved()
+            let delivery = CommandRoomDelivery(git: gate, pullRequests: prs)
+            let approved = try await delivery.plan(for: room, workspace: workspace)
+            gate.arm()
+            let operation = Task {
+                try await delivery.deliver(room, workspace: workspace, approved: approved, push: true,
+                                           openPullRequest: true, title: "Notes", body: "", english: true,
+                                           moveAside: { moved.urls.append($0) })
+            }
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !gate.isWaiting, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(gate.isWaiting)
+            operation.cancel()
+            gate.proceed.signal()
+            if stage == .beforeBranch {
+                do {
+                    _ = try await operation.value
+                    XCTFail("Delivery should stop before creating a branch")
+                } catch is CancellationError {}
+                XCTAssertEqual(try git(["branch", "--list", room.branch], in: repository), "")
+            } else {
+                let outcome = try await operation.value
+                XCTAssertEqual(try git(["rev-parse", room.branch], in: repository), room.head)
+                XCTAssertEqual(outcome.pushed, stage == .afterPush)
+                XCTAssertTrue(outcome.problems.contains { $0.contains("stopped") })
+                XCTAssertFalse(outcome.retired)
+                try git(["branch", "-D", room.branch], in: repository)
+            }
+            let remote = try git(["ls-remote", "--heads", target.path], in: repository)
+            XCTAssertEqual(!remote.isEmpty, stage == .afterPush)
+            XCTAssertTrue(prs.opened.isEmpty)
+            XCTAssertTrue(moved.urls.isEmpty)
+            XCTAssertTrue(fm.fileExists(atPath: workspace.work.path))
+            try fm.removeItem(at: workspace.work)
+            try git(["remote", "remove", "origin"], in: repository)
+        }
     }
 
     func testPreviewIncludesEveryPushDestination() async throws {

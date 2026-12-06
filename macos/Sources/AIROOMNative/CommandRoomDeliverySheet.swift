@@ -47,9 +47,10 @@ struct CommandRoomDeliverySheet: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 12)
                 if working { ProgressView().controlSize(.small) }
-                Button(t("取消", "Cancel")) { dismiss() }
+                Button(working ? t("中止", "Stop") : t("取消", "Cancel")) {
+                    if working { store.stop(room.id) } else { dismiss() }
+                }
                     .keyboardShortcut(.cancelAction)
-                    .disabled(working)
                 Button(t("交回", "Hand Back"), action: deliver)
                     .buttonStyle(.studioPrimary)
                     .keyboardShortcut(.defaultAction)

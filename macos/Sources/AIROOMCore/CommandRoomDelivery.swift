@@ -183,13 +183,20 @@ public actor CommandRoomDelivery {
                         english: Bool = false, moveAside: (@Sendable (URL) throws -> Void)? = nil,
                         now: Date = .now) async throws -> CommandDeliveryOutcome {
         func t(_ zh: String, _ en: String) -> String { english ? en : zh }
+        try Task.checkCancellation()
         let plan = try await plan(for: room, workspace: workspace)
+        try Task.checkCancellation()
         guard plan == approved else { throw CommandDeliveryError.planChanged }
         guard !plan.commits.isEmpty else { throw CommandDeliveryError.nothingToDeliver }
         let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
         var outcome = CommandDeliveryOutcome(branch: plan.branch, head: plan.head, at: now,
                                              pushRequested: push, pullRequestRequested: push && openPullRequest)
+        func stopped() -> CommandDeliveryOutcome {
+            outcome.problems.append(t("交回已中止，WIP 區保留在原處。", "Delivery was stopped. The worktree stays in place."))
+            return outcome
+        }
         if push, try pushDestinations(in: repository) != plan.pushDestinations { throw CommandDeliveryError.planChanged }
+        try Task.checkCancellation()
         if let existing = plan.localBranchHead {
             // A previous local delivery can be retried only at the same commit.
             guard existing == plan.head else { throw CommandWorktreeError.branchExists(plan.branch) }
@@ -204,6 +211,7 @@ public actor CommandRoomDelivery {
                 throw CommandDeliveryError.planChanged
             }
         }
+        if Task.isCancelled { return stopped() }
         if push {
             if plan.remote == nil {
                 outcome.problems.append(t("這個 repo 沒有 origin，分支只留在本機。", "The repository has no origin; the branch stays local."))
@@ -211,8 +219,11 @@ public actor CommandRoomDelivery {
                 do {
                     // A configuration change after the local hand-back must not be reported as a push.
                     guard try pushDestinations(in: repository) == plan.pushDestinations else { throw CommandDeliveryError.planChanged }
+                    if Task.isCancelled { return stopped() }
                     try check(["push", "origin", "\(plan.head):refs/heads/\(plan.branch)"], in: repository)
                     outcome.pushed = true
+                    if let remote = plan.remote { outcome.compareURL = Self.compareURL(remote: remote, branch: plan.branch) }
+                    if Task.isCancelled { return stopped() }
                     do {
                         try check(["branch", "--set-upstream-to=origin/\(plan.branch)", plan.branch], in: repository)
                     } catch {
@@ -223,8 +234,8 @@ public actor CommandRoomDelivery {
                 }
             }
         }
+        if Task.isCancelled { return stopped() }
         if outcome.pushed, let remote = plan.remote {
-            outcome.compareURL = Self.compareURL(remote: remote, branch: plan.branch)
             if openPullRequest {
                 if pullRequests.isAvailable {
                     do {
@@ -238,6 +249,7 @@ public actor CommandRoomDelivery {
                 }
             }
         }
+        if Task.isCancelled { return stopped() }
         if retire {
             if !plan.uncommitted.isEmpty {
                 outcome.problems.append(t("WIP 區還有沒提交的改動（\(plan.uncommitted.joined(separator: "、"))），所以保留在原處。",
@@ -252,6 +264,8 @@ public actor CommandRoomDelivery {
                 do {
                     try await worktree.retireWorkspace(workspace, expectedHead: plan.head, moveAside: moveAside)
                     outcome.retired = true
+                } catch is CancellationError {
+                    return stopped()
                 } catch CommandWorktreeError.ignoredFiles(let paths) {
                     outcome.problems.append(CommandRoomReplies.ignoredWorktreeNotice(paths, english: english))
                 } catch {
