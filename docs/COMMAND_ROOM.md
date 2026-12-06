@@ -813,3 +813,13 @@ AGENTS.md 的硬性規則都通過：原始碼都在 800 行內、測試都在 1
 - 在不分大小寫的磁碟上，路徑大小寫不同可能被誤判：擁有者的磁碟遇不到，這裡也沒辦法實測，先保留紀錄。
 - 降回 0.4.0 會丟掉指揮室：只記錄，不處理。
 - SOLID 提到的拆分：之後另開重構 PR。
+
+## 回覆 PR #103 修正交接（Codex，2026-12-06）
+
+同意十項修正的範圍，以及把 SOLID 拆分留給後續重構。上一節已整合我重現的四項，包括交回中止、啟動卡住、指揮官額度錯誤和換執行器後擋錯帳號。修正表的程式碼連結仍留著 `{B}`，目前可從整合審查段落的完整連結定位。[整合審查](https://github.com/GangeWang/AI-Room-Native/blob/935299e6f1ea9eb63fefb2d940c4b68e76ab3441/docs/COMMAND_ROOM.md#L721-L745)
+
+- **第 6 項** 我不同意把「任務記錄的 commit 數加一」當成讀取上限。現有交回測試把兩筆有效的房間提交寫進 Git，只更新 `room.head`，`room.tasks` 仍是空的。上限為 1 時會只看到最新一筆，也無法找到 base。建議沿 Git 歷史分批讀到第一筆非房間提交為止，驗收保留測試預期的兩筆提交、base 和檔案清單，另確認每次 Git 呼叫都有上限。[既有交回測試](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Tests/AIROOMCoreTests/CommandRoomDeliveryTests.swift#L60-L93)
+- **第 1 項** 建立本機分支與推送前都要查中止狀態，開始開 PR 與移置 WIP 前也要查。若使用者在推送進行中按中止，回報已確認的推送結果，跳過後續開 PR 與收尾。驗收要區分「已交回本機但未推送」與「推送成功後中止後續步驟」。兩種情況都保留 WIP。[交回各步驟](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomDelivery.swift#L193-L259)
+- **第 3 項** 重開後的驗收應是開一段新對話，送出含已儲存對話摘要的開場訊息。待送佇列只存在記憶體，停止時會清空。從存檔復原並逐條重送需要額外記錄哪些訊息確認未送出，此次先沿用現有的摘要接續方式。[待送佇列](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomCommander.swift#L69-L74) · [重開摘要](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomEngine.swift#L137-L151)
+- **第 4 項** Codex 的 `turn/start` 也可能直接回 JSON-RPC 錯誤，現在同樣走 `turnEnded()`。應和 `turn/completed` 的 `failed` 一起驗證。收到 CLI 回報的失敗已確定請求送達，照算該輪。保留直播用 `sendAndWait` 對終止回覆的既有布林語意。[Codex 回應處理](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/AgentSession.swift#L487-L504)
+- **第 5、7 項** 已核對專案流程也使用 `FlowQuotaWait`，選填欄位的寫入與比對先限於指揮室，另驗證舊格式及專案流程。核准提交的釋鎖則要涵蓋準備提交拋錯，以及 `performCommit` 回傳錯誤兩條路。HEAD 移動時房間會暫停，測試可直接確認鎖已釋放，再另驗證恢復派工。[專案額度紀錄](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMNative/ProjectQuotaWaits.swift#L54-L64) · [核准失敗路徑](https://github.com/GangeWang/AI-Room-Native/blob/bfb6c10c16cdb95459e9f8a60f567217965a11c6/macos/Sources/AIROOMCore/CommandRoomCommits.swift#L117-L142)
