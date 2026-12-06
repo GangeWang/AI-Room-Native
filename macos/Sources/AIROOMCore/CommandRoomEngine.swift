@@ -66,6 +66,7 @@ public final class CommandRoomEngine {
         starting = true
         startCancelled = false
         defer {
+            if room.status == .preparing { room.status = .paused }
             starting = false
             onChange?(room)
             let waiting = startupWaiters

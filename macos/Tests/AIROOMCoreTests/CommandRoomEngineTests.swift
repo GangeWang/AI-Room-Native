@@ -57,6 +57,8 @@ final class CommandRoomEngineTests: XCTestCase {
     private func makeEngine(budget: Int = 0, room existing: CommandRoom? = nil,
                             worktree: CommandWorktree = CommandWorktree(),
                             openToolLink: @escaping CommandRoomToolLinkFactory = CommandHub.openForRoom,
+                            toolExecutable: @escaping () -> URL? = { URL(fileURLWithPath: "/usr/bin/true") },
+                            checkCommander: @escaping () throws -> Void = {},
                             unavailable: @escaping @MainActor (MemberID) -> String? = { _ in nil },
                             quotaFailure: @escaping @MainActor (MemberID, String) -> Void = { _, _ in }) -> CommandRoomEngine {
         let names = ["m-tess": "Tess", "m-tom": "Tom", "m-pat": "Pat", "m-boss": "Boss"]
@@ -64,10 +66,11 @@ final class CommandRoomEngineTests: XCTestCase {
         let commanders = self.commanders!
         let services = CommandRoomServices(
             runner: runner, worktree: worktree, dataFolder: sandbox.appendingPathComponent("support", isDirectory: true),
-            socketFolder: fm.temporaryDirectory, toolExecutable: { URL(fileURLWithPath: "/usr/bin/true") },
+            socketFolder: fm.temporaryDirectory, toolExecutable: toolExecutable,
             settings: { NativeSettings() }, executor: { $0 == pat ? .zcode : .claude },
             memberName: { names[$0.rawValue] ?? $0.rawValue }, unavailable: unavailable, quotaFailure: quotaFailure,
             makeCommander: { _, _, plan, _, _, _ in
+                try checkCommander()
                 let commander = StandInCommander(secret: plan.claudeEnvironment[CommandHub.secretVariable] ?? "")
                 commanders.all.append(commander)
                 return commander
@@ -143,6 +146,35 @@ final class CommandRoomEngineTests: XCTestCase {
         engine.stopAll()
         XCTAssertNil(engine.socketPath)
         XCTAssertTrue(link.stopped)
+    }
+
+    func testEarlyCommanderFailuresLeaveThePreparedRoomReadyToRetry() async throws {
+        enum LaunchFailure: Error { case missingCLI }
+        for hasTool in [false, true] {
+            var canStart = false
+            let engine = makeEngine(toolExecutable: {
+                (hasTool || canStart) ? URL(fileURLWithPath: "/usr/bin/true") : nil
+            }, checkCommander: {
+                if !canStart { throw LaunchFailure.missingCLI }
+            })
+            do {
+                try await engine.start()
+                XCTFail("The commander should be unavailable")
+            } catch {
+                XCTAssertEqual(engine.room.status, .paused)
+                XCTAssertFalse(engine.hasCommander)
+            }
+            let branch = engine.room.branch
+            XCTAssertFalse(branch.isEmpty)
+            let workspace = engine.workspace
+            canStart = true
+            try await engine.resume()
+            XCTAssertEqual(engine.room.status, .running)
+            XCTAssertTrue(engine.hasCommander)
+            XCTAssertEqual(engine.room.branch, branch)
+            XCTAssertEqual(engine.workspace, workspace)
+            engine.stopAll()
+        }
     }
 
     func testEndDuringWorkspaceCreationDoesNotLaunchTheCommander() async throws {
