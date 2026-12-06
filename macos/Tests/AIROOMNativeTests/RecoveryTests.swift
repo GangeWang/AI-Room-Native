@@ -361,6 +361,36 @@ final class RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testRestoringAndImportingInterruptUnfinishedReplies() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try LocalStateStore(root: folder, protector: TestStateProtector())
+        let finished = RoomEntry(speaker: .assistant, agent: .claude, displayName: "Fixture", body: "done")
+        let streaming = RoomEntry(speaker: .assistant, agent: .codex, displayName: "Fixture", body: "正在想……",
+                                  delivery: .inProgress)
+        func room() -> TeamRoom { TeamRoom(entries: [finished, streaming]) }
+        try store.save(SavedState(rooms: [room()]))
+        let backup = try store.backup()
+        try store.save(SavedState())
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+
+        func check(_ rooms: [TeamRoom], file: StaticString = #filePath, line: UInt = #line) throws {
+            let entries = try XCTUnwrap(rooms.first?.entries, file: file, line: line)
+            XCTAssertEqual(entries.map(\.delivery), [.completed, .interrupted], file: file, line: line)
+            XCTAssertEqual(entries[0].body, "done", file: file, line: line)
+            XCTAssertEqual(entries[1].body, "Execution was interrupted; previous result was not confirmed.", file: file, line: line)
+        }
+        model.restore(from: backup)
+        try check(model.archive.rooms)
+        try check(store.load().rooms)
+
+        model.importPortable(PortableExport(state: SavedState(rooms: [room()]), attachments: [:]))
+        try check(model.archive.rooms)
+        try check(store.load().rooms)
+    }
+
+    @MainActor
     func testRestoreAfterAnUnreadableStartupRequiresItsSeparateConfirmation() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
