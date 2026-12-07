@@ -9,7 +9,13 @@ public sealed partial class CommandRoomsPage : Page
 {
     readonly Button newRoomButton = new() { Content = "新增指揮室…" };
     readonly Button cancelSetupButton = new() { Content = "取消準備" };
+    readonly Button sendButton = new() { Content = "送出／繼續" };
+    readonly Button stopButton = new() { Content = "停止作業" };
+    readonly Button approveButton = new() { Content = "檢查核准…" };
+    readonly Button deliverButton = new() { Content = "交回分支…" };
+    readonly Button upgradeButton = new() { Content = "升級成專案…" };
     int activeTab;
+    int renderQueued;
 
     public CommandRoomsPage()
     {
@@ -18,13 +24,54 @@ public sealed partial class CommandRoomsPage : Page
         newRoomButton.Click += OnNewRoom;
         cancelSetupButton.Click += (_, _) => App.CommandRooms.Cancel();
         SetupActions.Content = new StudioWrapPanel { Children = { newRoomButton, cancelSetupButton } };
+        WorkActions.Content = new StudioWrapPanel
+        {
+            Children = { sendButton, stopButton, approveButton, deliverButton, upgradeButton },
+        };
+        sendButton.Click += (_, _) => _ = ActAsync(SendAsync);
+        stopButton.Click += (_, _) => App.CommandWork.Cancel();
+        approveButton.Click += (_, _) => _ = ActAsync(room => CommandRoomDialogs.ApproveAsync(XamlRoot, room));
+        deliverButton.Click += (_, _) => _ = ActAsync(room => CommandRoomDialogs.DeliverAsync(XamlRoot, room));
+        upgradeButton.Click += (_, _) => _ = ActAsync(room => CommandRoomDialogs.UpgradeAsync(XamlRoot, room));
         HistoryTabs.SelectedItem = ConversationTab;
         RenderRooms();
-        Loaded += (_, _) => App.CommandRooms.Changed += OnSetupChanged;
-        Unloaded += (_, _) => App.CommandRooms.Changed -= OnSetupChanged;
+        Loaded += (_, _) =>
+        {
+            App.CommandRooms.Changed += OnSetupChanged;
+            App.CommandWork.Changed += OnSetupChanged;
+        };
+        Unloaded += (_, _) =>
+        {
+            App.CommandRooms.Changed -= OnSetupChanged;
+            App.CommandWork.Changed -= OnSetupChanged;
+        };
     }
 
-    void OnSetupChanged() => _ = DispatcherQueue.TryEnqueue(() => RenderRooms());
+    async Task ActAsync(Func<CommandRoomHistory, Task> action)
+    {
+        if (RoomPicker.SelectedItem is not CommandRoomHistory room) return;
+        try { await action(room); }
+        catch (Exception error) { App.Model.StatusMessage = error.Message; }
+        finally { RenderRooms(room.Id); }
+    }
+
+    async Task SendAsync(CommandRoomHistory room)
+    {
+        var message = OwnerMessage.Text;
+        await App.CommandWork.SendAsync(room.Id, message);
+        if (OwnerMessage.Text == message && (RoomPicker.SelectedItem as CommandRoomHistory)?.Id == room.Id)
+            OwnerMessage.Text = "";
+    }
+
+    void OnSetupChanged()
+    {
+        if (Interlocked.Exchange(ref renderQueued, 1) != 0) return;
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            Interlocked.Exchange(ref renderQueued, 0);
+            RenderRooms();
+        })) Interlocked.Exchange(ref renderQueued, 0);
+    }
 
     void RenderRooms(Guid? preferred = null)
     {
@@ -42,8 +89,24 @@ public sealed partial class CommandRoomsPage : Page
 
     void UpdateSetupControls()
     {
-        newRoomButton.IsEnabled = App.Model.StorageAvailable && !App.CommandRooms.IsPreparing;
+        var busy = App.CommandWork.IsBusy;
+        newRoomButton.IsEnabled = App.Model.StorageAvailable && !App.CommandRooms.IsPreparing && !busy;
         cancelSetupButton.Visibility = App.CommandRooms.IsPreparing ? Visibility.Visible : Visibility.Collapsed;
+        stopButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        var room = RoomPicker.SelectedItem as CommandRoomHistory;
+        var record = room is not null && App.CommandWork.IsLocal(room) ? App.CommandWork.Room(room.Id) : null;
+        var canAct = record is not null && !busy && !App.CommandRooms.IsPreparing;
+        var pending = record is not null && room?.Approvals.Any(card => card.Decision is null && card.Reason != "remote") == true;
+        OwnerMessage.Visibility = record is { Status: "paused" or "running" } && activeTab == 0
+            ? Visibility.Visible : Visibility.Collapsed;
+        sendButton.Visibility = OwnerMessage.Visibility;
+        sendButton.IsEnabled = canAct && !pending && record?.Project is null && record?.Delivery is null;
+        approveButton.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+        approveButton.IsEnabled = canAct;
+        deliverButton.Visibility = record is not null && activeTab == 3 ? Visibility.Visible : Visibility.Collapsed;
+        deliverButton.IsEnabled = canAct && !pending && record?.Project is null && record?.Delivery?.Retired != true;
+        upgradeButton.Visibility = record is not null && activeTab == 3 ? Visibility.Visible : Visibility.Collapsed;
+        upgradeButton.IsEnabled = canAct && !pending && record is { Project: null, Delivery: null };
     }
 
     async void OnNewRoom(object sender, RoutedEventArgs args)
@@ -76,10 +139,12 @@ public sealed partial class CommandRoomsPage : Page
         RoomDetail.Visibility = Visibility.Visible;
         var budget = room.BudgetLimit == 0
             ? $"已用 {room.BudgetUsed} 次（無上限）" : $"已用 {room.BudgetUsed}／{room.BudgetLimit} 次";
-        RoomStatus.Text = Join(" · ", MemberName(room.Commander), RoomState(room), budget, Time(room.UpdatedAt));
+        RoomStatus.Text = Join(" · ", MemberName(room.Commander),
+            room.Status == "running" && App.CommandWork.IsBusy ? "進行中" : RoomState(room), budget, Time(room.UpdatedAt));
         RoomWorkspace.Text = Join(" · ", room.Folder, room.Branch);
         RoomWorkspace.Visibility = VisibleText(RoomWorkspace.Text);
         RenderHistory(room);
+        UpdateSetupControls();
         StudioMotion.RevealDetail(RoomDetail);
     }
 
@@ -90,6 +155,7 @@ public sealed partial class CommandRoomsPage : Page
             : sender.SelectedItem == ApprovalsTab ? 2 : sender.SelectedItem == DeliveryTab ? 3 : 0;
         if (RoomPicker.SelectedItem is not CommandRoomHistory room) return;
         RenderHistory(room);
+        UpdateSetupControls();
         if (previous != activeTab)
             StudioMotion.RevealTab(HistoryList, previous, activeTab);
     }
@@ -166,7 +232,9 @@ public sealed partial class CommandRoomsPage : Page
     {
         if (room.Delivery is not { } delivery) yield break;
         yield return new(Join(" · ", delivery.Branch, delivery.Pushed ? "已推送" : "已記錄交付", Time(delivery.At)),
-            Join("\n", delivery.Head, delivery.PullRequestUrl), string.Join("\n", delivery.Problems));
+            Join("\n", delivery.Head, delivery.PullRequestUrl.Length > 0 ? delivery.PullRequestUrl : delivery.CompareUrl,
+                delivery.RetainedFolder),
+            string.Join("\n", delivery.Problems));
     }
 
     static string RoomState(CommandRoomHistory room) => room.Status switch

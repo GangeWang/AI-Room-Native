@@ -11,6 +11,7 @@ public partial class App : Application
     public static WorkbenchModel Model { get; private set; } = null!;
     public static MainWindow? Window { get; private set; }
     internal static Services.CommandRoomCreation CommandRooms { get; private set; } = null!;
+    internal static Services.CommandRoomWork CommandWork { get; private set; } = null!;
 
     public App()
     {
@@ -23,8 +24,14 @@ public partial class App : Application
     {
         Program.Log("OnLaunched begin");
         Model = new WorkbenchModel(DispatcherQueue.GetForCurrentThread());
-        CommandRooms = new(Model, new CommandRoomSetup(new CommandRoomWorkspace(), Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIROOMNative", "command-rooms")));
+        var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AIROOMNative", "command-rooms");
+        var git = new CommandRoomGitProcess();
+        var locations = new CommandRoomLocalCheckout(storage);
+        var files = new CommandRoomFiles(locations, git);
+        CommandRooms = new(Model, new CommandRoomSetup(new CommandRoomWorkspace(git), storage));
+        CommandWork = new(Model, locations, files, new(locations, files, git, new CommandRoomGitHubPullRequests()));
+        CommandWork.RecoverInterruptedRooms();
         Program.Log("model ready");
         AppNotificationManager.Default.NotificationInvoked += (_, _) => BringToFront();
         AppNotificationManager.Default.Register();
@@ -53,6 +60,7 @@ public partial class App : Application
     internal static void StopAll()
     {
         CommandRooms.Cancel();
+        CommandWork.Cancel();
         Model.StopAll();
     }
 

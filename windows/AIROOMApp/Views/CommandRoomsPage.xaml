@@ -30,6 +30,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Border Style="{StaticResource StudioPanel}" Padding="14,10">
                     <StackPanel Spacing="4">
@@ -69,6 +70,11 @@
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
+                <StackPanel Grid.Row="3" Spacing="7">
+                    <TextBox x:Name="OwnerMessage" AutomationProperties.Name="給指揮官的訊息"
+                             PlaceholderText="給指揮官的訊息" MaxLength="4000" />
+                    <ContentControl x:Name="WorkActions" HorizontalContentAlignment="Stretch" />
+                </StackPanel>
             </Grid>
         </Grid>
     </controls:CenteredContent>

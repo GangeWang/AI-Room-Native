@@ -215,7 +215,7 @@ public sealed class CliProcessRunner(TimeSpan? codexInactivity = null)
 
         var arguments = CommandPlan.Arguments(executor, access, options, sourceFolder);
         var startInfo = BuildStartInfo(binary, arguments, cwd);
-        if (access == ExecutionAccess.Scratch) startInfo.Environment.Clear();
+        if (access is ExecutionAccess.Scratch or ExecutionAccess.CommandRoomRead) startInfo.Environment.Clear();
         foreach (var pair in PrivacyGuard.CliEnvironment(
                      Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
                          .ToDictionary(e => (string)e.Key, e => e.Value as string ?? ""), binary))

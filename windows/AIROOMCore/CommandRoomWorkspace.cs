@@ -3,7 +3,7 @@ using System.Text;
 namespace AIROOMCore;
 
 /// <summary>Prepares an independent checkout of an existing, explicitly selected local Git repository.</summary>
-public sealed class CommandRoomWorkspace(ICommandRoomGit? git = null) : ICommandRoomWorkspace
+public sealed class CommandRoomWorkspace(ICommandRoomGit? git = null) : ICommandRoomWorkspace, ICommandRoomInitializer
 {
     const string WorkArea = CommandRoomCheckout.WorkArea;
     const string ExcludeLine = "/" + WorkArea + "/";
@@ -15,18 +15,31 @@ public sealed class CommandRoomWorkspace(ICommandRoomGit? git = null) : ICommand
         RequirePlainDirectory(selected);
         var top = await runner.RunAsync(selected, ["rev-parse", "--show-toplevel"], cancellation).ConfigureAwait(false);
         if (top.ExitCode != 0 || string.IsNullOrWhiteSpace(top.Output))
-            throw new IOException("請選擇已有提交紀錄的本機 Git 專案資料夾。");
+        {
+            for (var current = new DirectoryInfo(selected); current is not null; current = current.Parent)
+                if (Path.Exists(Path.Combine(current.FullName, ".git")))
+                    throw new IOException("無法開啟此 Git 專案。");
+            return new(selected, "");
+        }
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(top.Output.TrimEnd('\r', '\n')));
         RequirePlainDirectory(root);
-        if (!Directory.Exists(Path.Combine(root, ".git")))
-            throw new IOException("請選擇 Git 專案的主要工作目錄。");
-        RequirePlainDirectory(Path.Combine(root, ".git"));
+        if (Directory.Exists(Path.Combine(root, ".git"))) RequirePlainDirectory(Path.Combine(root, ".git"));
+        else if (WorkspaceFileTransaction.ExistingFile(root, ".git") is null)
+            throw new IOException("無法確認 Git 工作目錄的資料位置。");
         var head = await runner.RunAsync(root, ["rev-parse", "--verify", "HEAD^{commit}"], cancellation)
             .ConfigureAwait(false);
         var commit = head.Output.Trim();
         if (head.ExitCode != 0 || !IsObjectId(commit))
             throw new IOException("這個 Git 專案還沒有可用的提交紀錄。");
         return new(root, commit);
+    }
+
+    public async Task<CommandRoomRepository> InitializeAsync(string folder, CancellationToken cancellation)
+    {
+        var source = await InspectAsync(folder, cancellation).ConfigureAwait(false);
+        if (source.Commit.Length != 0 || Path.Exists(Path.Combine(source.Root, WorkArea)))
+            throw new IOException("資料夾已變更，請重新確認 Git 初始化。");
+        return await new CommandRoomGitInitializer(runner).InitializeAsync(source.Root, cancellation).ConfigureAwait(false);
     }
 
     public async Task PrepareAsync(CommandRoomRepository repository, CommandRoomCheckout checkout,
@@ -47,7 +60,11 @@ public sealed class CommandRoomWorkspace(ICommandRoomGit? git = null) : ICommand
             throw new IOException("指揮室工作區已存在，已保留現有檔案。");
 
         cancellation.ThrowIfCancellationRequested();
-        AddWorkAreaExclusion(current.Root);
+        var common = await CheckAsync(current.Root, ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            "無法確認 Git 共用資料位置。", cancellation).ConfigureAwait(false);
+        var metadata = Path.GetFullPath(common.TrimEnd('\r', '\n'), current.Root);
+        RequirePlainDirectory(metadata);
+        AddWorkAreaExclusion(metadata);
         await CheckAsync(current.Root, ["check-ignore", "--no-index", "--", WorkArea + "/"],
             "無法確認 Git 已排除指揮室工作區。", cancellation).ConfigureAwait(false);
         CreatePlainDirectory(workArea);
@@ -67,9 +84,9 @@ public sealed class CommandRoomWorkspace(ICommandRoomGit? git = null) : ICommand
             checkout.Branch, current.Commit], "無法建立指揮室分支。", cancellation).ConfigureAwait(false);
     }
 
-    static void AddWorkAreaExclusion(string root)
+    static void AddWorkAreaExclusion(string metadata)
     {
-        var info = Path.Combine(root, ".git", "info");
+        var info = Path.Combine(metadata, "info");
         CreatePlainDirectory(info);
         var exclude = Path.Combine(info, "exclude");
         _ = WorkspaceFileTransaction.ExistingFile(info, "exclude");

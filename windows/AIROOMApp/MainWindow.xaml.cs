@@ -31,7 +31,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Changed += (_, args) => { if (args.DidPresenterChange) UpdateWindowChrome(); };
         AppWindow.Closing += (window, args) =>
         {
-            if (!App.Model.ObsMayOwnOutput && !App.CommandRooms.IsPreparing) return;
+            if (!App.Model.ObsMayOwnOutput && !App.CommandRooms.IsPreparing && !App.CommandWork.IsBusy) return;
             args.Cancel = true;
             _ = CloseWithObsCleanupAsync();
         };
@@ -62,6 +62,7 @@ public sealed partial class MainWindow : Window
         if (closingObs) return;
         closingObs = true;
         await App.CommandRooms.StopForExitAsync();
+        await App.CommandWork.StopForExitAsync();
         if (App.Model.ObsMayOwnOutput) await App.Model.StopObsForExitAsync();
         _ = DispatcherQueue.TryEnqueue(() =>
         {

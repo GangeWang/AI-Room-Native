@@ -69,6 +69,8 @@ public enum ExecutionAccess
     StagedWrite,
     /// <summary>May work in a filtered copy that is discarded after the call.</summary>
     Scratch,
+    /// <summary>Command room turns read a filtered copy with restricted environment and tools.</summary>
+    CommandRoomRead,
 }
 
 static class ExecutionAccessExtensions
@@ -385,6 +387,8 @@ public static class CommandPlan
                 {
                     head.InsertRange(0, ["-a", "never", "-c", "sandbox_workspace_write.network_access=false", "-c", "web_search=\"disabled\""]);
                 }
+                if (access == ExecutionAccess.CommandRoomRead)
+                    head.InsertRange(0, ["-a", "never", "-c", "web_search=\"disabled\"", "-c", "mcp_servers={}"]);
                 head.AddRange(["--json", "--sandbox", sandbox, "--skip-git-repo-check", "-"]);
                 return head;
             }
@@ -400,13 +404,13 @@ public static class CommandPlan
                 claude.AddRange(access switch
                 {
                     ExecutionAccess.ReadOnly => ["--tools", ""],
-                    ExecutionAccess.ReadFiles => ["--tools", "Read,Glob,Grep"],
+                    ExecutionAccess.ReadFiles or ExecutionAccess.CommandRoomRead => ["--tools", "Read,Glob,Grep"],
                     ExecutionAccess.StagedWrite or ExecutionAccess.Scratch =>
                         ["--tools", "Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits"],
                     _ => throw new ArgumentOutOfRangeException(nameof(access)),
                 });
                 // Native Windows Claude Code does not sandbox shell commands.
-                if (access is ExecutionAccess.ReadFiles or ExecutionAccess.Scratch)
+                if (access is ExecutionAccess.ReadFiles or ExecutionAccess.Scratch or ExecutionAccess.CommandRoomRead)
                 {
                     var deny = new List<string>();
                     if (sourceFolder is { Length: >= 3 } && sourceFolder[1] == ':')
@@ -425,7 +429,7 @@ public static class CommandPlan
                     });
                     claude.AddRange(["--settings", settings]);
                 }
-                if (access == ExecutionAccess.Scratch)
+                if (access is ExecutionAccess.Scratch or ExecutionAccess.CommandRoomRead)
                 {
                     claude.AddRange(["--strict-mcp-config", "--mcp-config", """{"mcpServers":{}}"""]);
                 }

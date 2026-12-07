@@ -31,7 +31,7 @@ public static class Antigravity
         var agy = new List<string>
         {
             "--input-format", "stream-json", "--output-format", "stream-json", "--sandbox",
-            "--settings", access == ExecutionAccess.Scratch ? ScratchSettings : RunSettings,
+            "--settings", access is ExecutionAccess.Scratch or ExecutionAccess.CommandRoomRead ? ScratchSettings : RunSettings,
             "--mode", access.AllowsWrites() ? "accept-edits" : "plan",
         };
         var model = ModelCatalog.Sanitize(options.Model);

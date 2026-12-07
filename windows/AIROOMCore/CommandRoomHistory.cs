@@ -68,7 +68,8 @@ public sealed record CommandRoomHistory(
     static CommandHistoryDelivery? ReadDelivery(JsonElement delivery) => delivery.ValueKind == JsonValueKind.Object
         ? new(String(delivery, "branch"), String(delivery, "head"),
             Field(delivery, "pushed").ValueKind == JsonValueKind.True, String(delivery, "pullRequestURL"),
-            Strings(delivery, "problems"), Date(delivery, "at"))
+            Strings(delivery, "problems"), Date(delivery, "at"), String(delivery, "compareURL"),
+            String(delivery, "retainedFolder"))
         : null;
 
     static JsonElement Field(JsonElement item, string name) =>
@@ -114,4 +115,4 @@ public sealed record CommandHistoryApproval(string Action, string Target, string
     DateTimeOffset? At);
 
 public sealed record CommandHistoryDelivery(string Branch, string Head, bool Pushed, string PullRequestUrl,
-    IReadOnlyList<string> Problems, DateTimeOffset? At);
+    IReadOnlyList<string> Problems, DateTimeOffset? At, string CompareUrl, string RetainedFolder);

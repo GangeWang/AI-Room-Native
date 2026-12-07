@@ -1,0 +1,128 @@
+using AIROOMApp.ViewModels;
+using AIROOMCore;
+
+namespace AIROOMApp.Services;
+
+internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalCheckout checkout, ICommandRoomFiles files,
+    CommandRoomDelivery delivery)
+{
+    CancellationTokenSource? cancellation;
+    Task? operation;
+    public bool IsBusy => cancellation is not null;
+    public event Action? Changed;
+
+    public CommandRoomSetupRecord? Room(Guid id) => CommandRoomArchive.Read(model.Archive.CommandRooms, id);
+    public bool IsLocal(CommandRoomHistory room)
+    {
+        if (!model.StorageAvailable || !CommandRoomLocalCheckout.OwnedBranch(room.Id, room.Branch)
+            || Room(room.Id) is not { Head: not null } record) return false;
+        try { _ = checkout.Locate(record); return true; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or WorkspaceError or ArgumentException)
+        { return false; }
+    }
+
+    public Task SendAsync(Guid id, string message) => WithRoomAsync(id, (room, archive, token) =>
+        new CommandRoomRuntime(new CommandRoomAgentAdapter(model, archive), files).RunAsync(room, message,
+            next => Save(archive, next), token));
+
+    public Task DecideAsync(Guid id, Guid card, bool approve, int? limit) => WithRoomAsync(id, (room, archive, token) =>
+        new CommandRoomRuntime(new CommandRoomAgentAdapter(model, archive), files).DecideAsync(room, card, approve, limit,
+            next => Save(archive, next), token));
+
+    public void RecoverInterruptedRooms()
+    {
+        var archive = new WorkbenchModel.CommandRoomCheckpoint(model);
+        foreach (var item in CommandRoomHistory.Read(model.Archive.CommandRooms).Rooms.Where(room => room.Status == "running"))
+        {
+            if (!IsLocal(item) || Room(item.Id) is not { } record) continue;
+            try { archive.Save(CommandRoomRuntime.Recover(record, DateTimeOffset.Now), true); }
+            catch (Exception error) { Program.Log($"Command room recovery: {error.Message}"); }
+        }
+    }
+
+    public Task<CommandRoomDeliveryPreview> PreviewAsync(Guid id) => delivery.PreviewAsync(Require(id), CancellationToken.None);
+
+    public Task DeliverAsync(Guid id, CommandRoomDeliveryPreview review, bool push, bool openPR, string title, string body, bool retire) =>
+        WithRoomAsync(id, async (room, archive, token) =>
+        {
+            var result = await delivery.DeliverAsync(room, review, push, openPR, title, body, token);
+            var completed = CloseApprovals(room, remoteApproved: true) with
+            {
+                Delivery = result, Status = "finished", UpdatedAt = DateTimeOffset.Now,
+            };
+            Save(archive, completed);
+            if (retire && !token.IsCancellationRequested && result.Problems.Count == 0)
+            {
+                var finalReview = await delivery.PreviewAsync(completed, token);
+                if (finalReview.Uncommitted.Length > 0)
+                    result = result with { Problems = [.. result.Problems, "工作區已有新變更，已保留檔案。"] };
+                else
+                    result = CommandRoomRetention.Retain(checkout.Locate(completed), result);
+                Save(archive, completed with { Delivery = result, UpdatedAt = DateTimeOffset.Now });
+            }
+        });
+
+    public Task UpgradeAsync(Guid id) => WithRoomAsync(id, (room, archive, token) =>
+    {
+        token.ThrowIfCancellationRequested();
+        archive.Upgrade(CloseApprovals(room, remoteApproved: false), checkout.Locate(room).Folder);
+        return Task.CompletedTask;
+    });
+
+    static CommandRoomSetupRecord CloseApprovals(CommandRoomSetupRecord room, bool remoteApproved) => room with
+    {
+        Approvals = room.Approvals.Select(raw =>
+        {
+            var card = CommandRoomProtocol.RuntimeRecord<CommandRoomApproval>(raw);
+            return card.Decision is not null ? raw : CommandRoomProtocol.ToRecord(card with
+            {
+                Decision = remoteApproved && card.Reason == "remote" ? "approved" : "expired",
+                DecidedAt = DateTimeOffset.Now,
+            });
+        }).ToArray(),
+    };
+
+    public void Cancel() => cancellation?.Cancel();
+
+    public async Task StopForExitAsync()
+    {
+        Cancel();
+        if (operation is not { } active) return;
+        try { await active; }
+        catch (Exception error) { Program.Log($"Command room work on exit: {error.Message}"); }
+    }
+
+    CommandRoomSetupRecord Require(Guid id)
+    {
+        if (!model.StorageAvailable || Room(id) is not { } room
+            || !CommandRoomLocalCheckout.OwnedBranch(id, room.Branch) || room.Head is null || room.Delivery?.Retired == true)
+            throw new IOException("這間指揮室只提供紀錄檢視。");
+        return room;
+    }
+
+    async Task WithRoomAsync(Guid id, Func<CommandRoomSetupRecord, WorkbenchModel.CommandRoomCheckpoint, CancellationToken, Task> run)
+    {
+        if (IsBusy || App.CommandRooms.IsPreparing) throw new IOException("指揮室已有作業進行中。");
+        var room = Require(id);
+        using var source = new CancellationTokenSource();
+        cancellation = source;
+        try
+        {
+            operation = run(room, new(model), source.Token);
+            Changed?.Invoke();
+            await operation;
+        }
+        finally
+        {
+            operation = null;
+            cancellation = null;
+            Changed?.Invoke();
+        }
+    }
+
+    void Save(WorkbenchModel.CommandRoomCheckpoint archive, CommandRoomSetupRecord room)
+    {
+        archive.Save(room, true);
+        Changed?.Invoke();
+    }
+}

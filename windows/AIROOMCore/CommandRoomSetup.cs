@@ -25,6 +25,11 @@ public interface ICommandRoomWorkspace
     Task PrepareAsync(CommandRoomRepository repository, CommandRoomCheckout checkout, CancellationToken cancellation);
 }
 
+public interface ICommandRoomInitializer
+{
+    Task<CommandRoomRepository> InitializeAsync(string folder, CancellationToken cancellation);
+}
+
 public sealed record CommandRoomSetupResult(Guid Id, string Workspace, string? Error);
 
 /// <summary>Checkpoints the room before Git changes and records the result after preparation.</summary>
@@ -66,6 +71,12 @@ public sealed class CommandRoomSetup(ICommandRoomWorkspace workspace, string git
         try
         {
             cancellation.ThrowIfCancellationRequested();
+            if (repository.Commit.Length == 0)
+            {
+                if (workspace is not ICommandRoomInitializer initializer)
+                    throw new IOException("目前無法初始化 Git 專案。");
+                repository = await initializer.InitializeAsync(repository.Root, cancellation).ConfigureAwait(false);
+            }
             await workspace.PrepareAsync(repository, checkout, cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();
         }
@@ -83,6 +94,7 @@ public sealed class CommandRoomSetup(ICommandRoomWorkspace workspace, string git
         {
             Status = error is null ? "paused" : "stopped",
             Head = error is null ? repository.Commit : null,
+            BaseHead = error is null ? repository.Commit : null,
             UpdatedAt = now,
             Entries = [new(Guid.NewGuid(), "system", error ?? "Git 工作區已準備完成。", now)],
         };
@@ -96,29 +108,50 @@ public sealed record CommandRoomSetupRecord(Guid Id, string Title, string Goal, 
     MemberID Commander, IReadOnlyList<MemberID> Members, CommandRoomSetupBudget Budget, string Status,
     IReadOnlyList<CommandRoomSetupEntry> Entries, IReadOnlyList<JsonElement> Tasks, IReadOnlyList<JsonElement> Approvals,
     [property: JsonConverter(typeof(AppleDateConverter))] DateTimeOffset CreatedAt,
-    [property: JsonConverter(typeof(AppleDateConverter))] DateTimeOffset UpdatedAt, string? Head);
+    [property: JsonConverter(typeof(AppleDateConverter))] DateTimeOffset UpdatedAt, string? Head)
+{
+    public CommandRoomDeliveryRecord? Delivery { get; init; }
+    public Guid? Project { get; init; }
+    public string? BaseHead { get; init; }
+}
 
 public sealed record CommandRoomSetupBudget(int Limit, int Used);
 
 public sealed record CommandRoomSetupEntry(Guid Id, string Kind, string Body,
-    [property: JsonConverter(typeof(AppleDateConverter))] DateTimeOffset At);
+    [property: JsonConverter(typeof(AppleDateConverter))] DateTimeOffset At)
+{
+    public MemberID? Author { get; init; }
+    public Guid? TaskID { get; init; }
+}
 
 /// <summary>Merges one room into the wire document without decoding foreign records.</summary>
 public static class CommandRoomArchive
 {
+    public static CommandRoomSetupRecord? Read(JsonElement? previous, Guid id)
+    {
+        if (previous is not { ValueKind: JsonValueKind.Array } list) return null;
+        var matches = list.EnumerateArray().Where(item => Matches(item, id)).Take(2).ToArray();
+        if (matches.Length != 1) return null;
+        try { return matches[0].Deserialize<CommandRoomSetupRecord>(CoreJson.Default); }
+        catch (JsonException) { return null; }
+    }
+
     public static JsonElement Checkpoint(JsonElement? previous, CommandRoomSetupRecord room, bool replace)
     {
         if (previous is not null and not { ValueKind: JsonValueKind.Array or JsonValueKind.Null })
             throw new IOException("目前的指揮室資料格式無法安全更新。");
         var rooms = previous is { ValueKind: JsonValueKind.Array } array ? array.EnumerateArray().ToList() : [];
-        var index = rooms.FindIndex(item => item.ValueKind == JsonValueKind.Object
-            && item.TryGetProperty("id", out var value) && value.ValueKind == JsonValueKind.String
-            && value.TryGetGuid(out var id) && id == room.Id);
-        if (replace != (index >= 0)) throw new IOException("指揮室紀錄已變更，請重新開啟頁面。");
+        var index = rooms.FindIndex(item => Matches(item, room.Id));
+        if (replace != (index >= 0) || (replace && rooms.Count(item => Matches(item, room.Id)) != 1))
+            throw new IOException("指揮室紀錄已變更，請重新開啟頁面。");
 
         var record = JsonSerializer.SerializeToElement(room, CoreJson.Default);
         if (replace) rooms[index] = record;
         else rooms.Add(record);
         return JsonSerializer.SerializeToElement(rooms, CoreJson.Default);
     }
+
+    static bool Matches(JsonElement item, Guid id) => item.ValueKind == JsonValueKind.Object
+        && item.TryGetProperty("id", out var value) && value.ValueKind == JsonValueKind.String
+        && value.TryGetGuid(out var parsed) && parsed == id;
 }

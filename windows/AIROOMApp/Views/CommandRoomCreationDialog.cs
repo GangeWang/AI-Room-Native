@@ -110,8 +110,10 @@ internal sealed class CommandRoomCreationDialog
             Content = new TextBlock
             {
                 TextWrapping = TextWrapping.Wrap,
-                Text = $"{repository.Root}\n\n將從提交 {repository.Commit[..12]} 建立獨立副本。"
-                    + "這間指揮室會放在專案的 .airoom-wip，並在 Git 的本機排除清單登記。",
+                Text = repository.Commit.Length == 0
+                    ? $"{repository.Root}\n\n資料夾尚未使用 Git。確認後會初始化 Git，排除敏感檔案，建立第一筆提交及獨立工作區。"
+                    : $"{repository.Root}\n\n將從提交 {repository.Commit[..12]} 建立獨立副本。"
+                        + "這間指揮室會放在專案的 .airoom-wip，並在 Git 的本機排除清單登記。",
             },
         };
         return await confirmation.ShowAsync() == ContentDialogResult.Primary ? (draft, repository) : null;

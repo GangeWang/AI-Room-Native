@@ -41,6 +41,7 @@ public sealed class CommandRoomGitProcess(string? executable = null, TimeSpan? t
         start.Environment["GIT_ATTR_NOSYSTEM"] = "1";
         start.Environment["GIT_LFS_SKIP_SMUDGE"] = "1";
         start.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+        start.Environment["GCM_INTERACTIVE"] = "Never";
         string[] defaults = ["-c", "core.hooksPath=NUL", "-c", "core.fsmonitor=false",
             "-c", "core.longpaths=true", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always"];
         foreach (var argument in defaults) start.ArgumentList.Add(argument);

@@ -16,7 +16,7 @@ internal sealed class CommandRoomCreation(WorkbenchModel model, CommandRoomSetup
 
     public async Task<CommandRoomSetupResult> CreateAsync(CommandRoomDraft draft, CommandRoomRepository repository)
     {
-        if (IsPreparing) throw new InvalidOperationException("已有一間指揮室正在準備工作區。");
+        if (IsPreparing || App.CommandWork.IsBusy) throw new InvalidOperationException("已有一間指揮室正在作業。");
         if (draft.Members.Except(model.EnabledMemberIDs).Any() || !CommandRoomDraft.CanCommand(model.ExecutorOf(draft.Commander)))
             throw new InvalidOperationException("參與成員已變更，請重新選擇指揮官與成員。");
         using var source = new CancellationTokenSource();
