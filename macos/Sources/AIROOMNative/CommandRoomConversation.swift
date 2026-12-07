@@ -241,9 +241,9 @@ struct CommandApprovalCard: View {
 
     private func decide(_ approve: Bool) {
         deciding = true
-        if approve && isBudget { store.setBudget(room.id, limit: max(0, limit)) }
+        let budgetLimit = approve && isBudget ? limit : nil
         Task {
-            await store.decide(room.id, approval: approval.id, approve: approve)
+            await store.decide(room.id, approval: approval.id, approve: approve, budgetLimit: budgetLimit)
             deciding = false
         }
     }
