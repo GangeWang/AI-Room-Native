@@ -11,6 +11,7 @@ final class LiveStore: ObservableObject {
     private let runner: any CLIRunning
     private let workspace: URL
     private let bodyExecutable: () -> URL?
+    private let bodyServices: LiveBodyServices
     private var sharedChanges: AnyCancellable?
 
     @Published var liveTurns = 0
@@ -33,8 +34,8 @@ final class LiveStore: ObservableObject {
     private var liveHostCutIns = 0
     /// Body-driven show: each member's show-long agent session and the hub
     /// that tells their bodies who holds the floor.
-    private var liveSessions: [MemberID: AgentSession] = [:]
-    private var liveHub: LiveBodyHub?
+    private var liveSessions: [MemberID: any LiveAgentSession] = [:]
+    private var liveHub: (any LiveBodyLink)?
     /// The room entry collecting the current floor holder's spoken lines.
     private var liveBodyEntry: (member: MemberID, entryID: UUID)?
     /// Per member: the latest note from its body or agent session (stage panel).
@@ -44,7 +45,7 @@ final class LiveStore: ObservableObject {
     init(archiveStore: ArchiveStore, activity: AgentActivity, quotas: AccountQuotaStore,
          status: WorkbenchStatus, runner: any CLIRunning, workspace: URL, obs: OBSController? = nil, bodyExecutable: @escaping () -> URL? = {
              Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("airoom-body")
-         }) {
+         }, bodyServices: LiveBodyServices = LiveBodyServices()) {
         self.archiveStore = archiveStore
         self.activity = activity
         self.quotas = quotas
@@ -53,6 +54,7 @@ final class LiveStore: ObservableObject {
         self.workspace = workspace
         self.obs = obs ?? OBSController()
         self.bodyExecutable = bodyExecutable
+        self.bodyServices = bodyServices
         // The live views observe this store. Archive and activity mutations
         // also change its computed properties and must invalidate those views.
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
@@ -424,10 +426,10 @@ final class LiveStore: ObservableObject {
                 arms: LivePoseAnimator.ArmInputs(member: agent).all)
         }
         let cwd = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-live-\(UUID().uuidString)", isDirectory: true)
-        let hub: LiveBodyHub
+        let hub: any LiveBodyLink
         do {
             try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
-            hub = try LiveBodyHub(configs: configs)
+            hub = try bodyServices.makeHub(configs)
         } catch {
             statusMessage = t("直播無法開始：") + error.localizedDescription
             finishLive(roomID: roomID)
@@ -451,16 +453,8 @@ final class LiveStore: ObservableObject {
         }
 
         for agent in members {
-            let executor = runner.executor(for: agent)
-            let choice = runner.modelChoice(for: agent)
-            let launch = MCPServerLaunch(command: body.path,
-                                        arguments: ["--member", agent.rawValue, "--socket", hub.path] + (english ? ["--english"] : []),
-                                        environment: ["AIROOM_BODY_SECRET": hub.secret])
             do {
-                let binary = try CommandPlan.resolveExecutable(agent: executor, settings: settings)
-                let session = AgentSession(kind: executor == .codex ? .codex : .claude, binary: binary, cwd: cwd,
-                                           plan: LiveAgentPlan.session(body: launch, model: choice.model, effort: choice.effort),
-                                           model: choice.model, effort: choice.effort)
+                let session = try bodyServices.session(for: agent, runner: runner, body: body, hub: hub, cwd: cwd, settings: settings)
                 let name = memberName(agent)
                 session.onExit = { [weak self] reason in
                     Task { @MainActor in self?.liveBodyNotes[agent] = "\(name) 的 agent 已結束：\(reason)" }

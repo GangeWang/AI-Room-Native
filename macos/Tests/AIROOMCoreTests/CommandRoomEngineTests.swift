@@ -32,7 +32,7 @@ final class CommandRoomEngineTests: XCTestCase {
         repository = folder.appendingPathComponent("project", isDirectory: true)
         try write("brief\n", "brief.txt", in: repository)
         try write("line 1\nline 2\nline 3\nline 4\n", "notes.md", in: repository)
-        try await CommandWorktree().initializeRepository(at: repository, excluding: [])
+        try await CommandWorktree().ownerRepository.initializeRepository(at: repository, excluding: [])
         runner = ScriptedRunner()
         commanders = Commanders()
     }

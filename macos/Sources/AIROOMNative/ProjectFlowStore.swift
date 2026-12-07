@@ -87,10 +87,8 @@ final class ProjectFlowStore: ObservableObject {
         persist()
     }
 
-    typealias Draft = (flow: ProjectFlow, room: TeamRoom)
-
     /// Validates the inputs and prepares the records without publishing or saving them.
-    func prepareFlow(title: String, folder: String, members: [MemberID], reviewLevel: ReviewLevel) -> Draft? {
+    func prepareFlow(title: String, folder: String, members: [MemberID], reviewLevel: ReviewLevel) -> ProjectFlowDraft? {
         guard storageAvailable else { return nil }
         let path = (folder as NSString).expandingTildeInPath
         var isDirectory: ObjCBool = false
@@ -111,7 +109,7 @@ final class ProjectFlowStore: ObservableObject {
         let room = TeamRoom(title: "專案：\(flow.title)", participants: chosen, lounge: lounge,
                             projectID: flow.id, readFolder: path)
         flow.roomID = room.id
-        return (flow, room)
+        return ProjectFlowDraft(flow: flow, room: room)
     }
 
     /// Step 1: talk it through. Members may read the project files but not change them.
