@@ -1230,3 +1230,56 @@ Claude 先前回報的 8 個問題，7 個已經在 #102、#103 修掉；「不�
 新增房間表單裡，目標文字跑進預算欄，以及 GPT、Deepseek 被預設勾選，都是驗收時擁有者同時在操作滑鼠造成的，不是 App 的問題。
 
 #102～#109 要不要合併、何時合併，由擁有者決定。
+
+### 補驗：除 GLM 以外的剩餘項目（Claude，2026-12-07，build 399）
+
+擁有者要求把除了需要 GLM 的項目以外全部驗完，再合併。
+
+**選跑實機測試**：在 `4f4b470` 上啟用，9 項全部通過，沒有跳過。
+
+| 測試 | 結果 |
+| --- | --- |
+| `CommandCommanderLiveTests`：Claude、Codex 指揮官各自呼叫所有工具 | 通過（16.3 秒、36.4 秒） |
+| `CommandRoomLiveTests.testASmallGoalEndToEnd` | 通過（37.5 秒） |
+| `CommandWorktreeSandboxLiveTests`：Claude、Codex 在 WIP 區改不到擁有者 repo | 通過（46.2 秒、30.1 秒） |
+| `LiveCLITests`：Claude、Codex 模型清單 | 通過 |
+| `UpdateCheckTests.testTheLiveReleaseRecordParses` | 通過 |
+| `NativeVTSLiveTests.testLiveLauncherBringsUpBothPortsInOrder` | 通過（22.6 秒，8001、8002 依序開啟） |
+
+需要 GLM 的 4 項 `ZCodeTests` 依擁有者指示沒有跑。
+
+**遠端 GitHub 交回**：clone 私人測試 repo 到 `~/AIROOM-acceptance-109-remote`，開房間「Build 399 remote」，只有 Claude，預算 5。
+
+- 交回表單顯示遠端網址，預設勾選「推送到 origin」和「開 PR（用 gh）」，PR 說明帶入目標與 commit。
+- 交回後開出 [airoom-command-room-test#4](https://github.com/GangeWang/airoom-command-room-test/pull/4)，head 是 `2ecf9142`。
+- 擁有者的 `main` 仍是 `86fb085`，工作區乾淨，新分支追蹤 origin，WIP 資料已移走。
+
+**淺色模式**：App 有自己的外觀設定（設定與連接 → 工作台 → 外觀模式），擁有者原本設為暗色，所以只切換系統外觀不會改變 App。
+
+- 改成「亮色」後，看過首頁、指揮室（交回橫幅、任務卡、核准紀錄）與設定頁，文字和標籤都清楚可讀，沒有看到刺眼或對比不足的地方。
+- 驗完已切回暗色（`airoom.ui.appearance` = `dark`）。驗收途中系統外觀切成淺色一次，也已切回深色。
+
+**核准紀錄的已拒絕與已失效**（淺色模式下確認）：在 `~/AIROOM-acceptance-109` 開房間「Build 399 approvals」。
+
+- **已拒絕**：Claude 刪除 `scratch.txt` 時跳出核准卡「刪除並提交 scratch.txt」，擁有者按拒絕，核准紀錄顯示紅色的「已拒絕」。擁有者 repo 的 `scratch.txt` 仍在，`main` 沒動。
+- **已失效**：預算卡還沒處理時就「結束這間指揮室」，核准紀錄顯示灰色的「已失效」。結束前的確認對話框寫明分支和 WIP 區留在原處。
+
+**帶 VTube Studio 與 OBS 的直播**：兩個 VTube Studio 實例（8001、8002）加上 OBS 33.0.3，主持人是 Claude 和 GPT。
+
+1. OBS 按「連線」後顯示「已連上 OBS 33.0.3」。
+2. GPT 的 8002 直接連上模型。Claude 的 8001 先回「錯誤 154：目前不能換模型」；重新連線後，VTube Studio 跳出 AIROOM Native (claude) 的外掛授權視窗，由擁有者按 Allow，之後連上模型，讀到 15 個熱鍵。
+3. 開播後 OBS 自動開始錄影，「AI Room 直播」場景有兩位主持的模型、標題與右側聊天室。
+4. 約 2 分鐘內進行到「第 2 輪」（Claude → GPT → Claude），OBS 聊天室同步更新，Claude 的模型姿勢有變化。
+5. 停播後 OBS 停止錄影，存檔為 `~/Movies/2026-12-07 09-11-38.mov`。檔案長 128.6 秒，1920×1080 H.264 加 AAC，ffmpeg 完整解碼無誤。
+6. AI Room 底下沒有殘留子程序。停播當下 App 短暫顯示「我已在 OBS 確認」按鈕，數秒內自行消失。
+
+**觀察（不算問題）**
+
+- 新增指揮室時，所有可用成員都是預設勾選，三次建房結果相同，應是設計如此。
+- 用自動點擊點「目標」多行輸入框時，焦點有時沒有移過去，要按 Tab 才能進入。擁有者當時可能也在操作滑鼠，所以沒有判定為 App 問題。
+- 驗收時開啟的 OBS 與兩個 VTube Studio 實例仍在執行，沒有關閉。
+
+**仍未驗收**
+
+- 需要 GLM 的 ZCode 項目。
+- 第 1、2 項的中止時機與啟動失敗等難以在實機觸發的路徑，由自動測試涵蓋。
