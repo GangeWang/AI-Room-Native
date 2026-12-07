@@ -152,6 +152,7 @@ public class RoundtableTests
             File.WriteAllLines(fake,
             [
                 "@echo off",
+                "more >nul",
                 "if not exist source.txt exit /b 1",
                 "if not exist dist\\example.txt exit /b 2",
                 "if exist .env exit /b 3",
