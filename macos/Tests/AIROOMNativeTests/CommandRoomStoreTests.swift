@@ -32,6 +32,7 @@ final class CommandRoomStoreTests: XCTestCase {
         var onExit: (@Sendable (String) -> Void)?
         var sent: [String] = []
         var stopped = false
+        // A test can finish the turn after requesting stop to control when it drains.
         var holdTurns = false
         private var heldTurn: CheckedContinuation<AgentTurnOutcome, Never>?
         var hasHeldTurn: Bool { heldTurn != nil }
@@ -483,6 +484,51 @@ final class CommandRoomStoreTests: XCTestCase {
         let refused = await store.deliver(id, approved: plan, push: false, openPullRequest: false, title: "x", body: "")
         guard case .failed = refused else { return XCTFail("The project's worktree cannot be delivered.") }
         XCTAssertNil(store.room(id)?.delivery)
+    }
+
+    func testStopAllCancelsAnUpgradeBeforeSavingIt() async throws {
+        try await assertUpgradeCanBeStopped { store, _ in store.stopAll() }
+    }
+
+    func testRoomStopCancelsAnUpgradeBeforeSavingIt() async throws {
+        try await assertUpgradeCanBeStopped { store, id in store.stop(id) }
+    }
+
+    private func assertUpgradeCanBeStopped(_ stop: (CommandRoomStore, UUID) -> Void) async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        let commander = Commander()
+        commander.holdTurns = true
+        var selected: UUID?
+        let store = makeStore(prepareProject: projectDraft, selectProject: { selected = $0 }, commander: commander)
+        let id = try await pausedRoomWithACommit(in: repository)
+        let original = try XCTUnwrap(store.room(id))
+        defer { commander.completeHeldTurn(.completionUnconfirmed); store.stopAll() }
+        await store.start(id)
+        try await auditUntil { commander.hasHeldTurn }
+
+        let upgrading = Task { await store.upgradeToProject(id) }
+        try await auditUntil { commander.stopped }
+        XCTAssertTrue(store.anyRunning)
+        XCTAssertTrue(store.hasWorkToStop(id))
+        XCTAssertFalse(store.canUpgrade(id))
+        stop(store, id)
+        commander.completeHeldTurn(.completionUnconfirmed)
+        await upgrading.value
+
+        XCTAssertNil(selected)
+        XCTAssertNil(store.room(id)?.project)
+        XCTAssertEqual(store.room(id)?.status, .paused)
+        XCTAssertEqual(store.room(id)?.head, original.head)
+        let saved = try persistence.load()
+        XCTAssertTrue(saved.projectFlows.isEmpty)
+        XCTAssertEqual(saved.commandRooms.rooms.first?.status, .paused)
+        XCTAssertFalse(store.anyRunning)
+        XCTAssertTrue(store.canUpgrade(id))
+
+        await store.upgradeToProject(id)
+        XCTAssertNotNil(selected)
+        XCTAssertEqual(store.room(id)?.project, selected)
+        XCTAssertEqual(try persistence.load().projectFlows.map(\.id), [try XCTUnwrap(selected)])
     }
 
     func testAWriteFailureLeavesTheProjectAndItsLinkUnpublished() async throws {
