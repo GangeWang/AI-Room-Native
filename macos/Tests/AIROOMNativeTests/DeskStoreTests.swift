@@ -1,0 +1,152 @@
+import Combine
+import Foundation
+import XCTest
+@testable import AIROOMCore
+@testable import AIROOMNative
+
+final class DeskStoreTests: XCTestCase {
+    @MainActor
+    func testReopeningTopicsRestoresEachDraftAndAttachment() throws {
+        let first = Conversation(agent: .claude, messages: [ChatMessage(role: .assistant, body: "First reply")])
+        let fixture = try Fixture(state: SavedState(conversations: [first]))
+        let desk = fixture.store
+        let firstFile = fixture.root.appendingPathComponent("first.txt")
+        let secondFile = fixture.root.appendingPathComponent("second.txt")
+        try Data("First attachment".utf8).write(to: firstFile)
+        try Data("Second attachment".utf8).write(to: secondFile)
+
+        desk.chatDrafts[.claude] = "Unsent first draft"
+        desk.addAttachments([firstFile], to: .claude)
+        let firstAttachment = try XCTUnwrap(desk.chatAttachments[.claude]?.first)
+        desk.newTopic(for: .claude)
+        let secondID = try XCTUnwrap(desk.activeTopic(for: .claude)?.id)
+        XCTAssertNotEqual(secondID, first.id)
+        XCTAssertEqual(desk.chatDrafts[.claude], "")
+        XCTAssertEqual(desk.chatAttachments[.claude], [])
+
+        desk.chatDrafts[.claude] = "Unsent second draft"
+        desk.addAttachments([secondFile], to: .claude)
+        let secondAttachment = try XCTUnwrap(desk.chatAttachments[.claude]?.first)
+        desk.openTopic(first.id)
+        XCTAssertEqual(desk.chatDrafts[.claude], "Unsent first draft")
+        XCTAssertEqual(desk.chatAttachments[.claude], [firstAttachment])
+        XCTAssertEqual(desk.attachmentData(firstAttachment.id), Data("First attachment".utf8))
+
+        desk.openTopic(secondID)
+        XCTAssertEqual(desk.chatDrafts[.claude], "Unsent second draft")
+        XCTAssertEqual(desk.chatAttachments[.claude], [secondAttachment])
+        desk.removeDraftAttachment(secondAttachment.id, from: .claude)
+        desk.renameTopic(secondID, title: " Fixture topic ")
+        let saved = try fixture.persistence.load().conversations
+        XCTAssertEqual(saved.first(where: { $0.id == first.id })?.draftAttachments, [firstAttachment])
+        XCTAssertEqual(saved.first(where: { $0.id == secondID })?.draftAttachments, [])
+        XCTAssertEqual(saved.first(where: { $0.id == secondID })?.title, "Fixture topic")
+        XCTAssertEqual(saved.first(where: { $0.id == secondID })?.titleLocked, true)
+    }
+
+    @MainActor
+    func testSubmitStagesChangesUntilApplyAndUndoRestoresOriginal() async throws {
+        let reply = CLIRunResult(text: "The fixture copy is updated.", sessionID: "fixture-session")
+        let runner = FakeCLIRunner([.claude: .init(result: .success(reply), waitsForRelease: true)])
+        let fixture = try Fixture(runner: runner)
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let desk = fixture.store
+        let source = fixture.root.appendingPathComponent("original", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let original = source.appendingPathComponent("note.txt")
+        let attachment = fixture.root.appendingPathComponent("fixture-attachment.txt")
+        try Data("Original text".utf8).write(to: original)
+        try Data("Synthetic attachment contents".utf8).write(to: attachment)
+
+        desk.setTopicFolder(.claude, to: source)
+        XCTAssertEqual(desk.deskFolderURL(for: .claude)?.path, source.path)
+        desk.addAttachments([attachment], to: .claude)
+        desk.chatDrafts[.claude] = "Update the fixture note."
+        desk.submit(to: .claude)
+        XCTAssertTrue(desk.isBusy(.claude))
+        try await waitFor { !runner.requests.isEmpty }
+        let request = try XCTUnwrap(runner.requests.first)
+        XCTAssertEqual(request.access, .stagedWrite)
+        XCTAssertTrue(request.prompt.contains("Synthetic attachment contents"))
+        let topicID = try XCTUnwrap(desk.activeTopic(for: .claude)?.id)
+        let copy = try XCTUnwrap(desk.deskFolderURL(for: .claude))
+        XCTAssertNotEqual(copy.resolvingSymlinksInPath().path, source.resolvingSymlinksInPath().path)
+        let staged = copy.appendingPathComponent("note.txt")
+        XCTAssertEqual(try String(contentsOf: staged, encoding: .utf8), "Original text")
+        try Data("Edited text".utf8).write(to: staged)
+        runner.release(request.id)
+        try await waitFor { !desk.isBusy(.claude) }
+
+        XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "Original text")
+        XCTAssertEqual(desk.deskChanges[topicID]?.map(\.path), ["note.txt"])
+        XCTAssertTrue(desk.deskUndoable.contains(topicID))
+        XCTAssertEqual(desk.chatDrafts[.claude], "")
+        XCTAssertEqual(desk.chatAttachments[.claude], [])
+
+        desk.applyDeskChanges(.claude)
+        XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "Edited text")
+        XCTAssertEqual(desk.deskChanges[topicID], [])
+        XCTAssertNil(desk.requestDeskUndo(.claude))
+        XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "Original text")
+        XCTAssertFalse(desk.deskUndoable.contains(topicID))
+        let saved = try XCTUnwrap(try fixture.persistence.load().conversations.first { $0.id == topicID })
+        XCTAssertEqual(saved.messages.first?.attachments.first?.fileName, "fixture-attachment.txt")
+        XCTAssertEqual(saved.sessionID, reply.sessionID)
+        XCTAssertTrue(saved.messages.last?.body.hasPrefix(reply.text) == true)
+        XCTAssertFalse(saved.sessionNotes.isEmpty)
+    }
+
+    @MainActor
+    func testDeskObserversReceiveDraftAndBusyUpdatesFromSharedState() throws {
+        let fixture = try Fixture()
+        let desk = fixture.store
+        var snapshots: [(String?, Bool)] = []
+        let subscription = desk.objectWillChange.sink {
+            snapshots.append((desk.chatDrafts[.claude], desk.isBusy(.claude)))
+        }
+
+        fixture.archive.chatDrafts[.claude] = "Fixture draft"
+        fixture.activity.busyAgents.insert(.claude)
+
+        XCTAssertEqual(snapshots.map { $0.0 }, ["", "Fixture draft"])
+        XCTAssertEqual(snapshots.map { $0.1 }, [false, false])
+        XCTAssertTrue(desk.isBusy(.claude))
+        XCTAssertEqual(desk.chatDrafts[.claude], "Fixture draft")
+        withExtendedLifetime(subscription) {}
+    }
+
+    @MainActor
+    private func waitFor(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !ready() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("The desk did not reach the expected state.")
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    @MainActor
+    private final class Fixture {
+        let root: URL
+        let store: DeskStore
+        let archive: ArchiveStore
+        let activity = AgentActivity()
+        let persistence: LocalStateStore
+
+        init(state: SavedState = SavedState(), runner: FakeCLIRunner = FakeCLIRunner([:])) throws {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-desk-store-\(UUID())", isDirectory: true)
+            self.root = root
+            persistence = try LocalStateStore(root: root.appendingPathComponent("state"), protector: TestStateProtector())
+            let status = WorkbenchStatus()
+            archive = ArchiveStore(persistence: persistence, runner: runner, status: status)
+            archive.acceptLoadedState(state)
+            store = DeskStore(archiveStore: archive, activity: activity, status: status,
+                              runner: runner, workspace: root.appendingPathComponent("workspace"))
+            store.loadAfterLaunch()
+        }
+
+        deinit { try? FileManager.default.removeItem(at: root) }
+    }
+}

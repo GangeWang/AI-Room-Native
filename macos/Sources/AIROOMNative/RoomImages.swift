@@ -5,7 +5,7 @@ import AIROOMCore
 
 /// Thumbnails of the pictures on a lounge entry; a click opens the viewer.
 struct RoomImagesStrip: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: LoungeStore
     let images: [RoomImage]
     let onEdit: (RoomImage) -> Void
     @State private var viewing: RoomImage?
@@ -14,21 +14,21 @@ struct RoomImagesStrip: View {
         HStack(alignment: .top, spacing: 8) {
             ForEach(images) { image in
                 Button { viewing = image } label: {
-                    RoomImageView(image: image).frame(maxWidth: images.count == 1 ? 320 : 160, maxHeight: images.count == 1 ? 320 : 160)
+                    RoomImageView(store: store, image: image).frame(maxWidth: images.count == 1 ? 320 : 160, maxHeight: images.count == 1 ? 320 : 160)
                 }
                 .buttonStyle(.studioPressable)
                 .help(image.revisedPrompt ?? image.attachment.fileName)
             }
         }
         .sheet(item: $viewing) { image in
-            RoomImageViewer(image: image, onEdit: { onEdit(image); viewing = nil }).environmentObject(model)
+            RoomImageViewer(store: store, image: image, onEdit: { onEdit(image); viewing = nil })
         }
     }
 }
 
 /// Decrypts and shows one stored picture.
 struct RoomImageView: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: LoungeStore
     let image: RoomImage
     @State private var picture: NSImage?
     @State private var missing = false
@@ -39,28 +39,28 @@ struct RoomImageView: View {
                 Image(nsImage: picture).resizable().aspectRatio(contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
             } else if missing {
-                Label(StudioI18n.t("圖片無法讀取", "Image unavailable", model.archive.settings.language), systemImage: "photo.badge.exclamationmark")
+                Label(StudioI18n.t("圖片無法讀取", "Image unavailable", store.language), systemImage: "photo.badge.exclamationmark")
                     .font(.caption).foregroundStyle(.secondary).padding(10)
             } else {
                 ProgressView().controlSize(.small).frame(width: 60, height: 60)
             }
         }
         .task(id: image.id) {
-            if let data = model.imageData(image), let loaded = NSImage(data: data) { picture = loaded } else { missing = true }
+            if let data = store.imageGeneration.imageData(image), let loaded = NSImage(data: data) { picture = loaded } else { missing = true }
         }
     }
 }
 
 private struct RoomImageViewer: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: LoungeStore
     @Environment(\.dismiss) private var dismiss
     let image: RoomImage
     let onEdit: () -> Void
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            RoomImageView(image: image).frame(width: 680, height: 500)
+            RoomImageView(store: store, image: image).frame(width: 680, height: 500)
             if let prompt = image.revisedPrompt, !prompt.isEmpty {
                 // Long prompts wrap inside the sheet instead of widening it.
                 ScrollView {
@@ -74,7 +74,7 @@ private struct RoomImageViewer: View {
                 Button { save() } label: { Label(t("另存新檔…", "Save As…"), systemImage: "square.and.arrow.down") }
                 Button { copy() } label: { Label(t("拷貝", "Copy"), systemImage: "doc.on.doc") }
                 Button { onEdit() } label: { Label(t("以這張修改", "Edit from this"), systemImage: "paintbrush") }
-                    .disabled(!model.canGenerateImage)
+                    .disabled(!store.canGenerateImage)
                 Spacer()
                 Button(t("關閉", "Close")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -84,7 +84,7 @@ private struct RoomImageViewer: View {
     }
 
     private func save() {
-        guard let data = model.imageData(image) else { return }
+        guard let data = store.imageGeneration.imageData(image) else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = image.attachment.fileName
         if let type = UTType(mimeType: image.attachment.mediaType) { panel.allowedContentTypes = [type] }
@@ -92,7 +92,7 @@ private struct RoomImageViewer: View {
     }
 
     private func copy() {
-        guard let data = model.imageData(image), let picture = NSImage(data: data) else { return }
+        guard let data = store.imageGeneration.imageData(image), let picture = NSImage(data: data) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.writeObjects([picture])
     }
@@ -100,12 +100,12 @@ private struct RoomImageViewer: View {
 
 /// What to ask Codex to draw, with optional reference pictures.
 struct ImageRequestSheet: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: LoungeStore
     @Environment(\.dismiss) private var dismiss
     @State var text: String
     @State var references: [RoomImage]
     @State private var picking = false
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -119,7 +119,7 @@ struct ImageRequestSheet: View {
             HStack(spacing: 8) {
                 ForEach(references) { image in
                     ZStack(alignment: .topTrailing) {
-                        RoomImageView(image: image).frame(width: 72, height: 72)
+                        RoomImageView(store: store, image: image).frame(width: 72, height: 72)
                         Button { references.removeAll { $0.id == image.id } } label: {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(.white, .black.opacity(0.6))
                         }.buttonStyle(.plain)
@@ -133,11 +133,11 @@ struct ImageRequestSheet: View {
                 Spacer()
                 Button(t("取消", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(t("請 Codex 畫", "Draw")) {
-                    model.generateImage(request: text, references: references)
+                    store.generateImage(request: text, references: references)
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 4_000 || !model.canGenerateImage)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 4_000 || !store.canGenerateImage)
             }
         }
         .padding(22)
@@ -145,7 +145,7 @@ struct ImageRequestSheet: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.png, .jpeg, .webP], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             for url in urls.prefix(4 - references.count) {
-                if let image = model.storeImageReference(url) { references.append(image) }
+                if let image = store.imageGeneration.storeImageReference(url) { references.append(image) }
             }
         }
     }

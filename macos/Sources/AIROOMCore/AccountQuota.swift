@@ -145,11 +145,21 @@ public struct QuotaWire {
     }
 }
 
-public final class AccountQuotaReader {
+public protocol AccountQuotaReading {
+    func query(agent: Executor, settings: NativeSettings, timeout: TimeInterval) async -> AccountQuota
+}
+
+public extension AccountQuotaReading {
+    func query(agent: Executor, settings: NativeSettings) async -> AccountQuota {
+        await query(agent: agent, settings: settings, timeout: 15)
+    }
+}
+
+public final class AccountQuotaReader: AccountQuotaReading {
     public init() { _ = signal(SIGPIPE, SIG_IGN) }
 
     public func query(agent: Executor, settings: NativeSettings,
-                      timeout: TimeInterval = 15) async -> AccountQuota {
+                      timeout: TimeInterval) async -> AccountQuota {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 let windows = (try? self.queryBlocking(agent: agent, settings: settings, timeout: timeout)) ?? []

@@ -1,0 +1,112 @@
+import Combine
+import Foundation
+import XCTest
+import AIROOMCore
+@testable import AIROOMNative
+
+final class WorkbenchSharedStateTests: XCTestCase {
+    @MainActor
+    func testExistingWorkbenchObserversReceiveSharedStateChangesBeforeMutation() async throws {
+        let (model, _) = try await makeModel()
+        var ownerNames: [String] = []
+        var drafts: [String?] = []
+        var running: [Bool] = []
+        var messages: [String?] = []
+        let subscription = model.objectWillChange.sink {
+            ownerNames.append(model.archive.settings.userName)
+            drafts.append(model.desk.chatDrafts[.claude])
+            running.append(model.anythingRunning)
+            messages.append(model.statusMessage)
+        }
+
+        model.archive.settings.userName = "Fixture owner"
+        model.desk.chatDrafts[.claude] = "Fixture draft"
+        model.roomRunning = true
+        model.statusMessage = "Fixture notice"
+
+        XCTAssertEqual(ownerNames, ["", "Fixture owner", "Fixture owner", "Fixture owner"])
+        XCTAssertEqual(drafts, ["", "", "Fixture draft", "Fixture draft"])
+        XCTAssertEqual(running, [false, false, false, true])
+        XCTAssertEqual(messages, [nil, nil, nil, nil])
+        XCTAssertEqual(model.statusMessage, "Fixture notice")
+        withExtendedLifetime(subscription) {}
+    }
+
+    @MainActor
+    func testDebouncedSaveWritesCurrentDraftsAndAttachmentsForBothDesks() async throws {
+        let (model, store) = try await makeModel()
+        let attachment = ChatAttachment(fileName: "fixture.txt", kind: .text, mediaType: "text/plain", byteCount: 7)
+        model.desk.chatDrafts[.claude] = "First edit"
+        model.desk.draftChanged(.claude)
+        model.desk.chatDrafts[.codex] = "Other desk"
+        model.desk.chatAttachments[.codex] = [attachment]
+        model.desk.draftChanged(.codex)
+        model.desk.chatDrafts[.claude] = "Latest edit"
+        model.desk.draftChanged(.claude)
+
+        XCTAssertEqual(try store.load().conversations.first { $0.agent == .claude }?.draft, "")
+        try await waitFor {
+            let topics = try store.load().conversations
+            return topics.first(where: { $0.agent == .claude })?.draft == "Latest edit"
+                && topics.first(where: { $0.agent == .codex })?.draft == "Other desk"
+                && topics.first(where: { $0.agent == .codex })?.draftAttachments == [attachment]
+        }
+    }
+
+    @MainActor
+    func testArchiveUpdatesStillApplyMemberDefaultsAndFileReleases() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, _) = try await makeModel(runner: runner)
+        let member = try XCTUnwrap(model.archive.members.firstIndex { $0.agent == .claude })
+        model.archive.members[member].defaultModel = "fixture-model"
+        XCTAssertEqual(runner.modelChoice(for: .claude).model, "fixture-model")
+
+        let previous = model.archive.settings.releasedFiles
+        defer { model.archive.settings.releasedFiles = previous }
+        let release = ReleasedFile(folder: "/fixture", path: "sample.txt", digest: "synthetic-release-digest")
+        model.archive.settings.releasedFiles.append(release)
+        XCTAssertTrue(ReleasedFiles.shared.contains(release.digest))
+        model.archive.settings.releasedFiles.removeAll { $0.digest == release.digest }
+        XCTAssertFalse(ReleasedFiles.shared.contains(release.digest))
+    }
+
+    @MainActor
+    func testRoomRoundtableAndBroadcastFlagsStillBlockRestore() async throws {
+        let (model, _) = try await makeModel()
+        let flags: [ReferenceWritableKeyPath<WorkbenchModel, Bool>] = [
+            \.roomRunning, \.roundtableRunning, \.liveActive
+        ]
+        XCTAssertTrue(model.canRestore)
+        for flag in flags {
+            model[keyPath: flag] = true
+            XCTAssertTrue(model.anythingRunning)
+            XCTAssertFalse(model.canRestore)
+            model[keyPath: flag] = false
+            XCTAssertFalse(model.anythingRunning)
+            XCTAssertTrue(model.canRestore)
+        }
+    }
+
+    @MainActor
+    private func makeModel(runner: FakeCLIRunner = FakeCLIRunner([:])) async throws -> (WorkbenchModel, LocalStateStore) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-shared-state-\(UUID())", isDirectory: true)
+        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner)
+        try await waitFor { model.stateLoaded }
+        XCTAssertTrue(model.storageAvailable)
+        return (model, store)
+    }
+
+    @MainActor
+    private func waitFor(_ condition: () throws -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while try !condition() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Timed out waiting for shared workbench state.")
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+    }
+}

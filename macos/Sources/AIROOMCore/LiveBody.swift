@@ -63,11 +63,8 @@ public struct LiveBodyMessage: Codable, Equatable, Sendable {
         self.granted = granted; self.text = text; self.done = done; self.token = token
     }
 
-    public func line() throws -> Data {
-        var data = try JSONEncoder().encode(self)
-        data.append(0x0A)
-        return data
-    }
+    /// The message as one JSON line, without the newline (`LineSocket.send` adds it).
+    public func encoded() -> Data { (try? JSONEncoder().encode(self)) ?? Data() }
 
     public static func parse(_ line: Data) -> LiveBodyMessage? { try? JSONDecoder().decode(LiveBodyMessage.self, from: line) }
 }
@@ -235,35 +232,6 @@ public enum LiveBodyTools {
     }
 }
 
-/// Minimal MCP framing: JSON-RPC 2.0, one message per line on stdio.
-public enum MCPWire {
-    public static let fallbackProtocolVersion = "2025-06-18"
-
-    public static func encode(_ object: [String: Any]) -> Data {
-        var data = (try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes])) ?? Data()
-        data.append(0x0A)
-        return data
-    }
-
-    public static func result(id: Any, _ result: [String: Any]) -> Data {
-        encode(["jsonrpc": "2.0", "id": id, "result": result])
-    }
-
-    public static func error(id: Any, code: Int, message: String) -> Data {
-        encode(["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]])
-    }
-
-    public static func toolResult(_ text: String, isError: Bool = false) -> [String: Any] {
-        ["content": [["type": "text", "text": text]], "isError": isError]
-    }
-
-    public static func initializeResult(requested: String?, server: String) -> [String: Any] {
-        ["protocolVersion": requested ?? fallbackProtocolVersion,
-         "capabilities": ["tools": ["listChanged": false]],
-         "serverInfo": ["name": server, "version": "1"]]
-    }
-}
-
 /// Messages AI Room sends a member's agent session during a body-driven show.
 public enum LiveBodyPrompt {
     /// The first message: who you are, what your body can do, the show so far.
@@ -321,6 +289,24 @@ public enum LiveBodyPrompt {
 
     public static func audience(_ name: String, _ text: String) -> String { "[\(name)] \(text)" }
 
-    /// Several events that arrived while the agent was busy, in one message.
-    public static func batch(_ events: [String]) -> String { events.joined(separator: "\n") }
+}
+
+/// How a member's agent session is started for a body-driven show: no
+/// built-in tools at all, only its body, and only the body's tools allowed.
+public enum LiveAgentPlan {
+    public static func claudeArguments(body: MCPServerLaunch, model: String, effort: String) -> [String] {
+        AgentSessionArguments.claude(server: LiveBodyTools.server, launch: body, builtInTools: "", model: model, effort: effort)
+    }
+
+    public static func codexThreadConfig(body: MCPServerLaunch, userServers: [String]) -> [String: Any] {
+        AgentSessionArguments.codexThreadConfig(server: LiveBodyTools.server, launch: body, userServers: userServers,
+                                                featuresOff: AgentSessionArguments.codexToolFeatures)
+    }
+
+    public static func session(body: MCPServerLaunch, model: String, effort: String) -> AgentSessionPlan {
+        AgentSessionPlan(claudeArguments: claudeArguments(body: body, model: model, effort: effort),
+                         claudeEnvironment: body.environment,
+                         codexThreadConfig: { codexThreadConfig(body: body, userServers: $0) },
+                         server: LiveBodyTools.server)
+    }
 }

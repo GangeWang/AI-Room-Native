@@ -4,15 +4,15 @@ import AIROOMCore
 
 /// 圓桌: topics on the left; the selected topic's stage on the right.
 struct RoundtableView: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: RoundtableStore
     @Environment(\.colorScheme) private var scheme
     @State private var composing = false
     @State private var confirmDelete: UUID?
-    private var lang: InterfaceLanguage { model.archive.settings.language }
+    private var lang: InterfaceLanguage { store.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
     private var selected: RoundtableTopic? {
-        model.archive.roundtableTopics.first { $0.id == model.selectedRoundtableID } ?? model.archive.roundtableTopics.first
+        store.topics.first { $0.id == store.selectedRoundtableID } ?? store.topics.first
     }
 
     var body: some View {
@@ -20,7 +20,7 @@ struct RoundtableView: View {
             topicList.frame(width: 250)
             Divider()
             Group {
-                if let topic = selected { RoundtableTopicView(topic: topic) }
+                if let topic = selected { RoundtableTopicView(store: store, topic: topic) }
                 else {
                     StudioEmptyState(icon: "person.3", title: t("還沒有議題", "No topics yet"),
                                      detail: t("開一個新議題：評審、比稿或方案比較。", "Open a topic: review, candidates or proposals."))
@@ -28,10 +28,10 @@ struct RoundtableView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .sheet(isPresented: $composing) { NewRoundtableSheet().environmentObject(model) }
+        .sheet(isPresented: $composing) { NewRoundtableSheet(store: store) }
         .confirmationDialog(t("刪除這個議題和它的審議紀錄？", "Delete this topic and its deliberation?"),
                             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
-            Button(t("刪除議題", "Delete topic"), role: .destructive) { if let id = confirmDelete { model.deleteRoundtable(id) } }
+            Button(t("刪除議題", "Delete topic"), role: .destructive) { if let id = confirmDelete { store.deleteRoundtable(id) } }
         }
     }
 
@@ -41,12 +41,12 @@ struct RoundtableView: View {
                 Text(t("圓桌", "Roundtable")).font(.title3.bold())
                 Spacer()
                 Button { composing = true } label: { Label(t("開新議題", "New topic"), systemImage: "plus") }
-                    .disabled(model.roundtableRunning)
+                    .disabled(store.roundtableRunning)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(model.archive.roundtableTopics) { topic in
-                        Button { model.selectedRoundtableID = topic.id } label: {
+                    ForEach(store.topics) { topic in
+                        Button { store.selectedRoundtableID = topic.id } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(topic.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                                 HStack(spacing: 6) {
@@ -66,7 +66,7 @@ struct RoundtableView: View {
                             Button(t("刪除議題", "Delete topic"), role: .destructive) { confirmDelete = topic.id }
                         }
                     }
-                    if !model.archive.roundtables.isEmpty { legacy }
+                    if !store.legacyTopics.isEmpty { legacy }
                 }
             }
         }
@@ -76,7 +76,7 @@ struct RoundtableView: View {
 
     private var legacy: some View {
         DisclosureGroup(t("舊版圓桌紀錄", "Older roundtables")) {
-            ForEach(model.archive.roundtables.prefix(20)) { old in
+            ForEach(store.legacyTopics.prefix(20)) { old in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(old.question).font(.caption.weight(.semibold)).lineLimit(2)
                     ForEach(old.results) { result in
@@ -105,15 +105,15 @@ struct RoundtableView: View {
 // MARK: One topic
 
 struct RoundtableTopicView: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: RoundtableStore
     @Environment(\.colorScheme) private var scheme
     let topic: RoundtableTopic
     @State private var draft = ""
     @State private var comparing = false
     @State private var handoffProject: UUID?
-    private var lang: InterfaceLanguage { model.archive.settings.language }
+    private var lang: InterfaceLanguage { store.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
-    private var room: TeamRoom? { topic.roomID.flatMap { id in model.archive.rooms.first { $0.id == id } } }
+    private var room: TeamRoom? { store.room(for: topic) }
     private var revealed: Bool { ![.preparing, .prepared].contains(topic.status) }
 
     var body: some View {
@@ -142,7 +142,7 @@ struct RoundtableTopicView: View {
             .frame(maxWidth: 980, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .sheet(isPresented: $comparing) { CompareSheet(topic: topic).environmentObject(model) }
+        .sheet(isPresented: $comparing) { CompareSheet(store: store, topic: topic) }
     }
 
     private var header: some View {
@@ -171,7 +171,7 @@ struct RoundtableTopicView: View {
         HStack(spacing: 14) {
             ForEach(topic.members, id: \.self) { agent in
                 HStack(spacing: 5) {
-                    StudioAvatar(agent: agent, size: 22, running: model.roundtableRunning)
+                    StudioAvatar(agent: agent, size: 22, running: store.roundtableRunning)
                     if let submission = topic.submission(agent) {
                         Image(systemName: submission.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                             .foregroundStyle(submission.succeeded ? .green : .orange)
@@ -188,9 +188,9 @@ struct RoundtableTopicView: View {
             Text(t("已交 \(topic.completed)/\(topic.members.count) · 問題 \(topic.findingCount) 個 · 呼叫 \(topic.calls) 次",
                    "\(topic.completed)/\(topic.members.count) in · \(topic.findingCount) issues · \(topic.calls) calls"))
                 .font(.caption).foregroundStyle(.secondary)
-            if model.roundtableRunning {
+            if store.roundtableRunning {
                 ProgressView().controlSize(.small)
-                Button(t("停止", "Stop"), role: .destructive) { model.stopRoundtable() }
+                Button(t("停止", "Stop"), role: .destructive) { store.stopRoundtable() }
             }
         }
     }
@@ -198,11 +198,11 @@ struct RoundtableTopicView: View {
     @ViewBuilder private var stage: some View {
         switch topic.status {
         case .preparing:
-            StudioNotice(icon: "eye.slash", message: model.roundtableRunning
+            StudioNotice(icon: "eye.slash", message: store.roundtableRunning
                 ? t("成員正在各自準備，公開前互相看不到。", "Members are preparing independently; nobody sees the others yet.")
                 : t("準備被中斷了，可以繼續讓還沒交的成員準備。", "Preparation stopped; continue with members who haven't submitted."))
-            if !model.roundtableRunning {
-                Button(t("繼續準備", "Continue preparing")) { model.prepareRoundtable(topic.id) }
+            if !store.roundtableRunning {
+                Button(t("繼續準備", "Continue preparing")) { store.prepareRoundtable(topic.id) }
             }
         case .prepared:
             StudioPanel {
@@ -218,11 +218,11 @@ struct RoundtableTopicView: View {
                     }
                     Spacer()
                     if !topic.pendingPreparations.isEmpty {
-                        Button(t("繼續準備", "Continue preparing")) { model.prepareRoundtable(topic.id) }
-                            .disabled(model.roundtableRunning)
+                        Button(t("繼續準備", "Continue preparing")) { store.prepareRoundtable(topic.id) }
+                            .disabled(store.roundtableRunning)
                     }
-                    Button(t("公開", "Reveal")) { model.revealRoundtable(topic.id) }
-                        .buttonStyle(.studioPrimary).disabled(model.roundtableRunning || topic.completed == 0)
+                    Button(t("公開", "Reveal")) { store.revealRoundtable(topic.id) }
+                        .buttonStyle(.studioPrimary).disabled(store.roundtableRunning || topic.completed == 0)
                 }
             }
         default:
@@ -238,7 +238,7 @@ struct RoundtableTopicView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 StudioAvatar(agent: submission.agent, size: 20)
-                                Text(model.memberName(submission.agent)).font(.subheadline.weight(.semibold))
+                                Text(store.memberName(submission.agent)).font(.subheadline.weight(.semibold))
                                 if topic.adopted == submission.agent {
                                     Label(t("已採用", "Adopted"), systemImage: "checkmark.seal.fill").font(.caption).foregroundStyle(.green)
                                 }
@@ -253,7 +253,7 @@ struct RoundtableTopicView: View {
                     DisclosureGroup(t("互評", "Peer reviews")) {
                         ForEach(topic.peerReviews) { review in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(model.memberName(review.agent)).font(.subheadline.weight(.semibold))
+                                Text(store.memberName(review.agent)).font(.subheadline.weight(.semibold))
                                 RichText(review.succeeded ? review.text : (review.error ?? ""), font: .callout).textSelection(.enabled)
                             }.padding(.vertical, 6)
                         }
@@ -265,8 +265,8 @@ struct RoundtableTopicView: View {
                             Label(t("問題清單沒有整理完成：", "Issue list failed: ") + error, systemImage: "exclamationmark.triangle")
                                 .font(.callout).foregroundStyle(.orange)
                             Spacer()
-                            Button(t("重新整理問題清單", "Compile again")) { model.recompileFindings(topic.id) }
-                                .disabled(topic.status == .reviewing || model.roundtableRunning || model.roomRunning)
+                            Button(t("重新整理問題清單", "Compile again")) { store.recompileFindings(topic.id) }
+                                .disabled(topic.status == .reviewing || store.roundtableRunning || store.roomRunning)
                         }
                     } else {
                         RichText(topic.findings.isEmpty ? t("整理中……", "Compiling…") : topic.findings, font: .callout)
@@ -276,14 +276,14 @@ struct RoundtableTopicView: View {
             }
         }
         if topic.status == .reviewing {
-            if model.roundtableRunning {
+            if store.roundtableRunning {
                 StudioNotice(icon: "hourglass", message: t("正在互評並整理問題清單，完成後會自動開始審議。", "Reviewing and compiling issues; deliberation starts automatically."))
             } else {
                 HStack {
-                    Button(t("繼續互評與整理", "Continue review and compilation")) { model.revealRoundtable(topic.id) }
+                    Button(t("繼續互評與整理", "Continue review and compilation")) { store.revealRoundtable(topic.id) }
                     if !topic.pendingPeerReviews.isEmpty {
                         Button(t("略過未完成的互評", "Skip unfinished reviews")) {
-                            model.revealRoundtable(topic.id, skipPendingReviews: true)
+                            store.revealRoundtable(topic.id, skipPendingReviews: true)
                         }
                     }
                 }
@@ -302,20 +302,20 @@ struct RoundtableTopicView: View {
                     if topic.kind.hasCandidates {
                         Button(t("下一步：比較並選擇候選", "Next: compare candidates")) { comparing = true }
                     }
-                    if [.discussing].contains(topic.status) && !model.roomRunning {
+                    if [.discussing].contains(topic.status) && !store.roomRunning {
                         // The lead (匯總成員) writes the minutes by default; others via the arrow.
                         Menu {
                             ForEach(topic.members, id: \.self) { agent in
-                                Button(t("請 \(model.memberName(agent)) 整理", "Ask \(model.memberName(agent))")) {
-                                    model.concludeRoundtable(topic.id, by: agent)
+                                Button(t("請 \(store.memberName(agent)) 整理", "Ask \(store.memberName(agent))")) {
+                                    store.concludeRoundtable(topic.id, by: agent)
                                 }
                             }
                         } label: {
                             Text(t("整理會議紀要", "Write minutes"))
-                        } primaryAction: { model.concludeRoundtable(topic.id, by: topic.lead) }
+                        } primaryAction: { store.concludeRoundtable(topic.id, by: topic.lead) }
                         .buttonStyle(.automatic)
                         .fixedSize()
-                        .help(t("由匯總成員 \(model.memberName(topic.lead)) 整理；按箭頭可改請其他成員", "Written by the lead, \(model.memberName(topic.lead)); use the arrow to pick someone else"))
+                        .help(t("由匯總成員 \(store.memberName(topic.lead)) 整理；按箭頭可改請其他成員", "Written by the lead, \(store.memberName(topic.lead)); use the arrow to pick someone else"))
                     }
                 }
                 ForEach(room.entries.filter { $0.speaker != .system }) { entry in
@@ -333,21 +333,21 @@ struct RoundtableTopicView: View {
                         }
                     }
                 }
-                if room.lounge.phase == .paused && !model.roomRunning {
+                if room.lounge.phase == .paused && !store.roomRunning {
                     HStack {
                         Label(room.lounge.reason ?? t("審議已暫停", "Paused"), systemImage: "pause.circle")
                             .font(.caption).foregroundStyle(.secondary)
                         Spacer()
-                        Button(t("繼續", "Continue")) { model.continueLounge(in: room.id) }.controlSize(.small)
+                        Button(t("繼續", "Continue")) { store.lounge.continueLounge(in: room.id) }.controlSize(.small)
                     }
                 }
                 if room.lounge.phase == .awaitingHost {
                     HStack {
                         Text(t("有人舉手：", "Hands up: ")).font(.caption)
                         ForEach(topic.members.filter { (room.lounge.hands[$0.rawValue]?.want ?? 0) > 0 && !room.lounge.supplemented.contains($0) }, id: \.self) { agent in
-                            Button(t("請 \(model.memberName(agent)) 補充", "Let \(model.memberName(agent)) add")) { model.pickHand(agent, in: room.id) }
+                            Button(t("請 \(store.memberName(agent)) 補充", "Let \(store.memberName(agent)) add")) { store.lounge.pickHand(agent, in: room.id) }
                         }
-                        Button(t("不用了", "No one")) { model.pickHand(nil, in: room.id) }
+                        Button(t("不用了", "No one")) { store.lounge.pickHand(nil, in: room.id) }
                     }.controlSize(.small)
                 }
                 if topic.status == .discussing {
@@ -355,11 +355,11 @@ struct RoundtableTopicView: View {
                         TextField(t("在審議中發言（每位成員會回答一次）", "Speak in the deliberation (each member answers once)"), text: $draft)
                             .textFieldStyle(.roundedBorder)
                             .onSubmit(send)
-                        if model.roomRunning {
-                            Button(t("停止", "Stop"), role: .destructive) { model.stopRoom() }
+                        if store.roomRunning {
+                            Button(t("停止", "Stop"), role: .destructive) { store.lounge.stopRoom() }
                         }
                         Button(t("送出", "Send"), action: send)
-                            .disabled(model.roomRunning || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(store.roomRunning || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
             }
@@ -367,7 +367,7 @@ struct RoundtableTopicView: View {
     }
 
     private func send() {
-        model.sendToDeliberation(topic.id, text: draft)
+        store.sendToDeliberation(topic.id, text: draft)
         draft = ""
     }
 
@@ -379,14 +379,14 @@ struct RoundtableTopicView: View {
                         Label(t("結論", "Conclusion"), systemImage: "checkmark.seal").font(.headline)
                         Spacer()
                         if topic.status == .conclusion {
-                            Button(t("確認結論", "Confirm conclusion")) { model.confirmConclusion(topic.id) }
+                            Button(t("確認結論", "Confirm conclusion")) { store.confirmConclusion(topic.id) }
                                 .buttonStyle(.studioPrimary)
                         } else {
                             Label(t("已確認", "Confirmed"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                         }
                     }
                     if let adopted = topic.adopted {
-                        Text(t("採用：\(model.memberName(adopted)) 的版本", "Adopted: \(model.memberName(adopted))'s version")).font(.caption)
+                        Text(t("採用：\(store.memberName(adopted)) 的版本", "Adopted: \(store.memberName(adopted))'s version")).font(.caption)
                     }
                     RichText(topic.conclusion, font: .callout).textSelection(.enabled)
                     if topic.status == .confirmed { handoff }
@@ -396,10 +396,9 @@ struct RoundtableTopicView: View {
     }
 
     @ViewBuilder private var handoff: some View {
-        let flows = model.archive.projectFlows.filter { $0.step != .completed }
+        let flows = store.handoffProjects
         if let projectID = topic.handoffProjectID {
-            Text(t("已帶回專案：", "Handed to project: ") + (model.archive.projectFlows.first { $0.id == projectID }?.title
-                 ?? model.archive.projects.first { $0.id == projectID }?.title ?? ""))
+            Text(t("已帶回專案：", "Handed to project: ") + store.projectTitle(projectID))
                 .font(.caption).foregroundStyle(.secondary)
         } else if !flows.isEmpty {
             HStack {
@@ -407,7 +406,7 @@ struct RoundtableTopicView: View {
                     Text(t("選擇專案", "Choose project")).tag(UUID?.none)
                     ForEach(flows) { flow in Text(flow.title).tag(Optional(flow.id)) }
                 }.frame(maxWidth: 320)
-                Button(t("帶回專案", "Hand over")) { if let id = handoffProject { model.handoffTopicToFlow(topic.id, flowID: id) } }
+                Button(t("帶回專案", "Hand over")) { if let id = handoffProject { store.handoffTopicToFlow(topic.id, flowID: id) } }
                     .disabled(handoffProject == nil)
             }
             Text(t("結論會作為該專案下一次寫方案的材料，只用一次；不會自動寫檔或開工。", "The conclusion becomes material for that project's next plan, once; nothing runs automatically."))
@@ -419,10 +418,10 @@ struct RoundtableTopicView: View {
 // MARK: Side-by-side comparison
 
 struct CompareSheet: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: RoundtableStore
     @Environment(\.dismiss) private var dismiss
     let topic: RoundtableTopic
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -436,12 +435,12 @@ struct CompareSheet: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             StudioAvatar(agent: submission.agent, size: 24)
-                            Text(model.memberName(submission.agent)).font(.headline)
+                            Text(store.memberName(submission.agent)).font(.headline)
                             Spacer()
-                            if model.archive.roundtableTopics.first(where: { $0.id == topic.id })?.adopted == submission.agent {
+                            if store.topics.first(where: { $0.id == topic.id })?.adopted == submission.agent {
                                 Label(t("已採用", "Adopted"), systemImage: "checkmark.seal.fill").foregroundStyle(.green)
                             } else {
-                                Button(t("採用此候選", "Adopt this")) { model.adoptCandidate(topic.id, agent: submission.agent) }
+                                Button(t("採用此候選", "Adopt this")) { store.adoptCandidate(topic.id, agent: submission.agent) }
                                     .buttonStyle(.studioPrimary)
                             }
                         }
@@ -463,7 +462,7 @@ struct CompareSheet: View {
 // MARK: New topic
 
 struct NewRoundtableSheet: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: RoundtableStore
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var kind: RoundtableKind = .proposals
@@ -474,7 +473,7 @@ struct NewRoundtableSheet: View {
     @State private var peerReview = true
     @State private var importing = false
     @State private var folder = ""
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
     /// A folder the material names that exists and isn't picked yet, offered in one click.
     private var suggestedFolder: String? {
         guard folder.isEmpty else { return nil }
@@ -528,10 +527,10 @@ struct NewRoundtableSheet: View {
             }
             HStack(alignment: .center, spacing: 14) {
                 Text(t("參加成員", "Members")).font(.subheadline).fixedSize()
-                MemberPicker(candidates: model.enabledMemberIDs, selection: $members)
+                MemberPicker(candidates: store.enabledMemberIDs, selection: $members)
                 Spacer(minLength: 0)
                 Picker(t("匯總成員", "Lead"), selection: $lead) {
-                    ForEach(model.memberIDs.filter(members.contains)) { Text(model.memberName($0)).tag($0) }
+                    ForEach(store.memberIDs.filter(members.contains)) { Text(store.memberName($0)).tag($0) }
                 }.fixedSize()
             }
             Toggle(t("公開後互評（每人只看別人的版本並提意見）", "Peer review after reveal (each sees only the others)"), isOn: $peerReview)
@@ -542,7 +541,7 @@ struct NewRoundtableSheet: View {
                 Spacer()
                 Button(t("取消", "Cancel")) { dismiss() }
                 Button(t("開始準備", "Start")) {
-                    model.openRoundtable(title: title, kind: kind, material: material, attachments: attachments,
+                    store.openRoundtable(title: title, kind: kind, material: material, attachments: attachments,
                                          folder: folder, members: Array(members), lead: lead, peerReview: peerReview)
                     dismiss()
                 }
@@ -554,7 +553,7 @@ struct NewRoundtableSheet: View {
         .frame(width: 680)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.image, .pdf, .text, .sourceCode, .json, .data],
                       allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { attachments += model.storeRoundtableAttachments(urls) }
+            if case .success(let urls) = result { attachments += store.storeRoundtableAttachments(urls) }
         }
     }
 }

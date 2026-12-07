@@ -6,6 +6,7 @@ public enum WorkspaceError: Error, LocalizedError {
     case missing(String)
     case conflict([String])
     case recoveryRequired(String)
+    case interruptedUndoRequiresReview
     case invalidPhase
     public var errorDescription: String? {
         switch self {
@@ -14,6 +15,7 @@ public enum WorkspaceError: Error, LocalizedError {
         case .missing(let name): return "找不到工作區：\(name)"
         case .conflict(let files): return "原資料夾已有異動，未寫入：\(files.joined(separator: ", "))"
         case .recoveryRequired(let journal): return "工作區有未完成的復原紀錄：\(journal)"
+        case .interruptedUndoRequiresReview: return "請先選擇要撤銷的檔案。"
         case .invalidPhase: return "目前狀態不允許此操作"
         }
     }
@@ -61,11 +63,28 @@ public final class WorkspaceStaging {
     public static func generated(_ name: String) -> Bool { generatedNames.contains(name) }
 
     /// Rejects links before copying, so copying cannot dereference a link outside the project.
-    private func inventory(_ directory: URL, ignoreSensitive: Bool = false, checkCancellation: () throws -> Void = {}) throws -> [String: URL] {
+    func inventory(_ directory: URL, ignoreSensitive: Bool = false, checkCancellation: () throws -> Void = {}) throws -> [String: URL] {
         try requireDirectory(directory)
         var withheld: [WithheldFile] = []
         return try Self.walk(directory, ignoreSensitive: ignoreSensitive, releases: releases, maximumFiles: maximumFiles,
                              maximumBytes: maximumBytes, withheld: &withheld, checkCancellation: checkCancellation)
+    }
+
+    /// Appends what a copy of `original` leaves out, so members don't take a missing file
+    /// for a clean one (or "add" a file over it).
+    public static func promptWithWithheldFiles(_ prompt: String, folder original: String) async -> String {
+        let note = await withheldNote(folder: original)
+        guard !note.isEmpty else { return prompt }
+        return String(prompt.prefix(max(0, 30_000 - note.count - 2))) + "\n\n" + note
+    }
+
+    /// The note for members: what their copy of `folder` really lacks (releases applied).
+    private static func withheldNote(folder: String) async -> String {
+        guard !folder.isEmpty else { return "" }
+        let files = await Task.detached(priority: .utility) {
+            (try? WorkspaceStaging.survey(URL(fileURLWithPath: (folder as NSString).expandingTildeInPath))) ?? []
+        }.value
+        return WithheldFile.note(files)
     }
 
     /// What a copy of `folder` would leave out, without copying anything. `.git` isn't
@@ -177,11 +196,11 @@ public final class WorkspaceStaging {
         }
     }
 
-    static func compare(_ before: [String: URL], _ after: [String: URL]) throws -> [FileChange] {
+    static func compare(_ before: [String: URL], _ after: [String: URL], checkPermissions: Bool = false) throws -> [FileChange] {
         try Set(before.keys).union(after.keys).sorted().compactMap { path in
             guard let old = before[path] else { return FileChange(path: path, kind: .added) }
             guard let new = after[path] else { return FileChange(path: path, kind: .deleted) }
-            return try WorkspaceDirectory.equal(old, new) ? nil : FileChange(path: path, kind: .modified)
+            return try WorkspaceDirectory.equal(old, new, checkPermissions: checkPermissions) ? nil : FileChange(path: path, kind: .modified)
         }
     }
 
@@ -209,13 +228,18 @@ public final class WorkspaceStaging {
         try apply(id: id, original: original, rebaseline: false) { _ in }
     }
 
-    func apply(id: UUID, original: URL, rebaseline: Bool, commit: ([FileChange]) throws -> Void) throws -> [FileChange] {
+    func validatedWriteFolder(_ original: URL) throws -> URL {
         let folder = original.standardizedFileURL
         try requireDirectory(folder)
         let destination = folder.resolvingSymlinksInPath().path
         let stagingPath = storage.resolvingSymlinksInPath().path
         guard destination != stagingPath, !destination.hasPrefix(stagingPath + "/"),
               !stagingPath.hasPrefix(destination + "/") else { throw WorkspaceError.unsafeFile(folder.path) }
+        return folder
+    }
+
+    func apply(id: UUID, original: URL, rebaseline: Bool, commit: ([FileChange]) throws -> Void) throws -> [FileChange] {
+        let folder = try validatedWriteFolder(original)
         let target = try WorkspaceDirectory(folder)
         let work = workingDirectory(id), old = baselineDirectory(id)
         let stage = stageDirectory(id)

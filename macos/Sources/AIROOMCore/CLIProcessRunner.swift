@@ -47,7 +47,7 @@ final class DeliveryFlag: @unchecked Sendable {
     func set() -> Bool { lock.lock(); defer { lock.unlock() }; let first = !value; value = true; return first }
 }
 
-public final class CLIProcessRunner {
+public final class CLIProcessRunner: CLIRunning {
     private let lock = NSLock()
     private let runs = CLIRunRegistry()
     private let codexServer = CodexAppServerRunner()
@@ -84,14 +84,6 @@ public final class CLIProcessRunner {
         return (member.model, member.effort)
     }
 
-    public func run(
-        id: UUID = UUID(), agent: MemberID, prompt: String, settings: NativeSettings,
-        fallbackWorkspace: URL, access: ExecutionAccess = .readOnly, onUpdate: @escaping (String) -> Void
-    ) async throws -> String {
-        try await runDetailed(id: id, agent: agent, prompt: prompt, settings: settings,
-                              fallbackWorkspace: fallbackWorkspace, access: access, onUpdate: onUpdate).text
-    }
-
     /// Like `run`, with per-topic model/effort, image/PDF attachments, and the
     /// model the CLI reported back.
     public func runDetailed(
@@ -104,7 +96,7 @@ public final class CLIProcessRunner {
         return try await withTaskCancellationHandler {
             try cancellation.check()
             try Self.validate(prompt)
-            let member = defaults(for: agent)
+            let member = options.workerSelection ?? defaults(for: agent)
             var options = options.inheriting(model: member.model, effort: member.effort)
             do {
                 return try await runObserved(cancellation: cancellation, agent: agent, prompt: prompt, settings: settings,
@@ -165,7 +157,7 @@ public final class CLIProcessRunner {
                          fallbackWorkspace: URL, access: ExecutionAccess, options: CLIRunOptions,
                          delivered: @escaping @Sendable () -> Void,
                          onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
-        let executor = executor(for: agent)
+        let executor = options.workerSelection?.executor ?? executor(for: agent)
         let binary = try CommandPlan.resolveExecutable(agent: executor, settings: settings)
         let cwd = try CommandPlan.workingDirectory(settings: settings, fallback: fallbackWorkspace)
         if executor == .codex {
@@ -203,7 +195,7 @@ public final class CLIProcessRunner {
         var actualCWD = cwd
         var scratch: URL?
         var claimed: String?
-        if access != .stagedWrite {
+        if !access.editsInPlace {
             // DSH resumes a session only from the folder it started in, so a DeepSeek
             // member's copy of a folder always lands at the same path (fresh contents
             // each run). If that path is busy, a one-off copy is used and the session restarts.
@@ -254,7 +246,7 @@ public final class CLIProcessRunner {
         process.executableURL = binary
         // A copied run must not read the original either: it holds what the copy filtered out.
         process.arguments = CommandPlan.arguments(for: agent, access: access, options: options, patch: patch?.path,
-                                                  shielded: access == .stagedWrite ? nil : cwd.path)
+                                                  shielded: access.editsInPlace ? nil : cwd.path)
         let input = agent == .antigravity ? try Antigravity.userMessage(prompt: prompt)
             : options.attachments.isEmpty ? Data(prompt.utf8)
             : try ClaudeStreamInput.userMessage(prompt: prompt, attachments: options.attachments)
@@ -262,6 +254,8 @@ public final class CLIProcessRunner {
         var environment = PrivacyGuard.cliEnvironment(
             from: ProcessInfo.processInfo.environment, executable: binary)
         if agent == .deepseek { environment = DeepSeekHarness.environment(base: environment, access: access) }
+        // A command room worker's tool server reads its secret from the CLI's environment.
+        if access == .inPlace, agent == .claude { environment.merge(options.worker?.environment ?? [:]) { $1 } }
         process.environment = environment
         let stdout = Pipe(), stderr = Pipe(), stdin = Pipe()
         process.standardInput = stdin
@@ -349,7 +343,7 @@ public final class CLIProcessRunner {
 
     /// Asks Claude Code for its model catalog through the SDK `initialize`
     /// control request. No user message is sent and no tokens are spent.
-    public func antigravityModels(settings: NativeSettings, timeout: TimeInterval = 15) async throws -> [ModelChoice] {
+    public func antigravityModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] {
         let binary = try CommandPlan.resolveExecutable(agent: .antigravity, settings: settings)
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
@@ -375,7 +369,7 @@ public final class CLIProcessRunner {
         }
     }
 
-    public func claudeModels(settings: NativeSettings, timeout: TimeInterval = 10) async throws -> [ModelChoice] {
+    public func claudeModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] {
         let binary = try CommandPlan.resolveExecutable(agent: .claude, settings: settings)
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {

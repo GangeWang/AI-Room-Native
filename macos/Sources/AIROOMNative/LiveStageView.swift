@@ -4,7 +4,7 @@ import AIROOMCore
 
 /// Voice + VTube Studio setup for the live co-host show.
 struct LiveStageView: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: LiveStore
     @ObservedObject var stage: LiveStageController
     @ObservedObject var obs: OBSController
     /// Typed here, saved only when the user presses Connect.
@@ -13,8 +13,14 @@ struct LiveStageView: View {
     /// Optional rehearsal line per member, e.g. to try pose values.
     @State private var scripts: [MemberID: String] = [:]
 
-    private var settings: LiveStageSettings { model.archive.liveStage }
-    private var english: Bool { model.archive.settings.language == .english }
+    init(store: LiveStore) {
+        self.store = store
+        self.stage = store.stage
+        self.obs = store.obs
+    }
+
+    private var settings: LiveStageSettings { store.stageSettings }
+    private var english: Bool { store.language == .english }
     private func t(_ zh: String, _ en: String) -> String { english ? en : zh }
 
     var body: some View {
@@ -28,7 +34,7 @@ struct LiveStageView: View {
                 speechPanel
                 vtsPanel
                 obsPanel
-                ForEach(model.enabledMemberIDs) { agent in characterPanel(agent) }
+                ForEach(store.enabledMemberIDs) { agent in characterPanel(agent) }
                 StudioNotice(message: t("AI 只能從固定的 8 種情緒中選擇；App 只觸發你在下方對應、且目前模型確實存在的熱鍵。VTube Studio 授權 Token 只存在本機加密資料中。聲音從系統預設輸出播放，OBS 擷取桌面音訊即可。",
                                         "Agents can only pick one of 8 fixed emotions; the app only fires hotkeys you mapped below that exist on the loaded model. The VTube Studio token stays in the local encrypted state. Audio plays on the default output for OBS desktop capture."))
             }
@@ -44,15 +50,15 @@ struct LiveStageView: View {
         StudioPanel {
             VStack(alignment: .leading, spacing: 10) {
                 Toggle(isOn: Binding(get: { settings.agentBodies },
-                                     set: { value in model.updateLiveStage { $0.agentBodies = value } })) {
+                                     set: { value in store.updateLiveStage { $0.agentBodies = value } })) {
                     Text(t("讓 agent 自己操控身體和聲音", "Agents drive their own body and voice"))
                         .font(StudioType.sectionTitle)
                 }
                 Text(t("開播後，每位成員的 agent 從頭到尾都在場，用自己的工具（say、pose、expression、motion）說話、擺動作；別人說話時也聽得到、可以自己反應。AI Room 只負責輪流交出發言權。目前支援 Claude Code 和 Codex 成員；在場有其他成員時，改回由 AI Room 代演。每位成員每聽到一句話都會想一次要不要動，額度消耗會比較多。",
                        "During a show each member's agent stays on from start to end and speaks and moves with its own tools (say, pose, expression, motion); it also hears the others and may react. AI Room only passes the floor. Works for Claude Code and Codex members; with any other member present, AI Room performs instead. Every line heard is one more agent turn, so it uses more quota."))
                     .font(.caption).foregroundStyle(.secondary)
-                ForEach(model.enabledMemberIDs.filter { model.liveBodyNotes[$0] != nil }) { agent in
-                    Text("\(model.memberName(agent))：\(model.liveBodyNotes[agent] ?? "")")
+                ForEach(store.enabledMemberIDs.filter { store.liveBodyNotes[$0] != nil }) { agent in
+                    Text("\(store.memberName(agent))：\(store.liveBodyNotes[agent] ?? "")")
                         .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
@@ -63,7 +69,7 @@ struct LiveStageView: View {
         StudioPanel {
             VStack(alignment: .leading, spacing: 10) {
                 Toggle(isOn: Binding(get: { settings.speechEnabled },
-                                     set: { value in model.updateLiveStage { $0.speechEnabled = value } })) {
+                                     set: { value in store.updateLiveStage { $0.speechEnabled = value } })) {
                     Text(t("直播時用語音念出發言（macOS 內建 TTS）", "Speak lines aloud (built-in macOS TTS)"))
                         .font(StudioType.sectionTitle)
                 }
@@ -78,7 +84,7 @@ struct LiveStageView: View {
         StudioPanel {
             VStack(alignment: .leading, spacing: 10) {
                 Toggle(isOn: Binding(get: { settings.vtsEnabled },
-                                     set: { value in model.updateLiveStage { $0.vtsEnabled = value } })) {
+                                     set: { value in store.updateLiveStage { $0.vtsEnabled = value } })) {
                     Text(t("連接 VTube Studio（Live2D）", "Connect VTube Studio (Live2D)"))
                         .font(StudioType.sectionTitle)
                 }
@@ -86,10 +92,10 @@ struct LiveStageView: View {
                        "Each co-host uses its own native VTube Studio (no Steam needed). \"Open VTube Studio\" starts them one by one, lowest port first, then connects each and puts on its model. Ports and NDI names follow start order: first is 8001 / Live2D Camera NDI5, second is 8002 / Live2D Camera NDI5 2. Turn on \"Start API\" in VTS once; both instances share settings."))
                     .font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 10) {
-                    Button { model.launchVTubeStudio() } label: {
+                    Button { store.launchVTubeStudio() } label: {
                         Label(t("開啟 VTube Studio", "Open VTube Studio"), systemImage: "play.rectangle")
                     }
-                    .disabled(!settings.vtsEnabled || stage.launchStatus != nil || model.avatarMembers.isEmpty)
+                    .disabled(!settings.vtsEnabled || stage.launchStatus != nil || store.avatarMembers.isEmpty)
                     if let status = stage.launchStatus {
                         ProgressView().controlSize(.small)
                         Text(status).font(.caption).foregroundStyle(.secondary)
@@ -109,7 +115,7 @@ struct LiveStageView: View {
         return StudioPanel {
             VStack(alignment: .leading, spacing: 10) {
                 Toggle(isOn: Binding(get: { obsSettings.enabled },
-                                     set: { value in model.updateLiveStage { $0.obs.enabled = value } })) {
+                                     set: { value in store.updateLiveStage { $0.obs.enabled = value } })) {
                     Text(t("連接 OBS（直播輸出）", "Connect OBS (stream output)")).font(StudioType.sectionTitle)
                 }
                 Text(t("在 OBS 建一個「AI Room 直播」場景：AI Room 自己畫的燈下舞台背景、每位主播的 VTube Studio 畫面（經 NDI，背景透明）、主題，右側是聊天室（兩位 AI 的發言、你的插話和觀眾留言）。VTube Studio 的背景要設成透明，OBS 裡 NDI 的同步會自動設成 Network。AI Room 只動它自己建的場景和名稱以「AI Room」開頭的來源。OBS 要先在「工具 → WebSocket 伺服器設定」開啟伺服器；收 NDI 需要 DistroAV 外掛。",
@@ -118,7 +124,7 @@ struct LiveStageView: View {
                 HStack(spacing: 10) {
                     Text(t("連接埠", "Port"))
                     TextField("4455", value: Binding(get: { obsSettings.port },
-                                                     set: { value in model.updateLiveStage { $0.obs.port = value } }),
+                                                     set: { value in store.updateLiveStage { $0.obs.port = value } }),
                               format: .number.grouping(.never))
                         .frame(width: 70).textFieldStyle(.roundedBorder)
                     SecureField(obsSettings.password.isEmpty ? t("WebSocket 密碼", "WebSocket password")
@@ -128,10 +134,10 @@ struct LiveStageView: View {
                     Button(obs.isConnected ? t("重新連線", "Reconnect") : t("連線", "Connect")) {
                         if !obsPassword.isEmpty {
                             let typed = obsPassword
-                            model.updateLiveStage { $0.obs.password = typed }
+                            store.updateLiveStage { $0.obs.password = typed }
                             obsPassword = ""
                         }
-                        let current = model.archive.liveStage.obs
+                        let current = store.stageSettings.obs
                         Task { await obs.connect(current) }
                     }
                     .buttonStyle(.studioPrimary)
@@ -144,7 +150,7 @@ struct LiveStageView: View {
                 }
                 obsConnectionLine
                 HStack(spacing: 10) {
-                    Button { model.buildOBSScene() } label: {
+                    Button { store.buildOBSScene() } label: {
                         Label(t("建立／更新直播場景", "Build or repair the scene"), systemImage: "rectangle.3.group")
                     }
                     .disabled(!obs.isConnected)
@@ -154,7 +160,7 @@ struct LiveStageView: View {
                 }
                 Picker(t("開播時", "When the show starts"),
                        selection: Binding(get: { obsSettings.output },
-                                          set: { value in model.updateLiveStage { $0.obs.output = value } })) {
+                                          set: { value in store.updateLiveStage { $0.obs.output = value } })) {
                     Text(t("不動 OBS 的輸出", "Leave OBS output alone")).tag(OBSSettings.Output.none)
                     Text(t("開始錄影", "Start recording")).tag(OBSSettings.Output.record)
                     Text(t("開始推流", "Start streaming")).tag(OBSSettings.Output.stream)
@@ -167,14 +173,16 @@ struct LiveStageView: View {
                 HStack(spacing: 18) {
                     Toggle(t("右側聊天室（發言、插話、留言）", "Chat panel (lines, host, audience)"),
                            isOn: Binding(get: { obsSettings.notes },
-                                         set: { value in model.updateLiveStage { $0.obs.notes = value } }))
+                                         set: { value in store.updateLiveStage { $0.obs.notes = value } }))
                 }
                 if let status = obs.outputStatus {
                     Label(status, systemImage: "record.circle").font(.caption).foregroundStyle(.secondary)
                 }
-                if obs.canRetryStop {
+                if let actions = obs.stopActions {
                     HStack {
-                        Button(t("重試停止 OBS 輸出", "Retry stopping OBS outputs")) { obs.retryStop() }
+                        if actions == .retryOrConfirm {
+                            Button(t("重試停止 OBS 輸出", "Retry stopping OBS outputs")) { obs.retryStop() }
+                        }
                         Button(t("我已在 OBS 確認", "I checked in OBS")) { obs.confirmOutputsStopped() }
                     }
                 }
@@ -203,10 +211,10 @@ struct LiveStageView: View {
             HStack(spacing: 10) {
                 Text(t("VTS 連接埠", "VTS port"))
                 TextField("8001", value: Binding(get: { character.vtsPort },
-                                                 set: { value in model.updateStageCharacter(agent) { $0.vtsPort = value } }),
+                                                 set: { value in store.updateStageCharacter(agent) { $0.vtsPort = value } }),
                           format: .number.grouping(.never))
                     .frame(width: 80).textFieldStyle(.roundedBorder)
-                Button(stage.isConnected(agent) ? t("重新連線", "Reconnect") : t("連線", "Connect")) { model.connectVTubeStudio(agent) }
+                Button(stage.isConnected(agent) ? t("重新連線", "Reconnect") : t("連線", "Connect")) { store.connectVTubeStudio(agent) }
                     .buttonStyle(.studioPrimary)
                     .disabled(!settings.vtsEnabled || stage.isBusy(agent))
                 if stage.isConnected(agent) || stage.isBusy(agent) {
@@ -215,7 +223,7 @@ struct LiveStageView: View {
                 }
                 Spacer()
                 if !character.vtsToken.isEmpty {
-                    Button(t("撤銷授權", "Forget token"), role: .destructive) { model.forgetVTubeStudioToken(agent) }
+                    Button(t("撤銷授權", "Forget token"), role: .destructive) { store.forgetVTubeStudioToken(agent) }
                         .font(.caption)
                 }
             }
@@ -229,7 +237,7 @@ struct LiveStageView: View {
         return HStack(spacing: 10) {
             Picker(t("模型", "Model"), selection: Binding(
                 get: { character.vtsModelID },
-                set: { id in model.chooseStageModel(agent, available.first(where: { $0.id == id })) })) {
+                set: { id in store.chooseStageModel(agent, available.first(where: { $0.id == id })) })) {
                 Text(t("沿用 VTS 目前的模型", "Keep the model VTS has open")).tag("")
                 if !character.vtsModelID.isEmpty, !available.contains(where: { $0.id == character.vtsModelID }) {
                     Text((character.vtsModelName.isEmpty ? String(character.vtsModelID.prefix(8)) : character.vtsModelName)
@@ -266,7 +274,7 @@ struct LiveStageView: View {
 
     private func characterPanel(_ agent: MemberID) -> some View {
         let character = settings.character(agent)
-        let name = model.archive.members.first(where: { $0.agent == agent })?.name ?? agent.shortName
+        let name = store.card(agent)?.name ?? agent.shortName
         let shape = RoundedRectangle(cornerRadius: StudioMetrics.radiusPanel, style: .continuous)
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
@@ -277,15 +285,15 @@ struct LiveStageView: View {
                     if stage.speaking == agent {
                         Label(t("發言中", "Speaking"), systemImage: "speaker.wave.2.fill").font(.caption).foregroundStyle(agent.studioColor)
                     }
-                    Button { model.rehearseStage(agent, script: scripts[agent] ?? "") } label: { Label(t("試演", "Rehearse"), systemImage: "play.circle") }
-                        .disabled(model.liveActive || !settings.performs)
+                    Button { store.rehearseStage(agent, script: scripts[agent] ?? "") } label: { Label(t("試演", "Rehearse"), systemImage: "play.circle") }
+                        .disabled(store.liveActive || !settings.performs)
                 }
                 TextField(t("自訂試演台詞（可留空；可用 [happy]、[pose head=10 arms=1,0] 等標籤）",
                             "Custom rehearsal line (optional; tags like [happy] or [pose head=10 arms=1,0] work)"),
                           text: Binding(get: { scripts[agent] ?? "" }, set: { scripts[agent] = $0 }))
                     .textFieldStyle(.roundedBorder).font(.caption)
                 Picker(t("聲音", "Voice"), selection: Binding(get: { character.voiceIdentifier },
-                        set: { value in model.updateStageCharacter(agent) { $0.voiceIdentifier = value } })) {
+                        set: { value in store.updateStageCharacter(agent) { $0.voiceIdentifier = value } })) {
                     Text(t("系統預設", "System default")).tag("")
                     ForEach(voices, id: \.identifier) { voice in
                         Text("\(voice.name) · \(voice.language)\(voice.quality == .default ? "" : " ★")").tag(voice.identifier)
@@ -293,22 +301,22 @@ struct LiveStageView: View {
                 }
                 HStack(spacing: 18) {
                     slider(t("語速", "Rate"), value: character.speechRate, range: 0.3...0.65) { value in
-                        model.updateStageCharacter(agent, persist: false) { $0.speechRate = value }
+                        store.updateStageCharacter(agent, persist: false) { $0.speechRate = value }
                     }
                     slider(t("音高", "Pitch"), value: character.pitch, range: 0.5...2.0) { value in
-                        model.updateStageCharacter(agent, persist: false) { $0.pitch = value }
+                        store.updateStageCharacter(agent, persist: false) { $0.pitch = value }
                     }
                 }
                 Divider()
                 Toggle(t("這位有自己的 VTube Studio 形象", "This co-host has its own VTube Studio avatar"),
                        isOn: Binding(get: { character.drivesAvatar },
-                                     set: { value in model.updateStageCharacter(agent) { $0.drivesAvatar = value } }))
+                                     set: { value in store.updateStageCharacter(agent) { $0.drivesAvatar = value } }))
                 if character.drivesAvatar {
                     vtsControls(agent, character)
                     if character.aiRig, let status = stage.rigStatus[agent] {
                         Text(status).font(.caption.monospaced()).foregroundStyle(.secondary)
                     }
-                    Toggle(isOn: Binding(get: { character.aiRig }, set: { model.setStageRig(agent, $0) })) {
+                    Toggle(isOn: Binding(get: { character.aiRig }, set: { store.setStageRig(agent, $0) })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t("讓 AI 接管骨架", "Let the agent drive the rig"))
                             Text(t("AI 用 [pose …] 標籤直接控制頭部角度、視線、眼睛、眉毛和笑容，跟台詞同步；沒說話時自動眨眼、呼吸、輕微晃動。以 VTS 追蹤參數送出，會取代鏡頭追蹤。",
@@ -319,7 +327,7 @@ struct LiveStageView: View {
                     HStack {
                         Text(t("嘴型參數", "Mouth parameter"))
                         TextField("MouthOpen", text: Binding(get: { character.mouthParameter },
-                                  set: { value in model.updateStageCharacter(agent) { $0.mouthParameter = value } }))
+                                  set: { value in store.updateStageCharacter(agent) { $0.mouthParameter = value } }))
                             .frame(width: 160).textFieldStyle(.roundedBorder)
                         Text(t("VTS 預設輸入參數為 MouthOpen", "VTS default input is MouthOpen")).font(.caption).foregroundStyle(.secondary)
                     }
@@ -343,9 +351,9 @@ struct LiveStageView: View {
 
     /// Broadcast status at a glance: on air or not, who has the mic, which outputs are armed.
     private var onAirStrip: some View {
-        let live = model.liveActive
-        let connected = model.enabledMemberIDs.filter { stage.isConnected($0) }.count
-        let avatars = model.enabledMemberIDs.filter { settings.character($0).drivesAvatar }.count
+        let live = store.liveActive
+        let connected = store.enabledMemberIDs.filter { stage.isConnected($0) }.count
+        let avatars = store.enabledMemberIDs.filter { settings.character($0).drivesAvatar }.count
         return HStack(spacing: 14) {
             HStack(spacing: 7) {
                 Circle().fill(live ? Color.white : Color.white.opacity(0.35)).frame(width: 8, height: 8)
@@ -395,7 +403,7 @@ struct LiveStageView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Text(t("情緒 → 熱鍵", "Emotion → hotkey")).font(.subheadline.weight(.semibold))
-                Button(t("依名稱自動對應", "Match by name")) { model.autoMapStageEmotions(agent) }
+                Button(t("依名稱自動對應", "Match by name")) { store.autoMapStageEmotions(agent) }
                     .disabled(stage.hotkeys(agent).isEmpty)
                     .help(t("熱鍵名稱含有 happy／開心 這類字就自動對應", "Maps hotkeys whose names contain happy, sad…"))
                 Spacer()
@@ -409,7 +417,7 @@ struct LiveStageView: View {
             ForEach(LiveEmotion.allCases.filter { $0 != .neutral }) { emotion in
                 Picker(english ? emotion.rawValue : emotion.zhTitle, selection: Binding(
                     get: { character.emotionHotkeys[emotion.rawValue] ?? "" },
-                    set: { value in model.updateStageCharacter(agent) { $0.emotionHotkeys[emotion.rawValue] = value.isEmpty ? nil : value } })) {
+                    set: { value in store.updateStageCharacter(agent) { $0.emotionHotkeys[emotion.rawValue] = value.isEmpty ? nil : value } })) {
                     Text(t("不觸發", "None")).tag("")
                     // Keep a mapped ID selectable even while VTS is offline.
                     if let mapped = character.emotionHotkeys[emotion.rawValue],
@@ -428,7 +436,7 @@ struct LiveStageView: View {
         HStack {
             Text(title).frame(width: 40, alignment: .leading)
             Slider(value: Binding(get: { value }, set: set), in: range,
-                   onEditingChanged: { editing in if !editing { model.saveLiveStage() } })
+                   onEditingChanged: { editing in if !editing { store.saveLiveStage() } })
             Text(String(format: "%.2f", value)).monospacedDigit().font(.caption).frame(width: 36)
         }
     }

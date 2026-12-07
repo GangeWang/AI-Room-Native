@@ -2,7 +2,7 @@ import SwiftUI
 import AIROOMCore
 
 private enum StudioRoute: Hashable {
-    case home, chat(MemberID), room, roundtable, projects, members, attention, quota, automation, live, settings
+    case home, chat(MemberID), room, roundtable, projects, commandRoom, members, attention, quota, automation, live, settings
 }
 
 private enum SidebarItem: Hashable {
@@ -65,14 +65,15 @@ struct ContentView: View {
                                         onMembers: { route = .members },
                                         onMemberCard: { memberSheet = $0 },
                                         onSettings: { route = .settings })
-                    case .chat(let agent): ChatView(agent: agent)
-                    case .room: RoomView()
-                    case .roundtable: RoundtableView()
-                    case .projects: ProjectRoomView(initialProjectID: selectedProjectID)
+                    case .chat(let agent): ChatView(agent: agent, store: model.desk, memberLife: model.memberLife)
+                    case .room: RoomView(store: model.lounge)
+                    case .roundtable: RoundtableView(store: model.roundtable)
+                    case .projects: ProjectRoomView(store: model.projectFlow, legacyProjects: model.legacyProjects, initialProjectID: selectedProjectID)
+                    case .commandRoom: CommandRoomView(store: model.commandRoom)
                     case .members: MembersView()
-                    case .quota: StudioQuotaView()
-                    case .automation: AutomationView()
-                    case .live: LiveRoomView()
+                    case .quota: StudioQuotaView(store: model.quotas)
+                    case .automation: AutomationView(store: model.automation)
+                    case .live: LiveRoomView(store: model.live)
                     case .attention: StudioAttentionView(onOpen: openAttention)
                     case .settings: SettingsView()
                     }
@@ -151,6 +152,9 @@ struct ContentView: View {
             }
             Section {
                 Label(t("專案工作區", "Project Workspace"), systemImage: "folder").tag(SidebarItem.route(.projects))
+                Label(t("指揮室", "Command Rooms"), systemImage: "person.3.sequence")
+                    .badge(model.commandRoom.pendingApprovalCount)
+                    .tag(SidebarItem.route(.commandRoom))
                 ForEach(model.archive.projectFlows.prefix(8)) { project in
                     HStack(spacing: 6) {
                         Label(project.title, systemImage: "doc.text").lineLimit(1)
@@ -194,7 +198,7 @@ struct ContentView: View {
                 }
             }
             Spacer(minLength: 0)
-            StudioQuotaCompact(quota: model.quota(of: agent))
+            StudioQuotaCompact(quota: model.quotas.quota(of: agent))
             Button { memberSheet = agent } label: {
                 Image(systemName: "person.text.rectangle")
             }
@@ -230,7 +234,7 @@ struct ContentView: View {
             switch item {
             case .route(let destination): route = destination
             case .project(let id):
-                model.selectedFlowID = id; selectedProjectID = id; route = .projects
+                model.projectFlow.selectedFlowID = id; selectedProjectID = id; route = .projects
             }
         })
     }
@@ -238,10 +242,10 @@ struct ContentView: View {
     private func openAttention(_ target: AttentionItem.Target) {
         switch target {
         case .room(let id):
-            if model.liveRoom?.id == id { route = .live } else { model.selectRoom(id); route = .room }
-        case .roundtable(let id): model.selectedRoundtableID = id; route = .roundtable
+            if model.live.liveRoom?.id == id { route = .live } else { model.lounge.selectRoom(id); route = .room }
+        case .roundtable(let id): model.roundtable.selectedRoundtableID = id; route = .roundtable
         case .project(let id):
-            if model.archive.projectFlows.contains(where: { $0.id == id }) { model.selectedFlowID = id }
+            if model.archive.projectFlows.contains(where: { $0.id == id }) { model.projectFlow.selectedFlowID = id }
             selectedProjectID = id; route = .projects
         case .settings: route = .settings
         case .member(let agent): route = .chat(agent)
@@ -292,6 +296,7 @@ struct ContentView: View {
         case .room: return t("茶歇室", "Lounge")
         case .roundtable: return t("圓桌", "Roundtable")
         case .projects: return t("專案工作區", "Projects")
+        case .commandRoom: return t("指揮室", "Command Rooms")
         case .members: return t("成員管理", "Members")
         case .quota: return t("用量與額度", "Usage & Quotas")
         case .attention: return t("待你處理", "Needs Attention")
@@ -304,6 +309,7 @@ struct ContentView: View {
         let key = text.lowercased()
         if key.contains("claude") { route = .chat(.claude) }
         else if key.contains("codex") { route = .chat(.codex) }
+        else if key.contains("指揮") || key.contains("command") { route = .commandRoom }
         else if key.contains("專案") || key.contains("project") { route = .projects }
         else if key.contains("茶") || key.contains("room") || key.contains("lounge") { route = .room }
         else if key.contains("圓") || key.contains("round") { route = .roundtable }

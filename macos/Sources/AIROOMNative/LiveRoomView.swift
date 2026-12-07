@@ -4,13 +4,13 @@ import AIROOMCore
 /// The 直播間: the AI live show in its own room, with the stage settings (voice, VTube Studio)
 /// on a second tab. The lounge's topics never mix with the show's transcript.
 struct LiveRoomView: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @ObservedObject var store: LiveStore
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: Tab = .show
     @State private var obsShowInProgress = false
-    @State private var obsStopPending = false
-    private var lang: InterfaceLanguage { model.archive.settings.language }
+    @State private var obsStopActions: OBSController.StopActions?
+    private var lang: InterfaceLanguage { store.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
     private enum Tab: Hashable { case show, stage }
@@ -19,7 +19,7 @@ struct LiveRoomView: View {
         StudioTabContent(selection: tab, order: [.show, .stage]) { tab in
             switch tab {
             case .show: show
-            case .stage: LiveStageView(stage: model.stage, obs: model.obs)
+            case .stage: LiveStageView(store: store)
             }
         }
         // The page's views sit in the window toolbar, like Mail's or Xcode's view switchers.
@@ -32,9 +32,9 @@ struct LiveRoomView: View {
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
         }
-        .onAppear { model.ensureLiveRoom() }
-        .onReceive(model.obs.$showInProgress) { obsShowInProgress = $0 }
-        .onReceive(model.obs.$canRetryStop) { obsStopPending = $0 }
+        .onAppear { store.ensureLiveRoom() }
+        .onReceive(store.obs.$showInProgress) { obsShowInProgress = $0 }
+        .onReceive(store.obs.$stopActions) { obsStopActions = $0 }
     }
 
     // MARK: Show
@@ -49,8 +49,8 @@ struct LiveRoomView: View {
         }
     }
 
-    private var settings: LiveShowSettings { model.archive.liveShow }
-    private var hosts: [MemberID] { model.liveRoom?.participants ?? [] }
+    private var settings: LiveShowSettings { store.configuration }
+    private var hosts: [MemberID] { store.liveRoom?.participants ?? [] }
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -58,28 +58,30 @@ struct LiveRoomView: View {
                 onAirBadge
                 TextField(t("直播主題", "Show topic"), text: Binding(
                     get: { settings.topic },
-                    set: { value in model.updateLiveConfig { $0.topic = String(value.prefix(2_000)) } }))
+                    set: { value in store.updateLiveConfig { $0.topic = String(value.prefix(2_000)) } }))
                     .textFieldStyle(.roundedBorder)
-                    .disabled(model.liveActive)
-                if model.liveActive {
-                    Button(t("停止直播", "Stop Show"), role: .destructive) { model.stopLiveShow() }
+                    .disabled(store.liveActive)
+                if store.liveActive {
+                    Button(t("停止直播", "Stop Show"), role: .destructive) { store.stopLiveShow() }
                         .buttonStyle(.studioPrimary)
                 } else {
-                    Button { model.startLiveShow() } label: {
+                    Button { store.startLiveShow() } label: {
                         Label(t("開始直播", "Go Live"), systemImage: "play.fill")
                     }
                     .buttonStyle(.studioPrimary)
-                    .disabled(obsShowInProgress || model.roomRunning || settings.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                              || !hosts.contains(where: { agent in model.card(agent)?.enabled == true }))
-                    .help(model.roomRunning ? t("茶歇室正在進行，結束後才能開播", "Wait for the lounge to finish") : "")
+                    .disabled(obsShowInProgress || store.roomRunning || settings.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                              || !hosts.contains(where: { agent in store.card(agent)?.enabled == true }))
+                    .help(store.roomRunning ? t("茶歇室正在進行，結束後才能開播", "Wait for the lounge to finish") : "")
                 }
             }
-            if !model.liveActive && obsStopPending {
+            if !store.liveActive, let obsStopActions {
                 HStack {
                     Text(t("請先到 OBS 確認上一場的輸出狀態。", "Check the previous show's outputs in OBS."))
                         .font(.caption).foregroundStyle(.secondary)
-                    Button(t("重試停止", "Retry stop")) { model.obs.retryStop() }
-                    Button(t("我已在 OBS 確認", "I checked in OBS")) { model.obs.confirmOutputsStopped() }
+                    if obsStopActions == .retryOrConfirm {
+                        Button(t("重試停止", "Retry stop")) { store.obs.retryStop() }
+                    }
+                    Button(t("我已在 OBS 確認", "I checked in OBS")) { store.obs.confirmOutputsStopped() }
                 }
             }
             // Labels in one column, values in the next: the rows line up like a form.
@@ -87,12 +89,12 @@ struct LiveRoomView: View {
                 GridRow {
                     Text(t("主持", "Hosts")).gridColumnAlignment(.trailing)
                     HStack(spacing: 14) {
-                        ForEach(model.enabledMemberIDs) { agent in
+                        ForEach(store.enabledMemberIDs) { agent in
                             Toggle(isOn: Binding(get: { hosts.contains(agent) },
-                                                 set: { model.setLiveParticipant(agent, included: $0) })) {
+                                                 set: { store.setLiveParticipant(agent, included: $0) })) {
                                 HStack(spacing: 5) {
-                                    StudioAvatar(agent: agent, size: 20, running: model.liveActive && model.stage.speaking == agent)
-                                    Text(model.card(agent)?.name ?? agent.shortName)
+                                    StudioAvatar(agent: agent, size: 20, running: store.liveActive && store.stage.speaking == agent)
+                                    Text(store.card(agent)?.name ?? agent.shortName)
                                 }
                             }
                             .toggleStyle(.checkbox)
@@ -104,23 +106,23 @@ struct LiveRoomView: View {
                     HStack(spacing: 18) {
                         Stepper(t("間隔 \(settings.turnDelaySeconds) 秒", "Delay \(settings.turnDelaySeconds)s"),
                                 value: Binding(get: { settings.turnDelaySeconds },
-                                               set: { value in model.updateLiveConfig { $0.turnDelaySeconds = value } }),
+                                               set: { value in store.updateLiveConfig { $0.turnDelaySeconds = value } }),
                                 in: 0...180, step: 1)
                         Stepper(t("最多 \(settings.maxTurns) 輪", "Up to \(settings.maxTurns) turns"),
                                 value: Binding(get: { settings.maxTurns },
-                                               set: { value in model.updateLiveConfig { $0.maxTurns = value } }),
+                                               set: { value in store.updateLiveConfig { $0.maxTurns = value } }),
                                 in: 2...300, step: 2)
                         Stepper(t("最長 \(settings.maxDurationMinutes) 分鐘", "Up to \(settings.maxDurationMinutes) min"),
                                 value: Binding(get: { settings.maxDurationMinutes },
-                                               set: { value in model.updateLiveConfig { $0.maxDurationMinutes = value } }),
+                                               set: { value in store.updateLiveConfig { $0.maxDurationMinutes = value } }),
                                 in: 10...240, step: 10)
                     }
                     .monospacedDigit()
                 }
             }
             .font(.caption)
-            .disabled(model.liveActive)
-            Text(model.archive.liveStage.performs
+            .disabled(store.liveActive)
+            Text(store.stageSettings.performs
                  ? t("舞台已開啟：每句話會念出並驅動 VTube Studio，念完才輪到下一位。聲音與表情在「舞台設定」。",
                      "Stage is on: lines are spoken and drive VTube Studio; the next host waits for the voice. Voices and expressions are under Stage.")
                  : t("目前只輸出文字。到「舞台設定」開啟語音與 VTube Studio。AI 的台詞會傳送給各自的供應商。",
@@ -134,22 +136,22 @@ struct LiveRoomView: View {
     }
 
     private var onAirBadge: some View {
-        let live = model.liveActive
+        let live = store.liveActive
         return HStack(spacing: 6) {
             Circle().fill(live ? Color.white : Color.secondary).frame(width: 7, height: 7)
-            Text(live ? t("直播中 · 第 \(model.liveTurns) 輪", "LIVE · turn \(model.liveTurns)") : "OFF AIR")
+            Text(live ? t("直播中 · 第 \(store.liveTurns) 輪", "LIVE · turn \(store.liveTurns)") : "OFF AIR")
                 .font(.caption.weight(.semibold)).monospacedDigit()
-                .contentTransition(.numericText(value: Double(model.liveTurns)))
+                .contentTransition(.numericText(value: Double(store.liveTurns)))
         }
         .foregroundStyle(live ? Color.white : Color.secondary)
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(live ? Color.red : StudioTheme.subtleFill(scheme), in: Capsule())
         .animation(StudioMotion.settle, value: live)
-        .animation(StudioMotion.settle, value: model.liveTurns)
+        .animation(StudioMotion.settle, value: store.liveTurns)
         .fixedSize()
     }
 
-    private var entries: [RoomEntry] { model.liveRoom?.entries ?? [] }
+    private var entries: [RoomEntry] { store.liveRoom?.entries ?? [] }
 
     private var transcript: some View {
         ScrollViewReader { proxy in
@@ -226,27 +228,27 @@ struct LiveRoomView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if model.liveActive {
-                if !model.liveSubtitle.isEmpty {
-                    Text(model.liveSubtitle).font(.callout).lineLimit(2)
+            if store.liveActive {
+                if !store.liveSubtitle.isEmpty {
+                    Text(store.liveSubtitle).font(.callout).lineLimit(2)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 HStack(spacing: 8) {
                     TextField(t("以主持人身分插話，下一位發言的 AI 會先照做", "Cut in as the host; the next speaker follows it"),
-                              text: $model.liveHostDraft)
-                        .onSubmit { model.interjectLive() }
-                    Button { model.interjectLive() } label: { Label(t("插話", "Cut In"), systemImage: "megaphone") }
+                              text: $store.liveHostDraft)
+                        .onSubmit { store.interjectLive() }
+                    Button { store.interjectLive() } label: { Label(t("插話", "Cut In"), systemImage: "megaphone") }
                         .buttonStyle(.studioPrimary)
                         .keyboardShortcut(.return, modifiers: .command)
-                        .disabled(model.liveHostDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(store.liveHostDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 HStack(spacing: 8) {
-                    TextField(t("觀眾暱稱", "Viewer name"), text: $model.liveAudienceName).frame(width: 120)
-                    TextField(t("觀眾留言，下一輪 AI 會看到", "Viewer comment for the next turn"), text: $model.liveAudienceDraft)
-                        .onSubmit { model.enqueueLiveAudienceMessage() }
-                    Button(t("加入留言", "Post Comment")) { model.enqueueLiveAudienceMessage() }
-                        .disabled(model.liveAudienceDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    TextField(t("觀眾暱稱", "Viewer name"), text: $store.liveAudienceName).frame(width: 120)
+                    TextField(t("觀眾留言，下一輪 AI 會看到", "Viewer comment for the next turn"), text: $store.liveAudienceDraft)
+                        .onSubmit { store.enqueueLiveAudienceMessage() }
+                    Button(t("加入留言", "Post Comment")) { store.enqueueLiveAudienceMessage() }
+                        .disabled(store.liveAudienceDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             } else {
                 Text(t("開播後可以在這裡插話和加入觀眾留言。一位 AI 可以獨自開台，多位會輪流接話；只在 App 開著時進行，每 12 輪產生一次摘要。",

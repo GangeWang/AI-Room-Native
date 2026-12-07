@@ -4,8 +4,12 @@ import AIROOMCore
 protocol OBSControlClient: Sendable {
     func connect(port: Int, password: String, timeout: TimeInterval) async throws -> String
     func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) async
+    func setOnOutputEvent(_ handler: (@Sendable (OBSOutputEvent) -> Void)?) async
     func disconnect() async
     func request(_ type: String, _ data: [String: JSONValue], timeout: TimeInterval) async throws -> JSONValue
+    func startOutput(_ output: OBSOutputEvent.Output, timeout: TimeInterval,
+                     onReply: @escaping @Sendable (OBSStartReply) -> Void) async throws
+    func stopOutput(_ output: OBSOutputEvent.Output, lifecycle: UUID, timeout: TimeInterval) async throws
 }
 
 extension OBSClient: OBSControlClient {}
@@ -32,18 +36,40 @@ final class OBSController: ObservableObject {
     /// What AI Room did with OBS's output this show ("錄影中", "收播時已停止錄影。").
     @Published private(set) var outputStatus: String?
     @Published private(set) var showInProgress = false
-    @Published private(set) var canRetryStop = false
-
-    private enum Output: String {
-        case record = "Record", stream = "Stream"
-        var title: String { self == .record ? "錄影" : "推流" }
+    enum StopActions: Equatable {
+        case confirm, retryOrConfirm
     }
-    private var startedOutputs: Set<Output> = []
+    @Published private(set) var stopActions: StopActions?
+    var canRetryStop: Bool { stopActions == .retryOrConfirm }
+
+    private typealias Output = OBSOutputEvent.Output
+
+    private enum OutputPhase {
+        case requested, starting, awaitingStartReply, active, stopRequested, stopping, retryable, needsConfirmation
+    }
+
+    private struct StartAttempt {
+        let id = UUID()
+        var accepted = false
+    }
+
+    private enum ConnectionEvent: Sendable {
+        case output(OBSOutputEvent)
+        case startReply(Output, UUID, OBSStartReply)
+        case lost
+    }
+
+    private var outputs: [Output: OutputPhase] = [:]
+    private var lifecycles: [Output: UUID] = [:]
+    private var startAttempts: [Output: StartAttempt] = [:]
+    private var confirmedStops: Set<Output> = []
     private var showSettings: OBSSettings?
     private var starting: Task<Void, Never>?
     private var stopping: Task<Void, Never>?
     private var stopRequested = false
-    private var unconfirmedStarts: Set<Output> = []
+    private var connectionID: UUID?
+    private var eventReader: Task<Void, Never>?
+    private var eventWriter: AsyncStream<ConnectionEvent>.Continuation?
     /// The chat panel: every spoken line, host cut-in and audience comment of this show.
     private var chat: [String] = []
     /// Full-width cells per chat line, from the canvas the scene was built for.
@@ -54,27 +80,63 @@ final class OBSController: ObservableObject {
     private let client: any OBSControlClient
 
     init(client: any OBSControlClient = OBSClient()) { self.client = client }
+    deinit { eventReader?.cancel() }
 
     var isConnected: Bool { if case .connected = connection { return true } else { return false } }
 
     func connect(_ settings: OBSSettings) async {
+        guard connection != .connecting else { return }
+        if connectionID != nil { invalidateConnection() }
         self.settings = settings
         connection = .connecting
         lastWarning = nil
+
+        let id = UUID()
+        connectionID = id
+        let (events, continuation) = AsyncStream<ConnectionEvent>.makeStream()
+        eventWriter = continuation
+        eventReader = Task { [weak self] in
+            for await event in events {
+                guard let self, self.connectionID == id else { return }
+                switch event {
+                case .output(let output): self.receive(output)
+                case .startReply(let output, let attempt, let reply): self.receiveStartReply(output, attempt: attempt, reply)
+                case .lost:
+                    self.invalidateConnection()
+                    self.connection = .failed("和 OBS 的連線中斷了。")
+                }
+            }
+        }
+        await client.setOnOutputEvent { continuation.yield(.output($0)) }
+        await client.setOnConnectionLost { continuation.yield(.lost); continuation.finish() }
         do {
             let version = try await client.connect(port: settings.port, password: settings.password, timeout: 8)
-            await client.setOnConnectionLost { [weak self] in
-                Task { @MainActor in self?.connection = .failed("和 OBS 的連線中斷了。") }
-            }
+            guard connectionID == id else { return }
             connection = .connected(version: version)
         } catch {
+            guard connectionID == id else { return }
+            invalidateConnection()
             connection = .failed(error.localizedDescription)
         }
     }
 
     func disconnect() async {
+        invalidateConnection()
         await client.disconnect()
         connection = .off
+    }
+
+    private func invalidateConnection() {
+        connectionID = nil
+        eventReader?.cancel()
+        eventReader = nil
+        eventWriter?.finish()
+        eventWriter = nil
+        // The public OBS API cannot identify an output acquired across a broken connection.
+        for output in outputs.keys { outputs[output] = .needsConfirmation }
+        lifecycles.removeAll()
+        startAttempts.removeAll()
+        updateOutputStatus()
     }
 
     /// Makes sure the scene and every AI Room input exist and sit where they belong.
@@ -189,7 +251,10 @@ final class OBSController: ObservableObject {
         chat = []
         outputStatus = nil
         lastWarning = nil
-        unconfirmedStarts.removeAll()
+        outputs.removeAll()
+        lifecycles.removeAll()
+        startAttempts.removeAll()
+        confirmedStops.removeAll()
         starting = Task { [weak self] in await self?.startShow(settings, topic: topic) }
     }
 
@@ -209,9 +274,7 @@ final class OBSController: ObservableObject {
         }
         if settings.output.records { await startOutput(.record) }
         if settings.output.streams { await startOutput(.stream) }
-        if !stopRequested, !startedOutputs.isEmpty {
-            outputStatus = startedOutputs.map { $0.title + "中" }.sorted().joined(separator: "、")
-        }
+        updateOutputStatus()
     }
 
     private func status(_ output: Output) async throws -> Bool {
@@ -222,36 +285,90 @@ final class OBSController: ObservableObject {
     }
 
     private func startOutput(_ output: Output) async {
-        guard !stopRequested else { return }
+        guard !stopRequested, isConnected, let id = connectionID, let eventWriter else { return }
         do {
             let active = try await status(output)
-            guard !stopRequested, !active else { return }
+            guard !stopRequested, !active, connectionID == id else { return }
         } catch {
             lastWarning = "無法確認 OBS 的\(output.title)狀態：\(error.localizedDescription)"
             return
         }
+        let attempt = StartAttempt()
+        startAttempts[output] = attempt
+        outputs[output] = .requested
+        updateOutputStatus()
         do {
-            try await client.request("Start\(output.rawValue)")
-            startedOutputs.insert(output)
-        } catch OBSError.requestFailed(_, let reason) {
-            lastWarning = "OBS 沒有開始\(output.title)：\(reason)"
+            try await client.startOutput(output, timeout: 10) { reply in
+                eventWriter.yield(.startReply(output, attempt.id, reply))
+            }
         } catch {
-            // OBS can start the output before returning a response. It was idle
-            // just before our request, so check its state before giving up.
-            let startError = error
-            do {
-                var active = try await status(output)
-                if !active {
-                    try await Task.sleep(for: .milliseconds(250))
-                    active = try await status(output)
-                }
-                if active { startedOutputs.insert(output) }
-                else { lastWarning = "OBS 沒有開始\(output.title)：\(startError.localizedDescription)" }
-            } catch {
-                unconfirmedStarts.insert(output)
-                lastWarning = "OBS 啟動\(output.title)的結果待確認，收播時會再次查詢。"
+            if connectionID == id, startAttempts[output]?.accepted == false {
+                lastWarning = startingWarning(output)
             }
         }
+    }
+
+    private func startingWarning(_ output: Output) -> String {
+        "OBS 啟動\(output.title)的結果待確認。"
+    }
+
+    private func receiveStartReply(_ output: Output, attempt: UUID, _ reply: OBSStartReply) {
+        guard startAttempts[output]?.id == attempt else { return }
+        switch reply {
+        case .accepted:
+            startAttempts[output]?.accepted = true
+            if lastWarning == startingWarning(output) { lastWarning = nil }
+            if outputs[output] == .awaitingStartReply {
+                outputs[output] = .active
+                if stopRequested { stopOutputs() }
+            }
+        case .rejected(let reason):
+            outputs.removeValue(forKey: output)
+            lifecycles.removeValue(forKey: output)
+            startAttempts.removeValue(forKey: output)
+            lastWarning = "OBS 沒有開始\(output.title)：\(reason)"
+        }
+        updateOutputStatus()
+    }
+
+    private func receive(_ event: OBSOutputEvent) {
+        let output = event.output
+        guard let phase = outputs[output], phase != .needsConfirmation else { return }
+        if phase != .requested, lifecycles[output] != event.lifecycle {
+            outputs[output] = .needsConfirmation
+            lifecycles.removeValue(forKey: output)
+            updateOutputStatus()
+            return
+        }
+        switch (phase, event.state) {
+        case (.requested, .starting):
+            guard let lifecycle = event.lifecycle else { return }
+            lifecycles[output] = lifecycle
+            outputs[output] = .starting
+        case (.starting, .started):
+            let accepted = startAttempts[output]?.accepted == true
+            outputs[output] = accepted ? .active : .awaitingStartReply
+            if accepted, stopRequested { stopOutputs() }
+        case (.requested, .started):
+            // With no STARTING event, this might be a manual output that appeared after our request.
+            outputs[output] = .needsConfirmation
+        case (.awaitingStartReply, .stopping), (.awaitingStartReply, .stopped):
+            outputs[output] = .needsConfirmation
+        case (.starting, .stopping) where startAttempts[output]?.accepted != true,
+             (.starting, .stopped) where startAttempts[output]?.accepted != true:
+            outputs[output] = .needsConfirmation
+        case (.starting, .stopping), (.active, .stopping), (.retryable, .stopping), (.stopRequested, .stopping):
+            outputs[output] = .stopping
+        case (.starting, .stopped), (.active, .stopped), (.retryable, .stopped),
+             (.stopRequested, .stopped), (.stopping, .stopped):
+            outputs.removeValue(forKey: output)
+            lifecycles.removeValue(forKey: output)
+            startAttempts.removeValue(forKey: output)
+            if stopRequested { confirmedStops.insert(output) }
+        default:
+            return
+        }
+        updateOutputStatus()
     }
 
     /// A host's spoken line, for the chat panel.
@@ -274,7 +391,7 @@ final class OBSController: ObservableObject {
         await setText(OBSProtocol.chatInput, OBSProtocol.chat(chat, columns: chatColumns, maxLines: chatRows))
     }
 
-    /// Record the stop request immediately, then wait for any already-issued Start.
+    /// Record the stop request immediately and keep listening on the same connection for late starts.
     func showEnded() {
         guard showSettings != nil, !stopRequested else { return }
         stopRequested = true
@@ -283,75 +400,97 @@ final class OBSController: ObservableObject {
 
     func retryStop() {
         guard canRetryStop else { return }
-        stopOutputs()
+        stopOutputs(retry: true)
     }
 
-    /// The user already checked the outputs in OBS. Release the previous
-    /// show's tracking only after an explicit acknowledgement.
     func confirmOutputsStopped() {
-        guard canRetryStop, stopping == nil else { return }
-        startedOutputs.removeAll()
-        unconfirmedStarts.removeAll()
-        showSettings = nil
-        canRetryStop = false
-        showInProgress = false
+        guard stopActions != nil else { return }
+        outputs.removeAll()
+        lifecycles.removeAll()
+        startAttempts.removeAll()
+        confirmedStops.removeAll()
+        finishShow()
         outputStatus = "已確認 OBS 輸出狀態。"
         lastWarning = nil
     }
 
-    private func stopOutputs() {
-        guard stopping == nil, let settings = showSettings else { return }
-        canRetryStop = false
-        outputStatus = "OBS 收播處理中……"
+    private func stopOutputs(retry: Bool = false) {
+        guard stopping == nil, showSettings != nil else { return }
         let inFlight = starting
         stopping = Task { [weak self] in
             await inFlight?.value
             guard let self else { return }
-            await self.finishOutputs(settings)
             self.starting = nil
-            self.stopping = nil
-            self.canRetryStop = !self.startedOutputs.isEmpty || !self.unconfirmedStarts.isEmpty
-            if !self.canRetryStop {
-                self.showSettings = nil
-                self.showInProgress = false
+            for output in Output.allCases {
+                let phase = self.outputs[output]
+                if phase == .active || (retry && phase == .retryable) {
+                    await self.stopOutput(output)
+                }
             }
+            self.stopping = nil
+            // An event for another output may have arrived while awaiting the preceding Stop.
+            if self.outputs.values.contains(.active) { self.stopOutputs() }
+            self.updateOutputStatus()
+        }
+        updateOutputStatus()
+    }
+
+    private func stopOutput(_ output: Output) async {
+        guard let id = connectionID, isConnected, let lifecycle = lifecycles[output] else { return }
+        do {
+            let active: Bool
+            do { active = try await status(output) }
+            catch OBSError.timedOut {
+                guard connectionID == id, outputs[output] == .active || outputs[output] == .retryable else { return }
+                active = try await status(output)
+            }
+            guard connectionID == id, lifecycles[output] == lifecycle,
+                  outputs[output] == .active || outputs[output] == .retryable else { return }
+            guard active else {
+                // An inactive status can describe a transition. Wait for the ordered STOPPED event.
+                outputs[output] = .stopping
+                return
+            }
+            outputs[output] = .stopRequested
+            try await client.stopOutput(output, lifecycle: lifecycle, timeout: 30)
+            if connectionID == id, outputs[output] == .stopRequested { outputs[output] = .stopping }
+        } catch {
+            guard connectionID == id, let phase = outputs[output],
+                  [.active, .stopRequested, .retryable].contains(phase) else { return }
+            outputs[output] = .retryable
         }
     }
 
-    private func finishOutputs(_ settings: OBSSettings) async {
-        let targets = startedOutputs.union(unconfirmedStarts)
-        if !isConnected, !targets.isEmpty { await connect(settings) }
-        var stopped: [String] = []
-        for output in [Output.stream, .record] where targets.contains(output) {
-            do {
-                // A start with an unknown response must be reconciled before sending Stop.
-                let active = unconfirmedStarts.contains(output)
-                    ? try await status(output) : (try? await status(output)) != false
-                if active {
-                    unconfirmedStarts.remove(output)
-                    startedOutputs.insert(output)
-                    try await client.request("Stop\(output.rawValue)", [:], timeout: 30)
-                }
-                startedOutputs.remove(output)
-                unconfirmedStarts.remove(output)
-                stopped.append(output.title)
-            } catch {
-                if (try? await status(output)) == false {
-                    startedOutputs.remove(output)
-                    unconfirmedStarts.remove(output)
-                    stopped.append(output.title)
-                }
+    private func updateOutputStatus() {
+        guard showSettings != nil else { return }
+        if stopRequested {
+            if stopping != nil {
+                stopActions = nil
+                outputStatus = "OBS 收播處理中……"
+            } else if !outputs.isEmpty {
+                stopActions = isConnected && outputs.values.contains(.retryable) ? .retryOrConfirm : .confirm
+                outputStatus = connectionID == nil ? "OBS 連線中斷，輸出狀態待確認" : "OBS 停止待確認"
+                lastWarning = "請到 OBS 確認" + outputs.keys.map(\.title).sorted().joined(separator: "、") + "是否已停止。"
+            } else {
+                let stopped = confirmedStops.map(\.title).sorted()
+                outputStatus = stopped.isEmpty ? nil : "收播時已停止" + stopped.joined(separator: "、") + "。"
+                if !stopped.isEmpty { lastWarning = nil }
+                finishShow()
             }
+        } else if outputs.isEmpty {
+            outputStatus = nil
+        } else if connectionID == nil {
+            outputStatus = "OBS 連線中斷，輸出狀態待確認"
+        } else {
+            let active = outputs.filter { $0.value == .active }.keys.map { $0.title + "中" }.sorted()
+            outputStatus = active.isEmpty ? "OBS 輸出啟動待確認" : active.joined(separator: "、")
         }
-        let pending = startedOutputs.union(unconfirmedStarts).map(\.title).sorted()
-        outputStatus = pending.isEmpty
-            ? (stopped.isEmpty ? nil : "收播時已停止" + stopped.joined(separator: "、") + "。")
-            : "OBS 停止待確認"
-        if !pending.isEmpty {
-            lastWarning = "請到 OBS 確認" + pending.joined(separator: "、") + "是否已停止。"
-        } else if !stopped.isEmpty {
-            lastWarning = nil
-        }
+    }
+
+    private func finishShow() {
+        showSettings = nil
+        stopActions = nil
+        showInProgress = false
     }
 
     private func setText(_ input: String, _ text: String) async {
@@ -362,4 +501,8 @@ final class OBSController: ObservableObject {
             lastWarning = "OBS 更新「\(input)」失敗：\(error.localizedDescription)"
         }
     }
+}
+
+private extension OBSOutputEvent.Output {
+    var title: String { self == .record ? "錄影" : "推流" }
 }

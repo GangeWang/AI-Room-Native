@@ -1,0 +1,206 @@
+import Foundation
+import XCTest
+@testable import AIROOMCore
+@testable import AIROOMNative
+
+final class LoungeAutomationStoreTests: XCTestCase {
+    @MainActor
+    func testOneTimeScheduleSendsAndPersistsOnce() async throws {
+        let now = Date()
+        let room = meetingRoom()
+        let schedule = once("Synthetic scheduled turn", roomID: room.id, at: now)
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(
+            text: #"{"action":"speak","body":"Fixture scheduled reply"}"#)))])
+        let (model, persistence) = try await makeModel(
+            state: SavedState(rooms: [room], schedules: [schedule]), runner: runner)
+        var hookRan = false
+        model.automation.tick(now: now) { tick in
+            XCTAssertEqual(tick, now)
+            XCTAssertTrue(model.automation.scheduleRuns.isEmpty)
+            hookRan = true
+        }
+        try await waitFor { !model.roomRunning }
+        model.automation.tick(now: now)
+        XCTAssertTrue(hookRan)
+        XCTAssertEqual(runner.requests.count, 1)
+        XCTAssertEqual(runner.requests.first?.access, .readOnly)
+        let saved = try persistence.load()
+        XCTAssertEqual(saved.scheduleRuns.map(\.outcome), [.done])
+        XCTAssertEqual(saved.schedules.first?.enabled, false)
+        XCTAssertEqual(saved.rooms.first?.entries.filter { $0.speaker == .user }.map(\.body), [schedule.text])
+        XCTAssertTrue(saved.rooms.first?.entries.contains { $0.body == "Fixture scheduled reply" } == true)
+    }
+
+    @MainActor
+    func testBusyRoomLeavesSchedulePendingUntilItMissesItsWindow() async throws {
+        let now = Date()
+        let room = meetingRoom()
+        let schedule = once("Synthetic busy turn", roomID: room.id, at: now)
+        let runner = FakeCLIRunner([:])
+        let (model, _) = try await makeModel(state: SavedState(rooms: [room], schedules: [schedule]), runner: runner)
+        model.roomRunning = true
+        model.automation.tick(now: now)
+        XCTAssertTrue(model.automation.scheduleRuns.isEmpty)
+        XCTAssertEqual(model.automation.schedules.first?.enabled, true)
+        model.roomRunning = false
+
+        model.automation.tick(now: now.addingTimeInterval(LocalAutomation.grace + 1))
+        XCTAssertEqual(model.automation.scheduleRuns.map(\.outcome), [.skipped])
+        XCTAssertEqual(model.automation.schedules.first?.enabled, false)
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    @MainActor
+    func testOnlyTheActiveLiveRoomReceivesScheduledMessagesDuringAShow() async throws {
+        let now = Date()
+        let lounge = meetingRoom()
+        let live = TeamRoom(title: "Fixture live", participants: [.claude], isLiveRoom: true)
+        let wrong = once("Other room", roomID: lounge.id, at: now)
+        let right = once("Active live room", roomID: live.id, at: now)
+        let runner = FakeCLIRunner([:])
+        let (model, persistence) = try await makeModel(
+            state: SavedState(rooms: [lounge, live], schedules: [wrong, right], liveShow: LiveShowSettings(roomID: live.id)),
+            runner: runner)
+
+        model.liveActive = true
+        model.automation.tick(now: now)
+
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(model.automation.scheduleRuns.map(\.scheduleID), [right.id])
+        XCTAssertEqual(model.automation.schedules.map(\.enabled), [true, false])
+        XCTAssertTrue(model.lounge.roomEntries().isEmpty)
+        let saved = try persistence.load()
+        let entry = try XCTUnwrap(saved.rooms.first(where: \.isLiveRoom)?.entries.first)
+        XCTAssertEqual(entry.displayName, "定時主持")
+        XCTAssertEqual(entry.body, right.text)
+    }
+
+    @MainActor
+    func testIdleChatHonorsFreshQuotaThenUsesBothMembersWhenSampleExpires() async throws {
+        let now = Date()
+        let room = TeamRoom(title: "Fixture idle", participants: [.claude, .codex])
+        let quota = AccountQuota(agent: .claude, checkedAt: now,
+            windows: [QuotaWindow(id: "fixture", label: "Fixture", usedPercent: 100, resetsAt: nil)])
+        let runner = FakeCLIRunner([
+            .claude: .init(result: .success(CLIRunResult(text: "First fixture member"))),
+            .codex: .init(result: .success(CLIRunResult(text: "Second fixture member"))),
+        ])
+        let (model, _) = try await makeModel(
+            state: SavedState(rooms: [room], autoChat: AutoChatSettings(enabled: true, roomID: room.id)),
+            runner: runner, quotaReader: FakeQuotaReader(result: quota))
+
+        model.quotas.refresh(for: .claude)
+        try await waitFor { !model.quotas.refreshing.contains(.claude) }
+        model.automation.tick(now: now)
+        XCTAssertNil(model.automation.autoChat.lastFiredAt)
+        XCTAssertTrue(runner.requests.isEmpty)
+
+        let later = now.addingTimeInterval(901)
+        model.automation.tick(now: later)
+        try await waitFor { runner.requests.count == 2 && !model.roomRunning }
+        XCTAssertEqual(model.automation.autoChat.lastFiredAt, later)
+        XCTAssertEqual(model.automation.autoChat.firedDays.values.reduce(0, +), 1)
+        XCTAssertEqual(Set(runner.requests.map(\.agent)), Set([.claude, .codex]))
+        XCTAssertEqual(model.lounge.roomEntries().map(\.delivery), [.completed, .completed])
+    }
+
+    @MainActor
+    func testGeneratedPictureRemainsAnEncryptedRoomAttachment() async throws {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2UAAAAASUVORK5CYII="
+        let payload = GeneratedImagePayload(itemID: "fixture-image", base64: png, revisedPrompt: "A fixture pixel")
+        let runner = FakeCLIRunner([.codex: .init(
+            result: .success(CLIRunResult(text: "Fixture art", images: [payload])), waitsForRelease: true)])
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let room = TeamRoom(title: "Fixture image", participants: [.codex])
+        let (model, persistence) = try await makeModel(state: SavedState(rooms: [room]), runner: runner)
+        let bytes = try XCTUnwrap(Data(base64Encoded: png))
+        let file = persistence.root.appendingPathComponent("reference.png")
+        try bytes.write(to: file)
+        let reference = try XCTUnwrap(model.lounge.imageGeneration.storeImageReference(file))
+
+        XCTAssertTrue(model.lounge.canGenerateImage)
+        model.lounge.roomDraft = "Draw a single fixture pixel."
+        model.lounge.generateImage(request: model.lounge.roomDraft, references: [reference])
+        XCTAssertEqual(model.lounge.roomDraft, "")
+        XCTAssertFalse(model.lounge.canGenerateImage)
+        try await waitFor { !runner.requests.isEmpty }
+
+        let request = try XCTUnwrap(runner.requests.first)
+        XCTAssertTrue(request.options.imageGeneration)
+        XCTAssertEqual(request.access, .readOnly)
+        let staged = try XCTUnwrap(request.options.attachments.first)
+        XCTAssertEqual(staged.attachment, reference.attachment)
+        XCTAssertEqual(try Data(contentsOf: staged.file), bytes)
+        runner.release(request.id)
+        try await waitFor { !model.roomRunning }
+
+        let entries = try XCTUnwrap(try persistence.load().rooms.first?.entries)
+        let entry = try XCTUnwrap(entries.last)
+        let image = try XCTUnwrap(entry.images.first)
+        XCTAssertEqual(entries.first?.images, [reference])
+        XCTAssertEqual(entry.delivery, .completed)
+        XCTAssertEqual(image.revisedPrompt, "A fixture pixel")
+        XCTAssertEqual(model.lounge.imageGeneration.imageData(image), bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.file.deletingLastPathComponent().path))
+    }
+
+    @MainActor
+    func testStopAllCancelsImageAndSettlesThePlaceholderWithoutRetry() async throws {
+        let runner = FakeCLIRunner([.codex: .init(
+            result: .success(CLIRunResult(text: "Fixture art")), waitsForRelease: true)])
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let room = TeamRoom(title: "Fixture image", participants: [.codex])
+        let (model, persistence) = try await makeModel(state: SavedState(rooms: [room]), runner: runner)
+
+        model.lounge.generateImage(request: "Draw the fixture.", references: [])
+        try await waitFor { runner.requests.count == 1 }
+        XCTAssertEqual(model.lounge.roomEntries().last?.delivery, .inProgress)
+        model.stopAll()
+        XCTAssertEqual(model.lounge.roomEntries().last?.delivery, .interrupted)
+        try await waitFor { !model.anythingRunning }
+
+        XCTAssertEqual(runner.cancellations, runner.requests.map(\.id))
+        XCTAssertEqual(runner.requests.count, 1)
+        XCTAssertTrue(model.lounge.canGenerateImage)
+        let entry = try XCTUnwrap(try persistence.load().rooms.first?.entries.last)
+        XCTAssertEqual(entry.delivery, .interrupted)
+        XCTAssertTrue(entry.images.isEmpty)
+    }
+
+    private func once(_ name: String, roomID: UUID, at: Date) -> ScheduledActivity {
+        ScheduledActivity(name: name, action: .roomMessage, text: name, hour: 0, minute: 0,
+                          roomID: roomID, kind: .once, onceAt: at)
+    }
+
+    private func meetingRoom() -> TeamRoom {
+        var lounge = LoungeState(style: .meeting)
+        lounge.handRaise = false
+        return TeamRoom(title: "Fixture lounge", participants: [.claude], lounge: lounge)
+    }
+
+    @MainActor
+    private func makeModel(state: SavedState, runner: FakeCLIRunner,
+                           quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
+        async throws -> (WorkbenchModel, LocalStateStore) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-lounge-\(UUID())", isDirectory: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        let persistence = try LocalStateStore(root: root, protector: TestStateProtector())
+        try persistence.save(state)
+        let model = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner, quotaReader: quotaReader)
+        try await waitFor { model.stateLoaded }
+        XCTAssertTrue(model.storageAvailable)
+        return (model, persistence)
+    }
+
+    @MainActor
+    private func waitFor(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !ready() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("The fixture did not reach the expected state.")
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}

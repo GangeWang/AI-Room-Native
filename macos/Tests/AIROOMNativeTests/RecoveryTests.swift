@@ -1,23 +1,30 @@
 import CryptoKit
 import XCTest
-import AIROOMCore
+@testable import AIROOMCore
 @testable import AIROOMNative
 
-private actor TestOBS: OBSControlClient {
+actor TestOBS: OBSControlClient {
     private var waiters: [String: CheckedContinuation<Void, Never>] = [:]
     private var calls: [String] = []
     var recording: Bool
+    var streaming: Bool
     private let pauseOn: String?
     private var stopFails: Bool
     private let lateStart: Bool
+    private let delayedActivation: Bool
     private let statusUnavailableAfterStart: Bool
     private var failNextStatus = false
     private var alive = true
     private var connectionLost: (@Sendable () -> Void)?
+    private var outputEvent: (@Sendable (OBSOutputEvent) -> Void)?
+    private var lifecycles: [OBSOutputEvent.Output: UUID] = [:]
+    private var lateReplies: [OBSOutputEvent.Output: @Sendable (OBSStartReply) -> Void] = [:]
 
     init(recording: Bool = false, pauseOn: String? = nil, stopFails: Bool = false,
-         lateStart: Bool = false, statusUnavailableAfterStart: Bool = false) {
+         lateStart: Bool = false, statusUnavailableAfterStart: Bool = false, delayedActivation: Bool = false) {
         self.recording = recording
+        self.streaming = false
+        self.delayedActivation = delayedActivation
         self.pauseOn = pauseOn
         self.stopFails = stopFails
         self.lateStart = lateStart
@@ -30,10 +37,48 @@ private actor TestOBS: OBSControlClient {
     }
     func disconnect() async {}
     func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) async { connectionLost = handler }
+    func setOnOutputEvent(_ handler: (@Sendable (OBSOutputEvent) -> Void)?) async { outputEvent = handler }
+
+    func active(_ output: OBSOutputEvent.Output) -> Bool { output == .record ? recording : streaming }
+
+    func setActive(_ output: OBSOutputEvent.Output, _ active: Bool) {
+        if active { lifecycles[output] = UUID() }
+        let lifecycle = lifecycles[output]
+        outputEvent?(.init(output: output, state: active ? .starting : .stopping, lifecycle: lifecycle))
+        if output == .record { recording = active } else { streaming = active }
+        outputEvent?(.init(output: output, state: active ? .started : .stopped, lifecycle: lifecycle))
+        if !active { lifecycles.removeValue(forKey: output) }
+    }
+
+    func startOutput(_ output: OBSOutputEvent.Output, timeout: TimeInterval,
+                     onReply: @escaping @Sendable (OBSStartReply) -> Void) async throws {
+        do {
+            _ = try await request("Start\(output.rawValue)", [:], timeout: timeout)
+            onReply(.accepted)
+        } catch let error as OBSError {
+            if case .timedOut = error { lateReplies[output] = onReply }
+            throw error
+        }
+    }
+
+    func replyToStart(_ output: OBSOutputEvent.Output, _ reply: OBSStartReply) {
+        lateReplies.removeValue(forKey: output)?(reply)
+    }
+
+    func stopOutput(_ output: OBSOutputEvent.Output, lifecycle: UUID, timeout: TimeInterval) async throws {
+        guard lifecycles[output] == lifecycle else { throw OBSError.disconnected }
+        _ = try await request("Stop\(output.rawValue)", [:], timeout: timeout)
+    }
 
     func quit() {
-        alive = false
         recording = false
+        streaming = false
+        dropConnection()
+    }
+
+    func dropConnection() {
+        alive = false
+        lifecycles.removeAll()
         connectionLost?()
     }
 
@@ -52,25 +97,26 @@ private actor TestOBS: OBSControlClient {
             calls.append(type)
         }
         guard alive else { throw OBSError.disconnected }
-        switch type {
-        case "GetRecordStatus":
-            if failNextStatus {
-                failNextStatus = false
-                throw OBSError.timedOut(type)
+        for output in OBSOutputEvent.Output.allCases {
+            if type == "Get\(output.rawValue)Status" {
+                if failNextStatus {
+                    failNextStatus = false
+                    throw OBSError.timedOut(type)
+                }
+                return .object(["outputActive": .bool(active(output))])
             }
-            return .object(["outputActive": .bool(recording)])
-        case "StartRecord":
-            recording = true
-            failNextStatus = statusUnavailableAfterStart
-            if lateStart { throw OBSError.timedOut(type) }
-        case "StopRecord":
-            if stopFails {
-                stopFails = false
-                throw OBSError.timedOut(type)
+            if type == "Start\(output.rawValue)" {
+                if !delayedActivation { setActive(output, true) }
+                failNextStatus = statusUnavailableAfterStart
+                if lateStart { throw OBSError.timedOut(type) }
             }
-            recording = false
-        default:
-            break
+            if type == "Stop\(output.rawValue)" {
+                if stopFails {
+                    stopFails = false
+                    throw OBSError.timedOut(type)
+                }
+                setActive(output, false)
+            }
         }
         return .object([:])
     }
@@ -80,7 +126,7 @@ private actor TestOBS: OBSControlClient {
     func release(_ type: String) { waiters.removeValue(forKey: type)?.resume() }
 }
 
-private struct TestStateProtector: StateProtector {
+struct TestStateProtector: StateProtector {
     let key = SymmetricKey(size: .bits256)
 
     func seal(_ plaintext: Data) throws -> Data {
@@ -103,6 +149,70 @@ final class RecoveryTests: XCTestCase {
             guard ContinuousClock.now < deadline else { throw CancellationError() }
             try await Task.sleep(for: .milliseconds(5))
         }
+    }
+
+    @MainActor
+    func testManualRecoveryClearsPersistedSessionWhenCopyMustBeRebuilt() async throws {
+        try await verifyManualRecoverySession(incompleteCopy: true)
+    }
+
+    @MainActor
+    func testManualRecoveryKeepsSessionWhenTheSameCopySurvives() async throws {
+        try await verifyManualRecoverySession(incompleteCopy: false)
+    }
+
+    @MainActor
+    private func verifyManualRecoverySession(incompleteCopy: Bool) async throws {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let original = folder.appendingPathComponent("original")
+        let trash = folder.appendingPathComponent("fixture-trash")
+        defer { try? fm.removeItem(at: folder) }
+        try fm.createDirectory(at: original, withIntermediateDirectories: true)
+        try fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        try Data("original".utf8).write(to: original.appendingPathComponent("answer.txt"))
+        let store = try LocalStateStore(root: folder.appendingPathComponent("state"), protector: TestStateProtector())
+        let reply = ChatMessage(role: .assistant, body: "I saved my changes in answer.txt.")
+        var topic = Conversation(agent: .claude, messages: [reply], workFolder: original.path)
+        topic.sessionID = "old-session"
+        topic.sessionThrough = reply.id
+        topic.sessionProfile = "old-profile"
+        topic.sessionNotes = ["Check the edited copy."]
+        try store.save(SavedState(conversations: [topic]))
+        let desk = try DeskWorkspace(root: store.root.appendingPathComponent("desk")) { path in
+            let archived = trash.appendingPathComponent(path.lastPathComponent)
+            try fm.moveItem(at: path, to: archived)
+            return archived
+        }
+        try desk.beginRound(topic: topic.id, agent: .claude, original: original.path)
+        let staged = desk.staging.workingDirectory(topic.id).appendingPathComponent("answer.txt")
+        try Data("edited copy".utf8).write(to: staged)
+        if incompleteCopy { try fm.removeItem(at: desk.staging.baselineDirectory(topic.id)) }
+        let journal = desk.staging.stageDirectory(topic.id).appendingPathComponent("write-back.json")
+        try Data("malformed recovery record".utf8).write(to: journal)
+
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false, deskWorkspace: desk)
+        try await waitFor { model.stateLoaded }
+        XCTAssertEqual(model.desk.activeTopic(for: .claude)?.canContinueSession, true)
+        model.desk.refreshDesk(topic.id)
+        let notice = try XCTUnwrap(model.desk.deskRecoveryNotices[topic.id])
+        model.desk.finishManualDeskRecovery(.claude, topicID: topic.id, notice: notice)
+
+        XCTAssertNil(model.desk.deskRecoveryNotices[topic.id])
+        XCTAssertEqual(desk.hasCompleteCopy(topic: topic.id), !incompleteCopy)
+        XCTAssertEqual(model.desk.deskUndoable.contains(topic.id), !incompleteCopy)
+        let active = try XCTUnwrap(model.desk.activeTopic(for: .claude))
+        let saved = try XCTUnwrap(try store.load().conversations.first { $0.id == topic.id })
+        for recovered in [active, saved] {
+            XCTAssertEqual(recovered.messages, [reply])
+            XCTAssertEqual(recovered.canContinueSession, !incompleteCopy)
+            XCTAssertEqual(recovered.sessionID, incompleteCopy ? nil : topic.sessionID)
+            XCTAssertEqual(recovered.sessionThrough, incompleteCopy ? nil : topic.sessionThrough)
+            XCTAssertEqual(recovered.sessionProfile, incompleteCopy ? nil : topic.sessionProfile)
+            XCTAssertEqual(recovered.sessionNotes, incompleteCopy ? [] : topic.sessionNotes)
+        }
+        try desk.beginRound(topic: topic.id, agent: .claude, original: original.path)
+        XCTAssertEqual(try String(contentsOf: staged, encoding: .utf8), incompleteCopy ? "original" : "edited copy")
     }
 
     @MainActor
@@ -157,9 +267,8 @@ final class RecoveryTests: XCTestCase {
         try await waitFor { controller.outputStatus == "錄影中" }
         await client.quit()
         controller.showEnded()
-        try await waitFor { controller.canRetryStop }
-        controller.retryStop()
-        try await waitFor { controller.canRetryStop }
+        try await waitFor { controller.stopActions == .confirm }
+        XCTAssertFalse(controller.canRetryStop)
         XCTAssertTrue(controller.showInProgress)
 
         controller.confirmOutputsStopped()
@@ -184,6 +293,8 @@ final class RecoveryTests: XCTestCase {
         let client = TestOBS(lateStart: true)
         let controller = OBSController(client: client)
         controller.showStarted(.init(enabled: true, output: .record), topic: "late")
+        try await waitFor { controller.lastWarning != nil }
+        await client.replyToStart(.record, .accepted)
         try await waitFor { controller.outputStatus == "錄影中" }
         controller.showEnded()
         try await waitFor { !controller.showInProgress }
@@ -199,6 +310,7 @@ final class RecoveryTests: XCTestCase {
         let controller = OBSController(client: client)
         controller.showStarted(.init(enabled: true, output: .record), topic: "unknown")
         try await waitFor { controller.lastWarning != nil }
+        await client.replyToStart(.record, .accepted)
         controller.showEnded()
         try await waitFor { !controller.showInProgress }
         let recording = await client.recording
@@ -221,7 +333,8 @@ final class RecoveryTests: XCTestCase {
     private func checkRestoredDraft() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let store = try LocalStateStore(root: folder, protector: TestStateProtector())
+        let protector = TestStateProtector()
+        let store = try LocalStateStore(root: folder, protector: protector)
         var old = Conversation(agent: .claude)
         old.draft = "from backup"
         let attachment = ChatAttachment(fileName: "restored.txt", kind: .text, mediaType: "text/plain", byteCount: 7)
@@ -234,12 +347,243 @@ final class RecoveryTests: XCTestCase {
         try store.save(SavedState(conversations: [current]))
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
         try await waitFor { model.stateLoaded }
-        model.chatDrafts[.claude] = "pending text"
-        model.draftChanged(.claude)
+        model.desk.chatDrafts[.claude] = "pending text"
+        model.desk.draftChanged(.claude)
         model.restore(from: backup)
-        XCTAssertEqual(model.chatDrafts[.claude], old.draft)
-        XCTAssertEqual(model.chatAttachments[.claude], [attachment])
+        let safety = try XCTUnwrap(store.backups().first(where: { $0.beforeRestore }))
+        let isolated = try LocalStateStore(root: folder.appendingPathComponent("restore-check"), protector: protector)
+        let saved = try isolated.restore(from: safety.url)
+        XCTAssertEqual(saved.conversations.first(where: { $0.agent == .claude })?.draft, "pending text")
+        XCTAssertEqual(model.desk.chatDrafts[.claude], old.draft)
+        XCTAssertEqual(model.desk.chatAttachments[.claude], [attachment])
         try await Task.sleep(for: .milliseconds(900))
         XCTAssertEqual(try store.load().conversations.first(where: { $0.agent == .claude })?.draft, old.draft)
+    }
+
+    @MainActor
+    func testRestoringAndImportingInterruptUnfinishedReplies() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try LocalStateStore(root: folder, protector: TestStateProtector())
+        let finished = RoomEntry(speaker: .assistant, agent: .claude, displayName: "Fixture", body: "done")
+        let streaming = RoomEntry(speaker: .assistant, agent: .codex, displayName: "Fixture", body: "正在想……",
+                                  delivery: .inProgress)
+        func room() -> TeamRoom { TeamRoom(entries: [finished, streaming]) }
+        try store.save(SavedState(rooms: [room()]))
+        let backup = try store.backup()
+        try store.save(SavedState())
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+
+        func check(_ rooms: [TeamRoom], file: StaticString = #filePath, line: UInt = #line) throws {
+            let entries = try XCTUnwrap(rooms.first?.entries, file: file, line: line)
+            XCTAssertEqual(entries.map(\.delivery), [.completed, .interrupted], file: file, line: line)
+            XCTAssertEqual(entries[0].body, "done", file: file, line: line)
+            XCTAssertEqual(entries[1].body, "Execution was interrupted; previous result was not confirmed.", file: file, line: line)
+        }
+        model.restore(from: backup)
+        try check(model.archive.rooms)
+        try check(store.load().rooms)
+
+        model.importPortable(PortableExport(state: SavedState(rooms: [room()]), attachments: [:]))
+        try check(model.archive.rooms)
+        try check(store.load().rooms)
+    }
+
+    @MainActor
+    func testRestoreAfterAnUnreadableStartupRequiresItsSeparateConfirmation() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try LocalStateStore(root: folder, protector: TestStateProtector())
+        var saved = SavedState()
+        saved.settings.userName = "fixture before damage"
+        try store.save(saved)
+        let backup = try store.backup()
+        let state = folder.appendingPathComponent("state.aesgcm")
+        let broken = Data("damaged fixture".utf8)
+        try broken.write(to: state)
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+        XCTAssertFalse(model.storageAvailable)
+        XCTAssertTrue(model.canRestore)
+        model.restore(from: backup)
+        let rawCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        XCTAssertEqual(try Data(contentsOf: state), broken)
+        XCTAssertEqual(try Data(contentsOf: rawCopy), broken)
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(try Data(contentsOf: state), broken)
+
+        model.restore(from: backup)
+        model.confirmUnverifiedRestore()
+        XCTAssertTrue(model.storageAvailable)
+        XCTAssertEqual(try store.load().settings.userName, saved.settings.userName)
+    }
+
+    @MainActor
+    func testPortableImportSafetyBackupPreservesPendingDraftsForEachDesk() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let protector = TestStateProtector()
+        let store = try LocalStateStore(root: folder, protector: protector)
+        try store.save(SavedState(conversations: [Conversation(agent: .claude), Conversation(agent: .codex)]))
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+        model.desk.chatDrafts[.claude] = "first desk"
+        model.desk.draftChanged(.claude)
+        model.desk.chatDrafts[.codex] = "second desk"
+        model.desk.draftChanged(.codex)
+        model.importPortable(PortableExport(state: SavedState(), attachments: [:]))
+        let safety = try XCTUnwrap(store.backups().first(where: \.beforeRestore))
+        let isolated = try LocalStateStore(root: folder.appendingPathComponent("restore-check"), protector: protector)
+        let saved = try isolated.restore(from: safety.url)
+        XCTAssertEqual(saved.conversations.first(where: { $0.agent == .claude })?.draft, "first desk")
+        XCTAssertEqual(saved.conversations.first(where: { $0.agent == .codex })?.draft, "second desk")
+    }
+
+    @MainActor
+    func testAcceptedRecordAndStreamStartsAreStoppedEvenAfterShowEnd() async throws {
+        try await checkDelayedStart(output: .record, timeout: false)
+        try await checkDelayedStart(output: .stream, timeout: false)
+    }
+
+    @MainActor
+    func testTimedOutRecordAndStreamStartsRetainTracking() async throws {
+        try await checkDelayedStart(output: .record, timeout: true)
+        try await checkDelayedStart(output: .stream, timeout: true)
+    }
+
+    @MainActor
+    private func checkDelayedStart(output: OBSOutputEvent.Output, timeout: Bool) async throws {
+        let client = TestOBS(lateStart: timeout, delayedActivation: true)
+        let controller = OBSController(client: client)
+        controller.showStarted(.init(enabled: true, output: output == .record ? .record : .stream), topic: "delayed")
+        try await waitFor { await client.received("Start\(output.rawValue)") }
+        controller.showEnded()
+        try await waitFor { controller.stopActions == .confirm }
+        XCTAssertEqual(controller.outputStatus, "OBS 停止待確認")
+        let before = await client.receivedCount("Stop\(output.rawValue)")
+        XCTAssertEqual(before, 0)
+
+        await client.setActive(output, true)
+        if timeout { await client.replyToStart(output, .accepted) }
+        try await waitFor { !controller.showInProgress }
+        let stopped = await client.receivedCount("Stop\(output.rawValue)")
+        let active = await client.active(output)
+        XCTAssertEqual(stopped, 1)
+        XCTAssertFalse(active)
+        XCTAssertTrue(controller.outputStatus?.contains("已停止") == true)
+    }
+
+    @MainActor
+    func testConnectionLossLeavesNewManualOutputsAlone() async throws {
+        for output in OBSOutputEvent.Output.allCases {
+            let client = TestOBS()
+            let controller = OBSController(client: client)
+            controller.showStarted(.init(enabled: true, output: output == .record ? .record : .stream), topic: "previous")
+            try await waitFor { controller.outputStatus == (output == .record ? "錄影中" : "推流中") }
+            await client.quit()
+            controller.showEnded()
+            try await waitFor { controller.stopActions == .confirm }
+            await client.reopen(recording: false)
+            await client.setActive(output, true)
+            controller.retryStop()
+            XCTAssertFalse(controller.canRetryStop)
+            let active = await client.active(output)
+            let stops = await client.receivedCount("Stop\(output.rawValue)")
+            XCTAssertTrue(active)
+            XCTAssertEqual(stops, 0)
+            XCTAssertEqual(controller.outputStatus, "OBS 連線中斷，輸出狀態待確認")
+        }
+    }
+
+    @MainActor
+    func testDroppingOnlyTheConnectionLeavesRecordingRunningAndShowsConfirmation() async throws {
+        let client = TestOBS()
+        let controller = OBSController(client: client)
+        controller.showStarted(.init(enabled: true, output: .record), topic: "socket drop")
+        try await waitFor { controller.outputStatus == "錄影中" }
+
+        await client.dropConnection()
+        try await waitFor { !controller.isConnected }
+        XCTAssertEqual(controller.outputStatus, "OBS 連線中斷，輸出狀態待確認")
+        controller.showEnded()
+        try await waitFor { controller.stopActions == .confirm }
+        XCTAssertFalse(controller.canRetryStop)
+        controller.retryStop()
+        let sent = await client.received("StopRecord")
+        let recording = await client.recording
+        XCTAssertFalse(sent)
+        XCTAssertTrue(recording)
+        XCTAssertEqual(controller.outputStatus, "OBS 連線中斷，輸出狀態待確認")
+
+        controller.confirmOutputsStopped()
+        XCTAssertFalse(controller.showInProgress)
+        XCTAssertNil(controller.stopActions)
+    }
+
+    @MainActor
+    func testManualRestartOnTheSameConnectionIsNotStopped() async throws {
+        let client = TestOBS()
+        let controller = OBSController(client: client)
+        controller.showStarted(.init(enabled: true, output: .record), topic: "replacement")
+        try await waitFor { controller.outputStatus == "錄影中" }
+        await client.setActive(.record, false)
+        await client.setActive(.record, true)
+        try await waitFor { controller.outputStatus == nil }
+        controller.showEnded()
+        try await waitFor { !controller.showInProgress }
+        let stops = await client.receivedCount("StopRecord")
+        let active = await client.recording
+        XCTAssertEqual(stops, 0)
+        XCTAssertTrue(active)
+    }
+
+}
+
+extension RecoveryTests {
+    @MainActor
+    func testTimedOutStartDoesNotClaimAManualRecording() async throws {
+        let client = TestOBS(lateStart: true, delayedActivation: true)
+        let controller = OBSController(client: client)
+        controller.showStarted(.init(enabled: true, output: .record), topic: "ownership")
+        try await waitFor { controller.lastWarning != nil }
+        controller.showEnded()
+        try await waitFor { controller.stopActions == .confirm }
+        await client.setActive(.record, true)
+        controller.retryStop()
+        try await Task.sleep(for: .milliseconds(100))
+        let stops = await client.receivedCount("StopRecord")
+        let recording = await client.recording
+        XCTAssertEqual(stops, 0)
+        XCTAssertTrue(recording)
+        XCTAssertEqual(controller.stopActions, .confirm)
+        await client.replyToStart(.record, .rejected("already recording"))
+        try await waitFor { !controller.showInProgress }
+        let stillRecording = await client.recording
+        XCTAssertTrue(stillRecording)
+    }
+
+    @MainActor
+    func testPendingDraftDoesNotReplaceNewerSettingsInSafetyBackup() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let protector = TestStateProtector()
+        let store = try LocalStateStore(root: folder, protector: protector)
+        let old = SavedState(conversations: [Conversation(agent: .claude)])
+        try store.save(old)
+        let backup = try store.backup()
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+        var latest = try store.load()
+        latest.settings.userName = "newer on-disk setting"
+        try store.save(latest)
+        model.desk.chatDrafts[.claude] = "draft from the workbench"
+        model.desk.draftChanged(.claude)
+        model.restore(from: backup)
+        let safety = try XCTUnwrap(store.backups().first(where: \.beforeRestore))
+        let isolated = try LocalStateStore(root: folder.appendingPathComponent("restore-check"), protector: protector)
+        let saved = try isolated.restore(from: safety.url)
+        XCTAssertEqual(saved.settings.userName, latest.settings.userName)
+        XCTAssertEqual(saved.conversations.first(where: { $0.agent == .claude })?.draft, "draft from the workbench")
     }
 }

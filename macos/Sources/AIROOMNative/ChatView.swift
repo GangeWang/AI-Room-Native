@@ -7,14 +7,25 @@ struct ChatView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let agent: MemberID
+    @ObservedObject var store: DeskStore
+    @ObservedObject var memberLife: MemberLifeStore
     @State private var importing = false
     @State private var renaming = false
     @State private var renameText = ""
     @State private var dropTargeted = false
     @State private var choosingFolder = false
     @State private var confirmDiscard = false
+    @State private var confirmManualRecovery = false
+    @State private var manualRecovery: ManualRecovery?
+    @State private var undoReview: DeskStore.InterruptedUndoReview?
+    @State private var undoSelection: Set<String> = []
 
-    private var lang: InterfaceLanguage { model.archive.settings.language }
+    private struct ManualRecovery {
+        let topicID: UUID
+        let notice: DeskWorkspace.RecoveryNotice
+    }
+
+    private var lang: InterfaceLanguage { store.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
     private var vendorButtonTitle: String {
         switch agent.executor {
@@ -25,16 +36,18 @@ struct ChatView: View {
         case .zcode: return t("打開 ZCode", "Open ZCode")
         }
     }
-    private var memberName: String { model.archive.members.first(where: { $0.agent == agent })?.name ?? agent.shortName }
-    private var busy: Bool { model.busyAgents.contains(agent) }
-    private var topic: Conversation? { model.activeTopic(for: agent) }
+    private var memberName: String { store.card(agent)?.name ?? agent.shortName }
+    private var busy: Bool { store.isBusy(agent) }
+    private var topic: Conversation? { store.activeTopic(for: agent) }
     private var draft: Binding<String> {
-        Binding(get: { model.chatDrafts[agent] ?? "" },
-                set: { model.chatDrafts[agent] = $0; model.draftChanged(agent) })
+        Binding(get: { store.chatDrafts[agent] ?? "" },
+                set: { store.chatDrafts[agent] = $0; store.draftChanged(agent) })
     }
-    private var pendingAttachments: [ChatAttachment] { model.chatAttachments[agent] ?? [] }
+    private var pendingAttachments: [ChatAttachment] { store.chatAttachments[agent] ?? [] }
+    private var recoveryNotice: DeskWorkspace.RecoveryNotice? { topic.flatMap { store.deskRecoveryNotices[$0.id] } }
     private var canSend: Bool {
-        !busy && (!draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
+        !busy && recoveryNotice == nil
+            && (!draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
     }
 
     var body: some View {
@@ -47,19 +60,31 @@ struct ChatView: View {
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.image, .pdf, .text, .sourceCode, .json, .data],
                       allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { model.addAttachments(urls, to: agent) }
+            if case .success(let urls) = result { store.addAttachments(urls, to: agent) }
         }
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result { model.setTopicFolder(agent, to: url) }
+            if case .success(let url) = result { store.setTopicFolder(agent, to: url) }
         }
-        .task(id: topic?.id) { if let id = topic?.id { model.refreshDesk(id) } }
+        .task(id: topic?.id) { if let id = topic?.id { store.refreshDesk(id) } }
         .confirmationDialog(t("丟棄這份工作副本的所有改動？原資料夾不受影響。", "Discard every change in this task copy? The original folder is untouched."),
                             isPresented: $confirmDiscard) {
-            Button(t("丟棄工作副本", "Discard task copy"), role: .destructive) { model.discardDeskCopy(agent) }
+            Button(t("丟棄工作副本", "Discard task copy"), role: .destructive) { store.discardDeskCopy(agent) }
+        }
+        .confirmationDialog(t("已確認手動處理完畢？", "Confirm manual recovery?"),
+                            isPresented: $confirmManualRecovery, presenting: manualRecovery) { confirmation in
+            Button(t("移到垃圾桶並繼續", "Move to Trash and continue"), role: .destructive) {
+                store.finishManualDeskRecovery(agent, topicID: confirmation.topicID, notice: confirmation.notice)
+            }
+        } message: { _ in
+            Text(t("請先確認工作目錄裡的檔案已處理完成。復原紀錄和可辨識的快照會移到垃圾桶。不完整的工作副本也會保存在垃圾桶，下一輪會重新建立副本。",
+                   "Check the files in your workspace first. The recovery record and identifiable snapshots will move to Trash. Any incomplete task copy will also be kept in Trash and recreated next round."))
+        }
+        .sheet(item: $undoReview) { review in
+            interruptedUndoSheet(review)
         }
         .alert(t("重新命名話題", "Rename topic"), isPresented: $renaming) {
             TextField(t("話題名稱", "Topic name"), text: $renameText)
-            Button(t("儲存", "Save")) { if let id = topic?.id { model.renameTopic(id, title: renameText) } }
+            Button(t("儲存", "Save")) { if let id = topic?.id { store.renameTopic(id, title: renameText) } }
             Button(t("取消", "Cancel"), role: .cancel) {}
         }
     }
@@ -83,7 +108,7 @@ struct ChatView: View {
             }
             .fixedSize()
             .help(t("僅開啟官方桌面 App；不傳送 AIROOM 對話、Token 或工作紀錄。若設定了工作目錄，將交由 App 自行確認存取。", "Opens the official desktop app only. Does not copy AIROOM conversations or credentials. An explicitly configured workspace may be offered to the app."))
-            Button { model.newTopic(for: agent) } label: { Label(t("開新話題", "New Topic"), systemImage: "plus.bubble") }
+            Button { store.newTopic(for: agent) } label: { Label(t("開新話題", "New Topic"), systemImage: "plus.bubble") }
                 .fixedSize()
                 .disabled(busy)
         }
@@ -98,8 +123,8 @@ struct ChatView: View {
     private var topicMenu: some View {
         Menu {
             Section(t("話題（舊話題已歸檔，可隨時翻回）", "Topics (archived topics can be reopened)")) {
-                ForEach(model.topics(for: agent)) { item in
-                    Button { model.openTopic(item.id) } label: {
+                ForEach(store.topics(for: agent)) { item in
+                    Button { store.openTopic(item.id) } label: {
                         Label("\(item.title) · \(item.updatedAt.formatted(date: .abbreviated, time: .shortened))",
                               systemImage: item.archived ? "archivebox" : "checkmark.circle.fill")
                     }
@@ -110,10 +135,10 @@ struct ChatView: View {
             Button { renameText = topic?.title ?? ""; renaming = true } label: {
                 Label(t("重新命名目前話題…", "Rename current topic…"), systemImage: "pencil")
             }
-            Button { if let id = topic?.id { model.proposeMemories(topicID: id) } } label: {
+            Button { if let id = topic?.id { memberLife.proposeMemories(topicID: id) } } label: {
                 Label(t("請成員從這個話題提議記憶", "Ask for memory suggestions from this topic"), systemImage: "brain")
             }
-            .disabled(topic.map { model.proposingMemory.contains($0.id) || !$0.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) } ?? true)
+            .disabled(topic.map { memberLife.proposingMemory.contains($0.id) || !$0.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) } ?? true)
         } label: {
             Label(topic?.title ?? TopicNaming.defaultTitle, systemImage: "text.bubble")
                 .lineLimit(1).frame(maxWidth: 220)
@@ -125,7 +150,7 @@ struct ChatView: View {
     private var folderMenu: some View {
         let folder = topic?.workFolder ?? ""
         return Menu {
-            Button { model.setTopicFolder(agent, to: nil) } label: {
+            Button { store.setTopicFolder(agent, to: nil) } label: {
                 Label(t("個人資料夾（直接修改）", "Personal folder (edited in place)"),
                       systemImage: folder.isEmpty ? "checkmark" : "person.crop.square")
             }
@@ -134,7 +159,7 @@ struct ChatView: View {
             }
             Divider()
             Button {
-                if let url = model.deskFolderURL(for: agent) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                if let url = store.deskFolderURL(for: agent) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             } label: { Label(t("在 Finder 顯示目前工作資料夾", "Show working folder in Finder"), systemImage: "folder") }
         } label: {
             Label(folder.isEmpty ? t("個人資料夾", "Personal folder") : (folder as NSString).lastPathComponent,
@@ -149,9 +174,26 @@ struct ChatView: View {
 
     /// Task-copy changes and round actions, shown above the composer.
     @ViewBuilder private var deskStrip: some View {
-        if let topic {
-            let changes = model.deskChanges[topic.id] ?? []
-            let undoable = model.deskUndoable.contains(topic.id)
+        if let topic, let notice = recoveryNotice {
+            VStack(alignment: .leading, spacing: 8) {
+                StudioNotice(icon: "exclamationmark.triangle", message: recoveryMessage(notice.action))
+                HStack {
+                    if notice.action == .recover {
+                        Button(t("回復到操作前", "Recover previous state")) { store.recoverDesk(agent) }
+                            .buttonStyle(.studioPrimary).disabled(busy)
+                    } else if notice.canFinishManually {
+                        Button(t("我已手動處理", "I finished manual recovery")) {
+                            manualRecovery = ManualRecovery(topicID: topic.id, notice: notice)
+                            confirmManualRecovery = true
+                        }
+                        .disabled(busy)
+                    }
+                    Button(t("在 Finder 顯示", "Show in Finder")) { store.revealDeskRecovery(notice.journal) }
+                }
+            }
+        } else if let topic {
+            let changes = store.deskChanges[topic.id] ?? []
+            let undoable = store.deskUndoable.contains(topic.id)
             if !changes.isEmpty || undoable {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: topic.workFolder.isEmpty ? "person.crop.square" : "doc.on.doc")
@@ -180,11 +222,14 @@ struct ChatView: View {
                     }
                     Spacer()
                     if !topic.workFolder.isEmpty && !changes.isEmpty {
-                        Button(t("應用到原資料夾", "Apply to original")) { model.applyDeskChanges(agent) }
+                        Button(t("應用到原資料夾", "Apply to original")) { store.applyDeskChanges(agent) }
                             .buttonStyle(.studioPrimary).controlSize(.small)
                     }
                     if undoable {
-                        Button(t("撤銷最近一輪", "Undo last round")) { model.undoDeskRound(agent) }
+                        Button(t("撤銷最近一輪", "Undo last round")) {
+                            undoSelection = []
+                            undoReview = store.requestDeskUndo(agent)
+                        }
                             .controlSize(.small)
                             .help(t("恢復到這一輪開始前的樣子；已寫回的原檔案也一起恢復", "Restore the state before this round, including files already applied"))
                     }
@@ -200,26 +245,75 @@ struct ChatView: View {
         }
     }
 
+    private func recoveryMessage(_ action: DeskWorkspace.RecoveryNotice.Action) -> String {
+        switch action {
+        case .recover:
+            return t("上次的寫回或撤銷沒有完成。", "The previous write-back or undo did not finish.")
+        case .inspectLegacyWriteBack:
+            return t("舊版寫回紀錄缺少可核對的基準。請在 Finder 查看紀錄並比對基準快照與原檔。",
+                     "This older write-back record lacks a verifiable baseline. In Finder, inspect the record and compare the baseline snapshots with the original files.")
+        case .inspectLegacyUndo:
+            return t("舊版撤銷紀錄缺少操作前的工作副本。請在 Finder 查看撤銷紀錄和快照。",
+                     "This older undo record lacks a copy of the pre-undo workspace. In Finder, inspect the undo record and snapshots.")
+        case .inspectUnavailable:
+            return t("目前無法讀取完整的復原資料。請在 Finder 查看紀錄和快照。",
+                     "The complete recovery data is unavailable. In Finder, inspect the record and snapshots.")
+        }
+    }
+
+    private func interruptedUndoSheet(_ review: DeskStore.InterruptedUndoReview) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(t("選擇要撤銷的檔案", "Choose files to undo")).font(.headline)
+            Text(t("這一輪曾中斷，清單也可能包含 App 關閉期間的變更。", "This round was interrupted. The list may include changes made while the app was closed."))
+                .foregroundStyle(.secondary)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(review.changes) { change in
+                        let action = change.kind == .added ? t("刪除", "Remove") : t("還原", "Restore")
+                        Toggle(isOn: Binding(get: { undoSelection.contains(change.path) }, set: { selected in
+                            if selected { undoSelection.insert(change.path) }
+                            else { undoSelection.remove(change.path) }
+                        })) {
+                            Text(action + " · " + change.path).textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+            .frame(minHeight: 110, maxHeight: 300)
+            HStack {
+                Spacer()
+                Button(t("取消", "Cancel")) { undoReview = nil }.keyboardShortcut(.cancelAction)
+                Button(t("撤銷選取的檔案", "Undo selected files"), role: .destructive) {
+                    store.undoDeskRound(agent, topicID: review.id, reviewedPaths: undoSelection)
+                    undoReview = nil
+                }
+                .disabled(undoSelection.isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 510)
+    }
+
     // MARK: Transcript
 
     private var transcript: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 18) {
-                    if model.messages(for: agent).isEmpty { emptyState }
-                    ForEach(model.messages(for: agent)) { message in
+                    if store.messages(for: agent).isEmpty { emptyState }
+                    ForEach(store.messages(for: agent)) { message in
                         messageRow(message).id(message.id)
                             .transition(StudioMotion.arrival(reduceMotion))
                     }
                 }
                 // New messages rise into place as they arrive.
-                .animation(reduceMotion ? StudioMotion.ease() : StudioMotion.settle, value: model.messages(for: agent).count)
+                .animation(reduceMotion ? StudioMotion.ease() : StudioMotion.settle, value: store.messages(for: agent).count)
                 .padding(.horizontal, 25).padding(.vertical, 22)
                 .frame(maxWidth: 940)
                 .frame(maxWidth: .infinity)
             }
-            .onChange(of: model.messages(for: agent).count) { _, _ in
-                if let last = model.messages(for: agent).last?.id {
+            .onChange(of: store.messages(for: agent).count) { _, _ in
+                if let last = store.messages(for: agent).last?.id {
                     // A short glide shows where the new message came from; Reduce Motion jumps.
                     withAnimation(reduceMotion ? nil : StudioMotion.easeOut(0.25)) { proxy.scrollTo(last, anchor: .bottom) }
                 }
@@ -282,8 +376,8 @@ struct ChatView: View {
             HStack(spacing: 8) {
                 ForEach(items) { item in
                     AttachmentChip(attachment: item, onRemove: {
-                        model.removeDraftAttachment(item.id, from: agent)
-                    }, removable: removable)
+                        store.removeDraftAttachment(item.id, from: agent)
+                    }, removable: removable, loadData: { store.attachmentData(item.id) })
                 }
             }
         }
@@ -318,9 +412,9 @@ struct ChatView: View {
                      + t(" · 不自動重送", " · No auto-retry"))
                     .font(.caption).foregroundStyle(.secondary)
                 if busy {
-                    Button(t("停止", "Stop"), role: .destructive) { model.stop(agent: agent) }
+                    Button(t("停止", "Stop"), role: .destructive) { store.stop(agent: agent) }
                 }
-                Button { model.submit(to: agent) } label: {
+                Button { store.submit(to: agent) } label: {
                     Label(t("傳送", "Send"), systemImage: "arrow.up")
                 }
                 .keyboardShortcut(.return, modifiers: .command)
@@ -333,7 +427,7 @@ struct ChatView: View {
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
             guard !files.isEmpty, !busy else { return false }
-            model.addAttachments(files, to: agent)
+            store.addAttachments(files, to: agent)
             return true
         } isTargeted: { dropTargeted = $0 }
     }
@@ -342,7 +436,7 @@ struct ChatView: View {
         let choices = model.modelChoices(for: agent)
         let current = topic?.model ?? ""
         // An empty choice inherits the member card's default, then the CLI's.
-        let card = model.card(agent)
+        let card = store.card(agent)
         let inherited = card?.defaultModel ?? ""
         let effective = current.isEmpty ? inherited : current
         // Efforts follow the chosen model (or the CLI default); some models report none.
@@ -351,7 +445,7 @@ struct ChatView: View {
         let inheritedEffort = current.isEmpty ? card?.defaultEffort ?? "" : ""
         return HStack(spacing: 6) {
             Picker(t("模型", "Model"), selection: Binding(get: { current },
-                                                          set: { model.setTopicModel(agent, model: $0) })) {
+                                                          set: { store.setTopicModel(agent, model: $0, choices: model.modelChoices(for: agent)) })) {
                 if inherited.isEmpty {
                     Text(t("預設模型", "Default model")
                          + (choices.first(where: \.isDefault).map { "（\($0.title)）" } ?? "")).tag("")
@@ -369,7 +463,7 @@ struct ChatView: View {
             .buttonStyle(.borderless)
             .help(t("重新向官方 CLI 讀取模型清單（CLI 更新後會出現新模型）", "Reload the model list from the official CLI (new models appear after a CLI update)"))
             Picker(t("思考程度", "Effort"), selection: Binding(get: { topic?.effort ?? "" },
-                                                            set: { model.setTopicEffort(agent, effort: $0) })) {
+                                                            set: { store.setTopicEffort(agent, effort: $0) })) {
                 Text(inheritedEffort.isEmpty ? t("預設思考", "Default effort") : t("成員預設", "Member default") + "（\(inheritedEffort)）").tag("")
                 ForEach(efforts, id: \.self) { Text($0).tag($0) }
             }
@@ -383,15 +477,11 @@ struct ChatView: View {
 
 /// Attachment pill; images show a thumbnail decrypted on demand.
 private struct AttachmentChip: View {
-    @EnvironmentObject private var model: WorkbenchModel
     let attachment: ChatAttachment
     let onRemove: () -> Void
     let removable: Bool
+    let loadData: () -> Data?
     @State private var thumbnail: NSImage?
-
-    init(attachment: ChatAttachment, onRemove: @escaping () -> Void, removable: Bool) {
-        self.attachment = attachment; self.onRemove = onRemove; self.removable = removable
-    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -416,7 +506,7 @@ private struct AttachmentChip: View {
         .frame(maxWidth: 220, alignment: .leading)
         .background(StudioWell(), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .task(id: attachment.id) {
-            guard attachment.kind == .image, thumbnail == nil, let data = model.attachmentData(attachment.id) else { return }
+            guard attachment.kind == .image, thumbnail == nil, let data = loadData() else { return }
             thumbnail = NSImage(data: data)
         }
     }
