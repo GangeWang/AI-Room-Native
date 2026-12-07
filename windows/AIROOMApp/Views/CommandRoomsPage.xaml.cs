@@ -7,19 +7,67 @@ namespace AIROOMApp.Views;
 
 public sealed partial class CommandRoomsPage : Page
 {
+    readonly Button newRoomButton = new() { Content = "新增指揮室…" };
+    readonly Button cancelSetupButton = new() { Content = "取消準備" };
     int activeTab;
 
     public CommandRoomsPage()
     {
         InitializeComponent();
+        newRoomButton.Style = (Style)Application.Current.Resources["StudioPrimaryButton"];
+        newRoomButton.Click += OnNewRoom;
+        cancelSetupButton.Click += (_, _) => App.CommandRooms.Cancel();
+        SetupActions.Content = new StudioWrapPanel { Children = { newRoomButton, cancelSetupButton } };
         HistoryTabs.SelectedItem = ConversationTab;
+        RenderRooms();
+        Loaded += (_, _) => App.CommandRooms.Changed += OnSetupChanged;
+        Unloaded += (_, _) => App.CommandRooms.Changed -= OnSetupChanged;
+    }
+
+    void OnSetupChanged() => _ = DispatcherQueue.TryEnqueue(() => RenderRooms());
+
+    void RenderRooms(Guid? preferred = null)
+    {
+        preferred ??= (RoomPicker.SelectedItem as CommandRoomHistory)?.Id;
         var (rooms, unreadable) = CommandRoomHistory.Read(App.Model.Archive.CommandRooms);
         UnreadableNotice.Text = $"有 {unreadable} 筆紀錄無法顯示，原始資料已保留。";
         UnreadableNotice.Visibility = unreadable > 0 ? Visibility.Visible : Visibility.Collapsed;
         RoomPicker.Visibility = rooms.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Empty.Visibility = rooms.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RoomDetail.Visibility = rooms.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         RoomPicker.ItemsSource = rooms;
-        if (rooms.Count > 0) RoomPicker.SelectedIndex = 0;
+        if (rooms.Count > 0) RoomPicker.SelectedItem = rooms.FirstOrDefault(room => room.Id == preferred) ?? rooms[0];
+        UpdateSetupControls();
+    }
+
+    void UpdateSetupControls()
+    {
+        newRoomButton.IsEnabled = App.Model.StorageAvailable && !App.CommandRooms.IsPreparing;
+        cancelSetupButton.Visibility = App.CommandRooms.IsPreparing ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    async void OnNewRoom(object sender, RoutedEventArgs args)
+    {
+        if (App.Window is not { } window) return;
+        newRoomButton.IsEnabled = false;
+        Guid? created = null;
+        try
+        {
+            if (await new CommandRoomCreationDialog().ShowAsync(XamlRoot, window) is not { } request) return;
+            var setup = App.CommandRooms.CreateAsync(request.Draft, request.Repository);
+            UpdateSetupControls();
+            var result = await setup;
+            created = result.Id;
+            App.Model.StatusMessage = result.Error ?? "指揮室的 Git 工作區已準備完成。";
+        }
+        catch (Exception error)
+        {
+            App.Model.StatusMessage = error.Message;
+        }
+        finally
+        {
+            RenderRooms(created);
+        }
     }
 
     void OnRoomSelectionChanged(object sender, SelectionChangedEventArgs args)

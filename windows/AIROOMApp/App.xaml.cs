@@ -1,4 +1,5 @@
 using AIROOMApp.ViewModels;
+using AIROOMCore;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppNotifications;
@@ -9,6 +10,7 @@ public partial class App : Application
 {
     public static WorkbenchModel Model { get; private set; } = null!;
     public static MainWindow? Window { get; private set; }
+    internal static Services.CommandRoomCreation CommandRooms { get; private set; } = null!;
 
     public App()
     {
@@ -21,6 +23,8 @@ public partial class App : Application
     {
         Program.Log("OnLaunched begin");
         Model = new WorkbenchModel(DispatcherQueue.GetForCurrentThread());
+        CommandRooms = new(Model, new CommandRoomSetup(new CommandRoomWorkspace(), Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIROOMNative", "command-rooms")));
         Program.Log("model ready");
         AppNotificationManager.Default.NotificationInvoked += (_, _) => BringToFront();
         AppNotificationManager.Default.Register();
@@ -34,7 +38,7 @@ public partial class App : Application
         tray = new Services.TrayService();
         tray.StopAllRequested += () => DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
         {
-            Model.StopAll();
+            StopAll();
             Services.Notifier.Post("AIROOM", "已中止所有執行中的工作。");
         });
         tray.ExitRequested += () => DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
@@ -45,6 +49,12 @@ public partial class App : Application
     }
 
     Services.TrayService? tray;
+
+    internal static void StopAll()
+    {
+        CommandRooms.Cancel();
+        Model.StopAll();
+    }
 
     public static void BringToFront()
     {

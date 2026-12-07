@@ -10,8 +10,7 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <StackPanel Spacing="8">
-                <TextBlock Text="可查看從 macOS 匯入的唯讀紀錄。"
-                           Style="{StaticResource StudioSubtitle}" />
+                <ContentControl x:Name="SetupActions" HorizontalContentAlignment="Stretch" />
                 <TextBlock x:Name="UnreadableNotice" Style="{StaticResource StudioCaption}"
                            Visibility="Collapsed" />
                 <ComboBox x:Name="RoomPicker" AutomationProperties.Name="選擇指揮室"
@@ -25,7 +24,7 @@
                 </ComboBox>
             </StackPanel>
             <controls:StudioEmptyState Grid.Row="1" x:Name="Empty" Glyph="&#xE716;"
-                Heading="沒有可查看的指揮室" Description="在設定的「資料與隱私」匯入 macOS 的 AIROOM 資料。" />
+                Heading="還沒有指揮室" Description="新增指揮室，或從「資料與隱私」匯入紀錄。" />
             <Grid Grid.Row="1" x:Name="RoomDetail" RowSpacing="10" Visibility="Collapsed">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />

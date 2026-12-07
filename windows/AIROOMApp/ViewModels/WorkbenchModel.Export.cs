@@ -13,7 +13,7 @@ public sealed partial class WorkbenchModel
     /// <summary>Importing replaces everything, so it waits for a fully idle app.</summary>
     public bool CanRestore =>
         Persistence is not null && !flowRunning && !roomRunning && !roundtableRunning
-        && BusyAgents.Count == 0 && !liveActive && !ObsMayOwnOutput;
+        && BusyAgents.Count == 0 && !liveActive && !ObsMayOwnOutput && App.CommandRooms?.IsPreparing != true;
 
     public bool ExportPortable(string path, string password)
     {

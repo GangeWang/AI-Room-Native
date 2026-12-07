@@ -31,7 +31,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Changed += (_, args) => { if (args.DidPresenterChange) UpdateWindowChrome(); };
         AppWindow.Closing += (window, args) =>
         {
-            if (!App.Model.ObsMayOwnOutput) return;
+            if (!App.Model.ObsMayOwnOutput && !App.CommandRooms.IsPreparing) return;
             args.Cancel = true;
             _ = CloseWithObsCleanupAsync();
         };
@@ -51,7 +51,7 @@ public sealed partial class MainWindow : Window
         {
             presenceTimer.Stop();
             App.Model.PropertyChanged -= OnModelPropertyChanged;
-            App.Model.StopAll();
+            App.StopAll();
         };
         RebuildSidebar();
         NavigateTo("home");
@@ -61,6 +61,7 @@ public sealed partial class MainWindow : Window
     {
         if (closingObs) return;
         closingObs = true;
+        await App.CommandRooms.StopForExitAsync();
         if (App.Model.ObsMayOwnOutput) await App.Model.StopObsForExitAsync();
         _ = DispatcherQueue.TryEnqueue(() =>
         {
@@ -198,7 +199,7 @@ public sealed partial class MainWindow : Window
 
     void OnStopAll(object sender, RoutedEventArgs e)
     {
-        App.Model.StopAll();
+        App.StopAll();
         Services.Notifier.Post("AIROOM", "已中止所有執行中的工作。");
     }
 }

@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace AIROOMCore;
 
 public sealed record CommandRoomHistory(
-    string Title, string Goal, string Folder, string Branch, string Commander, string Status,
+    Guid Id, string Title, string Goal, string Folder, string Branch, string Commander, string Status,
     int BudgetUsed, int BudgetLimit, DateTimeOffset? UpdatedAt,
     IReadOnlyList<CommandHistoryEntry> Entries, IReadOnlyList<CommandHistoryTask> Tasks,
     IReadOnlyList<CommandHistoryApproval> Approvals, CommandHistoryDelivery? Delivery)
@@ -19,12 +19,12 @@ public sealed record CommandRoomHistory(
         var unreadable = 0;
         foreach (var room in saved.Value.EnumerateArray())
         {
-            if (!Guid.TryParse(String(room, "id"), out _) || string.IsNullOrWhiteSpace(String(room, "title")))
+            if (!Guid.TryParse(String(room, "id"), out var id) || string.IsNullOrWhiteSpace(String(room, "title")))
             {
                 unreadable++;
                 continue;
             }
-            rooms.Add(ReadRoom(room));
+            rooms.Add(ReadRoom(id, room));
         }
         return (rooms.OrderByDescending(room => room.UpdatedAt).ToArray(), unreadable);
     }
@@ -34,7 +34,7 @@ public sealed record CommandRoomHistory(
             ? array.EnumerateArray().Select(room => String(room, "folder"))
             : [];
 
-    static CommandRoomHistory ReadRoom(JsonElement room)
+    static CommandRoomHistory ReadRoom(Guid id, JsonElement room)
     {
         var budget = Field(room, "budget");
         var entries = Objects(room, "entries")
@@ -46,7 +46,7 @@ public sealed record CommandRoomHistory(
                 Strings(task, "commits"), Strings(task, "unclaimedChanges"),
                 Date(task, "finishedAt") ?? Date(task, "createdAt"))).ToArray();
         var approvals = Objects(room, "approvals").Select(ReadApproval).ToArray();
-        return new(String(room, "title"), String(room, "goal"), String(room, "folder"),
+        return new(id, String(room, "title"), String(room, "goal"), String(room, "folder"),
             String(room, "branch"), String(room, "commander"), String(room, "status"),
             Number(budget, "used"), Number(budget, "limit"), Date(room, "updatedAt"), entries, tasks,
             approvals, ReadDelivery(Field(room, "delivery")));
