@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 import AIROOMCore
 @testable import AIROOMNative
@@ -204,6 +205,41 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertEqual(store.rooms.map(\.id), [id])
         XCTAssertFalse(FileManager.default.fileExists(atPath: repository.appendingPathComponent(RoomWorkspace.areaName).path))
         XCTAssertTrue(commanders.isEmpty)
+    }
+
+    func testBudgetApprovalUsesTheSameStorageCheckpointAsStart() async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        let id = try await pausedRoomWithACommit(in: repository, members: [.claude])
+        let approval = CommandApproval(action: .spend(calls: 1), reason: .budgetExhausted)
+        archive.archive.commandRooms.rooms[0].approvals.append(approval)
+        archive.archive.commandRooms.rooms[0].budget = CommandBudget(limit: 3, used: 1)
+        try archive.saveArchive()
+        let store = makeStore()
+        let before = try XCTUnwrap(store.room(id))
+
+        for storageAvailable in [false, true] {
+            archive.storageAvailable = storageAvailable
+            protector.failsWrites = storageAvailable
+            await store.start(id)
+            let startupError = try XCTUnwrap(store.lastError)
+            store.clearError()
+
+            await store.decide(id, approval: approval.id, approve: true)
+            XCTAssertEqual(store.lastError, startupError)
+            XCTAssertFalse(store.isOpen(id))
+            XCTAssertTrue(commanders.isEmpty)
+            XCTAssertEqual(store.room(id), before)
+            XCTAssertEqual(try persistence.load().commandRooms.rooms.first, before)
+        }
+
+        protector.failsWrites = false
+        await store.decide(id, approval: approval.id, approve: true)
+        defer { store.stopAll() }
+        XCTAssertNil(store.lastError)
+        XCTAssertEqual(store.room(id)?.approvals.first?.decision, .approved)
+        XCTAssertEqual(store.room(id)?.status, .running)
+        XCTAssertEqual(commanders.count, 1)
+        try await auditUntil { self.commanders.first?.sent.count == 1 }
     }
 
     func testFailedArchiveWriteStopsConfirmedInitialisationBeforeGitInit() async throws {
@@ -517,6 +553,21 @@ final class CommandRoomStoreTests: XCTestCase {
     }
 
     func testStopAllCancelsDeliveryBeforeCreatingABranch() async throws {
+        try await assertDeliveryStopsBeforeCreatingABranch { store, _ in store.stopAll() }
+    }
+
+    func testRoomStopCancelsDeliveryBeforeCreatingABranch() async throws {
+        try await assertDeliveryStopsBeforeCreatingABranch { store, id in store.stop(id) }
+    }
+
+    func testDeliverySheetOnlyBindsEscapeWhenIdle() throws {
+        let idle = try XCTUnwrap(CommandRoomDeliverySheet.cancelShortcut(working: false))
+        XCTAssertEqual(idle.key, .escape)
+        XCTAssertTrue(idle.modifiers.isEmpty)
+        XCTAssertNil(CommandRoomDeliverySheet.cancelShortcut(working: true))
+    }
+
+    private func assertDeliveryStopsBeforeCreatingABranch(_ stop: (CommandRoomStore, UUID) -> Void) async throws {
         let repository = try await makeRepository(outsideTemporary: true)
         let origin = root.appendingPathComponent("audit-origin.git", isDirectory: true)
         try git(["init", "--quiet", "--bare", origin.path], in: root)
@@ -533,7 +584,7 @@ final class CommandRoomStoreTests: XCTestCase {
         let absent = try GitProcessRunner().run(["show-ref", "--verify", "--quiet", "refs/heads/" + plan.branch],
                                                 in: origin, input: nil)
         XCTAssertFalse(absent.succeeded)
-        store.stopAll()
+        stop(store, id)
         gate.proceed.signal()
         let outcome = await delivery.value
         guard case .failed(let message) = outcome else { return XCTFail("Delivery should stop before creating a branch") }
