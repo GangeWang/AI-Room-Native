@@ -1,7 +1,8 @@
 import Dispatch
 import Foundation
 
-/// Command rooms run git with one set of safeguards and one executor per worktree.
+/// Shared Git safeguards and one serial executor per `CommandWorktree` instance.
+/// The owner's repository and all rooms served by that instance share its queue.
 struct CommandGit: Sendable {
     let git: any GitRunning
     let queue = DispatchSerialQueue(label: "org.airoom.command-git")

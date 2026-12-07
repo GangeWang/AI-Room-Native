@@ -446,7 +446,7 @@ public final class CommandRoomEngine {
 
     private func handleTaskRun(_ event: CommandTaskRuns.Event) {
         switch event {
-        case .roomChanged(let updated): room = updated
+        case .edit(let edit): room.applyTaskRunEdit(edit)
         case .pauseForBudget: pauseForBudget()
         case .dispatched(let task): log(.dispatch, task.instruction, author: task.member, taskID: task.id)
         case .cancelled(let task):

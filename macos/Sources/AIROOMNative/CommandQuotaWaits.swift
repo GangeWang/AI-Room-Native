@@ -30,7 +30,10 @@ final class CommandQuotaWaits {
         return (index, recovery.recovered(archive.commandQuotaWaits[index], checking: member))
     }
 
-    /// Members on one executor share its account. Merely looking up a wait does not save.
+    /// Returns the current quota block without changing waits or writing the archive.
+    /// Members on the same executor share an account. The read-only regression
+    /// test uses this entry point, and future views can use it for display.
+    /// Dispatch and the member-list tool use `refreshAvailability` to clear recovered waits.
     func unavailable(_ member: MemberID) -> String? {
         blockingReason(for: member, wait: matchingWait(for: member))
     }
