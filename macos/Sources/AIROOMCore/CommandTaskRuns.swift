@@ -26,13 +26,13 @@ final class CommandTaskRuns {
 
     private let services: CommandRoomServices
     private let commits: CommandRoomCommits
-    private let completed: (UUID, Result<String, Error>) async -> Void
+    private let completed: (UUID, Executor, Result<String, Error>) async -> Void
     private var runs: [UUID: (id: UUID, completion: Task<Void, Never>)] = [:]
     /// Unclaimed changes are reported once per room.
     private var strays: Set<String> = []
 
     init(services: CommandRoomServices, commits: CommandRoomCommits,
-         completed: @escaping (UUID, Result<String, Error>) async -> Void) {
+         completed: @escaping (UUID, Executor, Result<String, Error>) async -> Void) {
         self.services = services
         self.commits = commits
         self.completed = completed
@@ -99,8 +99,8 @@ final class CommandTaskRuns {
                 settle(task.id, status: .waitingQuota, result: why, context: context)
                 continue
             }
-            let usesTools = CommandWorkerRun.loadsTools(services.executor(task.member))
-            if !usesTools {
+            let executor = services.executor(task.member)
+            if !CommandWorkerRun.loadsTools(executor) {
                 switch commits.claimFiles(task.declaredFiles, for: task.id) {
                 case .granted?: break
                 case .busy?, nil: continue // waits until those files are free
@@ -115,13 +115,14 @@ final class CommandTaskRuns {
                 return
             }
             context.emit(.edit(.spendCall))
-            startRun(index, in: workspace, usesTools: usesTools, context: context)
+            startRun(index, in: workspace, executor: executor, context: context)
         }
     }
 
-    private func startRun(_ index: Int, in workspace: RoomWorkspace, usesTools: Bool, context: Context) {
+    private func startRun(_ index: Int, in workspace: RoomWorkspace, executor: Executor, context: Context) {
         context.updateTask(at: index, .status(.running))
         let task = context.readRoom().tasks[index]
+        let usesTools = CommandWorkerRun.loadsTools(executor)
         var tools: MCPServerLaunch?
         if usesTools {
             guard let executable = services.toolExecutable(), let hub = try? context.ensureHub() else {
@@ -139,28 +140,31 @@ final class CommandTaskRuns {
         settings.workspacePath = workspace.work.path
         let runID = UUID()
         let runner = services.runner
+        let choice = runner.modelChoice(for: task.member)
+        var options = CLIRunOptions(worker: worker)
+        options.workerSelection = (executor, choice.model, choice.effort)
         runner.reserve(runID)
-        let completion = Task { @MainActor [completed] in
+        let completion = Task { @MainActor [completed, options] in
             let outcome: Result<String, Error>
             do {
                 outcome = .success(try await runner.runDetailed(
                     id: runID, agent: task.member, prompt: prompt, settings: settings, fallbackWorkspace: workspace.work,
-                    access: .inPlace, options: CLIRunOptions(worker: worker), onUpdate: { _ in }).text)
+                    access: .inPlace, options: options, onUpdate: { _ in }).text)
             } catch {
                 outcome = .failure(error)
             }
-            await completed(task.id, outcome)
+            await completed(task.id, executor, outcome)
         }
         runs[task.id] = (runID, completion)
     }
 
     /// Settles the worker after its final commits and status checks, then wakes waiters and schedules the next task.
-    func runEnded(_ taskID: UUID, outcome: Result<String, Error>, in context: Context) async {
+    func runEnded(_ taskID: UUID, executor: Executor, outcome: Result<String, Error>, in context: Context) async {
         context.revoke(.worker(room: context.readRoom().id, task: taskID))
         guard let index = context.readRoom().tasks.firstIndex(where: { $0.id == taskID }) else { runs[taskID] = nil; return }
         let member = context.readRoom().tasks[index].member
         if case .success(let text) = outcome, context.readRoom().tasks[index].status == .running,
-           !CommandWorkerRun.loadsTools(services.executor(member)) {
+           !CommandWorkerRun.loadsTools(executor) {
             let summary = CommandWorkerPrompt.summaryLine(text)
             for path in commits.heldFiles(of: taskID) {
                 _ = await commits.submitFile(taskID, path: path, summary: summary, readRoom: context.readRoom)
@@ -200,7 +204,7 @@ final class CommandTaskRuns {
             if !stopped {
                 if QuotaSignal.isQuotaFailure(message) {
                     context.updateTask(at: index, .status(.waitingQuota))
-                    services.quotaFailure(member, message)
+                    services.quotaFailure(member, executor, message)
                 } else {
                     context.updateTask(at: index, .status(.failed))
                 }

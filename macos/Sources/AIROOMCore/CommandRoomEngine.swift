@@ -27,9 +27,9 @@ public final class CommandRoomEngine {
     private lazy var commits = CommandRoomCommits(services: services) { [weak self] event in
         self?.handleCommit(event)
     }
-    private lazy var taskRuns: CommandTaskRuns = CommandTaskRuns(services: services, commits: commits) { [weak self] task, outcome in
+    private lazy var taskRuns: CommandTaskRuns = CommandTaskRuns(services: services, commits: commits) { [weak self] task, executor, outcome in
         guard let self else { return }
-        await self.taskRuns.runEnded(task, outcome: outcome, in: self.taskContext)
+        await self.taskRuns.runEnded(task, executor: executor, outcome: outcome, in: self.taskContext)
     }
     private var starting = false
     private var startupWaiters: [CheckedContinuation<Void, Never>] = []
@@ -138,7 +138,7 @@ public final class CommandRoomEngine {
         catch { hub.revoke(caller); throw error }
         let log = room.entries
         let resuming = !room.tasks.isEmpty || log.contains { $0.kind == .commander || $0.kind == .owner }
-        let opened = try await commander.start(session, starting: {
+        let opened = try await commander.start(session, executor: executor, starting: {
             room.status = .running
         }, failed: {
             hub.revoke(caller)
@@ -327,13 +327,13 @@ public final class CommandRoomEngine {
             if !line.isEmpty { log(.commander, String(line.prefix(8_000)), author: room.commander) }
         case .note(let text):
             log(.system, text)
-        case .exited(let reason):
-            commanderExited(reason)
+        case .exited(let reason, let executor):
+            commanderExited(reason, executor: executor)
         case .messageNotSent:
             room.budget.refundCall()
-        case .turnEnded(let outcome):
+        case .turnEnded(let outcome, let executor):
             if outcome == .completed { pumpCommander() }
-            else { pauseAfterUnfinishedTurn(outcome) }
+            else { pauseAfterUnfinishedTurn(outcome, executor: executor) }
         }
     }
 
@@ -363,13 +363,13 @@ public final class CommandRoomEngine {
         }
     }
 
-    private func pauseAfterUnfinishedTurn(_ outcome: AgentTurnOutcome) {
+    private func pauseAfterUnfinishedTurn(_ outcome: AgentTurnOutcome, executor: Executor) {
         commander.stopUnfinishedTurn { hub?.revoke(.commander(room: room.id)) }
         if room.status == .running { room.status = .paused }
         let message: String
         switch outcome {
         case .failed(let reason):
-            if QuotaSignal.isQuotaFailure(reason) { services.quotaFailure(room.commander, reason) }
+            if QuotaSignal.isQuotaFailure(reason) { services.quotaFailure(room.commander, executor, reason) }
             message = t("指揮官這一輪失敗，本輪預算保留：", "The commander turn failed. This call still counts: ") + String(reason.prefix(2_000))
         case .notSent:
             message = t("訊息未送出，已退回本輪預算。", "The message was not sent. This call was refunded.")
@@ -380,9 +380,9 @@ public final class CommandRoomEngine {
         onNotice?(t("指揮官停下來了", "The commander stopped"), room.title)
     }
 
-    private func commanderExited(_ reason: String) {
+    private func commanderExited(_ reason: String, executor: Executor) {
         hub?.revoke(.commander(room: room.id))
-        if QuotaSignal.isQuotaFailure(reason) { services.quotaFailure(room.commander, reason) }
+        if QuotaSignal.isQuotaFailure(reason) { services.quotaFailure(room.commander, executor, reason) }
         if room.status == .running { room.status = .paused }
         log(.system, t("指揮官的對話結束了（\(reason)）。按「繼續」會開新的對話。",
                        "The commander's conversation ended (\(reason)). Continue starts a new one."))

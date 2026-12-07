@@ -96,7 +96,7 @@ public final class CLIProcessRunner: CLIRunning {
         return try await withTaskCancellationHandler {
             try cancellation.check()
             try Self.validate(prompt)
-            let member = defaults(for: agent)
+            let member = options.workerSelection ?? defaults(for: agent)
             var options = options.inheriting(model: member.model, effort: member.effort)
             do {
                 return try await runObserved(cancellation: cancellation, agent: agent, prompt: prompt, settings: settings,
@@ -157,7 +157,7 @@ public final class CLIProcessRunner: CLIRunning {
                          fallbackWorkspace: URL, access: ExecutionAccess, options: CLIRunOptions,
                          delivered: @escaping @Sendable () -> Void,
                          onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
-        let executor = executor(for: agent)
+        let executor = options.workerSelection?.executor ?? executor(for: agent)
         let binary = try CommandPlan.resolveExecutable(agent: executor, settings: settings)
         let cwd = try CommandPlan.workingDirectory(settings: settings, fallback: fallbackWorkspace)
         if executor == .codex {

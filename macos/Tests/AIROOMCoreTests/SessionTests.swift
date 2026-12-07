@@ -60,6 +60,23 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("last-input.txt")), "DELTA")
     }
 
+    func testCommandWorkerRunsTheExecutorSelectedAtDispatch() async throws {
+        let (folder, script) = try fakeClaude()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let runner = CLIProcessRunner()
+        let worker = CommandWorkerRun(tools: nil, shielded: [])
+        var options = CLIRunOptions(worker: worker)
+        options.workerSelection = (.claude, "", "")
+        runner.setDefaults(.claude, executor: .codex, model: "", effort: "")
+
+        let reply = try await runner.runDetailed(agent: .claude, prompt: "Read the notes",
+            settings: NativeSettings(claudePath: script.path, codexPath: "/usr/bin/false", workspacePath: folder.path),
+            fallbackWorkspace: folder, access: .inPlace, options: options, onUpdate: { _ in })
+
+        XCTAssertEqual(reply.text, "ok")
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("last-input.txt"), encoding: .utf8), "Read the notes")
+    }
+
     func testResumeArgumentsAndUnsafeIDs() {
         let args = CommandPlan.arguments(for: .claude, options: CLIRunOptions(session: SessionPlan(resumeID: "abc-123", fallbackPrompt: "")))
         XCTAssertEqual(Array(args.suffix(2)), ["--resume", "abc-123"])

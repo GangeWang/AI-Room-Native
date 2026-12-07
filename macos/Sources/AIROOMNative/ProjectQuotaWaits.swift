@@ -57,7 +57,8 @@ final class ProjectQuotaWaits {
 
     func recordWait(_ id: UUID, agent: MemberID, stage: String, message: String) {
         guard let index = flowIndex(id) else { return }
-        let reset = recovery.reset(for: agent, message: message)
+        let executor = executor(of: agent)
+        let reset = recovery.reset(for: executor, message: message)
         let wait = FlowQuotaWait(agent: agent, stage: stage, resetAt: reset, message: message)
         archive.projectFlows[index].quotaWaits.removeAll { $0.agent == agent }
         archive.projectFlows[index].quotaWaits.append(wait)
@@ -66,7 +67,6 @@ final class ProjectQuotaWaits {
         guard reset == nil else { return }
         // Ask the official quota when it resets (no prompt is sent).
         let settings = archive.settings
-        let executor = executor(of: agent)
         Task { [weak self] in
             guard let self else { return }
             guard let reset = await self.recovery.queryReset(executor, settings: settings), let f = self.flowIndex(id),

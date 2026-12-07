@@ -60,9 +60,8 @@ final class CommandQuotaWaits {
         return t("最新的官方額度顯示已經用完。", "The latest official quota sample shows none left.")
     }
 
-    func record(_ member: MemberID, message: String) {
-        let executor = archiveStore.executor(of: member)
-        let reset = recovery.reset(for: member, message: message)
+    func record(_ member: MemberID, executor: Executor, message: String) {
+        let reset = recovery.reset(for: executor, message: message)
         let wait = FlowQuotaWait(agent: member, stage: t("指揮室", "Command room"), resetAt: reset, message: message, executor: executor)
         archive.commandQuotaWaits.removeAll { self.executor(of: $0) == executor }
         archive.commandQuotaWaits.append(wait)

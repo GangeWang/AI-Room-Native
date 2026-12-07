@@ -425,7 +425,9 @@ final class CommandRoomStore: ObservableObject {
                 return MemberPersona.workPersona(for: member, in: self.archive)
             },
             unavailable: { [weak quotaWaits] in quotaWaits?.refreshAvailability($0) },
-            quotaFailure: { [weak quotaWaits] in quotaWaits?.record($0, message: $1) },
+            quotaFailure: { [weak quotaWaits] member, executor, message in
+                quotaWaits?.record(member, executor: executor, message: message)
+            },
             makeCommander: makeCommander)
     }
 
