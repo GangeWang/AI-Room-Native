@@ -50,6 +50,13 @@ public sealed class SavedState
     public LiveStageSettings? LiveStage { get; set; }
     [JsonPropertyName("projectFlows")]
     public List<ProjectFlow>? ProjectFlows { get; set; }
+
+    // Windows displays command-room history. Keep the original wire data, including
+    // newer room fields and records the history page cannot interpret.
+    [JsonPropertyName("commandRooms")]
+    public JsonElement? CommandRooms { get; set; }
+    [JsonPropertyName("commandQuotaWaits")]
+    public JsonElement? CommandQuotaWaits { get; set; }
 }
 
 /// <summary>An abstract seam for tests. Production Windows always uses DPAPI + AES-GCM.</summary>

@@ -169,6 +169,7 @@ public sealed partial class MainWindow : Window
             "lounge" => typeof(LoungePage),
             "quotas" => typeof(QuotasPage),
             "roundtable" => typeof(RoundtablePage),
+            "command-rooms" => typeof(CommandRoomsPage),
             "projects" => typeof(ProjectsPage),
             "automation" => typeof(AutomationPage),
             "live" => typeof(LiveStagePage),

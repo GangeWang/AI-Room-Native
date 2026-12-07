@@ -1,0 +1,145 @@
+using AIROOMApp.Controls;
+using AIROOMCore;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace AIROOMApp.Views;
+
+public sealed partial class CommandRoomsPage : Page
+{
+    int activeTab;
+
+    public CommandRoomsPage()
+    {
+        InitializeComponent();
+        HistoryTabs.SelectedItem = ConversationTab;
+        var (rooms, unreadable) = CommandRoomHistory.Read(App.Model.Archive.CommandRooms);
+        UnreadableNotice.Text = $"有 {unreadable} 筆紀錄無法顯示，原始資料已保留。";
+        UnreadableNotice.Visibility = unreadable > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RoomPicker.Visibility = rooms.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Empty.Visibility = rooms.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        RoomPicker.ItemsSource = rooms;
+        if (rooms.Count > 0) RoomPicker.SelectedIndex = 0;
+    }
+
+    void OnRoomSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (RoomPicker.SelectedItem is not CommandRoomHistory room) return;
+        RoomDetail.Visibility = Visibility.Visible;
+        var budget = room.BudgetLimit == 0
+            ? $"已用 {room.BudgetUsed} 次（無上限）" : $"已用 {room.BudgetUsed}／{room.BudgetLimit} 次";
+        RoomStatus.Text = Join(" · ", MemberName(room.Commander), RoomState(room), budget, Time(room.UpdatedAt));
+        RoomWorkspace.Text = Join(" · ", room.Folder, room.Branch);
+        RoomWorkspace.Visibility = VisibleText(RoomWorkspace.Text);
+        RenderHistory(room);
+        StudioMotion.RevealDetail(RoomDetail);
+    }
+
+    void OnTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        var previous = activeTab;
+        activeTab = sender.SelectedItem == TasksTab ? 1
+            : sender.SelectedItem == ApprovalsTab ? 2 : sender.SelectedItem == DeliveryTab ? 3 : 0;
+        if (RoomPicker.SelectedItem is not CommandRoomHistory room) return;
+        RenderHistory(room);
+        if (previous != activeTab)
+            StudioMotion.RevealTab(HistoryList, previous, activeTab);
+    }
+
+    void RenderHistory(CommandRoomHistory room)
+    {
+        var rows = (activeTab switch
+        {
+            1 => room.Tasks.OrderBy(task => task.IsFinished)
+                .ThenByDescending(task => task.IsFinished ? task.At : null).Select(TaskRow),
+            2 => room.Approvals.OrderByDescending(approval => approval.At).Select(ApprovalRow),
+            3 => DeliveryRows(room),
+            _ => ConversationRows(room),
+        }).ToArray();
+        HistoryList.ItemsSource = rows;
+        EmptyTab.Text = activeTab switch
+        {
+            1 => "還沒有任務。",
+            2 => "還沒有核准紀錄。",
+            3 => "還沒有交付紀錄。",
+            _ => "還沒有對話。",
+        };
+        EmptyTab.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryList.Visibility = rows.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    static IEnumerable<HistoryRow> ConversationRows(CommandRoomHistory room)
+    {
+        if (!string.IsNullOrWhiteSpace(room.Goal)) yield return new("房間目標", room.Goal, "");
+        foreach (var entry in room.Entries) yield return EntryRow(entry);
+    }
+
+    static HistoryRow EntryRow(CommandHistoryEntry entry) => new(Join(" · ",
+        entry.Kind switch
+        {
+            "owner" => "擁有者",
+            "dispatch" => "派工",
+            "taskResult" => "任務結果",
+            "approval" => "核准",
+            "system" => "系統",
+            _ => entry.Author.Length > 0 ? MemberName(entry.Author) : "訊息",
+        }, Time(entry.At)), entry.Body, "");
+
+    static HistoryRow TaskRow(CommandHistoryTask task) => new(Join(" · ", MemberName(task.Member),
+        task.Status switch
+        {
+            "queued" => "排隊中", "running" => "執行中", "waitingQuota" => "等額度",
+            "done" => "完成", "failed" => "失敗", "cancelled" => "已中止", "interrupted" => "已中斷",
+            _ => "未知狀態",
+        }, Time(task.At)),
+        Join("\n\n", task.Instruction, task.Result),
+        Join("\n", Labeled("預計改動", task.DeclaredFiles), Labeled("提交", task.Commits),
+            Labeled("未申請的變更", task.UnclaimedChanges)));
+
+    static HistoryRow ApprovalRow(CommandHistoryApproval approval) => new(Join(" · ",
+        approval.Action switch
+        {
+            "commit" => "提交檔案", "spend" => "調整預算", "touch" => "存取檔案",
+            "push" => "推送分支", "openPullRequest" => "交回分支", _ => "核准請求",
+        },
+        approval.Decision switch
+        {
+            null => "待核准", "approved" => "已核准", "rejected" => "已拒絕", "expired" => "已失效",
+            _ => "未知結果",
+        }, Time(approval.At)),
+        Join("\n", approval.Target, approval.Message), approval.Reason switch
+        {
+            "deletesFile" => "刪除檔案", "largeRemoval" => "大量刪除內容", "sensitivePath" => "敏感檔案",
+            "remote" => "遠端操作", "outsideWorktree" => "超出工作區", "budgetExhausted" => "已達預算上限",
+            _ => "",
+        });
+
+    static IEnumerable<HistoryRow> DeliveryRows(CommandRoomHistory room)
+    {
+        if (room.Delivery is not { } delivery) yield break;
+        yield return new(Join(" · ", delivery.Branch, delivery.Pushed ? "已推送" : "已記錄交付", Time(delivery.At)),
+            Join("\n", delivery.Head, delivery.PullRequestUrl), string.Join("\n", delivery.Problems));
+    }
+
+    static string RoomState(CommandRoomHistory room) => room.Status switch
+    {
+        "preparing" => room.Branch.Length == 0 ? "還沒開始" : "準備中",
+        "running" => "匯入時進行中", "paused" => "已暫停", "finished" => "已完成", "stopped" => "已結束",
+        _ => "未知狀態",
+    };
+
+    static string MemberName(string id) => id.Length == 0 ? "" : App.Model.MemberName(new MemberID(id));
+    static string Time(DateTimeOffset? time) => time?.ToLocalTime().ToString("g") ?? "";
+    static string Join(string separator, params string[] values) =>
+        string.Join(separator, values.Where(value => !string.IsNullOrWhiteSpace(value)));
+    static string Labeled(string label, IReadOnlyList<string> values) =>
+        values.Count > 0 ? $"{label}　{string.Join("、", values)}" : "";
+    static Visibility VisibleText(string value) =>
+        string.IsNullOrWhiteSpace(value) ? Visibility.Collapsed : Visibility.Visible;
+
+    public sealed record HistoryRow(string Heading, string Body, string Detail)
+    {
+        public Visibility BodyVisibility => VisibleText(Body);
+        public Visibility DetailVisibility => VisibleText(Detail);
+    }
+}

@@ -62,6 +62,7 @@ public static class PortableExportStateExtensions
         return state.Conversations.Select(conversation => conversation.WorkFolder)
             .Concat(state.ProjectFlows is { } flows ? flows.Select(flow => flow.Folder) : [])
             .Concat(state.RoundtableTopics is { } topics ? topics.Select(topic => topic.Folder) : [])
+            .Concat(CommandRoomHistory.ReferencedFolders(state.CommandRooms))
             .Select(path => path.Trim())
             .Where(path => path.Length > 0 && seen.Add(path)).ToList();
     }
@@ -103,13 +104,12 @@ public static class PortableExportCodec
 
     /// <summary>Serializes exactly like the macOS encoder: property names lower-camel,
     /// dates as seconds since the 2001 reference date (Apple's default JSON date).</summary>
-    static JsonSerializerOptions ExportOptions() => new(JsonSerializerOptions.Default)
+    static JsonSerializerOptions ExportOptions()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        Converters = { new AppleDateConverter(), new MemberIDJsonConverter() },
-    };
+        var options = CoreJson.Create();
+        options.Converters.Insert(0, new AppleDateConverter());
+        return options;
+    }
 
     public static byte[] Seal(PortableExport export, string password, uint rounds = DefaultRounds)
     {

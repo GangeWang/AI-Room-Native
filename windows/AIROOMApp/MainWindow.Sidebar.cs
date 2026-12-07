@@ -36,6 +36,7 @@ public sealed partial class MainWindow
 
         AddRoute("lounge", "茶歇室", "\uEC32", top: 16);
         AddRoute("roundtable", "圓桌", "\uE8F2");
+        AddRoute("command-rooms", "指揮室", "\uE716");
         AddRoute("attention", "待你處理", "\uE9D5");
         AddRoute("quotas", "用量與額度", "\uE9D9");
         AddRoute("live", "直播間", "\uE823");
