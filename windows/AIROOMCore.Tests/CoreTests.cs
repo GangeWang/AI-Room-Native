@@ -741,17 +741,18 @@ public class CoreTests
         var source = new Dictionary<string, string>
         {
             ["PATH"] = "C:\\old",
-            ["USERPROFILE"] = "C:\\Users\\x",
+            ["UserProfile"] = "C:\\Users\\x",
             ["ANTHROPIC_API_KEY"] = "sk-evil",
             ["NODE_OPTIONS"] = "--inspect",
-            ["SYSTEMROOT"] = "C:\\Windows",
+            ["SystemRoot"] = "D:\\Windows",
             ["DISABLE_AUTOUPDATER"] = "0",
         };
         var environment = PrivacyGuard.CliEnvironment(source, "C:\\bin\\claude.exe");
         Assert.False(environment.ContainsKey("ANTHROPIC_API_KEY"));
         Assert.False(environment.ContainsKey("NODE_OPTIONS"));
         Assert.Equal("C:\\Users\\x", environment["USERPROFILE"]);
-        Assert.StartsWith("C:\\bin", environment["PATH"]);
+        Assert.Equal("D:\\Windows", environment["SYSTEMROOT"]);
+        Assert.StartsWith("C:\\bin;D:\\Windows\\System32", environment["PATH"]);
         Assert.Equal("0", environment["AIROOM_CLAUDE_DEBUG"]);
         Assert.Equal("1", environment["DISABLE_AUTOUPDATER"]);
     }

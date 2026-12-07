@@ -45,7 +45,7 @@ public sealed class CommandRoomRuntimeTests
         await runtime.RunAsync(room, "合成測試。若還沒有這次的任務結果，派一位 Codex 建立 result.txt，內容只能是 READY。"
             + "只有該任務 done 後，才輸出 done:true 且不派其他任務。不要停下詢問。",
             next => room = next, timeout.Token);
-        Assert.Equal("finished", room.Status);
+        Assert.True(room.Status == "finished", string.Join(Environment.NewLine, room.Entries.Select(entry => $"{entry.Kind}: {entry.Body}")));
         Assert.Equal("READY", (await File.ReadAllTextAsync(Path.Combine(scenario.Checkout.Locate(room).Folder,
             "result.txt"), timeout.Token)).Trim());
         Assert.False(File.Exists(Path.Combine(scenario.Owner, "result.txt")));
