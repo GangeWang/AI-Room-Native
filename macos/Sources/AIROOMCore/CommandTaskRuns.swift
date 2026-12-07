@@ -18,8 +18,9 @@ final class CommandTaskRuns {
         let revoke: (CommandCaller) -> Void
         let emit: (Event) -> Void
 
-        func updateTask(_ id: UUID, _ update: CommandRoom.TaskRunUpdate) {
-            emit(.edit(.update(id, update)))
+        /// Edits the position selected from the current room, even if saved task IDs repeat.
+        func updateTask(at index: Int, _ update: CommandRoom.TaskRunUpdate) {
+            emit(.edit(.update(at: index, update)))
         }
     }
 
@@ -58,13 +59,13 @@ final class CommandTaskRuns {
     }
 
     func cancel(_ taskID: UUID, running: Bool, in context: Context) {
-        guard context.readRoom().tasks.contains(where: { $0.id == taskID }) else { return }
-        context.updateTask(taskID, .status(.cancelled))
+        guard let index = context.readRoom().tasks.firstIndex(where: { $0.id == taskID }) else { return }
+        context.updateTask(at: index, .status(.cancelled))
         if running {
             cancelRun(taskID)
             return
         }
-        context.updateTask(taskID, .finishedAt(services.now()))
+        context.updateTask(at: index, .finishedAt(services.now()))
         commits.releaseFiles(for: taskID)
         context.emit(.cancelled(taskID))
         schedule(in: context)
@@ -72,10 +73,9 @@ final class CommandTaskRuns {
 
     func cancelAll(in context: Context) {
         for index in context.readRoom().tasks.indices where !context.readRoom().tasks[index].status.isFinished {
-            let taskID = context.readRoom().tasks[index].id
-            cancelRun(taskID)
-            context.updateTask(taskID, .status(.cancelled))
-            context.updateTask(taskID, .finishedAt(services.now()))
+            cancelRun(context.readRoom().tasks[index].id)
+            context.updateTask(at: index, .status(.cancelled))
+            context.updateTask(at: index, .finishedAt(services.now()))
         }
     }
 
@@ -120,8 +120,7 @@ final class CommandTaskRuns {
     }
 
     private func startRun(_ index: Int, in workspace: RoomWorkspace, usesTools: Bool, context: Context) {
-        let taskID = context.readRoom().tasks[index].id
-        context.updateTask(taskID, .status(.running))
+        context.updateTask(at: index, .status(.running))
         let task = context.readRoom().tasks[index]
         var tools: MCPServerLaunch?
         if usesTools {
@@ -194,22 +193,22 @@ final class CommandTaskRuns {
         let stopped = context.readRoom().tasks[index].status == .cancelled
         switch outcome {
         case .success(let text):
-            if !stopped { context.updateTask(taskID, .status(.done)) }
-            context.updateTask(taskID, .result(String(text.prefix(6_000))))
+            if !stopped { context.updateTask(at: index, .status(.done)) }
+            context.updateTask(at: index, .result(String(text.prefix(6_000))))
         case .failure(let failure):
             let message = failure.localizedDescription
             if !stopped {
                 if QuotaSignal.isQuotaFailure(message) {
-                    context.updateTask(taskID, .status(.waitingQuota))
+                    context.updateTask(at: index, .status(.waitingQuota))
                     services.quotaFailure(member, message)
                 } else {
-                    context.updateTask(taskID, .status(.failed))
+                    context.updateTask(at: index, .status(.failed))
                 }
             }
-            context.updateTask(taskID, .result(String(message.prefix(2_000))))
+            context.updateTask(at: index, .result(String(message.prefix(2_000))))
         }
-        context.updateTask(taskID, .unclaimedChanges(unclaimed))
-        context.updateTask(taskID, .finishedAt(services.now()))
+        context.updateTask(at: index, .unclaimedChanges(unclaimed))
+        context.updateTask(at: index, .finishedAt(services.now()))
         let task = context.readRoom().tasks[index]
         runs.removeValue(forKey: taskID)
         context.emit(.settled(task, uncommitted: uncommitted, unclaimed: unclaimed))
@@ -219,9 +218,9 @@ final class CommandTaskRuns {
     /// Ends a task that never ran.
     private func settle(_ taskID: UUID, status: CommandTaskStatus, result: String, context: Context) {
         guard let index = context.readRoom().tasks.firstIndex(where: { $0.id == taskID }) else { return }
-        context.updateTask(taskID, .status(status))
-        context.updateTask(taskID, .result(result))
-        context.updateTask(taskID, .finishedAt(services.now()))
+        context.updateTask(at: index, .status(status))
+        context.updateTask(at: index, .result(result))
+        context.updateTask(at: index, .finishedAt(services.now()))
         commits.releaseFiles(for: taskID)
         context.emit(.settled(context.readRoom().tasks[index], uncommitted: [], unclaimed: []))
     }
