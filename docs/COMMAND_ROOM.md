@@ -1169,3 +1169,117 @@ Claude 先前回報的 8 個問題，7 個已經在 #102、#103 修掉；「不�
 - 全套 `swift test` 結果與 #108 的 659／13／0 比對，只多出新增的測試。
 
 做完請在本節後面補上：commit hash、測試數字，以及沒有驗證到的部分。再由 Claude 審查。正式安裝版的實機驗收（指揮室交回一次、直播開播與停播各一次）仍待進行。#102～#109 要不要合併、何時合併，由擁有者決定。
+
+#### Codex 完成紀錄
+
+修復 commit 為 `1ad2bad`，基底為 #108 的 `5d323e6`。macOS 的 `CommandRoomList` 讀取每間可解碼的房間時，保留每個 ID 首次出現的任務，只替後續重複的任務換 ID。分配時避開房間所有原有任務 ID、記錄與核准卡引用，以及本次已分配的 ID。新 ID 在下次成功存檔後固定。
+
+- **回歸對照**：兩個整合測試在 #108 失敗，一個確認存檔仍有重複 ID，另一個確認第二筆的結果覆蓋第一筆且第二筆留在「執行中」。修復後兩項都通過。
+- **全套 macOS 測試**：663 通過、13 預設跳過、0 失敗。逐項比對 #108，原有 672 項結果一致，新增四項全部通過。測試涵蓋新 ID 撞號、完整任務欄位與引用保留、跨房間相同 ID、無法解碼房間的 JSON 回寫、存檔後重讀、以及使用測試 CLI 讓第二筆任務正確完成。`legacy-state-0.2.49.json` 和 `state-0.4.0.json` 的既有相容性測試通過。
+- **真實 CLI**：另外開啟 Claude 與 Codex，跑完 `CommandRoomLiveTests.testASmallGoalEndToEnd`，耗時 43.472 秒。其餘 12 項選跑測試這次未執行，包括指揮官工具、工作區沙盒、模型清單、VTS 啟動、更新檢查和 ZCode。
+- **OBS 實機錄影**：測試從 AI Room 程式碼控制正式 OBS 33.0.3，驗證字幕、開始錄影、「停止全部」與停止錄影，完成後確認原 Profile 和場景集合已恢復。`PR109-final-OBS.mkv` 為 1920×1080、H.264／AAC、5.25 秒，FFmpeg 完整解碼通過。
+- **SOLID 複查**：存檔解碼負責資料修正，引擎維持派工與收尾責任。ID 供應以內部閉包注入，正式預設為 `UUID()`，測試能重現指定撞號。檔案大小、Core 無 UI 依賴和 WorkbenchModel 基線檢查均通過。
+- **待正式安裝版實機驗收**：手動操作指揮室交回，以及直播開播與停播。新增的端到端測試涵蓋 Core 的存檔解碼與排程，正式版重啟仍會將待執行工作標為「已中斷」。
+
+## PR #109 審查與正式安裝版實機驗收（Claude，2026-12-06）
+
+### 審查
+
+`1ad2bad` 可以合併，沒有新的建議。
+
+- **全套測試**：Native 89 項、Core 587 項，合計 663 通過、13 跳過、0 失敗，與本 PR 的紀錄一致。
+- **新測試確實能重現問題**：只把 `CommandRoomList.swift` 換回 #108 的版本，兩個新測試都失敗：
+  - **派工收尾**：第二筆的結果寫進第一筆，跑完的那筆停在「執行中」、結果為空。#108 審查時以讀程式碼推論的症狀，這次實測證實。
+  - **存檔來回**：重複的 ID 沒有被換掉。
+- **比交接多做的一步**：新 ID 也避開記錄與核准卡已經引用的 ID，原本懸空的引用不會被新任務接走。
+- **對交回沒有影響**：git 提交訊息雖然寫入 `AIROOM-Task` trailer，但交回只讀 `AIROOM-Room` 與 `AIROOM-Member`，所以 ID 換新不影響交回。
+
+### 實機驗收（正式安裝版 0.4.0 build 399，`4f4b470`）
+
+由 #109 的 head 打包安裝，舊版 build 375 已移到垃圾桶。開啟後既有的指揮室全部正常載入。
+
+**指揮室**：在新建的本機 repo `~/AIROOM-acceptance-109` 開房間「Build 399 acceptance」，只有 Claude，預算 2，沒有遠端。
+
+1. 指揮官派工，Claude 在 `notes.md` 末尾加一行並提交 `526cd96`；成員結果與指揮官回報一致。
+2. 預算用完後房間暫停，同時出現預算卡與交回卡。
+3. **#105**：在預算卡填 22，按「調高並繼續」。房間回到「進行中」（3／22），核准紀錄出現「預算用完了：已核准」，指揮官開了新對話並回報。
+4. 交回表單內容正確：顯示「沒有 origin，只會交回本機 repo」、1 個 commit、提交者 Claude。
+5. **#104**：按「交回」後立刻按 Esc。按完的截圖裡表單仍在交回中（轉圈並顯示「中止」），交回沒有被打斷，隨後完成。
+6. 從 App 外部確認：
+   - 分支 `command-room/20261206-build-399-acceptance` 指向 `526cd96`，帶有 Room、Task、Member 三個 trailer。
+   - 擁有者的 `main` 仍是 `b9836d9`，工作區乾淨。
+   - `.git/info/exclude` 含 `/.airoom-wip/`。
+   - 房間的 WIP 資料已移走，只剩空的 `.airoom-wip` 資料夾。
+
+**直播**：主持 Claude、GPT，最多 4 輪。VTube Studio 與 OBS 都沒有開。
+
+1. 按「開始直播」後顯示「直播中」，側欄出現 LIVE。Claude 說了第一句，內容提到 VTube Studio 沒連上，與實際情況相符。
+2. 約 40 秒後按「停止直播」：回到 OFF AIR，記錄寫「直播結束：已完成 0 輪」，LIVE 標記消失。停播後 AI Room 沒有殘留任何子程序。
+
+### 沒驗到的
+
+- 遠端 GitHub 交回（這次 repo 沒有 origin）。
+- 帶 VTube Studio 與 OBS 的直播。
+- 淺色模式。
+
+另有一點觀察：這次直播約 40 秒內只有 Claude 說了一句，GPT 還沒輪到就停播了，所以是「0 輪」。之後改用背景操作重測一次，讓直播跑約 2 分鐘：
+- Claude 在 11:39 說了一句，GPT 在 11:41 接上，狀態變成「第 1 輪」。輪替正常，先前的「0 輪」只是停得太早。
+- 兩句之間約 2 分鐘，「間隔」雖然設 5 秒，實際上還包含朗讀與 Codex 產生回覆的時間。
+- 直播期間 AI Room 底下有 `claude`、`codex`、2 個 `airoom-body` 和 `codex-code-mode`。停播後全部結束，沒有殘留。
+
+新增房間表單裡，目標文字跑進預算欄，以及 GPT、Deepseek 被預設勾選，都是驗收時擁有者同時在操作滑鼠造成的，不是 App 的問題。
+
+#102～#109 要不要合併、何時合併，由擁有者決定。
+
+### 補驗：除 GLM 以外的剩餘項目（Claude，2026-12-07，build 399）
+
+擁有者要求把除了需要 GLM 的項目以外全部驗完，再合併。
+
+**選跑實機測試**：在 `4f4b470` 上啟用，9 項全部通過，沒有跳過。
+
+| 測試 | 結果 |
+| --- | --- |
+| `CommandCommanderLiveTests`：Claude、Codex 指揮官各自呼叫所有工具 | 通過（16.3 秒、36.4 秒） |
+| `CommandRoomLiveTests.testASmallGoalEndToEnd` | 通過（37.5 秒） |
+| `CommandWorktreeSandboxLiveTests`：Claude、Codex 在 WIP 區改不到擁有者 repo | 通過（46.2 秒、30.1 秒） |
+| `LiveCLITests`：Claude、Codex 模型清單 | 通過 |
+| `UpdateCheckTests.testTheLiveReleaseRecordParses` | 通過 |
+| `NativeVTSLiveTests.testLiveLauncherBringsUpBothPortsInOrder` | 通過（22.6 秒，8001、8002 依序開啟） |
+
+需要 GLM 的 4 項 `ZCodeTests` 依擁有者指示沒有跑。
+
+**遠端 GitHub 交回**：clone 私人測試 repo 到 `~/AIROOM-acceptance-109-remote`，開房間「Build 399 remote」，只有 Claude，預算 5。
+
+- 交回表單顯示遠端網址，預設勾選「推送到 origin」和「開 PR（用 gh）」，PR 說明帶入目標與 commit。
+- 交回後開出 [airoom-command-room-test#4](https://github.com/GangeWang/airoom-command-room-test/pull/4)，head 是 `2ecf9142`。
+- 擁有者的 `main` 仍是 `86fb085`，工作區乾淨，新分支追蹤 origin，WIP 資料已移走。
+
+**淺色模式**：App 有自己的外觀設定（設定與連接 → 工作台 → 外觀模式），擁有者原本設為暗色，所以只切換系統外觀不會改變 App。
+
+- 改成「亮色」後，看過首頁、指揮室（交回橫幅、任務卡、核准紀錄）與設定頁，文字和標籤都清楚可讀，沒有看到刺眼或對比不足的地方。
+- 驗完已切回暗色（`airoom.ui.appearance` = `dark`）。驗收途中系統外觀切成淺色一次，也已切回深色。
+
+**核准紀錄的已拒絕與已失效**（淺色模式下確認）：在 `~/AIROOM-acceptance-109` 開房間「Build 399 approvals」。
+
+- **已拒絕**：Claude 刪除 `scratch.txt` 時跳出核准卡「刪除並提交 scratch.txt」，擁有者按拒絕，核准紀錄顯示紅色的「已拒絕」。擁有者 repo 的 `scratch.txt` 仍在，`main` 沒動。
+- **已失效**：預算卡還沒處理時就「結束這間指揮室」，核准紀錄顯示灰色的「已失效」。結束前的確認對話框寫明分支和 WIP 區留在原處。
+
+**帶 VTube Studio 與 OBS 的直播**：兩個 VTube Studio 實例（8001、8002）加上 OBS 33.0.3，主持人是 Claude 和 GPT。
+
+1. OBS 按「連線」後顯示「已連上 OBS 33.0.3」。
+2. GPT 的 8002 直接連上模型。Claude 的 8001 先回「錯誤 154：目前不能換模型」；重新連線後，VTube Studio 跳出 AIROOM Native (claude) 的外掛授權視窗，由擁有者按 Allow，之後連上模型，讀到 15 個熱鍵。
+3. 開播後 OBS 自動開始錄影，「AI Room 直播」場景有兩位主持的模型、標題與右側聊天室。
+4. 約 2 分鐘內進行到「第 2 輪」（Claude → GPT → Claude），OBS 聊天室同步更新，Claude 的模型姿勢有變化。
+5. 停播後 OBS 停止錄影，存檔為 `~/Movies/2026-12-07 09-11-38.mov`。檔案長 128.6 秒，1920×1080 H.264 加 AAC，ffmpeg 完整解碼無誤。
+6. AI Room 底下沒有殘留子程序。停播當下 App 短暫顯示「我已在 OBS 確認」按鈕，數秒內自行消失。
+
+**觀察（不算問題）**
+
+- 新增指揮室時，所有可用成員都是預設勾選，三次建房結果相同，應是設計如此。
+- 用自動點擊點「目標」多行輸入框時，焦點有時沒有移過去，要按 Tab 才能進入。擁有者當時可能也在操作滑鼠，所以沒有判定為 App 問題。
+- 驗收時開啟的 OBS 與兩個 VTube Studio 實例仍在執行，沒有關閉。
+
+**仍未驗收**
+
+- 需要 GLM 的 ZCode 項目。
+- 第 1、2 項的中止時機與啟動失敗等難以在實機觸發的路徑，由自動測試涵蓋。

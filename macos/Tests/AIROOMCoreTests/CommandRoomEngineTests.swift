@@ -782,6 +782,31 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertNotNil(engine.room.tasks.last?.finishedAt)
     }
 
+    func testRestoredDuplicateTaskWritesTheResultToItsOwnRecord() async throws {
+        let completed = CommandTask(member: tess, instruction: "First task", status: .done, result: "Already finished",
+                                    finishedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        let queued = CommandTask(id: completed.id, member: tom, instruction: "Second task")
+        let room = CommandRoom(title: "Notes", goal: goal, folder: repository.path, commander: boss,
+                               members: [tess, tom], status: .paused, tasks: [completed, queued])
+        let saved = try JSONEncoder().encode(CommandRoomList([room]))
+        let restored = try XCTUnwrap(JSONDecoder().decode(CommandRoomList.self, from: saved).rooms.first)
+        let assignedID = try XCTUnwrap(restored.tasks.last?.id)
+        let engine = makeEngine(room: restored)
+        runner.script = { _ in "Second task finished." }
+        defer { engine.stopAll() }
+
+        try await engine.resume()
+        await until("the restored task to settle") { !engine.isSettling }
+
+        XCTAssertEqual(runner.requests.map(\.agent), [tom])
+        XCTAssertEqual(engine.room.tasks.first, completed)
+        XCTAssertEqual(engine.room.tasks.last?.id, assignedID)
+        XCTAssertEqual(engine.room.tasks.last?.status, .done)
+        XCTAssertEqual(engine.room.tasks.last?.result, "Second task finished.")
+        XCTAssertNotNil(engine.room.tasks.last?.finishedAt)
+        XCTAssertTrue(engine.room.activeTasks.isEmpty)
+    }
+
     func testStopAllCancelsRunsAndAContinuedRoomStartsANewConversation() async throws {
         let runner = self.runner!
         let slowExit = Gate()
