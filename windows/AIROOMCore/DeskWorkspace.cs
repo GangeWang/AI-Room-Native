@@ -12,6 +12,7 @@ namespace AIROOMCore;
 public sealed class DeskWorkspace
 {
     const string ManifestName = "written-paths.json";
+    public const string RebuiltCopyNote = "（工作副本已依原資料夾重建。請先重新核對檔案，再沿用先前的工作結論。）";
 
     public string Root { get; }
     public WorkspaceStaging Staging { get; }
@@ -30,7 +31,28 @@ public sealed class DeskWorkspace
         return folder;
     }
 
-    public bool HasCopy(Guid topic) => Directory.Exists(Staging.WorkingDirectory(topic));
+    public bool HasCopy(Guid topic) =>
+        IsPlainDirectory(Staging.WorkingDirectory(topic)) && IsPlainDirectory(Staging.BaselineDirectory(topic));
+
+    static bool IsPlainDirectory(string path)
+    {
+        if (!Directory.Exists(path)) return false;
+        try { WorkspaceFileTransaction.RequirePlainDirectory(path); }
+        catch (WorkspaceError) { return false; }
+        return true;
+    }
+
+    public string? ResumeSession(Conversation conversation)
+    {
+        if (conversation.WorkFolder.Length > 0 && !HasCopy(conversation.Id))
+        {
+            conversation.SessionID = null;
+            conversation.SessionThrough = null;
+            conversation.SessionProfile = null;
+            conversation.SessionNotes.Clear();
+        }
+        return conversation.CanContinueSession ? conversation.SessionID : null;
+    }
 
     /// <summary>The folder the CLI works in for this topic (creating the task copy on first use).</summary>
     public string WorkingFolder(Guid topic, MemberID agent, string original)
@@ -51,9 +73,10 @@ public sealed class DeskWorkspace
     public bool CanUndo(Guid topic)
     {
         var round = RoundDirectory(topic);
-        return File.Exists(Path.Combine(round, "ready"))
-            && (Directory.Exists(Path.Combine(round, "baseline"))
-                || Directory.Exists(Path.Combine(round, "personal-after")));
+        return RecoveryRecord(topic) is null && File.Exists(Path.Combine(round, "ready"))
+            && IsPlainDirectory(Path.Combine(round, "work"))
+            && (IsPlainDirectory(Path.Combine(round, "personal-after"))
+                || (HasCopy(topic) && IsPlainDirectory(Path.Combine(round, "baseline"))));
     }
 
     public string? RecoveryRecord(Guid topic) => new[]
@@ -82,29 +105,45 @@ public sealed class DeskWorkspace
     }
 
     /// <summary>Snapshot before a writing round; replaces the previous round's snapshot.</summary>
-    public void BeginRound(Guid topic, MemberID agent, string original, CancellationToken cancellation = default)
+    public (string Folder, bool RebuiltCopy) BeginRound(Guid topic, MemberID agent, string original,
+        CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
         EnsureNoRecovery(topic);
+        var project = original.Length > 0;
+        var rebuild = project && !HasCopy(topic);
         var round = RoundDirectory(topic);
         if (Directory.Exists(round))
         {
+            WorkspaceFileTransaction.RequirePlainDirectory(round);
             if (CanUndo(topic) && !RequiresPersonalSelection(topic)) Directory.Delete(round, recursive: true);
-            else Directory.Move(round, Path.Combine(Path.GetDirectoryName(round)!, $"retained-{topic:N}-{Guid.NewGuid():N}"));
+            else RetainDirectory(round, topic);
         }
+        if (rebuild) RetainIncompleteCopy(topic, original);
         Directory.CreateDirectory(round);
-        if (string.IsNullOrEmpty(original))
-        {
-            CopyDirectory(PersonalFolder(agent), Path.Combine(round, "work"), cancellation);
-        }
-        else
-        {
-            if (!HasCopy(topic)) Staging.Prepare(topic, original, cancellation);
-            CopyDirectory(Staging.WorkingDirectory(topic), Path.Combine(round, "work"), cancellation);
+        var folder = project
+            ? rebuild ? Staging.Prepare(topic, original, cancellation) : Staging.WorkingDirectory(topic)
+            : PersonalFolder(agent);
+        CopyDirectory(folder, Path.Combine(round, "work"), cancellation);
+        if (project)
             CopyDirectory(Staging.BaselineDirectory(topic), Path.Combine(round, "baseline"), cancellation);
-        }
         File.WriteAllText(Path.Combine(round, "ready"), "");
+        return (folder, rebuild);
     }
+
+    void RetainIncompleteCopy(Guid topic, string original)
+    {
+        var stage = Staging.StageDirectory(topic);
+        if (!Directory.Exists(stage)) return;
+        WorkspaceFileTransaction.RequirePlainDirectory(stage);
+        _ = Staging.WriteBackTarget(topic, original);
+        if (Directory.Exists(Path.Combine(stage, "baseline-next")) || Directory.Exists(Path.Combine(stage, "baseline-previous")))
+            throw WorkspaceError.UnsafeFile($"已有待確認的工作副本基準：{stage}");
+        RetainDirectory(stage, topic);
+    }
+
+    static void RetainDirectory(string directory, Guid topic) =>
+        Directory.Move(directory, Path.Combine(Path.GetDirectoryName(directory)!, $"retained-{topic:N}-{Guid.NewGuid():N}"));
 
     public void CompleteRound(Guid topic, MemberID agent, string original)
     {
@@ -232,6 +271,7 @@ public sealed class DeskWorkspace
 
     static void CopyDirectory(string source, string destination, CancellationToken cancellation = default)
     {
+        WorkspaceFileTransaction.RequirePlainDirectory(source);
         Directory.CreateDirectory(destination);
         foreach (var relative in FilesUnder(source))
         {

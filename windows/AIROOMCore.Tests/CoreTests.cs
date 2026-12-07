@@ -623,6 +623,52 @@ public class CoreTests
     }
 
     [Fact]
+    public void IncompleteDeskCopyRetainsWorkAndSnapshotBeforeRebuildingWithoutTheOldSession()
+    {
+        var root = NewTempDirectory();
+        var original = NewTempDirectory();
+        try
+        {
+            var agent = MemberID.Claude;
+            var last = new ChatMessage(MessageRole.Assistant, "Previous work");
+            var conversation = new Conversation(agent)
+            {
+                WorkFolder = original, SessionID = "old-session", SessionThrough = last.Id,
+                SessionProfile = "old-profile", SessionNotes = ["Previous workspace note"], Messages = [last],
+            };
+            var topic = conversation.Id;
+            var desk = new DeskWorkspace(root);
+            var originalFile = Path.Combine(original, "brief.txt");
+            File.WriteAllText(originalFile, "original");
+            var first = desk.BeginRound(topic, agent, original);
+            Assert.Equal("old-session", desk.ResumeSession(conversation));
+            var copyFile = Path.Combine(first.Folder, "brief.txt");
+            File.WriteAllText(copyFile, "unsaved work");
+            Directory.Move(desk.Staging.BaselineDirectory(topic), Path.Combine(root, "moved-baseline"));
+
+            Assert.False(desk.CanUndo(topic));
+            Assert.Throws<WorkspaceError>(() => desk.UndoRound(topic, agent, original));
+            Assert.Null(desk.ResumeSession(conversation));
+            Assert.Null(conversation.SessionID);
+            Assert.Null(conversation.SessionThrough);
+            Assert.Null(conversation.SessionProfile);
+            Assert.Empty(conversation.SessionNotes);
+            Assert.Same(last, Assert.Single(conversation.Messages));
+
+            var rebuilt = desk.BeginRound(topic, agent, original);
+            Assert.True(rebuilt.RebuiltCopy);
+            var retainedCopy = Assert.Single(Directory.EnumerateDirectories(desk.Staging.Storage, "retained-*"));
+            var retainedRound = Assert.Single(Directory.EnumerateDirectories(Path.Combine(root, "rounds"), "retained-*"));
+            Assert.Equal("unsaved work", File.ReadAllText(Path.Combine(retainedCopy, "work", "brief.txt")));
+            Assert.Equal("original", File.ReadAllText(Path.Combine(retainedRound, "baseline", "brief.txt")));
+            Assert.Equal("original", File.ReadAllText(originalFile));
+            Assert.Equal("original", File.ReadAllText(Path.Combine(rebuilt.Folder, "brief.txt")));
+            Assert.True(desk.CanUndo(topic));
+        }
+        finally { TryDelete(root); TryDelete(original); }
+    }
+
+    [Fact]
     public void DeskRoundApplyAndUndo()
     {
         var root = NewTempDirectory();

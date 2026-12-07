@@ -713,7 +713,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         var history = topic.Messages.Where(message => message.Body.Length > 0).ToList();
 
         // Continuing the CLI conversation: earlier images are already in it.
-        var resumeID = topic.CanContinueSession ? topic.SessionID : null;
+        var resumeID = Desk.ResumeSession(topic);
         var recentImages = resumeID is not null
             ? []
             : history.Where(message => message.Role == MessageRole.User).TakeLast(2)
@@ -801,11 +801,12 @@ public sealed partial class WorkbenchModel : ObservableObject
             var preparedFolder = false;
             try
             {
-                Desk.BeginRound(topicID, agent, originalFolder, cancellations.Token);
+                var (folder, rebuiltCopy) = Desk.BeginRound(topicID, agent, originalFolder, cancellations.Token);
                 preparedFolder = true;
-                var folder = Desk.WorkingFolder(topicID, agent, originalFolder);
+                if (rebuiltCopy) options.Session = new SessionPlan(null, fullPrompt);
                 settings.WorkspacePath = folder;
-                var result = await runner.RunDetailedAsync(runID, agent, sentPrompt, settings,
+                var runPrompt = rebuiltCopy && history.Count > 0 ? fullPrompt + "\n\n" + DeskWorkspace.RebuiltCopyNote : sentPrompt;
+                var result = await runner.RunDetailedAsync(runID, agent, runPrompt, settings,
                     fallbackWorkspace: folder, access: ExecutionAccess.StagedWrite, options: options,
                     onUpdate: text => RunOnDispatcher(() => UpdateReply(agent, replyID, text)),
                     cancellationToken: cancellations.Token);
@@ -845,9 +846,8 @@ public sealed partial class WorkbenchModel : ObservableObject
                     BusyAgents.Remove(agent);
                     RefreshDesk(topicID);
                     Persist();
-                    // A send pressed while this run was working goes out now.
-                    // Only on success: after a failure the queued text returns
-                    // to the draft box for the user to reword or drop.
+                    // A successful run sends the queued text next.
+                    // A failed run returns it to the draft.
                     if (succeeded && queuedSends.Remove(agent, out var queuedText)
                         && !string.IsNullOrWhiteSpace(queuedText))
                     {
