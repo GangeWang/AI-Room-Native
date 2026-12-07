@@ -57,6 +57,8 @@ final class CommandRoomEngineTests: XCTestCase {
     private func makeEngine(budget: Int = 0, room existing: CommandRoom? = nil,
                             worktree: CommandWorktree = CommandWorktree(),
                             openToolLink: @escaping CommandRoomToolLinkFactory = CommandHub.openForRoom,
+                            toolExecutable: @escaping () -> URL? = { URL(fileURLWithPath: "/usr/bin/true") },
+                            checkCommander: @escaping () throws -> Void = {},
                             unavailable: @escaping @MainActor (MemberID) -> String? = { _ in nil },
                             quotaFailure: @escaping @MainActor (MemberID, String) -> Void = { _, _ in }) -> CommandRoomEngine {
         let names = ["m-tess": "Tess", "m-tom": "Tom", "m-pat": "Pat", "m-boss": "Boss"]
@@ -64,10 +66,11 @@ final class CommandRoomEngineTests: XCTestCase {
         let commanders = self.commanders!
         let services = CommandRoomServices(
             runner: runner, worktree: worktree, dataFolder: sandbox.appendingPathComponent("support", isDirectory: true),
-            socketFolder: fm.temporaryDirectory, toolExecutable: { URL(fileURLWithPath: "/usr/bin/true") },
+            socketFolder: fm.temporaryDirectory, toolExecutable: toolExecutable,
             settings: { NativeSettings() }, executor: { $0 == pat ? .zcode : .claude },
             memberName: { names[$0.rawValue] ?? $0.rawValue }, unavailable: unavailable, quotaFailure: quotaFailure,
             makeCommander: { _, _, plan, _, _, _ in
+                try checkCommander()
                 let commander = StandInCommander(secret: plan.claudeEnvironment[CommandHub.secretVariable] ?? "")
                 commanders.all.append(commander)
                 return commander
@@ -143,6 +146,35 @@ final class CommandRoomEngineTests: XCTestCase {
         engine.stopAll()
         XCTAssertNil(engine.socketPath)
         XCTAssertTrue(link.stopped)
+    }
+
+    func testEarlyCommanderFailuresLeaveThePreparedRoomReadyToRetry() async throws {
+        enum LaunchFailure: Error { case missingCLI }
+        for hasTool in [false, true] {
+            var canStart = false
+            let engine = makeEngine(toolExecutable: {
+                (hasTool || canStart) ? URL(fileURLWithPath: "/usr/bin/true") : nil
+            }, checkCommander: {
+                if !canStart { throw LaunchFailure.missingCLI }
+            })
+            do {
+                try await engine.start()
+                XCTFail("The commander should be unavailable")
+            } catch {
+                XCTAssertEqual(engine.room.status, .paused)
+                XCTAssertFalse(engine.hasCommander)
+            }
+            let branch = engine.room.branch
+            XCTAssertFalse(branch.isEmpty)
+            let workspace = engine.workspace
+            canStart = true
+            try await engine.resume()
+            XCTAssertEqual(engine.room.status, .running)
+            XCTAssertTrue(engine.hasCommander)
+            XCTAssertEqual(engine.room.branch, branch)
+            XCTAssertEqual(engine.workspace, workspace)
+            engine.stopAll()
+        }
     }
 
     func testEndDuringWorkspaceCreationDoesNotLaunchTheCommander() async throws {
@@ -278,6 +310,60 @@ final class CommandRoomEngineTests: XCTestCase {
             _ = await tools.call("claim_files", ["paths": ["brief.txt"]])
             try FileManager.default.removeItem(at: URL(fileURLWithPath: request.settings.workspacePath).appendingPathComponent("brief.txt"))
             return await tools.call("commit", ["path": "brief.txt", "message": "Remove the brief"]) ?? "nil"
+        }
+    }
+
+    private final class FailingCommitGit: GitRunning, @unchecked Sendable {
+        private let lock = NSLock()
+        private var fails = false
+        func failCommit() { lock.withLock { fails = true } }
+
+        func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult {
+            if arguments.contains("commit-tree"), lock.withLock({ fails }) {
+                return GitResult(status: 1, stderr: "Fixture commit failure")
+            }
+            return try GitProcessRunner().run(arguments, in: directory, input: input, environment: environment)
+        }
+    }
+
+    func testFailedApprovalReleasesTheFileForAnotherTask() async throws {
+        for moveHead in [true, false] {
+            let fixture = FailingCommitGit()
+            deletingWorker()
+            let engine = makeEngine(worktree: CommandWorktree(git: fixture))
+            try await engine.start()
+            let tools = try commandTools(engine)
+            let first = try taskID(in: await tools.call("dispatch", ["member": "Tess", "instruction": "Remove the brief"]))
+            _ = await tools.call("wait", ["task_ids": [first], "timeout_seconds": 10])
+            let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
+            let task = try XCTUnwrap(approval.taskID)
+            XCTAssertEqual(engine.heldFiles(of: task), ["brief.txt"])
+            let workspace = try XCTUnwrap(engine.workspace)
+            let head = try XCTUnwrap(engine.room.head)
+            if moveHead {
+                try git(["-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", "-c", "commit.gpgsign=false",
+                         "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--allow-empty", "-m", "Other commit"],
+                        in: workspace.work)
+            } else {
+                fixture.failCommit()
+            }
+            await engine.decide(approval.id, approve: true)
+            XCTAssertTrue(engine.heldFiles(of: task).isEmpty)
+            XCTAssertTrue(engine.room.pendingApprovals.contains { $0.id == approval.id })
+            if moveHead {
+                XCTAssertEqual(engine.room.status, .paused)
+                try git(["update-ref", "HEAD", head], in: workspace.work)
+                try await engine.resume()
+            }
+            runner.script = { request in
+                let link = try XCTUnwrap(request.options.workerLink)
+                let tools = try ToolClient(path: link.path, secret: link.secret, server: .worktree)
+                return await tools.call("claim_files", ["paths": ["brief.txt"]]) ?? "No reply"
+            }
+            let second = try taskID(in: await tools.call("dispatch", ["member": "Tom", "instruction": "Check the brief"]))
+            _ = await tools.call("wait", ["task_ids": [second], "timeout_seconds": 10])
+            XCTAssertTrue(engine.room.tasks.last?.result.contains("已申請") == true)
+            engine.stopAll()
         }
     }
 
@@ -504,6 +590,28 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertTrue(standIn.sent.isEmpty)
     }
 
+    func testExplicitCommanderFailuresPauseAndChargeOnlyTheSentTurn() async throws {
+        for reason in ["Usage limit reached", "Turn failed"] {
+            var quotaFailures: [String] = []
+            let engine = makeEngine(budget: 5, quotaFailure: { _, reason in quotaFailures.append(reason) })
+            try await engine.start()
+            let commander = commanders.last
+            await until("the opening turn is done") { commander.sent.count == 1 && !engine.isCommanderBusy }
+            commander.holdTurns()
+            engine.ownerSays("Send this")
+            await until("the next turn reaches the commander") { commander.sent.count == 2 }
+            engine.ownerSays("Keep this queued")
+            commander.releaseTurns(with: .failed(reason))
+            await until("the room pauses on failure") { engine.room.status == .paused }
+            XCTAssertEqual(engine.room.budget.used, 2)
+            XCTAssertEqual(commander.sent.count, 2)
+            XCTAssertEqual(quotaFailures, reason.hasPrefix("Usage") ? [reason] : [])
+            XCTAssertTrue(engine.room.entries.contains { $0.body.contains(reason) })
+            XCTAssertFalse(engine.hasCommander)
+            engine.stopAll()
+        }
+    }
+
     func testStoppingForDeliveryWaitsForACommanderTurnWithoutStartingTheNext() async throws {
         let engine = makeEngine()
         try await engine.start()
@@ -613,6 +721,48 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertEqual(engine.room.status, .running)
         await until("the event is delivered") { commander.sent.count == 2 }
         XCTAssertEqual(engine.room.budget.used, 3)
+        XCTAssertEqual(commanders.all.count, 1)
+    }
+
+    func testMissingWorkerToolsRefundTheUnsentCall() async throws {
+        var toolAvailable = true
+        let engine = makeEngine(budget: 5, toolExecutable: {
+            toolAvailable ? URL(fileURLWithPath: "/usr/bin/true") : nil
+        })
+        try await engine.start()
+        defer { engine.stopAll() }
+        let commander = commanders.last
+        await until("the opening turn ends") { commander.sent.count == 1 && !engine.isCommanderBusy }
+        commander.holdTurns()
+        engine.ownerSays("Hold the commander while dispatching")
+        await until("the second turn is in flight") { commander.sent.count == 2 }
+        let used = engine.room.budget.used
+        toolAvailable = false
+        let tools = try commandTools(engine)
+        _ = await tools.call("dispatch", ["member": "Tess", "instruction": "No worker tool is installed"])
+        XCTAssertEqual(engine.room.tasks.last?.status, .failed)
+        XCTAssertEqual(engine.room.budget.used, used)
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    func testApprovingBudgetAfterRelaunchStartsTheCommanderWithSavedContext() async throws {
+        let engine = makeEngine(budget: 1)
+        try await engine.start()
+        engine.ownerSays("Use the saved instruction")
+        await until("the budget card appears") { !engine.room.pendingApprovals.isEmpty }
+        let card = try XCTUnwrap(engine.room.pendingApprovals.first)
+        engine.stopAll()
+        var saved = engine.room
+        saved.markInterrupted()
+        let restored = makeEngine(room: try JSONDecoder().decode(CommandRoom.self, from: JSONEncoder().encode(saved)))
+        restored.setBudgetLimit(3)
+        await restored.decide(card.id, approve: true)
+        defer { restored.stopAll() }
+        XCTAssertTrue(restored.hasCommander)
+        XCTAssertEqual(restored.room.status, .running)
+        XCTAssertEqual(commanders.all.count, 2)
+        await until("the saved context is sent") { commanders.last.sent.count == 1 }
+        XCTAssertTrue(commanders.last.sent.first?.contains("Use the saved instruction") == true)
     }
 
     func testStopAllCancelsRunsAndAContinuedRoomStartsANewConversation() async throws {

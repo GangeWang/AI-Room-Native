@@ -36,6 +36,7 @@ final class CommandRoomStore: ObservableObject {
     private let selectProject: (UUID) -> Void
     private var engines: [UUID: CommandRoomEngine] = [:]
     private var finishingRooms: Set<UUID> = []
+    private var deliveries: [UUID: Task<CommandDeliveryOutcome, Error>] = [:]
     private var repositoryStarts: [UUID: Task<Void, Never>] = [:]
     private var pendingSave: Task<Void, Never>?
     private var sharedChanges: AnyCancellable?
@@ -98,7 +99,7 @@ final class CommandRoomStore: ObservableObject {
     var anyRunning: Bool { !finishingRooms.isEmpty || !repositoryStarts.isEmpty || engines.keys.contains(where: hasWorkToStop) }
     /// Whether Stop has anything to stop in this room.
     func hasWorkToStop(_ id: UUID) -> Bool {
-        if isInitializing(id) { return true }
+        if isInitializing(id) || deliveries[id] != nil { return true }
         guard let engine = engines[id] else { return false }
         return engine.isSettling || engine.room.status == .running || engine.hasCommander
     }
@@ -230,6 +231,7 @@ final class CommandRoomStore: ObservableObject {
     /// Stops one room's commander and tasks; it can be continued later.
     func stop(_ id: UUID) {
         repositoryStarts[id]?.cancel()
+        deliveries[id]?.cancel()
         engines[id]?.stopAll()
         saveNow()
     }
@@ -245,6 +247,7 @@ final class CommandRoomStore: ObservableObject {
     /// Stop All: every room's commander and tasks, and every lock.
     func stopAll() {
         repositoryStarts.values.forEach { $0.cancel() }
+        deliveries.values.forEach { $0.cancel() }
         engines.values.forEach { $0.stopAll() }
         saveNow()
     }
@@ -309,18 +312,28 @@ final class CommandRoomStore: ObservableObject {
             return .failed(CommandDeliveryError.notStarted.localizedDescription)
         }
         finishingRooms.insert(id)
+        let operation = Task { @MainActor in
+            await engine.stopForDelivery()
+            try Task.checkCancellation()
+            return try await delivery.deliver(engine.room, workspace: workspace, approved: approved,
+                                              push: push, openPullRequest: openPullRequest,
+                                              title: title, body: body, english: english, moveAside: moveAside)
+        }
+        deliveries[id] = operation
         refreshActivity()
-        defer { finishingRooms.remove(id); refreshActivity() }
+        defer { deliveries[id] = nil; finishingRooms.remove(id); refreshActivity() }
         lastError = nil
-        await engine.stopForDelivery()
         do {
-            let outcome = try await delivery.deliver(engine.room, workspace: workspace, approved: approved,
-                                                     push: push, openPullRequest: openPullRequest,
-                                                     title: title, body: body, english: english, moveAside: moveAside)
+            let outcome = try await operation.value
             engine.delivered(outcome)
             notify(t("分支已交回", "The branch is handed back"), outcome.pullRequestURL ?? outcome.branch)
             saveNow()
             return .delivered
+        } catch is CancellationError {
+            saveNow()
+            let message = t("交回已中止。", "Delivery was stopped.")
+            lastError = message
+            return .failed(message)
         } catch CommandDeliveryError.planChanged {
             saveNow()
             do { return .previewChanged(try await delivery.plan(for: engine.room, workspace: workspace)) }
@@ -448,7 +461,7 @@ final class CommandRoomStore: ObservableObject {
     /// its account, so one member's wait holds them all. Saved, so a relaunch keeps it.
     func unavailable(_ member: MemberID) -> String? {
         let executor = archiveStore.executor(of: member)
-        if let index = archive.commandQuotaWaits.firstIndex(where: { archiveStore.executor(of: $0.agent) == executor }) {
+        if let index = archive.commandQuotaWaits.firstIndex(where: { ($0.executor ?? archiveStore.executor(of: $0.agent)) == executor }) {
             let wait = archive.commandQuotaWaits[index]
             if QuotaSignal.recovered(wait, quota: quotas.quota(of: member)) {
                 archive.commandQuotaWaits.remove(at: index)
@@ -469,8 +482,8 @@ final class CommandRoomStore: ObservableObject {
     func recordQuotaWait(_ member: MemberID, message: String) {
         let executor = archiveStore.executor(of: member)
         let reset = QuotaSignal.resetHint(message) ?? QuotaSignal.resetAt(quotas.quota(of: member))
-        let wait = FlowQuotaWait(agent: member, stage: t("指揮室", "Command room"), resetAt: reset, message: message)
-        archive.commandQuotaWaits.removeAll { archiveStore.executor(of: $0.agent) == executor }
+        let wait = FlowQuotaWait(agent: member, stage: t("指揮室", "Command room"), resetAt: reset, message: message, executor: executor)
+        archive.commandQuotaWaits.removeAll { ($0.executor ?? archiveStore.executor(of: $0.agent)) == executor }
         archive.commandQuotaWaits.append(wait)
         archiveStore.persist()
         notify(t("\(archive.memberName(member)) 的額度用完了", "\(archive.memberName(member)) is out of quota"),

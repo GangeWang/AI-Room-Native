@@ -66,7 +66,8 @@ final class CommandRoomStoreTests: XCTestCase {
     final class Moved: @unchecked Sendable { var urls: [URL] = [] }
 
     private func makeStore(moved: Moved = Moved(), prepareProject: @escaping (String, String, [MemberID]) -> ProjectFlowStore.Draft? = { _, _, _ in nil },
-                           selectProject: @escaping (UUID) -> Void = { _ in })
+                           selectProject: @escaping (UUID) -> Void = { _ in },
+                           delivery: CommandRoomDelivery? = nil)
         -> CommandRoomStore {
         CommandRoomStore(archiveStore: archive, activity: activity, quotas: quotas, runner: FakeCLIRunner([:]),
                          dataFolder: (cache ?? root).appendingPathComponent("support", isDirectory: true),
@@ -77,7 +78,7 @@ final class CommandRoomStoreTests: XCTestCase {
                              self.commanders.append(commander)
                              return commander
                          },
-                         delivery: CommandRoomDelivery(pullRequests: NoPullRequests()),
+                         delivery: delivery ?? CommandRoomDelivery(pullRequests: NoPullRequests()),
                          moveAside: { moved.urls.append($0) },
                          prepareProject: prepareProject, selectProject: selectProject,
                          notify: { _, _ in })
@@ -494,5 +495,83 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertNil(store.unavailable(.codex))
         XCTAssertEqual(try persistence.load().commandQuotaWaits.map(\.agent), [.claude], "the wait survives a relaunch")
         XCTAssertNotNil(makeStore().unavailable(.claude))
+    }
+
+    func testChangingExecutorsDoesNotTransferTheQuotaWait() throws {
+        var second = try XCTUnwrap(archive.archive.members.first { $0.agent == .claude })
+        second.agent = MemberID(rawValue: "m-quota-second")
+        archive.archive.members.append(second)
+        let reset = Date().addingTimeInterval(3_600)
+        let legacy = FlowQuotaWait(agent: .claude, stage: "Old wait", resetAt: reset, message: "Usage limit")
+        archive.archive.commandQuotaWaits = [try JSONDecoder().decode(FlowQuotaWait.self, from: JSONEncoder().encode(legacy))]
+        XCTAssertNil(archive.archive.commandQuotaWaits.first?.executor)
+        let store = makeStore()
+        XCTAssertNotNil(store.unavailable(second.agent))
+
+        store.recordQuotaWait(.claude, message: "You've hit your usage limit|\(Int(reset.timeIntervalSince1970))")
+        archive.archive.setExecutor(.codex, for: .claude)
+        XCTAssertNotNil(store.unavailable(second.agent))
+        XCTAssertNil(store.unavailable(.codex))
+        XCTAssertNil(store.unavailable(.claude))
+        XCTAssertEqual(try persistence.load().commandQuotaWaits.map(\.executor), [.claude])
+    }
+
+    func testStopAllCancelsDeliveryBeforeCreatingABranch() async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        let origin = root.appendingPathComponent("audit-origin.git", isDirectory: true)
+        try git(["init", "--quiet", "--bare", origin.path], in: root)
+        try git(["remote", "add", "origin", origin.path], in: repository)
+        let gate = AuditDeliveryGit()
+        let store = makeStore(delivery: CommandRoomDelivery(git: gate, pullRequests: NoPullRequests()))
+        let id = try await pausedRoomWithACommit(in: repository)
+        let plan = try await store.deliveryPlan(id).get()
+        gate.arm()
+        let delivery = Task { await store.deliver(id, approved: plan, push: true, openPullRequest: false, title: "", body: "") }
+        defer { gate.proceed.signal() }
+        try await auditUntil { gate.isWaiting }
+        XCTAssertTrue(store.anyRunning)
+        let absent = try GitProcessRunner().run(["show-ref", "--verify", "--quiet", "refs/heads/" + plan.branch],
+                                                in: origin, input: nil)
+        XCTAssertFalse(absent.succeeded)
+        store.stopAll()
+        gate.proceed.signal()
+        let outcome = await delivery.value
+        guard case .failed(let message) = outcome else { return XCTFail("Delivery should stop before creating a branch") }
+        XCTAssertTrue(message.contains("中止") || message.contains("stopped"))
+        XCTAssertEqual(try git(["branch", "--list", plan.branch], in: repository), "")
+        XCTAssertEqual(try git(["ls-remote", "--heads", origin.path], in: repository), "")
+        XCTAssertNil(store.room(id)?.delivery)
+        XCTAssertTrue(store.canDeliver(id))
+    }
+
+    private func auditUntil(_ predicate: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !predicate() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Audit stage not reached")
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private final class AuditDeliveryGit: GitRunning, @unchecked Sendable {
+        let proceed = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var armed = false
+        private var waiting = false
+        private let git = GitProcessRunner()
+        var isWaiting: Bool { lock.withLock { waiting } }
+        func arm() { lock.withLock { armed = true } }
+
+        func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> GitResult {
+            let shouldWait = lock.withLock {
+                guard armed, !waiting, arguments.contains("log") else { return false }
+                waiting = true
+                return true
+            }
+            if shouldWait { _ = proceed.wait(timeout: .now() + 5) }
+            return try git.run(arguments, in: directory, input: input, environment: environment)
+        }
     }
 }

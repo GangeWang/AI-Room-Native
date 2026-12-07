@@ -442,6 +442,7 @@ public actor CommandWorktree {
     /// commit as AI Room recorded it. Refuses when the branch already exists,
     /// even one created a moment before; the owner's FETCH_HEAD is left alone.
     public func deliver(_ workspace: RoomWorkspace, head: String, as branch: String, to repository: URL) throws {
+        try Task.checkCancellation()
         let target = "refs/heads/\(branch)"
         if try run(["show-ref", "--verify", "--quiet", target], in: repository).succeeded {
             throw CommandWorktreeError.branchExists(branch)
@@ -455,6 +456,7 @@ public actor CommandWorktree {
         defer { _ = try? run(["update-ref", "-d", incoming], in: repository) }
         let fetched = try check(["rev-parse", incoming], in: repository).output.trimmingCharacters(in: .whitespacesAndNewlines)
         guard fetched == head else { throw CommandWorktreeError.headMoved(expected: head, actual: fetched) }
+        try Task.checkCancellation()
         guard try run(["update-ref", target, head, ""], in: repository).succeeded else {
             throw CommandWorktreeError.branchExists(branch)
         }
@@ -475,6 +477,7 @@ public actor CommandWorktree {
         }
         let files = self.files
         let move = moveAside ?? { try files.trashItem(at: $0, resultingItemURL: nil) }
+        try Task.checkCancellation()
         try move(workspace.work)
         try move(workspace.gitDirectory)
     }

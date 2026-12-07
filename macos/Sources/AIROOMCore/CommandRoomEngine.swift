@@ -66,6 +66,7 @@ public final class CommandRoomEngine {
         starting = true
         startCancelled = false
         defer {
+            if room.status == .preparing { room.status = .paused }
             starting = false
             onChange?(room)
             let waiting = startupWaiters
@@ -259,7 +260,16 @@ public final class CommandRoomEngine {
         case .spend:
             if approve {
                 log(.approval, t("擁有者讓房間繼續。", "The owner let the room continue."))
-                resumeWork()
+                guard room.budget.allows(1) else { pauseForBudget(); return }
+                do {
+                    try await resume()
+                } catch is CancellationError {
+                    return
+                } catch {
+                    let title = t("指揮官無法繼續", "The commander could not continue")
+                    log(.system, "\(title) · \(error.localizedDescription)")
+                    onNotice?(title, error.localizedDescription)
+                }
             } else {
                 log(.approval, t("預算用完，房間維持暫停。", "The budget is used up; the room stays paused."))
             }
@@ -358,9 +368,16 @@ public final class CommandRoomEngine {
     private func pauseAfterUnfinishedTurn(_ outcome: AgentTurnOutcome) {
         commander.stopUnfinishedTurn { hub?.revoke(.commander(room: room.id)) }
         if room.status == .running { room.status = .paused }
-        let message = outcome == .notSent
-            ? t("訊息未送出，已退回本輪預算。", "The message was not sent. This call was refunded.")
-            : t("無法確認指揮官是否完成這一輪，本輪預算保留。", "The commander's turn did not finish in time or was interrupted. This call still counts.")
+        let message: String
+        switch outcome {
+        case .failed(let reason):
+            if QuotaSignal.isQuotaFailure(reason) { services.quotaFailure(room.commander, reason) }
+            message = t("指揮官這一輪失敗，本輪預算保留：", "The commander turn failed. This call still counts: ") + String(reason.prefix(2_000))
+        case .notSent:
+            message = t("訊息未送出，已退回本輪預算。", "The message was not sent. This call was refunded.")
+        case .completed, .completionUnconfirmed:
+            message = t("無法確認指揮官是否完成這一輪，本輪預算保留。", "The commander's turn did not finish in time or was interrupted. This call still counts.")
+        }
         log(.system, message + t(" 房間已暫停。按「繼續」會開新的對話。", " The room is paused. Continue starts a new conversation."))
         onNotice?(t("指揮官停下來了", "The commander stopped"), room.title)
     }
@@ -477,6 +494,7 @@ public final class CommandRoomEngine {
         var tools: MCPServerLaunch?
         if usesTools {
             guard let executable = services.toolExecutable(), let hub = try? ensureHub() else {
+                room.budget.refundCall()
                 settle(task.id, status: .failed, result: CommandRoomError.toolsMissing.localizedDescription)
                 return
             }
