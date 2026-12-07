@@ -173,6 +173,8 @@ public struct CLIRunOptions: Sendable {
     public var imageGeneration: Bool
     /// A command room worker's tools and shielded paths (`.inPlace` runs only).
     public var worker: CommandWorkerRun?
+    /// The CLI and defaults chosen when a command-room task is dispatched.
+    var workerSelection: (executor: Executor, model: String, effort: String)?
     public init(model: String = "", effort: String = "", attachments: [PreparedAttachment] = [], session: SessionPlan? = nil,
                 imageGeneration: Bool = false, worker: CommandWorkerRun? = nil) {
         self.model = ModelCatalog.sanitize(model)

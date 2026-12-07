@@ -32,11 +32,22 @@ final class CommandRoomStoreTests: XCTestCase {
         var onExit: (@Sendable (String) -> Void)?
         var sent: [String] = []
         var stopped = false
+        // A test can finish the turn after requesting stop to control when it drains.
+        var holdTurns = false
+        private var heldTurn: CheckedContinuation<AgentTurnOutcome, Never>?
+        var hasHeldTurn: Bool { heldTurn != nil }
+
         func start() async throws {}
         func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome {
             guard !stopped, !Task.isCancelled else { return .notSent }
             sent.append(text)
+            if holdTurns { return await withCheckedContinuation { heldTurn = $0 } }
             return .completed
+        }
+        func completeHeldTurn(_ outcome: AgentTurnOutcome) {
+            let turn = heldTurn
+            heldTurn = nil
+            turn?.resume(returning: outcome)
         }
         func stop() { stopped = true }
     }
@@ -68,14 +79,14 @@ final class CommandRoomStoreTests: XCTestCase {
 
     private func makeStore(moved: Moved = Moved(), prepareProject: @escaping (String, String, [MemberID]) -> ProjectFlowDraft? = { _, _, _ in nil },
                            selectProject: @escaping (UUID) -> Void = { _ in },
-                           delivery: CommandRoomDelivery? = nil)
+                           delivery: CommandRoomDelivery? = nil, commander fixture: Commander? = nil)
         -> CommandRoomStore {
         CommandRoomStore(archiveStore: archive, activity: activity, quotas: quotas, runner: FakeCLIRunner([:]),
                          dataFolder: (cache ?? root).appendingPathComponent("support", isDirectory: true),
                          socketFolder: FileManager.default.temporaryDirectory,
                          toolExecutable: { URL(fileURLWithPath: "/usr/bin/true") },
                          makeCommander: { [unowned self] _, _, _, _, _, _ in
-                             let commander = Commander()
+                             let commander = fixture ?? Commander()
                              self.commanders.append(commander)
                              return commander
                          },
@@ -475,6 +486,51 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertNil(store.room(id)?.delivery)
     }
 
+    func testStopAllCancelsAnUpgradeBeforeSavingIt() async throws {
+        try await assertUpgradeCanBeStopped { store, _ in store.stopAll() }
+    }
+
+    func testRoomStopCancelsAnUpgradeBeforeSavingIt() async throws {
+        try await assertUpgradeCanBeStopped { store, id in store.stop(id) }
+    }
+
+    private func assertUpgradeCanBeStopped(_ stop: (CommandRoomStore, UUID) -> Void) async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        let commander = Commander()
+        commander.holdTurns = true
+        var selected: UUID?
+        let store = makeStore(prepareProject: projectDraft, selectProject: { selected = $0 }, commander: commander)
+        let id = try await pausedRoomWithACommit(in: repository)
+        let original = try XCTUnwrap(store.room(id))
+        defer { commander.completeHeldTurn(.completionUnconfirmed); store.stopAll() }
+        await store.start(id)
+        try await auditUntil { commander.hasHeldTurn }
+
+        let upgrading = Task { await store.upgradeToProject(id) }
+        try await auditUntil { commander.stopped }
+        XCTAssertTrue(store.anyRunning)
+        XCTAssertTrue(store.hasWorkToStop(id))
+        XCTAssertFalse(store.canUpgrade(id))
+        stop(store, id)
+        commander.completeHeldTurn(.completionUnconfirmed)
+        await upgrading.value
+
+        XCTAssertNil(selected)
+        XCTAssertNil(store.room(id)?.project)
+        XCTAssertEqual(store.room(id)?.status, .paused)
+        XCTAssertEqual(store.room(id)?.head, original.head)
+        let saved = try persistence.load()
+        XCTAssertTrue(saved.projectFlows.isEmpty)
+        XCTAssertEqual(saved.commandRooms.rooms.first?.status, .paused)
+        XCTAssertFalse(store.anyRunning)
+        XCTAssertTrue(store.canUpgrade(id))
+
+        await store.upgradeToProject(id)
+        XCTAssertNotNil(selected)
+        XCTAssertEqual(store.room(id)?.project, selected)
+        XCTAssertEqual(try persistence.load().projectFlows.map(\.id), [try XCTUnwrap(selected)])
+    }
+
     func testAWriteFailureLeavesTheProjectAndItsLinkUnpublished() async throws {
         let repository = try await makeRepository(outsideTemporary: true)
         let store = makeStore(prepareProject: projectDraft, selectProject: { _ in XCTFail("No saved project to select") })
@@ -539,7 +595,7 @@ final class CommandRoomStoreTests: XCTestCase {
         let store = makeStore()
         XCTAssertNil(store.quotaWaits.refreshAvailability(.claude))
         let reset = Int(Date().addingTimeInterval(3_600).timeIntervalSince1970)
-        store.quotaWaits.record(.claude, message: "You've hit your usage limit|\(reset)")
+        store.quotaWaits.record(.claude, executor: .claude, message: "You've hit your usage limit|\(reset)")
         XCTAssertNotNil(store.quotaWaits.refreshAvailability(.claude))
         XCTAssertNotNil(store.quotaWaits.refreshAvailability(second.agent), "members on one program share its account")
         XCTAssertNil(store.quotaWaits.refreshAvailability(.codex))
@@ -558,12 +614,36 @@ final class CommandRoomStoreTests: XCTestCase {
         let store = makeStore()
         XCTAssertNotNil(store.quotaWaits.refreshAvailability(second.agent))
 
-        store.quotaWaits.record(.claude, message: "You've hit your usage limit|\(Int(reset.timeIntervalSince1970))")
+        store.quotaWaits.record(.claude, executor: .claude, message: "You've hit your usage limit|\(Int(reset.timeIntervalSince1970))")
         archive.archive.setExecutor(.codex, for: .claude)
         XCTAssertNotNil(store.quotaWaits.refreshAvailability(second.agent))
         XCTAssertNil(store.quotaWaits.refreshAvailability(.codex))
         XCTAssertNil(store.quotaWaits.refreshAvailability(.claude))
         XCTAssertEqual(try persistence.load().commandQuotaWaits.map(\.executor), [.claude])
+    }
+
+    func testCommanderQuotaFailureStaysWithItsOriginalExecutorAfterMemberSwitches() async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        var peer = try XCTUnwrap(archive.archive.members.first { $0.agent == .claude })
+        peer.agent = MemberID(rawValue: "m-quota-peer")
+        archive.archive.members.append(peer)
+        let commander = Commander()
+        commander.holdTurns = true
+        let store = makeStore(commander: commander)
+        let id = try await pausedRoomWithACommit(in: repository)
+        defer { commander.completeHeldTurn(.completionUnconfirmed); store.stopAll() }
+        await store.start(id)
+        try await auditUntil { commander.hasHeldTurn }
+
+        archive.archive.setExecutor(.codex, for: .claude)
+        let reset = Int(Date().addingTimeInterval(3_600).timeIntervalSince1970)
+        commander.completeHeldTurn(.failed("You've hit your usage limit|\(reset)"))
+        try await auditUntil { !self.archive.archive.commandQuotaWaits.isEmpty }
+
+        XCTAssertEqual(try persistence.load().commandQuotaWaits.map(\.executor), [.claude])
+        XCTAssertNotNil(store.quotaWaits.unavailable(peer.agent))
+        XCTAssertNil(store.quotaWaits.unavailable(.codex))
+        XCTAssertNil(store.quotaWaits.unavailable(.claude))
     }
 
     func testReadingQuotaDoesNotClearOrSaveARecoveredWait() throws {

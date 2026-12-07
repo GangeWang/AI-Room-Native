@@ -59,15 +59,16 @@ final class CommandRoomEngineTests: XCTestCase {
                             openToolLink: @escaping CommandRoomToolLinkFactory = CommandHub.openForRoom,
                             toolExecutable: @escaping () -> URL? = { URL(fileURLWithPath: "/usr/bin/true") },
                             checkCommander: @escaping () throws -> Void = {},
+                            executor: (@MainActor (MemberID) -> Executor)? = nil,
                             unavailable: @escaping @MainActor (MemberID) -> String? = { _ in nil },
-                            quotaFailure: @escaping @MainActor (MemberID, String) -> Void = { _, _ in }) -> CommandRoomEngine {
+                            quotaFailure: @escaping @MainActor (MemberID, Executor, String) -> Void = { _, _, _ in }) -> CommandRoomEngine {
         let names = ["m-tess": "Tess", "m-tom": "Tom", "m-pat": "Pat", "m-boss": "Boss"]
         let pat = self.pat
         let commanders = self.commanders!
         let services = CommandRoomServices(
             runner: runner, worktree: worktree, dataFolder: sandbox.appendingPathComponent("support", isDirectory: true),
             socketFolder: fm.temporaryDirectory, toolExecutable: toolExecutable,
-            settings: { NativeSettings() }, executor: { $0 == pat ? .zcode : .claude },
+            settings: { NativeSettings() }, executor: executor ?? { $0 == pat ? .zcode : .claude },
             memberName: { names[$0.rawValue] ?? $0.rawValue }, unavailable: unavailable, quotaFailure: quotaFailure,
             makeCommander: { _, _, plan, _, _, _ in
                 try checkCommander()
@@ -485,7 +486,7 @@ final class CommandRoomEngineTests: XCTestCase {
             throw NativeCLIError.processFailed("rate limit reached")
         }
         let engine = makeEngine(unavailable: { _ in unavailable ? "Waiting for account quota" : nil },
-                                quotaFailure: { _, _ in unavailable = true })
+                                quotaFailure: { _, _, _ in unavailable = true })
         try await engine.start()
         let tools = try commandTools(engine)
         _ = await tools.call("dispatch", ["member": "Tess", "instruction": "First"])
@@ -497,6 +498,31 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertEqual(runner.requests.count, 1)
         XCTAssertEqual(engine.room.tasks.last?.result, "Waiting for account quota")
         engine.stopAll()
+    }
+
+    func testWorkerQuotaFailureUsesTheExecutorFromDispatch() async throws {
+        let release = Gate()
+        runner.script = { _ in
+            await release.wait()
+            throw NativeCLIError.processFailed("rate limit reached")
+        }
+        var workerExecutor: Executor = .claude
+        var failedExecutor: Executor?
+        let tess = self.tess
+        let engine = makeEngine(executor: { $0 == tess ? workerExecutor : .claude },
+                                quotaFailure: { _, executor, _ in failedExecutor = executor })
+        defer { release.open(); engine.stopAll() }
+        try await engine.start()
+        let tools = try commandTools(engine)
+        _ = await tools.call("dispatch", ["member": "Tess", "instruction": "Read the notes"])
+        await until("the worker starts") { self.runner.requests.count == 1 }
+        XCTAssertEqual(runner.requests.first?.options.workerSelection?.executor, .claude)
+
+        workerExecutor = .codex
+        release.open()
+        await until("the quota failure settles") { failedExecutor != nil }
+        XCTAssertEqual(failedExecutor, .claude)
+        XCTAssertEqual(engine.room.tasks.first?.status, .waitingQuota)
     }
 
     func testTheFirstTurnIncludesQueuedOwnerMessagesAndPublishesNotes() async throws {
@@ -593,7 +619,7 @@ final class CommandRoomEngineTests: XCTestCase {
     func testExplicitCommanderFailuresPauseAndChargeOnlyTheSentTurn() async throws {
         for reason in ["Usage limit reached", "Turn failed"] {
             var quotaFailures: [String] = []
-            let engine = makeEngine(budget: 5, quotaFailure: { _, reason in quotaFailures.append(reason) })
+            let engine = makeEngine(budget: 5, quotaFailure: { _, _, reason in quotaFailures.append(reason) })
             try await engine.start()
             let commander = commanders.last
             await until("the opening turn is done") { commander.sent.count == 1 && !engine.isCommanderBusy }

@@ -13,8 +13,8 @@ struct QuotaWaitRecovery {
         QuotaSignal.recovered(wait, quota: quotas.quota(of: member), now: now)
     }
 
-    func reset(for member: MemberID, message: String) -> Date? {
-        QuotaSignal.resetHint(message) ?? QuotaSignal.resetAt(quotas.quota(of: member))
+    func reset(for executor: Executor, message: String) -> Date? {
+        QuotaSignal.resetHint(message) ?? QuotaSignal.resetAt(quotas.samples[executor])
     }
 
     func queryReset(_ executor: Executor, settings: NativeSettings) async -> Date? {

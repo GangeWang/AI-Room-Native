@@ -54,8 +54,8 @@ public struct CommandRoomServices {
     public var persona: @MainActor (MemberID) -> String
     /// Why a member cannot take work now (out of quota), or nil.
     public var unavailable: @MainActor (MemberID) -> String?
-    /// A run said the member is out of quota (the message, with any reset hint).
-    public var quotaFailure: @MainActor (MemberID, String) -> Void
+    /// The executor that ran the member's request reported a quota failure.
+    public var quotaFailure: @MainActor (MemberID, Executor, String) -> Void
     public var makeCommander: (_ executor: Executor, _ cwd: URL, _ plan: AgentSessionPlan, _ model: String, _ effort: String,
                                _ settings: NativeSettings) throws -> any CommanderSession
     public var policy: CommandRiskPolicy
@@ -68,7 +68,7 @@ public struct CommandRoomServices {
                 memberName: @escaping @MainActor (MemberID) -> String,
                 persona: @escaping @MainActor (MemberID) -> String = { _ in "" },
                 unavailable: @escaping @MainActor (MemberID) -> String? = { _ in nil },
-                quotaFailure: @escaping @MainActor (MemberID, String) -> Void = { _, _ in },
+                quotaFailure: @escaping @MainActor (MemberID, Executor, String) -> Void = { _, _, _ in },
                 makeCommander: @escaping (Executor, URL, AgentSessionPlan, String, String, NativeSettings) throws -> any CommanderSession
                     = CommandRoomServices.agentSession,
                 openToolLink: @escaping CommandRoomToolLinkFactory = CommandHub.openForRoom,
