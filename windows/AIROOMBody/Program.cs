@@ -30,6 +30,8 @@ public static class Program
 
     public static async Task<int> Main(string[] arguments)
     {
+        if (arguments is ["--command-room-tools", var server, var roomPipe])
+            return await CommandRoomMcpBridge.RunAsync(server, roomPipe).ConfigureAwait(false);
         string? memberArg = null, pipeName = null;
         for (var index = 0; index + 1 < arguments.Length; index++)
         {

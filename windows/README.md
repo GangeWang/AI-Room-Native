@@ -79,7 +79,7 @@ Windows 的配色、字級、欄寬和頁面組成對照同一個專案的 macOS
 - **加密方式**：macOS 用鑰匙圈，Windows 用 DPAPI（都綁定本機使用者）；兩邊的狀態檔互不相通，跨機搬家用密碼匯出檔。
 - **Codex 走 `codex exec --json`**：macOS 版走 app-server 協定，這是文件明載的 Windows headless
   路徑，續聊用 `codex exec resume`；額度查詢已走 app-server。對話對等之後再與 macOS 升級到同一層。
-- **DeepSeek Harness 尚未支援此平台**：成員卡保留選項，接上時不需要改狀態格式。Antigravity（agy）已支援。
+- **DeepSeek Harness**：使用官方 dsh 的 headless 模式。npm 安裝版需要 Node 24.9 以上，帳號由 Harness 處理。在成員卡選執行器，並在「設定與連接」指定 dsh 路徑或讓 App 由使用者 npm 安裝及 PATH 自動偵測。
 - **直播舞台的聲音與 VTS**：Windows 的 TTS 是整句合成（首句延遲約 1–2 秒；macOS 以 buffer 串流，約 0.5 秒）；
   VTube Studio 是 Steam 版（啟動器掃 Steam 資料夾，路徑可在「設定 → 工作台」覆寫）；
   成員的模型選單放在直播舞台頁（macOS 放在成員卡）。

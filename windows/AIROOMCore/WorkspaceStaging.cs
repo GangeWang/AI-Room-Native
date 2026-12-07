@@ -155,6 +155,7 @@ public sealed class WorkspaceStaging
         try
         {
             Directory.CreateDirectory(work);
+            if (keepBaseline) Directory.CreateDirectory(baseline);
             var destinations = keepBaseline ? new[] { baseline, work } : new[] { work };
             // Never copy the source root blindly: it would bring .env, credentials,
             // cloud profiles and hidden VCS internals along as well.

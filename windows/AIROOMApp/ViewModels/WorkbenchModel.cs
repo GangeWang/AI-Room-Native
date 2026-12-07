@@ -539,6 +539,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         return ExecutorOf(agent) switch
         {
             Executor.Claude => [.. ModelCatalog.ClaudeFallback],
+            Executor.DeepSeek => [.. DeepSeekHarness.Models],
             Executor.ZCode => ZCode.ModelChoices(),
             _ => [],
         };
@@ -1060,9 +1061,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         var statuses = new Dictionary<Executor, OfficialCLIStatus>();
         foreach (var executor in ExecutorList.All)
         {
-            statuses[executor] = executor is Executor.DeepSeek
-                ? OfficialCLIStatus.NotConfirmed
-                : OfficialCLIProbe.Check(executor, Archive.Settings);
+            statuses[executor] = OfficialCLIProbe.Check(executor, Archive.Settings);
             Program.Log($"probe {executor.ShortName()}: {statuses[executor]}");
         }
         OfficialCLIStatuses = statuses;

@@ -274,7 +274,7 @@ public static class LoginScript
             Executor.Antigravity => ("cmd.exe", $"/c {NoAutoUpdate}start \"AIROOM\" cmd /k {quoted}"),
             // ZCode signs in through browser authorization (login [zai|bigmodel]).
             Executor.ZCode => ("cmd.exe", $"/c {NoAutoUpdate}start \"AIROOM\" cmd /k \"node\" {quoted} login"),
-            Executor.DeepSeek => throw new NotSupportedException("DeepSeek Harness 尚未支援此平台。"),
+            Executor.DeepSeek => ("cmd.exe", $"/c start \"AIROOM\" cmd /k {quoted} web"),
             _ => throw new ArgumentOutOfRangeException(nameof(executor)),
         };
     }
@@ -310,7 +310,8 @@ public static class OfficialCLIProbe
     {
         var executable = CommandPlan.ResolveExecutable(executor, settings, environment);
         if (executable is null) return OfficialCLIStatus.MissingExecutable;
-        if (executor is Executor.DeepSeek) return OfficialCLIStatus.NotConfirmed;
+        if (executor is Executor.DeepSeek) return DeepSeekHarness.HasSavedCredentials()
+            ? OfficialCLIStatus.Authenticated : OfficialCLIStatus.NotConfirmed;
         if (executor is Executor.ZCode) return ProbeZCode(executable);
 
         // `agy` has no status command: it lists models only once signed in.

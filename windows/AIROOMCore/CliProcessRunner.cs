@@ -19,6 +19,8 @@ public sealed class CliProcessRunner(TimeSpan? codexInactivity = null)
     readonly object gate = new();
     readonly Dictionary<MemberID, (Executor Executor, string Model, string Effort)> memberDefaults = [];
     readonly ConcurrentDictionary<Guid, CancellationTokenSource> activeCalls = [];
+    readonly ConcurrentDictionary<string, SemaphoreSlim> deepSeekStages = new(StringComparer.OrdinalIgnoreCase);
+    readonly string deepSeekRun = Guid.NewGuid().ToString("N");
 
     /// <summary>Receives one attempt, at most one delivered, then completed /
     /// notSent / unknown for every request. Called from background threads.</summary>
@@ -154,34 +156,34 @@ public sealed class CliProcessRunner(TimeSpan? codexInactivity = null)
             ?? throw NativeCLIError.ExecutableMissing(executor.ExecutableName());
         var requestedCwd = CommandPlan.WorkingDirectory(settings, fallbackWorkspace);
 
-        // File-reading and scratch turns get a filtered, temporary copy.
-        var actualCwd = requestedCwd;
+        // DSH ties resumed sessions to the working path. Rebuild the filtered copy at the same
+        // path for this runner. Concurrent calls for that member and source take turns.
+        string? stageKey = executor == Executor.DeepSeek && options.Session is not null
+            && access is not (ExecutionAccess.StagedWrite or ExecutionAccess.CommandRoomWrite)
+            ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.UTF8.GetBytes(agent.RawValue + "\n" + requestedCwd.ToUpperInvariant()))) : null;
+        var stageGate = stageKey is null ? null : deepSeekStages.GetOrAdd(stageKey, _ => new SemaphoreSlim(1));
+        if (stageGate is not null) await stageGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         string? scratch = null;
-        List<string>? withheld = access == ExecutionAccess.Scratch ? [] : null;
-        if (access != ExecutionAccess.StagedWrite)
-        {
-            scratch = Path.Combine(Path.GetTempPath(), "airoom-turn-" + Guid.NewGuid().ToString("D"));
-            try
-            {
-                var copy = new WorkspaceStaging(scratch);
-                actualCwd = copy.PrepareTemporary(Guid.NewGuid(), requestedCwd, cancellationToken, withheld);
-            }
-            catch
-            {
-                TryDelete(scratch);
-                throw;
-            }
-        }
         try
         {
+            var actualCwd = requestedCwd;
+            List<string>? withheld = access == ExecutionAccess.Scratch ? [] : null;
+            if (access is not (ExecutionAccess.StagedWrite or ExecutionAccess.CommandRoomWrite))
+            {
+                scratch = Path.Combine(Path.GetTempPath(), stageKey is null ? "airoom-turn-" + Guid.NewGuid().ToString("D")
+                    : "airoom-dsh-turn-" + deepSeekRun + "-" + stageKey);
+                var copy = new WorkspaceStaging(scratch);
+                var stageID = stageKey is null ? Guid.NewGuid() : Guid.Empty;
+                actualCwd = copy.PrepareTemporary(stageID, requestedCwd, cancellationToken, withheld);
+            }
             cancellationToken.ThrowIfCancellationRequested();
             var result = await ExecuteAsync(executor, binary, actualCwd, requestedCwd, prompt, access,
-                options, delivered, onUpdate, cancellationToken);
+                options, delivered, onUpdate, cancellationToken).ConfigureAwait(false);
             if (executor == Executor.Antigravity
                 && Antigravity.LostConversation(options.Session?.ResumeID, result.SessionID))
             {
-                // `agy` silently started a fresh conversation: the model never saw
-                // the earlier context, so this run cannot count as a continuation.
+                // agy started a fresh conversation instead of continuing the original one.
                 throw new SessionUnavailable();
             }
             return withheld is null ? result : result with { WithheldFiles = withheld };
@@ -189,6 +191,7 @@ public sealed class CliProcessRunner(TimeSpan? codexInactivity = null)
         finally
         {
             if (scratch is not null) TryDelete(scratch);
+            stageGate?.Release();
         }
     }
 
@@ -213,9 +216,16 @@ public sealed class CliProcessRunner(TimeSpan? codexInactivity = null)
             return zcodeResult with { Resumed = options.Session?.ResumeID is { Length: > 0 } };
         }
 
-        var arguments = CommandPlan.Arguments(executor, access, options, sourceFolder);
+        using var patch = executor == Executor.DeepSeek ? new DeepSeekPatch(options.Model) : null;
+        var arguments = CommandPlan.Arguments(executor, access, options, sourceFolder, patch?.Path);
+        if (executor == Executor.DeepSeek && DeepSeekHarness.InstalledNodeLauncher(binary) is { } script)
+        {
+            arguments.Insert(0, script);
+            binary = DeepSeekHarness.ResolveNode();
+        }
         var startInfo = BuildStartInfo(binary, arguments, cwd);
-        if (access is ExecutionAccess.Scratch or ExecutionAccess.CommandRoomRead) startInfo.Environment.Clear();
+        if (access is ExecutionAccess.Scratch or ExecutionAccess.CommandRoomRead or ExecutionAccess.CommandRoomWrite || executor == Executor.DeepSeek)
+            startInfo.Environment.Clear();
         foreach (var pair in PrivacyGuard.CliEnvironment(
                      Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
                          .ToDictionary(e => (string)e.Key, e => e.Value as string ?? ""), binary))
@@ -223,6 +233,12 @@ public sealed class CliProcessRunner(TimeSpan? codexInactivity = null)
             startInfo.Environment[pair.Key] = pair.Value;
         }
 
+        if (executor == Executor.DeepSeek)
+        {
+            startInfo.Environment["DSH_PERMISSION_MODE"] = DeepSeekHarness.PermissionMode(access);
+            startInfo.Environment["DSH_TELEMETRY_DISABLED"] = "1";
+            if (DeepSeekHarness.ConfiguredHome() is { } home) startInfo.Environment["DSH_HOME"] = home;
+        }
         using var idle = executor == Executor.Codex ? new CancellationTokenSource() : null;
         var idleLimit = codexInactivity ?? TimeSpan.FromMinutes(5);
         using var linked = idle is null ? null : CancellationTokenSource.CreateLinkedTokenSource(idle.Token, cancellationToken);
@@ -259,7 +275,8 @@ public sealed class CliProcessRunner(TimeSpan? codexInactivity = null)
             {
                 if (options.Session?.ResumeID is { Length: > 0 }
                     && (stderrText.Contains("No conversation found", StringComparison.OrdinalIgnoreCase)
-                        || parser.EndedBeforeModel && parser.Text.Length == 0))
+                        || parser.EndedBeforeModel && parser.Text.Length == 0
+                        || executor == Executor.DeepSeek && parser.SessionID is null && DeepSeekHarness.UnknownSession(stderrText)))
                 {
                     throw new SessionUnavailable();
                 }
@@ -332,6 +349,22 @@ public sealed class CliProcessRunner(TimeSpan? codexInactivity = null)
         if (parser.Consume(line) is { } text)
         {
             onUpdate?.Invoke(PrivacyGuard.Redact(text));
+        }
+    }
+
+    sealed class DeepSeekPatch : IDisposable
+    {
+        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "airoom-dsh-" + Guid.NewGuid().ToString("N") + ".yml");
+
+        public DeepSeekPatch(string model)
+        {
+            using var file = new FileStream(Path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            file.Write(Encoding.UTF8.GetBytes(DeepSeekHarness.Patch(model)));
+        }
+
+        public void Dispose()
+        {
+            try { File.Delete(Path); } catch (IOException) { }
         }
     }
 

@@ -7,7 +7,7 @@ public sealed record CommandRoomDispatch(MemberID Member, string Instruction, IR
 public sealed record CommandRoomPlan(string Reply, IReadOnlyList<CommandRoomDispatch> Tasks, bool Done, bool WaitForOwner,
     IReadOnlyList<Guid> CancelTasks);
 public sealed record CommandRoomEdit(string Path, string? Content, string Message);
-public sealed record CommandRoomFileReview(CommandRoomEdit Edit, string BeforeHash, string? Before, string? Risk);
+public sealed record CommandRoomFileReview(CommandRoomEdit Edit, string BeforeHash, string? Before, string? Risk, string? AppliedHash = null);
 public sealed record CommandRoomWorkerReply(string Summary, IReadOnlyList<CommandRoomEdit> Changes);
 
 public sealed record CommandRoomTask(Guid Id, MemberID Member, string Instruction, IReadOnlyList<string> DeclaredFiles,

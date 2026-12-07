@@ -3,11 +3,15 @@ using AIROOMCore;
 
 namespace AIROOMApp.Services;
 
-internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalCheckout checkout, ICommandRoomFiles files,
+internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalCheckout checkout, CommandRoomFiles files,
     CommandRoomDelivery delivery)
 {
     CancellationTokenSource? cancellation;
     Task? operation;
+    readonly Dictionary<Guid, (CommandRoomAgentAdapter Adapter, CommandRoomLiveRuntime Runtime)> sessions = [];
+    Guid? activeConversation;
+
+    public bool CanPost(Guid id) => activeConversation == id;
     public bool IsBusy => cancellation is not null;
     public event Action? Changed;
 
@@ -21,9 +25,23 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
         { return false; }
     }
 
-    public Task SendAsync(Guid id, string message) => WithRoomAsync(id, (room, archive, token) =>
-        new CommandRoomRuntime(new CommandRoomAgentAdapter(model, archive), files).RunAsync(room, message,
-            next => Save(archive, next), token));
+    public Task SendAsync(Guid id, string message)
+    {
+        if (CanPost(id) && sessions.TryGetValue(id, out var active)) return active.Runtime.PostAsync(message);
+        return WithRoomAsync(id, async (room, archive, token) =>
+        {
+            if (!sessions.TryGetValue(id, out var session))
+            {
+                var adapter = new CommandRoomAgentAdapter(model, archive);
+                session = (adapter, new(adapter, files, files));
+                sessions[id] = session;
+            }
+            else session.Adapter.Refresh(model, archive);
+            activeConversation = id;
+            try { await session.Runtime.RunAsync(room, message, next => Save(archive, next), token); }
+            finally { activeConversation = null; }
+        });
+    }
 
     public Task DecideAsync(Guid id, Guid card, bool approve, int? limit) => WithRoomAsync(id, (room, archive, token) =>
         new CommandRoomRuntime(new CommandRoomAgentAdapter(model, archive), files).DecideAsync(room, card, approve, limit,
@@ -51,6 +69,7 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
                 Delivery = result, Status = "finished", UpdatedAt = DateTimeOffset.Now,
             };
             Save(archive, completed);
+            CloseSession(id);
             if (retire && !token.IsCancellationRequested && result.Problems.Count == 0)
             {
                 var finalReview = await delivery.PreviewAsync(completed, token);
@@ -66,6 +85,7 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
     {
         token.ThrowIfCancellationRequested();
         archive.Upgrade(CloseApprovals(room, remoteApproved: false), checkout.Locate(room).Folder);
+        CloseSession(id);
         return Task.CompletedTask;
     });
 
@@ -87,9 +107,18 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
     public async Task StopForExitAsync()
     {
         Cancel();
-        if (operation is not { } active) return;
-        try { await active; }
+        try { if (operation is { } active) await active; }
         catch (Exception error) { Program.Log($"Command room work on exit: {error.Message}"); }
+        finally
+        {
+            foreach (var session in sessions.Values) session.Runtime.Dispose();
+            sessions.Clear();
+        }
+    }
+
+    void CloseSession(Guid id)
+    {
+        if (sessions.Remove(id, out var session)) session.Runtime.Dispose();
     }
 
     CommandRoomSetupRecord Require(Guid id)

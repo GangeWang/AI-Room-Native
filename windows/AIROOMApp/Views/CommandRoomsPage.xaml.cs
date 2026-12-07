@@ -100,7 +100,7 @@ public sealed partial class CommandRoomsPage : Page
         OwnerMessage.Visibility = record is { Status: "paused" or "running" } && activeTab == 0
             ? Visibility.Visible : Visibility.Collapsed;
         sendButton.Visibility = OwnerMessage.Visibility;
-        sendButton.IsEnabled = canAct && !pending && record?.Project is null && record?.Delivery is null;
+        sendButton.IsEnabled = (canAct || record is not null && App.CommandWork.CanPost(record.Id)) && !pending && record?.Project is null && record?.Delivery is null;
         approveButton.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
         approveButton.IsEnabled = canAct;
         deliverButton.Visibility = record is not null && activeTab == 3 ? Visibility.Visible : Visibility.Collapsed;

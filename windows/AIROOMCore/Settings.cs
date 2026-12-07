@@ -8,7 +8,7 @@ public sealed class NativeSettings
     public string ClaudePath { get; set; } = "";
     public string CodexPath { get; set; } = "";
 
-    /// <summary>The dsh launcher; empty finds the DeepSeek Harness install (not shipped on Windows yet).</summary>
+    /// <summary>The official dsh launcher. Empty searches PATH and the user npm install.</summary>
     public string DeepseekPath { get; set; } = "";
     public string AntigravityPath { get; set; } = "";
     public string ZCodePath { get; set; } = "";
@@ -71,12 +71,14 @@ public enum ExecutionAccess
     Scratch,
     /// <summary>Command room turns read a filtered copy with restricted environment and tools.</summary>
     CommandRoomRead,
+    /// <summary>Work inside a disposable shared-room worker copy.</summary>
+    CommandRoomWrite,
 }
 
 static class ExecutionAccessExtensions
 {
     internal static bool AllowsWrites(this ExecutionAccess access) =>
-        access is ExecutionAccess.StagedWrite or ExecutionAccess.Scratch;
+        access is ExecutionAccess.StagedWrite or ExecutionAccess.Scratch or ExecutionAccess.CommandRoomWrite;
 }
 
 public sealed class NativeCLIError : Exception
@@ -86,7 +88,7 @@ public sealed class NativeCLIError : Exception
     public static NativeCLIError ExecutableMissing(string name) => new(name switch
     {
         "claude" => "找不到 Claude Code。請先在 Claude 桌面 App 開啟 Code 分頁安裝內附執行端，或在設定指定 claude 的完整執行檔路徑。",
-        "dsh" => "找不到 DeepSeek Harness（此平台尚未支援）。或在設定指定 dsh 的完整路徑。",
+        "dsh" => "找不到 DeepSeek Harness。請安裝官方 dsh，或在設定指定完整路徑。",
         _ => $"找不到可執行的 {name}。可使用 ChatGPT(Codex) App 內附的 codex，或在設定指定完整執行檔路徑。",
     });
 
@@ -303,6 +305,7 @@ public static class CommandPlan
                 Executor.Claude => BundledClaudePaths(home: home),
                 Executor.Antigravity => BundledAntigravityPaths(home: home),
                 Executor.ZCode => BundledZCodePaths(home: home),
+                Executor.DeepSeek => [Path.Combine(home, "AppData", "Roaming", "npm", "dsh.cmd")],
                 _ => [],
             };
             var override_ = executor == Executor.Codex
@@ -370,13 +373,15 @@ public static class CommandPlan
     /// limits writing runs to file tools inside the working directory.
     /// </summary>
     public static List<string> Arguments(Executor executor, ExecutionAccess access = ExecutionAccess.ReadOnly,
-                                         CLIRunOptions? options = null, string? sourceFolder = null)
+                                         CLIRunOptions? options = null, string? sourceFolder = null, string? deepSeekPatch = null)
     {
         options ??= new CLIRunOptions();
         switch (executor)
         {
             case Executor.Antigravity:
                 return Antigravity.Arguments(access, options);
+            case Executor.DeepSeek:
+                return DeepSeekHarness.Arguments(access, options, deepSeekPatch);
             case Executor.Codex:
             {
                 var sandbox = access.AllowsWrites() ? "workspace-write" : "read-only";

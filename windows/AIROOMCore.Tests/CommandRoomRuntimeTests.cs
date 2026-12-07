@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using AIROOMCore;
 using Xunit;
 
@@ -417,6 +418,347 @@ public sealed class CommandRoomRuntimeTests
         {
             Calls++;
             return Task.FromResult("https://github.com/example/review/pull/1");
+        }
+    }
+
+
+    [Fact]
+    public async Task PersistentCommanderRunsTwoWorkersAndProtectsClaims()
+    {
+        using var scenario = new GitScenario();
+        var room = await scenario.MakeRoom();
+        var firstHasClaim = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondWrote = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var commanderTurns = 0;
+        var execution = new ToolExecution(async (member, server, call, token) =>
+        {
+            if (server == "command")
+            {
+                if (++commanderTurns == 1)
+                {
+                    var a = await call("dispatch", new() { ["member"] = MemberID.Claude.RawValue, ["instruction"] = "first" }, token);
+                    var b = await call("dispatch", new() { ["member"] = MemberID.Codex.RawValue, ["instruction"] = "second" }, token);
+                    Assert.False(IsToolError(a));
+                    Assert.False(IsToolError(b));
+                    return new("派出兩個工作者。");
+                }
+                if (commanderTurns == 2)
+                {
+                    var ready = await call("wait", new() { ["timeout_seconds"] = 1 }, token);
+                    Assert.False(IsToolError(ready));
+                    Assert.False(IsToolError(await call("ask_owner", new() { ["question"] = "請確認。" }, token)));
+                    return new("");
+                }
+                Assert.False(IsToolError(await call("report", new() { ["summary"] = "完成", ["done"] = true }, token)));
+                return new("");
+            }
+            if (member == MemberID.Claude)
+            {
+                Assert.False(IsToolError(await call("claim_files", new() { ["paths"] = new JsonArray("shared.txt") }, token)));
+                firstHasClaim.SetResult();
+                await secondWrote.Task.WaitAsync(token);
+                Assert.False(IsToolError(await call("write_worktree_file", new() { ["path"] = "shared.txt", ["content"] = "A" }, token)));
+                Assert.False(IsToolError(await call("commit", new() { ["path"] = "shared.txt", ["message"] = "Add first file" }, token)));
+            }
+            else
+            {
+                await firstHasClaim.Task.WaitAsync(token);
+                Assert.True(IsToolError(await call("claim_files", new() { ["paths"] = new JsonArray("shared.txt", "second.txt") }, token)));
+                Assert.True(IsToolError(await call("write_worktree_file", new() { ["path"] = "second.txt", ["content"] = "wrong" }, token)));
+                Assert.False(IsToolError(await call("claim_files", new() { ["paths"] = new JsonArray("SECOND.txt") }, token)));
+                Assert.False(IsToolError(await call("write_worktree_file", new() { ["path"] = "second.txt", ["content"] = "B" }, token)));
+                secondWrote.SetResult();
+                Assert.False(IsToolError(await call("commit", new() { ["path"] = "second.txt", ["message"] = "Add second file" }, token)));
+            }
+            return new("完成工作");
+        });
+        using var runtime = new CommandRoomLiveRuntime(execution, scenario.Files, scenario.Files);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await runtime.RunAsync(room, "開始", next => room = next, timeout.Token);
+        var work = scenario.Checkout.Locate(room).Folder;
+        Assert.Equal("paused", room.Status);
+        Assert.Equal("A", File.ReadAllText(Path.Combine(work, "shared.txt")));
+        Assert.Equal("B", File.ReadAllText(Path.Combine(work, "second.txt")));
+        Assert.False(File.Exists(Path.Combine(scenario.Owner, "shared.txt")));
+        Assert.All(room.Tasks.Select(CommandRoomProtocol.RuntimeRecord<CommandRoomTask>), task =>
+        {
+            Assert.Equal("done", task.Status);
+            Assert.Single(task.Commits);
+        });
+        await runtime.RunAsync(room, "確認", next => room = next, timeout.Token);
+        Assert.Equal("finished", room.Status);
+        Assert.Equal(1, execution.CommanderStarts);
+    }
+
+    [Fact]
+    public async Task InPlaceApprovalChecksTheExactWorkingBytes()
+    {
+        using var scenario = new GitScenario();
+        File.WriteAllText(Path.Combine(scenario.Owner, "AGENTS.md"), "original");
+        var room = await scenario.MakeRoom();
+        var original = room.Head;
+        var task = new CommandRoomTask(Guid.NewGuid(), MemberID.Codex, "test", ["AGENTS.md"], "done", "", [], [], DateTimeOffset.Now);
+        var before = await scenario.Files.WriteInPlaceAsync(room, new("AGENTS.md", "reviewed", "Update"), null, default);
+        Assert.NotNull(before);
+        Assert.Equal("sensitivePath", before.Risk);
+        var workspace = scenario.Checkout.Locate(room).Folder;
+        var file = Path.Combine(workspace, "AGENTS.md");
+        Assert.Equal("reviewed", File.ReadAllText(file));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(scenario.Owner, "AGENTS.md")));
+        File.WriteAllText(file, "changed after review");
+        await Assert.ThrowsAsync<IOException>(() => scenario.Files.CommitAsync(room, task, before, default));
+        File.WriteAllText(file, "reviewed");
+        var commit = await scenario.Files.CommitAsync(room, task, before, default);
+        Assert.NotEqual(original, commit);
+    }
+
+    [Theory]
+    [InlineData(Executor.Codex)]
+    [InlineData(Executor.Claude)]
+    public async Task CommandRoomLiveMcpWorkflow(Executor provider)
+    {
+        if (Environment.GetEnvironmentVariable("AIROOM_LIVE_COMMAND_ROOM") != "1"
+            || Environment.GetEnvironmentVariable("AIROOM_COMMAND_TEST_BODY") is not { } companion
+            || Environment.GetEnvironmentVariable("AIROOM_COMMAND_TEST_PROVIDER") != provider.ToString()) return;
+        using var scenario = new GitScenario();
+        var room = await scenario.MakeRoom();
+        room = room with
+        {
+            Commander = MemberID.Codex,
+            Goal = "合成測試。先用 list_members。用 dispatch 派 Codex 寫 result.txt，內容只能是 READY。"
+                + "請工作者使用 claim_files、write_worktree_file 和 commit。用 wait 等它。完成後用 report(done=true)。",
+        };
+        var binary = CommandPlan.ResolveExecutable(provider, new NativeSettings());
+        Assert.NotNull(binary);
+        var execution = new ToolExecution((member, server, call, token) => throw new InvalidOperationException("Use the real MCP test session."),
+            (member, folder, server, call) => new CommandRoomConversation(provider, binary, folder, companion, server, "", "", call));
+        using var runtime = new CommandRoomLiveRuntime(execution, scenario.Files, scenario.Files);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        await runtime.RunAsync(room, "使用工具完成房間目標。", next => room = next, timeout.Token);
+        Assert.True(room.Tasks.Count > 0, string.Join(Environment.NewLine, room.Entries.Select(entry => $"{entry.Kind}: {entry.Body}")));
+        var path = Path.Combine(scenario.Checkout.Locate(room).Folder, "result.txt");
+        Assert.True(File.Exists(path), string.Join(Environment.NewLine, room.Entries.Select(entry => $"{entry.Kind}: {entry.Body}")));
+        Assert.Equal("READY", File.ReadAllText(path).Trim());
+        Assert.Contains(room.Tasks.Select(CommandRoomProtocol.RuntimeRecord<CommandRoomTask>), task => task.Commits.Count > 0);
+        Assert.False(File.Exists(Path.Combine(scenario.Owner, "result.txt")));
+    }
+
+
+    [Fact]
+    public async Task WorkspaceWorkerCanOnlySubmitPreclaimedPaths()
+    {
+        using var scenario = new GitScenario();
+        var room = await scenario.MakeRoom();
+        var execution = new SnapshotWorkerExecution(null);
+        using var runtime = new CommandRoomLiveRuntime(execution, scenario.Files, scenario.Files);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await runtime.RunAsync(room, "begin", next => room = next, timeout.Token);
+        var task = CommandRoomProtocol.RuntimeRecord<CommandRoomTask>(Assert.Single(room.Tasks));
+        var workspace = scenario.Checkout.Locate(room).Folder;
+        Assert.True(task.Status == "done", task.Result);
+        Assert.Single(task.Commits);
+        Assert.Equal(["outside.txt"], task.UnclaimedChanges);
+        Assert.Equal("READY", File.ReadAllText(Path.Combine(workspace, "result.txt")));
+        Assert.False(File.Exists(Path.Combine(workspace, "outside.txt")));
+    }
+
+    [Fact]
+    public async Task CommandRoomLiveAntigravityWorker()
+    {
+        if (Environment.GetEnvironmentVariable("AIROOM_COMMAND_TEST_PROVIDER") != "Antigravity") return;
+        using var scenario = new GitScenario();
+        var room = await scenario.MakeRoom();
+        using var runtime = new CommandRoomLiveRuntime(new SnapshotWorkerExecution(new CliProcessRunner()), scenario.Files, scenario.Files);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        await runtime.RunAsync(room, "start", next => room = next, timeout.Token);
+        var result = CommandRoomProtocol.RuntimeRecord<CommandRoomTask>(Assert.Single(room.Tasks));
+        Assert.True(result.Status == "done", result.Result);
+        Assert.Single(result.Commits);
+        Assert.Equal("READY", File.ReadAllText(Path.Combine(scenario.Checkout.Locate(room).Folder, "result.txt")).Trim());
+    }
+
+    sealed class SnapshotWorkerExecution(CliProcessRunner? realRunner) : ICommandRoomExecution, ICommandRoomWorkspaceWorker
+    {
+        public bool Available(MemberID member) => true;
+        public Executor ExecutorFor(MemberID member) => member == MemberID.Codex ? Executor.Antigravity : Executor.Claude;
+        public string NameFor(MemberID member) => member.RawValue;
+        public bool HasTools(MemberID member) => member == MemberID.Claude;
+        public bool UsesWorkspace(MemberID member) => !HasTools(member);
+        public Task<CommandRoomAgentReply> AskAsync(MemberID member, string work, string prompt, CancellationToken cancellation) =>
+            throw new InvalidOperationException("Use the workspace worker.");
+        public Task<ICommandRoomConversation> OpenAsync(MemberID member, string work, string server,
+            Func<string, JsonObject, CancellationToken, Task<JsonObject>> call, CancellationToken cancellation) =>
+            Task.FromResult<ICommandRoomConversation>(new SnapshotCommander(call));
+
+        public async Task<CommandRoomAgentReply> RunWorkspaceAsync(MemberID member, string work, string prompt, CancellationToken cancellation)
+        {
+            if (realRunner is null)
+            {
+                await File.WriteAllTextAsync(Path.Combine(work, "result.txt"), "READY", cancellation);
+                await File.WriteAllTextAsync(Path.Combine(work, "outside.txt"), "not declared", cancellation);
+                return new("wrote a fixture");
+            }
+            realRunner.SetDefaults(member, Executor.Antigravity, "", "");
+            return new(await realRunner.RunAsync(agent: member, prompt: prompt, fallbackWorkspace: work,
+                access: ExecutionAccess.CommandRoomWrite, cancellationToken: cancellation));
+        }
+
+        sealed class SnapshotCommander(Func<string, JsonObject, CancellationToken, Task<JsonObject>> call) : ICommandRoomConversation
+        {
+            int turns;
+            public async Task<CommandRoomAgentReply> SendAsync(string prompt, CancellationToken cancellation)
+            {
+                if (++turns == 1)
+                {
+                    var response = await call("dispatch", new()
+                    {
+                        ["member"] = MemberID.Codex.RawValue,
+                        ["instruction"] = "只建立 result.txt，檔案內容只放 READY。使用寫檔工具，不使用 shell。",
+                        ["files"] = new JsonArray("result.txt"),
+                    }, cancellation);
+                    Assert.False(IsToolError(response));
+                }
+                else await call("report", new() { ["summary"] = "完成", ["done"] = true }, cancellation);
+                return new("");
+            }
+            public void Dispose() { }
+        }
+    }
+
+    [Fact]
+    public void DeepSeekHarnessUsesOfficialHeadlessFlagsAndParsesWireEvents()
+    {
+        var arguments = CommandPlan.Arguments(Executor.DeepSeek, ExecutionAccess.CommandRoomWrite, deepSeekPatch: @"C:\temp\overlay.yml");
+        Assert.Equal(["--profile", "headless", "--patch", @"C:\temp\overlay.yml", "--json", "--permission-mode",
+            "workspace-write", "--approval-policy", "never", "-"], arguments);
+        Assert.Contains("deepseek-flash", DeepSeekHarness.Patch("-invalid"));
+        var output = new CliEventAccumulator(Executor.DeepSeek);
+        output.Consume("""{"type":"session","sessionId":"safe-id"}""");
+        Assert.Null(output.Consume("""{"type":"thinking","text":"private"}"""));
+        Assert.Equal("Re", output.Consume("""{"type":"text","text":"Re"}"""));
+        Assert.Equal("Ready", output.Consume("""{"type":"text","text":"ady"}"""));
+        Assert.Equal("ready", output.Consume("""{"type":"final","text":"ready"}"""));
+        output.Consume("""{"type":"status","phase":"turn_end","reason":{"kind":"failed","error":{"message":"provider unavailable"}}}""");
+        Assert.Equal("provider unavailable", output.Failure);
+        Assert.Equal("safe-id", output.SessionID);
+    }
+
+
+
+    [Fact]
+    public async Task OwnerCanPostWhileCommanderWaitsAndCancelLeavesItsUncommittedFile()
+    {
+        using var scenario = new GitScenario();
+        var room = await scenario.MakeRoom();
+        var wrote = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var posted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var turns = 0;
+        var execution = new ToolExecution(async (member, server, call, token) =>
+        {
+            if (server == "worktree")
+            {
+                Assert.False(IsToolError(await call("claim_files", new() { ["paths"] = new JsonArray("in-progress.txt") }, token)));
+                Assert.False(IsToolError(await call("write_worktree_file", new() { ["path"] = "in-progress.txt", ["content"] = "draft" }, token)));
+                wrote.SetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return new("");
+            }
+            if (++turns == 1)
+            {
+                var reply = await call("dispatch", new() { ["member"] = MemberID.Codex.RawValue, ["instruction"] = "write then wait" }, token);
+                Assert.False(IsToolError(reply));
+                var result = reply["content"]![0]!["text"]!.GetValue<string>();
+                var taskID = JsonNode.Parse(result)!["id"]!.GetValue<string>();
+                await posted.Task.WaitAsync(token);
+                Assert.False(IsToolError(await call("cancel", new() { ["task_id"] = taskID }, token)));
+                Assert.False(IsToolError(await call("wait", new() { ["task_ids"] = new JsonArray(taskID) }, token)));
+                return new("");
+            }
+            Assert.False(IsToolError(await call("ask_owner", new() { ["question"] = "留待你確認。" }, token)));
+            return new("");
+        });
+        using var runtime = new CommandRoomLiveRuntime(execution, scenario.Files, scenario.Files);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var head = room.Head;
+        var live = runtime.RunAsync(room, "開始", next => room = next, timeout.Token);
+        await wrote.Task.WaitAsync(timeout.Token);
+        await runtime.PostAsync("請保留草稿。");
+        posted.SetResult();
+        await live;
+        var task = CommandRoomProtocol.RuntimeRecord<CommandRoomTask>(Assert.Single(room.Tasks));
+        Assert.Equal("cancelled", task.Status);
+        Assert.Empty(task.Commits);
+        Assert.Equal(head, room.Head);
+        Assert.Contains(room.Entries, entry => entry.Kind == "owner" && entry.Body == "請保留草稿。");
+        Assert.Equal("draft", File.ReadAllText(Path.Combine(scenario.Checkout.Locate(room).Folder, "in-progress.txt")));
+    }
+
+    [Fact]
+    public async Task CommandRoomLiveDeepSeekLauncherWithoutCredentials()
+    {
+        if (Environment.GetEnvironmentVariable("AIROOM_DSH_TEST_SHIM") is not { } shim
+            || Environment.GetEnvironmentVariable("DSH_HOME") is not { } home) return;
+        Assert.True(Path.IsPathFullyQualified(home));
+        Assert.False(DeepSeekHarness.HasSavedCredentials());
+        using var scenario = new GitScenario();
+        var runner = new CliProcessRunner();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var member = new MemberID("deepseek-fixture");
+        runner.SetDefaults(member, Executor.DeepSeek, "", "");
+        var failure = await Assert.ThrowsAsync<NativeCLIError>(() => runner.RunAsync(agent: member,
+            prompt: "合成測試，只回覆 READY。", settings: new() { DeepseekPath = shim },
+            fallbackWorkspace: scenario.Owner, access: ExecutionAccess.CommandRoomRead, cancellationToken: timeout.Token));
+        Assert.Contains("DeepSeek", failure.Message);
+        Assert.Matches("(?i)credential|API.?key|auth|provider", failure.Message);
+    }
+
+    [Fact]
+    public void RoomSecretIsExpandedByClaudeAndOnlyOverStdinForCodex()
+    {
+        const string sentinel = "fixture-room-secret";
+        var launch = new LiveBodyLaunch("airoom-body.exe", ["--command-room-tools", "command", "fixture-pipe"], "fixture-pipe")
+        {
+            Server = "command",
+            EnvironmentOverrides = new() { [CommandRoomMcp.SecretName] = sentinel },
+        };
+        var claude = string.Join("\n", LiveAgentPlan.ClaudeArguments(launch, "", ""));
+        Assert.Contains("\u0024{" + CommandRoomMcp.SecretName + "}", claude);
+        Assert.DoesNotContain(sentinel, claude);
+        var codex = LiveAgentPlan.CodexThreadConfig(launch, ["unrelated"]);
+        Assert.Equal(sentinel, codex["mcp_servers.command.env"]![CommandRoomMcp.SecretName]!.GetValue<string>());
+        Assert.Equal("approve", codex["mcp_servers.command.default_tools_approval_mode"]!.GetValue<string>());
+        Assert.False(codex["mcp_servers.unrelated.enabled"]!.GetValue<bool>());
+    }
+
+
+    static bool IsToolError(JsonObject result) => result["isError"]?.GetValue<bool>() != false;
+
+    sealed class ToolExecution(
+        Func<MemberID, string, Func<string, JsonObject, CancellationToken, Task<JsonObject>>, CancellationToken, Task<CommandRoomAgentReply>> send,
+        Func<MemberID, string, string, Func<string, JsonObject, CancellationToken, Task<JsonObject>>, ICommandRoomConversation>? open = null)
+        : ICommandRoomExecution
+    {
+        public int CommanderStarts { get; private set; }
+        public bool Available(MemberID member) => true;
+        public bool HasTools(MemberID member) => true;
+        public string NameFor(MemberID member) => member.RawValue;
+        public Executor ExecutorFor(MemberID member) => member.BuiltInExecutor ?? Executor.Codex;
+
+        public Task<ICommandRoomConversation> OpenAsync(MemberID member, string folder, string server,
+            Func<string, JsonObject, CancellationToken, Task<JsonObject>> tools, CancellationToken cancellation)
+        {
+            if (server == "command") CommanderStarts++;
+            return Task.FromResult(open?.Invoke(member, folder, server, tools)
+                ?? new FakeConversation(token => send(member, server, tools, token)));
+        }
+
+        public Task<CommandRoomAgentReply> AskAsync(MemberID member, string workspace, string prompt,
+            CancellationToken cancellation) => throw new InvalidOperationException("This fixture uses MCP.");
+
+        sealed class FakeConversation(Func<CancellationToken, Task<CommandRoomAgentReply>> send) : ICommandRoomConversation
+        {
+            public Task<CommandRoomAgentReply> SendAsync(string prompt, CancellationToken cancellation) => send(cancellation);
+            public void Dispose() { }
         }
     }
 

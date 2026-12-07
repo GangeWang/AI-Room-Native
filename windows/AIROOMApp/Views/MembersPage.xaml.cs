@@ -249,8 +249,7 @@ public sealed partial class MembersPage : Page
         var executorBox = new ComboBox { Header = "執行端", MinWidth = 200 };
         foreach (var executor in ExecutorList.All)
         {
-            executorBox.Items.Add(executor.ShortName() + (executor is Executor.DeepSeek
-                ? "（此平台尚未支援）" : ""));
+            executorBox.Items.Add(executor.ShortName());
         }
         executorBox.SelectedIndex = Array.IndexOf(ExecutorList.All, card.Executor);
         executorBox.SelectionChanged += (_, _) =>
@@ -623,8 +622,7 @@ public sealed partial class MembersPage : Page
         var executorBox = new ComboBox { Header = "執行端", MinWidth = 220 };
         foreach (var executor in ExecutorList.All)
         {
-            executorBox.Items.Add(executor.ShortName() + (executor is Executor.DeepSeek
-                ? "（此平台尚未支援）" : ""));
+            executorBox.Items.Add(executor.ShortName());
         }
         executorBox.SelectedIndex = 0;
         var nameBox = new TextBox { Header = "名字（空白用模板預設）", MinWidth = 220 };

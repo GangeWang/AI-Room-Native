@@ -91,9 +91,7 @@ public sealed partial class SettingsPage : Page
                 VerticalAlignment = VerticalAlignment.Center,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             });
-            var label = executor == Executor.DeepSeek
-                ? "此平台尚未支援"
-                : StatusLabel(status) + (resolved is null ? "：找不到執行檔" : "");
+            var label = StatusLabel(status) + (resolved is null ? "：找不到執行檔" : "");
             row.Children.Add(new TextBlock
             {
                 Text = label,
@@ -143,6 +141,8 @@ public sealed partial class SettingsPage : Page
         claudePath.LostFocus += (_, _) => Update(s => s.ClaudePath = claudePath.Text.Trim());
         var codexPath = new TextBox { Header = "codex 完整路徑（空白＝自動偵測；也可用系統的 CODEX_CLI_PATH）", Text = settings.CodexPath, MinWidth = 460 };
         codexPath.LostFocus += (_, _) => Update(s => s.CodexPath = codexPath.Text.Trim());
+        var deepSeekPath = new TextBox { Header = "dsh 完整路徑（空白＝自動偵測官方 CLI）", Text = settings.DeepseekPath, MinWidth = 460 };
+        deepSeekPath.LostFocus += (_, _) => Update(s => s.DeepseekPath = deepSeekPath.Text.Trim());
         var workspace = new TextBox { Header = "預設工作資料夾（工位裡逐話題可另選）", Text = settings.WorkspacePath, MinWidth = 460 };
         workspace.LostFocus += (_, _) => Update(s => s.WorkspacePath = workspace.Text.Trim());
         var vtsPath = new TextBox { Header = "VTube Studio.exe 完整路徑（直播舞台用；空白＝在 Steam 資料夾自動偵測）", Text = settings.VtsPath, MinWidth = 460 };
@@ -169,7 +169,7 @@ public sealed partial class SettingsPage : Page
                 Children =
                 {
                     new TextBlock { Text = "工作台", Style = (Style)Application.Current.Resources["StudioSectionTitle"] },
-                    claudePath, codexPath, workspace, vtsPath, userName, language, updates,
+                    claudePath, codexPath, deepSeekPath, workspace, vtsPath, userName, language, updates,
                 },
             },
         });

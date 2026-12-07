@@ -69,7 +69,7 @@
 
 ## 工作者
 
-Windows 沿用本機 CLI 的檔案唯讀模式，透過結構化回覆傳遞派工、詢問、結案與文字檔提案。App 序列執行房間工作，核對任務宣告的路徑及內容，再代為寫入及提交。此模式支援文字檔新增、變更、刪除及風險核准。macOS 的常駐 MCP、工作者就地執行和同時持鎖仍由 macOS 端提供。
+Windows 的 Claude Code 與 Codex 透過本機 MCP 連到 App，可維持指揮官上下文、在同一房間並行派工，以及申請和釋放個別路徑。工作者用工作區工具就地新增、改寫與刪除 UTF-8 檔案，Git 提交仍由 App 逐檔核對及執行。Antigravity 和 DeepSeek Harness 使用各自的 Windows 沙盒在隔離副本工作，App 回收申請路徑的變更。Windows 的 Claude Code 與 Codex 工作區工具目前提供檔案讀寫及提交，終端機和二進位檔案操作仍有平台差異。
 
 **在哪裡改檔**：在擁有者專案裡的 WIP 區 `.airoom-wip/<分支名稱最後一段>/`。這是房間專屬的一份完整 checkout，在 `command-room/…` 分支上（擁有者在 2026-12-04 決定，取代原本的 git worktree）。
 
