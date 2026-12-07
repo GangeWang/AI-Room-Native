@@ -22,8 +22,9 @@ public static class CommandRoomMcp
         {
             "command" => new(
                 Tool("list_members", "List available room members and their tasks.", true),
-                Tool("dispatch", "Start a background task. Supply files for workers that cannot claim their own.", false,
-                    ("member", "string", true), ("instruction", "string", true), ("files", "array", false)),
+                Tool("dispatch", "Start a background task. Reuse request_id for a retry. Use a new key for a deliberate new task. Supply files for workers that cannot claim their own.", false,
+                    ("member", "string", true), ("instruction", "string", true), ("files", "array", false),
+                    ("request_id", "string", false)),
                 Tool("wait", "Wait for a task to complete, up to 150 seconds.", true,
                     ("task_ids", "array", false), ("timeout_seconds", "integer", false)),
                 Tool("task_status", "Read a task's status, file claims, and commits.", true, ("task_id", "string", true)),

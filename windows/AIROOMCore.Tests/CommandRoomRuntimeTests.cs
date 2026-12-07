@@ -762,6 +762,219 @@ public sealed class CommandRoomRuntimeTests
         }
     }
 
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("rev-list")]
+    [InlineData("update-ref")]
+    public async Task InterruptedApprovalRecoversOneExactCommit(string? gitFailure)
+    {
+        using var scenario = new GitScenario();
+        File.WriteAllText(Path.Combine(scenario.Owner, "AGENTS.md"), "original");
+        var room = await scenario.MakeRoom();
+        var originalHead = room.Head;
+        var draft = await PrepareApprovalAsync(scenario, room);
+        room = draft.Room;
+        var failureGit = gitFailure is null ? scenario.Runner : new CommitFaultGit(scenario.Runner, gitFailure);
+        var files = new CommandRoomFiles(scenario.Checkout, failureGit);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        await Assert.ThrowsAnyAsync<Exception>(() => new CommandRoomRuntime(new LiveAgent(Executor.Codex), files)
+            .DecideAsync(room, draft.Approval.Id, true, null, _ => throw new IOException("checkpoint unavailable"), stop.Token));
+        var work = scenario.Checkout.Locate(room).Folder;
+        var working = Path.Combine(work, "AGENTS.md");
+        Assert.Equal("original", File.ReadAllText(Path.Combine(scenario.Owner, "AGENTS.md")));
+        if (gitFailure == "rev-list") Assert.Equal("original", File.ReadAllText(working));
+        var beforeRecovery = (await scenario.Git(work, "rev-parse", "HEAD")).Trim();
+        Assert.Equal(gitFailure is not null, beforeRecovery == originalHead);
+
+        // Reopening the app uses a new Files service and the last durable room record.
+        files = new CommandRoomFiles(scenario.Checkout, scenario.Runner);
+        var runtime = new CommandRoomRuntime(new LiveAgent(Executor.Codex), files);
+        await runtime.DecideAsync(room, draft.Approval.Id, true, null, next => room = next, stop.Token);
+        Assert.Equal("approved", CommandRoomProtocol.RuntimeRecord<CommandRoomApproval>(Assert.Single(room.Approvals)).Decision);
+        var task = CommandRoomProtocol.RuntimeRecord<CommandRoomTask>(Assert.Single(room.Tasks));
+        Assert.Equal(room.Head, Assert.Single(task.Commits));
+        Assert.Equal("approved content", File.ReadAllText(working));
+        Assert.Empty(await scenario.Git(work, "status", "--porcelain"));
+        var range = await scenario.Git(work, "rev-list", "--count", $"{originalHead}..HEAD");
+        Assert.Equal("1", range.Trim());
+        await runtime.DecideAsync(room, draft.Approval.Id, true, null, _ => throw new Exception("duplicate checkpoint"), stop.Token);
+        Assert.Equal("original", File.ReadAllText(Path.Combine(scenario.Owner, "AGENTS.md")));
+    }
+
+    [Fact]
+    public async Task CommitRecoveryPreservesNewerUncommittedEditAndIndex()
+    {
+        using var scenario = new GitScenario();
+        File.WriteAllText(Path.Combine(scenario.Owner, "AGENTS.md"), "original");
+        var draft = await PrepareApprovalAsync(scenario, await scenario.MakeRoom());
+        var room = draft.Room;
+        var stuck = new CommandRoomFiles(scenario.Checkout, new CommitFaultGit(scenario.Runner, "rev-list"));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await Assert.ThrowsAsync<IOException>(() => new CommandRoomRuntime(new LiveAgent(Executor.Codex), stuck)
+            .DecideAsync(room, draft.Approval.Id, true, null, _ => { }, stop.Token));
+        var work = scenario.Checkout.Locate(room).Folder;
+        var path = Path.Combine(work, "AGENTS.md");
+        File.WriteAllText(path, "manual draft");
+        var files = new CommandRoomFiles(scenario.Checkout, scenario.Runner);
+        await Assert.ThrowsAsync<IOException>(() => files.RecoverCommitAsync(room, _ => { }, stop.Token));
+        Assert.Equal("manual draft", File.ReadAllText(path));
+        Assert.Equal(room.Head, (await scenario.Git(work, "rev-parse", "HEAD")).Trim());
+
+        File.WriteAllText(path, "original");
+        File.WriteAllText(Path.Combine(work, "outside.txt"), "manual stage");
+        await scenario.Git(work, "add", "--", "outside.txt");
+        await Assert.ThrowsAsync<IOException>(() => files.RecoverCommitAsync(room, _ => { }, stop.Token));
+        Assert.Equal("outside.txt", (await scenario.Git(work, "diff", "--cached", "--name-only")).Trim());
+        Assert.Equal("original", File.ReadAllText(path));
+    }
+
+    static async Task<(CommandRoomSetupRecord Room, CommandRoomApproval Approval)> PrepareApprovalAsync(
+        GitScenario scenario, CommandRoomSetupRecord room)
+    {
+        var review = await scenario.Files.ReviewAsync(room, new("AGENTS.md", "approved content", "Update fixture"), default);
+        Assert.NotNull(review);
+        var task = new CommandRoomTask(Guid.NewGuid(), MemberID.Codex, "review", ["AGENTS.md"], "done", "", [], [], DateTimeOffset.Now);
+        var card = new CommandRoomApproval(Guid.NewGuid(),
+            CommandRoomProtocol.ToRecord(new { commit = new { path = "AGENTS.md" } }), "sensitivePath", task.Id,
+            DateTimeOffset.Now, WindowsReview: review);
+        return (room with { Approvals = [CommandRoomProtocol.ToRecord(card)], Tasks = [CommandRoomProtocol.ToRecord(task)] }, card);
+    }
+
+    sealed class CommitFaultGit(ICommandRoomGit inner, string command) : ICommandRoomGit
+    {
+        public Task<CommandRoomGitResult> RunAsync(string folder, IReadOnlyList<string> arguments, CancellationToken cancellation) =>
+            arguments.Contains(command) ? throw new IOException("Git interrupted") : inner.RunAsync(folder, arguments, cancellation);
+
+        public Task<CommandRoomGitResult> RunWithIndexAsync(string folder, IReadOnlyList<string> arguments, string indexFile,
+            CancellationToken cancellation) => inner.RunWithIndexAsync(folder, arguments, indexFile, cancellation);
+    }
+
+    [Fact]
+    public async Task NewConfigurationReopensTheCommanderButUnchangedConfigurationReusesIt()
+    {
+        using var scenario = new GitScenario();
+        var room = await scenario.MakeRoom();
+        var execution = new RetryExecution();
+        using var runtime = new CommandRoomLiveRuntime(execution, scenario.Files, scenario.Files);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await runtime.RunAsync(room, "first", next => room = next, stop.Token);
+        await runtime.RunAsync(room, "same configuration", next => room = next, stop.Token);
+        execution.Executor = Executor.Claude;
+        await runtime.RunAsync(room, "new executor", next => room = next, stop.Token);
+        execution.Model = "different-model";
+        await runtime.RunAsync(room, "new model", next => room = next, stop.Token);
+        Assert.Equal([Executor.Codex, Executor.Codex, Executor.Claude, Executor.Claude], execution.DeliveredTo);
+        Assert.Equal(3, execution.CommandersOpened);
+        Assert.Equal(2, execution.CommandersDisposed);
+    }
+
+    [Fact]
+    public async Task DispatchRetryReusesTheSavedTaskIncludingAcrossSessions()
+    {
+        using var scenario = new GitScenario();
+        var room = await scenario.MakeRoom();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var execution = new RetryExecution();
+        execution.Dispatch = true;
+        using (var first = new CommandRoomLiveRuntime(execution, scenario.Files, scenario.Files))
+            await first.RunAsync(room, "start", next => room = next, stop.Token);
+        Assert.Equal(2, room.Tasks.Count);
+        Assert.Equal(2, execution.WorkersOpened);
+        var original = room.Tasks.Select(CommandRoomProtocol.RuntimeRecord<CommandRoomTask>)
+            .Single(item => item.DispatchRequestId == "stable-key").Id;
+        Assert.Equal(original, execution.KeyedReplies[0]);
+        Assert.Equal(original, execution.KeyedReplies[1]);
+        Assert.Equal(execution.UnkeyedReplies[0], execution.UnkeyedReplies[1]);
+
+        using var resumed = new CommandRoomLiveRuntime(execution, scenario.Files, scenario.Files);
+        execution.ReplayOnly = true;
+        await resumed.RunAsync(room, "retry after reopening", next => room = next, stop.Token);
+        Assert.Equal(3, room.Tasks.Count);
+        Assert.Equal(3, execution.WorkersOpened);
+        Assert.Equal(original, execution.KeyedReplies[2]);
+        Assert.NotEqual(original, execution.KeyedReplies[3]);
+        Assert.Equal(3, room.Entries.Count(entry => entry.Kind == "dispatch"));
+    }
+
+    sealed class RetryExecution : ICommandRoomExecution
+    {
+        public bool Dispatch { get; set; }
+        public bool ReplayOnly { get; set; }
+        bool dispatched;
+        bool replayed;
+        public Executor Executor { get; set; } = Executor.Codex;
+        public string Model { get; set; } = "initial";
+        public int CommandersOpened { get; private set; }
+        public int CommandersDisposed { get; private set; }
+        int workersOpened;
+        public int WorkersOpened => workersOpened;
+        public List<Executor> DeliveredTo { get; } = [];
+        public List<Guid> KeyedReplies { get; } = [];
+        public List<Guid> UnkeyedReplies { get; } = [];
+
+        public bool Available(MemberID member) => true;
+        public bool HasTools(MemberID member) => true;
+        public string NameFor(MemberID member) => member.RawValue;
+        public Executor ExecutorFor(MemberID member) => Executor;
+        public CommandRoomConversationBinding BindingFor(MemberID member) => new(member, Executor, Model: Model);
+
+        public Task<CommandRoomAgentReply> AskAsync(MemberID member, string workspace, string prompt, CancellationToken cancellation) =>
+            throw new InvalidOperationException("This fixture uses MCP.");
+
+        public Task<ICommandRoomConversation> OpenAsync(MemberID member, string folder, string server,
+            Func<string, JsonObject, CancellationToken, Task<JsonObject>> call, CancellationToken cancellation)
+        {
+            if (server != "command")
+            {
+                Interlocked.Increment(ref workersOpened);
+                return Task.FromResult<ICommandRoomConversation>(new TestConversation(_ => Task.FromResult(new CommandRoomAgentReply("Done")), () => { }));
+            }
+            CommandersOpened++;
+            var captured = Executor;
+            return Task.FromResult<ICommandRoomConversation>(new TestConversation(async token =>
+            {
+                DeliveredTo.Add(captured);
+                if (Dispatch && !dispatched)
+                {
+                    dispatched = true;
+                    KeyedReplies.Add(await Send("keyed", "stable-key"));
+                    KeyedReplies.Add(await Send("keyed", "stable-key"));
+                    UnkeyedReplies.Add(await Send("unkeyed", null));
+                    UnkeyedReplies.Add(await Send("unkeyed", null));
+                }
+                else if (ReplayOnly && !replayed)
+                {
+                    replayed = true;
+                    KeyedReplies.Add(await Send("keyed", "stable-key"));
+                    var rejected = await call("dispatch", new()
+                    {
+                        ["member"] = MemberID.Claude.RawValue, ["instruction"] = "different work", ["request_id"] = "stable-key",
+                    }, token);
+                    Assert.True(IsToolError(rejected));
+                    KeyedReplies.Add(await Send("keyed", "intentional-new-task"));
+                }
+                return new("");
+
+                async Task<Guid> Send(string instruction, string? key)
+                {
+                    var args = new JsonObject { ["member"] = MemberID.Claude.RawValue, ["instruction"] = instruction };
+                    if (key is not null) args["request_id"] = key;
+                    var output = await call("dispatch", args, token);
+                    Assert.False(IsToolError(output));
+                    return Guid.Parse(JsonNode.Parse(output["content"]![0]!["text"]!.GetValue<string>())!["id"]!.GetValue<string>());
+                }
+            }, () => CommandersDisposed++));
+        }
+
+        sealed class TestConversation(Func<CancellationToken, Task<CommandRoomAgentReply>> send, Action dispose) : ICommandRoomConversation
+        {
+            public Task<CommandRoomAgentReply> SendAsync(string prompt, CancellationToken cancellation) => send(cancellation);
+            public void Dispose() => dispose();
+        }
+    }
+
+
     sealed class GitScenario : IDisposable
     {
         readonly string root = Directory.CreateTempSubdirectory("airoom-runtime-").FullName;

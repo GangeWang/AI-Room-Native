@@ -10,6 +10,8 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
     Task? operation;
     readonly Dictionary<Guid, (CommandRoomAgentAdapter Adapter, CommandRoomLiveRuntime Runtime)> sessions = [];
     Guid? activeConversation;
+    CommandRoomConversationBinding? activeBinding;
+    SavedState sessionArchive = model.Archive;
 
     public bool CanPost(Guid id) => activeConversation == id;
     public bool IsBusy => cancellation is not null;
@@ -27,7 +29,16 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
 
     public Task SendAsync(Guid id, string message)
     {
-        if (CanPost(id) && sessions.TryGetValue(id, out var active)) return active.Runtime.PostAsync(message);
+        ObserveArchive();
+        if (CanPost(id) && sessions.TryGetValue(id, out var active) && activeBinding is { } binding)
+        {
+            if (CommandRoomAgentAdapter.CurrentBinding(model, binding.Member) != binding)
+            {
+                Cancel();
+                throw new IOException("指揮官設定已變更。舊會話正在停止，請用新設定送出。");
+            }
+            return active.Runtime.PostAsync(message);
+        }
         return WithRoomAsync(id, async (room, archive, token) =>
         {
             if (!sessions.TryGetValue(id, out var session))
@@ -37,9 +48,14 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
                 sessions[id] = session;
             }
             else session.Adapter.Refresh(model, archive);
+            activeBinding = session.Adapter.BindingFor(room.Commander);
             activeConversation = id;
             try { await session.Runtime.RunAsync(room, message, next => Save(archive, next), token); }
-            finally { activeConversation = null; }
+            finally
+            {
+                activeConversation = null;
+                activeBinding = null;
+            }
         });
     }
 
@@ -58,7 +74,12 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
         }
     }
 
-    public Task<CommandRoomDeliveryPreview> PreviewAsync(Guid id) => delivery.PreviewAsync(Require(id), CancellationToken.None);
+    public async Task<CommandRoomDeliveryPreview> PreviewAsync(Guid id)
+    {
+        CommandRoomDeliveryPreview? preview = null;
+        await WithRoomAsync(id, async (room, _, token) => preview = await delivery.PreviewAsync(room, token));
+        return preview ?? throw new IOException("無法準備交付預覽。");
+    }
 
     public Task DeliverAsync(Guid id, CommandRoomDeliveryPreview review, bool push, bool openPR, string title, string body, bool retire) =>
         WithRoomAsync(id, async (room, archive, token) =>
@@ -109,11 +130,20 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
         Cancel();
         try { if (operation is { } active) await active; }
         catch (Exception error) { Program.Log($"Command room work on exit: {error.Message}"); }
-        finally
-        {
-            foreach (var session in sessions.Values) session.Runtime.Dispose();
-            sessions.Clear();
-        }
+        finally { ClearSessions(); }
+    }
+
+    public void ObserveArchive()
+    {
+        if (ReferenceEquals(sessionArchive, model.Archive) || IsBusy) return;
+        ClearSessions();
+        sessionArchive = model.Archive;
+    }
+
+    void ClearSessions()
+    {
+        foreach (var session in sessions.Values) session.Runtime.Dispose();
+        sessions.Clear();
     }
 
     void CloseSession(Guid id)
@@ -137,7 +167,7 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
         cancellation = source;
         try
         {
-            operation = run(room, new(model), source.Token);
+            operation = RunWithRecoveredCommitAsync(room, new(model), run, source.Token);
             Changed?.Invoke();
             await operation;
         }
@@ -145,8 +175,16 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
         {
             operation = null;
             cancellation = null;
+            ObserveArchive();
             Changed?.Invoke();
         }
+    }
+
+    async Task RunWithRecoveredCommitAsync(CommandRoomSetupRecord room, WorkbenchModel.CommandRoomCheckpoint archive,
+        Func<CommandRoomSetupRecord, WorkbenchModel.CommandRoomCheckpoint, CancellationToken, Task> run, CancellationToken token)
+    {
+        var current = await files.RecoverCommitAsync(room, next => Save(archive, next), token);
+        await run(current, archive, token);
     }
 
     void Save(WorkbenchModel.CommandRoomCheckpoint archive, CommandRoomSetupRecord room)

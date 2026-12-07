@@ -20,8 +20,10 @@ public sealed class CommandRoomLiveRuntime(ICommandRoomExecution execution, ICom
     readonly Dictionary<Guid, Job> jobs = [];
     readonly List<string> inbox = [];
     readonly HashSet<Executor> quotaBlocked = [];
+    readonly HashSet<Guid> dispatchedThisTurn = [];
     TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     ICommandRoomConversation? commander;
+    CommandRoomConversationBinding? commanderBinding;
     CommandRoomSetupRecord? record;
     Action<CommandRoomSetupRecord>? checkpoint;
     string folder = "";
@@ -38,12 +40,17 @@ public sealed class CommandRoomLiveRuntime(ICommandRoomExecution execution, ICom
         CancellationToken token)
     {
         var message = ValidateOwner(ownerMessage);
-        var verified = await files.VerifyAsync(room, token).ConfigureAwait(false);
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             if (closed || running || room.Status is "stopped" or "finished" || room.Project is not null || room.Delivery is not null)
                 throw new IOException("這間指揮室無法繼續。");
+            room = await files.RecoverCommitAsync(room, save, token).ConfigureAwait(false);
+            var verified = await files.VerifyAsync(room, token).ConfigureAwait(false);
+            var binding = execution.BindingFor(room.Commander);
+            if (commanderBinding != binding || !string.Equals(folder, verified, StringComparison.OrdinalIgnoreCase))
+                ResetCommander();
+            commanderBinding = binding;
             record = CommandRoomRuntime.Recover(room, Now);
             if (HasApproval()) throw new IOException("請先處理等待核准的項目。");
             folder = verified;
@@ -143,7 +150,8 @@ public sealed class CommandRoomLiveRuntime(ICommandRoomExecution execution, ICom
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (!execution.Available(Room.Commander))
+            dispatchedThisTurn.Clear();
+            if (!CommandRoomDraft.CanCommand(execution.ExecutorFor(Room.Commander)) || !execution.Available(Room.Commander))
             {
                 AddEntry("system", "指揮官目前無法接工作。");
                 awaitingOwner = true;
@@ -173,8 +181,7 @@ public sealed class CommandRoomLiveRuntime(ICommandRoomExecution execution, ICom
                 if (reply.Text.Length > 0) AddEntry("commander", CommandRoomProtocol.Text(reply.Text, 8000), Room.Commander);
                 return;
             }
-            commander?.Dispose();
-            commander = null;
+            ResetCommander();
             awaitingOwner = true;
             AddEntry("system", CommandRoomProtocol.Text(reply.Error, 1200));
         }
@@ -213,17 +220,26 @@ public sealed class CommandRoomLiveRuntime(ICommandRoomExecution execution, ICom
 
     JsonObject Dispatch(JsonObject args)
     {
-        if (Room.Status != "running" || HasApproval() || awaitingOwner)
-            return MCPWire.ToolResult("指揮室正在等待擁有者。", true);
         var rawMember = CommandRoomMcpArguments.Required(args, "member", 64).Trim();
         var member = Room.Members.FirstOrDefault(id => string.Equals(rawMember, id.RawValue, StringComparison.OrdinalIgnoreCase)
             || string.Equals(rawMember, execution.NameFor(id), StringComparison.OrdinalIgnoreCase));
-        if (string.IsNullOrEmpty(member.RawValue) || !execution.Available(member))
+        if (string.IsNullOrEmpty(member.RawValue))
             return MCPWire.ToolResult("這位成員目前無法接工作。", true);
-        var instruction = CommandRoomMcpArguments.Required(args, "instruction", 8000);
+        var instruction = CommandRoomMcpArguments.Required(args, "instruction", 8000).Trim();
         PrivacyGuard.ValidatePrompt(instruction);
         var paths = CommandRoomMcpArguments.List(args, "files").Select(CommandRoomPath.Normalize)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var requestId = CommandRoomMcpArguments.Text(args, "request_id", 80).Trim();
+        if (requestId.Length > 0 && !requestId.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.'))
+            throw new IOException("request_id 只能包含英數字、點、連字號或底線。");
+        var tasks = Tasks();
+        if (CommandRoomDispatchReplay.Find(tasks, dispatchedThisTurn, member, instruction, paths,
+            requestId.Length == 0 ? null : requestId) is { } previous)
+            return TaskDetail(previous);
+
+        if (Room.Status != "running" || HasApproval() || awaitingOwner)
+            return MCPWire.ToolResult("指揮室正在等待擁有者。", true);
+        if (!execution.Available(member)) return MCPWire.ToolResult("這位成員目前無法接工作。", true);
         if (!execution.HasTools(member) && paths.Length == 0)
             return MCPWire.ToolResult("此執行器需要在派工時列出檔案路徑。", true);
         if (!CanSpend())
@@ -231,11 +247,17 @@ public sealed class CommandRoomLiveRuntime(ICommandRoomExecution execution, ICom
             PauseForBudget();
             return MCPWire.ToolResult("預算已用完。", true);
         }
-        if (Tasks().Count(task => !Finished(task)) >= 50)
+        if (tasks.Count(task => !Finished(task)) >= 50)
             return MCPWire.ToolResult("房間最多同時排隊 50 個任務。", true);
-        var task = new CommandRoomTask(Guid.NewGuid(), member, instruction, paths, "queued", "", [], [], Now);
-        Save(Room with { Tasks = [.. Room.Tasks, CommandRoomProtocol.ToRecord(task)], UpdatedAt = Now });
-        AddEntry("dispatch", instruction, member, task.Id);
+        var task = new CommandRoomTask(Guid.NewGuid(), member, instruction, paths, "queued", "", [], [], Now,
+            DispatchRequestId: requestId.Length == 0 ? null : requestId);
+        Save(Room with
+        {
+            Tasks = [.. Room.Tasks, CommandRoomProtocol.ToRecord(task)],
+            Entries = [.. Room.Entries, new(Guid.NewGuid(), "dispatch", instruction, Now) { Author = member, TaskID = task.Id }],
+            UpdatedAt = Now,
+        });
+        dispatchedThisTurn.Add(task.Id);
         Schedule();
         return TaskDetail(Tasks().Single(item => item.Id == task.Id));
     }
@@ -490,8 +512,7 @@ public sealed class CommandRoomLiveRuntime(ICommandRoomExecution execution, ICom
             stopping = true;
             if (cancelled)
             {
-                commander?.Dispose();
-                commander = null;
+                ResetCommander();
                 foreach (var job in jobs.Values) job.Stop.Cancel();
             }
             active = jobs.Values.Select(job => job.Work).ToArray();
@@ -510,8 +531,7 @@ public sealed class CommandRoomLiveRuntime(ICommandRoomExecution execution, ICom
                 }
                 if (Room.Status == "finished")
                 {
-                    commander?.Dispose();
-                    commander = null;
+                    ResetCommander();
                 }
             }
             finally
@@ -613,9 +633,16 @@ public sealed class CommandRoomLiveRuntime(ICommandRoomExecution execution, ICom
             AddApproval("spend", "budgetExhausted", new { calls = 1 }, null, null);
     }
 
+    void ResetCommander()
+    {
+        commander?.Dispose();
+        commander = null;
+        commanderBinding = null;
+    }
+
     public void Dispose()
     {
         closed = true;
-        commander?.Dispose();
+        ResetCommander();
     }
 }

@@ -31,6 +31,7 @@ public partial class App : Application
         var files = new CommandRoomFiles(locations, git);
         CommandRooms = new(Model, new CommandRoomSetup(new CommandRoomWorkspace(git), storage));
         CommandWork = new(Model, locations, files, new(locations, files, git, new CommandRoomGitHubPullRequests()));
+        Model.PropertyChanged += (_, _) => CommandWork.ObserveArchive();
         CommandWork.RecoverInterruptedRooms();
         Program.Log("model ready");
         AppNotificationManager.Default.NotificationInvoked += (_, _) => BringToFront();

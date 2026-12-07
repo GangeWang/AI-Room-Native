@@ -19,6 +19,7 @@ public sealed class CommandRoomRuntime(ICommandRoomAgents agents, ICommandRoomFi
     public async Task RunAsync(CommandRoomSetupRecord room, string ownerMessage, Action<CommandRoomSetupRecord> checkpoint,
         CancellationToken cancellation)
     {
+        room = await files.RecoverCommitAsync(room, checkpoint, cancellation).ConfigureAwait(false);
         if (room.Status is "stopped" or "finished" || room.Project is not null || room.Delivery is not null)
             throw new IOException("這間指揮室已結束。");
         var work = await files.VerifyAsync(room, cancellation).ConfigureAwait(false);
@@ -77,6 +78,10 @@ public sealed class CommandRoomRuntime(ICommandRoomAgents agents, ICommandRoomFi
     public async Task DecideAsync(CommandRoomSetupRecord room, Guid id, bool approve, int? budget,
         Action<CommandRoomSetupRecord> checkpoint, CancellationToken cancellation)
     {
+        room = await files.RecoverCommitAsync(room, checkpoint, cancellation).ConfigureAwait(false);
+        if (approve && room.Approvals.Select(CommandRoomProtocol.RuntimeRecord<CommandRoomApproval>)
+            .Any(item => item.Id == id && item.Decision == "approved"))
+            return;
         var run = new RoomRun(room, checkpoint);
         var card = room.Approvals.Select(CommandRoomProtocol.RuntimeRecord<CommandRoomApproval>)
             .SingleOrDefault(item => item.Id == id && item.Decision is null)
@@ -94,7 +99,7 @@ public sealed class CommandRoomRuntime(ICommandRoomAgents agents, ICommandRoomFi
         {
             var task = Tasks(run.Room).SingleOrDefault(item => item.Id == card.TaskID)
                 ?? throw new IOException("找不到核准所屬的任務。");
-            var hash = await files.CommitAsync(run.Room, task, review, cancellation).ConfigureAwait(false);
+            var hash = await files.CommitApprovedAsync(run.Room, task, review, id, cancellation).ConfigureAwait(false);
             next = ReplaceTask(next, task with { Commits = [.. task.Commits, hash] }) with { Head = hash };
         }
         if (approve && card.Reason != "budgetExhausted" && card.WindowsReview is null)

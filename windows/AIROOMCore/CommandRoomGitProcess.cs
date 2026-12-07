@@ -9,12 +9,21 @@ public interface ICommandRoomGit
 {
     Task<CommandRoomGitResult> RunAsync(string folder, IReadOnlyList<string> arguments,
         CancellationToken cancellation);
+
+    Task<CommandRoomGitResult> RunWithIndexAsync(string folder, IReadOnlyList<string> arguments, string indexFile,
+        CancellationToken cancellation) => throw new NotSupportedException("此 Git 程序無法使用隔離暫存區。");
 }
 
 /// <summary>Runs noninteractive Git commands with a deadline for the process and its pipes.</summary>
 public sealed class CommandRoomGitProcess(string? executable = null, TimeSpan? timeout = null) : ICommandRoomGit
 {
-    public async Task<CommandRoomGitResult> RunAsync(string folder, IReadOnlyList<string> arguments,
+    public Task<CommandRoomGitResult> RunAsync(string folder, IReadOnlyList<string> arguments, CancellationToken cancellation) =>
+        RunAsync(folder, arguments, null, cancellation);
+
+    public Task<CommandRoomGitResult> RunWithIndexAsync(string folder, IReadOnlyList<string> arguments, string indexFile,
+        CancellationToken cancellation) => RunAsync(folder, arguments, Path.GetFullPath(indexFile), cancellation);
+
+    async Task<CommandRoomGitResult> RunAsync(string folder, IReadOnlyList<string> arguments, string? indexFile,
         CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
@@ -31,6 +40,7 @@ public sealed class CommandRoomGitProcess(string? executable = null, TimeSpan? t
             StandardErrorEncoding = Encoding.UTF8,
         };
         start.Environment.Clear();
+        if (indexFile is not null) start.Environment["GIT_INDEX_FILE"] = indexFile;
         foreach (var name in new[] { "SystemRoot", "WINDIR", "TEMP", "TMP" })
             if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value) start.Environment[name] = value;
         start.Environment["PATH"] = string.Join(Path.PathSeparator, Path.GetDirectoryName(binary),

@@ -7,9 +7,13 @@ public interface ICommandRoomConversation : IDisposable
     Task<CommandRoomAgentReply> SendAsync(string prompt, CancellationToken cancellation);
 }
 
+public sealed record CommandRoomConversationBinding(MemberID Member, Executor Executor, string Binary = "",
+    string Model = "", string Effort = "");
+
 public interface ICommandRoomExecution : ICommandRoomAgents
 {
     Executor ExecutorFor(MemberID member);
+    CommandRoomConversationBinding BindingFor(MemberID member) => new(member, ExecutorFor(member));
     string NameFor(MemberID member);
     bool HasTools(MemberID member);
     Task<ICommandRoomConversation> OpenAsync(MemberID member, string folder, string server,

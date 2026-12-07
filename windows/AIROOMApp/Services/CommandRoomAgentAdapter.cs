@@ -33,6 +33,21 @@ internal sealed class CommandRoomAgentAdapter : ICommandRoomExecution, ICommandR
     }
 
     public Executor ExecutorFor(MemberID member) => members.GetValueOrDefault(member)?.Executor ?? member.BuiltInExecutor ?? Executor.Claude;
+    public CommandRoomConversationBinding BindingFor(MemberID member)
+    {
+        var configured = members.GetValueOrDefault(member);
+        return new(member, ExecutorFor(member), CommandPlan.ResolveExecutable(ExecutorFor(member), settings) ?? "",
+            configured?.Model ?? "", configured?.Effort ?? "");
+    }
+
+    public static CommandRoomConversationBinding CurrentBinding(WorkbenchModel model, MemberID member)
+    {
+        var executor = model.ExecutorOf(member);
+        var card = model.Card(member);
+        return new(member, executor, CommandPlan.ResolveExecutable(executor, model.Archive.Settings) ?? "",
+            card?.DefaultModel ?? "", card?.DefaultEffort ?? "");
+    }
+
     public string NameFor(MemberID member) => members.GetValueOrDefault(member)?.Name ?? member.RawValue;
     public bool HasTools(MemberID member) => ExecutorFor(member) is Executor.Claude or Executor.Codex;
 
@@ -54,6 +69,8 @@ internal sealed class CommandRoomAgentAdapter : ICommandRoomExecution, ICommandR
         Func<string, JsonObject, CancellationToken, Task<JsonObject>> tools, CancellationToken cancellation)
     {
         var configured = members[member];
+        if (!CommandRoomDraft.CanCommand(configured.Executor))
+            throw new IOException("此執行器無法開啟指揮室常駐會話。");
         var binary = CommandPlan.ResolveExecutable(configured.Executor, settings)
             ?? throw NativeCLIError.ExecutableMissing(configured.Executor.ExecutableName());
         var companion = Path.Combine(AppContext.BaseDirectory, "airoom-body.exe");

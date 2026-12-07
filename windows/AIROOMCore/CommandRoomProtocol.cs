@@ -13,7 +13,8 @@ public sealed record CommandRoomWorkerReply(string Summary, IReadOnlyList<Comman
 public sealed record CommandRoomTask(Guid Id, MemberID Member, string Instruction, IReadOnlyList<string> DeclaredFiles,
     string Status, string Result, IReadOnlyList<string> Commits, IReadOnlyList<string> UnclaimedChanges,
     [property: JsonConverter(typeof(AppleDateConverter))] DateTimeOffset CreatedAt,
-    [property: JsonConverter(typeof(AppleDateConverter))] DateTimeOffset? FinishedAt = null);
+    [property: JsonConverter(typeof(AppleDateConverter))] DateTimeOffset? FinishedAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DispatchRequestId = null);
 
 public sealed record CommandRoomApproval(Guid Id, JsonElement Action, string Reason, Guid? TaskID,
     [property: JsonConverter(typeof(AppleDateConverter))] DateTimeOffset RequestedAt,
