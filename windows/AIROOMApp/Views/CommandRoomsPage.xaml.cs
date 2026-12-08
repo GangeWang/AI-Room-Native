@@ -14,6 +14,8 @@ public sealed partial class CommandRoomsPage : Page
     readonly Button approveButton = new() { Content = "檢查核准…" };
     readonly Button deliverButton = new() { Content = "交回分支…" };
     readonly Button upgradeButton = new() { Content = "升級成專案…" };
+    readonly StudioWrapPanel workButtons = new();
+    Guid? displayedRoom;
     int activeTab;
     int renderQueued;
 
@@ -24,10 +26,9 @@ public sealed partial class CommandRoomsPage : Page
         newRoomButton.Click += OnNewRoom;
         cancelSetupButton.Click += (_, _) => App.CommandRooms.Cancel();
         SetupActions.Content = new StudioWrapPanel { Children = { newRoomButton, cancelSetupButton } };
-        WorkActions.Content = new StudioWrapPanel
-        {
-            Children = { sendButton, stopButton, approveButton, deliverButton, upgradeButton },
-        };
+        foreach (var button in new[] { sendButton, stopButton, approveButton, deliverButton, upgradeButton })
+            workButtons.Children.Add(button);
+        WorkActions.Content = workButtons;
         sendButton.Click += (_, _) => _ = ActAsync(SendAsync);
         stopButton.Click += (_, _) => App.CommandWork.Cancel();
         approveButton.Click += (_, _) => _ = ActAsync(room => CommandRoomDialogs.ApproveAsync(XamlRoot, room));
@@ -107,6 +108,7 @@ public sealed partial class CommandRoomsPage : Page
         deliverButton.IsEnabled = canAct && !pending && record?.Project is null && record?.Delivery?.Retired != true;
         upgradeButton.Visibility = record is not null && activeTab == 3 ? Visibility.Visible : Visibility.Collapsed;
         upgradeButton.IsEnabled = canAct && !pending && record is { Project: null, Delivery: null };
+        workButtons.InvalidateMeasure();
     }
 
     async void OnNewRoom(object sender, RoutedEventArgs args)
@@ -145,7 +147,11 @@ public sealed partial class CommandRoomsPage : Page
         RoomWorkspace.Visibility = VisibleText(RoomWorkspace.Text);
         RenderHistory(room);
         UpdateSetupControls();
-        StudioMotion.RevealDetail(RoomDetail);
+        if (displayedRoom != room.Id)
+        {
+            displayedRoom = room.Id;
+            StudioMotion.RevealDetail(RoomDetail);
+        }
     }
 
     void OnTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)

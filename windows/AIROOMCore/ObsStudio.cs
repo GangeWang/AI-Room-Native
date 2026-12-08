@@ -144,6 +144,11 @@ internal sealed class ObsOutputAttempt(ObsOutputKind kind, Guid connection)
     internal bool Accepted { get; set; }
     internal bool Rejected { get; set; }
 
+    internal void StopAccepted()
+    {
+        if (State == Phase.Started) State = Phase.Stopping;
+    }
+
     internal void Observe(string? state)
     {
         if (State is Phase.Stopped or Phase.Uncertain) return;
@@ -282,7 +287,12 @@ public sealed class ObsClient : IDisposable
             await DrainAvailableFramesAsync(deadline.Token).ConfigureAwait(false);
             if (attempt.Rejected || attempt.State == ObsOutputAttempt.Phase.Stopped) return true;
             if (!attempt.Accepted || attempt.State != ObsOutputAttempt.Phase.Started || !OutputActive(status)) return false;
-            try { await RequestCoreAsync($"Stop{attempt.Kind}", null, deadline.Token).ConfigureAwait(false); }
+            try
+            {
+                await RequestCoreAsync($"Stop{attempt.Kind}", null, deadline.Token).ConfigureAwait(false);
+                // OBS can acknowledge Stop while the encoder is still finalizing the file.
+                attempt.StopAccepted();
+            }
             catch (ObsRequestException error) when (error.Code == 501) { }
             return attempt.State == ObsOutputAttempt.Phase.Stopped;
         }

@@ -110,6 +110,21 @@ public sealed class ObsTests
     }
 
     [Fact]
+    public async Task FinishWaitsWhenStopReplyPrecedesTheRecordingEvents()
+    {
+        var wire = new ObsTransport { DelayRecordingStopEvents = true };
+        using var client = new ObsClient((_, _) => Task.FromResult<IVTSTransport>(wire));
+        await client.ConnectAsync(new ObsSettings());
+        var scene = new ObsScene(client, "");
+        await scene.StartAsync("測試", ObsOutput.Record);
+
+        Assert.Equal("收播時已停止 OBS 錄影。", await scene.FinishAsync());
+        Assert.False(wire.Recording);
+        Assert.False(scene.OwnsOutput);
+        Assert.Equal("StopRecord", Assert.Single(wire.Requests.Where(request => request == "StopRecord")));
+    }
+
+    [Fact]
     public async Task StatusFailureRetainsTheRecordingForAnotherStopAttempt()
     {
         var wire = new ObsTransport { RejectFirstRecordingConfirmation = true };
@@ -249,12 +264,14 @@ public sealed class ObsTests
     {
         readonly System.Threading.Channels.Channel<string> messages = System.Threading.Channels.Channel.CreateUnbounded<string>();
         string? lateStartResponse;
+        bool recordingStopPending;
 
         public List<string> Requests { get; } = [];
         public string? RejectedRequest { get; init; }
         public bool IgnoreRecordingStart { get; init; }
         public bool LoseStartResponse { get; init; }
         public bool DelayStartResponse { get; init; }
+        public bool DelayRecordingStopEvents { get; init; }
         public bool RejectFirstRecordingConfirmation { get; set; }
         public Dictionary<string, string> Text { get; } = [];
         public string ProgramScene { get; init; } = ObsProtocol.Scene;
@@ -323,6 +340,11 @@ public sealed class ObsTests
                         };
                         break;
                     case "GetRecordStatus":
+                        if (recordingStopPending)
+                        {
+                            recordingStopPending = false;
+                            StopRecording();
+                        }
                         if (Recording && RejectFirstRecordingConfirmation)
                         {
                             RejectFirstRecordingConfirmation = false;
@@ -340,7 +362,10 @@ public sealed class ObsTests
                         if (!IgnoreRecordingStart) StartRecording();
                         if (LoseStartResponse) throw new IOException("OBS disconnected after accepting the request");
                         break;
-                    case "StopRecord": StopRecording(); break;
+                    case "StopRecord":
+                        if (DelayRecordingStopEvents) recordingStopPending = true;
+                        else StopRecording();
+                        break;
                     case "StartStream":
                         Event("Stream", "STARTING");
                         Streaming = true;
