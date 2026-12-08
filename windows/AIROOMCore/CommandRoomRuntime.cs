@@ -45,7 +45,7 @@ public sealed class CommandRoomRuntime(ICommandRoomAgents agents, ICommandRoomFi
                 if (reply is null) break;
                 var plan = CommandRoomProtocol.Plan(reply.Text, run.Room.Members);
                 if (plan.Reply.Length > 0) AddEntry(run, "commander", plan.Reply, commander);
-                foreach (var task in Tasks(run.Room).Where(task => plan.CancelTasks.Contains(task.Id)
+                foreach (var task in CommandRoomTaskRecords.Read(run.Room).Where(task => plan.CancelTasks.Contains(task.Id)
                     && task.Status is "queued" or "waitingQuota"))
                     ChangeTask(run, task with { Status = "cancelled", FinishedAt = Now });
                 if (plan.Done && plan.Tasks.Count == 0)
@@ -75,45 +75,9 @@ public sealed class CommandRoomRuntime(ICommandRoomAgents agents, ICommandRoomFi
         run.Update(Pause(run.Room, Now, cancellation.IsCancellationRequested));
     }
 
-    public async Task DecideAsync(CommandRoomSetupRecord room, Guid id, bool approve, int? budget,
-        Action<CommandRoomSetupRecord> checkpoint, CancellationToken cancellation)
-    {
-        room = await files.RecoverCommitAsync(room, checkpoint, cancellation).ConfigureAwait(false);
-        if (approve && room.Approvals.Select(CommandRoomProtocol.RuntimeRecord<CommandRoomApproval>)
-            .Any(item => item.Id == id && item.Decision == "approved"))
-            return;
-        var run = new RoomRun(room, checkpoint);
-        var card = room.Approvals.Select(CommandRoomProtocol.RuntimeRecord<CommandRoomApproval>)
-            .SingleOrDefault(item => item.Id == id && item.Decision is null)
-            ?? throw new IOException("找不到等待核准的項目。");
-        if (card.Reason == "remote") throw new IOException("請使用「交付」分頁核對遠端操作。");
-        await files.VerifyAsync(room, cancellation).ConfigureAwait(false);
-        var next = room;
-        if (approve && card.Reason == "budgetExhausted")
-        {
-            if (budget is null || budget < 0 || (budget > 0 && budget <= room.Budget.Used))
-                throw new ArgumentException("預算必須大於已用次數，或設成 0 表示無上限。");
-            next = room with { Budget = room.Budget with { Limit = budget.Value } };
-        }
-        if (approve && card.WindowsReview is { } review)
-        {
-            var task = Tasks(run.Room).SingleOrDefault(item => item.Id == card.TaskID)
-                ?? throw new IOException("找不到核准所屬的任務。");
-            var hash = await files.CommitApprovedAsync(run.Room, task, review, id, cancellation).ConfigureAwait(false);
-            next = ReplaceTask(next, task with { Commits = [.. task.Commits, hash] }) with { Head = hash };
-        }
-        if (approve && card.Reason != "budgetExhausted" && card.WindowsReview is null)
-            throw new IOException("此項核准缺少可驗證的檔案內容。");
-        var changed = card with { Decision = approve ? "approved" : "rejected", DecidedAt = Now };
-        run.Update(next with
-        {
-            Approvals = next.Approvals.Select(raw => CommandRoomProtocol.RuntimeRecord<CommandRoomApproval>(raw).Id == id
-                ? CommandRoomProtocol.ToRecord(changed) : raw).ToArray(),
-            Entries = [.. next.Entries, new(Guid.NewGuid(), "approval",
-                approve ? "擁有者已核准提案。" : "擁有者已拒絕提案。", Now)],
-            UpdatedAt = Now,
-        });
-    }
+    public Task DecideAsync(CommandRoomSetupRecord room, Guid id, bool approve, int? budget,
+        Action<CommandRoomSetupRecord> checkpoint, CancellationToken cancellation) =>
+        new CommandRoomApprovalDecisions(files, time).DecideAsync(room, id, approve, budget, checkpoint, cancellation);
 
     public static CommandRoomSetupRecord Recover(CommandRoomSetupRecord room, DateTimeOffset now) =>
         room.Status == "running" ? Pause(room, now, true) : room;
@@ -132,7 +96,7 @@ public sealed class CommandRoomRuntime(ICommandRoomAgents agents, ICommandRoomFi
 
     async Task<bool> DrainTasksAsync(RoomRun run, string work, CancellationToken cancellation)
     {
-        foreach (var task in Tasks(run.Room).Where(task => task.Status is "queued" or "waitingQuota"))
+        foreach (var task in CommandRoomTaskRecords.Read(run.Room).Where(task => task.Status is "queued" or "waitingQuota"))
         {
             cancellation.ThrowIfCancellationRequested();
             var answer = await AskAsync(run, task.Member, work, CommandRoomProtocol.WorkerPrompt(run.Room, task), task,
@@ -154,7 +118,7 @@ public sealed class CommandRoomRuntime(ICommandRoomAgents agents, ICommandRoomFi
                 }
                 var head = await files.CommitAsync(run.Room, working, review, cancellation).ConfigureAwait(false);
                 working = working with { Commits = [.. working.Commits, head] };
-                run.Update(ReplaceTask(run.Room, working) with { Head = head, UpdatedAt = Now });
+                run.Update(CommandRoomTaskRecords.Replace(run.Room, working) with { Head = head, UpdatedAt = Now });
             }
             ChangeTask(run, working with { Status = "done", FinishedAt = Now });
             AddEntry(run, "taskResult", unclaimed.Length == 0 ? result.Summary
@@ -180,7 +144,7 @@ public sealed class CommandRoomRuntime(ICommandRoomAgents agents, ICommandRoomFi
             AddEntry(run, "system", $"{member.RawValue} 目前無法接新工作。");
             return null;
         }
-        var next = task is null ? run.Room : ReplaceTask(run.Room, task with { Status = "running" });
+        var next = task is null ? run.Room : CommandRoomTaskRecords.Replace(run.Room, task with { Status = "running" });
         run.Update(next with { Budget = budget with { Used = budget.Used + 1 }, UpdatedAt = Now });
         var reply = await agents.AskAsync(member, work, prompt, cancellation).ConfigureAwait(false);
         if (!reply.Sent || reply.QuotaExhausted)
@@ -213,27 +177,27 @@ public sealed class CommandRoomRuntime(ICommandRoomAgents agents, ICommandRoomFi
         run.Update(run.Room with { Entries = [.. run.Room.Entries,
             new CommandRoomSetupEntry(Guid.NewGuid(), kind, body, Now) { Author = author, TaskID = task }], UpdatedAt = Now });
 
-    void ChangeTask(RoomRun run, CommandRoomTask task) => run.Update(ReplaceTask(run.Room, task) with { UpdatedAt = Now });
-    static IEnumerable<CommandRoomTask> Tasks(CommandRoomSetupRecord room) =>
-        room.Tasks.Select(CommandRoomProtocol.RuntimeRecord<CommandRoomTask>);
-    static CommandRoomSetupRecord ReplaceTask(CommandRoomSetupRecord room, CommandRoomTask task) =>
-        room with { Tasks = room.Tasks.Select(raw => CommandRoomProtocol.RuntimeRecord<CommandRoomTask>(raw).Id == task.Id
-            ? CommandRoomProtocol.ToRecord(task) : raw).ToArray() };
-
+    void ChangeTask(RoomRun run, CommandRoomTask task) => run.Update(CommandRoomTaskRecords.Replace(run.Room, task) with { UpdatedAt = Now });
     sealed class RoomRun(CommandRoomSetupRecord room, Action<CommandRoomSetupRecord> checkpoint)
     {
         public CommandRoomSetupRecord Room { get; private set; } = room;
         public void Update(CommandRoomSetupRecord next)
         {
-            try { checkpoint(next); }
-            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                throw new CommandRoomCheckpointFailure(failure);
-            }
+            CommandRoomCheckpointFailure.Write(checkpoint, next);
             Room = next;
         }
     }
+}
 
-    sealed class CommandRoomCheckpointFailure(Exception failure)
-        : Exception($"無法確認指揮室存檔，已停止作業。{failure.Message}", failure);
+internal sealed class CommandRoomCheckpointFailure(Exception failure)
+    : Exception($"無法確認指揮室存檔，已停止作業。{failure.Message}", failure)
+{
+    internal static void Write(Action<CommandRoomSetupRecord> checkpoint, CommandRoomSetupRecord next)
+    {
+        try { checkpoint(next); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            throw new CommandRoomCheckpointFailure(error);
+        }
+    }
 }
