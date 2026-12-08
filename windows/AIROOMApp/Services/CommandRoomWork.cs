@@ -60,7 +60,7 @@ internal sealed class CommandRoomWork(WorkbenchModel model, CommandRoomLocalChec
     }
 
     public Task DecideAsync(Guid id, Guid card, bool approve, int? limit) => WithRoomAsync(id, (room, archive, token) =>
-        new CommandRoomRuntime(new CommandRoomAgentAdapter(model, archive), files).DecideAsync(room, card, approve, limit,
+        new CommandRoomApprovalDecisions(files).DecideAsync(room, card, approve, limit,
             next => Save(archive, next), token));
 
     public void RecoverInterruptedRooms()
