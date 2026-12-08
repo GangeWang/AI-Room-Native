@@ -459,11 +459,11 @@ struct MemberExecutorPicker: View {
 
     private var note: String {
         if let planned = member.look?.plannedProgram {
-            return t("這個形象原本是給 \(planned) 的；AIROOM 接上 \(planned) 之前，先由上面選的程式代跑。換程式後，TA 的對話會從頭開始（會帶上完整的前情）。",
-                     "This look is meant for \(planned); until AIROOM supports it, the program above runs it. Switching programs starts their conversations afresh (with full context).")
+            return t("這個形象原本是給 \(planned) 的；AIROOM 接上 \(planned) 之前，先由上面選的程式代跑。換程式後，TA 的對話會從頭開始（會帶上完整的前情），模型與思考程度也改回跟隨新程式的設定。",
+                     "This look is meant for \(planned); until AIROOM supports it, the program above runs it. Switching programs starts their conversations afresh (with full context) and resets model and effort to the new program's defaults.")
         }
-        return t("同一個程式可以給好幾位成員用，額度也一起算。換程式後，TA 的對話會從頭開始（會帶上完整的前情）。",
-                 "Several members can share a program and its quota. Switching programs starts their conversations afresh (with full context).")
+        return t("同一個程式可以給好幾位成員用，額度也一起算。換程式後，TA 的對話會從頭開始（會帶上完整的前情），模型與思考程度也改回跟隨新程式的設定。",
+                 "Several members can share a program and its quota. Switching programs starts their conversations afresh (with full context) and resets model and effort to the new program's defaults.")
     }
 }
 

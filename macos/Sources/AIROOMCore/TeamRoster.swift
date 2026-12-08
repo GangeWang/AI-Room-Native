@@ -45,15 +45,21 @@ public extension SavedState {
 
     /// Moves a member to another program. Their CLI conversations belonged to
     /// the old program, so each topic and room starts a new one next time
-    /// (with the full context, as on a first message).
+    /// (with the full context, as on a first message). Model and effort names
+    /// belong to one program too, and the new one would reject them, so the
+    /// member and every topic go back to the new program's own defaults.
     mutating func setExecutor(_ executor: Executor, for agent: MemberID) {
         guard let index = members.firstIndex(where: { $0.agent == agent }), members[index].executor != executor else { return }
         members[index].executor = executor
+        members[index].defaultModel = ""
+        members[index].defaultEffort = ""
         for topic in conversations.indices where conversations[topic].agent == agent {
             conversations[topic].sessionID = nil
             conversations[topic].sessionThrough = nil
             conversations[topic].sessionProfile = nil
             conversations[topic].sessionNotes = []
+            conversations[topic].model = ""
+            conversations[topic].effort = ""
         }
         for room in rooms.indices { rooms[room].sessions[agent.rawValue] = nil }
     }

@@ -112,6 +112,37 @@ final class MemberRosterTests: XCTestCase {
         XCTAssertEqual(state.conversations[1].sessionID, "codex-thread", "other members keep theirs")
     }
 
+    func testSwitchingProgramDropsModelsMeantForTheOldProgram() {
+        var state = SavedState()
+        let index = state.members.firstIndex { $0.agent == .codex }!
+        state.members[index].defaultModel = "gpt-6.2-sol"
+        state.members[index].defaultEffort = "xhigh"
+        var archived = Conversation(agent: .codex)
+        archived.archived = true
+        archived.model = "gpt-5.5"
+        state.conversations = [Conversation(agent: .codex), archived, Conversation(agent: .claude)]
+        state.conversations[0].model = "gpt-6.2-sol"
+        state.conversations[0].effort = "xhigh"
+        state.conversations[2].model = "opus"
+        state.conversations[2].effort = "high"
+        let claude = state.members.firstIndex { $0.agent == .claude }!
+        state.members[claude].defaultModel = "opus"
+
+        state.setExecutor(.claude, for: .codex)
+        XCTAssertEqual(state.members[index].executor, .claude)
+        XCTAssertEqual(state.members[index].defaultModel, "", "a Codex model would make the next Claude Code call fail")
+        XCTAssertEqual(state.members[index].defaultEffort, "")
+        XCTAssertEqual(state.conversations.filter { $0.agent == .codex }.map(\.model), ["", ""], "archived topics can be reopened")
+        XCTAssertEqual(state.conversations[0].effort, "")
+        XCTAssertEqual(state.conversations[2].model, "opus", "other members keep theirs")
+        XCTAssertEqual(state.conversations[2].effort, "high")
+        XCTAssertEqual(state.members[claude].defaultModel, "opus")
+
+        state.members[index].defaultModel = "opus"
+        state.setExecutor(.claude, for: .codex)
+        XCTAssertEqual(state.members[index].defaultModel, "opus", "choosing the same program again changes nothing")
+    }
+
     func testPlansAndMentionsReachAddedMembers() throws {
         let added = MemberID(rawValue: "m-1a2b3c")
         let plan = #"""
