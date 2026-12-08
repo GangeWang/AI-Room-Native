@@ -47,6 +47,7 @@
                     <MenuFlyoutItem Text="成員工位" Tag="workstation" Click="OnNavigateCommand" />
                     <MenuFlyoutItem Text="茶歇室" Tag="lounge" Click="OnNavigateCommand" />
                     <MenuFlyoutItem Text="圓桌" Tag="roundtable" Click="OnNavigateCommand" />
+                    <MenuFlyoutItem Text="指揮室" Tag="command-rooms" Click="OnNavigateCommand" />
                     <MenuFlyoutItem Text="專案工作區" Tag="projects" Click="OnNavigateCommand" />
                     <MenuFlyoutItem Text="待你處理" Tag="attention" Click="OnNavigateCommand" />
                     <MenuFlyoutItem Text="排程與自動對話" Tag="automation" Click="OnNavigateCommand" />

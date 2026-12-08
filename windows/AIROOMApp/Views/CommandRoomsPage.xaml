@@ -60,7 +60,8 @@
                         <DataTemplate>
                             <Border Style="{StaticResource StudioPanel}" Padding="14,10">
                                 <StackPanel Spacing="4">
-                                    <TextBlock Text="{Binding Heading}" Style="{StaticResource StudioSectionTitle}" />
+                                    <TextBlock Text="{Binding Heading}" Style="{StaticResource StudioSectionTitle}"
+                                               TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding Body}" Visibility="{Binding BodyVisibility}"
                                                TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                                     <TextBlock Text="{Binding Detail}" Visibility="{Binding DetailVisibility}"

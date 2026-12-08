@@ -163,7 +163,7 @@ public sealed partial class CommandRoomsPage : Page
         RenderHistory(room);
         UpdateSetupControls();
         if (previous != activeTab)
-            StudioMotion.RevealTab(HistoryList, previous, activeTab);
+            StudioMotion.RevealTab(HistoryList.Visibility == Visibility.Visible ? HistoryList : EmptyTab, previous, activeTab);
     }
 
     void RenderHistory(CommandRoomHistory room)
