@@ -10,6 +10,8 @@
 
 兩個平台都在 [Releases](https://github.com/GangeWang/AI-Room-Native/releases)，版本號一致（`0.2.<commit 數>`），tag 分別是 `macos-v…` 和 `windows-v…`。Windows 版不會佔用「Latest」位置，以免舊版 macOS App 的更新檢查被干擾——到 Releases 頁自己挑平台。
 
+上段的 `0.2.<commit 數>` 是 0.2.x 時期的規則。macOS 自 0.3.0 起從根目錄的 `VERSION` 讀取**產品版號**，commit 數用於 macOS 的 build 編號。兩個平台各自發版，下載時以對應平台的 Release 標籤和附件為準。[發版規則](docs/RELEASING.md)
+
 **macOS**：下載最新的 `AI-Room-Native-<版本>.dmg`，打開後把 AI Room Native 拖到「應用程式」。
 
 - **需求**：Apple Silicon（M 系列）Mac、macOS 14 以上。
@@ -44,6 +46,12 @@
 - **AI 直播與直播舞台（實驗中）**：把成員的發言念出來並驅動 Live2D 形象——情緒標籤、嘴型同步、AI 用 `[pose …]` 接管骨架、單一成員也能獨自開台、主持人插話下一句就回應。macOS 用內建 TTS＋原生版 VTube Studio；Windows 用 Windows 內建 TTS＋Steam 版 VTube Studio。設定方式見 [docs/LIVE_STAGE.md](docs/LIVE_STAGE.md)。
 
 逐項和原版的對照見 [docs/FEATURE_PARITY.md](docs/FEATURE_PARITY.md)。
+
+### 指揮室（macOS）
+
+指揮室適合需要邊做邊調整的 Git 工作。選好資料夾、成員與呼叫預算後，把目標交給 Claude Code 或 Codex 指揮官。指揮官透過 MCP 派工、收回結果，再依進度追問或調整分工。
+
+工作者在房間的 Git 副本中改檔，由 App 管理檔案鎖、提交和核准。成果可先交回本機分支，推送與開 PR 需由你確認。需要按固定流程複核與驗收時，也可以把房間升級成專案。[指揮室流程與限制](docs/COMMAND_ROOM.md)
 
 ## 和原版的差別
 
@@ -104,6 +112,8 @@ swift test                     # 單元測試
 
 `package-app.sh` 會自動找鑰匙圈裡的 Apple Development 憑證來簽章；找不到時改用臨時簽章，此時每次更新後鑰匙圈都會再問一次是否允許存取。設定 `AIROOM_LIVE_CLI=1` 再跑 `swift test`，會另外測試已登入的官方 CLI（只讀取模型清單，不花額度）。
 
+現行的 **macOS 實機測試**透過 `AIROOM_LIVE_CLI=1` 啟用，涵蓋模型清單與實際流程，部分案例會用已登入的成員帳號送出請求並消耗額度。macOS 的 `AIROOM_LIVE_VTS=1` 會開啟原生 VTube Studio。OBS 本機錄影依舞台文件另行驗收。[指揮室驗證紀錄](docs/COMMAND_ROOM.md) · [舞台設定](docs/LIVE_STAGE.md)
+
 **Windows**：需要 .NET 10 SDK（`winget install Microsoft.DotNet.SDK.10`），不需要 Visual Studio。
 
 ```powershell
@@ -125,6 +135,36 @@ powershell -File Scripts\build.ps1 -Publish # 另外發布 win-x64 自含版到 
 - `docs/`：兩個平台共用的文件：和原版的功能對照、送給模型的提示詞、直播舞台設定、發版規則、[待處理事項](docs/PENDING.md)。
 
 腳本、簽章與各檔案的用途見 [macos/README.md](macos/README.md)。
+
+## 架構概覽
+
+兩個平台各有自己的 App 與核心。畫面把操作交給 Store 或 ViewModel，核心處理房間流程、模型會話、工作副本與存檔。核心不依賴 UI 框架，CLI、Git 等外部依賴可在測試中換成替身。
+
+| 想找的程式 | macOS | Windows |
+| --- | --- | --- |
+| App 入口與畫面 | `AIROOMNativeApp` 啟動 SwiftUI／AppKit 介面，`WorkbenchModel` 組裝各功能的 Store，例如 `DeskStore`、`RoundtableStore`、`ProjectFlowStore`、`LiveStore`。[App 原始碼](macos/Sources/AIROOMNative) | `App.xaml`、`MainWindow.xaml` 與各功能頁面，`ViewModels/WorkbenchModel*.cs` 管理 WinUI 3 畫面狀態。[App 原始碼](windows/AIROOMApp) |
+| 核心流程與 CLI | `AIROOMCore` 提供房間流程、存檔、`CLIProcessRunner` 與常駐會話 `AgentSession`。[Swift 核心](macos/Sources/AIROOMCore) | `AIROOMCore` 提供對應的流程、存檔、`CliProcessRunner` 與直播會話 `LiveAgentSession`。[C# 核心](windows/AIROOMCore) |
+| 指揮室 | `CommandRoomStore` 管理畫面狀態與存檔，`CommandRoomEngine` 管理任務與核准，`CommandWorktree` 和 `CommandRoomDelivery` 處理 Git 副本與交回。CLI 執行 `airoom-command` 將 MCP 呼叫轉給 App。[工具程式](macos/Sources/AIROOMCommand) | — |
+| 直播舞台 | 內建 TTS、原生 VTube Studio 與 OBS WebSocket。`airoom-body` 提供相容成員的語音和動作工具。[舞台設定](docs/LIVE_STAGE.md) | Windows TTS、Steam 版 VTube Studio，另有 `airoom-body.exe` 提供直播工具。[Windows 舞台差異](windows/README.md#和-macos-版的差別) |
+| 測試 | `AIROOMCoreTests` 驗證核心與舊存檔相容性，`AIROOMNativeTests` 驗證各功能的 Store、相依注入與架構限制。[測試目錄](macos/Tests) | `AIROOMCore.Tests` 驗證核心流程與平台整合介面。[測試專案](windows/AIROOMCore.Tests) |
+
+目前指揮室、DeepSeek Harness、App 內的 OBS 控制由 macOS 提供。Windows 仍可使用四個原有房間及 VTube Studio 舞台。[Windows 使用說明](windows/README.md)
+
+### 驗證入口
+
+從 repo 根目錄可執行下列測試。日常跑預設測試即可，實機案例採另外啟用。
+
+macOS
+
+```zsh
+swift test --package-path macos
+```
+
+Windows
+
+```powershell
+dotnet test windows/AIROOMCore.Tests/AIROOMCore.Tests.csproj
+```
 
 ## 隱私與安全
 
