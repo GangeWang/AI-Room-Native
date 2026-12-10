@@ -109,7 +109,7 @@ public final class LiveShowEngine {
     public private(set) var lastSpeaker: MemberID? { willSet { onChange?() } }
     public private(set) var startedAt: Date? { willSet { onChange?() } }
     /// Per member: the latest note from its body or agent session (stage panel).
-    public private(set) var bodyNotes: [MemberID: String] = [:] { willSet { onChange?() } }
+    public var bodyNotes: [MemberID: String] { bodyShow.notes }
 
     /// Live-show runs in flight: the turn being awaited and, while a line is
     /// spoken, the next co-host's line being generated ahead.
@@ -117,13 +117,27 @@ public final class LiveShowEngine {
     private var stopRequested = false
     /// Bumped on every host cut-in; a line written ahead before it is stale.
     private var hostCutIns = 0
-    /// Body-driven show: each member's show-long agent session and the hub
-    /// that tells their bodies who holds the floor.
-    private var sessions: [MemberID: any LiveAgentSession] = [:]
-    private var hub: (any LiveBodyLink)?
-    /// The room entry collecting the current floor holder's spoken lines.
-    private var bodyEntry: (member: MemberID, entryID: UUID)?
     private var task: Task<Void, Never>?
+    /// The show when each member's own agent drives its body.
+    private lazy var bodyShow: LiveBodyShow = {
+        let show = LiveBodyShow(state: state, services: services, cues: LiveBodyShow.Cues(
+            stopped: { [weak self] in self?.stopRequested ?? true },
+            nextSpeaker: { [weak self] index, started, config, last in
+                self?.nextSpeaker(index: index, started: started, config: config, last: last)
+            },
+            spoke: { [weak self] member, line in
+                guard let self else { return }
+                subtitle = line
+                let spokenBy = memberName(member), obs = obs
+                Task { await obs.caption(speaker: spokenBy, line: line) }
+            },
+            turnEnded: { [weak self] speaker in
+                self?.lastSpeaker = speaker
+                self?.turns += 1
+            }))
+        show.onChange = { [weak self] in self?.onChange?() }
+        return show
+    }()
 
     public init(state: any SavedStateHolding, services: LiveShowServices) {
         self.state = state
@@ -206,7 +220,7 @@ public final class LiveShowEngine {
         let viewer = "觀眾 · \(label.isEmpty ? "匿名" : label)"
         archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: viewer, body: text))
         archive.rooms[index].updatedAt = .now
-        broadcast(LiveBodyPrompt.audience(viewer, text))
+        bodyShow.broadcast(LiveBodyPrompt.audience(viewer, text))
         // On screen a nameless viewer is just "觀眾", not "觀眾 · 觀眾".
         let onScreen = label.isEmpty || label == "觀眾" ? "觀眾" : viewer
         let obs = obs
@@ -233,7 +247,7 @@ public final class LiveShowEngine {
         archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: host, body: text))
         archive.rooms[index].updatedAt = .now
         hostCutIns += 1
-        broadcast(LiveBodyPrompt.host(host, text))
+        bodyShow.broadcast(LiveBodyPrompt.host(host, text))
         let obs = obs
         Task { await obs.note(host, text) }
         persist()
@@ -286,8 +300,7 @@ public final class LiveShowEngine {
         stopRequested = true
         obs.showEnded()
         for id in runIDs { _ = runner.cancel(id: id) }
-        hub?.stop()
-        for session in sessions.values { session.stop() }
+        bodyShow.stop()
         stage.stop()
         task?.cancel()
         // The loop does final state cleanup when its in-flight request exits.
@@ -448,150 +461,17 @@ public final class LiveShowEngine {
 
     // MARK: Body-driven show
 
-    /// Every member's own agent stays in the show from start to end, speaks
-    /// and moves through its body tools, and hears everything said. AI Room
-    /// only passes the floor around and relays what was said.
+    /// Every member's own agent drives its body (`LiveBodyShow`); without the body helper
+    /// program AI Room plays the lines instead.
     private func bodyLoop(roomID: UUID, started: Date, config: LiveShowSettings) async {
-        let settings = archive.settings
-        let english = settings.language == .english
-        guard let firstIndex = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
-        var members: [MemberID] = []
-        for agent in archive.rooms[firstIndex].participants
-            where archive.members.contains(where: { $0.agent == agent && $0.enabled }) && !members.contains(agent) {
-            members.append(agent)
-        }
+        guard archive.rooms.contains(where: { $0.id == roomID }) else { return }
         guard let body = services.bodyExecutable(), FileManager.default.isExecutableFile(atPath: body.path) else {
             services.report(t("找不到身體程式（airoom-body），改用 AI Room 代演。"))
             await lineLoop(roomID: roomID, started: started, config: config)
             return
         }
-        var configs: [MemberID: LiveBodyConfig] = [:]
-        for agent in members {
-            let character = archive.liveStage.character(agent)
-            let avatar = archive.liveStage.vtsEnabled && character.drivesAvatar
-            configs[agent] = LiveBodyConfig(
-                member: agent.rawValue, displayName: memberName(agent), port: avatar ? character.vtsPort : 0,
-                token: character.vtsToken, plugin: VTSProtocol.pluginName(for: agent),
-                mouthParameter: character.mouthParameter, voiceIdentifier: character.voiceIdentifier,
-                speechRate: character.speechRate, pitch: character.pitch, english: english,
-                arms: LivePoseAnimator.ArmInputs(member: agent).all)
-        }
-        let cwd = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-live-\(UUID().uuidString)", isDirectory: true)
-        let hub: any LiveBodyLink
-        do {
-            try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
-            hub = try services.makeHub(configs)
-        } catch {
-            services.report(t("直播無法開始：") + error.localizedDescription)
-            finish(roomID: roomID)
-            return
-        }
-        self.hub = hub
-        bodyNotes = [:]
-        hub.onSpeech = { [weak self] member, text, done in self?.bodySpoke(roomID: roomID, member: member, text: text, done: done) }
-        hub.onToken = { [weak self] member, token in self?.saveToken(member, token) }
-        hub.onStatus = { [weak self] member, text in self?.bodyNotes[member] = text }
-        for agent in members { stage.handOver(agent) }
-        defer {
-            hub.stop()
-            for session in sessions.values { session.stop() }
-            sessions = [:]
-            self.hub = nil
-            bodyEntry = nil
-            for agent in members { stage.takeBack(agent) }
-            try? FileManager.default.removeItem(at: cwd)
-            finish(roomID: roomID)
-        }
-
-        for agent in members {
-            do {
-                let session = try services.makeSession(agent, body, hub, cwd, settings)
-                let name = memberName(agent)
-                session.onExit = { [weak self] reason in
-                    Task { @MainActor in self?.bodyNotes[agent] = "\(name) 的 agent 已結束：\(reason)" }
-                }
-                session.onNote = { [weak self] text in
-                    Task { @MainActor in self?.bodyNotes[agent] = text }
-                }
-                try await session.start()
-                guard !stopRequested, !Task.isCancelled else { session.stop(); return }
-                sessions[agent] = session
-            } catch is CancellationError {
-                return
-            } catch {
-                services.report(t("\(memberName(agent)) 的 agent 無法啟動：") + error.localizedDescription)
-                return
-            }
-        }
-        // Everyone gets the show so far and meets their body before the first line.
-        let transcript = RoomPromptBuilder.snapshot(room: archive.rooms[firstIndex], maxCharacters: 18_000,
-                                                    language: settings.language).transcript
-        for agent in members {
-            sessions[agent]?.send(LiveBodyPrompt.brief(
-                name: memberName(agent), topic: config.topic,
-                others: members.filter { $0 != agent }.map(memberName), transcript: transcript,
-                summary: archive.liveShow.summary, english: english))
-        }
-
-        var last: MemberID?
-        while !stopRequested && !Task.isCancelled {
-            guard let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
-                  let speaker = nextSpeaker(index: index, started: started, config: config, last: last),
-                  let session = sessions[speaker] else { break }
-            bodyEntry = nil
-            hub.setFloor(speaker)
-            let ended = await session.sendAndWait(LiveBodyPrompt.yourTurn(english: english), timeout: 240)
-            hub.setFloor(nil)
-            if stopRequested || Task.isCancelled { break }
-            if !ended {
-                services.report(t("\(memberName(speaker)) 這一輪沒有在 4 分鐘內結束，直播已停止。"))
-                break
-            }
-            if bodyEntry == nil { bodyNotes[speaker] = t("這一輪沒有開口。") }
-            bodyEntry = nil
-            last = speaker
-            lastSpeaker = speaker
-            turns += 1
-            persist()
-            if config.turnDelaySeconds > 0 {
-                do { try await Task.sleep(nanoseconds: UInt64(config.turnDelaySeconds) * 1_000_000_000) }
-                catch { break }
-            }
-        }
-    }
-
-    /// A body connected to VTube Studio and was given a token to keep.
-    private func saveToken(_ agent: MemberID, _ token: String) {
-        archive.liveStage.updateCharacter(agent) { $0.vtsToken = token }
-        persist()
-    }
-
-    /// A body started (or finished) a line. Only the floor holder's lines count.
-    private func bodySpoke(roomID: UUID, member: MemberID, text: String, done: Bool) {
-        guard !done, hub?.floor == member,
-              let index = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
-        let line = String(text.prefix(LiveBodyTools.maxLine))
-        if let current = bodyEntry, current.member == member,
-           let entry = archive.rooms[index].entries.firstIndex(where: { $0.id == current.entryID }) {
-            archive.rooms[index].entries[entry].body += "\n" + line
-        } else {
-            let entry = RoomEntry(speaker: .assistant, agent: member, displayName: memberName(member),
-                                  body: line, delivery: .completed)
-            archive.rooms[index].entries.append(entry)
-            bodyEntry = (member, entry.id)
-        }
-        archive.rooms[index].updatedAt = .now
-        subtitle = line
-        let spokenBy = memberName(member), obs = obs
-        Task { await obs.caption(speaker: spokenBy, line: line) }
-        persist()
-        let heard = LiveBodyPrompt.heard(memberName(member), line, english: archive.settings.language == .english)
-        broadcast(heard, except: member)
-    }
-
-    /// Tells every agent in a body-driven show what just happened in the room.
-    private func broadcast(_ text: String, except: MemberID? = nil) {
-        for (agent, session) in sessions where agent != except { session.send(text) }
+        await bodyShow.run(roomID: roomID, started: started, config: config, body: body)
+        finish(roomID: roomID)
     }
 
     private func finish(roomID: UUID) {

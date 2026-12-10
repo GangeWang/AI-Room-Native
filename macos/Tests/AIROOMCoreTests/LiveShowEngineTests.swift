@@ -27,6 +27,46 @@ final class RecordingBroadcast: LiveBroadcasting {
     func note(_ who: String, _ text: String) async { notes.append(text) }
 }
 
+/// A hub that only remembers who holds the floor.
+@MainActor
+final class FakeBodyHub: LiveBodyLink {
+    let path = "/fixture/hub.sock"
+    let secret = "fixture"
+    private(set) var floor: MemberID?
+    private(set) var stopped = false
+    var onSpeech: ((MemberID, String, Bool) -> Void)?
+    var onToken: ((MemberID, String) -> Void)?
+    var onStatus: ((MemberID, String) -> Void)?
+    func setFloor(_ member: MemberID?) { floor = member }
+    func stop() { stopped = true }
+}
+
+/// A member's agent that says one line through its body on each turn.
+@MainActor
+final class FakeBodySession: LiveAgentSession {
+    let agent: MemberID
+    let hub: FakeBodyHub
+    private(set) var sent: [String] = []
+    private(set) var stopped = false
+    var onExit: (@Sendable (String) -> Void)?
+    var onNote: (@Sendable (String) -> Void)?
+
+    init(agent: MemberID, hub: FakeBodyHub) {
+        self.agent = agent
+        self.hub = hub
+    }
+
+    func start() async throws {}
+    func send(_ text: String) { sent.append(text) }
+    func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool {
+        sent.append(text)
+        hub.onStatus?(agent, "Speaking")
+        hub.onSpeech?(agent, "Body line from \(agent.rawValue)", false)
+        return true
+    }
+    func stop() { stopped = true }
+}
+
 @MainActor
 final class LiveShowEngineTests: XCTestCase {
     private var active = false
@@ -124,5 +164,51 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertTrue(runner.requests.isEmpty)
         XCTAssertEqual(engine.turns, 0)
         XCTAssertTrue(reports.contains { $0.contains("官方額度已用盡") })
+    }
+
+    func testBodiesTakeTheFloorInTurnAndHearEachOther() async throws {
+        let hub = FakeBodyHub()
+        var sessions: [MemberID: FakeBodySession] = [:]
+        let broadcast = RecordingBroadcast()
+        let state = try SealedState(SavedState(
+            rooms: [TeamRoom(title: "Fixture live room", participants: [.claude, .codex], isLiveRoom: true)],
+            liveShow: LiveShowSettings(topic: "Fixture topic", turnDelaySeconds: 0, maxTurns: 2),
+            liveStage: LiveStageSettings(agentBodies: true)), root: root)
+        let engine = LiveShowEngine(state: state, services: LiveShowServices(
+            runner: ScriptedRunner(), workspace: root, stage: { SilentStage() }, broadcast: broadcast,
+            executor: { _ in .claude }, quotaExhausted: { _ in false },
+            isActive: { [unowned self] in active }, setActive: { [unowned self] in active = $0 },
+            roomRunning: { false }, bodyExecutable: { URL(fileURLWithPath: "/bin/sh") },
+            makeHub: { _ in hub },
+            makeSession: { agent, _, _, _, _ in
+                let session = FakeBodySession(agent: agent, hub: hub)
+                sessions[agent] = session
+                return session
+            },
+            report: { [unowned self] in reports.append($0) }))
+        var changes = 0
+        engine.onChange = { changes += 1 }
+
+        engine.start()
+        try await waitUntil { !active }
+
+        XCTAssertEqual(engine.turns, 2)
+        XCTAssertEqual(engine.lastSpeaker, .codex)
+        XCTAssertEqual(engine.subtitle, "Body line from \(MemberID.codex.rawValue)")
+        XCTAssertEqual(engine.bodyNotes[.codex], "Speaking")
+        XCTAssertGreaterThan(changes, 0)
+        XCTAssertEqual(broadcast.captions.count, 2)
+        XCTAssertTrue(hub.stopped)
+        XCTAssertNil(hub.floor)
+        XCTAssertEqual(sessions.count, 2)
+        XCTAssertTrue(sessions.values.allSatisfy(\.stopped))
+        // Each agent hears the other's line, never its own.
+        let claudeLine = "Body line from \(MemberID.claude.rawValue)"
+        XCTAssertTrue(sessions[.codex]?.sent.contains { $0.contains(claudeLine) } == true)
+        XCTAssertFalse(sessions[.claude]?.sent.contains { $0.contains(claudeLine) } == true)
+        let room = try XCTUnwrap(state.archive.rooms.first(where: \.isLiveRoom))
+        XCTAssertEqual(room.entries.filter { $0.speaker == .assistant }.map(\.agent), [.claude, .codex])
+        XCTAssertTrue(room.entries.last?.body.contains("直播結束") == true)
+        XCTAssertTrue(reports.isEmpty, "\(reports)")
     }
 }

@@ -1,0 +1,188 @@
+import Foundation
+
+/// A body-driven live show: every member's own agent stays in the show from start to end,
+/// speaks and moves through its body tools, and hears everything said. AI Room only passes
+/// the floor around and relays what was said.
+@MainActor
+final class LiveBodyShow {
+    /// What the show itself decides: whether it was stopped, who speaks next, and what a
+    /// spoken line or a finished turn changes on screen.
+    struct Cues {
+        var stopped: @MainActor () -> Bool
+        var nextSpeaker: @MainActor (_ index: Int, _ started: Date, _ config: LiveShowSettings, _ last: MemberID?) -> MemberID?
+        /// A line was spoken: subtitle and caption.
+        var spoke: @MainActor (_ member: MemberID, _ line: String) -> Void
+        /// The floor holder's turn ended.
+        var turnEnded: @MainActor (MemberID) -> Void
+    }
+
+    private let state: any SavedStateHolding
+    private let services: LiveShowServices
+    private let cues: Cues
+
+    /// Called before `notes` changes, so the app can redraw.
+    var onChange: (() -> Void)?
+    /// Per member: the latest note from its body or agent session (stage panel).
+    private(set) var notes: [MemberID: String] = [:] { willSet { onChange?() } }
+
+    /// Each member's show-long agent session and the hub that tells their bodies who holds the floor.
+    private var sessions: [MemberID: any LiveAgentSession] = [:]
+    private var hub: (any LiveBodyLink)?
+    /// The room entry collecting the current floor holder's spoken lines.
+    private var bodyEntry: (member: MemberID, entryID: UUID)?
+
+    init(state: any SavedStateHolding, services: LiveShowServices, cues: Cues) {
+        self.state = state
+        self.services = services
+        self.cues = cues
+    }
+
+    private var archive: SavedState {
+        get { state.archive }
+        set { state.archive = newValue }
+    }
+    private var stage: any LiveStagePerforming { services.stage() }
+    private func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
+    private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
+    private func persist() { state.persist() }
+
+    /// Runs the show until it is stopped or a turn fails. The caller closes the show afterwards.
+    func run(roomID: UUID, started: Date, config: LiveShowSettings, body: URL) async {
+        let settings = archive.settings
+        let english = settings.language == .english
+        guard let firstIndex = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
+        var members: [MemberID] = []
+        for agent in archive.rooms[firstIndex].participants
+            where archive.members.contains(where: { $0.agent == agent && $0.enabled }) && !members.contains(agent) {
+            members.append(agent)
+        }
+        var configs: [MemberID: LiveBodyConfig] = [:]
+        for agent in members {
+            let character = archive.liveStage.character(agent)
+            let avatar = archive.liveStage.vtsEnabled && character.drivesAvatar
+            configs[agent] = LiveBodyConfig(
+                member: agent.rawValue, displayName: memberName(agent), port: avatar ? character.vtsPort : 0,
+                token: character.vtsToken, plugin: VTSProtocol.pluginName(for: agent),
+                mouthParameter: character.mouthParameter, voiceIdentifier: character.voiceIdentifier,
+                speechRate: character.speechRate, pitch: character.pitch, english: english,
+                arms: LivePoseAnimator.ArmInputs(member: agent).all)
+        }
+        let cwd = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-live-\(UUID().uuidString)", isDirectory: true)
+        let hub: any LiveBodyLink
+        do {
+            try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
+            hub = try services.makeHub(configs)
+        } catch {
+            services.report(t("直播無法開始：") + error.localizedDescription)
+            return
+        }
+        self.hub = hub
+        notes = [:]
+        hub.onSpeech = { [weak self] member, text, done in self?.spoke(roomID: roomID, member: member, text: text, done: done) }
+        hub.onToken = { [weak self] member, token in self?.saveToken(member, token) }
+        hub.onStatus = { [weak self] member, text in self?.notes[member] = text }
+        for agent in members { stage.handOver(agent) }
+        defer {
+            hub.stop()
+            for session in sessions.values { session.stop() }
+            sessions = [:]
+            self.hub = nil
+            bodyEntry = nil
+            for agent in members { stage.takeBack(agent) }
+            try? FileManager.default.removeItem(at: cwd)
+        }
+
+        for agent in members {
+            do {
+                let session = try services.makeSession(agent, body, hub, cwd, settings)
+                let name = memberName(agent)
+                session.onExit = { [weak self] reason in
+                    Task { @MainActor in self?.notes[agent] = "\(name) 的 agent 已結束：\(reason)" }
+                }
+                session.onNote = { [weak self] text in
+                    Task { @MainActor in self?.notes[agent] = text }
+                }
+                try await session.start()
+                guard !cues.stopped(), !Task.isCancelled else { session.stop(); return }
+                sessions[agent] = session
+            } catch is CancellationError {
+                return
+            } catch {
+                services.report(t("\(memberName(agent)) 的 agent 無法啟動：") + error.localizedDescription)
+                return
+            }
+        }
+        // Everyone gets the show so far and meets their body before the first line.
+        let transcript = RoomPromptBuilder.snapshot(room: archive.rooms[firstIndex], maxCharacters: 18_000,
+                                                    language: settings.language).transcript
+        for agent in members {
+            sessions[agent]?.send(LiveBodyPrompt.brief(
+                name: memberName(agent), topic: config.topic,
+                others: members.filter { $0 != agent }.map(memberName), transcript: transcript,
+                summary: archive.liveShow.summary, english: english))
+        }
+
+        var last: MemberID?
+        while !cues.stopped() && !Task.isCancelled {
+            guard let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
+                  let speaker = cues.nextSpeaker(index, started, config, last),
+                  let session = sessions[speaker] else { break }
+            bodyEntry = nil
+            hub.setFloor(speaker)
+            let ended = await session.sendAndWait(LiveBodyPrompt.yourTurn(english: english), timeout: 240)
+            hub.setFloor(nil)
+            if cues.stopped() || Task.isCancelled { break }
+            if !ended {
+                services.report(t("\(memberName(speaker)) 這一輪沒有在 4 分鐘內結束，直播已停止。"))
+                break
+            }
+            if bodyEntry == nil { notes[speaker] = t("這一輪沒有開口。") }
+            bodyEntry = nil
+            last = speaker
+            cues.turnEnded(speaker)
+            persist()
+            if config.turnDelaySeconds > 0 {
+                do { try await Task.sleep(nanoseconds: UInt64(config.turnDelaySeconds) * 1_000_000_000) }
+                catch { break }
+            }
+        }
+    }
+
+    /// Stops the hub and every agent session; `run` cleans up when its turn returns.
+    func stop() {
+        hub?.stop()
+        for session in sessions.values { session.stop() }
+    }
+
+    /// Tells every agent in the show what just happened in the room.
+    func broadcast(_ text: String, except: MemberID? = nil) {
+        for (agent, session) in sessions where agent != except { session.send(text) }
+    }
+
+    /// A body connected to VTube Studio and was given a token to keep.
+    private func saveToken(_ agent: MemberID, _ token: String) {
+        archive.liveStage.updateCharacter(agent) { $0.vtsToken = token }
+        persist()
+    }
+
+    /// A body started (or finished) a line. Only the floor holder's lines count.
+    private func spoke(roomID: UUID, member: MemberID, text: String, done: Bool) {
+        guard !done, hub?.floor == member,
+              let index = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
+        let line = String(text.prefix(LiveBodyTools.maxLine))
+        if let current = bodyEntry, current.member == member,
+           let entry = archive.rooms[index].entries.firstIndex(where: { $0.id == current.entryID }) {
+            archive.rooms[index].entries[entry].body += "\n" + line
+        } else {
+            let entry = RoomEntry(speaker: .assistant, agent: member, displayName: memberName(member),
+                                  body: line, delivery: .completed)
+            archive.rooms[index].entries.append(entry)
+            bodyEntry = (member, entry.id)
+        }
+        archive.rooms[index].updatedAt = .now
+        cues.spoke(member, line)
+        persist()
+        let heard = LiveBodyPrompt.heard(memberName(member), line, english: archive.settings.language == .english)
+        broadcast(heard, except: member)
+    }
+}
