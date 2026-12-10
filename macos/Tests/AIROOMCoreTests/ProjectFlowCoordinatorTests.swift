@@ -136,4 +136,64 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertEqual(state.archive.projectFlows.first?.paused, true)
         XCTAssertEqual(state.archive.projectFlows.first?.step, .leader)
     }
+
+    func testADisputedReviewIsRuledByTheLeadAndTheTaskGoesOn() async throws {
+        let source = try makeSource()
+        let third = MemberID(rawValue: "m-th0001")
+        var saved = SavedState()
+        saved.members.append(MemberCard(agent: third, executor: .claude))
+        let state = try SealedState(saved, root: root.appendingPathComponent("state", isDirectory: true))
+        let reviews = Counter(), leadReads = Counter()
+        let runner = ScriptedRunner()
+        runner.script = { [plan] request in
+            if request.prompt.contains("逐條裁定") {
+                return #"{"rulings":[{"finding":"f1","verdict":"author","reason":"The brief asks for no header."}]}"#
+            }
+            if request.access == .stagedWrite {
+                guard request.prompt.contains("Add a header line") else {
+                    try Data("Changed in a task copy".utf8).write(to: URL(fileURLWithPath: request.settings.workspacePath)
+                        .appendingPathComponent("sample.txt"))
+                    return "Updated the fixture."
+                }
+                return "Left it as is.\nAIROOM_DISPUTES: {\"disputes\":[{\"finding\":\"f1\",\"reason\":\"No header was asked for.\"}]}"
+            }
+            if request.agent == third {
+                return reviews.next() == 1
+                    ? #"{"verdict":"fail","summary":"Needs a header","findings":[{"severity":"should-fix","location":"sample.txt","request":"Add a header line"}]}"#
+                    : #"{"verdict":"pass","summary":"Fine"}"#
+            }
+            return request.access == .readFiles && leadReads.next() == 1 ? plan : "FIXTURE-REPORT"
+        }
+        let flows = makeCoordinator(state, runner: runner, quotas: RecordingQuotaWaits())
+        var rulingsSeen: [[UUID: MemberID]] = []
+        flows.onLeadRulingsChange = { rulingsSeen.append($0) }
+        let id = try XCTUnwrap(flows.create(title: "Fixture project", folder: source.path, members: [.claude, .codex, third],
+                                            reviewLevel: .deep))
+        flows.chooseLead(id, agent: .claude)
+        try await waitUntil { !running }
+        flows.confirmPlan(id, reviewLevel: .deep)
+        try await waitUntil { !running && state.archive.projectFlows.first?.step == .acceptance }
+
+        let task = try XCTUnwrap(state.archive.projectFlows.first?.plan?.tasks.first)
+        XCTAssertEqual(task.status, .done)
+        XCTAssertEqual(task.reviewer, third)
+        XCTAssertEqual(task.rulings.map(\.verdict), [.author])
+        XCTAssertEqual(task.rulings.first?.judge, .claude)
+        XCTAssertEqual(task.returns, 0, "a ruling for the author gives the return back")
+        XCTAssertEqual(reviews.count, 2)
+        XCTAssertEqual(rulingsSeen.first, [task.id: .claude])
+        XCTAssertTrue(flows.leadRulings.isEmpty)
+        let room = try XCTUnwrap(state.archive.rooms.first { $0.projectID == id })
+        XCTAssertTrue(room.entries.contains { $0.agent == .claude && $0.body.contains("【裁定") && $0.body.contains("The brief asks for no header.") },
+                      "the lead's ruling is recorded in the meeting room")
+        XCTAssertEqual(flows.roundChanges(id).map(\.path), ["sample.txt"])
+    }
+}
+
+/// A thread-safe count of calls, for scripted runners.
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.withLock { value } }
+    func next() -> Int { lock.withLock { value += 1; return value } }
 }
