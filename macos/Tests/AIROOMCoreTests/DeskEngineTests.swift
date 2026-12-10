@@ -4,7 +4,7 @@ import XCTest
 
 /// Saved state in memory, with a real sealed store for attachments.
 @MainActor
-private final class SealedState: SavedStateHolding {
+final class SealedState: SavedStateHolding {
     var archive: SavedState
     var storageAvailable = true
     let persistence: LocalStateStore?

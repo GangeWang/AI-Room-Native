@@ -2,7 +2,7 @@ import Foundation
 import AIROOMCore
 
 @MainActor
-final class ProjectQuotaWaits {
+final class ProjectQuotaWaits: FlowQuotaWaiting {
     private let archiveStore: ArchiveStore
     private let quotas: AccountQuotaStore
     private let recovery: QuotaWaitRecovery
