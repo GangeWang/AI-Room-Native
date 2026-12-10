@@ -1,30 +1,6 @@
 import Foundation
 import AIROOMCore
 
-@MainActor
-protocol LiveAgentSession: AnyObject {
-    var onExit: (@Sendable (String) -> Void)? { get set }
-    var onNote: (@Sendable (String) -> Void)? { get set }
-    func start() async throws
-    func send(_ text: String)
-    func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool
-    func stop()
-}
-
-extension AgentSession: LiveAgentSession {}
-
-@MainActor
-protocol LiveBodyLink: AnyObject {
-    var path: String { get }
-    var secret: String { get }
-    var floor: MemberID? { get }
-    var onSpeech: ((MemberID, String, Bool) -> Void)? { get set }
-    var onToken: ((MemberID, String) -> Void)? { get set }
-    var onStatus: ((MemberID, String) -> Void)? { get set }
-    func setFloor(_ member: MemberID?)
-    func stop()
-}
-
 extension LiveBodyHub: LiveBodyLink {}
 
 struct LiveBodyServices {
