@@ -70,16 +70,26 @@ final class GitProcessRunnerTests: XCTestCase {
         XCTAssertEqual(result.output, "done")
     }
 
+    /// The timeout clock starts before the fixture launches, so it must leave room for the
+    /// fixture and its child to start on a busy machine (a full test run once took over 1 s);
+    /// otherwise the run times out before the child exists and the test checks nothing.
+    private static let childTimeout: TimeInterval = 3
+
     private func assertTimeoutStopsChild(_ script: String) throws {
-        let runner = try makeRunner(script: script, timeout: 1)
+        let runner = try makeRunner(script: script, timeout: Self.childTimeout)
         let directory = runner.executable.deletingLastPathComponent()
         let start = ContinuousClock.now
         XCTAssertThrowsError(try runner.run([], in: directory, input: nil)) {
             XCTAssertEqual($0 as? GitRunError, .timedOut([]))
         }
-        XCTAssertLessThan(start.duration(to: .now), .seconds(4))
+        // The timeout, one second of grace before SIGKILL, and a second to spare.
+        XCTAssertLessThan(start.duration(to: .now), .seconds(Self.childTimeout + 2))
 
-        let pidText = try String(contentsOf: directory.appendingPathComponent("child-pid"), encoding: .utf8)
+        let pidFile = directory.appendingPathComponent("child-pid")
+        guard FileManager.default.fileExists(atPath: pidFile.path) else {
+            return XCTFail("The fixture did not start its child within \(Self.childTimeout) s, so the timeout was not tested.")
+        }
+        let pidText = try String(contentsOf: pidFile, encoding: .utf8)
         let child = try XCTUnwrap(Int32(pidText.trimmingCharacters(in: .whitespacesAndNewlines)))
         let deadline = ContinuousClock.now + .seconds(1)
         while Self.isAlive(child), ContinuousClock.now < deadline {
