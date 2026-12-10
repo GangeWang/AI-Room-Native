@@ -141,3 +141,5 @@ final class ArchiveStore: ObservableObject {
         archive.roundtableTopics[topic].calls += 1
     }
 }
+
+extension ArchiveStore: SavedStateHolding {}

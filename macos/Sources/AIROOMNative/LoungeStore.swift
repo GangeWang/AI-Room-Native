@@ -635,3 +635,9 @@ final class LoungeStore: ObservableObject {
         }
     }
 }
+
+extension LoungeStore: RoundtableDeliberation {
+    func post(roomID: UUID, question: String, displayName: String) {
+        dispatchRoomMessage(roomID: roomID, question: question, target: nil, displayName: displayName)
+    }
+}

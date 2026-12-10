@@ -1,9 +1,8 @@
 import Foundation
-import AIROOMCore
 
-enum AttachmentPreparation {
+public enum AttachmentPreparation {
     /// Decrypts image/PDF attachments to a private temp folder; text files are inlined.
-    static func prepare(_ items: [ChatAttachment], from persistence: LocalStateStore?)
+    public static func prepare(_ items: [ChatAttachment], from persistence: LocalStateStore?)
         throws -> (files: [PreparedAttachment], inline: String, scratch: URL?) {
         guard let persistence, !items.isEmpty else { return ([], "", nil) }
         let texts = items.filter { $0.kind == .text }.compactMap { item in
