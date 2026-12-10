@@ -116,29 +116,11 @@ final class ArchiveStore: ObservableObject {
     }
 
     func updateRoomReply(roomID: UUID, entryID: UUID, text: String) {
-        guard let room = archive.rooms.firstIndex(where: { $0.id == roomID }),
-              let idx = archive.rooms[room].entries.firstIndex(where: { $0.id == entryID }),
-              archive.rooms[room].entries[idx].delivery == .inProgress else { return }
-        let old = archive.rooms[room].entries[idx].body
-        if old == status.text("執行中……", language: archive.settings.language) || text.count >= old.count {
-            archive.rooms[room].entries[idx].body = text
-            archive.rooms[room].updatedAt = .now
-        }
+        archive.updateRoomReply(roomID: roomID, entryID: entryID, text: text)
     }
 
     func finishRoomReply(roomID: UUID, entryID: UUID, text: String, delivery: RoomDelivery) {
-        guard let room = archive.rooms.firstIndex(where: { $0.id == roomID }),
-              let idx = archive.rooms[room].entries.firstIndex(where: { $0.id == entryID }) else { return }
-        archive.rooms[room].entries[idx].body = text
-        archive.rooms[room].entries[idx].delivery = delivery
-        archive.rooms[room].updatedAt = .now
-    }
-
-    func finishRoundtableMinutes(_ id: UUID, text: String) {
-        guard let topic = archive.roundtableTopics.firstIndex(where: { $0.id == id }) else { return }
-        archive.roundtableTopics[topic].conclusion = text
-        archive.roundtableTopics[topic].status = .conclusion
-        archive.roundtableTopics[topic].calls += 1
+        archive.finishRoomReply(roomID: roomID, entryID: entryID, text: text, delivery: delivery)
     }
 }
 
