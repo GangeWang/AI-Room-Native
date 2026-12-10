@@ -16,7 +16,8 @@ final class LiveStore: ObservableObject {
     /// The host's cut-in line, typed in the live room (the lounge composer stays the lounge's).
     @Published var liveHostDraft = ""
     /// Initialize the audio engine only when the stage is first used.
-    private(set) lazy var stage = LiveStageController()
+    private let stageBox = StageBox()
+    var stage: LiveStageController { stageBox.stage }
     let obs: OBSController
 
     init(archiveStore: ArchiveStore, activity: AgentActivity, quotas: AccountQuotaStore,
@@ -29,28 +30,26 @@ final class LiveStore: ObservableObject {
         self.status = status
         let obs = obs ?? OBSController()
         self.obs = obs
-        var currentStage: @MainActor () -> any LiveStagePerforming = { LiveStageController() }
         engine = LiveShowEngine(state: archiveStore, services: LiveShowServices(
-            runner: runner, workspace: workspace, stage: { currentStage() }, broadcast: obs,
+            runner: runner, workspace: workspace, stage: { [stageBox] in stageBox.stage }, broadcast: obs,
             executor: { runner.executor(for: $0) },
             quotaExhausted: { agent in
                 guard let quota = quotas.quota(of: agent) else { return false }
                 return quota.status == .ready && quota.isFresh() && quota.windows.contains(where: \.exhausted)
             },
-            isActive: { [unowned activity] in activity.liveActive },
-            setActive: { [unowned activity] in activity.liveActive = $0 },
-            roomRunning: { [unowned activity] in activity.roomRunning },
+            isActive: { activity.liveActive },
+            setActive: { activity.liveActive = $0 },
+            roomRunning: { activity.roomRunning },
             bodyExecutable: bodyExecutable,
             makeHub: bodyServices.makeHub,
             makeSession: { agent, body, hub, cwd, settings in
                 try bodyServices.session(for: agent, runner: runner, body: body, hub: hub, cwd: cwd, settings: settings)
             },
-            report: { [unowned status] in status.message = $0 }))
+            report: { status.message = $0 }))
         // The live views observe this store. Archive and activity mutations
         // also change its computed properties and must invalidate those views.
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
-        currentStage = { [unowned self] in stage }
         engine.onChange = { [weak self] in self?.objectWillChange.send() }
     }
 
@@ -206,6 +205,12 @@ final class LiveStore: ObservableObject {
         let name = archive.members.first(where: { $0.agent == agent })?.name ?? agent.shortName
         stage.rehearse(agent, name: name, stage: archive.liveStage, language: archive.settings.language, script: script)
     }
+}
+
+/// Holds the stage so the engine can reach it without holding the store.
+@MainActor
+private final class StageBox {
+    lazy var stage = LiveStageController()
 }
 
 extension LiveStageController: LiveStagePerforming {}

@@ -11,10 +11,10 @@ final class LoungeImageGeneration {
          runner: any CLIRunning, workspace: URL, notify: @escaping @MainActor (String, String) -> Void) {
         engine = ImageGenerationEngine(state: archiveStore, services: ImageGenerationServices(
             runner: runner, workspace: workspace,
-            roomRunning: { [unowned activity] in activity.roomRunning },
-            setRoomRunning: { [unowned activity] in activity.roomRunning = $0 },
-            liveActive: { [unowned activity] in activity.liveActive },
-            report: { [unowned status] in status.message = $0 },
+            roomRunning: { activity.roomRunning },
+            setRoomRunning: { activity.roomRunning = $0 },
+            liveActive: { activity.liveActive },
+            report: { status.message = $0 },
             notify: notify))
     }
 

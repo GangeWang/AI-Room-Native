@@ -27,10 +27,10 @@ final class LoungeStore: ObservableObject {
         var showProgress: (String?) -> Void = { _ in }
         engine = LoungeRoomEngine(state: archiveStore, services: LoungeRoomServices(
             runner: runner, workspace: workspace,
-            isRunning: { [unowned activity] in activity.roomRunning },
-            setRunning: { [unowned activity] in activity.roomRunning = $0 },
-            liveActive: { [unowned activity] in activity.liveActive },
-            report: { [unowned status] in status.message = $0 },
+            isRunning: { activity.roomRunning },
+            setRunning: { activity.roomRunning = $0 },
+            liveActive: { activity.liveActive },
+            report: { status.message = $0 },
             progress: { showProgress($0) },
             notify: notify))
         imageGeneration = LoungeImageGeneration(archiveStore: archiveStore, activity: activity, status: status,

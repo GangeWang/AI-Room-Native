@@ -12,19 +12,19 @@ final class AutomationStore: ObservableObject {
          lounge: LoungeStore, live: LiveStore, notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
         self.archiveStore = archiveStore
         engine = AutomationEngine(state: archiveStore, services: AutomationServices(
-            activeRoomID: { [unowned lounge] in lounge.activeRoom?.id },
-            roomRunning: { [unowned activity] in activity.roomRunning },
-            liveActive: { [unowned activity] in activity.liveActive },
-            post: { [unowned lounge] roomID, text, target, name in
+            activeRoomID: { lounge.activeRoom?.id },
+            roomRunning: { activity.roomRunning },
+            liveActive: { activity.liveActive },
+            post: { roomID, text, target, name in
                 lounge.dispatchRoomMessage(roomID: roomID, question: text, target: target, displayName: name)
             },
-            enqueueLive: { [unowned live] in live.enqueueScheduledMessage(roomID: $0, text: $1) },
-            memberChat: { [unowned lounge] in await lounge.runMemberChat(roomID: $0) },
-            quotaExhausted: { [unowned quotas] agent, now in
+            enqueueLive: { live.enqueueScheduledMessage(roomID: $0, text: $1) },
+            memberChat: { await lounge.runMemberChat(roomID: $0) },
+            quotaExhausted: { agent, now in
                 guard let quota = quotas.quota(of: agent), quota.status == .ready, quota.isFresh(at: now) else { return false }
                 return quota.windows.contains(where: \.exhausted)
             },
-            report: { [unowned status] in status.message = $0 },
+            report: { status.message = $0 },
             notify: notify))
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }

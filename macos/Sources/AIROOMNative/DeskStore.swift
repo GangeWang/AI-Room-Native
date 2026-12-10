@@ -19,11 +19,11 @@ final class DeskStore: ObservableObject {
         self.status = status
         engine = DeskEngine(state: archiveStore, services: DeskServices(
             runner: runner, workspace: workspace,
-            isBusy: { [unowned activity] in !activity.isDeskIdle($0) },
-            setBusy: { [unowned activity] agent, busy in
+            isBusy: { !activity.isDeskIdle($0) },
+            setBusy: { agent, busy in
                 if busy { activity.busyAgents.insert(agent) } else { activity.busyAgents.remove(agent) }
             },
-            report: { [unowned status] in status.message = $0 },
+            report: { status.message = $0 },
             notify: notify), deskWorkspace: deskWorkspace)
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }

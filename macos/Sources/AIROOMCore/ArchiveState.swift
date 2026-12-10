@@ -1,0 +1,87 @@
+import Foundation
+
+/// Member defaults reach every CLI call.
+@MainActor
+public enum MemberDefaults {
+    public static func apply(_ state: SavedState, to runner: any CLIRunning) {
+        for member in state.members {
+            runner.setDefaults(member.agent, executor: member.executor, model: member.defaultModel, effort: member.defaultEffort)
+        }
+    }
+}
+
+/// The saved state in memory and its encrypted file: loading, saving, and what a change
+/// to members or released files must reach at once.
+@MainActor
+public final class ArchiveState: SavedStateHolding {
+    /// Called before `archive` or `storageAvailable` changes.
+    public var onWillChange: (() -> Void)?
+    /// Called after the members change (and once a loaded state is accepted).
+    public var onMembersChange: ((SavedState) -> Void)?
+
+    public var archive = SavedState() {
+        willSet { onWillChange?() }
+        didSet {
+            if archive.members != oldValue.members { applyMembers() }
+            if archive.settings.releasedFiles != oldValue.settings.releasedFiles {
+                ReleasedFiles.shared.replace(with: Set(archive.settings.releasedFiles.map(\.digest)))
+            }
+        }
+    }
+    /// False until a state is loaded, and whenever writing must stop (an unreadable file, a restore).
+    public var storageAvailable = false { willSet { onWillChange?() } }
+    public let persistence: LocalStateStore?
+    private let runner: any CLIRunning
+    /// A line for the status bar.
+    private let report: @MainActor (String) -> Void
+
+    public init(persistence: LocalStateStore?, runner: any CLIRunning, report: @escaping @MainActor (String) -> Void = { _ in }) {
+        self.persistence = persistence
+        self.runner = runner
+        self.report = report
+    }
+
+    private func applyMembers() {
+        MemberDefaults.apply(archive, to: runner)
+        onMembersChange?(archive)
+    }
+
+    public func loadInBackground(_ didLoad: @escaping @MainActor @Sendable (Result<SavedState, Error>) -> Void) {
+        // Decrypting can block on a Keychain prompt; keep the window responsive.
+        let persistence = persistence
+        Task.detached(priority: .userInitiated) {
+            let result: Result<SavedState, Error> = persistence.map { store in Result { try store.load() } }
+                ?? .failure(WorkspaceError.missing("Application Support/AIROOMNative"))
+            await didLoad(result)
+        }
+    }
+
+    public func acceptLoadedState(_ loaded: SavedState) {
+        archive = loaded
+        applyMembers()
+        storageAvailable = true
+    }
+
+    public func persist() {
+        guard storageAvailable, persistence != nil else { return }
+        do { try saveArchive() }
+        catch {
+            report("\(LocalizedUI.text("無法儲存本機對話紀錄", language: archive.settings.language)): \(error.localizedDescription)")
+        }
+    }
+
+    public func saveArchive(_ state: SavedState? = nil) throws {
+        guard storageAvailable, let persistence else { throw CocoaError(.fileWriteNoPermission) }
+        try persistence.save(state ?? archive)
+    }
+
+    public func card(_ agent: MemberID) -> MemberCard? { archive.members.first { $0.agent == agent } }
+
+    public var enabledMemberIDs: [MemberID] { archive.members.filter(\.enabled).map(\.agent) }
+
+    public func executor(of agent: MemberID) -> Executor { card(agent)?.executor ?? agent.builtInExecutor ?? .claude }
+
+    public func openTopicIndex(for agent: MemberID) -> Int? {
+        archive.conversations.lastIndex(where: { $0.agent == agent && !$0.archived })
+    }
+}

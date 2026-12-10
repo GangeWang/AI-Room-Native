@@ -1,35 +1,35 @@
 import Foundation
-import AIROOMCore
 
 @MainActor
-final class ProjectQuotaWaits: FlowQuotaWaiting {
-    private let archiveStore: ArchiveStore
-    private let quotas: AccountQuotaStore
+public final class ProjectQuotaWaits: FlowQuotaWaiting {
+    private let state: any SavedStateHolding
+    private let quotas: AccountQuotas
     private let recovery: QuotaWaitRecovery
-    private let status: WorkbenchStatus
     private let notify: @MainActor (String, String) -> Void
 
-    init(archiveStore: ArchiveStore, quotas: AccountQuotaStore, status: WorkbenchStatus,
-         notify: @escaping @MainActor (String, String) -> Void) {
-        self.archiveStore = archiveStore
+    public init(state: any SavedStateHolding, quotas: AccountQuotas,
+                notify: @escaping @MainActor (String, String) -> Void) {
+        self.state = state
         self.quotas = quotas
         recovery = QuotaWaitRecovery(quotas: quotas)
-        self.status = status
         self.notify = notify
     }
 
+    private func executorOf(_ agent: MemberID) -> Executor {
+        archive.members.first { $0.agent == agent }?.executor ?? agent.builtInExecutor ?? .claude
+    }
     private var archive: SavedState {
-        get { archiveStore.archive }
-        set { archiveStore.archive = newValue }
+        get { state.archive }
+        set { state.archive = newValue }
     }
 
     private func flowIndex(_ id: UUID) -> Int? { archive.projectFlows.firstIndex { $0.id == id } }
     private func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
-    private func executor(of agent: MemberID) -> Executor { archiveStore.executor(of: agent) }
-    private func t(_ key: String) -> String { status.text(key, language: archive.settings.language) }
-    private func persist() { archiveStore.persist() }
+    private func executor(of agent: MemberID) -> Executor { executorOf(agent) }
+    private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
+    private func persist() { state.persist() }
 
-    func clear(_ id: UUID, refreshingAccounts: Bool = false) {
+    public func clear(_ id: UUID, refreshingAccounts: Bool = false) {
         guard let index = flowIndex(id) else { return }
         if refreshingAccounts {
             let executors = Set(archive.projectFlows[index].quotaWaits.map { executor(of: $0.agent) })
@@ -39,7 +39,7 @@ final class ProjectQuotaWaits: FlowQuotaWaiting {
     }
 
     /// Members who get no new task: out of quota (a wait not yet recovered, or a fresh sample at 100%).
-    func unavailableMembers(_ id: UUID) -> Set<MemberID> {
+    public func unavailableMembers(_ id: UUID) -> Set<MemberID> {
         guard let index = flowIndex(id) else { return [] }
         let waits = archive.projectFlows[index].quotaWaits
         // Members on the same program share its account, so one member's wait holds them all.
@@ -55,7 +55,7 @@ final class ProjectQuotaWaits: FlowQuotaWaiting {
         return out
     }
 
-    func recordWait(_ id: UUID, agent: MemberID, stage: String, message: String) {
+    public func recordWait(_ id: UUID, agent: MemberID, stage: String, message: String) {
         guard let index = flowIndex(id) else { return }
         let executor = executor(of: agent)
         let reset = recovery.reset(for: executor, message: message)
@@ -77,7 +77,7 @@ final class ProjectQuotaWaits: FlowQuotaWaiting {
     }
 
     /// Tells the owner when a member's quota should be back; the work still waits for 接著做.
-    func tick(now: Date = .now) {
+    public func tick(now: Date = .now) {
         var changed = false
         for f in archive.projectFlows.indices {
             for w in archive.projectFlows[f].quotaWaits.indices where !archive.projectFlows[f].quotaWaits[w].ready {

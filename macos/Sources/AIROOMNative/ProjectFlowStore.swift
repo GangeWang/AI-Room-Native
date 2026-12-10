@@ -26,19 +26,19 @@ final class ProjectFlowStore: ObservableObject {
         self.activity = activity
         self.status = status
         self.quotas = quotas
-        let quotaWaits = ProjectQuotaWaits(archiveStore: archiveStore, quotas: quotas, status: status, notify: notify)
+        let quotaWaits = ProjectQuotaWaits(state: archiveStore, quotas: quotas.accounts, notify: notify)
         self.quotaWaits = quotaWaits
         self.lounge = lounge
         var showProgress: (String?) -> Void = { _ in }
         coordinator = ProjectFlowCoordinator(state: archiveStore, services: ProjectFlowServices(
             runner: runner, workspace: workspace, quotaWaits: quotaWaits,
-            isRunning: { [unowned activity] in activity.flowRunning },
-            setRunning: { [unowned activity] in activity.flowRunning = $0 },
-            roomRunning: { [unowned activity] in activity.roomRunning },
-            post: { [unowned lounge] roomID, text, name in
+            isRunning: { activity.flowRunning },
+            setRunning: { activity.flowRunning = $0 },
+            roomRunning: { activity.roomRunning },
+            post: { roomID, text, name in
                 lounge.dispatchRoomMessage(roomID: roomID, question: text, target: nil, displayName: name)
             },
-            report: { [unowned status] in status.message = $0 },
+            report: { status.message = $0 },
             progress: { showProgress($0) },
             notify: notify))
         sharedChanges = Publishers.Merge3(archiveStore.objectWillChange, activity.objectWillChange, quotas.objectWillChange)

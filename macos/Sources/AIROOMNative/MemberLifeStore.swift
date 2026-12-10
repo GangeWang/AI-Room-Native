@@ -16,8 +16,8 @@ final class MemberLifeStore: ObservableObject {
         self.archiveStore = archiveStore
         engine = MemberLifeEngine(state: archiveStore, services: MemberLifeServices(
             runner: runner, workspace: workspace,
-            deskIdle: { [unowned activity] in activity.isDeskIdle($0) },
-            report: { [unowned status] in status.message = $0 },
+            deskIdle: { activity.isDeskIdle($0) },
+            report: { status.message = $0 },
             notify: notify))
         archiveChanges = archiveStore.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         engine.onProposingChange = { [weak self] in self?.proposingMemory = $0 }

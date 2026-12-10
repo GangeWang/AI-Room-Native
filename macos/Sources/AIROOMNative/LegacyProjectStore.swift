@@ -20,9 +20,9 @@ final class LegacyProjectStore: ObservableObject {
         self.activity = activity
         engine = LegacyProjectEngine(state: archiveStore, services: LegacyProjectServices(
             runner: runner,
-            isBusy: { [unowned activity] in activity.projectBusy },
-            setBusy: { [unowned activity] in activity.projectBusy = $0 },
-            report: { [unowned status] in status.message = $0 },
+            isBusy: { activity.projectBusy },
+            setBusy: { activity.projectBusy = $0 },
+            report: { status.message = $0 },
             notify: notify))
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
