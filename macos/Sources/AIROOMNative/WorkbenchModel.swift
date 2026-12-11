@@ -15,6 +15,8 @@ final class WorkbenchModel: ObservableObject {
     let projectFlow: ProjectFlowStore
     let legacyProjects: LegacyProjectStore
     let memberLife: MemberLifeStore
+    /// Adding, editing, resetting and removing members.
+    let members: MemberRoster
     let commandRoom: CommandRoomStore
     private let status: WorkbenchStatus
     private let activity: AgentActivity
@@ -113,6 +115,7 @@ final class WorkbenchModel: ObservableObject {
         let memberLife = MemberLifeStore(archiveStore: archiveStore, activity: activity, status: status,
                                          runner: runner, workspace: workspace, notify: notify)
         self.memberLife = memberLife
+        self.members = MemberRoster(state: archiveStore, activity: activity.state, report: { status.message = $0 })
         self.desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
                               workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
         self.commandRoom = CommandRoomStore(archiveStore: archiveStore, activity: activity, quotas: quotas, runner: runner,
@@ -237,54 +240,25 @@ final class WorkbenchModel: ObservableObject {
         }
     }
 
-    func updateMember(_ member: MemberCard) {
-        guard let idx = archive.members.firstIndex(where: { $0.id == member.id }) else { return }
-        archive.members[idx] = member.normalized()
-        persist()
-    }
+    func updateMember(_ member: MemberCard) { members.updateMember(member) }
 
-    /// Back to the card's starting point: persona, memories, life, pictures and defaults are
-    /// cleared; an added member gets its template's name, intro and color again. The program stays.
-    func resetMember(_ agent: MemberID) {
-        guard storageAvailable, let index = archive.members.firstIndex(where: { $0.agent == agent }) else { return }
-        let old = archive.members[index]
-        var fresh = agent.isBuiltIn ? MemberCard(id: old.id, agent: agent, executor: old.executor, enabled: old.enabled)
-            : MemberCard.added(from: old.look, executor: old.executor)
-        fresh.id = old.id; fresh.agent = agent; fresh.enabled = old.enabled
-        archive.members[index] = fresh
-        persist()
-    }
+    /// Back to the card's starting point; see `MemberRoster.resetMember`.
+    func resetMember(_ agent: MemberID) { members.resetMember(agent) }
 
     /// Adds a member from a template (or blank) and returns their id.
     @discardableResult
     func addMember(template: MemberTemplate?, executor: Executor, name: String) -> MemberID? {
-        guard storageAvailable else { return nil }
-        var card = MemberCard.added(from: template, executor: executor)
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { card.name = trimmed }
-        archive.addMember(card)
-        persist()
-        return card.agent
+        members.addMember(template: template, executor: executor, name: name)
     }
 
     func removeMember(_ agent: MemberID) {
-        guard storageAvailable else { return }
-        guard activity.isDeskIdle(agent) else { statusMessage = t("這位成員正在工作，請先停止。"); return }
-        do {
-            try archive.removeMember(agent)
-            archiveStore.chatDrafts[agent] = nil
-            archiveStore.chatAttachments[agent] = nil
-            persist()
-        } catch { statusMessage = error.localizedDescription }
+        guard members.removeMember(agent) else { return }
+        archiveStore.chatDrafts[agent] = nil
+        archiveStore.chatAttachments[agent] = nil
     }
 
     /// Switches the program a member runs on; their CLI conversations start afresh.
-    func setExecutor(_ executor: Executor, for agent: MemberID) {
-        guard storageAvailable else { return }
-        guard activity.isDeskIdle(agent) else { statusMessage = t("這位成員正在工作，請先停止。"); return }
-        archive.setExecutor(executor, for: agent)
-        persist()
-    }
+    func setExecutor(_ executor: Executor, for agent: MemberID) { members.setExecutor(executor, for: agent) }
 
     /// Copies a picked picture into the encrypted store for a member's portrait or avatar.
     func storeMemberImage(_ url: URL) -> ChatAttachment? {
