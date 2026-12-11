@@ -31,7 +31,7 @@ final class LiveStore: ObservableObject {
         let obs = obs ?? OBSController()
         self.obs = obs
         engine = LiveShowEngine(state: archiveStore, services: LiveShowServices(
-            runner: runner, workspace: workspace, stage: { [stageBox] in stageBox.stage }, broadcast: obs,
+            runner: runner, workspace: workspace, stage: { [stageBox] in stageBox.stage.director }, broadcast: obs,
             executor: { runner.executor(for: $0) },
             quotaExhausted: { agent in
                 guard let quota = quotas.quota(of: agent) else { return false }
@@ -211,5 +211,4 @@ private final class StageBox {
     lazy var stage = LiveStageController()
 }
 
-extension LiveStageController: LiveStagePerforming {}
 extension OBSController: LiveBroadcasting {}
