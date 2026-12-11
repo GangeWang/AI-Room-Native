@@ -60,8 +60,8 @@ final class WorkbenchModel: ObservableObject {
     @Published var updateStatus: String?
     @Published var officialCLIStatuses: [Executor: OfficialCLIStatus] = [:]
     /// Live model catalogs reported by each official CLI (refreshed on launch).
-    @Published var modelCatalogs: [Executor: [ModelChoice]] = [:]
-    @Published var modelCatalogLoading: Set<Executor> = []
+    let modelCatalogs: ModelCatalogLoader
+    var modelCatalogLoading: Set<Executor> { modelCatalogs.loading }
     /// Member card to open on the members page (from a needs-attention item).
     @Published var focusedMember: MemberID?
     /// Bumped by Settings… (⌘,) in the app menu; the window then shows the settings page.
@@ -115,6 +115,7 @@ final class WorkbenchModel: ObservableObject {
         let memberLife = MemberLifeStore(archiveStore: archiveStore, activity: activity, status: status,
                                          runner: runner, workspace: workspace, notify: notify)
         self.memberLife = memberLife
+        self.modelCatalogs = ModelCatalogLoader(runner: runner)
         self.members = MemberRoster(state: archiveStore, activity: activity.state, report: { status.message = $0 })
         self.desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
                               workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
@@ -132,6 +133,7 @@ final class WorkbenchModel: ObservableObject {
             .merge(with: projectFlow.$leadRulings.dropFirst().map { _ in () })
             .merge(with: memberLife.$proposingMemory.dropFirst().map { _ in () })
             .sink { [weak self] _ in self?.objectWillChange.send() }
+        modelCatalogs.onChange = { [weak self] in self?.objectWillChange.send() }
         archiveStore.loadInBackground { [weak self] result in self?.finishLoading(result) }
     }
 
@@ -211,33 +213,12 @@ final class WorkbenchModel: ObservableObject {
     }
 
     /// The CLI's live catalog; Claude falls back to its family aliases if the query failed.
-    func modelChoices(for agent: MemberID) -> [ModelChoice] {
-        let executor = executor(of: agent)
-        let live = modelCatalogs[executor] ?? []
-        if executor == .deepseek { return DeepSeekHarness.models }
-        if executor == .zcode { return ZCode.modelChoices() }
-        return live.isEmpty && executor == .claude ? ModelCatalog.claude : live
-    }
+    func modelChoices(for agent: MemberID) -> [ModelChoice] { modelCatalogs.choices(for: executor(of: agent)) }
 
     /// New models appear without an app update: each CLI is asked again on
     /// launch and whenever the user picks "Refresh model list".
     func refreshModelCatalogs(_ agents: [Executor] = Executor.allCases) {
-        let settings = archive.settings
-        // DeepSeek's two models are fixed by DeepSeek Harness's official route.
-        for agent in agents where agent != .deepseek && agent != .zcode && !modelCatalogLoading.contains(agent) {
-            modelCatalogLoading.insert(agent)
-            Task {
-                do {
-                    let models = agent == .claude ? try await runner.claudeModels(settings: settings)
-                        : agent == .antigravity ? try await runner.antigravityModels(settings: settings)
-                        : try await runner.codexModels(settings: settings)
-                    if !models.isEmpty { modelCatalogs[agent] = models }
-                } catch {
-                    // Keep the previous list; the picker still offers the CLI default.
-                }
-                modelCatalogLoading.remove(agent)
-            }
-        }
+        modelCatalogs.refresh(agents, settings: archive.settings)
     }
 
     func updateMember(_ member: MemberCard) { members.updateMember(member) }
