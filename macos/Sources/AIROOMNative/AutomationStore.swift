@@ -13,8 +13,7 @@ final class AutomationStore: ObservableObject {
         self.archiveStore = archiveStore
         engine = AutomationEngine(state: archiveStore, services: AutomationServices(
             activeRoomID: { lounge.activeRoom?.id },
-            roomRunning: { activity.roomRunning },
-            liveActive: { activity.liveActive },
+            activity: activity.state,
             post: { roomID, text, target, name in
                 lounge.dispatchRoomMessage(roomID: roomID, question: text, target: target, displayName: name)
             },

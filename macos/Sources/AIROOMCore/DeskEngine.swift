@@ -5,21 +5,20 @@ public struct DeskServices {
     public var runner: any CLITaskRunning
     /// The working folder calls fall back to when the settings name none.
     public var workspace: URL
-    public var isBusy: @MainActor (MemberID) -> Bool
-    public var setBusy: @MainActor (MemberID, Bool) -> Void
+    /// What is running across the app; features that must not overlap check it here.
+    public var activity: ActivityState
     /// A line for the status bar.
     public var report: @MainActor (String) -> Void
     /// Something the owner should see now: a title and a line.
     public var notify: @MainActor (String, String) -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL,
-                isBusy: @escaping @MainActor (MemberID) -> Bool, setBusy: @escaping @MainActor (MemberID, Bool) -> Void,
+                activity: ActivityState,
                 report: @escaping @MainActor (String) -> Void = { _ in },
                 notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
         self.runner = runner
         self.workspace = workspace
-        self.isBusy = isBusy
-        self.setBusy = setBusy
+        self.activity = activity
         self.report = report
         self.notify = notify
     }
@@ -59,7 +58,7 @@ public final class DeskEngine {
     private func t(_ key: String) -> String { LocalizedUI.text(key, language: language) }
     private func pick(_ zh: String, _ en: String) -> String { language == .english ? en : zh }
     private func persist() { state.persist() }
-    private func idle(_ agent: MemberID) -> Bool { !services.isBusy(agent) }
+    private func idle(_ agent: MemberID) -> Bool { services.activity.isDeskIdle(agent) }
     private func executor(of agent: MemberID) -> Executor {
         archive.members.first { $0.agent == agent }?.executor ?? agent.builtInExecutor ?? .claude
     }
@@ -243,7 +242,7 @@ public final class DeskEngine {
         archive.conversations[index].updatedAt = .now
         archive.conversations[index].draft = ""
         archive.conversations[index].draftAttachments = []
-        services.setBusy(agent, true)
+        services.activity.busyAgents.insert(agent)
         services.runner.reserve(runID)
         activeRuns[agent] = runID
         persist()
@@ -281,7 +280,7 @@ public final class DeskEngine {
             do { try desk?.finishRound(topic: topicID, agent: agent, original: topic.workFolder) }
             catch { services.report(error.localizedDescription) }
             activeRuns.removeValue(forKey: agent)
-            services.setBusy(agent, false)
+            services.activity.busyAgents.remove(agent)
             persist()
         }
         return true

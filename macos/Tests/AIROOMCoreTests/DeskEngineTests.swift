@@ -19,7 +19,11 @@ final class SealedState: SavedStateHolding {
 
 @MainActor
 final class DeskEngineTests: XCTestCase {
-    private var busy: Set<MemberID> = []
+    private lazy var activity = ActivityState()
+    private var busy: Set<MemberID> {
+        get { activity.busyAgents }
+        set { activity.busyAgents = newValue }
+    }
     private var reports: [String] = []
     private var notices: [(String, String)] = []
     private var root: URL!
@@ -37,8 +41,7 @@ final class DeskEngineTests: XCTestCase {
         let desk = try DeskWorkspace(root: root.appendingPathComponent("desk", isDirectory: true), trashSnapshot: { $0 })
         return DeskEngine(state: state, services: DeskServices(
             runner: runner, workspace: root,
-            isBusy: { [unowned self] in busy.contains($0) },
-            setBusy: { [unowned self] agent, value in if value { busy.insert(agent) } else { busy.remove(agent) } },
+            activity: activity,
             report: { [unowned self] in reports.append($0) },
             notify: { [unowned self] in notices.append(($0, $1)) }), deskWorkspace: desk)
     }

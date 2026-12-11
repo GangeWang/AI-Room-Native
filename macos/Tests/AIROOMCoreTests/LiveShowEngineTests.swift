@@ -69,7 +69,11 @@ final class FakeBodySession: LiveAgentSession {
 
 @MainActor
 final class LiveShowEngineTests: XCTestCase {
-    private var active = false
+    private lazy var activity = ActivityState()
+    private var active: Bool {
+        get { activity.liveActive }
+        set { activity.liveActive = newValue }
+    }
     private var reports: [String] = []
     private var exhausted: Set<MemberID> = []
     private var root: URL!
@@ -91,8 +95,7 @@ final class LiveShowEngineTests: XCTestCase {
         let engine = LiveShowEngine(state: state, services: LiveShowServices(
             runner: runner, workspace: root, stage: { stage }, broadcast: broadcast,
             executor: { _ in .claude }, quotaExhausted: { [unowned self] in exhausted.contains($0) },
-            isActive: { [unowned self] in active }, setActive: { [unowned self] in active = $0 },
-            roomRunning: { false }, bodyExecutable: { nil },
+            activity: activity, bodyExecutable: { nil },
             makeHub: { _ in throw NativeCLIError.processFailed("No bodies in this test.") },
             makeSession: { _, _, _, _, _ in throw NativeCLIError.processFailed("No bodies in this test.") },
             report: { [unowned self] in reports.append($0) }))
@@ -177,8 +180,7 @@ final class LiveShowEngineTests: XCTestCase {
         let engine = LiveShowEngine(state: state, services: LiveShowServices(
             runner: ScriptedRunner(), workspace: root, stage: { SilentStage() }, broadcast: broadcast,
             executor: { _ in .claude }, quotaExhausted: { _ in false },
-            isActive: { [unowned self] in active }, setActive: { [unowned self] in active = $0 },
-            roomRunning: { false }, bodyExecutable: { URL(fileURLWithPath: "/bin/sh") },
+            activity: activity, bodyExecutable: { URL(fileURLWithPath: "/bin/sh") },
             makeHub: { _ in hub },
             makeSession: { agent, _, _, _, _ in
                 let session = FakeBodySession(agent: agent, hub: hub)

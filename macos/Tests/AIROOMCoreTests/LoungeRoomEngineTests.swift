@@ -4,16 +4,22 @@ import XCTest
 
 @MainActor
 final class LoungeRoomEngineTests: XCTestCase {
-    private var running = false
-    private var liveActive = false
+    private lazy var activity = ActivityState()
+    private var running: Bool {
+        get { activity.roomRunning }
+        set { activity.roomRunning = newValue }
+    }
+    private var liveActive: Bool {
+        get { activity.liveActive }
+        set { activity.liveActive = newValue }
+    }
     private var reports: [String] = []
     private var notices: [(String, String)] = []
 
     private func makeEngine(_ state: InMemoryState, runner: ScriptedRunner) -> LoungeRoomEngine {
         LoungeRoomEngine(state: state, services: LoungeRoomServices(
             runner: runner, workspace: FileManager.default.temporaryDirectory,
-            isRunning: { [unowned self] in running }, setRunning: { [unowned self] in running = $0 },
-            liveActive: { [unowned self] in liveActive },
+            activity: activity,
             report: { [unowned self] in reports.append($0) },
             notify: { [unowned self] in notices.append(($0, $1)) }))
     }

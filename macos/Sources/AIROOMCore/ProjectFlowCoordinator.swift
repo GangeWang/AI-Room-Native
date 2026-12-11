@@ -27,10 +27,8 @@ public struct ProjectFlowServices {
     /// The working folder calls fall back to when the settings name none.
     public var workspace: URL
     public var quotaWaits: any FlowQuotaWaiting
-    public var isRunning: @MainActor () -> Bool
-    public var setRunning: @MainActor (Bool) -> Void
-    /// A lounge or meeting room is answering now.
-    public var roomRunning: @MainActor () -> Bool
+    /// What is running across the app; features that must not overlap check it here.
+    public var activity: ActivityState
     /// Posts the owner's message to the project's meeting room and lets the members answer.
     public var post: @MainActor (_ roomID: UUID, _ text: String, _ displayName: String) -> Void
     /// A line for the status bar; nil clears it.
@@ -41,8 +39,7 @@ public struct ProjectFlowServices {
     public var notify: @MainActor (String, String) -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL, quotaWaits: any FlowQuotaWaiting,
-                isRunning: @escaping @MainActor () -> Bool, setRunning: @escaping @MainActor (Bool) -> Void,
-                roomRunning: @escaping @MainActor () -> Bool,
+                activity: ActivityState,
                 post: @escaping @MainActor (UUID, String, String) -> Void = { _, _, _ in },
                 report: @escaping @MainActor (String?) -> Void = { _ in },
                 progress: @escaping @MainActor (String?) -> Void = { _ in },
@@ -50,9 +47,7 @@ public struct ProjectFlowServices {
         self.runner = runner
         self.workspace = workspace
         self.quotaWaits = quotaWaits
-        self.isRunning = isRunning
-        self.setRunning = setRunning
-        self.roomRunning = roomRunning
+        self.activity = activity
         self.post = post
         self.report = report
         self.progress = progress
@@ -86,8 +81,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
 
     private var services: ProjectFlowServices { context.services }
     private var running: Bool {
-        get { services.isRunning() }
-        set { services.setRunning(newValue) }
+        get { services.activity.flowRunning }
+        set { services.activity.flowRunning = newValue }
     }
     private var quotaWaits: any FlowQuotaWaiting { services.quotaWaits }
 
@@ -132,7 +127,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
     /// Step 1: talk it through. Members may read the project files but not change them.
     public func say(_ id: UUID, text: String) {
         guard let index = flowIndex(id), let roomID = archive.projectFlows[index].roomID,
-              !services.roomRunning(), !running else { return }
+              !services.activity.roomRunning, !running else { return }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.count <= 8_000 else { return }
         services.post(roomID, value, t("你"))

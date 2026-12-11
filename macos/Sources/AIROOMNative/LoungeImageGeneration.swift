@@ -11,9 +11,7 @@ final class LoungeImageGeneration {
          runner: any CLIRunning, workspace: URL, notify: @escaping @MainActor (String, String) -> Void) {
         engine = ImageGenerationEngine(state: archiveStore, services: ImageGenerationServices(
             runner: runner, workspace: workspace,
-            roomRunning: { activity.roomRunning },
-            setRoomRunning: { activity.roomRunning = $0 },
-            liveActive: { activity.liveActive },
+            activity: activity.state,
             report: { status.message = $0 },
             notify: notify))
     }

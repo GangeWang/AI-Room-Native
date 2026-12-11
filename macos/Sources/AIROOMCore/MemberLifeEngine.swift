@@ -5,19 +5,19 @@ public struct MemberLifeServices {
     public var runner: any CLITaskRunning
     /// The working folder calls fall back to when the settings name none.
     public var workspace: URL
-    /// The member's desk is free for another call.
-    public var deskIdle: @MainActor (MemberID) -> Bool
+    /// What is running across the app; features that must not overlap check it here.
+    public var activity: ActivityState
     /// A line for the status bar.
     public var report: @MainActor (String) -> Void
     /// Something the owner should see now: a title and a line.
     public var notify: @MainActor (String, String) -> Void
 
-    public init(runner: any CLITaskRunning, workspace: URL, deskIdle: @escaping @MainActor (MemberID) -> Bool,
+    public init(runner: any CLITaskRunning, workspace: URL, activity: ActivityState,
                 report: @escaping @MainActor (String) -> Void = { _ in },
                 notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
         self.runner = runner
         self.workspace = workspace
-        self.deskIdle = deskIdle
+        self.activity = activity
         self.report = report
         self.notify = notify
     }
@@ -93,7 +93,7 @@ public final class MemberLifeEngine {
     /// Asks the topic's member which facts are worth keeping; they wait on the card for the owner.
     public func proposeMemories(topicID: UUID) {
         guard state.storageAvailable, let topic = archive.conversations.first(where: { $0.id == topicID }),
-              services.deskIdle(topic.agent), !proposingMemory.contains(topicID),
+              services.activity.isDeskIdle(topic.agent), !proposingMemory.contains(topicID),
               let member = archive.members.first(where: { $0.agent == topic.agent }),
               topic.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) else { return }
         proposingMemory.insert(topicID)

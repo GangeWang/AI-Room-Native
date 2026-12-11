@@ -32,9 +32,7 @@ final class ProjectFlowStore: ObservableObject {
         var showProgress: (String?) -> Void = { _ in }
         coordinator = ProjectFlowCoordinator(state: archiveStore, services: ProjectFlowServices(
             runner: runner, workspace: workspace, quotaWaits: quotaWaits,
-            isRunning: { activity.flowRunning },
-            setRunning: { activity.flowRunning = $0 },
-            roomRunning: { activity.roomRunning },
+            activity: activity.state,
             post: { roomID, text, name in
                 lounge.dispatchRoomMessage(roomID: roomID, question: text, target: nil, displayName: name)
             },

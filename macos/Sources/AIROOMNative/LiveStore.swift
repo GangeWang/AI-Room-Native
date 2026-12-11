@@ -37,9 +37,7 @@ final class LiveStore: ObservableObject {
                 guard let quota = quotas.quota(of: agent) else { return false }
                 return quota.status == .ready && quota.isFresh() && quota.windows.contains(where: \.exhausted)
             },
-            isActive: { activity.liveActive },
-            setActive: { activity.liveActive = $0 },
-            roomRunning: { activity.roomRunning },
+            activity: activity.state,
             bodyExecutable: bodyExecutable,
             makeHub: bodyServices.makeHub,
             makeSession: { agent, body, hub, cwd, settings in

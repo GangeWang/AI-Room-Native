@@ -27,9 +27,7 @@ final class LoungeStore: ObservableObject {
         var showProgress: (String?) -> Void = { _ in }
         engine = LoungeRoomEngine(state: archiveStore, services: LoungeRoomServices(
             runner: runner, workspace: workspace,
-            isRunning: { activity.roomRunning },
-            setRunning: { activity.roomRunning = $0 },
-            liveActive: { activity.liveActive },
+            activity: activity.state,
             report: { status.message = $0 },
             progress: { showProgress($0) },
             notify: notify))

@@ -5,23 +5,19 @@ public struct ImageGenerationServices {
     public var runner: any CLITaskRunning
     /// The working folder calls fall back to when the settings name none.
     public var workspace: URL
-    public var roomRunning: @MainActor () -> Bool
-    public var setRoomRunning: @MainActor (Bool) -> Void
-    public var liveActive: @MainActor () -> Bool
+    /// What is running across the app; features that must not overlap check it here.
+    public var activity: ActivityState
     /// A line for the status bar.
     public var report: @MainActor (String) -> Void
     /// Something the owner should see now: a title and a line.
     public var notify: @MainActor (String, String) -> Void
 
-    public init(runner: any CLITaskRunning, workspace: URL, roomRunning: @escaping @MainActor () -> Bool,
-                setRoomRunning: @escaping @MainActor (Bool) -> Void, liveActive: @escaping @MainActor () -> Bool,
+    public init(runner: any CLITaskRunning, workspace: URL, activity: ActivityState,
                 report: @escaping @MainActor (String) -> Void = { _ in },
                 notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
         self.runner = runner
         self.workspace = workspace
-        self.roomRunning = roomRunning
-        self.setRoomRunning = setRoomRunning
-        self.liveActive = liveActive
+        self.activity = activity
         self.report = report
         self.notify = notify
     }
@@ -49,7 +45,7 @@ public final class ImageGenerationEngine {
 
     /// The first enabled Codex member in room order, while the lounge is idle.
     public func availableMember(in room: TeamRoom?) -> MemberCard? {
-        guard state.storageAvailable, !services.roomRunning(), !services.liveActive(),
+        guard state.storageAvailable, !services.activity.roomRunning, !services.activity.liveActive,
               let room, room.isLounge else { return nil }
         let members = archive.members.filter { $0.enabled && $0.executor == .codex }
         for participant in room.participants {
@@ -104,7 +100,7 @@ public final class ImageGenerationEngine {
         archive.rooms[index].updatedAt = .now
         if archive.rooms[index].entries.count == 2 { archive.rooms[index].title = TopicNaming.title(from: request) }
         onStart()
-        services.setRoomRunning(true)
+        services.activity.roomRunning = true
         cancelled = false
         pending = (runID, roomID, entryID)
         persist()
@@ -114,7 +110,7 @@ public final class ImageGenerationEngine {
         Task {
             defer {
                 pending = nil
-                services.setRoomRunning(false)
+                services.activity.roomRunning = false
                 persist()
             }
             var scratch: URL?

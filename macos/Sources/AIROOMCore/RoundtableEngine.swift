@@ -14,25 +14,20 @@ public struct RoundtableServices {
     public var runner: any CLITaskRunning
     /// The working folder calls fall back to when the settings name none.
     public var workspace: URL
-    public var isRunning: @MainActor () -> Bool
-    public var setRunning: @MainActor (Bool) -> Void
-    /// A lounge or deliberation room is answering now.
-    public var roomRunning: @MainActor () -> Bool
+    /// What is running across the app; features that must not overlap check it here.
+    public var activity: ActivityState
     /// A line for the status bar.
     public var report: @MainActor (String) -> Void
     /// Something the owner should see now: a title and a line.
     public var notify: @MainActor (String, String) -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL,
-                isRunning: @escaping @MainActor () -> Bool, setRunning: @escaping @MainActor (Bool) -> Void,
-                roomRunning: @escaping @MainActor () -> Bool,
+                activity: ActivityState,
                 report: @escaping @MainActor (String) -> Void = { _ in },
                 notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
         self.runner = runner
         self.workspace = workspace
-        self.isRunning = isRunning
-        self.setRunning = setRunning
-        self.roomRunning = roomRunning
+        self.activity = activity
         self.report = report
         self.notify = notify
     }
@@ -61,8 +56,8 @@ public final class RoundtableEngine {
         set { state.archive = newValue }
     }
     private var running: Bool {
-        get { services.isRunning() }
-        set { services.setRunning(newValue) }
+        get { services.activity.roundtableRunning }
+        set { services.activity.roundtableRunning = newValue }
     }
     private var language: InterfaceLanguage { archive.settings.language }
     private var names: [MemberID: String] { MemberPersona.names(in: archive) }
@@ -216,7 +211,7 @@ public final class RoundtableEngine {
 
     /// Retry a failed issue list (e.g. after a usage limit resets).
     public func recompileFindings(_ id: UUID) {
-        guard !running, !services.roomRunning(), topicIndex(id) != nil else { return }
+        guard !running, !services.activity.roomRunning, topicIndex(id) != nil else { return }
         running = true
         cancelQueue = false
         Task {
@@ -241,7 +236,7 @@ public final class RoundtableEngine {
     }
 
     public func sendToDeliberation(_ id: UUID, text: String) {
-        guard let index = topicIndex(id), let roomID = archive.roundtableTopics[index].roomID, !services.roomRunning() else { return }
+        guard let index = topicIndex(id), let roomID = archive.roundtableTopics[index].roomID, !services.activity.roomRunning else { return }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.count <= 8_000 else { return }
         deliberation.post(roomID: roomID, question: value, displayName: t("你"))
@@ -281,7 +276,7 @@ public final class RoundtableEngine {
     public func delete(_ id: UUID) -> Bool {
         guard !running, let index = topicIndex(id) else { return false }
         if let roomID = archive.roundtableTopics[index].roomID {
-            guard !services.roomRunning() else { return false }
+            guard !services.activity.roomRunning else { return false }
             archive.rooms.removeAll { $0.id == roomID }
         }
         archive.roundtableTopics.remove(at: index)

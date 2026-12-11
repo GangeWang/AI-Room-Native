@@ -21,7 +21,11 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
      "tasks":[{"key":"edit","round":"one","title":"Edit the fixture","member":"codex",
                "goal":"Update the fixture","files":["sample.txt"]}]}
     """
-    private var running = false
+    private lazy var activity = ActivityState()
+    private var running: Bool {
+        get { activity.flowRunning }
+        set { activity.flowRunning = newValue }
+    }
     private var progress: [String?] = []
     private var reports: [String?] = []
     private var posts: [(UUID, String)] = []
@@ -40,8 +44,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
                                  quotas: RecordingQuotaWaits) -> ProjectFlowCoordinator {
         ProjectFlowCoordinator(state: state, services: ProjectFlowServices(
             runner: runner, workspace: root, quotaWaits: quotas,
-            isRunning: { [unowned self] in running }, setRunning: { [unowned self] in running = $0 },
-            roomRunning: { false },
+            activity: activity,
             post: { [unowned self] roomID, text, _ in posts.append((roomID, text)) },
             report: { [unowned self] in reports.append($0) },
             progress: { [unowned self] in progress.append($0) }))

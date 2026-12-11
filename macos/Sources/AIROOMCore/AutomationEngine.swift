@@ -4,8 +4,8 @@ import Foundation
 public struct AutomationServices {
     /// The lounge room in front now; new schedules and idle chat go there.
     public var activeRoomID: @MainActor () -> UUID?
-    public var roomRunning: @MainActor () -> Bool
-    public var liveActive: @MainActor () -> Bool
+    /// What is running across the app; features that must not overlap check it here.
+    public var activity: ActivityState
     /// Posts a message to a room and lets the members answer.
     public var post: @MainActor (_ roomID: UUID, _ text: String, _ target: MemberID?, _ displayName: String) -> Void
     /// Adds a scheduled line to the live show; false when the show runs in another room.
@@ -19,8 +19,7 @@ public struct AutomationServices {
     /// Something the owner should see now: a title and a line.
     public var notify: @MainActor (String, String) -> Void
 
-    public init(activeRoomID: @escaping @MainActor () -> UUID?, roomRunning: @escaping @MainActor () -> Bool,
-                liveActive: @escaping @MainActor () -> Bool,
+    public init(activeRoomID: @escaping @MainActor () -> UUID?, activity: ActivityState,
                 post: @escaping @MainActor (UUID, String, MemberID?, String) -> Void,
                 enqueueLive: @escaping @MainActor (UUID, String) -> Bool,
                 memberChat: @escaping @MainActor (UUID) async -> Void,
@@ -28,8 +27,7 @@ public struct AutomationServices {
                 report: @escaping @MainActor (String) -> Void = { _ in },
                 notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
         self.activeRoomID = activeRoomID
-        self.roomRunning = roomRunning
-        self.liveActive = liveActive
+        self.activity = activity
         self.post = post
         self.enqueueLive = enqueueLive
         self.memberChat = memberChat
@@ -56,8 +54,8 @@ public final class AutomationEngine {
         get { state.archive }
         set { state.archive = newValue }
     }
-    private var roomRunning: Bool { services.roomRunning() }
-    private var liveActive: Bool { services.liveActive() }
+    private var roomRunning: Bool { services.activity.roomRunning }
+    private var liveActive: Bool { services.activity.liveActive }
     private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
     private func persist() { state.persist() }
 

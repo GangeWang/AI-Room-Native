@@ -37,7 +37,7 @@ final class SmallEngineTests: XCTestCase {
         let runner = ScriptedRunner()
         runner.script = { _ in #"{"memories":["Likes short replies","Already known"]}"# }
         let life = MemberLifeEngine(state: state, services: MemberLifeServices(
-            runner: runner, workspace: root, deskIdle: { _ in true },
+            runner: runner, workspace: root, activity: ActivityState(),
             report: { [unowned self] in reports.append($0) }, notify: { [unowned self] title, _ in notices.append(title) }))
         var watched: [Set<UUID>] = []
         life.onProposingChange = { watched.append($0) }
@@ -68,10 +68,10 @@ final class SmallEngineTests: XCTestCase {
         saved.rooms = [room]
         let state = try makeState(saved)
         var posts: [(UUID, String)] = []
-        var live = false
+        let activity = ActivityState()
         var queuedForLive: [String] = []
         let automation = AutomationEngine(state: state, services: AutomationServices(
-            activeRoomID: { room.id }, roomRunning: { false }, liveActive: { live },
+            activeRoomID: { room.id }, activity: activity,
             post: { roomID, text, _, _ in posts.append((roomID, text)) },
             enqueueLive: { _, text in queuedForLive.append(text); return true },
             memberChat: { _ in }, quotaExhausted: { _, _ in false },
@@ -92,7 +92,7 @@ final class SmallEngineTests: XCTestCase {
         XCTAssertEqual(notices, ["排程提醒 · Remind"])
         XCTAssertEqual(state.archive.scheduleRuns.map(\.outcome), [.done, .done])
 
-        live = true
+        activity.liveActive = true
         automation.saveSchedule(name: "Live", text: "On air", kind: .once, hour: 0, minute: 0, onceAt: soon,
                                 action: .roomMessage, target: nil)
         automation.tick(now: soon.addingTimeInterval(5))
@@ -115,10 +115,10 @@ final class SmallEngineTests: XCTestCase {
         let state = try makeState(saved)
         let runner = ScriptedRunner()
         runner.script = { _ in throw NativeCLIError.processFailed("Fixture failure") }
-        var running = false
+        let activity = ActivityState()
         let images = ImageGenerationEngine(state: state, services: ImageGenerationServices(
-            runner: runner, workspace: root, roomRunning: { running }, setRoomRunning: { running = $0 },
-            liveActive: { false }, report: { [unowned self] in reports.append($0) }))
+            runner: runner, workspace: root, activity: activity,
+            report: { [unowned self] in reports.append($0) }))
 
         XCTAssertNil(images.storeReference(nil, fileName: "missing.png"))
         XCTAssertNil(images.storeReference(Data("not a picture".utf8), fileName: "note.txt"))
@@ -133,8 +133,8 @@ final class SmallEngineTests: XCTestCase {
         var started = false
         images.generateImage(request: "A small cat", references: [reference], in: room) { started = true }
         XCTAssertTrue(started)
-        XCTAssertTrue(running)
-        try await waitUntil { !running }
+        XCTAssertTrue(activity.roomRunning)
+        try await waitUntil { !activity.roomRunning }
         XCTAssertEqual(runner.requests.count, 1)
         XCTAssertTrue(runner.requests.first?.options.imageGeneration == true)
         XCTAssertEqual(state.archive.rooms.first?.entries.last?.delivery, .failed)
@@ -148,17 +148,17 @@ final class SmallEngineTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let runner = ScriptedRunner()
         runner.script = { "Advice from \($0.agent.rawValue)" }
-        var busy = false
+        let activity = ActivityState()
         let projects = LegacyProjectEngine(state: state, services: LegacyProjectServices(
-            runner: runner, isBusy: { busy }, setBusy: { busy = $0 }, report: { [unowned self] in reports.append($0) }))
+            runner: runner, activity: activity, report: { [unowned self] in reports.append($0) }))
 
         XCTAssertFalse(projects.addProject(title: "  ", folder: folder.path, task: "Task"))
         XCTAssertTrue(projects.addProject(title: "Fixture", folder: folder.path, task: "Do the task"))
         let id = try XCTUnwrap(state.archive.projects.first?.id)
         XCTAssertFalse(projects.discussProject(id: id, request: "   "))
         XCTAssertTrue(projects.discussProject(id: id, request: "How should we start?"))
-        XCTAssertTrue(busy)
-        try await waitUntil { !busy }
+        XCTAssertTrue(activity.projectBusy)
+        try await waitUntil { !activity.projectBusy }
         let discussion = try XCTUnwrap(projects.workflow(for: id)?.discussion)
         XCTAssertEqual(discussion.first?.body, "How should we start?")
         XCTAssertEqual(discussion.count, 1 + runner.requests.count)

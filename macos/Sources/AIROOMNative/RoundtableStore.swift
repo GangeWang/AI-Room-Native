@@ -22,9 +22,7 @@ final class RoundtableStore: ObservableObject {
         self.lounge = lounge
         engine = RoundtableEngine(state: archiveStore, deliberation: lounge, services: RoundtableServices(
             runner: runner, workspace: workspace,
-            isRunning: { activity.roundtableRunning },
-            setRunning: { activity.roundtableRunning = $0 },
-            roomRunning: { activity.roomRunning },
+            activity: activity.state,
             report: { status.message = $0 },
             notify: notify))
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)

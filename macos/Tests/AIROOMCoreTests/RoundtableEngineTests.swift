@@ -26,8 +26,15 @@ final class RecordingDeliberation: RoundtableDeliberation {
 
 @MainActor
 final class RoundtableEngineTests: XCTestCase {
-    private var running = false
-    private var roomRunning = false
+    private lazy var activity = ActivityState()
+    private var running: Bool {
+        get { activity.roundtableRunning }
+        set { activity.roundtableRunning = newValue }
+    }
+    private var roomRunning: Bool {
+        get { activity.roomRunning }
+        set { activity.roomRunning = newValue }
+    }
     private var reports: [String] = []
     private var notices: [(String, String)] = []
 
@@ -35,8 +42,7 @@ final class RoundtableEngineTests: XCTestCase {
                             deliberation: RecordingDeliberation? = nil) -> RoundtableEngine {
         RoundtableEngine(state: state, deliberation: deliberation ?? RecordingDeliberation(), services: RoundtableServices(
             runner: runner, workspace: FileManager.default.temporaryDirectory,
-            isRunning: { [unowned self] in running }, setRunning: { [unowned self] in running = $0 },
-            roomRunning: { [unowned self] in roomRunning },
+            activity: activity,
             report: { [unowned self] in reports.append($0) },
             notify: { [unowned self] in notices.append(($0, $1)) }))
     }

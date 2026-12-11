@@ -3,19 +3,18 @@ import Foundation
 /// Everything the older project flow uses from outside, passed in so tests can use stand-ins.
 public struct LegacyProjectServices {
     public var runner: any CLITaskRunning
-    public var isBusy: @MainActor () -> Bool
-    public var setBusy: @MainActor (Bool) -> Void
+    /// What is running across the app; features that must not overlap check it here.
+    public var activity: ActivityState
     /// A line for the status bar.
     public var report: @MainActor (String) -> Void
     /// Something the owner should see now: a title and a line.
     public var notify: @MainActor (String, String) -> Void
 
-    public init(runner: any CLITaskRunning, isBusy: @escaping @MainActor () -> Bool, setBusy: @escaping @MainActor (Bool) -> Void,
+    public init(runner: any CLITaskRunning, activity: ActivityState,
                 report: @escaping @MainActor (String) -> Void = { _ in },
                 notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
         self.runner = runner
-        self.isBusy = isBusy
-        self.setBusy = setBusy
+        self.activity = activity
         self.report = report
         self.notify = notify
     }
@@ -40,8 +39,8 @@ public final class LegacyProjectEngine {
         set { state.archive = newValue }
     }
     private var projectBusy: Bool {
-        get { services.isBusy() }
-        set { services.setBusy(newValue) }
+        get { services.activity.projectBusy }
+        set { services.activity.projectBusy = newValue }
     }
     private func executor(of agent: MemberID) -> Executor {
         archive.members.first { $0.agent == agent }?.executor ?? agent.builtInExecutor ?? .claude

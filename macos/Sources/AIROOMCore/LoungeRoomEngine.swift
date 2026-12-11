@@ -5,10 +5,8 @@ public struct LoungeRoomServices {
     public var runner: any CLITaskRunning
     /// The working folder calls fall back to when the settings name none.
     public var workspace: URL
-    public var isRunning: @MainActor () -> Bool
-    public var setRunning: @MainActor (Bool) -> Void
-    /// A live show owns the rooms while it runs.
-    public var liveActive: @MainActor () -> Bool
+    /// What is running across the app; features that must not overlap check it here.
+    public var activity: ActivityState
     /// A line for the status bar.
     public var report: @MainActor (String) -> Void
     /// Inline progress (summaries), or nil when it is done.
@@ -17,16 +15,13 @@ public struct LoungeRoomServices {
     public var notify: @MainActor (String, String) -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL,
-                isRunning: @escaping @MainActor () -> Bool, setRunning: @escaping @MainActor (Bool) -> Void,
-                liveActive: @escaping @MainActor () -> Bool,
+                activity: ActivityState,
                 report: @escaping @MainActor (String) -> Void = { _ in },
                 progress: @escaping @MainActor (String?) -> Void = { _ in },
                 notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
         self.runner = runner
         self.workspace = workspace
-        self.isRunning = isRunning
-        self.setRunning = setRunning
-        self.liveActive = liveActive
+        self.activity = activity
         self.report = report
         self.progress = progress
         self.notify = notify
@@ -55,8 +50,8 @@ public final class LoungeRoomEngine {
         set { state.archive = newValue }
     }
     private var running: Bool {
-        get { services.isRunning() }
-        set { services.setRunning(newValue) }
+        get { services.activity.roomRunning }
+        set { services.activity.roomRunning = newValue }
     }
     private var ownerName: String { archive.settings.ownerName }
     private var storageAvailable: Bool { state.storageAvailable }
@@ -108,7 +103,7 @@ public final class LoungeRoomEngine {
     /// The owner's message from the composer. Returns false (with a status line) when it
     /// was not accepted, so the composer keeps the draft.
     public func send(_ text: String, to roomID: UUID, target: MemberID?, answering: UUID?) -> Bool {
-        guard storageAvailable, !services.liveActive(), let index = index(of: roomID) else { return false }
+        guard storageAvailable, !services.activity.liveActive, let index = index(of: roomID) else { return false }
         // A chat accepts interjections at any time; a meeting round must finish first.
         guard !running || archive.rooms[index].lounge.style == .chat else {
             services.report(t("會議正在進行，請等這一輪結束或按停止。")); return false
@@ -124,7 +119,7 @@ public final class LoungeRoomEngine {
     }
 
     public func dispatch(roomID: UUID, question: String, target: MemberID?, displayName: String, answering: UUID? = nil) {
-        guard storageAvailable, !services.liveActive(), let roomIndex = index(of: roomID) else { return }
+        guard storageAvailable, !services.activity.liveActive, let roomIndex = index(of: roomID) else { return }
         let members = presentMembers(in: roomIndex)
         guard !members.isEmpty else { services.report("請先啟用至少一位成員"); return }
         do { try PrivacyGuard.validatePrompt(question) }
@@ -504,7 +499,7 @@ public final class LoungeRoomEngine {
         guard storageAvailable else { return }
         let due = archive.dailyOpening.opened(now: now)
         persist()
-        guard due, !services.liveActive(), !running else { return }
+        guard due, !services.activity.liveActive, !running else { return }
         Task { await runDailyOpening(now: now) }
     }
 

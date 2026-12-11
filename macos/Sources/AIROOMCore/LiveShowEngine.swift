@@ -59,10 +59,8 @@ public struct LiveShowServices {
     public var executor: @MainActor (MemberID) -> Executor
     /// A fresh reading says this member's official quota is used up.
     public var quotaExhausted: @MainActor (MemberID) -> Bool
-    public var isActive: @MainActor () -> Bool
-    public var setActive: @MainActor (Bool) -> Void
-    /// A lounge or meeting room is answering now.
-    public var roomRunning: @MainActor () -> Bool
+    /// What is running across the app; features that must not overlap check it here.
+    public var activity: ActivityState
     /// The body helper program, if it is installed.
     public var bodyExecutable: () -> URL?
     public var makeHub: @MainActor ([MemberID: LiveBodyConfig]) throws -> any LiveBodyLink
@@ -74,8 +72,7 @@ public struct LiveShowServices {
     public init(runner: any CLITaskRunning, workspace: URL, stage: @escaping @MainActor () -> any LiveStagePerforming,
                 broadcast: any LiveBroadcasting, executor: @escaping @MainActor (MemberID) -> Executor,
                 quotaExhausted: @escaping @MainActor (MemberID) -> Bool,
-                isActive: @escaping @MainActor () -> Bool, setActive: @escaping @MainActor (Bool) -> Void,
-                roomRunning: @escaping @MainActor () -> Bool, bodyExecutable: @escaping () -> URL?,
+                activity: ActivityState, bodyExecutable: @escaping () -> URL?,
                 makeHub: @escaping @MainActor ([MemberID: LiveBodyConfig]) throws -> any LiveBodyLink,
                 makeSession: @escaping @MainActor (MemberID, URL, any LiveBodyLink, URL, NativeSettings) throws -> any LiveAgentSession,
                 report: @escaping @MainActor (String) -> Void = { _ in }) {
@@ -85,9 +82,7 @@ public struct LiveShowServices {
         self.broadcast = broadcast
         self.executor = executor
         self.quotaExhausted = quotaExhausted
-        self.isActive = isActive
-        self.setActive = setActive
-        self.roomRunning = roomRunning
+        self.activity = activity
         self.bodyExecutable = bodyExecutable
         self.makeHub = makeHub
         self.makeSession = makeSession
@@ -149,8 +144,8 @@ public final class LiveShowEngine {
         set { state.archive = newValue }
     }
     private var active: Bool {
-        get { services.isActive() }
-        set { services.setActive(newValue) }
+        get { services.activity.liveActive }
+        set { services.activity.liveActive = newValue }
     }
     private var runner: any CLITaskRunning { services.runner }
     private var obs: any LiveBroadcasting { services.broadcast }
@@ -258,7 +253,7 @@ public final class LiveShowEngine {
     // MARK: Start and stop
 
     public func start() {
-        guard state.storageAvailable, !active, !services.roomRunning(), !obs.showInProgress,
+        guard state.storageAvailable, !active, !services.activity.roomRunning, !obs.showInProgress,
               let roomIndex = ensureLiveRoom() else { return }
         let room = archive.rooms[roomIndex]
         let enabled = Set(archive.members.filter(\.enabled).map(\.agent))
