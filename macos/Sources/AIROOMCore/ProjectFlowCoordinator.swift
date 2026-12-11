@@ -294,13 +294,13 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
             context.clearActivities()
             guard let current = flowIndex(id), let plan = archive.projectFlows[current].plan else { return }
             if context.cancelled { archive.projectFlows[current].paused = true; return }
-            let tasks = plan.tasks(in: round)
-            if tasks.allSatisfy({ $0.status == .done }) {
+            let roundTasks = plan.tasks(in: round)
+            if roundTasks.allSatisfy({ $0.status == .done }) {
                 try await checkRound(id, round: round, workspace: workspace)
             } else if let failure = failures.first {
                 archive.projectFlows[current].paused = true
                 services.report("\(t("專案工作暫停")): \(failure)")
-            } else if tasks.contains(where: { $0.status != .done && $0.status != .disputed }) {
+            } else if roundTasks.contains(where: { $0.status != .done && $0.status != .disputed }) {
                 // Only tasks of members out of quota are left; a disputed one waits for its ruling.
                 archive.projectFlows[current].paused = true
                 let names = archive.projectFlows[current].quotaWaits.map { memberName($0.agent) }
