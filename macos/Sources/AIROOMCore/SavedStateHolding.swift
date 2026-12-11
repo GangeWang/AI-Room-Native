@@ -7,10 +7,16 @@ public protocol SavedStateHolding: AnyObject {
     var archive: SavedState { get set }
     /// False until the saved state has loaded (or when it cannot be saved).
     var storageAvailable: Bool { get }
+    /// Whether the archive may be changed, even when nothing can be written.
+    var canEdit: Bool { get }
     /// The sealed store attachments live in, when there is one.
     var persistence: LocalStateStore? { get }
     /// Saves `archive` now, reporting a failure to the owner.
     func persist()
+}
+
+extension SavedStateHolding {
+    public var canEdit: Bool { storageAvailable }
 }
 
 /// A core type that reads and saves the app's state through `state`. The helpers below are

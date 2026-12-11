@@ -58,6 +58,33 @@ final class QuotaAndStateTests: XCTestCase {
         XCTAssertEqual(try persistence.load().settings.userName, "Fixture owner")
     }
 
+    func testMemoryOnlyEditingNeverWritesAndEndsWhenSavingReturns() throws {
+        let persistence = try LocalStateStore(root: root, protector: BackupTestProtector())
+        let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner())
+        var loaded = SavedState()
+        loaded.settings.userName = "Fixture owner"
+        state.acceptLoadedState(loaded)
+        state.persist()
+        let file = root.appendingPathComponent("state.aesgcm")
+        let saved = try Data(contentsOf: file)
+
+        state.storageAvailable = false
+        XCTAssertFalse(state.canEdit)
+        state.memoryOnly = true
+        XCTAssertTrue(state.canEdit)
+        state.archive.settings.userName = "Only in memory"
+        state.persist()
+        XCTAssertThrowsError(try state.saveArchive())
+        XCTAssertEqual(try Data(contentsOf: file), saved)
+
+        state.storageAvailable = true
+        XCTAssertFalse(state.memoryOnly)
+        state.memoryOnly = true
+        state.acceptLoadedState(loaded)
+        XCTAssertFalse(state.memoryOnly)
+        XCTAssertTrue(state.canEdit)
+    }
+
     func testAProjectWaitHoldsTheSharedAccountUntilItsResetPasses() async throws {
         var saved = SavedState()
         let first = saved.members[0].agent

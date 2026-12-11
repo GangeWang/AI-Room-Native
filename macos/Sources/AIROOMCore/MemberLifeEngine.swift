@@ -44,7 +44,7 @@ public final class MemberLifeEngine: SavedStateBacked {
     /// Applies a change to a member's memory entries; refused (with a reason) when it breaks the limits.
     @discardableResult
     public func editMemories(_ agent: MemberID, _ change: (inout [MemoryEntry]) -> Void) -> Bool {
-        guard state.storageAvailable, let index = memberIndex(agent) else { return false }
+        guard state.canEdit, let index = memberIndex(agent) else { return false }
         var entries = archive.members[index].memories
         change(&entries)
         entries.removeAll { $0.text.isEmpty }
@@ -128,7 +128,7 @@ public final class MemberLifeEngine: SavedStateBacked {
 
     /// Routine, quirks, relations and talkativeness, trimmed to their limits.
     public func updateLife(_ agent: MemberID, _ change: (inout MemberCard) -> Void) {
-        guard state.storageAvailable, let index = memberIndex(agent) else { return }
+        guard state.canEdit, let index = memberIndex(agent) else { return }
         var card = archive.members[index]
         change(&card)
         // Bounded but not reflowed, so typing a space between words still works; prompts trim.

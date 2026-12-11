@@ -16,7 +16,7 @@ public final class MemberRoster: SavedStateBacked {
     }
 
     public func updateMember(_ member: MemberCard) {
-        guard state.storageAvailable, let idx = archive.members.firstIndex(where: { $0.id == member.id }) else { return }
+        guard state.canEdit, let idx = archive.members.firstIndex(where: { $0.id == member.id }) else { return }
         archive.members[idx] = member.normalized()
         persist()
     }

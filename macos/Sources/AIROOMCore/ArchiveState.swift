@@ -29,7 +29,16 @@ public final class ArchiveState: SavedStateHolding {
         }
     }
     /// False until a state is loaded, and whenever writing must stop (an unreadable file, a restore).
-    public var storageAvailable = false { willSet { onWillChange?() } }
+    /// Becoming true ends memory-only editing.
+    public var storageAvailable = false {
+        willSet { onWillChange?() }
+        didSet { if storageAvailable { memoryOnly = false } }
+    }
+    /// True after the owner cancels replacing an unreadable state: edits stay in memory and
+    /// are never written, so the unreadable file and its copy stay as they are.
+    public var memoryOnly = false { willSet { onWillChange?() } }
+    /// Whether the archive may be changed in memory; writing still needs `storageAvailable`.
+    public var canEdit: Bool { storageAvailable || memoryOnly }
     public let persistence: LocalStateStore?
     private let runner: any CLIRunning
     /// A line for the status bar.
