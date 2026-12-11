@@ -82,15 +82,8 @@ final class RoundtableStore: ObservableObject {
     /// Stores files picked for a new roundtable topic (same sealed store as desk attachments).
     func storeRoundtableAttachments(_ urls: [URL]) -> [ChatAttachment] {
         guard let persistence else { return [] }
-        return urls.prefix(AttachmentPolicy.maxPerMessage).compactMap { url in
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let data = try Data(contentsOf: url)
-                let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
-                try persistence.storeAttachment(data, id: attachment.id)
-                return attachment
-            } catch { status.message = error.localizedDescription; return nil }
-        }
+        let imported = AttachmentImporter(persistence: persistence).importMaterial(urls)
+        for problem in imported.problems { status.message = problem }
+        return imported.attachments
     }
 }

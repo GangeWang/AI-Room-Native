@@ -15,6 +15,8 @@ final class WorkbenchModel: ObservableObject {
     let projectFlow: ProjectFlowStore
     let legacyProjects: LegacyProjectStore
     let memberLife: MemberLifeStore
+    /// Adding, editing, resetting and removing members.
+    let members: MemberRoster
     let commandRoom: CommandRoomStore
     private let status: WorkbenchStatus
     private let activity: AgentActivity
@@ -51,15 +53,21 @@ final class WorkbenchModel: ObservableObject {
         set { activity.liveActive = newValue }
     }
 
-    /// A newer release on GitHub the owner hasn't skipped (see UpdateReminder.swift).
-    @Published var availableUpdate: ReleaseInfo?
-    @Published var updateChecking = false
+    /// Replaces the data with a backup or an import.
+    private let restorer: StateRestorer
+    /// The update reminder (see UpdateReminder.swift).
+    let updates: UpdateReminders
+    /// A newer release on GitHub the owner hasn't skipped.
+    var availableUpdate: ReleaseInfo? { updates.available }
+    var updateChecking: Bool { updates.checking }
     /// The result of the last check the owner asked for.
-    @Published var updateStatus: String?
-    @Published var officialCLIStatuses: [Executor: OfficialCLIStatus] = [:]
+    var updateStatus: String? { updates.status }
+    /// Whether each official CLI is installed and signed in.
+    let cliAccounts = OfficialCLIAccountChecks()
+    var officialCLIStatuses: [Executor: OfficialCLIStatus] { cliAccounts.statuses }
     /// Live model catalogs reported by each official CLI (refreshed on launch).
-    @Published var modelCatalogs: [Executor: [ModelChoice]] = [:]
-    @Published var modelCatalogLoading: Set<Executor> = []
+    let modelCatalogs: ModelCatalogLoader
+    var modelCatalogLoading: Set<Executor> { modelCatalogs.loading }
     /// Member card to open on the members page (from a needs-attention item).
     @Published var focusedMember: MemberID?
     /// Bumped by Settings… (⌘,) in the app menu; the window then shows the settings page.
@@ -113,6 +121,12 @@ final class WorkbenchModel: ObservableObject {
         let memberLife = MemberLifeStore(archiveStore: archiveStore, activity: activity, status: status,
                                          runner: runner, workspace: workspace, notify: notify)
         self.memberLife = memberLife
+        self.modelCatalogs = ModelCatalogLoader(runner: runner)
+        self.restorer = StateRestorer(language: { archiveStore.archive.settings.language })
+        self.updates = UpdateReminders(currentVersion: Self.bundleVersion,
+                                       language: { archiveStore.archive.settings.language },
+                                       report: { status.message = $0 })
+        self.members = MemberRoster(state: archiveStore, activity: activity.state, report: { status.message = $0 })
         self.desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
                               workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
         self.commandRoom = CommandRoomStore(archiveStore: archiveStore, activity: activity, quotas: quotas, runner: runner,
@@ -129,6 +143,10 @@ final class WorkbenchModel: ObservableObject {
             .merge(with: projectFlow.$leadRulings.dropFirst().map { _ in () })
             .merge(with: memberLife.$proposingMemory.dropFirst().map { _ in () })
             .sink { [weak self] _ in self?.objectWillChange.send() }
+        modelCatalogs.onChange = { [weak self] in self?.objectWillChange.send() }
+        cliAccounts.onChange = { [weak self] in self?.objectWillChange.send() }
+        updates.onChange = { [weak self] in self?.objectWillChange.send() }
+        restorer.onChange = { [weak self] in self?.objectWillChange.send() }
         archiveStore.loadInBackground { [weak self] result in self?.finishLoading(result) }
     }
 
@@ -156,8 +174,7 @@ final class WorkbenchModel: ObservableObject {
 
         // A previous process may have died while streaming. Never promote an
         // unconfirmed response into another member's shared context.
-        TeamRoom.interruptUnfinishedReplies(in: &archive.rooms, reason: "Interrupted by app restart")
-        LegacyProjectStore.recoverInterruptedRuns(in: &archive, reason: "Interrupted by app restart")
+        StateRecovery.interruptUnfinishedWork(in: &archive, reason: "Interrupted by app restart")
         commandRoom.recoverAfterLaunch()
         if storageAvailable { persistence?.prepareWorkspace() }
         desk.loadAfterLaunch()
@@ -208,99 +225,42 @@ final class WorkbenchModel: ObservableObject {
     }
 
     /// The CLI's live catalog; Claude falls back to its family aliases if the query failed.
-    func modelChoices(for agent: MemberID) -> [ModelChoice] {
-        let executor = executor(of: agent)
-        let live = modelCatalogs[executor] ?? []
-        if executor == .deepseek { return DeepSeekHarness.models }
-        if executor == .zcode { return ZCode.modelChoices() }
-        return live.isEmpty && executor == .claude ? ModelCatalog.claude : live
-    }
+    func modelChoices(for agent: MemberID) -> [ModelChoice] { modelCatalogs.choices(for: executor(of: agent)) }
 
     /// New models appear without an app update: each CLI is asked again on
     /// launch and whenever the user picks "Refresh model list".
     func refreshModelCatalogs(_ agents: [Executor] = Executor.allCases) {
-        let settings = archive.settings
-        // DeepSeek's two models are fixed by DeepSeek Harness's official route.
-        for agent in agents where agent != .deepseek && agent != .zcode && !modelCatalogLoading.contains(agent) {
-            modelCatalogLoading.insert(agent)
-            Task {
-                do {
-                    let models = agent == .claude ? try await runner.claudeModels(settings: settings)
-                        : agent == .antigravity ? try await runner.antigravityModels(settings: settings)
-                        : try await runner.codexModels(settings: settings)
-                    if !models.isEmpty { modelCatalogs[agent] = models }
-                } catch {
-                    // Keep the previous list; the picker still offers the CLI default.
-                }
-                modelCatalogLoading.remove(agent)
-            }
-        }
+        modelCatalogs.refresh(agents, settings: archive.settings)
     }
 
-    func updateMember(_ member: MemberCard) {
-        guard let idx = archive.members.firstIndex(where: { $0.id == member.id }) else { return }
-        archive.members[idx] = member.normalized()
-        persist()
-    }
+    func updateMember(_ member: MemberCard) { members.updateMember(member) }
 
-    /// Back to the card's starting point: persona, memories, life, pictures and defaults are
-    /// cleared; an added member gets its template's name, intro and color again. The program stays.
-    func resetMember(_ agent: MemberID) {
-        guard storageAvailable, let index = archive.members.firstIndex(where: { $0.agent == agent }) else { return }
-        let old = archive.members[index]
-        var fresh = agent.isBuiltIn ? MemberCard(id: old.id, agent: agent, executor: old.executor, enabled: old.enabled)
-            : MemberCard.added(from: old.look, executor: old.executor)
-        fresh.id = old.id; fresh.agent = agent; fresh.enabled = old.enabled
-        archive.members[index] = fresh
-        persist()
-    }
+    /// Back to the card's starting point; see `MemberRoster.resetMember`.
+    func resetMember(_ agent: MemberID) { members.resetMember(agent) }
 
     /// Adds a member from a template (or blank) and returns their id.
     @discardableResult
     func addMember(template: MemberTemplate?, executor: Executor, name: String) -> MemberID? {
-        guard storageAvailable else { return nil }
-        var card = MemberCard.added(from: template, executor: executor)
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { card.name = trimmed }
-        archive.addMember(card)
-        persist()
-        return card.agent
+        members.addMember(template: template, executor: executor, name: name)
     }
 
     func removeMember(_ agent: MemberID) {
-        guard storageAvailable else { return }
-        guard activity.isDeskIdle(agent) else { statusMessage = t("這位成員正在工作，請先停止。"); return }
-        do {
-            try archive.removeMember(agent)
-            archiveStore.chatDrafts[agent] = nil
-            archiveStore.chatAttachments[agent] = nil
-            persist()
-        } catch { statusMessage = error.localizedDescription }
+        guard members.removeMember(agent) else { return }
+        archiveStore.chatDrafts[agent] = nil
+        archiveStore.chatAttachments[agent] = nil
     }
 
     /// Switches the program a member runs on; their CLI conversations start afresh.
-    func setExecutor(_ executor: Executor, for agent: MemberID) {
-        guard storageAvailable else { return }
-        guard activity.isDeskIdle(agent) else { statusMessage = t("這位成員正在工作，請先停止。"); return }
-        archive.setExecutor(executor, for: agent)
-        persist()
-    }
+    func setExecutor(_ executor: Executor, for agent: MemberID) { members.setExecutor(executor, for: agent) }
 
     /// Copies a picked picture into the encrypted store for a member's portrait or avatar.
     func storeMemberImage(_ url: URL) -> ChatAttachment? {
         guard let persistence else { return nil }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), data.count <= 8 * 1_048_576 else {
-            statusMessage = t("圖片需在 8 MB 以內。"); return nil
+        switch AttachmentImporter(persistence: persistence)
+            .importMemberImage(url, language: archive.settings.language, decodes: { NSImage(data: $0) != nil }) {
+        case .success(let attachment): return attachment
+        case .failure(let failure): statusMessage = failure.message; return nil
         }
-        guard let type = GeneratedImages.imageType(data), NSImage(data: data) != nil else {
-            statusMessage = t("只支援 PNG、JPG 或 WebP 圖片。"); return nil
-        }
-        let attachment = ChatAttachment(fileName: url.lastPathComponent, kind: .image, mediaType: type.mediaType, byteCount: data.count)
-        do { try persistence.storeAttachment(data, id: attachment.id) }
-        catch { statusMessage = error.localizedDescription; return nil }
-        return attachment
     }
 
     /// A member's uploaded picture, decrypted once.
@@ -385,12 +345,8 @@ final class WorkbenchModel: ObservableObject {
         stateLoaded && persistence != nil && !anythingRunning && !live.obs.showInProgress && memberLife.proposingMemory.isEmpty
     }
 
-    private enum RestoreSource {
-        case backup(URL)
-        case portable(PortableExport)
-    }
-    private var pendingRestore: RestoreSource?
-    @Published private(set) var unverifiedSafetyCopy: URL?
+    /// The unverified safety copy the owner is asked about before a restore goes on.
+    var unverifiedSafetyCopy: URL? { restorer.unverifiedCopy }
 
     /// The current data is backed up first. Schedules and member chat are paused so nothing
     /// from the restored data starts on its own.
@@ -399,63 +355,26 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func confirmUnverifiedRestore() {
-        guard let source = pendingRestore, let copy = unverifiedSafetyCopy else { return }
-        cancelUnverifiedRestore()
+        guard let (source, copy) = restorer.takePendingConfirmation() else { return }
         replaceState(from: source, confirmedUnverifiedCopy: copy)
     }
 
-    func cancelUnverifiedRestore() {
-        pendingRestore = nil
-        unverifiedSafetyCopy = nil
-    }
+    func cancelUnverifiedRestore() { restorer.cancelPendingConfirmation() }
 
-    private func replaceState(from source: RestoreSource, confirmedUnverifiedCopy: URL? = nil) {
+    private func replaceState(from source: StateRestorer.Source, confirmedUnverifiedCopy: URL? = nil) {
         guard let persistence, canRestore else { return }
         let drafts = archiveStore.pendingBackupDrafts()
-        do {
-            var paused = false
-            let prepare: (inout SavedState) -> Void = { paused = Self.prepareRestoredState(&$0) }
-            let restored: SavedState
-            let done: String
-            switch source {
-            case .backup(let file):
-                let scoped = file.startAccessingSecurityScopedResource()
-                defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-                restored = try persistence.restore(from: file, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
-                                                   drafts: drafts, prepare: prepare)
-                done = StudioI18n.t("恢復完成，請重新核對各 CLI 登入狀態。",
-                                    "Restore complete. Check the CLI sign-ins on this Mac.", archive.settings.language)
-            case .portable(let export):
-                restored = try persistence.importPortable(export, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
-                                                          drafts: drafts, prepare: prepare)
-                done = t("匯入完成，原本的資料已先備份。請在這台 Mac 重新登入各 CLI。")
-            }
-            let result = confirmedUnverifiedCopy == nil ? done :
-                StudioI18n.t("資料替換完成，原始副本仍保存在備份清單。", "Data replaced. The raw copy is still in the backup list.", archive.settings.language)
-            adopt(restored, paused: paused, done: result)
-        } catch LocalBackupError.unverifiedSafetyBackup(let file) {
+        switch restorer.replace(from: source, in: persistence, drafts: drafts, confirmedUnverifiedCopy: confirmedUnverifiedCopy) {
+        case .restored(let restored, let paused, let message):
+            adopt(restored, paused: paused, done: message)
+        case .needsConfirmation(let message):
             // A previously scheduled draft save must not replace the unreadable file while the user decides.
             archiveStore.cancelDraftSave()
             archiveStore.storageAvailable = false
-            pendingRestore = source
-            unverifiedSafetyCopy = file
-            statusMessage = LocalBackupError.unverifiedSafetyBackup(file).localizedDescription
-        } catch {
-            statusMessage = StudioI18n.t("無法替換目前資料", "Could not replace current data", archive.settings.language)
-                + " · " + error.localizedDescription
+            statusMessage = message
+        case .failed(let message):
+            statusMessage = message
         }
-    }
-
-    /// Prepare before the first write of the restored state.
-    private static func prepareRestoredState(_ state: inout SavedState) -> Bool {
-        let paused = state.autoChat.enabled || state.dailyOpening.enabled || state.schedules.contains(where: \.enabled)
-        state.autoChat.enabled = false
-        state.dailyOpening.enabled = false
-        for index in state.schedules.indices { state.schedules[index].enabled = false }
-        if state.rooms.isEmpty { state.rooms = [TeamRoom()] }
-        TeamRoom.interruptUnfinishedReplies(in: &state.rooms, reason: "Execution was interrupted")
-        LegacyProjectStore.recoverInterruptedRuns(in: &state, reason: "Execution was interrupted")
-        return paused
     }
 
     private func adopt(_ restored: SavedState, paused: Bool, done: String) {

@@ -9,6 +9,8 @@ final class LiveStore: ObservableObject {
     private let quotas: AccountQuotaStore
     private let status: WorkbenchStatus
     private let engine: LiveShowEngine
+    /// The stage's settings, VTube Studio links and rehearsals outside a show.
+    private let setup: LiveStageSetup
     private var sharedChanges: AnyCancellable?
 
     @Published var liveAudienceDraft = ""
@@ -31,7 +33,7 @@ final class LiveStore: ObservableObject {
         let obs = obs ?? OBSController()
         self.obs = obs
         engine = LiveShowEngine(state: archiveStore, services: LiveShowServices(
-            runner: runner, workspace: workspace, stage: { [stageBox] in stageBox.stage }, broadcast: obs,
+            runner: runner, workspace: workspace, stage: { [stageBox] in stageBox.stage.director }, broadcast: obs,
             executor: { runner.executor(for: $0) },
             quotaExhausted: { agent in
                 guard let quota = quotas.quota(of: agent) else { return false }
@@ -44,6 +46,8 @@ final class LiveStore: ObservableObject {
                 try bodyServices.session(for: agent, runner: runner, body: body, hub: hub, cwd: cwd, settings: settings)
             },
             report: { status.message = $0 }))
+        setup = LiveStageSetup(state: archiveStore, activity: activity.state,
+                               stage: { [stageBox] in stageBox.stage.director }, obs: obs.director)
         // The live views observe this store. Archive and activity mutations
         // also change its computed properties and must invalidate those views.
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
@@ -108,101 +112,38 @@ final class LiveStore: ObservableObject {
     // MARK: OBS
     /// Builds AI Room's scene for the live room's current hosts: those with a VTube Studio
     /// model get an NDI picture, matched by their VTS port.
-    func buildOBSScene() {
-        let hosts = (liveRoom?.participants ?? []).filter { agent in archive.members.contains { $0.agent == agent && $0.enabled } }
-        let stageSettings = archive.liveStage
-        let entries = hosts.map { agent -> (name: String, vtsPort: Int?) in
-            let character = stageSettings.character(agent)
-            return (memberName(agent), stageSettings.vtsEnabled && character.drivesAvatar ? character.vtsPort : nil)
-        }
-        let topic = archive.liveShow.topic
-        Task { await obs.buildScene(hosts: entries, topic: topic) }
-    }
+    func buildOBSScene() { setup.buildOBSScene(participants: liveRoom?.participants ?? []) }
 
     // MARK: Live stage (TTS + VTube Studio)
-    func updateLiveStage(_ change: (inout LiveStageSettings) -> Void) {
-        change(&archive.liveStage)
-        let edited = archive.liveStage
-        archive.liveStage = LiveStageSettings(speechEnabled: edited.speechEnabled, vtsEnabled: edited.vtsEnabled,
-                                              characters: edited.characters, agentBodies: edited.agentBodies,
-                                              obs: OBSSettings(enabled: edited.obs.enabled, port: edited.obs.port,
-                                                               password: edited.obs.password, output: edited.obs.output,
-                                                               notes: edited.obs.notes))
-        persist()
-    }
+    func updateLiveStage(_ change: (inout LiveStageSettings) -> Void) { setup.updateLiveStage(change) }
 
     /// Sliders pass `persist: false` while dragging and save once on release.
     func updateStageCharacter(_ agent: MemberID, persist save: Bool = true,
                               _ change: (inout LiveCharacterStage) -> Void) {
-        archive.liveStage.updateCharacter(agent, change)
-        if save { persist() }
+        setup.updateStageCharacter(agent, persist: save, change)
     }
 
     func saveLiveStage() { persist() }
 
-    func connectVTubeStudio(_ agent: MemberID) {
-        guard storageAvailable else { return }
-        let character = archive.liveStage.character(agent)
-        stage.connect(agent, port: character.vtsPort, token: character.vtsToken,
-                      modelID: character.vtsModelID, aiRig: character.aiRig,
-                      mouthParameter: character.mouthParameter) { [weak self] token in
-            self?.updateStageCharacter(agent) { $0.vtsToken = token }
-        }
-    }
+    func connectVTubeStudio(_ agent: MemberID) { setup.connectVTubeStudio(agent) }
 
     /// Members whose own VTube Studio avatar the stage drives.
-    var avatarMembers: [MemberID] {
-        enabledMemberIDs.filter { archive.liveStage.character($0).drivesAvatar }
-    }
+    var avatarMembers: [MemberID] { setup.avatarMembers }
 
-    /// Opens one native VTube Studio per avatar member, lowest port first so
-    /// ports and NDI names come out the same every time, then connects them.
-    func launchVTubeStudio() {
-        guard storageAvailable, archive.liveStage.vtsEnabled else { return }
-        let members = avatarMembers
-        stage.launchVTubeStudio(ports: members.map { archive.liveStage.character($0).vtsPort }) { [weak self] in
-            guard let self else { return }
-            for agent in members where !self.stage.isConnected(agent) && !self.stage.isBusy(agent) {
-                self.connectVTubeStudio(agent)
-            }
-        }
-    }
+    /// Opens one native VTube Studio per avatar member, then connects them.
+    func launchVTubeStudio() { setup.launchVTubeStudio() }
 
     /// Fills emotion → hotkey from hotkey names; returns how many were mapped.
     @discardableResult
-    func autoMapStageEmotions(_ agent: MemberID) -> Int {
-        let found = LiveHotkeyMatcher.match(stage.hotkeys(agent))
-        guard !found.isEmpty else { return 0 }
-        updateStageCharacter(agent) { character in
-            for (emotion, id) in found { character.emotionHotkeys[emotion] = id }
-        }
-        return found.count
-    }
+    func autoMapStageEmotions(_ agent: MemberID) -> Int { setup.autoMapStageEmotions(agent) }
 
-    func setStageRig(_ agent: MemberID, _ on: Bool) {
-        updateStageCharacter(agent) { $0.aiRig = on }
-        let character = archive.liveStage.character(agent)
-        stage.setRig(agent, on: on, mouthParameter: character.mouthParameter)
-    }
+    func setStageRig(_ agent: MemberID, _ on: Bool) { setup.setStageRig(agent, on) }
 
-    func chooseStageModel(_ agent: MemberID, _ model: VTSModel?) {
-        updateStageCharacter(agent) {
-            $0.vtsModelID = model?.id ?? ""
-            $0.vtsModelName = model?.name ?? ""
-        }
-        stage.useModel(agent, modelID: model?.id ?? "")
-    }
+    func chooseStageModel(_ agent: MemberID, _ model: VTSModel?) { setup.chooseStageModel(agent, model) }
 
-    func forgetVTubeStudioToken(_ agent: MemberID) {
-        stage.disconnect(agent)
-        updateStageCharacter(agent) { $0.vtsToken = "" }
-    }
+    func forgetVTubeStudioToken(_ agent: MemberID) { setup.forgetVTubeStudioToken(agent) }
 
-    func rehearseStage(_ agent: MemberID, script: String = "") {
-        guard !liveActive else { return }
-        let name = archive.members.first(where: { $0.agent == agent })?.name ?? agent.shortName
-        stage.rehearse(agent, name: name, stage: archive.liveStage, language: archive.settings.language, script: script)
-    }
+    func rehearseStage(_ agent: MemberID, script: String = "") { setup.rehearseStage(agent, script: script) }
 }
 
 /// Holds the stage so the engine can reach it without holding the store.
@@ -211,5 +152,4 @@ private final class StageBox {
     lazy var stage = LiveStageController()
 }
 
-extension LiveStageController: LiveStagePerforming {}
 extension OBSController: LiveBroadcasting {}

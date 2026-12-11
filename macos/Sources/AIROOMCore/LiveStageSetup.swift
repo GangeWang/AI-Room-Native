@@ -1,0 +1,118 @@
+import Foundation
+
+/// Setting up the live stage outside a show: the OBS scene's hosts, each member's
+/// VTube Studio link (its token is saved when VTS issues one), the emotion hotkeys,
+/// the AI rig, the model, and a rehearsal line. Settings are saved as they change.
+@MainActor
+public final class LiveStageSetup: SavedStateBacked {
+    let state: any SavedStateHolding
+    private let activity: ActivityState
+    /// Made on first use: building it starts the audio engine.
+    private let stage: () -> LiveStageDirector
+    private let obs: OBSShowDirector
+
+    public init(state: any SavedStateHolding, activity: ActivityState, stage: @escaping () -> LiveStageDirector,
+                obs: OBSShowDirector) {
+        self.state = state
+        self.activity = activity
+        self.stage = stage
+        self.obs = obs
+    }
+
+    /// Builds the OBS scene for the live room's enabled hosts; only members whose
+    /// avatar the stage drives get a VTube Studio source.
+    public func buildOBSScene(participants: [MemberID]) {
+        let hosts = participants.filter { agent in archive.members.contains { $0.agent == agent && $0.enabled } }
+        let stageSettings = archive.liveStage
+        let entries = hosts.map { agent -> (name: String, vtsPort: Int?) in
+            let character = stageSettings.character(agent)
+            return (memberName(agent), stageSettings.vtsEnabled && character.drivesAvatar ? character.vtsPort : nil)
+        }
+        let topic = archive.liveShow.topic
+        let obs = obs
+        Task { await obs.buildScene(hosts: entries, topic: topic) }
+    }
+
+    public func updateLiveStage(_ change: (inout LiveStageSettings) -> Void) {
+        change(&archive.liveStage)
+        let edited = archive.liveStage
+        archive.liveStage = LiveStageSettings(speechEnabled: edited.speechEnabled, vtsEnabled: edited.vtsEnabled,
+                                              characters: edited.characters, agentBodies: edited.agentBodies,
+                                              obs: OBSSettings(enabled: edited.obs.enabled, port: edited.obs.port,
+                                                               password: edited.obs.password, output: edited.obs.output,
+                                                               notes: edited.obs.notes))
+        persist()
+    }
+
+    /// Sliders pass `persist: false` while dragging and save once on release.
+    public func updateStageCharacter(_ agent: MemberID, persist save: Bool = true,
+                                     _ change: (inout LiveCharacterStage) -> Void) {
+        archive.liveStage.updateCharacter(agent, change)
+        if save { persist() }
+    }
+
+    public func connectVTubeStudio(_ agent: MemberID) {
+        guard state.storageAvailable else { return }
+        let character = archive.liveStage.character(agent)
+        stage().connect(agent, port: character.vtsPort, token: character.vtsToken,
+                        modelID: character.vtsModelID, aiRig: character.aiRig,
+                        mouthParameter: character.mouthParameter) { [weak self] token in
+            self?.updateStageCharacter(agent) { $0.vtsToken = token }
+        }
+    }
+
+    /// Members whose own VTube Studio avatar the stage drives.
+    public var avatarMembers: [MemberID] {
+        archive.members.filter(\.enabled).map(\.agent).filter { archive.liveStage.character($0).drivesAvatar }
+    }
+
+    /// Opens one native VTube Studio per avatar member, lowest port first so
+    /// ports and NDI names come out the same every time, then connects them.
+    public func launchVTubeStudio() {
+        guard state.storageAvailable, archive.liveStage.vtsEnabled else { return }
+        let members = avatarMembers
+        let stage = stage()
+        stage.launchVTubeStudio(ports: members.map { archive.liveStage.character($0).vtsPort }) { [weak self] in
+            guard let self else { return }
+            for agent in members where !stage.isConnected(agent) && !stage.isBusy(agent) {
+                self.connectVTubeStudio(agent)
+            }
+        }
+    }
+
+    /// Fills emotion → hotkey from hotkey names; returns how many were mapped.
+    @discardableResult
+    public func autoMapStageEmotions(_ agent: MemberID) -> Int {
+        let found = LiveHotkeyMatcher.match(stage().hotkeys(agent))
+        guard !found.isEmpty else { return 0 }
+        updateStageCharacter(agent) { character in
+            for (emotion, id) in found { character.emotionHotkeys[emotion] = id }
+        }
+        return found.count
+    }
+
+    public func setStageRig(_ agent: MemberID, _ on: Bool) {
+        updateStageCharacter(agent) { $0.aiRig = on }
+        let character = archive.liveStage.character(agent)
+        stage().setRig(agent, on: on, mouthParameter: character.mouthParameter)
+    }
+
+    public func chooseStageModel(_ agent: MemberID, _ model: VTSModel?) {
+        updateStageCharacter(agent) {
+            $0.vtsModelID = model?.id ?? ""
+            $0.vtsModelName = model?.name ?? ""
+        }
+        stage().useModel(agent, modelID: model?.id ?? "")
+    }
+
+    public func forgetVTubeStudioToken(_ agent: MemberID) {
+        stage().disconnect(agent)
+        updateStageCharacter(agent) { $0.vtsToken = "" }
+    }
+
+    /// A practice line on the stage; not while a show is on.
+    public func rehearseStage(_ agent: MemberID, script: String = "") {
+        guard !activity.liveActive else { return }
+        stage().rehearse(agent, name: memberName(agent), stage: archive.liveStage, language: archive.settings.language, script: script)
+    }
+}
