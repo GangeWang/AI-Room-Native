@@ -161,8 +161,7 @@ final class WorkbenchModel: ObservableObject {
 
         // A previous process may have died while streaming. Never promote an
         // unconfirmed response into another member's shared context.
-        TeamRoom.interruptUnfinishedReplies(in: &archive.rooms, reason: "Interrupted by app restart")
-        LegacyProjectStore.recoverInterruptedRuns(in: &archive, reason: "Interrupted by app restart")
+        StateRecovery.interruptUnfinishedWork(in: &archive, reason: "Interrupted by app restart")
         commandRoom.recoverAfterLaunch()
         if storageAvailable { persistence?.prepareWorkspace() }
         desk.loadAfterLaunch()
@@ -369,7 +368,7 @@ final class WorkbenchModel: ObservableObject {
         let drafts = archiveStore.pendingBackupDrafts()
         do {
             var paused = false
-            let prepare: (inout SavedState) -> Void = { paused = Self.prepareRestoredState(&$0) }
+            let prepare: (inout SavedState) -> Void = { paused = StateRecovery.prepareRestored(&$0) }
             let restored: SavedState
             let done: String
             switch source {
@@ -399,18 +398,6 @@ final class WorkbenchModel: ObservableObject {
             statusMessage = StudioI18n.t("無法替換目前資料", "Could not replace current data", archive.settings.language)
                 + " · " + error.localizedDescription
         }
-    }
-
-    /// Prepare before the first write of the restored state.
-    private static func prepareRestoredState(_ state: inout SavedState) -> Bool {
-        let paused = state.autoChat.enabled || state.dailyOpening.enabled || state.schedules.contains(where: \.enabled)
-        state.autoChat.enabled = false
-        state.dailyOpening.enabled = false
-        for index in state.schedules.indices { state.schedules[index].enabled = false }
-        if state.rooms.isEmpty { state.rooms = [TeamRoom()] }
-        TeamRoom.interruptUnfinishedReplies(in: &state.rooms, reason: "Execution was interrupted")
-        LegacyProjectStore.recoverInterruptedRuns(in: &state, reason: "Execution was interrupted")
-        return paused
     }
 
     private func adopt(_ restored: SavedState, paused: Bool, done: String) {
