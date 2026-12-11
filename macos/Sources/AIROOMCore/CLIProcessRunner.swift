@@ -247,7 +247,7 @@ public final class CLIProcessRunner: CLIRunning {
         // A copied run must not read the original either: it holds what the copy filtered out.
         process.arguments = CommandPlan.arguments(for: agent, access: access, options: options, patch: patch?.path,
                                                   shielded: access.editsInPlace ? nil : cwd.path)
-        let input = agent == .antigravity ? try Antigravity.userMessage(prompt: prompt)
+        let input = agent == .antigravity ? try Antigravity.userMessage(prompt: prompt, attachments: options.attachments)
             : options.attachments.isEmpty ? Data(prompt.utf8)
             : try ClaudeStreamInput.userMessage(prompt: prompt, attachments: options.attachments)
         process.currentDirectoryURL = actualCWD

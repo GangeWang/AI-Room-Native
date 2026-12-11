@@ -37,6 +37,7 @@ struct ChatView: View {
         }
     }
     private var memberName: String { store.card(agent)?.name ?? agent.shortName }
+    private var acceptsFiles: Bool { agent.executor.acceptsFiles }
     private var busy: Bool { store.isBusy(agent) }
     private var topic: Conversation? { store.activeTopic(for: agent) }
     private var draft: Binding<String> {
@@ -326,8 +327,11 @@ struct ChatView: View {
             StudioAvatar(agent: agent, size: 66)
             Text(t("找 \(memberName) 聊聊吧", "Start a conversation with \(memberName)"))
                 .font(.system(.title2, design: .rounded).weight(.bold))
-            Text(t("可以附上圖片、PDF 或文字檔，也能直接把檔案拖進來。對話在本機加密保存。",
-                   "Attach images, PDFs or text files, or drag them in. History is encrypted on this device."))
+            Text(acceptsFiles
+                 ? t("可以附上圖片、PDF 或文字檔，也能直接把檔案拖進來。對話在本機加密保存。",
+                     "Attach images, PDFs or text files, or drag them in. History is encrypted on this device.")
+                 : t("可以附上文字檔，也能直接把檔案拖進來。對話在本機加密保存。",
+                     "Attach text files, or drag them in. History is encrypted on this device."))
                 .foregroundStyle(.secondary)
         }
         .padding(.top, 105)
