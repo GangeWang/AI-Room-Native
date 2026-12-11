@@ -21,13 +21,13 @@ public sealed record MemberTemplate(
     /// <summary>Faces: offAice/src/renderer/members.tsx, BUILTIN_ART (pinned upstream artwork).</summary>
     public static readonly MemberTemplate[] All =
     [
-        new("claudia", "Claudia", "翻開書，先把問題想清楚。", "#d9692f",
+        new("claudia", "Claudia", "先弄懂你要什麼，再動手。", "#d9692f",
             "claudia.webp", new PortraitFaceAnchor(0.500, 0.123, 3.6), null, Executor.Claude),
-        new("gptia", "GPTia", "交給我，程式碼我來理順。", "#7b6fd6",
+        new("gptia", "GPTia", "需求丟過來，程式我寫給你。", "#7b6fd6",
             "gptia.webp", new PortraitFaceAnchor(0.487, 0.113, 3.6), null, Executor.Codex),
-        new("deepseek", "DS", "收到！馬上開工～", "#3c66d9",
+        new("deepseek", "DS", "好的，這件交給我！", "#3c66d9",
             "ds.webp", new PortraitFaceAnchor(0.533, 0.118, 3.3), null, Executor.DeepSeek),
-        new("gemini", "Gemini", "星星還在路上，很快見。", "#a35bdb",
+        new("gemini", "Gemini", "圖片、PDF 都拿來，我一起看。", "#a35bdb",
             "gemini.webp", new PortraitFaceAnchor(0.490, 0.128, 3.6), null, Executor.Antigravity),
         new("kimi", "Kimi", "長篇資料交給我，讀完再說。", "#2f8f86",
             "kimi.webp", new PortraitFaceAnchor(0.525, 0.150, 3.4), "Kimi CLI", Executor.Claude),

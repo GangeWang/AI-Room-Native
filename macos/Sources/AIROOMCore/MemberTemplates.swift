@@ -20,16 +20,16 @@ public struct MemberTemplate: Identifiable, Equatable, Sendable {
 
     /// Faces: offAice/src/renderer/members.tsx, BUILTIN_ART (pinned upstream artwork).
     public static let all: [MemberTemplate] = [
-        MemberTemplate(id: "claudia", name: "Claudia", motto: "翻開書，先把問題想清楚。", color: "#d9692f",
+        MemberTemplate(id: "claudia", name: "Claudia", motto: "先弄懂你要什麼，再動手。", color: "#d9692f",
                        art: "claudia.webp", face: PortraitFaceAnchor(x: 0.500, y: 0.123, zoom: 3.6),
                        plannedProgram: nil, suggestedExecutor: .claude),
-        MemberTemplate(id: "gptia", name: "GPTia", motto: "交給我，程式碼我來理順。", color: "#7b6fd6",
+        MemberTemplate(id: "gptia", name: "GPTia", motto: "需求丟過來，程式我寫給你。", color: "#7b6fd6",
                        art: "gptia.webp", face: PortraitFaceAnchor(x: 0.487, y: 0.113, zoom: 3.6),
                        plannedProgram: nil, suggestedExecutor: .codex),
-        MemberTemplate(id: "deepseek", name: "DS", motto: "收到！馬上開工～", color: "#3c66d9",
+        MemberTemplate(id: "deepseek", name: "DS", motto: "好的，這件交給我！", color: "#3c66d9",
                        art: "ds.webp", face: PortraitFaceAnchor(x: 0.533, y: 0.118, zoom: 3.3),
                        plannedProgram: nil, suggestedExecutor: .deepseek),
-        MemberTemplate(id: "gemini", name: "Gemini", motto: "星星還在路上，很快見。", color: "#a35bdb",
+        MemberTemplate(id: "gemini", name: "Gemini", motto: "圖片、PDF 都拿來，我一起看。", color: "#a35bdb",
                        art: "gemini.webp", face: PortraitFaceAnchor(x: 0.490, y: 0.128, zoom: 3.6),
                        plannedProgram: nil, suggestedExecutor: .antigravity),
         MemberTemplate(id: "kimi", name: "Kimi", motto: "長篇資料交給我，讀完再說。", color: "#2f8f86",
