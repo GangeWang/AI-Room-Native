@@ -1,28 +1,27 @@
 import Foundation
-import AIROOMCore
 
 /// AI Room's end of the bodies' local socket. It only hands each body its
 /// settings and says who holds the floor; it never speaks or moves for anyone.
 /// The socket lives in the per-user temporary folder, and a body must present
 /// the show's random secret before it gets anything.
 @MainActor
-final class LiveBodyHub {
-    let path: String
-    let secret: String
+public final class LiveBodyHub: LiveBodyLink {
+    public let path: String
+    public let secret: String
     private let configs: [MemberID: LiveBodyConfig]
     private let listener: LineSocketListener
     private var links: [MemberID: LineSocket] = [:]
     private var connections: [ObjectIdentifier: LineSocket] = [:]
     /// Which member each introduced connection speaks for.
     private var members: [ObjectIdentifier: MemberID] = [:]
-    private(set) var floor: MemberID?
+    public private(set) var floor: MemberID?
     private var closed = false
 
-    var onSpeech: ((MemberID, String, Bool) -> Void)?
-    var onToken: ((MemberID, String) -> Void)?
-    var onStatus: ((MemberID, String) -> Void)?
+    public var onSpeech: ((MemberID, String, Bool) -> Void)?
+    public var onToken: ((MemberID, String) -> Void)?
+    public var onStatus: ((MemberID, String) -> Void)?
 
-    init(configs: [MemberID: LiveBodyConfig]) throws {
+    public init(configs: [MemberID: LiveBodyConfig]) throws {
         self.configs = configs
         secret = UUID().uuidString + UUID().uuidString
         let folder = FileManager.default.temporaryDirectory.path
@@ -56,14 +55,14 @@ final class LiveBodyHub {
         }.start()
     }
 
-    var connected: Set<MemberID> { Set(links.keys) }
+    public var connected: Set<MemberID> { Set(links.keys) }
 
-    func setFloor(_ member: MemberID?) {
+    public func setFloor(_ member: MemberID?) {
         floor = member
         for (agent, link) in links { link.send(LiveBodyMessage(kind: .floor, granted: agent == member).encoded()) }
     }
 
-    func stop() {
+    public func stop() {
         guard !closed else { return }
         closed = true
         floor = nil
