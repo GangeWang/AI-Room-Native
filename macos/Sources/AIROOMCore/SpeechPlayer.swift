@@ -178,4 +178,5 @@ private final class OnceFlag: @unchecked Sendable {
         action()
     }
 }
+extension SpeechPlayer: SpeechPlaying {}
 #endif

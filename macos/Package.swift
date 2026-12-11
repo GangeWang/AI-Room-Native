@@ -1,7 +1,9 @@
 // swift-tools-version: 5.10
 import PackageDescription
 
-// On Linux, build and test the Foundation-only core. SwiftUI is available only on macOS.
+// Only Apple platforms are supported for now. AIROOMCore reaches hashing, speech and
+// picked-file access through PlatformServices.swift; another platform needs its own
+// implementations there before the core builds (see the #error checks in that file).
 let baseTargets: [Target] = [
     .target(name: "AIROOMCore"),
     .testTarget(name: "AIROOMCoreTests", dependencies: ["AIROOMCore"])

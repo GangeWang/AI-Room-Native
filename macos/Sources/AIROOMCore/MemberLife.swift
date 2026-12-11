@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(CryptoKit)
-import CryptoKit
-#endif
 
 // MARK: Member long-term memory and daily life, after upstream AIROOM:
 // memory entries (handwritten / imported / proposed, each can be off) are
@@ -221,11 +218,7 @@ public enum MemberLife {
     /// made while a CLI conversation continues can be passed on.
     public static func fingerprint(persona: String, profile: String) -> String {
         let text = persona.trimmingCharacters(in: .whitespacesAndNewlines) + "\u{1F}" + profile
-        #if canImport(CryptoKit)
-        return SHA256.hash(data: Data(text.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        #else
-        return String(text.count)
-        #endif
+        return ContentHash.hex(ContentHash.sha256(Data(text.utf8)).prefix(8))
     }
 
     /// Whether a continued conversation needs the current persona and memory again.

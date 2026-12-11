@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// The journal names only files in this topic's recovery directory and known private destinations.
@@ -28,7 +27,7 @@ final class DeskRecovery {
     struct JournalRevision: Equatable {
         let device: dev_t
         let inode: ino_t
-        let digest: SHA256.Digest
+        let digest: Data
     }
 
     private let folder: URL
@@ -126,7 +125,7 @@ final class DeskRecovery {
 
     static func journalSnapshot(_ journal: URL) throws -> (data: Data, revision: JournalRevision) {
         let file = try WorkspaceDirectory.readRegularFile(journal)
-        return (file.data, JournalRevision(device: file.device, inode: file.inode, digest: SHA256.hash(data: file.data)))
+        return (file.data, JournalRevision(device: file.device, inode: file.inode, digest: ContentHash.sha256(file.data)))
     }
 
     static func archiveManualRecovery(journal: URL, revision: JournalRevision, incompleteStage: URL?,

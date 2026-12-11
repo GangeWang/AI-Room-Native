@@ -36,7 +36,7 @@ public final class LiveStageDirector: LiveStagePerforming {
     private var clients: [MemberID: VTubeStudioClient] = [:]
     private var links: [MemberID: Link] = [:]
     private var retries: [MemberID: Task<Void, Never>] = [:]
-    private let speech = SpeechPlayer()
+    private let speech: any SpeechPlaying
     /// Expression hotkey currently switched on per model (VTS expressions toggle).
     private var activeExpression: [MemberID: String] = [:]
     private var stopped = false
@@ -47,10 +47,13 @@ public final class LiveStageDirector: LiveStagePerforming {
     private var rigTasks: [MemberID: Task<Void, Never>] = [:]
     private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
+    /// `speech` defaults to the platform's own voice.
+    public init(speech: (any SpeechPlaying)? = nil) {
+        self.speech = speech ?? PlatformDefaults.makeSpeech()
+    }
+
     /// Waits before each automatic reconnect: quickly at first, then every
     /// 10 s for about five minutes.
-    public init() {}
-
     public static let reconnectDelays: [TimeInterval] = [1, 2, 5] + Array(repeating: 10, count: 27)
 
     public func connection(_ agent: MemberID) -> Connection { connections[agent] ?? .off }

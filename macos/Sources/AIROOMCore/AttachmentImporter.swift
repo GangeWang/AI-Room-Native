@@ -5,9 +5,12 @@ import Foundation
 /// storing it encrypted. Problems come back as status lines, in the order they happened.
 public struct AttachmentImporter {
     private let persistence: LocalStateStore
+    private let fileAccess: any ScopedFileAccess
 
-    public init(persistence: LocalStateStore) {
+    /// `fileAccess` defaults to the platform's own way of reading a picked file.
+    public init(persistence: LocalStateStore, fileAccess: (any ScopedFileAccess)? = nil) {
         self.persistence = persistence
+        self.fileAccess = fileAccess ?? PlatformDefaults.fileAccess
     }
 
     /// Files for a member's next message: up to the per-message limit, each regular file
@@ -20,18 +23,19 @@ public struct AttachmentImporter {
             guard list.count < AttachmentPolicy.maxPerMessage else {
                 problems.append(AttachmentError.tooMany.localizedDescription); break
             }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
-                let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-                guard values.isRegularFile == true, (values.fileSize ?? 0) <= AttachmentPolicy.maxPDFBytes else {
-                    throw AttachmentError.tooLarge(url.lastPathComponent)
+                let attachment = try fileAccess.withAccess(to: url) { () throws -> ChatAttachment in
+                    let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+                    guard values.isRegularFile == true, (values.fileSize ?? 0) <= AttachmentPolicy.maxPDFBytes else {
+                        throw AttachmentError.tooLarge(url.lastPathComponent)
+                    }
+                    let data = try Data(contentsOf: url)
+                    let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
+                    if attachment.kind == .pdf && executor == .codex { throw AttachmentError.pdfNotSupported(attachment.fileName) }
+                    if attachment.kind != .text && !executor.acceptsFiles { throw AttachmentError.filesNotSupported(attachment.fileName) }
+                    try persistence.storeAttachment(data, id: attachment.id)
+                    return attachment
                 }
-                let data = try Data(contentsOf: url)
-                let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
-                if attachment.kind == .pdf && executor == .codex { throw AttachmentError.pdfNotSupported(attachment.fileName) }
-                if attachment.kind != .text && !executor.acceptsFiles { throw AttachmentError.filesNotSupported(attachment.fileName) }
-                try persistence.storeAttachment(data, id: attachment.id)
                 list.append(attachment)
             } catch {
                 problems.append(error.localizedDescription)
@@ -44,13 +48,13 @@ public struct AttachmentImporter {
     public func importMaterial(_ urls: [URL]) -> (attachments: [ChatAttachment], problems: [String]) {
         var problems: [String] = []
         let attachments = urls.prefix(AttachmentPolicy.maxPerMessage).compactMap { url -> ChatAttachment? in
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
-                let data = try Data(contentsOf: url)
-                let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
-                try persistence.storeAttachment(data, id: attachment.id)
-                return attachment
+                return try fileAccess.withAccess(to: url) { () throws -> ChatAttachment in
+                    let data = try Data(contentsOf: url)
+                    let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
+                    try persistence.storeAttachment(data, id: attachment.id)
+                    return attachment
+                }
             } catch { problems.append(error.localizedDescription); return nil }
         }
         return (attachments, problems)
@@ -60,8 +64,11 @@ public struct AttachmentImporter {
     /// one `decodes` can open (the App checks with its own image decoder).
     public func importMemberImage(_ url: URL, language: InterfaceLanguage,
                                   decodes: (Data) -> Bool) -> Result<ChatAttachment, AttachmentImportFailure> {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        fileAccess.withAccess(to: url) { storeMemberImage(url, language: language, decodes: decodes) }
+    }
+
+    private func storeMemberImage(_ url: URL, language: InterfaceLanguage,
+                                  decodes: (Data) -> Bool) -> Result<ChatAttachment, AttachmentImportFailure> {
         guard let data = try? Data(contentsOf: url), data.count <= 8 * 1_048_576 else {
             return .failure(AttachmentImportFailure(message: LocalizedUI.text("圖片需在 8 MB 以內。", language: language)))
         }

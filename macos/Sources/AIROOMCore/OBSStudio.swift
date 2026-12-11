@@ -2,9 +2,6 @@ import Foundation
 #if canImport(os)
 import os
 #endif
-#if canImport(CryptoKit)
-import CryptoKit
-#endif
 
 // MARK: OBS Studio (obs-websocket 5, built into OBS 28+, default ws://127.0.0.1:4455)
 // AI Room only ever touches its own scene and the inputs it named "AI Room …":
@@ -101,12 +98,8 @@ public enum OBSProtocol {
 
     /// obs-websocket's auth: base64(sha256(base64(sha256(password + salt)) + challenge)).
     public static func authentication(password: String, salt: String, challenge: String) -> String {
-        #if canImport(CryptoKit)
-        let secret = Data(SHA256.hash(data: Data((password + salt).utf8))).base64EncodedString()
-        return Data(SHA256.hash(data: Data((secret + challenge).utf8))).base64EncodedString()
-        #else
-        return ""
-        #endif
+        let secret = ContentHash.sha256(Data((password + salt).utf8)).base64EncodedString()
+        return ContentHash.sha256(Data((secret + challenge).utf8)).base64EncodedString()
     }
 
     public static func message(op: Int, _ d: [String: JSONValue]) throws -> String {
