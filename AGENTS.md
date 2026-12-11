@@ -23,6 +23,9 @@
     run the full test suite, and look for behavior the change altered by accident.
 - Report what was checked, what was found, and what was left for later.
   A problem found here is fixed in the same round or written down as a follow-up.
+- A change made for SOLID says why in its commit message: the principle, what was wrong before,
+  and any trade-off accepted (for example a wider interface kept because a narrower one would
+  need an abstraction with a single implementation).
 
 ## Pull requests
 - Refactors and bug fixes go in separate PRs. A refactor PR changes no behavior and no save format.
