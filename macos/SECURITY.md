@@ -28,9 +28,13 @@ using a dedicated standard (non-admin) macOS account for sensitive testing.
   can still read any file the owner can and fetch web pages. This uses ZCode's internal protocol, and the account config AIROOM pushes
   declares the plan entitled; Z.AI still checks the token server-side.
 - Antigravity (`agy`) runs with its terminal sandbox on and per-run settings that keep
-  approvals on and stay inside the workspace. Read-only tasks use agy's default mode,
-  where writes, terminal commands and reads outside the workspace need an approval that
-  headless runs refuse; only writing tasks get `--mode accept-edits`. Never
+  approvals on and stay inside the workspace. Every task uses `--mode accept-edits`,
+  where reads or writes outside the workspace need an approval that headless runs
+  refuse. Terminal commands are denied by a `command(*)` rule, and read-only tasks
+  also deny every file write with a `write_file(/)` rule (a rule denial lets the model
+  carry on and answer; a refused approval ends agy's turn with no reply). agy's default
+  mode is not used: since agy 1.5.28 it reads any file outside the workspace without
+  asking. Never
   `--dangerously-skip-permissions` or `--disable-slash-commands` (the latter makes agy
   ignore `--mode`). `agy` updates itself in the background.
 - Minimal environment passed to subprocesses; unknown variables (including

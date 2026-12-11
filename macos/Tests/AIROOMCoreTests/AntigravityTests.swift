@@ -1,7 +1,7 @@
 import XCTest
 @testable import AIROOMCore
 
-/// Event lines below are shaped like real `agy` 1.5.1 stream-json output.
+/// Event lines below are shaped like real `agy` stream-json output (1.5.1 and 1.5.28).
 final class AntigravityTests: XCTestCase {
     private let initLine = #"{"event":"init","conversation_id":"c15f5fa4-f902","init":{"cwd":"/tmp/x","tools":["read"]}}"#
 
@@ -9,28 +9,38 @@ final class AntigravityTests: XCTestCase {
         #"{"event":"step_update","step_update":{"conversation_id":"c15f5fa4-f902","step_index":1,"state":"ACTIVE","step_type":"\#(type)","text_delta":"\#(text)"}}"#
     }
 
-    func testReadOnlyRunsCannotEdit() {
+    private func settings(_ args: [String]) -> String { args[args.firstIndex(of: "--settings")! + 1] }
+
+    func testReadOnlyRunsCannotEditOrReadOutsideTheWorkspace() throws {
         for access in [ExecutionAccess.readOnly, .readFiles] {
             let args = Antigravity.arguments(access: access, options: CLIRunOptions())
-            // Default mode: edits and commands need an approval, which headless runs refuse.
-            XCTAssertFalse(args.contains("--mode"), "plan mode reads through refused commands")
+            // agy 1.5.28's default mode reads outside the workspace without asking; accept-edits
+            // refuses those reads, and the deny rule refuses every write.
+            XCTAssertEqual(args[args.firstIndex(of: "--mode")! + 1], "accept-edits")
             XCTAssertTrue(args.contains("--sandbox"))
             XCTAssertFalse(args.contains("--disable-slash-commands"))
-            let settings = args[args.firstIndex(of: "--settings")! + 1]
-            XCTAssertTrue(settings.contains(#""toolPermission":"request-review""#))
-            XCTAssertFalse(settings.contains("allow\""), "no tool is pre-approved")
+            let value = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(settings(args).utf8)) as? [String: Any])
+            XCTAssertEqual(value["toolPermission"] as? String, "request-review")
+            XCTAssertEqual(value["allowNonWorkspaceAccess"] as? Bool, false)
+            let permissions = try XCTUnwrap(value["permissions"] as? [String: Any])
+            XCTAssertEqual(permissions["deny"] as? [String], ["command(*)", "write_file(/)"])
+            XCTAssertNil(permissions["allow"], "no tool is pre-approved")
         }
     }
 
-    func testWritingRunsStaySandboxedAndNeverSkipPermissions() {
-        let args = Antigravity.arguments(access: .stagedWrite, options: CLIRunOptions())
-        XCTAssertEqual(args[args.firstIndex(of: "--mode")! + 1], "accept-edits")
-        XCTAssertTrue(args.contains("--sandbox"))
-        XCTAssertFalse(args.contains("--dangerously-skip-permissions"))
-        XCTAssertFalse(args.contains("--disable-slash-commands"), "it makes agy ignore --mode")
-        let settings = args[args.firstIndex(of: "--settings")! + 1]
-        XCTAssertTrue(settings.contains("request-review"))
-        XCTAssertTrue(settings.contains(#""allowNonWorkspaceAccess":false"#))
+    func testWritingRunsStaySandboxedAndNeverSkipPermissions() throws {
+        for access in [ExecutionAccess.stagedWrite, .scratch, .inPlace] {
+            let args = Antigravity.arguments(access: access, options: CLIRunOptions())
+            XCTAssertEqual(args[args.firstIndex(of: "--mode")! + 1], "accept-edits")
+            XCTAssertTrue(args.contains("--sandbox"))
+            XCTAssertFalse(args.contains("--dangerously-skip-permissions"))
+            XCTAssertFalse(args.contains("--disable-slash-commands"), "it makes agy ignore --mode")
+            let value = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(settings(args).utf8)) as? [String: Any])
+            XCTAssertEqual(value["toolPermission"] as? String, "request-review")
+            XCTAssertEqual(value["allowNonWorkspaceAccess"] as? Bool, false)
+            let permissions = try XCTUnwrap(value["permissions"] as? [String: Any])
+            XCTAssertEqual(permissions["deny"] as? [String], ["command(*)"], "writing inside the workspace stays allowed")
+        }
     }
 
     func testThePromptNeverGoesOnTheCommandLine() throws {
@@ -77,6 +87,54 @@ final class AntigravityTests: XCTestCase {
         parser.consume(line: delta("部分內容"))
         parser.consume(line: #"{"event":"result","result":{"status":"SUCCESS","response":""}}"#)
         XCTAssertEqual(parser.text, "部分內容")
+    }
+
+    func testAnUnknownConversationEndsBeforeTheModel() {
+        // agy 1.5.28, `--conversation` with an id it doesn't know.
+        var parser = CLIEventAccumulator(agent: .antigravity)
+        parser.consume(line: #"{"event":"result","result":{"conversation_id":"gone","status":"ERROR","response":"","error":"conversation \"gone\" not found","num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0},"finished_reason":"error"}}"#)
+        XCTAssertTrue(parser.endedBeforeModel)
+        XCTAssertEqual(parser.failure, #"conversation "gone" not found"#)
+
+        var reached = CLIEventAccumulator(agent: .antigravity)
+        reached.consume(line: #"{"event":"result","result":{"status":"ERROR","error":"quota","num_turns":1,"usage":{"total_tokens":120}}}"#)
+        XCTAssertFalse(reached.endedBeforeModel, "the model was reached: never resend the whole history")
+    }
+
+    /// A fake `agy` shaped like 1.5.28: an unknown conversation fails before the model.
+    private func fakeAgy() throws -> (URL, URL) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-agy-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let script = folder.appendingPathComponent("agy")
+        try Data("""
+        #!/bin/sh
+        cat > "\(folder.path)/last-input.txt"
+        case "$*" in *"--conversation gone"*)
+          echo 'error: conversation "gone" not found' >&2
+          echo '{"event":"result","result":{"conversation_id":"gone","status":"ERROR","response":"","error":"conversation \\"gone\\" not found","num_turns":0,"usage":{"total_tokens":0},"finished_reason":"error"}}'
+          exit 1;;
+        esac
+        echo '{"event":"init","conversation_id":"fresh-1"}'
+        echo '{"event":"result","result":{"conversation_id":"fresh-1","status":"SUCCESS","response":"ok","num_turns":1}}'
+        """.utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        return (folder, script)
+    }
+
+    func testAConversationAgyNoLongerKnowsStartsOverWithTheFullHistory() async throws {
+        let (folder, script) = try fakeAgy()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let runner = CLIProcessRunner()
+        runner.setDefaults(.claude, executor: .antigravity, model: "", effort: "")
+        var settings = NativeSettings(workspacePath: folder.path)
+        settings.setPath(script.path, for: .antigravity)
+        let result = try await runner.runDetailed(agent: .claude, prompt: "DELTA", settings: settings, fallbackWorkspace: folder,
+            options: CLIRunOptions(session: SessionPlan(resumeID: "gone", fallbackPrompt: "FULL HISTORY")), onUpdate: { _ in })
+        XCTAssertEqual(result.text, "ok")
+        XCTAssertEqual(result.sessionID, "fresh-1")
+        XCTAssertFalse(result.resumed)
+        let input = try String(contentsOf: folder.appendingPathComponent("last-input.txt"), encoding: .utf8)
+        XCTAssertTrue(input.contains("FULL HISTORY"))
     }
 
     func testASilentlyReplacedConversationCountsAsLost() {

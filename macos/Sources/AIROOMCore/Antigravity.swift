@@ -6,20 +6,25 @@ import Foundation
 public enum Antigravity {
     /// Settings for this run only, so a looser choice saved for `agy` itself can't
     /// widen what a member may do. Actions that need approval are refused: headless
-    /// runs have nobody to ask.
-    static let runSettings = #"{"toolPermission":"request-review","allowNonWorkspaceAccess":false}"#
+    /// runs have nobody to ask, and agy then ends the turn with no reply. So what
+    /// AIROOM never allows is denied by rule instead, which the model is told about
+    /// and works around: terminal commands always, and every file write in read-only runs.
+    static func runSettings(writes: Bool) -> String {
+        let deny = writes ? #""command(*)""# : #""command(*)","write_file(/)""#
+        return #"{"toolPermission":"request-review","allowNonWorkspaceAccess":false,"permissions":{"deny":[\#(deny)]}}"#
+    }
 
-    /// Read-only runs use agy's default mode: reading inside the workspace is allowed,
-    /// while writing, terminal commands and reads outside the workspace all need an
-    /// approval and are refused (verified with agy 1.5.1). Plan mode is not used: there
-    /// the model reads through terminal commands, which are refused, and the turn ends
-    /// with no reply. Writing runs use accept-edits. The terminal sandbox holds in every
-    /// mode, and the prompt arrives on stdin, so it never shows in the process list.
+    /// Every run uses accept-edits mode, where reading outside the workspace needs an
+    /// approval and is refused, and the rules above refuse commands and read-only writes.
+    /// The default mode is not used: since agy 1.5.28 it reads any file outside the
+    /// workspace without asking. Plan mode is not used either: there the model reaches for
+    /// terminal commands or writes plan files instead of answering (both verified with
+    /// agy 1.5.28). The terminal sandbox holds in every mode, and the prompt arrives on
+    /// stdin, so it never shows in the process list.
     /// `--disable-slash-commands` must stay off: with it, agy ignores `--mode`.
     public static func arguments(access: ExecutionAccess, options: CLIRunOptions) -> [String] {
         var agy = ["--input-format", "stream-json", "--output-format", "stream-json",
-                   "--sandbox", "--settings", runSettings]
-        if access.writes { agy += ["--mode", "accept-edits"] }
+                   "--sandbox", "--settings", runSettings(writes: access.writes), "--mode", "accept-edits"]
         let model = ModelCatalog.sanitize(options.model)
         if !model.isEmpty { agy += ["--model", model] }
         if let resume = options.session?.resumeID { agy += ["--conversation", resume] }
@@ -47,8 +52,9 @@ public enum Antigravity {
         parseModels(String(decoding: modelsOutput, as: UTF8.self)).isEmpty ? .notLoggedIn : .authenticated
     }
 
-    /// A conversation id `agy` doesn't know starts a new conversation with only a
-    /// warning, so a member would carry on without their context.
+    /// Before agy 1.5.28, a conversation id it doesn't know started a new conversation
+    /// with only a warning, so a member would carry on without their context. Newer
+    /// versions fail before reaching the model instead (`CLIEventAccumulator.endedBeforeModel`).
     public static func lostConversation(resumeID: String?, reported: String?) -> Bool {
         guard let resumeID else { return false }
         return reported != resumeID

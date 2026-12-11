@@ -33,6 +33,10 @@ public struct CLIEventAccumulator {
             guard let result = value["result"] as? [String: Any] else { return nil }
             if let id = result["conversation_id"] as? String, !id.isEmpty { sessionID = id }
             guard result["status"] as? String == "SUCCESS" else {
+                // agy 1.5.28 ends here, with no turn and no tokens, when it doesn't know the
+                // conversation it was asked to continue.
+                let tokens = (result["usage"] as? [String: Any])?["total_tokens"] as? Int
+                endedBeforeModel = (result["num_turns"] as? Int) == 0 && (tokens ?? 0) == 0
                 failure = (result["error"] as? String) ?? "Antigravity 沒有完成這一輪（\(result["status"] as? String ?? "未知狀態")）"
                 return nil
             }
