@@ -13,10 +13,10 @@ namespace AIROOMApp.Controls;
 /// <summary>The shared accent colors, kept beside the theme values.</summary>
 public static class StudioColors
 {
-    public static readonly Windows.UI.Color Amber = Windows.UI.Color.FromArgb(255, 0xDB, 0x96, 0x4A);
-    public static readonly Windows.UI.Color Orange = Windows.UI.Color.FromArgb(255, 0xD9, 0x69, 0x2F);
-    public static readonly Windows.UI.Color Violet = Windows.UI.Color.FromArgb(255, 0x7A, 0x6E, 0xD6);
-    public static readonly Windows.UI.Color Moss = Windows.UI.Color.FromArgb(255, 0x3D, 0x8A, 0x5C);
+    public static readonly Windows.UI.Color Amber = Windows.UI.Color.FromArgb(255, 0xE6, 0x9E, 0x4C);
+    public static readonly Windows.UI.Color Orange = Windows.UI.Color.FromArgb(255, 0xE0, 0x6E, 0x30);
+    public static readonly Windows.UI.Color Violet = Windows.UI.Color.FromArgb(255, 0x7D, 0x70, 0xDB);
+    public static readonly Windows.UI.Color Moss = Windows.UI.Color.FromArgb(255, 0x45, 0x94, 0x63);
 
     public static Windows.UI.Color ParseHex(string? hex)
     {
@@ -64,11 +64,12 @@ public sealed class StudioAvatar : Grid
     double? offsetX;
     double? offsetY;
     bool running;
+    bool showsStatus = true;
     bool built;
 
     public void Set(MemberID member, string memberName, string? color, double size,
                     byte[]? portrait, PortraitFaceAnchor? faceAnchor,
-                    double? scaleOffsetX, double? scaleOffsetY, bool isRunning)
+                    double? scaleOffsetX, double? scaleOffsetY, bool isRunning, bool showsStatus = true)
     {
         agent = member;
         name = memberName;
@@ -79,6 +80,7 @@ public sealed class StudioAvatar : Grid
         offsetX = scaleOffsetX;
         offsetY = scaleOffsetY;
         running = isRunning;
+        this.showsStatus = showsStatus;
         built = false;
         Render();
     }
@@ -130,6 +132,23 @@ public sealed class StudioAvatar : Grid
         });
 
         // Running dot: amber while working, moss when idle.
+        if (!showsStatus) return;
+        if (running)
+        {
+            var pulse = new Ellipse
+            {
+                Width = size * 0.23,
+                Height = size * 0.23,
+                Stroke = (Brush)Application.Current.Resources["StudioAmberBrush"],
+                StrokeThickness = 1,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                IsHitTestVisible = false,
+                Opacity = 0,
+            };
+            Children.Add(pulse);
+            StudioMotion.PulseWhileLoaded(pulse);
+        }
         Children.Add(new Ellipse
         {
             Width = size * 0.23,

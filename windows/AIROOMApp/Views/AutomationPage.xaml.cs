@@ -52,9 +52,17 @@ public sealed partial class AutomationPage : Page
             Spacing = 4,
             Children =
             {
-                new TextBlock { Text = "AUTOMATION", FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Microsoft.UI.Colors.DarkOrange) },
-                new TextBlock { Text = "排程與自動對話", FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
-                new TextBlock { Text = "只有 App 執行時才檢查；錯過的觸發不補發。", Opacity = 0.75, TextWrapping = TextWrapping.Wrap },
+                new TextBlock
+                {
+                    Text = "排程與自動對話",
+                    Style = (Style)Application.Current.Resources["StudioTitle"],
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                new TextBlock
+                {
+                    Text = "只有 App 執行時才檢查；錯過的觸發不補發。",
+                    Style = (Style)Application.Current.Resources["StudioSubtitle"],
+                },
             },
         });
         RenderEditor();

@@ -12,10 +12,14 @@ namespace AIROOMApp.Views;
 /// turns on their own. Ported from macOS's RoomView, on the lounge engine.</summary>
 public sealed partial class LoungePage : Page
 {
+    bool updatingRoomPicker;
+    Guid? displayedRoom;
+
     public LoungePage()
     {
         InitializeComponent();
         Render();
+        SyncDraft();
         // Only the visible page re-renders: dead pages stop hearing model bumps.
         Loaded += (_, _) => App.Model.PropertyChanged += OnModelPropertyChanged;
         Unloaded += (_, _) => App.Model.PropertyChanged -= OnModelPropertyChanged;
@@ -39,9 +43,12 @@ public sealed partial class LoungePage : Page
     {
         if (App.Model is null) return;
         RenderRoomList();
+        var room = Model.ActiveRoom()?.Id;
         RenderHeader();
         RenderChat();
         RenderComposer();
+        if (displayedRoom != room) StudioMotion.RevealDetail(ChatScroll);
+        displayedRoom = room;
     }
 
     void SyncDraft()
@@ -62,16 +69,35 @@ public sealed partial class LoungePage : Page
     {
         var rooms = Model.LoungeRooms();
         var activeID = Model.ActiveRoom()?.Id;
-        RoomList.ItemsSource = rooms.Select(room => new RoomRow(room, room.Id == activeID)).ToList();
-        if (activeID is null && rooms.Count > 0) Model.SelectRoom(rooms[0].Id);
+        if (activeID is null && rooms.Count > 0)
+        {
+            Model.SelectRoom(rooms[0].Id);
+            activeID = Model.ActiveRoom()?.Id;
+        }
+
+        updatingRoomPicker = true;
+        try
+        {
+            var rows = rooms.Select(room => new RoomRow(room.Id, room.Title)).ToList();
+            if (RoomList.ItemsSource is not List<RoomRow> currentRows || !currentRows.SequenceEqual(rows))
+                RoomList.ItemsSource = rows;
+            RoomList.SelectedIndex = rows.FindIndex(room => room.Id == activeID);
+        }
+        finally
+        {
+            updatingRoomPicker = false;
+        }
     }
 
     void OnRoomSelected(object sender, SelectionChangedEventArgs args)
     {
-        if (RoomList.SelectedItem is RoomRow row) Model.SelectRoom(row.Room.Id);
+        if (!updatingRoomPicker && RoomList.SelectedItem is RoomRow row && Model.ActiveRoom()?.Id != row.Id)
+            Model.SelectRoom(row.Id);
     }
 
-    void OnNewTopic(object sender, RoutedEventArgs args) => Model.CreateRoom(carryOver: true);
+    internal void OpenNewTopic() => Model.CreateRoom(carryOver: true);
+    void OnNewTopic(SplitButton sender, SplitButtonClickEventArgs args) => OpenNewTopic();
+    void OnNewTopicMenu(object sender, RoutedEventArgs args) => OpenNewTopic();
     void OnNewTopicFresh(object sender, RoutedEventArgs args) => Model.CreateRoom(carryOver: false);
 
     // MARK: Header: mode, status, participants
@@ -80,51 +106,35 @@ public sealed partial class LoungePage : Page
     {
         Header.Children.Clear();
         var room = Model.ActiveRoom();
+        CompressRoomItem.IsEnabled = ClearRoomItem.IsEnabled = room?.Entries.Count > 0 && !Model.RoomRunning;
+        ExportRoomItem.IsEnabled = room is not null;
         if (room is null)
         {
-            Header.Children.Add(new StackPanel
+            Header.Children.Add(new TextBlock
             {
-                Spacing = 4,
-                Children =
-                {
-                    new TextBlock { Text = "共用上下文對話室", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
-                    new TextBlock
-                    {
-                        Text = "同一段歷史供所有成員閱讀；完成的回覆會接續傳給下一位。先按「新話題」開一間。",
-                        Opacity = 0.7, FontSize = 12,
-                    },
-                },
+                Text = "開一個新話題，讓成員共享同一段對話。",
+                Style = (Style)Application.Current.Resources["StudioSubtitle"],
             });
             return;
         }
         var lounge = room.Lounge;
 
-        Header.Children.Add(new StackPanel
-        {
-            Spacing = 3,
-            Children =
-            {
-                new TextBlock { Text = "共用上下文對話室", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
-                new TextBlock
-                {
-                    Text = "同一段歷史供所有成員閱讀；完成的回覆會接續傳給下一位。",
-                    Opacity = 0.7, FontSize = 12,
-                },
-            },
-        });
-
         // Mode bar
         var modeBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-        var mode = new ToggleSwitch
+        var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1 };
+        foreach (var (option, name) in new[] { (LoungeStyle.Chat, "閒聊"), (LoungeStyle.Meeting, "開會") })
         {
-            OnContent = "開會",
-            OffContent = "閒聊",
-            IsOn = lounge.Style == LoungeStyle.Meeting,
-            Margin = new Thickness(0, -4, 0, -4),
-        };
-        mode.Toggled += (_, _) => Model.SetLoungeStyle(mode.IsOn ? LoungeStyle.Meeting : LoungeStyle.Chat);
-        mode.IsEnabled = !Model.RoomRunning;
-        modeBar.Children.Add(mode);
+            var selected = lounge.Style == option;
+            var mode = new Button
+            {
+                Content = name, MinWidth = 49, IsEnabled = !Model.RoomRunning,
+                Padding = new Thickness(11, 3, 11, 4), BorderThickness = new Thickness(0),
+                Style = (Style)Application.Current.Resources[selected ? "StudioPrimaryButton" : "DefaultButtonStyle"],
+            };
+            mode.Click += (_, _) => { if (!selected) Model.SetLoungeStyle(option); };
+            modes.Children.Add(mode);
+        }
+        modeBar.Children.Add(modes);
         if (lounge.Style == LoungeStyle.Meeting)
         {
             var handRaise = new CheckBox { Content = "舉手模式", IsChecked = lounge.HandRaise };
@@ -137,16 +147,14 @@ public sealed partial class LoungePage : Page
             hostPick.Unchecked += (_, _) => Model.SetLoungeOption(hostPick: false);
             modeBar.Children.Add(hostPick);
         }
-        modeBar.Children.Add(new TextBlock
+        Header.Children.Add(modeBar);
+        Header.Children.Add(new TextBlock
         {
             Text = lounge.Style == LoungeStyle.Chat
                 ? "成員自由接話，聊到自然告一段落就停；你隨時可以插話。"
                 : "每人依序回答一次，然後等你；結束時整理會議紀要。",
-            Opacity = 0.7,
-            FontSize = 12,
-            VerticalAlignment = VerticalAlignment.Center,
+            Style = (Style)Application.Current.Resources["StudioSubtitle"],
         });
-        Header.Children.Add(modeBar);
 
         // Status + controls
         var hasMeeting = lounge.Style == LoungeStyle.Meeting && lounge.MeetingStartEntryID is not null;
@@ -202,62 +210,49 @@ public sealed partial class LoungePage : Page
             Header.Children.Add(status);
         }
 
-        // Participants + shared-context counts
-        var participantsBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        participantsBar.Children.Add(new TextBlock
+        var snapshot = RoomPromptBuilder.Snapshot(room);
+        var count = $"{snapshot.IncludedCount} / {room.Entries.Count} 則共用紀錄";
+        if (snapshot.OmittedEntries > 0) count += $" · 較早 {snapshot.OmittedEntries} 則未傳送";
+        Header.Children.Add(new TextBlock
         {
-            Text = "在場",
-            FontSize = 12,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
+            Text = $"在場成員 · {count}",
+            Style = (Style)Application.Current.Resources["StudioSubtitle"],
         });
+
+        var participants = new VariableSizedWrapGrid
+        {
+            Orientation = Orientation.Horizontal,
+            ItemWidth = 132,
+            ItemHeight = 36,
+        };
         foreach (var member in Model.EnabledMemberIDs)
         {
-            var card = Model.Card(member);
             var inRoom = room.Participants.Contains(member);
-            var box = new CheckBox { IsChecked = inRoom, IsEnabled = !Model.RoomRunning };
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            var avatar = new StudioAvatar();
-            var (art, crop) = Model.AvatarOrPortrait(card);
-            avatar.Set(member, card?.Name ?? member.RawValue, card?.Color, 26, art, crop, null, null, false);
-            row.Children.Add(avatar);
+            row.Children.Add(AvatarFor(member, 26));
             row.Children.Add(new TextBlock
             {
-                Text = member == MemberID.Claude ? "Claude" : member == MemberID.Codex ? "Codex" : Model.MemberName(member),
-                FontSize = 12,
+                Text = Model.MemberName(member),
+                FontSize = 13,
+                MaxWidth = 70,
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center,
             });
-            box.Content = row;
-            var included = inRoom;
-            box.Checked += (_, _) => { if (!included) Model.SetRoomParticipant(member, true); };
-            box.Unchecked += (_, _) => { if (included) Model.SetRoomParticipant(member, false); };
-            participantsBar.Children.Add(box);
+            var box = new CheckBox
+            {
+                Content = row,
+                IsChecked = inRoom,
+                IsEnabled = !Model.RoomRunning,
+                MinWidth = 0,
+            };
+            box.Checked += (_, _) => { if (!inRoom) Model.SetRoomParticipant(member, true); };
+            box.Unchecked += (_, _) => { if (inRoom) Model.SetRoomParticipant(member, false); };
+            participants.Children.Add(box);
         }
-        participantsBar.Children.Add(new Border { HorizontalAlignment = HorizontalAlignment.Stretch });
-        var snapshot = RoomPromptBuilder.Snapshot(room);
-        participantsBar.Children.Add(new TextBlock
-        {
-            Text = $"{snapshot.IncludedCount} / {room.Entries.Count} 則共用紀錄"
-                + (snapshot.OmittedEntries > 0 ? $" · 較早 {snapshot.OmittedEntries} 則未傳送" : ""),
-            FontSize = 12,
-            Opacity = 0.7,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        var toolsBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var compressButton = new Button { Content = "壓縮上下文", Padding = new Thickness(10, 2, 10, 2) };
-        compressButton.Click += (_, _) => Model.CompressRoom();
-        compressButton.IsEnabled = !Model.RoomRunning && room.Entries.Count > 0;
-        toolsBar.Children.Add(compressButton);
-        var exportButton = new Button { Content = "匯出（Markdown）", Padding = new Thickness(10, 2, 10, 2) };
-        exportButton.Click += OnExport;
-        toolsBar.Children.Add(exportButton);
-        var clearButton = new Button { Content = "清空當前話題", Padding = new Thickness(10, 2, 10, 2) };
-        clearButton.Click += OnClear;
-        clearButton.IsEnabled = !Model.RoomRunning && room.Entries.Count > 0;
-        toolsBar.Children.Add(clearButton);
-        participantsBar.Children.Add(toolsBar);
-        Header.Children.Add(participantsBar);
+        Header.Children.Add(participants);
     }
+
+    void OnCompress(object sender, RoutedEventArgs e) => Model.CompressRoom();
 
     static string PhaseLabel(LoungePhase phase) => phase switch
     {
@@ -276,25 +271,13 @@ public sealed partial class LoungePage : Page
     void RenderChat()
     {
         var previousCount = ChatPanel.Children.Count;
+        var atBottom = ChatScroll.ScrollableHeight - ChatScroll.VerticalOffset < 32;
         ChatPanel.Children.Clear();
         var entries = Model.RoomEntries();
         var room = Model.ActiveRoom();
-        if (room is null) return;
-
-        if (entries.Count == 0)
-        {
-            ChatPanel.Children.Add(new StackPanel
-            {
-                Margin = new Thickness(0, 60, 0, 0),
-                Spacing = 6,
-                Children =
-                {
-                    new TextBlock { Text = "歡迎來到茶歇室", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center },
-                    new TextBlock { Text = "選擇在場成員，再提出第一個話題。", Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Center },
-                },
-            });
-            return;
-        }
+        var arrivals = messageArrival.Update(room?.Id, entries.Select(entry => entry.Id));
+        EmptyLounge.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (room is null || entries.Count == 0) return;
 
         foreach (var (entry, reactions) in GroupedEntries(entries))
         {
@@ -324,18 +307,23 @@ public sealed partial class LoungePage : Page
                 ChatPanel.Children.Add(reactionRow);
                 continue;
             }
-            ChatPanel.Children.Add(EntryBubble(entry, reactions));
+            var bubble = EntryBubble(entry, reactions);
+            ChatPanel.Children.Add(bubble);
+            if (bubble is FrameworkElement element && arrivals.Contains(entry.Id))
+                StudioMotion.RevealMessage(element);
         }
-        if (ChatPanel.Children.Count != previousCount)
+        if (displayedRoom != room.Id || atBottom && (arrivals.Count > 0 || ChatPanel.Children.Count != previousCount))
         {
             ChatScroll.UpdateLayout();
-            ChatScroll.ChangeView(null, ChatScroll.ScrollableHeight, null, disableAnimation: true);
+            ChatScroll.ChangeView(null, ChatScroll.ScrollableHeight, null,
+                disableAnimation: displayedRoom != room.Id || !StudioMotion.Enabled);
         }
     }
 
+    readonly StudioMessageArrival messageArrival = new();
+
     UIElement EntryBubble(RoomEntry entry, List<RoomEntry> reactions)
     {
-        var card = entry.Agent is { } agent ? Model.Card(agent) : null;
         var headerRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         headerRow.Children.Add(new TextBlock
         {
@@ -380,7 +368,10 @@ public sealed partial class LoungePage : Page
 
         var bodyStack = new StackPanel { Spacing = 7 };
         bodyStack.Children.Add(headerRow);
-        bodyStack.Children.Add(RichText.Block(entry.Body));
+        var message = RichText.Block(entry.Body);
+        message.FontSize = (double)Application.Current.Resources["StudioBodyFontSize"];
+        message.LineHeight = 22;
+        bodyStack.Children.Add(message);
         if (reactions.Count > 0)
         {
             var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -400,41 +391,25 @@ public sealed partial class LoungePage : Page
             bodyStack.Children.Add(chips);
         }
 
-        var bubbleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        if (entry.Agent is { } speaker)
+        var bubbleRow = new Grid { ColumnSpacing = 10 };
+        bubbleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        bubbleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        FrameworkElement avatar = entry.Agent is { } speaker
+            ? AvatarFor(speaker, 33)
+            : new FontIcon { Glyph = "", FontSize = 26 };
+        avatar.VerticalAlignment = VerticalAlignment.Top;
+        bubbleRow.Children.Add(avatar);
+
+        var tint = entry.Agent is { } who ? Model.StudioTint(who, Model.Card(who)) : (Windows.UI.Color?)null;
+        var bubble = new Border
         {
-            bubbleRow.Children.Add(AvatarFor(speaker, 33));
-        }
-        else
-        {
-            bubbleRow.Children.Add(new FontIcon { Glyph = "", FontSize = 26 });
-        }
-        // The bubble's edge carries the speaker's color.
-        var tint = entry.Agent is { } who ? Model.StudioTint(who, card) : (Windows.UI.Color)Application.Current.Resources["StudioSlateColor"];
-        var bubbleBody = new Grid();
-        bubbleBody.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
-        bubbleBody.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var edge = new Microsoft.UI.Xaml.Shapes.Rectangle
-        {
-            Fill = new SolidColorBrush(tint),
-            VerticalAlignment = VerticalAlignment.Stretch,
-            RadiusX = 2,
-            RadiusY = 2,
-        };
-        Grid.SetColumn(edge, 0);
-        bubbleBody.Children.Add(edge);
-        Grid.SetColumn(bodyStack, 1);
-        bubbleBody.Children.Add(bodyStack);
-        bubbleRow.Children.Add(new Border
-        {
-            Child = bubbleBody,
-            Padding = new Thickness(11, 10, 14, 10),
-            CornerRadius = new CornerRadius(13),
+            Child = StudioMessageAccent.Attach(bodyStack, tint),
+            Style = (Style)Application.Current.Resources["StudioBubbleAgent"],
+            MaxWidth = double.PositiveInfinity,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Background = (Brush)Application.Current.Resources["StudioSurfaceBrush"],
-            BorderBrush = (Brush)Application.Current.Resources["StudioHairlineBrush"],
-            BorderThickness = new Thickness(1),
-        });
+        };
+        Grid.SetColumn(bubble, 1);
+        bubbleRow.Children.Add(bubble);
         return bubbleRow;
     }
 
@@ -643,8 +618,8 @@ public sealed partial class LoungePage : Page
         if (await dialog.ShowAsync() == ContentDialogResult.Primary) Model.ClearRoom();
     }
 
-    sealed record RoomRow(TeamRoom Room, bool Active)
+    sealed record RoomRow(Guid Id, string Title)
     {
-        public override string ToString() => Active ? $"● {Room.Title}" : Room.Title;
+        public override string ToString() => Title;
     }
 }

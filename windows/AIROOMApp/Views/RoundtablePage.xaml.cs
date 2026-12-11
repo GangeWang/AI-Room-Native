@@ -12,6 +12,9 @@ namespace AIROOMApp.Views;
 /// stage — prepare, reveal, deliberation, conclusion — on the right.</summary>
 public sealed partial class RoundtablePage : Page
 {
+    (Guid Id, string Title, string Subtitle)[] topicRows = [];
+    Guid? displayedTopic;
+
     public RoundtablePage()
     {
         InitializeComponent();
@@ -46,7 +49,13 @@ public sealed partial class RoundtablePage : Page
     {
         var topics = Model.RoundtableTopics();
         var selectedID = Model.SelectedRoundtableID ?? topics.FirstOrDefault()?.Id;
-        TopicList.ItemsSource = topics.Select(topic => new TopicRow(topic)).ToList();
+        var rows = topics.Select(topic => (topic.Id, topic.Title,
+            Subtitle: $"{topic.Kind.Title()} · {StatusTitle(topic.Status)}")).ToArray();
+        if (!topicRows.SequenceEqual(rows))
+        {
+            topicRows = rows;
+            TopicList.ItemsSource = rows.Select(row => StudioListRow.Create(row.Id, row.Title, row.Subtitle)).ToList();
+        }
         var index = topics.FindIndex(topic => topic.Id == selectedID);
         if (TopicList.SelectedIndex != index) TopicList.SelectedIndex = index;
         NewTopicButton.IsEnabled = !Model.RoundtableRunning;
@@ -74,7 +83,8 @@ public sealed partial class RoundtablePage : Page
 
     void OnTopicSelected(object sender, SelectionChangedEventArgs args)
     {
-        if (TopicList.SelectedItem is TopicRow row) Model.SelectedRoundtableID = row.Topic.Id;
+        if (TopicList.SelectedItem is ListViewItem { Tag: Guid id } && Model.SelectedRoundtableID != id)
+            Model.SelectedRoundtableID = id;
     }
 
     // MARK: Stage
@@ -82,21 +92,13 @@ public sealed partial class RoundtablePage : Page
     void RenderStage()
     {
         var topic = SelectedTopic();
+        var changed = displayedTopic != topic?.Id;
+        displayedTopic = topic?.Id;
         Stage.Children.Clear();
-        if (topic is null)
-        {
-            Stage.Children.Add(new StackPanel
-            {
-                Margin = new Thickness(0, 70, 0, 0),
-                Spacing = 6,
-                Children =
-                {
-                    new TextBlock { Text = "還沒有議題", FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center },
-                    new TextBlock { Text = "開一個新議題：評審、比稿或方案比較。", Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Center },
-                },
-            });
-            return;
-        }
+        EmptyStage.Visibility = topic is null ? Visibility.Visible : Visibility.Collapsed;
+        StageScroll.Visibility = topic is null ? Visibility.Collapsed : Visibility.Visible;
+        if (changed) StudioMotion.RevealDetail(StagePane);
+        if (topic is null) return;
         RenderHeader(topic);
         RenderProgress(topic);
         Stage.Children.Add(MaterialPanel(topic));
@@ -130,12 +132,15 @@ public sealed partial class RoundtablePage : Page
             {
                 new TextBlock
                 {
-                    Text = $"ROUNDTABLE · {topic.Kind.Title()}",
-                    FontSize = 11,
-                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                    Foreground = new SolidColorBrush(Microsoft.UI.Colors.DarkOrange),
+                    Text = topic.Title,
+                    Style = (Style)Application.Current.Resources["StudioTitle"],
+                    TextWrapping = TextWrapping.Wrap,
                 },
-                new TextBlock { Text = topic.Title, FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap },
+                new TextBlock
+                {
+                    Text = topic.Kind.Title(),
+                    Style = (Style)Application.Current.Resources["StudioSubtitle"],
+                },
                 StepsRow(topic),
             },
         });
@@ -226,24 +231,29 @@ public sealed partial class RoundtablePage : Page
     UIElement MaterialPanel(RoundtableTopic topic)
     {
         var stack = new StackPanel { Spacing = 6 };
+        var content = new StackPanel { Spacing = 6, Children = { RichText.Block(topic.Material) } };
+        if (topic.Attachments.Count > 0)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = "附件：" + string.Join("、", topic.Attachments.Select(attachment => attachment.FileName)),
+                FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap,
+            });
+        }
+        if (!string.IsNullOrEmpty(topic.Folder))
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = "工作資料夾（各自的副本）：" + topic.Folder,
+                FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true,
+            });
+        }
+        if (WithheldFilesNotice.Create(topic.Submissions.Concat(topic.PeerReviews).SelectMany(entry => entry.WithheldFiles)) is { } withheld)
+            content.Children.Add(withheld);
         stack.Children.Add(new Expander
         {
             Header = "材料／要求",
-            Content = new StackPanel
-            {
-                Spacing = 6,
-                Children =
-                {
-                    RichText.Block(topic.Material),
-                    topic.Attachments.Count == 0
-                        ? new TextBlock { Text = "", FontSize = 11 }
-                        : new TextBlock
-                        {
-                            Text = "附件：" + string.Join("、", topic.Attachments.Select(attachment => attachment.FileName)),
-                            FontSize = 11, Opacity = 0.7,
-                        },
-                },
-            },
+            Content = content,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         });
         return Panel(stack);
@@ -258,7 +268,7 @@ public sealed partial class RoundtablePage : Page
                 : "準備被中斷了，可以繼續讓還沒交的成員準備。",
             TextWrapping = TextWrapping.Wrap,
         }));
-        if (!Model.RoundtableRunning)
+        if (!Model.RoundtableRunning && topic.CanRetryPreparation)
         {
             var go = new Button { Content = "繼續準備", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
             go.Click += (_, _) => Model.PrepareRoundtable(topic.Id);
@@ -274,7 +284,7 @@ public sealed partial class RoundtablePage : Page
             Spacing = 4,
             Children =
             {
-                new TextBlock { Text = "大家都交了", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                new TextBlock { Text = $"已收到 {topic.Completed} 份準備結果", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                 new TextBlock
                 {
                     Text = topic.PeerReview
@@ -290,6 +300,12 @@ public sealed partial class RoundtablePage : Page
         reveal.IsEnabled = !Model.RoundtableRunning && topic.Completed > 0;
         row.Children.Add(reveal);
         Stage.Children.Add(Panel(row));
+        if (!Model.RoundtableRunning && topic.CanRetryPreparation)
+        {
+            var retry = new Button { Content = "重試尚未完成的準備" };
+            retry.Click += (_, _) => Model.PrepareRoundtable(topic.Id);
+            Stage.Children.Add(retry);
+        }
     }
 
     void RenderRevealed(RoundtableTopic topic)
@@ -377,11 +393,28 @@ public sealed partial class RoundtablePage : Page
 
         if (topic.Status == RoundtableStatus.Reviewing)
         {
-            Stage.Children.Add(Panel(new TextBlock
+            var recovery = new StackPanel { Spacing = 8 };
+            recovery.Children.Add(new TextBlock
             {
-                Text = "正在互評並整理問題清單，完成後會自動開始審議。",
+                Text = Model.RoundtableRunning ? "正在互評並整理問題清單，完成後會自動開始審議。"
+                    : "互評或整理問題清單中斷，已完成的結果仍保留。",
                 TextWrapping = TextWrapping.Wrap,
-            }));
+            });
+            if (!Model.RoundtableRunning)
+            {
+                var actions = new StudioWrapPanel();
+                var resume = new Button { Content = topic.PeerReview ? "繼續互評" : "繼續整理問題清單" };
+                resume.Click += (_, _) => Model.RevealRoundtable(topic.Id);
+                actions.Children.Add(resume);
+                if (topic.PeerReview)
+                {
+                    var skip = new Button { Content = "略過未完成的互評" };
+                    skip.Click += (_, _) => Model.RevealRoundtable(topic.Id, skipPendingReviews: true);
+                    actions.Children.Add(skip);
+                }
+                recovery.Children.Add(actions);
+            }
+            Stage.Children.Add(Panel(recovery));
         }
 
         // Deliberation: the hidden meeting room, shown in place.
@@ -618,33 +651,48 @@ public sealed partial class RoundtablePage : Page
         {
             Header = "材料／要求（貼上要討論的內容）",
             AcceptsReturn = true,
-            Height = 180,
+            Height = 132,
             TextWrapping = TextWrapping.Wrap,
         };
-        var membersPanel = new StackPanel { Spacing = 6 };
-        var boxes = new Dictionary<MemberID, CheckBox>();
-        foreach (var member in Model.EnabledMemberIDs)
+        var folder = new TextBox { Header = "工作資料夾（選填）", PlaceholderText = @"C:\專案\資料夾" };
+        var browse = new Button { Content = "選取…", VerticalAlignment = VerticalAlignment.Bottom };
+        var folderRow = new Grid { ColumnSpacing = 8 };
+        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        folderRow.Children.Add(folder);
+        Grid.SetColumn(browse, 1);
+        folderRow.Children.Add(browse);
+        var suggestion = new HyperlinkButton { Visibility = Visibility.Collapsed, Padding = new Thickness(0, 2, 0, 2) };
+        var folderHint = new TextBlock { FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap };
+        var errors = new InfoBar { Severity = InfoBarSeverity.Error, IsClosable = false };
+        browse.Click += async (_, _) =>
         {
-            var box = new CheckBox { IsChecked = true, Content = Model.MemberName(member) };
-            boxes[member] = box;
-            membersPanel.Children.Add(box);
-        }
+            var picker = new Windows.Storage.Pickers.FolderPicker();
+            picker.FileTypeFilter.Add("*");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.Window));
+            if (await picker.PickSingleFolderAsync() is { } picked) folder.Text = picked.Path;
+        };
+        suggestion.Click += (_, _) => folder.Text = (string)suggestion.Tag;
+
+        var members = new StudioMemberPicker(Model);
         var lead = new ComboBox { Header = "匯總成員（整理問題清單）", MinWidth = 200 };
-        foreach (var member in Model.EnabledMemberIDs) lead.Items.Add(Model.MemberName(member));
-        lead.SelectedIndex = 0;
         var peerReview = new CheckBox { Content = "公開後先互評", IsChecked = true };
 
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(title);
         panel.Children.Add(kind);
         panel.Children.Add(material);
+        panel.Children.Add(folderRow);
+        panel.Children.Add(suggestion);
+        panel.Children.Add(folderHint);
+        panel.Children.Add(errors);
         panel.Children.Add(new StackPanel
         {
             Spacing = 6,
             Children =
             {
                 new TextBlock { Text = "在場成員（至少兩位）", FontSize = 12, Opacity = 0.8 },
-                membersPanel,
+                members,
                 lead,
                 peerReview,
             },
@@ -658,27 +706,70 @@ public sealed partial class RoundtablePage : Page
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary,
         };
-        var result = await dialog.ShowAsync();
-        if (result != ContentDialogResult.Primary) return;
-        var chosen = boxes.Where(pair => pair.Value.IsChecked == true).Select(pair => pair.Key).ToList();
-        var leadIndex = Math.Max(0, lead.SelectedIndex);
-        var leadAgent = leadIndex < chosen.Count ? chosen[leadIndex] : chosen.FirstOrDefault();
-        var pickedKind = (kind.SelectedItem as ComboBoxItem)?.Tag is RoundtableKind parsed ? parsed : RoundtableKind.Proposals;
-        Model.OpenRoundtable(title.Text, pickedKind, material.Text, [], chosen, leadAgent, peerReview.IsChecked == true);
-    }
-
-    sealed record TopicRow(RoundtableTopic Topic)
-    {
-        public string StatusTitle => Topic.Status switch
+        void RefreshFolder()
         {
-            RoundtableStatus.Preparing => "各自準備中",
-            RoundtableStatus.Prepared => "待公開",
-            RoundtableStatus.Reviewing => "互評與整理問題",
-            RoundtableStatus.Discussing => "審議中",
-            RoundtableStatus.Conclusion => "等你確認結論",
-            _ => "已確認",
+            errors.IsOpen = false;
+            var empty = string.IsNullOrWhiteSpace(folder.Text);
+            folderHint.Text = empty
+                ? "留空時，成員依材料準備。"
+                : "每位成員使用自己的暫存副本。各執行端支援的工具不同，副本改動不會寫回。";
+            var path = empty ? RoundtableFlow.MentionedFolders(material.Text).FirstOrDefault() : null;
+            suggestion.Tag = path;
+            suggestion.Content = path is null ? null : new TextBlock
+            {
+                Text = "使用材料中的資料夾：" + path,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            suggestion.Visibility = path is null ? Visibility.Collapsed : Visibility.Visible;
+            dialog.IsPrimaryButtonEnabled = members.SelectedMembers.Count >= 2 && !string.IsNullOrWhiteSpace(material.Text);
+        }
+        void RefreshLead()
+        {
+            var previous = (lead.SelectedItem as ComboBoxItem)?.Tag;
+            lead.Items.Clear();
+            foreach (var member in members.SelectedMembers)
+            {
+                var item = new ComboBoxItem { Tag = member, Content = Model.MemberName(member) };
+                lead.Items.Add(item);
+                if (Equals(previous, member)) lead.SelectedItem = item;
+            }
+            if (lead.SelectedIndex < 0 && lead.Items.Count > 0) lead.SelectedIndex = 0;
+            RefreshFolder();
+        }
+        members.SelectionChanged += (_, _) => RefreshLead();
+        material.TextChanged += (_, _) => RefreshFolder();
+        folder.TextChanged += (_, _) => RefreshFolder();
+        var workingFolder = "";
+        dialog.PrimaryButtonClick += (_, eventArgs) =>
+        {
+            try
+            {
+                PrivacyGuard.ValidatePrompt(material.Text);
+                workingFolder = RoundtableFlow.NormalizeFolder(folder.Text);
+            }
+            catch (Exception error) when (error is WorkspaceError or NativeCLIError or ArgumentException or IOException)
+            {
+                eventArgs.Cancel = true;
+                errors.Message = error.Message;
+                errors.IsOpen = true;
+            }
         };
-
-        public override string ToString() => $"{Topic.Title}　{Topic.Kind.Title()} · {StatusTitle}";
+        RefreshLead();
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+        var chosen = members.SelectedMembers;
+        var leadAgent = (lead.SelectedItem as ComboBoxItem)?.Tag is MemberID selected ? selected : chosen[0];
+        var pickedKind = (kind.SelectedItem as ComboBoxItem)?.Tag is RoundtableKind parsed ? parsed : RoundtableKind.Proposals;
+        Model.OpenRoundtable(title.Text, pickedKind, material.Text, [], chosen, leadAgent,
+            peerReview.IsChecked == true, workingFolder);
     }
+
+    static string StatusTitle(RoundtableStatus status) => status switch
+    {
+        RoundtableStatus.Preparing => "各自準備中",
+        RoundtableStatus.Prepared => "待公開",
+        RoundtableStatus.Reviewing => "互評與整理問題",
+        RoundtableStatus.Discussing => "審議中",
+        RoundtableStatus.Conclusion => "等你確認結論",
+        _ => "已確認",
+    };
 }

@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AIROOMCore\AIROOMCore.csproj" />
+    <None Include="..\..\macos\Tests\AIROOMCoreTests\Fixtures\state-0.4.0.json"
+          Link="Fixtures\state-0.4.0.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

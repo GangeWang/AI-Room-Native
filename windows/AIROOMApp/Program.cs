@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
 namespace AIROOMApp;
@@ -36,6 +37,8 @@ internal static class Program
         {
             Application.Start(callbackParams =>
             {
+                SynchronizationContext.SetSynchronizationContext(
+                    new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
                 Log("creating App");
                 _ = new App();
             });

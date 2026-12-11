@@ -108,7 +108,7 @@ public static partial class PrivacyGuard
     // Environment variables the CLIs may legitimately need on Windows. Deliberately
     // narrow: no inherited API keys, cookies, cloud credentials, SSH agents, NODE_OPTIONS
     // or host-app session tokens reach agent processes.
-    static readonly string[] AllowedEnvironment = new[]
+    static readonly HashSet<string> AllowedEnvironment = new(StringComparer.OrdinalIgnoreCase)
     {
         "APPDATA", "COMPUTERNAME", "COMSPEC", "HOMEDRIVE", "HOMEPATH", "LANG", "LC_ALL", "LC_CTYPE",
         "LOCALAPPDATA", "LOGNAME", "NO_COLOR", "NUMBER_OF_PROCESSORS", "OS", "PATH", "PROCESSOR_ARCHITECTURE",
@@ -121,17 +121,17 @@ public static partial class PrivacyGuard
     {
         home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var key in AllowedEnvironment)
+        foreach (var (key, value) in source)
         {
-            if (source.TryGetValue(key, out var value) && value.Length > 0)
+            if (value.Length > 0 && AllowedEnvironment.TryGetValue(key, out var allowedKey))
             {
-                environment[key] = value;
+                environment[allowedKey] = value;
             }
         }
         environment.TryAdd("USERPROFILE", home);
         // PATH is rebuilt: the executable's own folder first, so a vendor CLI
         // finds its sibling runtimes, then the system defaults.
-        var systemRoot = source.GetValueOrDefault("SYSTEMROOT") ?? Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var systemRoot = environment.GetValueOrDefault("SYSTEMROOT") ?? Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         environment["PATH"] = string.Join(";",
             Path.GetDirectoryName(executablePath) ?? "",
             Path.Combine(systemRoot, "System32"),

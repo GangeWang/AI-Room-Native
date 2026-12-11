@@ -12,7 +12,9 @@ public sealed partial class WorkbenchModel
 {
     /// <summary>Importing replaces everything, so it waits for a fully idle app.</summary>
     public bool CanRestore =>
-        StorageAvailable && !flowRunning && !roomRunning && BusyAgents.Count == 0 && !liveActive;
+        Persistence is not null && !flowRunning && !roomRunning && !roundtableRunning
+        && BusyAgents.Count == 0 && !liveActive && !ObsMayOwnOutput
+        && App.CommandRooms?.IsPreparing != true && App.CommandWork?.IsBusy != true;
 
     public bool ExportPortable(string path, string password)
     {
@@ -37,44 +39,63 @@ public sealed partial class WorkbenchModel
         return Persistence.OpenPortable(path, password);
     }
 
-    public void ImportPortable(PortableExport export)
+    public string? ImportPortable(PortableExport export, string? confirmedUnverifiedBackup = null)
     {
         try
         {
-            if (Persistence is null || !CanRestore) return;
-            var incoming = Persistence.ImportPortable(export);
-            Adopt(incoming);
-            StatusMessage = "匯入完成，原本的資料已先備份。請在這台電腦重新登入各 CLI。";
+            if (Persistence is null || !CanRestore) return null;
+            lock (stateWriteGate)
+            {
+                Adopt(Persistence.ImportPortable(export, CapturePendingDrafts(), confirmedUnverifiedBackup));
+            }
+            StatusMessage = "匯入完成，原本的資料已先備份。排程、成員閒聊與每日開場已暫停。";
+        }
+        catch (UnverifiedSafetyBackup invalid)
+        {
+            StatusMessage = invalid.Message;
+            return invalid.BackupPath;
         }
         catch (Exception error)
         {
             StatusMessage = $"匯入失敗: {error.Message}";
         }
+        return null;
     }
 
     /// <summary>Replaces the live state with the imported one: schedules and idle
     /// chat arrive off (they were paused for the import), the desk starts clean.</summary>
     void Adopt(SavedState incoming)
     {
-        var restored = incoming;
-        var paused = (restored.AutoChat?.Enabled ?? false)
-            || (restored.Schedules ?? []).Any(schedule => schedule.Enabled);
-        if (restored.AutoChat is { } chat) chat.Enabled = false;
-        foreach (var schedule in restored.Schedules ?? []) schedule.Enabled = false;
-        Archive = restored;
-        if ((Archive.Rooms ?? []).Count == 0) Archive.Rooms = [new TeamRoom()];
-        selectedRoomID = Archive.Rooms![0].Id;
+        ChatDrafts.Clear();
+        ChatAttachments.Clear();
+        queuedSends.Clear();
+        DeskUndoable.Clear();
+        DeskChanges.Clear();
+        Archive = incoming;
+        StorageAvailable = true;
+        Desk ??= DeskWorkspaceOrNull();
+        pendingDraftTopics.Clear();
+        foreach (var topic in incoming.Conversations.Where(topic => !topic.Archived))
+            LoadTopicDraft(topic.Agent, topic);
+        if (Archive.Rooms?.Any(room => room.IsLounge) != true) (Archive.Rooms ??= []).Add(new TeamRoom());
+        selectedRoomID = Archive.Rooms.First(room => room.IsLounge).Id;
+        selectedFlowID = null;
+        selectedRoundtableID = null;
         ApplyMemberSettings();
         Persist();
         RunOnDispatcher(() =>
         {
             OnPropertyChanged(nameof(TopicsVersion));
             OnPropertyChanged(nameof(CallUsageText));
+            OnPropertyChanged(nameof(AttachmentsVersion));
+            OnPropertyChanged(nameof(MemberIDs));
+            OnPropertyChanged(nameof(StorageAvailable));
+            OnPropertyChanged(nameof(SelectedFlowID));
         });
         BumpRooms();
         BumpAutomation();
         BumpFlows();
+        BumpRoundtable();
         RefreshCLIStatuses();
-        StatusMessage = paused ? "排程與成員閒聊已暫停，需要時到「排程與閒聊」重新打開。" : StatusMessage ?? "";
     }
 }

@@ -1,105 +1,137 @@
 <Window
     x:Class="AIROOMApp.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:views="using:AIROOMApp.Views">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <Grid Background="Transparent">
+    <Grid x:Name="Shell" Background="{ThemeResource StudioBackgroundBrush}">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="F11" Invoked="OnFullScreenKey" />
+            <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="OnQuickNavigationKey" />
+        </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="52" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-
-        <!-- The title bar names the current place, never the app (the system
-             caption is hidden; this grid is the drag region over Mica). -->
-        <Grid x:Name="TitleBar" Height="44" Background="Transparent">
-            <TextBlock x:Name="TitleText" Margin="16,0,0,0" VerticalAlignment="Center"
-                       FontSize="13" FontWeight="SemiBold"
-                       Foreground="{ThemeResource StudioInkBrush}" />
+        <Grid Height="32">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <MenuBar Padding="8,0" VerticalAlignment="Center" Background="Transparent"
+                     FontFamily="{StaticResource StudioInterfaceFont}">
+                <MenuBarItem FontSize="{StaticResource StudioMenuFontSize}" Title="檔案" AccessKey="F">
+                    <MenuFlyoutItem x:Name="NewTopicCommand" Text="開新話題" Click="OnNewTopicCommand" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem Text="關閉視窗" Click="OnCloseWindow" />
+                </MenuBarItem>
+                <MenuBarItem FontSize="{StaticResource StudioMenuFontSize}" Title="編輯" AccessKey="E">
+                    <MenuFlyoutItem x:Name="UndoCommand" Text="復原" Tag="undo" Click="OnTextCommand" />
+                    <MenuFlyoutItem x:Name="RedoCommand" Text="重做" Tag="redo" Click="OnTextCommand" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem x:Name="CutCommand" Text="剪下" Tag="cut" Click="OnTextCommand" />
+                    <MenuFlyoutItem x:Name="CopyCommand" Text="複製" Tag="copy" Click="OnTextCommand" />
+                    <MenuFlyoutItem x:Name="PasteCommand" Text="貼上" Tag="paste" Click="OnTextCommand" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem x:Name="SelectAllCommand" Text="全選" Tag="selectAll" Click="OnTextCommand" />
+                </MenuBarItem>
+                <MenuBarItem FontSize="{StaticResource StudioMenuFontSize}" Title="檢視" AccessKey="V">
+                    <MenuFlyoutItem Text="首頁" Tag="home" Click="OnNavigateCommand" />
+                    <MenuFlyoutItem Text="切換側欄" Click="OnToggleSidebar" />
+                    <MenuFlyoutItem Text="快速導覽" Click="OnQuickNavigation" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem x:Name="FullScreenCommand" Text="進入全螢幕" Click="OnToggleFullScreen"
+                                    KeyboardAcceleratorTextOverride="F11" />
+                </MenuBarItem>
+                <MenuBarItem FontSize="{StaticResource StudioMenuFontSize}" Title="工作" AccessKey="W">
+                    <MenuFlyoutItem Text="成員工位" Tag="workstation" Click="OnNavigateCommand" />
+                    <MenuFlyoutItem Text="茶歇室" Tag="lounge" Click="OnNavigateCommand" />
+                    <MenuFlyoutItem Text="圓桌" Tag="roundtable" Click="OnNavigateCommand" />
+                    <MenuFlyoutItem Text="指揮室" Tag="command-rooms" Click="OnNavigateCommand" />
+                    <MenuFlyoutItem Text="專案工作區" Tag="projects" Click="OnNavigateCommand" />
+                    <MenuFlyoutItem Text="待你處理" Tag="attention" Click="OnNavigateCommand" />
+                    <MenuFlyoutItem Text="排程與自動對話" Tag="automation" Click="OnNavigateCommand" />
+                </MenuBarItem>
+                <MenuBarItem FontSize="{StaticResource StudioMenuFontSize}" Title="視窗" AccessKey="N">
+                    <MenuFlyoutItem Text="最小化" Click="OnMinimizeWindow" />
+                    <MenuFlyoutItem Text="最大化／還原" Click="OnToggleWindowSize" />
+                    <MenuFlyoutSeparator />
+                    <MenuFlyoutItem Text="全部中止" Click="OnStopAll" />
+                </MenuBarItem>
+                <MenuBarItem FontSize="{StaticResource StudioMenuFontSize}" Title="說明" AccessKey="H">
+                    <MenuFlyoutItem Text="AI Room Native 使用說明" Click="OnOpenHelp" />
+                </MenuBarItem>
+            </MenuBar>
+            <Grid x:Name="TitleBar" Grid.Column="1" Background="Transparent" />
         </Grid>
 
-        <NavigationView
-            Grid.Row="1"
-            x:Name="Nav"
-            Background="Transparent"
-            IsBackButtonVisible="Collapsed"
-            IsSettingsVisible="False"
-            PaneDisplayMode="LeftCompact"
-            OpenPaneLength="196"
-            SelectionChanged="OnNavSelectionChanged">
-            <NavigationView.Resources>
-                <Thickness x:Key="NavigationViewContentGridBorderThickness">0</Thickness>
-                <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
-            </NavigationView.Resources>
-            <Grid>
+        <Grid x:Name="Toolbar" Grid.Row="1" ColumnSpacing="18" Padding="10,0,18,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="ToolbarSidebarColumn" Width="230" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="SidebarToggle" Click="OnToggleSidebar" Style="{StaticResource StudioToolbarButton}"
+                    HorizontalAlignment="Right" ToolTipService.ToolTip="切換側欄"
+                    AutomationProperties.Name="切換側欄">
+                <FontIcon Glyph="&#xE8A0;" FontSize="18" />
+            </Button>
+            <TextBlock x:Name="TitleText" Grid.Column="1" VerticalAlignment="Center"
+                       FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                       Foreground="{ThemeResource StudioInkBrush}" />
+            <ContentControl x:Name="PageToolbar" Grid.Column="1" HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="12">
+                <FontIcon x:Name="StorageIcon" Glyph="&#xE72E;" FontSize="13" Opacity="0.64"
+                          VerticalAlignment="Center" />
+                <Button x:Name="QuickNavigationButton" Click="OnQuickNavigation" Style="{StaticResource StudioToolbarButton}"
+                        AutomationProperties.Name="快速導覽" ToolTipService.ToolTip="快速導覽（Ctrl+K）">
+                    <FontIcon Glyph="&#xE721;" FontSize="18" />
+                </Button>
+                <Border x:Name="QuickNavigationPanel" Visibility="Collapsed" VerticalAlignment="Center" CornerRadius="18"
+                        Background="{ThemeResource StudioToolbarBrush}" BorderBrush="{ThemeResource StudioBorderBrush}"
+                        BorderThickness="1" Padding="3,1">
+                    <StackPanel Orientation="Horizontal" Spacing="3">
+                        <AutoSuggestBox x:Name="QuickNavigationInput" Width="184" VerticalAlignment="Center"
+                                        PlaceholderText="前往頁面或成員…" AutomationProperties.Name="快速導覽"
+                                        TextChanged="OnQuickNavigationTextChanged" QuerySubmitted="OnQuickNavigationSubmitted"
+                                        KeyDown="OnQuickNavigationInputKeyDown" />
+                        <Button Click="OnCloseQuickNavigation" Background="Transparent" BorderThickness="0"
+                                Width="29" Height="29" Padding="0" CornerRadius="14"
+                                AutomationProperties.Name="關閉快速導覽" ToolTipService.ToolTip="關閉快速導覽（Esc）">
+                            <FontIcon Glyph="&#xE711;" FontSize="12" />
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SidebarColumn" Width="240" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border x:Name="Sidebar" Background="{ThemeResource StudioNavigationBrush}"
+                    BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,0,1,0">
+                <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="SidebarRows" Padding="10,8,9,12" />
+                </ScrollViewer>
+            </Border>
+            <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <InfoBar
-                    x:Name="StatusBanner"
-                    IsOpen="False"
-                    IsClosable="True"
-                    Severity="Warning"
-                    CloseButtonClick="OnStatusBannerClosed" />
-                <Frame x:Name="ContentFrame" Grid.Row="1" Padding="28,20,28,20" Background="{ThemeResource StudioBackgroundBrush}" />
+                <InfoBar x:Name="StatusBanner" IsOpen="False" IsClosable="True" Severity="Warning" />
+                <Grid x:Name="PageSurface" Grid.Row="1">
+                    <Frame x:Name="ContentFrame" Background="{ThemeResource StudioBackgroundBrush}">
+                        <Frame.Resources>
+                            <ResourceDictionary Source="ms-appx:///Design/StudioContentControls.xaml" />
+                        </Frame.Resources>
+                    </Frame>
+                </Grid>
             </Grid>
-            <NavigationView.MenuItems>
-                <NavigationViewItem Tag="home" Content="首頁">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE80F;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Tag="workstation" Content="成員工位" Icon="People" />
-                <NavigationViewItem Tag="lounge" Content="茶歇室">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE95F;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Tag="quotas" Content="用量與額度">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE9D9;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Tag="roundtable" Content="圓桌">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE71D;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Tag="projects" Content="專案會議室">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE8F4;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Tag="automation" Content="排程與自動對話">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE823;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Tag="live" Content="直播間">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE714;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Tag="attention" x:Name="AttentionItem" Content="待你處理">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE7BF;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-                <NavigationViewItem Tag="members" Content="成員" Icon="Contact" />
-                <NavigationViewItem Tag="settings" Content="設定" Icon="Setting" />
-            </NavigationView.MenuItems>
-            <NavigationView.FooterMenuItems>
-                <NavigationViewItem x:Name="StopAllItem" Content="全部中止" Tapped="OnStopAllTapped">
-                    <NavigationViewItem.Icon>
-                        <FontIcon Glyph="&#xE74D;" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-            </NavigationView.FooterMenuItems>
-        </NavigationView>
-
-        <!-- System tray icon is deferred: H.NotifyIcon's WinUI IconSource path
-             crashes inside System.Drawing (async void), to be replaced with a
-             direct Shell_NotifyIcon implementation in the next phase. -->
+        </Grid>
     </Grid>
 </Window>

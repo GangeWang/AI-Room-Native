@@ -8,6 +8,8 @@ namespace AIROOMCore;
 public sealed record LiveBodyLaunch(string Command, string[] Arguments, string PipeName)
 {
     public Dictionary<string, string>? EnvironmentOverrides { get; init; }
+    public string Server { get; init; } = LiveBodyTools.Server;
+    public bool IsCommandRoom => Server is "command" or "worktree";
 }
 
 /// <summary>Command lines and configuration for a show-long agent session whose
@@ -25,17 +27,18 @@ public static class LiveAgentPlan
         if (body.EnvironmentOverrides is { } env && env.Count > 0)
         {
             var entries = new JsonObject();
-            foreach (var pair in env) entries[pair.Key] = pair.Value;
+            foreach (var pair in env)
+                entries[pair.Key] = body.IsCommandRoom ? "\u0024{" + pair.Key + "}" : pair.Value;
             server["env"] = entries;
         }
-        var config = new JsonObject { ["mcpServers"] = new JsonObject { [LiveBodyTools.Server] = server } };
+        var config = new JsonObject { ["mcpServers"] = new JsonObject { [body.Server] = server } };
         var json = config.ToJsonString();
         // No built-in tools at all; only this MCP server, and only its tools are allowed.
         var args = new List<string>
         {
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--tools", "", "--strict-mcp-config", "--mcp-config", json,
-            "--allowedTools", $"mcp__{LiveBodyTools.Server}",
+            "--allowedTools", $"mcp__{body.Server}",
         };
         if (model.Length > 0) args.AddRange(["--model", model]);
         if (effort.Length > 0) args.AddRange(["--effort", effort]);
@@ -57,11 +60,11 @@ public static class LiveAgentPlan
     {
         var config = new JsonObject { ["web_search"] = "disabled" };
         foreach (var feature in CodexFeaturesOff) config[$"features.{feature}"] = false;
-        foreach (var name in userServers.Where(name => name != LiveBodyTools.Server))
+        foreach (var name in userServers.Where(name => name != body.Server))
         {
             config[$"mcp_servers.{name}.enabled"] = false;
         }
-        var key = $"mcp_servers.{LiveBodyTools.Server}";
+        var key = $"mcp_servers.{body.Server}";
         config[$"{key}.command"] = body.Command;
         config[$"{key}.args"] = new JsonArray(body.Arguments.Select(argument => JsonValue.Create(argument)).ToArray());
         if (body.EnvironmentOverrides is { } env && env.Count > 0)
@@ -71,6 +74,7 @@ public static class LiveAgentPlan
             config[$"{key}.env"] = entries;
         }
         config[$"{key}.tool_timeout_sec"] = ToolTimeoutSeconds;
+        if (body.IsCommandRoom) config[$"{key}.default_tools_approval_mode"] = "approve";
         return config;
     }
 
@@ -136,6 +140,7 @@ public sealed class LiveAgentSession : IDisposable
     /// <summary>Called on the session's reader thread.</summary>
     public Action<string>? OnExit;
     public Action<string>? OnNote;
+    public Action<string>? OnReply;
 
     public LiveAgentSession(Kind kind, string binary, string cwd, LiveBodyLaunch body, string model = "", string effort = "")
     {
@@ -164,16 +169,19 @@ public sealed class LiveAgentSession : IDisposable
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
-            RedirectStandardError = false,
+            RedirectStandardError = body.IsCommandRoom,
             CreateNoWindow = true,
             StandardOutputEncoding = System.Text.Encoding.UTF8,
         };
+        if (body.IsCommandRoom) startInfo.Environment.Clear();
         foreach (var pair in PrivacyGuard.CliEnvironment(
                      Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
                          .ToDictionary(entry => (string)entry.Key, entry => entry.Value as string ?? ""), binary))
         {
             startInfo.Environment[pair.Key] = pair.Value;
         }
+        if (body.IsCommandRoom && body.EnvironmentOverrides is { } roomEnvironment)
+            foreach (var pair in roomEnvironment) startInfo.Environment[pair.Key] = pair.Value;
         startInfo.Environment["MCP_TOOL_TIMEOUT"] = (LiveAgentPlan.ToolTimeoutSeconds * 1000).ToString();
         switch (kind)
         {
@@ -194,6 +202,7 @@ public sealed class LiveAgentSession : IDisposable
         input = spawned.StandardInput;
         input.AutoFlush = true;
         _ = Task.Run(ReadLoop);
+        if (body.IsCommandRoom) _ = ReadNotesAsync(spawned.StandardError);
         if (kind == Kind.Claude)
         {
             lock (gate) ready = true;
@@ -220,7 +229,7 @@ public sealed class LiveAgentSession : IDisposable
     /// Returns false on timeout or when the session ends first.</summary>
     public async Task<bool> SendAndWaitAsync(string text, double timeout, CancellationToken token = default)
     {
-        var id = Enqueue(text);
+        var id = Guid.NewGuid();
         var waiter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)
         {
@@ -229,13 +238,17 @@ public sealed class LiveAgentSession : IDisposable
                 return false;
             }
             waiters[id] = waiter;
+            pending.Add((id, text));
         }
-        var timeoutTask = Task.Delay(TimeSpan.FromSeconds(Math.Max(1, timeout)), token)
-            .ContinueWith(_ => Resume(id, false), TaskScheduler.Default);
+        Pump();
         try
         {
-            var finished = await Task.WhenAny(waiter.Task, timeoutTask);
-            return finished == waiter.Task && waiter.Task.Result;
+            return await waiter.Task.WaitAsync(TimeSpan.FromSeconds(Math.Max(1, timeout)), token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is TimeoutException or OperationCanceledException)
+        {
+            lock (gate) pending.RemoveAll(message => message.Id == id);
+            return false;
         }
         finally
         {
@@ -316,7 +329,7 @@ public sealed class LiveAgentSession : IDisposable
         }
     }
 
-    void TurnEnded()
+    void TurnEnded(bool success = true)
     {
         Guid[] done;
         lock (gate)
@@ -325,7 +338,7 @@ public sealed class LiveAgentSession : IDisposable
             done = [.. inFlight];
             inFlight.Clear();
         }
-        foreach (var id in done) Resume(id, true);
+        foreach (var id in done) Resume(id, success);
         Pump();
     }
 
@@ -363,7 +376,6 @@ public sealed class LiveAgentSession : IDisposable
 
     void ReadLoop()
     {
-        var buffer = new System.Text.StringBuilder();
         var output = process!.StandardOutput;
         try
         {
@@ -396,13 +408,23 @@ public sealed class LiveAgentSession : IDisposable
             case Kind.Claude:
             {
                 var type = frame["type"]?.GetValue<string>();
-                if (type == "result") TurnEnded();
+                if (type == "result")
+                {
+                    var isError = frame["is_error"]?.GetValue<bool>() == true;
+                    var reply = frame["result"]?.GetValue<string>();
+                    if (!string.IsNullOrWhiteSpace(reply))
+                    {
+                        if (isError) OnNote?.Invoke(reply);
+                        else OnReply?.Invoke(reply);
+                    }
+                    TurnEnded(!isError);
+                }
                 if (type == "system" && frame["subtype"]?.GetValue<string>() == "init"
                     && frame["mcp_servers"] is JsonArray servers)
                 {
                     foreach (var item in servers.OfType<JsonObject>())
                     {
-                        if (item["name"]?.GetValue<string>() == LiveBodyTools.Server
+                        if (item["name"]?.GetValue<string>() == body.Server
                             && item["status"]?.GetValue<string>() != "connected")
                         {
                             OnNote?.Invoke("body tool not connected: " + (item["status"]?.GetValue<string>() ?? "missing"));
@@ -435,8 +457,8 @@ public sealed class LiveAgentSession : IDisposable
             if (frame["error"] is JsonObject error)
             {
                 OnNote?.Invoke("codex error: " + (error["message"]?.GetValue<string>() ?? error.ToJsonString()));
-                if (id == 2) Finished("thread/start failed");
-                else TurnEnded();
+                if (id is 1 or 2) Finished(id == 1 ? "initialize failed" : "thread/start failed");
+                else TurnEnded(false);
                 return;
             }
             if (id == 1)
@@ -471,18 +493,41 @@ public sealed class LiveAgentSession : IDisposable
         }
         switch (frame["method"]?.GetValue<string>())
         {
+            case "item/completed":
+                if (frame["params"]?["item"] is JsonObject item
+                    && item["type"]?.GetValue<string>() == "agentMessage"
+                    && item["text"]?.GetValue<string>() is { Length: > 0 } message)
+                    OnReply?.Invoke(message);
+                break;
             case "turn/completed":
-                TurnEnded();
+                var turn = frame["params"]?["turn"];
+                var status = turn?["status"]?.GetValue<string>();
+                if (turn?["error"]?["message"]?.GetValue<string>() is { Length: > 0 } failure)
+                    OnNote?.Invoke(failure);
+                TurnEnded(status is not ("failed" or "interrupted"));
                 break;
             case "mcpServer/startupStatus/updated":
                 if (frame["params"] is JsonObject parameters
-                    && parameters["name"]?.GetValue<string>() == LiveBodyTools.Server
+                    && parameters["name"]?.GetValue<string>() == body.Server
                     && parameters["status"]?.GetValue<string>() == "failed")
                 {
                     OnNote?.Invoke("body tool failed to start");
                 }
                 break;
         }
+    }
+
+    async Task ReadNotesAsync(StreamReader error)
+    {
+        try
+        {
+            while (await error.ReadLineAsync().ConfigureAwait(false) is { } line)
+            {
+                if (line.Length > 0) OnNote?.Invoke(CommandRoomProtocol.Text(line, 500));
+            }
+        }
+        catch (IOException) { }
+        catch (ObjectDisposedException) { }
     }
 
     /// <summary>MCP servers in the user's own Codex config, so each can be switched off.</summary>
@@ -504,6 +549,7 @@ public sealed class LiveAgentSession : IDisposable
             startInfo.ArgumentList.Add("mcp");
             startInfo.ArgumentList.Add("list");
             startInfo.ArgumentList.Add("--json");
+            if (body.IsCommandRoom) startInfo.Environment.Clear();
             foreach (var pair in PrivacyGuard.CliEnvironment(
                          Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
                              .ToDictionary(entry => (string)entry.Key, entry => entry.Value as string ?? ""), binary))
@@ -512,11 +558,17 @@ public sealed class LiveAgentSession : IDisposable
             }
             using var process = Process.Start(startInfo);
             if (process is null) return [];
-            var json = process.StandardOutput.ReadToEnd();
-            process.WaitForExit(15_000);
-            return LiveAgentPlan.EnabledCodexServers(json);
+            var json = process.StandardOutput.ReadToEndAsync();
+            if (!process.WaitForExit(15_000))
+            {
+                process.Kill(entireProcessTree: true);
+                if (body.IsCommandRoom) throw new IOException("Codex 工具設定讀取逾時。");
+                return [];
+            }
+            if (body.IsCommandRoom && process.ExitCode != 0) throw new IOException("無法核對 Codex 的工具設定。");
+            return LiveAgentPlan.EnabledCodexServers(json.GetAwaiter().GetResult());
         }
-        catch
+        catch when (!body.IsCommandRoom)
         {
             return [];
         }

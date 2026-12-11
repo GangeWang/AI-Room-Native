@@ -101,6 +101,8 @@ public sealed class CliEventAccumulator
 
         switch (agent)
         {
+            case Executor.DeepSeek:
+                return ConsumeDeepSeek(value, type);
             case Executor.Codex:
             {
                 // `codex exec --json` opens with thread.started carrying the
@@ -211,4 +213,34 @@ public sealed class CliEventAccumulator
                 return null;
         }
     }
+
+    string? ConsumeDeepSeek(JsonElement value, string? type)
+    {
+        switch (type)
+        {
+            case "session":
+                SessionID = StringProperty(value, "sessionId") ?? SessionID;
+                break;
+            case "text":
+                streamed += StringProperty(value, "text");
+                Text = streamed;
+                return Text;
+            case "final":
+                Text = StringProperty(value, "text") ?? Text;
+                return Text;
+            case "status":
+                if (StringProperty(value, "phase") == "turn_end" && value.TryGetProperty("reason", out var reason)
+                    && StringProperty(reason, "kind") is { } kind && kind != "completed")
+                    Failure = reason.TryGetProperty("error", out var error) ? StringProperty(error, "message")
+                        ?? $"DeepSeek Harness 未完成（{kind}）" : $"DeepSeek Harness 未完成（{kind}）";
+                break;
+            case "error":
+                Failure = StringProperty(value, "message") ?? "DeepSeek Harness 執行失敗。";
+                break;
+        }
+        return null;
+    }
+
+    static string? StringProperty(JsonElement item, string name) => item.ValueKind == JsonValueKind.Object
+        && item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }

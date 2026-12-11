@@ -25,10 +25,13 @@ public sealed partial class ProjectsPage : Page
     TextBox? noteBox;
     TextBox? opinionBox;
     TextBox? changeBox;
+    (Guid Id, string Title, string Subtitle)[] flowRows = [];
+    Guid? displayedFlow;
 
     public ProjectsPage()
     {
         InitializeComponent();
+        BuildTabs();
         Render();
         // Only the visible page re-renders: dead pages stop hearing model bumps.
         Loaded += (_, _) => App.Model.PropertyChanged += OnModelPropertyChanged;
@@ -41,6 +44,7 @@ public sealed partial class ProjectsPage : Page
     {
         if (args.PropertyName is null
             or nameof(WorkbenchModel.FlowVersion)
+            or nameof(WorkbenchModel.SelectedFlowID)
             or nameof(WorkbenchModel.RoomsVersion)
             or nameof(WorkbenchModel.RoundtableVersion))
         {
@@ -60,23 +64,24 @@ public sealed partial class ProjectsPage : Page
     {
         var flows = Model.Flows();
         var selectedID = Model.SelectedFlowID ?? flows.FirstOrDefault()?.Id;
-        FlowList.ItemsSource = flows.Select(flow => new FlowRow(flow)).ToList();
+        var rows = flows.Select(flow => (flow.Id, flow.Title,
+            Subtitle: $"{flow.Step.Title()} · {FolderName(flow.Folder)}")).ToArray();
+        if (!flowRows.SequenceEqual(rows))
+        {
+            flowRows = rows;
+            FlowList.ItemsSource = rows.Select(row => StudioListRow.Create(row.Id, row.Title, row.Subtitle)).ToList();
+        }
         var index = flows.FindIndex(flow => flow.Id == selectedID);
         if (FlowList.SelectedIndex != index) FlowList.SelectedIndex = index;
         NewFlowButton.IsEnabled = !Model.FlowRunning;
         DeleteFlowButton.IsEnabled = !Model.FlowRunning && flows.Count > 0;
     }
 
-    sealed record FlowRow(ProjectFlow Flow)
+    static string FolderName(string folder)
     {
-        string FolderName()
-        {
-            var name = Flow.Folder.TrimEnd('\\', '/');
-            var index = name.LastIndexOf('\\');
-            return index >= 0 ? name[(index + 1)..] : name;
-        }
-
-        public override string ToString() => $"{Flow.Title}　{Flow.Step.Title()} · {FolderName()}";
+        var path = folder.TrimEnd('\\', '/');
+        var index = path.LastIndexOfAny(['\\', '/']);
+        return index >= 0 ? path[(index + 1)..] : path;
     }
 
     ProjectFlow? SelectedFlow()
@@ -88,11 +93,8 @@ public sealed partial class ProjectsPage : Page
 
     void OnFlowSelected(object sender, SelectionChangedEventArgs args)
     {
-        if (FlowList.SelectedItem is FlowRow row)
-        {
-            Model.SelectedFlowID = row.Flow.Id;
-            RenderStage();
-        }
+        if (FlowList.SelectedItem is ListViewItem { Tag: Guid id } && Model.SelectedFlowID != id)
+            Model.SelectedFlowID = id;
     }
 
     async void OnDeleteFlow(object sender, RoutedEventArgs args)
@@ -114,32 +116,18 @@ public sealed partial class ProjectsPage : Page
         }
     }
 
+    internal void OpenNewProject() => OnNewFlow(NewFlowButton, new RoutedEventArgs());
+
     async void OnNewFlow(object sender, RoutedEventArgs args)
     {
         var folderBox = new TextBox { PlaceholderText = "C:\\路徑\\專案資料夾", IsReadOnly = true };
         var browse = new Button { Content = "選取…" };
-        var folderPath = "";
-        browse.Click += async (_, _) => folderPath = await PickFolder() ?? folderPath;
-        var nameBox = new TextBox { PlaceholderText = "專案名稱（可留空，用資料夾名稱）" };
-        var memberPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        var boxes = new List<(CheckBox Box, MemberID Agent)>();
-        foreach (var member in Model.EnabledMemberIDs)
+        browse.Click += async (_, _) =>
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            var avatar = new StudioAvatar();
-            var (art, crop) = Model.AvatarOrPortrait(Model.Card(member));
-            avatar.Set(member, Model.MemberName(member), Model.Card(member)?.Color, 22, art, crop, null, null, false);
-            row.Children.Add(avatar);
-            row.Children.Add(new TextBlock
-            {
-                Text = Model.MemberName(member),
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            var box = new CheckBox { Content = row, IsChecked = Model.EnabledMemberIDs.Contains(member) };
-            boxes.Add((box, member));
-            memberPanel.Children.Add(box);
-        }
+            if (await PickFolder() is { } folderPath) folderBox.Text = folderPath;
+        };
+        var nameBox = new TextBox { PlaceholderText = "專案名稱（可留空，用資料夾名稱）" };
+        var memberPanel = new StudioMemberPicker(Model);
         var levelPicker = new ComboBox { MinWidth = 220 };
         foreach (ReviewLevel level in Enum.GetValues<ReviewLevel>()) levelPicker.Items.Add(level.Title());
         levelPicker.SelectedIndex = (int)ReviewLevel.Standard;
@@ -155,8 +143,11 @@ public sealed partial class ProjectsPage : Page
             TextWrapping = TextWrapping.Wrap,
         };
         var form = new StackPanel { Spacing = 10 };
-        var folderRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var folderRow = new Grid { ColumnSpacing = 8 };
+        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        folderRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         folderRow.Children.Add(folderBox);
+        Grid.SetColumn(browse, 1);
         folderRow.Children.Add(browse);
         form.Children.Add(new TextBlock { Text = "專案資料夾" });
         form.Children.Add(folderRow);
@@ -172,35 +163,30 @@ public sealed partial class ProjectsPage : Page
         {
             XamlRoot = XamlRoot,
             Title = "請大家一起來：新增專案",
-            Content = form,
+            Content = new ScrollViewer { MaxHeight = 560, Content = form },
             PrimaryButtonText = "進入會議室",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary,
         };
-        dialog.IsPrimaryButtonEnabled = false;
-        folderBox.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled =
-            folderBox.Text.Trim().Length > 0 && boxes.Count(entry => entry.Box.IsChecked == true) >= 2;
-        foreach (var (box, _) in boxes)
+        void RefreshPrimary()
         {
-            box.Checked += (_, _) => dialog.IsPrimaryButtonEnabled =
-                folderBox.Text.Trim().Length > 0 && boxes.Count(entry => entry.Box.IsChecked == true) >= 2;
-            box.Unchecked += (_, _) => dialog.IsPrimaryButtonEnabled =
-                folderBox.Text.Trim().Length > 0 && boxes.Count(entry => entry.Box.IsChecked == true) >= 2;
+            dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(folderBox.Text)
+                && memberPanel.SelectedMembers.Count >= 2;
         }
+        folderBox.TextChanged += (_, _) => RefreshPrimary();
+        memberPanel.SelectionChanged += (_, _) => RefreshPrimary();
+        RefreshPrimary();
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            Model.CreateFlow(nameBox.Text, folderPath.Trim().Length > 0 ? folderPath : folderBox.Text,
-                boxes.Where(entry => entry.Box.IsChecked == true).Select(entry => entry.Agent).ToList(),
-                (ReviewLevel)levelPicker.SelectedIndex);
+            Model.CreateFlow(nameBox.Text, folderBox.Text, memberPanel.SelectedMembers, (ReviewLevel)levelPicker.SelectedIndex);
         }
     }
 
     async Task<string?> PickFolder()
     {
         var picker = new Windows.Storage.Pickers.FolderPicker();
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.Window);
-        WinRT.Interop.InitializeWithWindow.Initialize(picker,
-            (nint)Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd).Value);
+        picker.FileTypeFilter.Add("*");
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.Window));
         var folder = await picker.PickSingleFolderAsync();
         return folder?.Path;
     }
@@ -209,24 +195,26 @@ public sealed partial class ProjectsPage : Page
 
     void RenderStage()
     {
-        Stage.Children.Clear();
+        StageHeader.Children.Clear();
         var flow = SelectedFlow();
+        var changed = displayedFlow != flow?.Id;
+        displayedFlow = flow?.Id;
+        EmptyStage.Visibility = flow is null ? Visibility.Visible : Visibility.Collapsed;
+        StageScroll.Visibility = flow is null ? Visibility.Collapsed : Visibility.Visible;
+        if (changed) StudioMotion.RevealDetail(StagePane);
         if (flow is null)
         {
-            Stage.Children.Add(new StackPanel
-            {
-                Spacing = 6,
-                Children =
-                {
-                    new TextBlock { Text = "請大家一起來", FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
-                    new TextBlock { Text = "新增一個專案資料夾、選至少兩位成員，就能進入會議室。", Opacity = 0.7, TextWrapping = TextWrapping.Wrap },
-                },
-            });
+            TabContent.Children.Clear();
             return;
         }
         RenderHeader(flow);
         RenderNextStep(flow);
-        Stage.Children.Add(TabBar());
+        RenderTab(flow);
+    }
+
+    void RenderTab(ProjectFlow flow)
+    {
+        TabContent.Children.Clear();
         switch (tab)
         {
             case 1: RenderBoard(flow); break;
@@ -235,9 +223,8 @@ public sealed partial class ProjectsPage : Page
         }
     }
 
-    UIElement TabBar()
+    void BuildTabs()
     {
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         var names = new[] { "會議室", "看板", "成員匯報" };
         for (var index = 0; index < names.Length; index++)
         {
@@ -246,13 +233,32 @@ public sealed partial class ProjectsPage : Page
             {
                 Content = names[index],
                 Padding = new Thickness(14, 4, 14, 6),
-                FontWeight = index == tab ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-                Background = (Brush)Application.Current.Resources[index == tab ? "StudioAmberBrush" : "StudioSurfaceBrush"],
             };
-            button.Click += (_, _) => { tab = captured; RenderStage(); };
-            bar.Children.Add(button);
+            button.Click += (_, _) =>
+            {
+                if (tab == captured || SelectedFlow() is not { } flow) return;
+                var previous = tab;
+                tab = captured;
+                UpdateTabs();
+                RenderTab(flow);
+                StudioMotion.RevealTab(TabContent, previous, tab);
+            };
+            ProjectTabs.Children.Add(button);
         }
-        return bar;
+        UpdateTabs();
+    }
+
+    void UpdateTabs()
+    {
+        for (var index = 0; index < ProjectTabs.Children.Count; index++)
+        {
+            var button = (Button)ProjectTabs.Children[index];
+            var selected = index == tab;
+            button.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            button.Background = (Brush)Application.Current.Resources[selected ? "StudioAmberBrush" : "StudioSurfaceBrush"];
+            button.Foreground = (Brush)Application.Current.Resources[selected ? "StudioOnAmberBrush" : "StudioInkBrush"];
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(button, selected ? "目前分頁" : "");
+        }
     }
 
     void RenderHeader(ProjectFlow flow)
@@ -262,8 +268,19 @@ public sealed partial class ProjectsPage : Page
         titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         titleRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var heading = new StackPanel { Spacing = 2 };
-        heading.Children.Add(new TextBlock { Text = flow.Title, FontSize = 20, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        heading.Children.Add(new TextBlock { Text = flow.Folder, FontSize = 11, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis });
+        heading.Children.Add(new TextBlock
+        {
+            Text = flow.Title,
+            Style = (Style)Application.Current.Resources["StudioTitle"],
+            TextWrapping = TextWrapping.Wrap,
+        });
+        heading.Children.Add(new TextBlock
+        {
+            Text = flow.Folder,
+            Style = (Style)Application.Current.Resources["StudioSubtitle"],
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
         Grid.SetColumn(heading, 0);
         titleRow.Children.Add(heading);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
@@ -298,31 +315,43 @@ public sealed partial class ProjectsPage : Page
         Grid.SetColumn(actions, 1);
         titleRow.Children.Add(actions);
         panel.Children.Add(titleRow);
+        if (flow.ActiveRound is { } round && WithheldFilesNotice.Create(Model.FlowWithheld(flow.Id, round.Id)) is { } withheld)
+            panel.Children.Add(withheld);
 
-        var steps = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        var steps = new StudioWrapPanel { Spacing = 5 };
         var all = Enum.GetValues<FlowStep>();
         var reached = Array.IndexOf(all, flow.Step);
         for (var index = 0; index < all.Length; index++)
         {
             var here = index == reached;
-            var done = index < reached;
+            var title = all[index].Title();
+            if (here)
+            {
+                var tint = flow.Step switch
+                {
+                    FlowStep.Executing => StudioColors.Violet,
+                    FlowStep.Acceptance => StudioColors.Orange,
+                    FlowStep.Completed => StudioColors.Moss,
+                    _ => (Windows.UI.Color)Application.Current.Resources["StudioWarningColor"],
+                };
+                var phase = StudioBadge.Create(title, tint, dotSize: 5);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(phase, $"目前階段，{title}");
+                steps.Children.Add(phase);
+                continue;
+            }
             steps.Children.Add(new Border
             {
                 Padding = new Thickness(8, 2, 8, 4),
                 CornerRadius = new CornerRadius(9),
-                Background = (Brush)Application.Current.Resources[here ? "StudioAmberBrush" : "StudioSurfaceBrush"],
-                Opacity = here ? 0.9 : done ? 0.6 : 0.35,
+                Background = (Brush)Application.Current.Resources["StudioSecondaryBrush"],
+                VerticalAlignment = VerticalAlignment.Center,
                 Child = new TextBlock
                 {
-                    Text = $"{index + 1} {all[index].Title()}",
+                    Text = title,
                     FontSize = 11,
-                    Foreground = new SolidColorBrush(here ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Gray),
+                    Foreground = (Brush)Application.Current.Resources["StudioInkBrush"],
                 },
             });
-            if (index < all.Length - 1)
-            {
-                steps.Children.Add(new TextBlock { Text = "›", FontSize = 11, Opacity = 0.5, VerticalAlignment = VerticalAlignment.Center });
-            }
         }
         panel.Children.Add(steps);
 
@@ -339,7 +368,7 @@ public sealed partial class ProjectsPage : Page
                 },
             });
         }
-        Stage.Children.Add(Panel(panel));
+        StageHeader.Children.Add(Panel(panel));
     }
 
     // MARK: 下一步
@@ -386,13 +415,13 @@ public sealed partial class ProjectsPage : Page
             case FlowStep.Completed:
                 panel.Children.Add(new TextBlock { Text = "整段工作總結", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
                 panel.Children.Add(RichText.Block(flow.CompletionReport));
-                var again = new Button { Content = "開始新的一段工作", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+                var again = new Button { Content = "開始新的一段工作", Style = (Style)Application.Current.Resources["StudioPrimaryButton"] };
                 again.Click += (_, _) => Model.StartNewSegment(flow.Id);
                 again.IsEnabled = !Busy;
                 panel.Children.Add(again);
                 break;
         }
-        Stage.Children.Add(Panel(panel));
+        StageHeader.Children.Add(Panel(panel));
     }
 
     void RenderPlanCard(ProjectFlow flow, StackPanel panel)
@@ -459,7 +488,7 @@ public sealed partial class ProjectsPage : Page
         var confirm = new Button
         {
             Content = "確認方案，開工",
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+            Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
             IsEnabled = !Busy,
         };
         confirm.Click += (_, _) =>
@@ -505,7 +534,7 @@ public sealed partial class ProjectsPage : Page
             var start = new Button
             {
                 Content = "按原計劃開始",
-                Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+                Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
             };
             start.Click += (_, _) =>
             {
@@ -620,7 +649,7 @@ public sealed partial class ProjectsPage : Page
         var accept = new Button
         {
             Content = "通過",
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+            Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
             IsEnabled = !Busy,
         };
         accept.Click += (_, _) => Model.AcceptRound(flow.Id);
@@ -761,7 +790,7 @@ public sealed partial class ProjectsPage : Page
         var submit = new Button
         {
             Content = "提交逐條裁定",
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+            Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
             IsEnabled = task.Disputes.All(dispute => choices.ContainsKey(dispute.FindingID)),
         };
         submit.Click += (_, _) => Model.RuleDisputes(flow.Id, task.Id, verdicts.GetValueOrDefault(task.Id, []));
@@ -806,7 +835,7 @@ public sealed partial class ProjectsPage : Page
         var resume = new Button
         {
             Content = "接著做",
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+            Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
             IsEnabled = !Model.FlowRunning,
         };
         resume.Click += (_, _) => Model.ResumeFlow(flow.Id);
@@ -925,11 +954,11 @@ public sealed partial class ProjectsPage : Page
             stop.Click += (_, _) => Model.StopRoom();
             sendRow.Children.Add(stop);
         }
-        var send = new Button { Content = "送出", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var send = new Button { Content = "送出", Style = (Style)Application.Current.Resources["StudioPrimaryButton"] };
         send.Click += (_, _) => SendRoom(flow, input);
         sendRow.Children.Add(send);
         panel.Children.Add(sendRow);
-        Stage.Children.Add(Panel(panel));
+        TabContent.Children.Add(Panel(panel));
     }
 
     void SendRoom(ProjectFlow flow, TextBox input)
@@ -1012,7 +1041,7 @@ public sealed partial class ProjectsPage : Page
             Grid.SetColumn(list, column);
             columns.Children.Add(list);
         }
-        Stage.Children.Add(Panel(columns));
+        TabContent.Children.Add(Panel(columns));
     }
 
     string StatusTitle(FlowTask task) => task.Status switch
@@ -1081,7 +1110,7 @@ public sealed partial class ProjectsPage : Page
             }
             stack.Children.Add(Panel(panel));
         }
-        Stage.Children.Add(stack);
+        TabContent.Children.Add(stack);
     }
 
     // MARK: shared helpers

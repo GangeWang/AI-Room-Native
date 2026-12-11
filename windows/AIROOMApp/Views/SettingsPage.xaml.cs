@@ -1,3 +1,4 @@
+using AIROOMApp.Controls;
 using AIROOMApp.Services;
 using AIROOMApp.ViewModels;
 using AIROOMCore;
@@ -9,13 +10,28 @@ namespace AIROOMApp.Views;
 
 public sealed partial class SettingsPage : Page
 {
+    int activeSettingsTab;
+
     public SettingsPage()
     {
         InitializeComponent();
+        SettingsTabs.SelectedItem = ConnectionsTab;
         Render();
         // Only the visible page re-renders: dead pages stop hearing model bumps.
         Loaded += (_, _) => App.Model.PropertyChanged += OnModelPropertyChanged;
         Unloaded += (_, _) => App.Model.PropertyChanged -= OnModelPropertyChanged;
+    }
+
+    void OnSettingsTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        var next = sender.SelectedItem == WorkbenchTab ? 1 : sender.SelectedItem == DataTab ? 2 : 0;
+        var previous = activeSettingsTab;
+        activeSettingsTab = next;
+        Connections.Visibility = next == 0 ? Visibility.Visible : Visibility.Collapsed;
+        WorkbenchPanels.Visibility = next == 1 ? Visibility.Visible : Visibility.Collapsed;
+        DataPanels.Visibility = next == 2 ? Visibility.Visible : Visibility.Collapsed;
+        if (previous != next)
+            StudioMotion.RevealTab(next == 0 ? Connections : next == 1 ? WorkbenchPanels : DataPanels, previous, next);
     }
 
     void OnModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
@@ -32,12 +48,14 @@ public sealed partial class SettingsPage : Page
     void Render()
     {
         var settings = Model.Archive.Settings;
-        Root.Children.Clear();
+        Connections.Children.Clear();
+        DataPanels.Children.Clear();
+        WorkbenchPanels.Children.Clear();
 
         // Update banner
         if (Model.AvailableUpdate is { } release)
         {
-            Root.Children.Add(new InfoBar
+            Connections.Children.Add(new InfoBar
             {
                 IsOpen = true,
                 IsClosable = true,
@@ -49,7 +67,7 @@ public sealed partial class SettingsPage : Page
         }
         else if (Model.UpdateStatus is { Length: > 0 } updateStatus)
         {
-            Root.Children.Add(new InfoBar
+            Connections.Children.Add(new InfoBar
             {
                 IsOpen = true,
                 IsClosable = true,
@@ -73,9 +91,7 @@ public sealed partial class SettingsPage : Page
                 VerticalAlignment = VerticalAlignment.Center,
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             });
-            var label = executor == Executor.DeepSeek
-                ? "此平台尚未支援"
-                : StatusLabel(status) + (resolved is null ? "：找不到執行檔" : "");
+            var label = StatusLabel(status) + (resolved is null ? "：找不到執行檔" : "");
             row.Children.Add(new TextBlock
             {
                 Text = label,
@@ -114,7 +130,7 @@ public sealed partial class SettingsPage : Page
             Opacity = 0.6,
             TextWrapping = TextWrapping.Wrap,
         });
-        Root.Children.Add(new Border
+        Connections.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = programPanel,
@@ -125,6 +141,8 @@ public sealed partial class SettingsPage : Page
         claudePath.LostFocus += (_, _) => Update(s => s.ClaudePath = claudePath.Text.Trim());
         var codexPath = new TextBox { Header = "codex 完整路徑（空白＝自動偵測；也可用系統的 CODEX_CLI_PATH）", Text = settings.CodexPath, MinWidth = 460 };
         codexPath.LostFocus += (_, _) => Update(s => s.CodexPath = codexPath.Text.Trim());
+        var deepSeekPath = new TextBox { Header = "dsh 完整路徑（空白＝自動偵測官方 CLI）", Text = settings.DeepseekPath, MinWidth = 460 };
+        deepSeekPath.LostFocus += (_, _) => Update(s => s.DeepseekPath = deepSeekPath.Text.Trim());
         var workspace = new TextBox { Header = "預設工作資料夾（工位裡逐話題可另選）", Text = settings.WorkspacePath, MinWidth = 460 };
         workspace.LostFocus += (_, _) => Update(s => s.WorkspacePath = workspace.Text.Trim());
         var vtsPath = new TextBox { Header = "VTube Studio.exe 完整路徑（直播舞台用；空白＝在 Steam 資料夾自動偵測）", Text = settings.VtsPath, MinWidth = 460 };
@@ -142,7 +160,7 @@ public sealed partial class SettingsPage : Page
         var updates = new ToggleSwitch { Header = "有新版本時提醒（每天最多查一次 GitHub）", IsOn = settings.CheckForUpdates };
         updates.Toggled += (_, _) => Update(s => s.CheckForUpdates = updates.IsOn);
 
-        Root.Children.Add(new Border
+        WorkbenchPanels.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = new StackPanel
@@ -151,13 +169,13 @@ public sealed partial class SettingsPage : Page
                 Children =
                 {
                     new TextBlock { Text = "工作台", Style = (Style)Application.Current.Resources["StudioSectionTitle"] },
-                    claudePath, codexPath, workspace, vtsPath, userName, language, updates,
+                    claudePath, codexPath, deepSeekPath, workspace, vtsPath, userName, language, updates,
                 },
             },
         });
 
         // Data
-        Root.Children.Add(new Border
+        DataPanels.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = new StackPanel
@@ -212,6 +230,7 @@ public sealed partial class SettingsPage : Page
             backupPreview.Text = "";
             selectedBackup = null;
             selectedSummary = null;
+            restoreButton.IsEnabled = false;
             var files = Model.BackupFiles();
             if (files.Count == 0)
             {
@@ -233,13 +252,14 @@ public sealed partial class SettingsPage : Page
                 });
                 info.Children.Add(new TextBlock
                 {
-                    Text = (file.BeforeRestore ? "恢復前自動備份" : "手動備份") + " · " + $"{file.Bytes / 1024.0:F0} KB",
+                    Text = (file.Unverified ? "未驗證原始副本" : file.BeforeRestore ? "恢復前自動備份" : "手動備份")
+                        + " · " + $"{file.Bytes / 1024.0:F0} KB",
                     FontSize = 11,
                     Opacity = 0.65,
                 });
                 row.Children.Add(info);
                 var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-                var previewButton = new Button { Content = "預覽" };
+                var previewButton = new Button { Content = "預覽", IsEnabled = !file.Unverified };
                 previewButton.Click += (_, _) =>
                 {
                     selectedBackup = file.Url;
@@ -275,7 +295,7 @@ public sealed partial class SettingsPage : Page
             };
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                Model.RestoreFromBackup(file);
+                await RetryWithUnverifiedCopyAsync(approved => Model.RestoreFromBackup(file, approved));
                 RenderBackups();
             }
         }
@@ -285,7 +305,7 @@ public sealed partial class SettingsPage : Page
         var refreshButton = new Button { Content = "重新整理" };
         refreshButton.Click += (_, _) => RenderBackups();
         backupHeader.Children.Add(refreshButton);
-        var createBackup = new Button { Content = "立即備份", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var createBackup = new Button { Content = "立即備份", Style = (Style)Application.Current.Resources["StudioPrimaryButton"] };
         createBackup.Click += (_, _) =>
         {
             Model.CreateBackup();
@@ -295,7 +315,7 @@ public sealed partial class SettingsPage : Page
         restoreButton.Click += (_, _) => { if (selectedBackup is { } file) RestoreAsync(file); };
         backupHeader.Children.Add(restoreButton);
 
-        Root.Children.Add(new Border
+        DataPanels.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = new StackPanel
@@ -343,7 +363,7 @@ public sealed partial class SettingsPage : Page
         var exportButton = new Button
         {
             Content = "匯出加密檔…",
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+            Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
             IsEnabled = Model.StorageAvailable,
         };
         exportButton.Click += async (_, _) => await ExportAsync();
@@ -366,7 +386,7 @@ public sealed partial class SettingsPage : Page
             Opacity = 0.85,
             TextWrapping = TextWrapping.Wrap,
         });
-        Root.Children.Add(new Border
+        DataPanels.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = panel,
@@ -427,7 +447,7 @@ public sealed partial class SettingsPage : Page
             Opacity = 0.6,
             TextWrapping = TextWrapping.Wrap,
         });
-        Root.Children.Add(new Border
+        WorkbenchPanels.Children.Add(new Border
         {
             Style = (Style)Application.Current.Resources["StudioPanel"],
             Child = panel,
@@ -500,8 +520,29 @@ public sealed partial class SettingsPage : Page
         content.Children.Add(new TextBlock { Text = "目前的資料會先在這台電腦備份，再換成匯出檔的內容；附件會加入這台電腦。排程與成員閒聊會先暫停。", FontSize = 11, Opacity = 0.7, TextWrapping = TextWrapping.Wrap });
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            Model.ImportPortable(export);
+            await RetryWithUnverifiedCopyAsync(approved => Model.ImportPortable(export, approved));
             Render();
+        }
+    }
+
+    async Task RetryWithUnverifiedCopyAsync(Func<string?, string?> perform)
+    {
+        var unverified = perform(null);
+        while (unverified is { } copy)
+        {
+            var confirm = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = "目前的存檔無法驗證",
+                Content = new TextBlock
+                {
+                    Text = $"已保留目前的原始檔於 {copy}。這份副本可能無法還原。確定仍要覆蓋目前的存檔？",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                PrimaryButtonText = "仍要覆蓋", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close,
+            };
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+            unverified = perform(copy);
         }
     }
 

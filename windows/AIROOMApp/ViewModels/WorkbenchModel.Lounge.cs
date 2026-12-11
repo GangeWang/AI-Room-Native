@@ -295,9 +295,14 @@ public sealed partial class WorkbenchModel
                 Guid? seenThrough;
                 string prompt, sentPrompt;
                 string? resumeID, fingerprint;
+                string readFolder;
+                ExecutionAccess access;
                 lock (Archive)
                 {
                     var current = FindRoom(roomID)!;
+                    readFolder = current.ReadFolder;
+                    access = readFolder.Length == 0 ? ExecutionAccess.ReadOnly
+                        : current.RoundtableID is not null ? ExecutionAccess.Scratch : ExecutionAccess.ReadFiles;
                     seenThrough = current.Entries.LastOrDefault()?.Id;
                     current.Entries.Add(new RoomEntry
                     {
@@ -308,7 +313,8 @@ public sealed partial class WorkbenchModel
                     prompt = LoungeEngine.TurnPrompt(current, member, members, state,
                         Archive.Settings.UserName, Archive.Settings.Language);
                     var session = current.Sessions.GetValueOrDefault(who.RawValue);
-                    resumeID = session is not null && current.Entries.Any(entry => entry.Id == session.Through)
+                    resumeID = access != ExecutionAccess.Scratch && session is not null
+                        && current.Entries.Any(entry => entry.Id == session.Through)
                         ? session.Id : null;
                     var profile = member.Profile(members, Archive.Settings.UserName);
                     fingerprint = MemberLife.Fingerprint(member.Persona, profile);
@@ -321,17 +327,19 @@ public sealed partial class WorkbenchModel
                 string text;
                 try
                 {
-                    var roomFolder = WorkspaceFolderForRoom(roomID, who);
+                    var roomFolder = readFolder.Length == 0 ? Desk?.PersonalFolder(who) ?? "" : readFolder;
+                    if (access == ExecutionAccess.Scratch) roomFolder = RoundtableFlow.NormalizeFolder(roomFolder);
                     var settings = CloneSettingsWithWorkspace(roomFolder);
                     var result = await runner.RunDetailedAsync(runID, who, sentPrompt, settings,
                         fallbackWorkspace: roomFolder,
-                        access: RoomReadFolder(roomID).Length == 0 ? ExecutionAccess.ReadOnly : ExecutionAccess.ReadFiles,
+                        access: access,
                         options: new CLIRunOptions("", "", [], new SessionPlan(resumeID, prompt)),
                         onUpdate: _ => { });
                     text = result.Text;
                     lock (Archive)
                     {
-                        if (FindRoom(roomID) is { } finished && result.SessionID is { } sessionID && seenThrough is { } through)
+                        if (access != ExecutionAccess.Scratch && FindRoom(roomID) is { } finished
+                            && result.SessionID is { } sessionID && seenThrough is { } through)
                         {
                             finished.Sessions[who.RawValue] = new RoomSession(sessionID, through, fingerprint);
                         }
@@ -424,21 +432,6 @@ public sealed partial class WorkbenchModel
             loungePlaceholder = null;
             PersistRooms();
         }
-    }
-
-    /// <summary>The room's own read folder (project rooms) or an empty string.</summary>
-    string RoomReadFolder(Guid roomID)
-    {
-        lock (Archive) return FindRoom(roomID)?.ReadFolder ?? "";
-    }
-
-    string WorkspaceFolderForRoom(Guid roomID, MemberID speaker)
-    {
-        var readFolder = RoomReadFolder(roomID);
-        if (readFolder.Length > 0) return readFolder;
-        // Lounge turns are read-only and touch no files, but a CLI still needs
-        // a working directory that exists: use the member's own home folder.
-        return Desk?.PersonalFolder(speaker) ?? "";
     }
 
     Dictionary<string, string> MemberNames()

@@ -1,4 +1,5 @@
 using AIROOMApp.ViewModels;
+using AIROOMCore;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppNotifications;
@@ -9,6 +10,8 @@ public partial class App : Application
 {
     public static WorkbenchModel Model { get; private set; } = null!;
     public static MainWindow? Window { get; private set; }
+    internal static Services.CommandRoomCreation CommandRooms { get; private set; } = null!;
+    internal static Services.CommandRoomWork CommandWork { get; private set; } = null!;
 
     public App()
     {
@@ -21,6 +24,15 @@ public partial class App : Application
     {
         Program.Log("OnLaunched begin");
         Model = new WorkbenchModel(DispatcherQueue.GetForCurrentThread());
+        var storage = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AIROOMNative", "command-rooms");
+        var git = new CommandRoomGitProcess();
+        var locations = new CommandRoomLocalCheckout(storage);
+        var files = new CommandRoomFiles(locations, git);
+        CommandRooms = new(Model, new CommandRoomSetup(new CommandRoomWorkspace(git), storage));
+        CommandWork = new(Model, locations, files, new(locations, files, git, new CommandRoomGitHubPullRequests()));
+        Model.PropertyChanged += (_, _) => CommandWork.ObserveArchive();
+        CommandWork.RecoverInterruptedRooms();
         Program.Log("model ready");
         AppNotificationManager.Default.NotificationInvoked += (_, _) => BringToFront();
         AppNotificationManager.Default.Register();
@@ -34,14 +46,24 @@ public partial class App : Application
         tray = new Services.TrayService();
         tray.StopAllRequested += () => DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
         {
-            Model.StopAll();
+            StopAll();
             Services.Notifier.Post("AIROOM", "已中止所有執行中的工作。");
         });
-        tray.ExitRequested += () => DispatcherQueue.GetForCurrentThread().TryEnqueue(() => Window?.Close());
+        tray.ExitRequested += () => DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
+        {
+            if (Window is { } window) _ = window.CloseWithObsCleanupAsync();
+        });
         Program.Log("window activated");
     }
 
     Services.TrayService? tray;
+
+    internal static void StopAll()
+    {
+        CommandRooms.Cancel();
+        CommandWork.Cancel();
+        Model.StopAll();
+    }
 
     public static void BringToFront()
     {

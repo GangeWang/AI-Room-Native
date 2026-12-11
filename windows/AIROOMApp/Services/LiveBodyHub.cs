@@ -172,14 +172,13 @@ public sealed class LiveBodyHub : IDisposable
     sealed class PipeLink
     {
         readonly NamedPipeServerStream pipe;
-        readonly StreamWriter writer;
         readonly StreamReader reader;
+        readonly SemaphoreSlim sendGate = new(1, 1);
         volatile bool closed;
 
         public PipeLink(NamedPipeServerStream pipe)
         {
             this.pipe = pipe;
-            writer = new StreamWriter(pipe) { AutoFlush = true, NewLine = "\n" };
             reader = new StreamReader(pipe);
         }
 
@@ -187,8 +186,15 @@ public sealed class LiveBodyHub : IDisposable
 
         public async Task Send(LiveBodyMessage message)
         {
-            try { await writer.WriteLineAsync(message.Line().TrimEnd('\n')); }
-            catch { }
+            await sendGate.WaitAsync();
+            try
+            {
+                if (!closed)
+                    await pipe.WriteAsync(System.Text.Encoding.UTF8.GetBytes(message.Line()).AsMemory());
+            }
+            catch (IOException) { }
+            catch (ObjectDisposedException) { }
+            finally { sendGate.Release(); }
         }
 
         public async Task ReadLoop(Action<LiveBodyMessage> handle)

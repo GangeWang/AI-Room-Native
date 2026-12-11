@@ -1017,6 +1017,9 @@ public sealed partial class WorkbenchModel
         }
     }
 
+    public IReadOnlyList<string> FlowWithheld(Guid id, Guid roundID) =>
+        FlowWorkspace(id)?.Rounds.Withheld(roundID) ?? [];
+
     public (string Before, string After)? FlowPreview(Guid id, string path)
     {
         lock (Archive)

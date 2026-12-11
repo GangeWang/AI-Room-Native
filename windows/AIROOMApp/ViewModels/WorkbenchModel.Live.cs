@@ -62,9 +62,36 @@ public sealed partial class WorkbenchModel
         }
     }
 
+    public TeamRoom? LiveRoomSnapshot()
+    {
+        lock (Archive)
+        {
+            var room = Archive.Rooms?.FirstOrDefault(room => room.IsLiveRoom);
+            return room is null ? null : RoomSnapshot(room.Id);
+        }
+    }
+
+    public void SetLiveHost(MemberID member, bool included)
+    {
+        if (!StorageAvailable || liveActive || !EnabledMemberIDs.Contains(member)) return;
+        lock (Archive)
+        {
+            var room = EnsureLiveRoom();
+            if (included && !room.Participants.Contains(member)) room.Participants.Add(member);
+            if (!included) room.Participants.Remove(member);
+        }
+        Persist();
+        BumpRooms();
+    }
+
     public void StartLiveShow()
     {
         if (!StorageAvailable || liveActive || roomRunning) return;
+        if (ObsMayOwnOutput)
+        {
+            StatusMessage = "上一場的 OBS 輸出還在收尾。請到舞台設定按「停止上一場輸出」。";
+            return;
+        }
         TeamRoom? room;
         LiveShowSettings config;
         lock (Archive)
@@ -104,19 +131,34 @@ public sealed partial class WorkbenchModel
         liveStartedAt = DateTimeOffset.Now;
         liveActive = true;
         liveCancellation = new CancellationTokenSource();
+        var obs = ObsConfig;
+        activeObsSettings = obs.Enabled ? obs : null;
+        obsMayOwnOutput = obs.Enabled && obs.Output != ObsOutput.None;
+        var startedAt = liveStartedAt.Value;
+        var cancellation = liveCancellation.Token;
         Persist();
+        var obsStarted = StartObsShowAsync(config.Topic, cancellation);
         BumpRooms();
         var useBodies = ShouldUseBodies(room.Participants
             .Where(agent => EnabledMemberIDs.Contains(agent)).Distinct().ToList());
-        _ = Task.Run(() => useBodies
-            ? LiveBodyLoopAsync(room.Id, liveStartedAt.Value, config, liveCancellation.Token)
-            : LiveLoopAsync(room.Id, liveStartedAt.Value, config, liveCancellation.Token));
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await obsStarted;
+                if (cancellation.IsCancellationRequested) return;
+                if (useBodies) await LiveBodyLoopAsync(room.Id, startedAt, config, cancellation);
+                else await LiveLoopAsync(room.Id, startedAt, config, cancellation);
+            }
+            finally { await FinishLive(room.Id); }
+        });
     }
 
     /// <summary>The tail every live loop shares: state down, the closing room
     /// entry, persistence, avatar reset.</summary>
     async Task FinishLive(Guid roomID)
     {
+        await FinishObsShowAsync();
         liveActive = false;
         liveRunID = null;
         liveStartedAt = null;
@@ -295,6 +337,7 @@ public sealed partial class WorkbenchModel
                 var parsed = LiveCueParser.Parse(answer);
                 var spoken = performs && parsed.CleanText.Length > 0 ? parsed.CleanText : answer;
                 FinishRoomReply(roomID, turn.EntryID, spoken, RoomDelivery.Completed);
+                if (!performs) ShowObsCaption(MemberName(spokenBy), spoken);
                 liveLastSpeaker = spokenBy;
                 liveTurns += 1;
                 Persist();
@@ -332,7 +375,6 @@ public sealed partial class WorkbenchModel
                 _ = runner.Cancel(leftover.RunID);
                 FinishRoomReply(roomID, leftover.EntryID, "直播停止；本輪結果未轉交。", RoomDelivery.Interrupted);
             }
-            await FinishLive(roomID);
         }
     }
 
@@ -381,7 +423,11 @@ public sealed partial class WorkbenchModel
 
     /// <summary>An audience comment: appended as a user entry; the in-flight agent
     /// request is not interrupted, and the next speaker sees it.</summary>
-    public void EnqueueLiveAudienceMessage(string text, string label)
+    public void EnqueueLiveAudienceMessage(string text, string label) => EnqueueLiveNote(text, label, host: false);
+
+    public void EnqueueLiveHostMessage(string text) => EnqueueLiveNote(text, "主持人", host: true);
+
+    void EnqueueLiveNote(string text, string label, bool host)
     {
         if (!StorageAvailable || !liveActive) return;
         Guid? roomID;
@@ -391,7 +437,7 @@ public sealed partial class WorkbenchModel
         var name = label.Trim();
         if (body.Length == 0 || body.Length > 500 || name.Length > 32)
         {
-            StatusMessage = "觀眾訊息限 1–500 字，暱稱限 32 字。";
+            StatusMessage = "直播留言限 1–500 字，暱稱限 32 字。";
             return;
         }
         try { PrivacyGuard.ValidatePrompt(body); }
@@ -400,18 +446,22 @@ public sealed partial class WorkbenchModel
             StatusMessage = error.Message;
             return;
         }
+        var speaker = host ? name : $"觀眾 · {(name.Length == 0 ? "匿名" : name)}";
         lock (Archive)
         {
             if (FindRoom(id) is not { } room) return;
             room.Entries.Add(new RoomEntry
             {
                 Speaker = Speaker.User,
-                DisplayName = $"觀眾 · {(name.Length == 0 ? "匿名" : name)}",
+                DisplayName = speaker,
                 Body = body,
             });
             room.UpdatedAt = DateTimeOffset.Now;
         }
+        if (host) Interlocked.Increment(ref liveHostCutIns);
         Persist();
         BumpRooms();
+        ShowObsNote(speaker, body);
+        LiveBroadcast(host ? LiveBodyPrompt.Host(speaker, body) : LiveBodyPrompt.Audience(speaker, body));
     }
 }

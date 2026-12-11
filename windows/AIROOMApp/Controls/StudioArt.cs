@@ -9,7 +9,7 @@ namespace AIROOMApp.Controls;
 
 /// <summary>A decoded artwork and its pixel size, for views that place the
 /// full picture themselves.</summary>
-public sealed record StudioArtImage(ImageSource Source, int Width, int Height);
+public sealed record StudioArtImage(ImageSource Source, int Width, int Height, ImageSource? Relief = null);
 
 public interface IStudioArtRequester
 {
@@ -28,33 +28,36 @@ public static class StudioArt
     sealed class Entry
     {
         public WriteableBitmap? Bitmap;
+        public WriteableBitmap? Relief;
         public int Width;
         public int Height;
         public List<IStudioArtRequester> Waiting { get; } = [];
     }
 
-    static readonly Dictionary<int, Entry> Cache = [];
+    static readonly Dictionary<(int Art, int? Mask), Entry> Cache = [];
 
-    public static StudioArtImage? FullImage(byte[] data, IStudioArtRequester requester)
+    public static StudioArtImage? FullImage(byte[] data, IStudioArtRequester requester, byte[]? mask = null)
     {
-        var digest = Services.StudioAssets.Digest(data);
+        var digest = (Services.StudioAssets.Digest(data), mask is null ? (int?)null : Services.StudioAssets.Digest(mask));
         if (Cache.TryGetValue(digest, out var entry))
         {
-            return entry.Bitmap is { } bitmap ? new StudioArtImage(bitmap, entry.Width, entry.Height) : null;
+            if (entry.Bitmap is { } bitmap) return new StudioArtImage(bitmap, entry.Width, entry.Height, entry.Relief);
+            if (!entry.Waiting.Contains(requester)) entry.Waiting.Add(requester);
+            return null;
         }
         entry = new Entry();
         entry.Waiting.Add(requester);
         Cache[digest] = entry;
-        StartDecode(data, digest, entry);
+        StartDecode(data, mask, digest, entry);
         return null;
     }
 
-    static async void StartDecode(byte[] data, int digest, Entry entry)
+    static async void StartDecode(byte[] data, byte[]? mask, (int Art, int? Mask) digest, Entry entry)
     {
-        (int Width, int Height, byte[] Pixels)? decoded = null;
+        (int Width, int Height, byte[] Pixels, byte[]? Relief)? decoded = null;
         try
         {
-            var stream = new InMemoryRandomAccessStream();
+            using var stream = new InMemoryRandomAccessStream();
             await stream.WriteAsync(data.AsBuffer());
             stream.Seek(0);
             var decoder = await BitmapDecoder.CreateAsync(stream);
@@ -82,7 +85,19 @@ public static class StudioArt
                     ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
                 pixels = provider.DetachPixelData();
             }
-            decoded = (scaledWidth, scaledHeight, pixels);
+            byte[]? relief = null;
+            if (mask is not null)
+            {
+                try
+                {
+                    relief = await ApplyMask(mask, transform, pixels, width / (double)height);
+                }
+                catch (Exception error)
+                {
+                    AIROOMApp.Program.Log($"portrait mask FAIL 0x{error.HResult:X8} {error.GetType().Name}");
+                }
+            }
+            decoded = (scaledWidth, scaledHeight, pixels, relief);
         }
         catch (Exception error)
         {
@@ -91,7 +106,38 @@ public static class StudioArt
         FinishDecode(digest, entry, decoded);
     }
 
-    static void FinishDecode(int digest, Entry entry, (int Width, int Height, byte[] Pixels)? decoded)
+    static async Task<byte[]?> ApplyMask(byte[] mask, BitmapTransform transform, byte[] pixels, double ratio)
+    {
+        using var stream = new InMemoryRandomAccessStream();
+        await stream.WriteAsync(mask.AsBuffer());
+        stream.Seek(0);
+        var decoder = await BitmapDecoder.CreateAsync(stream);
+        if (Math.Abs(decoder.PixelWidth / (double)decoder.PixelHeight - ratio) > 0.01) return null;
+        var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+            transform, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
+        var values = data.DetachPixelData();
+        if (values.Length != pixels.Length) return null;
+        var relief = new byte[pixels.Length];
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            var coverage = values[i];
+            for (var channel = 0; channel < 4; channel++)
+                pixels[i + channel] = (byte)((pixels[i + channel] * coverage + 127) / 255);
+            relief[i + 3] = (byte)(pixels[i + 3] * 0.54);
+        }
+        return relief;
+    }
+
+    static WriteableBitmap MakeBitmap(int width, int height, byte[] pixels)
+    {
+        var bitmap = new WriteableBitmap(width, height);
+        using var buffer = bitmap.PixelBuffer.AsStream();
+        buffer.Write(pixels, 0, pixels.Length);
+        bitmap.Invalidate();
+        return bitmap;
+    }
+
+    static void FinishDecode((int Art, int? Mask) digest, Entry entry, (int Width, int Height, byte[] Pixels, byte[]? Relief)? decoded)
     {
         var queue = entry.Waiting.Count > 0
             ? ((FrameworkElement)entry.Waiting[0]).DispatcherQueue : null;
@@ -106,11 +152,8 @@ public static class StudioArt
             {
                 if (decoded is { } art)
                 {
-                    var bitmap = new WriteableBitmap(art.Width, art.Height);
-                    using var buffer = bitmap.PixelBuffer.AsStream();
-                    buffer.Write(art.Pixels, 0, art.Pixels.Length);
-                    bitmap.Invalidate();
-                    entry.Bitmap = bitmap;
+                    entry.Bitmap = MakeBitmap(art.Width, art.Height, art.Pixels);
+                    if (art.Relief is { } relief) entry.Relief = MakeBitmap(art.Width, art.Height, relief);
                     entry.Width = art.Width;
                     entry.Height = art.Height;
                 }
@@ -127,7 +170,7 @@ public static class StudioArt
                 {
                     requester.InvalidateRender();
                 }
-                if (entry.Bitmap is null) Cache.Remove(digest);
+
             }
         });
     }

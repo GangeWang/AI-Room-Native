@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using AIROOMApp.Services;
 using AIROOMCore;
 
@@ -13,7 +14,7 @@ namespace AIROOMApp.ViewModels;
 public sealed partial class WorkbenchModel
 {
     LiveBodyHub? liveBodyHub;
-    readonly Dictionary<MemberID, LiveAgentSession> liveSessions = [];
+    readonly ConcurrentDictionary<MemberID, LiveAgentSession> liveSessions = new();
     readonly Dictionary<MemberID, string> liveBodyNotes = [];
     (MemberID Member, Guid EntryID)? liveBodyEntry;
     readonly HashSet<MemberID> stageHandedOver = [];
@@ -178,8 +179,6 @@ public sealed partial class WorkbenchModel
                     StartStageRig(agent);
                 }
             }
-            FinishLive(roomID);
-            await ResetStageAvatarsAsync();
         }
     }
 
@@ -216,6 +215,7 @@ public sealed partial class WorkbenchModel
             BumpStage();
         });
         Persist();
+        ShowObsCaption(MemberName(member), text);
         var heard = LiveBodyPrompt.Heard(MemberName(member), text, Archive.Settings.Language == InterfaceLanguage.English);
         LiveBroadcast(heard, except: member);
     }

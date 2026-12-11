@@ -11,14 +11,16 @@ namespace AIROOMCore;
 /// sessions. The prompt is transmitted through stdin, never as an argument
 /// visible to other processes.
 /// </summary>
-public sealed class CliProcessRunner
+public sealed class CliProcessRunner(TimeSpan? codexInactivity = null)
 {
     const int MaxStderrBytes = 32_768;
     const long MaxSingleLineBytes = 4 * 1024 * 1024;
 
     readonly object gate = new();
     readonly Dictionary<MemberID, (Executor Executor, string Model, string Effort)> memberDefaults = [];
-    readonly ConcurrentDictionary<Guid, Process> active = [];
+    readonly ConcurrentDictionary<Guid, CancellationTokenSource> activeCalls = [];
+    readonly ConcurrentDictionary<string, SemaphoreSlim> deepSeekStages = new(StringComparer.OrdinalIgnoreCase);
+    readonly string deepSeekRun = Guid.NewGuid().ToString("N");
 
     /// <summary>Receives one attempt, at most one delivered, then completed /
     /// notSent / unknown for every request. Called from background threads.</summary>
@@ -66,6 +68,21 @@ public sealed class CliProcessRunner
         string fallbackWorkspace, ExecutionAccess access = ExecutionAccess.ReadOnly,
         CLIRunOptions? options = null, Action<string>? onUpdate = null, CancellationToken cancellationToken = default)
     {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (!activeCalls.TryAdd(id, cancellation)) throw NativeCLIError.ProcessFailed("這個執行識別碼仍在使用。");
+        try
+        {
+            return await RunWithRecoveryAsync(agent, prompt, settings, fallbackWorkspace, access,
+                options, onUpdate, cancellation.Token);
+        }
+        finally { activeCalls.TryRemove(id, out _); }
+    }
+
+    async Task<CLIRunResult> RunWithRecoveryAsync(
+        MemberID agent, string prompt, NativeSettings settings, string fallbackWorkspace,
+        ExecutionAccess access, CLIRunOptions? options, Action<string>? onUpdate, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(prompt) || prompt.Length > CommandPlan.MaxPromptCharacters)
         {
             throw NativeCLIError.InvalidPrompt;
@@ -75,22 +92,23 @@ public sealed class CliProcessRunner
         var effective = (options ?? new CLIRunOptions()).Inheriting(defaultModel, defaultEffort);
         try
         {
-            return await RunObservedAsync(id, agent, executor, prompt, settings, fallbackWorkspace, access, effective, onUpdate, cancellationToken);
+            return await RunObservedAsync(agent, executor, prompt, settings, fallbackWorkspace, access, effective, onUpdate, cancellationToken);
         }
         catch (SessionUnavailable)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // The earlier conversation is gone and the model was never reached:
             // start a new one with the full prompt. Any other error is not retried.
             if (effective.Session is null) throw;
             var fresh = new CLIRunOptions(effective.Model, effective.Effort, effective.Attachments,
                 new SessionPlan(null, effective.Session.FallbackPrompt));
-            return await RunDetailedAsync(id, agent, effective.Session.FallbackPrompt, settings,
+            return await RunWithRecoveryAsync(agent, effective.Session.FallbackPrompt, settings,
                 fallbackWorkspace, access, fresh, onUpdate, cancellationToken);
         }
     }
 
     async Task<CLIRunResult> RunObservedAsync(
-        Guid id, MemberID agent, Executor executor, string prompt, NativeSettings settings,
+        MemberID agent, Executor executor, string prompt, NativeSettings settings,
         string fallbackWorkspace, ExecutionAccess access, CLIRunOptions options,
         Action<string>? onUpdate, CancellationToken cancellationToken)
     {
@@ -99,7 +117,7 @@ public sealed class CliProcessRunner
         observer?.Invoke(agent, CallEvent.Attempt);
         try
         {
-            var result = await PerformAsync(id, agent, executor, prompt, settings, fallbackWorkspace,
+            var result = await PerformAsync(agent, executor, prompt, settings, fallbackWorkspace,
                 access, options, () => { if (!delivered) { delivered = true; observer?.Invoke(agent, CallEvent.Delivered); } },
                 onUpdate, cancellationToken);
             observer?.Invoke(agent, CallEvent.Completed);
@@ -125,10 +143,11 @@ public sealed class CliProcessRunner
     }
 
     async Task<CLIRunResult> PerformAsync(
-        Guid id, MemberID agent, Executor executor, string prompt, NativeSettings settings,
+        MemberID agent, Executor executor, string prompt, NativeSettings settings,
         string fallbackWorkspace, ExecutionAccess access, CLIRunOptions options,
         Action delivered, Action<string>? onUpdate, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!executor.AcceptsFiles() && options.Attachments.Count > 0)
         {
             throw AttachmentError.FilesNotSupported(options.Attachments[0].Attachment.FileName);
@@ -137,46 +156,47 @@ public sealed class CliProcessRunner
             ?? throw NativeCLIError.ExecutableMissing(executor.ExecutableName());
         var requestedCwd = CommandPlan.WorkingDirectory(settings, fallbackWorkspace);
 
-        // Read-only prompts execute against a temporary sanitised work copy.
-        // This reduces accidental inclusion of .env/SSH/cloud files; it is NOT
-        // an OS sandbox and cannot prevent a CLI reading other home paths.
-        var actualCwd = requestedCwd;
+        // DSH ties resumed sessions to the working path. Rebuild the filtered copy at the same
+        // path for this runner. Concurrent calls for that member and source take turns.
+        string? stageKey = executor == Executor.DeepSeek && options.Session is not null
+            && access is not (ExecutionAccess.StagedWrite or ExecutionAccess.CommandRoomWrite)
+            ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.UTF8.GetBytes(agent.RawValue + "\n" + requestedCwd.ToUpperInvariant()))) : null;
+        var stageGate = stageKey is null ? null : deepSeekStages.GetOrAdd(stageKey, _ => new SemaphoreSlim(1));
+        if (stageGate is not null) await stageGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         string? scratch = null;
-        if (access != ExecutionAccess.StagedWrite)
-        {
-            scratch = Path.Combine(Path.GetTempPath(), "airoom-readonly-" + Guid.NewGuid().ToString("D"));
-            try
-            {
-                var copy = new WorkspaceStaging(scratch);
-                actualCwd = copy.Prepare(Guid.NewGuid(), requestedCwd);
-            }
-            catch
-            {
-                TryDelete(scratch);
-                throw;
-            }
-        }
         try
         {
+            var actualCwd = requestedCwd;
+            List<string>? withheld = access == ExecutionAccess.Scratch ? [] : null;
+            if (access is not (ExecutionAccess.StagedWrite or ExecutionAccess.CommandRoomWrite))
+            {
+                scratch = Path.Combine(Path.GetTempPath(), stageKey is null ? "airoom-turn-" + Guid.NewGuid().ToString("D")
+                    : "airoom-dsh-turn-" + deepSeekRun + "-" + stageKey);
+                var copy = new WorkspaceStaging(scratch);
+                var stageID = stageKey is null ? Guid.NewGuid() : Guid.Empty;
+                actualCwd = copy.PrepareTemporary(stageID, requestedCwd, cancellationToken, withheld);
+            }
             cancellationToken.ThrowIfCancellationRequested();
-            var result = await ExecuteAsync(id, agent, executor, binary, actualCwd, prompt, access, options, delivered, onUpdate, cancellationToken);
+            var result = await ExecuteAsync(executor, binary, actualCwd, requestedCwd, prompt, access,
+                options, delivered, onUpdate, cancellationToken).ConfigureAwait(false);
             if (executor == Executor.Antigravity
                 && Antigravity.LostConversation(options.Session?.ResumeID, result.SessionID))
             {
-                // `agy` silently started a fresh conversation: the model never saw
-                // the earlier context, so this run cannot count as a continuation.
+                // agy started a fresh conversation instead of continuing the original one.
                 throw new SessionUnavailable();
             }
-            return result;
+            return withheld is null ? result : result with { WithheldFiles = withheld };
         }
         finally
         {
             if (scratch is not null) TryDelete(scratch);
+            stageGate?.Release();
         }
     }
 
     async Task<CLIRunResult> ExecuteAsync(
-        Guid id, MemberID agent, Executor executor, string binary, string cwd, string prompt,
+        Executor executor, string binary, string cwd, string sourceFolder, string prompt,
         ExecutionAccess access, CLIRunOptions options, Action delivered,
         Action<string>? onUpdate, CancellationToken cancellationToken)
     {
@@ -196,8 +216,16 @@ public sealed class CliProcessRunner
             return zcodeResult with { Resumed = options.Session?.ResumeID is { Length: > 0 } };
         }
 
-        var arguments = CommandPlan.Arguments(executor, access, options);
+        using var patch = executor == Executor.DeepSeek ? new DeepSeekPatch(options.Model) : null;
+        var arguments = CommandPlan.Arguments(executor, access, options, sourceFolder, patch?.Path);
+        if (executor == Executor.DeepSeek && DeepSeekHarness.InstalledNodeLauncher(binary) is { } script)
+        {
+            arguments.Insert(0, script);
+            binary = DeepSeekHarness.ResolveNode();
+        }
         var startInfo = BuildStartInfo(binary, arguments, cwd);
+        if (access is ExecutionAccess.Scratch or ExecutionAccess.CommandRoomRead or ExecutionAccess.CommandRoomWrite || executor == Executor.DeepSeek)
+            startInfo.Environment.Clear();
         foreach (var pair in PrivacyGuard.CliEnvironment(
                      Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
                          .ToDictionary(e => (string)e.Key, e => e.Value as string ?? ""), binary))
@@ -205,36 +233,54 @@ public sealed class CliProcessRunner
             startInfo.Environment[pair.Key] = pair.Value;
         }
 
+        if (executor == Executor.DeepSeek)
+        {
+            startInfo.Environment["DSH_PERMISSION_MODE"] = DeepSeekHarness.PermissionMode(access);
+            startInfo.Environment["DSH_TELEMETRY_DISABLED"] = "1";
+            if (DeepSeekHarness.ConfiguredHome() is { } home) startInfo.Environment["DSH_HOME"] = home;
+        }
+        using var idle = executor == Executor.Codex ? new CancellationTokenSource() : null;
+        var idleLimit = codexInactivity ?? TimeSpan.FromMinutes(5);
+        using var linked = idle is null ? null : CancellationTokenSource.CreateLinkedTokenSource(idle.Token, cancellationToken);
+        var operationToken = linked?.Token ?? cancellationToken;
+        cancellationToken.ThrowIfCancellationRequested();
         using var process = new Process { StartInfo = startInfo };
         if (!process.Start()) throw NativeCLIError.ProcessFailed($"{executor.ShortName()} 無法啟動");
-        active[id] = process;
         try
         {
+            idle?.CancelAfter(idleLimit);
+            var parser = new CliEventAccumulator(executor);
+            var stderrTask = process.StandardError.ReadToEndAsync(operationToken);
+            var readTask = PumpStdoutAsync(process, parser, onUpdate, operationToken, idle, idleLimit);
             // Prompt is transmitted through stdin, not as an argument visible to other processes.
             var input = executor == Executor.Antigravity ? Antigravity.UserMessage(prompt)
                 : options.Attachments.Count > 0 ? ClaudeStreamInput.UserMessage(prompt, options.Attachments)
                 : Encoding.UTF8.GetBytes(prompt);
-            await process.StandardInput.BaseStream.WriteAsync(input, cancellationToken);
-            delivered();
-            process.StandardInput.Close();
+            IOException? inputError = null;
+            try
+            {
+                operationToken.ThrowIfCancellationRequested();
+                await process.StandardInput.BaseStream.WriteAsync(input, operationToken);
+                delivered();
+                process.StandardInput.Close();
+            }
+            catch (IOException error) { inputError = error; }
 
-            var parser = new CliEventAccumulator(executor);
-            var stderrTask = process.StandardError.ReadToEndAsync();
-            var readTask = PumpStdoutAsync(process, parser, onUpdate, cancellationToken);
+            await readTask.WaitAsync(operationToken);
+            await process.WaitForExitAsync(operationToken);
+            var stderrText = await stderrTask.WaitAsync(operationToken);
+            operationToken.ThrowIfCancellationRequested();
 
-            await readTask.WaitAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken);
-            var stderrText = await stderrTask.WaitAsync(cancellationToken);
-
-            if (process.ExitCode != 0 || parser.Failure is not null)
+            if (process.ExitCode != 0 || parser.Failure is not null || inputError is not null)
             {
                 if (options.Session?.ResumeID is { Length: > 0 }
                     && (stderrText.Contains("No conversation found", StringComparison.OrdinalIgnoreCase)
-                        || parser.EndedBeforeModel && parser.Text.Length == 0))
+                        || parser.EndedBeforeModel && parser.Text.Length == 0
+                        || executor == Executor.DeepSeek && parser.SessionID is null && DeepSeekHarness.UnknownSession(stderrText)))
                 {
                     throw new SessionUnavailable();
                 }
-                var message = parser.Failure ?? stderrText.Trim();
+                var message = parser.Failure ?? (string.IsNullOrWhiteSpace(stderrText) ? inputError?.Message ?? "" : stderrText.Trim());
                 throw NativeCLIError.ProcessFailed(
                     $"{executor.ShortName()} 執行失敗（exit {process.ExitCode}）：{PrivacyGuard.Redact(message).Truncate(2_000)}");
             }
@@ -246,16 +292,29 @@ public sealed class CliProcessRunner
             }
             return new CLIRunResult(PrivacyGuard.Redact(parser.Text), parser.Model, parser.SessionID);
         }
+        catch (OperationCanceledException) when (idle?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+        {
+            throw NativeCLIError.ProcessFailed("Codex 持續未回傳任何進度，已停止這一輪。");
+        }
         finally
         {
-            active.TryRemove(id, out _);
+            if (!process.HasExited)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException)
+                { /* already exited, or Windows refused to terminate the process */ }
+            }
         }
     }
 
     /// <summary>Reads stdout lines until EOF, emitting parsed text as it arrives.
     /// Bound untrusted output if a program never emits a newline.</summary>
     async Task PumpStdoutAsync(Process process, CliEventAccumulator parser, Action<string>? onUpdate,
-                               CancellationToken cancellationToken)
+                               CancellationToken cancellationToken, CancellationTokenSource? idle, TimeSpan idleLimit)
     {
         var buffer = new List<byte>(64 * 1024);
         var stream = process.StandardOutput.BaseStream;
@@ -264,6 +323,7 @@ public sealed class CliProcessRunner
         {
             var read = await stream.ReadAsync(chunk, cancellationToken);
             if (read == 0) break;
+            idle?.CancelAfter(idleLimit);
             buffer.AddRange(chunk[..read]);
             int newline;
             while ((newline = buffer.IndexOf((byte)0x0A)) >= 0)
@@ -292,6 +352,22 @@ public sealed class CliProcessRunner
         }
     }
 
+    sealed class DeepSeekPatch : IDisposable
+    {
+        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "airoom-dsh-" + Guid.NewGuid().ToString("N") + ".yml");
+
+        public DeepSeekPatch(string model)
+        {
+            using var file = new FileStream(Path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            file.Write(Encoding.UTF8.GetBytes(DeepSeekHarness.Patch(model)));
+        }
+
+        public void Dispose()
+        {
+            try { File.Delete(Path); } catch (IOException) { }
+        }
+    }
+
     static ProcessStartInfo BuildStartInfo(string binary, List<string> arguments, string cwd)
     {
         var extension = Path.GetExtension(binary).ToLowerInvariant();
@@ -317,7 +393,7 @@ public sealed class CliProcessRunner
         else
         {
             startInfo.FileName = binary;
-            startInfo.Arguments = string.Join(' ', arguments.Select(QuoteArgument));
+            foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
         }
         return startInfo;
     }
@@ -406,21 +482,20 @@ public sealed class CliProcessRunner
         throw NativeCLIError.ProcessFailed("讀取模型清單失敗");
     }
 
-    /// <summary>Stops the direct CLI process. Descendant cleanup is best-effort:
-    /// Claude Code may have its own children; entireProcessTree covers them.</summary>
+    /// <summary>Cancels preparation and the CLI turn; process cleanup is best effort.</summary>
     public bool Cancel(Guid id)
     {
-        if (active.TryRemove(id, out var process) && !process.HasExited)
+        if (activeCalls.TryGetValue(id, out var cancellation))
         {
-            try { process.Kill(entireProcessTree: true); return true; }
-            catch { return false; }
+            try { cancellation.Cancel(); return true; }
+            catch (ObjectDisposedException) { return false; }
         }
         return false;
     }
 
     public void CancelAll()
     {
-        foreach (var id in active.Keys.ToList()) Cancel(id);
+        foreach (var id in activeCalls.Keys) Cancel(id);
     }
 
     // -- line channel helpers -------------------------------------------------

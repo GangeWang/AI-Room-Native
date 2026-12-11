@@ -3,7 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <ScrollViewer Padding="28,22,28,24">
-        <StackPanel x:Name="Root" Spacing="22" MaxWidth="1100" HorizontalAlignment="Stretch" />
+    <ScrollViewer Padding="{StaticResource StudioPagePadding}" HorizontalContentAlignment="Stretch">
+        <StackPanel x:Name="Root" Spacing="24" MaxWidth="1100" HorizontalAlignment="Stretch" />
     </ScrollViewer>
 </Page>

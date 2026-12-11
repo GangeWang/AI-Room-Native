@@ -6,8 +6,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Storage;
+using Microsoft.UI.Xaml.Navigation;
 using Windows.Storage.Pickers;
 
 namespace AIROOMApp.Views;
@@ -16,13 +15,12 @@ public sealed partial class WorkstationPage : Page
 {
     MemberID? selectedAgent;
     Conversation? selectedTopic;
+    Guid? displayedTopic;
     bool suppressPickers;
 
     public WorkstationPage()
     {
         InitializeComponent();
-        RenderMembers();
-        RenderCallUsage();
         // Only the visible page re-renders: dead pages stop hearing model bumps.
         Loaded += (_, _) => App.Model.PropertyChanged += OnModelPropertyChanged;
         Unloaded += (_, _) => App.Model.PropertyChanged -= OnModelPropertyChanged;
@@ -30,92 +28,63 @@ public sealed partial class WorkstationPage : Page
 
     WorkbenchModel Model => App.Model;
 
-    void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
-    {
-        if (args.PropertyName is null or nameof(WorkbenchModel.TopicsVersion) or nameof(WorkbenchModel.MemberIDs))
-        {
-            _ = DispatcherQueue.TryEnqueue(() =>
-            {
-                RenderMembers();
-                RenderTopic();
-                RenderCallUsage();
-                StatusText();
-            });
-        }
-    }
+    internal bool CanOpenTopic => selectedAgent.HasValue;
 
-    void StatusText()
+    protected override void OnNavigatedTo(NavigationEventArgs e)
     {
-        if (Model.StatusMessage is { Length: > 0 } message)
-        {
-            Model.StatusMessage = null;
-        }
-    }
-
-    // MARK: Member list
-
-    void RenderMembers()
-    {
+        base.OnNavigatedTo(e);
         var members = Model.VisibleAgents;
-        EmptyState.Visibility = members.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var selected = selectedAgent;
-        MemberList.Items.Clear();
-        foreach (var agent in members)
-        {
-            var card = Model.Card(agent);
-            var row = new Grid { ColumnSpacing = 10 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var avatar = new StudioAvatar();
-            avatar.Set(agent, Model.MemberName(agent), card?.Color, 40,
-                Model.AvatarOrPortrait(card).Art, Model.AvatarOrPortrait(card).Crop,
-                null, null, Model.BusyAgents.Contains(agent));
-            Grid.SetColumn(avatar, 0);
-            var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
-            name.Children.Add(new TextBlock
-            {
-                Text = Model.MemberName(agent),
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Foreground = (Brush)Application.Current.Resources["StudioInkBrush"],
-            });
-            if (Model.BusyAgents.Contains(agent))
-            {
-                name.Children.Add(new TextBlock
-                {
-                    Text = "工作中…",
-                    FontSize = 11,
-                    Opacity = 0.7,
-                });
-            }
-            Grid.SetColumn(name, 1);
-            row.Children.Add(avatar);
-            row.Children.Add(name);
-            MemberList.Items.Add(row);
-            if (agent == selected || selected is null && members.Count > 0)
-            {
-                MemberList.SelectedIndex = MemberList.Items.Count - 1;
-            }
-        }
-        if (MemberList.SelectedIndex < 0 && MemberList.Items.Count > 0)
-        {
-            MemberList.SelectedIndex = 0;
-        }
-    }
-
-    void OnMemberSelected(object sender, SelectionChangedEventArgs e)
-    {
-        var index = MemberList.SelectedIndex;
-        if (index < 0 || index >= Model.VisibleAgents.Count) return;
-        selectedAgent = Model.VisibleAgents[index];
-        selectedTopic = Model.ActiveTopic(selectedAgent.Value);
-        // The box mirrors the selected member's draft; without this, text left
-        // over from the previous member leaks into the next one's draft on the
-        // first keystroke.
-        InputBox.Text = Model.LoadDraft(selectedAgent.Value);
+        selectedAgent = members.Count == 0
+            ? null
+            : e.Parameter is string id && members.Contains(new MemberID(id)) ? new MemberID(id) : members[0];
+        DeskContent.Visibility = CanOpenTopic ? Visibility.Visible : Visibility.Collapsed;
+        EmptyState.Visibility = CanOpenTopic ? Visibility.Collapsed : Visibility.Visible;
+        if (selectedAgent is not { } agent) return;
+        InputBox.Text = Model.LoadDraft(agent);
+        RenderIdentity(agent);
         RenderTopic();
     }
 
-    // MARK: Topic header
+    void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is not (null or nameof(WorkbenchModel.MemberIDs) or nameof(WorkbenchModel.TopicsVersion))) return;
+        _ = DispatcherQueue.TryEnqueue(() =>
+        {
+            if (selectedAgent is not { } member) return;
+            RenderIdentity(member);
+            RenderTopic();
+        });
+    }
+
+    void RenderIdentity(MemberID agent)
+    {
+        var card = Model.Card(agent);
+        var name = Model.MemberName(agent);
+        var (art, crop) = Model.AvatarOrPortrait(card);
+        var busy = Model.BusyAgents.Contains(agent);
+        HeaderAvatar.Set(agent, name, card?.Color, 40, art, crop, null, null, busy);
+        EmptyAvatar.Set(agent, name, card?.Color, 64, art, crop, null, null, busy);
+        HeaderName.Text = name;
+        var executor = Model.ExecutorOf(agent);
+        HeaderProgram.Text = $"成員工位 · {ExecutorName.Of(executor)}";
+        ToolTipService.SetToolTip(AttachButton, executor switch
+        {
+            Executor.Claude => "附上圖片、PDF 或文字檔",
+            Executor.Codex => "附上圖片或文字檔",
+            _ => "附上文字檔",
+        });
+        var tint = new LinearGradientBrush
+        {
+            StartPoint = new Windows.Foundation.Point(0, 0),
+            EndPoint = new Windows.Foundation.Point(1, 0),
+        };
+        tint.GradientStops.Add(new GradientStop { Color = StudioColors.WithAlpha(Model.StudioTint(agent, card), 50), Offset = 0 });
+        tint.GradientStops.Add(new GradientStop { Color = Microsoft.UI.Colors.Transparent, Offset = 1 });
+        DeskHeader.Background = tint;
+        EmptyConversationText.Text = $"找 {name} 聊聊吧";
+    }
+
+    void OnOpenMembers(object sender, RoutedEventArgs e) => App.Window?.NavigateTo("members");
 
     void RenderTopic()
     {
@@ -129,16 +98,20 @@ public sealed partial class WorkstationPage : Page
         suppressPickers = true;
         TopicPicker.ItemsSource = topics.Select(topic =>
             topic.Title + (topic.Archived ? "（已歸檔）" : "")).ToList();
-        selectedTopic ??= Model.ActiveTopic(selectedAgent.Value);
-        if (selectedTopic is null && topics.Count > 0) selectedTopic = topics[0];
+        selectedTopic = Model.ActiveTopic(selectedAgent.Value);
         TopicPicker.SelectedIndex = selectedTopic is null ? -1 : topics.FindIndex(t => t.Id == selectedTopic.Id);
         suppressPickers = false;
+        RenameTopicItem.IsEnabled = selectedTopic is not null;
+        ArchiveButton.IsEnabled = selectedTopic is not null && !Model.BusyAgents.Contains(selectedAgent.Value);
 
         RenderModelEffort();
         RenderChat();
         RenderDraftAttachments();
         RenderDeskBar();
         RenderRunButtons();
+        var current = selectedTopic?.Id;
+        if (displayedTopic != current) StudioMotion.RevealDetail(TranscriptPane);
+        displayedTopic = current;
     }
 
     void RenderRunButtons()
@@ -155,7 +128,7 @@ public sealed partial class WorkstationPage : Page
         // the reply lands (clearing the input cancels the queue).
         SendButton.IsEnabled = true;
         SendButton.Content = busy ? "排隊送出" : "送出";
-        StopButton.IsEnabled = busy;
+        StopButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void RenderModelEffort()
@@ -195,7 +168,9 @@ public sealed partial class WorkstationPage : Page
         RenderTopic();
     }
 
-    void OnNewTopic(object sender, RoutedEventArgs e)
+    void OnNewTopic(object sender, RoutedEventArgs e) => OpenNewTopic();
+
+    internal void OpenNewTopic()
     {
         if (selectedAgent is null) return;
         Model.NewTopic(selectedAgent.Value);
@@ -212,7 +187,7 @@ public sealed partial class WorkstationPage : Page
 
     async void OnArchiveTopic(object sender, RoutedEventArgs e)
     {
-        if (selectedTopic is null) return;
+        if (selectedTopic is not { } topic) return;
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
@@ -224,7 +199,8 @@ public sealed partial class WorkstationPage : Page
         };
         if (await dialog.ShowAsync() == ContentDialogResult.Primary)
         {
-            Model.ArchiveTopic(selectedTopic.Id);
+            Model.ArchiveTopic(topic.Id);
+            RenderTopic();
         }
     }
 
@@ -267,79 +243,128 @@ public sealed partial class WorkstationPage : Page
         Model.SetTopicEffort(selectedAgent.Value, effort);
     }
 
-    // MARK: Chat rendering
+    void OnToolbarSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        var singleRow = args.NewSize.Width >= 730;
+        Grid.SetRow(TopicOptions, singleRow ? 0 : 1);
+        Grid.SetColumn(TopicOptions, singleRow ? 1 : 0);
+        Grid.SetColumnSpan(TopicOptions, singleRow ? 1 : 2);
+    }
+
+    void OnComposerSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        var singleRow = args.NewSize.Width >= 490;
+        Grid.SetRow(SendOptions, singleRow ? 0 : 1);
+        Grid.SetColumn(SendOptions, singleRow ? 1 : 0);
+        Grid.SetColumnSpan(SendOptions, singleRow ? 1 : 2);
+    }
 
     void RenderChat()
     {
+        var messages = selectedTopic?.Messages;
+        var queued = selectedAgent is { } agent ? Model.QueuedSendText(agent) : null;
+        var atBottom = ChatScroll.ScrollableHeight - ChatScroll.VerticalOffset < 32;
+        var topicChanged = displayedTopic != selectedTopic?.Id;
+        var arrivals = messageArrival.Update(selectedTopic?.Id, messages?.Select(message => message.Id) ?? []);
         ChatPanel.Children.Clear();
-        if (selectedTopic is null) return;
-        foreach (var message in selectedTopic.Messages)
+        NoMessages.Visibility = (messages is null || messages.Count == 0) && string.IsNullOrEmpty(queued)
+            ? Visibility.Visible : Visibility.Collapsed;
+        if (messages is not null)
         {
-            ChatPanel.Children.Add(Bubble(message));
-        }
-        if (selectedAgent is { } queuedAgent && Model.QueuedSendText(queuedAgent) is { Length: > 0 } queued)
-        {
-            // The queued follow-up must be visible where the conversation is,
-            // not only in the banner; otherwise a press reads as "didn't send".
-            var queuedStack = new StackPanel { Spacing = 4 };
-            queuedStack.Children.Add(new TextBlock { Text = "（排隊中）", FontSize = 12, Opacity = 0.8 });
-            queuedStack.Children.Add(new TextBlock { Text = queued, TextWrapping = TextWrapping.Wrap });
-            ChatPanel.Children.Add(new Border
+            foreach (var message in messages)
             {
-                Style = (Style)Application.Current.Resources["StudioBubbleUser"],
-                Opacity = 0.55,
-                Child = queuedStack,
-            });
+                var bubble = Bubble(message);
+                ChatPanel.Children.Add(bubble);
+                if (arrivals.Contains(message.Id)) StudioMotion.RevealMessage(bubble);
+            }
         }
-        ChatScroll.UpdateLayout();
-        ChatScroll.ChangeView(null, ChatScroll.ScrollableHeight, null, disableAnimation: true);
+        if (queued is { Length: > 0 })
+            ChatPanel.Children.Add(Bubble(new ChatMessage(MessageRole.User, queued), queued: true));
+
+        if (topicChanged || atBottom)
+        {
+            ChatScroll.UpdateLayout();
+            ChatScroll.ChangeView(null, ChatScroll.ScrollableHeight, null,
+                disableAnimation: topicChanged || arrivals.Count == 0 || !StudioMotion.Enabled);
+        }
     }
 
-    FrameworkElement Bubble(ChatMessage message)
+    readonly StudioMessageArrival messageArrival = new();
+
+    FrameworkElement Bubble(ChatMessage message, bool queued = false)
     {
         var isUser = message.Role == MessageRole.User;
+        var card = selectedAgent is { } member ? Model.Card(member) : null;
+        var name = isUser ? queued ? "你 · 排隊中" : "你"
+            : selectedAgent is { } speaker ? Model.MemberName(speaker) : "助理";
+
+        var caption = new Grid { ColumnSpacing = 8 };
+        caption.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        caption.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var author = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        author.Children.Add(new TextBlock { Text = name, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        if (!isUser && message.ModelUsed is { Length: > 0 } model)
+        {
+            author.Children.Add(new TextBlock
+            {
+                Text = model, FontSize = 11, FontFamily = new FontFamily("Consolas"), Opacity = 0.75,
+                MaxWidth = 152, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+            });
+        }
+        caption.Children.Add(author);
+        if (!queued)
+        {
+            var time = new TextBlock { Text = message.CreatedAt.ToLocalTime().ToString("t"), FontSize = 12, Opacity = 0.72 };
+            Grid.SetColumn(time, 1);
+            caption.Children.Add(time);
+        }
+
+        var body = isUser
+            ? new TextBlock { Text = message.Body, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }
+            : RichText.Block(message.Body);
+        body.FontSize = (double)Application.Current.Resources["StudioBodyFontSize"];
+        body.LineHeight = 22;
+        var stack = new StackPanel { Spacing = 7 };
+        stack.Children.Add(caption);
+        stack.Children.Add(body);
+        foreach (var attachment in message.Attachments)
+            stack.Children.Add(new TextBlock { Text = $"附件 · {attachment.FileName}", FontSize = 12, TextWrapping = TextWrapping.Wrap });
+
         var bubble = new Border
         {
-            Style = (Style)Application.Current.Resources[isUser ? "StudioBubbleUser" : "StudioBubbleAgent"],
+            Style = (Style)Application.Current.Resources["StudioBubbleAgent"],
+            MaxWidth = double.PositiveInfinity,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(14, 11, 14, 12),
+            Child = stack,
         };
-        var stack = new StackPanel { Spacing = 4 };
-        if (!isUser)
+        var row = new Grid { ColumnSpacing = 9 };
+        var messageWidth = new GridLength(3.2, GridUnitType.Star);
+        var gutter = new GridLength(1, GridUnitType.Star);
+        if (isUser)
         {
-            var agent = message.Role == MessageRole.User ? null : selectedAgent;
-            var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            header.Children.Add(new TextBlock
-            {
-                Text = agent is null ? "助理" : Model.MemberName(agent.Value),
-                FontSize = 12,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Opacity = 0.85,
-            });
-            if (message.ModelUsed is { Length: > 0 } model)
-            {
-                header.Children.Add(new TextBlock { Text = model, FontSize = 11, Opacity = 0.55 });
-            }
-            stack.Children.Add(header);
+            var tint = selectedAgent is { } who ? Model.StudioTint(who, card) : StudioColors.Amber;
+            bubble.Background = new SolidColorBrush(StudioColors.WithAlpha(tint, 45));
+            bubble.BorderBrush = new SolidColorBrush(StudioColors.WithAlpha(tint, 80));
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = gutter });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = messageWidth });
         }
-        stack.Children.Add(isUser
-            ? new TextBlock
-            {
-                Text = message.Body,
-                TextWrapping = TextWrapping.Wrap,
-                IsTextSelectionEnabled = true,
-                Foreground = (Brush)Application.Current.Resources["StudioInkBrush"],
-            }
-            : RichText.Block(message.Body));
-        foreach (var attachment in message.Attachments)
+        else
         {
-            stack.Children.Add(new TextBlock
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = messageWidth });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = gutter });
+            if (selectedAgent is { } responder)
             {
-                Text = "📎 " + attachment.FileName,
-                FontSize = 11,
-                Opacity = 0.75,
-            });
+                var avatar = new StudioAvatar { VerticalAlignment = VerticalAlignment.Top };
+                var (art, crop) = Model.AvatarOrPortrait(card);
+                avatar.Set(responder, name, card?.Color, 34, art, crop, null, null, false);
+                row.Children.Add(avatar);
+            }
         }
-        bubble.Child = stack;
-        return bubble;
+        Grid.SetColumn(bubble, 1);
+        row.Children.Add(bubble);
+        return row;
     }
 
     // MARK: Draft attachments
@@ -347,8 +372,10 @@ public sealed partial class WorkstationPage : Page
     void RenderDraftAttachments()
     {
         DraftAttachmentsPanel.Children.Clear();
+        AttachmentsScroll.Visibility = Visibility.Collapsed;
         if (selectedAgent is null) return;
-        if (!Model.ChatAttachments.TryGetValue(selectedAgent.Value, out var list)) return;
+        if (!Model.ChatAttachments.TryGetValue(selectedAgent.Value, out var list) || list.Count == 0) return;
+        AttachmentsScroll.Visibility = Visibility.Visible;
         foreach (var attachment in list)
         {
             var chip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
@@ -415,22 +442,23 @@ public sealed partial class WorkstationPage : Page
 
     async void OnAttach(object sender, RoutedEventArgs e)
     {
-        if (selectedAgent is null || App.Window is null) return;
+        if (selectedAgent is not { } agent || App.Window is null) return;
+        var executor = Model.ExecutorOf(agent);
         var picker = new FileOpenPicker
         {
             SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
         };
-        foreach (var type in new[] { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".txt", ".md", ".json", ".csv", ".log" })
-        {
-            picker.FileTypeFilter.Add(type);
-        }
+        foreach (var type in new[] { ".txt", ".md", ".json", ".csv", ".log" }) picker.FileTypeFilter.Add(type);
+        if (executor.AcceptsFiles())
+            foreach (var type in new[] { ".png", ".jpg", ".jpeg", ".gif", ".webp" }) picker.FileTypeFilter.Add(type);
+        if (executor == Executor.Claude) picker.FileTypeFilter.Add(".pdf");
         var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.Window);
         WinRT.Interop.InitializeWithWindow.Initialize(picker,
             (nint)Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd).Value);
         var files = await picker.PickMultipleFilesAsync();
         if (files.Count > 0)
         {
-            Model.AddAttachments(files.Select(file => file.Path), selectedAgent.Value);
+            Model.AddAttachments(files.Select(file => file.Path), agent);
             RenderDraftAttachments();
         }
     }
@@ -439,6 +467,11 @@ public sealed partial class WorkstationPage : Page
 
     void RenderDeskBar()
     {
+        DeskFolderButton.IsEnabled = selectedTopic is not null && Model.Desk is not null
+            && selectedAgent is { } member && !Model.BusyAgents.Contains(member);
+        DeskFolderButton.Content = selectedTopic?.WorkFolder is { Length: > 0 } folder
+            ? $"專案資料夾 · {System.IO.Path.GetFileName(folder)}" : "個人資料夾";
+        DeskFolderButton.MaxWidth = 172;
         if (selectedTopic is null)
         {
             DeskBar.Visibility = Visibility.Collapsed;
@@ -447,38 +480,133 @@ public sealed partial class WorkstationPage : Page
         var changes = Model.DeskChanges.GetValueOrDefault(selectedTopic.Id) ?? [];
         var undoable = Model.DeskUndoable.Contains(selectedTopic.Id);
         var folderSet = selectedTopic.WorkFolder.Length > 0;
-        DeskBar.Visibility = folderSet || changes.Count > 0 || undoable ? Visibility.Visible : Visibility.Collapsed;
-        ApplyDeskButton.IsEnabled = changes.Count > 0;
-        UndoDeskButton.IsEnabled = undoable;
-        DiscardDeskButton.IsEnabled = changes.Count > 0 || undoable;
-        DeskChangesText.Text = folderSet
+        var recovery = Model.Desk?.RecoveryRecord(selectedTopic.Id);
+        var rebuild = Model.Desk?.CanRebuildPersonalSnapshot(selectedTopic.Id, selectedTopic.WorkFolder) == true;
+        var idle = selectedAgent is { } agent && !Model.BusyAgents.Contains(agent);
+        DeskBar.Visibility = folderSet || changes.Count > 0 || undoable || recovery is not null || rebuild
+            ? Visibility.Visible : Visibility.Collapsed;
+        ApplyDeskButton.IsEnabled = idle && recovery is null && changes.Count > 0;
+        UndoDeskButton.IsEnabled = idle && recovery is null && undoable;
+        DiscardDeskButton.IsEnabled = idle && recovery is null && (changes.Count > 0 || undoable);
+        DeskChangesText.Text = recovery is not null ? "上次檔案操作中斷，復原紀錄仍保留。" : rebuild
+            ? "上一輪未完成，請重建個人資料夾快照再選擇要撤銷的檔案。" : folderSet
             ? changes.Count == 0 ? "工作副本沒有變更" : $"工作副本有 {changes.Count} 個檔案變更"
             : "個人資料夾（直接修改）";
+        RenderDeskRecovery(selectedTopic.Id, recovery, rebuild, idle);
+        var withheld = folderSet ? WithheldFilesNotice.Create(Model.DeskWithheld(selectedTopic.Id)) : null;
+        DeskWithheldNotice.Content = withheld;
+        DeskWithheldNotice.Visibility = withheld is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void RenderDeskRecovery(Guid topic, string? recovery, bool rebuild, bool idle)
+    {
+        DeskRecoveryActions.Content = null;
+        DeskRecoveryActions.Visibility = recovery is not null || rebuild ? Visibility.Visible : Visibility.Collapsed;
+        if (recovery is null && !rebuild) return;
+        var actions = new StudioWrapPanel();
+        DeskRecoveryActions.Content = actions;
+        var recover = new Button { Content = rebuild ? "重建快照" : "回復到操作前", IsEnabled = idle };
+        recover.Click += async (_, _) =>
+        {
+            if (selectedAgent is not { } agent) return;
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot, Title = (string)recover.Content,
+                Content = rebuild ? "重建快照只記錄目前的檔案。之後可逐檔選擇要撤銷的變更。"
+                    : "會比對中斷前後的版本。遇到後續修改時，會保留檔案與復原紀錄。",
+                PrimaryButtonText = "確認", CloseButtonText = "取消", DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                Model.RecoverDeskRound(agent, topic, rebuild);
+        };
+        actions.Children.Add(recover);
+        if (recovery is null) return;
+        var reveal = new Button { Content = "在檔案總管顯示" };
+        reveal.Click += async (_, _) =>
+        {
+            try
+            {
+                var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(Path.GetDirectoryName(recovery)!);
+                await Windows.System.Launcher.LaunchFolderAsync(folder);
+            }
+            catch (Exception error) { Model.StatusMessage = error.Message; }
+        };
+        actions.Children.Add(reveal);
+    }
+
+    void OnDeskFolder(object sender, RoutedEventArgs e)
+    {
+        if (selectedAgent is not { } member || selectedTopic is not { } topic || App.Window is not { } window) return;
+        var flyout = new MenuFlyout();
+        var personal = new MenuFlyoutItem { Text = "使用個人資料夾", IsEnabled = topic.WorkFolder.Length > 0 };
+        personal.Click += (_, _) =>
+        {
+            if (Model.ActiveTopic(member)?.Id != topic.Id) return;
+            Model.SetTopicFolder(member, null);
+            RenderDeskBar();
+        };
+        var choose = new MenuFlyoutItem { Text = "選擇專案資料夾…" };
+        choose.Click += async (_, _) =>
+        {
+            var picker = new FolderPicker();
+            picker.FileTypeFilter.Add("*");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(window));
+            var folder = await picker.PickSingleFolderAsync();
+            if (folder is null || Model.ActiveTopic(member)?.Id != topic.Id) return;
+            Model.SetTopicFolder(member, folder.Path);
+            RenderDeskBar();
+        };
+        flyout.Items.Add(personal);
+        flyout.Items.Add(choose);
+        flyout.ShowAt(DeskFolderButton);
     }
 
     void OnApplyDesk(object sender, RoutedEventArgs e)
     {
         if (selectedAgent is null) return;
         Model.ApplyDeskChanges(selectedAgent.Value);
-        StatusText();
     }
 
-    void OnUndoDesk(object sender, RoutedEventArgs e)
+    async void OnUndoDesk(object sender, RoutedEventArgs e)
     {
-        if (selectedAgent is null) return;
-        Model.UndoDeskRound(selectedAgent.Value);
-        StatusText();
+        if (selectedAgent is not { } agent || selectedTopic is not { } topic || Model.Desk is not { } desk) return;
+        if (!desk.RequiresPersonalSelection(topic.Id))
+        {
+            Model.UndoDeskRound(agent);
+            return;
+        }
+        try
+        {
+            var files = new StackPanel();
+            var choices = desk.PersonalUndoPaths(topic.Id).Select(path =>
+                (Path: path, Check: new CheckBox { Content = path })).ToList();
+            if (choices.Count == 0)
+            {
+                Model.StatusMessage = "快照沒有檔案變更可撤銷。";
+                return;
+            }
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot, Title = "選擇要撤銷的檔案",
+                Content = new ScrollViewer { Content = files, MaxHeight = 360 },
+                PrimaryButtonText = "撤銷選取檔案", CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = false,
+            };
+            foreach (var choice in choices)
+            {
+                files.Children.Add(choice.Check);
+                choice.Check.Checked += (_, _) => dialog.IsPrimaryButtonEnabled = true;
+                choice.Check.Unchecked += (_, _) => dialog.IsPrimaryButtonEnabled = choices.Any(item => item.Check.IsChecked == true);
+            }
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && Model.ActiveTopic(agent)?.Id == topic.Id)
+                Model.UndoDeskRound(agent, choices.Where(choice => choice.Check.IsChecked == true).Select(choice => choice.Path).ToList());
+        }
+        catch (Exception error) { Model.StatusMessage = $"無法讀取撤銷快照：{error.Message}"; }
     }
 
     void OnDiscardDesk(object sender, RoutedEventArgs e)
     {
         if (selectedAgent is null) return;
         Model.DiscardDeskCopy(selectedAgent.Value);
-        StatusText();
-    }
-
-    void RenderCallUsage()
-    {
-        CallUsageText.Text = Model.CallUsageText;
     }
 }

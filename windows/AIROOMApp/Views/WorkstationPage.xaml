@@ -5,123 +5,133 @@
     xmlns:controls="using:AIROOMApp.Controls">
 
     <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="232" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
+        <Grid x:Name="DeskContent">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-        <!-- Members -->
-        <Border Style="{StaticResource StudioPanel}" Padding="10" Margin="0,0,14,0">
-            <Grid RowSpacing="8">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <TextBlock Text="成員" Style="{StaticResource StudioSectionTitle}" Margin="8,4,0,0" />
-                <ListView
-                    Grid.Row="1"
-                    x:Name="MemberList"
-                    SelectionMode="Single"
-                    SelectionChanged="OnMemberSelected" />
-                <TextBlock
-                    Grid.Row="2"
-                    x:Name="CallUsageText"
-                    TextWrapping="Wrap"
-                    Margin="8,0,8,4"
-                    FontSize="11"
-                    Opacity="0.7" />
-            </Grid>
-        </Border>
-
-        <!-- Topic -->
-        <Border Grid.Column="1" Style="{StaticResource StudioPanel}" Padding="0">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <Grid Padding="18,14,18,10" ColumnSpacing="8">
+            <Border x:Name="DeskHeader" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,0,0,1">
+                <controls:CenteredContent ContentWidth="{StaticResource StudioReadingWidth}" Margin="20,0">
+                <Grid Padding="0,12" ColumnSpacing="12" RowSpacing="10" SizeChanged="OnToolbarSizeChanged">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <ComboBox
-                        x:Name="TopicPicker"
-                        HorizontalAlignment="Stretch"
-                        MinWidth="220"
-                        SelectionChanged="OnTopicPicked" />
-                    <Button Grid.Column="1" Content="新話題" Click="OnNewTopic" />
-                    <Button Grid.Column="2" Content="改標題" Click="OnRenameTopic" />
-                    <Button Grid.Column="3" x:Name="ArchiveButton" Content="歸檔" Click="OnArchiveTopic" />
-                    <ComboBox
-                        Grid.Column="4"
-                        x:Name="ModelPicker"
-                        MinWidth="130"
-                        SelectionChanged="OnModelPicked" />
-                    <ComboBox
-                        Grid.Column="5"
-                        x:Name="EffortPicker"
-                        MinWidth="96"
-                        SelectionChanged="OnEffortPicked" />
-                </Grid>
-
-                <ScrollViewer Grid.Row="1" Padding="18,4,18,8" x:Name="ChatScroll">
-                    <StackPanel x:Name="ChatPanel" Spacing="10" />
-                </ScrollViewer>
-
-                <StackPanel Grid.Row="2" x:Name="DeskBar" Visibility="Collapsed"
-                            Orientation="Horizontal" Spacing="8" Padding="18,6,18,0">
-                    <TextBlock x:Name="DeskChangesText" VerticalAlignment="Center" />
-                    <Button x:Name="ApplyDeskButton" Content="應用到原資料夾" Click="OnApplyDesk" />
-                    <Button x:Name="UndoDeskButton" Content="撤銷上一輪" Click="OnUndoDesk" />
-                    <Button x:Name="DiscardDeskButton" Content="丟棄工作副本" Click="OnDiscardDesk" />
-                </StackPanel>
-
-                <Grid Grid.Row="3" Padding="18,8,18,16" RowSpacing="6">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBox
-                        x:Name="InputBox"
-                        MinHeight="74"
-                        MaxHeight="180"
-                        AcceptsReturn="True"
-                        TextWrapping="Wrap"
-                        PlaceholderText="跟成員說話（Enter 送出，Shift+Enter 換行）"
-                        TextChanged="OnInputChanged"
-                        KeyDown="OnInputKeyDown" />
-                    <StackPanel Grid.Column="1" Margin="8,0,0,0" Spacing="6" VerticalAlignment="Top">
-                        <Button x:Name="SendButton" Content="送出" Click="OnSend" HorizontalAlignment="Stretch" />
-                        <Button x:Name="StopButton" Content="停止" Click="OnStop" HorizontalAlignment="Stretch" />
-                        <Button Content="附件…" Click="OnAttach" HorizontalAlignment="Stretch" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="11">
+                        <controls:StudioAvatar x:Name="HeaderAvatar" />
+                        <StackPanel VerticalAlignment="Center" Spacing="1">
+                            <TextBlock x:Name="HeaderName" Style="{StaticResource StudioSectionTitle}" FontSize="18" />
+                            <TextBlock x:Name="HeaderProgram" Style="{StaticResource StudioSubtitle}" TextWrapping="NoWrap" />
+                        </StackPanel>
                     </StackPanel>
-                    <ScrollViewer Grid.Row="1" Grid.ColumnSpan="2" MaxHeight="120" HorizontalAlignment="Left">
+
+                    <Grid x:Name="TopicOptions" Grid.Row="1" Grid.ColumnSpan="2" ColumnSpacing="8" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="DeskFolderButton" Content="個人資料夾" Click="OnDeskFolder" />
+                        <ComboBox Grid.Column="1" x:Name="TopicPicker" AutomationProperties.Name="話題"
+                                  HorizontalAlignment="Stretch" MaxWidth="320" PlaceholderText="選擇話題"
+                                  SelectionChanged="OnTopicPicked" />
+                        <Button Grid.Column="2" Content="＋ 開新話題" Click="OnNewTopic" />
+                        <Button Grid.Column="3" Content="⋯" AutomationProperties.Name="更多話題操作"
+                                ToolTipService.ToolTip="更多話題操作">
+                            <Button.Flyout>
+                                <MenuFlyout>
+                                    <MenuFlyoutItem x:Name="RenameTopicItem" Text="改標題" Click="OnRenameTopic" />
+                                    <MenuFlyoutItem x:Name="ArchiveButton" Text="歸檔話題" Click="OnArchiveTopic" />
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                    </Grid>
+                </Grid>
+                </controls:CenteredContent>
+            </Border>
+
+            <Grid x:Name="TranscriptPane" Grid.Row="1">
+                <ScrollViewer x:Name="ChatScroll" Padding="20,18,20,16" HorizontalContentAlignment="Stretch">
+                    <controls:CenteredContent ContentWidth="{StaticResource StudioReadingWidth}">
+                        <StackPanel x:Name="ChatPanel" Spacing="16" />
+                    </controls:CenteredContent>
+                </ScrollViewer>
+                <StackPanel x:Name="NoMessages" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            MaxWidth="440" Margin="20" Spacing="12" Visibility="Collapsed">
+                    <controls:StudioAvatar x:Name="EmptyAvatar" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="EmptyConversationText" Style="{StaticResource StudioSectionTitle}"
+                               FontSize="19" TextAlignment="Center" TextWrapping="Wrap" />
+                    <TextBlock Text="在下方輸入訊息，按 Enter 送出。" Style="{StaticResource StudioSubtitle}"
+                               TextAlignment="Center" />
+                </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="2" Background="{ThemeResource StudioSecondaryBrush}"
+                    BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,1,0,0">
+                <controls:CenteredContent ContentWidth="{StaticResource StudioReadingWidth}" Margin="20,0">
+                <StackPanel Padding="0,12,0,14" Spacing="9">
+                    <StackPanel x:Name="DeskBar" Visibility="Collapsed" Spacing="6">
+                        <TextBlock x:Name="DeskChangesText" Style="{StaticResource StudioSubtitle}" />
+                        <ContentControl x:Name="DeskWithheldNotice" HorizontalContentAlignment="Stretch" />
+                        <ContentControl x:Name="DeskRecoveryActions" Visibility="Collapsed" HorizontalContentAlignment="Stretch" />
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Button x:Name="ApplyDeskButton" Content="應用到原資料夾" Click="OnApplyDesk" />
+                            <Button x:Name="UndoDeskButton" Content="撤銷上一輪" Click="OnUndoDesk" />
+                            <Button x:Name="DiscardDeskButton" Content="丟棄工作副本" Click="OnDiscardDesk" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <TextBox x:Name="InputBox" MinHeight="104" MaxHeight="180" CornerRadius="12"
+                             FontSize="{StaticResource StudioBodyFontSize}" AcceptsReturn="True"
+                             TextWrapping="Wrap" AutomationProperties.Name="訊息"
+                             PlaceholderText="輸入訊息（Shift+Enter 換行）"
+                             TextChanged="OnInputChanged" KeyDown="OnInputKeyDown" />
+                    <ScrollViewer x:Name="AttachmentsScroll" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollMode="Disabled" MaxHeight="85" Visibility="Collapsed">
                         <StackPanel x:Name="DraftAttachmentsPanel" Orientation="Horizontal" Spacing="6" />
                     </ScrollViewer>
-                </Grid>
-            </Grid>
-        </Border>
 
-        <!-- Empty state -->
-        <TextBlock
-            Grid.ColumnSpan="2"
-            x:Name="EmptyState"
-            Visibility="Collapsed"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Text="還沒有成員。先到「成員」頁新增一位，或到「設定」確認官方 CLI 已就緒。"
-            Style="{StaticResource StudioSubtitle}" />
+                    <Grid ColumnSpacing="8" RowSpacing="8" SizeChanged="OnComposerSizeChanged">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="AttachButton" Content="附件…" Click="OnAttach" />
+                            <ComboBox x:Name="ModelPicker" AutomationProperties.Name="模型" MinWidth="128" MaxWidth="220"
+                                      SelectionChanged="OnModelPicked" />
+                            <ComboBox x:Name="EffortPicker" AutomationProperties.Name="思考程度" MinWidth="94"
+                                      SelectionChanged="OnEffortPicked" />
+                        </StackPanel>
+                        <StackPanel x:Name="SendOptions" Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                    HorizontalAlignment="Right">
+                            <Button x:Name="StopButton" Content="停止" Click="OnStop" Visibility="Collapsed" />
+                            <Button x:Name="SendButton" Content="送出" Click="OnSend" Style="{StaticResource StudioPrimaryButton}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+                </controls:CenteredContent>
+            </Border>
+        </Grid>
+
+        <StackPanel x:Name="EmptyState" Visibility="Collapsed" Spacing="12" MaxWidth="440" Margin="20"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+            <FontIcon Glyph="&#xE716;" FontSize="36" Opacity="0.55" />
+            <TextBlock Text="還沒有成員" Style="{StaticResource StudioTitle}" TextAlignment="Center" />
+            <TextBlock Text="到「管理人物卡」新增成員，就能開啟工位。" Style="{StaticResource StudioSubtitle}" TextAlignment="Center" />
+            <Button Content="管理人物卡" Click="OnOpenMembers" HorizontalAlignment="Center" />
+        </StackPanel>
     </Grid>
 </Page>

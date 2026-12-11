@@ -24,16 +24,28 @@ public sealed partial class LiveStagePage : Page
     readonly Dictionary<MemberID, ContentPresenter> speakingBadges = [];
     SpeechPlayer.VoiceOption[]? voices;
     readonly Dictionary<MemberID, TextBlock> bodyNoteLines = [];
-    /// <summary>The 直播 tab shows the running show; 舞台設定 is the former 直播舞台 setup.</summary>
-    string stageTab = "show";
+    bool showStage;
+    readonly Button showTab = new() { Content = "直播" };
+    readonly Button stageTab = new() { Content = "舞台設定" };
     TextBlock? stageSubtitleText;
+    readonly StudioMessageArrival liveArrival = new();
+    public Border PageTabs { get; } = new()
+    {
+        Padding = new Thickness(3),
+        CornerRadius = new CornerRadius(18),
+        BorderThickness = new Thickness(1),
+        BorderBrush = (Brush)Application.Current.Resources["StudioBorderBrush"],
+        Background = (Brush)Application.Current.Resources["StudioToolbarBrush"],
+    };
 
     public LiveStagePage()
     {
         InitializeComponent();
+        BuildTabs();
         topicDraft = Model.LiveConfig().Topic;
         Render();
-        App.Model.PropertyChanged += OnModelPropertyChanged;
+        Loaded += (_, _) => App.Model.PropertyChanged += OnModelPropertyChanged;
+        Unloaded += (_, _) => App.Model.PropertyChanged -= OnModelPropertyChanged;
     }
 
     WorkbenchModel Model => App.Model;
@@ -50,146 +62,86 @@ public sealed partial class LiveStagePage : Page
         {
             _ = DispatcherQueue.TryEnqueue(UpdateStageLines);
         }
+        if (args.PropertyName is null or nameof(WorkbenchModel.ObsStatus))
+            _ = DispatcherQueue.TryEnqueue(UpdateObsControls);
     }
 
     void Render()
     {
         Root.Children.Clear();
+        ShowHeader.Children.Clear();
+        ShowMessages.Children.Clear();
+        ShowFooter.Children.Clear();
         stageStatusLines.Clear();
         rigStatusLines.Clear();
         speakingBadges.Clear();
         bodyNoteLines.Clear();
-        Root.Children.Add(new StackPanel
+        stageSubtitleText = null;
+        obsStatusLine = null;
+        StageScroll.Visibility = showStage ? Visibility.Visible : Visibility.Collapsed;
+        ShowLayout.Visibility = showStage ? Visibility.Collapsed : Visibility.Visible;
+        if (showStage)
         {
-            Spacing = 4,
-            Children =
-            {
-                new TextBlock { Text = "AI 直播", FontSize = 26, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
-                new TextBlock
-                {
-                    Text = "在目前茶歇室話題裡，成員依序輪流發言。逐輪可停止；關閉程式後不會自動續播；錯過的輪次不補。",
-                    Opacity = 0.75,
-                    TextWrapping = TextWrapping.Wrap,
-                },
-            },
-        });
-        Root.Children.Add(TabBar());
-        if (stageTab == "stage")
-        {
+            Root.Children.Add(new TextBlock { Text = "舞台設定", Style = (Style)Application.Current.Resources["StudioTitle"] });
             RenderStageSetup();
+            return;
         }
-        else
-        {
-            RenderOnAir();
-            RenderStatus();
-            RenderConfig();
-            RenderAudience();
-            RenderTranscript();
-        }
+        RenderConfig();
+        RenderBodyNotes();
+        RenderTranscript();
+        RenderAudience();
     }
 
-    /// <summary>The two tabs of the 直播間: the running show, and the stage
-    /// setup that used to be a page of its own.</summary>
-    UIElement TabBar()
+    void BuildTabs()
     {
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var (key, label) in new[] { ("show", "直播"), ("stage", "舞台設定") })
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        foreach (var button in new[] { showTab, stageTab })
         {
-            var active = stageTab == key;
-            var button = new Button
-            {
-                Content = label,
-                Style = (Style)Application.Current.Resources[active ? "AccentButtonStyle" : "DefaultButtonStyle"],
-            };
-            button.Click += (_, _) =>
-            {
-                if (stageTab != key)
-                {
-                    stageTab = key;
-                    Render();
-                }
-            };
+            button.Padding = new Thickness(12, 2, 12, 3);
+            button.MinHeight = 26;
+            button.CornerRadius = new CornerRadius(14);
+            button.BorderThickness = new Thickness(0);
             bar.Children.Add(button);
         }
-        return bar;
+        showTab.Click += (_, _) => SwitchTab(false);
+        stageTab.Click += (_, _) => SwitchTab(true);
+        PageTabs.Child = bar;
+        UpdateTabs();
     }
 
-    /// <summary>The ON AIR strip: show state, the turn count and who is
-    /// speaking, as one capsule at the top of the show tab.</summary>
-    void RenderOnAir()
+    void SwitchTab(bool stage)
     {
-        var live = Model.LiveActive;
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        row.Children.Add(new Ellipse
-        {
-            Width = 10,
-            Height = 10,
-            Fill = new SolidColorBrush(live
-                ? (Windows.UI.Color)Application.Current.Resources["StudioOrangeColor"]
-                : (Windows.UI.Color)Application.Current.Resources["StudioSlateColor"]),
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        var speaker = Model.StageSpeaking is { } speaking ? Model.MemberName(speaking) : "";
-        row.Children.Add(new TextBlock
-        {
-            Text = live
-                ? "ON AIR · 第 " + Model.LiveTurns + " 輪" + (speaker.Length > 0 ? " · " + speaker + " 發言中" : "")
-                : "OFF AIR",
-            FontSize = 13,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        var strip = new Border
-        {
-            Child = row,
-            Padding = new Thickness(14, 7, 16, 8),
-            CornerRadius = new CornerRadius(16),
-            Background = (Brush)Application.Current.Resources["StudioElevatedBrush"],
-            BorderBrush = (Brush)Application.Current.Resources["StudioBorderBrush"],
-            BorderThickness = new Thickness(1),
-            HorizontalAlignment = HorizontalAlignment.Left,
-        };
-        Root.Children.Add(strip);
+        if (stage == showStage) return;
+        var previous = showStage ? 1 : 0;
+        showStage = stage;
+        UpdateTabs();
+        Render();
+        StudioMotion.RevealTab(showStage ? (FrameworkElement)StageScroll : ShowLayout, previous, showStage ? 1 : 0);
     }
 
-    void RenderStatus()
+    void UpdateTabs()
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        if (Model.LiveActive)
-        {
-            panel.Children.Add(new ProgressRing { Width = 18, Height = 18, IsActive = true, VerticalAlignment = VerticalAlignment.Center });
-            panel.Children.Add(new TextBlock
-            {
-                Text = $"直播中 · 第 {Model.LiveTurns} 輪",
-                FontSize = 14,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-            var stop = new Button { Content = "停止直播" };
-            stop.Click += (_, _) => Model.StopLiveShow();
-            panel.Children.Add(stop);
-        }
-        else
-        {
-            panel.Children.Add(new TextBlock
-            {
-                Text = "未開播。設定主題後按「開始 AI 直播」；一位成員可獨自開台，多位則輪流接話。",
-                FontSize = 13,
-                Opacity = 0.8,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
-            });
-            var start = new Button
-            {
-                Content = "開始 AI 直播",
-                Style = (Style)Application.Current.Resources["AccentButtonStyle"],
-            };
-            start.Click += (_, _) => Model.StartLiveShow();
-            panel.Children.Add(start);
-        }
-        Root.Children.Add(Panel(panel));
-        RenderBodyNotes();
+        var active = (Brush)Application.Current.Resources["StudioSecondaryBrush"];
+        var clear = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        showTab.Background = showStage ? clear : active;
+        stageTab.Background = showStage ? active : clear;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(showTab, showStage ? "" : "目前分頁");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(stageTab, showStage ? "目前分頁" : "");
     }
+
+    static Border AirBadge(bool live, int turns) => new()
+    {
+        Padding = new Thickness(10, 4, 10, 5),
+        CornerRadius = new CornerRadius(15),
+        Background = (Brush)Application.Current.Resources["StudioElevatedBrush"],
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock
+        {
+            Text = live ? $"● ON AIR · {turns}" : "● OFF AIR",
+            FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = (Brush)Application.Current.Resources[live ? "StudioOrangeBrush" : "StudioMutedBrush"],
+        },
+    };
 
     void RenderBodyNotes()
     {
@@ -207,7 +159,7 @@ public sealed partial class LiveStagePage : Page
         if (any)
         {
             panel.Children.Insert(0, new TextBlock { Text = "身體狀態", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Opacity = 0.85 });
-            Root.Children.Add(Panel(panel));
+            ShowHeader.Children.Add(panel);
         }
     }
 
@@ -215,6 +167,7 @@ public sealed partial class LiveStagePage : Page
 
     void RenderStageSetup()
     {
+        Root.Children.Add(BuildObsPanel());
         var stage = Model.StageSettings();
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(new TextBlock { Text = "直播舞台：語音與 VTube Studio", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
@@ -348,7 +301,7 @@ public sealed partial class LiveStagePage : Page
             var connect = new Button
             {
                 Content = Model.StageConnected(agent) ? "重新連線" : "連線",
-                Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+                Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
                 IsEnabled = stage.VtsEnabled && !Model.StageBusy(agent),
             };
             connect.Click += (_, _) => Model.ConnectVTubeStudio(agent);
@@ -506,6 +459,7 @@ public sealed partial class LiveStagePage : Page
 
     void UpdateStageLines()
     {
+        UpdateObsControls();
         foreach (var (agent, line) in stageStatusLines)
         {
             line.Text = ConnectionText(agent);
@@ -533,122 +487,214 @@ public sealed partial class LiveStagePage : Page
 
     void RenderConfig()
     {
-        var panel = new StackPanel { Spacing = 10 };
-        panel.Children.Add(new TextBlock { Text = "直播設定", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        var topic = new TextBox
-        {
-            PlaceholderText = "直播主題",
-            Text = topicDraft,
-            IsEnabled = !Model.LiveActive,
-        };
-        topic.TextChanged += (_, _) => topicDraft = topic.Text;
-        panel.Children.Add(topic);
         var config = Model.LiveConfig();
-
-        var options = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-        options.Children.Add(OptionPicker("輪間隔", new[] { 0, 1, 3, 5, 10, 15, 30, 45, 60, 90, 120, 180 },
-            config.TurnDelaySeconds, value => Model.UpdateLiveConfig(live => live.TurnDelaySeconds = value),
-            value => $"{value} 秒", !Model.LiveActive));
-        options.Children.Add(OptionPicker("輪數上限", new[] { 2, 10, 20, 40, 80, 120 },
-            config.MaxTurns, value => Model.UpdateLiveConfig(live => live.MaxTurns = value),
-            value => $"{value} 輪", !Model.LiveActive));
-        options.Children.Add(OptionPicker("時長上限", new[] { 10, 30, 60, 120, 180, 240 },
-            config.MaxDurationMinutes, value => Model.UpdateLiveConfig(live => live.MaxDurationMinutes = value),
-            value => $"{value} 分鐘", !Model.LiveActive));
-        panel.Children.Add(options);
-        panel.Children.Add(new TextBlock
+        var live = Model.LiveActive;
+        var top = new Grid { ColumnSpacing = 9 };
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.ColumnDefinitions.Add(new ColumnDefinition());
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var topic = new TextBox { PlaceholderText = "直播主題", Text = topicDraft, IsEnabled = !live };
+        topic.TextChanged += (_, _) => topicDraft = topic.Text;
+        var start = new Button
         {
-            Text = "直播使用建立時所在的茶歇室話題；成員輪流唯讀發言，每 12 輪整理一次共識摘要。額度用盡的成員會讓直播暫停。勾選語音或 VTube Studio 後，發言會念出並驅動形象，念完才輪到下一位。",
-            FontSize = 12,
-            Opacity = 0.75,
-            TextWrapping = TextWrapping.Wrap,
-        });
-        Root.Children.Add(Panel(panel));
+            Content = live ? "■ 停止直播" : "▶ 開始直播",
+            Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
+            IsEnabled = live || (Model.StorageAvailable && !Model.ObsMayOwnOutput),
+        };
+        start.Click += (_, _) =>
+        {
+            if (Model.LiveActive) Model.StopLiveShow();
+            else
+            {
+                Model.UpdateLiveConfig(settings => settings.Topic = topicDraft.Trim());
+                Model.StartLiveShow();
+            }
+        };
+        Grid.SetColumn(topic, 1);
+        Grid.SetColumn(start, 2);
+        top.Children.Add(AirBadge(live, Model.LiveTurns));
+        top.Children.Add(topic);
+        top.Children.Add(start);
+        ShowHeader.Children.Add(top);
+        if (!live && Model.ObsMayOwnOutput)
+        {
+            ShowHeader.Children.Add(new TextBlock { Text = Model.ObsStatus, TextWrapping = TextWrapping.Wrap });
+            ShowHeader.Children.Add(new StudioWrapPanel { Children = { MakeObsStopButton(), MakeObsConfirmButton() } });
+        }
+
+        var hosts = new StudioWrapPanel();
+        hosts.Children.Add(new TextBlock { Text = "主持", Margin = new Thickness(0, 6, 12, 0),
+            FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        var room = Model.LiveRoomSnapshot();
+        foreach (var member in Model.EnabledMemberIDs)
+        {
+            var label = StackRow(AvatarFor(member, 22), new TextBlock
+            {
+                Text = Model.MemberName(member), VerticalAlignment = VerticalAlignment.Center, FontSize = 12,
+            });
+            var host = new CheckBox
+            {
+                Content = label, MinWidth = 0, MinHeight = 30, Margin = new Thickness(0, 0, 9, 0),
+                IsEnabled = !live && Model.StorageAvailable, IsChecked = room?.Participants.Contains(member) ?? true,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(host, $"主持 · {Model.MemberName(member)}");
+            host.Checked += (_, _) => Model.SetLiveHost(member, true);
+            host.Unchecked += (_, _) => Model.SetLiveHost(member, false);
+            hosts.Children.Add(host);
+        }
+        ShowHeader.Children.Add(hosts);
+
+        var options = new StudioWrapPanel();
+        options.Children.Add(new TextBlock { Text = "節奏", Margin = new Thickness(0, 8, 12, 0),
+            FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        options.Children.Add(NumberSetting("間隔（秒）", config.TurnDelaySeconds, 0, 180,
+            value => Model.UpdateLiveConfig(settings => settings.TurnDelaySeconds = value)));
+        options.Children.Add(NumberSetting("最多（輪）", config.MaxTurns, 1, 120,
+            value => Model.UpdateLiveConfig(settings => settings.MaxTurns = value)));
+        options.Children.Add(NumberSetting("最長（分）", config.MaxDurationMinutes, 10, 240,
+            value => Model.UpdateLiveConfig(settings => settings.MaxDurationMinutes = value)));
+        ShowHeader.Children.Add(options);
+        if (Model.StageSettings().Performs)
+            ShowHeader.Children.Add(new TextBlock
+            {
+                Text = "舞台已開啟，每句話念完才輪到下一位。聲音與表情在「舞台設定」。",
+                Style = (Style)Application.Current.Resources["StudioSubtitle"],
+            });
     }
 
-    StackPanel OptionPicker(string label, int[] values, int current, Action<int> apply, Func<int, string> render, bool enabled)
+    StackPanel NumberSetting(string label, int value, int minimum, int maximum, Action<int> commit)
     {
-        var picker = new ComboBox { MinWidth = 130, IsEnabled = enabled };
-        var best = 0;
-        for (var index = 0; index < values.Length; index++)
+        var input = new NumberBox
         {
-            picker.Items.Add(render(values[index]));
-            if (Math.Abs(values[index] - current) < Math.Abs(values[best] - current)) best = index;
-        }
-        picker.SelectedIndex = best;
-        picker.SelectionChanged += (_, _) =>
-        {
-            if (picker.SelectedIndex is { } index && index >= 0) apply(values[index]);
+            Width = 110, Value = value, Minimum = minimum, Maximum = maximum, SmallChange = 1,
+            IsEnabled = !Model.LiveActive, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
         };
-        return StackRow(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center }, picker);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(input, label);
+        input.ValueChanged += (_, args) =>
+        {
+            if (double.IsFinite(args.NewValue)) commit((int)args.NewValue);
+        };
+        var row = StackRow(new TextBlock { Text = label, FontSize = 12, VerticalAlignment = VerticalAlignment.Center }, input);
+        row.Margin = new Thickness(0, 0, 14, 0);
+        return row;
     }
 
     void RenderAudience()
     {
-        var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock { Text = "觀眾留言", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        var name = new TextBox { PlaceholderText = "暱稱（可留空）", Text = audienceName, MaxWidth = 220 };
+        if (!Model.LiveActive)
+        {
+            ShowFooter.Children.Add(new TextBlock
+            {
+                Text = "開播後可以在這裡插話或加入觀眾留言。直播只在 App 開著時進行，每 12 輪產生一次摘要。",
+                Style = (Style)Application.Current.Resources["StudioSubtitle"],
+            });
+            return;
+        }
+        var row = new Grid { ColumnSpacing = 8 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var name = new TextBox { PlaceholderText = "觀眾暱稱", Text = audienceName, Width = 108 };
         name.TextChanged += (_, _) => audienceName = name.Text;
-        var input = new TextBox
+        var input = new TextBox { PlaceholderText = "觀眾留言（1–500 字）", Text = audienceDraft };
+        var send = new Button { Content = "送出留言", Style = (Style)Application.Current.Resources["StudioPrimaryButton"],
+            IsEnabled = audienceDraft.Trim().Length > 0 };
+        input.TextChanged += (_, _) =>
         {
-            PlaceholderText = "留言會成為下一輪發言可見的對話資料（1–500 字）",
-            Text = audienceDraft,
-            IsEnabled = Model.LiveActive,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        input.TextChanged += (_, _) => audienceDraft = input.Text;
-        var send = new Button
-        {
-            Content = "送出留言",
-            Style = (Style)Application.Current.Resources["AccentButtonStyle"],
-            IsEnabled = Model.LiveActive && audienceDraft.Trim().Length > 0,
+            audienceDraft = input.Text;
+            send.IsEnabled = audienceDraft.Trim().Length > 0;
         };
         send.Click += (_, _) =>
         {
             Model.EnqueueLiveAudienceMessage(audienceDraft, audienceName);
-            audienceDraft = "";
             input.Text = "";
         };
-        panel.Children.Add(StackRow(name, input, send));
-        panel.Children.Add(new TextBlock
+        Grid.SetColumn(input, 1);
+        Grid.SetColumn(send, 2);
+        row.Children.Add(name);
+        row.Children.Add(input);
+        row.Children.Add(send);
+        ShowFooter.Children.Add(row);
+        var hostInput = new TextBox { PlaceholderText = "主持人插話（1–500 字）", MaxLength = 500, Text = hostDraft };
+        var hostSend = new Button { Content = "主持人插話", IsEnabled = hostDraft.Trim().Length > 0 };
+        hostInput.TextChanged += (_, _) =>
         {
-            Text = "進行中的回覆不會被打斷；下一位發言者會看到新的留言。",
-            FontSize = 12,
-            Opacity = 0.75,
-        });
-        Root.Children.Add(Panel(panel));
+            hostDraft = hostInput.Text;
+            hostSend.IsEnabled = hostDraft.Trim().Length > 0;
+        };
+        hostSend.Click += (_, _) =>
+        {
+            var message = hostDraft;
+            hostInput.Text = "";
+            Model.EnqueueLiveHostMessage(message);
+        };
+        var hostRow = new Grid { ColumnSpacing = 8 };
+        hostRow.ColumnDefinitions.Add(new ColumnDefinition());
+        hostRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(hostSend, 1);
+        hostRow.Children.Add(hostInput);
+        hostRow.Children.Add(hostSend);
+        ShowFooter.Children.Add(hostRow);
     }
 
     void RenderTranscript()
     {
-        var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock { Text = "直播紀錄", FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        var roomID = Model.LiveConfig().RoomID;
-        var room = roomID is { } id ? Model.RoomSnapshot(id) : null;
-        if (room is null)
+        var room = Model.LiveRoomSnapshot();
+        if (room is null && Model.LiveConfig().RoomID is { } id) room = Model.RoomSnapshot(id);
+        var entries = room?.Entries.TakeLast(100).ToArray() ?? [];
+        EmptyLive.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var arrivals = liveArrival.Update(room?.Id, entries.Select(entry => entry.Id));
+        var atBottom = ShowScroll.ScrollableHeight - ShowScroll.VerticalOffset < 32;
+        foreach (var entry in entries)
         {
-            panel.Children.Add(new TextBlock { Text = "還沒有直播紀錄。", FontSize = 12, Opacity = 0.75 });
-        }
-        else
-        {
-            foreach (var entry in room.Entries.Where(item => item.Speaker != Speaker.System).TakeLast(30))
+            if (entry.Speaker == Speaker.System)
             {
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                if (entry.Agent is { } agent) row.Children.Add(AvatarFor(agent, 22));
-                var body = new StackPanel { Spacing = 2 };
-                body.Children.Add(new TextBlock { Text = entry.DisplayName, FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                body.Children.Add(RichText.Block(entry.Body));
-                row.Children.Add(body);
-                panel.Children.Add(row);
+                ShowMessages.Children.Add(new Border
+                {
+                    Style = (Style)Application.Current.Resources["StudioPanel"], Padding = new Thickness(12, 4, 12, 4),
+                    CornerRadius = new CornerRadius(13), HorizontalAlignment = HorizontalAlignment.Center,
+                    Child = new TextBlock { Text = entry.Body, TextWrapping = TextWrapping.Wrap,
+                        Style = (Style)Application.Current.Resources["StudioSubtitle"] },
+                });
+                continue;
             }
+            var author = new Grid();
+            author.Children.Add(new TextBlock { Text = entry.DisplayName, FontSize = 12,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            author.Children.Add(new TextBlock { Text = entry.CreatedAt.ToLocalTime().ToString("t"), FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Right, Opacity = 0.65 });
+            var card = new Border
+            {
+                Style = (Style)Application.Current.Resources["StudioPanel"], Padding = new Thickness(12, 10, 12, 10),
+                Child = new StackPanel { Spacing = 6, Children = { author, RichText.Block(entry.Body) } },
+            };
+            var row = new Grid { ColumnSpacing = 11 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            var color = entry.Agent is { } member ? Model.StudioTint(member, Model.Card(member))
+                : (Windows.UI.Color)Application.Current.Resources["StudioWarningColor"];
+            var avatar = entry.Agent is { } idOfMember ? (UIElement)AvatarFor(idOfMember, 32)
+                : new FontIcon { Glyph = "\uE77B", FontSize = 25, Foreground = new SolidColorBrush(color) };
+            row.Children.Add(avatar);
+            var accented = new Grid { Children = { card, new Border { Width = 3, CornerRadius = new CornerRadius(2),
+                Margin = new Thickness(0, 5, 0, 5), HorizontalAlignment = HorizontalAlignment.Left,
+                Background = new SolidColorBrush(color), IsHitTestVisible = false } } };
+            Grid.SetColumn(accented, 1);
+            row.Children.Add(accented);
+            ShowMessages.Children.Add(row);
+            if (arrivals.Contains(entry.Id)) StudioMotion.RevealMessage(row);
         }
-        Root.Children.Add(Panel(panel));
-
-        var subtitlePanel = new StackPanel { Spacing = 4 };
-        subtitlePanel.Children.Add(new TextBlock { Text = "字幕（現在正在念的這句）", FontSize = 12, Opacity = 0.7 });
-        stageSubtitleText = new TextBlock { Text = "（尚未有人發言）", FontSize = 14, TextWrapping = TextWrapping.Wrap };
-        subtitlePanel.Children.Add(stageSubtitleText);
-        Root.Children.Add(Panel(subtitlePanel));
+        if (atBottom && arrivals.Count > 0)
+        {
+            ShowScroll.UpdateLayout();
+            ShowScroll.ChangeView(null, ShowScroll.ScrollableHeight, null, disableAnimation: !StudioMotion.Enabled);
+        }
+        if (Model.LiveActive)
+        {
+            stageSubtitleText = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75, FontSize = 12 };
+            ShowFooter.Children.Add(stageSubtitleText);
+            UpdateStageLines();
+        }
     }
 
     string ScriptDraft(MemberID agent) => scriptDrafts.GetValueOrDefault(agent, "");
