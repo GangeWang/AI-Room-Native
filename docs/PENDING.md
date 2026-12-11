@@ -55,5 +55,5 @@
 
 ## 專案與發行
 
-- repo 還沒有 LICENSE。
+- ✅ 程式碼授權：PolyForm Noncommercial 1.0.0（`LICENSE.md`，2026-12-11）。DMG 裡還沒附上授權條款，之後可以考慮。
 - DMG 沒有經過 Apple 公證（這是決定好的，見 FEATURE_PARITY）。
