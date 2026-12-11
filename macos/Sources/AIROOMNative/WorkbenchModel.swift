@@ -89,7 +89,7 @@ final class WorkbenchModel: ObservableObject {
         self.startsBackgroundWork = startsBackgroundWork
         self.runner = runner
         let root = store?.root ?? FileManager.default.temporaryDirectory
-        let workspace = root.appendingPathComponent("workspace", isDirectory: true)
+        let workspace = LocalStateStore.workspace(in: root)
         self.workspace = workspace
         let activity = AgentActivity()
         self.activity = activity
@@ -159,9 +159,7 @@ final class WorkbenchModel: ObservableObject {
         TeamRoom.interruptUnfinishedReplies(in: &archive.rooms, reason: "Interrupted by app restart")
         LegacyProjectStore.recoverInterruptedRuns(in: &archive, reason: "Interrupted by app restart")
         commandRoom.recoverAfterLaunch()
-        if storageAvailable {
-            try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
-        }
+        if storageAvailable { persistence?.prepareWorkspace() }
         desk.loadAfterLaunch()
         if storageAvailable { persist() }
         guard startsBackgroundWork else { return }
@@ -357,13 +355,7 @@ final class WorkbenchModel: ObservableObject {
         if agent == .deepseek || agent == .zcode { openVendorDesktop(executor: agent); return }
         do {
             let binary = try CommandPlan.resolveExecutable(agent: agent, settings: archive.settings)
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-login", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            let script = folder.appendingPathComponent("\(agent.executableName)-login.command")
-            try LoginScript.contents(agent: agent, executable: binary).write(to: script, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
-            NSWorkspace.shared.open(script)
+            NSWorkspace.shared.open(try LoginScript.write(agent: agent, executable: binary))
         } catch {
             statusMessage = error.localizedDescription
         }
@@ -471,7 +463,7 @@ final class WorkbenchModel: ObservableObject {
         archive = restored
         archiveStore.storageAvailable = true
         commandRoom.reloadAfterRestore()
-        try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        persistence?.prepareWorkspace()
         lounge.reloadAfterRestore()
         roundtable.selectedRoundtableID = nil
         projectFlow.selectedFlowID = nil
@@ -486,8 +478,7 @@ final class WorkbenchModel: ObservableObject {
     func exportPortable(to file: URL, password: String) -> Bool {
         guard let persistence else { return false }
         do {
-            try persistence.exportPortable(password: password).write(to: file, options: .atomic)
-            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            try persistence.exportPortable(to: file, password: password)
             statusMessage = "\(t("匯出完成")): \(file.path)"
             return true
         } catch { statusMessage = "\(t("匯出失敗")): \(error.localizedDescription)"; return false }

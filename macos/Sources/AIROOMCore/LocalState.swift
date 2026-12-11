@@ -221,6 +221,16 @@ public final class LocalStateStore {
     /// On macOS they are encrypted with the device-bound Keychain key and cannot be
     /// restored on another Mac; use the password export (`exportPortable`) for that.
     public var backupDirectory: URL { root.appendingPathComponent("backups", isDirectory: true) }
+
+    /// The shared folder members work in when a task names no other folder.
+    public var workspace: URL { Self.workspace(in: root) }
+
+    public static func workspace(in root: URL) -> URL { root.appendingPathComponent("workspace", isDirectory: true) }
+
+    /// Creates the workspace if it is missing; a failure shows up later, when a member runs there.
+    public func prepareWorkspace() {
+        try? FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+    }
     static let maximumExternalBackupBytes = 128 * 1024 * 1024
     static let beforeRestoreTag = "-before-restore"
     private static let unverifiedTag = "-unverified"
@@ -364,6 +374,13 @@ public final class LocalStateStore {
         var attachments: [String: Data] = [:]
         for id in attachmentIDs() { attachments[id.uuidString] = try loadAttachment(id: id) }
         return try PortableExportCodec.seal(PortableExport(state: load(), attachments: attachments), password: password, rounds: rounds)
+    }
+
+    /// Writes the export to a file only the owner can read.
+    public func exportPortable(to file: URL, password: String,
+                               rounds: UInt32 = PortableExportCodec.defaultRounds) throws {
+        try exportPortable(password: password, rounds: rounds).write(to: file, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 
     /// Opens an export without changing anything; a wrong password fails here.

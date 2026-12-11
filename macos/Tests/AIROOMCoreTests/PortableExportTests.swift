@@ -81,6 +81,28 @@ final class PortableExportTests: XCTestCase {
         XCTAssertEqual(restored.referencedFolders, ["/Users/victim/project"])
     }
 
+    func testAnExportFileIsWrittenForTheOwnerOnly() throws {
+        let old = try store(mac: 0x11)
+        try old.save(sample())
+        let file = old.root.appendingPathComponent("owner.airoomexport")
+        try old.exportPortable(to: file, password: password, rounds: rounds)
+        let mode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
+        XCTAssertEqual(mode, 0o600)
+        XCTAssertEqual(try store(mac: 0x22).openPortable(file, password: password).state, sample())
+    }
+
+    func testTheWorkspaceLivesInTheDataFolderAndIsCreatedOnRequest() throws {
+        let local = try store(mac: 0x11)
+        XCTAssertEqual(local.workspace, local.root.appendingPathComponent("workspace", isDirectory: true))
+        XCTAssertEqual(local.workspace, LocalStateStore.workspace(in: local.root))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: local.workspace.path))
+        local.prepareWorkspace()
+        local.prepareWorkspace() // already there: nothing changes
+        var isFolder: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: local.workspace.path, isDirectory: &isFolder))
+        XCTAssertTrue(isFolder.boolValue)
+    }
+
     func testFileHoldsNoPlaintext() throws {
         let old = try store(mac: 0x11)
         try old.save(sample())
