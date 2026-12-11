@@ -37,13 +37,16 @@ public struct ProjectFlowServices {
     public var progress: @MainActor (String?) -> Void
     /// Something the owner should see now: a title and a line.
     public var notify: @MainActor (String, String) -> Void
+    /// Moves a deleted project's copies out of the way; the Trash unless a test puts them elsewhere.
+    public var moveToTrash: (URL) throws -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL, quotaWaits: any FlowQuotaWaiting,
                 activity: ActivityState,
                 post: @escaping @MainActor (UUID, String, String) -> Void = { _, _, _ in },
                 report: @escaping @MainActor (String?) -> Void = { _ in },
                 progress: @escaping @MainActor (String?) -> Void = { _ in },
-                notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
+                notify: @escaping @MainActor (String, String) -> Void = { _, _ in },
+                moveToTrash: @escaping (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
         self.runner = runner
         self.workspace = workspace
         self.quotaWaits = quotaWaits
@@ -52,6 +55,7 @@ public struct ProjectFlowServices {
         self.report = report
         self.progress = progress
         self.notify = notify
+        self.moveToTrash = moveToTrash
     }
 }
 
@@ -491,14 +495,23 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
         }
     }
 
-    /// Removes the project, its meeting room and its working copies. Returns false when busy or gone.
+    /// Removes the project and its meeting room, and moves its working copies to the Trash.
+    /// Returns false when busy or gone, or when the copies could not be moved: then nothing
+    /// is removed, so the record still points at copies that may hold unaccepted work.
     @discardableResult
     public func delete(_ id: UUID) -> Bool {
         guard !running, let index = flowIndex(id) else { return false }
-        if let roomID = archive.projectFlows[index].roomID { archive.rooms.removeAll { $0.id == roomID } }
         if let root = state.persistence?.root {
-            try? FileManager.default.removeItem(at: root.appendingPathComponent("flows/\(id.uuidString)"))
+            let copies = root.appendingPathComponent("flows/\(id.uuidString)", isDirectory: true)
+            if FileManager.default.fileExists(atPath: copies.path) {
+                do { try services.moveToTrash(copies) }
+                catch {
+                    services.report("\(t("專案副本沒有移到垃圾桶，專案保留")): \(error.localizedDescription)")
+                    return false
+                }
+            }
         }
+        if let roomID = archive.projectFlows[index].roomID { archive.rooms.removeAll { $0.id == roomID } }
         archive.projectFlows.remove(at: index)
         persist()
         return true

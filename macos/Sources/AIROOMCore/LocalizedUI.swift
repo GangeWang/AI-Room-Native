@@ -54,6 +54,7 @@ public enum LocalizedUI {
         "官方執行端": "Official CLI Executables",
         "專案名稱": "Project Name",
         "專案工作區": "Project Workspace",
+        "專案副本沒有移到垃圾桶，專案保留": "The project's copies could not be moved to the Trash, so the project was kept",
         "對話": "Conversation",
         "尚未確認的工作結果不會自動重送。": "Unconfirmed work will not be retried automatically.",
         "工作台": "Workbench",
