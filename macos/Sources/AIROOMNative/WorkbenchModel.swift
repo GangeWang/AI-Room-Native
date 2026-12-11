@@ -53,6 +53,8 @@ final class WorkbenchModel: ObservableObject {
         set { activity.liveActive = newValue }
     }
 
+    /// Replaces the data with a backup or an import.
+    private let restorer: StateRestorer
     /// The update reminder (see UpdateReminder.swift).
     let updates: UpdateReminders
     /// A newer release on GitHub the owner hasn't skipped.
@@ -120,6 +122,7 @@ final class WorkbenchModel: ObservableObject {
                                          runner: runner, workspace: workspace, notify: notify)
         self.memberLife = memberLife
         self.modelCatalogs = ModelCatalogLoader(runner: runner)
+        self.restorer = StateRestorer(language: { archiveStore.archive.settings.language })
         self.updates = UpdateReminders(currentVersion: Self.bundleVersion,
                                        language: { archiveStore.archive.settings.language },
                                        report: { status.message = $0 })
@@ -143,6 +146,7 @@ final class WorkbenchModel: ObservableObject {
         modelCatalogs.onChange = { [weak self] in self?.objectWillChange.send() }
         cliAccounts.onChange = { [weak self] in self?.objectWillChange.send() }
         updates.onChange = { [weak self] in self?.objectWillChange.send() }
+        restorer.onChange = { [weak self] in self?.objectWillChange.send() }
         archiveStore.loadInBackground { [weak self] result in self?.finishLoading(result) }
     }
 
@@ -348,12 +352,8 @@ final class WorkbenchModel: ObservableObject {
         stateLoaded && persistence != nil && !anythingRunning && !live.obs.showInProgress && memberLife.proposingMemory.isEmpty
     }
 
-    private enum RestoreSource {
-        case backup(URL)
-        case portable(PortableExport)
-    }
-    private var pendingRestore: RestoreSource?
-    @Published private(set) var unverifiedSafetyCopy: URL?
+    /// The unverified safety copy the owner is asked about before a restore goes on.
+    var unverifiedSafetyCopy: URL? { restorer.unverifiedCopy }
 
     /// The current data is backed up first. Schedules and member chat are paused so nothing
     /// from the restored data starts on its own.
@@ -362,50 +362,25 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func confirmUnverifiedRestore() {
-        guard let source = pendingRestore, let copy = unverifiedSafetyCopy else { return }
-        cancelUnverifiedRestore()
+        guard let (source, copy) = restorer.takePendingConfirmation() else { return }
         replaceState(from: source, confirmedUnverifiedCopy: copy)
     }
 
-    func cancelUnverifiedRestore() {
-        pendingRestore = nil
-        unverifiedSafetyCopy = nil
-    }
+    func cancelUnverifiedRestore() { restorer.cancelPendingConfirmation() }
 
-    private func replaceState(from source: RestoreSource, confirmedUnverifiedCopy: URL? = nil) {
+    private func replaceState(from source: StateRestorer.Source, confirmedUnverifiedCopy: URL? = nil) {
         guard let persistence, canRestore else { return }
         let drafts = archiveStore.pendingBackupDrafts()
-        do {
-            var paused = false
-            let prepare: (inout SavedState) -> Void = { paused = StateRecovery.prepareRestored(&$0) }
-            let restored: SavedState
-            let done: String
-            switch source {
-            case .backup(let file):
-                let scoped = file.startAccessingSecurityScopedResource()
-                defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-                restored = try persistence.restore(from: file, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
-                                                   drafts: drafts, prepare: prepare)
-                done = StudioI18n.t("恢復完成，請重新核對各 CLI 登入狀態。",
-                                    "Restore complete. Check the CLI sign-ins on this Mac.", archive.settings.language)
-            case .portable(let export):
-                restored = try persistence.importPortable(export, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
-                                                          drafts: drafts, prepare: prepare)
-                done = t("匯入完成，原本的資料已先備份。請在這台 Mac 重新登入各 CLI。")
-            }
-            let result = confirmedUnverifiedCopy == nil ? done :
-                StudioI18n.t("資料替換完成，原始副本仍保存在備份清單。", "Data replaced. The raw copy is still in the backup list.", archive.settings.language)
-            adopt(restored, paused: paused, done: result)
-        } catch LocalBackupError.unverifiedSafetyBackup(let file) {
+        switch restorer.replace(from: source, in: persistence, drafts: drafts, confirmedUnverifiedCopy: confirmedUnverifiedCopy) {
+        case .restored(let restored, let paused, let message):
+            adopt(restored, paused: paused, done: message)
+        case .needsConfirmation(let message):
             // A previously scheduled draft save must not replace the unreadable file while the user decides.
             archiveStore.cancelDraftSave()
             archiveStore.storageAvailable = false
-            pendingRestore = source
-            unverifiedSafetyCopy = file
-            statusMessage = LocalBackupError.unverifiedSafetyBackup(file).localizedDescription
-        } catch {
-            statusMessage = StudioI18n.t("無法替換目前資料", "Could not replace current data", archive.settings.language)
-                + " · " + error.localizedDescription
+            statusMessage = message
+        case .failed(let message):
+            statusMessage = message
         }
     }
 
