@@ -120,29 +120,10 @@ final class DeskStore: ObservableObject {
     // MARK: Attachments
     func addAttachments(_ urls: [URL], to agent: MemberID) {
         guard storageAvailable, let persistence else { return }
-        var list = chatAttachments[agent] ?? []
-        for url in urls {
-            guard list.count < AttachmentPolicy.maxPerMessage else {
-                statusMessage = AttachmentError.tooMany.localizedDescription; break
-            }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-                guard values.isRegularFile == true, (values.fileSize ?? 0) <= AttachmentPolicy.maxPDFBytes else {
-                    throw AttachmentError.tooLarge(url.lastPathComponent)
-                }
-                let data = try Data(contentsOf: url)
-                let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
-                if attachment.kind == .pdf && executor(of: agent) == .codex { throw AttachmentError.pdfNotSupported(attachment.fileName) }
-                if attachment.kind != .text && !executor(of: agent).acceptsFiles { throw AttachmentError.filesNotSupported(attachment.fileName) }
-                try persistence.storeAttachment(data, id: attachment.id)
-                list.append(attachment)
-            } catch {
-                statusMessage = error.localizedDescription
-            }
-        }
-        chatAttachments[agent] = list
+        let added = AttachmentImporter(persistence: persistence)
+            .addToMessage(urls, existing: chatAttachments[agent] ?? [], executor: executor(of: agent))
+        for problem in added.problems { statusMessage = problem }
+        chatAttachments[agent] = added.attachments
         archiveStore.flushDraft(agent)
         persist()
     }

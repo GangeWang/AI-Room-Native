@@ -256,18 +256,11 @@ final class WorkbenchModel: ObservableObject {
     /// Copies a picked picture into the encrypted store for a member's portrait or avatar.
     func storeMemberImage(_ url: URL) -> ChatAttachment? {
         guard let persistence else { return nil }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), data.count <= 8 * 1_048_576 else {
-            statusMessage = t("圖片需在 8 MB 以內。"); return nil
+        switch AttachmentImporter(persistence: persistence)
+            .importMemberImage(url, language: archive.settings.language, decodes: { NSImage(data: $0) != nil }) {
+        case .success(let attachment): return attachment
+        case .failure(let failure): statusMessage = failure.message; return nil
         }
-        guard let type = GeneratedImages.imageType(data), NSImage(data: data) != nil else {
-            statusMessage = t("只支援 PNG、JPG 或 WebP 圖片。"); return nil
-        }
-        let attachment = ChatAttachment(fileName: url.lastPathComponent, kind: .image, mediaType: type.mediaType, byteCount: data.count)
-        do { try persistence.storeAttachment(data, id: attachment.id) }
-        catch { statusMessage = error.localizedDescription; return nil }
-        return attachment
     }
 
     /// A member's uploaded picture, decrypted once.
