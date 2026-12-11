@@ -29,6 +29,8 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
     private var progress: [String?] = []
     private var reports: [String?] = []
     private var posts: [(UUID, String)] = []
+    private var trashed: [URL] = []
+    private var trashFails = false
     private var root: URL!
 
     override func setUp() async throws {
@@ -47,7 +49,14 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
             activity: activity,
             post: { [unowned self] roomID, text, _ in posts.append((roomID, text)) },
             report: { [unowned self] in reports.append($0) },
-            progress: { [unowned self] in progress.append($0) }))
+            progress: { [unowned self] in progress.append($0) },
+            moveToTrash: { [unowned self] url in
+                if trashFails { throw CocoaError(.fileWriteNoPermission) }
+                let aside = root.appendingPathComponent("trash/\(UUID().uuidString)", isDirectory: true)
+                try FileManager.default.createDirectory(at: aside.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.moveItem(at: url, to: aside)
+                trashed.append(url)
+            }))
     }
 
     private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
@@ -122,6 +131,47 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertTrue(flows.delete(id))
         XCTAssertTrue(state.archive.projectFlows.isEmpty)
         XCTAssertFalse(state.archive.rooms.contains { $0.projectID == id })
+        XCTAssertTrue(trashed.isEmpty, "No copies were made, so nothing goes to the Trash.")
+    }
+
+    func testDeletingMovesTheCopiesToTheTrashInsteadOfErasingThem() throws {
+        let source = try makeSource()
+        let stateRoot = root.appendingPathComponent("state", isDirectory: true)
+        let state = try SealedState(SavedState(), root: stateRoot)
+        let flows = makeCoordinator(state, runner: ScriptedRunner(), quotas: RecordingQuotaWaits())
+        let id = try XCTUnwrap(flows.create(title: "Copies", folder: source.path, members: [.claude, .codex], reviewLevel: .standard))
+        let copies = stateRoot.appendingPathComponent("flows/\(id.uuidString)", isDirectory: true)
+        let work = copies.appendingPathComponent("tasks/unaccepted", isDirectory: true)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        try Data("Unaccepted work".utf8).write(to: work.appendingPathComponent("sample.txt"))
+
+        XCTAssertTrue(flows.delete(id))
+        XCTAssertEqual(trashed.map(\.standardizedFileURL), [copies.standardizedFileURL])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copies.path))
+        let aside = try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent("trash"), includingPropertiesForKeys: nil)
+        XCTAssertEqual(try String(contentsOf: XCTUnwrap(aside.first).appendingPathComponent("tasks/unaccepted/sample.txt"), encoding: .utf8),
+                       "Unaccepted work")
+        XCTAssertTrue(state.archive.projectFlows.isEmpty)
+    }
+
+    func testAFailedMoveToTheTrashKeepsTheProjectAndItsCopies() throws {
+        let source = try makeSource()
+        let stateRoot = root.appendingPathComponent("state", isDirectory: true)
+        let state = try SealedState(SavedState(), root: stateRoot)
+        let flows = makeCoordinator(state, runner: ScriptedRunner(), quotas: RecordingQuotaWaits())
+        let id = try XCTUnwrap(flows.create(title: "Stuck", folder: source.path, members: [.claude, .codex], reviewLevel: .standard))
+        let roomID = try XCTUnwrap(state.archive.projectFlows.first?.roomID)
+        let copies = stateRoot.appendingPathComponent("flows/\(id.uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
+        trashFails = true
+        reports.removeAll()
+
+        XCTAssertFalse(flows.delete(id))
+        XCTAssertEqual(state.archive.projectFlows.map(\.id), [id])
+        XCTAssertTrue(state.archive.rooms.contains { $0.id == roomID })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copies.path))
+        XCTAssertEqual(reports.count, 1)
+        XCTAssertTrue(reports.first??.hasPrefix("專案副本沒有移到垃圾桶") ?? false)
     }
 
     func testAQuotaFailureRecordsAWaitAndPausesTheProject() async throws {

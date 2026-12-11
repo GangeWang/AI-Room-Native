@@ -67,7 +67,7 @@ struct ProjectRoomView: View {
                 ProjectsView(store: legacyProjects)
             }.frame(minWidth: 960, minHeight: 640)
         }
-        .confirmationDialog(t("刪除這個專案的紀錄和副本？原始資料夾不受影響。", "Delete this project's record and copies? The original folder is untouched."),
+        .confirmationDialog(t("刪除這個專案的紀錄？副本會移到垃圾桶，原始資料夾不受影響。", "Delete this project's record? Its copies go to the Trash; the original folder is untouched."),
                             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
             Button(t("刪除", "Delete"), role: .destructive) { if let id = confirmDelete { store.deleteFlow(id) } }
         }
