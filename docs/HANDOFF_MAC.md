@@ -2,7 +2,7 @@
 
 寫於 2026-12-11（台北時間），同日更新擁有者的決定。這份交接可以單獨閱讀。之前的審查都在雲端做，雲端沒有 Swift，所以沒在本機編譯，全靠 GitHub Actions 的 macOS CI 驗證。
 
-**最重要的一點：方案裡的 7 個問題，擁有者已決定 6 個，記在第 6 節。第 6 題（OBS）還沒決定，做到 OBS 那項之前一定要先問他，不要自己選。** 第 6 節標「待確認」的地方也要先問。
+**最重要的一點：方案裡的 7 個問題，擁有者都已回答，記在第 6 節。第 6 節標「待確認」的地方（第 1、7 題各一處），動工前一定要先問他，不要自己選。**
 
 ---
 
@@ -67,7 +67,7 @@ swift build --build-tests && swift test --skip-build
 | 2 | P2 剩下的按鈕 | core 加 `StorageStatus` 三態；WorkbenchModel 的 `storageAvailable` 換成 `storage`；只改記憶體的按鈕和「提議記憶」開放；鎖頭三態（含黃色鎖） | 中；預算不變 | 低 | 無 |
 | 3 | 結束前確認 | 只在記憶體時結束 App，先跳確認框 | 小；預算不變 | 低 | 2 |
 | 4 | 零碎規則 | core 加 `Workstation`（提醒過濾、能否還原）和 `StoppableWork`（全部中止的順序） | 小；var 29 → 28 | 低 | 無 |
-| 5 | OBS 包裝（問題 6 待定） | 看擁有者選哪個，見 5.3 | 小或中 | 低或中 | 無 |
+| 5 | OBS 包裝 | 保留 `OBSController`，改成一份 `Snapshot`（問題 6，見 5.3） | 小；預算不變 | 低 | 無 |
 | 6 | 聊天草稿 | core 加 `ChatDraftBook`，存檔時機用注入的排程器 | 中；預算不變 | 低到中 | 無 |
 | 7 | 備份與匯出（7a） | core 加 `BackupCenter`：備份、預覽、刪除、匯出、開匯出檔；預覽和開檔改走 `ScopedFileAccess` | 小；預算不變 | 低 | 6 |
 | 8 | 還原（7b） | 還原、確認、取消、adopt 搬進 `BackupCenter`，App 做的事收進 `RestoreHost` | 大；函式 48 → 46 | 中 | 7、6、1 |
@@ -160,7 +160,7 @@ WorkbenchModel 的轉送一律留一行（問題 5），畫面不用改，預算
 - 裁決中的爭議被過濾掉。
 - `canRestore` 每個條件各一個反例。
 
-### 5.3 OBS 包裝（問題 6 待定，動工前先問）
+### 5.3 OBS 包裝（擁有者選選項 A）
 
 **現況**：
 - `OBSController.swift`（49 行）把 director 的六個狀態逐一複製成六個 `@Published`：connection、sceneStatus、lastWarning、outputStatus、showInProgress、stopActions。
@@ -168,12 +168,12 @@ WorkbenchModel 的轉送一律留一行（問題 5），畫面不用改，預算
 - `LiveStore.swift:155` 讓 `OBSController` 符合 `LiveBroadcasting`；`WorkbenchModel.canRestore` 讀 `live.obs.showInProgress`。
 - director 只有一個 `onChange`，目前只有 `OBSController` 用。
 
-**選項 A：保留 `OBSController`，改成一份 snapshot**
+**選項 A：保留 `OBSController`，改成一份 snapshot（擁有者選這個，照這個做）**
 - 效果：畫面行為不變。六個值一起更新；director 以後加欄位，App 不用跟著改。
 - 改哪裡：core `OBSShowDirector` 加 `public struct Snapshot: Equatable` 和 `snapshot`；`OBSController` 只留一個 `@Published private(set) var snapshot`；`LiveStageView` 改讀 `obs.snapshot.xxx`；`LiveRoomView` 兩個 `onReceive` 改訂 `$snapshot`。
 - 風險：低。`LiveRoomView` 的 `onReceive` 會在任何 OBS 欄位變動時觸發，但寫入的值一樣，不影響畫面。WorkbenchModel 預算不動。
 
-**選項 B：整個拿掉 `OBSController`**
+**選項 B：整個拿掉 `OBSController`（沒選，留著說明為什麼不這樣做）**
 - 效果：畫面行為不變。App 少一個類別，OBS 狀態只在 core 一份。
 - 改哪裡：core 不能用 Combine，director 要改成 Swift 的 `@Observable`（Observation，macOS 14 可用），會是 repo 第一個用 Observation 的地方，其他 Store 都是 `ObservableObject`；`LiveStageView` 直接觀察 director；`LiveRoomView` 兩個 `onReceive` 改成 `.onChange(of:)`；建 director 時注入 `OBSBackground` 的那段、`LiveBroadcasting` 的符合，搬到 `LiveStore`。
 - 風險：中。兩種觀察方式混用；`@Observable`、`@MainActor` 和現有 `didSet { onChange?() }` 要一起測；畫面刷新時機和現在不同，要在 Mac 上實測收播流程（重試停止、我已在 OBS 確認）。
@@ -258,7 +258,7 @@ WorkbenchModel 的轉送一律留一行（問題 5），畫面不用改，預算
 3. **結束提醒**：要。只在記憶體的狀態下結束 App，先跳確認框（5.1b）。
 4. **N1**：單獨開一個新的 PR（5.1a）。
 5. **轉送方式**：WorkbenchModel 保留一行轉送，畫面不用改，預算慢慢降。
-6. **OBS**：**待定。** 擁有者要先知道兩個選項各自的效果（5.3），做到 OBS 那項之前先問他。
+6. **OBS**：保留 `OBSController`，改成一份 snapshot（5.3 選項 A）。
 7. **節奏**：一個改動開一個 PR。**待確認**：能不能同時開兩個互不相依的 PR，他還沒說。開第二個之前先問，沒問到就等前一個合併。
 
 ## 7. 需要在 Mac 上手動驗證
