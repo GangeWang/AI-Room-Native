@@ -16,6 +16,17 @@
 - macos/Sources/AIROOMCore and windows/AIROOMCore import no UI framework: no SwiftUI, AppKit, Combine, WinUI, WPF.
 - No abstraction without a second implementation; a test fake counts as one.
 
+## Review after every round
+- After each round of changes (each commit, or each PR in a stack), before calling it done:
+  - Check the changed code against SOLID: responsibilities, dependencies, interfaces that grew.
+  - Check that no new bug came in: compare moved or rewritten functions with the originals,
+    run the full test suite, and look for behavior the change altered by accident.
+- Report what was checked, what was found, and what was left for later.
+  A problem found here is fixed in the same round or written down as a follow-up.
+- A change made for SOLID says why in its commit message: the principle, what was wrong before,
+  and any trade-off accepted (for example a wider interface kept because a narrower one would
+  need an abstraction with a single implementation).
+
 ## Pull requests
 - Refactors and bug fixes go in separate PRs. A refactor PR changes no behavior and no save format.
   A bug found during a refactor is noted and fixed in its own PR.
