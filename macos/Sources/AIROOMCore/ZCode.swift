@@ -274,15 +274,11 @@ public enum ZCode {
 
     // MARK: Crypto
 
-    static func sha256Hex(_ data: Data) -> String { SHA256Digest.hex(data) }
+    static func sha256Hex(_ data: Data) -> String { ContentHash.sha256Hex(data) }
 }
 
 #if canImport(CryptoKit)
 import CryptoKit
-
-enum SHA256Digest {
-    static func hex(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
-}
 
 extension ZCode {
     /// Values are `enc:v1:<iv>.<tag>.<data>` (base64url), AES-256-GCM under
@@ -293,7 +289,7 @@ extension ZCode {
         let parts = value.dropFirst("enc:v1:".count).split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3, let iv = base64URL(parts[0]), let tag = base64URL(parts[1]),
               let body = base64URL(parts[2]), iv.count == 12, tag.count == 16 else { throw StateProtectionError.invalidCiphertext }
-        let key = SymmetricKey(data: SHA256.hash(data: Data("zcode-credential-fallback:\(platform):\(home):\(user)".utf8)))
+        let key = SymmetricKey(data: ContentHash.sha256(Data("zcode-credential-fallback:\(platform):\(home):\(user)".utf8)))
         let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: iv), ciphertext: body, tag: tag)
         guard let text = String(data: try AES.GCM.open(box, using: key), encoding: .utf8) else { throw StateProtectionError.invalidCiphertext }
         return text
@@ -301,7 +297,7 @@ extension ZCode {
 
     /// For tests: seal a value the way ZCode does.
     static func encrypt(_ value: String, home: String, user: String, platform: String = "darwin") throws -> String {
-        let key = SymmetricKey(data: SHA256.hash(data: Data("zcode-credential-fallback:\(platform):\(home):\(user)".utf8)))
+        let key = SymmetricKey(data: ContentHash.sha256(Data("zcode-credential-fallback:\(platform):\(home):\(user)".utf8)))
         let box = try AES.GCM.seal(Data(value.utf8), using: key)
         func url(_ data: Data) -> String {
             data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
@@ -317,7 +313,6 @@ extension ZCode {
     }
 }
 #else
-enum SHA256Digest { static func hex(_ data: Data) -> String { "" } }
 extension ZCode {
     static func decrypt(_ value: String, home: String, user: String, platform: String = "linux") throws -> String {
         throw StateProtectionError.encryptionUnavailable

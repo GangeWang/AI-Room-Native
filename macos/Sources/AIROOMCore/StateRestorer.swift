@@ -21,6 +21,7 @@ public final class StateRestorer {
     }
 
     private let language: @MainActor () -> InterfaceLanguage
+    private let fileAccess: any ScopedFileAccess
     private var pending: Source?
 
     /// Called before `unverifiedCopy` changes.
@@ -28,8 +29,10 @@ public final class StateRestorer {
     /// The unverified safety copy the owner is asked about.
     public private(set) var unverifiedCopy: URL? { willSet { onChange?() } }
 
-    public init(language: @escaping @MainActor () -> InterfaceLanguage) {
+    /// `fileAccess` defaults to the platform's own way of reading a picked file.
+    public init(language: @escaping @MainActor () -> InterfaceLanguage, fileAccess: (any ScopedFileAccess)? = nil) {
         self.language = language
+        self.fileAccess = fileAccess ?? PlatformDefaults.fileAccess
     }
 
     private func tr(_ zh: String, _ en: String) -> String { language() == .english ? en : zh }
@@ -43,10 +46,10 @@ public final class StateRestorer {
             let done: String
             switch source {
             case .backup(let file):
-                let scoped = file.startAccessingSecurityScopedResource()
-                defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-                restored = try persistence.restore(from: file, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
-                                                   drafts: drafts, prepare: prepare)
+                restored = try fileAccess.withAccess(to: file) {
+                    try persistence.restore(from: file, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
+                                            drafts: drafts, prepare: prepare)
+                }
                 done = tr("恢復完成，請重新核對各 CLI 登入狀態。", "Restore complete. Check the CLI sign-ins on this Mac.")
             case .portable(let export):
                 restored = try persistence.importPortable(export, confirmedUnverifiedCopy: confirmedUnverifiedCopy,

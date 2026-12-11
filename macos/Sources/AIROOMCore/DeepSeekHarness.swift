@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 
 /// DeepSeek Harness (`dsh`) runs one task per call through its headless
 /// profile and prints newline-delimited JSON events. AIROOM never reads or
@@ -57,8 +56,8 @@ public enum DeepSeekHarness {
 
     /// Names a member's read-only copy of a folder, so it lands at the same path every run.
     public static func copyKey(member: MemberID, folder: URL) -> String {
-        let digest = SHA256.hash(data: Data((member.rawValue + "\n" + folder.standardizedFileURL.path).utf8))
-        return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+        let digest = ContentHash.sha256(Data((member.rawValue + "\n" + folder.standardizedFileURL.path).utf8))
+        return ContentHash.hex(digest.prefix(8))
     }
     public static let stableCopyID = UUID(uuidString: "D5D5D5D5-0000-4000-8000-000000000000")!
 }

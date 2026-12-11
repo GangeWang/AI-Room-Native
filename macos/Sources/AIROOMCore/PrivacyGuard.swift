@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 public enum PrivacyError: Error, LocalizedError {
@@ -159,12 +158,12 @@ public enum PrivacyGuard {
     public static func digest(of file: URL) -> String? {
         guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
         defer { try? handle.close() }
-        var hash = SHA256()
+        let hash = ContentHash.sha256Stream()
         do {
             // nil (or empty) is the end of the file; only a thrown error is a failure.
-            while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty { hash.update(data: chunk) }
+            while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty { hash.update(chunk) }
         } catch { return nil }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return ContentHash.hex(hash.finalize())
     }
 
     private static func matches(_ patterns: [NSRegularExpression], _ text: String) -> Bool {
