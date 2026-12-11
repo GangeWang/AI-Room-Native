@@ -43,4 +43,4 @@
  882 windows/AIROOMCore/ZCode.cs
 ```
 
-macOS `WorkbenchModel` member baseline (including extensions): 49 functions, 30 instance `var` properties (including computed properties), and 7 `@Published` properties.
+macOS `WorkbenchModel` member baseline (including extensions): 48 functions, 30 instance `var` properties (including computed properties), and 4 `@Published` properties.

@@ -53,11 +53,13 @@ final class WorkbenchModel: ObservableObject {
         set { activity.liveActive = newValue }
     }
 
-    /// A newer release on GitHub the owner hasn't skipped (see UpdateReminder.swift).
-    @Published var availableUpdate: ReleaseInfo?
-    @Published var updateChecking = false
+    /// The update reminder (see UpdateReminder.swift).
+    let updates: UpdateReminders
+    /// A newer release on GitHub the owner hasn't skipped.
+    var availableUpdate: ReleaseInfo? { updates.available }
+    var updateChecking: Bool { updates.checking }
     /// The result of the last check the owner asked for.
-    @Published var updateStatus: String?
+    var updateStatus: String? { updates.status }
     /// Whether each official CLI is installed and signed in.
     let cliAccounts = OfficialCLIAccountChecks()
     var officialCLIStatuses: [Executor: OfficialCLIStatus] { cliAccounts.statuses }
@@ -118,6 +120,9 @@ final class WorkbenchModel: ObservableObject {
                                          runner: runner, workspace: workspace, notify: notify)
         self.memberLife = memberLife
         self.modelCatalogs = ModelCatalogLoader(runner: runner)
+        self.updates = UpdateReminders(currentVersion: Self.bundleVersion,
+                                       language: { archiveStore.archive.settings.language },
+                                       report: { status.message = $0 })
         self.members = MemberRoster(state: archiveStore, activity: activity.state, report: { status.message = $0 })
         self.desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
                               workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
@@ -137,6 +142,7 @@ final class WorkbenchModel: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
         modelCatalogs.onChange = { [weak self] in self?.objectWillChange.send() }
         cliAccounts.onChange = { [weak self] in self?.objectWillChange.send() }
+        updates.onChange = { [weak self] in self?.objectWillChange.send() }
         archiveStore.loadInBackground { [weak self] result in self?.finishLoading(result) }
     }
 
