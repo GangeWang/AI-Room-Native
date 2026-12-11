@@ -1,16 +1,27 @@
-AIROOM artwork (portraits, room backgrounds, app icon) by ZipZipPipe (Bilibili),
-taken unmodified from the original AIROOM (https://github.com/tonyAmadeus/offAice).
-The whale girl (ds.webp) is ZipZipPipe's derivative of an original character by 上善无形.
+Artwork taken unmodified from the original AIROOM (https://github.com/tonyAmadeus/offAice).
 
-Licensed under CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/
-Attribution required; no commercial use; adaptations must use the same license.
-This license covers the artwork only, not the AI Room Native source code.
+Member portraits (Claudia, GPTia, Gemini, Kimi, GLM and others) by ZipZipPipe, from the
+pixiv work "AI娘化" (https://www.pixiv.net/artworks/148186519). The artist's caption lets
+anyone use them, with two conditions: credit the artist, and no commercial use.
+
+The whale girl (ds.webp) is ZipZipPipe's derivative of 鯨魚娘, an original character by
+上善无形, licensed under CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/):
+attribution required, no commercial use, adaptations under the same license. Sources: the
+pixiv caption above and ZipZipPipe's usage notice on Bilibili
+(https://t.bilibili.com/1231980045693616162).
+
+Room backgrounds (morning, afternoon, evening, night) and the app icon (airoom.png) also
+come from the original AIROOM. Their author and license are not confirmed yet; neither
+source above mentions them.
+
+These terms cover the artwork only, not the AI Room Native source code.
 
 ./Scripts/fetch-original-assets.sh can re-download these files from the pinned
 upstream commit and verify their Git blob hashes.
 
-The *-mask.png files are subject masks derived from the portraits above (an adaptation,
-under the same CC BY-NC-SA 4.0 license). They let the relief card faces show without
+The *-mask.png files are subject masks derived from the portraits above, used only to show
+the card faces; they keep the portraits' terms (credit the artist, no commercial use; the
+whale girl's mask under CC BY-NC-SA 4.0). They let the relief card faces show without
 loading Vision at launch. After a portrait changes, regenerate them from macos/ with:
   swift Scripts/bake-portrait-masks.swift
 A mask whose shape no longer matches its portrait is ignored, and the app falls back to

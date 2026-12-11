@@ -78,4 +78,4 @@ macos/
 
 ## 圖片素材
 
-`Sources/AIROOMNative/Resources/` 裡的立繪、背景與圖示來自原版 AIROOM，作者是 Bilibili 的 ZipZipPipe，依 CC BY-NC-SA 4.0 授權，詳見 [ARTWORK_NOTICE.txt](Sources/AIROOMNative/Resources/ARTWORK_NOTICE.txt)。這個授權只適用於圖片，不適用於程式碼。
+`Sources/AIROOMNative/Resources/` 裡的立繪、背景與圖示來自原版 AIROOM。人物立繪由 ZipZipPipe 繪製，需標註作者、不可商用；鯨魚娘（DS）另依 CC BY-NC-SA 4.0；背景與圖示的授權尚待確認。各部分的出處見[根目錄 README 的〈素材與授權〉](../README.md#素材與授權)與 [ARTWORK_NOTICE.txt](Sources/AIROOMNative/Resources/ARTWORK_NOTICE.txt)。這些條件只適用於圖片，不適用於程式碼。
