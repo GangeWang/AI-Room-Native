@@ -420,6 +420,69 @@ final class RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testCancellingAnUnverifiedRestoreKeepsEditsInMemoryOnly() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try LocalStateStore(root: folder, protector: TestStateProtector())
+        try store.save(SavedState())
+        let backup = try store.backup()
+        let state = folder.appendingPathComponent("state.aesgcm")
+        let broken = Data("damaged fixture".utf8)
+        try broken.write(to: state)
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+
+        var member = try XCTUnwrap(model.archive.members.first)
+        member.name = "Refused before the cancel"
+        model.updateMember(member)
+        XCTAssertNotEqual(model.archive.members.first?.name, member.name)
+
+        model.restore(from: backup)
+        let rawCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        model.cancelUnverifiedRestore()
+        XCTAssertFalse(model.storageAvailable)
+        member.name = "Kept in memory"
+        model.updateMember(member)
+        model.memberLife.updateLife(member.agent) { $0.routine[RoutinePeriod.morning.rawValue] = "Fixture cue" }
+        XCTAssertEqual(model.archive.members.first?.name, "Kept in memory")
+        XCTAssertEqual(model.archive.members.first?.routine[RoutinePeriod.morning.rawValue], "Fixture cue")
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(try Data(contentsOf: state), broken)
+        XCTAssertEqual(try Data(contentsOf: rawCopy), broken)
+
+        // A readable backup brings saving back.
+        model.restore(from: backup)
+        model.confirmUnverifiedRestore()
+        XCTAssertTrue(model.storageAvailable)
+        XCTAssertNoThrow(try store.load())
+    }
+
+    @MainActor
+    func testAConfirmedRestoreThatFailsKeepsEditsInMemoryOnly() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try LocalStateStore(root: folder, protector: TestStateProtector())
+        try store.save(SavedState())
+        let backup = try store.backup()
+        let state = folder.appendingPathComponent("state.aesgcm")
+        let broken = Data("damaged fixture".utf8)
+        try broken.write(to: state)
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+
+        model.restore(from: backup)
+        XCTAssertNotNil(model.unverifiedSafetyCopy)
+        try FileManager.default.removeItem(at: backup)
+        model.confirmUnverifiedRestore()
+        XCTAssertFalse(model.storageAvailable)
+        var member = try XCTUnwrap(model.archive.members.first)
+        member.name = "Kept in memory"
+        model.updateMember(member)
+        XCTAssertEqual(model.archive.members.first?.name, "Kept in memory")
+        XCTAssertEqual(try Data(contentsOf: state), broken)
+    }
+
+    @MainActor
     func testPortableImportSafetyBackupPreservesPendingDraftsForEachDesk() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

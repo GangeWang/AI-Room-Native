@@ -30,6 +30,11 @@ final class ArchiveStore: ObservableObject {
         get { state.storageAvailable }
         set { state.storageAvailable = newValue }
     }
+    var memoryOnly: Bool {
+        get { state.memoryOnly }
+        set { state.memoryOnly = newValue }
+    }
+    var canEdit: Bool { state.canEdit }
     var persistence: LocalStateStore? { state.persistence }
 
     func loadInBackground(_ didLoad: @escaping @MainActor @Sendable (Result<SavedState, Error>) -> Void) {

@@ -1,0 +1,79 @@
+import Foundation
+import XCTest
+@testable import AIROOMCore
+
+/// Live stage settings and rehearsals without VTube Studio, OBS or a voice.
+@MainActor
+final class LiveStageSetupTests: XCTestCase {
+    private var state: InMemoryState!
+    private var activity: ActivityState!
+    private var director: LiveStageDirector!
+    private var stagesMade = 0
+    private var setup: LiveStageSetup!
+
+    override func setUp() async throws {
+        var saved = SavedState(members: MemberCard.defaults)
+        saved.settings.language = .english
+        state = InMemoryState(saved)
+        activity = ActivityState()
+        director = LiveStageDirector()
+        stagesMade = 0
+        setup = LiveStageSetup(state: state, activity: activity,
+                               stage: { [unowned self] in stagesMade += 1; return director },
+                               obs: OBSShowDirector(writeBackground: { _, _ in "" }))
+    }
+
+    func testCharacterChangesAreSavedUnlessASliderIsStillMoving() {
+        setup.updateStageCharacter(.claude, persist: false) { $0.vtsPort = 8005 }
+        XCTAssertEqual(state.saves, 0)
+        XCTAssertEqual(state.archive.liveStage.character(.claude).vtsPort, 8005)
+        setup.updateStageCharacter(.claude) { $0.vtsPort = 8006 }
+        setup.updateLiveStage { $0.speechEnabled = true }
+        XCTAssertEqual(state.saves, 2)
+        XCTAssertTrue(state.archive.liveStage.speechEnabled)
+        XCTAssertEqual(stagesMade, 0, "settings alone never start the audio engine")
+    }
+
+    func testOnlyEnabledMembersWhoseAvatarIsDrivenAreAvatarMembers() {
+        setup.updateStageCharacter(.claude) { $0.drivesAvatar = true }
+        setup.updateStageCharacter(.codex) { $0.drivesAvatar = false }
+        XCTAssertEqual(setup.avatarMembers, [.claude])
+        let index = state.archive.members.firstIndex { $0.agent == .claude }!
+        state.archive.members[index].enabled = false
+        XCTAssertEqual(setup.avatarMembers, [])
+    }
+
+    func testChoosingAModelAndForgettingTheTokenAreSaved() {
+        setup.updateStageCharacter(.claude) { $0.vtsToken = "fixture-token" }
+        setup.chooseStageModel(.claude, VTSModel(loaded: true, name: "Model One", id: "m1"))
+        setup.forgetVTubeStudioToken(.claude)
+        let character = state.archive.liveStage.character(.claude)
+        XCTAssertEqual(character.vtsModelID, "m1")
+        XCTAssertEqual(character.vtsModelName, "Model One")
+        XCTAssertEqual(character.vtsToken, "")
+        XCTAssertEqual(director.connection(.claude), .off)
+    }
+
+    func testNothingConnectsOrLaunchesWhileTheStateCannotBeSaved() {
+        state.storageAvailable = false
+        setup.connectVTubeStudio(.claude)
+        setup.launchVTubeStudio()
+        XCTAssertEqual(stagesMade, 0)
+        XCTAssertEqual(director.connection(.claude), .off)
+    }
+
+    func testARehearsalUsesTheMembersNameButNotDuringAShow() async throws {
+        activity.liveActive = true
+        setup.rehearseStage(.claude)
+        XCTAssertEqual(stagesMade, 0, "no rehearsal while the show is on")
+        activity.liveActive = false
+        var shown: [String] = []
+        director.onChange = { [unowned self] in shown.append(director.subtitle) }
+        setup.rehearseStage(.claude)
+        for _ in 0..<2_000 where !director.subtitle.contains("Thanks for watching") {
+            try await Task.sleep(nanoseconds: 1_000_000)
+        }
+        let name = state.archive.memberName(.claude)
+        XCTAssertTrue(shown.contains { $0.contains("I'm \(name)!") }, "\(shown)")
+    }
+}

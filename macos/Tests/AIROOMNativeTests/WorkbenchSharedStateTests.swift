@@ -88,6 +88,23 @@ final class WorkbenchSharedStateTests: XCTestCase {
     }
 
     @MainActor
+    func testMemberEditsAreRefusedWhileTheStateCannotBeSaved() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-shared-state-\(UUID())", isDirectory: true)
+        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        try store.save(SavedState())
+        try Data("damaged fixture".utf8).write(to: root.appendingPathComponent("state.aesgcm"))
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+        XCTAssertFalse(model.storageAvailable)
+        let before = model.archive.members
+        var edited = try XCTUnwrap(before.first)
+        edited.name = "Fixture rename"
+        model.updateMember(edited)
+        XCTAssertEqual(model.archive.members, before)
+    }
+
+    @MainActor
     private func makeModel(runner: FakeCLIRunner = FakeCLIRunner([:])) async throws -> (WorkbenchModel, LocalStateStore) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-shared-state-\(UUID())", isDirectory: true)
         let store = try LocalStateStore(root: root, protector: TestStateProtector())

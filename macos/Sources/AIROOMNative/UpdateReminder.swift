@@ -2,15 +2,11 @@ import SwiftUI
 import AppKit
 import AIROOMCore
 
-/// Tells the owner a newer release is on GitHub. Nothing is downloaded or
-/// installed: the reminder only opens the release page.
+/// The update reminder as the views see it; `UpdateReminders` in core decides what to show.
 extension WorkbenchModel {
-    private static let lastCheckKey = "AIROOM.lastUpdateCheck"
-    private static let skippedKey = "AIROOM.skippedUpdate"
+    var currentVersion: String { updates.currentVersion }
 
-    private func tr(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archive.settings.language) }
-
-    var currentVersion: String {
+    static var bundleVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
@@ -18,36 +14,7 @@ extension WorkbenchModel {
     /// check always runs and reports its result.
     /// `announce` also pops the result up (used by the menu command).
     func checkForUpdates(manual: Bool, announce: Bool = false, now: Date = .now) {
-        let defaults = UserDefaults.standard
-        if !manual {
-            guard stateLoaded, archive.settings.checkForUpdates,
-                  UpdateCheck.isDue(lastChecked: defaults.object(forKey: Self.lastCheckKey) as? Date, now: now) else { return }
-        }
-        guard !updateChecking else { return }
-        updateChecking = true
-        if manual { updateStatus = tr("正在檢查……", "Checking…") }
-        Task { [weak self] in
-            let result = await Task.detached { try? await UpdateCheck.fetchLatest() }.value
-            guard let self else { return }
-            self.updateChecking = false
-            guard let release = result else {
-                if manual { self.updateStatus = self.tr("無法連到 GitHub，請稍後再試。", "Couldn't reach GitHub. Try again later.") }
-                if announce { self.statusMessage = self.updateStatus }
-                return
-            }
-            defaults.set(now, forKey: Self.lastCheckKey)
-            let newer = UpdateCheck.isNewer(release.version, than: self.currentVersion)
-            // A skipped version stays quiet on automatic checks, not when the owner asks.
-            let skipped = defaults.string(forKey: Self.skippedKey) == release.version
-            self.availableUpdate = newer && (manual || !skipped) ? release : nil
-            if manual {
-                self.updateStatus = newer
-                    ? self.tr("有新版本 \(release.version)。", "Version \(release.version) is available.")
-                    : self.tr("已是最新版本（\(self.currentVersion)）。", "You're up to date (\(self.currentVersion)).")
-            }
-            // A newer version shows as the banner; otherwise say so.
-            if announce && !newer { self.statusMessage = self.updateStatus }
-        }
+        updates.check(manual: manual, announce: announce, automatic: stateLoaded && archive.settings.checkForUpdates, now: now)
     }
 
     /// Opens the release page in the browser; the owner downloads and installs it.
@@ -56,12 +23,9 @@ extension WorkbenchModel {
     }
 
     /// No reminder for this version again (a later one still shows).
-    func skipUpdate() {
-        if let version = availableUpdate?.version { UserDefaults.standard.set(version, forKey: Self.skippedKey) }
-        availableUpdate = nil
-    }
+    func skipUpdate() { updates.skip() }
 
-    func dismissUpdate() { availableUpdate = nil }
+    func dismissUpdate() { updates.dismiss() }
 }
 
 /// The strip above every page when a newer release exists.

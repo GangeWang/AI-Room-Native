@@ -31,10 +31,6 @@ final class LegacyProjectStore: ObservableObject {
     var projectBusy: Bool { activity.projectBusy }
     var projects: [ProjectRecord] { archiveStore.archive.projects }
 
-    static func recoverInterruptedRuns(in archive: inout SavedState, reason: String) {
-        LegacyProjectEngine.recoverInterruptedRuns(in: &archive, reason: reason)
-    }
-
     // MARK: Multi-agent six-phase project flow (sequential, human-gated)
     func workflow(for id: UUID) -> TeamProjectWorkflow? { engine.workflow(for: id) }
 

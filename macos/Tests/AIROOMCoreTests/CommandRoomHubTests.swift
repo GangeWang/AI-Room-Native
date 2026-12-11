@@ -1,0 +1,56 @@
+import Foundation
+import XCTest
+@testable import AIROOMCore
+
+/// The command-room hub on its own, without the App's stores; the full flows are in the
+/// App's CommandRoomStoreTests, which run through the same hub.
+@MainActor
+final class CommandRoomHubTests: XCTestCase {
+    private var root: URL!
+
+    override func setUp() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-hub-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func hub(_ state: ArchiveState, activity: ActivityState? = nil) -> CommandRoomHub {
+        CommandRoomHub(archiveStore: state, activity: activity ?? ActivityState(),
+                       quotas: AccountQuotas(state: state, reader: CountingQuotaReader()), runner: ScriptedRunner(),
+                       dataFolder: root.appendingPathComponent("command-rooms"), socketFolder: root,
+                       toolExecutable: { nil }, notify: { _, _ in })
+    }
+
+    func testARoomIsNotCreatedWhileNothingCanBeSavedAndTheReasonIsShown() throws {
+        let state = ArchiveState(persistence: try LocalStateStore(root: root, protector: BackupTestProtector()),
+                                 runner: CLIProcessRunner())
+        let rooms = hub(state)
+        var errorWhenNotified: [String?] = []
+        rooms.onChange = { errorWhenNotified.append(rooms.lastError) }
+        XCTAssertNil(rooms.create(title: "", goal: "g", folder: root.path, commander: .claude, members: [.codex], budgetLimit: 5))
+        XCTAssertTrue(rooms.rooms.isEmpty)
+        XCTAssertEqual(rooms.lastError, "無法儲存指揮室。請先解鎖本機存檔。")
+        XCTAssertEqual(errorWhenNotified, [nil], "told before the change, like @Published")
+        rooms.clearError()
+        XCTAssertNil(rooms.lastError)
+    }
+
+    func testACreatedRoomIsSavedWithADefaultTitleAndNothingRunsUntilStarted() throws {
+        let persistence = try LocalStateStore(root: root, protector: BackupTestProtector())
+        let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner())
+        state.acceptLoadedState(SavedState())
+        let activity = ActivityState()
+        let rooms = hub(state, activity: activity)
+        let id = try XCTUnwrap(rooms.create(title: "  ", goal: "g", folder: root.path, commander: .claude,
+                                            members: [.codex], budgetLimit: 5))
+        XCTAssertEqual(rooms.room(id)?.title, "指揮室")
+        XCTAssertEqual(try persistence.load().commandRooms.rooms.map(\.id), [id], "saved before it is returned")
+        XCTAssertFalse(rooms.isOpen(id))
+        XCTAssertFalse(rooms.anyRunning)
+        XCTAssertFalse(activity.commandRoomRunning)
+        XCTAssertFalse(rooms.canDeliver(id), "nothing to hand back before any work")
+    }
+}
