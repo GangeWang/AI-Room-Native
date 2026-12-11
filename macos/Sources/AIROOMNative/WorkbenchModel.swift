@@ -58,7 +58,9 @@ final class WorkbenchModel: ObservableObject {
     @Published var updateChecking = false
     /// The result of the last check the owner asked for.
     @Published var updateStatus: String?
-    @Published var officialCLIStatuses: [Executor: OfficialCLIStatus] = [:]
+    /// Whether each official CLI is installed and signed in.
+    let cliAccounts = OfficialCLIAccountChecks()
+    var officialCLIStatuses: [Executor: OfficialCLIStatus] { cliAccounts.statuses }
     /// Live model catalogs reported by each official CLI (refreshed on launch).
     let modelCatalogs: ModelCatalogLoader
     var modelCatalogLoading: Set<Executor> { modelCatalogs.loading }
@@ -134,6 +136,7 @@ final class WorkbenchModel: ObservableObject {
             .merge(with: memberLife.$proposingMemory.dropFirst().map { _ in () })
             .sink { [weak self] _ in self?.objectWillChange.send() }
         modelCatalogs.onChange = { [weak self] in self?.objectWillChange.send() }
+        cliAccounts.onChange = { [weak self] in self?.objectWillChange.send() }
         archiveStore.loadInBackground { [weak self] result in self?.finishLoading(result) }
     }
 

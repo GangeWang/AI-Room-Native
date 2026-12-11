@@ -4,8 +4,8 @@ import XCTest
 final class ArchitectureBudgetTests: XCTestCase {
     private static let defaultLineLimit = 800
     private static let testLineLimit = 1_200
-    private static let workbenchFunctionLimit = 50
-    private static let workbenchPublishedLimit = 8
+    private static let workbenchFunctionLimit = 49
+    private static let workbenchPublishedLimit = 7
     private static let workbenchPropertyLimit = 30
     private static let instanceProperties = #"(?m)^ {4}(?:(?!(?:class|static)\b)@?\w+(?:\([^\r\n)]*\))?[ \t]+)*var[ \t]+"#
 

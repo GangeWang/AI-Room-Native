@@ -48,17 +48,5 @@ extension WorkbenchModel {
         }
     }
 
-    private func recordOfficialCLIStatus(_ status: OfficialCLIStatus, for agent: Executor) {
-        officialCLIStatuses[agent] = status
-    }
-
-    func checkVendorCLIAccount(for agent: Executor) {
-        guard officialCLIStatuses[agent] != .checking else { return }
-        officialCLIStatuses[agent] = .checking
-        let settings = archive.settings
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let outcome = OfficialCLIProbe.check(agent: agent, settings: settings)
-            await self?.recordOfficialCLIStatus(outcome, for: agent)
-        }
-    }
+    func checkVendorCLIAccount(for agent: Executor) { cliAccounts.check(agent, settings: archive.settings) }
 }
