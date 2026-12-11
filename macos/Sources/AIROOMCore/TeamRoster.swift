@@ -68,4 +68,9 @@ public extension SavedState {
     func memberName(_ agent: MemberID) -> String {
         members.first(where: { $0.agent == agent })?.name ?? formerMembers[agent.rawValue] ?? agent.rawValue
     }
+
+    /// The CLI a member runs on: its card's choice, else its built-in one, else Claude.
+    func executor(of agent: MemberID) -> Executor {
+        members.first { $0.agent == agent }?.executor ?? agent.builtInExecutor ?? .claude
+    }
 }

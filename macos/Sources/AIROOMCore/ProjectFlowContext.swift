@@ -2,19 +2,10 @@ import Foundation
 
 /// The saved projects as every part of a project flow reads and changes them.
 @MainActor
-protocol ProjectFlowRecords: AnyObject {
-    var state: any SavedStateHolding { get }
-}
+protocol ProjectFlowRecords: SavedStateBacked {}
 
 extension ProjectFlowRecords {
-    var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
     var memberNames: [MemberID: String] { MemberPersona.names(in: archive) }
-    func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
-    func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
-    func persist() { state.persist() }
     func flowIndex(_ id: UUID) -> Int? { archive.projectFlows.firstIndex { $0.id == id } }
     func flowWorkspace(_ id: UUID) -> ProjectWorkspace? {
         state.persistence.flatMap { try? ProjectWorkspace(root: $0.root, flowID: id) }

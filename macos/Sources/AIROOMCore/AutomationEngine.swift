@@ -40,8 +40,8 @@ public struct AutomationServices {
 /// Schedules (daily, once, interval; messages or reminders), the daily opening and
 /// occasional idle chat. Missed triggers are recorded and skipped, never made up later.
 @MainActor
-public final class AutomationEngine {
-    private let state: any SavedStateHolding
+public final class AutomationEngine: SavedStateBacked {
+    let state: any SavedStateHolding
     private let services: AutomationServices
     private var scheduleTimer: Task<Void, Never>?
 
@@ -50,14 +50,8 @@ public final class AutomationEngine {
         self.services = services
     }
 
-    private var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
     private var roomRunning: Bool { services.activity.roomRunning }
     private var liveActive: Bool { services.activity.liveActive }
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
-    private func persist() { state.persist() }
 
     public func configureDailyOpening(enabled: Bool) {
         archive.dailyOpening.enabled = enabled

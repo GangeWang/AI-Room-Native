@@ -2,8 +2,8 @@ import Foundation
 
 /// The latest official quota sample for each program's account, read on request.
 @MainActor
-public final class AccountQuotas {
-    private let state: any SavedStateHolding
+public final class AccountQuotas: SavedStateBacked {
+    let state: any SavedStateHolding
     private let reader: any AccountQuotaReading
 
     /// Called before `samples` or `refreshing` changes.
@@ -14,10 +14,6 @@ public final class AccountQuotas {
     public init(state: any SavedStateHolding, reader: any AccountQuotaReading) {
         self.state = state
         self.reader = reader
-    }
-
-    private func executor(of agent: MemberID) -> Executor {
-        state.archive.members.first { $0.agent == agent }?.executor ?? agent.builtInExecutor ?? .claude
     }
 
     public func quota(of agent: MemberID) -> AccountQuota? {

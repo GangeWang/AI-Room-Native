@@ -4,7 +4,7 @@ import Foundation
 /// speaks and moves through its body tools, and hears everything said. AI Room only passes
 /// the floor around and relays what was said.
 @MainActor
-final class LiveBodyShow {
+final class LiveBodyShow: SavedStateBacked {
     /// What the show itself decides: whether it was stopped, who speaks next, and what a
     /// spoken line or a finished turn changes on screen.
     struct Cues {
@@ -16,7 +16,7 @@ final class LiveBodyShow {
         var turnEnded: @MainActor (MemberID) -> Void
     }
 
-    private let state: any SavedStateHolding
+    let state: any SavedStateHolding
     private let services: LiveShowServices
     private let cues: Cues
 
@@ -37,14 +37,7 @@ final class LiveBodyShow {
         self.cues = cues
     }
 
-    private var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
     private var stage: any LiveStagePerforming { services.stage() }
-    private func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
-    private func persist() { state.persist() }
 
     /// Runs the show until it is stopped or a turn fails. The caller closes the show afterwards.
     func run(roomID: UUID, started: Date, config: LiveShowSettings, body: URL) async {

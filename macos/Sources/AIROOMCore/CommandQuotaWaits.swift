@@ -1,8 +1,8 @@
 import Foundation
 
 @MainActor
-public final class CommandQuotaWaits {
-    private let state: any SavedStateHolding
+public final class CommandQuotaWaits: SavedStateBacked {
+    let state: any SavedStateHolding
     private let recovery: QuotaWaitRecovery
     private let notify: @MainActor (String, String) -> Void
 
@@ -12,22 +12,14 @@ public final class CommandQuotaWaits {
         self.notify = notify
     }
 
-    private func executorOf(_ agent: MemberID) -> Executor {
-        archive.members.first { $0.agent == agent }?.executor ?? agent.builtInExecutor ?? .claude
-    }
-    private var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
-
     private func t(_ zh: String, _ en: String) -> String { archive.settings.language == .english ? en : zh }
 
     private func executor(of wait: FlowQuotaWait) -> Executor {
-        wait.executor ?? executorOf(wait.agent)
+        wait.executor ?? executor(of: wait.agent)
     }
 
     private func matchingWait(for member: MemberID) -> (index: Int, recovered: Bool)? {
-        let executor = executorOf(member)
+        let executor = executor(of: member)
         guard let index = archive.commandQuotaWaits.firstIndex(where: { self.executor(of: $0) == executor }) else { return nil }
         return (index, recovery.recovered(archive.commandQuotaWaits[index], checking: member))
     }

@@ -24,8 +24,8 @@ public struct LegacyProjectServices {
 /// discussion, the leader's proposal, one Codex run in a copy, an optional read-only
 /// review, and the owner's acceptance.
 @MainActor
-public final class LegacyProjectEngine {
-    private let state: any SavedStateHolding
+public final class LegacyProjectEngine: SavedStateBacked {
+    let state: any SavedStateHolding
     private let services: LegacyProjectServices
     private var projectRunID: UUID?
 
@@ -34,19 +34,10 @@ public final class LegacyProjectEngine {
         self.services = services
     }
 
-    private var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
     private var projectBusy: Bool {
         get { services.activity.projectBusy }
         set { services.activity.projectBusy = newValue }
     }
-    private func executor(of agent: MemberID) -> Executor {
-        archive.members.first { $0.agent == agent }?.executor ?? agent.builtInExecutor ?? .claude
-    }
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
-    private func persist() { state.persist() }
 
     public static func recoverInterruptedRuns(in archive: inout SavedState, reason: String) {
         // Preserve staged files for inspection, but never replay an uncertain write.

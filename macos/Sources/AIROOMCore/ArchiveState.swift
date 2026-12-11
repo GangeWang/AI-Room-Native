@@ -79,7 +79,7 @@ public final class ArchiveState: SavedStateHolding {
 
     public var enabledMemberIDs: [MemberID] { archive.members.filter(\.enabled).map(\.agent) }
 
-    public func executor(of agent: MemberID) -> Executor { card(agent)?.executor ?? agent.builtInExecutor ?? .claude }
+    public func executor(of agent: MemberID) -> Executor { archive.executor(of: agent) }
 
     public func openTopicIndex(for agent: MemberID) -> Int? {
         archive.conversations.lastIndex(where: { $0.agent == agent && !$0.archived })

@@ -25,8 +25,8 @@ public struct ImageGenerationServices {
 
 /// Pictures in the lounge: a member who runs on Codex draws one, optionally from reference pictures.
 @MainActor
-public final class ImageGenerationEngine {
-    private let state: any SavedStateHolding
+public final class ImageGenerationEngine: SavedStateBacked {
+    let state: any SavedStateHolding
     private let services: ImageGenerationServices
     private var pending: (id: UUID, room: UUID, entry: UUID)?
     private var cancelled = false
@@ -35,13 +35,6 @@ public final class ImageGenerationEngine {
         self.state = state
         self.services = services
     }
-
-    private var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
-    private func persist() { state.persist() }
 
     /// The first enabled Codex member in room order, while the lounge is idle.
     public func availableMember(in room: TeamRoom?) -> MemberCard? {

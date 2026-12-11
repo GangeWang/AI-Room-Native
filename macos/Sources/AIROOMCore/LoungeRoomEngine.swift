@@ -32,8 +32,8 @@ public struct LoungeRoomServices {
 /// summaries and the members' daily lines. Every operation names its room;
 /// which room the owner is looking at is the app's business.
 @MainActor
-public final class LoungeRoomEngine {
-    private let state: any SavedStateHolding
+public final class LoungeRoomEngine: SavedStateBacked {
+    let state: any SavedStateHolding
     private let services: LoungeRoomServices
     private var runID: UUID?
     private var cancelQueue = false
@@ -45,18 +45,12 @@ public final class LoungeRoomEngine {
         self.services = services
     }
 
-    private var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
     private var running: Bool {
         get { services.activity.roomRunning }
         set { services.activity.roomRunning = newValue }
     }
     private var ownerName: String { archive.settings.ownerName }
     private var storageAvailable: Bool { state.storageAvailable }
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
-    private func persist() { state.persist() }
     private func index(of roomID: UUID) -> Int? { archive.rooms.firstIndex(where: { $0.id == roomID }) }
 
     private func presentMembers(in roomIndex: Int) -> [MemberCard] {

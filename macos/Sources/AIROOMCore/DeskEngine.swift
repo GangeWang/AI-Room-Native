@@ -28,8 +28,8 @@ public struct DeskServices {
 /// its folder that can be applied, undone, discarded or recovered.
 /// The composer (drafts, picked files) belongs to the app.
 @MainActor
-public final class DeskEngine {
-    private let state: any SavedStateHolding
+public final class DeskEngine: SavedStateBacked {
+    let state: any SavedStateHolding
     private let services: DeskServices
     private var activeRuns: [MemberID: UUID] = [:]
     private lazy var desk: DeskWorkspace? = state.persistence.flatMap {
@@ -49,19 +49,10 @@ public final class DeskEngine {
         if let deskWorkspace { desk = deskWorkspace }
     }
 
-    private var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
     private var ownerName: String { archive.settings.ownerName }
     private var language: InterfaceLanguage { archive.settings.language }
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: language) }
     private func pick(_ zh: String, _ en: String) -> String { language == .english ? en : zh }
-    private func persist() { state.persist() }
     private func idle(_ agent: MemberID) -> Bool { services.activity.isDeskIdle(agent) }
-    private func executor(of agent: MemberID) -> Executor {
-        archive.members.first { $0.agent == agent }?.executor ?? agent.builtInExecutor ?? .claude
-    }
     /// The member's open topic (the last one not archived).
     private func index(of agent: MemberID) -> Int? {
         archive.conversations.lastIndex(where: { $0.agent == agent && !$0.archived })

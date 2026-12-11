@@ -26,8 +26,8 @@ public struct MemberLifeServices {
 /// Members' long-term memories (kept, imported, proposed by the member) and their
 /// routine, quirks and relations, within the limits the prompts can carry.
 @MainActor
-public final class MemberLifeEngine {
-    private let state: any SavedStateHolding
+public final class MemberLifeEngine: SavedStateBacked {
+    let state: any SavedStateHolding
     private let services: MemberLifeServices
 
     /// Desk topics a member is reading for memory proposals.
@@ -39,12 +39,6 @@ public final class MemberLifeEngine {
         self.services = services
     }
 
-    private var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
-    private func persist() { state.persist() }
     private func memberIndex(_ agent: MemberID) -> Int? { archive.members.firstIndex(where: { $0.agent == agent }) }
 
     /// Applies a change to a member's memory entries; refused (with a reason) when it breaks the limits.

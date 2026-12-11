@@ -1,8 +1,8 @@
 import Foundation
 
 @MainActor
-public final class ProjectQuotaWaits: FlowQuotaWaiting {
-    private let state: any SavedStateHolding
+public final class ProjectQuotaWaits: FlowQuotaWaiting, SavedStateBacked {
+    let state: any SavedStateHolding
     private let quotas: AccountQuotas
     private let recovery: QuotaWaitRecovery
     private let notify: @MainActor (String, String) -> Void
@@ -15,19 +15,7 @@ public final class ProjectQuotaWaits: FlowQuotaWaiting {
         self.notify = notify
     }
 
-    private func executorOf(_ agent: MemberID) -> Executor {
-        archive.members.first { $0.agent == agent }?.executor ?? agent.builtInExecutor ?? .claude
-    }
-    private var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
-
     private func flowIndex(_ id: UUID) -> Int? { archive.projectFlows.firstIndex { $0.id == id } }
-    private func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
-    private func executor(of agent: MemberID) -> Executor { executorOf(agent) }
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
-    private func persist() { state.persist() }
 
     public func clear(_ id: UUID, refreshingAccounts: Bool = false) {
         guard let index = flowIndex(id) else { return }

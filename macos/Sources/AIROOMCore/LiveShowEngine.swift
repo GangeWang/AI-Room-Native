@@ -93,8 +93,8 @@ public struct LiveShowServices {
 /// Runs the live show in the live room (直播間): co-hosts take turns, either as lines AI Room
 /// writes and plays on the stage, or through each member's own agent driving its body.
 @MainActor
-public final class LiveShowEngine {
-    private let state: any SavedStateHolding
+public final class LiveShowEngine: SavedStateBacked {
+    let state: any SavedStateHolding
     private let services: LiveShowServices
 
     /// Called before anything the live views show changes.
@@ -139,10 +139,6 @@ public final class LiveShowEngine {
         self.services = services
     }
 
-    private var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
     private var active: Bool {
         get { services.activity.liveActive }
         set { services.activity.liveActive = newValue }
@@ -150,9 +146,6 @@ public final class LiveShowEngine {
     private var runner: any CLITaskRunning { services.runner }
     private var obs: any LiveBroadcasting { services.broadcast }
     private var stage: any LiveStagePerforming { services.stage() }
-    private func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
-    private func persist() { state.persist() }
 
     // MARK: Live room
 

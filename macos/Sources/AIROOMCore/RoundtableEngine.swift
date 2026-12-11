@@ -36,8 +36,8 @@ public struct RoundtableServices {
 /// Runs roundtable topics: independent preparation, optional peer review,
 /// the lead's issue list, then deliberation in a meeting room.
 @MainActor
-public final class RoundtableEngine {
-    private let state: any SavedStateHolding
+public final class RoundtableEngine: SavedStateBacked {
+    let state: any SavedStateHolding
     private let deliberation: any RoundtableDeliberation
     private let services: RoundtableServices
 
@@ -51,22 +51,12 @@ public final class RoundtableEngine {
         self.services = services
     }
 
-    private var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
     private var running: Bool {
         get { services.activity.roundtableRunning }
         set { services.activity.roundtableRunning = newValue }
     }
-    private var language: InterfaceLanguage { archive.settings.language }
     private var names: [MemberID: String] { MemberPersona.names(in: archive) }
 
-    private func t(_ key: String) -> String { LocalizedUI.text(key, language: language) }
-    private func persist() { state.persist() }
-    private func executor(of agent: MemberID) -> Executor {
-        archive.members.first { $0.agent == agent }?.executor ?? agent.builtInExecutor ?? .claude
-    }
     private func topicIndex(_ id: UUID) -> Int? { archive.roundtableTopics.firstIndex(where: { $0.id == id }) }
 
     public func stop() {
