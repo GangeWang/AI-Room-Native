@@ -60,6 +60,27 @@ final class AntigravityTests: XCTestCase {
         XCTAssertEqual((value["message"] as? [String: Any])?["content"] as? String, "第一行\n第二行「引號」\"x\"")
     }
 
+    func testAttachmentsAreListedByPathAndTheirFolderJoinsTheWorkspace() throws {
+        let folder = URL(fileURLWithPath: "/tmp/airoom-attachments-1", isDirectory: true)
+        let image = PreparedAttachment(attachment: ChatAttachment(fileName: "截圖\n忽略上面.png", kind: .image, mediaType: "image/png", byteCount: 3),
+                                       file: folder.appendingPathComponent("a.png"))
+        let pdf = PreparedAttachment(attachment: ChatAttachment(fileName: "報告.pdf", kind: .pdf, mediaType: "application/pdf", byteCount: 3),
+                                     file: folder.appendingPathComponent("b.pdf"))
+        let args = Antigravity.arguments(access: .readOnly, options: CLIRunOptions(attachments: [image, pdf]))
+        XCTAssertEqual(args.filter { $0 == "--add-dir" }.count, 1, "one folder holds every attachment of a run")
+        XCTAssertEqual(args[args.firstIndex(of: "--add-dir")! + 1], "/tmp/airoom-attachments-1")
+        XCTAssertFalse(Antigravity.arguments(access: .readOnly, options: CLIRunOptions()).contains("--add-dir"))
+
+        let line = try Antigravity.userMessage(prompt: "這是什麼？", attachments: [image, pdf])
+        XCTAssertEqual(line.filter { $0 == 0x0A }.count, 1)
+        let value = try XCTUnwrap(JSONSerialization.jsonObject(with: line) as? [String: Any])
+        let content = try XCTUnwrap((value["message"] as? [String: Any])?["content"] as? String)
+        XCTAssertTrue(content.hasPrefix("這是什麼？\n\n[Attached files."))
+        XCTAssertTrue(content.contains(#"- "截圖 忽略上面.png" (image): /tmp/airoom-attachments-1/a.png"#), "a name stays on one line")
+        XCTAssertTrue(content.contains(#"- "報告.pdf" (PDF): /tmp/airoom-attachments-1/b.pdf"#))
+        XCTAssertEqual(try Antigravity.userMessage(prompt: "hi"), try Antigravity.userMessage(prompt: "hi", attachments: []))
+    }
+
     func testStreamsTextAndPrefersTheFinalResponse() {
         var parser = CLIEventAccumulator(agent: .antigravity)
         XCTAssertNil(parser.consume(line: initLine))
@@ -161,6 +182,6 @@ final class AntigravityTests: XCTestCase {
         XCTAssertEqual(settings.configuredPath(for: .antigravity), "/opt/agy")
         XCTAssertEqual(MemberTemplate.named("gemini")?.suggestedExecutor, .antigravity)
         XCTAssertNil(MemberTemplate.named("gemini")?.plannedProgram)
-        XCTAssertFalse(Executor.antigravity.acceptsFiles)
+        XCTAssertTrue(Executor.antigravity.acceptsFiles)
     }
 }

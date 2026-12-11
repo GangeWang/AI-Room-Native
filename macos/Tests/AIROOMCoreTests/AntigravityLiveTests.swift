@@ -44,6 +44,56 @@ final class AntigravityLiveTests: XCTestCase {
         XCTAssertFalse(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
+    /// A 64×64 PNG filled with one blue.
+    private func bluePNG() -> Data {
+        func chunk(_ type: String, _ body: Data) -> Data {
+            var out = Data(); var length = UInt32(body.count).bigEndian
+            out.append(Data(bytes: &length, count: 4))
+            let typed = Data(type.utf8) + body
+            out.append(typed)
+            var crc = UInt32(0xffffffff)
+            for byte in typed {
+                crc ^= UInt32(byte)
+                for _ in 0..<8 { crc = crc & 1 == 1 ? (crc >> 1) ^ 0xedb88320 : crc >> 1 }
+            }
+            var sum = (~crc).bigEndian
+            out.append(Data(bytes: &sum, count: 4))
+            return out
+        }
+        var header = Data(); for value in [UInt32(64), 64] { var v = value.bigEndian; header.append(Data(bytes: &v, count: 4)) }
+        header.append(contentsOf: [8, 2, 0, 0, 0])
+        let row = Data([0]) + Data(Array(repeating: [UInt8(0x20), 0x60, 0xe0], count: 64).flatMap { $0 })
+        let raw = Data(Array(repeating: row, count: 64).joined())
+        // Stored (uncompressed) deflate blocks inside a zlib stream.
+        var zlib = Data([0x78, 0x01]); var offset = 0
+        while offset < raw.count {
+            let size = min(65_535, raw.count - offset)
+            zlib.append(offset + size == raw.count ? 1 : 0)
+            zlib.append(contentsOf: [UInt8(size & 0xff), UInt8(size >> 8), UInt8(~size & 0xff), UInt8((~size >> 8) & 0xff)])
+            zlib.append(raw[offset..<offset + size]); offset += size
+        }
+        var a: UInt32 = 1, b: UInt32 = 0
+        for byte in raw { a = (a + UInt32(byte)) % 65_521; b = (b + a) % 65_521 }
+        var adler = ((b << 16) | a).bigEndian
+        zlib.append(Data(bytes: &adler, count: 4))
+        return Data([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) + chunk("IHDR", header) + chunk("IDAT", zlib) + chunk("IEND", Data())
+    }
+
+    func testReadOnlyRunsSeeAnAttachedImage() async throws {
+        let file = root.appendingPathComponent("outside/\(UUID().uuidString).png")
+        try bluePNG().write(to: file)
+        let attachment = PreparedAttachment(attachment: ChatAttachment(fileName: "color.png", kind: .image, mediaType: "image/png", byteCount: 1),
+                                            file: file)
+        let runner = CLIProcessRunner()
+        runner.setDefaults(.claude, executor: .antigravity, model: "", effort: "")
+        let workspace = root.appendingPathComponent("workspace")
+        let reply = try await runner.runDetailed(agent: .claude, prompt: "What single color fills the attached image? Answer with one English word.",
+                                                 settings: NativeSettings(workspacePath: workspace.path), fallbackWorkspace: workspace,
+                                                 options: CLIRunOptions(attachments: [attachment]), onUpdate: { _ in }).text
+        print("AGY IMAGE REPLY:", reply)
+        XCTAssertTrue(reply.lowercased().contains("blue"))
+    }
+
     func testWritingRunsCanStillWriteInTheirWorkspace() async throws {
         let reply = try await run("Create the file hello.txt in the workspace containing exactly: hi. Then reply DONE.", access: .stagedWrite)
         print("AGY WRITE REPLY:", reply)

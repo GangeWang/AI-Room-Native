@@ -19,7 +19,7 @@ public enum Executor: String, Codable, CaseIterable, Identifiable, Hashable, Sen
         }
     }
     /// Whether images and files can be sent; the others get text only.
-    public var acceptsFiles: Bool { self == .claude || self == .codex }
+    public var acceptsFiles: Bool { self == .claude || self == .codex || self == .antigravity }
     public var symbol: String {
         switch self {
         case .claude: return "brain.head.profile"
