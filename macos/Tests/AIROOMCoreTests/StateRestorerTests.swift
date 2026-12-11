@@ -60,8 +60,9 @@ final class StateRestorerTests: XCTestCase {
         guard case .needsConfirmation = restorer.replace(from: .backup(backup), in: store, drafts: nil)
         else { return XCTFail("should wait for the owner") }
         let copy = try XCTUnwrap(restorer.unverifiedCopy)
-        restorer.cancelPendingConfirmation()
+        XCTAssertEqual(restorer.cancelPendingConfirmation(), copy, "a cancel names the copy it keeps")
         XCTAssertNil(restorer.unverifiedCopy)
+        XCTAssertNil(restorer.cancelPendingConfirmation(), "nothing to cancel twice")
         XCTAssertNil(restorer.takePendingConfirmation(), "nothing left after cancelling")
 
         _ = restorer.replace(from: .backup(backup), in: store, drafts: nil)

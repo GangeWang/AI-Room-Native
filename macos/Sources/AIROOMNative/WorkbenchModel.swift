@@ -359,7 +359,14 @@ final class WorkbenchModel: ObservableObject {
         replaceState(from: source, confirmedUnverifiedCopy: copy)
     }
 
-    func cancelUnverifiedRestore() { restorer.cancelPendingConfirmation() }
+    /// Nothing is written after a cancel: edits stay in memory and the unverified copy is kept.
+    func cancelUnverifiedRestore() {
+        guard let copy = restorer.cancelPendingConfirmation() else { return }
+        archiveStore.memoryOnly = true
+        statusMessage = StudioI18n.t("已取消。接下來的修改只留在這次開啟的 App，不會寫入；原本的資料保留在備份 \(copy.lastPathComponent)。",
+                                     "Cancelled. Changes from now on stay in this session and are not saved; the original data is kept in the backup \(copy.lastPathComponent).",
+                                     archive.settings.language)
+    }
 
     private func replaceState(from source: StateRestorer.Source, confirmedUnverifiedCopy: URL? = nil) {
         guard let persistence, canRestore else { return }
@@ -373,6 +380,8 @@ final class WorkbenchModel: ObservableObject {
             archiveStore.storageAvailable = false
             statusMessage = message
         case .failed(let message):
+            // A confirmed replace that fails leaves the same memory-only state as a cancel.
+            if confirmedUnverifiedCopy != nil { archiveStore.memoryOnly = true }
             statusMessage = message
         }
     }

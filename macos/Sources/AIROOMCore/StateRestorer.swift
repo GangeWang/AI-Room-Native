@@ -14,7 +14,8 @@ public final class StateRestorer {
         /// Written; the caller adopts it. `paused` when schedules or chat were switched off.
         case restored(SavedState, paused: Bool, message: String)
         /// The safety copy of the current data could not be verified: saving must stop
-        /// until the owner confirms (`takePendingConfirmation`) or cancels.
+        /// until the owner confirms (`takePendingConfirmation`) or cancels. Saving stays off
+        /// after a cancel; edits stay in memory and the unverified copy is kept.
         case needsConfirmation(message: String)
         case failed(message: String)
     }
@@ -71,8 +72,12 @@ public final class StateRestorer {
         return (source, copy)
     }
 
-    public func cancelPendingConfirmation() {
+    /// Clears the question and returns the copy it was about, or nil when nothing was waiting.
+    @discardableResult
+    public func cancelPendingConfirmation() -> URL? {
+        guard pending != nil, let copy = unverifiedCopy else { return nil }
         pending = nil
         unverifiedCopy = nil
+        return copy
     }
 }
