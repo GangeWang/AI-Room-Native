@@ -204,4 +204,18 @@ public enum LoginScript {
         echo "完成後可以關閉這個視窗，回到 AIROOM 按「重新檢查」。"
         """
     }
+
+    public static var defaultFolder: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("airoom-login", isDirectory: true)
+    }
+
+    /// Writes the script into a folder only the owner can open and returns it, ready to run.
+    public static func write(agent: Executor, executable: URL, in folder: URL = defaultFolder) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let script = folder.appendingPathComponent("\(agent.executableName)-login.command")
+        try contents(agent: agent, executable: executable).write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        return script
+    }
 }

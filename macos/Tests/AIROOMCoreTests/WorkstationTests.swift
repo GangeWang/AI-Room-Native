@@ -40,6 +40,21 @@ final class WorkstationTests: XCTestCase {
         XCTAssertTrue(AttentionBuilder.items(state: state, cli: [:]).isEmpty)
     }
 
+    func testLoginScriptIsWrittenWhereOnlyTheOwnerCanOpenIt() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-login-\(UUID())", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let executable = URL(fileURLWithPath: "/opt/claude")
+        let script = try LoginScript.write(agent: .claude, executable: executable, in: folder)
+        XCTAssertEqual(script.deletingLastPathComponent().standardizedFileURL, folder.standardizedFileURL)
+        XCTAssertEqual(script.lastPathComponent, "\(Executor.claude.executableName)-login.command")
+        XCTAssertEqual(try String(contentsOf: script, encoding: .utf8), LoginScript.contents(agent: .claude, executable: executable))
+        func mode(_ url: URL) throws -> Int? { try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int }
+        XCTAssertEqual(try mode(folder), 0o700)
+        XCTAssertEqual(try mode(script), 0o700)
+        // Writing again replaces the script instead of failing.
+        XCTAssertEqual(try LoginScript.write(agent: .claude, executable: executable, in: folder), script)
+    }
+
     func testLoginScriptQuotesThePathAndRunsOnlyTheLoginCommand() throws {
         let script = LoginScript.contents(agent: .claude, executable: URL(fileURLWithPath: "/Apps/it's here/claude"))
         XCTAssertTrue(script.contains(#"'/Apps/it'\''s here/claude' auth login"#))
