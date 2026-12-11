@@ -2,24 +2,47 @@ import Combine
 import Foundation
 import AIROOMCore
 
+/// Publishes `ActivityState` to the views; the flags and their rules live in the core.
 @MainActor
 final class AgentActivity: ObservableObject {
-    @Published var busyAgents: Set<MemberID> = []
-    @Published var roomRunning = false
-    @Published var roundtableRunning = false
-    @Published var projectBusy = false
-    @Published var flowRunning = false
-    // A broadcast starts only after an explicit action and never resumes at launch.
-    @Published var liveActive = false
-    /// A command room's commander or one of its tasks is running.
-    @Published var commandRoomRunning = false
+    let state: ActivityState
 
-    var anythingRunning: Bool {
-        !busyAgents.isEmpty || roomRunning || roundtableRunning || projectBusy || flowRunning || liveActive || commandRoomRunning
+    init(state: ActivityState? = nil) {
+        let state = state ?? ActivityState()
+        self.state = state
+        state.onWillChange = { [weak self] in self?.objectWillChange.send() }
     }
 
-    /// This is the per-member desk check. Other workflows retain their own gates.
-    func isDeskIdle(_ agent: MemberID) -> Bool {
-        !busyAgents.contains(agent)
+    var busyAgents: Set<MemberID> {
+        get { state.busyAgents }
+        set { state.busyAgents = newValue }
     }
+    var roomRunning: Bool {
+        get { state.roomRunning }
+        set { state.roomRunning = newValue }
+    }
+    var roundtableRunning: Bool {
+        get { state.roundtableRunning }
+        set { state.roundtableRunning = newValue }
+    }
+    var projectBusy: Bool {
+        get { state.projectBusy }
+        set { state.projectBusy = newValue }
+    }
+    var flowRunning: Bool {
+        get { state.flowRunning }
+        set { state.flowRunning = newValue }
+    }
+    var liveActive: Bool {
+        get { state.liveActive }
+        set { state.liveActive = newValue }
+    }
+    var commandRoomRunning: Bool {
+        get { state.commandRoomRunning }
+        set { state.commandRoomRunning = newValue }
+    }
+
+    var anythingRunning: Bool { state.anythingRunning }
+
+    func isDeskIdle(_ agent: MemberID) -> Bool { state.isDeskIdle(agent) }
 }

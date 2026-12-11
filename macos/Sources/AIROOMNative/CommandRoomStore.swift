@@ -54,7 +54,7 @@ final class CommandRoomStore: ObservableObject {
          notify: @escaping @MainActor (String, String) -> Void) {
         self.archiveStore = archiveStore
         self.activity = activity
-        quotaWaits = CommandQuotaWaits(archiveStore: archiveStore, quotas: quotas, notify: notify)
+        quotaWaits = CommandQuotaWaits(state: archiveStore, quotas: quotas.accounts, notify: notify)
         self.runner = runner
         self.dataFolder = dataFolder
         self.socketFolder = socketFolder

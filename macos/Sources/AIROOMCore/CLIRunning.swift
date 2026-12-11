@@ -21,7 +21,7 @@ public protocol CLIRunning: CLITaskRunning {
     func antigravityModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice]
 }
 
-public extension CLIRunning {
+public extension CLITaskRunning {
     /// The text-only form uses the same execution and cancellation path.
     func run(id: UUID = UUID(), agent: MemberID, prompt: String, settings: NativeSettings,
              fallbackWorkspace: URL, access: ExecutionAccess = .readOnly,
@@ -29,7 +29,9 @@ public extension CLIRunning {
         try await runDetailed(id: id, agent: agent, prompt: prompt, settings: settings, fallbackWorkspace: fallbackWorkspace,
                               access: access, options: CLIRunOptions(), onUpdate: onUpdate).text
     }
+}
 
+public extension CLIRunning {
     func claudeModels(settings: NativeSettings) async throws -> [ModelChoice] {
         try await claudeModels(settings: settings, timeout: 10)
     }

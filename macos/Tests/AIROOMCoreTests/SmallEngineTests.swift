@@ -1,0 +1,173 @@
+import Foundation
+import XCTest
+@testable import AIROOMCore
+
+/// Memories, schedules, lounge pictures and the older project flow, each on its own.
+@MainActor
+final class SmallEngineTests: XCTestCase {
+    private var reports: [String] = []
+    private var notices: [String] = []
+    private var root: URL!
+
+    override func setUp() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-small-engines-\(UUID())", isDirectory: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func makeState(_ saved: SavedState = SavedState()) throws -> SealedState {
+        try SealedState(saved, root: root.appendingPathComponent("state", isDirectory: true))
+    }
+
+    private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+        for _ in 0..<500 where !condition() { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(condition(), "Timed out waiting.", file: file, line: line)
+    }
+
+    // MARK: Memories
+
+    func testAMemberProposesOnlyNewMemoriesAndTheOwnerKeepsOne() async throws {
+        var saved = SavedState()
+        let agent = try XCTUnwrap(saved.members.first?.agent)
+        saved.conversations = [Conversation(agent: agent, title: "Fixture topic",
+                                            messages: [ChatMessage(role: .assistant, body: "We talked.")])]
+        let state = try makeState(saved)
+        let runner = ScriptedRunner()
+        runner.script = { _ in #"{"memories":["Likes short replies","Already known"]}"# }
+        let life = MemberLifeEngine(state: state, services: MemberLifeServices(
+            runner: runner, workspace: root, activity: ActivityState(),
+            report: { [unowned self] in reports.append($0) }, notify: { [unowned self] title, _ in notices.append(title) }))
+        var watched: [Set<UUID>] = []
+        life.onProposingChange = { watched.append($0) }
+        XCTAssertTrue(life.addMemory(agent, text: "  Already known "))
+        XCTAssertFalse(life.addMemory(agent, text: "   "))
+
+        let topicID = try XCTUnwrap(state.archive.conversations.first?.id)
+        life.proposeMemories(topicID: topicID)
+        XCTAssertEqual(life.proposingMemory, [topicID])
+        try await waitUntil { life.proposingMemory.isEmpty }
+        XCTAssertEqual(watched, [[topicID], []])
+        XCTAssertEqual(runner.requests.first?.access, .readOnly)
+        let proposals = try XCTUnwrap(state.archive.members.first { $0.agent == agent }?.memoryProposals)
+        XCTAssertEqual(proposals.map(\.text), ["Likes short replies"])
+        XCTAssertEqual(notices.count, 1)
+
+        life.resolveProposal(agent, id: try XCTUnwrap(proposals.first?.id), keep: true)
+        let member = try XCTUnwrap(state.archive.members.first { $0.agent == agent })
+        XCTAssertEqual(member.memories.map(\.text), ["Already known", "Likes short replies"])
+        XCTAssertTrue(member.memoryProposals.isEmpty)
+    }
+
+    // MARK: Schedules
+
+    func testDueSchedulesPostRemindOrSkipAndNeverMakeUpMissedOnes() throws {
+        var saved = SavedState()
+        let room = TeamRoom(title: "Fixture lounge", participants: [])
+        saved.rooms = [room]
+        let state = try makeState(saved)
+        var posts: [(UUID, String)] = []
+        let activity = ActivityState()
+        var queuedForLive: [String] = []
+        let automation = AutomationEngine(state: state, services: AutomationServices(
+            activeRoomID: { room.id }, activity: activity,
+            post: { roomID, text, _, _ in posts.append((roomID, text)) },
+            enqueueLive: { _, text in queuedForLive.append(text); return true },
+            memberChat: { _ in }, quotaExhausted: { _, _ in false },
+            report: { [unowned self] in reports.append($0) }, notify: { [unowned self] title, _ in notices.append(title) }))
+        let calendar = Calendar.current
+        let now = Date()
+        let soon = try XCTUnwrap(calendar.date(byAdding: .minute, value: 1, to: now))
+        automation.saveSchedule(name: "Post", text: "Hello room", kind: .once, hour: 0, minute: 0, onceAt: soon,
+                                action: .roomMessage, target: nil)
+        automation.saveSchedule(name: "Remind", text: "Stretch", kind: .once, hour: 0, minute: 0, onceAt: soon,
+                                action: .reminder, target: nil)
+        automation.saveSchedule(name: "", text: "Nameless", hour: 9, minute: 0, action: .reminder, target: nil)
+        XCTAssertEqual(state.archive.schedules.count, 2)
+        XCTAssertEqual(state.archive.schedules.first?.roomID, room.id)
+
+        automation.tick(now: soon.addingTimeInterval(5))
+        XCTAssertEqual(posts.map(\.1), ["Hello room"])
+        XCTAssertEqual(notices, ["排程提醒 · Remind"])
+        XCTAssertEqual(state.archive.scheduleRuns.map(\.outcome), [.done, .done])
+
+        activity.liveActive = true
+        automation.saveSchedule(name: "Live", text: "On air", kind: .once, hour: 0, minute: 0, onceAt: soon,
+                                action: .roomMessage, target: nil)
+        automation.tick(now: soon.addingTimeInterval(5))
+        XCTAssertEqual(queuedForLive, ["On air"])
+        XCTAssertEqual(posts.count, 1)
+
+        automation.saveSchedule(name: "Late", text: "Too late", kind: .once, hour: 0, minute: 0, onceAt: soon,
+                                action: .reminder, target: nil)
+        automation.tick(now: soon.addingTimeInterval(6 * 3_600))
+        XCTAssertEqual(state.archive.scheduleRuns.last?.outcome, .skipped)
+        XCTAssertEqual(notices.count, 1)
+    }
+
+    // MARK: Pictures
+
+    func testReferencePicturesAreCheckedAndAFailedPictureIsNotResent() async throws {
+        var saved = SavedState()
+        let codex = try XCTUnwrap(saved.members.first { $0.executor == .codex })
+        saved.rooms = [TeamRoom(title: "Fixture lounge", participants: [codex.agent])]
+        let state = try makeState(saved)
+        let runner = ScriptedRunner()
+        runner.script = { _ in throw NativeCLIError.processFailed("Fixture failure") }
+        let activity = ActivityState()
+        let images = ImageGenerationEngine(state: state, services: ImageGenerationServices(
+            runner: runner, workspace: root, activity: activity,
+            report: { [unowned self] in reports.append($0) }))
+
+        XCTAssertNil(images.storeReference(nil, fileName: "missing.png"))
+        XCTAssertNil(images.storeReference(Data("not a picture".utf8), fileName: "note.txt"))
+        XCTAssertEqual(reports.count, 2)
+        let png = try XCTUnwrap(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2UAAAAASUVORK5CYII="))
+        let reference = try XCTUnwrap(images.storeReference(png, fileName: "ref.png"))
+        XCTAssertEqual(images.imageData(reference), png)
+
+        let room = try XCTUnwrap(state.archive.rooms.first)
+        XCTAssertEqual(images.availableMember(in: room)?.agent, codex.agent)
+        var started = false
+        images.generateImage(request: "A small cat", references: [reference], in: room) { started = true }
+        XCTAssertTrue(started)
+        XCTAssertTrue(activity.roomRunning)
+        try await waitUntil { !activity.roomRunning }
+        XCTAssertEqual(runner.requests.count, 1)
+        XCTAssertTrue(runner.requests.first?.options.imageGeneration == true)
+        XCTAssertEqual(state.archive.rooms.first?.entries.last?.delivery, .failed)
+    }
+
+    // MARK: Older projects
+
+    func testAnOlderProjectIsAddedDiscussedAndRecoveredWithoutReplay() async throws {
+        let state = try makeState()
+        let folder = root.appendingPathComponent("project", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let runner = ScriptedRunner()
+        runner.script = { "Advice from \($0.agent.rawValue)" }
+        let activity = ActivityState()
+        let projects = LegacyProjectEngine(state: state, services: LegacyProjectServices(
+            runner: runner, activity: activity, report: { [unowned self] in reports.append($0) }))
+
+        XCTAssertFalse(projects.addProject(title: "  ", folder: folder.path, task: "Task"))
+        XCTAssertTrue(projects.addProject(title: "Fixture", folder: folder.path, task: "Do the task"))
+        let id = try XCTUnwrap(state.archive.projects.first?.id)
+        XCTAssertFalse(projects.discussProject(id: id, request: "   "))
+        XCTAssertTrue(projects.discussProject(id: id, request: "How should we start?"))
+        XCTAssertTrue(activity.projectBusy)
+        try await waitUntil { !activity.projectBusy }
+        let discussion = try XCTUnwrap(projects.workflow(for: id)?.discussion)
+        XCTAssertEqual(discussion.first?.body, "How should we start?")
+        XCTAssertEqual(discussion.count, 1 + runner.requests.count)
+        XCTAssertTrue(runner.requests.allSatisfy { $0.access == .readOnly })
+
+        var archive = state.archive
+        archive.projects[0].phase = .executing
+        LegacyProjectEngine.recoverInterruptedRuns(in: &archive, reason: "Fixture restart")
+        XCTAssertEqual(archive.projects[0].phase, .failed)
+        XCTAssertTrue(archive.projects[0].report.hasPrefix("Fixture restart"))
+    }
+}

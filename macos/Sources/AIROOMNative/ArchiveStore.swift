@@ -4,66 +4,46 @@ import AIROOMCore
 
 @MainActor
 final class ArchiveStore: ObservableObject {
-    @Published var archive = SavedState() {
-        didSet {
-            if archive.members != oldValue.members { MemberSettings.apply(archive, to: runner) }
-            if archive.settings.releasedFiles != oldValue.settings.releasedFiles {
-                ReleasedFiles.shared.replace(with: Set(archive.settings.releasedFiles.map(\.digest)))
-            }
-        }
-    }
-    @Published var storageAvailable = false
+    /// The saved state and its file; this store adds the composers' drafts.
+    let state: ArchiveState
     @Published var chatDrafts: [MemberID: String] = [:]
     @Published var chatAttachments: [MemberID: [ChatAttachment]] = [:]
 
-    let persistence: LocalStateStore?
-    private let runner: any CLIRunning
-    private let status: WorkbenchStatus
     private var draftSaveWork: DispatchWorkItem?
     private var dirtyDrafts: Set<MemberID> = []
 
     init(persistence: LocalStateStore?, runner: any CLIRunning, status: WorkbenchStatus) {
-        self.persistence = persistence
-        self.runner = runner
-        self.status = status
-    }
-
-    func loadInBackground(_ didLoad: @escaping @MainActor @Sendable (Result<SavedState, Error>) -> Void) {
-        // Decrypting can block on a Keychain prompt; keep the window responsive.
-        let persistence = persistence
-        Task.detached(priority: .userInitiated) {
-            let result: Result<SavedState, Error> = persistence.map { store in Result { try store.load() } }
-                ?? .failure(WorkspaceError.missing("Application Support/AIROOMNative"))
-            await didLoad(result)
+        state = ArchiveState(persistence: persistence, runner: runner, report: { status.message = $0 })
+        state.onWillChange = { [weak self] in self?.objectWillChange.send() }
+        // Chosen colors and names reach every view.
+        state.onMembersChange = { saved in
+            MemberDirectory.cards = Dictionary(saved.members.map { ($0.agent, $0) }, uniquingKeysWith: { first, _ in first })
+            MemberDirectory.formerNames = saved.formerMembers
         }
     }
 
-    func acceptLoadedState(_ loaded: SavedState) {
-        archive = loaded
-        MemberSettings.apply(archive, to: runner)
-        storageAvailable = true
+    var archive: SavedState {
+        get { state.archive }
+        set { state.archive = newValue }
+    }
+    var storageAvailable: Bool {
+        get { state.storageAvailable }
+        set { state.storageAvailable = newValue }
+    }
+    var persistence: LocalStateStore? { state.persistence }
+
+    func loadInBackground(_ didLoad: @escaping @MainActor @Sendable (Result<SavedState, Error>) -> Void) {
+        state.loadInBackground(didLoad)
     }
 
-    func persist() {
-        guard storageAvailable, persistence != nil else { return }
-        do { try saveArchive() }
-        catch { status.message = "\(status.text("無法儲存本機對話紀錄", language: archive.settings.language)): \(error.localizedDescription)" }
-    }
+    func acceptLoadedState(_ loaded: SavedState) { state.acceptLoadedState(loaded) }
+    func persist() { state.persist() }
+    func saveArchive(_ saved: SavedState? = nil) throws { try state.saveArchive(saved) }
 
-    func saveArchive(_ state: SavedState? = nil) throws {
-        guard storageAvailable, let persistence else { throw CocoaError(.fileWriteNoPermission) }
-        try persistence.save(state ?? archive)
-    }
-
-    func card(_ agent: MemberID) -> MemberCard? { archive.members.first { $0.agent == agent } }
-
-    var enabledMemberIDs: [MemberID] { archive.members.filter(\.enabled).map(\.agent) }
-
-    func executor(of agent: MemberID) -> Executor { card(agent)?.executor ?? agent.builtInExecutor ?? .claude }
-
-    func openTopicIndex(for agent: MemberID) -> Int? {
-        archive.conversations.lastIndex(where: { $0.agent == agent && !$0.archived })
-    }
+    func card(_ agent: MemberID) -> MemberCard? { state.card(agent) }
+    var enabledMemberIDs: [MemberID] { state.enabledMemberIDs }
+    func executor(of agent: MemberID) -> Executor { state.executor(of: agent) }
+    func openTopicIndex(for agent: MemberID) -> Int? { state.openTopicIndex(for: agent) }
 
     /// Drafts are saved shortly after typing stops (each save re-encrypts the state).
     func draftChanged(_ agent: MemberID) {
@@ -116,28 +96,12 @@ final class ArchiveStore: ObservableObject {
     }
 
     func updateRoomReply(roomID: UUID, entryID: UUID, text: String) {
-        guard let room = archive.rooms.firstIndex(where: { $0.id == roomID }),
-              let idx = archive.rooms[room].entries.firstIndex(where: { $0.id == entryID }),
-              archive.rooms[room].entries[idx].delivery == .inProgress else { return }
-        let old = archive.rooms[room].entries[idx].body
-        if old == status.text("執行中……", language: archive.settings.language) || text.count >= old.count {
-            archive.rooms[room].entries[idx].body = text
-            archive.rooms[room].updatedAt = .now
-        }
+        archive.updateRoomReply(roomID: roomID, entryID: entryID, text: text)
     }
 
     func finishRoomReply(roomID: UUID, entryID: UUID, text: String, delivery: RoomDelivery) {
-        guard let room = archive.rooms.firstIndex(where: { $0.id == roomID }),
-              let idx = archive.rooms[room].entries.firstIndex(where: { $0.id == entryID }) else { return }
-        archive.rooms[room].entries[idx].body = text
-        archive.rooms[room].entries[idx].delivery = delivery
-        archive.rooms[room].updatedAt = .now
-    }
-
-    func finishRoundtableMinutes(_ id: UUID, text: String) {
-        guard let topic = archive.roundtableTopics.firstIndex(where: { $0.id == id }) else { return }
-        archive.roundtableTopics[topic].conclusion = text
-        archive.roundtableTopics[topic].status = .conclusion
-        archive.roundtableTopics[topic].calls += 1
+        archive.finishRoomReply(roomID: roomID, entryID: entryID, text: text, delivery: delivery)
     }
 }
+
+extension ArchiveStore: SavedStateHolding {}
