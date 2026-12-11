@@ -2,7 +2,7 @@
 
 > **原出處：[tonyAmadeus/offAice](https://github.com/tonyAmadeus/offAice)（AIROOM · 我们的 AI 工作室）**
 >
-> 本專案是 AIROOM 的原生重新實作，有 macOS 版和 Windows 版（`windows/`，WinUI 3 + .NET）。功能設計、四個房間的工作方式、介面風格、人物與工作流程都來自原版，感謝原作者 [@tonyAmadeus](https://github.com/tonyAmadeus)。macOS 版以 Swift、Windows 版以 C# 重新撰寫，沒有使用原版的 TypeScript／Electron 程式碼；圖片素材來自 ZipZipPipe（CC BY-NC-SA 4.0），詳見下方〈素材與授權〉。
+> 本專案是 AIROOM 的原生重新實作，有 macOS 版和 Windows 版（`windows/`，WinUI 3 + .NET）。功能設計、四個房間的工作方式、介面風格、人物與工作流程都來自原版，感謝原作者 [@tonyAmadeus](https://github.com/tonyAmadeus)。macOS 版以 Swift、Windows 版以 C# 重新撰寫，沒有使用原版的 TypeScript／Electron 程式碼；圖片素材沿用原版 AIROOM，人物立繪由 ZipZipPipe 繪製（需標註作者、不可商用），詳見下方〈素材與授權〉。
 
 把 Claude 和 Codex 請進同一個視窗，給每位成員名字、頭像和個性，讓它們像同事一樣：單獨幫你做事、一起聊天開會、各寫一稿互相比較、分工完成專案，最後由你驗收。每位成員背後都是真實的官方程式（Claude Code、Codex CLI），用你自己的帳號登入；AIROOM 負責把它們組織起來，並把說了什麼、做了什麼、改了哪些檔案都攤在你面前。
 
@@ -176,12 +176,15 @@ dotnet test windows/AIROOMCore.Tests/AIROOMCore.Tests.csproj
 
 ## 素材與授權
 
-- **圖片素材**：人物立繪（Claudia、GPTia 等）、茶歇室背景與程式圖示都沿用原版 AIROOM，作者是 Bilibili 的 ZipZipPipe，依 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hant)（姓名標示－非商業性－相同方式分享）授權。其中鯨魚娘（DS，`ds.webp`）是 ZipZipPipe 以 @上善无形 的原創角色所做的二次創作。
-  - 本專案未修改這些圖片，只用於免費、非商業的用途。
-  - 任何人使用或再散布這些圖片，都必須標示作者、不得用於商業用途；以它們改作的作品也必須以 CC BY-NC-SA 4.0 公開分享。
-  - 這個授權只適用於圖片，不適用於本專案的程式碼。
+- **圖片素材**：都沿用原版 AIROOM，本專案沒有修改這些圖片，只用於免費、非商業的用途。各部分的授權依據如下：
+  - **人物立繪**（Claudia、GPTia、Gemini、Kimi、GLM 等）：作者 ZipZipPipe，出自 Pixiv 作品〈[AI娘化](https://www.pixiv.net/artworks/148186519)〉。作者在說明中寫明可供所有人取用，但**需要標註作者、不可商用**。
+  - **鯨魚娘**（DS，`ds.webp`）：ZipZipPipe 以 上善无形 的原創角色「鯨魚娘」所做的二次創作，依 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.zh-hant)（姓名標示－非商業性－相同方式分享）授權。出處：ZipZipPipe 在 Bilibili 的[素材來源與使用聲明](https://t.bilibili.com/1231980045693616162)，以及上面的 Pixiv 作品說明。
+  - **茶歇室背景**（早、午、晚、夜四張）與**程式圖示**：取自原版 AIROOM，作者與授權**尚待確認**，以上兩個出處都沒有提到它們。
+  - **人像遮罩**（`*-mask.png`）：本專案從上述立繪產生的去背遮罩，只用來顯示卡片上的人像，沿用原立繪的條件（標註作者、不可商用；DS 的遮罩依 CC BY-NC-SA 4.0）。
+  - 任何人使用或再散布這些圖片，都必須標示作者，而且不得用於商業用途。
+  - 以上條件只適用於圖片，不適用於本專案的程式碼。
 - **程式碼**：原版 [tonyAmadeus/offAice](https://github.com/tonyAmadeus/offAice) 沒有指定授權條款；本專案的 Swift／C# 程式碼為獨立重寫，目前尚未指定授權條款。
 
 ## 致謝
 
-感謝 [@tonyAmadeus](https://github.com/tonyAmadeus) 設計並公開 AIROOM，也感謝 ZipZipPipe 繪製人物與場景圖片。本專案的產品構想、工作流程與介面設計都來自原版，這裡只是用 macOS／Windows 原生技術把它重新實作。
+感謝 [@tonyAmadeus](https://github.com/tonyAmadeus) 設計並公開 AIROOM，也感謝 ZipZipPipe 繪製人物立繪，以及 上善无形 創作鯨魚娘原角色。本專案的產品構想、工作流程與介面設計都來自原版，這裡只是用 macOS／Windows 原生技術把它重新實作。
