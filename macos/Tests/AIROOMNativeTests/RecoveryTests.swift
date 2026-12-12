@@ -583,6 +583,76 @@ final class RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testRetryKeepsOriginalDraftButExcludesMemoryOnlyChangesFromEveryBackup() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let protector = TestStateProtector()
+        let store = try LocalStateStore(root: folder, protector: protector)
+        let topic = Conversation(agent: .claude)
+        try store.save(SavedState(conversations: [topic]))
+        let source = try store.backup()
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+        XCTAssertEqual(model.storage, .saved)
+        let damaged = Data("unreadable".utf8)
+        try damaged.write(to: folder.appendingPathComponent("state.aesgcm"))
+        model.desk.chatDrafts[.claude] = "original pending draft"
+        model.desk.draftChanged(.claude)
+        model.restore(from: source)
+        let originalCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        model.cancelUnverifiedRestore()
+        let temporary = try XCTUnwrap(model.addMember(template: nil, executor: .codex, name: "Temporary"))
+        model.desk.chatDrafts[.claude] = "temporary draft"
+        model.desk.draftChanged(.claude)
+        model.restore(from: source)
+        XCTAssertEqual(model.storage, .unavailable)
+        model.cancelUnverifiedRestore()
+        model.restore(from: source)
+        try FileManager.default.removeItem(at: source)
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertNotNil(model.card(temporary))
+
+        // A retry can even change from a local backup to a portable import.
+        model.importPortable(PortableExport(state: SavedState(), attachments: [:]))
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(try Data(contentsOf: originalCopy), damaged)
+        let restored = try store.load()
+        XCTAssertFalse(restored.members.contains { $0.agent == temporary })
+        XCTAssertFalse(restored.conversations.contains { $0.id == topic.id })
+        let snapshots = store.backups().filter { $0.beforeRestore && !$0.unverified }
+        XCTAssertFalse(snapshots.isEmpty)
+        for snapshot in snapshots {
+            let check = try LocalStateStore(root: folder.appendingPathComponent(UUID().uuidString), protector: protector)
+            let saved = try check.restore(from: snapshot.url)
+            XCTAssertEqual(saved.conversations.first { $0.id == topic.id }?.draft, "original pending draft")
+            XCTAssertFalse(saved.members.contains { $0.agent == temporary })
+        }
+    }
+
+    @MainActor
+    func testFirstDraftTypedInMemoryOnlyModeDoesNotCreateASafetySnapshot() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try LocalStateStore(root: folder, protector: TestStateProtector())
+        try store.save(SavedState(conversations: [Conversation(agent: .claude)]))
+        let source = try store.backup()
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+        try Data("unreadable".utf8).write(to: folder.appendingPathComponent("state.aesgcm"))
+        model.restore(from: source)
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(model.storage, .memoryOnly)
+        model.desk.chatDrafts[.claude] = "temporary only"
+        model.desk.draftChanged(.claude)
+        model.restore(from: source)
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(model.storage, .saved)
+        XCTAssertFalse(store.backups().contains { $0.beforeRestore && !$0.unverified })
+    }
+
+    @MainActor
     func testPortableImportSafetyBackupPreservesPendingDraftsForEachDesk() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
