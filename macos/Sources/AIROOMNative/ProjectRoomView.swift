@@ -40,7 +40,10 @@ struct ProjectRoomView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .contextMenu { Button(t("刪除專案紀錄", "Delete project record"), role: .destructive) { confirmDelete = flow.id } }
+                            .contextMenu {
+                                Button(t("刪除專案紀錄", "Delete project record"), role: .destructive) { confirmDelete = flow.id }
+                                    .disabled(!store.canDeleteFlow)
+                            }
                         }
                     }
                 }
@@ -70,6 +73,7 @@ struct ProjectRoomView: View {
         .confirmationDialog(t("刪除這個專案的紀錄？副本會移到垃圾桶，原始資料夾不受影響。", "Delete this project's record? Its copies go to the Trash; the original folder is untouched."),
                             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
             Button(t("刪除", "Delete"), role: .destructive) { if let id = confirmDelete { store.deleteFlow(id) } }
+                .disabled(!store.canDeleteFlow)
         }
     }
 }

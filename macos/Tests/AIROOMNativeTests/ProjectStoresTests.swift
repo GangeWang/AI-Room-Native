@@ -12,6 +12,48 @@ final class ProjectStoresTests: XCTestCase {
     """
 
     @MainActor
+    func testDeletingAProjectIsBlockedDuringAndAfterCancellingUnverifiedRestore() async throws {
+        let (model, persistence, source) = try await makeModel(runner: FakeCLIRunner([:]))
+        let project = model.projectFlow
+        project.createFlow(title: "Keep", folder: source.deletingLastPathComponent().path,
+                           members: [.claude, .codex], reviewLevel: .standard)
+        let flow = try XCTUnwrap(project.flows.first)
+        XCTAssertTrue(project.canDeleteFlow)
+        let backup = try persistence.backup()
+        let file = persistence.root.appendingPathComponent("state.aesgcm")
+        let unreadable = Data("damaged fixture".utf8)
+        try unreadable.write(to: file)
+
+        model.restore(from: backup)
+        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertFalse(project.canDeleteFlow)
+        project.deleteFlow(flow.id)
+        XCTAssertEqual(project.selectedFlowID, flow.id)
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertFalse(project.canDeleteFlow)
+        project.deleteFlow(flow.id)
+        XCTAssertEqual(project.selectedFlowID, flow.id)
+        XCTAssertEqual(project.flows.map(\.id), [flow.id])
+        XCTAssertEqual(project.room(for: flow)?.projectID, flow.id)
+        XCTAssertEqual(try Data(contentsOf: file), unreadable)
+        model.restore(from: backup)
+        model.confirmUnverifiedRestore()
+        XCTAssertTrue(project.canDeleteFlow)
+        project.createFlow(title: "Remove", folder: source.deletingLastPathComponent().path,
+                           members: [.claude, .codex], reviewLevel: .standard)
+        let second = try XCTUnwrap(project.selectedFlowID)
+        XCTAssertNotEqual(second, flow.id)
+        project.deleteFlow(second)
+        XCTAssertEqual(project.selectedFlowID, flow.id)
+        let saved = try persistence.load()
+        XCTAssertEqual(saved.projectFlows.map(\.id), [flow.id])
+        XCTAssertTrue(saved.rooms.contains { $0.projectID == flow.id })
+        XCTAssertFalse(saved.rooms.contains { $0.projectID == second })
+        XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "Original fixture")
+    }
+
+    @MainActor
     func testProjectRoomStagesWorkAndOnlyWritesAfterAcceptance() async throws {
         let runner = FakeCLIRunner([
             .claude: .init(result: .success(CLIRunResult(text: plan))),

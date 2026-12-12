@@ -30,7 +30,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
     private var reports: [String?] = []
     private var posts: [(UUID, String)] = []
     private var trashed: [URL] = []
-    private var trashFails = false
+    private var beforeTrash: (() throws -> Void)?
     private var root: URL!
 
     override func setUp() async throws {
@@ -51,7 +51,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
             report: { [unowned self] in reports.append($0) },
             progress: { [unowned self] in progress.append($0) },
             moveToTrash: { [unowned self] url in
-                if trashFails { throw CocoaError(.fileWriteNoPermission) }
+                try beforeTrash?()
                 let aside = root.appendingPathComponent("trash/\(UUID().uuidString)", isDirectory: true)
                 try FileManager.default.createDirectory(at: aside.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try FileManager.default.moveItem(at: url, to: aside)
@@ -126,12 +126,90 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         let id = try XCTUnwrap(flows.create(title: "", folder: source.path, members: [.claude, .codex], reviewLevel: .fast))
         XCTAssertEqual(state.archive.projectFlows.first?.title, "project")
         running = true
+        XCTAssertFalse(flows.canDelete)
         XCTAssertFalse(flows.delete(id))
         running = false
+        XCTAssertTrue(flows.canDelete)
         XCTAssertTrue(flows.delete(id))
         XCTAssertTrue(state.archive.projectFlows.isEmpty)
         XCTAssertFalse(state.archive.rooms.contains { $0.projectID == id })
         XCTAssertTrue(trashed.isEmpty, "No copies were made, so nothing goes to the Trash.")
+    }
+
+    private func makeDeletionFixture() throws -> (SealedState, LocalStateStore, ProjectFlowCoordinator, UUID, URL) {
+        let source = try makeSource()
+        let stateRoot = root.appendingPathComponent("state", isDirectory: true)
+        let state = try SealedState(SavedState(), root: stateRoot)
+        let store = try XCTUnwrap(state.persistence)
+        let flows = makeCoordinator(state, runner: ScriptedRunner(), quotas: RecordingQuotaWaits())
+        let id = try XCTUnwrap(flows.create(title: "Keep", folder: source.path, members: [.claude, .codex], reviewLevel: .standard))
+        let copies = stateRoot.appendingPathComponent("flows/\(id.uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
+        let work = copies.appendingPathComponent("draft.txt")
+        try Data("Unaccepted work".utf8).write(to: work)
+        try store.save(state.archive)
+        return (state, store, flows, id, work)
+    }
+
+    func testDeleteRequiresWritableStorageBeforeMovingAnyCopies() throws {
+        let (state, store, flows, id, work) = try makeDeletionFixture()
+        let original = state.archive
+        state.storageAvailable = false
+        XCTAssertFalse(flows.canDelete)
+        XCTAssertFalse(flows.delete(id))
+        XCTAssertEqual(state.archive, original)
+        XCTAssertEqual(try store.load().projectFlows.map(\.id), [id])
+        XCTAssertEqual(try Data(contentsOf: work), Data("Unaccepted work".utf8))
+        XCTAssertTrue(trashed.isEmpty)
+    }
+
+    // A nonempty directory at the state file's location prevents atomic replacement.
+    private func blockWrites(in stateRoot: URL) throws {
+        let file = stateRoot.appendingPathComponent("state.aesgcm")
+        let saved = stateRoot.appendingPathComponent("saved")
+        try FileManager.default.moveItem(at: file, to: saved)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        try Data("block".utf8).write(to: file.appendingPathComponent("block"))
+    }
+
+    func testDeleteKeepsTheProjectAndCopiesWhenSavingFails() throws {
+        let (state, store, flows, id, work) = try makeDeletionFixture()
+        try blockWrites(in: store.root)
+        XCTAssertTrue(flows.canDelete)
+        XCTAssertFalse(flows.delete(id))
+        XCTAssertEqual(state.archive.projectFlows.map(\.id), [id])
+        XCTAssertTrue(state.archive.rooms.contains { $0.projectID == id })
+        XCTAssertEqual(try Data(contentsOf: work), Data("Unaccepted work".utf8))
+        XCTAssertTrue(trashed.isEmpty)
+    }
+
+    func testDeleteKeepsTheRecordWhenTheCopiesCannotBeInspected() throws {
+        let (state, store, flows, id, work) = try makeDeletionFixture()
+        let parent = store.root.appendingPathComponent("flows")
+        let files = FileManager.default
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: parent.path)
+        defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parent.path) }
+        XCTAssertFalse(flows.delete(id))
+        XCTAssertEqual(state.archive.projectFlows.map(\.id), [id])
+        XCTAssertEqual(try store.load().projectFlows.map(\.id), [id])
+        XCTAssertTrue(trashed.isEmpty)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parent.path)
+        XCTAssertEqual(try Data(contentsOf: work), Data("Unaccepted work".utf8))
+    }
+
+    func testDeleteWarnsWithCopyLocationIfMovingAndRestoringTheRecordBothFail() throws {
+        let (state, store, flows, id, work) = try makeDeletionFixture()
+        let original = state.archive
+        beforeTrash = { [unowned self] in
+            try blockWrites(in: store.root)
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        XCTAssertFalse(flows.delete(id))
+        XCTAssertEqual(state.archive, original)
+        XCTAssertEqual(try Data(contentsOf: work), Data("Unaccepted work".utf8))
+        let warning = try XCTUnwrap(reports.last ?? nil)
+        XCTAssertTrue(warning.contains("請勿結束 App"))
+        XCTAssertTrue(warning.contains(work.deletingLastPathComponent().path))
     }
 
     func testDeletingMovesTheCopiesToTheTrashInsteadOfErasingThem() throws {
@@ -144,8 +222,18 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         let work = copies.appendingPathComponent("tasks/unaccepted", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         try Data("Unaccepted work".utf8).write(to: work.appendingPathComponent("sample.txt"))
+        let store = try XCTUnwrap(state.persistence)
+        try store.save(state.archive)
+        beforeTrash = {
+            XCTAssertTrue(try store.load().projectFlows.isEmpty)
+            XCTAssertFalse(try store.load().rooms.contains { $0.projectID == id })
+            XCTAssertEqual(state.archive.projectFlows.map(\.id), [id])
+            XCTAssertTrue(state.archive.rooms.contains { $0.projectID == id })
+        }
 
         XCTAssertTrue(flows.delete(id))
+        XCTAssertTrue(try store.load().projectFlows.isEmpty)
+        XCTAssertFalse(try store.load().rooms.contains { $0.projectID == id })
         XCTAssertEqual(trashed.map(\.standardizedFileURL), [copies.standardizedFileURL])
         XCTAssertFalse(FileManager.default.fileExists(atPath: copies.path))
         let aside = try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent("trash"), includingPropertiesForKeys: nil)
@@ -155,21 +243,17 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
     }
 
     func testAFailedMoveToTheTrashKeepsTheProjectAndItsCopies() throws {
-        let source = try makeSource()
-        let stateRoot = root.appendingPathComponent("state", isDirectory: true)
-        let state = try SealedState(SavedState(), root: stateRoot)
-        let flows = makeCoordinator(state, runner: ScriptedRunner(), quotas: RecordingQuotaWaits())
-        let id = try XCTUnwrap(flows.create(title: "Stuck", folder: source.path, members: [.claude, .codex], reviewLevel: .standard))
+        let (state, store, flows, id, work) = try makeDeletionFixture()
         let roomID = try XCTUnwrap(state.archive.projectFlows.first?.roomID)
-        let copies = stateRoot.appendingPathComponent("flows/\(id.uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
-        trashFails = true
+        beforeTrash = { throw CocoaError(.fileWriteNoPermission) }
         reports.removeAll()
 
         XCTAssertFalse(flows.delete(id))
+        XCTAssertEqual(try store.load().projectFlows.map(\.id), [id])
+        XCTAssertTrue(try store.load().rooms.contains { $0.id == roomID })
         XCTAssertEqual(state.archive.projectFlows.map(\.id), [id])
         XCTAssertTrue(state.archive.rooms.contains { $0.id == roomID })
-        XCTAssertTrue(FileManager.default.fileExists(atPath: copies.path))
+        XCTAssertEqual(try Data(contentsOf: work), Data("Unaccepted work".utf8))
         XCTAssertEqual(reports.count, 1)
         XCTAssertTrue(reports.first??.hasPrefix("專案副本沒有移到垃圾桶") ?? false)
     }
