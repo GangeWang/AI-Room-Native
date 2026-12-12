@@ -60,6 +60,75 @@ final class AttachmentImporterTests: XCTestCase {
         XCTAssertEqual(result.problems, [AttachmentError.unsupported("blob.bin").localizedDescription])
     }
 
+    func testRepeatedPicksShareOneLimitAndNeverEnterThePortableExport() throws {
+        let urls = try (0...AttachmentPolicy.maxPerMessage).map { try file("note\($0).txt", Data("picked".utf8)) }
+        let first = importer.pickMaterial(Array(urls.dropLast(2)))
+        let last = importer.pickMaterial(Array(urls.suffix(2)), existingCount: first.files.count)
+        XCTAssertEqual(first.files.count + last.files.count, AttachmentPolicy.maxPerMessage)
+        XCTAssertEqual(last.files.map(\.attachment.fileName), [urls[urls.count - 2].lastPathComponent])
+        XCTAssertEqual(last.problems, [AttachmentError.tooMany.localizedDescription])
+        XCTAssertTrue(store.attachmentIDs().isEmpty)
+        let backup = try store.exportPortable(password: "fixture-only", rounds: 10_000)
+        XCTAssertTrue(try PortableExportCodec.open(backup, password: "fixture-only").attachments.isEmpty)
+    }
+
+    func testPickerRejectsInvalidOrOversizedMaterialWithoutWritingAnything() throws {
+        let binary = try file("invalid.bin", Data([0, 1, 2]))
+        let large = try file("large.pdf", Data())
+        let handle = try FileHandle(forWritingTo: large)
+        try handle.truncate(atOffset: UInt64(AttachmentPolicy.maxPDFBytes + 1))
+        try handle.close()
+        let result = importer.pickMaterial([binary, large, folder])
+        XCTAssertTrue(result.files.isEmpty)
+        XCTAssertEqual(result.problems, [AttachmentError.unsupported("invalid.bin").localizedDescription,
+                                         AttachmentError.tooLarge("large.pdf").localizedDescription,
+                                         AttachmentError.unsupported(folder.lastPathComponent).localizedDescription])
+        XCTAssertTrue(store.attachmentIDs().isEmpty)
+    }
+
+    func testEncryptionFailureOnSecondPickLeavesNoFilesOrStagedArchive() throws {
+        struct RejectSecond: StateProtector {
+            let protector = BackupTestProtector()
+            func seal(_ data: Data) throws -> Data {
+                if data == Data("Second".utf8) { throw StateProtectionError.encryptionUnavailable }
+                return try protector.seal(data)
+            }
+            func open(_ data: Data) throws -> Data { try protector.open(data) }
+        }
+        let destination = try LocalStateStore(root: store.root, protector: RejectSecond())
+        try destination.save(SavedState())
+        let state = store.root.appendingPathComponent("state.aesgcm")
+        let original = try Data(contentsOf: state)
+        let files = importer.pickMaterial([try file("first.txt", Data("First".utf8)),
+                                           try file("second.txt", Data("Second".utf8))]).files
+        XCTAssertEqual(files.count, 2)
+        XCTAssertThrowsError(try destination.save(SavedState(), adding: files)) {
+            guard case StateProtectionError.encryptionUnavailable = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(try Data(contentsOf: state), original)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.root.path), ["state.aesgcm"])
+    }
+
+    func testCollisionOnSecondAttachmentRollsBackOnlyNewFilesAndKeepsOriginalState() throws {
+        try store.save(SavedState())
+        let state = store.root.appendingPathComponent("state.aesgcm")
+        let originalState = try Data(contentsOf: state)
+        let first = try file("first.txt", Data("First".utf8))
+        let second = try file("second.txt", Data("Second".utf8))
+        let files = importer.pickMaterial([first, second]).files
+        XCTAssertEqual(files.count, 2)
+        let existing = try XCTUnwrap(files.last?.attachment.id)
+        let original = Data("Keep existing content".utf8)
+        try store.storeAttachment(original, id: existing)
+        let topic = RoundtableTopic(title: "Collision", kind: .review, material: "",
+                                    attachments: files.map(\.attachment), members: [.claude, .codex], lead: .claude)
+        XCTAssertThrowsError(try store.save(SavedState(roundtableTopics: [topic]), adding: files))
+        XCTAssertEqual(try Data(contentsOf: state), originalState)
+        XCTAssertEqual(store.attachmentIDs(), [existing])
+        XCTAssertEqual(try store.loadAttachment(id: existing), original)
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: store.root.path).contains { $0.hasPrefix(".material-") })
+    }
+
     func testAMemberPictureMustBeASmallImageTheAppCanOpen() throws {
         let picture = try file("face.png", png)
         let notAnImage = try file("face.txt", Data("text".utf8))
