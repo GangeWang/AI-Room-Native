@@ -1,0 +1,24 @@
+diff --git a/macos/Sources/AIROOMNative/MembersView.swift b/macos/Sources/AIROOMNative/MembersView.swift
+index 2bc92c4..531e1c9 100644
+--- a/macos/Sources/AIROOMNative/MembersView.swift
++++ b/macos/Sources/AIROOMNative/MembersView.swift
+@@ -16,18 +16,7 @@ struct MembersView: View {
+ 
+     /// The line under a member's settings: where a change goes now.
+     static func saveHint(_ storage: StorageStatus, _ language: InterfaceLanguage) -> String {
+-        switch storage {
+-        case .saved:
+-            return StudioI18n.t("修改會直接儲存，下一次呼叫生效。",
+-                                "Changes save as you type and apply from the next call.", language)
+-        case .memoryOnly:
+-            return StudioI18n.t("目前只在記憶體：修改下一次呼叫就生效，但不會寫進存檔，結束 App 後會遺失。",
+-                                "In memory only: changes apply from the next call but are not saved, and are lost when the app quits.",
+-                                language)
+-        case .unavailable:
+-            return StudioI18n.t("存檔目前無法使用，暫時不能修改。",
+-                                "Storage is unavailable, so changes can't be made for now.", language)
+-        }
++        StudioI18n.t("修改會直接儲存，下一次呼叫生效。", "Changes save as you type and apply from the next call.", language)
+     }
+ 
+     private func memberBinding(_ member: MemberCard) -> Binding<MemberCard> {
