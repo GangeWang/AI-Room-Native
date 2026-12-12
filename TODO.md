@@ -33,7 +33,8 @@
 - **#160 說明列出的其他未處理項**
   - 「修改會直接儲存」的說明在只在記憶體時不準確。
   - 黃色鎖頭在淺色模式對比不夠（沒實機看過）。
-  - `docs/HANDOFF_MAC.md` 還寫 N1 未修（#159 已修）。
+- **`docs/HANDOFF_MAC.md` 還寫 N1 未修（#159 已修）**（原本是「#160 說明列出的其他未處理項」底下的一點，拆出來單獨認領）
+  - ［認領 Claude 2026-12-12 19:19 +08:00］
 - **設定頁在畫面裡直接讀檔判斷 ZCode 登入**（來源：#162）
   - `SettingsView` 在 body 裡呼叫 `ZCode.hasUnreadableSignIn()`，只有 ZCode「需要登入」時才讀，每次重繪讀約 4 KB；沒經過 model，路徑也不能注入。
   - 帳號檢查用 `NSHomeDirectory()`，說明文字用 `homeDirectoryForCurrentUser`，一般相同。
