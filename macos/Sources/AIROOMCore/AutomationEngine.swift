@@ -6,8 +6,8 @@ public struct AutomationServices {
     public var activeRoomID: @MainActor () -> UUID?
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
-    /// Posts a message to a room and lets the members answer.
-    public var post: @MainActor (_ roomID: UUID, _ text: String, _ target: MemberID?, _ displayName: String) -> Void
+    /// Posts a message to a room and lets the members answer; false when the room did not take it.
+    public var post: @MainActor (_ roomID: UUID, _ text: String, _ target: MemberID?, _ displayName: String) -> Bool
     /// Adds a scheduled line to the live show; false when the show runs in another room.
     public var enqueueLive: @MainActor (_ roomID: UUID, _ text: String) -> Bool
     /// Lets the members of a room chat among themselves once.
@@ -20,7 +20,7 @@ public struct AutomationServices {
     public var notify: @MainActor (String, String) -> Void
 
     public init(activeRoomID: @escaping @MainActor () -> UUID?, activity: ActivityState,
-                post: @escaping @MainActor (UUID, String, MemberID?, String) -> Void,
+                post: @escaping @MainActor (UUID, String, MemberID?, String) -> Bool,
                 enqueueLive: @escaping @MainActor (UUID, String) -> Bool,
                 memberChat: @escaping @MainActor (UUID) async -> Void,
                 quotaExhausted: @escaping @MainActor (MemberID, Date) -> Bool,
@@ -152,14 +152,15 @@ public final class AutomationEngine: SavedStateBacked {
                     finishSchedule(idx, .failed, t("找不到原本的聊天室，沒有送出。"), now: now)
                     continue
                 }
-                // A busy room keeps the trigger waiting; past the grace period it counts as missed.
+                // A busy room, or one that turns the message away (no member to answer), keeps the
+                // trigger waiting; past the grace period it counts as missed.
                 if roomRunning { continue }
                 if liveActive {
                     // During a live show a scheduled message becomes a viewer-like
                     // prompt; it does not spawn a competing CLI process.
                     guard services.enqueueLive(roomID, item.text) else { continue }
                 } else {
-                    services.post(roomID, item.text, item.target, "定時任務")
+                    guard services.post(roomID, item.text, item.target, "定時任務") else { continue }
                 }
                 finishSchedule(idx, .done, t("已送到「\(room.title)」。"), now: now)
             } else {

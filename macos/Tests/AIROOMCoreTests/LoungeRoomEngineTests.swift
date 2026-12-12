@@ -55,6 +55,22 @@ final class LoungeRoomEngineTests: XCTestCase {
         XCTAssertTrue(runner.requests.allSatisfy { $0.access == .readOnly })
     }
 
+    func testARoomWithNobodyToAnswerTurnsTheMessageAwayAndPostsNothing() throws {
+        var members = MemberCard.defaults
+        for index in members.indices { members[index].enabled = false }
+        let chat = TeamRoom(title: "Chat", participants: [.claude], lounge: LoungeState(style: .chat))
+        let state = InMemoryState(SavedState(members: members, rooms: [chat]))
+        let runner = ScriptedRunner()
+        let engine = makeEngine(state, runner: runner)
+
+        XCTAssertFalse(engine.send("Fixture hello", to: chat.id, target: nil, answering: nil))
+        XCTAssertFalse(engine.dispatch(roomID: chat.id, question: "Fixture schedule", target: nil, displayName: "Owner"))
+        XCTAssertEqual(reports.count, 2)
+        XCTAssertFalse(running)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertTrue(try room(state, chat.id).entries.isEmpty)
+    }
+
     func testStopSettlesTheThinkingBubbleAndPausesTheRoom() async throws {
         let chat = TeamRoom(title: "Chat", participants: [.claude, .codex], lounge: LoungeState(style: .chat))
         let state = InMemoryState(SavedState(members: MemberCard.defaults, rooms: [chat]))

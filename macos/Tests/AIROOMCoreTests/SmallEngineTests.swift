@@ -72,7 +72,7 @@ final class SmallEngineTests: XCTestCase {
         var queuedForLive: [String] = []
         let automation = AutomationEngine(state: state, services: AutomationServices(
             activeRoomID: { room.id }, activity: activity,
-            post: { roomID, text, _, _ in posts.append((roomID, text)) },
+            post: { roomID, text, _, _ in posts.append((roomID, text)); return true },
             enqueueLive: { _, text in queuedForLive.append(text); return true },
             memberChat: { _ in }, quotaExhausted: { _, _ in false },
             report: { [unowned self] in reports.append($0) }, notify: { [unowned self] title, _ in notices.append(title) }))
@@ -104,6 +104,49 @@ final class SmallEngineTests: XCTestCase {
         automation.tick(now: soon.addingTimeInterval(6 * 3_600))
         XCTAssertEqual(state.archive.scheduleRuns.last?.outcome, .skipped)
         XCTAssertEqual(notices.count, 1)
+    }
+
+    func testATurnedAwayScheduledMessageWaitsAndIsSentOnceWithinTheGracePeriod() throws {
+        var saved = SavedState()
+        let room = TeamRoom(title: "Fixture lounge", participants: [])
+        saved.rooms = [room]
+        let state = try makeState(saved)
+        var accepts = false
+        var posts: [String] = []
+        let automation = AutomationEngine(state: state, services: AutomationServices(
+            activeRoomID: { room.id }, activity: ActivityState(),
+            post: { _, text, _, _ in
+                guard accepts else { return false }
+                posts.append(text); return true
+            },
+            enqueueLive: { _, _ in true }, memberChat: { _ in }, quotaExhausted: { _, _ in false }))
+        let soon = Date().addingTimeInterval(60)
+        automation.saveSchedule(name: "Post", text: "Hello room", kind: .once, hour: 0, minute: 0, onceAt: soon,
+                                action: .roomMessage, target: nil)
+        automation.saveSchedule(name: "Second", text: "Also waits", kind: .once, hour: 0, minute: 0,
+                                onceAt: soon.addingTimeInterval(1), action: .roomMessage, target: nil)
+
+        // Turned away: nothing is recorded and both stay switched on.
+        automation.tick(now: soon.addingTimeInterval(5))
+        XCTAssertTrue(posts.isEmpty)
+        XCTAssertTrue(state.archive.scheduleRuns.isEmpty)
+        XCTAssertEqual(state.archive.schedules.map(\.enabled), [true, true])
+
+        // The room takes messages again within the grace period: each goes out once.
+        accepts = true
+        automation.tick(now: soon.addingTimeInterval(30))
+        automation.tick(now: soon.addingTimeInterval(31))
+        XCTAssertEqual(posts, ["Hello room", "Also waits"])
+        XCTAssertEqual(state.archive.scheduleRuns.map(\.outcome), [.done, .done])
+
+        // One turned away past the grace period is skipped, not reported as sent.
+        accepts = false
+        automation.saveSchedule(name: "Missed", text: "Turned away", kind: .once, hour: 0, minute: 0,
+                                onceAt: soon.addingTimeInterval(2), action: .roomMessage, target: nil)
+        automation.tick(now: soon.addingTimeInterval(30))
+        automation.tick(now: soon.addingTimeInterval(2 + LocalAutomation.grace + 1))
+        XCTAssertEqual(posts.count, 2)
+        XCTAssertEqual(state.archive.scheduleRuns.map(\.outcome), [.done, .done, .skipped])
     }
 
     // MARK: Pictures
