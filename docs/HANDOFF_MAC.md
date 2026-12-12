@@ -34,7 +34,7 @@ swift build --build-tests && swift test --skip-build
 - **P2 第一輪（已修）**：取消未驗證的還原之後，App 原本幾乎什麼都不能改。現在進入「只在記憶體」狀態：
   - core `ArchiveState` 有 `memoryOnly`，以及 `canEdit = storageAvailable || memoryOnly`。
   - 只有 `updateMember`、`editMemories`、`updateLife` 三個入口看 `canEdit`，其他入口和所有畫面按鈕還看 `storageAvailable`。**這就是 P2 剩下的部分。**
-- **N1（低風險，未修）**：在「只在記憶體」狀態下再做一次還原，又遇到需要確認時，`.needsConfirmation` 分支（`WorkbenchModel.swift` 約 378–381 行）只設 `storageAvailable = false`，`memoryOnly` 還是 true。結果確認框出現期間 `canEdit` 是 true。修法是在那個分支加 `archiveStore.memoryOnly = false`。
+- **N1（已修，#159）**：在「只在記憶體」狀態下再做一次還原，又遇到需要確認時，`.needsConfirmation` 分支原本只設 `storageAvailable = false`，`memoryOnly` 還是 true，確認框出現期間 `canEdit` 是 true。現在這個分支（`WorkbenchModel.replaceState`）呼叫 `ArchiveStore.suspendSavingForRestore`，裡面一起設 `memoryOnly = false`。測試：`RecoveryTests.testASecondUnverifiedRestoreQuestionEndsMemoryOnlyEditsUntilAnswered`。
 - **#156 平台協定**：`PlatformServices.swift` 定義三個協定，Apple 的實作包住原本的程式，macOS 行為不變：
   - `SHA256Hashing`：實作是 `CryptoKitSHA256`。core 裡的雜湊都改走 `ContentHash`。
   - `SpeechPlaying`：實作是原本的 `SpeechPlayer`。`LiveStageDirector(speech:)` 改成注入。
@@ -63,7 +63,7 @@ swift build --build-tests && swift test --skip-build
 
 | 順序 | 項目 | 做法摘要 | 規模與預算 | 風險 | 依賴 |
 |---|---|---|---|---|---|
-| 1 | N1 修正 | `.needsConfirmation` 分支加 `archiveStore.memoryOnly = false`，加測試 | 小；預算不變 | 低 | 無 |
+| 1 | N1 修正（已完成，#159） | `.needsConfirmation` 分支加 `archiveStore.memoryOnly = false`，加測試 | 小；預算不變 | 低 | 無 |
 | 2 | P2 剩下的按鈕 | core 加 `StorageStatus` 三態；WorkbenchModel 的 `storageAvailable` 換成 `storage`；只改記憶體的按鈕和「提議記憶」開放；鎖頭三態（含黃色鎖） | 中；預算不變 | 低 | 無 |
 | 3 | 結束前確認 | 只在記憶體時結束 App，先跳確認框 | 小；預算不變 | 低 | 2 |
 | 4 | 零碎規則 | core 加 `Workstation`（提醒過濾、能否還原）和 `StoppableWork`（全部中止的順序） | 小；var 29 → 28 | 低 | 無 |
@@ -118,6 +118,8 @@ WorkbenchModel 的轉送一律留一行（問題 5），畫面不用改，預算
 ### 5.1a N1 修正（單獨一個 PR）
 
 擁有者決定 N1 單獨開一個 PR，不放進 P2，也不等 7b。
+
+**狀態**：已完成（#159）。下面是當時的做法，留作紀錄；實際改在 `ArchiveStore.suspendSavingForRestore`。
 
 **做法**：`WorkbenchModel.swift` 約 378–381 行的 `.needsConfirmation` 分支，在 `storageAvailable = false` 旁邊加 `archiveStore.memoryOnly = false`。`ArchiveState` 的 `storageAvailable` didSet 只在設成 true 時清掉 `memoryOnly`，所以要自己清。
 
@@ -218,7 +220,7 @@ WorkbenchModel 的轉送一律留一行（問題 5），畫面不用改，預算
 }
 ```
 
-- 7a 只搬備份、預覽、刪除、匯出、開匯出檔。7b 搬還原、確認、取消、adopt。N1 已單獨先修（5.1a），7b 搬的時候保留那行。
+- 7a 只搬備份、預覽、刪除、匯出、開匯出檔。7b 搬還原、確認、取消、adopt。N1 已單獨先修（5.1a，#159），7b 搬的時候保留 `suspendSavingForRestore` 裡清掉 `memoryOnly` 那行。
 - `replaceState`、`adopt` 搬走後函式少兩個，基準 48 → 46。
 
 **測試重點**：
@@ -256,7 +258,7 @@ WorkbenchModel 的轉送一律留一行（問題 5），畫面不用改，預算
 1. **P2 按鈕**：「提議記憶」給按鈕（開放）。其他按鈕照 5.1 的分法。
 2. **鎖頭**：要做黃色鎖，提示「只在記憶體，結束後會遺失」。
 3. **結束提醒**：要。只在記憶體的狀態下結束 App，先跳確認框（5.1b）。
-4. **N1**：單獨開一個新的 PR（5.1a）。
+4. **N1**：單獨開一個新的 PR（5.1a）。已完成（#159）。
 5. **轉送方式**：WorkbenchModel 保留一行轉送，畫面不用改，預算慢慢降。
 6. **OBS**：保留 `OBSController`，改成一份 snapshot（5.3 選項 A）。
 7. **節奏**：一次只做一個改動、開一個 PR。前一個合併後再開下一個，不同時開多個。
