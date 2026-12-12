@@ -17,6 +17,17 @@ public struct CLIEventAccumulator {
 
     public init(agent: Executor) { self.agent = agent }
 
+    /// A retry sends the whole conversation. A failure before the first turn
+    /// alone is not enough to identify a missing agy conversation.
+    func rejectedSession(_ resumeID: String, stderr: String) -> Bool {
+        if agent == .antigravity {
+            return endedBeforeModel && text.isEmpty && (sessionID == nil || sessionID == resumeID)
+                && failure == "conversation \"\(resumeID)\" not found"
+        }
+        return stderr.contains("No conversation found") || (endedBeforeModel && text.isEmpty)
+            || (agent == .deepseek && sessionID == nil && DeepSeekHarness.isUnknownSession(stderr))
+    }
+
     /// agy stream-json: one init, step_update events, then one result. Text between
     /// tool steps streams as it comes; the result's response is the final answer.
     private mutating func consumeAntigravity(_ value: [String: Any]) -> String? {
@@ -36,7 +47,9 @@ public struct CLIEventAccumulator {
                 // agy 1.5.28 ends here, with no turn and no tokens, when it doesn't know the
                 // conversation it was asked to continue.
                 let tokens = (result["usage"] as? [String: Any])?["total_tokens"] as? Int
-                endedBeforeModel = (result["num_turns"] as? Int) == 0 && (tokens ?? 0) == 0
+                endedBeforeModel = result["status"] as? String == "ERROR"
+                    && (result["num_turns"] as? Int) == 0 && tokens == 0
+                    && (result["response"] as? String ?? "").isEmpty
                 failure = (result["error"] as? String) ?? "Antigravity 沒有完成這一輪（\(result["status"] as? String ?? "未知狀態")）"
                 return nil
             }

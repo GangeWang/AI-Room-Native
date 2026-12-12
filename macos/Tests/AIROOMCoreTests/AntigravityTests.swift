@@ -115,11 +115,35 @@ final class AntigravityTests: XCTestCase {
         var parser = CLIEventAccumulator(agent: .antigravity)
         parser.consume(line: #"{"event":"result","result":{"conversation_id":"gone","status":"ERROR","response":"","error":"conversation \"gone\" not found","num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0},"finished_reason":"error"}}"#)
         XCTAssertTrue(parser.endedBeforeModel)
+        XCTAssertTrue(parser.rejectedSession("gone", stderr: ""))
+        XCTAssertFalse(parser.rejectedSession("different", stderr: "No conversation found"))
         XCTAssertEqual(parser.failure, #"conversation "gone" not found"#)
 
         var reached = CLIEventAccumulator(agent: .antigravity)
         reached.consume(line: #"{"event":"result","result":{"status":"ERROR","error":"quota","num_turns":1,"usage":{"total_tokens":120}}}"#)
         XCTAssertFalse(reached.endedBeforeModel, "the model was reached: never resend the whole history")
+    }
+
+    func testMissingConversationRequiresAnUnambiguousFailureBeforeAnyOutput() throws {
+        let missing: [String: Any] = ["status": "ERROR", "conversation_id": "gone",
+            "error": #"conversation "gone" not found"#, "num_turns": 0, "usage": ["total_tokens": 0]]
+        let conflicts: [[String: Any]] = [
+            ["status": "CANCELED"], ["conversation_id": "other"], ["num_turns": 1],
+            ["usage": ["total_tokens": 5]], ["usage": [:] as [String: Int]], ["response": "partial"]
+        ]
+        for conflict in conflicts {
+            let result = missing.merging(conflict) { _, new in new }
+            let line = try JSONSerialization.data(withJSONObject: ["event": "result", "result": result])
+            var parser = CLIEventAccumulator(agent: .antigravity)
+            parser.consume(line: String(decoding: line, as: UTF8.self))
+            XCTAssertFalse(parser.rejectedSession("gone", stderr: "No conversation found"), "\(conflict)")
+        }
+
+        var streamed = CLIEventAccumulator(agent: .antigravity)
+        streamed.consume(line: delta("partial"))
+        let last = try JSONSerialization.data(withJSONObject: ["event": "result", "result": missing])
+        streamed.consume(line: String(decoding: last, as: UTF8.self))
+        XCTAssertFalse(streamed.rejectedSession("gone", stderr: ""))
     }
 
     /// A fake `agy` shaped like 1.5.28: an unknown conversation fails before the model.
@@ -130,6 +154,15 @@ final class AntigravityTests: XCTestCase {
         try Data("""
         #!/bin/sh
         cat > "\(folder.path)/last-input.txt"
+        echo called >> "\(folder.path)/calls.txt"
+        case "$*" in
+          *"--conversation limited"*)
+            echo '{"event":"result","result":{"status":"ERROR","error":"rate limited","num_turns":0,"usage":{"total_tokens":0}}}'
+            exit 1;;
+          *"--conversation denied"*)
+            echo '{"event":"result","result":{"status":"ERROR","error":"permission denied","num_turns":0}}'
+            exit 1;;
+        esac
         case "$*" in *"--conversation gone"*)
           echo 'error: conversation "gone" not found' >&2
           echo '{"event":"result","result":{"conversation_id":"gone","status":"ERROR","response":"","error":"conversation \\"gone\\" not found","num_turns":0,"usage":{"total_tokens":0},"finished_reason":"error"}}'
@@ -154,8 +187,34 @@ final class AntigravityTests: XCTestCase {
         XCTAssertEqual(result.text, "ok")
         XCTAssertEqual(result.sessionID, "fresh-1")
         XCTAssertFalse(result.resumed)
+        let calls = try String(contentsOf: folder.appendingPathComponent("calls.txt"), encoding: .utf8)
+        XCTAssertEqual(calls, "called\ncalled\n")
         let input = try String(contentsOf: folder.appendingPathComponent("last-input.txt"), encoding: .utf8)
         XCTAssertTrue(input.contains("FULL HISTORY"))
+    }
+
+    func testZeroTurnFailuresDoNotResendHistoryOrReplaceTheOriginalError() async throws {
+        for (id, reason) in [("limited", "rate limited"), ("denied", "permission denied")] {
+            let (folder, script) = try fakeAgy()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let runner = CLIProcessRunner()
+            runner.setDefaults(.claude, executor: .antigravity, model: "", effort: "")
+            var settings = NativeSettings(workspacePath: folder.path)
+            settings.setPath(script.path, for: .antigravity)
+            let plan = SessionPlan(resumeID: id, fallbackPrompt: "FULL HISTORY")
+            do {
+                _ = try await runner.runDetailed(agent: .claude, prompt: "DELTA", settings: settings,
+                    fallbackWorkspace: folder, options: CLIRunOptions(session: plan), onUpdate: { _ in })
+                XCTFail("The original rejection must reach the caller")
+            } catch {
+                XCTAssertTrue(error.localizedDescription.contains(reason))
+            }
+            let calls = try String(contentsOf: folder.appendingPathComponent("calls.txt"), encoding: .utf8)
+            XCTAssertEqual(calls, "called\n")
+            let input = try String(contentsOf: folder.appendingPathComponent("last-input.txt"), encoding: .utf8)
+            XCTAssertTrue(input.contains("DELTA"))
+            XCTAssertFalse(input.contains("FULL HISTORY"))
+        }
     }
 
     func testASilentlyReplacedConversationCountsAsLost() {
