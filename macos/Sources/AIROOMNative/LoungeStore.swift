@@ -120,8 +120,9 @@ final class LoungeStore: ObservableObject {
         answeringQuestionID = nil
     }
 
+    @discardableResult
     func dispatchRoomMessage(roomID: UUID, question: String, target: MemberID?,
-                             displayName: String, answering: UUID? = nil) {
+                             displayName: String, answering: UUID? = nil) -> Bool {
         engine.dispatch(roomID: roomID, question: question, target: target, displayName: displayName, answering: answering)
     }
 

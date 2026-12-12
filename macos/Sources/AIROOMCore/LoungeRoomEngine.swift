@@ -108,16 +108,18 @@ public final class LoungeRoomEngine: SavedStateBacked {
         }
         do { try PrivacyGuard.validatePrompt(question) }
         catch { services.report(error.localizedDescription); return false }
-        dispatch(roomID: roomID, question: question, target: target, displayName: t("你"), answering: answering)
-        return true
+        return dispatch(roomID: roomID, question: question, target: target, displayName: t("你"), answering: answering)
     }
 
-    public func dispatch(roomID: UUID, question: String, target: MemberID?, displayName: String, answering: UUID? = nil) {
-        guard storageAvailable, !services.activity.liveActive, let roomIndex = index(of: roomID) else { return }
+    /// Posts a message and lets the members answer. Returns false (with a status line where
+    /// there is a reason to show) when nothing was posted, so callers keep what they would send.
+    @discardableResult
+    public func dispatch(roomID: UUID, question: String, target: MemberID?, displayName: String, answering: UUID? = nil) -> Bool {
+        guard storageAvailable, !services.activity.liveActive, let roomIndex = index(of: roomID) else { return false }
         let members = presentMembers(in: roomIndex)
-        guard !members.isEmpty else { services.report("請先啟用至少一位成員"); return }
+        guard !members.isEmpty else { services.report("請先啟用至少一位成員"); return false }
         do { try PrivacyGuard.validatePrompt(question) }
-        catch { services.report(error.localizedDescription); return }
+        catch { services.report(error.localizedDescription); return false }
         let entryID = UUID()
         archive.rooms[roomIndex].entries.append(RoomEntry(id: entryID, speaker: .user, displayName: displayName, body: question))
         archive.rooms[roomIndex].updatedAt = .now
@@ -127,6 +129,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
         persist()
         // A running chat picks the new message up on its next turn.
         if !running { start(roomID) }
+        return true
     }
 
     private func start(_ roomID: UUID) {

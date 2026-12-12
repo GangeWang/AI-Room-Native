@@ -51,6 +51,41 @@ final class LoungeAutomationStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testARoomWithNobodyToAnswerKeepsTheDraftAndTheScheduleUntilSomeoneIsBack() async throws {
+        let now = Date()
+        let room = meetingRoom()
+        let schedule = once("Synthetic waiting turn", roomID: room.id, at: now)
+        var saved = SavedState(rooms: [room], schedules: [schedule])
+        let index = try XCTUnwrap(saved.members.firstIndex { $0.agent == .claude })
+        saved.members[index].enabled = false
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(
+            text: #"{"action":"speak","body":"Fixture reply"}"#)))])
+        let (model, persistence) = try await makeModel(state: saved, runner: runner)
+
+        // Nobody can answer: the composer keeps the draft and the schedule is not marked done.
+        model.lounge.roomDraft = "Keep this draft"
+        model.lounge.sendToRoom()
+        XCTAssertEqual(model.lounge.roomDraft, "Keep this draft")
+        model.automation.tick(now: now)
+        XCTAssertFalse(model.roomRunning)
+        XCTAssertTrue(model.automation.scheduleRuns.isEmpty)
+        XCTAssertEqual(model.automation.schedules.first?.enabled, true)
+        XCTAssertTrue(model.lounge.roomEntries().isEmpty)
+
+        // The member is back within the grace period: the schedule goes out once.
+        var member = try XCTUnwrap(model.archive.members.first { $0.agent == .claude })
+        member.enabled = true
+        model.updateMember(member)
+        model.automation.tick(now: now.addingTimeInterval(30))
+        try await waitFor { !model.roomRunning }
+        model.automation.tick(now: now.addingTimeInterval(31))
+        XCTAssertEqual(runner.requests.count, 1)
+        let stored = try persistence.load()
+        XCTAssertEqual(stored.scheduleRuns.map(\.outcome), [.done])
+        XCTAssertEqual(stored.rooms.first?.entries.filter { $0.speaker == .user }.map(\.body), [schedule.text])
+    }
+
+    @MainActor
     func testOnlyTheActiveLiveRoomReceivesScheduledMessagesDuringAShow() async throws {
         let now = Date()
         let lounge = meetingRoom()
