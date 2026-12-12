@@ -5,6 +5,135 @@ import AIROOMCore
 
 final class RoundtableStoreTests: XCTestCase {
     @MainActor
+    func testPickerCancellationLeavesNoSealedAttachment() async throws {
+        let (model, store) = try await makeModel(runner: FakeCLIRunner([:]))
+        let file = store.root.appendingPathComponent("fixture.txt")
+        try Data("Only in the picker".utf8).write(to: file)
+        let state = store.root.appendingPathComponent("state.aesgcm")
+        let before = try Data(contentsOf: state)
+        let contents = try FileManager.default.contentsOfDirectory(atPath: store.root.path).sorted()
+        // Dismissing the sheet discards the returned values without calling openRoundtable.
+        XCTAssertEqual(model.roundtable.pickMaterial([file]).files.count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.root.path).sorted(), contents)
+        XCTAssertTrue(model.roundtable.topics.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: state), before)
+    }
+
+    @MainActor
+    func testPickerCannotImportWhileSavingIsSuspended() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, store) = try await makeModel(runner: runner)
+        let table = model.roundtable
+        let good = try store.backup()
+        let state = store.root.appendingPathComponent("state.aesgcm")
+        let broken = Data("unreadable".utf8)
+        try broken.write(to: state)
+        let file = store.root.appendingPathComponent("fixture.txt")
+        try Data("Only in the picker".utf8).write(to: file)
+        let selection = table.pickMaterial([file])
+        XCTAssertEqual(selection.files.count, 1)
+        func checkBlocked() throws {
+            XCTAssertFalse(table.canOpenTopic)
+            XCTAssertTrue(table.pickMaterial([file]).files.isEmpty)
+            XCTAssertFalse(table.openRoundtable(title: "Blocked", kind: .review, material: "", attachments: [],
+                members: [.claude, .codex], lead: .claude, peerReview: false, pickedFiles: selection.files))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: store.root.appendingPathComponent("attachments").path))
+            XCTAssertTrue(table.topics.isEmpty)
+            XCTAssertTrue(runner.requests.isEmpty)
+            XCTAssertEqual(try Data(contentsOf: state), broken)
+        }
+        model.restore(from: good)
+        XCTAssertEqual(model.storage, .unavailable)
+        try checkBlocked()
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(model.storage, .memoryOnly)
+        try checkBlocked()
+        model.restore(from: good)
+        model.confirmUnverifiedRestore()
+        XCTAssertTrue(table.canOpenTopic)
+    }
+
+    @MainActor
+    func testInvalidTopicDoesNotImportSelectedFilesOrCallMembers() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, store) = try await makeModel(runner: runner)
+        let table = model.roundtable
+        let file = store.root.appendingPathComponent("fixture.txt")
+        try Data("Synthetic source".utf8).write(to: file)
+        let picked = table.pickMaterial([file]).files
+        let state = store.root.appendingPathComponent("state.aesgcm")
+        let before = try Data(contentsOf: state)
+        XCTAssertEqual(picked.count, 1)
+        XCTAssertFalse(table.openRoundtable(title: "Invalid", kind: .review, material: "", attachments: [],
+            members: [.claude], lead: .claude, peerReview: false, pickedFiles: picked))
+        XCTAssertFalse(table.openRoundtable(title: "Invalid", kind: .review, material: "Text", attachments: [],
+            folder: file.path, members: [.claude, .codex], lead: .claude, peerReview: false, pickedFiles: picked))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.root.appendingPathComponent("attachments").path))
+        XCTAssertEqual(try Data(contentsOf: state), before)
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    @MainActor
+    func testFailedTopicSaveDoesNotPublishOrStart() async throws {
+        let stub = FakeCLIRunner.Stub(result: .success(CLIRunResult(text: "Synthetic result")))
+        let runner = FakeCLIRunner([.claude: stub, .codex: stub])
+        let (model, store) = try await makeModel(runner: runner)
+        let table = model.roundtable
+        let fm = FileManager.default
+        let existing = UUID()
+        let old = Data("Existing attachment".utf8)
+        try store.storeAttachment(old, id: existing)
+        let directory = store.root.appendingPathComponent("attachments")
+        let before = try fm.contentsOfDirectory(atPath: directory.path)
+        let file = store.root.appendingPathComponent("fixture.txt")
+        let source = Data("Original selected source".utf8)
+        try source.write(to: file)
+        let picked = table.pickMaterial([file]).files
+        let attachment = try XCTUnwrap(picked.first?.attachment)
+        try Data("Changed after selection".utf8).write(to: file)
+        let state = store.root.appendingPathComponent("state.aesgcm")
+        let original = store.root.appendingPathComponent("original")
+        try fm.moveItem(at: state, to: original)
+        try fm.createDirectory(at: state, withIntermediateDirectories: false)
+        func submit() -> Bool {
+            table.openRoundtable(title: "Retry", kind: .review, material: "", attachments: [],
+                members: [.claude, .codex], lead: .claude, peerReview: false, pickedFiles: picked)
+        }
+        XCTAssertFalse(submit())
+        XCTAssertNotNil(table.statusMessage)
+        XCTAssertNil(table.selectedRoundtableID)
+        XCTAssertTrue(table.topics.isEmpty)
+        XCTAssertFalse(table.roundtableRunning)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: directory.path), before)
+        XCTAssertEqual(try store.loadAttachment(id: existing), old)
+        XCTAssertFalse(try fm.contentsOfDirectory(atPath: store.root.path).contains { $0.hasPrefix(".material-") })
+
+        try fm.removeItem(at: state)
+        try fm.moveItem(at: original, to: state)
+        XCTAssertTrue(submit())
+        XCTAssertFalse(table.canOpenTopic)
+        XCTAssertFalse(submit())
+        XCTAssertTrue(table.pickMaterial([file]).files.isEmpty)
+        let saved = try store.load()
+        XCTAssertEqual(saved.roundtableTopics.count, 1)
+        XCTAssertEqual(saved.roundtableTopics.first?.attachments, [attachment])
+        XCTAssertEqual(try store.loadAttachment(id: attachment.id), source)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: directory.path).count, 2)
+        let sealed = directory.appendingPathComponent("\(attachment.id.uuidString).aesgcm")
+        XCTAssertNil(try Data(contentsOf: sealed).range(of: source))
+        for file in [state, sealed] {
+            let permissions = try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber
+            XCTAssertEqual(permissions?.intValue, 0o600)
+        }
+        try await waitFor { !table.roundtableRunning }
+        XCTAssertEqual(runner.requests.count, 2)
+        XCTAssertTrue(runner.requests.allSatisfy {
+            $0.prompt.contains("Original selected source") && !$0.prompt.contains("Changed after selection")
+        })
+    }
+
+    @MainActor
     func testReviewKeepsFourPreparationsIndependentAndCompilesPeerFindings() async throws {
         let deepSeek = MemberID(rawValue: "fixture-deepseek")
         let gemini = MemberID(rawValue: "fixture-gemini")
@@ -80,14 +209,16 @@ final class RoundtableStoreTests: XCTestCase {
         let file = folder.appendingPathComponent("source.txt")
         let source = Data("Synthetic source contents".utf8)
         try source.write(to: file)
-        let attachments = table.storeRoundtableAttachments([file])
-        XCTAssertEqual(attachments.count, 1)
+        let picked = table.pickMaterial([file]).files
+        XCTAssertEqual(picked.count, 1)
 
         table.openRoundtable(title: "Fixture candidates", kind: .candidates, material: "Write a fixture candidate.",
-                             attachments: attachments, folder: folder.path, members: [.claude, .codex],
-                             lead: .claude, peerReview: false)
+                             attachments: [], folder: folder.path, members: [.claude, .codex],
+                             lead: .claude, peerReview: false, pickedFiles: picked)
         try await waitFor { !table.roundtableRunning }
         let topic = try XCTUnwrap(table.topics.first)
+        let attachment = try XCTUnwrap(topic.attachments.first)
+        XCTAssertEqual(try persistence.loadAttachment(id: attachment.id), source)
         XCTAssertEqual(topic.status, .prepared)
         XCTAssertEqual(runner.requests.count, 2)
         XCTAssertTrue(runner.requests.allSatisfy {

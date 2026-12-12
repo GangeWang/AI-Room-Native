@@ -91,6 +91,7 @@ public enum LocalizedUI {
         "每輪獨立 CLI 執行，保留最近對話文字": "Separate CLI process per turn, with recent context included",
         "注意：這是工作副本與人工驗收機制，不是 macOS 系統沙箱。Codex CLI 仍以本機使用者權限啟動；不要用於不可信任的任務。": "Warning: This is a working-copy and human-review mechanism, NOT an OS sandbox. Codex runs with your account permissions. Do not use for untrusted tasks.",
         "無法儲存本機對話紀錄": "Could not save local conversations",
+        "無法清除本次新增的附件": "Could not remove the newly added attachments",
         "無法取得結果": "Unable to obtain result",
         "無法建立安全工作副本": "Could not prepare working copy",
         "無法讀取": "Unable to Read",

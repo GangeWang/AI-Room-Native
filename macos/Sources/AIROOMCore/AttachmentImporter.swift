@@ -1,5 +1,11 @@
 import Foundation
 
+/// A snapshot held by the new-topic sheet. It has no file in the sealed store yet.
+public struct PickedMaterial: Sendable {
+    public let attachment: ChatAttachment
+    let data: Data
+}
+
 /// Brings files the owner picked into the sealed attachment store. Each kind of upload keeps
 /// its own rules; what they share is reading the file with the owner's permission and
 /// storing it encrypted. Problems come back as status lines, in the order they happened.
@@ -44,17 +50,41 @@ public struct AttachmentImporter {
         return (list, problems)
     }
 
-    /// Material for a roundtable: the first files up to the per-message limit.
+    /// Keep the bytes selected by the owner even if the source changes before Start.
+    /// The sheet can discard these values without having to undo any writes.
+    public func pickMaterial(_ urls: [URL], existingCount: Int = 0) -> (files: [PickedMaterial], problems: [String]) {
+        let available = max(0, AttachmentPolicy.maxPerMessage - max(0, existingCount))
+        var problems: [String] = []
+        var files: [PickedMaterial] = []
+        for url in urls.prefix(available) {
+            do { files.append(try readMaterial(url)) }
+            catch { problems.append(error.localizedDescription) }
+        }
+        if urls.count > available { problems.append(AttachmentError.tooMany.localizedDescription) }
+        return (files, problems)
+    }
+
+    private func readMaterial(_ url: URL) throws -> PickedMaterial {
+        try fileAccess.withAccess(to: url) {
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values.isRegularFile == true else { throw AttachmentError.unsupported(url.lastPathComponent) }
+            guard let size = values.fileSize, size <= AttachmentPolicy.maxPDFBytes else {
+                throw AttachmentError.tooLarge(url.lastPathComponent)
+            }
+            let data = try Data(contentsOf: url)
+            let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
+            return PickedMaterial(attachment: attachment, data: data)
+        }
+    }
+
+    /// Immediate import for callers that already have a destination.
     public func importMaterial(_ urls: [URL]) -> (attachments: [ChatAttachment], problems: [String]) {
         var problems: [String] = []
         let attachments = urls.prefix(AttachmentPolicy.maxPerMessage).compactMap { url -> ChatAttachment? in
             do {
-                return try fileAccess.withAccess(to: url) { () throws -> ChatAttachment in
-                    let data = try Data(contentsOf: url)
-                    let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
-                    try persistence.storeAttachment(data, id: attachment.id)
-                    return attachment
-                }
+                let file = try readMaterial(url)
+                try persistence.storeAttachment(file.data, id: file.attachment.id)
+                return file.attachment
             } catch { problems.append(error.localizedDescription); return nil }
         }
         return (attachments, problems)
