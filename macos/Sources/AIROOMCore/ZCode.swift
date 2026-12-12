@@ -107,6 +107,20 @@ public enum ZCode {
         loadAuth(home: home, user: user, appVersion: "") != nil
     }
 
+    /// The desktop has a saved sign-in, but in an encryption format AIROOM can't open
+    /// (ZCode 4 keeps its key in the Keychain: `enc:v2:os:`). Reads the format prefix only.
+    public static func hasUnreadableSignIn(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
+        guard let data = try? Data(contentsOf: v2(home).appendingPathComponent("credentials.json")),
+              let record = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sealed = record["zcodejwttoken"] as? String else { return false }
+        return isUnreadableFormat(sealed)
+    }
+
+    /// An encrypted value in any format other than `enc:v1:`.
+    static func isUnreadableFormat(_ value: String) -> Bool {
+        value.hasPrefix("enc:") && !value.hasPrefix("enc:v1:")
+    }
+
     /// Nil when the desktop has never signed in, or its files can't be read.
     public static func loadAuth(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                                 user: String = NSUserName(), appVersion: String) -> Auth? {
@@ -283,8 +297,10 @@ import CryptoKit
 extension ZCode {
     /// Values are `enc:v1:<iv>.<tag>.<data>` (base64url), AES-256-GCM under
     /// sha256("zcode-credential-fallback:<platform>:<home>:<user>"), the key ZCode
-    /// itself uses when no secret is configured. Plain values pass through.
+    /// itself uses when no secret is configured. Plain values pass through. Any other
+    /// `enc:` format is refused: passing it on would send ciphertext as the token.
     static func decrypt(_ value: String, home: String, user: String, platform: String = "darwin") throws -> String {
+        guard !isUnreadableFormat(value) else { throw StateProtectionError.invalidCiphertext }
         guard value.hasPrefix("enc:v1:") else { return value }
         let parts = value.dropFirst("enc:v1:".count).split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3, let iv = base64URL(parts[0]), let tag = base64URL(parts[1]),

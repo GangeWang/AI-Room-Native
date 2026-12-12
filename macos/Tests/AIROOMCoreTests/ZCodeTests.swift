@@ -57,6 +57,27 @@ final class ZCodeTests: XCTestCase {
         XCTAssertFalse(ZCode.isSignedIn(home: try self.home(), user: "tester"))
     }
 
+    func testANewerEncryptionFormatIsNeverSentAsTheToken() throws {
+        let home = try home()
+        _ = try fakeDesktop(home)
+        // ZCode 4 seals every value with a key kept in the Keychain: enc:v2:os:…
+        try JSONSerialization.data(withJSONObject: ["zcodejwttoken": "enc:v2:os:abc.def.ghi"])
+            .write(to: home.appendingPathComponent(".zcode/v2/credentials.json"))
+        XCTAssertNil(ZCode.loadAuth(home: home, user: "tester", appVersion: "4.2.0"), "the ciphertext must not become the token")
+        XCTAssertFalse(ZCode.isSignedIn(home: home, user: "tester"))
+        XCTAssertTrue(ZCode.hasUnreadableSignIn(home: home))
+        XCTAssertThrowsError(try ZCode.decrypt("enc:v2:env:abc", home: home.path, user: "tester"))
+        XCTAssertThrowsError(try ZCode.decrypt("enc:v9:abc", home: home.path, user: "tester"))
+    }
+
+    func testAReadableOrMissingSignInIsNotReportedAsUnreadable() throws {
+        let home = try home()
+        XCTAssertFalse(ZCode.hasUnreadableSignIn(home: home), "never signed in")
+        _ = try fakeDesktop(home)
+        XCTAssertFalse(ZCode.hasUnreadableSignIn(home: home), "enc:v1: opens")
+        XCTAssertEqual(try ZCode.decrypt("plain-value", home: home.path, user: "tester"), "plain-value")
+    }
+
     func testReadOnlyRunsPlanAndWritingRunsAskFirst() {
         XCTAssertEqual(ZCode.mode(for: .readOnly), "plan")
         XCTAssertEqual(ZCode.mode(for: .readFiles), "plan")

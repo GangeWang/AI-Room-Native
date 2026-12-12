@@ -225,7 +225,9 @@ public final class CLIProcessRunner: CLIRunning {
         try cancellation.check()
         if agent == .zcode {
             guard let auth = ZCode.loadAuth(appVersion: ZCode.appVersion(for: binary)) else {
-                throw NativeCLIError.processFailed("ZCode 尚未登入：請先在 ZCode 桌面版登入 Z.AI。")
+                throw NativeCLIError.processFailed(ZCode.hasUnreadableSignIn()
+                    ? "ZCode 的登入改用新的加密格式（ZCode 4 起金鑰放在鑰匙圈），AIROOM 目前讀不了，ZCode 成員暫時不能用。"
+                    : "ZCode 尚未登入：請先在 ZCode 桌面版登入 Z.AI。")
             }
             return try ZCode.runTurn(executable: binary, auth: auth, prompt: prompt, cwd: actualCWD,
                                      model: ModelCatalog.sanitize(options.model), effort: ModelCatalog.sanitize(options.effort),
