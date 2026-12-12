@@ -34,6 +34,7 @@ final class ArchiveStore: ObservableObject {
         get { state.memoryOnly }
         set { state.memoryOnly = newValue }
     }
+    var storage: StorageStatus { state.storage }
     var canEdit: Bool { state.canEdit }
     var persistence: LocalStateStore? { state.persistence }
 

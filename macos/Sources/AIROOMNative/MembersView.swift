@@ -71,7 +71,7 @@ struct MembersView: View {
                         .overlay(RoundedRectangle(cornerRadius: StudioMetrics.radiusPanel, style: .continuous).strokeBorder(StudioTheme.amber.opacity(0.45), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
                     }
                     .buttonStyle(.studioPressable)
-                    .disabled(!model.storageAvailable)
+                    .disabled(model.storage == .unavailable)
                 }
                 if let member = current {
                     // The editor's switches, segments and links take the member's own colour.
@@ -90,7 +90,7 @@ struct MembersView: View {
                                     } label: {
                                         Label(t("調整頭像", "Adjust Avatar"), systemImage: "crop.rotate")
                                     }
-                                    .disabled(!model.storageAvailable)
+                                    .disabled(model.storage == .unavailable)
                                     Toggle(t("隱藏人物卡", "Hide card"), isOn: memberBinding(member).cardHidden)
                                         .toggleStyle(.switch)
                                         .help(t("只是不顯示在首頁和側欄；成員照常參與聊天和工作。", "Only leaves the card off the home page and sidebar; the member still takes part."))
@@ -152,12 +152,12 @@ struct MembersView: View {
                                     Button(role: .destructive) { confirmingReset = true } label: {
                                         Label(t("恢復預設資料", "Restore defaults"), systemImage: "arrow.counterclockwise")
                                     }
-                                    .disabled(!model.storageAvailable)
+                                    .disabled(model.storage == .unavailable)
                                     if !member.agent.isBuiltIn {
                                         Button(role: .destructive) { confirmingRemove = true } label: {
                                             Label(t("刪除成員", "Remove member"), systemImage: "trash")
                                         }
-                                        .disabled(!model.storageAvailable || model.busyAgents.contains(member.agent))
+                                        .disabled(model.storage == .unavailable || model.busyAgents.contains(member.agent))
                                     }
                                     Spacer()
                                     Text(t("修改會直接儲存，下一次呼叫生效。", "Changes save as you type and apply from the next call."))
@@ -367,6 +367,9 @@ private struct MemberArtworkEditor: View {
                         Button { pickingAvatar = false; picking = true } label: {
                             Label(member.portrait == nil ? t("上傳立繪…", "Upload portrait…") : t("更換立繪…", "Replace portrait…"), systemImage: "photo")
                         }
+                        // Uploading a picture writes an encrypted attachment file; everything else
+                        // here only changes the card, so it stays open while edits are in memory only.
+                        .disabled(model.storage != .saved)
                         if member.portrait != nil {
                             Button(t("用回原版立繪", "Use the original portrait")) {
                                 save { $0.portrait = nil; $0.portraitScale = nil; $0.portraitOffset = nil; $0.avatarCrop = nil }
@@ -378,6 +381,7 @@ private struct MemberArtworkEditor: View {
                         Button { pickingAvatar = true; picking = true } label: {
                             Label(member.avatar == nil ? t("上傳單獨頭像…", "Upload separate avatar…") : t("更換頭像…", "Replace avatar…"), systemImage: "person.crop.circle")
                         }
+                        .disabled(model.storage != .saved)
                         if member.avatar != nil {
                             Button(t("移除頭像", "Remove avatar")) { save { $0.avatar = nil; $0.avatarImageCrop = nil } }
                         }
@@ -397,7 +401,7 @@ private struct MemberArtworkEditor: View {
                    "Pictures are copied, encrypted, into AIROOM's folder; the originals stay untouched. PNG, JPG or WebP up to 8 MB. Without a separate avatar, the avatar is cut from the portrait."))
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .disabled(!model.storageAvailable)
+        .disabled(model.storage == .unavailable)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.png, .jpeg, .webP]) { result in
             guard case .success(let url) = result, let stored = model.storeMemberImage(url) else { return }
             if pickingAvatar { save { $0.avatar = stored; $0.avatarImageCrop = nil } }
@@ -452,7 +456,7 @@ struct MemberExecutorPicker: View {
                 ForEach(Executor.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 440)
-            .disabled(!model.storageAvailable || model.busyAgents.contains(member.agent))
+            .disabled(model.storage == .unavailable || model.busyAgents.contains(member.agent))
             Text(note).font(.caption).foregroundStyle(.secondary)
         }
     }

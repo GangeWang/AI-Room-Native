@@ -364,7 +364,7 @@ struct StudioAttentionView: View {
                             Button(t("忽略", "Ignore")) { model.ignoreAttention(item) }
                                 .help(t("只隱藏這則提醒，原本的工作和狀態都保留；內容有變化時會再出現。",
                                         "Only hides this reminder; the work stays as it is. It comes back if it changes."))
-                                .disabled(!model.storageAvailable)
+                                .disabled(model.storage == .unavailable)
                             Button(t("前往", "Open")) { onOpen(item.target) }
                         }
                     }

@@ -96,7 +96,7 @@ final class WorkbenchSharedStateTests: XCTestCase {
         try Data("damaged fixture".utf8).write(to: root.appendingPathComponent("state.aesgcm"))
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
         try await waitFor { model.stateLoaded }
-        XCTAssertFalse(model.storageAvailable)
+        XCTAssertEqual(model.storage, .unavailable)
         let before = model.archive.members
         var edited = try XCTUnwrap(before.first)
         edited.name = "Fixture rename"
@@ -111,7 +111,7 @@ final class WorkbenchSharedStateTests: XCTestCase {
         addTeardownBlock { try FileManager.default.removeItem(at: root) }
         let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner)
         try await waitFor { model.stateLoaded }
-        XCTAssertTrue(model.storageAvailable)
+        XCTAssertEqual(model.storage, .saved)
         return (model, store)
     }
 

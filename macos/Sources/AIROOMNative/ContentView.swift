@@ -253,17 +253,34 @@ struct ContentView: View {
         }
     }
 
+    /// The storage status is a glyph, not a control. Shield: saved and encrypted.
+    /// Yellow lock: changes last only until the app quits. Red lock: nothing can be saved.
+    private var storageLock: (symbol: String, style: AnyShapeStyle, help: String, label: String) {
+        switch model.storage {
+        case .saved:
+            return ("lock.shield", AnyShapeStyle(.secondary),
+                    t("本機資料已加密；機密檔案受保護", "Local data is encrypted; sensitive files are protected"),
+                    t("本機資料已加密", "Local data encrypted"))
+        case .memoryOnly:
+            return ("lock.fill", AnyShapeStyle(Color.yellow),
+                    t("只在記憶體，結束後會遺失", "In memory only; lost when the app quits"),
+                    t("修改只在記憶體", "Changes are in memory only"))
+        case .unavailable:
+            return ("exclamationmark.lock", AnyShapeStyle(Color.red),
+                    t("儲存功能受限：資料不會寫入", "Storage unavailable: nothing is being saved"),
+                    t("儲存功能受限", "Storage unavailable"))
+        }
+    }
+
     /// Plain system toolbar items: borderless symbols with tooltips (HIG: Toolbars).
     @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
-        // The storage status is a glyph, not a control. It sits outside the glass, so the
-        // only outlined shape at the trailing edge is the search button it belongs to.
+        // The status glyph sits outside the glass, so the only outlined shape at the
+        // trailing edge is the search button it belongs to.
         ToolbarItem(placement: .primaryAction) {
-            Image(systemName: model.storageAvailable ? "lock.shield" : "exclamationmark.lock")
-                .foregroundStyle(model.storageAvailable ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.red))
-                .help(model.storageAvailable
-                      ? t("本機資料已加密；機密檔案受保護", "Local data is encrypted; sensitive files are protected")
-                      : t("儲存功能受限：資料不會寫入", "Storage unavailable: nothing is being saved"))
-                .accessibilityLabel(model.storageAvailable ? t("本機資料已加密", "Local data encrypted") : t("儲存功能受限", "Storage unavailable"))
+            Image(systemName: storageLock.symbol)
+                .foregroundStyle(storageLock.style)
+                .help(storageLock.help)
+                .accessibilityLabel(storageLock.label)
         }
         .withoutSharedBackground()
         ToolbarItemGroup(placement: .primaryAction) {

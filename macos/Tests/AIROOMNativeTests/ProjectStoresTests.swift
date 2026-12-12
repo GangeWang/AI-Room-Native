@@ -305,7 +305,7 @@ final class ProjectStoresTests: XCTestCase {
         try persistence.save(state)
         let model = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner, quotaReader: quotaReader)
         try await waitFor { model.stateLoaded }
-        XCTAssertTrue(model.storageAvailable)
+        XCTAssertEqual(model.storage, .saved)
         return (model, persistence, source)
     }
 

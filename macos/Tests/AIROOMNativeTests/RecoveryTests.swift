@@ -404,7 +404,7 @@ final class RecoveryTests: XCTestCase {
         try broken.write(to: state)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
         try await waitFor { model.stateLoaded }
-        XCTAssertFalse(model.storageAvailable)
+        XCTAssertEqual(model.storage, .unavailable)
         XCTAssertTrue(model.canRestore)
         model.restore(from: backup)
         let rawCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
@@ -415,7 +415,7 @@ final class RecoveryTests: XCTestCase {
 
         model.restore(from: backup)
         model.confirmUnverifiedRestore()
-        XCTAssertTrue(model.storageAvailable)
+        XCTAssertEqual(model.storage, .saved)
         XCTAssertEqual(try store.load().settings.userName, saved.settings.userName)
     }
 
@@ -440,7 +440,7 @@ final class RecoveryTests: XCTestCase {
         model.restore(from: backup)
         let rawCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
         model.cancelUnverifiedRestore()
-        XCTAssertFalse(model.storageAvailable)
+        XCTAssertEqual(model.storage, .memoryOnly)
         member.name = "Kept in memory"
         model.updateMember(member)
         model.memberLife.updateLife(member.agent) { $0.routine[RoutinePeriod.morning.rawValue] = "Fixture cue" }
@@ -453,7 +453,7 @@ final class RecoveryTests: XCTestCase {
         // A readable backup brings saving back.
         model.restore(from: backup)
         model.confirmUnverifiedRestore()
-        XCTAssertTrue(model.storageAvailable)
+        XCTAssertEqual(model.storage, .saved)
         XCTAssertNoThrow(try store.load())
     }
 
@@ -474,7 +474,7 @@ final class RecoveryTests: XCTestCase {
         XCTAssertNotNil(model.unverifiedSafetyCopy)
         try FileManager.default.removeItem(at: backup)
         model.confirmUnverifiedRestore()
-        XCTAssertFalse(model.storageAvailable)
+        XCTAssertEqual(model.storage, .memoryOnly)
         var member = try XCTUnwrap(model.archive.members.first)
         member.name = "Kept in memory"
         model.updateMember(member)
@@ -494,14 +494,12 @@ final class RecoveryTests: XCTestCase {
         try broken.write(to: state)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
         try await waitFor { model.stateLoaded }
-        // The roster is backed by the workbench's own archive store.
-        let storage = try XCTUnwrap(model.members.state as? ArchiveStore)
         var member = try XCTUnwrap(model.archive.members.first)
 
         // A cancel leaves edits in memory only.
         model.restore(from: backup)
         model.cancelUnverifiedRestore()
-        XCTAssertTrue(storage.memoryOnly)
+        XCTAssertEqual(model.storage, .memoryOnly)
         member.name = "Kept in memory"
         model.updateMember(member)
         XCTAssertEqual(model.archive.members.first?.name, "Kept in memory")
@@ -509,20 +507,78 @@ final class RecoveryTests: XCTestCase {
         // Asked again: nothing changes until the owner answers, as with the first question.
         model.restore(from: backup)
         XCTAssertNotNil(model.unverifiedSafetyCopy)
-        XCTAssertFalse(model.storageAvailable)
-        XCTAssertFalse(storage.memoryOnly)
-        XCTAssertFalse(storage.canEdit)
+        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertFalse(model.members.state.canEdit)
         member.name = "Refused while the question is up"
         model.updateMember(member)
         XCTAssertEqual(model.archive.members.first?.name, "Kept in memory")
 
         // Cancelling again returns to the same memory-only edits; nothing was written.
         model.cancelUnverifiedRestore()
-        XCTAssertTrue(storage.memoryOnly)
-        XCTAssertTrue(storage.canEdit)
+        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertTrue(model.members.state.canEdit)
         member.name = "Kept in memory again"
         model.updateMember(member)
         XCTAssertEqual(model.archive.members.first?.name, "Kept in memory again")
+        XCTAssertEqual(try Data(contentsOf: state), broken)
+    }
+
+    @MainActor
+    func testAfterACancelTheMemoryOnlyButtonsChangeMembersAndTheSavedFileStaysAsItWas() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try LocalStateStore(root: folder, protector: TestStateProtector())
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: #"{"memories":["Likes short replies"]}"#)))])
+        try store.save(SavedState())
+        let backup = try store.backup()
+        let state = folder.appendingPathComponent("state.aesgcm")
+        let broken = Data("damaged fixture".utf8)
+        try broken.write(to: state)
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner)
+        try await waitFor { model.stateLoaded }
+        let builtIn = model.archive.members.map(\.agent)
+        // A reminder to ignore, and a topic with a reply to ask for memories from.
+        var member = try XCTUnwrap(model.archive.members.first)
+        member.memoryProposals = [MemoryEntry(text: "Fixture proposal", source: .proposed)]
+        model.archive.members[0] = member
+        model.archive.conversations = [Conversation(agent: member.agent, title: "Fixture topic",
+                                                    messages: [ChatMessage(role: .assistant, body: "We talked.")])]
+        let topicID = try XCTUnwrap(model.archive.conversations.first?.id)
+        let reminder = try XCTUnwrap(model.attentionItems.first)
+
+        // Nothing changes until the owner answers.
+        XCTAssertEqual(model.storage, .unavailable)
+        model.ignoreAttention(reminder)
+        XCTAssertEqual(model.attentionItems, [reminder])
+
+        model.restore(from: backup)
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(model.storage, .memoryOnly)
+
+        model.ignoreAttention(reminder)
+        XCTAssertTrue(model.attentionItems.isEmpty)
+        let added = try XCTUnwrap(model.addMember(template: nil, executor: .codex, name: "只在這次"))
+        XCTAssertEqual(model.archive.members.count, builtIn.count + 1)
+        model.setExecutor(.claude, for: added)
+        XCTAssertEqual(model.executor(of: added), .claude)
+        var claude = try XCTUnwrap(model.card(member.agent))
+        claude.name = "Renamed this session"
+        model.updateMember(claude)
+        model.resetMember(member.agent)
+        XCTAssertNotEqual(model.card(member.agent)?.name, "Renamed this session")
+        XCTAssertTrue(model.card(member.agent)?.memoryProposals.isEmpty == true, "a reset clears proposals too")
+        model.memberLife.importMemories(added, [MemoryCandidate(text: "Imported this session", origin: "Fixture")])
+        XCTAssertEqual(model.card(added)?.memories.map(\.text), ["Imported this session"])
+        model.memberLife.proposeMemories(topicID: topicID)
+        try await waitFor { model.memberLife.proposingMemory.isEmpty && !runner.requests.isEmpty }
+        XCTAssertEqual(model.card(member.agent)?.memoryProposals.map(\.text), ["Likes short replies"])
+        model.desk.chatDrafts[added] = "unsent"
+        model.removeMember(added)
+        XCTAssertEqual(model.archive.members.map(\.agent), builtIn)
+        XCTAssertNil(model.desk.chatDrafts[added], "anything kept for a removed member goes with them")
+
+        XCTAssertEqual(model.storage, .memoryOnly)
+        try await Task.sleep(for: .milliseconds(900))
         XCTAssertEqual(try Data(contentsOf: state), broken)
     }
 

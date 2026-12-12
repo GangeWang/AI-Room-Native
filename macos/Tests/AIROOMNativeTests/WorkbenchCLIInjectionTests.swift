@@ -174,7 +174,7 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         try store.save(state)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner, quotaReader: quotaReader)
         try await waitFor { model.stateLoaded }
-        XCTAssertTrue(model.storageAvailable)
+        XCTAssertEqual(model.storage, .saved)
         return (model, store)
     }
 
