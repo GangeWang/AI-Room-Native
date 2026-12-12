@@ -495,25 +495,57 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
         }
     }
 
-    /// Removes the project and its meeting room, and moves its working copies to the Trash.
-    /// Returns false when busy or gone, or when the copies could not be moved: then nothing
-    /// is removed, so the record still points at copies that may hold unaccepted work.
+    private var writableStore: LocalStateStore? { state.storageAvailable ? state.persistence : nil }
+    public var canDelete: Bool { !running && writableStore != nil }
+
+    /// fileExists also returns false when the parent cannot be searched.
+    /// Only a missing directory is a project with no copies to move.
+    private func copiesExist(at url: URL) throws -> Bool {
+        do {
+            _ = try url.resourceValues(forKeys: [.isDirectoryKey])
+            return true
+        } catch CocoaError.fileReadNoSuchFile {
+            return false
+        }
+    }
+
+    /// Save the proposed removal before moving any unaccepted work. The usual
+    /// persist() can skip a write and does not tell us whether it succeeded.
     @discardableResult
     public func delete(_ id: UUID) -> Bool {
         guard !running, let index = flowIndex(id) else { return false }
-        if let root = state.persistence?.root {
-            let copies = root.appendingPathComponent("flows/\(id.uuidString)", isDirectory: true)
-            if FileManager.default.fileExists(atPath: copies.path) {
-                do { try services.moveToTrash(copies) }
-                catch {
-                    services.report("\(t("專案副本沒有移到垃圾桶，專案保留")): \(error.localizedDescription)")
-                    return false
-                }
-            }
+        guard let store = writableStore else {
+            services.report(t("目前無法儲存，已保留專案和副本。"))
+            return false
         }
-        if let roomID = archive.projectFlows[index].roomID { archive.rooms.removeAll { $0.id == roomID } }
-        archive.projectFlows.remove(at: index)
-        persist()
+        let copies = store.root.appendingPathComponent("flows/\(id.uuidString)", isDirectory: true)
+        let hasCopies: Bool
+        do { hasCopies = try copiesExist(at: copies) }
+        catch {
+            services.report("\(t("無法確認專案副本的位置，已保留專案")): \(error.localizedDescription)")
+            return false
+        }
+        var updated = archive
+        let removed = updated.projectFlows.remove(at: index)
+        if let roomID = removed.roomID { updated.rooms.removeAll { $0.id == roomID } }
+        do { try store.save(updated) }
+        catch {
+            services.report("\(t("無法儲存專案變更，已保留副本")): \(error.localizedDescription)")
+            return false
+        }
+        do {
+            if hasCopies { try services.moveToTrash(copies) }
+        } catch let moveError {
+            // The in-memory archive still holds the project and its room.
+            do { try store.save(archive) }
+            catch {
+                services.report("\(t("專案紀錄未能寫回磁碟，請勿結束 App。副本位置")): \(copies.path) · \(error.localizedDescription)")
+                return false
+            }
+            services.report("\(t("專案副本沒有移到垃圾桶，專案保留")): \(moveError.localizedDescription)")
+            return false
+        }
+        archive = updated
         return true
     }
 

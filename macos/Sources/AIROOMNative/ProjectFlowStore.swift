@@ -52,6 +52,7 @@ final class ProjectFlowStore: ObservableObject {
     var language: InterfaceLanguage { archive.settings.language }
 
     var flowRunning: Bool { activity.flowRunning }
+    var canDeleteFlow: Bool { coordinator.canDelete }
     var roomRunning: Bool { activity.roomRunning }
     var flows: [ProjectFlow] { archive.projectFlows }
     var members: [MemberCard] { archive.members }
