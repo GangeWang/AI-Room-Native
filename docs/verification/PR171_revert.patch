@@ -1,0 +1,27 @@
+diff --git a/macos/Sources/AIROOMCore/AutomationEngine.swift b/macos/Sources/AIROOMCore/AutomationEngine.swift
+index 0f00c6d..626f99b 100644
+--- a/macos/Sources/AIROOMCore/AutomationEngine.swift
++++ b/macos/Sources/AIROOMCore/AutomationEngine.swift
+@@ -160,7 +160,7 @@ public final class AutomationEngine: SavedStateBacked {
+                     // prompt; it does not spawn a competing CLI process.
+                     guard services.enqueueLive(roomID, item.text) else { continue }
+                 } else {
+-                    guard services.post(roomID, item.text, item.target, "定時任務") else { continue }
++                    _ = services.post(roomID, item.text, item.target, "定時任務")
+                 }
+                 finishSchedule(idx, .done, t("已送到「\(room.title)」。"), now: now)
+             } else {
+diff --git a/macos/Sources/AIROOMCore/LoungeRoomEngine.swift b/macos/Sources/AIROOMCore/LoungeRoomEngine.swift
+index bd0c27b..6ba4c8c 100644
+--- a/macos/Sources/AIROOMCore/LoungeRoomEngine.swift
++++ b/macos/Sources/AIROOMCore/LoungeRoomEngine.swift
+@@ -108,7 +108,8 @@ public final class LoungeRoomEngine: SavedStateBacked {
+         }
+         do { try PrivacyGuard.validatePrompt(question) }
+         catch { services.report(error.localizedDescription); return false }
+-        return dispatch(roomID: roomID, question: question, target: target, displayName: t("你"), answering: answering)
++        dispatch(roomID: roomID, question: question, target: target, displayName: t("你"), answering: answering)
++        return true
+     }
+ 
+     /// Posts a message and lets the members answer. Returns false (with a status line where
