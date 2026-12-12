@@ -132,7 +132,7 @@ powershell -File Scripts\build.ps1 -Publish # 另外發布 win-x64 自含版到 
 - `windows/`：Windows 原生版（WinUI 3 + .NET），說明見 [windows/README.md](windows/README.md)。
   - `windows/AIROOMCore`：與 macOS `AIROOMCore` 逐檔對譯的核心邏輯（C#），同一套單元測試案例。
   - `windows/AIROOMApp`：WinUI 3 介面與 App 狀態。
-- `docs/`：兩個平台共用的文件：和原版的功能對照、送給模型的提示詞、直播舞台設定、發版規則、[待處理事項](docs/PENDING.md)。
+- `docs/`：兩個平台共用的文件：和原版的功能對照、送給模型的提示詞、直播舞台設定、發版規則。待處理事項在根目錄的 [TODO.md](TODO.md)。
 
 腳本、簽章與各檔案的用途見 [macos/README.md](macos/README.md)。
 
