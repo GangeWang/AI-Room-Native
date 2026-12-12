@@ -33,8 +33,6 @@
   - 「刪除備份」任何狀態都能按。
 - **#160 說明列出的其他未處理項**
   - 黃色鎖頭在淺色模式對比不夠（沒實機看過）。
-- **成員頁「修改會直接儲存」的說明在只在記憶體時不準確**（原本是「#160 說明列出的其他未處理項」底下的一點，拆出來單獨認領）［新增 Claude 2026-12-12 20:29 +08:00］
-  - ［認領 Claude 2026-12-12 20:29 +08:00］
 - **設定頁在畫面裡直接讀檔判斷 ZCode 登入**（來源：#162）
   - `SettingsView` 在 body 裡呼叫 `ZCode.hasUnreadableSignIn()`，只有 ZCode「需要登入」時才讀，每次重繪讀約 4 KB；沒經過 model，路徑也不能注入。
   - 帳號檢查用 `NSHomeDirectory()`，說明文字用 `homeDirectoryForCurrentUser`，一般相同。
@@ -214,3 +212,6 @@
   - 目前碰不到，因為確認框是整個視窗的 modal（推論）。
   - ［認領 Claude 2026-12-12 20:19 +08:00］
   - ［解決 Claude 2026-12-12 20:20 +08:00：`resolveProposal` 開頭先檢查 `canEdit`，丟棄和保留在不能修改時都不動提議、不寫檔，測試 `testAProposalStaysUntouchedWhileNothingCanBeEdited`，驗證步驟在 `docs/verification/PR173.md`，#173］
+- **成員頁「修改會直接儲存」的說明在只在記憶體時不準確**（原本是「#160 說明列出的其他未處理項」底下的一點，拆出來單獨認領）［新增 Claude 2026-12-12 20:29 +08:00］
+  - ［認領 Claude 2026-12-12 20:29 +08:00］
+  - ［解決 Claude 2026-12-12 20:30 +08:00：說明改成跟著存檔狀態，三種狀態各一句（正常維持原句；只在記憶體、存檔不能用用同意的文字），測試 `testTheMemberPageSaysWhereAChangeGoesForEachStorageStatus`，驗證步驟在 `docs/verification/PR174.md`，#174］
