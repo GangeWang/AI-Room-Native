@@ -36,6 +36,8 @@ final class RoundtableStore: ObservableObject {
     private var persistence: LocalStateStore? { archiveStore.persistence }
 
     var roundtableRunning: Bool { activity.roundtableRunning }
+    var canOpenTopic: Bool { archiveStore.storageAvailable && persistence != nil && !roundtableRunning }
+    var statusMessage: String? { status.message }
     var roomRunning: Bool { activity.roomRunning }
     var language: InterfaceLanguage { archive.settings.language }
     var topics: [RoundtableTopic] { archive.roundtableTopics }
@@ -57,12 +59,16 @@ final class RoundtableStore: ObservableObject {
 
     func stopRoundtable() { engine.stop() }
 
+    @discardableResult
     func openRoundtable(title: String, kind: RoundtableKind, material: String, attachments: [ChatAttachment],
-                        folder: String = "", members: [MemberID], lead: MemberID, peerReview: Bool) {
-        if let id = engine.open(title: title, kind: kind, material: material, attachments: attachments, folder: folder,
-                                members: members, lead: lead, peerReview: peerReview) {
-            selectedRoundtableID = id
-        }
+                        folder: String = "", members: [MemberID], lead: MemberID, peerReview: Bool,
+                        pickedFiles: [PickedMaterial] = []) -> Bool {
+        guard canOpenTopic,
+              let id = engine.open(title: title, kind: kind, material: material, attachments: attachments, folder: folder,
+                                   members: members, lead: lead, peerReview: peerReview, pickedFiles: pickedFiles)
+        else { return false }
+        selectedRoundtableID = id
+        return true
     }
 
     func prepareRoundtable(_ id: UUID) { engine.prepare(id) }
@@ -79,11 +85,9 @@ final class RoundtableStore: ObservableObject {
         if selectedRoundtableID == id { selectedRoundtableID = archive.roundtableTopics.first?.id }
     }
 
-    /// Stores files picked for a new roundtable topic (same sealed store as desk attachments).
-    func storeRoundtableAttachments(_ urls: [URL]) -> [ChatAttachment] {
-        guard let persistence else { return [] }
-        let imported = AttachmentImporter(persistence: persistence).importMaterial(urls)
-        for problem in imported.problems { status.message = problem }
-        return imported.attachments
+    /// A picker may return after saving was suspended or another preparation started.
+    func pickMaterial(_ urls: [URL], existingCount: Int = 0) -> (files: [PickedMaterial], problems: [String]) {
+        guard canOpenTopic, let persistence else { return ([], []) }
+        return AttachmentImporter(persistence: persistence).pickMaterial(urls, existingCount: existingCount)
     }
 }

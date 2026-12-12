@@ -134,6 +134,12 @@ public struct BackupDrafts {
     }
 }
 
+/// Saving failed and one or more new attachments could not be rolled back.
+struct AttachmentRollbackError: Error {
+    let cause: Error
+    let remaining: [String]
+}
+
 public final class LocalStateStore {
     public let root: URL
     private let protector: (any StateProtector)?
@@ -200,15 +206,58 @@ public final class LocalStateStore {
     // MARK: Attachments — sealed like the state file, one file per attachment.
     private var attachmentDirectory: URL { root.appendingPathComponent("attachments", isDirectory: true) }
 
-    public func storeAttachment(_ data: Data, id: UUID) throws {
+    private func prepareAttachmentDirectory() throws {
         try FileManager.default.createDirectory(at: attachmentDirectory, withIntermediateDirectories: true)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: attachmentDirectory.path)
+    }
+
+    private func attachmentFile(_ id: UUID) -> URL {
+        attachmentDirectory.appendingPathComponent("\(id.uuidString).aesgcm")
+    }
+
+    public func storeAttachment(_ data: Data, id: UUID) throws {
+        try prepareAttachmentDirectory()
         let sealed = try protector.map { magic + (try $0.seal(data)) } ?? data
-        try protectedWrite(sealed, to: attachmentDirectory.appendingPathComponent("\(id.uuidString).aesgcm"))
+        try protectedWrite(sealed, to: attachmentFile(id))
+    }
+
+    /// Finish encryption and permissions in a private directory on the same volume.
+    /// Only files installed by this attempt may be rolled back. The final rename is
+    /// the commit point, so a failure can never remove files referenced by the new state.
+    func save(_ state: SavedState, adding files: [PickedMaterial]) throws {
+        let fm = FileManager.default
+        let directory = root.appendingPathComponent(".material-\(UUID())", isDirectory: true)
+        let staged = try LocalStateStore(root: directory, protector: protector)
+        defer { try? fm.removeItem(at: directory) }
+        try staged.save(state)
+        for file in files { try staged.storeAttachment(file.data, id: file.attachment.id) }
+        if !files.isEmpty { try prepareAttachmentDirectory() }
+        var installed: [URL] = []
+        do {
+            for file in files {
+                let target = attachmentFile(file.attachment.id)
+                // moveItem refuses to replace an existing attachment.
+                try fm.moveItem(at: staged.attachmentFile(file.attachment.id), to: target)
+                installed.append(target)
+            }
+            let source = protector == nil ? staged.legacyState : staged.protectedState
+            let target = protector == nil ? legacyState : protectedState
+            guard rename(source.path, target.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        } catch {
+            var remaining: [String] = []
+            for file in installed where unlink(file.path) != 0 && errno != ENOENT {
+                let failure = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                remaining.append("\(file.lastPathComponent) (\(failure.localizedDescription))")
+            }
+            if !remaining.isEmpty {
+                throw AttachmentRollbackError(cause: error, remaining: remaining)
+            }
+            throw error
+        }
     }
 
     public func loadAttachment(id: UUID) throws -> Data {
-        let data = try Data(contentsOf: attachmentDirectory.appendingPathComponent("\(id.uuidString).aesgcm"))
+        let data = try Data(contentsOf: attachmentFile(id))
         guard data.starts(with: magic) else {
             guard protector == nil else { throw StateProtectionError.invalidCiphertext }
             return data

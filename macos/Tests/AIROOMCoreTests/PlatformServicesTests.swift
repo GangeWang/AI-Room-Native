@@ -64,9 +64,10 @@ final class PlatformServicesTests: XCTestCase {
         let importer = AttachmentImporter(persistence: store, fileAccess: access)
 
         XCTAssertEqual(importer.addToMessage([note], existing: [], executor: .codex).attachments.count, 1)
+        XCTAssertEqual(importer.pickMaterial([note]).files.count, 1)
         XCTAssertEqual(importer.importMaterial([note]).attachments.count, 1)
         _ = importer.importMemberImage(note, language: .english, decodes: { _ in true })
-        XCTAssertEqual(access.opened, [note, note, note])
+        XCTAssertEqual(access.opened, [note, note, note, note])
     }
 
     @MainActor

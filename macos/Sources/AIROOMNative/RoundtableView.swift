@@ -41,7 +41,7 @@ struct RoundtableView: View {
                 Text(t("圓桌", "Roundtable")).font(.title3.bold())
                 Spacer()
                 Button { composing = true } label: { Label(t("開新議題", "New topic"), systemImage: "plus") }
-                    .disabled(store.roundtableRunning)
+                    .disabled(!store.canOpenTopic)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
@@ -467,7 +467,8 @@ struct NewRoundtableSheet: View {
     @State private var title = ""
     @State private var kind: RoundtableKind = .proposals
     @State private var material = ""
-    @State private var attachments: [ChatAttachment] = []
+    @State private var pickedFiles: [PickedMaterial] = []
+    @State private var problem: String?
     @State private var members = Set(MemberID.builtIn)
     @State private var lead: MemberID = .claude
     @State private var peerReview = true
@@ -500,7 +501,14 @@ struct NewRoundtableSheet: View {
                 .border(.secondary.opacity(0.3))
             HStack {
                 Button { importing = true } label: { Label(t("附加檔案", "Attach files"), systemImage: "paperclip") }
-                Text(attachments.map(\.fileName).joined(separator: "、")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .disabled(!store.canOpenTopic || pickedFiles.count >= AttachmentPolicy.maxPerMessage)
+                Text(pickedFiles.map(\.attachment.fileName).joined(separator: "、")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if !pickedFiles.isEmpty {
+                    Button(t("清除附件", "Clear files")) { pickedFiles.removeAll(); problem = nil }
+                }
+            }
+            if let problem {
+                Text(problem).font(.caption).foregroundStyle(.red).lineLimit(3).textSelection(.enabled).help(problem)
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -541,19 +549,31 @@ struct NewRoundtableSheet: View {
                 Spacer()
                 Button(t("取消", "Cancel")) { dismiss() }
                 Button(t("開始準備", "Start")) {
-                    store.openRoundtable(title: title, kind: kind, material: material, attachments: attachments,
-                                         folder: folder, members: Array(members), lead: lead, peerReview: peerReview)
-                    dismiss()
+                    if store.openRoundtable(title: title, kind: kind, material: material, attachments: [],
+                                            folder: folder, members: Array(members), lead: lead, peerReview: peerReview,
+                                            pickedFiles: pickedFiles) {
+                        dismiss()
+                    } else {
+                        problem = store.statusMessage
+                    }
                 }
                 .buttonStyle(.studioPrimary)
-                .disabled(members.count < 2 || (material.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty))
+                .disabled(!store.canOpenTopic || members.count < 2 ||
+                          (material.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && pickedFiles.isEmpty))
             }
         }
         .padding(20)
         .frame(width: 680)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.image, .pdf, .text, .sourceCode, .json, .data],
                       allowsMultipleSelection: true) { result in
-            if case .success(let urls) = result { attachments += store.storeRoundtableAttachments(urls) }
+            switch result {
+            case .success(let urls):
+                let selection = store.pickMaterial(urls, existingCount: pickedFiles.count)
+                pickedFiles += selection.files
+                problem = selection.problems.first
+            case .failure(let error):
+                problem = error.localizedDescription
+            }
         }
     }
 }

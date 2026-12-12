@@ -68,10 +68,16 @@ public final class RoundtableEngine: SavedStateBacked {
     /// (with a status line saying why) when it could not open.
     @discardableResult
     public func open(title: String, kind: RoundtableKind, material: String, attachments: [ChatAttachment],
-                     folder: String = "", members: [MemberID], lead: MemberID, peerReview: Bool) -> UUID? {
+                     folder: String = "", members: [MemberID], lead: MemberID, peerReview: Bool,
+                     pickedFiles: [PickedMaterial] = []) -> UUID? {
         guard state.storageAvailable, !running else { return nil }
         let text = material.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !attachments.isEmpty else { services.report(t("請寫下材料或要求。")); return nil }
+        guard !text.isEmpty || !attachments.isEmpty || !pickedFiles.isEmpty else {
+            services.report(t("請寫下材料或要求。")); return nil
+        }
+        guard attachments.count + pickedFiles.count <= AttachmentPolicy.maxPerMessage else {
+            services.report(AttachmentError.tooMany.localizedDescription); return nil
+        }
         let enabled = archive.members.filter(\.enabled).map(\.agent)
         let chosen = enabled.filter(members.contains)
         guard chosen.count >= 2 else { services.report(t("圓桌至少需要兩位已啟用的成員。")); return nil }
@@ -88,24 +94,44 @@ public final class RoundtableEngine: SavedStateBacked {
         }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let topic = RoundtableTopic(title: name.isEmpty ? TopicNaming.title(from: text) : name, kind: kind, material: text,
-                                    attachments: attachments, folder: readFolder, members: chosen, lead: chosen.contains(lead) ? lead : chosen[0],
+                                    attachments: attachments + pickedFiles.map(\.attachment), folder: readFolder,
+                                    members: chosen, lead: chosen.contains(lead) ? lead : chosen[0],
                                     peerReview: peerReview)
-        archive.roundtableTopics.insert(topic, at: 0)
-        persist()
-        prepare(topic.id)
+        var next = archive
+        next.roundtableTopics.insert(topic, at: 0)
+        let store = state.persistence
+        if let store {
+            do { try store.save(next, adding: pickedFiles) }
+            catch let failure as AttachmentRollbackError {
+                let warning = "\(t("無法清除本次新增的附件")): \(failure.remaining.joined(separator: ", "))"
+                services.report("\(t("無法儲存本機對話紀錄")): \(failure.cause.localizedDescription)\n\(warning)")
+                return nil
+            }
+            catch {
+                services.report("\(t("無法儲存本機對話紀錄")): \(error.localizedDescription)")
+                return nil
+            }
+        } else if !pickedFiles.isEmpty { return nil }
+        archive = next
+        if store == nil { persist() }
+        beginPreparation(topic.id, alreadySaved: true)
         return topic.id
     }
 
     /// Independent preparation; contents stay hidden until everyone is done.
     public func prepare(_ id: UUID) {
+        beginPreparation(id, alreadySaved: false)
+    }
+
+    private func beginPreparation(_ id: UUID, alreadySaved: Bool) {
         guard !running, let index = topicIndex(id) else { return }
         let topic = archive.roundtableTopics[index]
         let pending = topic.pendingPreparations
         guard [.preparing, .prepared].contains(topic.status), !pending.isEmpty else { return }
-        archive.roundtableTopics[index].status = .preparing
+        if !alreadySaved { archive.roundtableTopics[index].status = .preparing }
         running = true
         cancelQueue = false
-        persist()
+        if !alreadySaved { persist() }
         Task {
             defer { running = false; persist() }
             let prepared: (files: [PreparedAttachment], inline: String, scratch: URL?)
