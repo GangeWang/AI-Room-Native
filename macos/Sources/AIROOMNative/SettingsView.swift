@@ -184,6 +184,10 @@ struct SettingsView: View {
             }
         }
         if agent == .zcode, result == .notLoggedIn {
+            if ZCode.hasUnreadableSignIn() {
+                return t("ZCode 已登入，但 ZCode 4 改用新的加密格式（金鑰放在鑰匙圈），AIROOM 目前讀不了，ZCode 成員暫時不能用。",
+                         "ZCode is signed in, but ZCode 4 uses a new encryption format (key in the Keychain) that AIROOM can't read yet, so ZCode members can't run for now.")
+            }
             return t("ZCode 尚未登入：請打開 ZCode 桌面版登入 Z.AI。", "ZCode is not signed in: open the ZCode app and sign in to Z.AI.")
         }
         if agent == .antigravity, result == .notLoggedIn {
