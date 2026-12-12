@@ -34,7 +34,7 @@ swift build --build-tests && swift test --skip-build
 - **P2 第一輪（已修）**：取消未驗證的還原之後，App 原本幾乎什麼都不能改。現在進入「只在記憶體」狀態：
   - core `ArchiveState` 有 `memoryOnly`，以及 `canEdit = storageAvailable || memoryOnly`。
   - 只有 `updateMember`、`editMemories`、`updateLife` 三個入口看 `canEdit`，其他入口和所有畫面按鈕還看 `storageAvailable`。**這就是 P2 剩下的部分。**
-- **N1（已修，#159）**：在「只在記憶體」狀態下再做一次還原，又遇到需要確認時，`.needsConfirmation` 分支原本只設 `storageAvailable = false`，`memoryOnly` 還是 true，確認框出現期間 `canEdit` 是 true。現在這個分支（`WorkbenchModel.replaceState`）呼叫 `ArchiveStore.suspendSavingForRestore`，裡面一起設 `memoryOnly = false`。測試：`RecoveryTests.testASecondUnverifiedRestoreQuestionEndsMemoryOnlyEditsUntilAnswered`。
+- **N1（已修，#159）**：在「只在記憶體」狀態下再做一次還原，又遇到需要確認時，`.needsConfirmation` 分支原本只設 `storageAvailable = false`，`memoryOnly` 還是 true，確認框出現期間 `canEdit` 是 true。#159 在 `WorkbenchModel` 的這個分支加上 `archiveStore.memoryOnly = false`；#161 再把它搬進 `ArchiveStore.suspendSavingForRestore`，現在 `WorkbenchModel.replaceState` 的這個分支呼叫它。測試：`RecoveryTests.testASecondUnverifiedRestoreQuestionEndsMemoryOnlyEditsUntilAnswered`。
 - **#156 平台協定**：`PlatformServices.swift` 定義三個協定，Apple 的實作包住原本的程式，macOS 行為不變：
   - `SHA256Hashing`：實作是 `CryptoKitSHA256`。core 裡的雜湊都改走 `ContentHash`。
   - `SpeechPlaying`：實作是原本的 `SpeechPlayer`。`LiveStageDirector(speech:)` 改成注入。
@@ -119,7 +119,7 @@ WorkbenchModel 的轉送一律留一行（問題 5），畫面不用改，預算
 
 擁有者決定 N1 單獨開一個 PR，不放進 P2，也不等 7b。
 
-**狀態**：已完成（#159）。下面是當時的做法，留作紀錄；實際改在 `ArchiveStore.suspendSavingForRestore`。
+**狀態**：已完成（#159）。下面是當時的做法，留作紀錄；之後 #161 把這行搬進 `ArchiveStore.suspendSavingForRestore`。
 
 **做法**：`WorkbenchModel.swift` 約 378–381 行的 `.needsConfirmation` 分支，在 `storageAvailable = false` 旁邊加 `archiveStore.memoryOnly = false`。`ArchiveState` 的 `storageAvailable` didSet 只在設成 true 時清掉 `memoryOnly`，所以要自己清。
 
@@ -220,7 +220,7 @@ WorkbenchModel 的轉送一律留一行（問題 5），畫面不用改，預算
 }
 ```
 
-- 7a 只搬備份、預覽、刪除、匯出、開匯出檔。7b 搬還原、確認、取消、adopt。N1 已單獨先修（5.1a，#159），7b 搬的時候保留 `suspendSavingForRestore` 裡清掉 `memoryOnly` 那行。
+- 7a 只搬備份、預覽、刪除、匯出、開匯出檔。7b 搬還原、確認、取消、adopt。N1 已單獨先修（5.1a，#159；#161 搬進 `suspendSavingForRestore`），7b 搬的時候保留那裡清掉 `memoryOnly` 的那行。
 - `replaceState`、`adopt` 搬走後函式少兩個，基準 48 → 46。
 
 **測試重點**：
