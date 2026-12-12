@@ -483,6 +483,50 @@ final class RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testASecondUnverifiedRestoreQuestionEndsMemoryOnlyEditsUntilAnswered() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try LocalStateStore(root: folder, protector: TestStateProtector())
+        try store.save(SavedState())
+        let backup = try store.backup()
+        let state = folder.appendingPathComponent("state.aesgcm")
+        let broken = Data("damaged fixture".utf8)
+        try broken.write(to: state)
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+        // The roster is backed by the workbench's own archive store.
+        let storage = try XCTUnwrap(model.members.state as? ArchiveStore)
+        var member = try XCTUnwrap(model.archive.members.first)
+
+        // A cancel leaves edits in memory only.
+        model.restore(from: backup)
+        model.cancelUnverifiedRestore()
+        XCTAssertTrue(storage.memoryOnly)
+        member.name = "Kept in memory"
+        model.updateMember(member)
+        XCTAssertEqual(model.archive.members.first?.name, "Kept in memory")
+
+        // Asked again: nothing changes until the owner answers, as with the first question.
+        model.restore(from: backup)
+        XCTAssertNotNil(model.unverifiedSafetyCopy)
+        XCTAssertFalse(model.storageAvailable)
+        XCTAssertFalse(storage.memoryOnly)
+        XCTAssertFalse(storage.canEdit)
+        member.name = "Refused while the question is up"
+        model.updateMember(member)
+        XCTAssertEqual(model.archive.members.first?.name, "Kept in memory")
+
+        // Cancelling again returns to the same memory-only edits; nothing was written.
+        model.cancelUnverifiedRestore()
+        XCTAssertTrue(storage.memoryOnly)
+        XCTAssertTrue(storage.canEdit)
+        member.name = "Kept in memory again"
+        model.updateMember(member)
+        XCTAssertEqual(model.archive.members.first?.name, "Kept in memory again")
+        XCTAssertEqual(try Data(contentsOf: state), broken)
+    }
+
+    @MainActor
     func testPortableImportSafetyBackupPreservesPendingDraftsForEachDesk() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
