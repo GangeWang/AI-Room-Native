@@ -30,13 +30,18 @@ struct ApplePDFRenderer: PDFPageRendering {
 
     private func image(of page: CGPDFPage) throws -> Data {
         let box = page.getBoxRect(.cropBox).standardized
-        guard box.width.isFinite, box.height.isFinite, box.width > 0, box.height > 0 else {
+        guard box.origin.x.isFinite, box.origin.y.isFinite,
+              box.width.isFinite, box.height.isFinite, box.width > 0, box.height > 0 else {
             throw PDFInputError.unreadable
         }
         let swapped = page.rotationAngle % 180 != 0
-        let longest = max(box.width, box.height)
-        let width = max(1, Int(((swapped ? box.height : box.width) / longest * 1800).rounded()))
-        let height = max(1, Int(((swapped ? box.width : box.height) / longest * 1800).rounded()))
+        let pageRect = CGRect(x: 0, y: 0, width: swapped ? box.height : box.width,
+                              height: swapped ? box.width : box.height)
+        let scale = 1800 / max(pageRect.width, pageRect.height)
+        guard scale.isFinite, scale > 0 else { throw PDFInputError.unreadable }
+        let scaled = CGSize(width: pageRect.width * scale, height: pageRect.height * scale)
+        let width = max(1, Int(scaled.width.rounded()))
+        let height = max(1, Int(scaled.height.rounded()))
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
@@ -45,7 +50,12 @@ struct ApplePDFRenderer: PDFPageRendering {
         let target = CGRect(x: 0, y: 0, width: width, height: height)
         context.setFillColor(gray: 1, alpha: 1)
         context.fill(target)
-        context.concatenate(page.getDrawingTransform(.cropBox, rect: target, rotate: 0, preserveAspectRatio: true))
+        // Quartz fits large pages but does not enlarge small ones. Scale explicitly,
+        // keep crop/rotation in points and center any subpixel rounding difference.
+        context.translateBy(x: (target.width - scaled.width) / 2, y: (target.height - scaled.height) / 2)
+        context.scaleBy(x: scale, y: scale)
+        context.concatenate(page.getDrawingTransform(.cropBox, rect: pageRect, rotate: 0, preserveAspectRatio: true))
+        context.clip(to: box)
         context.drawPDFPage(page)
         let bytes = NSMutableData()
         guard let image = context.makeImage(),
