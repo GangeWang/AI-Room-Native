@@ -128,8 +128,12 @@ public struct CodexServerWire {
 /// Shell and patch approval requests are denied, not silently accepted.
 public final class CodexAppServerRunner {
     private let runs = CLIRunRegistry()
+    private let pdfRenderer: any PDFPageRendering
 
-    public init() {
+    public convenience init() { self.init(pdfRenderer: PlatformDefaults.pdfRenderer) }
+
+    init(pdfRenderer: any PDFPageRendering) {
+        self.pdfRenderer = pdfRenderer
         // A vendor binary may exit between a response and the next write.
         // Convert EPIPE to an error instead of allowing SIGPIPE to terminate AIROOM.
         _ = signal(SIGPIPE, SIG_IGN)
@@ -194,6 +198,19 @@ public final class CodexAppServerRunner {
     private func runBlocking(cancellation: CLIRunCancellation, binary: URL, cwd: URL, prompt: String,
                              access: ExecutionAccess, options: CLIRunOptions, timeoutSeconds: TimeInterval,
                              delivered: () -> Void, onUpdate: (String) -> Void) throws -> CLIRunResult {
+        try cancellation.check()
+        return try CodexTurnInput(renderer: pdfRenderer).withInput(
+            prompt: prompt, attachments: options.attachments, check: cancellation.check
+        ) { turnInput in
+            try runServer(cancellation: cancellation, binary: binary, cwd: cwd, turnInput: turnInput,
+                          access: access, options: options, timeoutSeconds: timeoutSeconds,
+                          delivered: delivered, onUpdate: onUpdate)
+        }
+    }
+
+    private func runServer(cancellation: CLIRunCancellation, binary: URL, cwd: URL, turnInput: [[String: String]],
+                           access: ExecutionAccess, options: CLIRunOptions, timeoutSeconds: TimeInterval,
+                           delivered: () -> Void, onUpdate: (String) -> Void) throws -> CLIRunResult {
         try cancellation.check()
         var actualCWD = cwd
         var scratch: URL?
@@ -360,8 +377,7 @@ public final class CodexAppServerRunner {
                     sentTurn = true
                     var params: [String: Any] = [
                         "threadId": threadID,
-                        "input": [["type": "text", "text": prompt]]
-                            + options.attachments.map { ["type": "localImage", "path": $0.file.path] }
+                        "input": turnInput
                     ]
                     if !options.model.isEmpty { params["model"] = options.model }
                     if !options.effort.isEmpty { params["effort"] = options.effort }

@@ -304,7 +304,8 @@ final class RoundtableStoreTests: XCTestCase {
         let scratch = staged.file.deletingLastPathComponent()
         let permissions = try FileManager.default.attributesOfItem(atPath: scratch.path)[.posixPermissions] as? NSNumber
         XCTAssertEqual(permissions?.intValue, 0o700)
-        XCTAssertTrue(codex.options.attachments.isEmpty)
+        XCTAssertEqual(codex.options.attachments.map(\.attachment), [pdf])
+        XCTAssertEqual(codex.options.attachments.first?.file, staged.file)
         XCTAssertTrue(model.anythingRunning)
         XCTAssertFalse(model.canRestore)
         model.stopAll()

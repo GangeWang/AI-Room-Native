@@ -37,7 +37,6 @@ public struct AttachmentImporter {
                     }
                     let data = try Data(contentsOf: url)
                     let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
-                    if attachment.kind == .pdf && executor == .codex { throw AttachmentError.pdfNotSupported(attachment.fileName) }
                     if attachment.kind != .text && !executor.acceptsFiles { throw AttachmentError.filesNotSupported(attachment.fileName) }
                     try persistence.storeAttachment(data, id: attachment.id)
                     return attachment
