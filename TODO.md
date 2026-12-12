@@ -67,6 +67,12 @@
 
 ## Windows 端
 
+### 累積審查待修
+
+- **P2 茶歇室與排程（Windows 那半）**：房間沒有可接收訊息的成員時，手動發言仍會清空草稿，一次性排程也會記為已送到。［新增 Claude 2026-12-12 19:28 +08:00］
+  - 讀程式看到的（沒在 Windows 實測）：`WorkbenchModel.Lounge.cs` 的 `SendToRoom` 先清 `RoomDraft` 再呼叫 `DispatchRoomMessage`；`WorkbenchModel.Automation.cs` 先記 `Done` 再送，`DispatchRoomMessage` 沒有成員時只設狀態列就返回。
+  - macOS 那半已修（見已完成的「P2 茶歇室與排程」）。`WorkbenchModel.Lounge.cs` 超過 800 行，照規則要先拆再加東西。
+
 ### 長期已知問題：資料安全
 
 - **ZCode 唯讀模式能讀任何檔案，也能連網**（Windows 待跟進）：`plan` 模式會放行 Read、Glob、Grep、WebFetch、WebSearch，而且讀檔不限工作區。
@@ -156,6 +162,8 @@
   - `pickMaterial` 把「太多」附在問題清單最後，畫面只顯示第一個問題；前面有檔案讀取失敗時就看不到。
 - **`AttachmentImporter.importMaterial` 沒有正式呼叫者**（來源：#166）
   - 圓桌改走 `pickMaterial` 後只剩測試在用，可以之後移掉。
+- **排程被房間拒收、過了寬限期時，跳過的原因寫錯**（來源：P2 茶歇室修正）［新增 Claude 2026-12-12 19:28 +08:00］
+  - 現在記成「約定的時間已錯過（App 關閉或 Mac 睡眠）」，實際原因可能是房間沒有成員能回答。拒收期間狀態列每 15 秒會再提示一次「請先啟用至少一位成員」。
 
 ### 累積審查待修（#160，分項處理）
 
