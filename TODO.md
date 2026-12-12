@@ -117,6 +117,7 @@
 - **a. 丟棄記憶提議沒有檢查能不能改**（來源：#160 累積檢查）
   - `MemberLifeEngine.resolveProposal` 的 keep:false 直接改 `memoryProposals`，沒有 `canEdit` guard。keep:true 走 `editMemories` 會被擋。
   - 目前碰不到，因為確認框是整個視窗的 modal（推論）。
+  - ［認領 Claude 2026-12-12 20:19 +08:00］
 
 ### 還沒做的功能
 
