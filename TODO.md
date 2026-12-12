@@ -53,6 +53,15 @@
   - `SettingsView` 在 body 裡呼叫 `ZCode.hasUnreadableSignIn()`，只有 ZCode「需要登入」時才讀，每次重繪讀約 4 KB；沒經過 model，路徑也不能注入。
   - 帳號檢查用 `NSHomeDirectory()`，說明文字用 `homeDirectoryForCurrentUser`，一般相同。
 
+## 雜項（小事，不擋合併）
+
+- **圓桌選檔時存檔突然不能用，選的檔案被靜默丟掉**（來源：#166）
+  - `RoundtableStore.pickMaterial` 在 `canOpenTopic` 為 false 時回傳空結果，畫面沒有任何提示。
+- **圓桌選超過八份時，「太多」的提示可能被蓋掉**（來源：#166）
+  - `pickMaterial` 把「太多」附在問題清單最後，畫面只顯示第一個問題；前面有檔案讀取失敗時就看不到。
+- **`AttachmentImporter.importMaterial` 沒有正式呼叫者**（來源：#166）
+  - 圓桌改走 `pickMaterial` 後只剩測試在用，可以之後移掉。
+
 ## 還沒做的功能
 
 - **第 3 題：只在記憶體時結束 App 要先確認**（交接文件 5.1b，用 `applicationShouldTerminate`）
