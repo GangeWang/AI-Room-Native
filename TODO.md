@@ -1,49 +1,20 @@
 # 待辦
 
-專案唯一的一份待辦。上半部是從 be706a6 起逐個 PR 審查時累積的；下半部「長期已知問題」是原本 `docs/PENDING.md` 的內容，原文搬過來。
+專案唯一的一份待辦。分成 Mac 端、Windows 端、core、雜項、已完成五段；每段裡的小標題是這條原本所在的段落。
+
+- Mac 端：macOS App 本身（`AIROOMNative`、畫面、打包）和 Mac 實機驗收。
+- Windows 端：`windows/` 底下的程式和 Windows 實機驗收。
+- core：`macos/Sources/AIROOMCore` 的邏輯，三平台要共用的那一份。
+- 雜項：兩端都還沒做、流程上的事，或歸類沒把握的。
+
 做完就移到最下面的「已完成」段，並在對應的 PR 或 commit 裡註明。
 
-最後整理：2026-12-12（main = 04abb6d，#159–#164 都已合併）。
+最後整理：2026-12-12（main = bfd61d4，#159–#166 都已合併）。
 
-## 等決定
+## Mac 端
 
-- **agy「會話不存在」的判斷搬到 `Antigravity`**（來源：#163）
-  - 現在寫在共用的 `CLIEventAccumulator.rejectedSession`（`CLIEvents.swift`）。
-  - DeepSeek 的同類判斷在 `DeepSeekHarness.isUnknownSession`，agy 換掉會話的判斷在 `Antigravity.lostConversation`，這條不一致。
-  - 做法：搬成 `Antigravity.isMissingConversation(...)`，約 5 行，不影響正確性。
-  - 狀態：還沒決定要不要現在做。
+### 舊問題（審查時發現，不是這幾個 PR 引入的）
 
-## 重構（和修 bug 分開，各自一個 PR）
-
-- **每個執行器的輸出解析和會話拒絕判斷做成各自型別**（來源：#163 的 SOLID 檢查）
-  - 現在 `CLIEventAccumulator.consume` 用 `switch agent` 分執行器，`CLIProcessRunner` 另有 9 處 `agent == .xxx`，加新執行器要改好幾個地方。be706a6 之前就是這樣，不是 #163 引入的。
-  - 狀態：排在 App→core 搬移完成之後。
-- **App→core 搬移 1–5 項和 7b BackupCenter**（來源：交接文件 HANDOFF_MAC.md）
-  - 7b 要收攏散在 `ArchiveState`、`WorkbenchModel`、`ArchiveStore`、各畫面的 storageAvailable／memoryOnly 規則。
-  - 狀態：未開工。
-
-## 專案刪除後的復原（macOS，#165）
-
-- **刪除中斷後找回工作副本**。存檔完成到移入垃圾桶之間若異常結束，磁碟上的專案紀錄可能已移除，未驗收的副本還在 `flows/<專案 UUID>`。移動與寫回連續失敗時也有這個風險。#165 已測到連續失敗時會保留記憶體紀錄並提示副本位置，尚未模擬斷電。
-  - 後續需記下尚未完成的刪除，重啟時提供復原。驗收時分別在移動前、移動後中斷，確認能找回未驗收內容，不重複移動，也不自動刪除未確認歸屬的資料夾。
-- **區分寫檔失敗和檔案已替換後設定權限失敗**。`LocalStateStore.protectedWrite` 先以原子方式替換檔案，再設為 `0600`。若第二步失敗，呼叫端收到錯誤，但磁碟上可能已是新紀錄。這是程式碼推論，尚未重現。
-  - 共用寫入流程也用於附件及備份。另案評估先在暫存檔設定權限，再替換目標。模擬權限設定失敗後，重新載入應仍讀到原紀錄，工作副本應在原位。
-
-## 累積審查待修（#160，分項處理）
-
-- **P2 茶歇室與排程**。房間沒有可接收訊息的成員時，手動發言仍會清空草稿，一次性排程也會被標記完成。驗收時確認拒收能保留草稿與待送狀態，在寬限期內恢復後只送一次。
-- **P3 附件提示**。macOS 工位向 Codex 顯示可附 PDF，但匯入器拒收。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。
-
-## 圓桌附件後續（macOS）
-
-- **異常結束或清理也失敗時的復原**。若在搬入附件和替換議題存檔之間被強制終止，可能留下未引用的加密檔或 `.material-*` 暫存目錄。一般錯誤會撤回本次新增檔案，撤回失敗會顯示檔名。斷電、撤回失敗和暫存目錄無法移除尚未實測。
-  - 後續驗收要在搬移前後及存檔替換後中斷，再重開比對存檔、附件和可攜式匯出。舊版遺留的檔案可能仍由備份引用，先確認歸屬再處理。
-
-## 舊問題（審查時發現，不是這幾個 PR 引入的）
-
-- **a. 丟棄記憶提議沒有檢查能不能改**（來源：#160 累積檢查）
-  - `MemberLifeEngine.resolveProposal` 的 keep:false 直接改 `memoryProposals`，沒有 `canEdit` guard。keep:true 走 `editMemories` 會被擋。
-  - 目前碰不到，因為確認框是整個視窗的 modal（推論）。
 - **b. 開 App 解密失敗後，工作資料夾可能沒建**（來源：#160 累積檢查）
   - 這時 `prepareWorkspace` 沒跑；取消還原進入「只在記憶體」後，「提議記憶」會跑 CLI。資料夾不在應該只會報錯（推論，沒測）。
 - **d. 有些寫檔功能只靠畫面擋**（來源：#160，PR 說明也有列）
@@ -57,24 +28,12 @@
   - `SettingsView` 在 body 裡呼叫 `ZCode.hasUnreadableSignIn()`，只有 ZCode「需要登入」時才讀，每次重繪讀約 4 KB；沒經過 model，路徑也不能注入。
   - 帳號檢查用 `NSHomeDirectory()`，說明文字用 `homeDirectoryForCurrentUser`，一般相同。
 
-## 雜項（小事，不擋合併）
-
-- **圓桌選檔時存檔突然不能用，選的檔案被靜默丟掉**（來源：#166）
-  - `RoundtableStore.pickMaterial` 在 `canOpenTopic` 為 false 時回傳空結果，畫面沒有任何提示。
-- **圓桌選超過八份時，「太多」的提示可能被蓋掉**（來源：#166）
-  - `pickMaterial` 把「太多」附在問題清單最後，畫面只顯示第一個問題；前面有檔案讀取失敗時就看不到。
-- **`AttachmentImporter.importMaterial` 沒有正式呼叫者**（來源：#166）
-  - 圓桌改走 `pickMaterial` 後只剩測試在用，可以之後移掉。
-
-## 還沒做的功能
+### 還沒做的功能
 
 - **第 3 題：只在記憶體時結束 App 要先確認**（交接文件 5.1b，用 `applicationShouldTerminate`）
   - 狀態：還沒開 PR。
-- **支援 ZCode 4 的 `enc:v2:os:` 憑證**（來源：#162）
-  - 要讀 ZCode 放在鑰匙圈的金鑰，macOS 會跳授權視窗。格式判斷和解密要一起改（不變量 I16）。
-  - 狀態：#162 已合併（a8ea3ff），可以開。
 
-## 沒測到的路徑
+### 沒測到的路徑
 
 - 開 App 時解密失敗 → 還原 → 確認（#161）。
 - 還原成功一次後，又遇到第二個無法驗證的檔案（#161）。
@@ -85,29 +44,76 @@
 - 用隔離的測試專案從 macOS 畫面刪除，驗證可從系統垃圾桶還原未驗收的副本，並比對原始資料夾未變。#165 的自動測試使用模擬垃圾桶。
 - 從 macOS 圓桌畫面用系統選檔，分次附加、清除、取消議題再重開，確認沒有留下附件或把上次的選擇帶到新議題。自動測試已涵蓋選檔回傳後的處理和加密存檔。
 
-## 整串結束後
-
-- 用最新 commit 對 be706a6 做一次完整審查。
-- 在 Mac 實機走完整流程：還原、取消、只在記憶體編輯、重試還原、確認、結束 App、直播、各執行器跑一輪。
-- 狀態不變量清單（I1–I17）目前放在審查用的共用資料夾，總驗收時一起對照。
-
-## 長期已知問題（原 docs/PENDING.md，2026-12-11 整理）
-
-### 資料安全
+### 長期已知問題：資料安全
 
 - **ZCode 寫入邊界的修正還沒實測**（macOS）
   - 寫入任務從 `edit` 模式改成 `build` 模式，由 AIROOM 只放行工作資料夾內的寫檔。規則有單元測試，但 Z.AI 方案額度在 2026-11-09 到期，所以還沒對真實的 ZCode 跑過（`AIROOM_LIVE_CLI=1 swift test --filter ZCodeTests`）。
   - 不確定的是 ZCode 收不收「放行」的回應格式。就算不收，結果是寫不進去，不會變成漏洞。
   - 2026-11-11 更新：Windows 版已對真實的 ZCode 實測過同一套政策（`build` 模式＋放行），「放行」的回應格式 ZCode 收下，寫入工作資料夾成功、終端機指令被拒（Windows PR #20 的 live 測試）。macOS 端本身仍未實測。
   - 2026-11-26：plan 模式把方案交給 `ExitPlanMode` 的讀法也已移植到 macOS（`ZCode.turnResult`／`toolPlan`，照 Windows `ZCodeTurn`，單元測試已移植），同樣等額度恢復後一起實測。
+
+### 長期已知問題：專案與發行
+
+- DMG 裡還沒附上授權條款（`LICENSE.md`），之後可以考慮。
+
+## Windows 端
+
+### 長期已知問題：資料安全
+
 - **ZCode 唯讀模式能讀任何檔案，也能連網**（Windows 待跟進）：`plan` 模式會放行 Read、Glob、Grep、WebFetch、WebSearch，而且讀檔不限工作區。
   - Windows：`session/send` 同樣加 `toolDenylist`。
 - **ZCode 權杖沒有檢查對象**（Windows 待跟進）：回答 `interaction/requestProviderRuntimeHeaders` 時沒有檢查 `providerId`。
   - Windows：同樣的檢查。
-- **GLM API 串流偶發停滯**（兩平台）：實測部分輪次 `turn.started` 後完全沒有 model request 事件，掛住 5 分鐘以上；重試（新工作階段）即可恢復。Windows 的 live 測試對每次呼叫做了重試，App 端仍靠使用者按「接著做」。
-
 - **直播的身體工具協議**：✅ Windows 已完成（2026-11-29）：`airoom-body.exe`（MCP stdio 陪伴程式，named pipe 連 AI Room 的發言權管理）＋ show-long agent session（claude stream-json／codex app-server）＋舞台頁開關。**未實機驗收**：真實 VTS 的連線（Start API＋按 Allow）、模型參數把 `AIROOM<成員>BrowAngle`／手臂輸入接到形變、整場直播跑起來——與 macOS #47 相同留給擁有者。
-- **匯出檔跨平台互通**：Windows 的密碼匯出已對齊 macOS 的檔案格式（PBKDF2＋AES-GCM＋Apple 日期編碼），macOS 讀 Windows 匯出檔理應可直接運作；尚未實測，建議各做一次往返。
+
+## core
+
+### 等決定
+
+- **agy「會話不存在」的判斷搬到 `Antigravity`**（來源：#163）
+  - 現在寫在共用的 `CLIEventAccumulator.rejectedSession`（`CLIEvents.swift`）。
+  - DeepSeek 的同類判斷在 `DeepSeekHarness.isUnknownSession`，agy 換掉會話的判斷在 `Antigravity.lostConversation`，這條不一致。
+  - 做法：搬成 `Antigravity.isMissingConversation(...)`，約 5 行，不影響正確性。
+  - 狀態：還沒決定要不要現在做。
+
+### 重構（和修 bug 分開，各自一個 PR）
+
+- **每個執行器的輸出解析和會話拒絕判斷做成各自型別**（來源：#163 的 SOLID 檢查）
+  - 現在 `CLIEventAccumulator.consume` 用 `switch agent` 分執行器，`CLIProcessRunner` 另有 9 處 `agent == .xxx`，加新執行器要改好幾個地方。be706a6 之前就是這樣，不是 #163 引入的。
+  - 狀態：排在 App→core 搬移完成之後。
+- **App→core 搬移 1–5 項和 7b BackupCenter**（來源：交接文件 HANDOFF_MAC.md）
+  - 7b 要收攏散在 `ArchiveState`、`WorkbenchModel`、`ArchiveStore`、各畫面的 storageAvailable／memoryOnly 規則。
+  - 狀態：未開工。
+
+### 專案刪除後的復原（macOS，#165）
+
+- **刪除中斷後找回工作副本**。存檔完成到移入垃圾桶之間若異常結束，磁碟上的專案紀錄可能已移除，未驗收的副本還在 `flows/<專案 UUID>`。移動與寫回連續失敗時也有這個風險。#165 已測到連續失敗時會保留記憶體紀錄並提示副本位置，尚未模擬斷電。
+  - 後續需記下尚未完成的刪除，重啟時提供復原。驗收時分別在移動前、移動後中斷，確認能找回未驗收內容，不重複移動，也不自動刪除未確認歸屬的資料夾。
+- **區分寫檔失敗和檔案已替換後設定權限失敗**。`LocalStateStore.protectedWrite` 先以原子方式替換檔案，再設為 `0600`。若第二步失敗，呼叫端收到錯誤，但磁碟上可能已是新紀錄。這是程式碼推論，尚未重現。
+  - 共用寫入流程也用於附件及備份。另案評估先在暫存檔設定權限，再替換目標。模擬權限設定失敗後，重新載入應仍讀到原紀錄，工作副本應在原位。
+
+### 累積審查待修（#160，分項處理）
+
+- **P2 茶歇室與排程**。房間沒有可接收訊息的成員時，手動發言仍會清空草稿，一次性排程也會被標記完成。驗收時確認拒收能保留草稿與待送狀態，在寬限期內恢復後只送一次。
+
+### 圓桌附件後續（macOS）
+
+- **異常結束或清理也失敗時的復原**。若在搬入附件和替換議題存檔之間被強制終止，可能留下未引用的加密檔或 `.material-*` 暫存目錄。一般錯誤會撤回本次新增檔案，撤回失敗會顯示檔名。斷電、撤回失敗和暫存目錄無法移除尚未實測。
+  - 後續驗收要在搬移前後及存檔替換後中斷，再重開比對存檔、附件和可攜式匯出。舊版遺留的檔案可能仍由備份引用，先確認歸屬再處理。
+
+### 舊問題（審查時發現，不是這幾個 PR 引入的）
+
+- **a. 丟棄記憶提議沒有檢查能不能改**（來源：#160 累積檢查）
+  - `MemberLifeEngine.resolveProposal` 的 keep:false 直接改 `memoryProposals`，沒有 `canEdit` guard。keep:true 走 `editMemories` 會被擋。
+  - 目前碰不到，因為確認框是整個視窗的 modal（推論）。
+
+### 還沒做的功能
+
+- **支援 ZCode 4 的 `enc:v2:os:` 憑證**（來源：#162）
+  - 要讀 ZCode 放在鑰匙圈的金鑰，macOS 會跳授權視窗。格式判斷和解密要一起改（不變量 I16）。
+  - 狀態：#162 已合併（a8ea3ff），可以開。
+
+### 長期已知問題：資料安全
 
 - **降版會悄悄改寫成員用的程式**（macOS）
   - 現象：舊版本讀到不認得的程式名稱（例如還沒有 ZCode 的版本讀到 `ZCode`），會退回 Claude Code（`MemberCard` 解碼：`?? agent.builtInExecutor ?? .claude`），下次存檔就寫回去。
@@ -116,7 +122,7 @@
   - 方向：保留不認得的程式名稱，暫停該成員並提醒，不要換成別的程式。
   - 狀態：**決定先不處理，之後再做。**
 
-### 功能缺口
+### 長期已知問題：功能缺口
 
 - **Gemini（Antigravity）**
   - 叫 Gemini 讀工作區外的檔案時，agy 會因為沒人能核准而直接結束這一輪，App 顯示「未輸出可辨識的回覆」。檔案沒被讀到（安全），但沒有說明；agy 的規則語法無法只擋「工作區外」，所以還沒改成 deny 規則。
@@ -129,14 +135,39 @@
   - 方案寫死為 `account:zai-start-plan`。
   - 用的是內部協議，ZCode 更新後可能失效。
 - **Kimi 執行端**還沒接。
+
+## 雜項
+
+### 雜項（小事，不擋合併）
+
+- **圓桌選檔時存檔突然不能用，選的檔案被靜默丟掉**（來源：#166）
+  - `RoundtableStore.pickMaterial` 在 `canOpenTopic` 為 false 時回傳空結果，畫面沒有任何提示。
+- **圓桌選超過八份時，「太多」的提示可能被蓋掉**（來源：#166）
+  - `pickMaterial` 把「太多」附在問題清單最後，畫面只顯示第一個問題；前面有檔案讀取失敗時就看不到。
+- **`AttachmentImporter.importMaterial` 沒有正式呼叫者**（來源：#166）
+  - 圓桌改走 `pickMaterial` 後只剩測試在用，可以之後移掉。
+
+### 累積審查待修（#160，分項處理）
+
+- **P3 附件提示**。macOS 工位向 Codex 顯示可附 PDF，但匯入器拒收。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。
+
+### 整串結束後
+
+- 用最新 commit 對 be706a6 做一次完整審查。
+- 在 Mac 實機走完整流程：還原、取消、只在記憶體編輯、重試還原、確認、結束 App、直播、各執行器跑一輪。
+- 狀態不變量清單（I1–I17）目前放在審查用的共用資料夾，總驗收時一起對照。
+
+### 長期已知問題：資料安全
+
+- **GLM API 串流偶發停滯**（兩平台）：實測部分輪次 `turn.started` 後完全沒有 model request 事件，掛住 5 分鐘以上；重試（新工作階段）即可恢復。Windows 的 live 測試對每次呼叫做了重試，App 端仍靠使用者按「接著做」。
+- **匯出檔跨平台互通**：Windows 的密碼匯出已對齊 macOS 的檔案格式（PBKDF2＋AES-GCM＋Apple 日期編碼），macOS 讀 Windows 匯出檔理應可直接運作；尚未實測，建議各做一次往返。
+
+### 長期已知問題：功能缺口
+
 - **直播的延伸功能**：留言匯入還沒做。
   - OBS（macOS）：場景、NDI 主播畫面、背景、主題、字幕、聊天室、開播時錄影／推流已接上（2026-12-01，`OBSController`）。在 OBS 33.0.3 實測過場景、背景、兩路 NDI 和主題文字。
   - 2026-12-02 錄影（不推流）實跑三場 agent 直播：聊天室、觀眾留言、聲音、自動開始錄影都正常；第三場收播時自動停止錄影成功（前兩場沒停，原因沒抓到，已加紀錄）。
   - **還沒實跑**：真的推流到平台。Windows 版還沒有 OBS 接入。
-
-### 專案與發行
-
-- DMG 裡還沒附上授權條款（`LICENSE.md`），之後可以考慮。
 
 ## 已完成
 
