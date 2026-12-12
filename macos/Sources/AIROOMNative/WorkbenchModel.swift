@@ -375,12 +375,8 @@ final class WorkbenchModel: ObservableObject {
         case .restored(let restored, let paused, let message):
             adopt(restored, paused: paused, done: message)
         case .needsConfirmation(let message):
-            // A previously scheduled draft save must not replace the unreadable file while the user decides.
-            archiveStore.cancelDraftSave()
-            archiveStore.storageAvailable = false
-            // `storageAvailable` turning false does not end memory-only edits, so a question that
-            // comes after a cancel ends them here: nothing changes while the owner decides.
-            archiveStore.memoryOnly = false
+            // Suspend both saving and editing while the owner decides, including on retries.
+            archiveStore.suspendSavingForRestore(preserving: drafts)
             statusMessage = message
         case .failed(let message):
             // A confirmed replace that fails leaves the same memory-only state as a cancel.

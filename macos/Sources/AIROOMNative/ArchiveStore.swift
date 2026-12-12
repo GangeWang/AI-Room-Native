@@ -11,6 +11,7 @@ final class ArchiveStore: ObservableObject {
 
     private var draftSaveWork: DispatchWorkItem?
     private var dirtyDrafts: Set<MemberID> = []
+    private var draftsBeforeSuspension: BackupDrafts?
 
     init(persistence: LocalStateStore?, runner: any CLIRunning, status: WorkbenchStatus) {
         state = ArchiveState(persistence: persistence, runner: runner, report: { status.message = $0 })
@@ -73,6 +74,9 @@ final class ArchiveStore: ObservableObject {
     }
 
     func pendingBackupDrafts() -> BackupDrafts? {
+        // A retry can follow cancellations or a failed import. A nil snapshot also
+        // matters: nothing typed while saving was suspended belongs in a backup.
+        guard storageAvailable else { return draftsBeforeSuspension }
         guard !dirtyDrafts.isEmpty else { return nil }
         var current = archive
         var topics: Set<UUID> = []
@@ -91,7 +95,14 @@ final class ArchiveStore: ObservableObject {
         chatAttachments[agent] = open?.draftAttachments ?? []
     }
 
-    func cancelDraftSave() {
+    func suspendSavingForRestore(preserving drafts: BackupDrafts?) {
+        if storageAvailable { draftsBeforeSuspension = drafts }
+        cancelDraftSave()
+        storageAvailable = false
+        memoryOnly = false
+    }
+
+    private func cancelDraftSave() {
         draftSaveWork?.cancel()
         draftSaveWork = nil
     }
@@ -99,6 +110,7 @@ final class ArchiveStore: ObservableObject {
     func discardPendingDrafts() {
         cancelDraftSave()
         dirtyDrafts.removeAll()
+        draftsBeforeSuspension = nil
     }
 
     func updateRoomReply(roomID: UUID, entryID: UUID, text: String) {
