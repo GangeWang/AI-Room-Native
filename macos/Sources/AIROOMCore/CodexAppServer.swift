@@ -126,14 +126,14 @@ public struct CodexServerWire {
 /// Starts an official Codex app-server process per AIROOM request. Does not
 /// scrape Codex Desktop sessions, cookies or passwords, and needs no GUI process.
 /// Shell and patch approval requests are denied, not silently accepted.
-public final class CodexAppServerRunner {
+public final class CodexAppServerRunner: Sendable {
     private let runs = CLIRunRegistry()
-    private let pdfRenderer: any PDFPageRendering
+    private let turnBuilder: CodexTurnInput
 
     public convenience init() { self.init(pdfRenderer: PlatformDefaults.pdfRenderer) }
 
-    init(pdfRenderer: any PDFPageRendering) {
-        self.pdfRenderer = pdfRenderer
+    init(pdfRenderer: any PDFPageRendering, pdfFiles: any PDFPageFiles = LocalPDFPageFiles()) {
+        turnBuilder = CodexTurnInput(renderer: pdfRenderer, files: pdfFiles)
         // A vendor binary may exit between a response and the next write.
         // Convert EPIPE to an error instead of allowing SIGPIPE to terminate AIROOM.
         _ = signal(SIGPIPE, SIG_IGN)
@@ -199,7 +199,7 @@ public final class CodexAppServerRunner {
                              access: ExecutionAccess, options: CLIRunOptions, timeoutSeconds: TimeInterval,
                              delivered: () -> Void, onUpdate: (String) -> Void) throws -> CLIRunResult {
         try cancellation.check()
-        return try CodexTurnInput(renderer: pdfRenderer).withInput(
+        return try turnBuilder.withInput(
             prompt: prompt, attachments: options.attachments, check: cancellation.check
         ) { turnInput in
             try runServer(cancellation: cancellation, binary: binary, cwd: cwd, turnInput: turnInput,

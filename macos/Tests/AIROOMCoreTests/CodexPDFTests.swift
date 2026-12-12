@@ -60,7 +60,7 @@ final class CodexPDFTests: XCTestCase {
     func testRendersAllPagesInOrderKeepsOtherImagesAndRemovesOnlyGeneratedFiles() throws {
         let pdf = try file(FixturePDF.make())
         let image = try file(Data([1]), name: "before.png")
-        let input = CodexTurnInput(renderer: ApplePDFRenderer(), temporaryDirectory: folder)
+        let input = CodexTurnInput(renderer: ApplePDFRenderer(), files: LocalPDFPageFiles(root: folder))
         try input.withInput(prompt: "question", attachments: [image, pdf], check: {}) { items in
             XCTAssertEqual(items.compactMap { $0["type"] }, ["text", "localImage", "text", "localImage", "text", "localImage"])
             guard items.count == 6 else { return }
@@ -86,7 +86,7 @@ final class CodexPDFTests: XCTestCase {
     }
 
     func testCorruptAndLockedDocumentsStopTheWholeRequest() throws {
-        let input = CodexTurnInput(renderer: ApplePDFRenderer(), temporaryDirectory: folder)
+        let input = CodexTurnInput(renderer: ApplePDFRenderer(), files: LocalPDFPageFiles(root: folder))
         for (data, reason) in [(Data("%PDF-broken".utf8), PDFInputError.unreadable), (try FixturePDF.make(locked: true), .locked)] {
             if reason == .locked {
                 let source = try XCTUnwrap(CGDataProvider(data: data as CFData))
@@ -111,7 +111,7 @@ final class CodexPDFTests: XCTestCase {
                 }
             }
         }
-        let input = CodexTurnInput(renderer: Pages(), temporaryDirectory: folder)
+        let input = CodexTurnInput(renderer: Pages(), files: LocalPDFPageFiles(root: folder))
         let pdf = try file(Data([1]))
         XCTAssertThrowsError(try input.withInput(prompt: "Q", attachments: [pdf, pdf], check: {}) { _ in XCTFail() }) {
             XCTAssertEqual($0 as? PDFInputError, .tooManyPages)
@@ -203,7 +203,7 @@ final class CodexPDFTests: XCTestCase {
     func testPDFLimitIsSharedAndTextBudgetNeverDropsPageImages() throws {
         let first = try file(FixturePDF.make(), name: "one.pdf")
         let second = try file(FixturePDF.make(), name: "two.pdf")
-        let input = CodexTurnInput(renderer: ApplePDFRenderer(), temporaryDirectory: folder)
+        let input = CodexTurnInput(renderer: ApplePDFRenderer(), files: LocalPDFPageFiles(root: folder))
         try input.withInput(prompt: String(repeating: "Q", count: 30_000), attachments: [first, second], check: {}) { items in
             let labels = items.dropFirst().compactMap { $0["text"] }
             XCTAssertFalse(labels.joined().contains("TULIP-431"))
@@ -225,12 +225,71 @@ final class CodexPDFTests: XCTestCase {
                 try receive(1, "fixture \(fixture)", Data([1]))
             }
         }
-        let input = CodexTurnInput(renderer: SensitivePage(), temporaryDirectory: folder)
+        let input = CodexTurnInput(renderer: SensitivePage(), files: LocalPDFPageFiles(root: folder))
         let pdf = try file(Data([1]))
         XCTAssertThrowsError(try input.withInput(prompt: String(repeating: "Q", count: 30_000),
                                                  attachments: [pdf], check: {}) { _ in XCTFail() }) {
             guard case PrivacyError.sensitivePrompt = $0 else { return XCTFail("Unexpected error \($0)") }
         }
         XCTAssertEqual(try scratch(), [])
+    }
+
+    private struct FakeFiles: PDFPageFiles {
+        enum Failure: Error, CaseIterable { case create, read, secondWrite, remove }
+        let failure: Failure
+        let cleaned: XCTestExpectation
+        let scratch = URL(fileURLWithPath: "/fixture/turn", isDirectory: true)
+
+        func createDirectory() throws -> URL {
+            if failure == .create { throw failure }
+            return scratch
+        }
+
+        func readSource(_ url: URL) throws -> Data {
+            XCTAssertEqual(url.lastPathComponent, "pages.pdf")
+            if failure == .read { throw failure }
+            return Data([1])
+        }
+
+        func writePage(_ data: Data, to url: URL) throws {
+            XCTAssertEqual(url.deletingLastPathComponent().path, scratch.path)
+            if failure == .secondWrite && url.lastPathComponent == "2.jpg" { throw failure }
+        }
+
+        func removeDirectory(_ url: URL) throws {
+            XCTAssertEqual(url, scratch)
+            cleaned.fulfill()
+            if failure == .remove { throw failure }
+        }
+    }
+
+    func testFileErrorsDoNotSendPartialPagesOrTurnAnAnsweredRequestIntoARetry() throws {
+        struct TwoPages: PDFPageRendering {
+            func render(_ data: Data, pageLimit: Int, check: () throws -> Void,
+                        receive: (Int, String, Data) throws -> Void) throws {
+                try receive(1, "", Data([1]))
+                try receive(2, "", Data([2]))
+            }
+        }
+        let doc = PreparedAttachment(attachment: try AttachmentPolicy.classify(fileName: "pages.pdf", data: Data([1])),
+                                     file: URL(fileURLWithPath: "/fixture/pages.pdf"))
+        for failure in FakeFiles.Failure.allCases {
+            let cleanup = expectation(description: "cleanup \(failure)")
+            cleanup.isInverted = failure == .create
+            let files = FakeFiles(failure: failure, cleaned: cleanup)
+            let input = CodexTurnInput(renderer: TwoPages(), files: files)
+            if failure == .remove {
+                let reply = try input.withInput(prompt: "Q", attachments: [doc], check: {}) { items in
+                    XCTAssertEqual(items.compactMap { $0["path"] }.count, 2)
+                    return "already delivered"
+                }
+                XCTAssertEqual(reply, "already delivered")
+            } else {
+                XCTAssertThrowsError(try input.withInput(prompt: "Q", attachments: [doc], check: {}) { _ in
+                    XCTFail("Should stop before the server is called")
+                }) { XCTAssertEqual($0 as? FakeFiles.Failure, failure) }
+            }
+            wait(for: [cleanup], timeout: 0.05)
+        }
     }
 }
