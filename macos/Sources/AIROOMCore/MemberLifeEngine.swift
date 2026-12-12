@@ -114,8 +114,9 @@ public final class MemberLifeEngine: SavedStateBacked {
         }
     }
 
+    /// Keeps or drops a proposal; both change the archive, so neither happens while it cannot be edited.
     public func resolveProposal(_ agent: MemberID, id: UUID, keep: Bool) {
-        guard let index = memberIndex(agent),
+        guard state.canEdit, let index = memberIndex(agent),
               let proposal = archive.members[index].memoryProposals.first(where: { $0.id == id }) else { return }
         if keep {
             var entry = proposal

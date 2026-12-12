@@ -115,9 +115,9 @@
 
 ### 舊問題（審查時發現，不是這幾個 PR 引入的）
 
-- **a. 丟棄記憶提議沒有檢查能不能改**（來源：#160 累積檢查）
-  - `MemberLifeEngine.resolveProposal` 的 keep:false 直接改 `memoryProposals`，沒有 `canEdit` guard。keep:true 走 `editMemories` 會被擋。
-  - 目前碰不到，因為確認框是整個視窗的 modal（推論）。
+- **記憶提議等 CLI 回來後寫入，沒有再檢查能不能改**（來源：#173 審查時看到）［新增 Claude 2026-12-12 20:22 +08:00］
+  - `MemberLifeEngine.proposeMemories` 開始時有檢查 `canEdit`，但 CLI 跑完、把提議寫進 `memoryProposals` 並 `persist()` 之前沒有再檢查。跑的期間存檔變成不能用，提議仍會寫進記憶體並嘗試存檔。
+  - 程式碼推論，沒有重現。修的時候補測試：跑到一半把存檔改成不能用，確認提議沒寫入、沒存檔，並看要不要提示。
 
 ### 還沒做的功能
 
@@ -208,3 +208,8 @@
   - ［認領 Claude 2026-12-12 19:26 +08:00］
   - ［解決 Claude 2026-12-12 19:40 +08:00：macOS 的 dispatch 回報是否送出，沒有成員時手動發言保留草稿、排程繼續等，寬限期內恢復只送一次，過了記為跳過，#171］
   - ［驗證 ZCode 2026-12-12 20:10 +08:00：照 `docs/verification/PR171.md` 在 Mac 本機驗過 `32ffb87`。三個新測試通過；套 `PR171_revert.patch` 改回舊行為後三個都失敗，第一個失敗的行和文件相同（66、132 與 133、68 與 71），還原後工作區乾淨；全套 797 項，0 失敗。實機三個情境通過：全部停用後發言，草稿保留並提示「請先啟用至少一位成員」；一次性排程在兩分鐘內恢復成員，只送出一次、紀錄一筆已完成；超過兩分鐘都不啟用，紀錄是已跳過。實機用隔離實例，成員的回答沒有真的呼叫模型］
+- **a. 丟棄記憶提議沒有檢查能不能改**（來源：#160 累積檢查）
+  - `MemberLifeEngine.resolveProposal` 的 keep:false 直接改 `memoryProposals`，沒有 `canEdit` guard。keep:true 走 `editMemories` 會被擋。
+  - 目前碰不到，因為確認框是整個視窗的 modal（推論）。
+  - ［認領 Claude 2026-12-12 20:19 +08:00］
+  - ［解決 Claude 2026-12-12 20:20 +08:00：`resolveProposal` 開頭先檢查 `canEdit`，丟棄和保留在不能修改時都不動提議、不寫檔，測試 `testAProposalStaysUntouchedWhileNothingCanBeEdited`，驗證步驟在 `docs/verification/PR173.md`，#173］

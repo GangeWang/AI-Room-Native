@@ -60,6 +60,32 @@ final class SmallEngineTests: XCTestCase {
         XCTAssertTrue(member.memoryProposals.isEmpty)
     }
 
+    func testAProposalStaysUntouchedWhileNothingCanBeEdited() throws {
+        var saved = SavedState()
+        let agent = try XCTUnwrap(saved.members.first?.agent)
+        let proposal = MemoryEntry(text: "Likes short replies", source: .proposed)
+        saved.members[0].memoryProposals = [proposal]
+        let state = try makeState(saved)
+        let life = MemberLifeEngine(state: state, services: MemberLifeServices(
+            runner: ScriptedRunner(), workspace: root, activity: ActivityState(),
+            report: { [unowned self] in reports.append($0) }))
+        state.storageAvailable = false
+
+        life.resolveProposal(agent, id: proposal.id, keep: false)
+        life.resolveProposal(agent, id: proposal.id, keep: true)
+        var member = try XCTUnwrap(state.archive.members.first { $0.agent == agent })
+        XCTAssertEqual(member.memoryProposals.map(\.id), [proposal.id])
+        XCTAssertTrue(member.memories.isEmpty)
+        XCTAssertEqual(state.saves, 0)
+
+        state.storageAvailable = true
+        life.resolveProposal(agent, id: proposal.id, keep: false)
+        member = try XCTUnwrap(state.archive.members.first { $0.agent == agent })
+        XCTAssertTrue(member.memoryProposals.isEmpty)
+        XCTAssertTrue(member.memories.isEmpty)
+        XCTAssertEqual(state.saves, 1)
+    }
+
     // MARK: Schedules
 
     func testDueSchedulesPostRemindOrSkipAndNeverMakeUpMissedOnes() throws {
