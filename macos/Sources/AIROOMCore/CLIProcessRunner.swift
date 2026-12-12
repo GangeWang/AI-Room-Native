@@ -318,9 +318,7 @@ public final class CLIProcessRunner: CLIRunning {
         if let stdoutReadError { throw stdoutReadError }
         if process.terminationStatus != 0 || parser.failure != nil {
             let stderrText = String(decoding: errorOutput.snapshot(), as: UTF8.self)
-            if options.session?.resumeID != nil
-                && (stderrText.contains("No conversation found") || parser.endedBeforeModel && parser.text.isEmpty
-                    || agent == .deepseek && parser.sessionID == nil && DeepSeekHarness.isUnknownSession(stderrText)) {
+            if let resumeID = options.session?.resumeID, parser.rejectedSession(resumeID, stderr: stderrText) {
                 throw SessionUnavailable()
             }
             let message = parser.failure ?? stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
