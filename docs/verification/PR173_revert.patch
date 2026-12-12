@@ -1,0 +1,13 @@
+diff --git a/macos/Sources/AIROOMCore/MemberLifeEngine.swift b/macos/Sources/AIROOMCore/MemberLifeEngine.swift
+index 9d7b509..d109ee2 100644
+--- a/macos/Sources/AIROOMCore/MemberLifeEngine.swift
++++ b/macos/Sources/AIROOMCore/MemberLifeEngine.swift
+@@ -116,7 +116,7 @@ public final class MemberLifeEngine: SavedStateBacked {
+ 
+     /// Keeps or drops a proposal; both change the archive, so neither happens while it cannot be edited.
+     public func resolveProposal(_ agent: MemberID, id: UUID, keep: Bool) {
+-        guard state.canEdit, let index = memberIndex(agent),
++        guard let index = memberIndex(agent),
+               let proposal = archive.members[index].memoryProposals.first(where: { $0.id == id }) else { return }
+         if keep {
+             var entry = proposal
