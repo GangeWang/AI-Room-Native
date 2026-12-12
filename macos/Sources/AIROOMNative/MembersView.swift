@@ -13,6 +13,23 @@ struct MembersView: View {
     @State private var adding = false
     private var lang: InterfaceLanguage { model.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
+
+    /// The line under a member's settings: where a change goes now.
+    static func saveHint(_ storage: StorageStatus, _ language: InterfaceLanguage) -> String {
+        switch storage {
+        case .saved:
+            return StudioI18n.t("修改會直接儲存，下一次呼叫生效。",
+                                "Changes save as you type and apply from the next call.", language)
+        case .memoryOnly:
+            return StudioI18n.t("目前只在記憶體：修改下一次呼叫就生效，但不會寫進存檔，結束 App 後會遺失。",
+                                "In memory only: changes apply from the next call but are not saved, and are lost when the app quits.",
+                                language)
+        case .unavailable:
+            return StudioI18n.t("存檔目前無法使用，暫時不能修改。",
+                                "Storage is unavailable, so changes can't be made for now.", language)
+        }
+    }
+
     private func memberBinding(_ member: MemberCard) -> Binding<MemberCard> {
         Binding(
             get: { model.archive.members.first(where: { $0.id == member.id }) ?? member },
@@ -160,7 +177,7 @@ struct MembersView: View {
                                         .disabled(model.storage == .unavailable || model.busyAgents.contains(member.agent))
                                     }
                                     Spacer()
-                                    Text(t("修改會直接儲存，下一次呼叫生效。", "Changes save as you type and apply from the next call."))
+                                    Text(Self.saveHint(model.storage, lang))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }

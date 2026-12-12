@@ -170,4 +170,14 @@ final class MemberLifeStoreTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
     }
+
+    @MainActor
+    func testTheMemberPageSaysWhereAChangeGoesForEachStorageStatus() {
+        XCTAssertEqual(MembersView.saveHint(.saved, .zhTW), "修改會直接儲存，下一次呼叫生效。")
+        XCTAssertEqual(MembersView.saveHint(.memoryOnly, .zhTW),
+                       "目前只在記憶體：修改下一次呼叫就生效，但不會寫進存檔，結束 App 後會遺失。")
+        XCTAssertEqual(MembersView.saveHint(.unavailable, .zhTW), "存檔目前無法使用，暫時不能修改。")
+        XCTAssertEqual(MembersView.saveHint(.saved, .english), "Changes save as you type and apply from the next call.")
+        XCTAssertEqual(Set([StorageStatus.saved, .memoryOnly, .unavailable].map { MembersView.saveHint($0, .english) }).count, 3)
+    }
 }
