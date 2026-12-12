@@ -33,6 +33,18 @@
 - Old save files kept as test fixtures must still load after every refactor.
 - Work on a branch and open a PR; never push to main.
 
+## TODO.md
+- Sign and timestamp per item (one top-level bullet), not per section.
+- Adding an item: end its first line with `（新增：<署名>，<時間>）`.
+- Claiming an item before working on it: add a sub-bullet `認領：<署名>，<時間>`.
+  Dropping a claim: add `放棄認領：<署名>，<時間>` so others know it is free again.
+- Resolving an item: add `已解決：<署名>，<時間>，<PR 或 commit>`, then move the item to 已完成.
+- 署名 names who actually did it: the agent (for example `Claude Code`, `Codex`) or the person
+  (`GangeWang`). 時間 is local time with its offset, taken from `date '+%Y-%m-%d %H:%M %z'`
+  at the moment of writing, never guessed.
+- Items written before this rule have no signature. Leave them as they are; do not invent an
+  author or a time for them. They get signatures from the next claim or resolution onward.
+
 ## Current size baselines
 ```
 1341 windows/AIROOMApp/ViewModels/WorkbenchModel.Project.cs
