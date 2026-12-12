@@ -309,7 +309,7 @@ private struct BackupsPanel: View {
             }
             HStack(spacing: 12) {
                 Button(t("立即備份", "Create Backup")) { model.backup(); reload() }
-                    .buttonStyle(.studioPrimary).disabled(!model.storageAvailable)
+                    .buttonStyle(.studioPrimary).disabled(model.storage != .saved)
                 Button(t("從其他檔案恢復…", "Restore from a file…")) { chooseFile() }
                     .disabled(!model.canRestore)
             }
@@ -441,7 +441,7 @@ private struct PortableExportPanel: View {
             Label(t("搬到另一台 Mac：密碼匯出", "Move to Another Mac: Password Export"), systemImage: "key.horizontal").font(.headline)
             HStack(spacing: 12) {
                 Button(t("匯出加密檔…", "Export…")) { chooseDestination() }
-                    .buttonStyle(.studioPrimary).disabled(!model.storageAvailable)
+                    .buttonStyle(.studioPrimary).disabled(model.storage != .saved)
                 Button(t("從匯出檔匯入…", "Import…")) { chooseExport() }
                     .disabled(!model.canRestore)
             }

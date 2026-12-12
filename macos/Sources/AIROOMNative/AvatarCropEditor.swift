@@ -145,7 +145,7 @@ struct AvatarCropEditor: View {
                     dismiss()
                 }
                 .buttonStyle(.studioPrimary)
-                .disabled(artwork == nil || !model.storageAvailable)
+                .disabled(artwork == nil || model.storage == .unavailable)
             }
         }
         .padding(25)

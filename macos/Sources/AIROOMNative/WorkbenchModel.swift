@@ -26,7 +26,7 @@ final class WorkbenchModel: ObservableObject {
         get { archiveStore.archive }
         set { archiveStore.archive = newValue }
     }
-    var storageAvailable: Bool { archiveStore.storageAvailable }
+    var storage: StorageStatus { archiveStore.storage }
 
     func card(_ agent: MemberID) -> MemberCard? { archiveStore.card(agent) }
 
@@ -176,11 +176,11 @@ final class WorkbenchModel: ObservableObject {
         // unconfirmed response into another member's shared context.
         StateRecovery.interruptUnfinishedWork(in: &archive, reason: "Interrupted by app restart")
         commandRoom.recoverAfterLaunch()
-        if storageAvailable { persistence?.prepareWorkspace() }
+        if archiveStore.storageAvailable { persistence?.prepareWorkspace() }
         desk.loadAfterLaunch()
-        if storageAvailable { persist() }
+        if archiveStore.storageAvailable { persist() }
         guard startsBackgroundWork else { return }
-        if storageAvailable { startAutomationTimer(); windowOpened() }
+        if archiveStore.storageAvailable { startAutomationTimer(); windowOpened() }
         refreshModelCatalogs()
         // Every CLI request is counted for 用量與額度 (AIROOM's own receipts, not the bill).
         runner.observer = { agent, event in
@@ -286,7 +286,7 @@ final class WorkbenchModel: ObservableObject {
 
     /// Hides one reminder until its content changes; nothing it points to is answered or changed.
     func ignoreAttention(_ item: AttentionItem) {
-        guard storageAvailable else { return }
+        guard archiveStore.canEdit else { return }
         archive.attentionDismissals = AttentionBuilder.dismissing(item, among: allAttentionItems, dismissed: archive.attentionDismissals)
         persist()
     }

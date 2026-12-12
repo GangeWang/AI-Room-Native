@@ -10,6 +10,17 @@ public enum MemberDefaults {
     }
 }
 
+/// Where a change to the owner's data goes now. The app draws its buttons and the
+/// toolbar lock for these three.
+public enum StorageStatus: Equatable, Sendable {
+    /// Changes are saved to the encrypted file.
+    case saved
+    /// The file cannot be written (or must stay as it is); changes last until the app quits.
+    case memoryOnly
+    /// Nothing can be changed: no state has been accepted, or a restore question is waiting.
+    case unavailable
+}
+
 /// The saved state in memory and its encrypted file: loading, saving, and what a change
 /// to members or released files must reach at once.
 @MainActor
@@ -39,6 +50,11 @@ public final class ArchiveState: SavedStateHolding {
     public var memoryOnly = false { willSet { onWillChange?() } }
     /// Whether the archive may be changed in memory; writing still needs `storageAvailable`.
     public var canEdit: Bool { storageAvailable || memoryOnly }
+    /// The two flags above as one value.
+    public var storage: StorageStatus {
+        if storageAvailable { return .saved }
+        return memoryOnly ? .memoryOnly : .unavailable
+    }
     public let persistence: LocalStateStore?
     private let runner: any CLIRunning
     /// A line for the status bar.

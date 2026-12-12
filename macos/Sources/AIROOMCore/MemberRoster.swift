@@ -24,7 +24,7 @@ public final class MemberRoster: SavedStateBacked {
     /// Back to the card's starting point: persona, memories, life, pictures and defaults are
     /// cleared; an added member gets its template's name, intro and color again. The program stays.
     public func resetMember(_ agent: MemberID) {
-        guard state.storageAvailable, let index = archive.members.firstIndex(where: { $0.agent == agent }) else { return }
+        guard state.canEdit, let index = archive.members.firstIndex(where: { $0.agent == agent }) else { return }
         let old = archive.members[index]
         var fresh = agent.isBuiltIn ? MemberCard(id: old.id, agent: agent, executor: old.executor, enabled: old.enabled)
             : MemberCard.added(from: old.look, executor: old.executor)
@@ -36,7 +36,7 @@ public final class MemberRoster: SavedStateBacked {
     /// Adds a member from a template (or blank) and returns their id.
     @discardableResult
     public func addMember(template: MemberTemplate?, executor: Executor, name: String) -> MemberID? {
-        guard state.storageAvailable else { return nil }
+        guard state.canEdit else { return nil }
         var card = MemberCard.added(from: template, executor: executor)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { card.name = trimmed }
@@ -49,7 +49,7 @@ public final class MemberRoster: SavedStateBacked {
     /// working or cannot be removed. The caller drops anything it keeps for them.
     @discardableResult
     public func removeMember(_ agent: MemberID) -> Bool {
-        guard state.storageAvailable else { return false }
+        guard state.canEdit else { return false }
         guard activity.isDeskIdle(agent) else { report(t("這位成員正在工作，請先停止。")); return false }
         do {
             try archive.removeMember(agent)
@@ -63,7 +63,7 @@ public final class MemberRoster: SavedStateBacked {
 
     /// Switches the program a member runs on; their CLI conversations start afresh.
     public func setExecutor(_ executor: Executor, for agent: MemberID) {
-        guard state.storageAvailable else { return }
+        guard state.canEdit else { return }
         guard activity.isDeskIdle(agent) else { report(t("這位成員正在工作，請先停止。")); return }
         archive.setExecutor(executor, for: agent)
         persist()

@@ -155,7 +155,7 @@ final class MemberLifeStoreTests: XCTestCase {
         try persistence.save(state)
         let model = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner)
         try await waitFor { model.stateLoaded }
-        XCTAssertTrue(model.storageAvailable)
+        XCTAssertEqual(model.storage, .saved)
         return (model, persistence)
     }
 

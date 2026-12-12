@@ -72,7 +72,7 @@ public final class MemberLifeEngine: SavedStateBacked {
     }
 
     public func importMemories(_ agent: MemberID, _ candidates: [MemoryCandidate]) {
-        guard state.storageAvailable, let index = memberIndex(agent) else { return }
+        guard state.canEdit, let index = memberIndex(agent) else { return }
         var entries = archive.members[index].memories
         do {
             let off = try MemberLife.add(candidates, source: .imported, to: &entries)
@@ -86,7 +86,7 @@ public final class MemberLifeEngine: SavedStateBacked {
 
     /// Asks the topic's member which facts are worth keeping; they wait on the card for the owner.
     public func proposeMemories(topicID: UUID) {
-        guard state.storageAvailable, let topic = archive.conversations.first(where: { $0.id == topicID }),
+        guard state.canEdit, let topic = archive.conversations.first(where: { $0.id == topicID }),
               services.activity.isDeskIdle(topic.agent), !proposingMemory.contains(topicID),
               let member = archive.members.first(where: { $0.agent == topic.agent }),
               topic.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) else { return }
