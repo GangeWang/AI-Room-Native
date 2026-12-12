@@ -33,6 +33,10 @@
 - Old save files kept as test fixtures must still load after every refactor.
 - Work on a branch and open a PR; never push to main.
 
+## TODO.md
+- When adding, claiming, dropping or resolving an item in TODO.md, sign and timestamp it
+  as the rules at the top of TODO.md say. Those rules are the only copy; do not restate them here.
+
 ## Current size baselines
 ```
 1341 windows/AIROOMApp/ViewModels/WorkbenchModel.Project.cs
