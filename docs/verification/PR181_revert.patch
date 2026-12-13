@@ -1,0 +1,13 @@
+diff --git a/macos/Sources/AIROOMNative/RoundtableView.swift b/macos/Sources/AIROOMNative/RoundtableView.swift
+index 3b8d117..c6ad4b4 100644
+--- a/macos/Sources/AIROOMNative/RoundtableView.swift
++++ b/macos/Sources/AIROOMNative/RoundtableView.swift
+@@ -477,7 +477,7 @@ struct NewRoundtableSheet: View {
+     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
+     /// Every problem from one pick, one per line, so "too many" isn't hidden behind a file that failed to read.
+     static func pickProblem(_ problems: [String]) -> String? {
+-        problems.isEmpty ? nil : problems.joined(separator: "\n")
++        problems.first
+     }
+     /// A folder the material names that exists and isn't picked yet, offered in one click.
+     private var suggestedFolder: String? {
