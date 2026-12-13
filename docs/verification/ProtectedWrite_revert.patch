@@ -1,0 +1,16 @@
+diff --git a/macos/Sources/AIROOMCore/LocalState.swift b/macos/Sources/AIROOMCore/LocalState.swift
+--- a/macos/Sources/AIROOMCore/LocalState.swift
++++ b/macos/Sources/AIROOMCore/LocalState.swift
+@@ -191,10 +191,4 @@
+     private func protectedWrite(_ data: Data, to file: URL) throws {
+-        let fm = FileManager.default
+-        let staging = file.deletingLastPathComponent().appendingPathComponent(".write-\(UUID())", isDirectory: true)
+-        try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+-        defer { try? fm.removeItem(at: staging) }
+-        let temporary = staging.appendingPathComponent(file.lastPathComponent)
+-        try data.write(to: temporary, options: .withoutOverwriting)
+-        try setFilePermissions(temporary)
+-        try publish(temporary, to: file)
++        try data.write(to: file, options: .atomic)
++        try setFilePermissions(file)
+     }
