@@ -137,7 +137,8 @@ public enum RoundtableFlow {
     }
 
     /// Independent preparation: the member sees only the material, never others' work.
-    public static func preparePrompt(_ topic: RoundtableTopic, member: MemberCard, ownerName: String, team: [MemberCard] = []) -> String {
+    public static func preparePrompt(_ topic: RoundtableTopic, member: MemberCard, ownerName: String, team: [MemberCard] = [],
+                                     withheld: [ChatAttachment] = []) -> String {
         let task: String
         switch topic.kind {
         case .review:
@@ -156,7 +157,18 @@ public enum RoundtableFlow {
         === 材料／要求 ===
         \(topic.material)
         === 材料結束 ===
-        """
+        """ + withheldNote(withheld)
+    }
+
+    /// A member whose program can't read pictures or PDFs is told they exist, so it
+    /// doesn't answer as if the material were complete. Names are the owner's data.
+    static func withheldNote(_ files: [ChatAttachment]) -> String {
+        guard !files.isEmpty else { return "" }
+        let names = files.map { file in
+            "「" + String(file.fileName.map { $0.isNewline || "「」".contains($0) ? " " : $0 }.prefix(120)) + "」"
+        }
+        return "\n主人另外附了 \(files.count) 個圖片或 PDF：\(names.joined(separator: "、"))。你的程式讀不到圖片和 PDF，所以沒有交給你。"
+            + "請只根據上面的材料作答，並在回覆開頭說明你沒看到這些附件；需要附件內容才能判斷的地方，直接說無法判斷，不要猜。"
     }
 
     /// What a member may do with tools. With a folder, the run works in its own throwaway

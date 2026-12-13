@@ -37,6 +37,18 @@ final class RoundtableTests: XCTestCase {
         XCTAssertTrue(prompt.contains("看不到"))
     }
 
+    func testPreparationNamesTheFilesATextOnlyMemberCannotSee() {
+        let picture = ChatAttachment(fileName: "chart\n「x」.png", kind: .image, mediaType: "image/png", byteCount: 1)
+        let pdf = ChatAttachment(fileName: "spec.pdf", kind: .pdf, mediaType: "application/pdf", byteCount: 1)
+        let told = RoundtableFlow.preparePrompt(topic(), member: codex, ownerName: "小明", withheld: [picture, pdf])
+        XCTAssertTrue(told.hasSuffix("=== 材料結束 ===\n主人另外附了 2 個圖片或 PDF：「chart  x .png」、「spec.pdf」。"
+            + "你的程式讀不到圖片和 PDF，所以沒有交給你。請只根據上面的材料作答，並在回覆開頭說明你沒看到這些附件；"
+            + "需要附件內容才能判斷的地方，直接說無法判斷，不要猜。"))
+        let plain = RoundtableFlow.preparePrompt(topic(), member: codex, ownerName: "小明")
+        XCTAssertFalse(plain.contains("主人另外附了"))
+        XCTAssertTrue(plain.hasSuffix("=== 材料結束 ==="))
+    }
+
     func testPeerReviewShowsOnlyTheOthers() {
         let prompt = RoundtableFlow.peerReviewPrompt(topic(), reviewer: claude, names: names)
         XCTAssertTrue(prompt.contains("CODEX_PLAN"))
