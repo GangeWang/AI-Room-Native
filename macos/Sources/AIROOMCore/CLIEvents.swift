@@ -21,8 +21,8 @@ public struct CLIEventAccumulator {
     /// alone is not enough to identify a missing agy conversation.
     func rejectedSession(_ resumeID: String, stderr: String) -> Bool {
         if agent == .antigravity {
-            return endedBeforeModel && text.isEmpty && (sessionID == nil || sessionID == resumeID)
-                && failure == "conversation \"\(resumeID)\" not found"
+            return Antigravity.isMissingConversation(resumeID, reported: sessionID, failure: failure,
+                                                     endedBeforeModel: endedBeforeModel, hasOutput: !text.isEmpty)
         }
         return stderr.contains("No conversation found") || (endedBeforeModel && text.isEmpty)
             || (agent == .deepseek && sessionID == nil && DeepSeekHarness.isUnknownSession(stderr))
