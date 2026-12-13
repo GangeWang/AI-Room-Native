@@ -272,3 +272,4 @@
   - 審查時發現，擁有者要求順手拆開。屬於重構，行為不變。
   - ［認領 Claude 2026-12-13 10:16 +08:00］
   - ［解決 Claude 2026-12-13 10:16 +08:00：`b911246` 新增 `ZCodeTurnScope`（`fresh`、`resumed` 兩個 case），送出前要不要先讀歷史、哪一段算這一輪、完成後要不要再讀一次都由它決定，`runTurn` 不再分支；另加 `ZCodeTurnScopeTests` 五項。疊在 #178 上。］
+  - ［驗證 Claude 2026-12-13 10:21 +08:00：GitHub Actions（macos-26）在 `7fa9984`（含 `b911246`）跑全套 838 項，821 通過、17 跳過、0 失敗；新增的 `ZCodeTurnScopeTests` 五項、#178 的 `ZCodeResumeTests` 九項和 `ArchitectureBudgetTests` 都通過。沒有在 Mac 實機或真實 ZCode 上跑。］
