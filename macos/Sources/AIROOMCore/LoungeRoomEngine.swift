@@ -114,12 +114,19 @@ public final class LoungeRoomEngine: SavedStateBacked {
     /// Posts a message and lets the members answer. Returns false (with a status line where
     /// there is a reason to show) when nothing was posted, so callers keep what they would send.
     @discardableResult
-    public func dispatch(roomID: UUID, question: String, target: MemberID?, displayName: String, answering: UUID? = nil) -> Bool {
+    public func dispatch(roomID: UUID, question: String, target: MemberID?, displayName: String,
+                         answering: UUID? = nil, reportRejection: Bool = true) -> Bool {
         guard storageAvailable, !services.activity.liveActive, let roomIndex = index(of: roomID) else { return false }
         let members = presentMembers(in: roomIndex)
-        guard !members.isEmpty else { services.report("請先啟用至少一位成員"); return false }
+        guard !members.isEmpty else {
+            if reportRejection { services.report("請先啟用至少一位成員") }
+            return false
+        }
         do { try PrivacyGuard.validatePrompt(question) }
-        catch { services.report(error.localizedDescription); return false }
+        catch {
+            if reportRejection { services.report(error.localizedDescription) }
+            return false
+        }
         let entryID = UUID()
         archive.rooms[roomIndex].entries.append(RoomEntry(id: entryID, speaker: .user, displayName: displayName, body: question))
         archive.rooms[roomIndex].updatedAt = .now

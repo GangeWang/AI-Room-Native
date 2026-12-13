@@ -353,6 +353,181 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertTrue(model.canRestore)
     }
 
+    @MainActor
+    func testMissingTextBlocksEveryoneAndRetryReadsRepairedFile() async throws {
+        let missing = try AttachmentPolicy.classify(fileName: "missing-notes.txt", data: Data("ok".utf8))
+        let topic = RoundtableTopic(title: "Retry", kind: .review, material: "Check", attachments: [missing],
+                                    members: [.claude, .codex], lead: .claude)
+        var saved = SavedState()
+        saved.roundtableTopics = [topic]
+        let runner = FakeCLIRunner([:])
+        let (model, store) = try await makeModel(state: saved, runner: runner)
+        let table = model.roundtable
+        XCTAssertFalse(table.openRoundtable(title: "Missing", kind: .review, material: "Check", attachments: [missing],
+            members: [.claude, .codex], lead: .claude, peerReview: false))
+        try await waitFor { !table.roundtableRunning }
+        XCTAssertEqual(try store.load().roundtableTopics.count, 1)
+        table.prepareRoundtable(topic.id)
+        try await waitFor { !table.roundtableRunning }
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertTrue(table.statusMessage?.contains(missing.fileName) == true)
+        XCTAssertEqual(try store.load().roundtableTopics.first?.calls, 0)
+
+        try store.storeAttachment(Data("REPAIRED-NOTES".utf8), id: missing.id)
+        table.prepareRoundtable(topic.id)
+        try await waitFor { !table.roundtableRunning }
+        XCTAssertEqual(runner.requests.count, 2)
+        XCTAssertTrue(runner.requests.allSatisfy { $0.prompt.contains("REPAIRED-NOTES") })
+    }
+
+    @MainActor
+    func testTextRemainderRejectsMissingFileButSendsExactFitAndSmallFiles() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, store) = try await makeModel(runner: runner)
+        let first = store.root.appendingPathComponent("first.txt")
+        let second = store.root.appendingPathComponent("last.txt")
+        let table = model.roundtable
+        func submit(_ remaining: Int, _ count: Int) throws -> Bool {
+            try String(repeating: "甲", count: 20_000 - remaining).write(to: first, atomically: true, encoding: .utf8)
+            try (String(repeating: "乙", count: count - 4) + "TAIL").write(to: second, atomically: true, encoding: .utf8)
+            let files = table.pickMaterial([first, second]).files
+            XCTAssertEqual(files.count, 2)
+            return table.openRoundtable(title: "Budget", kind: .candidates, material: "Check", attachments: [],
+                members: [.claude, .codex], lead: .claude, peerReview: false, pickedFiles: files)
+        }
+        for (remaining, count) in [(200, 201), (0, 4)] {
+            XCTAssertFalse(try submit(remaining, count))
+            try await waitFor { !table.roundtableRunning }
+            XCTAssertTrue(table.statusMessage?.contains("last.txt") == true)
+            XCTAssertTrue(runner.requests.isEmpty)
+            XCTAssertTrue(try store.load().roundtableTopics.isEmpty)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: store.root.appendingPathComponent("attachments").path))
+        }
+        for (remaining, count) in [(200, 200), (150, 50)] {
+            XCTAssertTrue(try submit(remaining, count))
+            try await waitFor { !table.roundtableRunning }
+        }
+        XCTAssertEqual(runner.requests.count, 4)
+        XCTAssertTrue(runner.requests.allSatisfy { $0.prompt.contains("last.txt") && $0.prompt.contains("TAIL") })
+    }
+
+    @MainActor
+    func testCombinedMaterialCannotSilentlyTruncateTheFinalPrompt() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, store) = try await makeModel(runner: runner)
+        let file = store.root.appendingPathComponent("long.txt")
+        try (String(repeating: "乙", count: 16_000) + "END-OF-FILE").write(to: file, atomically: true, encoding: .utf8)
+        let table = model.roundtable
+        let files = table.pickMaterial([file]).files
+        func submit(_ count: Int) -> Bool {
+            table.openRoundtable(title: "Material", kind: .proposals, material: String(repeating: "甲", count: count),
+                attachments: [], members: [.claude, .codex], lead: .claude, peerReview: false, pickedFiles: files)
+        }
+        XCTAssertFalse(submit(20_000))
+        try await waitFor { !table.roundtableRunning }
+        XCTAssertEqual(runner.requests.filter { !$0.prompt.contains("END-OF-FILE") }.map { $0.prompt.count }, [])
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertTrue(try store.load().roundtableTopics.isEmpty)
+        XCTAssertTrue(table.statusMessage?.contains("30,000") == true)
+        XCTAssertTrue(submit(2_000))
+        try await waitFor { !table.roundtableRunning }
+        XCTAssertEqual(runner.requests.count, 2)
+        XCTAssertTrue(runner.requests.allSatisfy { $0.prompt.contains("END-OF-FILE") && $0.prompt.count <= 30_000 })
+    }
+
+    @MainActor
+    func testFailureOnSecondBinaryLeavesNoDecryptedFirstFile() async throws {
+        let (_, store) = try await makeModel(runner: FakeCLIRunner([:]))
+        let bytes = Data("synthetic fixture".utf8)
+        let first = try AttachmentPolicy.classify(fileName: "first.png", data: bytes)
+        let second = try AttachmentPolicy.classify(fileName: "missing.pdf", data: bytes)
+        try store.storeAttachment(bytes, id: first.id)
+        let fm = FileManager.default
+        XCTAssertThrowsError(try AttachmentPreparation.prepare([first, second], from: store))
+        let directories = try fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)
+        let leftovers = directories.filter {
+            $0.lastPathComponent.hasPrefix("airoom-attachments-") &&
+                fm.fileExists(atPath: $0.appendingPathComponent(first.id.uuidString + ".png").path)
+        }
+        defer { for url in leftovers { try? fm.removeItem(at: url) } }
+        XCTAssertTrue(leftovers.isEmpty)
+        XCTAssertEqual(try store.loadAttachment(id: first.id), bytes)
+    }
+
+    @MainActor
+    func testOneLongPersonaBlocksTheWholeGroupAndExactLimitKeepsLastMarker() async throws {
+        var saved = SavedState()
+        let i = try XCTUnwrap(saved.members.firstIndex { $0.agent == .claude })
+        let j = try XCTUnwrap(saved.members.firstIndex { $0.agent == .codex })
+        saved.members[i].persona = ""
+        saved.members[j].persona = String(repeating: "乙", count: 1_200)
+        let runner = FakeCLIRunner([:])
+        let (model, store) = try await makeModel(state: saved, runner: runner)
+        let table = model.roundtable
+        let file = store.root.appendingPathComponent("edge.txt")
+        let body = String(repeating: "甲", count: 18_000) + "FINAL-MARKER"
+        try body.write(to: file, atomically: true, encoding: .utf8)
+        let files = table.pickMaterial([file]).files
+        let attachment = try XCTUnwrap(files.first?.attachment)
+        let inline = AttachmentPolicy.inline([(attachment, Data(body.utf8))])
+        let members = model.archive.members
+        let team: [MemberID] = [.claude, .codex]
+        var topic = RoundtableTopic(title: "Edge", kind: .review, material: "", members: team, lead: .claude)
+        topic.material = "\n\n" + inline
+        let overhead = members.filter { team.contains($0.agent) }.map {
+            RoundtableFlow.preparePrompt(topic, member: $0, ownerName: model.archive.settings.ownerName, team: members).count
+        }
+        XCTAssertEqual(Set(overhead).count, 2)
+        let limit = 30_000 - (try XCTUnwrap(overhead.max()))
+        func submit(_ size: Int) -> Bool {
+            table.openRoundtable(title: "Edge", kind: .review, material: String(repeating: "字", count: size), attachments: [],
+                                 members: team, lead: .claude, peerReview: true, pickedFiles: files)
+        }
+        XCTAssertTrue((1..<20_000).contains(limit))
+        XCTAssertFalse(submit(limit + 1))
+        XCTAssertTrue(table.topics.isEmpty)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertTrue(submit(limit))
+        try await waitFor { !table.roundtableRunning }
+        XCTAssertEqual(runner.requests.count, 2)
+        XCTAssertEqual(runner.requests.map(\.prompt.count).max(), 30_000)
+        XCTAssertTrue(runner.requests.allSatisfy { $0.prompt.contains("FINAL-MARKER") && $0.prompt.contains("=== 附件結束 ===") })
+    }
+
+    @MainActor
+    func testFolderNoticeIsCountedBeforeStartingAnyMember() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, store) = try await makeModel(runner: runner)
+        let folder = store.root.appendingPathComponent("source")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // File names cause a long notice without requiring sensitive test content.
+        for i in 0..<40 {
+            let name = ".env." + String(repeating: "w", count: 210) + String(i)
+            try Data("fixture".utf8).write(to: folder.appendingPathComponent(name))
+        }
+        let file = store.root.appendingPathComponent("context.txt")
+        try String(repeating: "文", count: 10_000).write(to: file, atomically: true, encoding: .utf8)
+        let table = model.roundtable
+        XCTAssertTrue(table.openRoundtable(title: "Folder", kind: .review, material: String(repeating: "字", count: 13_000),
+            attachments: [], folder: folder.path, members: [.claude, .codex], lead: .claude, peerReview: false,
+            pickedFiles: table.pickMaterial([file]).files))
+        try await waitFor { !table.roundtableRunning }
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(table.topics.first?.calls, 0)
+        XCTAssertTrue(table.statusMessage?.contains("30,000") == true)
+        // Retrying the same saved topic recalculates the notice instead of reusing the failure.
+        let id = try XCTUnwrap(table.topics.first?.id)
+        for url in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).dropFirst() {
+            try FileManager.default.removeItem(at: url)
+        }
+        table.prepareRoundtable(id)
+        try await waitFor { !table.roundtableRunning }
+        XCTAssertEqual(runner.requests.count, 2)
+        XCTAssertTrue(runner.requests.allSatisfy {
+            $0.prompt.contains("=== 附件結束 ===") && $0.prompt.components(separatedBy: ".env.").count == 2
+        })
+    }
+
     private struct FixtureFailure: LocalizedError {
         var errorDescription: String? { "Synthetic unavailable response" }
     }

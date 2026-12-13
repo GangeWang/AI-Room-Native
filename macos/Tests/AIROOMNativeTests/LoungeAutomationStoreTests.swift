@@ -46,6 +46,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
 
         model.automation.tick(now: now.addingTimeInterval(LocalAutomation.grace + 1))
         XCTAssertEqual(model.automation.scheduleRuns.map(\.outcome), [.skipped])
+        XCTAssertTrue(model.automation.scheduleRuns.first?.reason.contains("忙碌") == true)
         XCTAssertEqual(model.automation.schedules.first?.enabled, false)
         XCTAssertTrue(runner.requests.isEmpty)
     }
@@ -65,6 +66,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
         // Nobody can answer: the composer keeps the draft and the schedule is not marked done.
         model.lounge.roomDraft = "Keep this draft"
         model.lounge.sendToRoom()
+        XCTAssertEqual(model.statusMessage, "請先啟用至少一位成員")
         XCTAssertEqual(model.lounge.roomDraft, "Keep this draft")
         model.automation.tick(now: now)
         XCTAssertFalse(model.roomRunning)
@@ -200,6 +202,56 @@ final class LoungeAutomationStoreTests: XCTestCase {
         let entry = try XCTUnwrap(try persistence.load().rooms.first?.entries.last)
         XCTAssertEqual(entry.delivery, .interrupted)
         XCTAssertTrue(entry.images.isEmpty)
+    }
+
+    @MainActor
+    func testRejectedScheduleWaitsQuietlyAndRecordsTheRightReasonWhenItExpires() async throws {
+        let now = Date()
+        let room = meetingRoom()
+        let waiting = once("No recipient", roomID: room.id, at: now)
+        let missed = once("Missed", roomID: room.id, at: now.addingTimeInterval(-LocalAutomation.grace - 1))
+        var saved = SavedState(rooms: [room], schedules: [waiting, missed])
+        let index = try XCTUnwrap(saved.members.firstIndex { $0.agent == .claude })
+        saved.members[index].enabled = false
+        let runner = FakeCLIRunner([:])
+        let (model, store) = try await makeModel(state: saved, runner: runner)
+        model.automation.tick(now: now)
+        model.statusMessage = "Another action"
+        model.automation.tick(now: now.addingTimeInterval(15))
+        XCTAssertEqual(model.statusMessage, "Another action")
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(model.automation.scheduleRuns.map(\.scheduleID), [missed.id])
+        model.automation.tick(now: now.addingTimeInterval(LocalAutomation.grace + 1))
+        let runs = try store.load().scheduleRuns
+        XCTAssertEqual(runs.map(\.outcome), [.skipped, .skipped])
+        XCTAssertEqual(runs.last?.scheduleID, waiting.id)
+        XCTAssertTrue(runs.last?.reason.contains("房間") == true)
+        XCTAssertFalse(runs.last?.reason.contains("睡眠") == true)
+        XCTAssertNotEqual(runs.first?.reason, runs.last?.reason)
+        XCTAssertTrue(model.lounge.roomEntries().isEmpty)
+    }
+
+    @MainActor
+    func testDailyRejectionIsReportedOncePerDayAndDoesNotReplaceLaterStatus() async throws {
+        let calendar = Calendar.current
+        let now = try XCTUnwrap(calendar.date(bySettingHour: 11, minute: 13, second: 0, of: .now))
+        let tomorrow = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: now))
+        let room = meetingRoom()
+        let daily = ScheduledActivity(name: "Daily fixture", action: .roomMessage, text: "Message",
+                                      hour: 11, minute: 13, roomID: room.id)
+        var saved = SavedState(rooms: [room], schedules: [daily])
+        let index = try XCTUnwrap(saved.members.firstIndex { $0.agent == .claude })
+        saved.members[index].enabled = false
+        let (model, _) = try await makeModel(state: saved, runner: FakeCLIRunner([:]))
+        model.automation.tick(now: now)
+        XCTAssertTrue(model.statusMessage?.contains(daily.name) == true)
+        model.statusMessage = "Later status"
+        model.automation.tick(now: now.addingTimeInterval(15))
+        XCTAssertEqual(model.statusMessage, "Later status")
+        model.automation.tick(now: tomorrow)
+        XCTAssertTrue(model.statusMessage?.contains(daily.name) == true)
+        XCTAssertTrue(model.automation.scheduleRuns.isEmpty)
+        XCTAssertEqual(model.automation.schedules.first?.enabled, true)
     }
 
     private func once(_ name: String, roomID: UUID, at: Date) -> ScheduledActivity {

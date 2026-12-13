@@ -75,11 +75,11 @@ public final class WorkspaceStaging {
     public static func promptWithWithheldFiles(_ prompt: String, folder original: String) async -> String {
         let note = await withheldNote(folder: original)
         guard !note.isEmpty else { return prompt }
-        return String(prompt.prefix(max(0, 30_000 - note.count - 2))) + "\n\n" + note
+        return String(prompt.prefix(max(0, CLIRunOptions.promptLimit - note.count - 2))) + "\n\n" + note
     }
 
     /// The note for members: what their copy of `folder` really lacks (releases applied).
-    private static func withheldNote(folder: String) async -> String {
+    static func withheldNote(folder: String) async -> String {
         guard !folder.isEmpty else { return "" }
         let files = await Task.detached(priority: .utility) {
             (try? WorkspaceStaging.survey(URL(fileURLWithPath: (folder as NSString).expandingTildeInPath))) ?? []

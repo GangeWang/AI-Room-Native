@@ -62,16 +62,26 @@ public enum AttachmentPolicy {
         inlineResult(texts, budget: budget).text
     }
 
-    /// The desk must know which whole files would be missing before it starts a round.
+    enum InlinePolicy {
+        case excerpt       // Preserve the original public inline() behavior.
+        case desk          // Allow a complete small file to use the last 200 characters.
+        case wholeFiles    // All roundtable members need the same complete source material.
+    }
+
     static func inlineResult(_ texts: [(ChatAttachment, Data)], budget: Int = inlineTextBudget,
-                             allowSmallRemainder: Bool = false)
+                             policy: InlinePolicy = .excerpt)
         -> (text: String, omittedNames: [String]) {
         var remaining = budget
         var omittedNames: [String] = []
         let text = texts.compactMap { attachment, data -> String? in
             let full = String(decoding: data, as: UTF8.self)
-            // The desk can use the last 200 characters for whole files, never a tiny fragment.
-            guard remaining > 200 || (allowSmallRemainder && remaining > 0 && full.count <= remaining) else {
+            let include: Bool
+            switch policy {
+            case .excerpt: include = remaining > 200
+            case .desk: include = remaining > 200 || (remaining > 0 && full.count <= remaining)
+            case .wholeFiles: include = full.count <= remaining
+            }
+            guard include else {
                 omittedNames.append(attachment.fileName)
                 return nil
             }
@@ -177,6 +187,8 @@ public struct SessionUnavailable: Error, LocalizedError {
 }
 
 public struct CLIRunOptions: Sendable {
+    static let promptLimit = 30_000
+
     public var model: String
     public var effort: String
     /// Images and PDFs only; text files are inlined into the prompt by the caller.

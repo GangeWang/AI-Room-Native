@@ -21,6 +21,7 @@ DMG="$PWD/dist/AI-Room-Native-$VERSION.dmg"
 STAGING="$(mktemp -d "$PWD/dist/.dmg-staging.XXXXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 /usr/bin/ditto "$APP" "$STAGING/AI Room Native.app"
+/bin/cp "$PWD/../LICENSE.md" "$STAGING/LICENSE.md"
 ln -s /Applications "$STAGING/Applications"
 
 rm -f "$DMG"

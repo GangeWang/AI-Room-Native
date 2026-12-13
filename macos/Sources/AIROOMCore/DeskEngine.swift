@@ -177,7 +177,7 @@ public final class DeskEngine: SavedStateBacked {
                 return false
             }
         }
-        let inline = AttachmentPolicy.inlineResult(texts, allowSmallRemainder: true)
+        let inline = AttachmentPolicy.inlineResult(texts, policy: .desk)
         guard inline.omittedNames.isEmpty else {
             let names = inline.omittedNames.joined(separator: pick("、", ", "))
             services.report(pick(
