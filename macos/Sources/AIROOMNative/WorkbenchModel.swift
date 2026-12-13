@@ -194,8 +194,7 @@ final class WorkbenchModel: ObservableObject {
 
     /// AIROOM's own call count for everyone running on a program.
     func callUsage(_ executor: Executor, day: String? = nil) -> CallUsage {
-        archive.members.filter { $0.executor == executor }
-            .map { archive.calls.usage($0.agent, day: day) }.reduce(CallUsage(), +)
+        Workstation.usage(executor, day: day, in: archive)
     }
 
     func updateSettings(_ edit: (inout NativeSettings) -> Void) {
@@ -217,11 +216,9 @@ final class WorkbenchModel: ObservableObject {
 
     /// Lets one file's current content into work copies made from now on (or takes that back).
     func setReleased(_ file: WithheldFile, in folder: String, _ released: Bool) {
-        guard file.reason.releasable, let digest = file.digest else { return }
-        updateSettings { settings in
-            settings.releasedFiles.removeAll { $0.digest == digest }
-            if released { settings.releasedFiles.append(ReleasedFile(folder: folder, path: file.path, digest: digest)) }
-        }
+        guard let updated = Workstation.releasedFiles(archive.settings.releasedFiles, updating: file,
+                                                     in: folder, released: released) else { return }
+        updateSettings { $0.releasedFiles = updated }
     }
 
     /// The CLI's live catalog; Claude falls back to its family aliases if the query failed.
@@ -275,19 +272,19 @@ final class WorkbenchModel: ObservableObject {
     func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
 
     // MARK: Workstation: login, stop-all, attention
-    var attentionItems: [AttentionItem] { AttentionBuilder.visible(allAttentionItems, dismissed: archive.attentionDismissals) }
-    private var allAttentionItems: [AttentionItem] {
-        // A dispute the lead is still ruling on isn't the owner's yet.
-        AttentionBuilder.items(state: archive, cli: officialCLIStatuses)
-            .filter { item in !projectFlow.leadRulings.keys.contains { item.id == "flow-dispute-\($0)" } }
+    var attentionItems: [AttentionItem] {
+        Workstation.Attention(state: archive, cli: officialCLIStatuses, ruling: projectFlow.leadRulings).visible
     }
     /// Ignored reminders that would otherwise still show.
-    var ignoredAttentionCount: Int { allAttentionItems.count - attentionItems.count }
+    var ignoredAttentionCount: Int {
+        Workstation.Attention(state: archive, cli: officialCLIStatuses, ruling: projectFlow.leadRulings).ignoredCount
+    }
 
     /// Hides one reminder until its content changes; nothing it points to is answered or changed.
     func ignoreAttention(_ item: AttentionItem) {
         guard archiveStore.canEdit else { return }
-        archive.attentionDismissals = AttentionBuilder.dismissing(item, among: allAttentionItems, dismissed: archive.attentionDismissals)
+        archive.attentionDismissals = Workstation.Attention(state: archive, cli: officialCLIStatuses,
+                                                            ruling: projectFlow.leadRulings).dismissing(item)
         persist()
     }
 
@@ -300,13 +297,8 @@ final class WorkbenchModel: ObservableObject {
 
     /// 全部中止: stops every member's current work. Nothing is resent.
     func stopAll() {
-        for agent in busyAgents { desk.stop(agent: agent) }
-        if roomRunning { lounge.stopRoom() }
-        if roundtableRunning { roundtable.stopRoundtable() }
-        if legacyProjects.projectBusy { legacyProjects.stopProject() }
-        if projectFlow.flowRunning { projectFlow.stopFlow() }
-        if liveActive { live.stopLiveShow() }
-        commandRoom.stopAll()
+        Workstation.stopAll(desk: desk, lounge: lounge, roundtable: roundtable, legacy: legacyProjects,
+                            project: projectFlow, live: live, finishCommands: commandRoom.stopAll)
     }
 
     /// Opens the official CLI's own login in Terminal; AIROOM never sees credentials.
@@ -344,7 +336,8 @@ final class WorkbenchModel: ObservableObject {
     }
 
     var canRestore: Bool {
-        stateLoaded && persistence != nil && !anythingRunning && !live.obs.showInProgress && memberLife.proposingMemory.isEmpty
+        Workstation.canRestore(loaded: stateLoaded, hasStore: persistence != nil, running: anythingRunning,
+                               obsShowInProgress: live.obs.showInProgress, proposingMemory: !memberLife.proposingMemory.isEmpty)
     }
 
     /// The unverified safety copy the owner is asked about before a restore goes on.
