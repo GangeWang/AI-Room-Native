@@ -2,6 +2,38 @@ import Foundation
 import XCTest
 @testable import AIROOMCore
 
+/// Holds a scripted run until the test lets it answer, so the test can change the
+/// state while the member is still thinking.
+private final class MemoryRunGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var waiting = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    var isWaiting: Bool { lock.withLock { waiting } }
+
+    func wait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let now = lock.withLock { () -> Bool in
+                waiting = true
+                if isOpen { return true }
+                waiters.append(continuation)
+                return false
+            }
+            if now { continuation.resume() }
+        }
+    }
+
+    func open() {
+        let all = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            isOpen = true
+            defer { waiters = [] }
+            return waiters
+        }
+        all.forEach { $0.resume() }
+    }
+}
+
 /// What may change while edits stay in memory only, what is refused until a state can be
 /// edited at all, and that neither writes to the file on disk.
 @MainActor
@@ -85,6 +117,36 @@ final class MemoryOnlyEditingTests: XCTestCase {
         XCTAssertEqual(runner.requests.count, 1)
         XCTAssertEqual(state.storage, .memoryOnly)
         XCTAssertThrowsError(try state.saveArchive())
+        try assertFileUnchanged()
+    }
+
+    func testAProposalIsNotWrittenWhenSavingIsSuspendedWhileTheMemberAnswers() async throws {
+        let gate = MemoryRunGate()
+        runner.script = { _ in
+            await gate.wait()
+            return #"{"memories":["Likes short replies"]}"#
+        }
+        var reports: [String] = []
+        let life = MemberLifeEngine(state: state, services: MemberLifeServices(
+            runner: runner, workspace: root, activity: ActivityState(),
+            report: { [unowned self] in reports.append($0) }))
+
+        life.proposeMemories(topicID: topicID)
+        for _ in 0..<500 where !gate.isWaiting { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(gate.isWaiting, "Timed out waiting for the run to start.")
+
+        // The owner suspends saving while the member is still answering.
+        state.storageAvailable = false
+        XCTAssertEqual(state.storage, .unavailable)
+        gate.open()
+        for _ in 0..<500 where !life.proposingMemory.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(life.proposingMemory.isEmpty, "Timed out waiting.")
+
+        XCTAssertEqual(runner.requests.count, 1)
+        let claude = try XCTUnwrap(state.card(.claude))
+        XCTAssertTrue(claude.memoryProposals.isEmpty, "the proposal is not written")
+        XCTAssertEqual(reports, [LocalizedUI.text("記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。",
+                                                 language: state.archive.settings.language)])
         try assertFileUnchanged()
     }
 

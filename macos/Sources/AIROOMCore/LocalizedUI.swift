@@ -113,6 +113,7 @@ public enum LocalizedUI {
         "草稿": "Draft",
         "處理中……": "Processing…",
         "討論內容需在 30,000 字以內": "Discussion must be 30,000 characters or fewer.",
+        "記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。": "The memory proposal was not written: storage is unavailable. Restore saving and try again.",
         "設定與連接": "Settings & Connections",
         "請先啟用至少一位成員": "Enable at least one agent first.",
         "請先填寫工作需求": "Enter a task first.",
