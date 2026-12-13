@@ -1,0 +1,61 @@
+# Mac 只在記憶體時結束與還原驗證
+
+基準為 #244 合併點 `37d276b`。產品程式與測試在 `90522d4`。本輪只改 macOS 的 App 結束判斷，#197～#200 用來驗收既有還原及提議流程。
+
+## 自動測試
+
+在儲存庫根目錄執行。第一組涵蓋三個結束判斷與兩個還原案例。
+
+```sh
+cases='QuitConfirmationTests|testASecondUnreadableFileAfterASuccessfulRestore|testConfirmingARetryAfterItsSourceDisappears'
+(cd macos && swift test --filter "$cases")
+(cd macos && AIROOM_LIVE_CLI=0 AIROOM_LIVE_VTS=0 swift test)
+```
+
+[反向補丁](MacMemoryOnlyQuit_revert.patch) 僅將記憶體模式改回直接結束，保留測試和另外兩個分支。在獨立匯出區驗證，預期只有 `testQuittingWithMemoryOnlyChangesNeedsConfirmation` 失敗。撤銷補丁後三項都應通過。
+
+```sh
+patch=docs/verification/MacMemoryOnlyQuit_revert.patch
+snapshot=$(git log -1 --diff-filter=A --format=%H -- "$patch")
+check=$(mktemp -d)
+git archive "$snapshot" -- macos "$patch" | tar -xf - -C "$check"
+(
+  cd "$check" || exit 1
+  git apply --check "$patch" && git apply "$patch" || exit 1
+  swift test --package-path macos --filter QuitConfirmationTests
+  git apply -R "$patch" || exit 1
+  swift test --package-path macos --filter QuitConfirmationTests
+)
+```
+
+實測第一輪只有第 6 行的記憶體模式斷言失敗，還原後三項通過。全套共 896 項，879 通過、17 跳過、0 失敗。對照 #244 的 891 項逐名比對，結果全部一致。
+
+## Mac 實機重跑
+
+只在隔離副本做故障測試。保留 AppDelegate、設定、工位、人物卡和還原服務，在臨時編譯副本的入口替換測試資料來源。每次啟動用全新目錄及記憶體金鑰。可複用 `RecoveryTests.swift` 中的 `TestStateProtector` 並匯入 CryptoKit。停用啟動問候及版本檢查。測試用 App 應有獨立的套件識別碼。不要修改正式版的 Application Support 或 Keychain。
+
+```swift
+// 僅用於臨時副本，root 是本次新建的空目錄。
+let store = try LocalStateStore(root: root, protector: TestStateProtector())
+var saved = SavedState()
+saved.settings.userName = "QA-Restored"
+saved.settings.checkForUpdates = false
+try store.save(saved)
+let backup = try store.backup()
+let file = root.appendingPathComponent("state.aesgcm")
+try Data("fixture-A".utf8).write(to: file)
+let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+```
+
+1. **#197** 啟動出現解密失敗提示。從「設定與連接」的「資料與備份」預覽手動備份，選「恢復這份備份」，先備份再恢復。確認未驗證的副本已保留，再按「繼續覆蓋目前資料」。檢查稱呼回到 `QA-Restored`，儲存回到 `.saved`。
+2. **#198** 保持同一次執行，在上述隔離目錄把目前檔案改為 `fixture-B`，重做相同還原。再次出現確認，兩份未驗證副本的路徑不同，分別比對到 A、B。這次按取消，工具列改成黃色鎖。
+3. **#195** 在黃色鎖狀態按 ⌘W，確認主視窗關閉而程序還在。再以 ⌘Q、App 選單及「結束 AIROOM」確認會出現警告。Esc 或「取消」保留當下工作，再次 ⌘Q 不會疊出兩個警告。只有點「結束」才退出。另測 `.saved` 及 `.unavailable` 直接退出。每次結束後如需繼續驗證，以新合成資料重新建立前置狀態。
+4. **#199** 取消覆蓋後再次恢復手動備份。在第二次確認時，一輪保留來源，成功回到正常存檔。另一輪在第二次確認框出現時才把測試用 `backup` 移到隔離目錄內的其他位置。按確認應回報找不到來源，回到黃色鎖。自動測試另檢查先前輸入的記憶、損壞的主檔和副本均保留。
+5. **#200** 在黃色鎖時，準備只有兩句合成訊息的 Claude 工位話題，內容為固定偏好「用繁體中文先列測試結果，再說細節」和成員的確認。僅在已授權使用模型時，從話題選單按「請成員從這個話題提議記憶」。實機使用真實 Claude CLI，人物卡出現符合偏好的一條待審提議。沒有按「保留」。執行前與確認退出後，主檔、三份未驗證副本和移開的手動備份 SHA-256 逐一相同。
+
+實機驗證使用獨立編譯的測試副本。⌘W 收到原生關窗事件，應用程式選單及 ⌘Q 直接操作。選單列圖示未由工具直接點擊，改由驗收選單載入相同的 `StudioMenuBar`，點其「結束 AIROOM」按鈕。確認框中英文均檢查過。#200 實跑在精簡圖示綁定前，精簡前後工位、模型執行及記憶流程相同。驗收用的操作選單、資料和金鑰沒有加入產品。
+
+## 額外檢查
+
+- SOLID 檢查涵蓋結束事件、提示、資料來源與原有還原邏輯。AppDelegate 弱參照目前工作室，每次結束重讀儲存狀態。QuitConfirmation 將狀態判斷與 AppKit 互動分開。核心模組、WorkbenchModel 成員數、存檔格式及既有還原服務均未改動。架構預算測試通過。
+- AI Room 控制 OBS 33.0.3 本機錄影兩輪。最終檔案為 H.264 1920×1080、AAC、5.184 秒，逐幀讀回 309 幀。收到字幕，全部中止能停止錄影。清理時退出指令回報 -128，覆核原設定檔和場景集合已恢復，沒有殘留 OBS 程序或測試埠監聽。沒有對外推流。
