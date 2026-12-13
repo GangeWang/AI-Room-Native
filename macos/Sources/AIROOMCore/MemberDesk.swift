@@ -63,16 +63,18 @@ public enum AttachmentPolicy {
     }
 
     /// The desk must know which whole files would be missing before it starts a round.
-    static func inlineResult(_ texts: [(ChatAttachment, Data)], budget: Int = inlineTextBudget)
+    static func inlineResult(_ texts: [(ChatAttachment, Data)], budget: Int = inlineTextBudget,
+                             allowSmallRemainder: Bool = false)
         -> (text: String, omittedNames: [String]) {
         var remaining = budget
         var omittedNames: [String] = []
         let text = texts.compactMap { attachment, data -> String? in
-            guard remaining > 200 else {
+            let full = String(decoding: data, as: UTF8.self)
+            // The desk can use the last 200 characters for whole files, never a tiny fragment.
+            guard remaining > 200 || (allowSmallRemainder && remaining > 0 && full.count <= remaining) else {
                 omittedNames.append(attachment.fileName)
                 return nil
             }
-            let full = String(decoding: data, as: UTF8.self)
             let body = String(full.prefix(remaining))
             remaining -= body.count
             let cut = body.count < full.count ? "\n[……已截斷 \(full.count - body.count) 字]" : ""
