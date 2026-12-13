@@ -102,6 +102,12 @@ final class ZCodeReplyLineTests: XCTestCase {
         XCTAssertEqual(try reader.append(Data("{}".utf8), endOfLine: true), Data("{}".utf8))
     }
 
+    func testUnicodeEscapedSlashesInOtherURLsStayIntact() throws {
+        // Only the four image headers are removed, however the slash is written.
+        let line = #"{"url": "https:\u002F\u002Fexample.invalid","a":{"url":"data:image\u002Fsvg+xml;base64,x"},"b":{"url":"data:application\u002fpdf;base64,x"},"text":"\"url\": \"data:image\u002Fpng;base64,QQ==\""}"#
+        try checkSplits(line, expected: line)
+    }
+
     func testStandaloneURLStringDoesNotAbsorbTheNextReply() throws {
         var reader = ZCodeReplyLine()
         for input in [#""url""#, #"{"text":"url"}"#, #"{"url":false,"next":{"url":"other"}}"#] {
