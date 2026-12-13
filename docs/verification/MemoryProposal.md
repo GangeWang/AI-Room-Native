@@ -35,6 +35,14 @@ AIROOM_LIVE_CLI=0 AIROOM_LIVE_VTS=0 swift test --filter 'MemoryOnlyEditingTests'
 AIROOM_LIVE_CLI=0 AIROOM_LIVE_VTS=0 swift test
 ```
 
+## GitHub CI
+
+GitHub Actions 的 macOS 工作流程（`.github/workflows/macos.yml`）在 `macos-26` 上跑全套測試。PR #246 的結果：
+
+- 全套 892 項，17 項跳過，0 失敗。
+- 新增的 `testAProposalIsNotWrittenWhenSavingIsSuspendedWhileTheMemberAnswers` 通過。
+- 既有 `MemoryOnlyEditingTests` 的三項測試都通過。
+
 ## 反向驗證
 
 [反向補丁](MemoryProposalRevert.patch) 只還原這次修正的程式碼，保留測試。請使用有完整歷史的工作區。下列指令取出首次加入補丁的版本，在獨立目錄執行，第一次預期失敗，套回後應全過。
