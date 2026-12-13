@@ -200,6 +200,30 @@ final class CodexPDFTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testRoundtableTellsOnlyTheTextOnlyMemberAboutTheFilesItCannotSee() async throws {
+        let textOnly = MemberCard(agent: .make(), executor: .deepseek)
+        let cards = [MemberCard(agent: .codex), MemberCard(agent: .claude), textOnly]
+        let state = try SealedState(SavedState(members: cards), root: folder)
+        let runner = ScriptedRunner()
+        let activity = ActivityState()
+        let engine = RoundtableEngine(state: state, deliberation: RecordingDeliberation(),
+            services: RoundtableServices(runner: runner, workspace: folder, activity: activity))
+        let pdf = try file(FixturePDF.make(), name: "withheld.pdf")
+        let picks = AttachmentImporter(persistence: try XCTUnwrap(state.persistence)).pickMaterial([pdf.file])
+        _ = try XCTUnwrap(engine.open(title: "Fixture", kind: .review, material: "Read",
+                                      attachments: [], members: cards.map(\.agent), lead: .codex,
+                                      peerReview: false, pickedFiles: picks.files))
+        for _ in 0..<500 where activity.roundtableRunning { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(activity.roundtableRunning)
+        XCTAssertEqual(runner.requests.count, cards.count)
+        for request in runner.requests {
+            let told = request.prompt.contains("主人另外附了 1 個圖片或 PDF：「withheld.pdf」。你的程式讀不到圖片和 PDF")
+            XCTAssertEqual(told, request.agent == textOnly.agent, "only the member who gets no files is told about them")
+            XCTAssertEqual(request.options.attachments.isEmpty, request.agent == textOnly.agent)
+        }
+    }
+
     func testPDFLimitIsSharedAndTextBudgetNeverDropsPageImages() throws {
         let first = try file(FixturePDF.make(), name: "one.pdf")
         let second = try file(FixturePDF.make(), name: "two.pdf")

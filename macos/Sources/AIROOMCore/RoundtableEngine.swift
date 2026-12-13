@@ -144,9 +144,11 @@ public final class RoundtableEngine: SavedStateBacked {
             await withTaskGroup(of: RoundtableSubmission?.self) { group in
                 for agent in pending {
                     guard let member = archive.members.first(where: { $0.agent == agent }) else { continue }
+                    let reads = member.executor.acceptsFiles
                     let prompt = RoundtableFlow.preparePrompt(material, member: member, ownerName: archive.settings.ownerName,
-                                                              team: archive.members)
-                    let files = member.executor.acceptsFiles ? prepared.files : []
+                                                              team: archive.members,
+                                                              withheld: reads ? [] : prepared.files.map(\.attachment))
+                    let files = reads ? prepared.files : []
                     group.addTask { @MainActor [self] in
                         cancelQueue ? nil : await call(id, agent: agent, prompt: prompt, files: files, folder: topic.folder)
                     }
