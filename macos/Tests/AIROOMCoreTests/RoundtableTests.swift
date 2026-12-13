@@ -168,6 +168,46 @@ final class RoundtableTests: XCTestCase {
         XCTAssertTrue(prompt.contains("已截斷"))
     }
 
+    func testPeerReviewKeepsEveryDraftWhenTheFixedPartsFillTheLimit() {
+        let writers = [MemberID(rawValue: "writer-0"), MemberID(rawValue: "writer-1")]
+        var t = RoundtableTopic(title: "Fixture", kind: .review, material: "",
+                                folder: "/tmp/fixture", members: writers, lead: writers[0])
+        t.submissions = writers.enumerated().map { index, writer in
+            RoundtableSubmission(agent: writer, text: String(repeating: "字", count: 95) + "END-\(index)")
+        }
+        let longNames = (0..<8).map { String(repeating: "f", count: 108) + "notes\($0).txt" }
+        t.attachments = longNames.map {
+            ChatAttachment(fileName: $0, kind: .text, mediaType: "text/plain", byteCount: 1)
+        }
+        let files = longNames.enumerated().map { index, name in
+            (name, "N\(index)" + String(repeating: "文", count: 558))
+        }
+        let note = "下列檔案存在於原資料夾，但沒有放進你的副本（可能含機密）。不要假設它們沒有問題，也不要在副本裡建立同名檔案取代它們；需要時請說明你需要看什麼：\n"
+            + (0..<40).map {
+                "- " + String(repeating: "a", count: 247) + "/.env."
+                    + String(repeating: "w", count: 210) + "\($0)（機密檔）"
+            }.joined(separator: "\n")
+        let names = Dictionary(uniqueKeysWithValues: writers.map { ($0, $0.rawValue) })
+        for size in [3_000, 3_900] {
+            t.material = String(repeating: "M", count: size)
+            let prompt = RoundtableFlow.peerReviewPrompt(
+                t, reviewer: MemberCard(agent: writers[0], name: "Writer0"), names: names,
+                textAttachments: files, folderNote: note)
+            XCTAssertLessThanOrEqual(prompt.count, CLIRunOptions.promptLimit, "\(size)")
+            XCTAssertTrue(prompt.contains("END-1"), "the other draft keeps a body at \(size)")
+            XCTAssertTrue(prompt.hasSuffix(note))
+            for name in longNames { XCTAssertTrue(prompt.contains("=== 附件：\(name)")) }
+        }
+        // Thicker files still leave every draft readable and mark the excerpt.
+        let biggerFiles = longNames.map { ($0, String(repeating: "文", count: 1_500)) }
+        let tight = RoundtableFlow.peerReviewPrompt(
+            t, reviewer: MemberCard(agent: writers[0], name: "Writer0"), names: names,
+            textAttachments: biggerFiles, folderNote: note)
+        XCTAssertLessThanOrEqual(tight.count, CLIRunOptions.promptLimit)
+        XCTAssertTrue(tight.contains("END-1"))
+        XCTAssertTrue(tight.contains("已截斷") || tight.contains("（未附"))
+    }
+
     func testPeerReviewSaysWhenTheTextFilesAreNotAttached() {
         var t = topic()
         t.attachments = [ChatAttachment(fileName: "notes.txt", kind: .text, mediaType: "text/plain", byteCount: 1)]
@@ -230,6 +270,34 @@ final class RoundtableTests: XCTestCase {
         XCTAssertTrue(prompt.contains("已截斷"))
     }
 
+    func testFindingsGivesAnUnusedShareBackToTheOtherGroup() {
+        let agents = (0..<5).map { MemberID(rawValue: "fixture-\($0)") }
+        let names = Dictionary(uniqueKeysWithValues: agents.map { ($0, $0.rawValue) })
+        func prompt(versions: Int, reviews: Int) -> String {
+            var t = RoundtableTopic(title: "分配", kind: .proposals, material: "短材料",
+                                    members: agents, lead: agents[0])
+            t.submissions = agents.map {
+                RoundtableSubmission(agent: $0, text: String(repeating: "V", count: versions)
+                    + "VTAIL-\($0.rawValue)")
+            }
+            t.peerReviews = agents.map {
+                RoundtableSubmission(agent: $0, text: String(repeating: "R", count: reviews)
+                    + "RTAIL-\($0.rawValue)")
+            }
+            return RoundtableFlow.findingsPrompt(t, lead: MemberCard(agent: agents[0], name: "第一位"),
+                                                 names: names)
+        }
+        // Long versions and short reviews: the reviews must not keep a large share.
+        let longVersions = prompt(versions: 5_900, reviews: 300)
+        XCTAssertLessThanOrEqual(longVersions.count, CLIRunOptions.promptLimit)
+        XCTAssertGreaterThan(longVersions.count, 29_000)
+        for agent in agents { XCTAssertTrue(longVersions.contains("RTAIL-\(agent.rawValue)")) }
+        // Short versions and long reviews: the versions keep their full text.
+        let longReviews = prompt(versions: 3_000, reviews: 3_600)
+        XCTAssertLessThanOrEqual(longReviews.count, CLIRunOptions.promptLimit)
+        XCTAssertGreaterThan(longReviews.count, 29_000)
+        for agent in agents { XCTAssertTrue(longReviews.contains("VTAIL-\(agent.rawValue)")) }
+    }
     func testReviewAndFindingsFitThePromptLimit() {
         let agents = (0..<6).map { MemberID(rawValue: "fixture-\($0)") }
         var t = RoundtableTopic(title: "長材料", kind: .review, material: String(repeating: "M", count: 20_000),

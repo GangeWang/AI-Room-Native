@@ -193,36 +193,49 @@ public final class RoundtableEngine: SavedStateBacked {
             guard let current = topicIndex(id) else { return }
             let names = self.names
             let topic = archive.roundtableTopics[current]
+            var reviewsSkipped = skipPendingReviews
             if !skipPendingReviews {
-                // Each member reviews the others' drafts; the reviews don't depend on one another.
-                // The review step gets no files, so the text attachments come back per file.
-                let texts = RoundtablePreparation.inlineTexts(of: topic, store: state.persistence)
-                // The runner appends this notice after the prompt; take its room first.
-                let folderNote = topic.folder.isEmpty ? "" : await WorkspaceStaging.withheldNote(folder: topic.folder)
-                await withTaskGroup(of: RoundtableSubmission?.self) { group in
-                    for agent in topic.pendingPeerReviews {
+                let pending = topic.pendingPeerReviews
+                if !pending.isEmpty {
+                    // The review step gets no files, so the text attachments come back per file.
+                    let texts = RoundtablePreparation.inlineTexts(of: topic, store: state.persistence)
+                    // The runner appends this notice after the prompt; take its room first.
+                    let folderNote = topic.folder.isEmpty ? "" : await WorkspaceStaging.withheldNote(folder: topic.folder)
+                    var prompts: [(agent: MemberID, prompt: String)] = []
+                    for agent in pending {
                         guard let member = archive.members.first(where: { $0.agent == agent }) else { continue }
                         let prompt = RoundtableFlow.peerReviewPrompt(
                             topic, reviewer: member, names: names,
                             persona: MemberPersona.workPersona(for: agent, in: archive),
                             textAttachments: texts.files, missingTexts: texts.missing,
                             folderNote: folderNote)
-                        group.addTask { @MainActor [self] in
-                            cancelQueue ? nil : await call(id, agent: agent, prompt: prompt, files: [],
-                                                           folder: topic.folder, includesFolderNote: true)
+                        if prompt.count > CLIRunOptions.promptLimit {
+                            services.report(t("互評提示超過 30,000 字，這次跳過互評：請縮短材料、附件或資料夾排除清單。"))
+                            reviewsSkipped = true
+                            prompts = []
+                            break
                         }
+                        prompts.append((agent: agent, prompt: prompt))
                     }
-                    for await review in group {
-                        guard let review, let current = topicIndex(id) else { continue }
-                        archive.roundtableTopics[current].peerReviews.removeAll { $0.agent == review.agent }
-                        archive.roundtableTopics[current].peerReviews.append(review)
-                        persist()
+                    await withTaskGroup(of: RoundtableSubmission?.self) { group in
+                        for item in prompts {
+                            group.addTask { @MainActor [self] in
+                                cancelQueue ? nil : await call(id, agent: item.agent, prompt: item.prompt, files: [],
+                                                               folder: topic.folder, includesFolderNote: true)
+                            }
+                        }
+                        for await review in group {
+                            guard let review, let current = topicIndex(id) else { continue }
+                            archive.roundtableTopics[current].peerReviews.removeAll { $0.agent == review.agent }
+                            archive.roundtableTopics[current].peerReviews.append(review)
+                            persist()
+                        }
                     }
                 }
             }
             guard !cancelQueue, let current = topicIndex(id) else { return }
             let updated = archive.roundtableTopics[current]
-            guard skipPendingReviews || updated.pendingPeerReviews.isEmpty else { return }
+            guard reviewsSkipped || updated.pendingPeerReviews.isEmpty else { return }
             if updated.findings.isEmpty { await compileFindings(id) }
             guard !cancelQueue else { return }
             startDeliberation(id)
