@@ -129,7 +129,7 @@ final class MemoryOnlyEditingTests: XCTestCase {
         var reports: [String] = []
         let life = MemberLifeEngine(state: state, services: MemberLifeServices(
             runner: runner, workspace: root, activity: ActivityState(),
-            report: { [unowned self] in reports.append($0) }))
+            report: { reports.append($0) }))
 
         life.proposeMemories(topicID: topicID)
         for _ in 0..<500 where !gate.isWaiting { try await Task.sleep(nanoseconds: 10_000_000) }
