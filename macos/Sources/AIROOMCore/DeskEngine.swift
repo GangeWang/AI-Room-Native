@@ -163,9 +163,10 @@ public final class DeskEngine: SavedStateBacked {
         // Continuing the CLI conversation: earlier images are already in it.
         let resumeID = !needsNewCopy && topic.canContinueSession ? topic.sessionID : nil
         let program = executor(of: agent)
-        // A new Codex thread may reuse earlier images. Only render PDFs the
-        // owner attached to this turn, so a failed PDF cannot block later turns.
-        let recent = resumeID != nil ? [] : history.filter { $0.role == .user }.suffix(2).flatMap(\.attachments).filter {
+        // ZCode receives only the current selection. Do not send earlier files
+        // on a fresh thread, including after a change of executor. Codex
+        // may reuse earlier images, but never automatically retries a PDF.
+        let recent = resumeID != nil || program == .zcode ? [] : history.filter { $0.role == .user }.suffix(2).flatMap(\.attachments).filter {
             $0.kind != .text && !(program == .codex && $0.kind == .pdf)
         }
         var files = Array((recent + attachments.filter { $0.kind != .text }).reduce(into: [ChatAttachment]()) { list, item in
