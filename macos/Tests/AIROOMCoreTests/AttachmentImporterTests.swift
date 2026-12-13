@@ -33,12 +33,15 @@ final class AttachmentImporterTests: XCTestCase {
         let pdf = try file("spec.pdf", Data("%PDF-1.7".utf8))
         let picture = try file("p.png", png)
         let codex = importer.addToMessage([note, pdf], existing: [], executor: .codex)
-        XCTAssertEqual(codex.attachments.map(\.fileName), ["note.txt"])
-        XCTAssertEqual(codex.problems, [AttachmentError.pdfNotSupported("spec.pdf").localizedDescription])
+        XCTAssertEqual(codex.attachments.map(\.fileName), ["note.txt", "spec.pdf"])
+        XCTAssertTrue(codex.problems.isEmpty)
+        let storedPDF = try XCTUnwrap(codex.attachments.last)
+        XCTAssertEqual(storedPDF.kind, .pdf)
+        XCTAssertEqual(try store.loadAttachment(id: storedPDF.id), Data("%PDF-1.7".utf8))
         XCTAssertEqual(try store.loadAttachment(id: codex.attachments[0].id), Data("hello".utf8), "stored sealed and readable")
 
         let textOnly = importer.addToMessage([picture], existing: codex.attachments, executor: .deepseek)
-        XCTAssertEqual(textOnly.attachments.count, 1, "the earlier ones stay")
+        XCTAssertEqual(textOnly.attachments, codex.attachments, "the earlier ones stay")
         XCTAssertEqual(textOnly.problems, [AttachmentError.filesNotSupported("p.png").localizedDescription])
     }
 

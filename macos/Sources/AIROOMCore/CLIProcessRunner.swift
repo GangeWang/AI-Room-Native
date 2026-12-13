@@ -161,9 +161,6 @@ public final class CLIProcessRunner: CLIRunning {
         let binary = try CommandPlan.resolveExecutable(agent: executor, settings: settings)
         let cwd = try CommandPlan.workingDirectory(settings: settings, fallback: fallbackWorkspace)
         if executor == .codex {
-            if let pdf = options.attachments.first(where: { $0.attachment.kind == .pdf }) {
-                throw AttachmentError.pdfNotSupported(pdf.attachment.fileName)
-            }
             return try await codexServer.runDetailed(cancellation: cancellation, binary: binary, cwd: cwd, prompt: prompt,
                                                      access: access, options: options, delivered: delivered,
                                                      onUpdate: onUpdate)

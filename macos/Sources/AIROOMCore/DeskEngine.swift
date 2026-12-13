@@ -162,12 +162,16 @@ public final class DeskEngine: SavedStateBacked {
         // questions about them still work (each run is a fresh CLI request).
         // Continuing the CLI conversation: earlier images are already in it.
         let resumeID = !needsNewCopy && topic.canContinueSession ? topic.sessionID : nil
-        let recent = resumeID != nil ? [] : history.filter { $0.role == .user }.suffix(2).flatMap(\.attachments).filter { $0.kind != .text }
+        let program = executor(of: agent)
+        // A new Codex thread may reuse earlier images. Only render PDFs the
+        // owner attached to this turn, so a failed PDF cannot block later turns.
+        let recent = resumeID != nil ? [] : history.filter { $0.role == .user }.suffix(2).flatMap(\.attachments).filter {
+            $0.kind != .text && !(program == .codex && $0.kind == .pdf)
+        }
         var files = Array((recent + attachments.filter { $0.kind != .text }).reduce(into: [ChatAttachment]()) { list, item in
             if !list.contains(where: { $0.id == item.id }) { list.append(item) }
         }.suffix(AttachmentPolicy.maxPerMessage))
-        if executor(of: agent) == .codex { files.removeAll { $0.kind == .pdf } }
-        if !executor(of: agent).acceptsFiles { files.removeAll() } // text only; texts are inlined below
+        if !program.acceptsFiles { files.removeAll() } // text only; texts are inlined below
         let texts = attachments.filter { $0.kind == .text }.compactMap { item in
             (try? persistence.loadAttachment(id: item.id)).map { (item, $0) }
         }

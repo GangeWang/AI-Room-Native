@@ -146,8 +146,7 @@ public final class RoundtableEngine: SavedStateBacked {
                     guard let member = archive.members.first(where: { $0.agent == agent }) else { continue }
                     let prompt = RoundtableFlow.preparePrompt(material, member: member, ownerName: archive.settings.ownerName,
                                                               team: archive.members)
-                    let files = !executor(of: agent).acceptsFiles ? []
-                        : executor(of: agent) == .codex ? prepared.files.filter { $0.attachment.kind != .pdf } : prepared.files
+                    let files = member.executor.acceptsFiles ? prepared.files : []
                     group.addTask { @MainActor [self] in
                         cancelQueue ? nil : await call(id, agent: agent, prompt: prompt, files: files, folder: topic.folder)
                     }
