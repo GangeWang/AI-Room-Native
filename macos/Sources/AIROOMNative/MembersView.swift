@@ -154,6 +154,16 @@ struct MembersView: View {
                                         .font(.body).scrollContentBackground(.hidden)
                                         .padding(9)
                                         .background(StudioTheme.secondary(scheme), in: RoundedRectangle(cornerRadius: 10))
+                                    if member.persona.isEmpty, member.look?.suggestedPersona != nil {
+                                        Button(t("填入範本人設", "Use template persona")) {
+                                            guard var card = current, card.id == member.id, card.persona.isEmpty,
+                                                  let persona = card.look?.suggestedPersona else { return }
+                                            card.persona = persona
+                                            model.updateMember(card)
+                                        }
+                                        .disabled(model.storage == .unavailable)
+                                        .buttonStyle(.borderless).font(.caption)
+                                    }
                                 }
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(t("聊天時的發言傾向", "Speaking preference in chat")).font(.subheadline.weight(.semibold))
