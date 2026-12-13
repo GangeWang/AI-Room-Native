@@ -50,7 +50,7 @@ final class DeliveryFlag: @unchecked Sendable {
 public final class CLIProcessRunner: CLIRunning {
     private let lock = NSLock()
     private let runs = CLIRunRegistry()
-    private let codexServer = CodexAppServerRunner()
+    private let codexServer: CodexAppServerRunner
     /// DeepSeek read-only copies in use (see runBlocking).
     private var stableCopies: Set<String> = []
     /// Receives one attempt, at most one delivered, then completed / notSent /
@@ -62,7 +62,10 @@ public final class CLIProcessRunner: CLIRunning {
 
     /// A CLI that exits before reading its prompt closes the pipe; with SIGPIPE ignored
     /// that write fails with EPIPE instead of killing AIROOM.
-    public init() { _ = signal(SIGPIPE, SIG_IGN) }
+    package init(pdfRenderer: any PDFPageRendering) {
+        codexServer = CodexAppServerRunner(renderer: pdfRenderer)
+        _ = signal(SIGPIPE, SIG_IGN)
+    }
 
     public func setDefaults(_ agent: MemberID, executor: Executor? = nil, model: String, effort: String) {
         lock.lock()

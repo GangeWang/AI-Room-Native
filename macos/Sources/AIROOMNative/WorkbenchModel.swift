@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import SwiftUI
 import AIROOMCore
+import AIROOMApplePDF
 
 @MainActor
 final class WorkbenchModel: ObservableObject {

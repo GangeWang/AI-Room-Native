@@ -33,6 +33,8 @@ swift test                        # 單元測試（不呼叫真正的 AI，不�
 
 ## 程式結構
 
+桌面 App 和需要實際建立 `CLIProcessRunner()`、`CodexAppServerRunner()` 的測試，在 `import AIROOMCore` 之外也要 `import AIROOMApplePDF`，並在 SwiftPM 目標加入同名依賴。這個模組負責注入 Apple 的 PDF 繪製器。兩個命令列工具只依賴核心。建置後可用 `otool -L .build/debug/airoom-body .build/debug/airoom-command` 確認兩者都沒有連結 PDFKit。
+
 ```text
 macos/
 ├── Package.swift

@@ -6,17 +6,19 @@ import PackageDescription
 // implementations there before the core builds (see the #error checks in that file).
 let baseTargets: [Target] = [
     .target(name: "AIROOMCore"),
-    .testTarget(name: "AIROOMCoreTests", dependencies: ["AIROOMCore"])
+    .target(name: "AIROOMApplePDF", dependencies: ["AIROOMCore"]),
+    .testTarget(name: "AIROOMCoreTests", dependencies: ["AIROOMCore", "AIROOMApplePDF"])
 ]
 #if os(macOS)
 let products: [Product] = [
     .library(name: "AIROOMCore", targets: ["AIROOMCore"]),
+    .library(name: "AIROOMApplePDF", targets: ["AIROOMApplePDF"]),
     .executable(name: "AIROOMNative", targets: ["AIROOMNative"]),
     .executable(name: "airoom-body", targets: ["AIROOMBody"]),
     .executable(name: "airoom-command", targets: ["AIROOMCommand"])
 ]
 let targets = baseTargets + [
-    .executableTarget(name: "AIROOMNative", dependencies: ["AIROOMCore"], resources: [.process("Resources")]),
+    .executableTarget(name: "AIROOMNative", dependencies: ["AIROOMCore", "AIROOMApplePDF"], resources: [.process("Resources")]),
     // A member's body during a live show: the MCP server its own agent CLI runs.
     .executableTarget(name: "AIROOMBody", dependencies: ["AIROOMCore"]),
     // A command room's tools: the MCP server a commander's or worker's agent CLI runs.

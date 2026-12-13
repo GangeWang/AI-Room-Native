@@ -34,19 +34,13 @@ public protocol SpeechPlaying: AnyObject {
 }
 
 /// Supplies 1-based page numbers, selectable text and rendered JPEGs in order.
-protocol PDFPageRendering: Sendable {
+package protocol PDFPageRendering: Sendable {
     func render(_ data: Data, pageLimit: Int, check: () throws -> Void,
                 receive: (Int, String, Data) throws -> Void) throws
 }
 
 /// The implementations used when a caller does not pass its own.
 enum PlatformDefaults {
-    #if canImport(PDFKit) && canImport(ImageIO)
-    static let pdfRenderer: any PDFPageRendering = ApplePDFRenderer()
-    #else
-    #error("Provide a PDFPageRendering adapter for this platform.")
-    #endif
-
     #if canImport(CryptoKit)
     static let sha256: any SHA256Hashing = CryptoKitSHA256()
     #endif

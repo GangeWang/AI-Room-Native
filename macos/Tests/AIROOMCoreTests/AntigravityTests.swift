@@ -1,5 +1,6 @@
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 /// Event lines below are shaped like real `agy` stream-json output (1.5.1 and 1.5.28).
 final class AntigravityTests: XCTestCase {

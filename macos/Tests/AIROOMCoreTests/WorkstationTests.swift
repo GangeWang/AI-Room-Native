@@ -1,5 +1,6 @@
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 final class WorkstationTests: XCTestCase {
     func testLedgerCountsPerDayAndPrunesOldDays() {

@@ -1,9 +1,9 @@
 import Foundation
 
-enum PDFInputError: Error, LocalizedError, Equatable {
+package enum PDFInputError: Error, LocalizedError, Equatable {
     case unreadable, locked, tooManyPages, tooLarge
 
-    var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .unreadable: return "PDF 無法開啟或繪製頁面，請檢查檔案後再試。"
         case .locked: return "PDF 已上鎖，請先解鎖再附上。"

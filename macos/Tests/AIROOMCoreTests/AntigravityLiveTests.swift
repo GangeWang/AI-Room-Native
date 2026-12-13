@@ -1,5 +1,6 @@
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 /// Talks to the real, signed-in `agy` and spends a little Gemini quota.
 /// Skipped unless AIROOM_LIVE_CLI=1 and agy is installed.
