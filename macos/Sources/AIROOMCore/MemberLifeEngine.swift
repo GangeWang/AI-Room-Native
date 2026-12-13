@@ -99,6 +99,12 @@ public final class MemberLifeEngine: SavedStateBacked {
                 let text = try await services.runner.runDetailed(id: UUID(), agent: topic.agent, prompt: String(prompt.prefix(30_000)),
                                                                  settings: settings, fallbackWorkspace: services.workspace,
                                                                  access: .readOnly, options: CLIRunOptions(), onUpdate: { _ in }).text
+                // The CLI takes a while; the owner may have suspended saving meanwhile. A proposal
+                // written then would sit in memory and be written to disk by a later save.
+                guard state.canEdit else {
+                    services.report(t("記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。"))
+                    return
+                }
                 guard let index = memberIndex(topic.agent) else { return }
                 let known = Set((archive.members[index].memories + archive.members[index].memoryProposals).map(\.text))
                 let fresh = MemberLife.parseProposals(text).filter { !known.contains($0) }
