@@ -475,6 +475,13 @@ struct NewRoundtableSheet: View {
     @State private var importing = false
     @State private var folder = ""
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
+    /// Every problem from one pick, one per line, so "too many" isn't hidden behind a file that failed to read.
+    static func pickProblem(_ problems: [String]) -> String? {
+        problems.isEmpty ? nil : problems.joined(separator: "\n")
+    }
+    /// Room for the most one pick can report (every file unreadable, plus "too many"); a longer
+    /// save error is cut here and shown whole on hover, so the buttons below stay on screen.
+    static let problemLineLimit = AttachmentPolicy.maxPerMessage + 1
     /// A folder the material names that exists and isn't picked yet, offered in one click.
     private var suggestedFolder: String? {
         guard folder.isEmpty else { return nil }
@@ -508,7 +515,9 @@ struct NewRoundtableSheet: View {
                 }
             }
             if let problem {
-                Text(problem).font(.caption).foregroundStyle(.red).lineLimit(3).textSelection(.enabled).help(problem)
+                Text(problem).font(.caption).foregroundStyle(.red).lineLimit(Self.problemLineLimit)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled).help(problem)
             }
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -570,7 +579,7 @@ struct NewRoundtableSheet: View {
             case .success(let urls):
                 let selection = store.pickMaterial(urls, existingCount: pickedFiles.count)
                 pickedFiles += selection.files
-                problem = selection.problems.first
+                problem = Self.pickProblem(selection.problems)
             case .failure(let error):
                 problem = error.localizedDescription
             }

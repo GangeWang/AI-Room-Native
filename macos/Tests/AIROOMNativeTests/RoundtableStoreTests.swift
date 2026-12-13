@@ -54,6 +54,29 @@ final class RoundtableStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testAPickShowsEveryProblemIncludingTooMany() async throws {
+        let (model, store) = try await makeModel(runner: FakeCLIRunner([:]))
+        let blob = store.root.appendingPathComponent("blob.bin")
+        try Data([0, 1, 2]).write(to: blob)
+        let notes = try (0..<AttachmentPolicy.maxPerMessage).map { index -> URL in
+            let url = store.root.appendingPathComponent("n\(index).txt")
+            try Data("x".utf8).write(to: url)
+            return url
+        }
+        let selection = model.roundtable.pickMaterial([blob] + notes)
+        let unreadable = AttachmentError.unsupported("blob.bin").localizedDescription
+        let tooMany = AttachmentError.tooMany.localizedDescription
+        XCTAssertEqual(selection.problems, [unreadable, tooMany])
+        XCTAssertEqual(NewRoundtableSheet.pickProblem(selection.problems), unreadable + "\n" + tooMany)
+        XCTAssertEqual(NewRoundtableSheet.pickProblem([tooMany]), tooMany)
+        XCTAssertNil(NewRoundtableSheet.pickProblem([]))
+        let worst = (0..<AttachmentPolicy.maxPerMessage).map { AttachmentError.unsupported("b\($0).bin").localizedDescription }
+            + [tooMany]
+        let lines = try XCTUnwrap(NewRoundtableSheet.pickProblem(worst)).split(separator: "\n")
+        XCTAssertEqual(lines.count, NewRoundtableSheet.problemLineLimit, "the worst pick still fits")
+    }
+
+    @MainActor
     func testInvalidTopicDoesNotImportSelectedFilesOrCallMembers() async throws {
         let runner = FakeCLIRunner([:])
         let (model, store) = try await makeModel(runner: runner)
