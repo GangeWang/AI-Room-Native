@@ -151,6 +151,67 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         return (state, store, flows, id, work)
     }
 
+    func testRecoveryBeforeTrashReopensOnlyTheDeletedProject() throws {
+        let (state, store, _, id, work) = try makeDeletionFixture()
+        let flow = try XCTUnwrap(state.archive.projectFlows.first)
+        let room = try XCTUnwrap(state.archive.rooms.first { $0.id == flow.roomID })
+        XCTAssertTrue(try store.projectJournal.begin(flow, room: room))
+        XCTAssertTrue(try store.projectJournal.pending(in: state.archive).isEmpty)
+        var deleted = state.archive
+        deleted.projectFlows.removeAll { $0.id == id }
+        deleted.rooms.removeAll { $0.id == room.id }
+        try store.save(deleted)
+        let reopened = try SealedState(store.load(), root: store.root)
+        reopened.archive.settings.userName = "more recent"
+        let recovery = makeCoordinator(reopened, runner: ScriptedRunner(), quotas: RecordingQuotaWaits())
+        XCTAssertEqual(try recovery.interruptedProjects().map(\.id), [id])
+        try recovery.restoreInterruptedProject(id)
+        let disk = try store.load()
+        XCTAssertTrue(disk.projectFlows.contains { $0.id == id && $0.paused })
+        XCTAssertTrue(disk.rooms.contains(room))
+        XCTAssertEqual(disk.settings.userName, "more recent")
+        XCTAssertEqual(try Data(contentsOf: work), Data("Unaccepted work".utf8))
+        XCTAssertThrowsError(try recovery.restoreInterruptedProject(id))
+        XCTAssertTrue(try recovery.interruptedProjects().isEmpty)
+        XCTAssertTrue(trashed.isEmpty)
+    }
+
+    func testAfterTrashRequiresTheOriginalDirectoryAndNeverMovesTwice() throws {
+        let (_, store, flows, id, work) = try makeDeletionFixture()
+        let fm = FileManager.default
+        var pending: (URL, Data)?
+        beforeTrash = {
+            let receipt = try XCTUnwrap(try fm.contentsOfDirectory(at: store.root, includingPropertiesForKeys: nil)
+                .first { $0.lastPathComponent.hasPrefix(".pending-project-") })
+            pending = (receipt, try Data(contentsOf: receipt))
+        }
+        XCTAssertTrue(flows.delete(id))
+        let (file, bytes) = try XCTUnwrap(pending)
+        XCTAssertFalse(fm.fileExists(atPath: file.path))
+        // Recreate the instant after the move and before the journal was cleared.
+        try bytes.write(to: file)
+        let reopened = try SealedState(store.load(), root: store.root)
+        let recovery = makeCoordinator(reopened, runner: ScriptedRunner(), quotas: RecordingQuotaWaits())
+        let item = try XCTUnwrap(try recovery.interruptedProjects().first)
+        XCTAssertNil(item.copies)
+        let target = work.deletingLastPathComponent()
+        let original = try XCTUnwrap(try fm.contentsOfDirectory(at: root.appendingPathComponent("trash"),
+                                                               includingPropertiesForKeys: nil).first)
+        try fm.createDirectory(at: target, withIntermediateDirectories: false)
+        try Data([99]).write(to: work)
+        XCTAssertThrowsError(try recovery.restoreInterruptedProject(id))
+        XCTAssertEqual(try Data(contentsOf: work), Data([99]))
+        try fm.moveItem(at: target, to: root.appendingPathComponent("unrelated"))
+        try fm.createSymbolicLink(at: target, withDestinationURL: original)
+        XCTAssertThrowsError(try recovery.restoreInterruptedProject(id))
+        try fm.removeItem(at: target)
+        try fm.moveItem(at: original, to: target)
+        try recovery.restoreInterruptedProject(id)
+        XCTAssertEqual(try Data(contentsOf: work), Data("Unaccepted work".utf8))
+        XCTAssertEqual(try store.load().projectFlows.map(\.id), [id])
+        XCTAssertEqual(trashed.count, 1)
+    }
+
     func testDeleteRequiresWritableStorageBeforeMovingAnyCopies() throws {
         let (state, store, flows, id, work) = try makeDeletionFixture()
         let original = state.archive

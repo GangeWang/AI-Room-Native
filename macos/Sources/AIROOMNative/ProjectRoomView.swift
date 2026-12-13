@@ -27,6 +27,7 @@ struct ProjectRoomView: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
+                        InterruptedProjectList(store: store)
                         ForEach(store.flows) { flow in
                             Button { store.selectedFlowID = flow.id } label: {
                                 VStack(alignment: .leading, spacing: 3) {
