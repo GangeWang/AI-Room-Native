@@ -7,6 +7,10 @@ import XCTest
 final class InMemoryState: SavedStateHolding {
     var archive: SavedState
     var storageAvailable = true
+    /// True when the owner keeps working but the state can only be held in memory.
+    var memoryOnly = false
+    /// Whether the archive may be changed, even when nothing can be written.
+    var canEdit: Bool { storageAvailable || memoryOnly }
     var persistence: LocalStateStore? { nil }
     private(set) var saves = 0
 

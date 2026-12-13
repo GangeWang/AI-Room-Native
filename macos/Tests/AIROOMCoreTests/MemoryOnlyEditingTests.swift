@@ -127,9 +127,10 @@ final class MemoryOnlyEditingTests: XCTestCase {
             return #"{"memories":["Likes short replies"]}"#
         }
         var reports: [String] = []
+        var notices: [String] = []
         let life = MemberLifeEngine(state: state, services: MemberLifeServices(
             runner: runner, workspace: root, activity: ActivityState(),
-            report: { reports.append($0) }))
+            report: { reports.append($0) }, notify: { title, _ in notices.append(title) }))
 
         life.proposeMemories(topicID: topicID)
         for _ in 0..<500 where !gate.isWaiting { try await Task.sleep(nanoseconds: 10_000_000) }
@@ -147,6 +148,81 @@ final class MemoryOnlyEditingTests: XCTestCase {
         XCTAssertTrue(claude.memoryProposals.isEmpty, "the proposal is not written")
         XCTAssertEqual(reports, [LocalizedUI.text("記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。",
                                                  language: state.archive.settings.language)])
+        // Nothing was written, so no success notice either.
+        XCTAssertTrue(notices.isEmpty, "no success notice was shown")
+        try assertFileUnchanged()
+    }
+
+    /// Losing the right to edit means the proposal is dropped: nothing is saved and no
+    /// success notice is shown. `InMemoryState` counts every `persist()` call, so this
+    /// checks the save itself and not only the file on disk.
+    func testLosingTheEditRightSavesNothingAndShowsNoSuccessNotice() async throws {
+        let memory = InMemoryState(SavedState(members: MemberCard.defaults))
+        let topic = Conversation(agent: .claude, title: "Fixture topic",
+                                 messages: [ChatMessage(role: .assistant, body: "We talked.")])
+        memory.archive.conversations.append(topic)
+
+        let gate = MemoryRunGate()
+        runner.script = { _ in
+            await gate.wait()
+            return #"{"memories":["Likes short replies"]}"#
+        }
+        var reports: [String] = []
+        var notices: [String] = []
+        let engine = MemberLifeEngine(state: memory, services: MemberLifeServices(
+            runner: runner, workspace: root, activity: ActivityState(),
+            report: { reports.append($0) }, notify: { title, _ in notices.append(title) }))
+
+        engine.proposeMemories(topicID: topic.id)
+        for _ in 0..<500 where !gate.isWaiting { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(gate.isWaiting, "Timed out waiting for the run to start.")
+
+        // The owner loses the right to edit while the member is still answering.
+        memory.storageAvailable = false
+        gate.open()
+        for _ in 0..<500 where !engine.proposingMemory.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(engine.proposingMemory.isEmpty, "Timed out waiting.")
+
+        XCTAssertEqual(runner.requests.count, 1)
+        let claude = try XCTUnwrap(memory.archive.members.first { $0.agent == .claude })
+        XCTAssertTrue(claude.memoryProposals.isEmpty, "the proposal is not written")
+        XCTAssertEqual(memory.saves, 0, "nothing was saved")
+        XCTAssertTrue(notices.isEmpty, "no success notice was shown")
+        XCTAssertEqual(reports, [LocalizedUI.text("記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。",
+                                                 language: memory.archive.settings.language)])
+    }
+
+    /// A proposal that arrives while only memory is available is kept for review: it waits
+    /// in `memoryProposals`, does not reach `memories`, and nothing is written to disk.
+    func testAProposalArrivingWhileOnlyMemoryIsAvailableStaysForReview() async throws {
+        let gate = MemoryRunGate()
+        runner.script = { _ in
+            await gate.wait()
+            return #"{"memories":["Likes short replies"]}"#
+        }
+        var notices: [String] = []
+        let engine = MemberLifeEngine(state: state, services: MemberLifeServices(
+            runner: runner, workspace: root, activity: ActivityState(),
+            report: { _ in }, notify: { title, _ in notices.append(title) }))
+
+        engine.proposeMemories(topicID: topicID)
+        for _ in 0..<500 where !gate.isWaiting { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(gate.isWaiting, "Timed out waiting for the run to start.")
+
+        // The owner keeps working, but the state can only be held in memory.
+        state.storageAvailable = false
+        state.memoryOnly = true
+        XCTAssertEqual(state.storage, .memoryOnly)
+        gate.open()
+        for _ in 0..<500 where !engine.proposingMemory.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(engine.proposingMemory.isEmpty, "Timed out waiting.")
+
+        let claude = try XCTUnwrap(state.card(.claude))
+        XCTAssertEqual(claude.memoryProposals.map(\.text), ["Likes short replies"],
+                       "the proposal waits for review")
+        XCTAssertTrue(claude.memories.isEmpty, "it is not a memory yet")
+        XCTAssertEqual(notices.count, 1, "the owner is told about the proposal")
+        XCTAssertEqual(state.storage, .memoryOnly)
         try assertFileUnchanged()
     }
 
