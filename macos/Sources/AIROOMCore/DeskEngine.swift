@@ -177,12 +177,12 @@ public final class DeskEngine: SavedStateBacked {
                 return false
             }
         }
-        let inline = AttachmentPolicy.inlineResult(texts)
+        let inline = AttachmentPolicy.inlineResult(texts, allowSmallRemainder: true)
         guard inline.omittedNames.isEmpty else {
             let names = inline.omittedNames.joined(separator: pick("、", ", "))
             services.report(pick(
-                "受文字附件長度限制，無法附上「\(names)」。訊息未送出，草稿已保留。請縮短或移除部分文字檔。",
-                "These files exceed the remaining text attachment limit: \(names). Your draft remains unsent. Shorten or remove some text files."
+                "前面的文字檔占用了大部分字數，無法完整附上「\(names)」。訊息未送出，草稿已保留。請縮短前面的文字檔，或移除部分附件。",
+                "Earlier text files leave too little room for these attachments: \(names). Your draft remains unsent. Shorten earlier text files or remove some attachments."
             ))
             return false
         }

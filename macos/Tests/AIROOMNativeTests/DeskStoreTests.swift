@@ -305,6 +305,65 @@ final class DeskStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testTextBudgetSmallFileFitsAfterLargeFileAtDeskOnly() async throws {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "OK")))])
+        let fixture = try Fixture(runner: runner)
+        let first = String(repeating: "字", count: 19_850)
+        let second = String(repeating: "茶", count: 50)
+        let files = try attachTexts([first, second], to: fixture)
+        let shared = try AttachmentPreparation.prepare(files, from: fixture.persistence)
+        XCTAssertFalse(shared.inline.contains("note-2.txt"))
+
+        fixture.store.submit(to: .claude)
+        try await waitFor { !fixture.store.isBusy(.claude) }
+
+        XCTAssertEqual(runner.requests.count, 1)
+        let prompt = try XCTUnwrap(runner.requests.first).prompt
+        XCTAssertTrue(prompt.contains(first))
+        XCTAssertTrue(prompt.contains(second))
+        XCTAssertFalse(prompt.contains("已截斷"))
+        XCTAssertEqual(fixture.store.activeTopic(for: .claude)?.messages.first?.attachments, files)
+        XCTAssertEqual(fixture.store.chatAttachments[.claude], [])
+    }
+
+    @MainActor
+    func testTextBudgetSmallFilesCanUseLast200CharactersExactly() async throws {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "OK")))])
+        let fixture = try Fixture(runner: runner)
+        let second = String(repeating: "e\u{301}", count: 199)
+        try attachTexts([String(repeating: "x", count: 19_800), second, "終"], to: fixture)
+
+        fixture.store.submit(to: .claude)
+        try await waitFor { !fixture.store.isBusy(.claude) }
+
+        let prompt = try XCTUnwrap(runner.requests.first).prompt
+        XCTAssertTrue(prompt.contains(second))
+        XCTAssertTrue(prompt.contains("\n終\n"))
+        XCTAssertFalse(prompt.contains("已截斷"))
+    }
+
+    @MainActor
+    func testTextBudgetSmallFileThatDoesNotFitPreservesWholeDraft() async throws {
+        let runner = FakeCLIRunner([:])
+        let fixture = try Fixture(runner: runner)
+        let desk = fixture.store
+        desk.chatDrafts[.claude] = "Check all notes."
+        let files = try attachTexts([String(repeating: "x", count: 19_850), String(repeating: "y", count: 149), "兩字"], to: fixture)
+
+        desk.submit(to: .claude)
+        try await waitFor { !desk.isBusy(.claude) }
+
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(desk.activeTopic(for: .claude)?.messages, [])
+        XCTAssertEqual(desk.chatDrafts[.claude], "Check all notes.")
+        XCTAssertEqual(desk.chatAttachments[.claude], files)
+        let notice = try XCTUnwrap(fixture.status.message)
+        XCTAssertTrue(notice.contains("note-3.txt"))
+        XCTAssertFalse(notice.contains("note-2.txt"))
+        XCTAssertTrue(notice.contains("前面"))
+    }
+
+    @MainActor
     func testSubmitStagesChangesUntilApplyAndUndoRestoresOriginal() async throws {
         let reply = CLIRunResult(text: "The fixture copy is updated.", sessionID: "fixture-session")
         let runner = FakeCLIRunner([.claude: .init(result: .success(reply), waitsForRelease: true)])

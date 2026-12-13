@@ -1,0 +1,42 @@
+diff --git b/macos/Sources/AIROOMCore/DeskEngine.swift a/macos/Sources/AIROOMCore/DeskEngine.swift
+index 3837d7e..fb382ea 100644
+--- b/macos/Sources/AIROOMCore/DeskEngine.swift
++++ a/macos/Sources/AIROOMCore/DeskEngine.swift
+@@ -178,10 +178,10 @@ public final class DeskEngine: SavedStateBacked {
+             }
+         }
+-        let inline = AttachmentPolicy.inlineResult(texts, allowSmallRemainder: true)
++        let inline = AttachmentPolicy.inlineResult(texts)
+         guard inline.omittedNames.isEmpty else {
+             let names = inline.omittedNames.joined(separator: pick("、", ", "))
+             services.report(pick(
+-                "前面的文字檔占用了大部分字數，無法完整附上「\(names)」。訊息未送出，草稿已保留。請縮短前面的文字檔，或移除部分附件。",
+-                "Earlier text files leave too little room for these attachments: \(names). Your draft remains unsent. Shorten earlier text files or remove some attachments."
++                "受文字附件長度限制，無法附上「\(names)」。訊息未送出，草稿已保留。請縮短或移除部分文字檔。",
++                "These files exceed the remaining text attachment limit: \(names). Your draft remains unsent. Shorten or remove some text files."
+             ))
+             return false
+diff --git b/macos/Sources/AIROOMCore/MemberDesk.swift a/macos/Sources/AIROOMCore/MemberDesk.swift
+index d8eef58..3b38943 100644
+--- b/macos/Sources/AIROOMCore/MemberDesk.swift
++++ a/macos/Sources/AIROOMCore/MemberDesk.swift
+@@ -64,16 +64,14 @@ public enum AttachmentPolicy {
+
+     /// The desk must know which whole files would be missing before it starts a round.
+-    static func inlineResult(_ texts: [(ChatAttachment, Data)], budget: Int = inlineTextBudget,
+-                             allowSmallRemainder: Bool = false)
++    static func inlineResult(_ texts: [(ChatAttachment, Data)], budget: Int = inlineTextBudget)
+         -> (text: String, omittedNames: [String]) {
+         var remaining = budget
+         var omittedNames: [String] = []
+         let text = texts.compactMap { attachment, data -> String? in
+-            let full = String(decoding: data, as: UTF8.self)
+-            // The desk can use the last 200 characters for whole files, never a tiny fragment.
+-            guard remaining > 200 || (allowSmallRemainder && remaining > 0 && full.count <= remaining) else {
++            guard remaining > 200 else {
+                 omittedNames.append(attachment.fileName)
+                 return nil
+             }
++            let full = String(decoding: data, as: UTF8.self)
+             let body = String(full.prefix(remaining))
+             remaining -= body.count
