@@ -431,6 +431,7 @@ final class RecoveryTests: XCTestCase {
         try broken.write(to: state)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
         try await waitFor { model.stateLoaded }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.workspace.path))
 
         var member = try XCTUnwrap(model.archive.members.first)
         member.name = "Refused before the cancel"
@@ -439,8 +440,11 @@ final class RecoveryTests: XCTestCase {
 
         model.restore(from: backup)
         let rawCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.workspace.path))
         model.cancelUnverifiedRestore()
         XCTAssertEqual(model.storage, .memoryOnly)
+        let directory = try CommandPlan.workingDirectory(settings: model.archive.settings, fallback: store.workspace)
+        XCTAssertEqual(directory.standardizedFileURL.path, store.workspace.standardizedFileURL.path)
         member.name = "Kept in memory"
         model.updateMember(member)
         model.memberLife.updateLife(member.agent) { $0.routine[RoutinePeriod.morning.rawValue] = "Fixture cue" }
@@ -469,12 +473,15 @@ final class RecoveryTests: XCTestCase {
         try broken.write(to: state)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
         try await waitFor { model.stateLoaded }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.workspace.path))
 
         model.restore(from: backup)
         XCTAssertNotNil(model.unverifiedSafetyCopy)
         try FileManager.default.removeItem(at: backup)
         model.confirmUnverifiedRestore()
         XCTAssertEqual(model.storage, .memoryOnly)
+        let directory = try CommandPlan.workingDirectory(settings: model.archive.settings, fallback: store.workspace)
+        XCTAssertEqual(directory.standardizedFileURL.path, store.workspace.standardizedFileURL.path)
         var member = try XCTUnwrap(model.archive.members.first)
         member.name = "Kept in memory"
         model.updateMember(member)
