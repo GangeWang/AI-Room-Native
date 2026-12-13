@@ -31,17 +31,27 @@ final class QuitConfirmationTests: XCTestCase {
         try Data("unreadable fixture".utf8).write(to: root.appendingPathComponent("state.aesgcm"))
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
         try await waitFor { model.stateLoaded }
+        XCTAssertNil(QuitConfirmation.reason(for: model))
         model.restore(from: backup)
+        XCTAssertEqual(QuitConfirmation.reason(for: model), .restoreQuestion)
         model.cancelUnverifiedRestore()
         XCTAssertTrue(model.memberLife.addMemory(.claude, text: "memory-only fixture"))
         XCTAssertEqual(QuitConfirmation.reason(for: model), .memoryOnly)
 
         model.restore(from: backup)
         XCTAssertEqual(model.storage, .unavailable)
+        let copy = try XCTUnwrap(model.unverifiedSafetyCopy)
         XCTAssertEqual(QuitConfirmation.reason(for: model), .restoreQuestion)
+        XCTAssertEqual(model.unverifiedSafetyCopy, copy)
 
         model.cancelUnverifiedRestore()
         XCTAssertEqual(QuitConfirmation.reason(for: model), .memoryOnly)
+        XCTAssertTrue(model.memberLife.card(.claude)?.memories.contains { $0.text == "memory-only fixture" } == true)
+
+        model.restore(from: backup)
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(model.storage, .saved)
+        XCTAssertNil(QuitConfirmation.reason(for: model))
     }
 
     private func waitFor(_ ready: () -> Bool) async throws {

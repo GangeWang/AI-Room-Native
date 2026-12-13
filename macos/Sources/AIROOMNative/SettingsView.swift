@@ -92,17 +92,6 @@ struct SettingsView: View {
             .frame(maxWidth: 990)
             .frame(maxWidth: .infinity)
         }
-        .alert(t("目前存檔無法驗證", "Current data could not be verified"),
-               isPresented: Binding(get: { model.unverifiedSafetyCopy != nil }, set: { _ in }),
-               presenting: model.unverifiedSafetyCopy) { _ in
-            Button(t("繼續覆蓋目前資料", "Replace current data"), role: .destructive) {
-                model.confirmUnverifiedRestore()
-            }
-            Button(t("取消", "Cancel"), role: .cancel) { model.cancelUnverifiedRestore() }
-        } message: { file in
-            Text(t("未驗證的原始副本保存在 \(file.path)。繼續後，目前存檔會被覆蓋，這份副本可能無法還原。",
-                   "The unverified copy is at \(file.path). Continuing replaces the current data. This copy may not be restorable."))
-        }
     }
 
     private var connections: some View {

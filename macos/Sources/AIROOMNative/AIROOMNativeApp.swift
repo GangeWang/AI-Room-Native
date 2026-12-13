@@ -95,6 +95,7 @@ struct AIROOMNativeApp: App {
             CommandGroup(replacing: .newItem) {
                 Button(LocalizedUI.text("開始新對話", language: workbench.archive.settings.language)) { workbench.desk.newTopic(for: .claude) }
                     .keyboardShortcut("n", modifiers: .command)
+                    .disabled(workbench.unverifiedSafetyCopy != nil)
             }
             // The same 全部中止 as the menu bar icon, reachable while the window is in front.
             CommandMenu(StudioI18n.t("工作", "Work", workbench.archive.settings.language)) {
