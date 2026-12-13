@@ -270,6 +270,15 @@ extension ZCode {
         // Subscribing must reach the server before the send, or the turn's notifications never arrive.
         try server.notify("session/subscribe", ["sessionId": session])
         try cancellation.check()
+        let messages = ["sessionId": session]
+        let boundary: ZCodeResumeBoundary?
+        if options.session?.resumeID != nil {
+            let before = try server.request("session/messages", messages, timeout: 30)
+            boundary = try ZCodeResumeBoundary(beforeSend: before)
+            try cancellation.check()
+        } else {
+            boundary = nil
+        }
         try server.post("session/send", input.parameters(sessionID: session, prompt: prompt))
         delivered()
 
@@ -282,16 +291,26 @@ extension ZCode {
             if let failure = server.failure { throw NativeCLIError.processFailed("ZCode 執行失敗：\(failure)") }
             guard server.underlyingProcess.isRunning else { throw NativeCLIError.processFailed("ZCode 在回覆前就結束了") }
             guard Date() < deadline else { throw NativeCLIError.processFailed("ZCode 超過一小時沒有完成") }
-            guard let snapshot = try? server.request("session/messages", ["sessionId": session], timeout: 30) else { continue }
+            guard var snapshot = try? server.request("session/messages", messages, timeout: 30) else { continue }
+            try cancellation.check()
+            if let boundary {
+                guard let current = try boundary.current(in: snapshot) else { continue }
+                snapshot = current
+            }
             let (done, text) = turnResult(snapshot)
             guard try input.verifyReceipt(snapshot, completed: done) else { continue }
             if !text.isEmpty, text != last { last = text; onUpdate(PrivacyGuard.redact(text)) }
             finished = done
         }
-        let snapshot = try server.request("session/messages", ["sessionId": session], timeout: 30)
-        _ = try input.verifyReceipt(snapshot, completed: true)
-        let final = turnResult(snapshot).text
-        let reply = final.isEmpty ? last : final
+        // For a resume, last is already the completed, receipt-checked answer.
+        // A second read could return an older snapshot or another turn.
+        var reply = last
+        if boundary == nil {
+            let snapshot = try server.request("session/messages", messages, timeout: 30)
+            _ = try input.verifyReceipt(snapshot, completed: true)
+            let final = turnResult(snapshot).text
+            if !final.isEmpty { reply = final }
+        }
         guard !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw NativeCLIError.noResponse("ZCode") }
         return CLIRunResult(text: PrivacyGuard.redact(reply), model: chosen, sessionID: session)
     }
