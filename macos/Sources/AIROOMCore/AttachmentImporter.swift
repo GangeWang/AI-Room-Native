@@ -81,19 +81,6 @@ public struct AttachmentImporter {
         }
     }
 
-    /// Immediate import for callers that already have a destination.
-    public func importMaterial(_ urls: [URL]) -> (attachments: [ChatAttachment], problems: [String]) {
-        var problems: [String] = []
-        let attachments = urls.prefix(AttachmentPolicy.maxPerMessage).compactMap { url -> ChatAttachment? in
-            do {
-                let file = try readMaterial(url)
-                try persistence.storeAttachment(file.data, id: file.attachment.id)
-                return file.attachment
-            } catch { problems.append(error.localizedDescription); return nil }
-        }
-        return (attachments, problems)
-    }
-
     /// A picture for a member's portrait or avatar: at most 8 MB, PNG, JPG or WebP, and
     /// one `decodes` can open (the App checks with its own image decoder).
     public func importMemberImage(_ url: URL, language: InterfaceLanguage,

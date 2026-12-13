@@ -179,8 +179,6 @@
 
 ### 雜項（小事，不擋合併）
 
-- **`AttachmentImporter.importMaterial` 沒有正式呼叫者**（來源：#166）
-  - 圓桌改走 `pickMaterial` 後只剩測試在用，可以之後移掉。
 - **排程被房間拒收、過了寬限期時，跳過的原因寫錯**（來源：P2 茶歇室修正）［新增 Claude 2026-12-12 19:28 +08:00］
   - 現在記成「約定的時間已錯過（App 關閉或 Mac 睡眠）」，實際原因可能是房間沒有成員能回答。拒收期間狀態列每 15 秒會再提示一次「請先啟用至少一位成員」。
 - **ZCode 和 Codex 的附件檢查有部分重複**（來源：#176 審查）［新增 Claude 2026-12-13 09:39 +08:00］
@@ -320,3 +318,7 @@
   - 擁有者決定：照計畫顯示「現在不能附加檔案：存檔無法使用或圓桌正在進行，這次選的檔案沒有加入。」（2026-12-13）。
   - ［認領 Claude 2026-12-13 13:23 +08:00］
   - ［解決 Claude 2026-12-13 13:23 +08:00：選檔回來時如果存檔不能用或有圓桌正在準備，新建議題畫面顯示「現在不能附加檔案：存檔無法使用或圓桌正在進行，這次選的檔案沒有加入。」；沒選任何檔案時不顯示。檔案照舊不加入。測試 `testPickerCannotImportWhileSavingIsSuspended`、`testStopAllCancelsEachIndependentPreparation`，`ffb6225`，#182。］
+- **`AttachmentImporter.importMaterial` 沒有正式呼叫者**（來源：#166）
+  - 圓桌改走 `pickMaterial` 後只剩測試在用，可以之後移掉。
+  - ［認領 Claude 2026-12-13 14:17 +08:00］
+  - ［解決 Claude 2026-12-13 14:18 +08:00：重構，移掉 `importMaterial`；只用到它的兩個測試改用 `pickMaterial`（`testRoundtableMaterialTakesTheFirstFilesUpToTheLimit`、`testPickedFilesAreReadThroughTheFileAccessItIsGiven`）。App 行為不變。`1f48dd7`，#183。］
