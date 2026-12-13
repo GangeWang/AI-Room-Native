@@ -4,13 +4,9 @@
 
 ## 修正情境
 
-`proposeMemories` 開始時有檢查 `canEdit`，但那一輪 CLI 要跑一陣子。這期間擁有者可能讓存檔變成不能用（例如解密失敗，或還原流程暫停存檔）。CLI 回來後原本直接寫進 `memoryProposals` 並 `persist()`，所以：
+測試在 CLI 回覆前直接切換成不可編輯狀態。原本收到回覆後仍會新增待審提議、呼叫 `persist()` 並送出成功通知。工作室的 `canRestore` 會在提議進行中阻擋還原。提議只有在使用者按「保留」後才會成為正式記憶。
 
-- 提議寫進記憶體，即使當下不能改。
-- `persist()` 仍會被呼叫；存檔可用時，這筆提議之後會被寫進磁碟，變成擁有者沒有確認過的記憶。
-- 畫面上還會顯示「提議了 N 條記憶，到『成員』頁確認」，但當下其實什麼都不能做。
-
-修正後，完全不能改的時候（`storage == .unavailable`）不寫入、不存檔，並提示「記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。」。
+修正後，完全不能改的時候（`storage == .unavailable`）不寫入、不存檔、不送成功通知，並提示「記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。」。
 
 ### 三種存檔狀態的差別
 
@@ -46,7 +42,7 @@
 | 磁碟上的加密存檔 | 可能被之後的存檔寫入 | 維持原樣 |
 | 存檔可用時 | 提議寫入、存檔、通知 | 行為不變 |
 
-反向驗證見下面的補丁：把修正還原後，測試中的「沒有寫入」與「提示內容」兩項都失敗。
+反向驗證見下面的補丁：把修正還原後，有兩個案例失敗、共七個斷言 —— 提議仍被寫入、存檔多呼叫一次、仍發出成功通知，以及提示仍是「提議了 1 條記憶」。
 
 ## 在 Mac 重跑
 
@@ -70,11 +66,13 @@ GitHub Actions 的 macOS 工作流程（`.github/workflows/macos.yml`）在 `mac
 
 ## 反向驗證
 
-[反向補丁](MemoryProposalRevert.patch) 只還原這次修正的程式碼，保留測試。請使用有完整歷史的工作區。下列指令取出首次加入補丁的版本，在獨立目錄執行，第一次預期失敗，套回後應全過。
+[反向補丁](MemoryProposalRevert.patch) 只還原這次修正的程式碼，保留測試。請在這張 PR 的最新提交執行，指令如下。
+
+預期結果：套上補丁後 `MemoryOnlyEditingTests` 有兩個案例失敗，共七個斷言 —— 多呼叫一次存檔、發出成功通知，以及提議仍被寫入、提示仍是「提議了 1 條記憶」。撤銷補丁後六項全過。
 
 ```sh
 check=$(mktemp -d)
-snapshot=$(git log -1 --diff-filter=A --format=%H -- docs/verification/MemoryProposalRevert.patch)
+snapshot=$(git rev-parse HEAD)
 git archive "$snapshot" -- macos docs/verification/MemoryProposalRevert.patch | tar -xf - -C "$check"
 (
   cd "$check" || exit 1
