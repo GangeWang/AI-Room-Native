@@ -143,11 +143,20 @@ struct AttachmentRollbackError: Error {
 public final class LocalStateStore {
     public let root: URL
     private let protector: (any StateProtector)?
+    private let setFilePermissions: @Sendable (URL) throws -> Void
     private let magic = Data("AIROOM1\n".utf8)
     private var protectedState: URL { root.appendingPathComponent("state.aesgcm") }
     private var legacyState: URL { root.appendingPathComponent("state.json") }
 
-    public init(root: URL? = nil, protector customProtector: (any StateProtector)? = nil) throws {
+    public convenience init(root: URL? = nil, protector: (any StateProtector)? = nil) throws {
+        try self.init(root: root, protector: protector) { file in
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
+    }
+
+    init(root: URL?, protector customProtector: (any StateProtector)?,
+         setFilePermissions: @escaping @Sendable (URL) throws -> Void) throws {
+        self.setFilePermissions = setFilePermissions
         if let root { self.root = root }
         else {
             let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -177,9 +186,25 @@ public final class LocalStateStore {
         return magic + (try protector.seal(plaintext))
     }
 
+    /// Permission errors must happen before the old record is replaced. A failed
+    /// save tells callers (notably project deletion) to keep using that record.
     private func protectedWrite(_ data: Data, to file: URL) throws {
-        try data.write(to: file, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        let fm = FileManager.default
+        let staging = file.deletingLastPathComponent().appendingPathComponent(".write-\(UUID())", isDirectory: true)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: staging) }
+        let temporary = staging.appendingPathComponent(file.lastPathComponent)
+        try data.write(to: temporary, options: .withoutOverwriting)
+        try setFilePermissions(temporary)
+        try publish(temporary, to: file)
+    }
+
+    /// Both paths are on the same volume. Nothing after this point may turn a
+    /// successful replacement into a reported failure.
+    private func publish(_ source: URL, to target: URL) throws {
+        guard rename(source.path, target.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
 
     public func load() throws -> SavedState {
@@ -227,7 +252,7 @@ public final class LocalStateStore {
     func save(_ state: SavedState, adding files: [PickedMaterial]) throws {
         let fm = FileManager.default
         let directory = root.appendingPathComponent(".material-\(UUID())", isDirectory: true)
-        let staged = try LocalStateStore(root: directory, protector: protector)
+        let staged = try LocalStateStore(root: directory, protector: protector, setFilePermissions: setFilePermissions)
         defer { try? fm.removeItem(at: directory) }
         try staged.save(state)
         for file in files { try staged.storeAttachment(file.data, id: file.attachment.id) }
@@ -242,7 +267,7 @@ public final class LocalStateStore {
             }
             let source = protector == nil ? staged.legacyState : staged.protectedState
             let target = protector == nil ? legacyState : protectedState
-            guard rename(source.path, target.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            try publish(source, to: target)
         } catch {
             var remaining: [String] = []
             for file in installed where unlink(file.path) != 0 && errno != ENOENT {
