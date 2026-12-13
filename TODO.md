@@ -43,6 +43,7 @@
 
 - **macOS GLM（ZCode）圖片和 PDF 輸入**（從 ZCode 的「只收文字」拆出）［新增 Codex 2026-12-12 22:51 +08:00］
   - 擁有者同意接續處理 GLM，DeepSeek 暫緩。先確認 ZCode 的附件介面和模型收到的內容，再驗證工位與圓桌。只看到外掛不能算通過。
+  - ［認領 Codex 2026-12-13 09:11 +08:00］
 - **第 3 題：只在記憶體時結束 App 要先確認**（交接文件 5.1b，用 `applicationShouldTerminate`）
   - 狀態：還沒開 PR。
 
