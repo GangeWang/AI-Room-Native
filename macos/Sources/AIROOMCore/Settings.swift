@@ -108,6 +108,7 @@ public enum NativeCLIError: Error, LocalizedError {
     case cancelled
     case processFailed(String)
     case noResponse(String)
+    case geminiNoResponse(InterfaceLanguage)
 
     public var errorDescription: String? {
         switch self {
@@ -123,6 +124,10 @@ public enum NativeCLIError: Error, LocalizedError {
         case .invalidPrompt: return "請輸入內容（最多 30,000 字）。"
         case .cancelled: return "已停止"
         case .processFailed(let message): return message
+        case .geminiNoResponse(let language):
+            return language == .english
+                ? "Gemini returned no text. AI Room cannot approve requests during a turn. If a file is needed, attach it or select its workspace. Nothing was resent."
+                : "Gemini 沒有回傳文字。AI Room 無法在執行中核准操作。若需要讀檔，請附上檔案或選擇所在的工作資料夾。這次沒有自動重送。"
         case .noResponse(let name): return "\(name) 未輸出可辨識的回覆，沒有自動重送請求。"
         }
     }

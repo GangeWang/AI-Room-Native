@@ -168,7 +168,7 @@ public final class CLIProcessRunner: CLIRunning {
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
-                    let result = try self.runBlocking(cancellation: cancellation, agent: executor, member: agent, binary: binary, cwd: cwd, prompt: prompt,
+                    let result = try self.runBlocking(cancellation: cancellation, agent: executor, member: agent, binary: binary, cwd: cwd, prompt: prompt, language: settings.language,
                                                       access: access, options: options, delivered: delivered,
                                                       onUpdate: onUpdate)
                     continuation.resume(returning: result)
@@ -180,6 +180,7 @@ public final class CLIProcessRunner: CLIRunning {
     }
 
     private func runBlocking(cancellation: CLIRunCancellation, agent: Executor, member: MemberID, binary: URL, cwd: URL, prompt: String,
+                             language: InterfaceLanguage,
                              access: ExecutionAccess, options: CLIRunOptions, delivered: @escaping @Sendable () -> Void,
                              onUpdate: (String) -> Void) throws -> CLIRunResult {
         if !agent.acceptsFiles, let file = options.attachments.first {
@@ -251,6 +252,17 @@ public final class CLIProcessRunner: CLIRunning {
         process.currentDirectoryURL = actualCWD
         var environment = PrivacyGuard.cliEnvironment(
             from: ProcessInfo.processInfo.environment, executable: binary)
+        // agy can treat its temporary directory as accessible even outside the workspace.
+        // Never designate the entire user's temp directory as scratch space for a turn.
+        var agyTemp: URL?
+        if agent == .antigravity {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-agy-\(UUID())", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                    attributes: [.posixPermissions: 0o700])
+            agyTemp = folder
+            for key in ["TMPDIR", "TMP", "TEMP"] { environment[key] = folder.path }
+        }
+        defer { if let agyTemp { try? FileManager.default.removeItem(at: agyTemp) } }
         if agent == .deepseek { environment = DeepSeekHarness.environment(base: environment, access: access) }
         // A command room worker's tool server reads its secret from the CLI's environment.
         if access == .inPlace, agent == .claude { environment.merge(options.worker?.environment ?? [:]) { $1 } }
@@ -326,6 +338,9 @@ public final class CLIProcessRunner: CLIRunning {
             throw SessionUnavailable()
         }
         if parser.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if agent == .antigravity {
+                throw NativeCLIError.geminiNoResponse(language)
+            }
             throw NativeCLIError.noResponse(agent.rawValue)
         }
         let model = parser.model ?? (agent == .deepseek ? (options.model.isEmpty ? DeepSeekHarness.defaultModel : options.model)
