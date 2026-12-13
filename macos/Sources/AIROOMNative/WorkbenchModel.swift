@@ -255,7 +255,7 @@ final class WorkbenchModel: ObservableObject {
 
     /// Copies a picked picture into the encrypted store for a member's portrait or avatar.
     func storeMemberImage(_ url: URL) -> ChatAttachment? {
-        guard let persistence else { return nil }
+        guard storage == .saved, let persistence else { return nil }
         switch AttachmentImporter(persistence: persistence)
             .importMemberImage(url, language: archive.settings.language, decodes: { NSImage(data: $0) != nil }) {
         case .success(let attachment): return attachment
@@ -322,7 +322,8 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func backup() {
-        do { guard let persistence else { return }; let file = try persistence.backup(); statusMessage = "\(t("備份完成")): \(file.path)" }
+        guard storage == .saved, let persistence else { return }
+        do { let file = try persistence.backup(); statusMessage = "\(t("備份完成")): \(file.path)" }
         catch { statusMessage = "\(t("備份失敗")): \(error.localizedDescription)" }
     }
 
@@ -337,7 +338,8 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func deleteBackup(_ file: URL) {
-        do { try persistence?.deleteBackup(file); statusMessage = t("備份已刪除。") }
+        guard storage == .saved, let persistence else { return }
+        do { try persistence.deleteBackup(file); statusMessage = t("備份已刪除。") }
         catch { statusMessage = "\(t("刪除失敗")): \(error.localizedDescription)" }
     }
 
@@ -359,10 +361,10 @@ final class WorkbenchModel: ObservableObject {
         replaceState(from: source, confirmedUnverifiedCopy: copy)
     }
 
-    /// Nothing is written after a cancel: edits stay in memory and the unverified copy is kept.
+    /// After a cancel, edits stay in memory and the unverified copy is kept.
     func cancelUnverifiedRestore() {
         guard let copy = restorer.cancelPendingConfirmation() else { return }
-        archiveStore.memoryOnly = true
+        archiveStore.enableMemoryOnlyEditing()
         statusMessage = StudioI18n.t("已取消。接下來的修改只留在這次開啟的 App，不會寫入；原本的資料保留在備份 \(copy.lastPathComponent)。",
                                      "Cancelled. Changes from now on stay in this session and are not saved; the original data is kept in the backup \(copy.lastPathComponent).",
                                      archive.settings.language)
@@ -380,7 +382,7 @@ final class WorkbenchModel: ObservableObject {
             statusMessage = message
         case .failed(let message):
             // A confirmed replace that fails leaves the same memory-only state as a cancel.
-            if confirmedUnverifiedCopy != nil { archiveStore.memoryOnly = true }
+            if confirmedUnverifiedCopy != nil { archiveStore.enableMemoryOnlyEditing() }
             statusMessage = message
         }
     }
@@ -403,7 +405,10 @@ final class WorkbenchModel: ObservableObject {
 
     /// Writes everything, attachments included, to a file sealed with the password.
     func exportPortable(to file: URL, password: String) -> Bool {
-        guard let persistence else { return false }
+        guard storage == .saved, let persistence else {
+            statusMessage = StudioI18n.t("目前無法儲存，未匯出檔案。", "Saving is unavailable. No file was exported.", archive.settings.language)
+            return false
+        }
         do {
             try persistence.exportPortable(to: file, password: password)
             statusMessage = "\(t("匯出完成")): \(file.path)"

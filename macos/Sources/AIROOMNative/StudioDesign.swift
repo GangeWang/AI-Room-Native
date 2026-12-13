@@ -13,6 +13,9 @@ enum StudioTheme {
     static let violet = Color(red: 0.49, green: 0.44, blue: 0.86)
     static let moss = Color(red: 0.27, green: 0.58, blue: 0.39)
     static let warning = Color(red: 0.71, green: 0.47, blue: 0.16)
+    static func memoryOnlyLock(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? .yellow : Color(red: 0.51, green: 0.30, blue: 0.03)
+    }
     static let sky = Color(red: 0.27, green: 0.52, blue: 0.86)
     static let teal = Color(red: 0.18, green: 0.58, blue: 0.60)
     static let rose = Color(red: 0.86, green: 0.36, blue: 0.50)

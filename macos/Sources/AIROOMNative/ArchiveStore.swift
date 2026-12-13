@@ -31,10 +31,6 @@ final class ArchiveStore: ObservableObject {
         get { state.storageAvailable }
         set { state.storageAvailable = newValue }
     }
-    var memoryOnly: Bool {
-        get { state.memoryOnly }
-        set { state.memoryOnly = newValue }
-    }
     var storage: StorageStatus { state.storage }
     var canEdit: Bool { state.canEdit }
     var persistence: LocalStateStore? { state.persistence }
@@ -99,7 +95,14 @@ final class ArchiveStore: ObservableObject {
         if storageAvailable { draftsBeforeSuspension = drafts }
         cancelDraftSave()
         storageAvailable = false
-        memoryOnly = false
+        state.memoryOnly = false
+    }
+
+    /// A failed launch skipped workspace setup. Read-only memory proposals still need a
+    /// working directory, but this must not resume saving or change the damaged archive.
+    func enableMemoryOnlyEditing() {
+        persistence?.prepareWorkspace()
+        state.memoryOnly = true
     }
 
     private func cancelDraftSave() {

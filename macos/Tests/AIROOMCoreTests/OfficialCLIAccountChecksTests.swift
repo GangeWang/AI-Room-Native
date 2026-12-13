@@ -24,6 +24,31 @@ final class OfficialCLIAccountChecksTests: XCTestCase {
         for _ in 0..<2_000 where checks.statuses[agent] == .checking { try? await Task.sleep(nanoseconds: 1_000_000) }
     }
 
+    func testZCodeFormatStatusIsCachedUntilAnotherCheck() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let directory = home.appendingPathComponent(".zcode/v2")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("credentials.json")
+        try JSONSerialization.data(withJSONObject: ["zcodejwttoken": "enc:v2:os:fixture"]).write(to: file)
+        let checks = OfficialCLIAccountChecks { agent, settings in
+            OfficialCLIProbe.check(agent: agent, settings: settings, environment: [:], home: home.path)
+        }
+        let executable = home.appendingPathComponent("fixture-zcode")
+        try Data("#!/bin/sh\nexit 1\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let settings = NativeSettings(zcodePath: executable.path)
+        checks.check(.zcode, settings: settings)
+        await settle(checks, .zcode)
+        let status = try XCTUnwrap(checks.statuses[.zcode])
+        XCTAssertEqual(status, .unreadableSignIn)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertEqual(checks.statuses[.zcode], status)
+        checks.check(.zcode, settings: settings)
+        await settle(checks, .zcode)
+        XCTAssertEqual(checks.statuses[.zcode], .notLoggedIn)
+    }
+
     func testACheckShowsCheckingThenTheResultAndIsNotStartedTwice() async {
         let probe = HeldProbe()
         probe.answer = .notLoggedIn

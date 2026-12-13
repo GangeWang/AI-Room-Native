@@ -301,6 +301,9 @@ extension StudioDashboard {
             switch status {
             case .authenticated:
                 StudioStatusBadge(text: t("已就緒", "Ready"), tint: StudioTheme.moss, icon: "checkmark")
+            case .unreadableSignIn:
+                StudioStatusBadge(text: t("登入格式不支援", "Unsupported sign-in format"), tint: StudioTheme.orange)
+                Button(t("查看設定", "View settings"), action: onSettings).controlSize(.small)
             case .notLoggedIn:
                 StudioStatusBadge(text: t("需要登入", "Sign-in needed"), tint: StudioTheme.orange)
                 Button(t("去登入", "Sign in")) { model.openOfficialLogin(for: executor) }.controlSize(.small)

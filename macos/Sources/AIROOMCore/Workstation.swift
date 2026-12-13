@@ -105,6 +105,13 @@ public enum AttentionBuilder {
             guard !names.isEmpty else { continue }
             let who = names.joined(separator: "、")
             switch cli[executor] {
+            case .unreadableSignIn:
+                let english = state.settings.language == .english
+                items.append(AttentionItem(id: "login-\(executor.rawValue)", kind: .login,
+                    title: english ? "\(who) · Unsupported sign-in format" : "\(who) 的登入格式不支援",
+                    detail: english ? "AIROOM can't read the saved ZCode sign-in. Use the official ZCode app for now."
+                                    : "AIROOM 目前無法讀取 ZCode 儲存的登入格式，請先在 ZCode 官方 App 使用。",
+                    target: .settings))
             case .notLoggedIn:
                 items.append(AttentionItem(id: "login-\(executor.rawValue)", kind: .login, title: "\(who) 需要登入",
                     detail: "官方 CLI 尚未登入，成員暫時無法回覆。", target: .settings))

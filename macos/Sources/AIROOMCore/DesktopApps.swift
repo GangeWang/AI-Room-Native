@@ -43,7 +43,7 @@ public enum DesktopAppHandoff {
 }
 
 public enum OfficialCLIStatus: String, Equatable, Sendable {
-    case checking, authenticated, notLoggedIn, notConfirmed, missingExecutable, timedOut
+    case checking, authenticated, notLoggedIn, unreadableSignIn, notConfirmed, missingExecutable, timedOut
 }
 
 /// Read-only status probes use the vendor's own public CLI commands. The app
@@ -62,8 +62,12 @@ public enum OfficialCLIProbe {
         // DSH has no status command: its key is saved by the DeepSeek Harness app.
         // Only the credential file's presence is checked, never its contents.
         if agent == .deepseek { return DeepSeekHarness.hasSavedCredentials(home: home) ? .authenticated : .notLoggedIn }
-        // ZCode has no status command: the desktop's saved sign-in either opens or it doesn't.
-        if agent == .zcode { return ZCode.isSignedIn(home: URL(fileURLWithPath: home)) ? .authenticated : .notLoggedIn }
+        // Keep both checks on the same injected home and off the settings view's render path.
+        if agent == .zcode {
+            let directory = URL(fileURLWithPath: home, isDirectory: true)
+            if ZCode.isSignedIn(home: directory) { return .authenticated }
+            return ZCode.hasUnreadableSignIn(home: directory) ? .unreadableSignIn : .notLoggedIn
+        }
         let child = Process()
         child.executableURL = executable
         child.arguments = agent == .antigravity ? ["models"] : agent == .codex ? ["login", "status"] : ["auth", "status"]
