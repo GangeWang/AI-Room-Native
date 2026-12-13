@@ -420,6 +420,83 @@ final class RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    private func assertWritesBlocked(_ model: WorkbenchModel, store: LocalStateStore, backup: URL, picture: URL) throws {
+        let original = try Data(contentsOf: backup)
+        let before = Set(model.backupFiles().map(\.url))
+        let output = store.root.appendingPathComponent("blocked.export")
+        XCTAssertNil(model.storeMemberImage(picture))
+        XCTAssertTrue(store.attachmentIDs().isEmpty)
+        model.backup()
+        XCTAssertEqual(Set(model.backupFiles().map(\.url)), before)
+        XCTAssertFalse(model.exportPortable(to: output, password: "fixture-passphrase"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
+        XCTAssertNotNil(model.statusMessage)
+        model.deleteBackup(backup)
+        XCTAssertEqual(try Data(contentsOf: backup), original)
+    }
+
+    @MainActor
+    func testManualWritesWaitForLoadThenWorkInSavedMode() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        try store.save(SavedState())
+        let backup = try store.backup()
+        let picture = try writePixel(in: root)
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        XCTAssertEqual(model.storage, .unavailable)
+        try assertWritesBlocked(model, store: store, backup: backup, picture: picture)
+        try await waitFor { model.stateLoaded }
+
+        XCTAssertEqual(model.storage, .saved)
+        XCTAssertNotNil(model.storeMemberImage(picture))
+        XCTAssertEqual(store.attachmentIDs().count, 1)
+        let before = model.backupFiles().count
+        model.backup()
+        XCTAssertEqual(model.backupFiles().count, before + 1)
+        let output = root.appendingPathComponent("saved.export")
+        XCTAssertTrue(model.exportPortable(to: output, password: "fixture-passphrase"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: output.path))
+        model.deleteBackup(backup)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: backup.path))
+    }
+
+    @MainActor
+    func testPendingAndCancelledRestoresProtectSafetyCopyAndAllowRecovery() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        try store.save(SavedState())
+        let source = try store.backup()
+        let picture = try writePixel(in: root)
+        let state = root.appendingPathComponent("state.aesgcm")
+        let damaged = Data("unreadable fixture".utf8)
+        try damaged.write(to: state)
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+        model.restore(from: source)
+        let copy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        XCTAssertEqual(model.storage, .unavailable)
+        try assertWritesBlocked(model, store: store, backup: copy, picture: picture)
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(model.storage, .memoryOnly)
+        try assertWritesBlocked(model, store: store, backup: copy, picture: picture)
+        XCTAssertEqual(try Data(contentsOf: state), damaged)
+        XCTAssertEqual(try Data(contentsOf: copy), damaged)
+        _ = try model.previewBackup(source).get()
+        model.restore(from: source)
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(model.storage, .saved)
+    }
+
+    private func writePixel(in root: URL) throws -> URL {
+        let file = root.appendingPathComponent("fixture.png")
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2UAAAAASUVORK5CYII="
+        try XCTUnwrap(Data(base64Encoded: png)).write(to: file)
+        return file
+    }
+
+    @MainActor
     func testCancellingAnUnverifiedRestoreKeepsEditsInMemoryOnly() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

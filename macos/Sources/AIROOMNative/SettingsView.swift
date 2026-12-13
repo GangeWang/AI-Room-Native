@@ -338,6 +338,7 @@ private struct BackupsPanel: View {
                     Spacer()
                     Button(t("預覽", "Preview")) { inspect(file.url) }
                     Button(role: .destructive) { deleting = file } label: { Image(systemName: "trash") }
+                        .disabled(model.storage != .saved)
                         .help(t("刪除這份備份", "Delete this backup"))
                 }
                 .padding(8)
@@ -364,12 +365,13 @@ private struct BackupsPanel: View {
         .confirmationDialog(t("刪除 \(deleting?.createdAt.formatted(date: .abbreviated, time: .shortened) ?? "") 的備份？", "Delete this backup?"),
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button(t("刪除備份", "Delete backup"), role: .destructive) {
-                guard let file = deleting else { return }
+                guard model.storage == .saved, let file = deleting else { return }
                 model.deleteBackup(file.url)
                 if selected == file.url { selected = nil; summary = nil }
                 deleting = nil
                 reload()
             }
+            .disabled(model.storage != .saved)
         } message: {
             Text(t("刪除後無法復原。目前的資料不受影響。", "This can't be undone. The current data is not affected."))
         }

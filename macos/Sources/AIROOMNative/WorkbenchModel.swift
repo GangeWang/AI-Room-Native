@@ -255,7 +255,7 @@ final class WorkbenchModel: ObservableObject {
 
     /// Copies a picked picture into the encrypted store for a member's portrait or avatar.
     func storeMemberImage(_ url: URL) -> ChatAttachment? {
-        guard let persistence else { return nil }
+        guard storage == .saved, let persistence else { return nil }
         switch AttachmentImporter(persistence: persistence)
             .importMemberImage(url, language: archive.settings.language, decodes: { NSImage(data: $0) != nil }) {
         case .success(let attachment): return attachment
@@ -322,7 +322,8 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func backup() {
-        do { guard let persistence else { return }; let file = try persistence.backup(); statusMessage = "\(t("備份完成")): \(file.path)" }
+        guard storage == .saved, let persistence else { return }
+        do { let file = try persistence.backup(); statusMessage = "\(t("備份完成")): \(file.path)" }
         catch { statusMessage = "\(t("備份失敗")): \(error.localizedDescription)" }
     }
 
@@ -337,7 +338,8 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func deleteBackup(_ file: URL) {
-        do { try persistence?.deleteBackup(file); statusMessage = t("備份已刪除。") }
+        guard storage == .saved, let persistence else { return }
+        do { try persistence.deleteBackup(file); statusMessage = t("備份已刪除。") }
         catch { statusMessage = "\(t("刪除失敗")): \(error.localizedDescription)" }
     }
 
@@ -403,7 +405,10 @@ final class WorkbenchModel: ObservableObject {
 
     /// Writes everything, attachments included, to a file sealed with the password.
     func exportPortable(to file: URL, password: String) -> Bool {
-        guard let persistence else { return false }
+        guard storage == .saved, let persistence else {
+            statusMessage = StudioI18n.t("目前無法儲存，未匯出檔案。", "Saving is unavailable. No file was exported.", archive.settings.language)
+            return false
+        }
         do {
             try persistence.exportPortable(to: file, password: password)
             statusMessage = "\(t("匯出完成")): \(file.path)"
