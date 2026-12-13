@@ -322,6 +322,14 @@ struct ChatView: View {
         }
     }
 
+    /// The attach button names only what this member's program can read, so a
+    /// text-only member (DeepSeek) doesn't invite an image or PDF it will refuse.
+    static func attachHelp(acceptsFiles: Bool, _ language: InterfaceLanguage) -> String {
+        acceptsFiles
+            ? StudioI18n.t("附上圖片、PDF 或文字檔", "Attach images, PDFs or text files", language)
+            : StudioI18n.t("附上文字檔", "Attach text files", language)
+    }
+
     private var emptyState: some View {
         VStack(spacing: 16) {
             StudioAvatar(agent: agent, size: 66)
@@ -407,7 +415,7 @@ struct ChatView: View {
             HStack(spacing: 10) {
                 Button { importing = true } label: { Image(systemName: "plus.circle") }
                     .buttonStyle(.borderless).disabled(busy)
-                    .help(t("附上圖片、PDF 或文字檔", "Attach images, PDFs or text files"))
+                    .help(Self.attachHelp(acceptsFiles: acceptsFiles, lang))
                 modelPickers
                 Spacer()
                 Image(systemName: "lock.shield").foregroundStyle(.secondary)

@@ -25,7 +25,7 @@ public enum AttachmentError: Error, LocalizedError, Equatable {
         case .unsupported(let name): return "不支援的檔案類型：\(name)（可附圖片、PDF 或文字檔）"
         case .tooLarge(let name): return "檔案太大：\(name)"
         case .tooMany: return "每則訊息最多 \(AttachmentPolicy.maxPerMessage) 個附件。"
-        case .filesNotSupported(let name): return "這位成員的程式目前只收文字，無法讀取圖片或 PDF：\(name)。請改附文字檔，或交給 Claude 或 Gemini。"
+        case .filesNotSupported(let name): return "這位成員的程式目前只收文字，無法讀取圖片或 PDF：\(name)。請改附文字檔，或交給 Claude、Codex、Gemini 或 GLM。"
         }
     }
 }

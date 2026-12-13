@@ -45,6 +45,18 @@ final class AttachmentImporterTests: XCTestCase {
         XCTAssertEqual(textOnly.problems, [AttachmentError.filesNotSupported("p.png").localizedDescription])
     }
 
+    func testDeepSeekTakesTextFilesButNeitherAPictureNorAPDF() throws {
+        // The owner keeps pictures and PDFs away from DeepSeek for now: it reads them poorly.
+        let note = try file("ds-note.txt", Data("hello".utf8))
+        let pdf = try file("ds-spec.pdf", Data("%PDF-1.7".utf8))
+        let picture = try file("ds-p.png", png)
+        let result = importer.addToMessage([note, pdf, picture], existing: [], executor: .deepseek)
+        XCTAssertEqual(result.attachments.map(\.fileName), ["ds-note.txt"])
+        XCTAssertEqual(result.problems, [AttachmentError.filesNotSupported("ds-spec.pdf").localizedDescription,
+                                         AttachmentError.filesNotSupported("ds-p.png").localizedDescription])
+        XCTAssertFalse(Executor.deepseek.acceptsFiles)
+    }
+
     func testAFullMessageStopsAtTheLimitWithOneNotice() throws {
         let existing = (0..<AttachmentPolicy.maxPerMessage - 1).map {
             ChatAttachment(fileName: "f\($0).txt", kind: .text, mediaType: "text/plain", byteCount: 1)
