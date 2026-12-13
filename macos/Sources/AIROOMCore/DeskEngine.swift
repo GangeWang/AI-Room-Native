@@ -155,6 +155,16 @@ public final class DeskEngine: SavedStateBacked {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty || !attachments.isEmpty else { return false }
         guard prompt.count <= 30_000 else { services.report(t("輸入文字不可超過 30,000 字。")); return false }
+        // The member's executor may have changed since these files were added.
+        let program = executor(of: agent)
+        let currentFiles = attachments.filter { $0.kind != .text }
+        guard program.acceptsFiles || currentFiles.isEmpty else {
+            services.report(pick(
+                "\(program.rawValue) 只收文字。訊息未送出，草稿已保留。請移除圖片和 PDF，或換用支援這些附件的程式。",
+                "\(program.rawValue) accepts only text. Your draft remains unsent. Remove images and PDFs or switch to a program that supports them."
+            ))
+            return false
+        }
         let topic = archive.conversations[index]
         let history = topic.messages.filter { !$0.body.isEmpty }
         let needsNewCopy = !topic.workFolder.isEmpty && desk?.hasCompleteCopy(topic: topic.id) != true
@@ -162,17 +172,16 @@ public final class DeskEngine: SavedStateBacked {
         // questions about them still work (each run is a fresh CLI request).
         // Continuing the CLI conversation: earlier images are already in it.
         let resumeID = !needsNewCopy && topic.canContinueSession ? topic.sessionID : nil
-        let program = executor(of: agent)
         // ZCode receives only the current selection. Do not send earlier files
         // on a fresh thread, including after a change of executor. Codex
         // may reuse earlier images, but never automatically retries a PDF.
-        let recent = resumeID != nil || program == .zcode ? [] : history.filter { $0.role == .user }.suffix(2).flatMap(\.attachments).filter {
+        let reuseFiles = program.acceptsFiles && resumeID == nil && program != .zcode
+        let recent = reuseFiles ? history.filter { $0.role == .user }.suffix(2).flatMap(\.attachments).filter {
             $0.kind != .text && !(program == .codex && $0.kind == .pdf)
-        }
-        var files = Array((recent + attachments.filter { $0.kind != .text }).reduce(into: [ChatAttachment]()) { list, item in
+        } : []
+        let files = Array((recent + currentFiles).reduce(into: [ChatAttachment]()) { list, item in
             if !list.contains(where: { $0.id == item.id }) { list.append(item) }
         }.suffix(AttachmentPolicy.maxPerMessage))
-        if !program.acceptsFiles { files.removeAll() } // text only; texts are inlined below
         let texts = attachments.filter { $0.kind == .text }.compactMap { item in
             (try? persistence.loadAttachment(id: item.id)).map { (item, $0) }
         }

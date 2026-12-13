@@ -45,6 +45,101 @@ final class DeskStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testSwitchingToTextOnlyKeepsMixedDraftUntilImageIsRemoved() async throws {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "OK")))])
+        let fixture = try Fixture(runner: runner)
+        let desk = fixture.store
+        let image = fixture.root.appendingPathComponent("pixel.png")
+        let bytes = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2UAAAAASUVORK5CYII="))
+        try bytes.write(to: image)
+        let note = fixture.root.appendingPathComponent("note.txt")
+        try Data("inline fixture".utf8).write(to: note)
+        desk.chatDrafts[.claude] = "Read these together."
+        desk.addAttachments([image, note], to: .claude)
+        let draft = try XCTUnwrap(desk.activeTopic(for: .claude))
+        XCTAssertEqual(draft.draftAttachments.map(\.kind), [.image, .text])
+        let picture = try XCTUnwrap(draft.draftAttachments.first)
+        fixture.setExecutor(.deepseek)
+
+        desk.submit(to: .claude)
+
+        XCTAssertFalse(desk.isBusy(.claude))
+        XCTAssertTrue(fixture.status.message?.contains("草稿已保留") == true)
+        XCTAssertEqual(desk.chatDrafts[.claude], "Read these together.")
+        XCTAssertEqual(desk.chatAttachments[.claude], draft.draftAttachments)
+        XCTAssertEqual(desk.activeTopic(for: .claude)?.messages, [])
+        let saved = try XCTUnwrap(try fixture.persistence.load().conversations.first { $0.id == draft.id })
+        XCTAssertEqual(saved.draft, "Read these together.")
+        XCTAssertEqual(saved.draftAttachments, draft.draftAttachments)
+        XCTAssertTrue(saved.messages.isEmpty)
+        XCTAssertEqual(desk.attachmentData(picture.id), bytes)
+        try await waitFor { !desk.isBusy(.claude) }
+        XCTAssertTrue(runner.requests.isEmpty)
+
+        desk.removeDraftAttachment(picture.id, from: .claude)
+        desk.submit(to: .claude)
+        try await waitFor { !desk.isBusy(.claude) }
+        XCTAssertEqual(runner.requests.count, 1)
+        let request = try XCTUnwrap(runner.requests.first)
+        XCTAssertTrue(request.prompt.contains("inline fixture"))
+        XCTAssertTrue(request.options.attachments.isEmpty)
+        XCTAssertEqual(desk.activeTopic(for: .claude)?.messages.first?.attachments.map(\.kind), [.text])
+    }
+
+    @MainActor
+    func testPDFOnlyDraftCanBeRetriedAfterSwitchingBack() async throws {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "OK")))])
+        var state = SavedState()
+        state.settings.language = .english
+        let fixture = try Fixture(state: state, runner: runner)
+        let desk = fixture.store
+        let pdf = fixture.root.appendingPathComponent("spec.pdf")
+        try Data("%PDF-1.4\n%%EOF".utf8).write(to: pdf)
+        desk.addAttachments([pdf], to: .claude)
+        let attachment = try XCTUnwrap(desk.chatAttachments[.claude]?.first)
+        XCTAssertEqual(attachment.kind, .pdf)
+        fixture.setExecutor(.deepseek)
+
+        desk.submit(to: .claude)
+
+        XCTAssertFalse(desk.isBusy(.claude))
+        XCTAssertTrue(fixture.status.message?.contains("PDF") == true)
+        XCTAssertTrue(fixture.status.message?.contains("draft") == true)
+        XCTAssertEqual(desk.chatAttachments[.claude], [attachment])
+        XCTAssertEqual(desk.activeTopic(for: .claude)?.messages, [])
+        try await waitFor { !desk.isBusy(.claude) }
+        XCTAssertTrue(runner.requests.isEmpty)
+
+        fixture.setExecutor(.claude)
+        desk.submit(to: .claude)
+        try await waitFor { !desk.isBusy(.claude) }
+        XCTAssertEqual(runner.requests.count, 1)
+        XCTAssertEqual(runner.requests.first?.options.attachments.map(\.attachment), [attachment])
+        XCTAssertEqual(desk.chatAttachments[.claude], [])
+        XCTAssertEqual(desk.activeTopic(for: .claude)?.messages.first?.attachments, [attachment])
+    }
+
+    @MainActor
+    func testTextOnlyFollowUpDoesNotRequireOrResendHistoricalFiles() async throws {
+        let files = try [AttachmentPolicy.classify(fileName: "old.png", data: Data()),
+                         AttachmentPolicy.classify(fileName: "old.pdf", data: Data())]
+        let history = ChatMessage(role: .user, body: "Old question", attachments: files)
+        let topic = Conversation(agent: .claude, messages: [history])
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "OK")))])
+        let fixture = try Fixture(state: SavedState(conversations: [topic]), runner: runner)
+        fixture.setExecutor(.deepseek)
+        let desk = fixture.store
+        desk.chatDrafts[.claude] = "New question"
+
+        desk.submit(to: .claude)
+        try await waitFor { !desk.isBusy(.claude) }
+
+        XCTAssertEqual(runner.requests.count, 1)
+        XCTAssertTrue(try XCTUnwrap(runner.requests.first).options.attachments.isEmpty)
+        XCTAssertEqual(desk.activeTopic(for: .claude)?.messages.first, history)
+    }
+
+    @MainActor
     func testSubmitStagesChangesUntilApplyAndUndoRestoresOriginal() async throws {
         let reply = CLIRunResult(text: "The fixture copy is updated.", sessionID: "fixture-session")
         let runner = FakeCLIRunner([.claude: .init(result: .success(reply), waitsForRelease: true)])
@@ -133,18 +228,26 @@ final class DeskStoreTests: XCTestCase {
         let store: DeskStore
         let archive: ArchiveStore
         let activity = AgentActivity()
+        let status = WorkbenchStatus()
         let persistence: LocalStateStore
 
         init(state: SavedState = SavedState(), runner: FakeCLIRunner = FakeCLIRunner([:])) throws {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-desk-store-\(UUID())", isDirectory: true)
             self.root = root
             persistence = try LocalStateStore(root: root.appendingPathComponent("state"), protector: TestStateProtector())
-            let status = WorkbenchStatus()
             archive = ArchiveStore(persistence: persistence, runner: runner, status: status)
             archive.acceptLoadedState(state)
             store = DeskStore(archiveStore: archive, activity: activity, status: status,
                               runner: runner, workspace: root.appendingPathComponent("workspace"))
             store.loadAfterLaunch()
+        }
+
+        func setExecutor(_ executor: Executor) {
+            // Keep test switches out of the app-wide display directory.
+            archive.state.onMembersChange = nil
+            MemberRoster(state: archive.state, activity: activity.state, report: { [status] in status.message = $0 })
+                .setExecutor(executor, for: .claude)
+            XCTAssertEqual(archive.executor(of: .claude), executor)
         }
 
         deinit { try? FileManager.default.removeItem(at: root) }
