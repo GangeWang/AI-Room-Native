@@ -50,12 +50,14 @@
 
 - **macOS GLM 圖片及 PDF 的真實模型驗收**（接續 `4e2be7f`）［新增 Codex 2026-12-13 09:29 +08:00］
   - 這台 Mac 的 ZCode 4 登入格式尚未支援，見 core 的憑證待辦。服務端離線收件已驗。登入與額度可用後，用既有工位和圓桌驗證無文字圖表、雙頁 PDF 的隱藏答案、取消與純文字續談。步驟見 `docs/verification/GLMAttachments.md`。
+  - 原因補註（Claude 2026-12-13 10:16 +08:00）：卡在 ZCode Start 方案限制。擁有者決定 Start 方案只在官方 ZCode App 使用，AI Room 暫停接入（見 core「支援 ZCode 4 的 `enc:v2:os:` 憑證」那條），所以目前沒有可用的帳號跑真實模型。 #178 的續談分界（`ZCodeResumeBoundary`）也只用模擬程序測過，一併在這裡驗。
 - 開 App 時解密失敗 → 還原 → 確認（#161）。
 - 還原成功一次後，又遇到第二個無法驗證的檔案（#161）。
 - 第二次跳確認框後按「確認」，成功和失敗兩條路（#159）。
 - 只在記憶體時，用真的 CLI 跑「提議記憶」（#160）。
 - 真的 Gemini 帳號，以及新版 agy 的錯誤格式（#163）。agy 改了「會話不存在」的錯誤文字時，遺失的會話會每次報錯、不會自動重建。
 - 從畫面讓 ZCode 成員實際跑一輪，看執行時的錯誤訊息（#162）。
+  - 原因補註（Claude 2026-12-13 10:16 +08:00）：卡在 ZCode Start 方案限制。擁有者決定 Start 方案只在官方 ZCode App 使用，AI Room 暫停接入（見 core「支援 ZCode 4 的 `enc:v2:os:` 憑證」那條），所以目前沒有可用的帳號跑真實模型。
 - 用隔離的測試專案從 macOS 畫面刪除，驗證可從系統垃圾桶還原未驗收的副本，並比對原始資料夾未變。#165 的自動測試使用模擬垃圾桶。
 - 從 macOS 圓桌畫面用系統選檔，分次附加、清除、取消議題再重開，確認沒有留下附件或把上次的選擇帶到新議題。自動測試已涵蓋選檔回傳後的處理和加密存檔。
 
@@ -66,6 +68,7 @@
   - 不確定的是 ZCode 收不收「放行」的回應格式。就算不收，結果是寫不進去，不會變成漏洞。
   - 2026-11-11 更新：Windows 版已對真實的 ZCode 實測過同一套政策（`build` 模式＋放行），「放行」的回應格式 ZCode 收下，寫入工作資料夾成功、終端機指令被拒（Windows PR #20 的 live 測試）。macOS 端本身仍未實測。
   - 2026-11-26：plan 模式把方案交給 `ExitPlanMode` 的讀法也已移植到 macOS（`ZCode.turnResult`／`toolPlan`，照 Windows `ZCodeTurn`，單元測試已移植），同樣等額度恢復後一起實測。
+  - 原因補註（Claude 2026-12-13 10:16 +08:00）：卡在 ZCode Start 方案限制。擁有者決定 Start 方案只在官方 ZCode App 使用，AI Room 暫停接入（見 core「支援 ZCode 4 的 `enc:v2:os:` 憑證」那條），所以目前沒有可用的帳號跑真實模型。 原本的額度到期之外，現在也不能用 Start 方案補測。
 
 ### 長期已知問題：專案與發行
 
@@ -135,6 +138,7 @@
   - 狀態：#162 已合併（a8ea3ff），可以開。
   - ［認領 Codex 2026-12-13 09:48 +08:00］
   - ［放棄認領 Codex 2026-12-13 09:55 +08:00：擁有者決定 Start Plan 只在官方 ZCode App 使用，暫停接入。詳見 [ZCode 官方 FAQ 第 11 項](https://zcode.z.ai/en/docs/qa)。］
+  - 狀態補註（Claude 2026-12-13 10:16 +08:00）：上面「可以開」已不適用，因 ZCode Start 方案限制暫停。
 
 ### 長期已知問題：資料安全
 
@@ -175,6 +179,12 @@
   - `ZCodeReplyLine` 只認 `"url":"data:image/` 這種寫法。如果回傳寫成 `data:image\/png`（JSON 允許跳脫斜線），圖片資料不會被略過，多圖時超過 16 MiB 就結束這一輪。作者用 ZCode 4.2.0 重播實際回應沒有這個問題。
 - **ZCode 和 Codex 的附件檢查有部分重複**（來源：#176 審查）［新增 Claude 2026-12-13 09:39 +08:00］
   - `ZCodeTurnInput` 和 #175 的 `CodexTurnInput` 都各自檢查大小、讀檔和 PDF 能不能開，之後可以合成一份共用的檢查。屬於重構，和修 bug 分開。
+- **ZCode 續談認不出歷史時會一直報錯，不會改開新對話**（來源：#178 審查）［新增 Claude 2026-12-13 10:16 +08:00］
+  - 沒有實際測出來過，是靜態審查發現的疑慮。
+  - 續談送出前如果認不出歷史（沒有使用者訊息，或訊息沒有 ID 也沒有建立時間），`ZCodeResumeBoundary` 丟的是 `processFailed`，不是 `SessionUnavailable`，所以 `CLIProcessRunner` 不會改用新對話重試，同一個話題之後每次送出都會報「無法辨識 ZCode 續談的訊息」。這時還沒送出，照 `SessionUnavailable` 的語意改開新對話是安全的。#178 說這是刻意的選擇，要不要改由擁有者決定。
+- **ZCode `session/messages` 若只回最新一頁，續談可能認不出歷史**（來源：#178 審查）［新增 Claude 2026-12-13 10:16 +08:00］
+  - 沒有實際測出來過，是靜態審查發現的疑慮。
+  - 如果最新一頁剛好沒有使用者訊息（例如上一輪有一長串工具呼叫），會觸發上一條。#178 的測試涵蓋「較舊的分頁」，沒有涵蓋「整頁都沒有使用者訊息」。
 
 ### 累積審查待修（#160，分項處理）
 
@@ -204,6 +214,7 @@
 
 - **ZCode 唯讀模式能讀任何檔案，也能連網**（macOS 那半；Windows 那半還留在上面）
   - macOS ✅（2026-12-01）：每一輪 `session/send` 都帶 `toolDenylist: ["WebFetch", "WebSearch"]`（ZCode 內部轉成這一輪的工具黑名單，依工具名稱過濾）。實測：ZCode 收下這個參數；注意欄位名是 `toolDenylist`，送 `toolDisallowlist` 會被拒（Unrecognized key）。網路工具真的從模型那邊消失，要等額度恢復才能實測。讀檔不限工作區仍然存在，但讀到的東西已經沒有對外的路。
+  - 原因補註（Claude 2026-12-13 10:16 +08:00）：卡在 ZCode Start 方案限制。擁有者決定 Start 方案只在官方 ZCode App 使用，AI Room 暫停接入（見 core「支援 ZCode 4 的 `enc:v2:os:` 憑證」那條），所以目前沒有可用的帳號跑真實模型。 網路工具從模型消失這件事還沒實測。
 - **ZCode 權杖沒有檢查對象**（macOS 那半；Windows 那半還留在上面）
   - macOS ✅（2026-12-01）：`ZCode.runtimeHeadersAnswer` 只在 `providerId`（以及 `modelSelection.providerId`，若有）是 `account:zai-start-plan` 時交出權杖，否則回 `{headersApplied: false}`。實測：正常的請求照樣拿到權杖。
 - **Windows 版的匯入**：✅ 已完成（2026-11-14，PR #27）。密碼匯入實作時就清掉程式路徑：`ImportPortable` 呼叫 `ClearMachineSettings`，並在匯入前列出原檔引用的資料夾、先備份再覆蓋（`windows/AIROOMCore/LocalState.cs`）。
@@ -257,3 +268,7 @@
   - ［認領 Codex 2026-12-13 09:55 +08:00］
   - ［解決 Codex 2026-12-13 10:04 +08:00：`bb75bdf` 將附件核對限制在新使用者訊息之後的本輪紀錄，保留原路徑優先及無路徑時的檔名比對。］
   - ［驗證 Codex 2026-12-13 10:04 +08:00：Mac 在 `bb75bdf` 依 `docs/verification/ZCodeResume.md` 離線驗證。兩輪使用相同檔名且都沒有原路徑，前次失敗不再拒絕本輪成功的 PDF，前次成功也不再掩蓋本輪讀取失敗。兩個案例舊版皆失敗，修正後皆通過。九項續談測試全過。］
+- **`ZCode.runTurn` 裡續談和新對話的差別用兩個 `if boundary` 分支寫在一起**（來源：#178 審查，SOLID 的 O）［新增 Claude 2026-12-13 10:16 +08:00］
+  - 審查時發現，擁有者要求順手拆開。屬於重構，行為不變。
+  - ［認領 Claude 2026-12-13 10:16 +08:00］
+  - ［解決 Claude 2026-12-13 10:16 +08:00：`b911246` 新增 `ZCodeTurnScope`（`fresh`、`resumed` 兩個 case），送出前要不要先讀歷史、哪一段算這一輪、完成後要不要再讀一次都由它決定，`runTurn` 不再分支；另加 `ZCodeTurnScopeTests` 五項。疊在 #178 上。］
