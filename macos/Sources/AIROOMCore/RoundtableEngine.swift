@@ -195,10 +195,15 @@ public final class RoundtableEngine: SavedStateBacked {
             let topic = archive.roundtableTopics[current]
             if !skipPendingReviews {
                 // Each member reviews the others' drafts; the reviews don't depend on one another.
+                // The review step gets no files, so the text attachments are read back for it.
+                let texts = RoundtablePreparation.inlineTexts(of: topic, store: state.persistence)
                 await withTaskGroup(of: RoundtableSubmission?.self) { group in
                     for agent in topic.pendingPeerReviews {
                         guard let member = archive.members.first(where: { $0.agent == agent }) else { continue }
-                        let prompt = RoundtableFlow.peerReviewPrompt(topic, reviewer: member, names: names, persona: MemberPersona.workPersona(for: agent, in: archive))
+                        let prompt = RoundtableFlow.peerReviewPrompt(
+                            topic, reviewer: member, names: names,
+                            persona: MemberPersona.workPersona(for: agent, in: archive),
+                            textAttachments: texts.text, missingTexts: texts.missing)
                         group.addTask { @MainActor [self] in
                             cancelQueue ? nil : await call(id, agent: agent, prompt: prompt, files: [], folder: topic.folder)
                         }

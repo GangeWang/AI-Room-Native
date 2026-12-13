@@ -528,6 +528,36 @@ final class RoundtableStoreTests: XCTestCase {
         })
     }
 
+    @MainActor
+    func testPeerReviewReadsBackTheTextAttachmentAndNamesIt() async throws {
+        let runner = FakeCLIRunner([
+            .claude: .init(result: .success(CLIRunResult(text: "REVIEW-FROM-CLAUDE"))),
+            .codex: .init(result: .success(CLIRunResult(text: "REVIEW-FROM-CODEX"))),
+        ])
+        let (model, persistence) = try await makeModel(runner: runner)
+        let table = model.roundtable
+        let file = persistence.root.appendingPathComponent("notes.txt")
+        try Data("FIXTURE_ATTACHMENT_TEXT".utf8).write(to: file)
+        let picked = table.pickMaterial([file]).files
+        XCTAssertEqual(picked.count, 1)
+        XCTAssertTrue(table.openRoundtable(title: "Fixture review", kind: .review, material: "Read the notes.",
+                                           attachments: [], members: [.claude, .codex], lead: .codex,
+                                           peerReview: true, pickedFiles: picked))
+        try await waitFor { !table.roundtableRunning }
+        let id = try XCTUnwrap(table.topics.first?.id)
+        table.revealRoundtable(id)
+        try await waitFor { !table.roundtableRunning && !table.roomRunning }
+        let reviews = runner.requests.filter { $0.prompt.contains("=== 其他成員的版本 ===") }
+        XCTAssertEqual(reviews.count, 2)
+        for request in reviews {
+            XCTAssertTrue(request.prompt.contains("FIXTURE_ATTACHMENT_TEXT"))
+            XCTAssertTrue(request.prompt.contains("「notes.txt」"))
+            XCTAssertTrue(request.prompt.contains("無法核實（附件未提供）"))
+        }
+        let compiler = try XCTUnwrap(runner.requests.first { $0.prompt.contains("去重的問題清單") })
+        XCTAssertTrue(compiler.prompt.contains("「notes.txt」"))
+    }
+
     private struct FixtureFailure: LocalizedError {
         var errorDescription: String? { "Synthetic unavailable response" }
     }
