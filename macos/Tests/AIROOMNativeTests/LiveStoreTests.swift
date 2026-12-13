@@ -5,6 +5,25 @@ import XCTest
 @testable import AIROOMNative
 
 final class LiveStoreTests: XCTestCase {
+    @MainActor func testOBSControllerPublishesWholeDirectorSnapshots() async throws {
+        let client = TestOBS()
+        let obs = OBSController(client: client)
+        var snapshots: [OBSShowDirector.Snapshot] = []
+        let token = obs.$snapshot.sink { value in
+            XCTAssertEqual(value, obs.director.snapshot)
+            snapshots.append(value)
+        }
+        defer { token.cancel() }
+        XCTAssertEqual(snapshots.first?.connection, .off)
+        await obs.connect(OBSSettings(enabled: true, output: .record))
+        XCTAssertTrue(obs.isConnected)
+        XCTAssertTrue(snapshots.contains { $0.connection == .connecting })
+        XCTAssertEqual(snapshots.last, obs.snapshot)
+        await obs.disconnect()
+        XCTAssertEqual(snapshots.last?.connection, .off)
+        XCTAssertEqual(snapshots.last, obs.director.snapshot)
+    }
+
     @MainActor
     func testStopCancelsActiveReplyAndOnlyStopsItsOwnRecording() async throws {
         let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "Unused final reply")),

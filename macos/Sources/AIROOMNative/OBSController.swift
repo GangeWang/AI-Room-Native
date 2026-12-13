@@ -9,27 +9,17 @@ final class OBSController: ObservableObject {
 
     let director: OBSShowDirector
 
-    @Published private(set) var connection: Connection = .off
-    @Published private(set) var sceneStatus: String?
-    @Published private(set) var lastWarning: String?
-    /// What AI Room did with OBS's output this show ("錄影中", "收播時已停止錄影。").
-    @Published private(set) var outputStatus: String?
-    @Published private(set) var showInProgress = false
-    @Published private(set) var stopActions: StopActions?
+    @Published private(set) var snapshot: OBSShowDirector.Snapshot
+    var showInProgress: Bool { snapshot.showInProgress }
 
     init(client: any OBSControlClient = OBSClient()) {
         director = OBSShowDirector(client: client, writeBackground: { try OBSBackground.write(width: $0, height: $1) })
-        director.onChange = { [weak self] in self?.copyState() }
-    }
-
-    /// Mirrors the director right after it changes, so `$showInProgress` and the rest keep publishing.
-    private func copyState() {
-        if connection != director.connection { connection = director.connection }
-        if sceneStatus != director.sceneStatus { sceneStatus = director.sceneStatus }
-        if lastWarning != director.lastWarning { lastWarning = director.lastWarning }
-        if outputStatus != director.outputStatus { outputStatus = director.outputStatus }
-        if showInProgress != director.showInProgress { showInProgress = director.showInProgress }
-        if stopActions != director.stopActions { stopActions = director.stopActions }
+        snapshot = director.snapshot
+        director.onChange = { [weak self] in
+            guard let self else { return }
+            let next = self.director.snapshot
+            if next != self.snapshot { self.snapshot = next }
+        }
     }
 
     var canRetryStop: Bool { director.canRetryStop }

@@ -33,8 +33,10 @@ struct LiveRoomView: View {
             }
         }
         .onAppear { store.ensureLiveRoom() }
-        .onReceive(store.obs.$showInProgress) { obsShowInProgress = $0 }
-        .onReceive(store.obs.$stopActions) { obsStopActions = $0 }
+        .onReceive(store.obs.$snapshot) { state in
+            obsShowInProgress = state.showInProgress
+            obsStopActions = state.stopActions
+        }
     }
 
     // MARK: Show

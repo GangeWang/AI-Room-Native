@@ -44,6 +44,20 @@ public final class OBSShowDirector: LiveBroadcasting {
     public private(set) var stopActions: StopActions? { didSet { onChange?() } }
     public var canRetryStop: Bool { stopActions == .retryOrConfirm }
 
+    public struct Snapshot: Equatable, Sendable {
+        public let connection: Connection
+        public let sceneStatus: String?
+        public let lastWarning: String?
+        public let outputStatus: String?
+        public let showInProgress: Bool
+        public let stopActions: StopActions?
+    }
+
+    public var snapshot: Snapshot {
+        Snapshot(connection: connection, sceneStatus: sceneStatus, lastWarning: lastWarning,
+                 outputStatus: outputStatus, showInProgress: showInProgress, stopActions: stopActions)
+    }
+
     private typealias Output = OBSOutputEvent.Output
 
     private enum OutputPhase {
