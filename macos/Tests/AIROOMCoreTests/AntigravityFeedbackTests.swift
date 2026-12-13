@@ -1,5 +1,8 @@
 import XCTest
 @testable import AIROOMCore
+#if canImport(AIROOMApplePDF)
+import AIROOMApplePDF
+#endif
 
 final class AntigravityFeedbackTests: XCTestCase {
     func testEmptyTurnHasLocalizedGuidanceAndItsOwnTemporaryDirectory() async throws {
@@ -22,9 +25,12 @@ final class AntigravityFeedbackTests: XCTestCase {
         for lang in InterfaceLanguage.allCases {
             var settings = NativeSettings(workspacePath: dir.path, language: lang)
             settings.setPath(script.path, for: .antigravity)
+            let resume = SessionPlan(resumeID: lang == .english ? "existing" : nil,
+                                     fallbackPrompt: "full history must not be sent")
             do {
                 _ = try await runner.runDetailed(agent: .claude, prompt: "hello", settings: settings,
-                                                  fallbackWorkspace: dir, onUpdate: { _ in })
+                                                  fallbackWorkspace: dir, options: CLIRunOptions(session: resume),
+                                                  onUpdate: { _ in })
                 XCTFail("Expected no response")
             } catch let error as NativeCLIError {
                 guard case .geminiNoResponse(let reported) = error else { throw error }
@@ -33,7 +39,7 @@ final class AntigravityFeedbackTests: XCTestCase {
             }
         }
         let paths = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
-        XCTAssertEqual(paths.count, 2)
+        XCTAssertEqual(paths.count, 2, "An empty success without an echoed id must not replay history")
         XCTAssertEqual(Set(paths).count, 2)
         for path in paths {
             XCTAssertNotEqual(path, fm.temporaryDirectory.path)

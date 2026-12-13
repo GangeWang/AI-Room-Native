@@ -334,14 +334,16 @@ public final class CLIProcessRunner: CLIRunning {
             let message = parser.failure ?? stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
             throw NativeCLIError.processFailed("\(agent.rawValue) 執行失敗（exit \(process.terminationStatus)）：\(String(PrivacyGuard.redact(message).prefix(2_000)))")
         }
-        if agent == .antigravity, Antigravity.lostConversation(resumeID: options.session?.resumeID, reported: parser.sessionID) {
-            throw SessionUnavailable()
-        }
+        // A turn ending without an answer may omit its id too. Only an explicit
+        // pre-model rejection (above) can justify replaying history in this case.
         if parser.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             if agent == .antigravity {
                 throw NativeCLIError.geminiNoResponse(language)
             }
             throw NativeCLIError.noResponse(agent.rawValue)
+        }
+        if agent == .antigravity, Antigravity.lostConversation(resumeID: options.session?.resumeID, reported: parser.sessionID) {
+            throw SessionUnavailable()
         }
         let model = parser.model ?? (agent == .deepseek ? (options.model.isEmpty ? DeepSeekHarness.defaultModel : options.model)
                                      : agent == .antigravity && !options.model.isEmpty ? options.model : nil)

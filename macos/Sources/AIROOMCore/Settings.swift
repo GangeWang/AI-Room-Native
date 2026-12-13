@@ -126,8 +126,8 @@ public enum NativeCLIError: Error, LocalizedError {
         case .processFailed(let message): return message
         case .geminiNoResponse(let language):
             return language == .english
-                ? "Gemini returned no text. AI Room cannot approve requests during a turn. If a file is needed, attach it or select its workspace. Nothing was resent."
-                : "Gemini 沒有回傳文字。AI Room 無法在執行中核准操作。若需要讀檔，請附上檔案或選擇所在的工作資料夾。這次沒有自動重送。"
+                ? "Gemini returned no text. AI Room cannot approve requests during a turn. If a file is needed, attach it or select its workspace. An empty reply will not trigger a retry."
+                : "Gemini 沒有回傳文字。AI Room 無法在執行中核准操作。若需要讀檔，請附上檔案或選擇所在的工作資料夾。空回覆不會觸發自動重送。"
         case .noResponse(let name): return "\(name) 未輸出可辨識的回覆，沒有自動重送請求。"
         }
     }
