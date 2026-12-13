@@ -28,16 +28,20 @@
 
 - **b. 開 App 解密失敗後，工作資料夾可能沒建**（來源：#160 累積檢查）
   - 這時 `prepareWorkspace` 沒跑；取消還原進入「只在記憶體」後，「提議記憶」會跑 CLI。資料夾不在應該只會報錯（推論，沒測）。
+  - ［認領 Codex 2026-12-13 20:38 +08:00］
 - **d. 有些寫檔功能只靠畫面擋**（來源：#160，PR 說明也有列）
   - `WorkbenchModel` 的 `storeMemberImage`、`backup`、`exportPortable`、`deleteBackup` 本身沒有 storage guard。
   - 「刪除備份」任何狀態都能按。
+  - ［認領 Codex 2026-12-13 20:38 +08:00］
 - **#160 說明列出的其他未處理項**
   - 黃色鎖頭在淺色模式對比不夠（沒實機看過）。
+  - ［認領 Codex 2026-12-13 20:38 +08:00］
 - **設定頁在畫面裡直接讀檔判斷 ZCode 登入**（來源：#162）
   - `SettingsView` 在 body 裡呼叫 `ZCode.hasUnreadableSignIn()`，只有 ZCode「需要登入」時才讀，每次重繪讀約 4 KB；沒經過 model，路徑也不能注入。
   - 帳號檢查用 `NSHomeDirectory()`，說明文字用 `homeDirectoryForCurrentUser`，一般相同。
   - ［認領 Codex 2026-12-13 09:52 +08:00］
   - ［放棄認領 Codex 2026-12-13 09:55 +08:00：依擁有者指示先處理 #176 續談，本機保留登入提示草稿，未發布。］
+  - ［認領 Codex 2026-12-13 20:38 +08:00］
 
 ### 還沒做的功能
 
