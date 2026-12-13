@@ -5,8 +5,12 @@ import Foundation
 /// Keep the normal JSON limit, even when the wire line is much larger.
 struct ZCodeReplyLine {
     private static let urlKey = Data(#""url":""#.utf8)
-    private static let image = urlKey + Data("data:image/".utf8)
-    private static let encodings = ["png", "jpeg", "gif", "webp"].map { Data("\($0);base64,".utf8) }
+    private static let image = urlKey + Data("data:image".utf8)
+    // JSON permits both "/" and "\/". Include the separator in the suffix so
+    // the overlap also covers a read ending between the backslash and slash.
+    private static let encodings = ["png", "jpeg", "gif", "webp"].flatMap { type in
+        ["/", #"\/"#].map { Data("\($0)\(type);base64,".utf8) }
+    }
     private static let overlap = image.count + (encodings.map(\.count).max() ?? 0) - 1
     private static let quote: UInt8 = 0x22
     private var json = Data()
