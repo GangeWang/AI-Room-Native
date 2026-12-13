@@ -318,4 +318,4 @@
 - **`AttachmentImporter.importMaterial` 沒有正式呼叫者**（來源：#166）
   - 圓桌改走 `pickMaterial` 後只剩測試在用，可以之後移掉。
   - ［認領 Claude 2026-12-13 14:17 +08:00］
-  - ［解決 Claude 2026-12-13 14:18 +08:00：重構，移掉 `importMaterial`；只用到它的兩個測試改用 `pickMaterial`（`testRoundtableMaterialTakesTheFirstFilesUpToTheLimit`、`testPickedFilesAreReadThroughTheFileAccessItIsGiven`）。App 行為不變。`1f48dd7`，#PR。］
+  - ［解決 Claude 2026-12-13 14:18 +08:00：重構，移掉 `importMaterial`；只用到它的兩個測試改用 `pickMaterial`（`testRoundtableMaterialTakesTheFirstFilesUpToTheLimit`、`testPickedFilesAreReadThroughTheFileAccessItIsGiven`）。App 行為不變。`1f48dd7`，#183。］
