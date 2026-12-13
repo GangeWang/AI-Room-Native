@@ -1,0 +1,197 @@
+--- a/macos/Sources/AIROOMCore/DesktopApps.swift
++++ b/macos/Sources/AIROOMCore/DesktopApps.swift
+@@ -44,5 +44,5 @@
+
+ public enum OfficialCLIStatus: String, Equatable, Sendable {
+-    case checking, authenticated, notLoggedIn, unreadableSignIn, notConfirmed, missingExecutable, timedOut
++    case checking, authenticated, notLoggedIn, notConfirmed, missingExecutable, timedOut
+ }
+
+@@ -63,10 +63,6 @@
+         // Only the credential file's presence is checked, never its contents.
+         if agent == .deepseek { return DeepSeekHarness.hasSavedCredentials(home: home) ? .authenticated : .notLoggedIn }
+-        // Keep both checks on the same injected home and off the settings view's render path.
+-        if agent == .zcode {
+-            let directory = URL(fileURLWithPath: home, isDirectory: true)
+-            if ZCode.isSignedIn(home: directory) { return .authenticated }
+-            return ZCode.hasUnreadableSignIn(home: directory) ? .unreadableSignIn : .notLoggedIn
+-        }
++        // ZCode has no status command: the desktop's saved sign-in either opens or it doesn't.
++        if agent == .zcode { return ZCode.isSignedIn(home: URL(fileURLWithPath: home)) ? .authenticated : .notLoggedIn }
+         let child = Process()
+         child.executableURL = executable
+--- a/macos/Sources/AIROOMCore/Workstation.swift
++++ b/macos/Sources/AIROOMCore/Workstation.swift
+@@ -106,11 +106,4 @@
+             let who = names.joined(separator: "、")
+             switch cli[executor] {
+-            case .unreadableSignIn:
+-                let english = state.settings.language == .english
+-                items.append(AttentionItem(id: "login-\(executor.rawValue)", kind: .login,
+-                    title: english ? "\(who) · Unsupported sign-in format" : "\(who) 的登入格式不支援",
+-                    detail: english ? "AIROOM can't read the saved ZCode sign-in. Use the official ZCode app for now."
+-                                    : "AIROOM 目前無法讀取 ZCode 儲存的登入格式，請先在 ZCode 官方 App 使用。",
+-                    target: .settings))
+             case .notLoggedIn:
+                 items.append(AttentionItem(id: "login-\(executor.rawValue)", kind: .login, title: "\(who) 需要登入",
+--- a/macos/Sources/AIROOMNative/ArchiveStore.swift
++++ b/macos/Sources/AIROOMNative/ArchiveStore.swift
+@@ -31,4 +31,8 @@
+         get { state.storageAvailable }
+         set { state.storageAvailable = newValue }
++    }
++    var memoryOnly: Bool {
++        get { state.memoryOnly }
++        set { state.memoryOnly = newValue }
+     }
+     var storage: StorageStatus { state.storage }
+@@ -96,12 +100,5 @@
+         cancelDraftSave()
+         storageAvailable = false
+-        state.memoryOnly = false
+-    }
+-
+-    /// A failed launch skipped workspace setup. Read-only memory proposals still need a
+-    /// working directory, but this must not resume saving or change the damaged archive.
+-    func enableMemoryOnlyEditing() {
+-        persistence?.prepareWorkspace()
+-        state.memoryOnly = true
++        memoryOnly = false
+     }
+
+--- a/macos/Sources/AIROOMNative/SettingsView.swift
++++ b/macos/Sources/AIROOMNative/SettingsView.swift
+@@ -168,5 +168,4 @@
+         switch status {
+         case .authenticated: StudioStatusBadge(text: t("已就緒", "Ready"), tint: StudioTheme.moss, icon: "checkmark")
+-        case .unreadableSignIn: StudioStatusBadge(text: t("登入格式不支援", "Unsupported sign-in format"), tint: StudioTheme.orange)
+         case .notLoggedIn: StudioStatusBadge(text: t("需要登入", "Sign-in needed"), tint: StudioTheme.orange)
+         case .missingExecutable: StudioStatusBadge(text: t("找不到程式", "Not found"), tint: .red)
+@@ -186,4 +185,8 @@
+         }
+         if agent == .zcode, result == .notLoggedIn {
++            if ZCode.hasUnreadableSignIn() {
++                return t("ZCode 已登入，但 ZCode 4 改用新的加密格式（金鑰放在鑰匙圈），AIROOM 目前讀不了，ZCode 成員暫時不能用。",
++                         "ZCode is signed in, but ZCode 4 uses a new encryption format (key in the Keychain) that AIROOM can't read yet, so ZCode members can't run for now.")
++            }
+             return t("ZCode 尚未登入：請打開 ZCode 桌面版登入 Z.AI。", "ZCode is not signed in: open the ZCode app and sign in to Z.AI.")
+         }
+@@ -193,7 +196,4 @@
+         switch result {
+         case .authenticated: return t("官方 CLI 已登入（不代表桌面 App 的對話可讀取）", "Official CLI signed in (desktop conversations are not imported)")
+-        case .unreadableSignIn:
+-            return t("AIROOM 目前無法讀取 ZCode 儲存的登入格式。請先在 ZCode 官方 App 使用。",
+-                     "AIROOM can't read the saved ZCode sign-in format. Use the official ZCode app for now.")
+         case .notLoggedIn: return t("官方 CLI 尚未登入：Claude Desktop 的登入不會分享給其他 App。請在終端機執行一次 claude auth login（Codex 為 codex login）。", "Official CLI is not signed in: Claude Desktop does not share its sign-in with other apps. Run `claude auth login` (or `codex login`) once in Terminal.")
+         case .notConfirmed: return t("CLI 登入尚未確認；請在終端機使用官方登入流程", "CLI sign-in not confirmed; sign in using the official terminal flow")
+@@ -339,5 +339,4 @@
+                     Button(t("預覽", "Preview")) { inspect(file.url) }
+                     Button(role: .destructive) { deleting = file } label: { Image(systemName: "trash") }
+-                        .disabled(model.storage != .saved)
+                         .help(t("刪除這份備份", "Delete this backup"))
+                 }
+@@ -366,5 +365,5 @@
+                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+             Button(t("刪除備份", "Delete backup"), role: .destructive) {
+-                guard model.storage == .saved, let file = deleting else { return }
++                guard let file = deleting else { return }
+                 model.deleteBackup(file.url)
+                 if selected == file.url { selected = nil; summary = nil }
+@@ -372,5 +371,4 @@
+                 reload()
+             }
+-            .disabled(model.storage != .saved)
+         } message: {
+             Text(t("刪除後無法復原。目前的資料不受影響。", "This can't be undone. The current data is not affected."))
+--- a/macos/Sources/AIROOMNative/StudioDashboard.swift
++++ b/macos/Sources/AIROOMNative/StudioDashboard.swift
+@@ -302,7 +302,4 @@
+             case .authenticated:
+                 StudioStatusBadge(text: t("已就緒", "Ready"), tint: StudioTheme.moss, icon: "checkmark")
+-            case .unreadableSignIn:
+-                StudioStatusBadge(text: t("登入格式不支援", "Unsupported sign-in format"), tint: StudioTheme.orange)
+-                Button(t("查看設定", "View settings"), action: onSettings).controlSize(.small)
+             case .notLoggedIn:
+                 StudioStatusBadge(text: t("需要登入", "Sign-in needed"), tint: StudioTheme.orange)
+--- a/macos/Sources/AIROOMNative/StudioDesign.swift
++++ b/macos/Sources/AIROOMNative/StudioDesign.swift
+@@ -14,7 +14,5 @@
+     static let moss = Color(red: 0.27, green: 0.58, blue: 0.39)
+     static let warning = Color(red: 0.71, green: 0.47, blue: 0.16)
+-    static func memoryOnlyLock(_ scheme: ColorScheme) -> Color {
+-        scheme == .dark ? .yellow : Color(red: 0.51, green: 0.30, blue: 0.03)
+-    }
++    static func memoryOnlyLock(_ scheme: ColorScheme) -> Color { .yellow }
+     static let sky = Color(red: 0.27, green: 0.52, blue: 0.86)
+     static let teal = Color(red: 0.18, green: 0.58, blue: 0.60)
+--- a/macos/Sources/AIROOMNative/WorkbenchModel.swift
++++ b/macos/Sources/AIROOMNative/WorkbenchModel.swift
+@@ -256,5 +256,5 @@
+     /// Copies a picked picture into the encrypted store for a member's portrait or avatar.
+     func storeMemberImage(_ url: URL) -> ChatAttachment? {
+-        guard storage == .saved, let persistence else { return nil }
++        guard let persistence else { return nil }
+         switch AttachmentImporter(persistence: persistence)
+             .importMemberImage(url, language: archive.settings.language, decodes: { NSImage(data: $0) != nil }) {
+@@ -323,6 +323,5 @@
+
+     func backup() {
+-        guard storage == .saved, let persistence else { return }
+-        do { let file = try persistence.backup(); statusMessage = "\(t("備份完成")): \(file.path)" }
++        do { guard let persistence else { return }; let file = try persistence.backup(); statusMessage = "\(t("備份完成")): \(file.path)" }
+         catch { statusMessage = "\(t("備份失敗")): \(error.localizedDescription)" }
+     }
+@@ -339,6 +338,5 @@
+
+     func deleteBackup(_ file: URL) {
+-        guard storage == .saved, let persistence else { return }
+-        do { try persistence.deleteBackup(file); statusMessage = t("備份已刪除。") }
++        do { try persistence?.deleteBackup(file); statusMessage = t("備份已刪除。") }
+         catch { statusMessage = "\(t("刪除失敗")): \(error.localizedDescription)" }
+     }
+@@ -362,8 +360,8 @@
+     }
+
+-    /// After a cancel, edits stay in memory and the unverified copy is kept.
++    /// Nothing is written after a cancel: edits stay in memory and the unverified copy is kept.
+     func cancelUnverifiedRestore() {
+         guard let copy = restorer.cancelPendingConfirmation() else { return }
+-        archiveStore.enableMemoryOnlyEditing()
++        archiveStore.memoryOnly = true
+         statusMessage = StudioI18n.t("已取消。接下來的修改只留在這次開啟的 App，不會寫入；原本的資料保留在備份 \(copy.lastPathComponent)。",
+                                      "Cancelled. Changes from now on stay in this session and are not saved; the original data is kept in the backup \(copy.lastPathComponent).",
+@@ -383,5 +381,5 @@
+         case .failed(let message):
+             // A confirmed replace that fails leaves the same memory-only state as a cancel.
+-            if confirmedUnverifiedCopy != nil { archiveStore.enableMemoryOnlyEditing() }
++            if confirmedUnverifiedCopy != nil { archiveStore.memoryOnly = true }
+             statusMessage = message
+         }
+@@ -406,8 +404,5 @@
+     /// Writes everything, attachments included, to a file sealed with the password.
+     func exportPortable(to file: URL, password: String) -> Bool {
+-        guard storage == .saved, let persistence else {
+-            statusMessage = StudioI18n.t("目前無法儲存，未匯出檔案。", "Saving is unavailable. No file was exported.", archive.settings.language)
+-            return false
+-        }
++        guard let persistence else { return false }
+         do {
+             try persistence.exportPortable(to: file, password: password)
+--- a/macos/Tests/AIROOMCoreTests/ZCodeTests.swift
++++ b/macos/Tests/AIROOMCoreTests/ZCodeTests.swift
+@@ -78,5 +78,5 @@
+         XCTAssertEqual(check(readable), .authenticated)
+         let result = check(unsupported)
+-        XCTAssertEqual(result, .unreadableSignIn)
++        XCTAssertEqual(result.rawValue, "unreadableSignIn")
+         var state = SavedState()
+         state.setExecutor(.zcode, for: .claude)
+--- a/macos/Tests/AIROOMCoreTests/OfficialCLIAccountChecksTests.swift
++++ b/macos/Tests/AIROOMCoreTests/OfficialCLIAccountChecksTests.swift
+@@ -42,5 +42,5 @@
+         await settle(checks, .zcode)
+         let status = try XCTUnwrap(checks.statuses[.zcode])
+-        XCTAssertEqual(status, .unreadableSignIn)
++        XCTAssertEqual(status.rawValue, "unreadableSignIn")
+         try FileManager.default.removeItem(at: file)
+         XCTAssertEqual(checks.statuses[.zcode], status)
