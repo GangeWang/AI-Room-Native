@@ -101,9 +101,6 @@
 - **每個執行器的輸出解析和會話拒絕判斷做成各自型別**（來源：#163 的 SOLID 檢查）（issue #214）
   - 現在 `CLIEventAccumulator.consume` 用 `switch agent` 分執行器，`CLIProcessRunner` 另有 9 處 `agent == .xxx`，加新執行器要改好幾個地方。be706a6 之前就是這樣，不是 #163 引入的。
   - 狀態：排在 App→core 搬移完成之後。
-- **App→core 搬移 1–5 項和 7b BackupCenter**（來源：交接文件 HANDOFF_MAC.md）（issue #215）
-  - 7b 要收攏散在 `ArchiveState`、`WorkbenchModel`、`ArchiveStore`、各畫面的 storageAvailable／memoryOnly 規則。
-  - 狀態：未開工。
 
 ### 專案刪除後的復原（macOS，#165）
 
@@ -366,6 +363,11 @@
   - ［解決 Codex 2026-12-13 20:52 +08:00：`bdca547` 頭像匯入、手動備份、匯出及刪除備份都在方法內檢查可儲存狀態，設定頁的刪除按鈕及確認動作一併限制。］
   - ［驗證 Codex 2026-12-13 20:52 +08:00：Mac 在 `bdca547` 依 `docs/verification/MacStartupStorageSettings.md` 驗證。用合成檔案重現未載入即寫檔及誤刪安全副本。驗證等待還原、取消、成功載入後的行為，預覽與還原仍可用。全套 863 通過，OBS 錄影 5.250 秒。17 項跳過、0 失敗。］
   - ［驗證 Claude 2026-12-13 21:18 +08:00：Mac 在 `eda463b` 審查 `bdca547`。反向補丁下本項兩個測試失敗，套回後通過；確認匯出原本就從磁碟讀存檔，擋下後沒有少掉救資料的路徑，成員頁的頭像按鈕原本就在同樣條件下停用，模型層的檢查和畫面一致。整套 866 通過、17 跳過、0 失敗，與 main `636bdc0` 的 861 項逐項結果相同、沒有測試消失；CI 通過。審核通過。］
+- **App→core 搬移 1–5 項和 7b BackupCenter**（來源：交接文件 HANDOFF_MAC.md）（issue #215）
+  - 7b 要收攏散在 `ArchiveState`、`WorkbenchModel`、`ArchiveStore`、各畫面的 storageAvailable／memoryOnly 規則。
+  - 狀態：未開工。
+  - ［解決 Codex 2026-12-14 01:37 +08:00：依序將工作站判斷、OBS 快照、草稿、備份與還原移至核心。保留既有三態與結束提醒，收斂 WorkbenchModel 到 46 個函式、28 個屬性、3 個發布屬性（`3f6717f`）］
+  - ［驗證 Codex 2026-12-14 01:37 +08:00：Mac 在 `3f6717f` 完整測試 900 通過、17 原有跳過、0 失敗，基線 909 筆逐項相同。五段各跑全套與 OBS 本機錄影，還原確認、取消、失敗重試、草稿及商議中提醒過濾均通過。］
 - **#160 說明列出的其他未處理項**（issue #193）
   - 黃色鎖頭在淺色模式對比不夠（沒實機看過）。
   - ［認領 Codex 2026-12-13 20:38 +08:00］
