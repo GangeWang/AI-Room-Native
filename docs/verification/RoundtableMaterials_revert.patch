@@ -1,0 +1,505 @@
+diff --git b/macos/Scripts/make-dmg.sh a/macos/Scripts/make-dmg.sh
+index 292b511..7a22d5f 100755
+--- b/macos/Scripts/make-dmg.sh
++++ a/macos/Scripts/make-dmg.sh
+@@ -21,7 +21,6 @@ DMG="$PWD/dist/AI-Room-Native-$VERSION.dmg"
+ STAGING="$(mktemp -d "$PWD/dist/.dmg-staging.XXXXXXXX")"
+ trap 'rm -rf "$STAGING"' EXIT
+ /usr/bin/ditto "$APP" "$STAGING/AI Room Native.app"
+-/bin/cp "$PWD/../LICENSE.md" "$STAGING/LICENSE.md"
+ ln -s /Applications "$STAGING/Applications"
+
+ rm -f "$DMG"
+diff --git b/macos/Sources/AIROOMCore/AttachmentPreparation.swift a/macos/Sources/AIROOMCore/AttachmentPreparation.swift
+index 1d5eac2..be51e90 100644
+--- b/macos/Sources/AIROOMCore/AttachmentPreparation.swift
++++ a/macos/Sources/AIROOMCore/AttachmentPreparation.swift
+@@ -12,17 +12,12 @@ public enum AttachmentPreparation {
+         guard !binaries.isEmpty else { return ([], AttachmentPolicy.inline(texts), nil) }
+         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-attachments-\(UUID().uuidString)", isDirectory: true)
+         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+-        // The caller takes ownership only on success. An error on file N must
+-        // not strand the already decrypted files in a directory nobody received.
+-        var handedOff = false
+-        defer { if !handedOff { try? FileManager.default.removeItem(at: scratch) } }
+         let files = try binaries.map { item -> PreparedAttachment in
+             let ext = item.kind == .pdf ? "pdf" : (item.fileName as NSString).pathExtension.lowercased()
+             let file = scratch.appendingPathComponent("\(item.id.uuidString).\(ext)")
+             try persistence.loadAttachment(id: item.id).write(to: file, options: .atomic)
+             return PreparedAttachment(attachment: item, file: file)
+         }
+-        handedOff = true
+         return (files, AttachmentPolicy.inline(texts), scratch)
+     }
+ }
+diff --git b/macos/Sources/AIROOMCore/AutomationEngine.swift a/macos/Sources/AIROOMCore/AutomationEngine.swift
+index 0846b5c..0f00c6d 100644
+--- b/macos/Sources/AIROOMCore/AutomationEngine.swift
++++ a/macos/Sources/AIROOMCore/AutomationEngine.swift
+@@ -45,51 +45,6 @@ public final class AutomationEngine: SavedStateBacked {
+     private let services: AutomationServices
+     private var scheduleTimer: Task<Void, Never>?
+
+-    // Only remember observations for this particular occurrence. After a restart
+-    // there is no evidence that a skipped run was caused by sleep or by the room.
+-    private enum Delay { case busy, refused, live }
+-    private struct Waiting {
+-        let due: Date
+-        var reason: Delay
+-        var reported = false
+-    }
+-    private var delays: [UUID: Waiting] = [:]
+-
+-    private func waiting(_ item: ScheduledActivity, at now: Date, because reason: Delay) {
+-        let date: Date?
+-        switch item.kind {
+-        case .once: date = item.onceAt
+-        case .interval: date = item.nextAt
+-        case .daily: date = Calendar.current.startOfDay(for: now)
+-        }
+-        guard let date else { return }
+-        var delay = delays[item.id].flatMap { $0.due == date ? $0 : nil } ?? Waiting(due: date, reason: reason)
+-        delay.reason = reason
+-        if reason == .refused && !delay.reported {
+-            delay.reported = true
+-            services.report(archive.settings.language == .english
+-                ? "The room did not accept “\(item.name)”. Check that a participant is enabled."
+-                : "房間未接收排程「\(item.name)」，請確認有成員可回覆。")
+-        }
+-        delays[item.id] = delay
+-    }
+-
+-    private func missedReason(_ item: ScheduledActivity) -> String {
+-        let english = archive.settings.language == .english
+-        guard let delay = delays[item.id], item.action == .roomMessage, item.kind != .daily,
+-              delay.due == (item.kind == .once ? item.onceAt : item.nextAt) else {
+-            return english ? "The grace period expired. This run was skipped." : "已超過排程寬限時間，這次跳過，不會補發。"
+-        }
+-        switch delay.reason {
+-        case .busy:
+-            return english ? "The room was busy. The delivery window expired." : "房間忙碌，寬限時間內未能送出，這次跳過。"
+-        case .refused:
+-            return english ? "The room did not accept the message before the deadline." : "房間未在寬限時間內接收訊息，這次跳過。"
+-        case .live:
+-            return english ? "The live room did not accept the message before the deadline." : "直播房間未在寬限時間內接收訊息，這次跳過。"
+-        }
+-    }
+-
+     public init(state: any SavedStateHolding, services: AutomationServices) {
+         self.state = state
+         self.services = services
+@@ -135,7 +90,6 @@ public final class AutomationEngine: SavedStateBacked {
+             kind: kind, onceAt: kind == .once ? onceAt : nil, intervalMinutes: intervalMinutes)
+         if kind == .interval { item.nextAt = Date.now.addingTimeInterval(TimeInterval(item.intervalMinutes * 60)) }
+         if kind == .once { item.enabled = true }
+-        delays[item.id] = nil
+         if let existing { archive.schedules[existing] = item } else { archive.schedules.append(item) }
+         persist()
+     }
+@@ -143,7 +97,6 @@ public final class AutomationEngine: SavedStateBacked {
+     /// Records a trigger and moves the schedule on.
+     private func finishSchedule(_ index: Int, _ outcome: ScheduleRun.Outcome, _ reason: String, now: Date) {
+         let item = archive.schedules[index]
+-        delays[item.id] = nil
+         archive.scheduleRuns.append(ScheduleRun(scheduleID: item.id, name: item.name, at: now, outcome: outcome, reason: reason))
+         archive.scheduleRuns = Array(archive.scheduleRuns.suffix(40))
+         LocalAutomation.advance(&archive.schedules[index], now: now)
+@@ -157,7 +110,6 @@ public final class AutomationEngine: SavedStateBacked {
+
+     public func setSchedule(id: UUID, enabled: Bool) {
+         guard let index = archive.schedules.firstIndex(where: { $0.id == id }) else { return }
+-        delays[id] = nil
+         archive.schedules[index].enabled = enabled
+         // Switching an interval back on counts from now, so nothing missed while off fires at once.
+         if enabled, archive.schedules[index].kind == .interval {
+@@ -167,7 +119,6 @@ public final class AutomationEngine: SavedStateBacked {
+     }
+
+     public func deleteSchedule(id: UUID) {
+-        delays[id] = nil
+         archive.schedules.removeAll { $0.id == id }
+         persist()
+     }
+@@ -189,7 +140,7 @@ public final class AutomationEngine: SavedStateBacked {
+             let due = LocalAutomation.evaluate(item, now: now)
+             guard due != .notYet else { continue }
+             if due == .missed {
+-                finishSchedule(idx, .skipped, missedReason(item), now: now)
++                finishSchedule(idx, .skipped, t("約定的時間已錯過（App 關閉或 Mac 睡眠），這次跳過，不會補發。"), now: now)
+                 continue
+             }
+             if archive.schedulesPaused {
+@@ -203,13 +154,13 @@ public final class AutomationEngine: SavedStateBacked {
+                 }
+                 // A busy room, or one that turns the message away (no member to answer), keeps the
+                 // trigger waiting; past the grace period it counts as missed.
+-                if roomRunning { waiting(item, at: now, because: .busy); continue }
++                if roomRunning { continue }
+                 if liveActive {
+                     // During a live show a scheduled message becomes a viewer-like
+                     // prompt; it does not spawn a competing CLI process.
+-                    guard services.enqueueLive(roomID, item.text) else { waiting(item, at: now, because: .live); continue }
++                    guard services.enqueueLive(roomID, item.text) else { continue }
+                 } else {
+-                    guard services.post(roomID, item.text, item.target, "定時任務") else { waiting(item, at: now, because: .refused); continue }
++                    guard services.post(roomID, item.text, item.target, "定時任務") else { continue }
+                 }
+                 finishSchedule(idx, .done, t("已送到「\(room.title)」。"), now: now)
+             } else {
+diff --git b/macos/Sources/AIROOMCore/CLIProcessRunner.swift a/macos/Sources/AIROOMCore/CLIProcessRunner.swift
+index 98f109c..b8a012e 100644
+--- b/macos/Sources/AIROOMCore/CLIProcessRunner.swift
++++ a/macos/Sources/AIROOMCore/CLIProcessRunner.swift
+@@ -120,7 +120,7 @@ public final class CLIProcessRunner: CLIRunning {
+     public func reserve(_ id: UUID) { _ = runs.reserve(id) }
+
+     private static func validate(_ prompt: String) throws {
+-        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, prompt.count <= CLIRunOptions.promptLimit else {
++        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, prompt.count <= 30_000 else {
+             throw NativeCLIError.invalidPrompt
+         }
+         try PrivacyGuard.validatePrompt(prompt)
+diff --git b/macos/Sources/AIROOMCore/DeskEngine.swift a/macos/Sources/AIROOMCore/DeskEngine.swift
+index 5657d5f..3837d7e 100644
+--- b/macos/Sources/AIROOMCore/DeskEngine.swift
++++ a/macos/Sources/AIROOMCore/DeskEngine.swift
+@@ -177,7 +177,7 @@ public final class DeskEngine: SavedStateBacked {
+                 return false
+             }
+         }
+-        let inline = AttachmentPolicy.inlineResult(texts, policy: .desk)
++        let inline = AttachmentPolicy.inlineResult(texts, allowSmallRemainder: true)
+         guard inline.omittedNames.isEmpty else {
+             let names = inline.omittedNames.joined(separator: pick("、", ", "))
+             services.report(pick(
+diff --git b/macos/Sources/AIROOMCore/LoungeRoomEngine.swift a/macos/Sources/AIROOMCore/LoungeRoomEngine.swift
+index e4de770..bd0c27b 100644
+--- b/macos/Sources/AIROOMCore/LoungeRoomEngine.swift
++++ a/macos/Sources/AIROOMCore/LoungeRoomEngine.swift
+@@ -114,19 +114,12 @@ public final class LoungeRoomEngine: SavedStateBacked {
+     /// Posts a message and lets the members answer. Returns false (with a status line where
+     /// there is a reason to show) when nothing was posted, so callers keep what they would send.
+     @discardableResult
+-    public func dispatch(roomID: UUID, question: String, target: MemberID?, displayName: String,
+-                         answering: UUID? = nil, reportRejection: Bool = true) -> Bool {
++    public func dispatch(roomID: UUID, question: String, target: MemberID?, displayName: String, answering: UUID? = nil) -> Bool {
+         guard storageAvailable, !services.activity.liveActive, let roomIndex = index(of: roomID) else { return false }
+         let members = presentMembers(in: roomIndex)
+-        guard !members.isEmpty else {
+-            if reportRejection { services.report("請先啟用至少一位成員") }
+-            return false
+-        }
++        guard !members.isEmpty else { services.report("請先啟用至少一位成員"); return false }
+         do { try PrivacyGuard.validatePrompt(question) }
+-        catch {
+-            if reportRejection { services.report(error.localizedDescription) }
+-            return false
+-        }
++        catch { services.report(error.localizedDescription); return false }
+         let entryID = UUID()
+         archive.rooms[roomIndex].entries.append(RoomEntry(id: entryID, speaker: .user, displayName: displayName, body: question))
+         archive.rooms[roomIndex].updatedAt = .now
+diff --git b/macos/Sources/AIROOMCore/MemberDesk.swift a/macos/Sources/AIROOMCore/MemberDesk.swift
+index bbce7be..d8eef58 100644
+--- b/macos/Sources/AIROOMCore/MemberDesk.swift
++++ a/macos/Sources/AIROOMCore/MemberDesk.swift
+@@ -62,26 +62,16 @@ public enum AttachmentPolicy {
+         inlineResult(texts, budget: budget).text
+     }
+
+-    enum InlinePolicy {
+-        case excerpt       // Preserve the original public inline() behavior.
+-        case desk          // Allow a complete small file to use the last 200 characters.
+-        case wholeFiles    // All roundtable members need the same complete source material.
+-    }
+-
++    /// The desk must know which whole files would be missing before it starts a round.
+     static func inlineResult(_ texts: [(ChatAttachment, Data)], budget: Int = inlineTextBudget,
+-                             policy: InlinePolicy = .excerpt)
++                             allowSmallRemainder: Bool = false)
+         -> (text: String, omittedNames: [String]) {
+         var remaining = budget
+         var omittedNames: [String] = []
+         let text = texts.compactMap { attachment, data -> String? in
+             let full = String(decoding: data, as: UTF8.self)
+-            let include: Bool
+-            switch policy {
+-            case .excerpt: include = remaining > 200
+-            case .desk: include = remaining > 200 || (remaining > 0 && full.count <= remaining)
+-            case .wholeFiles: include = full.count <= remaining
+-            }
+-            guard include else {
++            // The desk can use the last 200 characters for whole files, never a tiny fragment.
++            guard remaining > 200 || (allowSmallRemainder && remaining > 0 && full.count <= remaining) else {
+                 omittedNames.append(attachment.fileName)
+                 return nil
+             }
+@@ -187,8 +177,6 @@ public struct SessionUnavailable: Error, LocalizedError {
+ }
+
+ public struct CLIRunOptions: Sendable {
+-    static let promptLimit = 30_000
+-
+     public var model: String
+     public var effort: String
+     /// Images and PDFs only; text files are inlined into the prompt by the caller.
+diff --git b/macos/Sources/AIROOMCore/Roundtable.swift a/macos/Sources/AIROOMCore/Roundtable.swift
+index fa1893e..a98e248 100644
+--- b/macos/Sources/AIROOMCore/Roundtable.swift
++++ a/macos/Sources/AIROOMCore/Roundtable.swift
+@@ -44,7 +44,6 @@ public struct RoundtableSubmission: Identifiable, Codable, Equatable, Sendable {
+ }
+
+ public struct RoundtableTopic: Identifiable, Codable, Equatable, Sendable {
+-    static let materialLimit = 20_000
+     public var id: UUID
+     public var title: String
+     public var kind: RoundtableKind
+@@ -74,7 +73,7 @@ public struct RoundtableTopic: Identifiable, Codable, Equatable, Sendable {
+                 attachments: [ChatAttachment] = [], folder: String = "", members: [MemberID], lead: MemberID,
+                 peerReview: Bool = true, createdAt: Date = .now) {
+         self.id = id; self.title = String(title.prefix(80)); self.kind = kind
+-        self.material = String(material.prefix(Self.materialLimit)); self.attachments = attachments; self.folder = folder
++        self.material = String(material.prefix(20_000)); self.attachments = attachments; self.folder = folder
+         self.members = members; self.lead = lead; self.peerReview = peerReview
+         status = .preparing; submissions = []; peerReviews = []; findings = ""; findingsError = nil; roomID = nil
+         adopted = nil; conclusion = ""; handoffProjectID = nil; calls = 0; self.createdAt = createdAt
+diff --git b/macos/Sources/AIROOMCore/RoundtableEngine.swift a/macos/Sources/AIROOMCore/RoundtableEngine.swift
+index 9713a6f..2093281 100644
+--- b/macos/Sources/AIROOMCore/RoundtableEngine.swift
++++ a/macos/Sources/AIROOMCore/RoundtableEngine.swift
+@@ -75,12 +75,6 @@ public final class RoundtableEngine: SavedStateBacked {
+         guard !text.isEmpty || !attachments.isEmpty || !pickedFiles.isEmpty else {
+             services.report(t("請寫下材料或要求。")); return nil
+         }
+-        guard text.count <= RoundtableTopic.materialLimit else {
+-            services.report(archive.settings.language == .english
+-                ? "Material exceeds 20,000 characters. Shorten it before starting."
+-                : "材料超過 20,000 字，請縮短後再開始。")
+-            return nil
+-        }
+         guard attachments.count + pickedFiles.count <= AttachmentPolicy.maxPerMessage else {
+             services.report(AttachmentError.tooMany.localizedDescription); return nil
+         }
+@@ -103,9 +97,6 @@ public final class RoundtableEngine: SavedStateBacked {
+                                     attachments: attachments + pickedFiles.map(\.attachment), folder: readFolder,
+                                     members: chosen, lead: chosen.contains(lead) ? lead : chosen[0],
+                                     peerReview: peerReview)
+-        let plan: RoundtablePreparation
+-        do { plan = try RoundtablePreparation(topic: topic, archive: archive, store: state.persistence, picked: pickedFiles) }
+-        catch { services.report(error.localizedDescription); return nil }
+         var next = archive
+         next.roundtableTopics.insert(topic, at: 0)
+         let store = state.persistence
+@@ -123,45 +114,43 @@ public final class RoundtableEngine: SavedStateBacked {
+         } else if !pickedFiles.isEmpty { return nil }
+         archive = next
+         if store == nil { persist() }
+-        beginPreparation(topic.id, savedPlan: plan)
++        beginPreparation(topic.id, alreadySaved: true)
+         return topic.id
+     }
+
+     /// Independent preparation; contents stay hidden until everyone is done.
+     public func prepare(_ id: UUID) {
+-        beginPreparation(id, savedPlan: nil)
++        beginPreparation(id, alreadySaved: false)
+     }
+
+-    private func beginPreparation(_ id: UUID, savedPlan: RoundtablePreparation?) {
++    private func beginPreparation(_ id: UUID, alreadySaved: Bool) {
+         guard !running, let index = topicIndex(id) else { return }
+         let topic = archive.roundtableTopics[index]
+         let pending = topic.pendingPreparations
+         guard [.preparing, .prepared].contains(topic.status), !pending.isEmpty else { return }
+-        let plan: RoundtablePreparation
+-        do { plan = try savedPlan ?? RoundtablePreparation(topic: topic, archive: archive, store: state.persistence) }
+-        catch { services.report(error.localizedDescription); return }
+-        if savedPlan == nil { archive.roundtableTopics[index].status = .preparing }
++        if !alreadySaved { archive.roundtableTopics[index].status = .preparing }
+         running = true
+         cancelQueue = false
+-        if savedPlan == nil { persist() }
++        if !alreadySaved { persist() }
+         Task {
+             defer { running = false; persist() }
+-            let note = topic.folder.isEmpty ? "" : await WorkspaceStaging.withheldNote(folder: topic.folder)
+-            guard !cancelQueue else { return }
+-            let requests: [RoundtablePreparation.Request]
+             let prepared: (files: [PreparedAttachment], inline: String, scratch: URL?)
+-            do {
+-                requests = try plan.requests(withFolderNote: note)
+-                prepared = try AttachmentPreparation.prepare(plan.binaries, from: state.persistence)
+-            } catch { services.report(error.localizedDescription); return }
++            do { prepared = try AttachmentPreparation.prepare(topic.attachments, from: state.persistence) }
++            catch { services.report(error.localizedDescription); return }
+             defer { if let scratch = prepared.scratch { try? FileManager.default.removeItem(at: scratch) } }
++            var material = topic
++            if !prepared.inline.isEmpty { material.material += "\n\n" + prepared.inline }
+             // Independent work: every member starts at once and none sees another's draft.
+             await withTaskGroup(of: RoundtableSubmission?.self) { group in
+-                for request in requests {
+-                    let files = request.readsFiles ? prepared.files : []
++                for agent in pending {
++                    guard let member = archive.members.first(where: { $0.agent == agent }) else { continue }
++                    let reads = member.executor.acceptsFiles
++                    let prompt = RoundtableFlow.preparePrompt(material, member: member, ownerName: archive.settings.ownerName,
++                                                              team: archive.members,
++                                                              withheld: reads ? [] : prepared.files.map(\.attachment))
++                    let files = reads ? prepared.files : []
+                     group.addTask { @MainActor [self] in
+-                        cancelQueue ? nil : await call(id, agent: request.agent, prompt: request.prompt,
+-                                                       files: files, folder: topic.folder, prepared: true)
++                        cancelQueue ? nil : await call(id, agent: agent, prompt: prompt, files: files, folder: topic.folder)
+                     }
+                 }
+                 for await result in group {
+@@ -316,7 +305,7 @@ public final class RoundtableEngine: SavedStateBacked {
+     /// of it (the runner makes one per call); without one, no tools. The issue list never
+     /// gets the folder: it only merges what the members wrote.
+     private func call(_ id: UUID, agent: MemberID, prompt: String,
+-                      files: [PreparedAttachment], folder: String = "", prepared: Bool = false) async -> RoundtableSubmission {
++                      files: [PreparedAttachment], folder: String = "") async -> RoundtableSubmission {
+         let runID = UUID()
+         services.runner.reserve(runID)
+         runIDs.insert(runID)
+@@ -325,15 +314,8 @@ public final class RoundtableEngine: SavedStateBacked {
+         do {
+             var settings = archive.settings
+             if !folder.isEmpty { settings.workspacePath = folder }
+-            // Independent prompts already include the folder notice and passed the group limit.
+-            let input: String
+-            if prepared {
+-                input = prompt
+-            } else {
+-                let review = folder.isEmpty ? prompt : await WorkspaceStaging.promptWithWithheldFiles(prompt, folder: folder)
+-                input = String(review.prefix(CLIRunOptions.promptLimit))
+-            }
+-            let result = try await services.runner.runDetailed(id: runID, agent: agent, prompt: input,
++            let prompt = folder.isEmpty ? prompt : await WorkspaceStaging.promptWithWithheldFiles(prompt, folder: folder)
++            let result = try await services.runner.runDetailed(id: runID, agent: agent, prompt: String(prompt.prefix(30_000)),
+                                                                settings: settings, fallbackWorkspace: services.workspace,
+                                                                access: folder.isEmpty ? .readOnly : .scratch,
+                                                                options: CLIRunOptions(attachments: files), onUpdate: { _ in })
+diff --git b/macos/Sources/AIROOMCore/RoundtablePreparation.swift a/macos/Sources/AIROOMCore/RoundtablePreparation.swift
+deleted file mode 100644
+index dba91a0..0000000
+--- b/macos/Sources/AIROOMCore/RoundtablePreparation.swift
++++ /dev/null
+@@ -1,83 +0,0 @@
+-import Foundation
+-
+-/// Assemble the entire independent round before launching its first member.
+-/// Picked bytes have not been committed yet. Retries use the encrypted store.
+-struct RoundtablePreparation {
+-    struct Request {
+-        let agent: MemberID
+-        let readsFiles: Bool
+-        let prompt: String
+-    }
+-
+-    private struct Problem: LocalizedError {
+-        let errorDescription: String?
+-        init(_ language: InterfaceLanguage, _ chinese: String, _ english: String) {
+-            errorDescription = language == .english ? english : chinese
+-        }
+-    }
+-
+-    private let requests: [Request]
+-    private let language: InterfaceLanguage
+-    let binaries: [ChatAttachment]
+-
+-    init(topic: RoundtableTopic, archive: SavedState, store: LocalStateStore?, picked: [PickedMaterial] = []) throws {
+-        let language = archive.settings.language
+-        self.language = language
+-        let binaries = topic.attachments.filter { $0.kind != .text }
+-        self.binaries = binaries
+-        var material = topic
+-        var texts: [(ChatAttachment, Data)] = []
+-        for item in topic.attachments where item.kind == .text {
+-            let data: Data
+-            do {
+-                if let file = picked.first(where: { $0.attachment.id == item.id }) {
+-                    data = file.data
+-                } else if let store {
+-                    data = try store.loadAttachment(id: item.id)
+-                } else {
+-                    throw CocoaError(.fileReadNoSuchFile)
+-                }
+-                guard String(data: data, encoding: .utf8) != nil else {
+-                    throw CocoaError(.fileReadInapplicableStringEncoding)
+-                }
+-            } catch {
+-                throw Problem(language, "無法讀取文字檔「\(item.fileName)」。請重新附上或還原檔案後再試。",
+-                              "Could not read “\(item.fileName)”. Reattach or restore it and try again.")
+-            }
+-            texts.append((item, data))
+-        }
+-        let inline = AttachmentPolicy.inlineResult(texts, policy: .wholeFiles)
+-        guard inline.omittedNames.isEmpty else {
+-            let names = inline.omittedNames.joined(separator: language == .english ? ", " : "、")
+-            throw Problem(language, "文字附件合計上限為 20,000 字，無法完整附上「\(names)」。請縮短或移除部分附件。",
+-                          "Text attachments exceed 20,000 characters. Shorten or remove files to include: \(names).")
+-        }
+-        if !inline.text.isEmpty { material.material += "\n\n" + inline.text }
+-        requests = try topic.pendingPreparations.compactMap { id in
+-            guard let member = archive.members.first(where: { $0.agent == id }) else { return nil }
+-            let reads = member.executor.acceptsFiles
+-            let prompt = RoundtableFlow.preparePrompt(material, member: member, ownerName: archive.settings.ownerName,
+-                                                      team: archive.members, withheld: reads ? [] : binaries)
+-            try Self.validate(prompt, language: language)
+-            return Request(agent: id, readsFiles: reads, prompt: prompt)
+-        }
+-    }
+-
+-    /// The workspace notice is known only after the asynchronous directory survey.
+-    /// Check it once for the whole group, without cutting the end off any member's prompt.
+-    func requests(withFolderNote note: String) throws -> [Request] {
+-        guard !note.isEmpty else { return requests }
+-        return try requests.map { request in
+-            let prompt = request.prompt + "\n\n" + note
+-            try Self.validate(prompt, language: language)
+-            return Request(agent: request.agent, readsFiles: request.readsFiles, prompt: prompt)
+-        }
+-    }
+-
+-    private static func validate(_ prompt: String, language: InterfaceLanguage) throws {
+-        guard prompt.count <= CLIRunOptions.promptLimit else {
+-            throw Problem(language, "材料、附件與成員提示合計超過 30,000 字，尚未送出。請縮短材料或減少附件。",
+-                          "Materials, attachments and instructions exceed 30,000 characters. Nothing was sent. Shorten the material or remove files.")
+-        }
+-    }
+-}
+diff --git b/macos/Sources/AIROOMCore/WorkspaceStaging.swift a/macos/Sources/AIROOMCore/WorkspaceStaging.swift
+index 84b55c7..65a7573 100644
+--- b/macos/Sources/AIROOMCore/WorkspaceStaging.swift
++++ a/macos/Sources/AIROOMCore/WorkspaceStaging.swift
+@@ -75,11 +75,11 @@ public final class WorkspaceStaging {
+     public static func promptWithWithheldFiles(_ prompt: String, folder original: String) async -> String {
+         let note = await withheldNote(folder: original)
+         guard !note.isEmpty else { return prompt }
+-        return String(prompt.prefix(max(0, CLIRunOptions.promptLimit - note.count - 2))) + "\n\n" + note
++        return String(prompt.prefix(max(0, 30_000 - note.count - 2))) + "\n\n" + note
+     }
+
+     /// The note for members: what their copy of `folder` really lacks (releases applied).
+-    static func withheldNote(folder: String) async -> String {
++    private static func withheldNote(folder: String) async -> String {
+         guard !folder.isEmpty else { return "" }
+         let files = await Task.detached(priority: .utility) {
+             (try? WorkspaceStaging.survey(URL(fileURLWithPath: (folder as NSString).expandingTildeInPath))) ?? []
+diff --git b/macos/Sources/AIROOMNative/AutomationStore.swift a/macos/Sources/AIROOMNative/AutomationStore.swift
+index 2e837e9..a03cd33 100644
+--- b/macos/Sources/AIROOMNative/AutomationStore.swift
++++ a/macos/Sources/AIROOMNative/AutomationStore.swift
+@@ -15,9 +15,7 @@ final class AutomationStore: ObservableObject {
+             activeRoomID: { lounge.activeRoom?.id },
+             activity: activity.state,
+             post: { roomID, text, target, name in
+-                // Automatic retries must not replace the owner's status message every tick.
+-                lounge.engine.dispatch(roomID: roomID, question: text, target: target, displayName: name,
+-                                       reportRejection: false)
++                lounge.dispatchRoomMessage(roomID: roomID, question: text, target: target, displayName: name)
+             },
+             enqueueLive: { live.enqueueScheduledMessage(roomID: $0, text: $1) },
+             memberChat: { await lounge.runMemberChat(roomID: $0) },
