@@ -96,8 +96,6 @@
 
 ### 重構（和修 bug 分開，各自一個 PR）
 
-- **隔離 macOS PDFKit 相依性**（#175 Claude 複審）。SDK 的 PDFKit 引入 Cocoa 與 AppKit，`otool -L` 確認 `airoom-body`、`airoom-command` 皆連結 PDFKit。［新增 Codex 2026-12-13 03:33 +08:00］（issue #213）
-  - 評估將 `ApplePDFRenderer` 移至 App 端，經既有 `PDFPageRendering` 注入，保留工位及圓桌的 PDF 行為。檢查兩個命令列程式的連結結果，補足架構測試只查直接匯入的缺口。
 - **每個執行器的輸出解析和會話拒絕判斷做成各自型別**（來源：#163 的 SOLID 檢查）（issue #214）
   - 現在 `CLIEventAccumulator.consume` 用 `switch agent` 分執行器，`CLIProcessRunner` 另有 9 處 `agent == .xxx`，加新執行器要改好幾個地方。be706a6 之前就是這樣，不是 #163 引入的。
   - 狀態：排在 App→core 搬移完成之後。
@@ -406,6 +404,10 @@
   - ［驗證 Codex 2026-12-13 21:51 +08:00：Mac 在 `6940aaf` 依 `docs/verification/RoundtableMaterials.md` 驗證。原版兩位成員各只收到 30,000 字且檔尾消失。修正後剛好 30,000 字可送，只有一人多一字或資料夾提示使輸入過長時皆無人開跑，縮短後重試通過。］
   - ［驗證 Claude 2026-12-13 22:09 +08:00：Mac 在 `5369dd3` 審查。依 `docs/verification/RoundtableMaterials.md` 套反向補丁（只改程式與打包腳本，測試未動），長材料、長人設、資料夾提示三個測試都失敗，套回後通過；獨立準備的提示事先驗過 30,000 字，`call` 不再截斷，互評與匯總仍照舊截斷，屬於 #232。整套 874 通過、17 跳過、0 失敗，main `4bb25df` 的 866 項逐項結果相同、沒有測試消失；CI 通過。審核通過。］
 
+- **隔離 macOS PDFKit 相依性**（#175 Claude 複審）。SDK 的 PDFKit 引入 Cocoa 與 AppKit，`otool -L` 確認 `airoom-body`、`airoom-command` 皆連結 PDFKit。［新增 Codex 2026-12-13 03:33 +08:00］（issue #213）
+  - 評估將 `ApplePDFRenderer` 移至 App 端，經既有 `PDFPageRendering` 注入，保留工位及圓桌的 PDF 行為。檢查兩個命令列程式的連結結果，補足架構測試只查直接匯入的缺口。
+  - ［解決 Codex 2026-12-14 01:22 +08:00：ApplePDFRenderer 移到 AIROOMApplePDF，從 App 組裝並注入核心（`5717292`）］
+  - ［驗證 Codex 2026-12-14 01:22 +08:00：Mac 在 `5717292` Debug 和 Release 的 otool 檢查均確認兩個 CLI 不連結 PDFKit，App 仍有。893 通過、17 原有跳過、0 失敗。OBS 本機錄影與設定復原通過。］
 - **排程被房間拒收、過了寬限期時，跳過的原因寫錯**（來源：P2 茶歇室修正）［新增 Claude 2026-12-12 19:28 +08:00］（issue #228）
   - 現在記成「約定的時間已錯過（App 關閉或 Mac 睡眠）」，實際原因可能是房間沒有成員能回答。拒收期間狀態列每 15 秒會再提示一次「請先啟用至少一位成員」。
   - ［解決 Codex 2026-12-13 21:51 +08:00：`6940aaf` 依排程和觸發時間記錄房間忙碌、拒收與直播未接收。首次拒收提示一次，逾時不再推定 App 關閉或 Mac 睡眠。］
