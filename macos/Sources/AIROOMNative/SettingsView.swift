@@ -167,6 +167,7 @@ struct SettingsView: View {
     @ViewBuilder private func statusBadge(_ status: OfficialCLIStatus?) -> some View {
         switch status {
         case .authenticated: StudioStatusBadge(text: t("已就緒", "Ready"), tint: StudioTheme.moss, icon: "checkmark")
+        case .unreadableSignIn: StudioStatusBadge(text: t("登入格式不支援", "Unsupported sign-in format"), tint: StudioTheme.orange)
         case .notLoggedIn: StudioStatusBadge(text: t("需要登入", "Sign-in needed"), tint: StudioTheme.orange)
         case .missingExecutable: StudioStatusBadge(text: t("找不到程式", "Not found"), tint: .red)
         case .checking: StudioStatusBadge(text: t("檢查中", "Checking"), tint: StudioTheme.slate)
@@ -184,10 +185,6 @@ struct SettingsView: View {
             }
         }
         if agent == .zcode, result == .notLoggedIn {
-            if ZCode.hasUnreadableSignIn() {
-                return t("ZCode 已登入，但 ZCode 4 改用新的加密格式（金鑰放在鑰匙圈），AIROOM 目前讀不了，ZCode 成員暫時不能用。",
-                         "ZCode is signed in, but ZCode 4 uses a new encryption format (key in the Keychain) that AIROOM can't read yet, so ZCode members can't run for now.")
-            }
             return t("ZCode 尚未登入：請打開 ZCode 桌面版登入 Z.AI。", "ZCode is not signed in: open the ZCode app and sign in to Z.AI.")
         }
         if agent == .antigravity, result == .notLoggedIn {
@@ -195,6 +192,9 @@ struct SettingsView: View {
         }
         switch result {
         case .authenticated: return t("官方 CLI 已登入（不代表桌面 App 的對話可讀取）", "Official CLI signed in (desktop conversations are not imported)")
+        case .unreadableSignIn:
+            return t("AIROOM 目前無法讀取 ZCode 儲存的登入格式。請先在 ZCode 官方 App 使用。",
+                     "AIROOM can't read the saved ZCode sign-in format. Use the official ZCode app for now.")
         case .notLoggedIn: return t("官方 CLI 尚未登入：Claude Desktop 的登入不會分享給其他 App。請在終端機執行一次 claude auth login（Codex 為 codex login）。", "Official CLI is not signed in: Claude Desktop does not share its sign-in with other apps. Run `claude auth login` (or `codex login`) once in Terminal.")
         case .notConfirmed: return t("CLI 登入尚未確認；請在終端機使用官方登入流程", "CLI sign-in not confirmed; sign in using the official terminal flow")
         case .missingExecutable: return t("找不到 CLI；桌面 App 仍可獨立使用", "CLI not found; the desktop app can still work separately")

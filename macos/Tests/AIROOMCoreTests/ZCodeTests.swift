@@ -57,6 +57,35 @@ final class ZCodeTests: XCTestCase {
         XCTAssertFalse(ZCode.isSignedIn(home: try self.home(), user: "tester"))
     }
 
+    func testProbeDistinguishesUnreadableSignInUsingOnlyTheSuppliedHome() throws {
+        let signedOut = try home()
+        let unsupported = try home()
+        let readable = try home()
+        _ = try fakeDesktop(readable, user: NSUserName())
+        let folder = unsupported.appendingPathComponent(".zcode/v2")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: ["zcodejwttoken": "enc:v2:os:fixture"])
+            .write(to: folder.appendingPathComponent("credentials.json"))
+        let executable = unsupported.appendingPathComponent("fixture-zcode")
+        try Data("#!/bin/sh\nexit 1\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let settings = NativeSettings(zcodePath: executable.path)
+        func check(_ root: URL) -> OfficialCLIStatus {
+            OfficialCLIProbe.check(agent: .zcode, settings: settings, environment: [:], home: root.path)
+        }
+
+        XCTAssertEqual(check(signedOut), .notLoggedIn)
+        XCTAssertEqual(check(readable), .authenticated)
+        let result = check(unsupported)
+        XCTAssertEqual(result, .unreadableSignIn)
+        var state = SavedState()
+        state.setExecutor(.zcode, for: .claude)
+        let item = try XCTUnwrap(AttentionBuilder.items(state: state, cli: [.zcode: result]).first)
+        XCTAssertEqual(item.target, .settings)
+        XCTAssertTrue(item.detail.contains("格式"))
+        XCTAssertFalse(item.title.contains("需要登入"))
+    }
+
     func testANewerEncryptionFormatIsNeverSentAsTheToken() throws {
         let home = try home()
         _ = try fakeDesktop(home)
