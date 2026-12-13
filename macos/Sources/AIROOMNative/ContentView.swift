@@ -101,6 +101,15 @@ struct ContentView: View {
             // instead of the system's near-white, which glared in light mode.
             .toolbarBackground(StudioTheme.background(scheme), for: .windowToolbar)
         }
+        .disabled(model.unverifiedSafetyCopy != nil)
+        .accessibilityHidden(model.unverifiedSafetyCopy != nil)
+        .overlay {
+            if let file = model.unverifiedSafetyCopy {
+                Color.black.opacity(0.32).ignoresSafeArea()
+                RestoreConfirmation(file: file, language: lang, cancel: model.cancelUnverifiedRestore,
+                                    confirm: model.confirmUnverifiedRestore)
+            }
+        }
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         .onChange(of: route) { _, new in
             // Keep the sidebar in step when a page is opened from elsewhere (home, search, attention).
@@ -117,7 +126,8 @@ struct ContentView: View {
                 .frame(minWidth: 420, idealWidth: 520, minHeight: 380)
         }
         .alert(t("工作台提醒", "Workbench Notice"), isPresented: Binding(
-            get: { model.statusMessage != nil },
+            // The restore prompt already explains the unverified copy.
+            get: { model.statusMessage != nil && model.unverifiedSafetyCopy == nil },
             set: { if !$0 { model.statusMessage = nil } }
         )) {
             Button(t("確定", "OK")) { model.statusMessage = nil }
@@ -357,5 +367,53 @@ private extension ToolbarContent {
         } else {
             self
         }
+    }
+}
+
+/// A window sheet can intercept Quit before AppDelegate sees it. Keep the decision
+/// inside the workbench so cancelling Quit leaves the same decision on screen.
+private struct RestoreConfirmation: View {
+    let file: URL
+    let language: InterfaceLanguage
+    let cancel: () -> Void
+    let confirm: () -> Void
+
+    private var path: some View {
+        Text(verbatim: file.path)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+    }
+
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, language) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Label(t("目前存檔無法驗證", "Current data could not be verified"),
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Text(t("繼續後會覆蓋目前存檔。原始副本已保留在下方位置，但可能無法還原。",
+                   "Continuing replaces your current data. The original copy is at the location below and may not be restorable."))
+                .fixedSize(horizontal: false, vertical: true)
+            // Even a long backup path must leave both choices within reach.
+            ViewThatFits(in: .vertical) {
+                path.fixedSize(horizontal: false, vertical: true)
+                ScrollView { path }
+            }
+            HStack {
+                Spacer()
+                Button(t("取消", "Cancel"), role: .cancel, action: cancel)
+                    .keyboardShortcut(.cancelAction)
+                Button(t("繼續覆蓋目前資料", "Replace current data"), role: .destructive, action: confirm)
+                    .foregroundStyle(.red)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: 460)
+        .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
+        .padding(20)
+        .accessibilityAddTraits(.isModal)
     }
 }
