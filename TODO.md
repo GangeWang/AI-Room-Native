@@ -80,6 +80,18 @@
 
 ## Windows 端
 
+### 等換成共用 core 再處理
+
+- **附件收件缺口**（2026-12-13 查附件補齊時發現，擁有者決定 Windows 之後換成共用 core，這些先不修）［新增 Claude 2026-12-13 10:53 +08:00］
+  - 都是讀程式推論，沒有在 Windows 上跑過。
+  - Codex 附圖片可能沒送到：有附件時 `CliProcessRunner` 把 Claude 格式的 stream-json 從 stdin 餵給 `codex exec -`，沒有用 `-i`。Codex 官方 CLI 文件寫 `codex exec` 和 `exec resume` 用 `-i/--image` 附圖片，prompt 用 `-` 從 stdin 讀純文字。
+  - Codex 不收 PDF：官方 CLI 和 app-server 都沒有 PDF 的入口，要像 Mac #175 轉成頁圖。Windows 的 `AIROOMCore` 是 `net10.0`，沒有 WinRT，轉圖要放 App 端；`Windows.Data.Pdf` 只能轉圖、抽不出文字。
+  - 送出時悄悄丟附件：`WorkbenchModel.cs` 約 681 行丟掉給 Codex 的 PDF，682 行清掉不收檔執行器的附件，畫面沒有提示。`WorkbenchModel.cs` 1190 行，超過 800 行上限，改之前要先拆。
+  - Gemini 不收圖片和 PDF：`AcceptsFiles` 只有 Claude、Codex。照搬 Mac 的做法（附件放私有暫存資料夾、`--add-dir`、在題目列路徑）有風險：Windows 用 plan 模式加 allowlist，Mac 實測 plan 模式的模型會去跑指令、不回答，所以要在 Windows 實機驗。Gemini 預設介紹寫「圖片、PDF 都拿來」，目前不實。
+  - ZCode 只送文字：`session/send` 只帶 `content`，Mac 已改成帶 `attachments`（#176）。ZCode Start 方案暫停中，沒有帳號能驗真實模型；Windows 也還缺 `toolDenylist`（見下面資料安全那條）。
+  - DeepSeek：Windows 還沒有 DeepSeek 執行端。擁有者說 DeepSeek 讀圖片和 PDF 的能力不足，接上後也先只收文字檔。
+  - 不支援時的說明（`MemberDesk.cs` 的 `FilesNotSupported`）寫「或交給 Claude」，和實際收檔的程式不一致；工位畫面沒有附件說明。
+
 ### 累積審查待修
 
 - **P2 茶歇室與排程（Windows 那半）**：房間沒有可接收訊息的成員時，手動發言仍會清空草稿，一次性排程也會記為已送到。［新增 Claude 2026-12-12 19:28 +08:00］
