@@ -43,6 +43,11 @@
 
 ### 還沒做的功能
 
+- **DeepSeek 暫不開放圖片和 PDF，但工位的附件按鈕仍寫「圖片、PDF」**（由雜項「P3 附件提示」拆出，Mac 這半）［新增 Claude 2026-12-13 10:53 +08:00］
+  - 原因：擁有者說 DeepSeek 目前讀圖片和 PDF 的能力不足，先不讓使用者丟給它，等模型能力跟上再開放。
+  - 工位的選檔和拖曳都經過 `AttachmentImporter.addToMessage`，DeepSeek 的圖片和 PDF 在加入時就被擋下並說明原因；送出時 `CLIProcessRunner` 也會擋。要改的是提示：附件按鈕的說明對 DeepSeek 也寫「附上圖片、PDF 或文字檔」，擋下時的說明叫人「交給 Claude 或 Gemini」，漏了已經能收檔的 Codex 和 GLM。
+  - ［認領 Claude 2026-12-13 10:53 +08:00］
+
 - **第 3 題：只在記憶體時結束 App 要先確認**（交接文件 5.1b，用 `applicationShouldTerminate`）
   - 狀態：還沒開 PR。
 
