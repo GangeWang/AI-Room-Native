@@ -93,7 +93,7 @@ final class ZCodeAppServer {
         switch reply {
         case .success(let value): return value
         case .failure(let error): throw error
-        case nil: throw Failure(message: "ZCode 結束了，沒有回應 \(method)")
+        case nil: throw Failure(message: failure ?? "ZCode 結束了，沒有回應 \(method)")
         }
     }
 
@@ -116,6 +116,11 @@ final class ZCodeAppServer {
     private func send(_ method: String, _ params: [String: Any]) throws -> (Int, DispatchSemaphore) {
         let signal = DispatchSemaphore(value: 0)
         lock.lock()
+        if ended {
+            let failure = Failure(message: turnFailure ?? "ZCode 已結束")
+            lock.unlock()
+            throw failure
+        }
         nextID += 1
         let id = nextID
         waiters[id] = signal
@@ -134,19 +139,26 @@ final class ZCodeAppServer {
     // MARK: Incoming
 
     private func readLoop() {
-        var buffer = Data()
+        var reader = ZCodeReplyLine()
         // availableData returns whatever has arrived; read(upToCount:) would wait for a
         // full buffer, and the server's 15-second questions would go unanswered.
-        while case let chunk = output.availableData, !chunk.isEmpty {
-            buffer.append(chunk)
-            while let newline = buffer.firstIndex(of: 0x0A) {
-                let line = buffer.prefix(upTo: newline)
-                buffer.removeSubrange(...newline)
-                if let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any] { handle(message) }
+        do {
+            while case let chunk = output.availableData, !chunk.isEmpty {
+                var start = chunk.startIndex
+                while start < chunk.endIndex {
+                    let newline = chunk[start...].firstIndex(of: 0x0A)
+                    let end = newline ?? chunk.endIndex
+                    if let line = try reader.append(chunk[start..<end], endOfLine: newline != nil),
+                       let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any] {
+                        handle(message)
+                    }
+                    start = end + 1
+                }
             }
-            if buffer.count > 16 * 1_024 * 1_024 { break } // a line that never ends
+        } catch {
+            lock.lock(); turnFailure = error.localizedDescription; lock.unlock()
         }
-        // The process is gone: wake everyone still waiting.
+        // Nothing more can arrive. Wake current waiters and reject future sends.
         lock.lock()
         ended = true
         let pending = waiters
@@ -209,17 +221,19 @@ final class ZCodeAppServer {
 
 extension ZCode {
     /// Runs one turn and returns its reply.
-    static func runTurn(executable: URL, auth: Auth, prompt: String, cwd: URL, model: String, effort: String,
-                        access: ExecutionAccess, resumeID: String?, environment: [String: String],
+    static func runTurn(executable: URL, auth: Auth, prompt: String, cwd: URL,
+                        options: CLIRunOptions, access: ExecutionAccess, environment: [String: String],
                         cancellation: CLIRunCancellation, delivered: () -> Void,
-                        onUpdate: (String) -> Void) throws -> CLIRunResult {
-        let server = ZCodeAppServer(runtime: runtime(app: executable), script: script(for: executable), cwd: cwd,
+                        onUpdate: (String) -> Void, runtimeOverride: Runtime? = nil) throws -> CLIRunResult {
+        let input = try ZCodeTurnInput(attachments: options.attachments, check: cancellation.check)
+        try cancellation.check()
+        let server = ZCodeAppServer(runtime: runtimeOverride ?? runtime(app: executable), script: script(for: executable), cwd: cwd,
                                     auth: auth, access: access, environment: environment)
         try server.start(cancellation: cancellation)
         defer { server.stop(); cancellation.detach() }
 
         var session: String
-        if let resumeID {
+        if let resumeID = options.session?.resumeID {
             do { try server.request("session/resume", ["sessionId": resumeID]) }
             catch { throw SessionUnavailable() }
             session = resumeID
@@ -245,6 +259,8 @@ extension ZCode {
                                        "access": ["type": "zhipu-account", "entitled": true]]],
             "states": [providerID: ["availability": "available", "entitled": true, "current": true]],
         ])
+        let model = ModelCatalog.sanitize(options.model)
+        let effort = ModelCatalog.sanitize(options.effort)
         let chosen = model.isEmpty ? defaultModel : model
         let level = efforts.contains(effort) ? effort : "max"
         try server.request("session/setModel", ["sessionId": session, "persistAsWorkspaceLastUsed": false,
@@ -254,7 +270,7 @@ extension ZCode {
         // Subscribing must reach the server before the send, or the turn's notifications never arrive.
         try server.notify("session/subscribe", ["sessionId": session])
         try cancellation.check()
-        try server.post("session/send", ["sessionId": session, "content": prompt, "toolDenylist": disallowedTools])
+        try server.post("session/send", input.parameters(sessionID: session, prompt: prompt))
         delivered()
 
         var last = ""
@@ -268,10 +284,13 @@ extension ZCode {
             guard Date() < deadline else { throw NativeCLIError.processFailed("ZCode 超過一小時沒有完成") }
             guard let snapshot = try? server.request("session/messages", ["sessionId": session], timeout: 30) else { continue }
             let (done, text) = turnResult(snapshot)
+            guard try input.verifyReceipt(snapshot, completed: done) else { continue }
             if !text.isEmpty, text != last { last = text; onUpdate(PrivacyGuard.redact(text)) }
             finished = done
         }
-        let final = turnResult(try server.request("session/messages", ["sessionId": session], timeout: 30)).text
+        let snapshot = try server.request("session/messages", ["sessionId": session], timeout: 30)
+        _ = try input.verifyReceipt(snapshot, completed: true)
+        let final = turnResult(snapshot).text
         let reply = final.isEmpty ? last : final
         guard !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw NativeCLIError.noResponse("ZCode") }
         return CLIRunResult(text: PrivacyGuard.redact(reply), model: chosen, sessionID: session)

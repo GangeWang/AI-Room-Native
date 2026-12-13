@@ -242,7 +242,8 @@ final class ZCodeTests: XCTestCase {
         let exe = URL(fileURLWithPath: "/Applications/ZCode.app/Contents/MacOS/ZCode")
         XCTAssertEqual(ZCode.script(for: exe).path, "/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs")
         XCTAssertEqual(MemberTemplate.named("glm")?.suggestedExecutor, .zcode)
-        XCTAssertFalse(Executor.zcode.acceptsFiles)
+        XCTAssertTrue(Executor.zcode.acceptsFiles)
+        XCTAssertFalse(Executor.deepseek.acceptsFiles)
     }
 
     func testAPlainNodeIsPreferredSoToolServersStayOutOfTheDock() throws {
@@ -275,8 +276,9 @@ final class ZCodeTests: XCTestCase {
 
     private func turn(_ exe: URL, _ auth: ZCode.Auth, _ prompt: String, in dir: URL, access: ExecutionAccess,
                       resume: String? = nil) throws -> CLIRunResult {
-        try ZCode.runTurn(executable: exe, auth: auth, prompt: prompt, cwd: dir, model: "", effort: "low", access: access,
-                          resumeID: resume, environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: exe),
+        try ZCode.runTurn(executable: exe, auth: auth, prompt: prompt, cwd: dir,
+                          options: CLIRunOptions(effort: "low", session: SessionPlan(resumeID: resume, fallbackPrompt: prompt)),
+                          access: access, environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: exe),
                           cancellation: CLIRunCancellation(), delivered: {}, onUpdate: { _ in })
     }
 

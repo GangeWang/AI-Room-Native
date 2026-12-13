@@ -227,8 +227,7 @@ public final class CLIProcessRunner: CLIRunning {
                     : "ZCode 尚未登入：請先在 ZCode 桌面版登入 Z.AI。")
             }
             return try ZCode.runTurn(executable: binary, auth: auth, prompt: prompt, cwd: actualCWD,
-                                     model: ModelCatalog.sanitize(options.model), effort: ModelCatalog.sanitize(options.effort),
-                                     access: access, resumeID: options.session?.resumeID,
+                                     options: options, access: access,
                                      environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary),
                                      cancellation: cancellation,
                                      delivered: delivered, onUpdate: onUpdate)
