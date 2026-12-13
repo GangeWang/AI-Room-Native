@@ -85,9 +85,16 @@ final class RoundtableStore: ObservableObject {
         if selectedRoundtableID == id { selectedRoundtableID = archive.roundtableTopics.first?.id }
     }
 
-    /// A picker may return after saving was suspended or another preparation started.
+    /// A picker may return after saving was suspended or another preparation started;
+    /// the files are then dropped, and the sheet says so instead of showing nothing.
     func pickMaterial(_ urls: [URL], existingCount: Int = 0) -> (files: [PickedMaterial], problems: [String]) {
-        guard canOpenTopic, let persistence else { return ([], []) }
+        guard canOpenTopic, let persistence else { return ([], urls.isEmpty ? [] : [Self.pickBlocked(language)]) }
         return AttachmentImporter(persistence: persistence).pickMaterial(urls, existingCount: existingCount)
+    }
+
+    static func pickBlocked(_ language: InterfaceLanguage) -> String {
+        StudioI18n.t("現在不能附加檔案：存檔無法使用或圓桌正在進行，這次選的檔案沒有加入。",
+                     "Files can't be attached right now: saving is unavailable or a roundtable is running. The files you picked were not added.",
+                     language)
     }
 }

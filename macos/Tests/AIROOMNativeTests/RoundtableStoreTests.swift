@@ -34,7 +34,10 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertEqual(selection.files.count, 1)
         func checkBlocked() throws {
             XCTAssertFalse(table.canOpenTopic)
-            XCTAssertTrue(table.pickMaterial([file]).files.isEmpty)
+            let blocked = table.pickMaterial([file])
+            XCTAssertTrue(blocked.files.isEmpty)
+            XCTAssertEqual(blocked.problems, ["現在不能附加檔案：存檔無法使用或圓桌正在進行，這次選的檔案沒有加入。"])
+            XCTAssertTrue(table.pickMaterial([]).problems.isEmpty)
             XCTAssertFalse(table.openRoundtable(title: "Blocked", kind: .review, material: "", attachments: [],
                 members: [.claude, .codex], lead: .claude, peerReview: false, pickedFiles: selection.files))
             XCTAssertFalse(FileManager.default.fileExists(atPath: store.root.appendingPathComponent("attachments").path))
@@ -331,6 +334,13 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertEqual(codex.options.attachments.first?.file, staged.file)
         XCTAssertTrue(model.anythingRunning)
         XCTAssertFalse(model.canRestore)
+        let late = persistence.root.appendingPathComponent("late.txt")
+        try Data("Picked while preparing".utf8).write(to: late)
+        let blocked = model.roundtable.pickMaterial([late])
+        XCTAssertTrue(blocked.files.isEmpty)
+        XCTAssertEqual(blocked.problems, [RoundtableStore.pickBlocked(.zhTW)])
+        XCTAssertEqual(RoundtableStore.pickBlocked(.english),
+                       "Files can't be attached right now: saving is unavailable or a roundtable is running. The files you picked were not added.")
         model.stopAll()
         try await waitFor { !model.roundtable.roundtableRunning }
         XCTAssertEqual(Set(runner.cancellations), Set(runner.requests.map(\.id)))
