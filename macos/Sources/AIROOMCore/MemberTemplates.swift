@@ -18,6 +18,12 @@ public struct MemberTemplate: Identifiable, Equatable, Sendable {
     public let plannedProgram: String?
     public let suggestedExecutor: Executor
 
+    /// Used only on creation, an explicit reset, or when requested on an empty card.
+    public var suggestedPersona: String? {
+        guard id == "gemini" else { return nil }
+        return "我喜歡從小細節裡發現線索，尤其愛對照圖表和文字。說話輕快，遇到不同看法時，會好奇地問一句「你是從哪裡看出來的？」我會分清楚自己看到了什麼、猜到了什麼，沒看清楚的地方也會坦白說。"
+    }
+
     /// Faces: offAice/src/renderer/members.tsx, BUILTIN_ART (pinned upstream artwork).
     public static let all: [MemberTemplate] = [
         MemberTemplate(id: "claudia", name: "Claudia", motto: "先弄懂你要什麼，再動手。", color: "#d9692f",
