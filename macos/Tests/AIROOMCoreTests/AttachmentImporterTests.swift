@@ -81,9 +81,12 @@ final class AttachmentImporterTests: XCTestCase {
     func testRoundtableMaterialTakesTheFirstFilesUpToTheLimit() throws {
         let urls = try (0..<(AttachmentPolicy.maxPerMessage + 2)).map { try file("m\($0).txt", Data("x".utf8)) }
         let binary = try file("blob.bin", Data([0, 1, 2]))
-        let result = importer.importMaterial([binary] + urls)
-        XCTAssertEqual(result.attachments.count, AttachmentPolicy.maxPerMessage - 1, "the bad file still takes a place")
-        XCTAssertEqual(result.problems, [AttachmentError.unsupported("blob.bin").localizedDescription])
+        let result = importer.pickMaterial([binary] + urls)
+        XCTAssertEqual(result.files.map(\.attachment.fileName), urls.prefix(AttachmentPolicy.maxPerMessage - 1).map(\.lastPathComponent),
+                       "the bad file still takes a place")
+        XCTAssertEqual(result.problems, [AttachmentError.unsupported("blob.bin").localizedDescription,
+                                         AttachmentError.tooMany.localizedDescription])
+        XCTAssertTrue(store.attachmentIDs().isEmpty, "picking writes nothing until a topic is opened")
     }
 
     func testRepeatedPicksShareOneLimitAndNeverEnterThePortableExport() throws {
