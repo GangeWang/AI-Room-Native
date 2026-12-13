@@ -1,0 +1,13 @@
+diff --git a/macos/Sources/AIROOMCore/RoundtableEngine.swift b/macos/Sources/AIROOMCore/RoundtableEngine.swift
+index 2093281..99ce959 100644
+--- a/macos/Sources/AIROOMCore/RoundtableEngine.swift
++++ b/macos/Sources/AIROOMCore/RoundtableEngine.swift
+@@ -147,7 +147,7 @@ public final class RoundtableEngine: SavedStateBacked {
+                     let reads = member.executor.acceptsFiles
+                     let prompt = RoundtableFlow.preparePrompt(material, member: member, ownerName: archive.settings.ownerName,
+                                                               team: archive.members,
+-                                                              withheld: reads ? [] : prepared.files.map(\.attachment))
++                                                              withheld: [])
+                     let files = reads ? prepared.files : []
+                     group.addTask { @MainActor [self] in
+                         cancelQueue ? nil : await call(id, agent: agent, prompt: prompt, files: files, folder: topic.folder)

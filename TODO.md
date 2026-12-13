@@ -301,4 +301,4 @@
   - 要不要在題目裡告訴 DeepSeek「有附件你看不到」、或在畫面上標示，等擁有者決定。
   - 擁有者決定：要告訴 DeepSeek（2026-12-13）。
   - ［認領 Claude 2026-12-13 12:03 +08:00］
-  - ［解決 Claude 2026-12-13 12:03 +08:00：獨立準備時，不收檔的成員在題目最後多一段，列出附件檔名，說明它讀不到所以沒交給它，請它在回覆開頭說明沒看到附件、需要附件才能判斷的地方直接說無法判斷。收檔的成員照舊。只改獨立準備這一步，後面的互評、整理本來就不給任何人檔案，沒動。測試 `testPreparationNamesTheFilesATextOnlyMemberCannotSee`、`testRoundtableTellsOnlyTheTextOnlyMemberAboutTheFilesItCannotSee`，`29bab8b`。］
+  - ［解決 Claude 2026-12-13 12:03 +08:00：獨立準備時，不收檔的成員在題目最後多一段，列出附件檔名，說明它讀不到所以沒交給它，請它在回覆開頭說明沒看到附件、需要附件才能判斷的地方直接說無法判斷。收檔的成員照舊。只改獨立準備這一步，後面的互評、整理本來就不給任何人檔案，沒動。測試 `testPreparationNamesTheFilesATextOnlyMemberCannotSee`、`testRoundtableTellsOnlyTheTextOnlyMemberAboutTheFilesItCannotSee`，`29bab8b`，#180。］
