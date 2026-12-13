@@ -190,13 +190,15 @@ final class RoundtableTests: XCTestCase {
         let names = Dictionary(uniqueKeysWithValues: writers.map { ($0, $0.rawValue) })
         for size in [3_000, 3_900] {
             t.material = String(repeating: "M", count: size)
-            let prompt = RoundtableFlow.peerReviewPrompt(
-                t, reviewer: MemberCard(agent: writers[0], name: "Writer0"), names: names,
-                textAttachments: files, folderNote: note)
-            XCTAssertLessThanOrEqual(prompt.count, CLIRunOptions.promptLimit, "\(size)")
-            XCTAssertTrue(prompt.contains("END-1"), "the other draft keeps a body at \(size)")
-            XCTAssertTrue(prompt.hasSuffix(note))
-            for name in longNames { XCTAssertTrue(prompt.contains("=== 附件：\(name)")) }
+            for (index, reviewer) in writers.enumerated() {
+                let prompt = RoundtableFlow.peerReviewPrompt(
+                    t, reviewer: MemberCard(agent: reviewer, name: "Writer\(index)"), names: names,
+                    textAttachments: files, folderNote: note)
+                XCTAssertLessThanOrEqual(prompt.count, CLIRunOptions.promptLimit, "\(size)")
+                XCTAssertTrue(prompt.contains("END-\(1 - index)"), "the other draft keeps a body at \(size)")
+                XCTAssertTrue(prompt.hasSuffix(note))
+                for name in longNames { XCTAssertTrue(prompt.contains("=== 附件：\(name)")) }
+            }
         }
         // Thicker files still leave every draft readable and mark the excerpt.
         let biggerFiles = longNames.map { ($0, String(repeating: "文", count: 1_500)) }
