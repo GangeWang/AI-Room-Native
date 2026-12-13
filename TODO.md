@@ -379,7 +379,7 @@
   - `MemberLifeEngine.proposeMemories` 開始時有檢查 `canEdit`，但 CLI 跑完、把提議寫進 `memoryProposals` 並 `persist()` 之前沒有再檢查。跑的期間存檔變成不能用，提議仍會寫進記憶體並嘗試存檔。
   - 程式碼推論，沒有重現。修的時候補測試：跑到一半把存檔改成不能用，確認提議沒寫入、沒存檔，並看要不要提示。
   - ［解決 rulanup 2026-12-13 22:40 +08:00：CLI 回來後、把提議寫進 `memoryProposals` 之前再檢查 `canEdit`。完全不能改（`storage == .unavailable`）時不寫入、不存檔，並提示「記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。」；只在記憶體（`.memoryOnly`）時仍照原樣接收提議。測試 `testAProposalIsNotWrittenWhenSavingIsSuspendedWhileTheMemberAnswers`、`testLosingTheEditRightSavesNothingAndShowsNoSuccessNotice`、`testAProposalArrivingWhileOnlyMemoryIsAvailableStaysForReview`。PR #246，commit `e6966e1`。issue #222。］
-  - ［驗證 rulanup 2026-12-13 22:50 +08:00：GitHub CI 在 macos-26 跑全套 892 項，17 項跳過、0 失敗，新測試通過。驗證步驟與反向補丁在 `docs/verification/MemoryProposal.md`；套回補丁還原成修正前的行為後，相關檢查失敗。PR #246。］
+  - ［驗證 rulanup 2026-12-13 23:18 +08:00：GitHub CI 在 macos-26 跑全套 894 項，17 項跳過、0 失敗，三個測試都通過。驗證步驟與反向補丁在 `docs/verification/MemoryProposal.md`；套回補丁還原成修正前的行為後，相關檢查失敗。PR #246。］
 - **工位字數攔截點名的可能是小檔，照提示縮短它沒用**（來源：`codex/fix-desk-text-budget` 審查）［新增 Claude 2026-12-13 19:39 +08:00］
   - 沒有實際測出來過，是靜態審查發現的疑慮。
   - `c5bc16a` 沿用 `AttachmentPolicy.inline` 的規則：剩餘字數不超過 200 時，後面的檔案不管多小都整份略過。例如第一份 19,850 字、第二份只有 50 字，剩 150 字其實放得下，第二份仍會被攔下，提示點名的是第二份，並請使用者「縮短或移除部分文字檔」。使用者照字面去縮短那份小檔不會有用，要縮短的是前面的大檔。可以考慮在提示裡說明是前面的檔案用掉了額度，或讓放得下的小檔照送；要不要改由擁有者決定。200 字的門檻是原本就有的，不是這次引入的。

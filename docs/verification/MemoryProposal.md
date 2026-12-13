@@ -62,8 +62,10 @@ AIROOM_LIVE_CLI=0 AIROOM_LIVE_VTS=0 swift test
 
 GitHub Actions 的 macOS 工作流程（`.github/workflows/macos.yml`）在 `macos-26` 上跑全套測試。PR #246 的結果：
 
-- 全套 892 項，17 項跳過，0 失敗。
-- 新增的 `testAProposalIsNotWrittenWhenSavingIsSuspendedWhileTheMemberAnswers` 通過。
+- 全套 894 項，17 項跳過，0 失敗。
+- `testAProposalIsNotWrittenWhenSavingIsSuspendedWhileTheMemberAnswers` 通過。
+- `testLosingTheEditRightSavesNothingAndShowsNoSuccessNotice` 通過。
+- `testAProposalArrivingWhileOnlyMemoryIsAvailableStaysForReview` 通過。
 - 既有 `MemoryOnlyEditingTests` 的三項測試都通過。
 
 ## 反向驗證
