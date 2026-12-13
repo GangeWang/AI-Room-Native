@@ -1,0 +1,59 @@
+diff --git b/macos/Sources/AIROOMCore/AttachmentImporter.swift a/macos/Sources/AIROOMCore/AttachmentImporter.swift
+index 7d4f410..f243c6d 100644
+--- b/macos/Sources/AIROOMCore/AttachmentImporter.swift
++++ a/macos/Sources/AIROOMCore/AttachmentImporter.swift
+@@ -81,6 +81,19 @@ public struct AttachmentImporter {
+         }
+     }
+ 
++    /// Immediate import for callers that already have a destination.
++    public func importMaterial(_ urls: [URL]) -> (attachments: [ChatAttachment], problems: [String]) {
++        var problems: [String] = []
++        let attachments = urls.prefix(AttachmentPolicy.maxPerMessage).compactMap { url -> ChatAttachment? in
++            do {
++                let file = try readMaterial(url)
++                try persistence.storeAttachment(file.data, id: file.attachment.id)
++                return file.attachment
++            } catch { problems.append(error.localizedDescription); return nil }
++        }
++        return (attachments, problems)
++    }
++
+     /// A picture for a member's portrait or avatar: at most 8 MB, PNG, JPG or WebP, and
+     /// one `decodes` can open (the App checks with its own image decoder).
+     public func importMemberImage(_ url: URL, language: InterfaceLanguage,
+diff --git b/macos/Tests/AIROOMCoreTests/AttachmentImporterTests.swift a/macos/Tests/AIROOMCoreTests/AttachmentImporterTests.swift
+index 7d2403d..d812285 100644
+--- b/macos/Tests/AIROOMCoreTests/AttachmentImporterTests.swift
++++ a/macos/Tests/AIROOMCoreTests/AttachmentImporterTests.swift
+@@ -81,12 +81,9 @@ final class AttachmentImporterTests: XCTestCase {
+     func testRoundtableMaterialTakesTheFirstFilesUpToTheLimit() throws {
+         let urls = try (0..<(AttachmentPolicy.maxPerMessage + 2)).map { try file("m\($0).txt", Data("x".utf8)) }
+         let binary = try file("blob.bin", Data([0, 1, 2]))
+-        let result = importer.pickMaterial([binary] + urls)
+-        XCTAssertEqual(result.files.map(\.attachment.fileName), urls.prefix(AttachmentPolicy.maxPerMessage - 1).map(\.lastPathComponent),
+-                       "the bad file still takes a place")
+-        XCTAssertEqual(result.problems, [AttachmentError.unsupported("blob.bin").localizedDescription,
+-                                         AttachmentError.tooMany.localizedDescription])
+-        XCTAssertTrue(store.attachmentIDs().isEmpty, "picking writes nothing until a topic is opened")
++        let result = importer.importMaterial([binary] + urls)
++        XCTAssertEqual(result.attachments.count, AttachmentPolicy.maxPerMessage - 1, "the bad file still takes a place")
++        XCTAssertEqual(result.problems, [AttachmentError.unsupported("blob.bin").localizedDescription])
+     }
+ 
+     func testRepeatedPicksShareOneLimitAndNeverEnterThePortableExport() throws {
+diff --git b/macos/Tests/AIROOMCoreTests/PlatformServicesTests.swift a/macos/Tests/AIROOMCoreTests/PlatformServicesTests.swift
+index b3c46d5..a4d753c 100644
+--- b/macos/Tests/AIROOMCoreTests/PlatformServicesTests.swift
++++ a/macos/Tests/AIROOMCoreTests/PlatformServicesTests.swift
+@@ -65,8 +65,9 @@ final class PlatformServicesTests: XCTestCase {
+ 
+         XCTAssertEqual(importer.addToMessage([note], existing: [], executor: .codex).attachments.count, 1)
+         XCTAssertEqual(importer.pickMaterial([note]).files.count, 1)
++        XCTAssertEqual(importer.importMaterial([note]).attachments.count, 1)
+         _ = importer.importMemberImage(note, language: .english, decodes: { _ in true })
+-        XCTAssertEqual(access.opened, [note, note, note])
++        XCTAssertEqual(access.opened, [note, note, note, note])
+     }
+ 
+     @MainActor
