@@ -36,7 +36,12 @@ public struct AttachmentImporter {
                         throw AttachmentError.tooLarge(url.lastPathComponent)
                     }
                     let data = try Data(contentsOf: url)
-                    let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
+                    let attachment: ChatAttachment
+                    do { attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data) }
+                    catch AttachmentError.unsupported(let name) where !executor.acceptsFiles {
+                        // A text-only member must not be told it could take a picture or a PDF.
+                        throw AttachmentError.unsupportedTextOnly(name)
+                    }
                     if attachment.kind != .text && !executor.acceptsFiles { throw AttachmentError.filesNotSupported(attachment.fileName) }
                     try persistence.storeAttachment(data, id: attachment.id)
                     return attachment

@@ -28,6 +28,10 @@
 
 - **P2 工位草稿換到不支援該附件的執行器**［新增 Codex 2026-12-12 22:51 +08:00］
   - 原先已加入的圖片或 PDF 在更換為純文字執行器後，送出時可能只留下附件紀錄。靜態審查推論，尚未實機驗證。需要區分本輪草稿與歷史訊息，避免使用者誤以為檔案已送達。
+  - 補註（Claude 2026-12-13 10:53 +08:00）：Mac 上現在只剩 DeepSeek 不收檔（擁有者暫不開放）。讀程式看到是 `DeskEngine` 在 `!program.acceptsFiles` 時直接清掉圖片和 PDF（約 175 行），沒有提示，畫面上的附件紀錄還在。
+- **圓桌附了圖片或 PDF 時，DeepSeek 拿不到也不知道有附件**（來源：DeepSeek 附件提示那條）［新增 Claude 2026-12-13 10:53 +08:00］
+  - 讀程式看到的，沒實測：`RoundtableEngine` 只把圖片和 PDF 給 `acceptsFiles` 的成員，DeepSeek 拿到空的，題目裡也沒說有附件被略過，畫面上也沒提示。它可能照沒看到附件的情況作答。
+  - 要不要在題目裡告訴 DeepSeek「有附件你看不到」、或在畫面上標示，等擁有者決定。
 - **b. 開 App 解密失敗後，工作資料夾可能沒建**（來源：#160 累積檢查）
   - 這時 `prepareWorkspace` 沒跑；取消還原進入「只在記憶體」後，「提議記憶」會跑 CLI。資料夾不在應該只會報錯（推論，沒測）。
 - **d. 有些寫檔功能只靠畫面擋**（來源：#160，PR 說明也有列）
@@ -75,6 +79,18 @@
 - DMG 裡還沒附上授權條款（`LICENSE.md`），之後可以考慮。
 
 ## Windows 端
+
+### 等換成共用 core 再處理
+
+- **附件收件缺口**（2026-12-13 查附件補齊時發現，擁有者決定 Windows 之後換成共用 core，這些先不修）［新增 Claude 2026-12-13 10:53 +08:00］
+  - 都是讀程式推論，沒有在 Windows 上跑過。
+  - Codex 附圖片可能沒送到：有附件時 `CliProcessRunner` 把 Claude 格式的 stream-json 從 stdin 餵給 `codex exec -`，沒有用 `-i`。Codex 官方 CLI 文件寫 `codex exec` 和 `exec resume` 用 `-i/--image` 附圖片，prompt 用 `-` 從 stdin 讀純文字。
+  - Codex 不收 PDF：官方 CLI 和 app-server 都沒有 PDF 的入口，要像 Mac #175 轉成頁圖。Windows 的 `AIROOMCore` 是 `net10.0`，沒有 WinRT，轉圖要放 App 端；`Windows.Data.Pdf` 只能轉圖、抽不出文字。
+  - 送出時悄悄丟附件：`WorkbenchModel.cs` 約 681 行丟掉給 Codex 的 PDF，682 行清掉不收檔執行器的附件，畫面沒有提示。`WorkbenchModel.cs` 1190 行，超過 800 行上限，改之前要先拆。
+  - Gemini 不收圖片和 PDF：`AcceptsFiles` 只有 Claude、Codex。照搬 Mac 的做法（附件放私有暫存資料夾、`--add-dir`、在題目列路徑）有風險：Windows 用 plan 模式加 allowlist，Mac 實測 plan 模式的模型會去跑指令、不回答，所以要在 Windows 實機驗。Gemini 預設介紹寫「圖片、PDF 都拿來」，目前不實。
+  - ZCode 只送文字：`session/send` 只帶 `content`，Mac 已改成帶 `attachments`（#176）。ZCode Start 方案暫停中，沒有帳號能驗真實模型；Windows 也還缺 `toolDenylist`（見下面資料安全那條）。
+  - DeepSeek：Windows 還沒有 DeepSeek 執行端。擁有者說 DeepSeek 讀圖片和 PDF 的能力不足，接上後也先只收文字檔。
+  - 不支援時的說明（`MemberDesk.cs` 的 `FilesNotSupported`）寫「或交給 Claude」，和實際收檔的程式不一致；工位畫面沒有附件說明。
 
 ### 累積審查待修
 
@@ -189,6 +205,7 @@
 ### 累積審查待修（#160，分項處理）
 
 - **P3 附件提示**。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。
+  - 補註（Claude 2026-12-13 10:53 +08:00）：Mac 這半已拆成「DeepSeek 暫不開放圖片和 PDF…」那條。Windows 這半等換成共用 core 再處理，見 Windows 端「附件收件缺口」。
 
 ### 整串結束後
 
@@ -273,3 +290,12 @@
   - ［認領 Claude 2026-12-13 10:16 +08:00］
   - ［解決 Claude 2026-12-13 10:16 +08:00：`b911246` 新增 `ZCodeTurnScope`（`fresh`、`resumed` 兩個 case），送出前要不要先讀歷史、哪一段算這一輪、完成後要不要再讀一次都由它決定，`runTurn` 不再分支；另加 `ZCodeTurnScopeTests` 五項。疊在 #178 上。］
   - ［驗證 Claude 2026-12-13 10:21 +08:00：GitHub Actions（macos-26）在 `7fa9984`（含 `b911246`）跑全套 838 項，821 通過、17 跳過、0 失敗；新增的 `ZCodeTurnScopeTests` 五項、#178 的 `ZCodeResumeTests` 九項和 `ArchitectureBudgetTests` 都通過。沒有在 Mac 實機或真實 ZCode 上跑。］
+- **DeepSeek 暫不開放圖片和 PDF，但工位的附件按鈕仍寫「圖片、PDF」**（由雜項「P3 附件提示」拆出，Mac 這半）［新增 Claude 2026-12-13 10:53 +08:00］
+  - 原因：擁有者說 DeepSeek 目前讀圖片和 PDF 的能力不足，先不讓使用者丟給它，等模型能力跟上再開放。
+  - 工位的選檔和拖曳都經過 `AttachmentImporter.addToMessage`，DeepSeek 的圖片和 PDF 在加入時就被擋下並說明原因（草稿加好附件後才把成員換成 DeepSeek 是另一回事，見 Mac 端「P2 工位草稿換到不支援該附件的執行器」）。要改的是提示：附件按鈕的說明對 DeepSeek 也寫「附上圖片、PDF 或文字檔」，擋下時的說明叫人「交給 Claude 或 Gemini」，漏了已經能收檔的 Codex 和 GLM。
+  - ［認領 Claude 2026-12-13 10:53 +08:00］
+  - ［解決 Claude 2026-12-13 10:53 +08:00：附件按鈕的說明改由 `ChatView.attachHelp` 依程式決定，DeepSeek 只寫「附上文字檔」；擋下時的說明改成「交給 Claude、Codex、Gemini 或 GLM」。擋下的行為原本就有，沒改，補測試 `testDeepSeekTakesTextFilesButNeitherAPictureNorAPDF`、`AttachHintTests` 兩項，`a3f2611`，#179。］
+- **檔案類型不支援時的說明，對 DeepSeek 也寫「可附圖片、PDF 或文字檔」**（來源：#179 審查）［新增 Claude 2026-12-13 11:05 +08:00］
+  - 工位選了不支援的檔案（例如二進位檔），`AttachmentError.unsupported` 的說明固定寫「可附圖片、PDF 或文字檔」，不管成員收不收檔。DeepSeek 暫不開放圖片和 PDF，這句對它不實。#179 之前就有。
+  - ［認領 Claude 2026-12-13 11:05 +08:00］
+  - ［解決 Claude 2026-12-13 11:06 +08:00：新增 `AttachmentError.unsupportedTextOnly`，工位加入附件時不收檔的程式改說「這位成員只收文字檔」，收檔的維持原句；圓桌選檔不分成員，照舊。測試 `testAnUnreadableFileTellsEachMemberOnlyWhatItCanTake`，`8685ff4`，#179。］

@@ -45,6 +45,29 @@ final class AttachmentImporterTests: XCTestCase {
         XCTAssertEqual(textOnly.problems, [AttachmentError.filesNotSupported("p.png").localizedDescription])
     }
 
+    func testDeepSeekTakesTextFilesButNeitherAPictureNorAPDF() throws {
+        // The owner keeps pictures and PDFs away from DeepSeek for now: it reads them poorly.
+        let note = try file("ds-note.txt", Data("hello".utf8))
+        let pdf = try file("ds-spec.pdf", Data("%PDF-1.7".utf8))
+        let picture = try file("ds-p.png", png)
+        let result = importer.addToMessage([note, pdf, picture], existing: [], executor: .deepseek)
+        XCTAssertEqual(result.attachments.map(\.fileName), ["ds-note.txt"])
+        XCTAssertEqual(result.problems, [AttachmentError.filesNotSupported("ds-spec.pdf").localizedDescription,
+                                         AttachmentError.filesNotSupported("ds-p.png").localizedDescription])
+        XCTAssertFalse(Executor.deepseek.acceptsFiles)
+    }
+
+    func testAnUnreadableFileTellsEachMemberOnlyWhatItCanTake() throws {
+        let binary = try file("blob-ds.bin", Data([0, 1, 2]))
+        let deepseek = importer.addToMessage([binary], existing: [], executor: .deepseek)
+        XCTAssertTrue(deepseek.attachments.isEmpty)
+        XCTAssertEqual(deepseek.problems, ["不支援的檔案類型：blob-ds.bin（這位成員只收文字檔）"])
+        let claude = importer.addToMessage([binary], existing: [], executor: .claude)
+        XCTAssertTrue(claude.attachments.isEmpty)
+        XCTAssertEqual(claude.problems, ["不支援的檔案類型：blob-ds.bin（可附圖片、PDF 或文字檔）"])
+        XCTAssertTrue(store.attachmentIDs().isEmpty)
+    }
+
     func testAFullMessageStopsAtTheLimitWithOneNotice() throws {
         let existing = (0..<AttachmentPolicy.maxPerMessage - 1).map {
             ChatAttachment(fileName: "f\($0).txt", kind: .text, mediaType: "text/plain", byteCount: 1)

@@ -1,0 +1,46 @@
+diff --git a/macos/Sources/AIROOMCore/AttachmentImporter.swift b/macos/Sources/AIROOMCore/AttachmentImporter.swift
+index f243c6d..48fbe7b 100644
+--- a/macos/Sources/AIROOMCore/AttachmentImporter.swift
++++ b/macos/Sources/AIROOMCore/AttachmentImporter.swift
+@@ -36,12 +36,7 @@ public struct AttachmentImporter {
+                         throw AttachmentError.tooLarge(url.lastPathComponent)
+                     }
+                     let data = try Data(contentsOf: url)
+-                    let attachment: ChatAttachment
+-                    do { attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data) }
+-                    catch AttachmentError.unsupported(let name) where !executor.acceptsFiles {
+-                        // A text-only member must not be told it could take a picture or a PDF.
+-                        throw AttachmentError.unsupportedTextOnly(name)
+-                    }
++                    let attachment = try AttachmentPolicy.classify(fileName: url.lastPathComponent, data: data)
+                     if attachment.kind != .text && !executor.acceptsFiles { throw AttachmentError.filesNotSupported(attachment.fileName) }
+                     try persistence.storeAttachment(data, id: attachment.id)
+                     return attachment
+diff --git a/macos/Sources/AIROOMCore/MemberDesk.swift b/macos/Sources/AIROOMCore/MemberDesk.swift
+index 9c6af9c..73e81a2 100644
+--- a/macos/Sources/AIROOMCore/MemberDesk.swift
++++ b/macos/Sources/AIROOMCore/MemberDesk.swift
+@@ -26,7 +26,7 @@ public enum AttachmentError: Error, LocalizedError, Equatable {
+         case .unsupportedTextOnly(let name): return "不支援的檔案類型：\(name)（這位成員只收文字檔）"
+         case .tooLarge(let name): return "檔案太大：\(name)"
+         case .tooMany: return "每則訊息最多 \(AttachmentPolicy.maxPerMessage) 個附件。"
+-        case .filesNotSupported(let name): return "這位成員的程式目前只收文字，無法讀取圖片或 PDF：\(name)。請改附文字檔，或交給 Claude、Codex、Gemini 或 GLM。"
++        case .filesNotSupported(let name): return "這位成員的程式目前只收文字，無法讀取圖片或 PDF：\(name)。請改附文字檔，或交給 Claude 或 Gemini。"
+         }
+     }
+ }
+diff --git a/macos/Sources/AIROOMNative/ChatView.swift b/macos/Sources/AIROOMNative/ChatView.swift
+index 555a57a..997bcb8 100644
+--- a/macos/Sources/AIROOMNative/ChatView.swift
++++ b/macos/Sources/AIROOMNative/ChatView.swift
+@@ -325,9 +325,7 @@ struct ChatView: View {
+     /// The attach button names only what this member's program can read, so a
+     /// text-only member (DeepSeek) doesn't invite an image or PDF it will refuse.
+     static func attachHelp(acceptsFiles: Bool, _ language: InterfaceLanguage) -> String {
+-        acceptsFiles
+-            ? StudioI18n.t("附上圖片、PDF 或文字檔", "Attach images, PDFs or text files", language)
+-            : StudioI18n.t("附上文字檔", "Attach text files", language)
++        StudioI18n.t("附上圖片、PDF 或文字檔", "Attach images, PDFs or text files", language)
+     }
+ 
+     private var emptyState: some View {
