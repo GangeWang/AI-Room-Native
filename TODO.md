@@ -389,30 +389,36 @@
   - 在共用的 `AttachmentPreparation.prepare` 實測第一份 19,800 字、第二份 201 字時，內嵌文字沒有第二份。`RoundtableEngine.beginPreparation` 使用此結果，圓桌端尚未實測提示及實際收件。本次只讓工位在送出前攔下，圓桌需另評估。
   - ［解決 Codex 2026-12-13 21:51 +08:00：`6940aaf` 圓桌文字附件共用 20,000 字預算，每份都要完整納入。超限提示檔名並保留輸入，工位沿用原本的節錄規則。］
   - ［驗證 Codex 2026-12-13 21:51 +08:00：Mac 在 `6940aaf` 依 `docs/verification/RoundtableMaterials.md` 驗證。剩餘 200 字時可附 200 字、拒絕 201 字，剩 150 字可附 50 字，剩 0 字拒絕新內容。拒絕時未存議題也未啟動成員。］
+  - ［驗證 Claude 2026-12-13 22:09 +08:00：Mac 在 `5369dd3` 審查。依 `docs/verification/RoundtableMaterials.md` 套反向補丁（只改程式與打包腳本，測試未動），`testTextRemainderRejectsMissingFileButSendsExactFitAndSmallFiles` 失敗，套回後通過；讀過 `.wholeFiles` 規則，每份要完整放得下，任一份放不下就整組停止，工位的 `.desk` 和原本行為相同。整套 874 通過、17 跳過、0 失敗，main `4bb25df` 的 866 項逐項結果相同、沒有測試消失；CI 通過。審核通過。］
 
 - **圓桌準備議題時可能略過讀不到的文字檔**［新增 Codex 2026-12-13 19:24 +08:00］（issue #219）
   - 靜態檢查發現 `RoundtableEngine.beginPreparation` 使用的 `AttachmentPreparation.prepare` 仍用 `try?` 和 `compactMap` 略過文字檔讀取錯誤。需另驗證缺檔時是否仍讓成員開始準備。這輪僅修正工位。
   - ［解決 Codex 2026-12-13 21:51 +08:00：`6940aaf` 送出前核對選檔快照或已加密的文字檔，無法讀取時提示檔名並停止整組準備。］
   - ［驗證 Codex 2026-12-13 21:51 +08:00：Mac 在 `6940aaf` 依 `docs/verification/RoundtableMaterials.md` 驗證。模擬檔案遺失，新議題與重試的呼叫數皆為零。補回檔案後，兩位模擬成員均收到修復內容。］
+  - ［驗證 Claude 2026-12-13 22:09 +08:00：Mac 在 `5369dd3` 審查。依 `docs/verification/RoundtableMaterials.md` 套反向補丁（只改程式與打包腳本，測試未動），`testMissingTextBlocksEveryoneAndRetryReadsRepairedFile` 失敗，套回後通過。整套 874 通過、17 跳過、0 失敗，main `4bb25df` 的 866 項逐項結果相同、沒有測試消失；CI 通過。審核通過。］
 
 - **準備多份附件中途失敗的暫存清理**［新增 Codex 2026-12-12 22:51 +08:00］（issue #220）
   - 既有 `AttachmentPreparation.prepare` 在回傳前若解密或寫入後續檔案失敗，呼叫端拿不到暫存目錄，先前解密的檔案可能殘留。需補中途失敗測試及清理。此項由靜態審查發現，與 Codex 轉換頁圖的獨立目錄分開。
   - ［解決 Codex 2026-12-13 21:51 +08:00：`6940aaf` 附件目錄成功交給呼叫端前，由準備流程負責移除中途失敗留下的暫存檔。］
   - ［驗證 Codex 2026-12-13 21:51 +08:00：Mac 在 `6940aaf` 依 `docs/verification/RoundtableMaterials.md` 驗證。第一份圖片解密後讓第二份 PDF 缺失，原版留下明文圖片，修正後無殘留且原加密檔仍可讀。］
+  - ［驗證 Claude 2026-12-13 22:09 +08:00：Mac 在 `5369dd3` 審查。依 `docs/verification/RoundtableMaterials.md` 套反向補丁（只改程式與打包腳本，測試未動），`testFailureOnSecondBinaryLeavesNoDecryptedFirstFile` 失敗，套回後通過；`defer` 只在暫存目錄交給呼叫端之前清理。整套 874 通過、17 跳過、0 失敗，main `4bb25df` 的 866 項逐項結果相同、沒有測試消失；CI 通過。審核通過。］
 
 - **圓桌長材料加上附件後，最後送給成員的 30,000 字上限可能截掉檔案**［新增 Codex 2026-12-13 21:27 +08:00］（issue #243）
   - 原始材料與文字附件各自可達 20,000 字，組合人物設定和資料夾提示後，`RoundtableEngine.call` 仍會取前 30,000 字。需用實際送到執行器的內容驗證，包含最後一份附件、文字結尾及成員看不到圖片時的提示。和 #218 的附件內嵌預算分開檢查。
   - ［解決 Codex 2026-12-13 21:51 +08:00：`6940aaf` 按每位成員組裝完整的獨立準備內容並計入資料夾提示。任一份超出 30,000 字即停止整組，不送出被截斷的材料。］
   - ［驗證 Codex 2026-12-13 21:51 +08:00：Mac 在 `6940aaf` 依 `docs/verification/RoundtableMaterials.md` 驗證。原版兩位成員各只收到 30,000 字且檔尾消失。修正後剛好 30,000 字可送，只有一人多一字或資料夾提示使輸入過長時皆無人開跑，縮短後重試通過。］
+  - ［驗證 Claude 2026-12-13 22:09 +08:00：Mac 在 `5369dd3` 審查。依 `docs/verification/RoundtableMaterials.md` 套反向補丁（只改程式與打包腳本，測試未動），長材料、長人設、資料夾提示三個測試都失敗，套回後通過；獨立準備的提示事先驗過 30,000 字，`call` 不再截斷，互評與匯總仍照舊截斷，屬於 #232。整套 874 通過、17 跳過、0 失敗，main `4bb25df` 的 866 項逐項結果相同、沒有測試消失；CI 通過。審核通過。］
 
 - **排程被房間拒收、過了寬限期時，跳過的原因寫錯**（來源：P2 茶歇室修正）［新增 Claude 2026-12-12 19:28 +08:00］（issue #228）
   - 現在記成「約定的時間已錯過（App 關閉或 Mac 睡眠）」，實際原因可能是房間沒有成員能回答。拒收期間狀態列每 15 秒會再提示一次「請先啟用至少一位成員」。
   - ［解決 Codex 2026-12-13 21:51 +08:00：`6940aaf` 依排程和觸發時間記錄房間忙碌、拒收與直播未接收。首次拒收提示一次，逾時不再推定 App 關閉或 Mac 睡眠。］
   - ［驗證 Codex 2026-12-13 21:51 +08:00：Mac 在 `6940aaf` 依 `docs/verification/RoundtableMaterials.md` 驗證。確認手動發言仍提示、同次重試不蓋掉其他訊息、隔日重新提醒、逾時記錄正確，寬限內恢復只送一次。］
+  - ［驗證 Claude 2026-12-13 22:09 +08:00：Mac 在 `5369dd3` 審查。依 `docs/verification/RoundtableMaterials.md` 套反向補丁（只改程式與打包腳本，測試未動），兩個新測試和加強過的 `testBusyRoomLeavesSchedulePendingUntilItMissesItsWindow` 都失敗，套回後通過；排程改呼叫 `engine.dispatch`，原本的 `dispatchRoomMessage` 只是薄包裝，沒有漏掉其他動作。整套 874 通過、17 跳過、0 失敗，main `4bb25df` 的 866 項逐項結果相同、沒有測試消失；CI 通過。審核通過。］
 
 - DMG 裡還沒附上授權條款（`LICENSE.md`），之後可以考慮。（issue #206）
   - ［解決 Codex 2026-12-13 21:51 +08:00：`6940aaf` 打包時將儲存庫根目錄原有的 LICENSE.md 複製到 macOS 映像根目錄。］
   - ［驗證 Codex 2026-12-13 21:51 +08:00：Mac 在 `6940aaf` 依 `docs/verification/RoundtableMaterials.md` 驗證。建立 Release DMG、唯讀掛載並逐位元比對條款，映像完整性、App 簽章和 Applications 連結均通過，已卸載。］
+  - ［驗證 Claude 2026-12-13 22:09 +08:00：Mac 在 `5369dd3` 用暫存副本執行 `make-dmg.sh`（以已安裝的 0.5.1 App 為內容，ad-hoc 簽章），唯讀掛載後 `LICENSE.md` 與儲存庫的逐位元相同，Applications 連結正確，已卸載並刪除暫存 DMG。整套 874 通過、17 跳過、0 失敗，main `4bb25df` 的 866 項逐項結果相同、沒有測試消失；CI 通過。審核通過。］
 
 - 從 macOS 圓桌畫面用系統選檔，分次附加、清除、取消議題再重開，確認沒有留下附件或把上次的選擇帶到新議題。自動測試已涵蓋選檔回傳後的處理和加密存檔。（issue #204）
   - ［解決 Codex 2026-12-13 21:51 +08:00：`6940aaf` 完成圓桌系統選檔的 macOS 實機驗收。使用隔離的原生圓桌畫面與測試資料庫，未替換正式版。］
