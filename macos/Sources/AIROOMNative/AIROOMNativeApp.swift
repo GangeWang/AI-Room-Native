@@ -4,8 +4,21 @@ import AIROOMCore
 
 /// The menu bar icon keeps AIROOM running after its window is closed, and a click on
 /// the Dock icon then opened nothing by itself, so the app looked stuck.
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var openWorkbench: (() -> Void)?
+    weak var workbench: WorkbenchModel?
+    private var confirmingQuit = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !confirmingQuit else { return .terminateCancel }
+        guard let workbench, QuitConfirmation.isRequired(for: workbench.storage) else { return .terminateNow }
+
+        confirmingQuit = true
+        defer { confirmingQuit = false }
+        sender.activate(ignoringOtherApps: true)
+        return QuitConfirmation.ask(language: workbench.archive.settings.language) ? .terminateNow : .terminateCancel
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         // Not the flag: the menu bar icon's own window can count as visible.
@@ -49,6 +62,7 @@ struct AIROOMNativeApp: App {
                 .environmentObject(workbench)
                 .environment(\.locale, Locale(identifier: workbench.archive.settings.language.rawValue))
                 .frame(minWidth: 840, minHeight: 560)
+                .onAppear { delegate.workbench = workbench }
                 // Daily opening: the first activation of each day (once the state is unlocked).
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     workbench.windowOpened()
@@ -60,6 +74,7 @@ struct AIROOMNativeApp: App {
             StudioMenuBar().environmentObject(workbench)
         } label: {
             MenuBarIcon(delegate: delegate, busy: workbench.anythingRunning)
+                .onAppear { delegate.workbench = workbench }
         }
         .commands {
             // View › Show/Hide Sidebar (⌃⌘S), as in every Mac app with a sidebar.

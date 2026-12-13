@@ -420,6 +420,75 @@ final class RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testASecondUnreadableFileAfterASuccessfulRestoreNeedsItsOwnConfirmation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        var saved = SavedState()
+        saved.settings.userName = "saved fixture"
+        try store.save(saved)
+        let backup = try store.backup()
+        let file = root.appendingPathComponent("state.aesgcm")
+        let first = Data("first unreadable fixture".utf8)
+        let second = Data("second unreadable fixture".utf8)
+        try first.write(to: file)
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+
+        model.restore(from: backup)
+        let firstCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        model.confirmUnverifiedRestore()
+        XCTAssertNil(model.unverifiedSafetyCopy)
+        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(try store.load().settings.userName, saved.settings.userName)
+
+        try second.write(to: file)
+        model.restore(from: backup)
+        let secondCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        XCTAssertNotEqual(firstCopy, secondCopy)
+        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(try Data(contentsOf: file), second)
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(model.storage, .memoryOnly)
+        model.restore(from: backup)
+        XCTAssertEqual(model.storage, .unavailable)
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(model.storage, .saved)
+        XCTAssertNil(model.unverifiedSafetyCopy)
+        XCTAssertEqual(try store.load().settings.userName, saved.settings.userName)
+        XCTAssertEqual(try Data(contentsOf: firstCopy), first)
+        XCTAssertEqual(try Data(contentsOf: secondCopy), second)
+    }
+
+    @MainActor
+    func testConfirmingARetryAfterItsSourceDisappearsPreservesMemoryOnlyEdits() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        try store.save(SavedState())
+        let backup = try store.backup()
+        let file = root.appendingPathComponent("state.aesgcm")
+        let broken = Data("unreadable fixture".utf8)
+        try broken.write(to: file)
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+        model.restore(from: backup)
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertTrue(model.memberLife.addMemory(.claude, text: "memory-only fixture"))
+        model.restore(from: backup)
+        let copy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        XCTAssertEqual(model.storage, .unavailable)
+        try FileManager.default.removeItem(at: backup)
+        model.confirmUnverifiedRestore()
+        XCTAssertNil(model.unverifiedSafetyCopy)
+        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertTrue(model.memberLife.card(.claude)?.memories.contains { $0.text == "memory-only fixture" } == true)
+        XCTAssertEqual(try Data(contentsOf: file), broken)
+        XCTAssertEqual(try Data(contentsOf: copy), broken)
+    }
+
+    @MainActor
     private func assertWritesBlocked(_ model: WorkbenchModel, store: LocalStateStore, backup: URL, picture: URL) throws {
         let original = try Data(contentsOf: backup)
         let before = Set(model.backupFiles().map(\.url))
