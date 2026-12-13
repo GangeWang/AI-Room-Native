@@ -195,17 +195,21 @@ public final class RoundtableEngine: SavedStateBacked {
             let topic = archive.roundtableTopics[current]
             if !skipPendingReviews {
                 // Each member reviews the others' drafts; the reviews don't depend on one another.
-                // The review step gets no files, so the text attachments are read back for it.
+                // The review step gets no files, so the text attachments come back per file.
                 let texts = RoundtablePreparation.inlineTexts(of: topic, store: state.persistence)
+                // The runner appends this notice after the prompt; take its room first.
+                let folderNote = topic.folder.isEmpty ? "" : await WorkspaceStaging.withheldNote(folder: topic.folder)
                 await withTaskGroup(of: RoundtableSubmission?.self) { group in
                     for agent in topic.pendingPeerReviews {
                         guard let member = archive.members.first(where: { $0.agent == agent }) else { continue }
                         let prompt = RoundtableFlow.peerReviewPrompt(
                             topic, reviewer: member, names: names,
                             persona: MemberPersona.workPersona(for: agent, in: archive),
-                            textAttachments: texts.text, missingTexts: texts.missing)
+                            textAttachments: texts.files, missingTexts: texts.missing,
+                            folderNote: folderNote)
                         group.addTask { @MainActor [self] in
-                            cancelQueue ? nil : await call(id, agent: agent, prompt: prompt, files: [], folder: topic.folder)
+                            cancelQueue ? nil : await call(id, agent: agent, prompt: prompt, files: [],
+                                                           folder: topic.folder, includesFolderNote: true)
                         }
                     }
                     for await review in group {
@@ -321,7 +325,8 @@ public final class RoundtableEngine: SavedStateBacked {
     /// of it (the runner makes one per call); without one, no tools. The issue list never
     /// gets the folder: it only merges what the members wrote.
     private func call(_ id: UUID, agent: MemberID, prompt: String,
-                      files: [PreparedAttachment], folder: String = "", prepared: Bool = false) async -> RoundtableSubmission {
+                      files: [PreparedAttachment], folder: String = "", prepared: Bool = false,
+                      includesFolderNote: Bool = false) async -> RoundtableSubmission {
         let runID = UUID()
         services.runner.reserve(runID)
         runIDs.insert(runID)
@@ -331,8 +336,9 @@ public final class RoundtableEngine: SavedStateBacked {
             var settings = archive.settings
             if !folder.isEmpty { settings.workspacePath = folder }
             // Independent prompts already include the folder notice and passed the group limit.
+            // A review prompt carries the notice itself, so the staging step must not cut it again.
             let input: String
-            if prepared {
+            if prepared || includesFolderNote {
                 input = prompt
             } else {
                 let review = folder.isEmpty ? prompt : await WorkspaceStaging.promptWithWithheldFiles(prompt, folder: folder)

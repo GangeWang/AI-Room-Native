@@ -75,23 +75,24 @@ struct RoundtablePreparation {
     }
 
     /// Text attachments exactly as the members got them during preparation, read
-    /// back for the peer review step (which receives no files). A file that no
-    /// longer loads is named in `missing` instead of failing the review.
-    static func inlineTexts(of topic: RoundtableTopic, store: LocalStateStore?) -> (text: String, missing: [String]) {
-        let files = topic.attachments.filter { $0.kind == .text }
-        guard !files.isEmpty else { return ("", []) }
-        guard let store else { return ("", files.map(\.fileName)) }
-        var texts: [(ChatAttachment, Data)] = []
+    /// back for the peer review step (which receives no files). Each file keeps
+    /// its own name and body, so the review can size them one by one; a file that
+    /// no longer loads is named in `missing` instead of failing the review.
+    static func inlineTexts(of topic: RoundtableTopic, store: LocalStateStore?)
+        -> (files: [(name: String, text: String)], missing: [String]) {
+        let items = topic.attachments.filter { $0.kind == .text }
+        guard !items.isEmpty else { return ([], []) }
+        guard let store else { return ([], items.map(\.fileName)) }
+        var files: [(name: String, text: String)] = []
         var missing: [String] = []
-        for file in files {
-            if let data = try? store.loadAttachment(id: file.id), String(data: data, encoding: .utf8) != nil {
-                texts.append((file, data))
+        for item in items {
+            if let data = try? store.loadAttachment(id: item.id), let text = String(data: data, encoding: .utf8) {
+                files.append((item.fileName, text))
             } else {
-                missing.append(file.fileName)
+                missing.append(item.fileName)
             }
         }
-        let inline = AttachmentPolicy.inlineResult(texts, policy: .wholeFiles)
-        return (inline.text, missing + inline.omittedNames)
+        return (files, missing)
     }
 
     private static func validate(_ prompt: String, language: InterfaceLanguage) throws {

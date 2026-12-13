@@ -558,6 +558,48 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertTrue(compiler.prompt.contains("「notes.txt」"))
     }
 
+    @MainActor
+    func testFolderNoticeIsReservedForEveryPeerReview() async throws {
+        let agents: [MemberID] = [.claude, .codex] + (0..<3).map { MemberID(rawValue: "fixture-\($0)") }
+        let cards = MemberCard.defaults + agents.filter { !$0.isBuiltIn }
+            .map { MemberCard(agent: $0, executor: .claude) }
+        let runner = FakeCLIRunner(Dictionary(uniqueKeysWithValues: agents.map { agent in
+            (agent, FakeCLIRunner.Stub(result: .success(
+                CLIRunResult(text: String(repeating: "R", count: 4_900) + "TAIL-\(agent.rawValue)"))))
+        }))
+        let (model, store) = try await makeModel(state: SavedState(members: cards), runner: runner)
+        let folder = store.root.appendingPathComponent("source")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for index in 0..<40 {
+            let name = ".env." + String(repeating: "w", count: 210) + String(index)
+            try Data("fixture".utf8).write(to: folder.appendingPathComponent(name))
+        }
+        let file = store.root.appendingPathComponent("notes.txt")
+        try String(repeating: "N", count: 6_000).write(to: file, atomically: true, encoding: .utf8)
+        let table = model.roundtable
+        let picked = table.pickMaterial([file]).files
+        XCTAssertTrue(table.openRoundtable(title: "Folder", kind: .review, material: "短材料",
+                                           attachments: [], folder: folder.path, members: agents,
+                                           lead: agents[0], peerReview: true, pickedFiles: picked))
+        try await waitFor { !table.roundtableRunning }
+        let id = try XCTUnwrap(table.topics.first?.id)
+        table.revealRoundtable(id)
+        try await waitFor { !table.roundtableRunning && !table.roomRunning }
+        let reviews = runner.requests.filter { $0.prompt.contains("=== 其他成員的版本 ===") }
+        XCTAssertEqual(reviews.count, agents.count)
+        let lastExclusion = ".env." + String(repeating: "w", count: 210) + "39"
+        for request in reviews {
+            XCTAssertLessThanOrEqual(request.prompt.count, 30_000)
+            XCTAssertTrue(request.prompt.contains(lastExclusion), "the whole exclusion list is kept")
+            XCTAssertEqual(request.prompt.components(separatedBy: "下列檔案存在於原資料夾").count - 1, 1)
+            XCTAssertTrue(request.prompt.contains("=== 附件：notes.txt"))
+            for agent in agents where agent != request.agent {
+                XCTAssertTrue(request.prompt.contains("【\(agent.rawValue) 的版本】"))
+            }
+            XCTAssertTrue(request.prompt.contains(String(repeating: "R", count: 100)))
+        }
+    }
+
     private struct FixtureFailure: LocalizedError {
         var errorDescription: String? { "Synthetic unavailable response" }
     }
