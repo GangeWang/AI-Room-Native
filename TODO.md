@@ -29,9 +29,6 @@
 - **P2 工位草稿換到不支援該附件的執行器**［新增 Codex 2026-12-12 22:51 +08:00］
   - 原先已加入的圖片或 PDF 在更換為純文字執行器後，送出時可能只留下附件紀錄。靜態審查推論，尚未實機驗證。需要區分本輪草稿與歷史訊息，避免使用者誤以為檔案已送達。
   - 補註（Claude 2026-12-13 10:53 +08:00）：Mac 上現在只剩 DeepSeek 不收檔（擁有者暫不開放）。讀程式看到是 `DeskEngine` 在 `!program.acceptsFiles` 時直接清掉圖片和 PDF（約 175 行），沒有提示，畫面上的附件紀錄還在。
-- **檔案類型不支援時的說明，對 DeepSeek 也寫「可附圖片、PDF 或文字檔」**（來源：#179 審查）［新增 Claude 2026-12-13 11:05 +08:00］
-  - 工位選了不支援的檔案（例如二進位檔），`AttachmentError.unsupported` 的說明固定寫「可附圖片、PDF 或文字檔」，不管成員收不收檔。DeepSeek 暫不開放圖片和 PDF，這句對它不實。#179 之前就有。
-  - ［認領 Claude 2026-12-13 11:05 +08:00］
 - **圓桌附了圖片或 PDF 時，DeepSeek 拿不到也不知道有附件**（來源：DeepSeek 附件提示那條）［新增 Claude 2026-12-13 10:53 +08:00］
   - 讀程式看到的，沒實測：`RoundtableEngine` 只把圖片和 PDF 給 `acceptsFiles` 的成員，DeepSeek 拿到空的，題目裡也沒說有附件被略過，畫面上也沒提示。它可能照沒看到附件的情況作答。
   - 要不要在題目裡告訴 DeepSeek「有附件你看不到」、或在畫面上標示，等擁有者決定。
@@ -298,3 +295,7 @@
   - 工位的選檔和拖曳都經過 `AttachmentImporter.addToMessage`，DeepSeek 的圖片和 PDF 在加入時就被擋下並說明原因（草稿加好附件後才把成員換成 DeepSeek 是另一回事，見 Mac 端「P2 工位草稿換到不支援該附件的執行器」）。要改的是提示：附件按鈕的說明對 DeepSeek 也寫「附上圖片、PDF 或文字檔」，擋下時的說明叫人「交給 Claude 或 Gemini」，漏了已經能收檔的 Codex 和 GLM。
   - ［認領 Claude 2026-12-13 10:53 +08:00］
   - ［解決 Claude 2026-12-13 10:53 +08:00：附件按鈕的說明改由 `ChatView.attachHelp` 依程式決定，DeepSeek 只寫「附上文字檔」；擋下時的說明改成「交給 Claude、Codex、Gemini 或 GLM」。擋下的行為原本就有，沒改，補測試 `testDeepSeekTakesTextFilesButNeitherAPictureNorAPDF`、`AttachHintTests` 兩項，`a3f2611`，#179。］
+- **檔案類型不支援時的說明，對 DeepSeek 也寫「可附圖片、PDF 或文字檔」**（來源：#179 審查）［新增 Claude 2026-12-13 11:05 +08:00］
+  - 工位選了不支援的檔案（例如二進位檔），`AttachmentError.unsupported` 的說明固定寫「可附圖片、PDF 或文字檔」，不管成員收不收檔。DeepSeek 暫不開放圖片和 PDF，這句對它不實。#179 之前就有。
+  - ［認領 Claude 2026-12-13 11:05 +08:00］
+  - ［解決 Claude 2026-12-13 11:06 +08:00：新增 `AttachmentError.unsupportedTextOnly`，工位加入附件時不收檔的程式改說「這位成員只收文字檔」，收檔的維持原句；圓桌選檔不分成員，照舊。測試 `testAnUnreadableFileTellsEachMemberOnlyWhatItCanTake`，`8685ff4`，#179。］
