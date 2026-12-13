@@ -55,6 +55,7 @@ final class WorkbenchModel: ObservableObject {
 
     /// Replaces the data with a backup or an import.
     private let restorer: StateRestorer
+    private let backups: BackupCenter
     /// The update reminder (see UpdateReminder.swift).
     let updates: UpdateReminders
     /// A newer release on GitHub the owner hasn't skipped.
@@ -123,6 +124,7 @@ final class WorkbenchModel: ObservableObject {
         self.memberLife = memberLife
         self.modelCatalogs = ModelCatalogLoader(runner: runner)
         self.restorer = StateRestorer(language: { archiveStore.archive.settings.language })
+        self.backups = BackupCenter(state: archiveStore.state) { status.message = $0 }
         self.updates = UpdateReminders(currentVersion: Self.bundleVersion,
                                        language: { archiveStore.archive.settings.language },
                                        report: { status.message = $0 })
@@ -313,27 +315,10 @@ final class WorkbenchModel: ObservableObject {
         }
     }
 
-    func backup() {
-        guard storage == .saved, let persistence else { return }
-        do { let file = try persistence.backup(); statusMessage = "\(t("備份完成")): \(file.path)" }
-        catch { statusMessage = "\(t("備份失敗")): \(error.localizedDescription)" }
-    }
-
-    func backupFiles() -> [BackupFile] { persistence?.backups() ?? [] }
-
-    /// Reads a backup without changing anything; an error means it can't be restored here.
-    func previewBackup(_ file: URL) -> Result<BackupSummary, Error> {
-        guard let persistence else { return .failure(WorkspaceError.missing("Application Support/AIROOMNative")) }
-        let scoped = file.startAccessingSecurityScopedResource()
-        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-        return Result { try persistence.preview(file) }
-    }
-
-    func deleteBackup(_ file: URL) {
-        guard storage == .saved, let persistence else { return }
-        do { try persistence.deleteBackup(file); statusMessage = t("備份已刪除。") }
-        catch { statusMessage = "\(t("刪除失敗")): \(error.localizedDescription)" }
-    }
+    func backup() { backups.backup() }
+    func backupFiles() -> [BackupFile] { backups.backupFiles() }
+    func previewBackup(_ file: URL) -> Result<BackupSummary, Error> { backups.previewBackup(file) }
+    func deleteBackup(_ file: URL) { backups.deleteBackup(file) }
 
     var canRestore: Bool {
         Workstation.canRestore(loaded: stateLoaded, hasStore: persistence != nil, running: anythingRunning,
@@ -396,25 +381,12 @@ final class WorkbenchModel: ObservableObject {
         statusMessage = done + (paused ? t("排程與成員閒聊已暫停，需要時到「排程與直播」重新打開。") : "")
     }
 
-    /// Writes everything, attachments included, to a file sealed with the password.
     func exportPortable(to file: URL, password: String) -> Bool {
-        guard storage == .saved, let persistence else {
-            statusMessage = StudioI18n.t("目前無法儲存，未匯出檔案。", "Saving is unavailable. No file was exported.", archive.settings.language)
-            return false
-        }
-        do {
-            try persistence.exportPortable(to: file, password: password)
-            statusMessage = "\(t("匯出完成")): \(file.path)"
-            return true
-        } catch { statusMessage = "\(t("匯出失敗")): \(error.localizedDescription)"; return false }
+        backups.exportPortable(to: file, password: password)
     }
 
-    /// Decrypts an export to look at; nothing changes.
     func openPortable(_ file: URL, password: String) -> Result<PortableExport, Error> {
-        guard let persistence else { return .failure(WorkspaceError.missing("Application Support/AIROOMNative")) }
-        let scoped = file.startAccessingSecurityScopedResource()
-        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-        return Result { try persistence.openPortable(file, password: password) }
+        backups.openPortable(file, password: password)
     }
 
     func importPortable(_ export: PortableExport) {
