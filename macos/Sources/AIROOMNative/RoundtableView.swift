@@ -479,6 +479,9 @@ struct NewRoundtableSheet: View {
     static func pickProblem(_ problems: [String]) -> String? {
         problems.isEmpty ? nil : problems.joined(separator: "\n")
     }
+    /// Room for the most one pick can report (every file unreadable, plus "too many"); a longer
+    /// save error is cut here and shown whole on hover, so the buttons below stay on screen.
+    static let problemLineLimit = AttachmentPolicy.maxPerMessage + 1
     /// A folder the material names that exists and isn't picked yet, offered in one click.
     private var suggestedFolder: String? {
         guard folder.isEmpty else { return nil }
@@ -512,7 +515,8 @@ struct NewRoundtableSheet: View {
                 }
             }
             if let problem {
-                Text(problem).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(problem).font(.caption).foregroundStyle(.red).lineLimit(Self.problemLineLimit)
+                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled).help(problem)
             }
             VStack(alignment: .leading, spacing: 4) {

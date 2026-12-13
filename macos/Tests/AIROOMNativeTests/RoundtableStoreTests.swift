@@ -70,6 +70,10 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertEqual(NewRoundtableSheet.pickProblem(selection.problems), unreadable + "\n" + tooMany)
         XCTAssertEqual(NewRoundtableSheet.pickProblem([tooMany]), tooMany)
         XCTAssertNil(NewRoundtableSheet.pickProblem([]))
+        let worst = (0..<AttachmentPolicy.maxPerMessage).map { AttachmentError.unsupported("b\($0).bin").localizedDescription }
+            + [tooMany]
+        let lines = try XCTUnwrap(NewRoundtableSheet.pickProblem(worst)).split(separator: "\n")
+        XCTAssertEqual(lines.count, NewRoundtableSheet.problemLineLimit, "the worst pick still fits")
     }
 
     @MainActor
