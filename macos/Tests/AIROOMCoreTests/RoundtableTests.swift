@@ -325,6 +325,32 @@ final class RoundtableTests: XCTestCase {
         }
     }
 
+    func testATwoCharacterLongerTitleStillFitsThePromptLimit() {
+        let agents = (0..<6).map { MemberID(rawValue: "fixture-\($0)") }
+        var t = RoundtableTopic(title: "長材料甲乙", kind: .review,
+                                material: String(repeating: "M", count: 20_000),
+                                members: agents, lead: agents[0])
+        t.submissions = agents.map { RoundtableSubmission(agent: $0, text: String(repeating: "V", count: 20_000)) }
+        t.peerReviews = agents.map { RoundtableSubmission(agent: $0, text: String(repeating: "R", count: 20_000)) }
+        let names = Dictionary(uniqueKeysWithValues: agents.map { ($0, $0.rawValue) })
+        let review = RoundtableFlow.peerReviewPrompt(t, reviewer: MemberCard(agent: agents[0], name: "第一位"),
+                                                     names: names)
+        let findings = RoundtableFlow.findingsPrompt(t, lead: MemberCard(agent: agents[0], name: "第一位"),
+                                                     names: names)
+        XCTAssertLessThanOrEqual(review.count, CLIRunOptions.promptLimit)
+        XCTAssertLessThanOrEqual(findings.count, CLIRunOptions.promptLimit)
+        for agent in agents.dropFirst() {
+            XCTAssertTrue(review.contains("【\(agent.rawValue) 的版本】"))
+        }
+        XCTAssertTrue(review.contains("已截斷"))
+    }
+
+    func testTheOverflowMessageHasAnEnglishTranslation() {
+        let message = "互評提示超過 30,000 字（含材料、附件或資料夾排除清單），這次沒有送出。請縮短其中一項後按「繼續互評與整理」，或按「略過未完成的互評」。"
+        let english = LocalizedUI.text(message, language: .english)
+        XCTAssertNotEqual(english, message)
+        XCTAssertTrue(english.contains("30,000"))
+    }
     func testAttentionRoutesToTheRoundtable() {
         var state = SavedState()
         var t = topic(); t.status = .conclusion

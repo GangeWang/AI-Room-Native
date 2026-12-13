@@ -193,7 +193,6 @@ public final class RoundtableEngine: SavedStateBacked {
             guard let current = topicIndex(id) else { return }
             let names = self.names
             let topic = archive.roundtableTopics[current]
-            var reviewsSkipped = skipPendingReviews
             if !skipPendingReviews {
                 let pending = topic.pendingPeerReviews
                 if !pending.isEmpty {
@@ -210,10 +209,10 @@ public final class RoundtableEngine: SavedStateBacked {
                             textAttachments: texts.files, missingTexts: texts.missing,
                             folderNote: folderNote)
                         if prompt.count > CLIRunOptions.promptLimit {
-                            services.report(t("互評提示超過 30,000 字，這次跳過互評：請縮短材料、附件或資料夾排除清單。"))
-                            reviewsSkipped = true
-                            prompts = []
-                            break
+                            // Nothing is sent and the round stays in .reviewing, where the
+                            // owner can retry or explicitly skip the reviews.
+                            services.report(t("互評提示超過 30,000 字（含材料、附件或資料夾排除清單），這次沒有送出。請縮短其中一項後按「繼續互評與整理」，或按「略過未完成的互評」。"))
+                            return
                         }
                         prompts.append((agent: agent, prompt: prompt))
                     }
@@ -235,7 +234,7 @@ public final class RoundtableEngine: SavedStateBacked {
             }
             guard !cancelQueue, let current = topicIndex(id) else { return }
             let updated = archive.roundtableTopics[current]
-            guard reviewsSkipped || updated.pendingPeerReviews.isEmpty else { return }
+            guard skipPendingReviews || updated.pendingPeerReviews.isEmpty else { return }
             if updated.findings.isEmpty { await compileFindings(id) }
             guard !cancelQueue else { return }
             startDeliberation(id)

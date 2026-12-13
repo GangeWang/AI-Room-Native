@@ -353,8 +353,9 @@ public enum RoundtableFlow {
         let others = topic.submissions.filter { $0.agent != reviewer.agent && $0.succeeded }
             .map { (header: "【\(names[$0.agent] ?? $0.agent.rawValue) 的版本】", body: $0.text) }
         func assemble(material: String, attachmentBodyBudget: Int, draftLimits: [Int]) -> String {
-            var parts = [intro, "=== 原始材料（摘要） ==="]
-            if !material.isEmpty { parts.append(material) }
+            // The material slot is always present, so the mandatory pass counts the
+            // same separators as the final prompt.
+            var parts = [intro, "=== 原始材料（摘要） ===", material]
             let attachments = attachmentSection(topic, step: "互評", textAttachments: textAttachments,
                                                 missingTexts: missingTexts, bodyBudget: attachmentBodyBudget)
             if !attachments.isEmpty { parts.append(attachments) }

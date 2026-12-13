@@ -600,6 +600,47 @@ final class RoundtableStoreTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testPeerReviewOverflowStaysReviewingUntilTheOwnerSkips() async throws {
+        let runner = FakeCLIRunner([
+            .claude: .init(result: .success(CLIRunResult(text: "FIXTURE-REPLY"))),
+            .codex: .init(result: .success(CLIRunResult(text: "FIXTURE-REPLY"))),
+        ])
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("airoom-overflow-\(UUID())", isDirectory: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        var nested = folder
+        for component in [String(repeating: "a", count: 200), String(repeating: "b", count: 200),
+                          String(repeating: "c", count: 200)] {
+            nested.appendPathComponent(component, isDirectory: true)
+            try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        }
+        for index in 0..<40 {
+            let name = ".env." + String(repeating: "w", count: 210) + String(index)
+            try Data("fixture".utf8).write(to: nested.appendingPathComponent(name))
+        }
+        var topic = RoundtableTopic(title: "Overflow", kind: .review, material: "",
+                                    folder: folder.path, members: [.claude, .codex], lead: .claude)
+        topic.submissions = [RoundtableSubmission(agent: .claude, text: "CLAUDE-DRAFT"),
+                             RoundtableSubmission(agent: .codex, text: "CODEX-DRAFT")]
+        topic.status = .prepared
+        let (model, _) = try await makeModel(state: SavedState(roundtableTopics: [topic]), runner: runner)
+        let table = model.roundtable
+        let id = try XCTUnwrap(table.topics.first?.id)
+        table.revealRoundtable(id)
+        try await waitFor { !table.roundtableRunning }
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(table.topics.first?.status, .reviewing)
+        XCTAssertNil(table.topics.first?.roomID)
+        XCTAssertTrue(table.topics.first?.findings.isEmpty == true)
+        XCTAssertTrue(table.statusMessage?.contains("30,000") == true)
+
+        table.revealRoundtable(id, skipPendingReviews: true)
+        try await waitFor { !table.roundtableRunning && !table.roomRunning }
+        XCTAssertEqual(table.topics.first?.status, .discussing)
+        XCTAssertNotNil(table.topics.first?.roomID)
+        XCTAssertFalse(runner.requests.isEmpty)
+    }
     private struct FixtureFailure: LocalizedError {
         var errorDescription: String? { "Synthetic unavailable response" }
     }
