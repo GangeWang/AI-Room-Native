@@ -1,0 +1,13 @@
+diff --git a/macos/Sources/AIROOMNative/RoundtableStore.swift b/macos/Sources/AIROOMNative/RoundtableStore.swift
+index e4d49c1..a677932 100644
+--- a/macos/Sources/AIROOMNative/RoundtableStore.swift
++++ b/macos/Sources/AIROOMNative/RoundtableStore.swift
+@@ -88,7 +88,7 @@ final class RoundtableStore: ObservableObject {
+     /// A picker may return after saving was suspended or another preparation started;
+     /// the files are then dropped, and the sheet says so instead of showing nothing.
+     func pickMaterial(_ urls: [URL], existingCount: Int = 0) -> (files: [PickedMaterial], problems: [String]) {
+-        guard canOpenTopic, let persistence else { return ([], urls.isEmpty ? [] : [Self.pickBlocked(language)]) }
++        guard canOpenTopic, let persistence else { return ([], []) }
+         return AttachmentImporter(persistence: persistence).pickMaterial(urls, existingCount: existingCount)
+     }
+ 

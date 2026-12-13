@@ -316,4 +316,4 @@
   - `RoundtableStore.pickMaterial` 在 `canOpenTopic` 為 false 時回傳空結果，畫面沒有任何提示。
   - 擁有者決定：照計畫顯示「現在不能附加檔案：存檔無法使用或圓桌正在進行，這次選的檔案沒有加入。」（2026-12-13）。
   - ［認領 Claude 2026-12-13 13:23 +08:00］
-  - ［解決 Claude 2026-12-13 13:23 +08:00：選檔回來時如果存檔不能用或有圓桌正在準備，新建議題畫面顯示「現在不能附加檔案：存檔無法使用或圓桌正在進行，這次選的檔案沒有加入。」；沒選任何檔案時不顯示。檔案照舊不加入。測試 `testPickerCannotImportWhileSavingIsSuspended`、`testStopAllCancelsEachIndependentPreparation`，`ffb6225`，#PR。］
+  - ［解決 Claude 2026-12-13 13:23 +08:00：選檔回來時如果存檔不能用或有圓桌正在準備，新建議題畫面顯示「現在不能附加檔案：存檔無法使用或圓桌正在進行，這次選的檔案沒有加入。」；沒選任何檔案時不顯示。檔案照舊不加入。測試 `testPickerCannotImportWhileSavingIsSuspended`、`testStopAllCancelsEachIndependentPreparation`，`ffb6225`，#182。］
