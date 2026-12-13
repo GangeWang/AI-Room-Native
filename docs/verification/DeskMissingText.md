@@ -19,11 +19,12 @@
 (cd macos && AIROOM_LIVE_CLI=0 AIROOM_LIVE_VTS=0 swift test)
 ```
 
-[反向補丁](DeskMissingText_revert.patch) 只還原這項修正的程式碼，保留測試。下列指令在獨立目錄執行，第一次預期失敗，套回後應全過。
+[反向補丁](DeskMissingText_revert.patch) 只還原這項修正的程式碼，保留測試。後續字數修正會改到同一段程式，請使用有完整歷史的工作區。下列指令取出首次加入補丁的版本，在獨立目錄執行，第一次預期失敗，套回後應全過。
 
 ```sh
 check=$(mktemp -d)
-git archive HEAD -- macos docs/verification/DeskMissingText_revert.patch | tar -xf - -C "$check"
+snapshot=$(git log -1 --diff-filter=A --format=%H -- docs/verification/DeskMissingText_revert.patch)
+git archive "$snapshot" -- macos docs/verification/DeskMissingText_revert.patch | tar -xf - -C "$check"
 (
   cd "$check" || exit 1
   patch=docs/verification/DeskMissingText_revert.patch
