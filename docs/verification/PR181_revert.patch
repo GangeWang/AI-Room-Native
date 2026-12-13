@@ -1,5 +1,5 @@
 diff --git a/macos/Sources/AIROOMNative/RoundtableView.swift b/macos/Sources/AIROOMNative/RoundtableView.swift
-index 3b8d117..c6ad4b4 100644
+index 0d9d740..12ea4c8 100644
 --- a/macos/Sources/AIROOMNative/RoundtableView.swift
 +++ b/macos/Sources/AIROOMNative/RoundtableView.swift
 @@ -477,7 +477,7 @@ struct NewRoundtableSheet: View {
@@ -9,5 +9,5 @@ index 3b8d117..c6ad4b4 100644
 -        problems.isEmpty ? nil : problems.joined(separator: "\n")
 +        problems.first
      }
-     /// A folder the material names that exists and isn't picked yet, offered in one click.
-     private var suggestedFolder: String? {
+     /// Room for the most one pick can report (every file unreadable, plus "too many"); a longer
+     /// save error is cut here and shown whole on hover, so the buttons below stay on screen.
