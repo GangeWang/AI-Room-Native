@@ -57,6 +57,17 @@ final class AttachmentImporterTests: XCTestCase {
         XCTAssertFalse(Executor.deepseek.acceptsFiles)
     }
 
+    func testAnUnreadableFileTellsEachMemberOnlyWhatItCanTake() throws {
+        let binary = try file("blob-ds.bin", Data([0, 1, 2]))
+        let deepseek = importer.addToMessage([binary], existing: [], executor: .deepseek)
+        XCTAssertTrue(deepseek.attachments.isEmpty)
+        XCTAssertEqual(deepseek.problems, ["不支援的檔案類型：blob-ds.bin（這位成員只收文字檔）"])
+        let claude = importer.addToMessage([binary], existing: [], executor: .claude)
+        XCTAssertTrue(claude.attachments.isEmpty)
+        XCTAssertEqual(claude.problems, ["不支援的檔案類型：blob-ds.bin（可附圖片、PDF 或文字檔）"])
+        XCTAssertTrue(store.attachmentIDs().isEmpty)
+    }
+
     func testAFullMessageStopsAtTheLimitWithOneNotice() throws {
         let existing = (0..<AttachmentPolicy.maxPerMessage - 1).map {
             ChatAttachment(fileName: "f\($0).txt", kind: .text, mediaType: "text/plain", byteCount: 1)
