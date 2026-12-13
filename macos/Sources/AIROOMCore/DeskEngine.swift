@@ -165,6 +165,18 @@ public final class DeskEngine: SavedStateBacked {
             ))
             return false
         }
+        var texts: [(ChatAttachment, Data)] = []
+        for item in attachments where item.kind == .text {
+            do {
+                texts.append((item, try persistence.loadAttachment(id: item.id)))
+            } catch {
+                services.report(pick(
+                    "無法讀取文字檔「\(item.fileName)」。訊息未送出，草稿已保留。請移除這份檔案或重新附上。",
+                    "Could not read “\(item.fileName)”. Your draft remains unsent. Remove the file or attach it again."
+                ))
+                return false
+            }
+        }
         let topic = archive.conversations[index]
         let history = topic.messages.filter { !$0.body.isEmpty }
         let needsNewCopy = !topic.workFolder.isEmpty && desk?.hasCompleteCopy(topic: topic.id) != true
@@ -182,9 +194,6 @@ public final class DeskEngine: SavedStateBacked {
         let files = Array((recent + currentFiles).reduce(into: [ChatAttachment]()) { list, item in
             if !list.contains(where: { $0.id == item.id }) { list.append(item) }
         }.suffix(AttachmentPolicy.maxPerMessage))
-        let texts = attachments.filter { $0.kind == .text }.compactMap { item in
-            (try? persistence.loadAttachment(id: item.id)).map { (item, $0) }
-        }
         let copyNote = needsNewCopy && !history.isEmpty
             ? pick("工作副本剛從原資料夾重建，請先核對目前檔案。", "The task copy was rebuilt from the original folder. Check the current files first.")
             : ""

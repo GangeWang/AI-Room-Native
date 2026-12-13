@@ -140,6 +140,68 @@ final class DeskStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testMissingTextAttachmentPreservesSavedDraftAndReportsName() async throws {
+        let missing = try AttachmentPolicy.classify(fileName: "missing.txt", data: Data("lost".utf8))
+        let topic = Conversation(agent: .claude, draft: "Read my note", draftAttachments: [missing])
+        let runner = FakeCLIRunner([:])
+        let fixture = try Fixture(state: SavedState(conversations: [topic]), runner: runner)
+        fixture.archive.persist()
+        let desk = fixture.store
+        XCTAssertNil(desk.attachmentData(missing.id))
+
+        desk.submit(to: .claude)
+
+        XCTAssertFalse(desk.isBusy(.claude))
+        try await waitFor { !desk.isBusy(.claude) }
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertTrue(fixture.status.message?.contains("missing.txt") == true)
+        XCTAssertTrue(fixture.status.message?.contains("草稿已保留") == true)
+        XCTAssertEqual(desk.chatDrafts[.claude], topic.draft)
+        XCTAssertEqual(desk.chatAttachments[.claude], [missing])
+        XCTAssertEqual(desk.activeTopic(for: .claude)?.messages, [])
+        let saved = try XCTUnwrap(try fixture.persistence.load().conversations.first { $0.id == topic.id })
+        XCTAssertEqual(saved.draft, topic.draft)
+        XCTAssertEqual(saved.draftAttachments, [missing])
+        XCTAssertTrue(saved.messages.isEmpty)
+    }
+
+    @MainActor
+    func testUnreadableTextBlocksWholeDraftUntilRemoved() async throws {
+        let bytes = Data("keep this content".utf8)
+        let good = try AttachmentPolicy.classify(fileName: "good.txt", data: bytes)
+        let missing = try AttachmentPolicy.classify(fileName: "lost.txt", data: Data("absent".utf8))
+        let topic = Conversation(agent: .claude, draftAttachments: [good, missing])
+        var state = SavedState(conversations: [topic])
+        state.settings.language = .english
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "OK")))])
+        let fixture = try Fixture(state: state, runner: runner)
+        try fixture.persistence.storeAttachment(bytes, id: good.id)
+        let desk = fixture.store
+
+        desk.submit(to: .claude)
+
+        XCTAssertFalse(desk.isBusy(.claude))
+        try await waitFor { !desk.isBusy(.claude) }
+        XCTAssertTrue(runner.requests.isEmpty)
+        let notice = try XCTUnwrap(fixture.status.message)
+        XCTAssertTrue(notice.contains("lost.txt"))
+        XCTAssertTrue(notice.contains("draft"))
+        XCTAssertFalse(notice.contains("good.txt"))
+        XCTAssertEqual(desk.chatAttachments[.claude], [good, missing])
+        XCTAssertEqual(desk.activeTopic(for: .claude)?.messages, [])
+
+        desk.removeDraftAttachment(missing.id, from: .claude)
+        desk.submit(to: .claude)
+        try await waitFor { !desk.isBusy(.claude) }
+        XCTAssertEqual(runner.requests.count, 1)
+        let request = try XCTUnwrap(runner.requests.first)
+        XCTAssertTrue(request.prompt.contains("keep this content"))
+        XCTAssertFalse(request.prompt.contains("lost.txt"))
+        XCTAssertEqual(desk.activeTopic(for: .claude)?.messages.first?.attachments, [good])
+        XCTAssertEqual(desk.chatAttachments[.claude], [])
+    }
+
+    @MainActor
     func testSubmitStagesChangesUntilApplyAndUndoRestoresOriginal() async throws {
         let reply = CLIRunResult(text: "The fixture copy is updated.", sessionID: "fixture-session")
         let runner = FakeCLIRunner([.claude: .init(result: .success(reply), waitsForRelease: true)])
