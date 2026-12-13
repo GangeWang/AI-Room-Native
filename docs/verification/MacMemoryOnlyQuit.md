@@ -12,11 +12,11 @@ cases='QuitConfirmationTests|testASecondUnreadableFileAfterASuccessfulRestore|te
 (cd macos && AIROOM_LIVE_CLI=0 AIROOM_LIVE_VTS=0 swift test)
 ```
 
-[反向補丁](MacMemoryOnlyQuit_revert.patch) 僅將記憶體模式改回直接結束，保留測試和另外兩個分支。在獨立匯出區驗證，預期只有 `testQuittingWithMemoryOnlyChangesNeedsConfirmation` 失敗。撤銷補丁後三項都應通過。
+[反向補丁](MacMemoryOnlyQuit_revert.patch) 將記憶體模式和「還原確認框等待中」兩種情況改回直接結束，保留測試和 `.saved`、`.unavailable` 分支。在獨立匯出區驗證，預期只有 `testQuittingWithMemoryOnlyChangesNeedsConfirmation`、`testQuittingWhileARestoreQuestionIsWaitingNeedsConfirmation` 和 `testMemoryOnlyEditsStillNeedConfirmationWhileARetryQuestionIsWaiting` 失敗。撤銷補丁後五項都應通過。
 
 ```sh
 patch=docs/verification/MacMemoryOnlyQuit_revert.patch
-snapshot=$(git log -1 --diff-filter=A --format=%H -- "$patch")
+snapshot=$(git log -1 --format=%H -- "$patch")
 check=$(mktemp -d)
 git archive "$snapshot" -- macos "$patch" | tar -xf - -C "$check"
 (
@@ -29,6 +29,8 @@ git archive "$snapshot" -- macos "$patch" | tar -xf - -C "$check"
 ```
 
 實測第一輪只有第 6 行的記憶體模式斷言失敗，還原後三項通過。全套共 896 項，879 通過、17 跳過、0 失敗。對照 #244 的 891 項逐名比對，結果全部一致。
+
+後續修正（Claude 審查 #245 時發現）：在只用記憶體時再按一次「恢復這份備份」，確認框等待期間儲存狀態是 `.unavailable`，但先前的修改仍只在記憶體中，原本的判斷會直接結束。修正後確認框等待中也會詢問，訊息說明不會覆蓋資料、只在記憶體中的修改會遺失。全套 898 項，881 通過、17 跳過、0 失敗，和 `776b2c3` 逐名比對，原有結果全部一致，新增兩項通過。套用上方反向補丁後只有三項預期案例失敗，撤銷後五項全過。這個情況還沒有實機操作過。
 
 ## Mac 實機重跑
 

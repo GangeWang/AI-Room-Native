@@ -1,16 +1,54 @@
 import XCTest
+import AIROOMCore
 @testable import AIROOMNative
 
 final class QuitConfirmationTests: XCTestCase {
     func testQuittingWithMemoryOnlyChangesNeedsConfirmation() {
-        XCTAssertTrue(QuitConfirmation.isRequired(for: .memoryOnly))
+        XCTAssertEqual(QuitConfirmation.reason(storage: .memoryOnly, restoreQuestionPending: false), .memoryOnly)
     }
 
     func testQuittingWithSavedDataNeedsNoConfirmation() {
-        XCTAssertFalse(QuitConfirmation.isRequired(for: .saved))
+        XCTAssertNil(QuitConfirmation.reason(storage: .saved, restoreQuestionPending: false))
     }
 
     func testQuittingWhileStorageIsUnavailableNeedsNoConfirmation() {
-        XCTAssertFalse(QuitConfirmation.isRequired(for: .unavailable))
+        XCTAssertNil(QuitConfirmation.reason(storage: .unavailable, restoreQuestionPending: false))
+    }
+
+    func testQuittingWhileARestoreQuestionIsWaitingNeedsConfirmation() {
+        XCTAssertEqual(QuitConfirmation.reason(storage: .unavailable, restoreQuestionPending: true), .restoreQuestion)
+    }
+
+    /// Restoring again from memory-only editing pauses editing while the owner decides,
+    /// so storage reads as unavailable even though the earlier edits exist only in memory.
+    @MainActor
+    func testMemoryOnlyEditsStillNeedConfirmationWhileARetryQuestionIsWaiting() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        try store.save(SavedState())
+        let backup = try store.backup()
+        try Data("unreadable fixture".utf8).write(to: root.appendingPathComponent("state.aesgcm"))
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+        model.restore(from: backup)
+        model.cancelUnverifiedRestore()
+        XCTAssertTrue(model.memberLife.addMemory(.claude, text: "memory-only fixture"))
+        XCTAssertEqual(QuitConfirmation.reason(for: model), .memoryOnly)
+
+        model.restore(from: backup)
+        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(QuitConfirmation.reason(for: model), .restoreQuestion)
+
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(QuitConfirmation.reason(for: model), .memoryOnly)
+    }
+
+    private func waitFor(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !ready() {
+            guard ContinuousClock.now < deadline else { throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(5))
+        }
     }
 }

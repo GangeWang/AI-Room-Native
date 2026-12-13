@@ -1,11 +1,13 @@
 --- a/macos/Sources/AIROOMNative/QuitConfirmation.swift
 +++ b/macos/Sources/AIROOMNative/QuitConfirmation.swift
-@@ -4,7 +4,7 @@
- enum QuitConfirmation {
-     static func isRequired(for storage: StorageStatus) -> Bool {
+@@ -13,8 +13,8 @@
+
+     static func reason(storage: StorageStatus, restoreQuestionPending: Bool) -> Reason? {
          switch storage {
--        case .memoryOnly: return true
-+        case .memoryOnly: return false
-         case .saved, .unavailable: return false
+-        case .memoryOnly: return .memoryOnly
+-        case .unavailable where restoreQuestionPending: return .restoreQuestion
++        case .memoryOnly: return nil
++        case .unavailable where restoreQuestionPending: return nil
+         case .saved, .unavailable: return nil
          }
      }

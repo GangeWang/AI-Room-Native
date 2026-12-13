@@ -12,12 +12,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !confirmingQuit else { return .terminateCancel }
-        guard let workbench, QuitConfirmation.isRequired(for: workbench.storage) else { return .terminateNow }
+        guard let workbench, let reason = QuitConfirmation.reason(for: workbench) else { return .terminateNow }
 
         confirmingQuit = true
         defer { confirmingQuit = false }
         sender.activate(ignoringOtherApps: true)
-        return QuitConfirmation.ask(language: workbench.archive.settings.language) ? .terminateNow : .terminateCancel
+        return QuitConfirmation.ask(reason, language: workbench.archive.settings.language) ? .terminateNow : .terminateCancel
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
