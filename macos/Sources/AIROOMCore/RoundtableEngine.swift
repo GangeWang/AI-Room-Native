@@ -75,6 +75,12 @@ public final class RoundtableEngine: SavedStateBacked {
         guard !text.isEmpty || !attachments.isEmpty || !pickedFiles.isEmpty else {
             services.report(t("請寫下材料或要求。")); return nil
         }
+        guard text.count <= RoundtableTopic.materialLimit else {
+            services.report(archive.settings.language == .english
+                ? "Material exceeds 20,000 characters. Shorten it before starting."
+                : "材料超過 20,000 字，請縮短後再開始。")
+            return nil
+        }
         guard attachments.count + pickedFiles.count <= AttachmentPolicy.maxPerMessage else {
             services.report(AttachmentError.tooMany.localizedDescription); return nil
         }
@@ -97,6 +103,9 @@ public final class RoundtableEngine: SavedStateBacked {
                                     attachments: attachments + pickedFiles.map(\.attachment), folder: readFolder,
                                     members: chosen, lead: chosen.contains(lead) ? lead : chosen[0],
                                     peerReview: peerReview)
+        let plan: RoundtablePreparation
+        do { plan = try RoundtablePreparation(topic: topic, archive: archive, store: state.persistence, picked: pickedFiles) }
+        catch { services.report(error.localizedDescription); return nil }
         var next = archive
         next.roundtableTopics.insert(topic, at: 0)
         let store = state.persistence
@@ -114,43 +123,45 @@ public final class RoundtableEngine: SavedStateBacked {
         } else if !pickedFiles.isEmpty { return nil }
         archive = next
         if store == nil { persist() }
-        beginPreparation(topic.id, alreadySaved: true)
+        beginPreparation(topic.id, savedPlan: plan)
         return topic.id
     }
 
     /// Independent preparation; contents stay hidden until everyone is done.
     public func prepare(_ id: UUID) {
-        beginPreparation(id, alreadySaved: false)
+        beginPreparation(id, savedPlan: nil)
     }
 
-    private func beginPreparation(_ id: UUID, alreadySaved: Bool) {
+    private func beginPreparation(_ id: UUID, savedPlan: RoundtablePreparation?) {
         guard !running, let index = topicIndex(id) else { return }
         let topic = archive.roundtableTopics[index]
         let pending = topic.pendingPreparations
         guard [.preparing, .prepared].contains(topic.status), !pending.isEmpty else { return }
-        if !alreadySaved { archive.roundtableTopics[index].status = .preparing }
+        let plan: RoundtablePreparation
+        do { plan = try savedPlan ?? RoundtablePreparation(topic: topic, archive: archive, store: state.persistence) }
+        catch { services.report(error.localizedDescription); return }
+        if savedPlan == nil { archive.roundtableTopics[index].status = .preparing }
         running = true
         cancelQueue = false
-        if !alreadySaved { persist() }
+        if savedPlan == nil { persist() }
         Task {
             defer { running = false; persist() }
+            let note = topic.folder.isEmpty ? "" : await WorkspaceStaging.withheldNote(folder: topic.folder)
+            guard !cancelQueue else { return }
+            let requests: [RoundtablePreparation.Request]
             let prepared: (files: [PreparedAttachment], inline: String, scratch: URL?)
-            do { prepared = try AttachmentPreparation.prepare(topic.attachments, from: state.persistence) }
-            catch { services.report(error.localizedDescription); return }
+            do {
+                requests = try plan.requests(withFolderNote: note)
+                prepared = try AttachmentPreparation.prepare(plan.binaries, from: state.persistence)
+            } catch { services.report(error.localizedDescription); return }
             defer { if let scratch = prepared.scratch { try? FileManager.default.removeItem(at: scratch) } }
-            var material = topic
-            if !prepared.inline.isEmpty { material.material += "\n\n" + prepared.inline }
             // Independent work: every member starts at once and none sees another's draft.
             await withTaskGroup(of: RoundtableSubmission?.self) { group in
-                for agent in pending {
-                    guard let member = archive.members.first(where: { $0.agent == agent }) else { continue }
-                    let reads = member.executor.acceptsFiles
-                    let prompt = RoundtableFlow.preparePrompt(material, member: member, ownerName: archive.settings.ownerName,
-                                                              team: archive.members,
-                                                              withheld: reads ? [] : prepared.files.map(\.attachment))
-                    let files = reads ? prepared.files : []
+                for request in requests {
+                    let files = request.readsFiles ? prepared.files : []
                     group.addTask { @MainActor [self] in
-                        cancelQueue ? nil : await call(id, agent: agent, prompt: prompt, files: files, folder: topic.folder)
+                        cancelQueue ? nil : await call(id, agent: request.agent, prompt: request.prompt,
+                                                       files: files, folder: topic.folder, prepared: true)
                     }
                 }
                 for await result in group {
@@ -305,7 +316,7 @@ public final class RoundtableEngine: SavedStateBacked {
     /// of it (the runner makes one per call); without one, no tools. The issue list never
     /// gets the folder: it only merges what the members wrote.
     private func call(_ id: UUID, agent: MemberID, prompt: String,
-                      files: [PreparedAttachment], folder: String = "") async -> RoundtableSubmission {
+                      files: [PreparedAttachment], folder: String = "", prepared: Bool = false) async -> RoundtableSubmission {
         let runID = UUID()
         services.runner.reserve(runID)
         runIDs.insert(runID)
@@ -314,8 +325,15 @@ public final class RoundtableEngine: SavedStateBacked {
         do {
             var settings = archive.settings
             if !folder.isEmpty { settings.workspacePath = folder }
-            let prompt = folder.isEmpty ? prompt : await WorkspaceStaging.promptWithWithheldFiles(prompt, folder: folder)
-            let result = try await services.runner.runDetailed(id: runID, agent: agent, prompt: String(prompt.prefix(30_000)),
+            // Independent prompts already include the folder notice and passed the group limit.
+            let input: String
+            if prepared {
+                input = prompt
+            } else {
+                let review = folder.isEmpty ? prompt : await WorkspaceStaging.promptWithWithheldFiles(prompt, folder: folder)
+                input = String(review.prefix(CLIRunOptions.promptLimit))
+            }
+            let result = try await services.runner.runDetailed(id: runID, agent: agent, prompt: input,
                                                                settings: settings, fallbackWorkspace: services.workspace,
                                                                access: folder.isEmpty ? .readOnly : .scratch,
                                                                options: CLIRunOptions(attachments: files), onUpdate: { _ in })

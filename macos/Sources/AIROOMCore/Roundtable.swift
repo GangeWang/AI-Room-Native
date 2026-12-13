@@ -44,6 +44,7 @@ public struct RoundtableSubmission: Identifiable, Codable, Equatable, Sendable {
 }
 
 public struct RoundtableTopic: Identifiable, Codable, Equatable, Sendable {
+    static let materialLimit = 20_000
     public var id: UUID
     public var title: String
     public var kind: RoundtableKind
@@ -73,7 +74,7 @@ public struct RoundtableTopic: Identifiable, Codable, Equatable, Sendable {
                 attachments: [ChatAttachment] = [], folder: String = "", members: [MemberID], lead: MemberID,
                 peerReview: Bool = true, createdAt: Date = .now) {
         self.id = id; self.title = String(title.prefix(80)); self.kind = kind
-        self.material = String(material.prefix(20_000)); self.attachments = attachments; self.folder = folder
+        self.material = String(material.prefix(Self.materialLimit)); self.attachments = attachments; self.folder = folder
         self.members = members; self.lead = lead; self.peerReview = peerReview
         status = .preparing; submissions = []; peerReviews = []; findings = ""; findingsError = nil; roomID = nil
         adopted = nil; conclusion = ""; handoffProjectID = nil; calls = 0; self.createdAt = createdAt

@@ -15,7 +15,9 @@ final class AutomationStore: ObservableObject {
             activeRoomID: { lounge.activeRoom?.id },
             activity: activity.state,
             post: { roomID, text, target, name in
-                lounge.dispatchRoomMessage(roomID: roomID, question: text, target: target, displayName: name)
+                // Automatic retries must not replace the owner's status message every tick.
+                lounge.engine.dispatch(roomID: roomID, question: text, target: target, displayName: name,
+                                       reportRejection: false)
             },
             enqueueLive: { live.enqueueScheduledMessage(roomID: $0, text: $1) },
             memberChat: { await lounge.runMemberChat(roomID: $0) },

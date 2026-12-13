@@ -45,6 +45,51 @@ public final class AutomationEngine: SavedStateBacked {
     private let services: AutomationServices
     private var scheduleTimer: Task<Void, Never>?
 
+    // Only remember observations for this particular occurrence. After a restart
+    // there is no evidence that a skipped run was caused by sleep or by the room.
+    private enum Delay { case busy, refused, live }
+    private struct Waiting {
+        let due: Date
+        var reason: Delay
+        var reported = false
+    }
+    private var delays: [UUID: Waiting] = [:]
+
+    private func waiting(_ item: ScheduledActivity, at now: Date, because reason: Delay) {
+        let date: Date?
+        switch item.kind {
+        case .once: date = item.onceAt
+        case .interval: date = item.nextAt
+        case .daily: date = Calendar.current.startOfDay(for: now)
+        }
+        guard let date else { return }
+        var delay = delays[item.id].flatMap { $0.due == date ? $0 : nil } ?? Waiting(due: date, reason: reason)
+        delay.reason = reason
+        if reason == .refused && !delay.reported {
+            delay.reported = true
+            services.report(archive.settings.language == .english
+                ? "The room did not accept “\(item.name)”. Check that a participant is enabled."
+                : "房間未接收排程「\(item.name)」，請確認有成員可回覆。")
+        }
+        delays[item.id] = delay
+    }
+
+    private func missedReason(_ item: ScheduledActivity) -> String {
+        let english = archive.settings.language == .english
+        guard let delay = delays[item.id], item.action == .roomMessage, item.kind != .daily,
+              delay.due == (item.kind == .once ? item.onceAt : item.nextAt) else {
+            return english ? "The grace period expired. This run was skipped." : "已超過排程寬限時間，這次跳過，不會補發。"
+        }
+        switch delay.reason {
+        case .busy:
+            return english ? "The room was busy. The delivery window expired." : "房間忙碌，寬限時間內未能送出，這次跳過。"
+        case .refused:
+            return english ? "The room did not accept the message before the deadline." : "房間未在寬限時間內接收訊息，這次跳過。"
+        case .live:
+            return english ? "The live room did not accept the message before the deadline." : "直播房間未在寬限時間內接收訊息，這次跳過。"
+        }
+    }
+
     public init(state: any SavedStateHolding, services: AutomationServices) {
         self.state = state
         self.services = services
@@ -90,6 +135,7 @@ public final class AutomationEngine: SavedStateBacked {
             kind: kind, onceAt: kind == .once ? onceAt : nil, intervalMinutes: intervalMinutes)
         if kind == .interval { item.nextAt = Date.now.addingTimeInterval(TimeInterval(item.intervalMinutes * 60)) }
         if kind == .once { item.enabled = true }
+        delays[item.id] = nil
         if let existing { archive.schedules[existing] = item } else { archive.schedules.append(item) }
         persist()
     }
@@ -97,6 +143,7 @@ public final class AutomationEngine: SavedStateBacked {
     /// Records a trigger and moves the schedule on.
     private func finishSchedule(_ index: Int, _ outcome: ScheduleRun.Outcome, _ reason: String, now: Date) {
         let item = archive.schedules[index]
+        delays[item.id] = nil
         archive.scheduleRuns.append(ScheduleRun(scheduleID: item.id, name: item.name, at: now, outcome: outcome, reason: reason))
         archive.scheduleRuns = Array(archive.scheduleRuns.suffix(40))
         LocalAutomation.advance(&archive.schedules[index], now: now)
@@ -110,6 +157,7 @@ public final class AutomationEngine: SavedStateBacked {
 
     public func setSchedule(id: UUID, enabled: Bool) {
         guard let index = archive.schedules.firstIndex(where: { $0.id == id }) else { return }
+        delays[id] = nil
         archive.schedules[index].enabled = enabled
         // Switching an interval back on counts from now, so nothing missed while off fires at once.
         if enabled, archive.schedules[index].kind == .interval {
@@ -119,6 +167,7 @@ public final class AutomationEngine: SavedStateBacked {
     }
 
     public func deleteSchedule(id: UUID) {
+        delays[id] = nil
         archive.schedules.removeAll { $0.id == id }
         persist()
     }
@@ -140,7 +189,7 @@ public final class AutomationEngine: SavedStateBacked {
             let due = LocalAutomation.evaluate(item, now: now)
             guard due != .notYet else { continue }
             if due == .missed {
-                finishSchedule(idx, .skipped, t("約定的時間已錯過（App 關閉或 Mac 睡眠），這次跳過，不會補發。"), now: now)
+                finishSchedule(idx, .skipped, missedReason(item), now: now)
                 continue
             }
             if archive.schedulesPaused {
@@ -154,13 +203,13 @@ public final class AutomationEngine: SavedStateBacked {
                 }
                 // A busy room, or one that turns the message away (no member to answer), keeps the
                 // trigger waiting; past the grace period it counts as missed.
-                if roomRunning { continue }
+                if roomRunning { waiting(item, at: now, because: .busy); continue }
                 if liveActive {
                     // During a live show a scheduled message becomes a viewer-like
                     // prompt; it does not spawn a competing CLI process.
-                    guard services.enqueueLive(roomID, item.text) else { continue }
+                    guard services.enqueueLive(roomID, item.text) else { waiting(item, at: now, because: .live); continue }
                 } else {
-                    guard services.post(roomID, item.text, item.target, "定時任務") else { continue }
+                    guard services.post(roomID, item.text, item.target, "定時任務") else { waiting(item, at: now, because: .refused); continue }
                 }
                 finishSchedule(idx, .done, t("已送到「\(room.title)」。"), now: now)
             } else {

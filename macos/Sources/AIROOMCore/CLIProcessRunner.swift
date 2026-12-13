@@ -120,7 +120,7 @@ public final class CLIProcessRunner: CLIRunning {
     public func reserve(_ id: UUID) { _ = runs.reserve(id) }
 
     private static func validate(_ prompt: String) throws {
-        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, prompt.count <= 30_000 else {
+        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, prompt.count <= CLIRunOptions.promptLimit else {
             throw NativeCLIError.invalidPrompt
         }
         try PrivacyGuard.validatePrompt(prompt)
