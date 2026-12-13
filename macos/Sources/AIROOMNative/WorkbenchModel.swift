@@ -54,7 +54,6 @@ final class WorkbenchModel: ObservableObject {
     }
 
     /// Replaces the data with a backup or an import.
-    private let restorer: StateRestorer
     private let backups: BackupCenter
     /// The update reminder (see UpdateReminder.swift).
     let updates: UpdateReminders
@@ -76,12 +75,12 @@ final class WorkbenchModel: ObservableObject {
 
     private func t(_ key: String) -> String { status.text(key, language: archive.settings.language) }
     private var persistence: LocalStateStore? { archiveStore.persistence }
-    private let startsBackgroundWork: Bool
+    fileprivate let startsBackgroundWork: Bool
     /// Where this app keeps its data (Application Support/AIROOMNative), if storage is available.
     var stateRoot: URL? { persistence?.root }
     private let runner: any CLIRunning
     /// Decrypted member portraits and avatars, by attachment id.
-    private var memberImages: [UUID: NSImage] = [:]
+    fileprivate var memberImages: [UUID: NSImage] = [:]
     private let workspace: URL
     /// False until the encrypted state has been decrypted (which may wait for
     /// a Keychain approval). Nothing is written before then.
@@ -123,8 +122,7 @@ final class WorkbenchModel: ObservableObject {
                                          runner: runner, workspace: workspace, notify: notify)
         self.memberLife = memberLife
         self.modelCatalogs = ModelCatalogLoader(runner: runner)
-        self.restorer = StateRestorer(language: { archiveStore.archive.settings.language })
-        self.backups = BackupCenter(state: archiveStore.state) { status.message = $0 }
+        self.backups = BackupCenter(state: archiveStore.state, drafts: archiveStore.drafts) { status.message = $0 }
         self.updates = UpdateReminders(currentVersion: Self.bundleVersion,
                                        language: { archiveStore.archive.settings.language },
                                        report: { status.message = $0 })
@@ -148,11 +146,11 @@ final class WorkbenchModel: ObservableObject {
         modelCatalogs.onChange = { [weak self] in self?.objectWillChange.send() }
         cliAccounts.onChange = { [weak self] in self?.objectWillChange.send() }
         updates.onChange = { [weak self] in self?.objectWillChange.send() }
-        restorer.onChange = { [weak self] in self?.objectWillChange.send() }
+        backups.onChange = { [weak self] in self?.objectWillChange.send() }
         archiveStore.loadInBackground { [weak self] result in self?.finishLoading(result) }
     }
 
-    private func startAutomationTimer() {
+    fileprivate func startAutomationTimer() {
         automation.start { [weak self] now in self?.projectFlow.flowQuotaTick(now: now) }
     }
 
@@ -326,60 +324,15 @@ final class WorkbenchModel: ObservableObject {
     }
 
     /// The unverified safety copy the owner is asked about before a restore goes on.
-    var unverifiedSafetyCopy: URL? { restorer.unverifiedCopy }
+    var unverifiedSafetyCopy: URL? { backups.unverifiedCopy }
 
-    /// The current data is backed up first. Schedules and member chat are paused so nothing
-    /// from the restored data starts on its own.
     func restore(from file: URL) {
-        replaceState(from: .backup(file))
+        backups.replace(from: .backup(file), using: WorkbenchRestoreHost(model: self))
     }
 
-    func confirmUnverifiedRestore() {
-        guard let (source, copy) = restorer.takePendingConfirmation() else { return }
-        replaceState(from: source, confirmedUnverifiedCopy: copy)
-    }
+    func confirmUnverifiedRestore() { backups.confirm(using: WorkbenchRestoreHost(model: self)) }
 
-    /// After a cancel, edits stay in memory and the unverified copy is kept.
-    func cancelUnverifiedRestore() {
-        guard let copy = restorer.cancelPendingConfirmation() else { return }
-        archiveStore.enableMemoryOnlyEditing()
-        statusMessage = StudioI18n.t("已取消。接下來的修改只留在這次開啟的 App，不會寫入；原本的資料保留在備份 \(copy.lastPathComponent)。",
-                                     "Cancelled. Changes from now on stay in this session and are not saved; the original data is kept in the backup \(copy.lastPathComponent).",
-                                     archive.settings.language)
-    }
-
-    private func replaceState(from source: StateRestorer.Source, confirmedUnverifiedCopy: URL? = nil) {
-        guard let persistence, canRestore else { return }
-        let drafts = archiveStore.pendingBackupDrafts()
-        switch restorer.replace(from: source, in: persistence, drafts: drafts, confirmedUnverifiedCopy: confirmedUnverifiedCopy) {
-        case .restored(let restored, let paused, let message):
-            adopt(restored, paused: paused, done: message)
-        case .needsConfirmation(let message):
-            // Suspend both saving and editing while the owner decides, including on retries.
-            archiveStore.suspendSavingForRestore(preserving: drafts)
-            statusMessage = message
-        case .failed(let message):
-            // A confirmed replace that fails leaves the same memory-only state as a cancel.
-            if confirmedUnverifiedCopy != nil { archiveStore.enableMemoryOnlyEditing() }
-            statusMessage = message
-        }
-    }
-
-    private func adopt(_ restored: SavedState, paused: Bool, done: String) {
-        archiveStore.discardPendingDrafts()
-        archive = restored
-        archiveStore.storageAvailable = true
-        commandRoom.reloadAfterRestore()
-        persistence?.prepareWorkspace()
-        lounge.reloadAfterRestore()
-        roundtable.selectedRoundtableID = nil
-        projectFlow.selectedFlowID = nil
-        memberImages.removeAll()
-        desk.reloadAfterRestore()
-        persist()
-        if startsBackgroundWork { startAutomationTimer() }
-        statusMessage = done + (paused ? t("排程與成員閒聊已暫停，需要時到「排程與直播」重新打開。") : "")
-    }
+    func cancelUnverifiedRestore() { backups.cancel() }
 
     func exportPortable(to file: URL, password: String) -> Bool {
         backups.exportPortable(to: file, password: password)
@@ -390,8 +343,31 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func importPortable(_ export: PortableExport) {
-        replaceState(from: .portable(export))
+        backups.replace(from: .portable(export), using: WorkbenchRestoreHost(model: self))
     }
 
     private func persist() { archiveStore.persist() }
+}
+
+/// Exists only for a synchronous restore. Storage and confirmation rules
+/// stay in BackupCenter, while these stores and images belong to the app.
+@MainActor
+private struct WorkbenchRestoreHost: RestoreHost {
+    let model: WorkbenchModel
+
+    var canRestore: Bool { model.canRestore }
+
+    func reloadCommands() { model.commandRoom.reloadAfterRestore() }
+
+    func reloadAfterRestore() {
+        model.lounge.reloadAfterRestore()
+        model.roundtable.selectedRoundtableID = nil
+        model.projectFlow.selectedFlowID = nil
+        model.memberImages.removeAll()
+        model.desk.reloadAfterRestore()
+    }
+
+    func startBackgroundWorkIfAllowed() {
+        if model.startsBackgroundWork { model.startAutomationTimer() }
+    }
 }

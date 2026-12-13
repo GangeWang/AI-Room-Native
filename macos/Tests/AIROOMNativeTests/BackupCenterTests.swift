@@ -5,6 +5,46 @@ import XCTest
 
 @MainActor
 final class BackupCenterTests: XCTestCase {
+    private final class Host: RestoreHost {
+        let state: ArchiveState
+        let drafts: ChatDraftBook
+        var canRestore = true
+        var steps: [String] = []
+        init(_ state: ArchiveState, _ drafts: ChatDraftBook) { self.state = state; self.drafts = drafts }
+        func reloadCommands() {
+            XCTAssertEqual(state.storage, .saved)
+            XCTAssertEqual(state.archive.settings.userName, "restored")
+            XCTAssertNil(drafts.pendingBackupDrafts())
+            steps.append("command")
+        }
+        func reloadAfterRestore() { steps.append("workspace") }
+        func startBackgroundWorkIfAllowed() { steps.append("background") }
+    }
+
+    func testRestoreWaitsForPermissionAndClearsDirtyDraftsBeforeReloading() throws {
+        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        let state = ArchiveState(persistence: store, runner: FakeCLIRunner([:]))
+        state.archive.settings.userName = "restored"
+        try store.save(state.archive)
+        let backup = try store.backup()
+        state.archive.settings.userName = "current"
+        state.storageAvailable = true
+        try store.save(state.archive)
+        let drafts = ChatDraftBook(state: state) { _ in ("pending", []) }
+        drafts.changed(.claude)
+        let center = BackupCenter(state: state, drafts: drafts) { _ in }
+        let host = Host(state, drafts)
+        host.canRestore = false
+        center.replace(from: .backup(backup), using: host)
+        XCTAssertEqual(try store.load().settings.userName, "current")
+        XCTAssertNotNil(drafts.pendingBackupDrafts())
+        XCTAssertTrue(host.steps.isEmpty)
+        host.canRestore = true
+        center.replace(from: .backup(backup), using: host)
+        XCTAssertEqual(host.steps, ["command", "workspace", "background"])
+        XCTAssertEqual(try store.load().settings.userName, "restored")
+    }
+
     private final class Access: ScopedFileAccess, @unchecked Sendable {
         private let lock = NSLock()
         private var visits = [URL]()
@@ -28,7 +68,8 @@ final class BackupCenterTests: XCTestCase {
         let state = ArchiveState(persistence: store, runner: FakeCLIRunner([:]))
         let access = Access()
         var messages = [String]()
-        let center = BackupCenter(state: state, fileAccess: access) { messages.append($0) }
+        let drafts = ChatDraftBook(state: state) { _ in ("", []) }
+        let center = BackupCenter(state: state, drafts: drafts, fileAccess: access) { messages.append($0) }
         try store.save(state.archive)
         state.storageAvailable = true
         center.backup()

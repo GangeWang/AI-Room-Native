@@ -50,28 +50,12 @@ final class ArchiveStore: ObservableObject {
 
     func draftChanged(_ agent: MemberID) { drafts.changed(agent) }
     func flushDraft(_ agent: MemberID) { drafts.flush(agent) }
-    func pendingBackupDrafts() -> BackupDrafts? { drafts.pendingBackupDrafts() }
 
     func loadDraft(_ agent: MemberID) {
         let draft = drafts.load(agent)
         chatDrafts[agent] = draft.text
         chatAttachments[agent] = draft.attachments
     }
-
-    func suspendSavingForRestore(preserving pending: BackupDrafts?) {
-        drafts.suspend(preserving: pending)
-        storageAvailable = false
-        state.memoryOnly = false
-    }
-
-    /// A failed launch skipped workspace setup. Read-only memory proposals still need a
-    /// working directory, but this must not resume saving or change the damaged archive.
-    func enableMemoryOnlyEditing() {
-        persistence?.prepareWorkspace()
-        state.memoryOnly = true
-    }
-
-    func discardPendingDrafts() { drafts.discard() }
 
     func updateRoomReply(roomID: UUID, entryID: UUID, text: String) {
         archive.updateRoomReply(roomID: roomID, entryID: entryID, text: text)
