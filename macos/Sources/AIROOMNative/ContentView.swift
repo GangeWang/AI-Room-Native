@@ -254,7 +254,7 @@ struct ContentView: View {
     }
 
     /// The storage status is a glyph, not a control. Shield: saved and encrypted.
-    /// Yellow lock: changes last only until the app quits. Red lock: nothing can be saved.
+    /// Amber lock: changes last only until the app quits. Red lock: nothing can be saved.
     private var storageLock: (symbol: String, style: AnyShapeStyle, help: String, label: String) {
         switch model.storage {
         case .saved:
@@ -262,7 +262,7 @@ struct ContentView: View {
                     t("本機資料已加密；機密檔案受保護", "Local data is encrypted; sensitive files are protected"),
                     t("本機資料已加密", "Local data encrypted"))
         case .memoryOnly:
-            return ("lock.fill", AnyShapeStyle(Color.yellow),
+            return ("lock.fill", AnyShapeStyle(StudioTheme.memoryOnlyLock(scheme)),
                     t("只在記憶體，結束後會遺失", "In memory only; lost when the app quits"),
                     t("修改只在記憶體", "Changes are in memory only"))
         case .unavailable:
