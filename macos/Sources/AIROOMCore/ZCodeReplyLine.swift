@@ -12,7 +12,10 @@ struct ZCodeReplyLine {
     private static let tooLarge = NativeCLIError.processFailed("ZCode 回傳的單筆訊息過大，請改用新話題或分批附檔。")
 
     private enum State { case outside, key, colon, value, header, text, image }
+    private static let jsonLimit = 16 * 1024 * 1024
     private var state = State.outside
+    private var lineStart: Int?
+    private var possibleReply: Int?
     private var json = Data()
     private var token = ASCIIJSONToken()
     private var headerStart = 0
@@ -40,6 +43,12 @@ struct ZCodeReplyLine {
                 i += 1
             case .colon, .value:
                 let byte = chunk[i]
+                if let lineStart, !Self.isWhitespace(byte) {
+                    // Only a physical line beginning with an object can be a
+                    // new RPC message. A read boundary alone is not a newline.
+                    if byte == 0x7b { possibleReply = lineStart }
+                    self.lineStart = nil
+                }
                 switch byte {
                 case _ where Self.isWhitespace(byte): break
                 case 0x3a where state == .colon: state = .value
@@ -68,15 +77,30 @@ struct ZCodeReplyLine {
                 }
             }
         }
-        // readLoop strips physical LF separators. At an unfinished "url" member
-        // the LF is whitespace, not the end of a JSON reply.
-        let continues = endOfLine && (state == .colon || state == .value)
-        if continues { json.append(0x0a) }
         // A partial header is bounded and may still be removed on the next read.
         let retained = state == .header && !endOfLine ? headerStart : json.count
-        guard retained <= 16 * 1024 * 1024 else { throw Self.tooLarge }
-        guard endOfLine && !continues else { return nil }
+        if retained > Self.jsonLimit {
+            // Until we know which message this is, bound each side separately.
+            guard let start = possibleReply ?? lineStart, start <= Self.jsonLimit + 1,
+                  retained - start <= Self.jsonLimit else { throw Self.tooLarge }
+        }
+        guard endOfLine else { return nil }
+        if state == .colon || state == .value {
+            // readLoop stripped the LF. It may be legal whitespace around ':'.
+            json.append(0x0a)
+            lineStart = json.count
+            return nil
+        }
         defer { self = Self() }
+        if let start = possibleReply {
+            // A nested object value still needs its parent's closing delimiter.
+            // Recover only if the new line is a complete object by itself.
+            let reply = json[start...]
+            if (try? JSONSerialization.jsonObject(with: reply)) is [String: Any] {
+                return Data(reply)
+            }
+        }
+        guard retained <= Self.jsonLimit else { throw Self.tooLarge }
         return json
     }
 

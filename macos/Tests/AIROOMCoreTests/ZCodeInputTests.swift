@@ -157,4 +157,25 @@ final class ZCodeInputTests: XCTestCase {
             environment: ["HOME": folder.path], cancellation: CLIRunCancellation(), delivered: delivered,
             onUpdate: { _ in }, runtimeOverride: .init(executable: URL(fileURLWithPath: "/bin/sh"), isElectron: false))
     }
+
+    func testTruncatedURLBeforeResultDoesNotLosePendingRequest() throws {
+        let script = folder.appendingPathComponent("reply.sh")
+        let stub = #"""
+        while IFS= read -r request; do
+            id=$(printf '%s' "$request" | /usr/bin/sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+            printf '{"url":\n{"id":%s,"result":{"text":"ready"}}\n' "$id"
+        done
+        """#
+        try Data(stub.utf8).write(to: script)
+        let auth = ZCode.Auth(token: "", deviceMid: "", builtinFile: folder.appendingPathComponent("fixture.json"),
+                              basedOnRevision: "fixture", modelIDs: [ZCode.defaultModel], appVersion: "4.2.0")
+        let server = ZCodeAppServer(runtime: .init(executable: URL(fileURLWithPath: "/bin/sh"), isElectron: false),
+                                    script: script, cwd: folder, auth: auth, access: .readOnly,
+                                    environment: ["HOME": folder.path])
+        let cancellation = CLIRunCancellation()
+        try server.start(cancellation: cancellation)
+        defer { server.stop(); cancellation.detach() }
+        let result = try server.request("session/messages", [:], timeout: 3)
+        XCTAssertEqual(result["text"] as? String, "ready")
+    }
 }

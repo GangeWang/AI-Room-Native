@@ -188,4 +188,76 @@ final class ZCodeReplyLineTests: XCTestCase {
         for _ in 0..<19 { _ = try image.append(chunk, endOfLine: false) }
         XCTAssertThrowsError(try image.append(chunk, endOfLine: false))
     }
+
+    func testTruncatedURLMemberDoesNotConsumeNextReplyAtAnySplit() throws {
+        let reply = Data(#"  {"id":27,"result":{"url":"data:image\u002Fpng;base64,QQ==","text":"到了"}}"#.utf8)
+        let expected = Data(#"  {"id":27,"result":{"url":"","text":"到了"}}"#.utf8)
+        for prefix in [#"{"url""#, #"{"url":"#, #"{"result":{"\u0075rl" : "#] {
+            for split in 0...reply.count {
+                var reader = ZCodeReplyLine()
+                XCTAssertNil(try reader.append(Data(prefix.utf8), endOfLine: true))
+                XCTAssertNil(try reader.append(reply.prefix(split), endOfLine: false))
+                let actual = try reader.append(reply.dropFirst(split), endOfLine: true)
+                guard actual == expected else { return XCTFail("Lost reply after \(prefix) at split \(split)") }
+                XCTAssertEqual(try reader.append(Data("{}".utf8), endOfLine: true), Data("{}".utf8))
+            }
+        }
+    }
+
+    func testRepeatedBrokenLinesDoNotHideAnEvent() throws {
+        var reader = ZCodeReplyLine()
+        for line in [#"{"url":"#, " \t\r", #"{"url""#, "\t:\r"] {
+            XCTAssertNil(try reader.append(Data(line.utf8), endOfLine: true))
+        }
+        let event = Data("\t{\"method\":\"state.updated\",\"params\":{}}\r".utf8)
+        for byte in event { _ = try reader.append(Data([byte]), endOfLine: false) }
+        XCTAssertEqual(try reader.append(Data(), endOfLine: true), event)
+    }
+
+    func testObjectValuedURLAfterNewlineRemainsInParentReply() throws {
+        let prefix = #"{"id":9,"result":{"url":"#
+        let rest = #" {"id":10,"other":"}"},"text":"keep"}}"#
+        var reader = ZCodeReplyLine()
+        XCTAssertNil(try reader.append(Data(prefix.utf8), endOfLine: true))
+        let reply = try reader.append(Data(rest.utf8), endOfLine: true)
+        XCTAssertEqual(reply, Data((prefix + "\n" + rest).utf8))
+    }
+
+    func testRecoveredReplyCanContainItsOwnMultilineImage() throws {
+        var reader = ZCodeReplyLine()
+        XCTAssertNil(try reader.append(Data(#"{"url":"#.utf8), endOfLine: true))
+        let field = #"{"id":3,"result":{"url""#
+        XCTAssertNil(try reader.append(Data(field.utf8), endOfLine: true))
+        XCTAssertNil(try reader.append(Data(":".utf8), endOfLine: true))
+        let last = try reader.append(Data(#""data:image/png;base64,QQ==","text":"ok"}}"#.utf8), endOfLine: true)
+        XCTAssertEqual(last, Data((field + "\n:\n" + #""","text":"ok"}}"#).utf8))
+    }
+
+    func testRecoveredReplyCannotExceedItsOwnJSONLimit() throws {
+        var reader = ZCodeReplyLine()
+        XCTAssertNil(try reader.append(Data(#"{"url":"#.utf8), endOfLine: true))
+        _ = try reader.append(Data("{".utf8), endOfLine: false)
+        let chunk = Data(repeating: 32, count: 1024 * 1024)
+        for _ in 0..<15 { _ = try reader.append(chunk, endOfLine: false) }
+        _ = try reader.append(chunk.dropLast(), endOfLine: false)
+        XCTAssertThrowsError(try reader.append(Data("}".utf8), endOfLine: true))
+    }
+
+    func testNextReplyGetsItsOwnBudgetAfterBrokenURL() throws {
+        var reader = ZCodeReplyLine()
+        let padding = Data(repeating: 32, count: 16 * 1024 * 1024 - 32)
+        let prefix = Data(#"{"url":"#.utf8)
+        XCTAssertNil(try reader.append(padding + prefix, endOfLine: true))
+        let next = Data(#"{"id":27,"result":{"text":"the whole answer"}}"#.utf8)
+        XCTAssertNil(try reader.append(next.dropLast(), endOfLine: false))
+        XCTAssertEqual(try reader.append(next.suffix(1), endOfLine: true), next)
+    }
+
+    func testMultilineURLCannotBypassNormalMessageLimit() throws {
+        var reader = ZCodeReplyLine()
+        let padding = Data(repeating: 32, count: 16 * 1024 * 1024 - 32)
+        XCTAssertNil(try reader.append(padding + Data(#"{"url":"#.utf8), endOfLine: true))
+        let rest = Data(#"{"external":"https://example.invalid/keep"}}"#.utf8)
+        XCTAssertThrowsError(try reader.append(rest, endOfLine: true))
+    }
 }
