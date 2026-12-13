@@ -207,6 +207,7 @@
       - 上述每種寫法下，單張超過 20 MiB 仍會報錯。
       - 不該動的照舊保留：`"url": "https://..."`、`data:image/svg+xml`、`data:application/pdf`，以及字串值裡的 `\"url\": \"data:image/png...`。
       - 現有的 `testEscapedSlashesPreserveTextAndFileMetadataAtEverySplit` 等測試全部要繼續通過。
+  - ［認領 Codex 2026-12-13 15:23 +08:00］
 
 ### 累積審查待修（#160，分項處理）
 
