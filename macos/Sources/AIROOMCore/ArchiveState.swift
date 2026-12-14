@@ -19,6 +19,27 @@ public enum StorageStatus: Equatable, Sendable {
     case memoryOnly
     /// Nothing can be changed: no state has been accepted, or a restore question is waiting.
     case unavailable
+
+    package var canEdit: Bool { self != .unavailable }
+    /// A write still requires a store and can fail at the file system.
+    package var canPersist: Bool { self == .saved }
+}
+
+/// Why ending this session needs the owner's confirmation.
+package enum QuitConfirmation {
+    package enum Reason: Equatable, Sendable {
+        case memoryOnly
+        /// A restore question pauses editing. Earlier in-memory edits can still be lost.
+        case restoreQuestion
+    }
+
+    package static func reason(storage: StorageStatus, restoreQuestionPending: Bool) -> Reason? {
+        switch storage {
+        case .memoryOnly: return .memoryOnly
+        case .unavailable where restoreQuestionPending: return .restoreQuestion
+        case .saved, .unavailable: return nil
+        }
+    }
 }
 
 /// The saved state in memory and its encrypted file: loading, saving, and what a change
@@ -49,7 +70,7 @@ public final class ArchiveState: SavedStateHolding {
     /// are never written, so the unreadable file and its copy stay as they are.
     public var memoryOnly = false { willSet { onWillChange?() } }
     /// Whether the archive may be changed in memory; writing still needs `storageAvailable`.
-    public var canEdit: Bool { storageAvailable || memoryOnly }
+    public var canEdit: Bool { storage.canEdit }
     /// The two flags above as one value.
     public var storage: StorageStatus {
         if storageAvailable { return .saved }
@@ -88,7 +109,7 @@ public final class ArchiveState: SavedStateHolding {
     }
 
     public func persist() {
-        guard storageAvailable, persistence != nil else { return }
+        guard storage.canPersist, persistence != nil else { return }
         do { try saveArchive() }
         catch {
             report("\(LocalizedUI.text("無法儲存本機對話紀錄", language: archive.settings.language)): \(error.localizedDescription)")
@@ -96,7 +117,7 @@ public final class ArchiveState: SavedStateHolding {
     }
 
     public func saveArchive(_ state: SavedState? = nil) throws {
-        guard storageAvailable, let persistence else { throw CocoaError(.fileWriteNoPermission) }
+        guard storage.canPersist, let persistence else { throw CocoaError(.fileWriteNoPermission) }
         try persistence.save(state ?? archive)
     }
 

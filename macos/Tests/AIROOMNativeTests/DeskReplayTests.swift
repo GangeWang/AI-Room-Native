@@ -146,6 +146,7 @@ final class DeskReplayTests: XCTestCase {
 
     private func recover(_ replay: Replay, into rows: inout [Checkpoint]) throws {
         let host = replay.host
+        XCTAssertNil(host.quitReason)
         // The unreadable file produces a new roster. Use the live ID, not the backup's ID.
         var member = try XCTUnwrap(host.member)
         member.name = "blocked"
@@ -154,16 +155,20 @@ final class DeskReplayTests: XCTestCase {
         host.submit()
         try rows.append(replay.capture("recovery", "refuse"))
         host.restore(replay.backup)
+        XCTAssertEqual(host.quitReason, .restoreQuestion)
         try rows.append(replay.capture("recovery", "restore"))
         host.cancelRestore()
+        XCTAssertEqual(host.quitReason, .memoryOnly)
         member.name = "session-only"
         host.edit(member)
         host.draft = "pending"
         host.submit()
         try rows.append(replay.capture("recovery", "memory-edit"))
         host.restore(replay.backup)
+        XCTAssertEqual(host.quitReason, .restoreQuestion)
         try rows.append(replay.capture("recovery", "retry"))
         host.confirmRestore()
+        XCTAssertNil(host.quitReason)
         try rows.append(replay.capture("recovery", "confirm"))
     }
 

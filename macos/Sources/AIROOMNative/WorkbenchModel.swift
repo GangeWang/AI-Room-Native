@@ -228,7 +228,7 @@ final class WorkbenchModel: ObservableObject {
 
     /// Copies a picked picture into the encrypted store for a member's portrait or avatar.
     func storeMemberImage(_ url: URL) -> ChatAttachment? {
-        guard storage == .saved, let persistence else { return nil }
+        guard storage.canPersist, let persistence else { return nil }
         switch AttachmentImporter(persistence: persistence)
             .importMemberImage(url, language: archive.settings.language, decodes: { NSImage(data: $0) != nil }) {
         case .success(let attachment): return attachment

@@ -302,7 +302,7 @@ private struct BackupsPanel: View {
             }
             HStack(spacing: 12) {
                 Button(t("立即備份", "Create Backup")) { model.backup(); reload() }
-                    .buttonStyle(.studioPrimary).disabled(model.storage != .saved)
+                    .buttonStyle(.studioPrimary).disabled(!model.storage.canPersist)
                 Button(t("從其他檔案恢復…", "Restore from a file…")) { chooseFile() }
                     .disabled(!model.canRestore)
             }
@@ -327,7 +327,7 @@ private struct BackupsPanel: View {
                     Spacer()
                     Button(t("預覽", "Preview")) { inspect(file.url) }
                     Button(role: .destructive) { deleting = file } label: { Image(systemName: "trash") }
-                        .disabled(model.storage != .saved)
+                        .disabled(!model.storage.canPersist)
                         .help(t("刪除這份備份", "Delete this backup"))
                 }
                 .padding(8)
@@ -354,13 +354,13 @@ private struct BackupsPanel: View {
         .confirmationDialog(t("刪除 \(deleting?.createdAt.formatted(date: .abbreviated, time: .shortened) ?? "") 的備份？", "Delete this backup?"),
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button(t("刪除備份", "Delete backup"), role: .destructive) {
-                guard model.storage == .saved, let file = deleting else { return }
+                guard model.storage.canPersist, let file = deleting else { return }
                 model.deleteBackup(file.url)
                 if selected == file.url { selected = nil; summary = nil }
                 deleting = nil
                 reload()
             }
-            .disabled(model.storage != .saved)
+            .disabled(!model.storage.canPersist)
         } message: {
             Text(t("刪除後無法復原。目前的資料不受影響。", "This can't be undone. The current data is not affected."))
         }
@@ -436,7 +436,7 @@ private struct PortableExportPanel: View {
             Label(t("搬到另一台 Mac：密碼匯出", "Move to Another Mac: Password Export"), systemImage: "key.horizontal").font(.headline)
             HStack(spacing: 12) {
                 Button(t("匯出加密檔…", "Export…")) { chooseDestination() }
-                    .buttonStyle(.studioPrimary).disabled(model.storage != .saved)
+                    .buttonStyle(.studioPrimary).disabled(!model.storage.canPersist)
                 Button(t("從匯出檔匯入…", "Import…")) { chooseExport() }
                     .disabled(!model.canRestore)
             }

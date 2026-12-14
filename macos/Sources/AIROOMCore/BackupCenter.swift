@@ -84,7 +84,7 @@ import Foundation
     }
 
     public func backup() {
-        guard state.storage == .saved, let store = state.persistence else { return }
+        guard state.storage.canPersist, let store = state.persistence else { return }
         do { report("\(t("備份完成")): \(try store.backup().path)") }
         catch { report("\(t("備份失敗")): \(error.localizedDescription)") }
     }
@@ -101,13 +101,13 @@ import Foundation
     }
 
     public func deleteBackup(_ file: URL) {
-        guard state.storage == .saved, let store = state.persistence else { return }
+        guard state.storage.canPersist, let store = state.persistence else { return }
         do { try store.deleteBackup(file); report(t("備份已刪除。")) }
         catch { report("\(t("刪除失敗")): \(error.localizedDescription)") }
     }
 
     public func exportPortable(to file: URL, password: String) -> Bool {
-        guard state.storage == .saved, let store = state.persistence else {
+        guard state.storage.canPersist, let store = state.persistence else {
             report(state.archive.settings.language == .english
                    ? "Saving is unavailable. No file was exported." : "目前無法儲存，未匯出檔案。")
             return false

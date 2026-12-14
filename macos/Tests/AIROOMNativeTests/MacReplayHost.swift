@@ -17,6 +17,7 @@ final class DeskReplayHost {
     var pending: Bool { model.unverifiedSafetyCopy != nil }
     var busy: Bool { model.desk.isBusy(.claude) }
     var canRestore: Bool { model.canRestore }
+    var quitReason: QuitConfirmation.Reason? { QuitConfirmation.reason(for: model) }
     var member: MemberCard? { model.card(.claude) }
     var draft: String {
         get { model.desk.chatDrafts[.claude] ?? "" }
