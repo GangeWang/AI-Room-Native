@@ -391,6 +391,65 @@ final class RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    func testRetryAfterTopicSwitchBacksUpOnlyTheOpenTopicsPendingDraft() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let protector = TestStateProtector()
+        let store = try LocalStateStore(root: folder, protector: protector)
+        let restored = Conversation(agent: .claude, draft: "from backup")
+        try store.save(SavedState(conversations: [restored]))
+        let source = try store.backup()
+
+        let prior = Conversation(agent: .claude, messages: [ChatMessage(role: .user, body: "first topic")],
+                                 draft: "keep archived")
+        let other = Conversation(agent: .codex, draft: "other member")
+        try store.save(SavedState(conversations: [prior, other]))
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false)
+        try await waitFor { model.stateLoaded }
+        XCTAssertEqual(model.storage, .saved)
+        model.desk.newTopic(for: .claude)
+        let open = try XCTUnwrap(model.desk.activeTopic(for: .claude))
+        XCTAssertNotEqual(open.id, prior.id)
+        model.desk.chatDrafts[.claude] = "pending after switch"
+        model.desk.draftChanged(.claude)
+        let before = try store.load()
+        XCTAssertEqual(before.conversations.first { $0.id == prior.id }?.archived, true)
+        XCTAssertEqual(before.conversations.first { $0.id == open.id }?.draft, "")
+
+        // Stay on the main actor until the pending draft is frozen for confirmation.
+        let primary = folder.appendingPathComponent("state.aesgcm")
+        let damaged = Data("unreadable fixture".utf8)
+        try damaged.write(to: primary)
+        model.restore(from: source)
+        XCTAssertEqual(model.storage, .unavailable)
+        let rawCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.desk.chatDrafts[.claude], "pending after switch")
+        XCTAssertEqual(try Data(contentsOf: primary), damaged)
+
+        model.restore(from: source)
+        XCTAssertEqual(model.storage, .unavailable)
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(model.storage, .saved)
+        XCTAssertNil(model.unverifiedSafetyCopy)
+        XCTAssertEqual(try Data(contentsOf: rawCopy), damaged)
+        XCTAssertEqual(model.desk.chatDrafts[.claude], restored.draft)
+        XCTAssertEqual(try store.load().conversations.first?.id, restored.id)
+
+        let safety = try XCTUnwrap(store.backups().first { $0.beforeRestore && !$0.unverified })
+        let reader = try LocalStateStore(root: folder.appendingPathComponent("check"), protector: protector)
+        let saved = try reader.restore(from: safety.url)
+        let archived = try XCTUnwrap(saved.conversations.first { $0.id == prior.id })
+        let current = try XCTUnwrap(saved.conversations.first { $0.id == open.id })
+        XCTAssertTrue(archived.archived)
+        XCTAssertEqual(archived.draft, prior.draft)
+        XCTAssertFalse(current.archived)
+        XCTAssertEqual(current.draft, "pending after switch")
+        XCTAssertEqual(saved.conversations.first { $0.id == other.id }?.draft, other.draft)
+    }
+
+    @MainActor
     func testRestoreAfterAnUnreadableStartupRequiresItsSeparateConfirmation() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
