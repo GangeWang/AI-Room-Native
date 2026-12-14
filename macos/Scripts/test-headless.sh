@@ -31,10 +31,18 @@ swift test list --skip-build > cases.txt
 for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingSaves; do
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
 done
-bin="$(swift build --show-bin-path)/HeadlessReplayTests.xctest/Contents/MacOS/HeadlessReplayTests"
-otool -L "$bin" > links.txt
-if grep -E '/(SwiftUI|AppKit|Combine|PDFKit)\.framework/' links.txt; then
-    echo 'Unexpected framework in the Core-only replay' >&2
-    exit 1
-fi
+# SwiftPM can link a package-wide test bundle or one bundle per test target.
+# This build directory is fresh and contains only the isolated package.
+bin="$(swift build --show-bin-path)"
+for bundle in "$bin"/*.xctest; do
+    # Native SwiftPM also puts a .dSYM directory alongside the executable.
+    exe="$bundle/Contents/MacOS/$(basename "$bundle" .xctest)"
+    [[ -f "$exe" && -x "$exe" ]] || { echo "Missing XCTest binary: $exe" >&2; exit 1; }
+    otool -L "$exe" > links.txt
+    grep -Fq 'libSystem' links.txt || { echo "No link information for $exe" >&2; exit 1; }
+    if grep -E '/(SwiftUI|AppKit|Combine|PDFKit)\.framework/' links.txt; then
+        echo 'Unexpected framework in the Core-only replay' >&2
+        exit 1
+    fi
+done
 swift test --skip-build
