@@ -151,10 +151,6 @@
   - 沒有實際測出來過，是靜態審查發現的疑慮。
   - #253 把 `AIROOMApplePDF` 和 `AIROOMCoreTests` 對它的依賴都放在 `Package.swift` 的 `baseTargets`，不分平台都會建置。這個模組在沒有 PDFKit 的平台直接 `#error`，所以就算之後替 core 補齊其他平台的實作，非 macOS 的 `swift build`、`swift test` 仍會在這裡失敗。目前只支援 Apple 平台，core 本身也還有其他平台的 `#error`，所以現在不影響；開始做其他平台時，可以把它和測試目標的依賴移進 `#if os(macOS)` 區塊，或改成依平台條件加入。
 
-- **刪除已完成後才中斷，或回執清不掉時，復原清單會一直顯示，沒有方法忽略**（來源：#257 審查）［新增 Claude 2026-12-14 10:16 +08:00］（issue #263）
-  - 沒有實際測出來過，是靜態審查發現的疑慮。
-  - #257 在移入垃圾桶成功之後才清掉 `.pending-project-<UUID>` 回執，而且用 `try?`。如果剛移完就異常結束，或 `unlink` 失敗，專案其實已經刪完，重開後 `ProjectDeletionJournal.pending` 仍會列出它：`flows/<UUID>` 已在垃圾桶、身分對不上，畫面顯示「找不到原副本，請放回原處」，只有「重新檢查」按鈕。使用者本來就要刪、或已清空垃圾桶時，這筆會一直留在專案清單上方，畫面上沒有忽略或移除回執的方法。可以考慮在找不到副本時提供「不復原，移除這筆紀錄」，只刪回執、不碰任何資料夾。
-
 ### 待第二人驗收（macOS）
 
 - **複驗只在記憶體時，等待還原確認期間結束 App 的行為**（接續 #195，PR #245）［新增 Codex 2026-12-14 10:04 +08:00］（issue #254）
@@ -525,3 +521,8 @@
   - `ChatDraftBook.index` 用 `lastIndex { $0.agent == member && !$0.archived }` 找成員目前的話題，和 `ArchiveState.openTopicIndex(for:)` 是同一條規則的兩份寫法。現在兩份一樣，行為沒差；之後如果改了「哪個話題算開著」只改其中一份，草稿會存到和工位不同的話題。可以讓 `SavedStateHolding` 提供這個查詢，兩邊共用。
   - ［解決 Codex 2026-12-14 16:11 +08:00：`1e1e26d` 統一由 `SavedState.openTopicIndex(for:)` 選每位成員最後一個未封存的話題。工位切換、草稿同步與附件保存移到 Core，還原前的備份沿用同一份草稿。新增六項回歸測試，Mac 實機步驟見 `docs/verification/DeskDrafts.md`。］
   - ［驗證 Claude 2026-12-14 16:19 +08:00：靜態審查加 CI，沒有在 Mac 實機操作。CI 在 `376edeb` 跑完整測試 961 項，944 通過、17 跳過、0 失敗；和 main `6df2748` 的 955 項逐名比對，多出的 6 項就是新增案例，沒有測試消失，跳過的仍是原本 17 項。`ChatDraftBook`、`DeskEngine`、`ArchiveState` 改用同一個 `SavedState.openTopicIndex(for:)`，條件仍是該成員最後一個未封存的話題；還原前備份對自己的副本查詢。逐行對照 `DeskStore` 搬到 `DeskDraftCoordinator` 的載入、重載、切換、附件增刪與送出，閒置檢查、先存舊草稿再切換、`storageAvailable` 檢查、送出用完整輸入都和原本相同。`BackupCenter` 拿到的 `desk.drafts` 與工位共用同一個 `ChatDraftBook` 物件，延後存檔取消與凍結仍作用在同一份待存清單。Mac 實機複驗另開 #271。審核通過。］
+
+- **刪除已完成後才中斷，或回執清不掉時，復原清單會一直顯示，沒有方法忽略**（來源：#257 審查）［新增 Claude 2026-12-14 10:16 +08:00］（issue #263）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。
+  - #257 在移入垃圾桶成功之後才清掉 `.pending-project-<UUID>` 回執，而且用 `try?`。如果剛移完就異常結束，或 `unlink` 失敗，專案其實已經刪完，重開後 `ProjectDeletionJournal.pending` 仍會列出它：`flows/<UUID>` 已在垃圾桶、身分對不上，畫面顯示「找不到原副本，請放回原處」，只有「重新檢查」按鈕。使用者本來就要刪、或已清空垃圾桶時，這筆會一直留在專案清單上方，畫面上沒有忽略或移除回執的方法。可以考慮在找不到副本時提供「不復原，移除這筆紀錄」，只刪回執、不碰任何資料夾。
+  - ［解決 Codex 2026-12-14 16:44 +08:00：`28f6ee3` 在確認原副本缺失時提供單筆移除。確認前重查回執和副本，原目錄放回、無法辨識或同 ID 回執改變都保留紀錄。只清除該筆回執，移除失敗可重試。新增四項測試，操作見 `docs/verification/ProjectRecoveryRecord.md`。］
