@@ -164,7 +164,11 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         let reopened = try SealedState(store.load(), root: store.root)
         reopened.archive.settings.userName = "more recent"
         let recovery = makeCoordinator(reopened, runner: ScriptedRunner(), quotas: RecordingQuotaWaits())
-        XCTAssertEqual(try recovery.interruptedProjects().map(\.id), [id])
+        let rows = try recovery.interruptedProjects()
+        XCTAssertEqual(rows.map(\.id), [id])
+        let recoverable = try XCTUnwrap(rows.first)
+        XCTAssertFalse(recoverable.canDismiss)
+        XCTAssertThrowsError(try recovery.dismissInterruptedProject(recoverable))
         try recovery.restoreInterruptedProject(id)
         let disk = try store.load()
         XCTAssertTrue(disk.projectFlows.contains { $0.id == id && $0.paused })
@@ -176,8 +180,19 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertTrue(trashed.isEmpty)
     }
 
-    func testAfterTrashRequiresTheOriginalDirectoryAndNeverMovesTwice() throws {
-        let (_, store, flows, id, work) = try makeDeletionFixture()
+    private struct PendingDeletion {
+        let state: SealedState
+        let store: LocalStateStore
+        let recovery: ProjectFlowCoordinator
+        let item: InterruptedProject
+        let flow: ProjectFlow
+        let file: URL
+        let work: URL
+    }
+
+    private func afterTrash() throws -> PendingDeletion {
+        let (state, store, flows, id, work) = try makeDeletionFixture()
+        let flow = try XCTUnwrap(state.archive.projectFlows.first)
         let fm = FileManager.default
         var pending: (URL, Data)?
         beforeTrash = {
@@ -193,19 +208,142 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         let reopened = try SealedState(store.load(), root: store.root)
         let recovery = makeCoordinator(reopened, runner: ScriptedRunner(), quotas: RecordingQuotaWaits())
         let item = try XCTUnwrap(try recovery.interruptedProjects().first)
+        XCTAssertEqual(item.id, id)
         XCTAssertNil(item.copies)
+        XCTAssertTrue(item.canDismiss)
+        return PendingDeletion(state: reopened, store: store, recovery: recovery, item: item,
+                               flow: flow, file: file, work: work)
+    }
+
+    func testDismissingOnlyClearsTheConfirmedReceiptAndLeavesTrashAndArchiveUntouched() throws {
+        let pending = try afterTrash()
+        let journal = pending.store.projectJournal
+        let fm = FileManager.default
+        var other = pending.flow
+        other.id = UUID() // Two records with the same title.
+        let folder = journal.copies(other.id)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        XCTAssertTrue(try journal.begin(other, room: nil))
+        let disk = pending.store.root.appendingPathComponent("state.aesgcm")
+        let stateBytes = try Data(contentsOf: disk)
+        let archive = pending.state.archive
+        let trash = root.appendingPathComponent("trash")
+        let moved = try XCTUnwrap(try fm.contentsOfDirectory(at: trash, includingPropertiesForKeys: nil).first)
+        let source = URL(fileURLWithPath: pending.flow.folder).appendingPathComponent("sample.txt")
+        let sourceBytes = try Data(contentsOf: source)
+        XCTAssertEqual(try pending.recovery.interruptedProjects().count, 2)
+        try pending.recovery.dismissInterruptedProject(pending.item)
+        XCTAssertFalse(fm.fileExists(atPath: pending.file.path))
+        XCTAssertFalse(fm.fileExists(atPath: pending.work.deletingLastPathComponent().path))
+        XCTAssertEqual(try pending.recovery.interruptedProjects().map(\.id), [other.id])
+        XCTAssertEqual(try journal.verifiedCopies(other.id), folder)
+        XCTAssertEqual(try Data(contentsOf: moved.appendingPathComponent("draft.txt")), Data("Unaccepted work".utf8))
+        XCTAssertEqual(try Data(contentsOf: source), sourceBytes)
+        XCTAssertEqual(try Data(contentsOf: disk), stateBytes)
+        XCTAssertEqual(pending.state.archive, archive)
+        XCTAssertEqual(trashed.count, 1)
+    }
+
+    func testDismissAfterAnotherActionClearedTheReceiptSucceedsWithoutWriting() throws {
+        let pending = try afterTrash()
+        let file = pending.store.root.appendingPathComponent("state.aesgcm")
+        let original = try Data(contentsOf: file)
+        try pending.store.projectJournal.clear(pending.item.id)
+        try pending.recovery.dismissInterruptedProject(pending.item)
+        XCTAssertTrue(try pending.recovery.interruptedProjects().isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        XCTAssertEqual(trashed.count, 1)
+    }
+
+    func testDismissDoesNotMistakeAnUnreadableReceiptForAMissingOne() throws {
+        let pending = try afterTrash()
+        let original = try Data(contentsOf: pending.file)
+        let unavailable = ProjectDeletionJournal(root: pending.store.root, protector: nil, write: { _, _ in
+            XCTFail("Dismissing a receipt should never write to the store.")
+        })
+        XCTAssertThrowsError(try unavailable.dismiss(pending.item, in: pending.state.archive))
+        XCTAssertEqual(try Data(contentsOf: pending.file), original)
+        XCTAssertEqual(try pending.recovery.interruptedProjects(), [pending.item])
+    }
+
+    func testDismissDuringAProjectReportsBusyAndCanBeRetriedWhenIdle() throws {
+        let pending = try afterTrash()
+        running = true
+        XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item)) { error in
+            XCTAssertEqual(error as? ProjectDismissalError, .projectRunning)
+        }
+        XCTAssertEqual(try pending.recovery.interruptedProjects(), [pending.item])
+        running = false
+        try pending.recovery.dismissInterruptedProject(pending.item)
+        XCTAssertTrue(try pending.recovery.interruptedProjects().isEmpty)
+    }
+
+    func testDismissRechecksActivityStorageAndProjectMembership() throws {
+        let pending = try afterTrash()
+        running = true
+        XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item))
+        running = false
+        pending.state.storageAvailable = false
+        XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item)) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteNoPermission)
+        }
+        pending.state.storageAvailable = true
+        pending.state.archive.projectFlows.append(pending.flow)
+        XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pending.file.path))
+    }
+
+    func testDismissRejectsAReplacementReceiptEvenForTheSameIDAndTitle() throws {
+        let pending = try afterTrash()
+        let folder = pending.work.deletingLastPathComponent()
+        let fm = FileManager.default
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        XCTAssertTrue(try pending.store.projectJournal.begin(pending.flow, room: nil))
+        try fm.moveItem(at: folder, to: root.appendingPathComponent("replacement"))
+        let replacement = try XCTUnwrap(try pending.recovery.interruptedProjects().first)
+        XCTAssertTrue(replacement.canDismiss)
+        XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item))
+        XCTAssertEqual(try pending.recovery.interruptedProjects(), [replacement])
+        try pending.recovery.dismissInterruptedProject(replacement)
+    }
+
+    func testFailedDismissReportsTheWriteErrorAndCanBeRetried() throws {
+        let pending = try afterTrash()
+        let fm = FileManager.default
+        let path = pending.store.root.path
+        do {
+            try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: path)
+            defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path) }
+            XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item)) { error in
+                XCTAssertEqual((error as? POSIXError)?.code, .EACCES)
+            }
+            XCTAssertEqual(try pending.recovery.interruptedProjects(), [pending.item])
+        }
+        try pending.recovery.dismissInterruptedProject(pending.item)
+        XCTAssertTrue(try pending.recovery.interruptedProjects().isEmpty)
+    }
+
+    func testAfterTrashRequiresTheOriginalDirectoryAndNeverMovesTwice() throws {
+        let pending = try afterTrash()
+        let (recovery, id, work, store) = (pending.recovery, pending.item.id, pending.work, pending.store)
+        let fm = FileManager.default
         let target = work.deletingLastPathComponent()
         let original = try XCTUnwrap(try fm.contentsOfDirectory(at: root.appendingPathComponent("trash"),
                                                                includingPropertiesForKeys: nil).first)
         try fm.createDirectory(at: target, withIntermediateDirectories: false)
         try Data([99]).write(to: work)
+        XCTAssertFalse(try XCTUnwrap(recovery.interruptedProjects().first).canDismiss)
+        XCTAssertThrowsError(try recovery.dismissInterruptedProject(pending.item))
         XCTAssertThrowsError(try recovery.restoreInterruptedProject(id))
         XCTAssertEqual(try Data(contentsOf: work), Data([99]))
         try fm.moveItem(at: target, to: root.appendingPathComponent("unrelated"))
         try fm.createSymbolicLink(at: target, withDestinationURL: original)
+        XCTAssertFalse(try XCTUnwrap(recovery.interruptedProjects().first).canDismiss)
+        XCTAssertThrowsError(try recovery.dismissInterruptedProject(pending.item))
         XCTAssertThrowsError(try recovery.restoreInterruptedProject(id))
         try fm.removeItem(at: target)
         try fm.moveItem(at: original, to: target)
+        XCTAssertThrowsError(try recovery.dismissInterruptedProject(pending.item))
         try recovery.restoreInterruptedProject(id)
         XCTAssertEqual(try Data(contentsOf: work), Data("Unaccepted work".utf8))
         XCTAssertEqual(try store.load().projectFlows.map(\.id), [id])

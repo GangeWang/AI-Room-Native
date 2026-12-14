@@ -54,6 +54,9 @@ final class ProjectFlowStore: ObservableObject {
     var flowRunning: Bool { activity.flowRunning }
     var canDeleteFlow: Bool { coordinator.canDelete }
     func interruptedProjects() throws -> [InterruptedProject] { try coordinator.interruptedProjects() }
+    func dismissInterruptedProject(_ item: InterruptedProject) throws {
+        try coordinator.dismissInterruptedProject(item)
+    }
     func restoreInterruptedProject(_ id: UUID) throws {
         try coordinator.restoreInterruptedProject(id)
         selectedFlowID = id

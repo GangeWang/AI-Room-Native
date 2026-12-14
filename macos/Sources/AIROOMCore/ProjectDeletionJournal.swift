@@ -6,6 +6,9 @@ public struct InterruptedProject: Identifiable, Equatable {
     public let id: UUID
     public let title: String
     public let copies: URL?
+    /// Only a confirmed absence allows dismissal. Keep the exact receipt the owner saw.
+    fileprivate let dismissalHash: String?
+    public var canDismiss: Bool { dismissalHash != nil }
 }
 
 struct ProjectDeletionJournal {
@@ -60,18 +63,19 @@ struct ProjectDeletionJournal {
         return true
     }
 
-    private func read(_ id: UUID) throws -> Receipt {
+    private func read(_ id: UUID) throws -> (receipt: Receipt, sealed: Data) {
         guard let protector, try metadata(path(id), kind: S_IFREG) != nil else { throw CocoaError(.fileNoSuchFile) }
-        let data = try protector.open(Data(contentsOf: path(id)))
+        let sealed = try Data(contentsOf: path(id))
+        let data = try protector.open(sealed)
         let record = try JSONDecoder().decode(Receipt.self, from: data)
         guard record.flow.id == id, record.room == nil || record.room?.id == record.flow.roomID else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        return record
+        return (record, sealed)
     }
 
     func verifiedCopies(_ id: UUID) throws -> URL {
-        let receipt = try read(id)
+        let receipt = try read(id).receipt
         guard try identity(id) == receipt.identity else { throw CocoaError(.fileReadNoSuchFile) }
         return copies(id)
     }
@@ -82,14 +86,41 @@ struct ProjectDeletionJournal {
             guard url.lastPathComponent.hasPrefix(prefix),
                   let id = UUID(uuidString: String(url.lastPathComponent.dropFirst(prefix.count))),
                   !archive.projectFlows.contains(where: { $0.id == id }),
-                  let receipt = try? read(id) else { return nil }
-            let original = (try? identity(id)) == receipt.identity
-            return InterruptedProject(id: id, title: receipt.flow.title, copies: original ? copies(id) : nil)
+                  let (receipt, sealed) = try? read(id) else { return nil }
+            let title = receipt.flow.title
+            do {
+                guard let current = try identity(id) else {
+                    return InterruptedProject(id: id, title: title, copies: nil, dismissalHash: ContentHash.sha256Hex(sealed))
+                }
+                if current == receipt.identity {
+                    return InterruptedProject(id: id, title: title, copies: copies(id), dismissalHash: nil)
+                }
+            } catch {
+                // An unreadable path is not evidence that the original is gone.
+            }
+            return InterruptedProject(id: id, title: title, copies: nil, dismissalHash: nil)
         }.sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
+    func dismiss(_ item: InterruptedProject, in archive: SavedState) throws {
+        guard let hash = item.dismissalHash,
+              !archive.projectFlows.contains(where: { $0.id == item.id }) else { throw CocoaError(.fileReadUnknown) }
+        let sealed: Data
+        do {
+            sealed = try read(item.id).sealed
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            // Another action may have cleared the receipt while the dialog was open.
+            // Only accept an absent path, never a read failure on an existing receipt.
+            guard try metadata(path(item.id), kind: S_IFREG) == nil else { throw error }
+            return
+        }
+        guard ContentHash.sha256Hex(sealed) == hash,
+              try identity(item.id) == nil else { throw CocoaError(.fileReadUnknown) }
+        try clear(item.id)
+    }
+
     func restoring(_ id: UUID, into current: SavedState) throws -> SavedState {
-        let receipt = try read(id)
+        let receipt = try read(id).receipt
         guard try identity(id) == receipt.identity,
               !current.projectFlows.contains(where: { $0.id == id || $0.folder == receipt.flow.folder }),
               !current.rooms.contains(where: { $0.projectID == id || $0.id == receipt.flow.roomID }) else {

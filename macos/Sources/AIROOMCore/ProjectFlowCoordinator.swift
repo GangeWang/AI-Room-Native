@@ -59,6 +59,10 @@ public struct ProjectFlowServices {
     }
 }
 
+package enum ProjectDismissalError: Error {
+    case projectRunning
+}
+
 /// Runs project flows: discussion, the lead's plan, rounds of tasks in their own copies,
 /// the owner's acceptance and the closing summary. Each task's work, review and disputes
 /// are `FlowTaskRunner`'s; the CLI calls and progress line are `ProjectFlowContext`'s.
@@ -500,6 +504,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
 
     public func interruptedProjects() throws -> [InterruptedProject] {
         try writableStore?.projectJournal.pending(in: archive) ?? []
+    }
+
+    public func dismissInterruptedProject(_ item: InterruptedProject) throws {
+        guard !running else { throw ProjectDismissalError.projectRunning }
+        guard let store = writableStore else { throw CocoaError(.fileWriteNoPermission) }
+        try store.projectJournal.dismiss(item, in: archive)
     }
 
     public func restoreInterruptedProject(_ id: UUID) throws {
