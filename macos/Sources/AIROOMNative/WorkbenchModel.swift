@@ -162,35 +162,8 @@ final class WorkbenchModel: ObservableObject {
     }
 
     private func finishLoading(_ result: Result<SavedState, Error>) {
-        defer { stateLoaded = true }
-        switch result {
-        case .success(let loaded):
-            archiveStore.acceptLoadedState(loaded)
-        case .failure(let error):
-            // Never overwrite encrypted history with an empty default state.
-            archiveStore.storageAvailable = false
-            statusMessage = "無法解密本機資料，已停止寫入：\(error.localizedDescription) / Keychain unlock failed"
-        }
-        lounge.selectInitialRoom()
-
-        // A previous process may have died while streaming. Never promote an
-        // unconfirmed response into another member's shared context.
-        StateRecovery.interruptUnfinishedWork(in: &archive, reason: "Interrupted by app restart")
-        commandRoom.recoverAfterLaunch()
-        if archiveStore.storageAvailable { persistence?.prepareWorkspace() }
-        desk.loadAfterLaunch()
-        if archiveStore.storageAvailable { persist() }
-        guard startsBackgroundWork else { return }
-        if archiveStore.storageAvailable { startAutomationTimer(); windowOpened() }
-        refreshModelCatalogs()
-        // Every CLI request is counted for 用量與額度 (AIROOM's own receipts, not the bill).
-        runner.observer = { agent, event in
-            Task { @MainActor [weak self] in
-                self?.archive.calls.record(event, agent: agent, day: LocalAutomation.dayKey(.now))
-            }
-        }
-        // 開工前檢查: know up front who is ready, signed out or missing.
-        for executor in Executor.allCases { checkVendorCLIAccount(for: executor) }
+        LaunchSequence.run(result, state: archiveStore.state, startsBackgroundWork: startsBackgroundWork,
+                           steps: WorkbenchLaunchSteps(model: self, runner: runner))
     }
 
     /// AIROOM's own call count for everyone running on a program.
@@ -348,6 +321,36 @@ final class WorkbenchModel: ObservableObject {
     }
 
     private func persist() { archiveStore.persist() }
+}
+
+/// Bound only while finishing a launch. The runner outlives these steps.
+@MainActor
+private struct WorkbenchLaunchSteps: LaunchSteps {
+    let model: WorkbenchModel
+    let runner: any CLIRunning
+
+    func reportLoadFailure(_ error: Error) {
+        model.statusMessage = "無法解密本機資料，已停止寫入：\(error.localizedDescription) / Keychain unlock failed"
+    }
+
+    func selectInitialRoom() { model.lounge.selectInitialRoom() }
+    func recoverCommands() { model.commandRoom.recoverAfterLaunch() }
+    func loadDesk() { model.desk.loadAfterLaunch() }
+    func startAutomationTimer() { model.startAutomationTimer() }
+    func windowOpened() { model.windowOpened() }
+    func refreshModelCatalogs() { model.refreshModelCatalogs() }
+
+    func installCallObserver() {
+        // Count AI Room's own calls for 用量與額度 without retaining the workbench.
+        runner.observer = { [weak model] agent, event in
+            Task { @MainActor [weak model] in
+                model?.archive.calls.record(event, agent: agent, day: LocalAutomation.dayKey(.now))
+            }
+        }
+    }
+
+    func checkAccount(for executor: Executor) { model.checkVendorCLIAccount(for: executor) }
+    func didFinishLoading() { model.stateLoaded = true }
 }
 
 /// Exists only for a synchronous restore. Storage and confirmation rules

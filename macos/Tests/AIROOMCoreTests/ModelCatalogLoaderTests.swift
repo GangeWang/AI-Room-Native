@@ -3,7 +3,7 @@ import XCTest
 @testable import AIROOMCore
 
 /// A CLI runner that only answers model-list questions, with canned answers.
-private final class CatalogRunner: CLIRunning, @unchecked Sendable {
+final class CatalogRunner: CLIRunning, @unchecked Sendable {
     struct Failure: Error {}
     var answers: [Executor: Result<[ModelChoice], Error>] = [:]
     private(set) var asked: [Executor] = []
