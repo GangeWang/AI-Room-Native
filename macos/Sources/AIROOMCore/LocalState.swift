@@ -208,6 +208,15 @@ public final class LocalStateStore {
     }
 
     public func load() throws -> SavedState {
+        let transaction = MaterialTransaction(root: root)
+        return try transaction.locked {
+            // A file cleanup failure need not prevent opening a valid archive.
+            try? transaction.recover()
+            return try readState()
+        }
+    }
+
+    private func readState() throws -> SavedState {
         let fm = FileManager.default
         if fm.fileExists(atPath: protectedState.path) {
             return try decode(Data(contentsOf: protectedState))
@@ -226,6 +235,10 @@ public final class LocalStateStore {
 
     public func save(_ state: SavedState) throws {
         try protectedWrite(try encode(state), to: protector == nil ? legacyState : protectedState)
+    }
+
+    var projectJournal: ProjectDeletionJournal {
+        ProjectDeletionJournal(root: root, protector: protector, write: protectedWrite)
     }
 
     // MARK: Attachments — sealed like the state file, one file per attachment.
@@ -250,34 +263,26 @@ public final class LocalStateStore {
     /// Only files installed by this attempt may be rolled back. The final rename is
     /// the commit point, so a failure can never remove files referenced by the new state.
     func save(_ state: SavedState, adding files: [PickedMaterial]) throws {
-        let fm = FileManager.default
-        let directory = root.appendingPathComponent(".material-\(UUID())", isDirectory: true)
-        let staged = try LocalStateStore(root: directory, protector: protector, setFilePermissions: setFilePermissions)
-        defer { try? fm.removeItem(at: directory) }
-        try staged.save(state)
-        for file in files { try staged.storeAttachment(file.data, id: file.attachment.id) }
-        if !files.isEmpty { try prepareAttachmentDirectory() }
-        var installed: [URL] = []
-        do {
-            for file in files {
-                let target = attachmentFile(file.attachment.id)
-                // moveItem refuses to replace an existing attachment.
-                try fm.moveItem(at: staged.attachmentFile(file.attachment.id), to: target)
-                installed.append(target)
+        let transaction = MaterialTransaction(root: root)
+        try transaction.locked {
+            try transaction.recover()
+            let directory = try transaction.begin(ids: files.map(\.attachment.id), encrypted: protector != nil)
+            do {
+                let staged = try LocalStateStore(root: directory, protector: protector, setFilePermissions: setFilePermissions)
+                try staged.save(state)
+                for file in files { try staged.storeAttachment(file.data, id: file.attachment.id) }
+                if !files.isEmpty { try prepareAttachmentDirectory() }
+                for file in files { try transaction.install(file.attachment.id, from: directory) }
+                try publish(protector == nil ? staged.legacyState : staged.protectedState,
+                            to: protector == nil ? legacyState : protectedState)
+            } catch let failure {
+                do { try transaction.finish(directory) }
+                catch let error as AttachmentRollbackError {
+                    throw AttachmentRollbackError(cause: failure, remaining: error.remaining)
+                }
+                throw failure
             }
-            let source = protector == nil ? staged.legacyState : staged.protectedState
-            let target = protector == nil ? legacyState : protectedState
-            try publish(source, to: target)
-        } catch {
-            var remaining: [String] = []
-            for file in installed where unlink(file.path) != 0 && errno != ENOENT {
-                let failure = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-                remaining.append("\(file.lastPathComponent) (\(failure.localizedDescription))")
-            }
-            if !remaining.isEmpty {
-                throw AttachmentRollbackError(cause: error, remaining: remaining)
-            }
-            throw error
+            try? transaction.finish(directory)
         }
     }
 
@@ -445,9 +450,15 @@ public final class LocalStateStore {
 
     /// The current data and every attachment, decrypted and sealed again with the password.
     public func exportPortable(password: String, rounds: UInt32 = PortableExportCodec.defaultRounds) throws -> Data {
-        var attachments: [String: Data] = [:]
-        for id in attachmentIDs() { attachments[id.uuidString] = try loadAttachment(id: id) }
-        return try PortableExportCodec.seal(PortableExport(state: load(), attachments: attachments), password: password, rounds: rounds)
+        let transaction = MaterialTransaction(root: root)
+        let export = try transaction.locked {
+            try transaction.recover()
+            let state = try readState()
+            var attachments: [String: Data] = [:]
+            for id in attachmentIDs() { attachments[id.uuidString] = try loadAttachment(id: id) }
+            return PortableExport(state: state, attachments: attachments)
+        }
+        return try PortableExportCodec.seal(export, password: password, rounds: rounds)
     }
 
     /// Writes the export to a file only the owner can read.

@@ -498,15 +498,16 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
     private var writableStore: LocalStateStore? { state.storageAvailable ? state.persistence : nil }
     public var canDelete: Bool { !running && writableStore != nil }
 
-    /// fileExists also returns false when the parent cannot be searched.
-    /// Only a missing directory is a project with no copies to move.
-    private func copiesExist(at url: URL) throws -> Bool {
-        do {
-            _ = try url.resourceValues(forKeys: [.isDirectoryKey])
-            return true
-        } catch CocoaError.fileReadNoSuchFile {
-            return false
-        }
+    public func interruptedProjects() throws -> [InterruptedProject] {
+        try writableStore?.projectJournal.pending(in: archive) ?? []
+    }
+
+    public func restoreInterruptedProject(_ id: UUID) throws {
+        guard !running, let store = writableStore else { throw CocoaError(.fileWriteNoPermission) }
+        let updated = try store.projectJournal.restoring(id, into: archive)
+        try store.save(updated)
+        archive = updated
+        try? store.projectJournal.clear(id)
     }
 
     /// Save the proposed removal before moving any unaccepted work. The usual
@@ -518,9 +519,11 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
             services.report(t("目前無法儲存，已保留專案和副本。"))
             return false
         }
-        let copies = store.root.appendingPathComponent("flows/\(id.uuidString)", isDirectory: true)
+        let journal = store.projectJournal
+        let copies = journal.copies(id)
         let hasCopies: Bool
-        do { hasCopies = try copiesExist(at: copies) }
+        let flow = archive.projectFlows[index]
+        do { hasCopies = try journal.begin(flow, room: archive.rooms.first { $0.id == flow.roomID }) }
         catch {
             services.report("\(t("無法確認專案副本的位置，已保留專案")): \(error.localizedDescription)")
             return false
@@ -530,11 +533,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
         if let roomID = removed.roomID { updated.rooms.removeAll { $0.id == roomID } }
         do { try store.save(updated) }
         catch {
+            if hasCopies { try? journal.clear(id) }
             services.report("\(t("無法儲存專案變更，已保留副本")): \(error.localizedDescription)")
             return false
         }
         do {
-            if hasCopies { try services.moveToTrash(copies) }
+            if hasCopies { try services.moveToTrash(journal.verifiedCopies(id)) }
         } catch let moveError {
             // The in-memory archive still holds the project and its room.
             do { try store.save(archive) }
@@ -542,10 +546,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
                 services.report("\(t("專案紀錄未能寫回磁碟，請勿結束 App。副本位置")): \(copies.path) · \(error.localizedDescription)")
                 return false
             }
+            try? journal.clear(id)
             services.report("\(t("專案副本沒有移到垃圾桶，專案保留")): \(moveError.localizedDescription)")
             return false
         }
         archive = updated
+        if hasCopies { try? journal.clear(id) }
         return true
     }
 

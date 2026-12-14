@@ -1,0 +1,109 @@
+import Foundation
+
+/// The owner can put the original folder back from the Trash. A folder at
+/// the same path, a symlink, or an unrelated copy cannot authorize a restore.
+public struct InterruptedProject: Identifiable, Equatable {
+    public let id: UUID
+    public let title: String
+    public let copies: URL?
+}
+
+struct ProjectDeletionJournal {
+    private struct Identity: Codable, Equatable {
+        let device: Int64
+        let inode: UInt64
+        let birthSeconds: Int
+        let birthNanoseconds: Int
+    }
+
+    private struct Receipt: Codable {
+        let flow: ProjectFlow
+        let room: TeamRoom?
+        let identity: Identity
+    }
+
+    let root: URL
+    let protector: (any StateProtector)?
+    let write: (Data, URL) throws -> Void
+
+    private let prefix = ".pending-project-"
+    private func path(_ id: UUID) -> URL { root.appendingPathComponent(prefix + id.uuidString) }
+    func copies(_ id: UUID) -> URL { root.appendingPathComponent("flows/\(id)", isDirectory: true) }
+
+    private func metadata(_ url: URL, kind: mode_t) throws -> stat? {
+        var value = stat()
+        guard lstat(url.path, &value) == 0 else {
+            if errno == ENOENT { return nil }
+            throw POSIXError(.init(rawValue: errno) ?? .EIO)
+        }
+        guard value.st_mode & S_IFMT == kind else { throw CocoaError(.fileReadUnknown) }
+        return value
+    }
+
+    private func identity(_ id: UUID) throws -> Identity? {
+        let directory = copies(id)
+        guard try metadata(directory.deletingLastPathComponent(), kind: S_IFDIR) != nil,
+              let value = try metadata(directory, kind: S_IFDIR) else { return nil }
+        return Identity(device: Int64(value.st_dev), inode: UInt64(value.st_ino),
+                        birthSeconds: value.st_birthtimespec.tv_sec, birthNanoseconds: value.st_birthtimespec.tv_nsec)
+    }
+
+    func begin(_ flow: ProjectFlow, room: TeamRoom?) throws -> Bool {
+        if try metadata(path(flow.id), kind: S_IFREG) != nil {
+            _ = try read(flow.id) // Refuse to overwrite invalid or unreadable data.
+            try clear(flow.id)
+        }
+        guard let identity = try identity(flow.id) else { return false }
+        guard let protector else { throw StateProtectionError.encryptionUnavailable }
+        let record = Receipt(flow: flow, room: room, identity: identity)
+        try write(try protector.seal(JSONEncoder().encode(record)), path(flow.id))
+        return true
+    }
+
+    private func read(_ id: UUID) throws -> Receipt {
+        guard let protector, try metadata(path(id), kind: S_IFREG) != nil else { throw CocoaError(.fileNoSuchFile) }
+        let data = try protector.open(Data(contentsOf: path(id)))
+        let record = try JSONDecoder().decode(Receipt.self, from: data)
+        guard record.flow.id == id, record.room == nil || record.room?.id == record.flow.roomID else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return record
+    }
+
+    func verifiedCopies(_ id: UUID) throws -> URL {
+        let receipt = try read(id)
+        guard try identity(id) == receipt.identity else { throw CocoaError(.fileReadNoSuchFile) }
+        return copies(id)
+    }
+
+    func pending(in archive: SavedState) throws -> [InterruptedProject] {
+        let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        return files.compactMap { url in
+            guard url.lastPathComponent.hasPrefix(prefix),
+                  let id = UUID(uuidString: String(url.lastPathComponent.dropFirst(prefix.count))),
+                  !archive.projectFlows.contains(where: { $0.id == id }),
+                  let receipt = try? read(id) else { return nil }
+            let original = (try? identity(id)) == receipt.identity
+            return InterruptedProject(id: id, title: receipt.flow.title, copies: original ? copies(id) : nil)
+        }.sorted { $0.id.uuidString < $1.id.uuidString }
+    }
+
+    func restoring(_ id: UUID, into current: SavedState) throws -> SavedState {
+        let receipt = try read(id)
+        guard try identity(id) == receipt.identity,
+              !current.projectFlows.contains(where: { $0.id == id || $0.folder == receipt.flow.folder }),
+              !current.rooms.contains(where: { $0.projectID == id || $0.id == receipt.flow.roomID }) else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        var updated = current
+        var flow = receipt.flow
+        flow.paused = true
+        updated.projectFlows.insert(flow, at: 0)
+        if let room = receipt.room { updated.rooms.append(room) }
+        return updated
+    }
+
+    func clear(_ id: UUID) throws {
+        if unlink(path(id).path) != 0 && errno != ENOENT { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+    }
+}

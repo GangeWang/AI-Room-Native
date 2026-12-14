@@ -1,0 +1,86 @@
+import XCTest
+@testable import AIROOMCore
+
+final class InterruptedMaterialTests: XCTestCase {
+    private let root = FileManager.default.temporaryDirectory.appendingPathComponent("material-test-\(UUID())")
+    private let fm = FileManager.default
+    private let old = UUID(), fresh = UUID()
+
+    override func tearDown() { try? fm.removeItem(at: root) }
+
+    private func store(at url: URL? = nil) throws -> LocalStateStore {
+        try LocalStateStore(root: url ?? root, protector: BackupTestProtector())
+    }
+
+    // Leave the same on-disk layout an interrupted process would leave, with no defer/cleanup.
+    private func staged() throws -> URL {
+        let active = try store()
+        var state = SavedState()
+        state.settings.userName = "original"
+        try active.save(state)
+        try active.storeAttachment(Data([1]), id: old)
+        _ = try active.backup()
+        let folder = try MaterialTransaction(root: root).begin(ids: [fresh], encrypted: true)
+        let staging = try store(at: folder)
+        state.settings.userName = "updated"
+        try staging.save(state)
+        try staging.storeAttachment(Data([2]), id: fresh)
+        return folder
+    }
+
+    private func check(_ folder: URL, committed: Bool, data: Data? = nil) throws {
+        let reopened = try store()
+        let password = "fixture-material"
+        let bytes = try reopened.exportPortable(password: password, rounds: 10_000)
+        let exported = try PortableExportCodec.open(bytes, password: password)
+        XCTAssertEqual(exported.state.settings.userName, committed ? "updated" : "original")
+        XCTAssertEqual(exported.attachments[old.uuidString], Data([1]))
+        XCTAssertEqual(exported.attachments[fresh.uuidString], data)
+        XCTAssertEqual(try store().load().settings.userName, exported.state.settings.userName)
+        XCTAssertEqual(Set(reopened.attachmentIDs()), data == nil ? [old] : [old, fresh])
+        XCTAssertFalse(fm.fileExists(atPath: folder.path))
+    }
+
+    func testInterruptedBeforeInstallation() throws {
+        try check(staged(), committed: false)
+    }
+
+    func testInterruptedAfterInstallationAndFailedRollback() throws {
+        let folder = try staged()
+        let transaction = MaterialTransaction(root: root, removeLink: { _ in throw CocoaError(.fileWriteNoPermission) })
+        try transaction.install(fresh, from: folder)
+        XCTAssertThrowsError(try transaction.finish(folder)) { error in
+            XCTAssertTrue((error as? AttachmentRollbackError)?.remaining.first?.contains(self.fresh.uuidString) == true)
+        }
+        XCTAssertTrue(fm.fileExists(atPath: folder.path))
+        XCTAssertEqual(try store().load().settings.userName, "original")
+        try check(folder, committed: false)
+    }
+
+    func testExportRecoversBeforeEnumeratingAttachments() throws {
+        let folder = try staged()
+        try MaterialTransaction(root: root).install(fresh, from: folder)
+        try check(folder, committed: false)
+    }
+
+    func testInterruptedAfterPublicationAndFailedStageCleanup() throws {
+        let folder = try staged()
+        let transaction = MaterialTransaction(root: root, removeStage: { _ in throw CocoaError(.fileWriteNoPermission) })
+        try transaction.install(fresh, from: folder)
+        XCTAssertEqual(rename(folder.appendingPathComponent("state.aesgcm").path,
+                              root.appendingPathComponent("state.aesgcm").path), 0)
+        try transaction.finish(folder)
+        XCTAssertTrue(fm.fileExists(atPath: folder.path))
+        try check(folder, committed: true, data: Data([2]))
+    }
+
+    func testUnmarkedFoldersAndAReplacementWithTheSameNameAreKept() throws {
+        let folder = try staged()
+        try MaterialTransaction(root: root).install(fresh, from: folder)
+        try store().storeAttachment(Data([9]), id: fresh)
+        let unrelated = root.appendingPathComponent(".material-\(UUID())")
+        try fm.createDirectory(at: unrelated, withIntermediateDirectories: false)
+        try check(folder, committed: false, data: Data([9]))
+        XCTAssertTrue(fm.fileExists(atPath: unrelated.path))
+    }
+}
