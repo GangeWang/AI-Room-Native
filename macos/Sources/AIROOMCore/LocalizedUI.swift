@@ -113,7 +113,7 @@ public enum LocalizedUI {
         "草稿": "Draft",
         "處理中……": "Processing…",
         "討論內容需在 30,000 字以內": "Discussion must be 30,000 characters or fewer.",
-        "互評提示超過 30,000 字（含材料、附件或資料夾排除清單），這次沒有送出。請縮短其中一項後按「繼續互評與整理」，或按「略過未完成的互評」。": "The peer-review prompt exceeds 30,000 characters (materials, attachments, or the folder’s excluded-file list), so nothing was sent. Shorten one of them, then choose “Continue review and compilation” or “Skip unfinished reviews”.",
+        "互評提示超過 30,000 字（含材料、附件或資料夾排除清單），這次沒有送出。請調整資料夾內容後按「繼續互評與整理」重試、按「略過未完成的互評」繼續，或另開議題更換材料與附件。": "The peer-review prompt exceeds 30,000 characters (materials, attachments, or the folder’s excluded-file list), so nothing was sent. Adjust the folder contents and choose “Continue review and compilation” to retry, choose “Skip unfinished reviews” to proceed, or start a new topic with different materials and attachments.",
         "記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。": "The memory proposal was not written: storage is unavailable. Restore saving and try again.",
         "設定與連接": "Settings & Connections",
         "請先啟用至少一位成員": "Enable at least one agent first.",

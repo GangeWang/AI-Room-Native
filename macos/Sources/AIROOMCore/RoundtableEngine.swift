@@ -211,7 +211,7 @@ public final class RoundtableEngine: SavedStateBacked {
                         if prompt.count > CLIRunOptions.promptLimit {
                             // Nothing is sent and the round stays in .reviewing, where the
                             // owner can retry or explicitly skip the reviews.
-                            services.report(t("互評提示超過 30,000 字（含材料、附件或資料夾排除清單），這次沒有送出。請縮短其中一項後按「繼續互評與整理」，或按「略過未完成的互評」。"))
+                            services.report(t("互評提示超過 30,000 字（含材料、附件或資料夾排除清單），這次沒有送出。請調整資料夾內容後按「繼續互評與整理」重試、按「略過未完成的互評」繼續，或另開議題更換材料與附件。"))
                             return
                         }
                         prompts.append((agent: agent, prompt: prompt))
