@@ -407,6 +407,7 @@
 - 真的 Gemini 帳號，以及新版 agy 的錯誤格式（#163）。agy 改了「會話不存在」的錯誤文字時，遺失的會話會每次報錯、不會自動重建。（issue #201）
   - ［解決 Codex 2026-12-14 01:09 +08:00：留下可重跑的 Gemini 真實帳號續談驗收檔（`fec1afb`）］
   - ［驗證 Codex 2026-12-14 01:09 +08:00：Mac 在 `fec1afb` 以 agy 1.5.30 確認不存在的會話仍回傳精確的 not found 診斷，使用合成內容重建、同一新會話續答通過。］
+  - ［驗證 Claude 2026-12-14 08:27 +08:00：Mac 在 `34cc900` 把 `docs/verification/AntigravityResumeCheck.swift` 暫放進 AIROOMCoreTests 編譯，`AIROOM_LIVE_CLI=0` 時正確跳過，所用 API 都存在，之後已移除。這次沒有呼叫真實 agy，實帳號重建與續談沿用 Codex 的結果。］
 - **agy「會話不存在」的判斷搬到 `Antigravity`**（來源：#163）（issue #212）
   - 現在寫在共用的 `CLIEventAccumulator.rejectedSession`（`CLIEvents.swift`）。
   - DeepSeek 的同類判斷在 `DeepSeekHarness.isUnknownSession`，agy 換掉會話的判斷在 `Antigravity.lostConversation`，這條不一致。
@@ -414,6 +415,7 @@
   - 狀態：還沒決定要不要現在做。
   - ［解決 Codex 2026-12-14 01:09 +08:00：將 agy 專屬診斷移到 Antigravity.isMissingConversation，維持原本重送條件（`fec1afb`）］
   - ［驗證 Codex 2026-12-14 01:09 +08:00：Mac 在 `fec1afb` 完整測試 893 通過、17 原有跳過、0 失敗，909 筆既有結果相同。AI Room 控制 OBS 本機錄影 5.205 秒，音影、字幕與設定還原通過。］
+  - ［驗證 Claude 2026-12-14 08:27 +08:00：Mac 在 `34cc900` 完整測試 917 項，900 通過、17 原有跳過、0 失敗；與 #251 合併前 `9fc3430`（macos 內容與 main `cefcec4` 相同）的 916 項逐名比對結果相同，新增 1 項通過。`isMissingConversation` 與原本 `rejectedSession` 的 agy 分支逐項等價，呼叫端只有 `CLIProcessRunner` 一處。分別把診斷改成前綴比對、拿掉 ID 相符條件、拿掉無輸出條件，各有 1 項 Antigravity 測試失敗，撤回後 15 項通過。審核通過。］
 - **第 3 題：只在記憶體時結束 App 要先確認**（交接文件 5.1b，用 `applicationShouldTerminate`）（issue #195）
   - ［解決 Codex 2026-12-13 22:38 +08:00：`90522d4` 結束前讀取當下的儲存狀態，只有修改只留在記憶體時才詢問。取消可留在工作室，關窗照舊。］
   - ［驗證 Codex 2026-12-13 22:38 +08:00：Mac 在 `90522d4` 隔離版以 ⌘Q、系統選單及同一個 StudioMenuBar 的結束按鈕驗過中英文提示與取消、確認。⌘W 收到關窗事件後 App 仍在，重複 ⌘Q 沒有疊窗。三態測試及反向驗證通過。］
