@@ -58,6 +58,7 @@
   - ［調整 Codex 2026-12-14 20:23 +08:00］依 03 的清單選出仍由畫面決定的規則。已在 Core 的操作附測試證據即可。
   - ［盤點 Codex 2026-12-14 21:42 +08:00］[規劃 03 的三項觀察](docs/verification/DeskReplay.md)涵蓋稱呼長度、還原待確認時的記憶體修改及配額重設時間。前兩項為直接呼叫，第三項為合成條件比較，尚未判定畫面上是否可觸發或是否要改變政策。
   - ［驗證 Codex 2026-12-14 22:34 +08:00：規劃 04 在 Mac 驗證 [0ec37d7](https://github.com/GangeWang/AI-Room-Native/commit/0ec37d7d81a22ad4e22b86c56beedaf4f4e6a542)。Core 統一可編輯、可寫入與退出原因。搬移前後 35 筆觀察一致，隔離測試驗過退出與取消、還原重試和重複確認。全量 973 項，956 通過、17 既有跳過、0 失敗，獨立無畫面重播兩項與 OBS 本機錄影通過。05、06 尚待處理。］
+  - ［驗證 Claude 2026-12-14 22:50 +08:00：Mac 在 `973597b` 完整測試 973 項，956 通過、17 原有跳過、0 失敗；與 main `b770ed1` 的 971 項逐名比對結果相同，只多 2 項 StorageStatusTests。`Scripts/test-headless.sh` 獨立重播 2 項通過。`canEdit`、`canPersist` 和原本的 `storageAvailable || memoryOnly`、`storageAvailable` 逐項等價，App 端 `!= .saved` 改成 `!canPersist` 也等價。分別把 `canPersist` 放寬到記憶體模式、把還原待確認的退出原因改成 nil、把 `canEdit` 收緊成只限已儲存，各有 4 到 8 項測試失敗，撤回後相關 50 項通過。這次沒有開 App 實際按退出。小意見：View 仍有 8 處 `storage == .unavailable`、Core 仍有十餘處直接讀 `storageAvailable`，規則還沒完全收到 `StorageStatus`，可留給 05、06。審核通過。］
 
 - **補齊稱呼長度、還原待確認與配額重置的回歸測試**［新增 Codex 2026-12-14 22:21 +08:00］（issue #293）
   - 接續 #291，配合 #280 修正逐項補測使用者稱呼 40 字邊界、等待還原時的設定與提醒寫入，以及額度重置後的自動閒聊與直播。
