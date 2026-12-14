@@ -89,7 +89,8 @@ final class WorkbenchModel: ObservableObject {
 
     init(store: LocalStateStore? = try? LocalStateStore(), startsBackgroundWork: Bool = true,
          deskWorkspace: DeskWorkspace? = nil, runner: any CLIRunning = CLIProcessRunner(),
-         quotaReader: any AccountQuotaReading = AccountQuotaReader()) {
+         quotaReader: any AccountQuotaReading = AccountQuotaReader(),
+         draftScheduler: (any DraftSaveScheduling)? = nil) {
         let status = WorkbenchStatus()
         self.status = status
         let notify: @MainActor (String, String) -> Void = startsBackgroundWork ? Notifier.post : { _, _ in }
@@ -128,7 +129,8 @@ final class WorkbenchModel: ObservableObject {
                                        report: { status.message = $0 })
         self.members = MemberRoster(state: archiveStore, activity: activity.state, report: { status.message = $0 })
         let desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
-                             workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
+                             workspace: workspace, deskWorkspace: deskWorkspace,
+                             draftScheduler: draftScheduler, notify: notify)
         self.desk = desk
         self.backups = BackupCenter(state: archiveStore.state, drafts: desk.drafts) { status.message = $0 }
         self.commandRoom = CommandRoomStore(archiveStore: archiveStore, activity: activity, quotas: quotas, runner: runner,
