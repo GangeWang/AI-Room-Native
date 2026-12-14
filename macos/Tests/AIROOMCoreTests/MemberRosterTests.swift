@@ -1,6 +1,5 @@
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 final class MemberRosterTests: XCTestCase {
     /// Written by build 0.2.49, before members and programs were separated.
@@ -176,7 +175,7 @@ final class MemberRosterTests: XCTestCase {
     }
 
     func testCLIRunnerUsesEachMembersOwnProgram() {
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         let added = MemberID(rawValue: "m-abcdef")
         XCTAssertEqual(runner.executor(for: .codex), .codex)
         XCTAssertEqual(runner.executor(for: added), .claude, "unregistered added members fall back to Claude Code")

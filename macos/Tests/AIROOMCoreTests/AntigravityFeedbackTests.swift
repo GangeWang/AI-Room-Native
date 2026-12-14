@@ -1,8 +1,5 @@
 import XCTest
 @testable import AIROOMCore
-#if canImport(AIROOMApplePDF)
-import AIROOMApplePDF
-#endif
 
 final class AntigravityFeedbackTests: XCTestCase {
     func testEmptyTurnHasLocalizedGuidanceAndItsOwnTemporaryDirectory() async throws {
@@ -20,7 +17,7 @@ final class AntigravityFeedbackTests: XCTestCase {
         echo '{"event":"result","result":{"status":"SUCCESS","response":"  ","num_turns":1}}'
         """.utf8).write(to: script)
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         runner.setDefaults(.claude, executor: .antigravity, model: "", effort: "")
         for lang in InterfaceLanguage.allCases {
             var settings = NativeSettings(workspacePath: dir.path, language: lang)

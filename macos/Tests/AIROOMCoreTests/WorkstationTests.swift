@@ -1,6 +1,5 @@
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 final class WorkstationTests: XCTestCase {
     func testLedgerCountsPerDayAndPrunesOldDays() {
@@ -97,7 +96,7 @@ final class CallEventTests: XCTestCase {
 
     private func run(_ script: URL?, folder: URL) async -> [String] {
         let recorder = Recorder()
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         runner.observer = { _, event in recorder.add(event) }
         let settings = NativeSettings(claudePath: script?.path ?? folder.appendingPathComponent("missing").path,
                                       workspacePath: folder.path)

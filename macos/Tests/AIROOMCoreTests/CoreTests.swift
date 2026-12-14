@@ -1,7 +1,6 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 /// What a lounge member is sent for a room (the prompt the app uses).
 func loungePrompt(_ room: TeamRoom, _ member: MemberCard, _ language: InterfaceLanguage = .zhTW) -> String {
@@ -136,7 +135,7 @@ final class CoreTests: XCTestCase {
         let script = root.appendingPathComponent("fake-silent-codex")
         try Data("#!/bin/sh\nwhile IFS= read -r x; do :; done\n".utf8).write(to: script)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        let server = CodexAppServerRunner()
+        let server = CodexAppServerRunner(renderer: UnexpectedPDFRenderer())
         do {
             _ = try await server.run(id: UUID(), binary: script, cwd: root, prompt: "Hello",
                                      access: .readOnly, timeoutSeconds: 1.2) { _ in }
@@ -158,7 +157,7 @@ final class CoreTests: XCTestCase {
         let source = Self.mockAppServer(reply: "原生 App Server 回覆")
         try source.data(using: .utf8)!.write(to: script)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         let output = try await runner.run(agent: .codex, prompt: "測試", settings: NativeSettings(codexPath: script.path, workspacePath: dir.path), fallbackWorkspace: dir) { _ in }
         XCTAssertEqual(output, "原生 App Server 回覆")
     }
@@ -457,7 +456,7 @@ final class SecurityTests: XCTestCase {
             .replacingOccurrences(of: "SAFE_MARKER", with: "safe")
         try put(mock, to: executable)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
-        let output = try await CLIProcessRunner().run(agent: .codex, prompt: "ordinary task", settings: NativeSettings(codexPath: executable.path, workspacePath: repo.path), fallbackWorkspace: repo) { _ in }
+        let output = try await CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()).run(agent: .codex, prompt: "ordinary task", settings: NativeSettings(codexPath: executable.path, workspacePath: repo.path), fallbackWorkspace: repo) { _ in }
         XCTAssertEqual(output, "safe")
     }
 }

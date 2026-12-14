@@ -1,7 +1,6 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 /// A quota reader that answers with an empty, ready sample and counts the questions.
 final class CountingQuotaReader: AccountQuotaReading, @unchecked Sendable {
@@ -29,7 +28,7 @@ final class QuotaAndStateTests: XCTestCase {
 
     func testTheSavedStateIsWrittenOnlyAfterLoadingAndReportsWhatChanged() throws {
         let persistence = try LocalStateStore(root: root, protector: BackupTestProtector())
-        let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner())
+        let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
         var changes = 0
         var memberUpdates = 0
         state.onWillChange = { changes += 1 }
@@ -61,7 +60,7 @@ final class QuotaAndStateTests: XCTestCase {
 
     func testMemoryOnlyEditingNeverWritesAndEndsWhenSavingReturns() throws {
         let persistence = try LocalStateStore(root: root, protector: BackupTestProtector())
-        let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner())
+        let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
         var loaded = SavedState()
         loaded.settings.userName = "Fixture owner"
         state.acceptLoadedState(loaded)

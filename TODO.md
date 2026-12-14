@@ -37,7 +37,7 @@
 
 ### A．替換 Mac UI
 
-先完成規劃 01 [#262](https://github.com/GangeWang/AI-Room-Native/issues/262)，隔離 Apple PDF 建置目標與測試相依，保留 Mac 實際繪圖測試和兩個 CLI 的連結檢查。原條目留在「雜項」，只在原單認領與結案。
+規劃 01 [#262](https://github.com/GangeWang/AI-Room-Native/issues/262) 已隔離 Apple PDF 目標與測試相依，詳見「已完成」。共用 Core 的 Linux 編譯仍由 [#286](https://github.com/GangeWang/AI-Room-Native/issues/286) 追蹤。
 
 01 後先做 [#279](https://github.com/GangeWang/AI-Room-Native/issues/279) 的 03。盤點每個操作的 App 相依、現有測試和缺口，再決定 04–11 的範圍與順序。可合併同類工作，已有證據的部分直接核對，不必重寫或分八次驗收。最後回到 12 驗收所有主要操作。
 
@@ -182,14 +182,14 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 沒有實際測出來過，是靜態審查發現的疑慮。
   - #185 讓 `ZCodeReplyLine` 在 `"url":` 後遇到換行、下一行以 `{` 開頭且能單獨解析成完整物件時，捨棄前段、只交出新行。如果某則回覆是多行排版，url 的值剛好是一個完整物件獨佔一行，父物件的 `}` 在再下一行，例如 `{"url":`、`{"a":1}`、`}` 三行，中間那個物件會被當成新回覆交出，父物件的其他內容丟失，最後的 `}` 也會變成單獨解析失敗的一行。ZCode 目前一行送一則精簡 JSON，實際上碰不到；be706a6 時每行獨立解析，多行 JSON 本來就完全讀不了，所以不會比原本差。
 
-- **`AIROOMApplePDF` 放在共用目標清單，非 macOS 平台的建置會卡在它的 `#error`**（來源：#253 審查）［新增 Claude 2026-12-14 09:36 +08:00］（issue #262）
-  - 沒有實際測出來過，是靜態審查發現的疑慮。
-  - #253 把 `AIROOMApplePDF` 和 `AIROOMCoreTests` 對它的依賴都放在 `Package.swift` 的 `baseTargets`，不分平台都會建置。這個模組在沒有 PDFKit 的平台直接 `#error`，所以就算之後替 core 補齊其他平台的實作，非 macOS 的 `swift build`、`swift test` 仍會在這裡失敗。目前只支援 Apple 平台，core 本身也還有其他平台的 `#error`，所以現在不影響；開始做其他平台時，可以把它和測試目標的依賴移進 `#if os(macOS)` 區塊，或改成依平台條件加入。
-
 - **OBS 第一次切到 QA 場景時背景圖載入逾時，原因沒查明，先觀察有沒有使用者反應**（來源：#277、#278）［新增 Claude 2026-12-14 19:57 +08:00］（issue #287）
   - #275 實測出現過一次：驗收工具切場景集合時等了 45 秒逾時，OBS 卡在載入背景圖的開檔，還沒進入 AI Room 正式開播流程。
   - #278 Codex 冷啟動五次（三次直接執行、兩次經 macOS 開啟）都沒重現；開檔為什麼會卡住沒查出來，正式切節目場景的等待維持 10 秒。
   - 擁有者決定只觀察、不修：有使用者回報第一次開直播或錄影卡在切場景、背景圖沒出來或逾時，再回頭追查。
+
+- **Linux Core 檢查只掃共用測試資料夾第一層的 `.swift`**（來源：#289 審查）［新增 Claude 2026-12-14 21:06 +08:00］（issue #290）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。
+  - `core-linux.yml` 用 `Tests/AIROOMCoreTests/*.swift` 列出共用測試的匯入，萬用字元只展開第一層。之後若在底下開子資料夾放測試，裡面誤加的 `AIROOMApplePDF`、`PDFKit` 匯入不會被擋，要到 #286 真的在 Linux 編譯測試才會發現。目前沒有子資料夾，所以現在不影響；可以改成遞迴列出所有測試檔。
 
 ### 累積審查待修（#160，分項處理）
 
@@ -634,3 +634,10 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - `docs/verification/MacAcceptance272.md` 記錄 OBS 33.0.3 首次切換 QA 場景時背景圖載入逾時、還沒開始錄影；核對原設定後重啟才通過。紀錄沒說逾時是 OBS 本身、測試環境，還是 AI Room 切場景時等待的時間太短。如果是後者，使用者第一次開直播或錄影也可能卡在同一步。可以先在乾淨的 OBS 設定上重跑幾次第一次切場景，看會不會再出現、錯誤由哪一邊報出。
   - ［驗證 Codex 2026-12-14 19:33 +08:00：Mac `35225d9`、OBS 33.0.3。三次直接執行、兩次經 macOS 啟動，各由空白場景切至含背景圖的節目場景。切入 QA 集合 3,407–4,164 毫秒，App 切節目場景各 5 毫秒。五次錄影、字幕、全部中止、解碼、設定還原及退出均通過。］
   - ［解決 Codex 2026-12-14 19:33 +08:00：舊紀錄和執行緒取樣定位為驗收工具切換 QA 集合時 OBS 開啟背景圖阻塞，客戶端等待 45 秒後逾時。尚未進入正式切節目場景的 10 秒流程。此次未重現，底層開檔等待原因未確定，維持產品原有逾時值。見 [補測紀錄](docs/verification/MacAcceptance275.md)（`35225d9`）。］
+
+- **`AIROOMApplePDF` 放在共用目標清單，非 macOS 平台的建置會卡在它的 `#error`**（來源：#253 審查）［新增 Claude 2026-12-14 09:36 +08:00］（issue #262）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。
+  - #253 把 `AIROOMApplePDF` 和 `AIROOMCoreTests` 對它的依賴都放在 `Package.swift` 的 `baseTargets`，不分平台都會建置。這個模組在沒有 PDFKit 的平台直接 `#error`，所以就算之後替 core 補齊其他平台的實作，非 macOS 的 `swift build`、`swift test` 仍會在這裡失敗。目前只支援 Apple 平台，core 本身也還有其他平台的 `#error`，所以現在不影響；開始做其他平台時，可以把它和測試目標的依賴移進 `#if os(macOS)` 區塊，或改成依平台條件加入。
+  - ［驗證 Codex 2026-12-14 20:49 +08:00：核對 `8e1639c` 與重放前的本機受測提交 `01fcc30`，除 TODO 外檔案完全相同。Mac 全量 969 項，952 通過、17 既有跳過、0 失敗。移除 App、Apple PDF 和兩個 CLI 的 Mac 隔離副本跑 803 項，789 通過、14 跳過、0 失敗。Debug 與 Release 均僅桌面 App 直接連結 PDFKit。OBS 本機錄影、停止、解碼及設定還原通過。］
+  - ［解決 Codex 2026-12-14 20:49 +08:00：[8e1639c](https://github.com/GangeWang/AI-Room-Native/commit/8e1639c638740a442a46e7325fba056e152e7970) 將 AIROOMApplePDF 和測試相依移到 macOS 條件內，保留實際繪圖案例，非繪圖測試改用注入的替身。共用測資不依賴 Apple 繪圖框架。Linux 目標圖及測試匯入須通過，完整 Core 編譯另由 #286 追蹤。］
+  - ［驗證 Claude 2026-12-14 21:06 +08:00：靜態審查 #289（`2028e7e`）。`Package.swift` 只在 macOS 加入 `AIROOMApplePDF` 和測試對它的依賴，桌面 App 照舊連它，兩個 CLI 不連；15 個測試檔改用 `UnexpectedPDFRenderer`，真實繪圖案例包在 `#if os(macOS)`。三份測資和刪掉的產生程式一致（第一頁 TULIP-431、480 × 320 圖表頁、加密版、320 × 240 PNG）。macOS CI 969 項（952 通過、17 跳過、0 失敗），和 main `be186b1` 逐名一致。Linux runner（Swift 6.4.3）目標圖檢查通過，共用測試只匯入 XCTest、AIROOMCore、Foundation、Glibc；Core 編譯仍失敗在 `PlatformServices.swift` 三個 `#error` 和 `ZCodeTurnInput.swift` 的 CoreGraphics，照 #286 追蹤。審核通過。］

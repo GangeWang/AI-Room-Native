@@ -32,7 +32,7 @@ final class ZCodeResumeTests: XCTestCase {
     }
 
     private func pdf() throws -> PreparedAttachment {
-        let data = try FixturePDF.make()
+        let data = try AttachmentFixtures.data("two-pages.pdf")
         let item = try AttachmentPolicy.classify(fileName: "brief.pdf", data: data)
         let url = folder.appendingPathComponent("\(item.id).pdf")
         try data.write(to: url)

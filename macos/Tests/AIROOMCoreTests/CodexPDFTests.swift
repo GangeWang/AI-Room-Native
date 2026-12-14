@@ -1,42 +1,11 @@
-import CoreGraphics
-import CoreText
 import Foundation
-import ImageIO
 import XCTest
 @testable import AIROOMCore
+#if os(macOS)
 import AIROOMApplePDF
-
-/// First page with selectable text, second page a bitmap chart without a text layer.
-enum FixturePDF {
-    static func make(locked: Bool = false) throws -> Data {
-        let output = NSMutableData()
-        let sink = try XCTUnwrap(CGDataConsumer(data: output))
-        var box = CGRect(x: 0, y: 0, width: 480, height: 320)
-        let options: CFDictionary? = locked
-            ? [kCGPDFContextOwnerPassword: "owner-fixture", kCGPDFContextUserPassword: "fixture"] as CFDictionary : nil
-        let pdf = try XCTUnwrap(CGContext(consumer: sink, mediaBox: &box, options))
-        pdf.beginPDFPage(nil)
-        let font = CTFontCreateWithName("Helvetica" as CFString, 36, nil)
-        let text = NSAttributedString(string: "TULIP-431", attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
-        pdf.textPosition = CGPoint(x: 100, y: 150)
-        CTLineDraw(CTLineCreateWithAttributedString(text), pdf)
-        pdf.endPDFPage()
-        pdf.beginPDFPage(nil)
-        let bitmap = try XCTUnwrap(CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8,
-                                             bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        bitmap.setFillColor(gray: 1, alpha: 1)
-        bitmap.fill(box)
-        bitmap.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
-        bitmap.fill(CGRect(x: 80, y: 20, width: 100, height: 260))
-        bitmap.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
-        bitmap.fill(CGRect(x: 280, y: 20, width: 100, height: 80))
-        pdf.draw(try XCTUnwrap(bitmap.makeImage()), in: box)
-        pdf.endPDFPage()
-        pdf.closePDF()
-        return output as Data
-    }
-}
+import CoreGraphics
+import ImageIO
+#endif
 
 final class CodexPDFTests: XCTestCase {
     private var folder: URL!
@@ -58,8 +27,9 @@ final class CodexPDFTests: XCTestCase {
         try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("airoom-pdf-") }
     }
 
+    #if os(macOS)
     func testRendersAllPagesInOrderKeepsOtherImagesAndRemovesOnlyGeneratedFiles() throws {
-        let pdf = try file(FixturePDF.make())
+        let pdf = try file(AttachmentFixtures.data("two-pages.pdf"))
         let image = try file(Data([1]), name: "before.png")
         let input = CodexTurnInput(renderer: ApplePDFRenderer(), files: LocalPDFPageFiles(root: folder))
         try input.withInput(prompt: "question", attachments: [image, pdf], check: {}) { items in
@@ -88,19 +58,20 @@ final class CodexPDFTests: XCTestCase {
 
     func testCorruptAndLockedDocumentsStopTheWholeRequest() throws {
         let input = CodexTurnInput(renderer: ApplePDFRenderer(), files: LocalPDFPageFiles(root: folder))
-        for (data, reason) in [(Data("%PDF-broken".utf8), PDFInputError.unreadable), (try FixturePDF.make(locked: true), .locked)] {
+        for (data, reason) in [(Data("%PDF-broken".utf8), PDFInputError.unreadable), (try AttachmentFixtures.data("locked.pdf"), .locked)] {
             if reason == .locked {
                 let source = try XCTUnwrap(CGDataProvider(data: data as CFData))
                 let doc = try XCTUnwrap(CGPDFDocument(source))
                 XCTAssertTrue(doc.isEncrypted && !doc.isUnlocked, "The test requires a password-protected document")
             }
-            let docs = [try file(FixturePDF.make(), name: "good.pdf"), try file(data)]
+            let docs = [try file(AttachmentFixtures.data("two-pages.pdf"), name: "good.pdf"), try file(data)]
             XCTAssertThrowsError(try input.withInput(prompt: "Q", attachments: docs, check: {}) { _ in
                 XCTFail("Must not send a partial request for \(reason)")
             }) { XCTAssertEqual($0 as? PDFInputError, reason) }
             XCTAssertEqual(try scratch(), [])
         }
     }
+    #endif
 
     func testCumulativeLimitAndCleanupOnFailureAndCancellation() throws {
         struct Pages: PDFPageRendering {
@@ -130,8 +101,9 @@ final class CodexPDFTests: XCTestCase {
         XCTAssertEqual(try scratch(), [])
     }
 
+    #if os(macOS)
     func testRealRunnerSendsTwoImagesAndTextThroughTheAppServerProtocol() async throws {
-        let doc = try file(FixturePDF.make())
+        let doc = try file(AttachmentFixtures.data("two-pages.pdf"))
         let script = folder.appendingPathComponent("codex")
         let capture = folder.appendingPathComponent("turn.json")
         let mock = CoreTests.mockAppServer(reply: "OK").replacingOccurrences(
@@ -151,6 +123,7 @@ final class CodexPDFTests: XCTestCase {
         XCTAssertEqual(paths.count, 2)
         XCTAssertTrue(paths.allSatisfy { $0.hasSuffix(".jpg") && !FileManager.default.fileExists(atPath: $0) })
     }
+    #endif
 
     @MainActor
     func testDeskForwardsTheCurrentPDFButDoesNotRetryItOnAnUnrelatedQuestion() async throws {
@@ -158,7 +131,7 @@ final class CodexPDFTests: XCTestCase {
         let id = card.agent
         let state = try SealedState(SavedState(conversations: [Conversation(agent: id)], members: [card]), root: folder)
         let store = try XCTUnwrap(state.persistence)
-        let doc = try file(FixturePDF.make())
+        let doc = try file(AttachmentFixtures.data("two-pages.pdf"))
         let imported = AttachmentImporter(persistence: store).addToMessage([doc.file], existing: [], executor: .codex)
         XCTAssertEqual(imported.attachments.count, 1)
         let runner = ScriptedRunner()
@@ -187,7 +160,7 @@ final class CodexPDFTests: XCTestCase {
         let activity = ActivityState()
         let engine = RoundtableEngine(state: state, deliberation: RecordingDeliberation(),
             services: RoundtableServices(runner: runner, workspace: folder, activity: activity))
-        let pdf = try file(FixturePDF.make())
+        let pdf = try file(AttachmentFixtures.data("two-pages.pdf"))
         let picks = AttachmentImporter(persistence: try XCTUnwrap(state.persistence)).pickMaterial([pdf.file])
         let original = try XCTUnwrap(picks.files.first?.attachment)
         _ = try XCTUnwrap(engine.open(title: "Fixture", kind: .review, material: "Read",
@@ -210,7 +183,7 @@ final class CodexPDFTests: XCTestCase {
         let activity = ActivityState()
         let engine = RoundtableEngine(state: state, deliberation: RecordingDeliberation(),
             services: RoundtableServices(runner: runner, workspace: folder, activity: activity))
-        let pdf = try file(FixturePDF.make(), name: "withheld.pdf")
+        let pdf = try file(AttachmentFixtures.data("two-pages.pdf"), name: "withheld.pdf")
         let picks = AttachmentImporter(persistence: try XCTUnwrap(state.persistence)).pickMaterial([pdf.file])
         _ = try XCTUnwrap(engine.open(title: "Fixture", kind: .review, material: "Read",
                                       attachments: [], members: cards.map(\.agent), lead: .codex,
@@ -225,9 +198,10 @@ final class CodexPDFTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
     func testPDFLimitIsSharedAndTextBudgetNeverDropsPageImages() throws {
-        let first = try file(FixturePDF.make(), name: "one.pdf")
-        let second = try file(FixturePDF.make(), name: "two.pdf")
+        let first = try file(AttachmentFixtures.data("two-pages.pdf"), name: "one.pdf")
+        let second = try file(AttachmentFixtures.data("two-pages.pdf"), name: "two.pdf")
         let input = CodexTurnInput(renderer: ApplePDFRenderer(), files: LocalPDFPageFiles(root: folder))
         try input.withInput(prompt: String(repeating: "Q", count: 30_000), attachments: [first, second], check: {}) { items in
             let labels = items.dropFirst().compactMap { $0["text"] }
@@ -236,11 +210,12 @@ final class CodexPDFTests: XCTestCase {
             XCTAssertEqual(labels.filter { $0.contains("two.pdf") }.count, 2)
             XCTAssertEqual(Set(items.compactMap { $0["path"] }).count, 4)
         }
-        XCTAssertThrowsError(try ApplePDFRenderer().render(try FixturePDF.make(), pageLimit: 1, check: {}) {
+        XCTAssertThrowsError(try ApplePDFRenderer().render(try AttachmentFixtures.data("two-pages.pdf"), pageLimit: 1, check: {}) {
             _, _, _ in XCTFail("Do not render only the beginning of an oversized document")
         }) { XCTAssertEqual($0 as? PDFInputError, .tooManyPages) }
         XCTAssertEqual(try scratch(), [])
     }
+    #endif
 
     func testSensitivePageTextIsCheckedEvenWhenThePromptHasNoTextBudgetLeft() throws {
         struct SensitivePage: PDFPageRendering {

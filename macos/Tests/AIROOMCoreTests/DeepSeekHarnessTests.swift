@@ -1,6 +1,5 @@
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 final class DeepSeekHarnessTests: XCTestCase {
     /// Recorded from `dsh --profile headless --json` 0.2.1-rc.5.
@@ -102,7 +101,7 @@ final class DeepSeekHarnessTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
 
         let ds = MemberID(rawValue: "m-d5d5d5")
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         runner.setDefaults(ds, executor: .deepseek, model: "deepseek-v4-pro", effort: "")
         let result = try await runner.runDetailed(agent: ds, prompt: "宵夜", settings: NativeSettings(deepseekPath: script.path, workspacePath: dir.path),
                                                   fallbackWorkspace: dir, access: .stagedWrite) { _ in }
@@ -121,7 +120,7 @@ final class DeepSeekHarnessTests: XCTestCase {
 
     func testImagesArePreventedForDeepSeek() async throws {
         let ds = MemberID(rawValue: "m-d5d5d5")
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         runner.setDefaults(ds, executor: .deepseek, model: "", effort: "")
         let image = ChatAttachment(fileName: "a.png", kind: .image, mediaType: "image/png", byteCount: 4)
         var options = CLIRunOptions()
@@ -155,7 +154,7 @@ final class DeepSeekHarnessTests: XCTestCase {
         """
         try Data(source.utf8).write(to: script)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         let ds = MemberID(rawValue: "m-aaaaaa"), other = MemberID(rawValue: "m-bbbbbb")
         runner.setDefaults(ds, executor: .deepseek, model: "", effort: "")
         runner.setDefaults(other, executor: .deepseek, model: "", effort: "")
@@ -190,7 +189,7 @@ final class DeepSeekHarnessTests: XCTestCase {
         """
         try Data(source.utf8).write(to: script)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         let ds = MemberID(rawValue: "m-cccccc")
         runner.setDefaults(ds, executor: .deepseek, model: "", effort: "")
         var options = CLIRunOptions()

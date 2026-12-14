@@ -35,6 +35,10 @@ swift test                        # 單元測試（不呼叫真正的 AI，不�
 
 桌面 App 和需要實際建立 `CLIProcessRunner()`、`CodexAppServerRunner()` 的測試，在 `import AIROOMCore` 之外也要 `import AIROOMApplePDF`，並在 SwiftPM 目標加入同名依賴。這個模組負責注入 Apple 的 PDF 繪製器。兩個命令列工具只依賴核心。建置後可用 `otool -L .build/debug/airoom-body .build/debug/airoom-command` 確認兩者都沒有連結 PDFKit。
 
+SwiftPM 只在 macOS 加入 `AIROOMApplePDF`。需要驗證實際繪圖和正式執行器組裝的案例留在 Mac。共用測試透過 `CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())` 建立不該繪製 PDF 的執行器，一旦誤用繪製器就會失敗。工位、圓桌和 ZCode 離線測試從 `Tests/AIROOMCoreTests/Fixtures` 讀取合成附件。若要重新產生兩份 PDF 與圖表，請在 Mac 的專案根目錄執行 `swift docs/verification/MakeAttachmentFixtures.swift`。此指令會覆寫這三份測資，PDF 的建立時間和加密資料可能不同。
+
+[Linux Core 檢查](../.github/workflows/core-linux.yml) 會核對套件目標與共用測試的匯入。獨立編譯 `swift build --target AIROOMCore` 在規劃 17 前僅記錄平台相依的阻擋原因。判讀結果時請分開看這兩個步驟。
+
 ```text
 macos/
 ├── Package.swift
