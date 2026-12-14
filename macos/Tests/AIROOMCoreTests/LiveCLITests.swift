@@ -1,5 +1,6 @@
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 /// Talks to the real, signed-in CLIs (no prompts, no tokens spent).
 /// Skipped unless AIROOM_LIVE_CLI=1.

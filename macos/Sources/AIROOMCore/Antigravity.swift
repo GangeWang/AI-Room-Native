@@ -71,6 +71,14 @@ public enum Antigravity {
         parseModels(String(decoding: modelsOutput, as: UTF8.self)).isEmpty ? .notLoggedIn : .authenticated
     }
 
+    /// Only a rejection of this exact conversation, before any model work, permits
+    /// resending history. Other zero-turn errors (quota or approval) must reach the user.
+    static func isMissingConversation(_ resumeID: String, reported: String?, failure: String?,
+                                      endedBeforeModel: Bool, hasOutput: Bool) -> Bool {
+        endedBeforeModel && !hasOutput && (reported == nil || reported == resumeID)
+            && failure == "conversation \"\(resumeID)\" not found"
+    }
+
     /// Before agy 1.5.28, a conversation id it doesn't know started a new conversation
     /// with only a warning, so a member would carry on without their context. Newer
     /// versions fail before reaching the model instead (`CLIEventAccumulator.endedBeforeModel`).

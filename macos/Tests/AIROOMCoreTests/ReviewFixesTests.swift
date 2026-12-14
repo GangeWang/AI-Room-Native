@@ -1,5 +1,6 @@
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 /// Fixes for the in-app roundtable review of the Mac code (2026-12-02).
 final class ReviewFixesTests: XCTestCase {

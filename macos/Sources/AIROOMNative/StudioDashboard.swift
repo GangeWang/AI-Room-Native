@@ -14,9 +14,10 @@ struct StudioDashboard: View {
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
     var body: some View {
+        let projects = DashboardProjects(model.archive)
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                hero
+                hero(projectCount: projects.count)
 
                 // Wraps into rows on a narrow window instead of squeezing each card to a sliver.
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 172, maximum: 260), spacing: 15, alignment: .top)],
@@ -93,8 +94,8 @@ struct StudioDashboard: View {
                 }
 
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 16) { preflightPanel; projectPanel }
-                    VStack(alignment: .leading, spacing: 16) { preflightPanel; projectPanel }
+                    HStack(alignment: .top, spacing: 16) { preflightPanel; projectPanel(projects) }
+                    VStack(alignment: .leading, spacing: 16) { preflightPanel; projectPanel(projects) }
                 }
                 Text(t("所有工作台紀錄保存在本機。外部 AI CLI 可能需要連接其官方服務。", "Workbench history stays on this device. External AI CLIs may connect to their official services."))
                     .font(.caption2).foregroundStyle(.secondary)
@@ -119,7 +120,7 @@ struct StudioDashboard: View {
     }
 
     /// A banner lit by the same time-of-day artwork as the lounge, with the studio's pulse below it.
-    private var hero: some View {
+    private func hero(projectCount: Int) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return VStack(alignment: .leading, spacing: 14) {
             Text(greeting).font(.headline).foregroundStyle(.secondary)
@@ -139,9 +140,9 @@ struct StudioDashboard: View {
             }
             .padding(.top, 2)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { statChips }
+                HStack(spacing: 10) { statChips(projectCount: projectCount) }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .leading)],
-                          alignment: .leading, spacing: 8) { statChips }
+                          alignment: .leading, spacing: 8) { statChips(projectCount: projectCount) }
             }
             .padding(.top, 6)
         }
@@ -175,11 +176,12 @@ struct StudioDashboard: View {
         .overlay(shape.strokeBorder(StudioTheme.border(scheme), lineWidth: 1))
     }
 
-    @ViewBuilder private var statChips: some View {
+    @ViewBuilder private func statChips(projectCount: Int) -> some View {
         statChip(value: model.visibleAgents.count, label: t("位成員", "members"), icon: "person.2.fill", tint: StudioTheme.plum)
         statChip(value: model.busyAgents.count, label: t("正在工作", "working"), icon: "bolt.fill", tint: StudioTheme.orange)
         statChip(value: model.attentionItems.count, label: t("待你處理", "need you"), icon: "checklist", tint: StudioTheme.rose)
-        statChip(value: model.archive.projects.count, label: t("個專案", "projects"), icon: "folder.fill", tint: StudioTheme.sky)
+        statChip(value: projectCount, label: t("個專案", projectCount == 1 ? "project" : "projects"),
+                 icon: "folder.fill", tint: StudioTheme.sky)
     }
 
     private func statChip(value: Int, label: String, icon: String, tint: Color) -> some View {
@@ -211,30 +213,41 @@ struct StudioDashboard: View {
                     }
     }
 
-    private var projectPanel: some View {
-                    StudioPanel {
-                        VStack(alignment: .leading, spacing: 13) {
-                            StudioSectionTitle(t("專案進度", "Project Activity"), icon: "square.stack.3d.up")
-                            if model.archive.projects.isEmpty {
-                                Text(t("還沒有專案。可以先新增一個資料夾。", "No projects yet. Add a project folder to begin."))
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            } else {
-                                ForEach(model.archive.projects.prefix(4)) { project in
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(project.title).font(.subheadline.weight(.semibold))
-                                            Text(project.originalFolder).font(.caption2)
-                                                .foregroundStyle(.secondary).lineLimit(1)
-                                        }
-                                        Spacer()
-                                        StudioPhasePill(phase: project.phase, language: lang)
-                                    }
-                                }
-                            }
-                            Button(t("查看專案", "View Projects"), action: onProject)
+    private func projectPanel(_ projects: DashboardProjects) -> some View {
+        StudioPanel {
+            VStack(alignment: .leading, spacing: 13) {
+                StudioSectionTitle(t("專案進度", "Project Activity"), icon: "square.stack.3d.up")
+                if projects.count == 0 {
+                    Text(t("還沒有專案。可以先新增一個資料夾。", "No projects yet. Add a project folder to begin."))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    ForEach(projects.flows) { flow in
+                        projectRow(title: flow.title, folder: flow.folder) {
+                            StudioStatusBadge(text: DashboardProjects.status(for: flow, language: lang),
+                                              tint: flow.step == .completed ? StudioTheme.moss : StudioTheme.orange)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    ForEach(projects.legacy) { project in
+                        projectRow(title: project.title, folder: project.originalFolder) {
+                            StudioPhasePill(phase: project.phase, language: lang)
+                        }
+                    }
+                }
+                Button(t("查看專案", "View Projects"), action: onProject)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func projectRow<Status: View>(title: String, folder: String, @ViewBuilder status: () -> Status) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(2).help(title)
+                Text(folder).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(folder)
+            }
+            Spacer(minLength: 4)
+            status().fixedSize()
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 /// Holds a scripted run until the test lets it answer, so the test can change the
 /// state while the member is still thinking.

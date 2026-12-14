@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 /// What a lounge member is sent for a room (the prompt the app uses).
 func loungePrompt(_ room: TeamRoom, _ member: MemberCard, _ language: InterfaceLanguage = .zhTW) -> String {
