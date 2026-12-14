@@ -55,7 +55,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     /// Replaces the data with a backup or an import.
-    private let restorer: StateRestorer
+    private let backups: BackupCenter
     /// The update reminder (see UpdateReminder.swift).
     let updates: UpdateReminders
     /// A newer release on GitHub the owner hasn't skipped.
@@ -76,12 +76,12 @@ final class WorkbenchModel: ObservableObject {
 
     private func t(_ key: String) -> String { status.text(key, language: archive.settings.language) }
     private var persistence: LocalStateStore? { archiveStore.persistence }
-    private let startsBackgroundWork: Bool
+    fileprivate let startsBackgroundWork: Bool
     /// Where this app keeps its data (Application Support/AIROOMNative), if storage is available.
     var stateRoot: URL? { persistence?.root }
     private let runner: any CLIRunning
     /// Decrypted member portraits and avatars, by attachment id.
-    private var memberImages: [UUID: NSImage] = [:]
+    fileprivate var memberImages: [UUID: NSImage] = [:]
     private let workspace: URL
     /// False until the encrypted state has been decrypted (which may wait for
     /// a Keychain approval). Nothing is written before then.
@@ -123,7 +123,7 @@ final class WorkbenchModel: ObservableObject {
                                          runner: runner, workspace: workspace, notify: notify)
         self.memberLife = memberLife
         self.modelCatalogs = ModelCatalogLoader(runner: runner)
-        self.restorer = StateRestorer(language: { archiveStore.archive.settings.language })
+        self.backups = BackupCenter(state: archiveStore.state, drafts: archiveStore.drafts) { status.message = $0 }
         self.updates = UpdateReminders(currentVersion: Self.bundleVersion,
                                        language: { archiveStore.archive.settings.language },
                                        report: { status.message = $0 })
@@ -147,11 +147,11 @@ final class WorkbenchModel: ObservableObject {
         modelCatalogs.onChange = { [weak self] in self?.objectWillChange.send() }
         cliAccounts.onChange = { [weak self] in self?.objectWillChange.send() }
         updates.onChange = { [weak self] in self?.objectWillChange.send() }
-        restorer.onChange = { [weak self] in self?.objectWillChange.send() }
+        backups.onChange = { [weak self] in self?.objectWillChange.send() }
         archiveStore.loadInBackground { [weak self] result in self?.finishLoading(result) }
     }
 
-    private func startAutomationTimer() {
+    fileprivate func startAutomationTimer() {
         automation.start { [weak self] now in self?.projectFlow.flowQuotaTick(now: now) }
     }
 
@@ -195,8 +195,7 @@ final class WorkbenchModel: ObservableObject {
 
     /// AIROOM's own call count for everyone running on a program.
     func callUsage(_ executor: Executor, day: String? = nil) -> CallUsage {
-        archive.members.filter { $0.executor == executor }
-            .map { archive.calls.usage($0.agent, day: day) }.reduce(CallUsage(), +)
+        Workstation.usage(executor, day: day, in: archive)
     }
 
     func updateSettings(_ edit: (inout NativeSettings) -> Void) {
@@ -218,11 +217,9 @@ final class WorkbenchModel: ObservableObject {
 
     /// Lets one file's current content into work copies made from now on (or takes that back).
     func setReleased(_ file: WithheldFile, in folder: String, _ released: Bool) {
-        guard file.reason.releasable, let digest = file.digest else { return }
-        updateSettings { settings in
-            settings.releasedFiles.removeAll { $0.digest == digest }
-            if released { settings.releasedFiles.append(ReleasedFile(folder: folder, path: file.path, digest: digest)) }
-        }
+        guard let updated = Workstation.releasedFiles(archive.settings.releasedFiles, updating: file,
+                                                     in: folder, released: released) else { return }
+        updateSettings { $0.releasedFiles = updated }
     }
 
     /// The CLI's live catalog; Claude falls back to its family aliases if the query failed.
@@ -276,19 +273,19 @@ final class WorkbenchModel: ObservableObject {
     func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
 
     // MARK: Workstation: login, stop-all, attention
-    var attentionItems: [AttentionItem] { AttentionBuilder.visible(allAttentionItems, dismissed: archive.attentionDismissals) }
-    private var allAttentionItems: [AttentionItem] {
-        // A dispute the lead is still ruling on isn't the owner's yet.
-        AttentionBuilder.items(state: archive, cli: officialCLIStatuses)
-            .filter { item in !projectFlow.leadRulings.keys.contains { item.id == "flow-dispute-\($0)" } }
+    var attentionItems: [AttentionItem] {
+        Workstation.Attention(state: archive, cli: officialCLIStatuses, ruling: projectFlow.leadRulings).visible
     }
     /// Ignored reminders that would otherwise still show.
-    var ignoredAttentionCount: Int { allAttentionItems.count - attentionItems.count }
+    var ignoredAttentionCount: Int {
+        Workstation.Attention(state: archive, cli: officialCLIStatuses, ruling: projectFlow.leadRulings).ignoredCount
+    }
 
     /// Hides one reminder until its content changes; nothing it points to is answered or changed.
     func ignoreAttention(_ item: AttentionItem) {
         guard archiveStore.canEdit else { return }
-        archive.attentionDismissals = AttentionBuilder.dismissing(item, among: allAttentionItems, dismissed: archive.attentionDismissals)
+        archive.attentionDismissals = Workstation.Attention(state: archive, cli: officialCLIStatuses,
+                                                            ruling: projectFlow.leadRulings).dismissing(item)
         persist()
     }
 
@@ -301,13 +298,8 @@ final class WorkbenchModel: ObservableObject {
 
     /// 全部中止: stops every member's current work. Nothing is resent.
     func stopAll() {
-        for agent in busyAgents { desk.stop(agent: agent) }
-        if roomRunning { lounge.stopRoom() }
-        if roundtableRunning { roundtable.stopRoundtable() }
-        if legacyProjects.projectBusy { legacyProjects.stopProject() }
-        if projectFlow.flowRunning { projectFlow.stopFlow() }
-        if liveActive { live.stopLiveShow() }
-        commandRoom.stopAll()
+        Workstation.stopAll(desk: desk, lounge: lounge, roundtable: roundtable, legacy: legacyProjects,
+                            project: projectFlow, live: live, finishCommands: commandRoom.stopAll)
     }
 
     /// Opens the official CLI's own login in Terminal; AIROOM never sees credentials.
@@ -322,112 +314,61 @@ final class WorkbenchModel: ObservableObject {
         }
     }
 
-    func backup() {
-        guard storage == .saved, let persistence else { return }
-        do { let file = try persistence.backup(); statusMessage = "\(t("備份完成")): \(file.path)" }
-        catch { statusMessage = "\(t("備份失敗")): \(error.localizedDescription)" }
-    }
-
-    func backupFiles() -> [BackupFile] { persistence?.backups() ?? [] }
-
-    /// Reads a backup without changing anything; an error means it can't be restored here.
-    func previewBackup(_ file: URL) -> Result<BackupSummary, Error> {
-        guard let persistence else { return .failure(WorkspaceError.missing("Application Support/AIROOMNative")) }
-        let scoped = file.startAccessingSecurityScopedResource()
-        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-        return Result { try persistence.preview(file) }
-    }
-
-    func deleteBackup(_ file: URL) {
-        guard storage == .saved, let persistence else { return }
-        do { try persistence.deleteBackup(file); statusMessage = t("備份已刪除。") }
-        catch { statusMessage = "\(t("刪除失敗")): \(error.localizedDescription)" }
-    }
+    func backup() { backups.backup() }
+    func backupFiles() -> [BackupFile] { backups.backupFiles() }
+    func previewBackup(_ file: URL) -> Result<BackupSummary, Error> { backups.previewBackup(file) }
+    func deleteBackup(_ file: URL) { backups.deleteBackup(file) }
 
     var canRestore: Bool {
-        stateLoaded && persistence != nil && !anythingRunning && !live.obs.showInProgress && memberLife.proposingMemory.isEmpty
+        Workstation.canRestore(loaded: stateLoaded, hasStore: persistence != nil, running: anythingRunning,
+                               obsShowInProgress: live.obs.showInProgress, proposingMemory: !memberLife.proposingMemory.isEmpty)
     }
 
     /// The unverified safety copy the owner is asked about before a restore goes on.
-    var unverifiedSafetyCopy: URL? { restorer.unverifiedCopy }
+    var unverifiedSafetyCopy: URL? { backups.unverifiedCopy }
 
-    /// The current data is backed up first. Schedules and member chat are paused so nothing
-    /// from the restored data starts on its own.
     func restore(from file: URL) {
-        replaceState(from: .backup(file))
+        backups.replace(from: .backup(file), using: WorkbenchRestoreHost(model: self))
     }
 
-    func confirmUnverifiedRestore() {
-        guard let (source, copy) = restorer.takePendingConfirmation() else { return }
-        replaceState(from: source, confirmedUnverifiedCopy: copy)
-    }
+    func confirmUnverifiedRestore() { backups.confirm(using: WorkbenchRestoreHost(model: self)) }
 
-    /// After a cancel, edits stay in memory and the unverified copy is kept.
-    func cancelUnverifiedRestore() {
-        guard let copy = restorer.cancelPendingConfirmation() else { return }
-        archiveStore.enableMemoryOnlyEditing()
-        statusMessage = StudioI18n.t("已取消。接下來的修改只留在這次開啟的 App，不會寫入；原本的資料保留在備份 \(copy.lastPathComponent)。",
-                                     "Cancelled. Changes from now on stay in this session and are not saved; the original data is kept in the backup \(copy.lastPathComponent).",
-                                     archive.settings.language)
-    }
+    func cancelUnverifiedRestore() { backups.cancel() }
 
-    private func replaceState(from source: StateRestorer.Source, confirmedUnverifiedCopy: URL? = nil) {
-        guard let persistence, canRestore else { return }
-        let drafts = archiveStore.pendingBackupDrafts()
-        switch restorer.replace(from: source, in: persistence, drafts: drafts, confirmedUnverifiedCopy: confirmedUnverifiedCopy) {
-        case .restored(let restored, let paused, let message):
-            adopt(restored, paused: paused, done: message)
-        case .needsConfirmation(let message):
-            // Suspend both saving and editing while the owner decides, including on retries.
-            archiveStore.suspendSavingForRestore(preserving: drafts)
-            statusMessage = message
-        case .failed(let message):
-            // A confirmed replace that fails leaves the same memory-only state as a cancel.
-            if confirmedUnverifiedCopy != nil { archiveStore.enableMemoryOnlyEditing() }
-            statusMessage = message
-        }
-    }
-
-    private func adopt(_ restored: SavedState, paused: Bool, done: String) {
-        archiveStore.discardPendingDrafts()
-        archive = restored
-        archiveStore.storageAvailable = true
-        commandRoom.reloadAfterRestore()
-        persistence?.prepareWorkspace()
-        lounge.reloadAfterRestore()
-        roundtable.selectedRoundtableID = nil
-        projectFlow.selectedFlowID = nil
-        memberImages.removeAll()
-        desk.reloadAfterRestore()
-        persist()
-        if startsBackgroundWork { startAutomationTimer() }
-        statusMessage = done + (paused ? t("排程與成員閒聊已暫停，需要時到「排程與直播」重新打開。") : "")
-    }
-
-    /// Writes everything, attachments included, to a file sealed with the password.
     func exportPortable(to file: URL, password: String) -> Bool {
-        guard storage == .saved, let persistence else {
-            statusMessage = StudioI18n.t("目前無法儲存，未匯出檔案。", "Saving is unavailable. No file was exported.", archive.settings.language)
-            return false
-        }
-        do {
-            try persistence.exportPortable(to: file, password: password)
-            statusMessage = "\(t("匯出完成")): \(file.path)"
-            return true
-        } catch { statusMessage = "\(t("匯出失敗")): \(error.localizedDescription)"; return false }
+        backups.exportPortable(to: file, password: password)
     }
 
-    /// Decrypts an export to look at; nothing changes.
     func openPortable(_ file: URL, password: String) -> Result<PortableExport, Error> {
-        guard let persistence else { return .failure(WorkspaceError.missing("Application Support/AIROOMNative")) }
-        let scoped = file.startAccessingSecurityScopedResource()
-        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-        return Result { try persistence.openPortable(file, password: password) }
+        backups.openPortable(file, password: password)
     }
 
     func importPortable(_ export: PortableExport) {
-        replaceState(from: .portable(export))
+        backups.replace(from: .portable(export), using: WorkbenchRestoreHost(model: self))
     }
 
     private func persist() { archiveStore.persist() }
+}
+
+/// Exists only for a synchronous restore. Storage and confirmation rules
+/// stay in BackupCenter, while these stores and images belong to the app.
+@MainActor
+private struct WorkbenchRestoreHost: RestoreHost {
+    let model: WorkbenchModel
+
+    var canRestore: Bool { model.canRestore }
+
+    func reloadCommands() { model.commandRoom.reloadAfterRestore() }
+
+    func reloadAfterRestore() {
+        model.lounge.reloadAfterRestore()
+        model.roundtable.selectedRoundtableID = nil
+        model.projectFlow.selectedFlowID = nil
+        model.memberImages.removeAll()
+        model.desk.reloadAfterRestore()
+    }
+
+    func startBackgroundWorkIfAllowed() {
+        if model.startsBackgroundWork { model.startAutomationTimer() }
+    }
 }

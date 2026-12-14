@@ -177,3 +177,8 @@ final class DeskStore: ObservableObject {
 
     private func index(of agent: MemberID) -> Int? { archiveStore.openTopicIndex(for: agent) }
 }
+
+extension DeskStore: StoppableWork {
+    var isRunning: Bool { !activity.busyAgents.isEmpty }
+    func stop() { for agent in activity.busyAgents { stop(agent: agent) } }
+}

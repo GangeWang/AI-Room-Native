@@ -9,9 +9,9 @@ final class ArchiveStore: ObservableObject {
     @Published var chatDrafts: [MemberID: String] = [:]
     @Published var chatAttachments: [MemberID: [ChatAttachment]] = [:]
 
-    private var draftSaveWork: DispatchWorkItem?
-    private var dirtyDrafts: Set<MemberID> = []
-    private var draftsBeforeSuspension: BackupDrafts?
+    private(set) lazy var drafts = ChatDraftBook(state: state) { [weak self] member in
+        (self?.chatDrafts[member] ?? "", self?.chatAttachments[member] ?? [])
+    }
 
     init(persistence: LocalStateStore?, runner: any CLIRunning, status: WorkbenchStatus) {
         state = ArchiveState(persistence: persistence, runner: runner, report: { status.message = $0 })
@@ -48,72 +48,13 @@ final class ArchiveStore: ObservableObject {
     func executor(of agent: MemberID) -> Executor { state.executor(of: agent) }
     func openTopicIndex(for agent: MemberID) -> Int? { state.openTopicIndex(for: agent) }
 
-    /// Drafts are saved shortly after typing stops (each save re-encrypts the state).
-    func draftChanged(_ agent: MemberID) {
-        dirtyDrafts.insert(agent)
-        draftSaveWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            for member in self.dirtyDrafts { self.flushDraft(member) }
-            self.dirtyDrafts.removeAll()
-            self.draftSaveWork = nil
-            self.persist()
-        }
-        draftSaveWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(800), execute: work)
-    }
-
-    func flushDraft(_ agent: MemberID) {
-        guard let index = openTopicIndex(for: agent) else { return }
-        archive.conversations[index].draft = String((chatDrafts[agent] ?? "").prefix(30_000))
-        archive.conversations[index].draftAttachments = chatAttachments[agent] ?? []
-    }
-
-    func pendingBackupDrafts() -> BackupDrafts? {
-        // A retry can follow cancellations or a failed import. A nil snapshot also
-        // matters: nothing typed while saving was suspended belongs in a backup.
-        guard storageAvailable else { return draftsBeforeSuspension }
-        guard !dirtyDrafts.isEmpty else { return nil }
-        var current = archive
-        var topics: Set<UUID> = []
-        for agent in dirtyDrafts {
-            guard let index = openTopicIndex(for: agent) else { continue }
-            current.conversations[index].draft = String((chatDrafts[agent] ?? "").prefix(30_000))
-            current.conversations[index].draftAttachments = chatAttachments[agent] ?? []
-            topics.insert(current.conversations[index].id)
-        }
-        return BackupDrafts(state: current, topics: topics)
-    }
+    func draftChanged(_ agent: MemberID) { drafts.changed(agent) }
+    func flushDraft(_ agent: MemberID) { drafts.flush(agent) }
 
     func loadDraft(_ agent: MemberID) {
-        let open = openTopicIndex(for: agent).map { archive.conversations[$0] }
-        chatDrafts[agent] = open?.draft ?? ""
-        chatAttachments[agent] = open?.draftAttachments ?? []
-    }
-
-    func suspendSavingForRestore(preserving drafts: BackupDrafts?) {
-        if storageAvailable { draftsBeforeSuspension = drafts }
-        cancelDraftSave()
-        storageAvailable = false
-        state.memoryOnly = false
-    }
-
-    /// A failed launch skipped workspace setup. Read-only memory proposals still need a
-    /// working directory, but this must not resume saving or change the damaged archive.
-    func enableMemoryOnlyEditing() {
-        persistence?.prepareWorkspace()
-        state.memoryOnly = true
-    }
-
-    private func cancelDraftSave() {
-        draftSaveWork?.cancel()
-        draftSaveWork = nil
-    }
-
-    func discardPendingDrafts() {
-        cancelDraftSave()
-        dirtyDrafts.removeAll()
-        draftsBeforeSuspension = nil
+        let draft = drafts.load(agent)
+        chatDrafts[agent] = draft.text
+        chatAttachments[agent] = draft.attachments
     }
 
     func updateRoomReply(roomID: UUID, entryID: UUID, text: String) {

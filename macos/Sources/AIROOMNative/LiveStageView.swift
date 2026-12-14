@@ -141,10 +141,10 @@ struct LiveStageView: View {
                         Task { await obs.connect(current) }
                     }
                     .buttonStyle(.studioPrimary)
-                    .disabled(!obsSettings.enabled || obs.connection == .connecting || obs.showInProgress)
+                    .disabled(!obsSettings.enabled || obs.snapshot.connection == .connecting || obs.snapshot.showInProgress)
                     if obs.isConnected {
                         Button(t("中斷", "Disconnect")) { Task { await obs.disconnect() } }
-                            .disabled(obs.showInProgress)
+                            .disabled(obs.snapshot.showInProgress)
                     }
                     Spacer()
                 }
@@ -154,7 +154,7 @@ struct LiveStageView: View {
                         Label(t("建立／更新直播場景", "Build or repair the scene"), systemImage: "rectangle.3.group")
                     }
                     .disabled(!obs.isConnected)
-                    if let status = obs.sceneStatus {
+                    if let status = obs.snapshot.sceneStatus {
                         Text(status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 }
@@ -175,10 +175,10 @@ struct LiveStageView: View {
                            isOn: Binding(get: { obsSettings.notes },
                                          set: { value in store.updateLiveStage { $0.obs.notes = value } }))
                 }
-                if let status = obs.outputStatus {
+                if let status = obs.snapshot.outputStatus {
                     Label(status, systemImage: "record.circle").font(.caption).foregroundStyle(.secondary)
                 }
-                if let actions = obs.stopActions {
+                if let actions = obs.snapshot.stopActions {
                     HStack {
                         if actions == .retryOrConfirm {
                             Button(t("重試停止 OBS 輸出", "Retry stopping OBS outputs")) { obs.retryStop() }
@@ -186,7 +186,7 @@ struct LiveStageView: View {
                         Button(t("我已在 OBS 確認", "I checked in OBS")) { obs.confirmOutputsStopped() }
                     }
                 }
-                if let warning = obs.lastWarning {
+                if let warning = obs.snapshot.lastWarning {
                     Label(warning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                 }
             }
@@ -194,7 +194,7 @@ struct LiveStageView: View {
     }
 
     @ViewBuilder private var obsConnectionLine: some View {
-        switch obs.connection {
+        switch obs.snapshot.connection {
         case .off: EmptyView()
         case .connecting:
             HStack(spacing: 6) { ProgressView().controlSize(.small); Text(t("連線中……", "Connecting…")).font(.caption) }
