@@ -83,6 +83,12 @@ public struct SavedState: Codable, Equatable, Sendable {
         commandRooms = (try? container.decodeIfPresent(CommandRoomList.self, forKey: .commandRooms)) ?? CommandRoomList()
         commandQuotaWaits = (try? container.decodeIfPresent([FlowQuotaWait].self, forKey: .commandQuotaWaits)) ?? []
     }
+
+    /// Reopening moves the topic to the end. Archive order, not updatedAt, wins
+    /// if more than one topic for this member is open.
+    func openTopicIndex(for agent: MemberID) -> Int? {
+        conversations.lastIndex { $0.agent == agent && !$0.archived }
+    }
 }
 
 public enum LocalBackupError: LocalizedError {

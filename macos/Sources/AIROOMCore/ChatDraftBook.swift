@@ -51,24 +51,20 @@ import Foundation
         }
     }
 
-    private func index(_ member: MemberID) -> Int? {
-        state.archive.conversations.lastIndex { $0.agent == member && !$0.archived }
-    }
-
     private func current(_ member: MemberID) -> Draft {
         let value = composer(member)
         return (String(value.text.prefix(30_000)), value.attachments)
     }
 
     public func flush(_ member: MemberID) {
-        guard let i = index(member) else { return }
+        guard let i = state.archive.openTopicIndex(for: member) else { return }
         let draft = current(member)
         state.archive.conversations[i].draft = draft.text
         state.archive.conversations[i].draftAttachments = draft.attachments
     }
 
     public func load(_ member: MemberID) -> Draft {
-        guard let i = index(member) else { return ("", []) }
+        guard let i = state.archive.openTopicIndex(for: member) else { return ("", []) }
         let topic = state.archive.conversations[i]
         return (topic.draft, topic.draftAttachments)
     }
@@ -80,7 +76,7 @@ import Foundation
         var copy = state.archive
         var topics: Set<UUID> = []
         for member in dirty {
-            guard let i = index(member) else { continue }
+            guard let i = copy.openTopicIndex(for: member) else { continue }
             let value = current(member)
             copy.conversations[i].draft = value.text
             copy.conversations[i].draftAttachments = value.attachments

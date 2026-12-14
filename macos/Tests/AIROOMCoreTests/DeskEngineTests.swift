@@ -94,6 +94,22 @@ final class DeskEngineTests: XCTestCase {
         XCTAssertNil(failed.sessionID)
     }
 
+    func testDeskWritesToLastOpenTopicAndReopeningChangesTheTarget() throws {
+        let first = Conversation(agent: .claude, draft: "first")
+        let current = Conversation(agent: .claude, updatedAt: Date(timeIntervalSince1970: 1), draft: "current")
+        let other = Conversation(agent: .codex)
+        let closed = Conversation(agent: .claude, archived: true)
+        let state = try SealedState(SavedState(conversations: [first, current, other, closed]), root: root)
+        let engine = try makeEngine(state, runner: ScriptedRunner())
+        XCTAssertEqual(engine.activeTopic(for: .claude)?.id, current.id)
+        engine.setTopicEffort(.claude, effort: "high")
+        XCTAssertEqual(state.archive.conversations.map(\.effort), ["", "high", "", ""])
+        XCTAssertEqual(engine.openTopic(closed.id), .claude)
+        XCTAssertEqual(engine.activeTopic(for: .claude)?.id, closed.id)
+        XCTAssertEqual(state.archive.conversations.map(\.archived), [false, true, false, false])
+        XCTAssertEqual(engine.activeTopic(for: .codex)?.id, other.id)
+    }
+
     func testNewTopicReusesAnEmptyTopicAndReopeningArchivesTheCurrentOne() throws {
         let old = Conversation(agent: .claude, messages: [ChatMessage(role: .user, body: "Old")])
         let state = try SealedState(SavedState(conversations: [old]), root: root)

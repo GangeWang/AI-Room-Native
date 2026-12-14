@@ -9,10 +9,6 @@ final class ArchiveStore: ObservableObject {
     @Published var chatDrafts: [MemberID: String] = [:]
     @Published var chatAttachments: [MemberID: [ChatAttachment]] = [:]
 
-    private(set) lazy var drafts = ChatDraftBook(state: state) { [weak self] member in
-        (self?.chatDrafts[member] ?? "", self?.chatAttachments[member] ?? [])
-    }
-
     init(persistence: LocalStateStore?, runner: any CLIRunning, status: WorkbenchStatus) {
         state = ArchiveState(persistence: persistence, runner: runner, report: { status.message = $0 })
         state.onWillChange = { [weak self] in self?.objectWillChange.send() }
@@ -46,16 +42,6 @@ final class ArchiveStore: ObservableObject {
     func card(_ agent: MemberID) -> MemberCard? { state.card(agent) }
     var enabledMemberIDs: [MemberID] { state.enabledMemberIDs }
     func executor(of agent: MemberID) -> Executor { state.executor(of: agent) }
-    func openTopicIndex(for agent: MemberID) -> Int? { state.openTopicIndex(for: agent) }
-
-    func draftChanged(_ agent: MemberID) { drafts.changed(agent) }
-    func flushDraft(_ agent: MemberID) { drafts.flush(agent) }
-
-    func loadDraft(_ agent: MemberID) {
-        let draft = drafts.load(agent)
-        chatDrafts[agent] = draft.text
-        chatAttachments[agent] = draft.attachments
-    }
 
     func updateRoomReply(roomID: UUID, entryID: UUID, text: String) {
         archive.updateRoomReply(roomID: roomID, entryID: entryID, text: text)
@@ -66,4 +52,4 @@ final class ArchiveStore: ObservableObject {
     }
 }
 
-extension ArchiveStore: SavedStateHolding {}
+extension ArchiveStore: SavedStateHolding, DeskComposer {}

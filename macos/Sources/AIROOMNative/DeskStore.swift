@@ -7,8 +7,9 @@ import AIROOMCore
 final class DeskStore: ObservableObject {
     private let archiveStore: ArchiveStore
     private let activity: AgentActivity
-    private let status: WorkbenchStatus
-    let engine: DeskEngine
+    private let engine: DeskEngine
+    private let editing: DeskDraftCoordinator
+    var drafts: ChatDraftBook { editing.drafts }
     private var sharedChanges: AnyCancellable?
 
     init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
@@ -16,12 +17,14 @@ final class DeskStore: ObservableObject {
          notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
         self.archiveStore = archiveStore
         self.activity = activity
-        self.status = status
-        engine = DeskEngine(state: archiveStore, services: DeskServices(
+        let services = DeskServices(
             runner: runner, workspace: workspace,
             activity: activity.state,
             report: { status.message = $0 },
-            notify: notify), deskWorkspace: deskWorkspace)
+            notify: notify)
+        let engine = DeskEngine(state: archiveStore.state, services: services, deskWorkspace: deskWorkspace)
+        self.engine = engine
+        editing = DeskDraftCoordinator(engine: engine, composer: archiveStore, report: services.report)
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
         engine.onDeskWillChange = { [weak self] in self?.objectWillChange.send() }
@@ -32,36 +35,14 @@ final class DeskStore: ObservableObject {
     var deskUndoable: Set<UUID> { engine.undoable }
     var deskRecoveryNotices: [UUID: DeskWorkspace.RecoveryNotice] { engine.recoveryNotices }
 
-    private var archive: SavedState {
-        get { archiveStore.archive }
-        set { archiveStore.archive = newValue }
-    }
-
-    private var persistence: LocalStateStore? { archiveStore.persistence }
-    private var storageAvailable: Bool { archiveStore.storageAvailable }
-    private var statusMessage: String? {
-        get { status.message }
-        set { status.message = newValue }
-    }
+    private var archive: SavedState { archiveStore.archive }
     var language: InterfaceLanguage { archive.settings.language }
 
     func card(_ agent: MemberID) -> MemberCard? { archiveStore.card(agent) }
     func isBusy(_ agent: MemberID) -> Bool { !activity.isDeskIdle(agent) }
 
-    private func executor(of agent: MemberID) -> Executor { archiveStore.executor(of: agent) }
-    private func persist() { archiveStore.persist() }
-
-    func loadAfterLaunch() {
-        reloadDeskDrafts()
-        engine.recoverInterruptedRounds()
-    }
-
-    func reloadAfterRestore() {
-        reloadDeskDrafts()
-        for agent in archive.members.map(\.agent) {
-            if let topic = activeTopic(for: agent) { refreshDesk(topic.id) }
-        }
-    }
+    func loadAfterLaunch() { editing.loadAfterLaunch() }
+    func reloadAfterRestore() { editing.reloadAfterRestore() }
 
     var chatDrafts: [MemberID: String] {
         get { archiveStore.chatDrafts }
@@ -73,12 +54,12 @@ final class DeskStore: ObservableObject {
     }
 
     func messages(for agent: MemberID) -> [ChatMessage] {
-        index(of: agent).map { archive.conversations[$0].messages } ?? []
+        activeTopic(for: agent)?.messages ?? []
     }
 
     // MARK: Member desk topics
     func activeTopic(for agent: MemberID) -> Conversation? {
-        index(of: agent).map { archive.conversations[$0] }
+        engine.activeTopic(for: agent)
     }
 
     /// Archived and open topics, newest first.
@@ -86,19 +67,8 @@ final class DeskStore: ObservableObject {
         archive.conversations.filter { $0.agent == agent }.sorted { $0.updatedAt > $1.updatedAt }
     }
 
-    func newTopic(for agent: MemberID) {
-        guard activity.isDeskIdle(agent) else { return }
-        archiveStore.flushDraft(agent)
-        if engine.newTopic(for: agent) { archiveStore.loadDraft(agent) }
-    }
-
-    func openTopic(_ id: UUID) {
-        guard let topic = archive.conversations.first(where: { $0.id == id }),
-              activity.isDeskIdle(topic.agent), topic.archived else { return }
-        let agent = topic.agent
-        archiveStore.flushDraft(agent)
-        if engine.openTopic(id) != nil { archiveStore.loadDraft(agent) }
-    }
+    func newTopic(for agent: MemberID) { editing.newTopic(for: agent) }
+    func openTopic(_ id: UUID) { editing.openTopic(id) }
 
     func renameTopic(_ id: UUID, title: String) { engine.renameTopic(id, title: title) }
 
@@ -108,39 +78,14 @@ final class DeskStore: ObservableObject {
 
     func setTopicEffort(_ agent: MemberID, effort: String) { engine.setTopicEffort(agent, effort: effort) }
 
-    func draftChanged(_ agent: MemberID) { archiveStore.draftChanged(agent) }
-
-    private func reloadDeskDrafts() {
-        chatDrafts.removeAll()
-        chatAttachments.removeAll()
-        engine.resetForReload()
-        for agent in archive.members.map(\.agent) { archiveStore.loadDraft(agent) }
-    }
+    func draftChanged(_ agent: MemberID) { drafts.changed(agent) }
+    func forgetRemovedMember(_ agent: MemberID) { editing.forgetRemovedMember(agent) }
 
     // MARK: Attachments
-    func addAttachments(_ urls: [URL], to agent: MemberID) {
-        guard storageAvailable, let persistence else { return }
-        let added = AttachmentImporter(persistence: persistence)
-            .addToMessage(urls, existing: chatAttachments[agent] ?? [], executor: executor(of: agent))
-        for problem in added.problems { statusMessage = problem }
-        chatAttachments[agent] = added.attachments
-        archiveStore.flushDraft(agent)
-        persist()
-    }
-
-    func removeDraftAttachment(_ id: UUID, from agent: MemberID) {
-        chatAttachments[agent]?.removeAll { $0.id == id }
-        archiveStore.flushDraft(agent)
-        persist()
-    }
-
-    func attachmentData(_ id: UUID) -> Data? { try? persistence?.loadAttachment(id: id) }
-
-    func submit(to agent: MemberID) {
-        guard engine.submit(chatDrafts[agent] ?? "", attachments: chatAttachments[agent] ?? [], to: agent) else { return }
-        chatDrafts[agent] = ""
-        chatAttachments[agent] = []
-    }
+    func addAttachments(_ urls: [URL], to agent: MemberID) { editing.addAttachments(urls, to: agent) }
+    func removeDraftAttachment(_ id: UUID, from agent: MemberID) { editing.removeDraftAttachment(id, from: agent) }
+    func attachmentData(_ id: UUID) -> Data? { try? archiveStore.persistence?.loadAttachment(id: id) }
+    func submit(to agent: MemberID) { editing.submit(to: agent) }
 
     // MARK: Member desk folders
     func deskFolderURL(for agent: MemberID) -> URL? { engine.folderURL(for: agent) }
@@ -174,8 +119,6 @@ final class DeskStore: ObservableObject {
 
     func discardDeskCopy(_ agent: MemberID) { engine.discardCopy(agent) }
     func stop(agent: MemberID) { engine.stop(agent: agent) }
-
-    private func index(of agent: MemberID) -> Int? { archiveStore.openTopicIndex(for: agent) }
 }
 
 extension DeskStore: StoppableWork {

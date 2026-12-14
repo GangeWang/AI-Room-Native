@@ -52,12 +52,9 @@ public final class DeskEngine: SavedStateBacked {
     private var ownerName: String { archive.settings.ownerName }
     private var language: InterfaceLanguage { archive.settings.language }
     private func pick(_ zh: String, _ en: String) -> String { language == .english ? en : zh }
-    private func idle(_ agent: MemberID) -> Bool { services.activity.isDeskIdle(agent) }
-    /// The member's open topic (the last one not archived).
-    private func index(of agent: MemberID) -> Int? {
-        archive.conversations.lastIndex(where: { $0.agent == agent && !$0.archived })
-    }
-    private func activeTopic(for agent: MemberID) -> Conversation? { index(of: agent).map { archive.conversations[$0] } }
+    func idle(_ agent: MemberID) -> Bool { services.activity.isDeskIdle(agent) }
+    private func index(of agent: MemberID) -> Int? { archive.openTopicIndex(for: agent) }
+    package func activeTopic(for agent: MemberID) -> Conversation? { index(of: agent).map { archive.conversations[$0] } }
 
     // MARK: Launch and restore
 
@@ -67,7 +64,7 @@ public final class DeskEngine: SavedStateBacked {
         undoable.removeAll()
         recoveryNotices.removeAll()
         for agent in archive.members.map(\.agent)
-        where !archive.conversations.contains(where: { $0.agent == agent && !$0.archived }) {
+        where index(of: agent) == nil {
             archive.conversations.append(Conversation(agent: agent))
         }
     }
@@ -97,12 +94,16 @@ public final class DeskEngine: SavedStateBacked {
         return true
     }
 
+    func reopenableMember(for id: UUID) -> MemberID? {
+        guard let topic = archive.conversations.first(where: { $0.id == id }),
+              topic.archived, idle(topic.agent) else { return nil }
+        return topic.agent
+    }
+
     /// Reopens an archived topic. Returns its member, or nil when nothing changed.
     @discardableResult
     public func openTopic(_ id: UUID) -> MemberID? {
-        guard let target = archive.conversations.firstIndex(where: { $0.id == id }) else { return nil }
-        let agent = archive.conversations[target].agent
-        guard idle(agent), archive.conversations[target].archived else { return nil }
+        guard let agent = reopenableMember(for: id) else { return nil }
         if let current = index(of: agent) {
             if archive.conversations[current].messages.isEmpty && archive.conversations[current].draft.isEmpty
                 && archive.conversations[current].draftAttachments.isEmpty {

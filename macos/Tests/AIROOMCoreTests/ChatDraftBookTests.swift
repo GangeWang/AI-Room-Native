@@ -2,21 +2,22 @@ import XCTest
 @testable import AIROOMCore
 
 @MainActor
-final class ChatDraftBookTests: XCTestCase {
-    private final class Clock: DraftSaveScheduling {
-        private var pending: (@MainActor () -> Void)?
-        func replace(after milliseconds: Int, _ save: @escaping @MainActor () -> Void) {
-            XCTAssertEqual(milliseconds, 800)
-            pending = save
-        }
-        func cancel() { pending = nil }
-        func fire() {
-            let work = pending
-            pending = nil
-            work?()
-        }
+final class DraftTestClock: DraftSaveScheduling {
+    private var pending: (@MainActor () -> Void)?
+    func replace(after milliseconds: Int, _ save: @escaping @MainActor () -> Void) {
+        XCTAssertEqual(milliseconds, 800)
+        pending = save
     }
+    func cancel() { pending = nil }
+    func fire() {
+        let work = pending
+        pending = nil
+        work?()
+    }
+}
 
+@MainActor
+final class ChatDraftBookTests: XCTestCase {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("draft-book-\(UUID())")
     override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
 
@@ -28,7 +29,7 @@ final class ChatDraftBookTests: XCTestCase {
     }
 
     func testOnlyOneSaveUsesLatestContentsAndCountsCharacters() throws {
-        let state = try fixture(), clock = Clock()
+        let state = try fixture(), clock = DraftTestClock()
         var text = "first"
         let item = ChatAttachment(fileName: "a.txt", kind: .text, mediaType: "text/plain", byteCount: 1)
         let book = ChatDraftBook(state: state, scheduler: clock) { _ in (text, [item]) }
@@ -48,7 +49,7 @@ final class ChatDraftBookTests: XCTestCase {
     }
 
     func testSuspensionFreezesOnlyTheDirtyTopicForTheSafetyBackup() throws {
-        let state = try fixture(), clock = Clock()
+        let state = try fixture(), clock = DraftTestClock()
         let store = try XCTUnwrap(state.persistence)
         try store.save(state.archive)
         let source = try store.backup()
