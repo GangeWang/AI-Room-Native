@@ -5,6 +5,7 @@ import AIROOMCore
 struct InterruptedProjectList: View {
     @ObservedObject var store: ProjectFlowStore
     @State private var projects: [InterruptedProject] = []
+    @State private var confirmingRemoval: InterruptedProject?
     @State private var problem: String?
 
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
@@ -24,13 +25,26 @@ struct InterruptedProjectList: View {
                             do {
                                 try store.restoreInterruptedProject(item.id)
                                 refresh()
-                            } catch { problem = error.localizedDescription }
+                            } catch {
+                                refresh()
+                                problem = error.localizedDescription
+                            }
                         }.disabled(!store.canDeleteFlow)
                     } else {
-                        Text(t("找不到原副本。若在垃圾桶，請將這個資料夾放回原處，再重新檢查。",
-                               "Original copies not found. If this folder is in the Trash, use Put Back, then check again."))
+                        if item.canDismiss {
+                            Text(t("找不到原副本。若在垃圾桶，請將這個資料夾放回原處，再重新檢查。",
+                                   "Original copies not found. If this folder is in the Trash, use Put Back, then check again."))
+                        } else {
+                            Text(t("無法確認原副本。請檢查資料夾和讀取權限，再重新檢查。",
+                                   "Could not verify the original copies. Check the folder and read permissions, then try again."))
+                        }
                         Text(item.id.uuidString).textSelection(.enabled).font(.caption.monospaced())
                         Button(t("重新檢查", "Check again")) { refresh() }
+                        if item.canDismiss {
+                            Button(t("不復原，移除這筆紀錄…", "Discard recovery record…"), role: .destructive) {
+                                confirmingRemoval = item
+                            }.disabled(!store.canDeleteFlow)
+                        }
                     }
                 }.padding(8).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
             }
@@ -38,6 +52,28 @@ struct InterruptedProjectList: View {
         .onAppear { refresh() }
         .onChange(of: store.canDeleteFlow) { _, _ in refresh() }
         .onChange(of: store.flows.map(\.id)) { _, _ in refresh() }
+        .alert(t("移除這筆復原紀錄？", "Discard this recovery record?"),
+               isPresented: Binding(get: { confirmingRemoval != nil }, set: { if !$0 { confirmingRemoval = nil } }),
+               presenting: confirmingRemoval) { item in
+            Button(t("移除紀錄", "Discard record"), role: .destructive) {
+                do {
+                    try store.dismissInterruptedProject(item)
+                    refresh()
+                } catch {
+                    refresh()
+                    if (error as? CocoaError)?.code == .fileReadUnknown {
+                        problem = t("紀錄或副本狀態已改變，請重新檢查。", "The record or copies changed. Check again.")
+                    } else {
+                        problem = t("無法移除紀錄。", "Could not discard the record.") + " " + error.localizedDescription
+                    }
+                }
+            }.disabled(!store.canDeleteFlow)
+            Button(t("取消", "Cancel"), role: .cancel) {}
+        } message: { item in
+            Text(t("移除後就無法再用這筆紀錄復原「\(item.title)」及其會議室。所有資料夾和垃圾桶內容都會保留。",
+                   "You will no longer be able to recover “\(item.title)” and its room from this record. All folders and Trash contents will be kept.")
+                 + "\n\n" + item.id.uuidString)
+        }
     }
 
     private func refresh() {

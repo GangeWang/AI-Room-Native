@@ -502,6 +502,11 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
         try writableStore?.projectJournal.pending(in: archive) ?? []
     }
 
+    public func dismissInterruptedProject(_ item: InterruptedProject) throws {
+        guard !running, let store = writableStore else { throw CocoaError(.fileWriteNoPermission) }
+        try store.projectJournal.dismiss(item, in: archive)
+    }
+
     public func restoreInterruptedProject(_ id: UUID) throws {
         guard !running, let store = writableStore else { throw CocoaError(.fileWriteNoPermission) }
         let updated = try store.projectJournal.restoring(id, into: archive)
