@@ -35,9 +35,10 @@ struct SettingsView: View {
                             Spacer()
                             TextField(t("例如：老大、小明（留空則稱「使用者」）", "e.g. Alex (blank = \"the user\")"), text: Binding(
                                 get: { model.archive.settings.userName },
-                                set: { value in model.updateSettings { $0.userName = String(value.prefix(40)) } }
+                                set: { value in model.updateSettings { $0.userName = value } }
                             ))
                             .textFieldStyle(.roundedBorder).frame(width: 265)
+                            .disabled(!model.storage.canEdit)
                         }
                         // A member card can set its own form of address.
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10, alignment: .leading)],
@@ -71,6 +72,7 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden().pickerStyle(.segmented).frame(width: 265)
+                        .disabled(!model.storage.canEdit)
                     }
                 }
                 Picker(t("設定頁面", "Settings Page"), selection: $page) {
@@ -122,6 +124,7 @@ struct SettingsView: View {
                                 .textFieldStyle(.roundedBorder)
                             Button(t("選取…", "Browse…")) { chooseExecutable(for: agent) }
                         }
+                        .disabled(!model.storage.canEdit)
                         HStack(spacing: 11) {
                             Button { model.openVendorDesktop(executor: agent) } label: {
                                 Label(t("開啟官方桌面 App", "Open Official Desktop App"), systemImage: "arrow.up.forward.app")
@@ -206,6 +209,7 @@ struct SettingsView: View {
                         .textFieldStyle(.roundedBorder)
                         Button(t("選取資料夾…", "Choose Folder…")) { chooseWorkspace() }
                     }
+                    .disabled(!model.storage.canEdit)
                     Text(t("任務使用過濾機密檔案的暫存副本；外部 CLI 仍可能讀取使用者有權存取的其他檔案。", "Tasks use a sanitized temporary copy, but external CLIs may still read other user-accessible files."))
                         .font(.caption).foregroundStyle(.secondary)
                     WithheldFilesNotice(folder: model.archive.settings.workspacePath)

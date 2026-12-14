@@ -380,7 +380,7 @@ struct StudioAttentionView: View {
                             Button(t("忽略", "Ignore")) { model.ignoreAttention(item) }
                                 .help(t("只隱藏這則提醒，原本的工作和狀態都保留；內容有變化時會再出現。",
                                         "Only hides this reminder; the work stays as it is. It comes back if it changes."))
-                                .disabled(model.storage == .unavailable)
+                                .disabled(!model.storage.canEdit)
                             Button(t("前往", "Open")) { onOpen(item.target) }
                         }
                     }
@@ -390,6 +390,7 @@ struct StudioAttentionView: View {
                         model.showIgnoredAttention()
                     }
                     .buttonStyle(.borderless).font(.caption)
+                    .disabled(!model.storage.canEdit)
                 }
                 StudioNotice(message: t("這個頁面只負責帶你過去；不會自動回答、批准寫回或重送任何請求。", "This page only takes you there; it never answers, approves writeback or resends anything."))
             }

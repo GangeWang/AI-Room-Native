@@ -65,6 +65,7 @@ struct UpdateSettingsPanel: View {
                        isOn: Binding(get: { model.archive.settings.checkForUpdates },
                                      set: { value in model.updateSettings { $0.checkForUpdates = value } }))
                     .toggleStyle(.switch)
+                    .disabled(!model.storage.canEdit)
                 HStack(spacing: 10) {
                     Button(t("立即檢查", "Check Now")) { model.checkForUpdates(manual: true) }
                         .disabled(model.updateChecking)

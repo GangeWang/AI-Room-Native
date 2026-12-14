@@ -29,7 +29,12 @@ public struct NativeSettings: Codable, Equatable, Sendable {
     public var workspacePath: String
     public var language: InterfaceLanguage
     /// How members address the user (設定 → 個人資料). Empty = a neutral default.
-    public var userName: String
+    public var userName: String {
+        didSet { userName = Self.limitedUserName(userName) }
+    }
+
+    /// Limit edits by grapheme cluster. Loading an older name must preserve it until edited.
+    private static func limitedUserName(_ name: String) -> String { String(name.prefix(40)) }
     /// Look for a newer release on GitHub (at most once a day).
     public var checkForUpdates: Bool
     /// Files the owner let into work copies although they looked like secrets (by content).
@@ -44,7 +49,7 @@ public struct NativeSettings: Codable, Equatable, Sendable {
         self.zcodePath = zcodePath
         self.workspacePath = workspacePath
         self.language = language
-        self.userName = String(userName.prefix(40))
+        self.userName = Self.limitedUserName(userName)
         checkForUpdates = true
         releasedFiles = []
     }

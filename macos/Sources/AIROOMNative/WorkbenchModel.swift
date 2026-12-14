@@ -175,6 +175,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func updateSettings(_ edit: (inout NativeSettings) -> Void) {
+        guard archiveStore.canEdit else { return }
         edit(&archive.settings)
         persist()
     }
@@ -265,6 +266,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func showIgnoredAttention() {
+        guard archiveStore.canEdit else { return }
         archive.attentionDismissals = [:]
         persist()
     }
