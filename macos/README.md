@@ -40,6 +40,7 @@ macos/
 ├── Package.swift
 ├── Scripts/                  # 建置、安裝、DMG、素材下載
 ├── Sources/AIROOMCore/       # 只依賴 Foundation 的核心邏輯，全部有單元測試
+├── Sources/AIROOMApplePDF/   # 用 PDFKit 繪製頁面，替桌面 App 組裝執行器
 ├── Sources/AIROOMNative/     # SwiftUI 介面與 App 狀態（WorkbenchModel）
 │   └── Resources/            # 原版圖片素材與 ARTWORK_NOTICE.txt
 └── Tests/AIROOMCoreTests/

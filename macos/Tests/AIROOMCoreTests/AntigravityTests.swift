@@ -112,7 +112,7 @@ final class AntigravityTests: XCTestCase {
     }
 
     func testAnUnknownConversationEndsBeforeTheModel() {
-        // agy 1.5.28, `--conversation` with an id it doesn't know.
+        // agy 1.5.28 and 1.5.30, with an unknown conversation id.
         var parser = CLIEventAccumulator(agent: .antigravity)
         parser.consume(line: #"{"event":"result","result":{"conversation_id":"gone","status":"ERROR","response":"","error":"conversation \"gone\" not found","num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0},"finished_reason":"error"}}"#)
         XCTAssertTrue(parser.endedBeforeModel)
@@ -123,6 +123,18 @@ final class AntigravityTests: XCTestCase {
         var reached = CLIEventAccumulator(agent: .antigravity)
         reached.consume(line: #"{"event":"result","result":{"status":"ERROR","error":"quota","num_turns":1,"usage":{"total_tokens":120}}}"#)
         XCTAssertFalse(reached.endedBeforeModel, "the model was reached: never resend the whole history")
+    }
+
+    func testMissingConversationRequiresTheExactDiagnosticEvenWithoutAnEchoedID() {
+        func missing(_ reason: String?) -> Bool {
+            Antigravity.isMissingConversation("old", reported: nil, failure: reason,
+                                              endedBeforeModel: true, hasOutput: false)
+        }
+        XCTAssertTrue(missing(#"conversation "old" not found"#))
+        XCTAssertFalse(missing(#"conversation "other" not found"#))
+        XCTAssertFalse(missing(#"conversation "old" not found: permission denied"#))
+        XCTAssertFalse(missing("No conversation found"))
+        XCTAssertFalse(missing(nil))
     }
 
     func testMissingConversationRequiresAnUnambiguousFailureBeforeAnyOutput() throws {

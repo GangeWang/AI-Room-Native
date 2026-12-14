@@ -133,7 +133,7 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
     /// A new member from a template (or blank), with its own id.
     public static func added(from template: MemberTemplate?, executor: Executor) -> MemberCard {
         var card = MemberCard(agent: .make(), executor: executor, template: template?.id,
-                              name: template?.name ?? "新成員")
+                              name: template?.name ?? "新成員", persona: template?.suggestedPersona ?? "")
         if template == nil { card.template = nil }
         card.motto = template?.motto ?? ""
         card.color = template?.color ?? ""

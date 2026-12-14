@@ -12,6 +12,29 @@ final class ProjectStoresTests: XCTestCase {
     """
 
     @MainActor
+    func testDashboardAfterDeletingTheLastFlowKeepsOnlyActualLegacyRecords() async throws {
+        let legacy = ProjectRecord(title: "Archive", originalFolder: "/archive")
+        for records in [[legacy], []] {
+            let state = SavedState(projects: records)
+            let (model, persistence, source) = try await makeModel(state: state, runner: FakeCLIRunner([:]))
+            model.projectFlow.createFlow(title: "Current", folder: source.deletingLastPathComponent().path,
+                                         members: [.claude, .codex], reviewLevel: .standard)
+            let before = DashboardProjects(model.archive)
+            XCTAssertEqual(before.count, records.count + 1)
+            let flow = try XCTUnwrap(before.flows.first)
+            model.projectFlow.deleteFlow(flow.id)
+
+            let after = DashboardProjects(model.archive)
+            XCTAssertEqual(after.count, records.count)
+            XCTAssertTrue(after.flows.isEmpty)
+            XCTAssertEqual(Array(after.legacy), records)
+            let saved = try persistence.load()
+            XCTAssertEqual(saved.projects, records)
+            XCTAssertTrue(saved.projectFlows.isEmpty)
+        }
+    }
+
+    @MainActor
     func testDeletingAProjectIsBlockedDuringAndAfterCancellingUnverifiedRestore() async throws {
         let (model, persistence, source) = try await makeModel(runner: FakeCLIRunner([:]))
         let project = model.projectFlow
