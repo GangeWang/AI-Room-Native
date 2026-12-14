@@ -97,7 +97,7 @@ private final class FakeSpeech: SpeechPlaying {
     }
 }
 
-private final class CountingFileAccess: ScopedFileAccess, @unchecked Sendable {
+final class CountingFileAccess: ScopedFileAccess, @unchecked Sendable {
     private let lock = NSLock()
     private var urls: [URL] = []
     var opened: [URL] { lock.lock(); defer { lock.unlock() }; return urls }

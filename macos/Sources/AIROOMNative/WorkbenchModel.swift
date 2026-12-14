@@ -123,13 +123,14 @@ final class WorkbenchModel: ObservableObject {
                                          runner: runner, workspace: workspace, notify: notify)
         self.memberLife = memberLife
         self.modelCatalogs = ModelCatalogLoader(runner: runner)
-        self.backups = BackupCenter(state: archiveStore.state, drafts: archiveStore.drafts) { status.message = $0 }
         self.updates = UpdateReminders(currentVersion: Self.bundleVersion,
                                        language: { archiveStore.archive.settings.language },
                                        report: { status.message = $0 })
         self.members = MemberRoster(state: archiveStore, activity: activity.state, report: { status.message = $0 })
-        self.desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
-                              workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
+        let desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
+                             workspace: workspace, deskWorkspace: deskWorkspace, notify: notify)
+        self.desk = desk
+        self.backups = BackupCenter(state: archiveStore.state, drafts: desk.drafts) { status.message = $0 }
         self.commandRoom = CommandRoomStore(archiveStore: archiveStore, activity: activity, quotas: quotas, runner: runner,
                                             dataFolder: root.appendingPathComponent("command-rooms", isDirectory: true),
                                             prepareProject: { [weak projectFlow] title, folder, members in
@@ -217,8 +218,7 @@ final class WorkbenchModel: ObservableObject {
 
     func removeMember(_ agent: MemberID) {
         guard members.removeMember(agent) else { return }
-        archiveStore.chatDrafts[agent] = nil
-        archiveStore.chatAttachments[agent] = nil
+        desk.forgetRemovedMember(agent)
     }
 
     /// Switches the program a member runs on; their CLI conversations start afresh.
