@@ -78,6 +78,7 @@ struct WithheldFilesNotice: View {
                     get: { model.isReleased(file) },
                     set: { model.setReleased(file, in: path, $0) }))
                 .toggleStyle(.checkbox).controlSize(.small)
+                .disabled(!model.storage.canEdit)
             } else {
                 Image(systemName: "lock.fill").foregroundStyle(.secondary)
                     .help(t("這類檔案一律不給成員", "Never given to members"))
