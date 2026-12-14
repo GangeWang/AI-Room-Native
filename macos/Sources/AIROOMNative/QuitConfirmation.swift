@@ -1,24 +1,7 @@
 import AppKit
 import AIROOMCore
 
-enum QuitConfirmation {
-    /// Why quitting now would lose work.
-    enum Reason: Equatable {
-        /// Edits are kept in memory only and are never written.
-        case memoryOnly
-        /// A restore question is waiting. Editing is paused, so storage reads as unavailable,
-        /// but edits made in memory before the restore was started are still only in memory.
-        case restoreQuestion
-    }
-
-    static func reason(storage: StorageStatus, restoreQuestionPending: Bool) -> Reason? {
-        switch storage {
-        case .memoryOnly: return .memoryOnly
-        case .unavailable where restoreQuestionPending: return .restoreQuestion
-        case .saved, .unavailable: return nil
-        }
-    }
-
+extension QuitConfirmation {
     @MainActor
     static func reason(for workbench: WorkbenchModel) -> Reason? {
         reason(storage: workbench.storage, restoreQuestionPending: workbench.unverifiedSafetyCopy != nil)

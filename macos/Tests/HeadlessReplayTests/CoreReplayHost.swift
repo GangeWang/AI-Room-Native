@@ -45,6 +45,9 @@ final class DeskReplayHost: LaunchSteps, RestoreHost {
 
     var status: StorageStatus { state.storage }
     var pending: Bool { backups.unverifiedCopy != nil }
+    var quitReason: QuitConfirmation.Reason? {
+        QuitConfirmation.reason(storage: status, restoreQuestionPending: pending)
+    }
     var busy: Bool { !activity.isDeskIdle(.claude) }
     var member: MemberCard? { state.card(.claude) }
     var draft: String {

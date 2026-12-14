@@ -396,7 +396,7 @@ private struct MemberArtworkEditor: View {
                         }
                         // Uploading a picture writes an encrypted attachment file; everything else
                         // here only changes the card, so it stays open while edits are in memory only.
-                        .disabled(model.storage != .saved)
+                        .disabled(!model.storage.canPersist)
                         if member.portrait != nil {
                             Button(t("用回原版立繪", "Use the original portrait")) {
                                 save { $0.portrait = nil; $0.portraitScale = nil; $0.portraitOffset = nil; $0.avatarCrop = nil }
@@ -408,7 +408,7 @@ private struct MemberArtworkEditor: View {
                         Button { pickingAvatar = true; picking = true } label: {
                             Label(member.avatar == nil ? t("上傳單獨頭像…", "Upload separate avatar…") : t("更換頭像…", "Replace avatar…"), systemImage: "person.crop.circle")
                         }
-                        .disabled(model.storage != .saved)
+                        .disabled(!model.storage.canPersist)
                         if member.avatar != nil {
                             Button(t("移除頭像", "Remove avatar")) { save { $0.avatar = nil; $0.avatarImageCrop = nil } }
                         }
