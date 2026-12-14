@@ -30,7 +30,9 @@ public struct NativeSettings: Codable, Equatable, Sendable {
     public var language: InterfaceLanguage
     /// How members address the user (設定 → 個人資料). Empty = a neutral default.
     public var userName: String {
-        didSet { userName = Self.limitedUserName(userName) }
+        didSet {
+            if userName != oldValue { userName = Self.limitedUserName(userName) }
+        }
     }
 
     /// Limit edits by grapheme cluster. Loading an older name must preserve it until edited.

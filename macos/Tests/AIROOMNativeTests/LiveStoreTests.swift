@@ -145,6 +145,33 @@ final class LiveStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testLiveShowIgnoresResetWindowsButStillHonorsOtherExhaustedWindows() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let past = QuotaWindow(id: "short", label: "Short", usedPercent: 100, resetsAt: now.addingTimeInterval(-60))
+        let current = QuotaWindow(id: "day", label: "Day", usedPercent: 100, resetsAt: now)
+        let future = QuotaWindow(id: "week", label: "Week", usedPercent: 100, resetsAt: now.addingTimeInterval(60))
+        let unknown = QuotaWindow(id: "other", label: "Other", usedPercent: 100, resetsAt: nil)
+        let cases: [(age: TimeInterval, windows: [QuotaWindow], blocked: Bool)] = [
+            (120, [past, future], true), (120, [past, current], false), (120, [past], false),
+            (900, [unknown], true), (901, [unknown], false), (-1, [future], false), (0, [], false)
+        ]
+        for (age, windows, blocked) in cases {
+            let quota = AccountQuota(agent: .claude, checkedAt: now.addingTimeInterval(-age), windows: windows)
+            XCTAssertEqual(QuotaSignal.blocks(quota, now: now), blocked)
+            let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "Fixture reply")))])
+            let fixture = try Fixture(runner: runner, quotaReader: FakeQuotaReader(result: quota), quotaNow: { now })
+            fixture.quotas.refresh(for: .claude)
+            try await waitFor { !fixture.quotas.refreshing.contains(.claude) }
+            XCTAssertEqual(fixture.quotas.quota(of: .claude), quota)
+            fixture.live.startLiveShow()
+            XCTAssertTrue(fixture.live.liveActive)
+            try await waitFor { !fixture.live.liveActive }
+            XCTAssertEqual(runner.requests.count, blocked ? 0 : 2, "age=\(age), windows=\(windows)")
+            XCTAssertEqual(fixture.live.liveTurns, runner.requests.count)
+        }
+    }
+
+    @MainActor
     func testBodySessionsStartInOrderAndStopWithTheHub() async throws {
         let bodies = BodyFixture()
         let fixture = try Fixture(runner: FakeCLIRunner([:]), stage: LiveStageSettings(agentBodies: true),
@@ -291,7 +318,7 @@ final class LiveStoreTests: XCTestCase {
         init(runner: FakeCLIRunner, obs: OBSController? = nil,
              stage: LiveStageSettings = LiveStageSettings(agentBodies: false), hosts: [MemberID] = [.claude],
              quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])),
-             body: BodyFixture? = nil) throws {
+             body: BodyFixture? = nil, quotaNow: @escaping () -> Date = { .now }) throws {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             self.root = root
             persistence = try LocalStateStore(root: root, protector: TestStateProtector())
@@ -304,7 +331,7 @@ final class LiveStoreTests: XCTestCase {
             live = LiveStore(archiveStore: archive, activity: activity, quotas: quotas, status: status,
                              runner: runner, workspace: root, obs: obs,
                              bodyExecutable: { body.map { _ in URL(fileURLWithPath: "/usr/bin/true") } },
-                             bodyServices: body?.services ?? LiveBodyServices())
+                             bodyServices: body?.services ?? LiveBodyServices(), quotaNow: quotaNow)
         }
 
         deinit { try? FileManager.default.removeItem(at: root) }
