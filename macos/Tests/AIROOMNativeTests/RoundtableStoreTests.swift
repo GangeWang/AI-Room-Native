@@ -20,6 +20,32 @@ final class RoundtableStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testPickingAndOpeningRecheckActivityWithoutWritingOrStartingWork() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, store) = try await makeModel(runner: runner)
+        let table = model.roundtable
+        let file = store.root.appendingPathComponent("fixture.txt")
+        try Data("Only in the picker".utf8).write(to: file)
+        let primary = store.root.appendingPathComponent("state.aesgcm")
+        let before = try Data(contentsOf: primary)
+        let pick = table.pickMaterial([file])
+        XCTAssertEqual(pick.files.count, 1)
+        model.roundtableRunning = true
+        XCTAssertFalse(table.canOpenTopic)
+        XCTAssertTrue(table.pickMaterial([file]).files.isEmpty)
+        XCTAssertFalse(table.openRoundtable(title: "Busy", kind: .review, material: "", attachments: [],
+            members: [.claude, .codex], lead: .claude, peerReview: false, pickedFiles: pick.files))
+        model.roundtableRunning = false
+        XCTAssertTrue(table.canOpenTopic)
+        XCTAssertFalse(table.openRoundtable(title: "Too few members", kind: .review, material: "", attachments: [],
+            members: [.claude], lead: .claude, peerReview: false, pickedFiles: pick.files))
+        XCTAssertTrue(table.topics.isEmpty)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: primary), before)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.root.appendingPathComponent("attachments").path))
+    }
+
+    @MainActor
     func testPickerCannotImportWhileSavingIsSuspended() async throws {
         let runner = FakeCLIRunner([:])
         let (model, store) = try await makeModel(runner: runner)

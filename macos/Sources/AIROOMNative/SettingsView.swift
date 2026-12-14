@@ -26,12 +26,12 @@ struct SettingsView: View {
 
     private func cliPath(for agent: Executor) -> Binding<String> {
         Self.editedText(get: { model.archive.settings.configuredPath(for: agent) },
-                        set: { value in model.updateSettings { $0.setPath(value, for: agent) } })
+                        set: { model.preferences.setExecutablePath($0, for: agent) })
     }
 
     static func userNameBinding(for model: WorkbenchModel) -> Binding<String> {
         editedText(get: { model.archive.settings.userName },
-                   set: { value in model.updateSettings { $0.userName = value } })
+                   set: { model.preferences.setUserName($0) })
     }
 
     var body: some View {
@@ -75,7 +75,7 @@ struct SettingsView: View {
                         Spacer()
                         Picker(t("介面語言", "Language"), selection: Binding(
                             get: { model.archive.settings.language },
-                            set: { value in model.updateSettings { $0.language = value } }
+                            set: { model.preferences.setLanguage($0) }
                         )) {
                             ForEach(InterfaceLanguage.allCases) { language in
                                 Text(language.title).tag(language)
@@ -214,7 +214,7 @@ struct SettingsView: View {
                     HStack {
                         TextField(t("預設使用 App 私有工作資料夾", "Use private app workspace by default"), text: Self.editedText(
                             get: { model.archive.settings.workspacePath },
-                            set: { value in model.updateSettings { $0.workspacePath = value } }
+                            set: { model.preferences.setWorkspacePath($0) }
                         ))
                         .textFieldStyle(.roundedBorder)
                         Button(t("選取資料夾…", "Choose Folder…")) { chooseWorkspace() }
@@ -263,9 +263,7 @@ struct SettingsView: View {
         picker.allowsMultipleSelection = false
         picker.message = t("選擇官方執行檔", "Select the official executable") + ": " + agent.rawValue
         if picker.runModal() == .OK, let path = picker.url?.path {
-            model.updateSettings {
-                $0.setPath(path, for: agent)
-            }
+            model.preferences.setExecutablePath(path, for: agent)
         }
     }
     private func chooseWorkspace() {
@@ -275,7 +273,7 @@ struct SettingsView: View {
         picker.allowsMultipleSelection = false
         picker.message = t("選擇工作資料夾", "Choose a working directory")
         if picker.runModal() == .OK, let path = picker.url?.path {
-            model.updateSettings { $0.workspacePath = path }
+            model.preferences.setWorkspacePath(path)
         }
     }
 }

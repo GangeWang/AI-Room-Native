@@ -63,7 +63,7 @@ struct UpdateSettingsPanel: View {
                 Text(t("目前版本 \(model.currentVersion)", "Current version \(model.currentVersion)")).font(.callout)
                 Toggle(t("每天檢查一次 GitHub 上有沒有新版本", "Check GitHub for a new version once a day"),
                        isOn: Binding(get: { model.archive.settings.checkForUpdates },
-                                     set: { value in model.updateSettings { $0.checkForUpdates = value } }))
+                                     set: { model.preferences.setCheckForUpdates($0) }))
                     .toggleStyle(.switch)
                     .disabled(!model.storage.canEdit)
                 HStack(spacing: 10) {

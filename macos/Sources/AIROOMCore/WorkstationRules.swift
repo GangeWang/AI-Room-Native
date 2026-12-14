@@ -58,5 +58,22 @@ public enum Workstation {
         public func dismissing(_ item: AttentionItem) -> [String: String] {
             AttentionBuilder.dismissing(item, among: eligible, dismissed: dismissed)
         }
+
+        /// Recompute eligible reminders when the user acts, even if the displayed list is older.
+        @MainActor
+        package static func ignore(_ item: AttentionItem, in state: any SavedStateHolding,
+                                   cli: [Executor: OfficialCLIStatus], ruling: [UUID: MemberID]) {
+            guard state.canEdit else { return }
+            let current = Attention(state: state.archive, cli: cli, ruling: ruling)
+            state.archive.attentionDismissals = current.dismissing(item)
+            state.persist()
+        }
+
+        @MainActor
+        package static func showIgnored(in state: any SavedStateHolding) {
+            guard state.canEdit else { return }
+            state.archive.attentionDismissals = [:]
+            state.persist()
+        }
     }
 }

@@ -60,14 +60,10 @@ final class LoungeStore: ObservableObject {
 
     func selectInitialRoom() {
         selectedRoomID = archive.rooms.first(where: \.isLounge)?.id
-        if archive.rooms.isEmpty {
-            archive.rooms = [TeamRoom()]
-            selectedRoomID = archive.rooms[0].id
-        }
     }
 
     func reloadAfterRestore() {
-        selectedRoomID = archive.rooms.first(where: \.isLounge)?.id
+        selectInitialRoom()
         roomTarget = nil
         roomDraft = ""
         answeringQuestionID = nil

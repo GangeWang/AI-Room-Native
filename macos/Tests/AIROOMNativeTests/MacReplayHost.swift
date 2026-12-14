@@ -13,6 +13,7 @@ final class DeskReplayHost {
     }
 
     var loaded: Bool { model.stateLoaded }
+    var preferences: WorkstationSettings { model.preferences }
     var status: StorageStatus { model.storage }
     var pending: Bool { model.unverifiedSafetyCopy != nil }
     var busy: Bool { model.desk.isBusy(.claude) }

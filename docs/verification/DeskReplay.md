@@ -22,7 +22,20 @@ bash Scripts/test-headless.sh
 
 比對以檢查點順序和欄位值為準。除了草稿、成員、儲存模式與待確認狀態，也核對磁碟解碼後的指定話題、訊息數、模型輸入標記、呼叫與取消次數。比對不依賴新產生的 UUID 字串或系統時間。測試不會自動產生或更新預期結果。改變既有行為時需另外說明產品決策，並在審查中逐項列出差異。
 
-[Mac 宿主](../../macos/Tests/AIROOMNativeTests/MacReplayHost.swift) 走正式操作入口並關閉背景工作。[無畫面宿主](../../macos/Tests/HeadlessReplayTests/CoreReplayHost.swift) 只組裝 Core 的啟動、還原、工位和成員操作，不啟動視窗、指揮室或外部帳號。它要求測資有房間且沒有指揮室。[獨立測試腳本](../../macos/Scripts/test-headless.sh) 只取兩份共用測試檔、測資、無畫面宿主和 Core。每次重新編譯，檢查兩項測試均有被發現，並拒絕測試執行檔直接連結 SwiftUI、AppKit、Combine 或 PDFKit。目前仍然使用 macOS 的系統服務，跨平台獨立編譯由 #286 驗收。
+[Mac 宿主](../../macos/Tests/AIROOMNativeTests/MacReplayHost.swift) 走正式操作入口並關閉背景工作。[無畫面宿主](../../macos/Tests/HeadlessReplayTests/CoreReplayHost.swift) 只組裝 Core 的啟動、還原、工位、成員與設定操作，不啟動視窗、指揮室或外部帳號。它要求測資沒有指揮室。[獨立測試腳本](../../macos/Scripts/test-headless.sh) 只取兩份共用測試檔、測資、無畫面宿主和 Core。每次重新編譯，檢查四項測試都能執行，並拒絕測試執行檔直接連結 SwiftUI、AppKit、Combine 或 PDFKit。目前仍然使用 macOS 的系統服務，跨平台獨立編譯由 #286 驗收。
+
+規劃 05 的設定測試獨立於原本 16 個檢查點。兩端都用 [WorkstationSettings](../../macos/Sources/AIROOMCore/WorkstationSettings.swift) 寫入合成資料，從存檔讀回稱呼、語言、工作目錄、自動檢查更新和各執行端路徑。輸入 39、40、41 個多碼位字元時，預期保留 39、40、40 個。另確認草稿不變且沒有呼叫模型。提醒、檔案放行與寫入失敗另見 [Core 專項測試](../../macos/Tests/AIROOMCoreTests/WorkstationSettingsTests.swift)。
+
+規劃 06 的 `testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive` 以兩個宿主各驗三種房間清單。只有空清單會在啟動及還原首次存檔前補上茶歇室。只有直播間時不補房，混合清單時保留原 ID 和順序。選取茶歇室仍由 Mac 畫面負責。
+
+## 規劃 04–06 的實作對照
+
+下方盤點表保留規劃 03 錄製當時的狀態。以下項目已有新的入口與測試。
+
+- [儲存與退出](../../macos/Sources/AIROOMCore/ArchiveState.swift)分開判斷能否編輯、寫檔和是否需要確認退出。還原確認期間仍由 Mac 停用背景。
+- [設定](../../macos/Sources/AIROOMCore/WorkstationSettings.swift)使用具名操作，[提醒](../../macos/Sources/AIROOMCore/WorkstationRules.swift)在操作時重查可編輯狀態。未變動的欄位不重寫舊稱呼。
+- [啟動](../../macos/Sources/AIROOMCore/LaunchSequence.swift)與[還原](../../macos/Sources/AIROOMCore/StateRecovery.swift)共用補房規則。配額判斷沿用 #298 的 `QuotaSignal.blocks`，一般定時訊息保留獨立的送達條件。
+- [圓桌](../../macos/Sources/AIROOMCore/RoundtableEngine.swift)區分能否選檔與能否提交。Mac 選檔和開題都需要檔案儲存，執行時重查忙碌、成員及材料。純記憶體測試宿主仍可提交無附件的文字題，見 [Core 測試](../../macos/Tests/AIROOMCoreTests/RoundtableEngineTests.swift)和 [Mac 測試](../../macos/Tests/AIROOMNativeTests/RoundtableStoreTests.swift)。
 
 ## 反向檢查
 

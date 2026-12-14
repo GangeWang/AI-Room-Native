@@ -40,7 +40,7 @@ final class WorkbenchSettingsTests: XCTestCase {
             var direct = NativeSettings()
             direct.userName = input
             XCTAssertEqual(direct.userName, expected)
-            model.updateSettings { $0.userName = input }
+            model.preferences.setUserName(input)
             XCTAssertEqual(model.archive.settings.userName, expected)
             XCTAssertEqual(try store.load().settings.userName, expected)
         }
@@ -82,7 +82,7 @@ final class WorkbenchSettingsTests: XCTestCase {
         XCTAssertEqual(model.storage, .unavailable)
         XCTAssertNil(model.unverifiedSafetyCopy)
         let before = model.archive.settings
-        model.updateSettings { $0.workspacePath = "/fixture" }
+        model.preferences.setWorkspacePath("/fixture")
         XCTAssertEqual(model.archive.settings, before)
         XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), damage)
     }
@@ -99,7 +99,7 @@ final class WorkbenchSettingsTests: XCTestCase {
         XCTAssertEqual(model.storage, .unavailable)
         let copy = try XCTUnwrap(model.unverifiedSafetyCopy)
         let before = model.archive
-        model.updateSettings { $0.userName = "Pending" }
+        model.preferences.setUserName("Pending")
         model.showIgnoredAttention()
         XCTAssertEqual(model.ignoredAttentionCount, 1)
         XCTAssertEqual(model.archive.settings, before.settings)
@@ -111,7 +111,7 @@ final class WorkbenchSettingsTests: XCTestCase {
         XCTAssertEqual(model.storage, .memoryOnly)
         XCTAssertEqual(model.archive.settings.userName, "Tea")
         XCTAssertEqual(model.ignoredAttentionCount, 1)
-        model.updateSettings { $0.userName = "Session only" }
+        model.preferences.setUserName("Session only")
         model.showIgnoredAttention()
         XCTAssertEqual(model.archive.settings.userName, "Session only")
         XCTAssertTrue(model.attentionItems.contains(item))
