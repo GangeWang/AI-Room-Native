@@ -14,6 +14,7 @@ final class DeskStore: ObservableObject {
 
     init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
          runner: any CLIRunning, workspace: URL, deskWorkspace: DeskWorkspace? = nil,
+         draftScheduler: (any DraftSaveScheduling)? = nil,
          notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
         self.archiveStore = archiveStore
         self.activity = activity
@@ -24,7 +25,8 @@ final class DeskStore: ObservableObject {
             notify: notify)
         let engine = DeskEngine(state: archiveStore.state, services: services, deskWorkspace: deskWorkspace)
         self.engine = engine
-        editing = DeskDraftCoordinator(engine: engine, composer: archiveStore, report: services.report)
+        editing = DeskDraftCoordinator(engine: engine, composer: archiveStore, scheduler: draftScheduler,
+                                       report: services.report)
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
         engine.onDeskWillChange = { [weak self] in self?.objectWillChange.send() }

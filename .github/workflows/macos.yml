@@ -29,3 +29,5 @@ jobs:
         run: swift build --build-tests
       - name: Test
         run: swift test --skip-build
+      - name: Replay desk and recovery without the app or Apple PDF target
+        run: bash Scripts/test-headless.sh

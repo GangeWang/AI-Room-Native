@@ -1,0 +1,48 @@
+#!/bin/bash
+# Exercise the SAME desk replay without even making the desktop and PDF targets available.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+stage="$(mktemp -d "${TMPDIR:-/tmp}/airoom-headless.XXXXXXXX")"
+trap 'rm -rf -- "$stage"' EXIT
+tests="$stage/Tests/HeadlessReplayTests"
+mkdir -p "$stage/Sources" "$tests" "$stage/Tests/Fixtures"
+cp -R Sources/AIROOMCore "$stage/Sources/"
+cp Tests/AIROOMNativeTests/{DeskReplayTests,FakeCLIRunner}.swift "$tests/"
+cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
+cp Tests/Fixtures/desk-replay.json "$stage/Tests/Fixtures/"
+
+cd "$stage"
+cat > Package.swift <<'SWIFT'
+// swift-tools-version: 5.10
+import PackageDescription
+
+let package = Package(
+    name: "HeadlessReplay",
+    platforms: [.macOS(.v14)],
+    targets: [
+        .target(name: "AIROOMCore"),
+        .testTarget(name: "HeadlessReplayTests", dependencies: ["AIROOMCore"])
+    ]
+)
+SWIFT
+
+swift build --build-tests
+swift test list --skip-build > cases.txt
+for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingSaves; do
+    grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
+done
+# SwiftPM can link a package-wide test bundle or one bundle per test target.
+# This build directory is fresh and contains only the isolated package.
+bin="$(swift build --show-bin-path)"
+for bundle in "$bin"/*.xctest; do
+    # Native SwiftPM also puts a .dSYM directory alongside the executable.
+    exe="$bundle/Contents/MacOS/$(basename "$bundle" .xctest)"
+    [[ -f "$exe" && -x "$exe" ]] || { echo "Missing XCTest binary: $exe" >&2; exit 1; }
+    otool -L "$exe" > links.txt
+    grep -Fq 'libSystem' links.txt || { echo "No link information for $exe" >&2; exit 1; }
+    if grep -E '/(SwiftUI|AppKit|Combine|PDFKit)\.framework/' links.txt; then
+        echo 'Unexpected framework in the Core-only replay' >&2
+        exit 1
+    fi
+done
+swift test --skip-build
