@@ -244,13 +244,49 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertEqual(trashed.count, 1)
     }
 
+    func testDismissAfterAnotherActionClearedTheReceiptSucceedsWithoutWriting() throws {
+        let pending = try afterTrash()
+        let file = pending.store.root.appendingPathComponent("state.aesgcm")
+        let original = try Data(contentsOf: file)
+        try pending.store.projectJournal.clear(pending.item.id)
+        try pending.recovery.dismissInterruptedProject(pending.item)
+        XCTAssertTrue(try pending.recovery.interruptedProjects().isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        XCTAssertEqual(trashed.count, 1)
+    }
+
+    func testDismissDoesNotMistakeAnUnreadableReceiptForAMissingOne() throws {
+        let pending = try afterTrash()
+        let original = try Data(contentsOf: pending.file)
+        let unavailable = ProjectDeletionJournal(root: pending.store.root, protector: nil, write: { _, _ in
+            XCTFail("Dismissing a receipt should never write to the store.")
+        })
+        XCTAssertThrowsError(try unavailable.dismiss(pending.item, in: pending.state.archive))
+        XCTAssertEqual(try Data(contentsOf: pending.file), original)
+        XCTAssertEqual(try pending.recovery.interruptedProjects(), [pending.item])
+    }
+
+    func testDismissDuringAProjectReportsBusyAndCanBeRetriedWhenIdle() throws {
+        let pending = try afterTrash()
+        running = true
+        XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item)) { error in
+            XCTAssertEqual(error as? ProjectDismissalError, .projectRunning)
+        }
+        XCTAssertEqual(try pending.recovery.interruptedProjects(), [pending.item])
+        running = false
+        try pending.recovery.dismissInterruptedProject(pending.item)
+        XCTAssertTrue(try pending.recovery.interruptedProjects().isEmpty)
+    }
+
     func testDismissRechecksActivityStorageAndProjectMembership() throws {
         let pending = try afterTrash()
         running = true
         XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item))
         running = false
         pending.state.storageAvailable = false
-        XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item))
+        XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item)) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteNoPermission)
+        }
         pending.state.storageAvailable = true
         pending.state.archive.projectFlows.append(pending.flow)
         XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item))

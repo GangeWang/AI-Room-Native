@@ -104,8 +104,17 @@ struct ProjectDeletionJournal {
 
     func dismiss(_ item: InterruptedProject, in archive: SavedState) throws {
         guard let hash = item.dismissalHash,
-              !archive.projectFlows.contains(where: { $0.id == item.id }),
-              try ContentHash.sha256Hex(read(item.id).sealed) == hash,
+              !archive.projectFlows.contains(where: { $0.id == item.id }) else { throw CocoaError(.fileReadUnknown) }
+        let sealed: Data
+        do {
+            sealed = try read(item.id).sealed
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            // Another action may have cleared the receipt while the dialog was open.
+            // Only accept an absent path, never a read failure on an existing receipt.
+            guard try metadata(path(item.id), kind: S_IFREG) == nil else { throw error }
+            return
+        }
+        guard ContentHash.sha256Hex(sealed) == hash,
               try identity(item.id) == nil else { throw CocoaError(.fileReadUnknown) }
         try clear(item.id)
     }

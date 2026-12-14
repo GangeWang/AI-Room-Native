@@ -50,7 +50,10 @@ struct InterruptedProjectList: View {
             }
         }
         .onAppear { refresh() }
-        .onChange(of: store.canDeleteFlow) { _, _ in refresh() }
+        .onChange(of: store.canDeleteFlow) { _, canDelete in
+            // A job may have started during confirmation. Keep the reason visible until retry is possible.
+            refresh(clearProblem: canDelete)
+        }
         .onChange(of: store.flows.map(\.id)) { _, _ in refresh() }
         .alert(t("移除這筆復原紀錄？", "Discard this recovery record?"),
                isPresented: Binding(get: { confirmingRemoval != nil }, set: { if !$0 { confirmingRemoval = nil } }),
@@ -59,6 +62,9 @@ struct InterruptedProjectList: View {
                 do {
                     try store.dismissInterruptedProject(item)
                     refresh()
+                } catch ProjectDismissalError.projectRunning {
+                    refresh()
+                    problem = t("專案執行中，請稍後再試。", "A project is running. Try again later.")
                 } catch {
                     refresh()
                     if (error as? CocoaError)?.code == .fileReadUnknown {
@@ -76,8 +82,10 @@ struct InterruptedProjectList: View {
         }
     }
 
-    private func refresh() {
-        do { projects = try store.interruptedProjects(); problem = nil }
-        catch { projects = []; problem = error.localizedDescription }
+    private func refresh(clearProblem: Bool = true) {
+        do {
+            projects = try store.interruptedProjects()
+            if clearProblem { problem = nil }
+        } catch { projects = []; problem = error.localizedDescription }
     }
 }
