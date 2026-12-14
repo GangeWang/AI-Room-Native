@@ -187,6 +187,10 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - #278 Codex 冷啟動五次（三次直接執行、兩次經 macOS 開啟）都沒重現；開檔為什麼會卡住沒查出來，正式切節目場景的等待維持 10 秒。
   - 擁有者決定只觀察、不修：有使用者回報第一次開直播或錄影卡在切場景、背景圖沒出來或逾時，再回頭追查。
 
+- **Linux Core 檢查只掃共用測試資料夾第一層的 `.swift`**（來源：#289 審查）［新增 Claude 2026-12-14 21:06 +08:00］（issue #290）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。
+  - `core-linux.yml` 用 `Tests/AIROOMCoreTests/*.swift` 列出共用測試的匯入，萬用字元只展開第一層。之後若在底下開子資料夾放測試，裡面誤加的 `AIROOMApplePDF`、`PDFKit` 匯入不會被擋，要到 #286 真的在 Linux 編譯測試才會發現。目前沒有子資料夾，所以現在不影響；可以改成遞迴列出所有測試檔。
+
 ### 累積審查待修（#160，分項處理）
 
 - **P3 附件提示**。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。（issue #234）
@@ -636,3 +640,4 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - #253 把 `AIROOMApplePDF` 和 `AIROOMCoreTests` 對它的依賴都放在 `Package.swift` 的 `baseTargets`，不分平台都會建置。這個模組在沒有 PDFKit 的平台直接 `#error`，所以就算之後替 core 補齊其他平台的實作，非 macOS 的 `swift build`、`swift test` 仍會在這裡失敗。目前只支援 Apple 平台，core 本身也還有其他平台的 `#error`，所以現在不影響；開始做其他平台時，可以把它和測試目標的依賴移進 `#if os(macOS)` 區塊，或改成依平台條件加入。
   - ［驗證 Codex 2026-12-14 20:49 +08:00：核對 `8e1639c` 與重放前的本機受測提交 `01fcc30`，除 TODO 外檔案完全相同。Mac 全量 969 項，952 通過、17 既有跳過、0 失敗。移除 App、Apple PDF 和兩個 CLI 的 Mac 隔離副本跑 803 項，789 通過、14 跳過、0 失敗。Debug 與 Release 均僅桌面 App 直接連結 PDFKit。OBS 本機錄影、停止、解碼及設定還原通過。］
   - ［解決 Codex 2026-12-14 20:49 +08:00：[8e1639c](https://github.com/GangeWang/AI-Room-Native/commit/8e1639c638740a442a46e7325fba056e152e7970) 將 AIROOMApplePDF 和測試相依移到 macOS 條件內，保留實際繪圖案例，非繪圖測試改用注入的替身。共用測資不依賴 Apple 繪圖框架。Linux 目標圖及測試匯入須通過，完整 Core 編譯另由 #286 追蹤。］
+  - ［驗證 Claude 2026-12-14 21:06 +08:00：靜態審查 #289（`2028e7e`）。`Package.swift` 只在 macOS 加入 `AIROOMApplePDF` 和測試對它的依賴，桌面 App 照舊連它，兩個 CLI 不連；15 個測試檔改用 `UnexpectedPDFRenderer`，真實繪圖案例包在 `#if os(macOS)`。三份測資和刪掉的產生程式一致（第一頁 TULIP-431、480 × 320 圖表頁、加密版、320 × 240 PNG）。macOS CI 969 項（952 通過、17 跳過、0 失敗），和 main `be186b1` 逐名一致。Linux runner（Swift 6.4.3）目標圖檢查通過，共用測試只匯入 XCTest、AIROOMCore、Foundation、Glibc；Core 編譯仍失敗在 `PlatformServices.swift` 三個 `#error` 和 `ZCodeTurnInput.swift` 的 CoreGraphics，照 #286 追蹤。審核通過。］
