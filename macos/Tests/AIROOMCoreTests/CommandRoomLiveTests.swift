@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 /// A small goal in a real command room: a Claude Code commander dispatching
 /// to a Claude Code worker and a Codex worker, through the real

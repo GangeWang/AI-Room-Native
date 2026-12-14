@@ -1,4 +1,5 @@
 #if canImport(PDFKit) && canImport(ImageIO)
+import AIROOMCore
 import Foundation
 import CoreGraphics
 import ImageIO
@@ -6,8 +7,10 @@ import class PDFKit.PDFDocument
 
 /// Only the platform adapter opens a PDF. Render each page once on the CLI worker,
 /// including scans and charts even when the page also has selectable text.
-struct ApplePDFRenderer: PDFPageRendering {
-    func render(_ data: Data, pageLimit: Int, check: () throws -> Void,
+package struct ApplePDFRenderer: PDFPageRendering {
+    package init() {}
+
+    package func render(_ data: Data, pageLimit: Int, check: () throws -> Void,
                 receive: (Int, String, Data) throws -> Void) throws {
         try check()
         guard let document = PDFDocument(data: data) else { throw PDFInputError.unreadable }
@@ -67,4 +70,15 @@ struct ApplePDFRenderer: PDFPageRendering {
         return bytes as Data
     }
 }
+
+// Only clients importing this adapter compose the production runners with PDFKit.
+extension CLIProcessRunner {
+    public convenience init() { self.init(pdfRenderer: ApplePDFRenderer()) }
+}
+
+extension CodexAppServerRunner {
+    public convenience init() { self.init(renderer: ApplePDFRenderer()) }
+}
+#else
+#error("AIROOMApplePDF needs PDFKit and ImageIO.")
 #endif

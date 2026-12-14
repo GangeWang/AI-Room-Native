@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 /// Copy into AIROOMCoreTests only for a live check. Uses a signed-in agy and a small amount of quota.
 final class AntigravityResumeCheck: XCTestCase {

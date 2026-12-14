@@ -4,6 +4,7 @@ import ImageIO
 import class PDFKit.PDFDocument
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 final class PDFPageScaleTests: XCTestCase {
     private let a4 = CGRect(x: 0, y: 0, width: 595, height: 842)

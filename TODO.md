@@ -81,8 +81,6 @@
 
 ### 重構（和修 bug 分開，各自一個 PR）
 
-- **隔離 macOS PDFKit 相依性**（#175 Claude 複審）。SDK 的 PDFKit 引入 Cocoa 與 AppKit，`otool -L` 確認 `airoom-body`、`airoom-command` 皆連結 PDFKit。［新增 Codex 2026-12-13 03:33 +08:00］（issue #213）
-  - 評估將 `ApplePDFRenderer` 移至 App 端，經既有 `PDFPageRendering` 注入，保留工位及圓桌的 PDF 行為。檢查兩個命令列程式的連結結果，補足架構測試只查直接匯入的缺口。
 - **每個執行器的輸出解析和會話拒絕判斷做成各自型別**（來源：#163 的 SOLID 檢查）（issue #214）
   - 現在 `CLIEventAccumulator.consume` 用 `switch agent` 分執行器，`CLIProcessRunner` 另有 9 處 `agent == .xxx`，加新執行器要改好幾個地方。be706a6 之前就是這樣，不是 #163 引入的。
   - 狀態：排在 App→core 搬移完成之後。
@@ -149,6 +147,10 @@
 - **ZCode 送多行排版 JSON 時，url 值的完整物件可能被誤當成新回覆**（來源：#185 審查）［新增 Claude 2026-12-13 17:28 +08:00］（issue #233）
   - 沒有實際測出來過，是靜態審查發現的疑慮。
   - #185 讓 `ZCodeReplyLine` 在 `"url":` 後遇到換行、下一行以 `{` 開頭且能單獨解析成完整物件時，捨棄前段、只交出新行。如果某則回覆是多行排版，url 的值剛好是一個完整物件獨佔一行，父物件的 `}` 在再下一行，例如 `{"url":`、`{"a":1}`、`}` 三行，中間那個物件會被當成新回覆交出，父物件的其他內容丟失，最後的 `}` 也會變成單獨解析失敗的一行。ZCode 目前一行送一則精簡 JSON，實際上碰不到；be706a6 時每行獨立解析，多行 JSON 本來就完全讀不了，所以不會比原本差。
+
+- **`AIROOMApplePDF` 放在共用目標清單，非 macOS 平台的建置會卡在它的 `#error`**（來源：#253 審查）［新增 Claude 2026-12-14 09:36 +08:00］
+  - 沒有實際測出來過，是靜態審查發現的疑慮。
+  - #253 把 `AIROOMApplePDF` 和 `AIROOMCoreTests` 對它的依賴都放在 `Package.swift` 的 `baseTargets`，不分平台都會建置。這個模組在沒有 PDFKit 的平台直接 `#error`，所以就算之後替 core 補齊其他平台的實作，非 macOS 的 `swift build`、`swift test` 仍會在這裡失敗。目前只支援 Apple 平台，core 本身也還有其他平台的 `#error`，所以現在不影響；開始做其他平台時，可以把它和測試目標的依賴移進 `#if os(macOS)` 區塊，或改成依平台條件加入。
 
 ### 累積審查待修（#160，分項處理）
 
@@ -388,6 +390,11 @@
   - ［驗證 Codex 2026-12-13 21:51 +08:00：Mac 在 `6940aaf` 依 `docs/verification/RoundtableMaterials.md` 驗證。原版兩位成員各只收到 30,000 字且檔尾消失。修正後剛好 30,000 字可送，只有一人多一字或資料夾提示使輸入過長時皆無人開跑，縮短後重試通過。］
   - ［驗證 Claude 2026-12-13 22:09 +08:00：Mac 在 `5369dd3` 審查。依 `docs/verification/RoundtableMaterials.md` 套反向補丁（只改程式與打包腳本，測試未動），長材料、長人設、資料夾提示三個測試都失敗，套回後通過；獨立準備的提示事先驗過 30,000 字，`call` 不再截斷，互評與匯總仍照舊截斷，屬於 #232。整套 874 通過、17 跳過、0 失敗，main `4bb25df` 的 866 項逐項結果相同、沒有測試消失；CI 通過。審核通過。］
 
+- **隔離 macOS PDFKit 相依性**（#175 Claude 複審）。SDK 的 PDFKit 引入 Cocoa 與 AppKit，`otool -L` 確認 `airoom-body`、`airoom-command` 皆連結 PDFKit。［新增 Codex 2026-12-13 03:33 +08:00］（issue #213）
+  - 評估將 `ApplePDFRenderer` 移至 App 端，經既有 `PDFPageRendering` 注入，保留工位及圓桌的 PDF 行為。檢查兩個命令列程式的連結結果，補足架構測試只查直接匯入的缺口。
+  - ［解決 Codex 2026-12-14 01:22 +08:00：ApplePDFRenderer 移到 AIROOMApplePDF，從 App 組裝並注入核心（`5717292`）］
+  - ［驗證 Codex 2026-12-14 01:22 +08:00：Mac 在 `5717292` Debug 和 Release 的 otool 檢查均確認兩個 CLI 不連結 PDFKit，App 仍有。893 通過、17 原有跳過、0 失敗。OBS 本機錄影與設定復原通過。］
+  - ［驗證 Claude 2026-12-14 09:44 +08:00：審查 #253（`c7a9d46`，疊 `59e5b1f`）。GitHub CI 全套 918 項，901 通過、17 跳過、0 失敗，`testCompanionExecutablesDoNotLinkPDFKit` 和 `testCoreSourcesDoNotImportUIFrameworks` 在 CI 上通過。grep 確認 core 已無 PDFKit、`ApplePDFRenderer`、`PlatformDefaults.pdfRenderer`。沒有 Mac，Release 的 otool 對照沒有親自跑。推論一條另記在雜項。審核通過。］
 - **排程被房間拒收、過了寬限期時，跳過的原因寫錯**（來源：P2 茶歇室修正）［新增 Claude 2026-12-12 19:28 +08:00］（issue #228）
   - 現在記成「約定的時間已錯過（App 關閉或 Mac 睡眠）」，實際原因可能是房間沒有成員能回答。拒收期間狀態列每 15 秒會再提示一次「請先啟用至少一位成員」。
   - ［解決 Codex 2026-12-13 21:51 +08:00：`6940aaf` 依排程和觸發時間記錄房間忙碌、拒收與直播未接收。首次拒收提示一次，逾時不再推定 App 關閉或 Mac 睡眠。］

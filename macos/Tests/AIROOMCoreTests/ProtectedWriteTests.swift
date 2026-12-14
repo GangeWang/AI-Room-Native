@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 final class ProtectedWriteTests: XCTestCase {
     private var root: URL!

@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 /// First page with selectable text, second page a bitmap chart without a text layer.
 enum FixturePDF {

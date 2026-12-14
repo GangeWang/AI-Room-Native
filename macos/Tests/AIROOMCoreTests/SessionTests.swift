@@ -1,5 +1,6 @@
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 final class SessionTests: XCTestCase {
     private final class Recorder: @unchecked Sendable {

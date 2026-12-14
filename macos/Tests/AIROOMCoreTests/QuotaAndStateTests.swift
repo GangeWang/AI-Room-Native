@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 /// A quota reader that answers with an empty, ready sample and counts the questions.
 final class CountingQuotaReader: AccountQuotaReading, @unchecked Sendable {
