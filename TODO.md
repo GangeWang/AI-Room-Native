@@ -37,7 +37,6 @@
 - **macOS GLM 圖片及 PDF 的真實模型驗收**（接續 `4e2be7f`）［新增 Codex 2026-12-13 09:29 +08:00］（issue #196）
   - 這台 Mac 的 ZCode 4 登入格式尚未支援，見 core 的憑證待辦。服務端離線收件已驗。登入與額度可用後，用既有工位和圓桌驗證無文字圖表、雙頁 PDF 的隱藏答案、取消與純文字續談。步驟見 `docs/verification/GLMAttachments.md`。
   - 原因補註（Claude 2026-12-13 10:16 +08:00）：卡在 ZCode Start 方案限制。擁有者決定 Start 方案只在官方 ZCode App 使用，AI Room 暫停接入（見 core「支援 ZCode 4 的 `enc:v2:os:` 憑證」那條），所以目前沒有可用的帳號跑真實模型。 #178 的續談分界（`ZCodeResumeBoundary`）也只用模擬程序測過，一併在這裡驗。
-- 真的 Gemini 帳號，以及新版 agy 的錯誤格式（#163）。agy 改了「會話不存在」的錯誤文字時，遺失的會話會每次報錯、不會自動重建。（issue #201）
 - 從畫面讓 ZCode 成員實際跑一輪，看執行時的錯誤訊息（#162）。（issue #202）
   - 原因補註（Claude 2026-12-13 10:16 +08:00）：卡在 ZCode Start 方案限制。擁有者決定 Start 方案只在官方 ZCode App 使用，AI Room 暫停接入（見 core「支援 ZCode 4 的 `enc:v2:os:` 憑證」那條），所以目前沒有可用的帳號跑真實模型。
 
@@ -79,14 +78,6 @@
 - **直播的身體工具協議**：✅ Windows 已完成（2026-11-29）：`airoom-body.exe`（MCP stdio 陪伴程式，named pipe 連 AI Room 的發言權管理）＋ show-long agent session（claude stream-json／codex app-server）＋舞台頁開關。**未實機驗收**：真實 VTS 的連線（Start API＋按 Allow）、模型參數把 `AIROOM<成員>BrowAngle`／手臂輸入接到形變、整場直播跑起來——與 macOS #47 相同留給擁有者。（issue #211）
 
 ## core
-
-### 等決定
-
-- **agy「會話不存在」的判斷搬到 `Antigravity`**（來源：#163）（issue #212）
-  - 現在寫在共用的 `CLIEventAccumulator.rejectedSession`（`CLIEvents.swift`）。
-  - DeepSeek 的同類判斷在 `DeepSeekHarness.isUnknownSession`，agy 換掉會話的判斷在 `Antigravity.lostConversation`，這條不一致。
-  - 做法：搬成 `Antigravity.isMissingConversation(...)`，約 5 行，不影響正確性。
-  - 狀態：還沒決定要不要現在做。
 
 ### 重構（和修 bug 分開，各自一個 PR）
 
@@ -413,6 +404,18 @@
   - ［驗證 Codex 2026-12-13 21:51 +08:00：Mac 在 `6940aaf` 依 `docs/verification/RoundtableMaterials.md` 驗證。兩次選檔累加、清除、取消選檔、帶附件取消議題及重開均通過。重開無舊檔，存檔 SHA-256 和目錄清單前後一致。］
   - ［驗證 Claude 2026-12-13 22:17 +08:00：Mac 在 `c805c92` 用 debug 版另包一個 bundle ID 不同的驗收 App（入口只在暫存副本改成隔離資料夾、固定測試金鑰、停用背景工作，未提交），沒有替換 /Applications 的正式版，也沒有啟動模型。在圓桌「開新議題」用系統選檔器分兩次附加 `one.txt`、`two.txt`，畫面顯示兩個檔名；按清除後檔名與清除按鈕消失、「開始準備」停用；附回 `one.txt` 後再開選檔器按取消，`one.txt` 保留；取消整個議題再重開，沒有舊檔名，開始按鈕停用，圓桌清單仍是空的。關閉後資料夾檔案清單與操作前相同，沒有附件資料夾。`state.aesgcm` 的雜湊不同，對照組證實只開關一次 App 也會重新加密（nonce 不同）；解密後與對照組內容完全相同，搜尋不到兩個檔名和檔案內容，議題 0 筆。審核通過。］
 
+- 真的 Gemini 帳號，以及新版 agy 的錯誤格式（#163）。agy 改了「會話不存在」的錯誤文字時，遺失的會話會每次報錯、不會自動重建。（issue #201）
+  - ［解決 Codex 2026-12-14 01:09 +08:00：留下可重跑的 Gemini 真實帳號續談驗收檔（`fec1afb`）］
+  - ［驗證 Codex 2026-12-14 01:09 +08:00：Mac 在 `fec1afb` 以 agy 1.5.30 確認不存在的會話仍回傳精確的 not found 診斷，使用合成內容重建、同一新會話續答通過。］
+  - ［驗證 Claude 2026-12-14 08:27 +08:00：Mac 在 `34cc900` 把 `docs/verification/AntigravityResumeCheck.swift` 暫放進 AIROOMCoreTests 編譯，`AIROOM_LIVE_CLI=0` 時正確跳過，所用 API 都存在，之後已移除。這次沒有呼叫真實 agy，實帳號重建與續談沿用 Codex 的結果。］
+- **agy「會話不存在」的判斷搬到 `Antigravity`**（來源：#163）（issue #212）
+  - 現在寫在共用的 `CLIEventAccumulator.rejectedSession`（`CLIEvents.swift`）。
+  - DeepSeek 的同類判斷在 `DeepSeekHarness.isUnknownSession`，agy 換掉會話的判斷在 `Antigravity.lostConversation`，這條不一致。
+  - 做法：搬成 `Antigravity.isMissingConversation(...)`，約 5 行，不影響正確性。
+  - 狀態：還沒決定要不要現在做。
+  - ［解決 Codex 2026-12-14 01:09 +08:00：將 agy 專屬診斷移到 Antigravity.isMissingConversation，維持原本重送條件（`fec1afb`）］
+  - ［驗證 Codex 2026-12-14 01:09 +08:00：Mac 在 `fec1afb` 完整測試 893 通過、17 原有跳過、0 失敗，909 筆既有結果相同。AI Room 控制 OBS 本機錄影 5.205 秒，音影、字幕與設定還原通過。］
+  - ［驗證 Claude 2026-12-14 08:27 +08:00：Mac 在 `34cc900` 完整測試 917 項，900 通過、17 原有跳過、0 失敗；與 #251 合併前 `9fc3430`（macos 內容與 main `cefcec4` 相同）的 916 項逐名比對結果相同，新增 1 項通過。`isMissingConversation` 與原本 `rejectedSession` 的 agy 分支逐項等價，呼叫端只有 `CLIProcessRunner` 一處。分別把診斷改成前綴比對、拿掉 ID 相符條件、拿掉無輸出條件，各有 1 項 Antigravity 測試失敗，撤回後 15 項通過。審核通過。］
 - **第 3 題：只在記憶體時結束 App 要先確認**（交接文件 5.1b，用 `applicationShouldTerminate`）（issue #195）
   - ［解決 Codex 2026-12-13 22:38 +08:00：`90522d4` 結束前讀取當下的儲存狀態，只有修改只留在記憶體時才詢問。取消可留在工作室，關窗照舊。］
   - ［驗證 Codex 2026-12-13 22:38 +08:00：Mac 在 `90522d4` 隔離版以 ⌘Q、系統選單及同一個 StudioMenuBar 的結束按鈕驗過中英文提示與取消、確認。⌘W 收到關窗事件後 App 仍在，重複 ⌘Q 沒有疊窗。三態測試及反向驗證通過。］
