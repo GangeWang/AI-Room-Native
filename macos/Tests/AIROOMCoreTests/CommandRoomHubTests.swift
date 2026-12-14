@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 /// The command-room hub on its own, without the App's stores; the full flows are in the
 /// App's CommandRoomStoreTests, which run through the same hub.

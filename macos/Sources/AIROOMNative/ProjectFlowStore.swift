@@ -53,6 +53,11 @@ final class ProjectFlowStore: ObservableObject {
 
     var flowRunning: Bool { activity.flowRunning }
     var canDeleteFlow: Bool { coordinator.canDelete }
+    func interruptedProjects() throws -> [InterruptedProject] { try coordinator.interruptedProjects() }
+    func restoreInterruptedProject(_ id: UUID) throws {
+        try coordinator.restoreInterruptedProject(id)
+        selectedFlowID = id
+    }
     var roomRunning: Bool { activity.roomRunning }
     var flows: [ProjectFlow] { archive.projectFlows }
     var members: [MemberCard] { archive.members }

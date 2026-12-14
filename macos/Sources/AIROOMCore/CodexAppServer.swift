@@ -130,9 +130,11 @@ public final class CodexAppServerRunner: Sendable {
     private let runs = CLIRunRegistry()
     private let turnBuilder: CodexTurnInput
 
-    public convenience init() { self.init(pdfRenderer: PlatformDefaults.pdfRenderer) }
+    package convenience init(renderer: any PDFPageRendering) {
+        self.init(pdfRenderer: renderer, pdfFiles: LocalPDFPageFiles())
+    }
 
-    init(pdfRenderer: any PDFPageRendering, pdfFiles: any PDFPageFiles = LocalPDFPageFiles()) {
+    init(pdfRenderer: any PDFPageRendering, pdfFiles: any PDFPageFiles) {
         turnBuilder = CodexTurnInput(renderer: pdfRenderer, files: pdfFiles)
         // A vendor binary may exit between a response and the next write.
         // Convert EPIPE to an error instead of allowing SIGPIPE to terminate AIROOM.

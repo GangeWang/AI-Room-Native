@@ -1,5 +1,6 @@
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 final class DeepSeekHarnessTests: XCTestCase {
     /// Recorded from `dsh --profile headless --json` 0.2.1-rc.5.

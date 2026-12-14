@@ -1,5 +1,6 @@
 import XCTest
 @testable import AIROOMCore
+import AIROOMApplePDF
 
 final class MemberRosterTests: XCTestCase {
     /// Written by build 0.2.49, before members and programs were separated.

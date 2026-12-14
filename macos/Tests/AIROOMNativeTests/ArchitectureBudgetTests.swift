@@ -38,7 +38,7 @@ final class ArchitectureBudgetTests: XCTestCase {
     func testCoreSourcesDoNotImportUIFrameworks() throws {
         let core = sources.appendingPathComponent("AIROOMCore", isDirectory: true)
         let forbiddenImport = try NSRegularExpression(
-            pattern: #"^[ \t]*(?:@\w+[ \t]+)*(?:(?:public|package|internal|fileprivate|private)[ \t]+)?import[ \t]+(?:(?:typealias|struct|class|enum|protocol|let|var|func)[ \t]+)?(?:SwiftUI|AppKit|Combine)\b"#
+            pattern: #"^[ \t]*(?:@\w+[ \t]+)*(?:(?:public|package|internal|fileprivate|private)[ \t]+)?import[ \t]+(?:(?:typealias|struct|class|enum|protocol|let|var|func)[ \t]+)?(?:SwiftUI|AppKit|Combine|PDFKit|AIROOMApplePDF)\b"#
         )
         for file in try swiftFiles(in: core) {
             for (offset, sourceLine) in try sourceLines(in: file).enumerated() {
@@ -47,6 +47,24 @@ final class ArchitectureBudgetTests: XCTestCase {
                 XCTAssertNil(forbiddenImport.firstMatch(in: line, range: range),
                              "\(file.lastPathComponent):\(offset + 1) imports a UI framework.")
             }
+        }
+    }
+
+    /// A source check cannot catch a platform adapter pulled in by a transitive dependency.
+    func testCompanionExecutablesDoNotLinkPDFKit() throws {
+        let bin = Bundle(for: Self.self).bundleURL.deletingLastPathComponent()
+        for tool in ["airoom-body", "airoom-command"] {
+            let process = Process()
+            let output = Pipe()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/otool")
+            process.arguments = ["-L", bin.appendingPathComponent(tool).path]
+            process.standardOutput = output
+            try process.run()
+            let links = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            XCTAssertEqual(process.terminationStatus, 0, tool)
+            XCTAssertTrue(links.contains("libSystem"), "Missing link information for \(tool)")
+            XCTAssertFalse(links.contains("/PDFKit.framework/"), tool)
         }
     }
 

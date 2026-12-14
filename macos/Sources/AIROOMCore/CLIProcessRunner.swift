@@ -50,7 +50,7 @@ final class DeliveryFlag: @unchecked Sendable {
 public final class CLIProcessRunner: CLIRunning {
     private let lock = NSLock()
     private let runs = CLIRunRegistry()
-    private let codexServer = CodexAppServerRunner()
+    private let codexServer: CodexAppServerRunner
     /// DeepSeek read-only copies in use (see runBlocking).
     private var stableCopies: Set<String> = []
     /// Receives one attempt, at most one delivered, then completed / notSent /
@@ -62,7 +62,10 @@ public final class CLIProcessRunner: CLIRunning {
 
     /// A CLI that exits before reading its prompt closes the pipe; with SIGPIPE ignored
     /// that write fails with EPIPE instead of killing AIROOM.
-    public init() { _ = signal(SIGPIPE, SIG_IGN) }
+    package init(pdfRenderer: any PDFPageRendering) {
+        codexServer = CodexAppServerRunner(renderer: pdfRenderer)
+        _ = signal(SIGPIPE, SIG_IGN)
+    }
 
     public func setDefaults(_ agent: MemberID, executor: Executor? = nil, model: String, effort: String) {
         lock.lock()
@@ -168,7 +171,7 @@ public final class CLIProcessRunner: CLIRunning {
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
-                    let result = try self.runBlocking(cancellation: cancellation, agent: executor, member: agent, binary: binary, cwd: cwd, prompt: prompt,
+                    let result = try self.runBlocking(cancellation: cancellation, agent: executor, member: agent, binary: binary, cwd: cwd, prompt: prompt, language: settings.language,
                                                       access: access, options: options, delivered: delivered,
                                                       onUpdate: onUpdate)
                     continuation.resume(returning: result)
@@ -180,6 +183,7 @@ public final class CLIProcessRunner: CLIRunning {
     }
 
     private func runBlocking(cancellation: CLIRunCancellation, agent: Executor, member: MemberID, binary: URL, cwd: URL, prompt: String,
+                             language: InterfaceLanguage,
                              access: ExecutionAccess, options: CLIRunOptions, delivered: @escaping @Sendable () -> Void,
                              onUpdate: (String) -> Void) throws -> CLIRunResult {
         if !agent.acceptsFiles, let file = options.attachments.first {
@@ -251,6 +255,17 @@ public final class CLIProcessRunner: CLIRunning {
         process.currentDirectoryURL = actualCWD
         var environment = PrivacyGuard.cliEnvironment(
             from: ProcessInfo.processInfo.environment, executable: binary)
+        // agy can treat its temporary directory as accessible even outside the workspace.
+        // Never designate the entire user's temp directory as scratch space for a turn.
+        var agyTemp: URL?
+        if agent == .antigravity {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-agy-\(UUID())", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                    attributes: [.posixPermissions: 0o700])
+            agyTemp = folder
+            for key in ["TMPDIR", "TMP", "TEMP"] { environment[key] = folder.path }
+        }
+        defer { if let agyTemp { try? FileManager.default.removeItem(at: agyTemp) } }
         if agent == .deepseek { environment = DeepSeekHarness.environment(base: environment, access: access) }
         // A command room worker's tool server reads its secret from the CLI's environment.
         if access == .inPlace, agent == .claude { environment.merge(options.worker?.environment ?? [:]) { $1 } }
@@ -322,11 +337,16 @@ public final class CLIProcessRunner: CLIRunning {
             let message = parser.failure ?? stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
             throw NativeCLIError.processFailed("\(agent.rawValue) 執行失敗（exit \(process.terminationStatus)）：\(String(PrivacyGuard.redact(message).prefix(2_000)))")
         }
+        // A turn ending without an answer may omit its id too. Only an explicit
+        // pre-model rejection (above) can justify replaying history in this case.
+        if parser.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if agent == .antigravity {
+                throw NativeCLIError.geminiNoResponse(language)
+            }
+            throw NativeCLIError.noResponse(agent.rawValue)
+        }
         if agent == .antigravity, Antigravity.lostConversation(resumeID: options.session?.resumeID, reported: parser.sessionID) {
             throw SessionUnavailable()
-        }
-        if parser.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            throw NativeCLIError.noResponse(agent.rawValue)
         }
         let model = parser.model ?? (agent == .deepseek ? (options.model.isEmpty ? DeepSeekHarness.defaultModel : options.model)
                                      : agent == .antigravity && !options.model.isEmpty ? options.model : nil)
