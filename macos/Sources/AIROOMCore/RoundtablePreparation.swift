@@ -74,6 +74,27 @@ struct RoundtablePreparation {
         }
     }
 
+    /// Text attachments exactly as the members got them during preparation, read
+    /// back for the peer review step (which receives no files). Each file keeps
+    /// its own name and body, so the review can size them one by one; a file that
+    /// no longer loads is named in `missing` instead of failing the review.
+    static func inlineTexts(of topic: RoundtableTopic, store: LocalStateStore?)
+        -> (files: [(name: String, text: String)], missing: [String]) {
+        let items = topic.attachments.filter { $0.kind == .text }
+        guard !items.isEmpty else { return ([], []) }
+        guard let store else { return ([], items.map(\.fileName)) }
+        var files: [(name: String, text: String)] = []
+        var missing: [String] = []
+        for item in items {
+            if let data = try? store.loadAttachment(id: item.id), let text = String(data: data, encoding: .utf8) {
+                files.append((item.fileName, text))
+            } else {
+                missing.append(item.fileName)
+            }
+        }
+        return (files, missing)
+    }
+
     private static func validate(_ prompt: String, language: InterfaceLanguage) throws {
         guard prompt.count <= CLIRunOptions.promptLimit else {
             throw Problem(language, "材料、附件與成員提示合計超過 30,000 字，尚未送出。請縮短材料或減少附件。",
