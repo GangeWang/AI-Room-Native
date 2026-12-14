@@ -394,6 +394,7 @@
   - 評估將 `ApplePDFRenderer` 移至 App 端，經既有 `PDFPageRendering` 注入，保留工位及圓桌的 PDF 行為。檢查兩個命令列程式的連結結果，補足架構測試只查直接匯入的缺口。
   - ［解決 Codex 2026-12-14 01:22 +08:00：ApplePDFRenderer 移到 AIROOMApplePDF，從 App 組裝並注入核心（`5717292`）］
   - ［驗證 Codex 2026-12-14 01:22 +08:00：Mac 在 `5717292` Debug 和 Release 的 otool 檢查均確認兩個 CLI 不連結 PDFKit，App 仍有。893 通過、17 原有跳過、0 失敗。OBS 本機錄影與設定復原通過。］
+  - ［驗證 Claude 2026-12-14 09:44 +08:00：審查 #253（`c7a9d46`，疊 `59e5b1f`）。GitHub CI 全套 918 項，901 通過、17 跳過、0 失敗，`testCompanionExecutablesDoNotLinkPDFKit` 和 `testCoreSourcesDoNotImportUIFrameworks` 在 CI 上通過。grep 確認 core 已無 PDFKit、`ApplePDFRenderer`、`PlatformDefaults.pdfRenderer`。沒有 Mac，Release 的 otool 對照沒有親自跑。推論一條另記在雜項。審核通過。］
 - **排程被房間拒收、過了寬限期時，跳過的原因寫錯**（來源：P2 茶歇室修正）［新增 Claude 2026-12-12 19:28 +08:00］（issue #228）
   - 現在記成「約定的時間已錯過（App 關閉或 Mac 睡眠）」，實際原因可能是房間沒有成員能回答。拒收期間狀態列每 15 秒會再提示一次「請先啟用至少一位成員」。
   - ［解決 Codex 2026-12-13 21:51 +08:00：`6940aaf` 依排程和觸發時間記錄房間忙碌、拒收與直播未接收。首次拒收提示一次，逾時不再推定 App 關閉或 Mac 睡眠。］
