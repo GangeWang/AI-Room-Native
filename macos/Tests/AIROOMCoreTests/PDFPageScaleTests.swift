@@ -1,3 +1,4 @@
+#if os(macOS)
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -82,3 +83,4 @@ final class PDFPageScaleTests: XCTestCase {
         return try XCTUnwrap(document.dataRepresentation())
     }
 }
+#endif

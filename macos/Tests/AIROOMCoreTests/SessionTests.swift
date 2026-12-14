@@ -1,6 +1,5 @@
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 final class SessionTests: XCTestCase {
     private final class Recorder: @unchecked Sendable {
@@ -31,7 +30,7 @@ final class SessionTests: XCTestCase {
     }
 
     private func run(_ resume: String?, folder: URL, script: URL, recorder: Recorder) async throws -> CLIRunResult {
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         runner.observer = { _, event in recorder.add(event) }
         return try await runner.runDetailed(agent: .claude, prompt: "DELTA",
             settings: NativeSettings(claudePath: script.path, workspacePath: folder.path), fallbackWorkspace: folder,
@@ -64,7 +63,7 @@ final class SessionTests: XCTestCase {
     func testCommandWorkerRunsTheExecutorSelectedAtDispatch() async throws {
         let (folder, script) = try fakeClaude()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         let worker = CommandWorkerRun(tools: nil, shielded: [])
         var options = CLIRunOptions(worker: worker)
         options.workerSelection = (.claude, "", "")

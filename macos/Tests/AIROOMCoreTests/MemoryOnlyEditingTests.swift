@@ -1,7 +1,6 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 /// Holds a scripted run until the test lets it answer, so the test can change the
 /// state while the member is still thinking.
@@ -56,7 +55,7 @@ final class MemoryOnlyEditingTests: XCTestCase {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-memory-only-\(UUID())", isDirectory: true)
         stateFile = root.appendingPathComponent("state.aesgcm")
         let store = try LocalStateStore(root: root, protector: BackupTestProtector())
-        state = ArchiveState(persistence: store, runner: CLIProcessRunner())
+        state = ArchiveState(persistence: store, runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
         state.acceptLoadedState(SavedState(members: MemberCard.defaults))
         let activity = ActivityState()
         roster = MemberRoster(state: state, activity: activity, report: { _ in })

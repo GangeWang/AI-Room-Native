@@ -1,7 +1,8 @@
+// The companion executable and CommandToolServerTests are both macOS-only.
+#if os(macOS)
 import Foundation
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 /// A small goal in a real command room: a Claude Code commander dispatching
 /// to a Claude Code worker and a Codex worker, through the real
@@ -37,7 +38,7 @@ final class CommandRoomLiveTests: XCTestCase {
 
         let names = [MemberID.claude.rawValue: "Clara", MemberID.codex.rawValue: "Cody"]
         let services = CommandRoomServices(
-            runner: CLIProcessRunner(), dataFolder: base.appendingPathComponent("support", isDirectory: true),
+            runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()), dataFolder: base.appendingPathComponent("support", isDirectory: true),
             socketFolder: base, toolExecutable: { CommandToolServerTests.executable },
             settings: { NativeSettings(language: .english) },
             executor: { $0 == .codex ? .codex : .claude },
@@ -97,3 +98,4 @@ final class CommandRoomLiveTests: XCTestCase {
         XCTAssertEqual(try git(["status", "--porcelain"], in: repository), "")
     }
 }
+#endif

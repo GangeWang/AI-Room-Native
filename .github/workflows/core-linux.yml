@@ -1,0 +1,47 @@
+name: Linux Core
+
+on:
+  pull_request:
+    paths: ['macos/**', '.github/workflows/core-linux.yml']
+  push:
+    branches: [main]
+    paths: ['macos/**', '.github/workflows/core-linux.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: macos
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - name: Check the Linux package and test imports
+        shell: bash
+        run: |
+          swift package describe --type json > "$RUNNER_TEMP/package.json"
+          jq -e '
+            any(.targets[]; .name == "AIROOMCore") and
+            any(.targets[]; .name == "AIROOMCoreTests" and
+              (.target_dependencies | index("AIROOMCore") != null)) and
+            (all(.. | strings; . != "AIROOMApplePDF"))
+          ' "$RUNNER_TEMP/package.json"
+          swiftc -frontend -emit-imported-modules Tests/AIROOMCoreTests/*.swift > "$RUNNER_TEMP/imports"
+          cat "$RUNNER_TEMP/imports"
+          grep -Fxq AIROOMCore "$RUNNER_TEMP/imports"
+          if grep -Ex 'AIROOMApplePDF|PDFKit' "$RUNNER_TEMP/imports"; then
+            echo "::error::Shared tests import the Apple PDF adapter on Linux"
+            exit 1
+          fi
+      # #286: report platform blockers until step 17. The graph check above must always pass.
+      - name: Compile AIROOMCore (diagnostic until step 17)
+        continue-on-error: true
+        run: swift build --target AIROOMCore

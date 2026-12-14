@@ -1,5 +1,5 @@
 # Builds the macOS package and runs its tests on every pull request and on pushes to main.
-# Windows and Linux are not covered yet: main does not build AIROOMCore on Linux (CryptoKit).
+# Linux checks the shared target separately in core-linux.yml.
 name: macOS
 
 on:

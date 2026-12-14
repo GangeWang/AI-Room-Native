@@ -1,6 +1,5 @@
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 /// Event lines below are shaped like real `agy` stream-json output (1.5.1 and 1.5.28).
 final class AntigravityTests: XCTestCase {
@@ -191,7 +190,7 @@ final class AntigravityTests: XCTestCase {
     func testAConversationAgyNoLongerKnowsStartsOverWithTheFullHistory() async throws {
         let (folder, script) = try fakeAgy()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         runner.setDefaults(.claude, executor: .antigravity, model: "", effort: "")
         var settings = NativeSettings(workspacePath: folder.path)
         settings.setPath(script.path, for: .antigravity)
@@ -210,7 +209,7 @@ final class AntigravityTests: XCTestCase {
         for (id, reason) in [("limited", "rate limited"), ("denied", "permission denied")] {
             let (folder, script) = try fakeAgy()
             defer { try? FileManager.default.removeItem(at: folder) }
-            let runner = CLIProcessRunner()
+            let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
             runner.setDefaults(.claude, executor: .antigravity, model: "", effort: "")
             var settings = NativeSettings(workspacePath: folder.path)
             settings.setPath(script.path, for: .antigravity)

@@ -1,7 +1,6 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 /// The command-room hub on its own, without the App's stores; the full flows are in the
 /// App's CommandRoomStoreTests, which run through the same hub.
@@ -27,7 +26,7 @@ final class CommandRoomHubTests: XCTestCase {
 
     func testARoomIsNotCreatedWhileNothingCanBeSavedAndTheReasonIsShown() throws {
         let state = ArchiveState(persistence: try LocalStateStore(root: root, protector: BackupTestProtector()),
-                                 runner: CLIProcessRunner())
+                                 runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
         let rooms = hub(state)
         var errorWhenNotified: [String?] = []
         rooms.onChange = { errorWhenNotified.append(rooms.lastError) }
@@ -41,7 +40,7 @@ final class CommandRoomHubTests: XCTestCase {
 
     func testACreatedRoomIsSavedWithADefaultTitleAndNothingRunsUntilStarted() throws {
         let persistence = try LocalStateStore(root: root, protector: BackupTestProtector())
-        let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner())
+        let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
         state.acceptLoadedState(SavedState())
         let activity = ActivityState()
         let rooms = hub(state, activity: activity)

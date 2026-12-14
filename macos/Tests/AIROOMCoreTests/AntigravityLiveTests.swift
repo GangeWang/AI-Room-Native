@@ -1,6 +1,5 @@
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 /// Talks to the real, signed-in `agy` and spends a little Gemini quota.
 /// Skipped unless AIROOM_LIVE_CLI=1 and agy is installed.
@@ -20,7 +19,7 @@ final class AntigravityLiveTests: XCTestCase {
     }
 
     private func run(_ prompt: String, access: ExecutionAccess) async throws -> String {
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         runner.setDefaults(.claude, executor: .antigravity, model: "", effort: "")
         let workspace = root.appendingPathComponent("workspace")
         return try await runner.runDetailed(agent: .claude, prompt: prompt, settings: NativeSettings(workspacePath: workspace.path),
@@ -90,7 +89,7 @@ final class AntigravityLiveTests: XCTestCase {
         try bluePNG().write(to: file)
         let attachment = PreparedAttachment(attachment: ChatAttachment(fileName: "color.png", kind: .image, mediaType: "image/png", byteCount: 1),
                                             file: file)
-        let runner = CLIProcessRunner()
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         runner.setDefaults(.claude, executor: .antigravity, model: "", effort: "")
         let workspace = root.appendingPathComponent("workspace")
         let reply = try await runner.runDetailed(agent: .claude, prompt: "What single color fills the attached image? Answer with one English word.",

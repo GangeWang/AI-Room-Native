@@ -1,7 +1,6 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
-import AIROOMApplePDF
 
 final class ProtectedWriteTests: XCTestCase {
     private var root: URL!
@@ -48,7 +47,7 @@ final class ProtectedWriteTests: XCTestCase {
         let file = copies.appendingPathComponent("sample.txt")
         try Data("pending".utf8).write(to: file)
         let original = try Data(contentsOf: stateFile)
-        let state = ArchiveState(persistence: try denied(), runner: CLIProcessRunner())
+        let state = ArchiveState(persistence: try denied(), runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
         state.acceptLoadedState(try store().load())
         let coordinator = ProjectFlowCoordinator(state: state, services: ProjectFlowServices(
             runner: ScriptedRunner(), workspace: root, quotaWaits: RecordingQuotaWaits(),

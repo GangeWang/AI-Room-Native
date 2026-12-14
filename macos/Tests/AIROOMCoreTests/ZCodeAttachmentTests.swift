@@ -1,6 +1,4 @@
-import CoreGraphics
 import Foundation
-import ImageIO
 import XCTest
 @testable import AIROOMCore
 
@@ -20,30 +18,13 @@ final class ZCodeAttachmentTests: XCTestCase {
         return PreparedAttachment(attachment: try AttachmentPolicy.classify(fileName: name, data: data), file: file)
     }
 
-    static func chart() throws -> Data {
-        let context = try XCTUnwrap(CGContext(data: nil, width: 320, height: 240, bitsPerComponent: 8,
-                                               bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-                                               bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        context.setFillColor(gray: 1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 320, height: 240))
-        context.setFillColor(red: 0, green: 0.7, blue: 0, alpha: 1)
-        context.fill(CGRect(x: 65, y: 20, width: 70, height: 65))
-        context.setFillColor(red: 1, green: 0.5, blue: 0, alpha: 1)
-        context.fill(CGRect(x: 185, y: 20, width: 70, height: 175))
-        let bytes = NSMutableData()
-        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, "public.png" as CFString, 1, nil))
-        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
-        XCTAssertTrue(CGImageDestinationFinalize(destination))
-        return bytes as Data
-    }
-
     @MainActor
     func testDeskImportsSealedFilesInOrderAndDoesNotResendOnANewSession() async throws {
         let card = MemberCard(agent: .make(), executor: .zcode)
         let id = card.agent
         let state = try SealedState(SavedState(conversations: [Conversation(agent: id)], members: [card]), root: folder)
         let store = try XCTUnwrap(state.persistence)
-        let bytes = try [Self.chart(), Data("inline only".utf8), FixturePDF.make()]
+        let bytes = try [AttachmentFixtures.data("chart.png"), Data("inline only".utf8), AttachmentFixtures.data("two-pages.pdf")]
         let urls = try zip(["圖 表.png", "note.txt", "paper.pdf"], bytes).map { try fixture($0, $1).file }
         let imported = AttachmentImporter(persistence: store).addToMessage(urls, existing: [], executor: .zcode)
         XCTAssertTrue(imported.problems.isEmpty)
@@ -88,8 +69,8 @@ final class ZCodeAttachmentTests: XCTestCase {
         let activity = ActivityState()
         let engine = RoundtableEngine(state: state, deliberation: RecordingDeliberation(),
             services: RoundtableServices(runner: runner, workspace: folder, activity: activity))
-        let pdf = try fixture("two.pdf", FixturePDF.make())
-        let image = try fixture("chart.png", Self.chart())
+        let pdf = try fixture("two.pdf", AttachmentFixtures.data("two-pages.pdf"))
+        let image = try fixture("chart.png", AttachmentFixtures.data("chart.png"))
         let picks = AttachmentImporter(persistence: try XCTUnwrap(state.persistence)).pickMaterial([pdf.file, image.file])
         XCTAssertEqual(picks.files.count, 2)
         _ = try XCTUnwrap(engine.open(title: "Fixture", kind: .review, material: "Read", attachments: [],

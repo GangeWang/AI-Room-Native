@@ -30,8 +30,8 @@ final class ZCodeInputTests: XCTestCase {
 
     func testMalformedLockedOrMislabeledAttachmentsFailBeforeDelivery() throws {
         let corrupt = try file("bad.pdf", Data("%PDF-1.7\n%%EOF".utf8))
-        let locked = try file("locked.pdf", FixturePDF.make(locked: true))
-        let renamed = try file("misnamed.jpg", ZCodeAttachmentTests.chart())
+        let locked = try file("locked.pdf", AttachmentFixtures.data("locked.pdf"))
+        let renamed = try file("misnamed.jpg", AttachmentFixtures.data("chart.png"))
         let invalid = try file("empty.png", Data())
         let text = try file("note.txt", Data("inline".utf8))
         for item in [corrupt, locked, renamed, invalid, text] {
@@ -44,8 +44,8 @@ final class ZCodeInputTests: XCTestCase {
     }
 
     func testMissingSecondFileNeverSendsTheFirstOrLeaksItsPath() throws {
-        let image = try file("image.png", ZCodeAttachmentTests.chart())
-        let pdf = try file("missing.pdf", FixturePDF.make())
+        let image = try file("image.png", AttachmentFixtures.data("chart.png"))
+        let pdf = try file("missing.pdf", AttachmentFixtures.data("two-pages.pdf"))
         try FileManager.default.removeItem(at: pdf.file)
         XCTAssertThrowsError(try turn([image, pdf], delivered: { XCTFail("Partial send") })) { error in
             XCTAssertTrue(error.localizedDescription.contains("missing.pdf"))
@@ -55,7 +55,7 @@ final class ZCodeInputTests: XCTestCase {
     }
 
     func testChecksSizeCountSecretsAndCancellationBeforeSending() throws {
-        let data = try ZCodeAttachmentTests.chart()
+        let data = try AttachmentFixtures.data("chart.png")
         let image = try file("chart.png", data)
         let excess = Array(repeating: image, count: AttachmentPolicy.maxPerMessage + 1)
         XCTAssertThrowsError(try ZCodeTurnInput(attachments: excess, check: {})) {
@@ -79,8 +79,8 @@ final class ZCodeInputTests: XCTestCase {
     }
 
     func testSessionSendContainsOrderedOriginalFilesWithoutChangingThePrompt() throws {
-        let image = try file("圖 表.PNG", ZCodeAttachmentTests.chart())
-        let pdf = try file("two pages.pdf", FixturePDF.make())
+        let image = try file("圖 表.PNG", AttachmentFixtures.data("chart.png"))
+        let pdf = try file("two pages.pdf", AttachmentFixtures.data("two-pages.pdf"))
         var deliveries = 0
         let result = try turn([image, pdf]) { deliveries += 1 }
         XCTAssertEqual(deliveries, 1)
@@ -105,7 +105,7 @@ final class ZCodeInputTests: XCTestCase {
     }
 
     func testAcceptedSendIsNotProofOfReceipt() throws {
-        let pdf = try file("paper.pdf", FixturePDF.make())
+        let pdf = try file("paper.pdf", AttachmentFixtures.data("two-pages.pdf"))
         let input = try ZCodeTurnInput(attachments: [pdf], check: {})
         let path = pdf.file.path
         func message(_ url: String, _ error: String? = nil) -> [String: Any] {
