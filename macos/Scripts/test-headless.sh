@@ -29,6 +29,7 @@ SWIFT
 swift build --build-tests
 swift test list --skip-build > cases.txt
 for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingSaves \
+            testRestoreDoesNotReplaceARunningDeskOrCancelItsRequest \
             testSettingsEditsReachTheArchiveWithoutStartingARequest \
             testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive; do
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
