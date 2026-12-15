@@ -14,14 +14,26 @@ struct SettingsView: View {
     @AppStorage("airoom.ui.appearance") private var appearance = "system"
     private var lang: InterfaceLanguage { model.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
-    private func cliPath(for agent: Executor) -> Binding<String> {
-        Binding(get: { model.archive.settings.configuredPath(for: agent) },
-                set: { value in
-                    model.updateSettings { settings in
-                        settings.setPath(value, for: agent)
-                    }
-                })
+
+    // TextField can echo its value on focus. Tab also focuses the next field.
+    // Compare the current bytes so even a change in a path's Unicode representation is kept.
+    private static func editedText(get: @escaping () -> String, set: @escaping (String) -> Void) -> Binding<String> {
+        Binding(get: get, set: { value in
+            guard !value.utf8.elementsEqual(get().utf8) else { return }
+            set(value)
+        })
     }
+
+    private func cliPath(for agent: Executor) -> Binding<String> {
+        Self.editedText(get: { model.archive.settings.configuredPath(for: agent) },
+                        set: { value in model.updateSettings { $0.setPath(value, for: agent) } })
+    }
+
+    static func userNameBinding(for model: WorkbenchModel) -> Binding<String> {
+        editedText(get: { model.archive.settings.userName },
+                   set: { value in model.updateSettings { $0.userName = value } })
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -33,10 +45,8 @@ struct SettingsView: View {
                             Label(t("成員怎麼稱呼你", "What members call you"), systemImage: "person.text.rectangle")
                                 .font(.subheadline.weight(.medium))
                             Spacer()
-                            TextField(t("例如：老大、小明（留空則稱「使用者」）", "e.g. Alex (blank = \"the user\")"), text: Binding(
-                                get: { model.archive.settings.userName },
-                                set: { value in model.updateSettings { $0.userName = value } }
-                            ))
+                            TextField(t("例如：老大、小明（留空則稱「使用者」）", "e.g. Alex (blank = \"the user\")"),
+                                      text: Self.userNameBinding(for: model))
                             .textFieldStyle(.roundedBorder).frame(width: 265)
                             .disabled(!model.storage.canEdit)
                         }
@@ -202,7 +212,7 @@ struct SettingsView: View {
                     Label(t("預設唯讀工作目錄", "Default Read-only Workspace"), systemImage: "folder.badge.gearshape")
                         .font(.headline)
                     HStack {
-                        TextField(t("預設使用 App 私有工作資料夾", "Use private app workspace by default"), text: Binding(
+                        TextField(t("預設使用 App 私有工作資料夾", "Use private app workspace by default"), text: Self.editedText(
                             get: { model.archive.settings.workspacePath },
                             set: { value in model.updateSettings { $0.workspacePath = value } }
                         ))

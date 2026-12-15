@@ -129,6 +129,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
         model.quotas.refresh(for: .claude)
         try await waitFor { !model.quotas.refreshing.contains(.claude) }
         model.automation.tick(now: now)
+        model.automation.tick(now: now.addingTimeInterval(900))
         XCTAssertNil(model.automation.autoChat.lastFiredAt)
         XCTAssertTrue(runner.requests.isEmpty)
 
@@ -139,6 +140,39 @@ final class LoungeAutomationStoreTests: XCTestCase {
         XCTAssertEqual(model.automation.autoChat.firedDays.values.reduce(0, +), 1)
         XCTAssertEqual(Set(runner.requests.map(\.agent)), Set([.claude, .codex]))
         XCTAssertEqual(model.lounge.roomEntries().map(\.delivery), [.completed, .completed])
+    }
+
+    @MainActor
+    func testIdleChatWaitsForTheLastExhaustedWindowThenFiresAtReset() async throws {
+        let now = Date()
+        let reset = now.addingTimeInterval(60)
+        let quota = AccountQuota(agent: .claude, checkedAt: now, windows: [
+            QuotaWindow(id: "short", label: "Short", usedPercent: 100, resetsAt: now),
+            QuotaWindow(id: "long", label: "Long", usedPercent: 100, resetsAt: reset)
+        ])
+        let room = TeamRoom(title: "Fixture idle", participants: [.claude, .codex])
+        let runner = FakeCLIRunner([
+            .claude: .init(result: .success(CLIRunResult(text: "First fixture member"))),
+            .codex: .init(result: .success(CLIRunResult(text: "Second fixture member")))
+        ])
+        let (model, store) = try await makeModel(
+            state: SavedState(rooms: [room], autoChat: AutoChatSettings(enabled: true, roomID: room.id)),
+            runner: runner, quotaReader: FakeQuotaReader(result: quota))
+        model.quotas.refresh(for: .claude)
+        try await waitFor { !model.quotas.refreshing.contains(.claude) }
+        let file = store.root.appendingPathComponent("state.aesgcm")
+        let before = try Data(contentsOf: file)
+        model.automation.tick(now: reset.addingTimeInterval(-1))
+        XCTAssertNil(model.automation.autoChat.lastFiredAt)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), before)
+
+        model.automation.tick(now: reset)
+        XCTAssertEqual(model.automation.autoChat.lastFiredAt, reset)
+        try await waitFor { runner.requests.count == 2 && !model.roomRunning }
+        XCTAssertEqual(runner.requests.count, 2)
+        XCTAssertEqual(model.lounge.roomEntries().map(\.delivery), [.completed, .completed])
+        XCTAssertEqual(try store.load().autoChat.firedDays.values.reduce(0, +), 1)
     }
 
     @MainActor

@@ -25,7 +25,7 @@ final class LiveStore: ObservableObject {
     init(archiveStore: ArchiveStore, activity: AgentActivity, quotas: AccountQuotaStore,
          status: WorkbenchStatus, runner: any CLIRunning, workspace: URL, obs: OBSController? = nil, bodyExecutable: @escaping () -> URL? = {
              Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("airoom-body")
-         }, bodyServices: LiveBodyServices = LiveBodyServices()) {
+         }, bodyServices: LiveBodyServices = LiveBodyServices(), quotaNow: @escaping () -> Date = { .now }) {
         self.archiveStore = archiveStore
         self.activity = activity
         self.quotas = quotas
@@ -35,10 +35,7 @@ final class LiveStore: ObservableObject {
         engine = LiveShowEngine(state: archiveStore, services: LiveShowServices(
             runner: runner, workspace: workspace, stage: { [stageBox] in stageBox.stage.director }, broadcast: obs,
             executor: { runner.executor(for: $0) },
-            quotaExhausted: { agent in
-                guard let quota = quotas.quota(of: agent) else { return false }
-                return quota.status == .ready && quota.isFresh() && quota.windows.contains(where: \.exhausted)
-            },
+            quotaExhausted: { agent in QuotaSignal.blocks(quotas.quota(of: agent), now: quotaNow()) },
             activity: activity.state,
             bodyExecutable: bodyExecutable,
             makeHub: bodyServices.makeHub,

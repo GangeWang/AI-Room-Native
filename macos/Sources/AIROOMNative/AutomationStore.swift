@@ -21,10 +21,7 @@ final class AutomationStore: ObservableObject {
             },
             enqueueLive: { live.enqueueScheduledMessage(roomID: $0, text: $1) },
             memberChat: { await lounge.runMemberChat(roomID: $0) },
-            quotaExhausted: { agent, now in
-                guard let quota = quotas.quota(of: agent), quota.status == .ready, quota.isFresh(at: now) else { return false }
-                return quota.windows.contains(where: \.exhausted)
-            },
+            quotaExhausted: { agent, now in QuotaSignal.blocks(quotas.quota(of: agent), now: now) },
             report: { status.message = $0 },
             notify: notify))
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
