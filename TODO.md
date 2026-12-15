@@ -729,6 +729,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［調整 Codex 2026-12-14 20:23 +08:00］依 03 的清單處理仍依賴 Store 的交接。已能獨立執行的流程沿用既有驗證。
   - ［解決 Codex 2026-12-15 15:01 +08:00：[d918d76](https://github.com/GangeWang/AI-Room-Native/commit/d918d769ff179799374a6143651694820c1b0674) 由 LoungeSession 和 ProjectSession 交接排程、圓桌、圖片與專案，保留原房間 ID、配額等待和指揮室核准順序。］
   - ［驗證 Codex 2026-12-15 15:01 +08:00：Mac 實測 d918d76，評審、比稿、比較方案、附件中斷、回執、拒絕及重試在內的 181 項專項通過。全量 1,026 項，1,009 通過、17 既有跳過、0 失敗，另 5 項獨立重播通過。七次反向驗證命中，還原後六案全過。OBS 本機錄影 5.317 秒，解碼與復原通過。見[實測紀錄](docs/verification/RoomAndLiveSessions.md)。］
+  - ［驗證 Claude 2026-12-15 15:10 +08:00：靜態審查 #313（`d11b314`）。LoungeSession、ProjectSession 只是把原本 Store 裡的接線搬進 Core：排程送訊息、圓桌發言和寫紀要、專案會議發言、指揮室升級前準備、圖片請求，逐一對過都呼叫同一個引擎方法、參數相同，房間 ID 和配額等待的走法沒變。新增 4 項 RoomHandoffTests 和 1 項 LoungeAutomationStoreTests，涵蓋切換房間後排程仍送回原房間、直播拒收不算送出、專案準備不存檔、紀要不寫到別的房間。macOS CI 1029 項（1012 通過、17 跳過、0 失敗），和 main `0ec5f91` 逐名比對只多 8 個新測試；無畫面重播 5 項通過；core-linux 錯誤和 main 相同（#286）。審核通過。］
 
 - **由 Core 協調直播、OBS、VTS 和全部中止**（規劃 11）［新增 Codex 2026-12-14 19:55 +08:00］（issue #283）
   - 讓開播、重連、停止與取消不依賴直播頁面，保留 OBSController 的快照。按輸出歸屬清理，避免重複停止。
@@ -736,3 +737,4 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［調整 Codex 2026-12-14 20:23 +08:00］依 03 的清單確認直播還有哪些操作依賴頁面。保留既有快照和服務，僅移出尚未分離的決策。
   - ［解決 Codex 2026-12-15 15:01 +08:00：[0aada99](https://github.com/GangeWang/AI-Room-Native/commit/0aada99b61bf8448c411b9727edccb1cd42e32b4) 由 LiveSession 共用直播、排練與 OBS 導播，六種 Core 工作直接支援全部中止。保留快照、輸出歸屬和 #312 的停止重試。］
   - ［驗證 Codex 2026-12-15 15:01 +08:00：Mac 實測 0aada99，299 項專項通過。全量 1,029 項，1,012 通過、17 既有跳過、0 失敗，另 5 項獨立重播通過。無 App 套件五次反向驗證命中，還原後七案全過。AI Room 控制 OBS 錄影 5.269 秒，字幕、連按停止、解碼及復原通過。語音與 VTS 用替身或協定測試，未驗人聲及雙實體。見[實測紀錄](docs/verification/RoomAndLiveSessions.md)。］
+  - ［驗證 Claude 2026-12-15 15:10 +08:00：靜態審查 #313（`d11b314`）。六種工作改由 Core 引擎直接符合 StoppableWork，「全部中止」的順序和每項的執行中判斷都和原本 Store 版相同；LiveShowEngine 改接 OBSShowDirector，和原本經 OBSController 轉一手的結果相同，畫面讀的快照沒動，#312 的取消重試規則沒被改到。新增 3 項 LiveSessionTests 涵蓋閒置停止不開舞台、連按兩次停止只取消一次且不關掉原本就在錄的影片。CI 結果同 #282 那條。全部中止從 WorkbenchModel 一路接到各工作的測試只有茶歇室圖片那條，其他五種只在 Core 層測過（原本就是這樣）。審核通過。］

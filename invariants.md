@@ -328,3 +328,13 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 新不變量候選：I24 停止只對尚未受理取消的工作重送；開播與收尾成對（showStarted 一次對 showEnded 一次）。尚未加入清單。
 - CI：1021（1004/17/0），對 main 1015 多 6 新測試；headless 5；core-linux 根因錯誤相同（輸出批次不同）。
 - 疊：TODO +1（#311 驗證署名）＋ repo invariants.md 同步本段。
+
+### 2026-12-15 15:10 #313（head d11b314 → 疊下一個 commit，base main 0ec5f91，Closes #282 #283）
+- 內容：Core 新增 package `LoungeSession`（茶歇室＋圖片共用停止、`post`/`writeMinutes` 實作 RoundtableDeliberation、`makeRoundtable`/`makeAutomation` 組裝）、`ProjectSession`（專案流程＋配額等待、`prepareUpgrade`）、`LiveSession`（直播引擎＋LiveStageSetup 共用 OBSShowDirector 和延遲建立的舞台）。DeskEngine、LegacyProjectEngine、LiveShowEngine、ProjectFlowCoordinator、RoundtableEngine 直接符合 StoppableWork，刪掉 App 端 StoppableStores.swift 和 `OBSController: LiveBroadcasting`。各 Store 改成拿 session，WorkbenchModel 的全部中止直接傳 Core 工作。
+- 等價核對：每個轉接（排程 post 不報拒收、memberChat、enqueueLive、圓桌 post/resume/pickHand、專案會議 post、升級準備 reviewLevel .standard、圖片 onStart 後 clearStop、各工作的 isRunning 旗標、commandRoom.hub.stopAll）都對到原本同一個引擎方法。`archiveStore.state` 和 ArchiveStore 本身作 SavedStateHolding 等價（ArchiveStore 每個成員都轉給 state）。`OBSShowDirector.showInProgress` 的 didSet 同步更新 OBSController 快照，兩者讀到的值相同。
+- 對 be706a6..PR：I6（canRestore 仍讀同一份 activity 和 `live.obs.showInProgress`）、I12（引擎內 storageAvailable 守門沒動）、I20（排程 post 仍回傳 dispatch 結果；圓桌 post 照舊不看結果）、I23 候選（圖片改用 activeRoomID 查房間，nil 就不做；writeMinutes 傳 nil 不再退回目前選取房間，但 RoundtableEngine.conclude 本來就先擋 roomID 為 nil，所以正式流程行為沒變）、I24 候選（#312 的取消受理規則沒動，LiveSessionTests 連按兩次停止只取消一次）。I14：WorkbenchModel 函式數沒變、架構預算測試通過；三個新 Core 檔只 import Foundation。I1–I5、I7–I11、I13、I15–I19、I21 不相關：沒碰存檔狀態、還原、畫面按鈕、ZCode、刪專案和圓桌附件。
+- 清單修正：I12「App 端 LiveStore 62、LoungeStore 46」其實只是宣告、沒人用的 `storageAvailable` 計算屬性，不是守門；這次 LiveStore 的那行被刪，LoungeStore 那行還在。App 端真正的守門只剩 DeskStore。
+- 測試紕漏：WorkbenchModel.stopAll 一路接到各工作的端到端測試只有茶歇室圖片（LoungeAutomationStoreTests）；書桌、圓桌、舊專案、專案流程、直播只在 Core 層（LiveSessionTests 的六旗標對應）測過。把 WorkbenchModel 傳錯其中一個，現有測試抓不到（原本就是這樣，不是這次造成）。
+- 設計備註：`makeRoundtable`、`makeAutomation` 每呼叫一次就建一個新引擎，正式碼各只呼叫一次；之後若有人重複呼叫會出現兩個排程器。只是提醒，未列 TODO。
+- CI：1029（1012/17/0），對 main 1021 多 8 新測試；headless 5；core-linux 根因錯誤相同（#286）。
+- 疊：TODO +2（#282、#283 驗證署名）＋ repo invariants.md 同步本段。沒加實機項目（#236 涵蓋）。
