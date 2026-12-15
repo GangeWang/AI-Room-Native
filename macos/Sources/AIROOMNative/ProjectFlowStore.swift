@@ -7,11 +7,11 @@ final class ProjectFlowStore: ObservableObject {
     private let archiveStore: ArchiveStore
     private let activity: AgentActivity
     private let status: WorkbenchStatus
-    private let coordinator: ProjectFlowCoordinator
+    let session: ProjectSession
+    private var coordinator: ProjectFlowCoordinator { session.coordinator }
     private var sharedChanges: AnyCancellable?
     let quotas: AccountQuotaStore
-    private let quotaWaits: ProjectQuotaWaits
-    let lounge: LoungeStore
+    private let lounge: LoungeSession
 
     @Published var selectedFlowID: UUID?
     /// What the project room is doing right now, shown inline.
@@ -20,25 +20,17 @@ final class ProjectFlowStore: ObservableObject {
     @Published private(set) var leadRulings: [UUID: MemberID] = [:]
 
     init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
-         runner: any CLIRunning, workspace: URL, quotas: AccountQuotaStore, lounge: LoungeStore,
+         runner: any CLIRunning, workspace: URL, quotas: AccountQuotaStore, lounge: LoungeSession,
          notify: @escaping @MainActor (String, String) -> Void) {
         self.archiveStore = archiveStore
         self.activity = activity
         self.status = status
         self.quotas = quotas
-        let quotaWaits = ProjectQuotaWaits(state: archiveStore, quotas: quotas.accounts, notify: notify)
-        self.quotaWaits = quotaWaits
         self.lounge = lounge
         var showProgress: (String?) -> Void = { _ in }
-        coordinator = ProjectFlowCoordinator(state: archiveStore, services: ProjectFlowServices(
-            runner: runner, workspace: workspace, quotaWaits: quotaWaits,
-            activity: activity.state,
-            post: { roomID, text, name in
-                lounge.dispatchRoomMessage(roomID: roomID, question: text, target: nil, displayName: name)
-            },
-            report: { status.message = $0 },
-            progress: { showProgress($0) },
-            notify: notify))
+        session = ProjectSession(state: archiveStore.state, runner: runner, workspace: workspace,
+                                 activity: activity.state, quotas: quotas.accounts, lounge: lounge,
+                                 report: { status.message = $0 }, progress: { showProgress($0) }, notify: notify)
         sharedChanges = Publishers.Merge3(archiveStore.objectWillChange, activity.objectWillChange, quotas.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
         showProgress = { [weak self] in self?.flowActivity = $0 }
@@ -79,10 +71,7 @@ final class ProjectFlowStore: ObservableObject {
         }
     }
 
-    /// Validates the inputs and prepares the records without publishing or saving them.
-    func prepareFlow(title: String, folder: String, members: [MemberID], reviewLevel: ReviewLevel) -> ProjectFlowDraft? {
-        coordinator.prepare(title: title, folder: folder, members: members, reviewLevel: reviewLevel)
-    }
+    func stopDiscussion() { lounge.stop() }
 
     func sayInProject(_ id: UUID, text: String) { coordinator.say(id, text: text) }
     /// Step 2 → 3: the chosen lead drafts the plan.
@@ -110,7 +99,7 @@ final class ProjectFlowStore: ObservableObject {
         coordinator.handOverQuotaWork(id, from: agent, to: other)
     }
 
-    func flowQuotaTick(now: Date = .now) { quotaWaits.tick(now: now) }
+    func flowQuotaTick(now: Date = .now) { session.quotaWaits.tick(now: now) }
     func flowRoundChanges(_ id: UUID) -> [FileChange] { coordinator.roundChanges(id) }
     func flowPreview(_ id: UUID, path: String) -> (before: String, after: String)? { coordinator.preview(id, path: path) }
     /// Step 5: 通過 writes the round into the project folder (conflict-checked).

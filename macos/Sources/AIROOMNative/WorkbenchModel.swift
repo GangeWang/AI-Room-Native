@@ -113,14 +113,16 @@ final class WorkbenchModel: ObservableObject {
                                  runner: runner, workspace: workspace, notify: notify)
         self.lounge = lounge
         self.roundtable = RoundtableStore(archiveStore: archiveStore, activity: activity, status: status,
-                                          runner: runner, workspace: workspace, lounge: lounge, notify: notify)
+                                          session: lounge.session)
         let projectFlow = ProjectFlowStore(archiveStore: archiveStore, activity: activity, status: status,
-                                           runner: runner, workspace: workspace, quotas: quotas, lounge: lounge, notify: notify)
+                                           runner: runner, workspace: workspace, quotas: quotas, lounge: lounge.session, notify: notify)
         self.projectFlow = projectFlow
         self.legacyProjects = LegacyProjectStore(archiveStore: archiveStore, activity: activity, status: status,
                                                  runner: runner, notify: notify)
-        self.automation = AutomationStore(archiveStore: archiveStore, activity: activity, status: status,
-                                          quotas: quotas, lounge: lounge, live: live, notify: notify)
+        let schedules = lounge.session.makeAutomation(activeRoomID: { [weak lounge] in lounge?.activeRoom?.id },
+                                                      enqueueLive: live.engine.enqueueScheduledMessage,
+                                                      quotas: quotas.accounts)
+        self.automation = AutomationStore(archiveStore: archiveStore, activity: activity, engine: schedules)
         let memberLife = MemberLifeStore(archiveStore: archiveStore, activity: activity, status: status,
                                          runner: runner, workspace: workspace, notify: notify)
         self.memberLife = memberLife
@@ -137,9 +139,7 @@ final class WorkbenchModel: ObservableObject {
         self.backups = backups
         self.commandRoom = CommandRoomStore(archiveStore: archiveStore, activity: activity, quotas: quotas, runner: runner,
                                             dataFolder: root.appendingPathComponent("command-rooms", isDirectory: true),
-                                            prepareProject: { [weak projectFlow] title, folder, members in
-                                                projectFlow?.prepareFlow(title: title, folder: folder, members: members, reviewLevel: .standard)
-                                            },
+                                            prepareProject: projectFlow.session.prepareUpgrade,
                                             selectProject: { [weak projectFlow] id in projectFlow?.selectedFlowID = id },
                                             notify: notify)
         // Existing views still observe the workbench. Forward each child's
@@ -157,7 +157,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     fileprivate func startAutomationTimer() {
-        automation.start { [weak self] now in self?.projectFlow.flowQuotaTick(now: now) }
+        automation.start(beforeSchedules: projectFlow.session.quotaWaits.tick)
     }
 
     /// The window was opened (or the app brought forward): the first time each day, one member greets.

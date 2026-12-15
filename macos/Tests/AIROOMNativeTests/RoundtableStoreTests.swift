@@ -29,7 +29,7 @@ final class RoundtableStoreTests: XCTestCase {
         let lounge = LoungeStore(archiveStore: archive, activity: activity, status: status,
                                  runner: runner, workspace: workspace)
         let table = RoundtableStore(archiveStore: archive, activity: activity, status: status,
-                                    runner: runner, workspace: workspace, lounge: lounge)
+                                    session: lounge.session)
 
         // Keep the other gates open. A text-only request can run in Core without a file store.
         archive.storageAvailable = true
@@ -265,7 +265,7 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertEqual(discussed.peerReviews.count, 4)
         XCTAssertEqual(discussed.findings, markers[.claude])
         XCTAssertEqual(table.room(for: discussed)?.roundtableID, discussed.id)
-        XCTAssertFalse(table.lounge.loungeRooms.contains { $0.id == discussed.roomID })
+        XCTAssertFalse(model.lounge.loungeRooms.contains { $0.id == discussed.roomID })
         table.adoptCandidate(prepared.id, agent: .claude)
         XCTAssertNil(table.topics.first?.adopted)
         XCTAssertEqual(try persistence.load().roundtableTopics.first, table.topics.first)

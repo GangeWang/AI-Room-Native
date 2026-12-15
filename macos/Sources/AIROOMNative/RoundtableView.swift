@@ -338,16 +338,16 @@ struct RoundtableTopicView: View {
                         Label(room.lounge.reason ?? t("審議已暫停", "Paused"), systemImage: "pause.circle")
                             .font(.caption).foregroundStyle(.secondary)
                         Spacer()
-                        Button(t("繼續", "Continue")) { store.lounge.continueLounge(in: room.id) }.controlSize(.small)
+                        Button(t("繼續", "Continue")) { store.resumeDeliberation(in: room.id) }.controlSize(.small)
                     }
                 }
                 if room.lounge.phase == .awaitingHost {
                     HStack {
                         Text(t("有人舉手：", "Hands up: ")).font(.caption)
                         ForEach(topic.members.filter { (room.lounge.hands[$0.rawValue]?.want ?? 0) > 0 && !room.lounge.supplemented.contains($0) }, id: \.self) { agent in
-                            Button(t("請 \(store.memberName(agent)) 補充", "Let \(store.memberName(agent)) add")) { store.lounge.pickHand(agent, in: room.id) }
+                            Button(t("請 \(store.memberName(agent)) 補充", "Let \(store.memberName(agent)) add")) { store.pickHand(agent, in: room.id) }
                         }
-                        Button(t("不用了", "No one")) { store.lounge.pickHand(nil, in: room.id) }
+                        Button(t("不用了", "No one")) { store.pickHand(nil, in: room.id) }
                     }.controlSize(.small)
                 }
                 if topic.status == .discussing {
@@ -356,7 +356,7 @@ struct RoundtableTopicView: View {
                             .textFieldStyle(.roundedBorder)
                             .onSubmit(send)
                         if store.roomRunning {
-                            Button(t("停止", "Stop"), role: .destructive) { store.lounge.stopRoom() }
+                            Button(t("停止", "Stop"), role: .destructive) { store.stopDeliberation() }
                         }
                         Button(t("送出", "Send"), action: send)
                             .disabled(store.roomRunning || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

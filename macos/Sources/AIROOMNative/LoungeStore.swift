@@ -7,7 +7,8 @@ final class LoungeStore: ObservableObject {
     private let archiveStore: ArchiveStore
     private let activity: AgentActivity
     private let status: WorkbenchStatus
-    let engine: LoungeRoomEngine
+    let session: LoungeSession
+    private var engine: LoungeRoomEngine { session.rooms }
     let imageGeneration: LoungeImageGeneration
     private var sharedChanges: AnyCancellable?
 
@@ -25,14 +26,13 @@ final class LoungeStore: ObservableObject {
         self.activity = activity
         self.status = status
         var showProgress: (String?) -> Void = { _ in }
-        engine = LoungeRoomEngine(state: archiveStore, services: LoungeRoomServices(
+        session = LoungeSession(state: archiveStore.state, services: LoungeRoomServices(
             runner: runner, workspace: workspace,
             activity: activity.state,
             report: { status.message = $0 },
             progress: { showProgress($0) },
             notify: notify))
-        imageGeneration = LoungeImageGeneration(archiveStore: archiveStore, activity: activity, status: status,
-                                               runner: runner, workspace: workspace, notify: notify)
+        imageGeneration = LoungeImageGeneration(engine: session.images)
         selectedRoomID = archiveStore.archive.rooms.first?.id
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -117,12 +117,6 @@ final class LoungeStore: ObservableObject {
         answeringQuestionID = nil
     }
 
-    @discardableResult
-    func dispatchRoomMessage(roomID: UUID, question: String, target: MemberID?,
-                             displayName: String, answering: UUID? = nil) -> Bool {
-        engine.dispatch(roomID: roomID, question: question, target: target, displayName: displayName, answering: answering)
-    }
-
     // MARK: Lounge controls
     func setLoungeStyle(_ style: LoungeStyle) {
         guard let id = activeRoomID else { return }
@@ -178,10 +172,7 @@ final class LoungeStore: ObservableObject {
 
     func roomMarkdown() -> String { activeRoom.map { LoungeEngine.markdown(room: $0) } ?? "" }
 
-    func stopRoom() {
-        engine.stop()
-        imageGeneration.stop()
-    }
+    func stopRoom() { session.stop() }
 
     func setRoomParticipant(_ agent: MemberID, included: Bool) {
         guard let id = activeRoomID, engine.setParticipant(agent, included: included, in: id) else { return }
@@ -193,21 +184,11 @@ final class LoungeStore: ObservableObject {
     /// The window was opened (or the app brought forward): the first time each day, one member greets.
     func handleWindowOpened(now: Date) { engine.windowOpened(now: now) }
 
-    /// Two lines of small talk between two members, using their routines and relations.
-    func runMemberChat(roomID: UUID) async { await engine.runMemberChat(roomID: roomID) }
-
-    var canGenerateImage: Bool { imageGeneration.availableMember(in: activeRoom) != nil }
+    var canGenerateImage: Bool { session.images.availableMember(in: activeRoom) != nil }
 
     func generateImage(request: String, references: [RoomImage]) {
-        imageGeneration.generateImage(request: request, references: references, in: activeRoom) {
+        session.generateImage(request: request, references: references, in: activeRoomID) {
             roomDraft = ""
-            engine.clearStop()
         }
-    }
-}
-
-extension LoungeStore: RoundtableDeliberation {
-    func post(roomID: UUID, question: String, displayName: String) {
-        dispatchRoomMessage(roomID: roomID, question: question, target: nil, displayName: displayName)
     }
 }

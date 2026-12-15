@@ -8,7 +8,7 @@ final class LiveStore: ObservableObject {
     private let activity: AgentActivity
     private let quotas: AccountQuotaStore
     private let status: WorkbenchStatus
-    private let engine: LiveShowEngine
+    let engine: LiveShowEngine
     /// The stage's settings, VTube Studio links and rehearsals outside a show.
     private let setup: LiveStageSetup
     private var sharedChanges: AnyCancellable?

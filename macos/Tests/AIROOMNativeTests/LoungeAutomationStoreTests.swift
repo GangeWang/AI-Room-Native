@@ -5,6 +5,35 @@ import XCTest
 
 final class LoungeAutomationStoreTests: XCTestCase {
     @MainActor
+    func testScheduleUsesOriginalRoomAfterSwitchAndOnlyOnceWhenIdle() async throws {
+        let first = meetingRoom(), other = meetingRoom()
+        let due = Date().addingTimeInterval(60)
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(
+            text: #"{"action":"speak","body":"original room"}"#)))])
+        let (model, store) = try await makeModel(state: SavedState(rooms: [first, other]), runner: runner)
+        model.lounge.selectRoom(other.id)
+        model.automation.saveSchedule(name: "One delivery", text: "scheduled", kind: .once, hour: 0, minute: 0,
+                                      onceAt: due, action: .roomMessage, target: .claude)
+        XCTAssertEqual(model.automation.schedules.first?.roomID, other.id)
+        model.lounge.selectRoom(first.id)
+        model.roomRunning = true
+        model.automation.tick(now: due)
+        XCTAssertTrue(model.automation.scheduleRuns.isEmpty)
+        XCTAssertTrue(runner.requests.isEmpty)
+        model.roomRunning = false
+        model.automation.tick(now: due.addingTimeInterval(1))
+        try await waitFor { !model.roomRunning }
+        model.automation.tick(now: due.addingTimeInterval(2))
+        XCTAssertEqual(model.lounge.activeRoom?.id, first.id)
+        XCTAssertTrue(model.lounge.roomEntries().isEmpty)
+        let saved = try store.load()
+        XCTAssertEqual(saved.scheduleRuns.map(\.outcome), [.done])
+        XCTAssertEqual(saved.rooms.first { $0.id == other.id }?.entries.filter { $0.speaker == .user }.map(\.body),
+                       ["scheduled"])
+        XCTAssertEqual(runner.requests.count, 1)
+    }
+
+    @MainActor
     func testOneTimeScheduleSendsAndPersistsOnce() async throws {
         let now = Date()
         let room = meetingRoom()

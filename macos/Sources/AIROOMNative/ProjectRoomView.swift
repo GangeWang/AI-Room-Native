@@ -470,7 +470,7 @@ struct FlowRoom: View {
                 HStack {
                     TextField(t("在會議室發言（用 @名字 點名）", "Speak in the room (@name to address)"), text: $draft)
                         .textFieldStyle(.roundedBorder).onSubmit(send)
-                    if store.roomRunning { Button(t("停止", "Stop"), role: .destructive) { store.lounge.stopRoom() } }
+                    if store.roomRunning { Button(t("停止", "Stop"), role: .destructive) { store.stopDiscussion() } }
                     Button(t("送出", "Send"), action: send)
                         .disabled(store.roomRunning || store.flowRunning && purpose == 0 || draft.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
