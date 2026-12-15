@@ -36,7 +36,7 @@ public struct RoundtableServices {
 /// Runs roundtable topics: independent preparation, optional peer review,
 /// the lead's issue list, then deliberation in a meeting room.
 @MainActor
-public final class RoundtableEngine: SavedStateBacked {
+public final class RoundtableEngine: SavedStateBacked, StoppableWork {
     let state: any SavedStateHolding
     private let deliberation: any RoundtableDeliberation
     private let services: RoundtableServices
@@ -50,6 +50,8 @@ public final class RoundtableEngine: SavedStateBacked {
         self.deliberation = deliberation
         self.services = services
     }
+
+    public var isRunning: Bool { running }
 
     private var running: Bool {
         get { services.activity.roundtableRunning }

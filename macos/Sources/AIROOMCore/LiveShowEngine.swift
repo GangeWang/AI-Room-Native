@@ -93,7 +93,7 @@ public struct LiveShowServices {
 /// Runs the live show in the live room (直播間): co-hosts take turns, either as lines AI Room
 /// writes and plays on the stage, or through each member's own agent driving its body.
 @MainActor
-public final class LiveShowEngine: SavedStateBacked {
+public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     let state: any SavedStateHolding
     private let services: LiveShowServices
 
@@ -141,6 +141,8 @@ public final class LiveShowEngine: SavedStateBacked {
         self.state = state
         self.services = services
     }
+
+    public var isRunning: Bool { active }
 
     private var active: Bool {
         get { services.activity.liveActive }

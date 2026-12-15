@@ -8,6 +8,7 @@ final class RoundtableStore: ObservableObject {
     private let activity: AgentActivity
     private let status: WorkbenchStatus
     private let engine: RoundtableEngine
+    var work: any StoppableWork { engine }
     private var sharedChanges: AnyCancellable?
     private let session: LoungeSession
 

@@ -8,6 +8,7 @@ final class DeskStore: ObservableObject {
     private let archiveStore: ArchiveStore
     private let activity: AgentActivity
     private let engine: DeskEngine
+    var work: any StoppableWork { engine }
     private let editing: DeskDraftCoordinator
     private var sharedChanges: AnyCancellable?
 
@@ -123,9 +124,4 @@ final class DeskStore: ObservableObject {
 
     func discardDeskCopy(_ agent: MemberID) { engine.discardCopy(agent) }
     func stop(agent: MemberID) { engine.stop(agent: agent) }
-}
-
-extension DeskStore: StoppableWork {
-    var isRunning: Bool { !activity.busyAgents.isEmpty }
-    func stop() { for agent in activity.busyAgents { stop(agent: agent) } }
 }

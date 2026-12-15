@@ -3,7 +3,7 @@ import Foundation
 /// A room's text and image work share one activity flag and one stop command.
 /// Selection stays with the caller. Meetings and scheduled jobs always carry an ID.
 @MainActor
-package final class LoungeSession: RoundtableDeliberation {
+package final class LoungeSession: RoundtableDeliberation, StoppableWork {
     package let rooms: LoungeRoomEngine
     package let images: ImageGenerationEngine
     private let state: any SavedStateHolding
@@ -17,6 +17,8 @@ package final class LoungeSession: RoundtableDeliberation {
             runner: services.runner, workspace: services.workspace, activity: services.activity,
             report: services.report, notify: services.notify))
     }
+
+    package var isRunning: Bool { services.activity.roomRunning }
 
     package func stop() {
         rooms.stop()

@@ -7,6 +7,7 @@ final class LegacyProjectStore: ObservableObject {
     private let archiveStore: ArchiveStore
     private let activity: AgentActivity
     private let engine: LegacyProjectEngine
+    var work: any StoppableWork { engine }
     private var sharedChanges: AnyCancellable?
 
     @Published var workflowDiscussionDraft = ""
