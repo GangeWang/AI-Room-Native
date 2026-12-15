@@ -320,3 +320,11 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - CI：1015（998/17/0），對 main 1006 多 9 新測試；headless 5；core-linux 錯誤與 main 相同。
 - 疊：823ab4b TODO +1（#309 驗證署名）。沒加實機項目。
 - 14:04 同步：repo 根目錄 invariants.md 補到最新（#305、#310 紀錄、兩條不變量候選），疊在 #310。
+
+### 2026-12-15 14:40 #312（head 8af7b96 → 疊下一個 commit，base main e4cad21，Closes #311）
+- 內容：LiveShowEngine `cancelRun` 只在 runner.cancel 受理才從 runIDs 移除（拒絕可重試）；每筆台詞、摘要先 `runner.reserve`；新增 `broadcastNeedsEnd`，showStarted 前已停止就不開播、回呼中停止則返回後 finish 只 showEnded 一次。ImageGenerationEngine pending.id 先為 nil，Task 開頭查 cancelled，準備附件後 reserve 再設 id；取消受理才清 id。
+- 對 be706a6..PR：存檔狀態類 I1–I15 不受影響（不碰 storage/還原）；I17、I20、I21 不相關；I14 WorkbenchModel 沒動。和 #301 DeskEngine「受理停止才標成停止中」同一套規則，延伸到直播與圖片。
+- 查過的疑慮：圖片 Task 開頭的 `guard !cancelled` 讀引擎共用旗標，若上一個 Task 還沒跑就開始下一張圖會讀錯。實際不會發生：`generateImage` 經 `availableMember` 擋 `roomRunning`，而 roomRunning 要等上一個 Task 的 defer 才變 false。
+- 新不變量候選：I24 停止只對尚未受理取消的工作重送；開播與收尾成對（showStarted 一次對 showEnded 一次）。尚未加入清單。
+- CI：1021（1004/17/0），對 main 1015 多 6 新測試；headless 5；core-linux 根因錯誤相同（輸出批次不同）。
+- 疊：TODO +1（#311 驗證署名）＋ repo invariants.md 同步本段。
