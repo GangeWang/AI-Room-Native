@@ -338,3 +338,11 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 設計備註：`makeRoundtable`、`makeAutomation` 每呼叫一次就建一個新引擎，正式碼各只呼叫一次；之後若有人重複呼叫會出現兩個排程器。只是提醒，未列 TODO。
 - CI：1029（1012/17/0），對 main 1021 多 8 新測試；headless 5；core-linux 根因錯誤相同（#286）。
 - 疊：TODO +2（#282、#283 驗證署名）＋ repo invariants.md 同步本段。沒加實機項目（#236 涵蓋）。
+
+### 2026-12-15 15:52 #313 二審（head bb2aeb7 → 疊下一個 commit，base main 0ec5f91）
+- 新提交：bb2aeb7（gange／Codex）只改測試和文件，`macos/Sources` 和 d11b314 相同。新增 WorkbenchStopAllTests 4 項（從 WorkbenchModel.stopAll 實際停工位、茶歇室文字、圓桌兩份準備、舊專案、新版方案、直播，逐筆比對取消 ID 與順序；指揮室收尾在其他取消之後、閒置時也立即落盤）；RoundtableStoreTests、ProjectStoresTests 各補「停止當下核對」和重複取消檢查；FakeCLIRunner 加 `onCancel` 觀察者（在鎖外呼叫）。
+- 更正上一段：我在 15:10 寫「WorkbenchModel.stopAll 的端到端測試只有茶歇室圖片」是錯的。當時 grep 結果被 CommandRoomEngineTests 的行數蓋掉，漏看 RoundtableStoreTests:395、ProjectStoresTests:240 也經過 model.stopAll。實際缺口是工位、舊專案、直播和指揮室收尾，bb2aeb7 已補上。TODO 那行照規則不改，在下方另加一行更正。
+- 重看產品碼沒找到新問題：排程 notify 仍來自 WorkbenchModel 同一個 notify（經 LoungeStore 的 services），配額等待在流程和計時器用同一個實例，圖片 onStart 後才 clearStop，順序和原本相同。
+- 對 be706a6..PR：和 15:10 段相同，測試補強讓「全部中止六種工作加指揮室收尾，各取消一次」從推論變成有測試保護（I24 候選相關）。I14：測試檔行數都在 1200 內（WorkbenchStopAllTests 191、RoundtableStoreTests 803）。
+- CI：1033（1016/17/0），對 main 1021 多 12 新測試；headless 5；core-linux 根因錯誤相同（#286）。
+- 疊：TODO +1（#283 二審署名與更正）＋ repo invariants.md 同步本段。
