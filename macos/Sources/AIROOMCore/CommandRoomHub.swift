@@ -254,13 +254,7 @@ public final class CommandRoomHub {
     /// After a relaunch nothing resumes by itself: running work is marked
     /// interrupted and each room waits for the owner to continue it.
     public func recoverAfterLaunch(now: Date = .now) {
-        var changed = false
-        for index in archive.commandRooms.rooms.indices {
-            let before = archive.commandRooms.rooms[index]
-            archive.commandRooms.rooms[index].markInterrupted(at: now)
-            changed = changed || archive.commandRooms.rooms[index] != before
-        }
-        if changed { archiveStore.persist() }
+        StateRecovery.recoverCommands(in: archiveStore, now: now)
     }
 
     public func reloadAfterRestore(now: Date = .now) {

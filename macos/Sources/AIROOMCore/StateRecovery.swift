@@ -9,6 +9,17 @@ public enum StateRecovery {
         rooms.isEmpty ? TeamRoom() : nil
     }
 
+    /// Recover saved rooms without creating a commander, launching a task or touching a repository.
+    static func recoverCommands(in state: ArchiveState, now: Date = .now) {
+        var changed = false
+        for index in state.archive.commandRooms.rooms.indices {
+            let before = state.archive.commandRooms.rooms[index]
+            state.archive.commandRooms.rooms[index].markInterrupted(at: now)
+            changed = changed || state.archive.commandRooms.rooms[index] != before
+        }
+        if changed { state.persist() }
+    }
+
     /// Replies and project runs that were still going are marked interrupted, so an
     /// unconfirmed response is never promoted into another member's shared context.
     public static func interruptUnfinishedWork(in state: inout SavedState, reason: String) {

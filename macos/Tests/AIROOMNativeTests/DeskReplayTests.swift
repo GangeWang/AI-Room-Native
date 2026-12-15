@@ -278,6 +278,31 @@ final class DeskReplayTests: XCTestCase {
         try rows.append(replay.capture(scenario, scenario == "normal" ? "reply" : "cancel"))
     }
 
+    func testRestoreDoesNotReplaceARunningDeskOrCancelItsRequest() async throws {
+        let replay = try await start()
+        let host = replay.host
+        defer { replay.runner.requests.forEach { replay.runner.release($0.id) } }
+        host.draft = "T-279"
+        host.submit()
+        try await waitFor { replay.runner.requests.count == 1 }
+        let running = try replay.savedTopic()
+        XCTAssertTrue(host.busy)
+        XCTAssertFalse(host.canRestore)
+        host.restore(replay.backup)
+        XCTAssertEqual(try replay.savedTopic(), running)
+        XCTAssertFalse(host.pending)
+        XCTAssertTrue(replay.runner.cancellations.isEmpty)
+        let request = try XCTUnwrap(replay.runner.requests.first)
+        replay.runner.release(request.id)
+        try await waitFor { !host.busy }
+        XCTAssertEqual(try replay.savedTopic().messages.last?.body, "answer-279")
+        XCTAssertTrue(host.canRestore)
+        host.restore(replay.backup)
+        XCTAssertTrue(try replay.savedTopic().messages.isEmpty)
+        XCTAssertEqual(host.draft, "initial")
+        XCTAssertEqual(replay.runner.requests.count, 1)
+    }
+
     func testDraftTimerReplacesAndCancelsPendingSaves() async throws {
         let replay = try await start()
         let host = replay.host, clock = replay.clock
