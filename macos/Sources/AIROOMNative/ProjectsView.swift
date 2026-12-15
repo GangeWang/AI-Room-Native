@@ -66,9 +66,47 @@ private struct ProjectDetailView: View {
     let project: ProjectRecord
     @State private var selectedChange: String?
     @State private var confirmWriteback = false
+    @State private var composing: DiscussionInput?
+
+    // A new draft may already contain the same text by the time SwiftUI renders the send.
+    private struct DiscussionInput: Equatable {
+        let target: LegacyProjectStore.DiscussionTarget
+        let lastSubmission: UUID?
+    }
+
+    private var discussionInput: DiscussionInput {
+        let last = store.workflow(for: project.id)?.discussion.last { $0.speaker == .user }
+        return DiscussionInput(target: store.discussionTarget(for: project.id), lastSubmission: last?.id)
+    }
+
+    @ViewBuilder private var discussionEditor: some View {
+        let input = discussionInput
+        let target = input.target
+        DraftEditor(target: input, text: store[draft: target]) { text, marked in
+            guard input == discussionInput, store.canEdit else { return }
+            composing = marked ? input : nil
+            if !store[draft: target].utf8.elementsEqual(text.utf8) { store[draft: target] = text }
+        }
+        .onChange(of: input) { composing = nil }
+        .disabled(!store.canEdit)
+        .frame(height: 70).padding(6)
+        .background(StudioWell(), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        Button(t("請 Claude 和 Codex 討論需求")) {
+            guard input == discussionInput, composing != input else { return }
+            store.discussProject(target)
+        }
+        .disabled(composing == input || !store.canRunProjects || store.projectBusy || store[draft: target].isEmpty)
+    }
+
     private var task: Binding<String> {
         Binding(get: { store.projects.first(where: { $0.id == project.id })?.task ?? "" },
                 set: { store.updateProjectTask(id: project.id, task: $0) })
+    }
+
+    private var canEditTask: Bool {
+        guard store.canEdit, project.phase == .draft else { return false }
+        let step = store.workflow(for: project.id)?.step
+        return step == nil || step == .discussion
     }
     private var changes: [FileChange] { (try? store.projectChanges(id: project.id)) ?? [] }
     private func stepTitle(_ step: TeamProjectStep) -> String {
@@ -96,14 +134,7 @@ private struct ProjectDetailView: View {
                         }
                         Text("目前階段：" + stepTitle(workflow.step)).font(.headline)
                         if workflow.step == .discussion {
-                            let target = store.discussionTarget(for: project.id)
-                            TextEditor(text: $store[draft: target])
-                                // Don't reuse an active editor across projects or restored archives.
-                                .id(target)
-                                .frame(height: 70).padding(6)
-                                .background(StudioWell(), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            Button(t("請 Claude 和 Codex 討論需求")) { store.discussProject(target) }
-                                .disabled(!store.canRunProjects || store.projectBusy || store[draft: target].isEmpty)
+                            discussionEditor
                             ForEach(workflow.discussion.suffix(12)) { entry in
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(entry.displayName).font(.caption.weight(.semibold))
@@ -149,11 +180,11 @@ private struct ProjectDetailView: View {
                     .textSelection(.enabled)
                 LabeledContent(t("狀態"), value: LocalizedUI.phase(project.phase, language: store.language))
                 Text(t("工作需求")).font(.headline)
-                TextEditor(text: task)
+                StoredTextEditor(record: project.id, generation: { store.restoreGeneration }, text: task)
                     .frame(height: 120)
                     .padding(6)
                     .background(StudioWell(), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .disabled(project.phase != .draft || (store.workflow(for: project.id)?.step != .discussion && store.workflow(for: project.id) != nil))
+                    .disabled(!canEditTask)
                 HStack {
                     if store.workflow(for: project.id) == nil && (project.phase == .draft || project.phase == .rejected || project.phase == .failed) {
                         Button(t("在獨立副本執行（Codex）")) { store.startProject(id: project.id) }

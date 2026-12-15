@@ -149,7 +149,10 @@ struct MembersView: View {
                                         }
                                         .buttonStyle(.borderless).font(.caption)
                                     }
-                                    TextEditor(text: memberBinding(member).persona)
+                                    StoredTextEditor(record: member.id,
+                                                     generation: { model.memberLife.personaGeneration(for: member.id) },
+                                                     text: memberBinding(member).persona)
+                                        .disabled(!model.storage.canEdit)
                                         .frame(minHeight: 135)
                                         .font(.body).scrollContentBackground(.hidden)
                                         .padding(9)
@@ -210,7 +213,8 @@ struct MembersView: View {
         }
         .sheet(item: $personaFile) { file in
             PersonaImportSheet(file: file) {
-                guard var updated = current else { return }
+                guard model.storage.canEdit, var updated = current else { return }
+                model.memberLife.willReplacePersona(updated.id)
                 updated.persona = file.text
                 model.updateMember(updated)
                 model.statusMessage = t("已匯入 \(file.path)。", "Imported \(file.path).")

@@ -6,6 +6,7 @@ struct RoomView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmClear = false
+    @State private var composing: Int?
     /// An open image request: its text and reference pictures.
     @State private var imageRequest: ImageRequestDraft?
     private var lang: InterfaceLanguage { store.language }
@@ -188,10 +189,16 @@ struct RoomView: View {
                 Rectangle().fill(StudioTheme.hairline(scheme)).frame(height: 1)
                 VStack(alignment: .leading, spacing: 10) {
                     if let room = store.activeRoom { questionStrip(room); handsPanel(room) }
-                    TextEditor(text: $store.roomDraft)
-                        .frame(height: 78).font(.body).scrollContentBackground(.hidden)
-                        .padding(8)
-                        .studioCard(radius: 12)
+                    let target = store.draftGeneration
+                    DraftEditor(target: target, text: store.roomDraft,
+                                caretAtEndOnReplacement: store.answeringQuestionID != nil) { text, marked in
+                        guard target == store.draftGeneration else { return }
+                        composing = marked ? target : nil
+                        if !store.roomDraft.utf8.elementsEqual(text.utf8) { store.roomDraft = text }
+                    }
+                    .frame(height: 78)
+                    .padding(8)
+                    .studioCard(radius: 12)
                     HStack(spacing: 10) {
                         Picker(t("回覆成員", "Responders"), selection: $store.roomTarget) {
                             Text(t("所有在場成員", "All present agents")).tag(nil as MemberID?)
@@ -212,13 +219,19 @@ struct RoomView: View {
                             ProgressView().controlSize(.small)
                             Button(t("停止", "Stop"), role: .destructive) { store.stopRoom() }
                         }
-                        Button { imageRequest = ImageRequestDraft(text: store.roomDraft, references: []) } label: {
+                        Button {
+                            guard target == store.draftGeneration, composing != target else { return }
+                            imageRequest = ImageRequestDraft(text: store.roomDraft, references: [])
+                        } label: {
                             Label(t("畫圖", "Draw"), systemImage: "paintbrush.pointed")
                         }
-                        .disabled(!store.canGenerateImage)
+                        .disabled(!store.canGenerateImage || composing == target)
                         .help(store.canGenerateImage ? t("請 Codex 生成或修改一張圖片", "Ask Codex to create or edit a picture")
                               : t("需要 Codex 在場，且目前沒有成員正在發言", "Needs Codex in the room and nobody speaking"))
-                        Button { store.sendToRoom() } label: {
+                        Button {
+                            guard target == store.draftGeneration, composing != target else { return }
+                            store.sendToRoom()
+                        } label: {
                             Label(store.answeringQuestionID != nil ? t("回答", "Answer") : t("送出", "Send"),
                                   systemImage: "arrow.up")
                         }
@@ -226,7 +239,7 @@ struct RoomView: View {
                         .buttonStyle(.studioPrimary)
                         // A chat accepts interjections while members are talking. During a live show
                         // the lounge waits, so two sets of AI requests never compete.
-                        .disabled(store.liveActive
+                        .disabled(composing == target || store.liveActive
                                   || (store.roomRunning && store.activeRoom?.lounge.style != .chat)
                                   || store.roomDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }

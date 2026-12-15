@@ -13,6 +13,7 @@ final class LoungeStore: ObservableObject {
     private var sharedChanges: AnyCancellable?
 
     @Published var roomDraft = ""
+    private(set) var draftGeneration = 0
     @Published private(set) var selectedRoomID: UUID?
     @Published var roomTarget: MemberID?
     /// Pending lounge question the human is answering with the next message.
@@ -62,10 +63,16 @@ final class LoungeStore: ObservableObject {
         selectedRoomID = archive.rooms.first(where: \.isLounge)?.id
     }
 
+    // End the old editor session even if both drafts are empty or a room ID is reused.
+    private func replaceDraft(with value: String = "") {
+        draftGeneration += 1
+        roomDraft = value
+    }
+
     func reloadAfterRestore() {
         selectInitialRoom()
         roomTarget = nil
-        roomDraft = ""
+        replaceDraft()
         answeringQuestionID = nil
     }
 
@@ -97,7 +104,7 @@ final class LoungeStore: ObservableObject {
         guard let id = engine.createRoom(after: activeRoom?.id, carryOver: carryOver) else { return }
         selectedRoomID = id
         roomTarget = nil
-        roomDraft = ""
+        replaceDraft()
         answeringQuestionID = nil
     }
 
@@ -106,14 +113,14 @@ final class LoungeStore: ObservableObject {
         guard !roomRunning, archive.rooms.contains(where: { $0.id == id && $0.isLounge }) else { return }
         selectedRoomID = id
         roomTarget = nil
-        roomDraft = ""
+        replaceDraft()
         answeringQuestionID = nil
     }
 
     func sendToRoom() {
         guard let room = activeRoom,
               engine.send(roomDraft, to: room.id, target: roomTarget, answering: answeringQuestionID) else { return }
-        roomDraft = ""
+        replaceDraft()
         answeringQuestionID = nil
     }
 
@@ -143,7 +150,7 @@ final class LoungeStore: ObservableObject {
     func answerQuestion(_ question: LoungeQuestion) {
         answeringQuestionID = question.id
         let name = archive.members.first(where: { $0.agent == question.from })?.name ?? question.from.rawValue
-        if !roomDraft.hasPrefix("@") { roomDraft = "@\(name) " + roomDraft }
+        if !roomDraft.hasPrefix("@") { replaceDraft(with: "@\(name) " + roomDraft) }
     }
 
     func dismissQuestion(_ id: UUID) {
@@ -188,7 +195,7 @@ final class LoungeStore: ObservableObject {
 
     func generateImage(request: String, references: [RoomImage]) {
         session.generateImage(request: request, references: references, in: activeRoomID) {
-            roomDraft = ""
+            replaceDraft()
         }
     }
 }

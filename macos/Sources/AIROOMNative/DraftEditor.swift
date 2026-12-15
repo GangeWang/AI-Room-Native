@@ -7,6 +7,7 @@ import SwiftUI
 struct DraftEditor<Target: Equatable>: NSViewRepresentable {
     let target: Target
     let text: String
+    var caretAtEndOnReplacement = false
     let edited: (String, Bool) -> Void
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -35,7 +36,7 @@ struct DraftEditor<Target: Equatable>: NSViewRepresentable {
         guard let editor = scroll.documentView as? DraftTextView<Target> else { return }
         editor.edited = nil
         if editor.isEditable != context.environment.isEnabled { editor.isEditable = context.environment.isEnabled }
-        editor.display(text, for: target)
+        editor.display(text, for: target, caretAtEnd: caretAtEndOnReplacement)
         editor.edited = edited
     }
 
@@ -80,7 +81,7 @@ private final class DraftTextView<Target: Equatable>: NSTextView {
 
     // Keep the same first responder. Only an external replacement or a different
     // input target ends composition and starts a new, editor-local undo history.
-    func display(_ text: String, for next: Target) {
+    func display(_ text: String, for next: Target, caretAtEnd: Bool) {
         guard target != next || !string.utf8.elementsEqual(text.utf8) else { return }
         if hasMarkedText() {
             unmarkText()
@@ -88,7 +89,7 @@ private final class DraftTextView<Target: Equatable>: NSTextView {
         }
         target = next
         string = text
-        setSelectedRange(NSRange(location: 0, length: 0))
+        setSelectedRange(NSRange(location: caretAtEnd ? text.utf16.count : 0, length: 0))
         clearHistory()
     }
 
