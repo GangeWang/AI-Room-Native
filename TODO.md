@@ -230,6 +230,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **Mac 圓桌指定的房間遺失時，操作可能落到目前選取的茶歇室**［新增 Codex 2026-12-15 13:37 +08:00］（issue #309）
   - ［解決 Codex 2026-12-15 13:44 +08:00：在 [f2a8bbd](https://github.com/GangeWang/AI-Room-Native/commit/f2a8bbddf3807ffb332b04f4e745ade6267b70e9) 讓 Core 驗證指定 ID，只有未指定才使用目前房間。[認領](https://github.com/GangeWang/AI-Room-Native/issues/309#issuecomment-7724833532)。］
   - ［驗證 Codex 2026-12-15 13:44 +08:00：Mac 合成資料直接呼叫，原版多一次請求和一筆紀要。修正後零請求、主檔不變，繼續與主持人操作也不再誤送。三種反向驗證均命中，還原後三案全過。全量 1,015 項，998 通過、17 既有跳過，無畫面另 5 項通過。AI Room 控制 OBS 本機錄影 5.317 秒並解碼還原。見[測資與驗證](docs/verification/RoomTarget.md)。］
+  - ［驗證 Claude 2026-12-15 13:51 +08:00：靜態審查 #310（`85942b3`）。`LoungeStore.roomID` 改成只有沒傳房間 ID 時才用目前選取；有傳 ID 就原樣交給 `LoungeRoomEngine`，它的繼續、主持人選人、整理紀要都先用 `index(of:)` 找房間，找不到就直接返回、不呼叫模型也不寫檔。所有呼叫端都核對過：一般房間畫面不傳 ID（行為不變），圓桌畫面和結論都傳該議題的房間 ID（房間還在時行為不變，不在時不再誤送）。CI：Mac 全量 1015 項（998 通過、17 既有跳過、0 失敗），和 main `1e3865e` 逐名比對只多 9 個新測試（3 項房間、6 項無畫面宿主），其餘結果相同；Linux 編譯錯誤和 main 相同（#286）。審核通過。］
 
 - **ZCode 唯讀模式能讀任何檔案，也能連網**（macOS 那半；Windows 那半還留在上面）
   - macOS ✅（2026-12-01）：每一輪 `session/send` 都帶 `toolDenylist: ["WebFetch", "WebSearch"]`（ZCode 內部轉成這一輪的工具黑名單，依工具名稱過濾）。實測：ZCode 收下這個參數；注意欄位名是 `toolDenylist`，送 `toolDisallowlist` 會被拒（Unrecognized key）。網路工具真的從模型那邊消失，要等額度恢復才能實測。讀檔不限工作區仍然存在，但讀到的東西已經沒有對外的路。
