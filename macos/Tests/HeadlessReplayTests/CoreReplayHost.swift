@@ -13,19 +13,15 @@ final class DeskReplayHost: LaunchSteps, RestoreHost {
     private let composer = Composer()
     private let state: ArchiveState
     private let activity = ActivityState()
-    private let desk: DeskEngine
+    private let desk: DeskSession
     private let roster: MemberRoster
-    private let editing: DeskDraftCoordinator
-    private let backups: BackupCenter
     private(set) var loaded = false
 
     init(store: LocalStateStore, runner: FakeCLIRunner, clock: any DraftSaveScheduling) {
         state = ArchiveState(persistence: store, runner: runner)
         let services = DeskServices(runner: runner, workspace: store.workspace, activity: activity)
-        desk = DeskEngine(state: state, services: services)
+        desk = DeskSession(state: state, composer: composer, services: services, scheduler: clock)
         roster = MemberRoster(state: state, activity: activity, report: { _ in })
-        editing = DeskDraftCoordinator(engine: desk, composer: composer, scheduler: clock, report: { _ in })
-        backups = BackupCenter(state: state, drafts: editing.drafts, report: { _ in })
         LaunchSequence.run(Result { try store.load() }, state: state, startsBackgroundWork: false, steps: self)
     }
 
@@ -40,7 +36,7 @@ final class DeskReplayHost: LaunchSteps, RestoreHost {
 
     var status: StorageStatus { state.storage }
     var preferences: WorkstationSettings { WorkstationSettings(state: state) }
-    var pending: Bool { backups.unverifiedCopy != nil }
+    var pending: Bool { desk.backups.unverifiedCopy != nil }
     var quitReason: QuitConfirmation.Reason? {
         QuitConfirmation.reason(storage: status, restoreQuestionPending: pending)
     }
@@ -51,19 +47,19 @@ final class DeskReplayHost: LaunchSteps, RestoreHost {
         set { composer.chatDrafts[.claude] = newValue }
     }
 
-    func draftChanged() { editing.drafts.changed(.claude) }
-    func submit() { editing.submit(to: .claude) }
+    func draftChanged() { desk.editing.drafts.changed(.claude) }
+    func submit() { desk.editing.submit(to: .claude) }
     func edit(_ card: MemberCard) { roster.updateMember(card) }
-    func restore(_ file: URL) { backups.replace(from: .backup(file), using: self) }
-    func cancelRestore() { backups.cancel() }
-    func confirmRestore() { backups.confirm(using: self) }
-    func stop() { desk.stop(agent: .claude) }
+    func restore(_ file: URL) { desk.backups.replace(from: .backup(file), using: self) }
+    func cancelRestore() { desk.backups.cancel() }
+    func confirmRestore() { desk.backups.confirm(using: self) }
+    func stop() { desk.engine.stop(agent: .claude) }
 
     // LaunchSteps. Reject fixtures outside the current baseline instead of simulating another feature.
     func reportLoadFailure(_ error: Error) {}
     func selectInitialRoom() { XCTAssertFalse(state.archive.rooms.isEmpty) }
     func recoverCommands() { XCTAssertEqual(state.archive.commandRooms, CommandRoomList()) }
-    func loadDesk() { editing.loadAfterLaunch() }
+    func loadDesk() { desk.editing.loadAfterLaunch() }
     func startAutomationTimer() { XCTFail("Unexpected timer") }
     func windowOpened() { XCTFail("Unexpected window") }
     func refreshModelCatalogs() { XCTFail("Unexpected catalog lookup") }
@@ -78,6 +74,6 @@ final class DeskReplayHost: LaunchSteps, RestoreHost {
     }
 
     func reloadCommands() { XCTAssertEqual(state.archive.commandRooms, CommandRoomList()) }
-    func reloadAfterRestore() { editing.reloadAfterRestore() }
+    func reloadAfterRestore() { desk.editing.reloadAfterRestore() }
     func startBackgroundWorkIfAllowed() {}
 }

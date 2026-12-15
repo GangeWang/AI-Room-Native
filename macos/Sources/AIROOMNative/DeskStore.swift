@@ -9,24 +9,26 @@ final class DeskStore: ObservableObject {
     private let activity: AgentActivity
     private let engine: DeskEngine
     private let editing: DeskDraftCoordinator
-    var drafts: ChatDraftBook { editing.drafts }
     private var sharedChanges: AnyCancellable?
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
-         runner: any CLIRunning, workspace: URL, deskWorkspace: DeskWorkspace? = nil,
-         draftScheduler: (any DraftSaveScheduling)? = nil,
-         notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
+    /// Bind the engine to the same archive and activity that publish changes to these views.
+    static func make(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
+                     runner: any CLIRunning, workspace: URL, deskWorkspace: DeskWorkspace? = nil,
+                     draftScheduler: (any DraftSaveScheduling)? = nil,
+                     notify: @escaping @MainActor (String, String) -> Void = { _, _ in })
+        -> (desk: DeskStore, backups: BackupCenter) {
+        let services = DeskServices(runner: runner, workspace: workspace, activity: activity.state,
+                                    report: { status.message = $0 }, notify: notify)
+        let session = DeskSession(state: archiveStore.state, composer: archiveStore, services: services,
+                                  deskWorkspace: deskWorkspace, scheduler: draftScheduler)
+        return (DeskStore(archiveStore: archiveStore, activity: activity, session: session), session.backups)
+    }
+
+    private init(archiveStore: ArchiveStore, activity: AgentActivity, session: DeskSession) {
         self.archiveStore = archiveStore
         self.activity = activity
-        let services = DeskServices(
-            runner: runner, workspace: workspace,
-            activity: activity.state,
-            report: { status.message = $0 },
-            notify: notify)
-        let engine = DeskEngine(state: archiveStore.state, services: services, deskWorkspace: deskWorkspace)
-        self.engine = engine
-        editing = DeskDraftCoordinator(engine: engine, composer: archiveStore, scheduler: draftScheduler,
-                                       report: services.report)
+        engine = session.engine
+        editing = session.editing
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
         engine.onDeskWillChange = { [weak self] in self?.objectWillChange.send() }
@@ -80,7 +82,7 @@ final class DeskStore: ObservableObject {
 
     func setTopicEffort(_ agent: MemberID, effort: String) { engine.setTopicEffort(agent, effort: effort) }
 
-    func draftChanged(_ agent: MemberID) { drafts.changed(agent) }
+    func draftChanged(_ agent: MemberID) { editing.drafts.changed(agent) }
     func forgetRemovedMember(_ agent: MemberID) { editing.forgetRemovedMember(agent) }
 
     // MARK: Attachments

@@ -32,6 +32,65 @@ final class DeskDraftCoordinatorTests: XCTestCase {
         return (state, desk, store)
     }
 
+    func testSessionRestoreKeepsPendingTextAndAttachmentInTheSafetyCopy() throws {
+        struct ReloadDesk: RestoreHost {
+            let editing: DeskDraftCoordinator
+            let canRestore = true
+            func reloadCommands() {}
+            func reloadAfterRestore() { editing.reloadAfterRestore() }
+            func startBackgroundWorkIfAllowed() {}
+        }
+
+        let protector = BackupTestProtector()
+        let store = try LocalStateStore(root: root, protector: protector)
+        let runner = CatalogRunner()
+        let state = ArchiveState(persistence: store, runner: runner)
+        let topic = Conversation(agent: .claude, draft: "original")
+        let other = Conversation(agent: .codex, draft: "other")
+        state.acceptLoadedState(SavedState(conversations: [topic, other]))
+        let services = DeskServices(runner: runner, workspace: root, activity: activity)
+        let session = DeskSession(state: state, composer: composer, services: services,
+                                  scheduler: clock, fileAccess: access)
+        session.editing.loadAfterLaunch()
+        try store.save(state.archive)
+        let source = try store.backup()
+        let file = root.appendingPathComponent("session.txt")
+        let extra = root.appendingPathComponent("other.txt")
+        try Data("fixture".utf8).write(to: file)
+        try Data("extra".utf8).write(to: extra)
+        session.editing.addAttachments([file, extra], to: .claude)
+        let attachment = try XCTUnwrap(composer.chatAttachments[.claude]?.first)
+        // Make the pending selection distinct from the attachments already on disk.
+        composer.chatAttachments[.claude] = [attachment]
+        composer.chatDrafts[.claude] = "pending"
+        session.editing.drafts.changed(.claude)
+        let disk = try XCTUnwrap(store.load().conversations.first)
+        XCTAssertEqual(disk.draft, "original")
+        XCTAssertEqual(disk.draftAttachments.count, 2)
+
+        session.backups.replace(from: .backup(source), using: ReloadDesk(editing: session.editing))
+        XCTAssertEqual(access.opened, [file, extra, source])
+        XCTAssertNil(session.editing.drafts.pendingBackupDrafts())
+        XCTAssertEqual(composer.chatDrafts[.claude], "original")
+        XCTAssertEqual(composer.chatAttachments[.claude], [])
+        composer.chatDrafts[.claude] = "later edit"
+        clock.fire()
+        XCTAssertEqual(try store.load().conversations.first?.draft, "original")
+
+        session.editing.drafts.changed(.claude)
+        clock.fire()
+        XCTAssertEqual(try store.load().conversations.first?.draft, "later edit")
+
+        let safety = try XCTUnwrap(store.backups().first { $0.beforeRestore && !$0.unverified })
+        let reader = try LocalStateStore(root: root.appendingPathComponent("reader"), protector: protector)
+        let saved = try reader.restore(from: safety.url)
+        let pending = try XCTUnwrap(saved.conversations.first { $0.id == topic.id })
+        XCTAssertEqual(pending.draft, "pending")
+        XCTAssertEqual(pending.draftAttachments, [attachment])
+        XCTAssertEqual(saved.conversations.first { $0.id == other.id }?.draft, "other")
+        XCTAssertEqual(try store.loadAttachment(id: attachment.id), Data("fixture".utf8))
+    }
+
     func testDeskAndSafetyBackupUseLastOpenTopicInArchiveOrder() throws {
         let earlier = Conversation(agent: .claude, updatedAt: .now, draft: "earlier")
         let current = Conversation(agent: .claude, updatedAt: Date(timeIntervalSince1970: 1), draft: "current")
