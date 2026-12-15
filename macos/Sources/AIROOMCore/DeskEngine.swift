@@ -31,7 +31,12 @@ public struct DeskServices {
 public final class DeskEngine: SavedStateBacked {
     let state: any SavedStateHolding
     private let services: DeskServices
-    private var activeRuns: [MemberID: UUID] = [:]
+    // An accepted stop ends streaming, but the runner still owns its task copy until cleanup.
+    private enum Run: Equatable {
+        case running(UUID)
+        case stopping
+    }
+    private var activeRuns: [MemberID: Run] = [:]
     private lazy var desk: DeskWorkspace? = state.persistence.flatMap {
         try? DeskWorkspace(root: $0.root.appendingPathComponent("desk", isDirectory: true))
     }
@@ -268,7 +273,7 @@ public final class DeskEngine: SavedStateBacked {
         archive.conversations[index].draftAttachments = []
         services.activity.busyAgents.insert(agent)
         services.runner.reserve(runID)
-        activeRuns[agent] = runID
+        activeRuns[agent] = .running(runID)
         persist()
         var settings = archive.settings
         settings.workspacePath = folder.path
@@ -287,16 +292,20 @@ public final class DeskEngine: SavedStateBacked {
                                                                    settings: settings, fallbackWorkspace: services.workspace,
                                                                    access: .stagedWrite, options: options) { [weak self] text in
                     Task { @MainActor [weak self] in
-                        self?.updateReply(agent: agent, replyID: replyID, text: text)
+                        // A queued frame may reach the main actor after completion or a new request.
+                        guard let self, self.activeRuns[agent] == .running(runID) else { return }
+                        self.updateReply(agent: agent, topicID: topicID, replyID: replyID, text: text)
                     }
                 }
-                updateReply(agent: agent, replyID: replyID, text: result.text, force: true)
+                guard activeRuns[agent] == .running(runID) else { throw NativeCLIError.cancelled }
+                updateReply(agent: agent, topicID: topicID, replyID: replyID, text: result.text, force: true)
                 setReplyModel(agent: agent, replyID: replyID,
                               model: result.model ?? (options.model.isEmpty ? nil : options.model))
                 updateTopicSession(topicID, sessionID: result.sessionID, through: replyID, profile: fingerprint)
                 services.notify("\(archive.memberName(agent)) \(t("回覆了"))", result.text)
             } catch {
-                updateReply(agent: agent, replyID: replyID, text: "\(t("執行失敗／結果尚待確認")): \(error.localizedDescription)", force: true)
+                updateReply(agent: agent, topicID: topicID, replyID: replyID,
+                            text: "\(t("執行失敗／結果尚待確認")): \(error.localizedDescription)", force: true)
                 // An unconfirmed exchange may or may not be in the CLI conversation: start fresh next time.
                 updateTopicSession(topicID, sessionID: nil, through: nil)
                 services.notify("\(archive.memberName(agent)) \(t("的回覆未完成"))", t("結果待核對，沒有自動重送。"))
@@ -311,16 +320,17 @@ public final class DeskEngine: SavedStateBacked {
     }
 
     public func stop(agent: MemberID) {
-        guard let id = activeRuns[agent] else { return }
+        guard case let .running(id) = activeRuns[agent] else { return }
         if services.runner.cancel(id: id) {
+            activeRuns[agent] = .stopping
             services.report("\(t("已要求停止")) \(archive.memberName(agent)). \(t("尚未確認的工作結果不會自動重送。"))")
         } else {
             services.report(t("程序可能已經結束，請檢查本輪回覆。"))
         }
     }
 
-    private func updateReply(agent: MemberID, replyID: UUID, text: String, force: Bool = false) {
-        guard let index = index(of: agent),
+    private func updateReply(agent: MemberID, topicID: UUID, replyID: UUID, text: String, force: Bool = false) {
+        guard let index = index(of: agent), archive.conversations[index].id == topicID,
               let replyIndex = archive.conversations[index].messages.firstIndex(where: { $0.id == replyID }) else { return }
         let old = archive.conversations[index].messages[replyIndex].body
         // Main actor callbacks may arrive out of order; prefer the latest substantial stream frame.

@@ -88,6 +88,32 @@ final class SmallEngineTests: XCTestCase {
 
     // MARK: Schedules
 
+    func testTimerStartsOnceAndReleasesItsCallbackWithTheEngine() async throws {
+        final class Counter { var ticks = 0 }
+        let state = InMemoryState()
+        let services = AutomationServices(activeRoomID: { nil }, activity: ActivityState(),
+            post: { _, _, _, _ in false }, enqueueLive: { _, _ in false },
+            memberChat: { _ in }, quotaExhausted: { _, _ in false })
+        weak var owner: AutomationEngine?
+        weak var captured: Counter?
+        var extra = 0
+        do {
+            let engine = AutomationEngine(state: state, services: services)
+            let counter = Counter()
+            owner = engine
+            captured = counter
+            engine.start { [counter] _ in counter.ticks += 1 }
+            engine.start { _ in extra += 1 }
+            for _ in 0..<100 where counter.ticks == 0 { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(counter.ticks, 1)
+            XCTAssertEqual(extra, 0)
+            withExtendedLifetime(engine) {}
+        }
+        XCTAssertNil(owner)
+        for _ in 0..<100 where captured != nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNil(captured)
+    }
+
     func testDueSchedulesPostRemindOrSkipAndNeverMakeUpMissedOnes() throws {
         var saved = SavedState()
         let room = TeamRoom(title: "Fixture lounge", participants: [])
