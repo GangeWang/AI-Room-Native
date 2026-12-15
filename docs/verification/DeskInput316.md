@@ -1,6 +1,6 @@
 # 工位文字與組字驗證（#316）
 
-#320 後續修正與 21 案結果見[焦點與復原複驗](#焦點與復原複驗)。
+#320 後續修正與 21 案結果見[焦點與復原複驗](#焦點與復原複驗)。後續共用元件見 [DraftEditor](../../macos/Sources/AIROOMNative/DraftEditor.swift) 與[重構前後比對](SharedDraftEditor.md)。
 
 Codex，2026-12-15。基準 [5859258](https://github.com/GangeWang/AI-Room-Native/commit/5859258730e182308b0cdc52d4733153f03e02f6)，修正 [d13f06d](https://github.com/GangeWang/AI-Room-Native/commit/d13f06debfd181fe7e74d94592ffa283b1d0b4f5)。Apple Silicon、macOS 27.3（26C60）、Xcode 27.0、Swift 6.4。使用獨立測試儲存位置及 [FakeCLIRunner](../../macos/Tests/AIROOMNativeTests/FakeCLIRunner.swift)，沒有把草稿送給真實模型。
 
@@ -8,7 +8,7 @@ Codex，2026-12-15。基準 [5859258](https://github.com/GangeWang/AI-Room-Nativ
 
 在注音全形輸入中，文字還在組字時，原版 SwiftUI TextEditor 的可見值已經變了，綁定仍保留舊字。超過 800 ms 後切換頁面會讀回舊稿，點傳送也曾讓執行器拿到舊稿。測試直接對正式 ChatView 的原生文字元件送入標記文字也重現，排除只有 XCUITest 鍵盤模擬才會出現的可能。
 
-- [DeskDraftEditor](../../macos/Sources/AIROOMNative/DeskDraftEditor.swift) 從 NSTextView.didChangeText 一併取得文字和組字狀態。相同的文字不重寫編輯框，避免重設選取或打斷組字。
+- [DeskDraftEditor](https://github.com/GangeWang/AI-Room-Native/blob/d13f06debfd181fe7e74d94592ffa283b1d0b4f5/macos/Sources/AIROOMNative/DeskDraftEditor.swift) 從 NSTextView.didChangeText 一併取得文字和組字狀態。相同的文字不重寫編輯框，避免重設選取或打斷組字。
 - [ChatView](../../macos/Sources/AIROOMNative/ChatView.swift) 把目前可見字串交給既有草稿機制，所以未完成選字的可見內容也可能作為草稿保存。組字中提示「先完成選字」，按鈕與 ⌘Return 都不發送。輸入法取消時依照文字框實際留下的內容同步。
 - [DeskStore](../../macos/Sources/AIROOMNative/DeskStore.swift) 以成員、話題、還原次數識別輸入目標。同一話題 ID 的還原也要重建編輯狀態。舊框晚到的回呼不能覆蓋新話題。
 - SOLID 複核涵蓋編輯、畫面和儲存責任。維持原來的執行器注入與 Core 邏輯。Core 不依賴 AppKit，沒有新增協定成員或儲存格式。代價是 Mac 管理一個原生捲動文字元件。檔案大小與 WorkbenchModel 成員預算通過，乾淨建置比對未增加警告。
@@ -89,7 +89,7 @@ Codex，2026-12-15。依 [Claude 的 #320 審查](https://github.com/GangeWang/A
 
 ### 修正與審查
 
-- [ChatView](../../macos/Sources/AIROOMNative/ChatView.swift) 移除 `.id(target)`，保留舊輸入目標及還原確認的檢查。[DeskDraftEditor](../../macos/Sources/AIROOMNative/DeskDraftEditor.swift) 在同一個 NSTextView 內切換目標，暫停回寫、結束組字、重設文字及選取範圍，保留原本的鍵盤焦點。沒有呼叫 makeFirstResponder 搶回焦點。
+- [ChatView](../../macos/Sources/AIROOMNative/ChatView.swift) 移除 `.id(target)`，保留舊輸入目標及還原確認的檢查。[DeskDraftEditor](https://github.com/GangeWang/AI-Room-Native/blob/a551c7d1970bdd01e018656fdcc0887728b04779/macos/Sources/AIROOMNative/DeskDraftEditor.swift) 在同一個 NSTextView 內切換目標，暫停回寫、結束組字、重設文字及選取範圍，保留原本的鍵盤焦點。沒有呼叫 makeFirstResponder 搶回焦點。
 - 每個文字框擁有獨立 UndoManager。換目標、外部改寫文字及拆除輸入框時，只清該框的歷史。一般重繪保留編輯與選取。復原和重做完成後，立即回寫可見文字。讓工位處理「編輯」選單的復原、重做及可用性，實機的快捷鍵也走同一管理器。
 - [DeskStore](../../macos/Sources/AIROOMNative/DeskStore.swift) 將最後一筆使用者訊息 ID 納入輸入目標。只送附件時，送出前後文字同為空白也要清除上一輪歷史。送出遭拒、助理更新內容、其他成員改稿不應清除目前的復原紀錄。
 - SOLID 複核確認輸入目標留給 Mac Store，組字、焦點與復原留在 Mac 文字元件，Core 和存檔格式未更動。代價是需要自行處理編輯選單的兩個動作及狀態。其餘選單驗證仍交給 AppKit。WorkbenchModel 未變更，規模限制通過，對照前版乾淨建置沒有新增編譯警告。

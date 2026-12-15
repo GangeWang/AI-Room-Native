@@ -1,10 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// A desk draft must match the visible text even before the input method commits it.
-/// SwiftUI's TextEditor can keep marked text out of its binding until then.
-struct DeskDraftEditor: NSViewRepresentable {
-    let target: DeskStore.InputTarget
+/// Reports visible text and whether the input method is still composing it.
+/// The caller identifies the draft. A different target starts a new undo history
+/// even if the two drafts have identical text.
+struct DraftEditor<Target: Equatable>: NSViewRepresentable {
+    let target: Target
     let text: String
     let edited: (String, Bool) -> Void
 
@@ -14,7 +15,7 @@ struct DeskDraftEditor: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
 
-        let editor = DraftTextView(frame: .zero)
+        let editor = DraftTextView<Target>(frame: .zero)
         editor.drawsBackground = false
         editor.isRichText = false
         editor.importsGraphics = false
@@ -31,7 +32,7 @@ struct DeskDraftEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let editor = scroll.documentView as? DraftTextView else { return }
+        guard let editor = scroll.documentView as? DraftTextView<Target> else { return }
         editor.edited = nil
         if editor.isEditable != context.environment.isEnabled { editor.isEditable = context.environment.isEnabled }
         editor.display(text, for: target)
@@ -39,16 +40,16 @@ struct DeskDraftEditor: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: ()) {
-        guard let editor = scroll.documentView as? DraftTextView else { return }
+        guard let editor = scroll.documentView as? DraftTextView<Target> else { return }
         editor.edited = nil
         editor.clearHistory()
     }
 }
 
-private final class DraftTextView: NSTextView {
+private final class DraftTextView<Target: Equatable>: NSTextView {
     var edited: ((String, Bool) -> Void)?
 
-    private var target: DeskStore.InputTarget?
+    private var target: Target?
     private lazy var history: UndoManager = {
         let manager = UndoManager()
         // Undo can replace the text storage before the next didChangeText callback.
@@ -79,7 +80,7 @@ private final class DraftTextView: NSTextView {
 
     // Keep the same first responder. Only an external replacement or a different
     // input target ends composition and starts a new, editor-local undo history.
-    func display(_ text: String, for next: DeskStore.InputTarget) {
+    func display(_ text: String, for next: Target) {
         guard target != next || !string.utf8.elementsEqual(text.utf8) else { return }
         if hasMarkedText() {
             unmarkText()
