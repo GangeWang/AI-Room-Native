@@ -10,7 +10,14 @@ final class LegacyProjectStore: ObservableObject {
     var work: any StoppableWork { engine }
     private var sharedChanges: AnyCancellable?
 
-    @Published var workflowDiscussionDraft = ""
+    // Unsent discussion text belongs to one project in the current archive, in memory only.
+    struct DiscussionTarget: Hashable {
+        let projectID: UUID
+        fileprivate let generation: Int
+    }
+
+    private var restoreGeneration = 0
+    @Published private var discussionDrafts: [UUID: String] = [:]
     @Published var projectTitleDraft = ""
     @Published var projectTaskDraft = ""
     @Published var projectFolderDraft = ""
@@ -36,8 +43,31 @@ final class LegacyProjectStore: ObservableObject {
     // MARK: Multi-agent six-phase project flow (sequential, human-gated)
     func workflow(for id: UUID) -> TeamProjectWorkflow? { engine.workflow(for: id) }
 
-    func discussProject(id: UUID) {
-        if engine.discussProject(id: id, request: workflowDiscussionDraft) { workflowDiscussionDraft = "" }
+    func discussionTarget(for id: UUID) -> DiscussionTarget {
+        DiscussionTarget(projectID: id, generation: restoreGeneration)
+    }
+
+    subscript(draft target: DiscussionTarget) -> String {
+        get {
+            guard target.generation == restoreGeneration else { return "" }
+            return discussionDrafts[target.projectID] ?? ""
+        }
+        set {
+            guard target.generation == restoreGeneration, archiveStore.canEdit else { return }
+            discussionDrafts[target.projectID] = newValue.isEmpty ? nil : newValue
+        }
+    }
+
+    func reloadAfterRestore() {
+        // A delayed edit from the previous archive may carry the same project ID.
+        restoreGeneration += 1
+        discussionDrafts.removeAll()
+    }
+
+    func discussProject(_ target: DiscussionTarget) {
+        let draft = self[draft: target]
+        guard engine.discussProject(id: target.projectID, request: draft) else { return }
+        discussionDrafts[target.projectID] = nil
     }
 
     func chooseWorkflowLeader(id: UUID, agent: MemberID) { engine.chooseWorkflowLeader(id: id, agent: agent) }

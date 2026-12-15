@@ -164,8 +164,9 @@ final class ProjectStoresTests: XCTestCase {
         let id = try XCTUnwrap(project.projects.first?.id)
         XCTAssertEqual(project.projectTitleDraft, "")
 
-        project.workflowDiscussionDraft = "Discuss the fixture."
-        project.discussProject(id: id)
+        let target = project.discussionTarget(for: id)
+        project[draft: target] = "Discuss the fixture."
+        project.discussProject(target)
         try await waitFor { runner.requests.count == 2 }
         XCTAssertFalse(model.canRestore)
         XCTAssertEqual(runner.requests.map(\.agent), [.claude, .codex])

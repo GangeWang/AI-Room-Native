@@ -96,11 +96,14 @@ private struct ProjectDetailView: View {
                         }
                         Text("目前階段：" + stepTitle(workflow.step)).font(.headline)
                         if workflow.step == .discussion {
-                            TextEditor(text: $store.workflowDiscussionDraft)
+                            let target = store.discussionTarget(for: project.id)
+                            TextEditor(text: $store[draft: target])
+                                // Don't reuse an active editor across projects or restored archives.
+                                .id(target)
                                 .frame(height: 70).padding(6)
                                 .background(StudioWell(), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            Button(t("請 Claude 和 Codex 討論需求")) { store.discussProject(id: project.id) }
-                                .disabled(!store.canRunProjects || store.projectBusy || store.workflowDiscussionDraft.isEmpty)
+                            Button(t("請 Claude 和 Codex 討論需求")) { store.discussProject(target) }
+                                .disabled(!store.canRunProjects || store.projectBusy || store[draft: target].isEmpty)
                             ForEach(workflow.discussion.suffix(12)) { entry in
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(entry.displayName).font(.caption.weight(.semibold))

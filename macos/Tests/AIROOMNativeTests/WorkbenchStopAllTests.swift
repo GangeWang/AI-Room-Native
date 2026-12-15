@@ -101,8 +101,9 @@ final class WorkbenchStopAllTests: XCTestCase {
         old.projectFolderDraft = folder.path
         old.addProject()
         let id = try XCTUnwrap(old.projects.first?.id)
-        old.workflowDiscussionDraft = "Discuss the original request."
-        let legacy = try await startRequest { old.discussProject(id: id) }
+        let target = old.discussionTarget(for: id)
+        old[draft: target] = "Discuss the original request."
+        let legacy = try await startRequest { old.discussProject(target) }
 
         XCTAssertTrue(model.roundtable.openRoundtable(title: "Review", kind: .review, material: "Review this.",
                                                     attachments: [], members: [.claude, .codex],

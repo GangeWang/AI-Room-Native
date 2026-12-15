@@ -350,6 +350,7 @@ private struct WorkbenchRestoreHost: RestoreHost {
 
     func reloadAfterRestore() {
         model.lounge.reloadAfterRestore()
+        model.legacyProjects.reloadAfterRestore()
         model.roundtable.selectedRoundtableID = nil
         model.projectFlow.selectedFlowID = nil
         model.memberImages.removeAll()
