@@ -35,7 +35,8 @@ final class LegacyProjectStore: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
-    var canRunProjects: Bool { archiveStore.storage.canPersist }
+    var storage: StorageStatus { archiveStore.storage }
+    var canRunProjects: Bool { storage.canPersist }
     var canEdit: Bool { archiveStore.canEdit }
     var language: InterfaceLanguage { archiveStore.archive.settings.language }
     var projectBusy: Bool { activity.projectBusy }

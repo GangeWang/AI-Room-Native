@@ -41,7 +41,8 @@ final class ProjectFlowStore: ObservableObject {
         get { archiveStore.archive }
         set { archiveStore.archive = newValue }
     }
-    var canRunProjects: Bool { archiveStore.storage.canPersist }
+    var storage: StorageStatus { archiveStore.storage }
+    var canRunProjects: Bool { storage.canPersist }
     var language: InterfaceLanguage { archive.settings.language }
 
     var flowRunning: Bool { activity.flowRunning }

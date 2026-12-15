@@ -9,6 +9,13 @@ struct ProjectsView: View {
     private func t(_ key: String) -> String { LocalizedUI.text(key, language: store.language) }
     @State private var selectedID: UUID?
     var body: some View {
+        VStack(spacing: 0) {
+            ProjectStorageNotice(storage: store.storage, language: store.language)
+            content
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 StudioPageHeading(title: t("專案工作區"),

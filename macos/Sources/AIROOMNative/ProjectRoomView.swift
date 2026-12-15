@@ -18,6 +18,13 @@ struct ProjectRoomView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            ProjectStorageNotice(storage: store.storage, language: store.language)
+            content
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
