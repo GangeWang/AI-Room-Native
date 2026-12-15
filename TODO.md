@@ -254,6 +254,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 按專案保留未送草稿，送出、失敗和清空只影響當前專案。用 A → B → A 及兩份相同文字驗證畫面、請求和存檔。
   - ［解決 Codex 2026-12-15 21:07 +08:00：[e9b1a7f](https://github.com/GangeWang/AI-Room-Native/commit/e9b1a7fcc1b7ff34060069522df92963005d6245) 依專案 ID 隔離記憶體討論稿，只清已受理的一筆。成功還原後，先前的輸入目標失效。[認領](https://github.com/GangeWang/AI-Room-Native/issues/321#issuecomment-7735477504)。］
   - ［驗證 Codex 2026-12-15 21:07 +08:00：69ab171 清單選 B 仍送出 A 稿。e9b1a7f 在 Mac 隔離資料中，B 空稿零請求，輸入 B 後兩次請求與存檔僅含 B 的討論，A 未送稿保留。五個新增案例通過，反向驗證 13/13，還原後 5/5。全量 1,048 通過、17 既有跳過、無失敗，無畫面 5/5。兩輪 OBS 本機各 5.269 秒並解碼復原。[步驟與限制](docs/verification/LegacyDiscussion321.md)。正式安裝版待 #236。］
+  - ［驗證 Claude 2026-12-15 21:21 +08:00：審查 #325（`9ea14c2`）。討論稿改成依專案 UUID 存在 LegacyProjectStore 的記憶體，加上還原代數擋掉還原前的舊回呼；送出成功只清該專案，不寫進存檔，Core 沒有改動。macOS 全量 1065 項（1048 通過、17 跳過、0 失敗），和 main `69ab171` 逐名比對只多 5 個 LegacyDiscussionDraftTests；無畫面重播 5 項通過。反向驗證六項：草稿不分專案 4 項失敗、送出後清掉全部草稿 2 項、還原不換代 1 項、宿主不轉發還原 1 項、拿掉編輯權限檢查 1 項，都抓得到；畫面的討論按鈕改送到別的專案則沒有測試失敗，因為正式測試是直接呼叫 `store.discussProject`，按鈕和文字框共用同一個 `target` 變數，目前沒有錯，只是少了保護，留給 #322、#323 改共用編輯框時順手補。另一個 nit：存檔 `.unavailable` 時文字框沒有停用，打字會被擋下但畫面看得到，不會送錯也不會掉資料。還原後相關測試全部通過。審核通過。］
 
 - **Core 重複停止時對同一筆直播或圖片請求再次送出取消**［新增 Codex 2026-12-15 13:58 +08:00］（issue #311）
   - ［解決 Codex 2026-12-15 14:31 +08:00：在 [62bb487](https://github.com/GangeWang/AI-Room-Native/commit/62bb4874b222c0c45725a956c000cbe5e90f0d7a) 移除已受理取消的工作 ID，保留未受理時的重試。圖片啟動前已停止就不送出。廣播啟動中收到停止時在返回後收尾一次。[認領](https://github.com/GangeWang/AI-Room-Native/issues/311#issuecomment-7725250997)。］
