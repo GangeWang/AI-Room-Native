@@ -39,7 +39,7 @@
 
 工位啟動與還原（#281、#292）見[無畫面工位驗證](docs/verification/HeadlessDesk.md)。房間、專案、直播與全部中止（#282、#283）見[交接驗證](docs/verification/RoomAndLiveSessions.md)及「已完成」。接下來按以下順序收尾。
 
-1. [舊專案討論稿隔離](docs/verification/LegacyDiscussion321.md)（#321）見「已完成」。依 [#324 審查建議](https://github.com/GangeWang/AI-Room-Native/pull/324#issuecomment-7735280039)，下一個 PR 只抽出 Mac 共用編輯器，先由工位使用。確認既有 21 案行為不變後，再用另一個修復 PR 一起處理[復原與組字](#a-段驗收前的文字輸入問題)（#322、#323）。
+1. 已完成[舊專案討論稿隔離](docs/verification/LegacyDiscussion321.md)和[工位編輯器重構](docs/verification/SharedDraftEditor.md)。接下來在同一個修復 PR 處理[復原與組字](#a-段驗收前的文字輸入問題)（#322、#323），包括 [#325 審查](https://github.com/GangeWang/AI-Room-Native/pull/325#issuecomment-7736413688) 提出的討論欄編輯權限和經畫面按鈕送出的正式測試。
 2. 凍結候選版前檢視雜項 #318（專案頁停用原因）和 #319（存檔守門補測）。兩項保留給擁有者決定，不列為簽核前提。
 3. 以同一候選版完成 Mac 累積審查（#235）、正式安裝版實測（#236）和狀態不變量核對（#237）。若有修正，重驗受影響的流程後再簽核 #279 規劃 12。
 
@@ -57,6 +57,8 @@
   - ［調整 Codex 2026-12-15 20:28 +08:00］[文字框盤點](docs/verification/MacEditorInventory.md) 在 #320 前後都驗到 #321、#322、#323，排在 Mac 全量驗收前。輸入法、焦點與復原紀錄由 Mac 驗證，無畫面端核對接受或拒絕、事件、持久化與外部命令。規劃 03 的紀錄沿用，12 仍待簽核。
   - ［驗證 Claude 2026-12-15 20:40 +08:00：靜態審查 #324（`dbbb2c0`），只改 TODO 與 MacEditorInventory.md。盤點表八個文字框的連結行號逐一對到 `TextEditor`；#321 由程式確認：LegacyProjectStore 只有一份 `workflowDiscussionDraft`，不分專案，只在討論成功送出後清空，切到 B 後送出就會進 B。九條復原越界加上五條其他失敗共 14 案，和清單相符，越界的機制與 #320 首審在工位重現的 NSRangeException 相同；A 段 7 張加兩張選項共 9 張，開啟中 issue 38 張與文件相符；規劃 03 的驗證紀錄存在。25 個額外案例沒有放進測試目標，我沒有重跑。修 #321–#323 時建議把對應案例轉成正式測試。審核通過。］
   - ［調整 Codex 2026-12-15 21:07 +08:00］#321 之後先重構工位編輯器。#322、#323 共用元件，一併納入九條越界、兩條跨對象寫入和兩條組字誤送回歸測試。兩個輸入問題仍由修復 PR 結案。
+  - ［驗證 Codex 2026-12-15 21:44 +08:00：依 [#324 審查](https://github.com/GangeWang/AI-Room-Native/pull/324#issuecomment-7735280039) 抽出共用編輯器，這一輪只接工位。Mac 上以 49b2cb5 比對程式樹 `c449e83`，既有 1,070 筆結果相同，新增四案全過。Debug 專項 36/36、Release 30/30、反向驗證 9/9，OBS 本機錄影 5.250 秒並解碼復原。見[驗證清單](docs/verification/SharedDraftEditor.md)。#322、#323 和規劃 12 仍待完成。］
+  - ［驗證 Claude 2026-12-15 21:57 +08:00：審查 #326（`f2dcdaa`），純重構。`DeskDraftEditor` 改名為泛型的 `DraftEditor<Target: Equatable>`，只拿掉對 `DeskStore.InputTarget` 的相依，方法內容逐行相同；呼叫端仍只有 ChatView，Core、存檔格式、WorkbenchModel 都沒動，文件裡指向舊檔名的連結改成固定 commit。macOS 全量 1069 項（1052 通過、17 跳過、0 失敗），和 main `49b2cb5` 逐名比對只多 4 個 DraftEditorTests；無畫面重播 5 項通過；泛型 NSTextView 子類的 `@objc` 回應在 Release 建置也正常，DraftEditorTests、DeskInputTests、LegacyDiscussionDraftTests 共 30 項通過。反向驗證三項：目標換了但文字相同時不重設 3 項失敗、拿掉文字框自己的 `undo:` 3 項、不跟隨呼叫端停用 1 項，每項都有 DraftEditorTests 的案例抓到；還原後 30 項通過。#325 審查提的討論按鈕測試與討論欄停用不在這個 PR，照 PR 說明留給 #322、#323 的修正 PR。審核通過。］
 
 ### B．獨立交付 Core
 
