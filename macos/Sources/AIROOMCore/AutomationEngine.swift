@@ -95,6 +95,10 @@ public final class AutomationEngine: SavedStateBacked {
         self.services = services
     }
 
+    deinit {
+        scheduleTimer?.cancel()
+    }
+
     private var roomRunning: Bool { services.activity.roomRunning }
     private var liveActive: Bool { services.activity.liveActive }
 

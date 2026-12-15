@@ -37,7 +37,7 @@ final class DeskEngineTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func makeEngine(_ state: SealedState, runner: ScriptedRunner) throws -> DeskEngine {
+    private func makeEngine(_ state: SealedState, runner: any CLITaskRunning) throws -> DeskEngine {
         let desk = try DeskWorkspace(root: root.appendingPathComponent("desk", isDirectory: true), trashSnapshot: { $0 })
         return DeskEngine(state: state, services: DeskServices(
             runner: runner, workspace: root,
@@ -94,6 +94,69 @@ final class DeskEngineTests: XCTestCase {
         XCTAssertNil(failed.sessionID)
     }
 
+    func testRepeatedStopKeepsTheDeskBusyUntilTheCancelledRunSettles() async throws {
+        let topic = Conversation(agent: .claude)
+        let state = try SealedState(SavedState(conversations: [topic]), root: root)
+        let runner = DeferredDeskRunner()
+        defer { runner.finish() }
+        let engine = try makeEngine(state, runner: runner)
+        XCTAssertTrue(engine.submit("First", attachments: [], to: .claude))
+        try await waitUntil { runner.pending != nil }
+        let run = try XCTUnwrap(runner.pending)
+        run.progress("working")
+        try await waitUntil { engine.activeTopic(for: .claude)?.messages.last?.body == "working" }
+        engine.stop(agent: .claude)
+        engine.stop(agent: .claude)
+        XCTAssertEqual(runner.cancelled, [run.id])
+        XCTAssertEqual(reports.count, 1)
+        XCTAssertTrue(busy.contains(.claude))
+        XCTAssertFalse(engine.newTopic(for: .claude))
+        XCTAssertFalse(engine.submit("Too early", attachments: [], to: .claude))
+        // A server can finish successfully after the user cancelled.
+        runner.finish()
+        try await waitUntil { busy.isEmpty }
+        let stopped = try XCTUnwrap(engine.activeTopic(for: .claude))
+        XCTAssertNil(stopped.sessionID)
+        XCTAssertNotEqual(stopped.messages.last?.body, "final")
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertFalse(notices.contains { $0.1 == "final" })
+        run.progress(String(repeating: "late", count: 100))
+        await Task { @MainActor in }.value
+        XCTAssertEqual(engine.activeTopic(for: .claude)?.messages.last?.body, stopped.messages.last?.body)
+        XCTAssertTrue(engine.newTopic(for: .claude))
+        XCTAssertEqual(state.archive.conversations.first?.messages.last?.body, stopped.messages.last?.body)
+        XCTAssertTrue(try XCTUnwrap(engine.activeTopic(for: .claude)).messages.isEmpty)
+    }
+
+    func testLateProgressCannotOverwriteACompletedAnswerOrTheNextRun() async throws {
+        let state = try SealedState(SavedState(conversations: [Conversation(agent: .claude)]), root: root)
+        let runner = DeferredDeskRunner()
+        defer { runner.finish() }
+        let engine = try makeEngine(state, runner: runner)
+        XCTAssertTrue(engine.submit("First", attachments: [], to: .claude))
+        try await waitUntil { runner.pending != nil }
+        let previous = try XCTUnwrap(runner.pending)
+        runner.acceptsCancellation = false
+        engine.stop(agent: .claude)
+        XCTAssertEqual(reports.count, 1)
+        runner.finish()
+        try await waitUntil { busy.isEmpty }
+        XCTAssertEqual(engine.activeTopic(for: .claude)?.sessionID, "session")
+        previous.progress("late progress after completion")
+        await Task { @MainActor in }.value
+        XCTAssertEqual(engine.activeTopic(for: .claude)?.messages.last?.body, "final")
+        XCTAssertTrue(engine.submit("Second", attachments: [], to: .claude))
+        try await waitUntil { runner.pending != nil }
+        let current = try XCTUnwrap(runner.pending)
+        XCTAssertNotEqual(current.id, previous.id)
+        previous.progress("even longer progress from the first request")
+        current.progress("current progress")
+        try await waitUntil { engine.activeTopic(for: .claude)?.messages.last?.body == "current progress" }
+        runner.finish()
+        try await waitUntil { busy.isEmpty }
+        XCTAssertEqual(engine.activeTopic(for: .claude)?.messages.map(\.body), ["First", "final", "Second", "final"])
+    }
+
     func testDeskWritesToLastOpenTopicAndReopeningChangesTheTarget() throws {
         let first = Conversation(agent: .claude, draft: "first")
         let current = Conversation(agent: .claude, updatedAt: Date(timeIntervalSince1970: 1), draft: "current")
@@ -128,5 +191,43 @@ final class DeskEngineTests: XCTestCase {
 
         busy = [.claude]
         XCTAssertFalse(engine.newTopic(for: .claude))
+    }
+}
+
+/// Keeps completion independent of cancellation, so the test can deliver an out-of-order frame.
+private final class DeferredDeskRunner: CLITaskRunning {
+    struct Pending {
+        let id: UUID
+        let progress: (String) -> Void
+        let completion: CheckedContinuation<CLIRunResult, Never>
+    }
+    private let lock = NSLock()
+    private var request: Pending?
+    var pending: Pending? { lock.withLock { request } }
+    // Both cancel and its assertions run synchronously on the desk's main actor.
+    private(set) var cancelled: [UUID] = []
+    var acceptsCancellation = true
+
+    func modelChoice(for agent: MemberID) -> (model: String, effort: String) { ("", "") }
+    func reserve(_ id: UUID) {}
+    func cancel(id: UUID) -> Bool {
+        cancelled.append(id)
+        return acceptsCancellation
+    }
+
+    func runDetailed(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings,
+                     fallbackWorkspace: URL, access: ExecutionAccess, options: CLIRunOptions,
+                     onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
+        await withCheckedContinuation { completion in
+            lock.withLock { request = Pending(id: id, progress: onUpdate, completion: completion) }
+        }
+    }
+
+    func finish() {
+        let current = lock.withLock {
+            defer { request = nil }
+            return request
+        }
+        current?.completion.resume(returning: CLIRunResult(text: "final", sessionID: "session"))
     }
 }
