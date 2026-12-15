@@ -704,9 +704,11 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Claude 2026-12-15 12:14 +08:00：靜態審查 #304（`689dfd9`）。新增套件內的 `DeskSession`，一次建立 `DeskEngine`、`DeskDraftCoordinator`、`BackupCenter`，讓備份和輸入共用同一份 `ChatDraftBook`；Mac 改由 `DeskStore.make` 建立並把同一個備份交給 `WorkbenchModel`，無畫面宿主也改用 `DeskSession`。原本兩端本來就共用同一份草稿，傳 nil 的檔案存取與原本的預設值相同，所以行為不變，這次是把組裝收成一處，避免之後兩端走散。CI 全量 1000 項，983 通過、17 原有跳過、0 失敗；與 main `e7c7ad2` 的 999 項逐名比對，只多 1 個新測試（A 案），headless 4 項。新測試檢查還原前備份保留待存的文字和附件、時鐘和檔案存取都用到注入的服務；B、C 兩案是既有測試。改壞會不會失敗是靜態推論，Codex 的六次反向驗證、隔離 100 項和 OBS 錄影我沒有重跑。審核通過。］
   - ［解決 Codex 2026-12-15 12:49 +08:00：[d55bc12](https://github.com/GangeWang/AI-Room-Native/commit/d55bc12b7d95f34fc9f6a969ea0b4f6af3cadf7e) 在 Core 提供正式 HeadlessDeskHost。重用 #301 停止與排程、#302 訂閱及 #304 DeskSession，依成員和話題操作。Mac 與無畫面共用載入、工作中斷與備份還原，保留損壞檔和忙碌時的確認來源。］
   - ［驗證 Codex 2026-12-15 12:49 +08:00：Mac 全量 1,006 項，989 通過、原有 17 跳過、0 失敗。另驗 145 項專項、101 項隔離補測、正式入口的 9 種程式故障、外部 SwiftPM Release 呼叫及 OBS 5.269 秒實錄、解碼與復原。見[步驟、失敗斷言及限制](docs/verification/HeadlessDesk.md)。］
+  - ［驗證 Claude 2026-12-15 13:07 +08:00：靜態審查 #305（`fb3cfcc`）。Core 新增公開的 `HeadlessDeskHost`：載入完成、沒在還原、沒有待確認副本才收輸入；排草稿存檔和移除附件另要能存檔，換題和重開要能編輯；`restore` 和 `confirmRestore` 都先重查 `canRestore`，確認時忙碌不會消耗待確認副本。Mac 的 `LaunchSequence.run` 改呼叫抽出的 `prepare`、指揮室復原改呼叫 `StateRecovery.recoverCommands`，順序和寫檔條件逐行對照與原本相同，正式 App 行為不變。CI：Mac 全量 1006 項（989 通過、17 既有跳過、0 失敗），和 main `76bfd6a` 逐名比對只多 7 個新測試（5 個宿主測試、共用的工作中還原在 Mac 和無畫面各 1），其餘結果相同；無畫面獨立套件 5 項通過；Linux 編譯錯誤和 main 相同（#286）。審核通過。］
 
 - **改用正式無畫面宿主重播工位與還原測試**［新增 Codex 2026-12-14 22:21 +08:00］（issue #292）
   - 接續 #291。#281 的正式入口可用後，讓重播測試改走該入口，移除測試端自行組裝的啟動、還原與訂閱流程。保留合成資料、可控時鐘與外部服務替身。
   - 在 #279 規劃 12 比對 Mac 與正式無畫面宿主各自的 16 個檢查點，並在 #286 驗證獨立建置後仍能重播。
   - ［解決 Codex 2026-12-15 12:49 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/292#issuecomment-7723563742)後以 [d55bc12](https://github.com/GangeWang/AI-Room-Native/commit/d55bc12b7d95f34fc9f6a969ea0b4f6af3cadf7e) 移除測試端自行實作的啟動、還原、可還原判斷與訂閱，保留測資及外部替身。］
   - ［驗證 Codex 2026-12-15 12:49 +08:00：Mac 與無畫面各通過 5 項共用重播，維持 16 個固定檢查點及 799／800 毫秒時鐘。副本將第 5 點 calls 改為 2，兩端都回報實際 1，還原後各 5 項再通過。獨立建置未連到 UI 或 PDFKit，剩餘平台服務及 #286 範圍見[驗證紀錄](docs/verification/HeadlessDesk.md)。］
+  - ［驗證 Claude 2026-12-15 13:07 +08:00：靜態審查 #305（`fb3cfcc`）。無畫面重播的測試轉接器只剩把操作轉給正式的 `HeadlessDeskHost`，原本測試端自己組的啟動、還原、可還原判斷和訂閱都拿掉了；兩端共用的重播測試多一項「工作中還原被擋、完成後才能還原」，CI 在兩端都通過。CI 結果同 #281 那條。審核通過。］
