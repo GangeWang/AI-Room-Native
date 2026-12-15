@@ -13,7 +13,7 @@ struct WithheldFilesNotice: View {
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
 
     private var path: String { folder.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var kept: [WithheldFile] { files.filter { !model.isReleased($0) } }
+    private var kept: [WithheldFile] { files.filter { !model.archive.settings.isReleased($0) } }
 
     var body: some View {
         // A real container, never a Group: `.task` on a Group that holds only EmptyView
@@ -75,8 +75,8 @@ struct WithheldFilesNotice: View {
             Text(file.reason.title).foregroundStyle(.secondary)
             if file.reason.releasable {
                 Toggle(t("照樣給成員", "Give anyway"), isOn: Binding(
-                    get: { model.isReleased(file) },
-                    set: { model.setReleased(file, in: path, $0) }))
+                    get: { model.archive.settings.isReleased(file) },
+                    set: { model.preferences.setReleased(file, in: path, released: $0) }))
                 .toggleStyle(.checkbox).controlSize(.small)
                 .disabled(!model.storage.canEdit)
             } else {

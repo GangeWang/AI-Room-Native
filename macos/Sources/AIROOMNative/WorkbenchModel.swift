@@ -18,6 +18,7 @@ final class WorkbenchModel: ObservableObject {
     let memberLife: MemberLifeStore
     /// Adding, editing, resetting and removing members.
     let members: MemberRoster
+    let preferences: WorkstationSettings
     let commandRoom: CommandRoomStore
     private let status: WorkbenchStatus
     private let activity: AgentActivity
@@ -128,6 +129,7 @@ final class WorkbenchModel: ObservableObject {
                                        language: { archiveStore.archive.settings.language },
                                        report: { status.message = $0 })
         self.members = MemberRoster(state: archiveStore, activity: activity.state, report: { status.message = $0 })
+        self.preferences = WorkstationSettings(state: archiveStore)
         let desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
                              workspace: workspace, deskWorkspace: deskWorkspace,
                              draftScheduler: draftScheduler, notify: notify)
@@ -174,12 +176,6 @@ final class WorkbenchModel: ObservableObject {
         Workstation.usage(executor, day: day, in: archive)
     }
 
-    func updateSettings(_ edit: (inout NativeSettings) -> Void) {
-        guard archiveStore.canEdit else { return }
-        edit(&archive.settings)
-        persist()
-    }
-
     // MARK: Files a work copy leaves out
 
     /// Everything a copy of `folder` would leave out, released files included (each row
@@ -188,15 +184,6 @@ final class WorkbenchModel: ObservableObject {
         await Task.detached(priority: .utility) {
             Result { try WorkspaceStaging.survey(URL(fileURLWithPath: (folder as NSString).expandingTildeInPath), releases: ReleasedFiles()) }
         }.value
-    }
-
-    func isReleased(_ file: WithheldFile) -> Bool { archive.settings.isReleased(file) }
-
-    /// Lets one file's current content into work copies made from now on (or takes that back).
-    func setReleased(_ file: WithheldFile, in folder: String, _ released: Bool) {
-        guard let updated = Workstation.releasedFiles(archive.settings.releasedFiles, updating: file,
-                                                     in: folder, released: released) else { return }
-        updateSettings { $0.releasedFiles = updated }
     }
 
     /// The CLI's live catalog; Claude falls back to its family aliases if the query failed.
@@ -259,16 +246,11 @@ final class WorkbenchModel: ObservableObject {
 
     /// Hides one reminder until its content changes; nothing it points to is answered or changed.
     func ignoreAttention(_ item: AttentionItem) {
-        guard archiveStore.canEdit else { return }
-        archive.attentionDismissals = Workstation.Attention(state: archive, cli: officialCLIStatuses,
-                                                            ruling: projectFlow.leadRulings).dismissing(item)
-        persist()
+        Workstation.Attention.ignore(item, in: archiveStore, cli: officialCLIStatuses, ruling: projectFlow.leadRulings)
     }
 
     func showIgnoredAttention() {
-        guard archiveStore.canEdit else { return }
-        archive.attentionDismissals = [:]
-        persist()
+        Workstation.Attention.showIgnored(in: archiveStore)
     }
 
     var anythingRunning: Bool { activity.anythingRunning }
@@ -323,8 +305,6 @@ final class WorkbenchModel: ObservableObject {
     func importPortable(_ export: PortableExport) {
         backups.replace(from: .portable(export), using: WorkbenchRestoreHost(model: self))
     }
-
-    private func persist() { archiveStore.persist() }
 }
 
 /// Bound only while finishing a launch. The runner outlives these steps.

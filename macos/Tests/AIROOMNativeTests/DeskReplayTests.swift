@@ -45,14 +45,14 @@ private final class Replay {
     let host: DeskReplayHost
     let backup: URL
 
-    init(root: URL, damaged: Bool) throws {
+    init(root: URL, damaged: Bool, rooms: [TeamRoom]) throws {
         store = try LocalStateStore(root: root, protector: ReplayProtector())
         file = root.appendingPathComponent("state.aesgcm")
         var member = MemberCard(id: UUID(uuidString: "00000000-0000-0000-0000-000000000227")!, agent: .claude)
         member.name = "Tea"
         let conversation = Conversation(id: topic, agent: .claude, updatedAt: Date(timeIntervalSince1970: 1_700_000_000),
                                         draft: "initial")
-        try store.save(SavedState(conversations: [conversation], members: [member], rooms: [TeamRoom()]))
+        try store.save(SavedState(conversations: [conversation], members: [member], rooms: rooms))
         backup = try store.backup()
         if damaged { try damage.write(to: file) }
         host = DeskReplayHost(store: store, runner: runner, clock: clock)
@@ -61,6 +61,9 @@ private final class Replay {
     func savedTopic() throws -> Conversation {
         try XCTUnwrap(store.load().conversations.first { $0.id == topic })
     }
+
+    func savedSettings() throws -> NativeSettings { try store.load().settings }
+    func savedRooms() throws -> [TeamRoom] { try store.load().rooms }
 
     func capture(_ scenario: String, _ action: String) throws -> Checkpoint {
         let bytes = try Data(contentsOf: file)
@@ -112,12 +115,58 @@ final class DeskReplayTests: XCTestCase {
         }
     }
 
-    private func start(damaged: Bool = false) async throws -> Replay {
+    private func start(damaged: Bool = false, rooms: [TeamRoom] = [TeamRoom()]) async throws -> Replay {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("desk-replay-\(UUID())")
         addTeardownBlock { try FileManager.default.removeItem(at: root) }
-        let replay = try Replay(root: root, damaged: damaged)
+        let replay = try Replay(root: root, damaged: damaged, rooms: rooms)
         try await waitFor { replay.host.loaded }
         return replay
+    }
+
+    func testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive() async throws {
+        let live = TeamRoom(title: "Live", participants: [.claude], isLiveRoom: true)
+        let lounge = TeamRoom(title: "Lounge", participants: [.claude])
+        for rooms in [[], [live], [live, lounge]] {
+            let replay = try await start(rooms: rooms)
+            func verifyRooms() throws {
+                let saved = try replay.savedRooms()
+                if rooms.isEmpty {
+                    XCTAssertEqual(saved.count, 1)
+                    XCTAssertTrue(try XCTUnwrap(saved.first).isLounge)
+                } else {
+                    XCTAssertEqual(saved.map(\.id), rooms.map(\.id))
+                }
+                XCTAssertTrue(replay.runner.requests.isEmpty)
+            }
+            try verifyRooms()
+            replay.host.restore(replay.backup)
+            try verifyRooms()
+        }
+    }
+
+    func testSettingsEditsReachTheArchiveWithoutStartingARequest() async throws {
+        let replay = try await start()
+        let preferences = replay.host.preferences
+        for length in [39, 40, 41] {
+            let name = String(repeating: "👩🏽‍💻", count: length)
+            preferences.setUserName(name)
+            XCTAssertEqual(try replay.savedSettings().userName, String(name.prefix(40)))
+        }
+        preferences.setWorkspacePath("/fixture/Tea table")
+        preferences.setLanguage(.english)
+        preferences.setCheckForUpdates(false)
+        for executor in Executor.allCases {
+            preferences.setExecutablePath("/fixture/" + executor.rawValue, for: executor)
+        }
+        let saved = try replay.savedSettings()
+        XCTAssertEqual(saved.workspacePath, "/fixture/Tea table")
+        XCTAssertEqual(saved.language, .english)
+        XCTAssertFalse(saved.checkForUpdates)
+        for executor in Executor.allCases {
+            XCTAssertEqual(saved.configuredPath(for: executor), "/fixture/" + executor.rawValue)
+        }
+        XCTAssertEqual(try replay.savedTopic().draft, "initial")
+        XCTAssertTrue(replay.runner.requests.isEmpty)
     }
 
     func testRecordedDeskAndRecovery() async throws {

@@ -57,6 +57,12 @@ public final class RoundtableEngine: SavedStateBacked {
     }
     private var names: [MemberID: String] { MemberPersona.names(in: archive) }
 
+    private var canStart: Bool { state.storageAvailable && !running }
+
+    /// The desktop picker and its topic must have a file store. Text-only in-memory
+    /// callers can still open a topic without one. Check members and material in open().
+    package var canOpenStoredTopic: Bool { canStart && state.persistence != nil }
+
     private func topicIndex(_ id: UUID) -> Int? { archive.roundtableTopics.firstIndex(where: { $0.id == id }) }
 
     public func stop() {
@@ -70,7 +76,7 @@ public final class RoundtableEngine: SavedStateBacked {
     public func open(title: String, kind: RoundtableKind, material: String, attachments: [ChatAttachment],
                      folder: String = "", members: [MemberID], lead: MemberID, peerReview: Bool,
                      pickedFiles: [PickedMaterial] = []) -> UUID? {
-        guard state.storageAvailable, !running else { return nil }
+        guard canStart else { return nil }
         let text = material.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty || !pickedFiles.isEmpty else {
             services.report(t("請寫下材料或要求。")); return nil

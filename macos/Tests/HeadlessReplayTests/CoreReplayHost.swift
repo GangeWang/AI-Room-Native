@@ -44,6 +44,7 @@ final class DeskReplayHost: LaunchSteps, RestoreHost {
     }
 
     var status: StorageStatus { state.storage }
+    var preferences: WorkstationSettings { WorkstationSettings(state: state) }
     var pending: Bool { backups.unverifiedCopy != nil }
     var quitReason: QuitConfirmation.Reason? {
         QuitConfirmation.reason(storage: status, restoreQuestionPending: pending)

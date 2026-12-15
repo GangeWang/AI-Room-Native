@@ -28,7 +28,9 @@ SWIFT
 
 swift build --build-tests
 swift test list --skip-build > cases.txt
-for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingSaves; do
+for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingSaves \
+            testSettingsEditsReachTheArchiveWithoutStartingARequest \
+            testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive; do
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
 done
 # SwiftPM can link a package-wide test bundle or one bundle per test target.

@@ -36,7 +36,7 @@ final class RoundtableStore: ObservableObject {
     private var persistence: LocalStateStore? { archiveStore.persistence }
 
     var roundtableRunning: Bool { activity.roundtableRunning }
-    var canOpenTopic: Bool { archiveStore.storageAvailable && persistence != nil && !roundtableRunning }
+    var canOpenTopic: Bool { engine.canOpenStoredTopic }
     var statusMessage: String? { status.message }
     var roomRunning: Bool { activity.roomRunning }
     var language: InterfaceLanguage { archive.settings.language }

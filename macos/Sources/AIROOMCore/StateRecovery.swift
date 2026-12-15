@@ -4,6 +4,11 @@ import Foundation
 /// restored backup or import is first written.
 @MainActor
 public enum StateRecovery {
+    /// Live and project rooms count as existing rooms even if none can be selected in the lounge.
+    static func missingRoom(in rooms: [TeamRoom]) -> TeamRoom? {
+        rooms.isEmpty ? TeamRoom() : nil
+    }
+
     /// Replies and project runs that were still going are marked interrupted, so an
     /// unconfirmed response is never promoted into another member's shared context.
     public static func interruptUnfinishedWork(in state: inout SavedState, reason: String) {
@@ -18,7 +23,7 @@ public enum StateRecovery {
         state.autoChat.enabled = false
         state.dailyOpening.enabled = false
         for index in state.schedules.indices { state.schedules[index].enabled = false }
-        if state.rooms.isEmpty { state.rooms = [TeamRoom()] }
+        if let room = missingRoom(in: state.rooms) { state.rooms = [room] }
         interruptUnfinishedWork(in: &state, reason: "Execution was interrupted")
         return paused
     }

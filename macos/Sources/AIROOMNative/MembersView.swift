@@ -88,7 +88,7 @@ struct MembersView: View {
                         .overlay(RoundedRectangle(cornerRadius: StudioMetrics.radiusPanel, style: .continuous).strokeBorder(StudioTheme.amber.opacity(0.45), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
                     }
                     .buttonStyle(.studioPressable)
-                    .disabled(model.storage == .unavailable)
+                    .disabled(!model.storage.canEdit)
                 }
                 if let member = current {
                     // The editor's switches, segments and links take the member's own colour.
@@ -107,7 +107,7 @@ struct MembersView: View {
                                     } label: {
                                         Label(t("調整頭像", "Adjust Avatar"), systemImage: "crop.rotate")
                                     }
-                                    .disabled(model.storage == .unavailable)
+                                    .disabled(!model.storage.canEdit)
                                     Toggle(t("隱藏人物卡", "Hide card"), isOn: memberBinding(member).cardHidden)
                                         .toggleStyle(.switch)
                                         .help(t("只是不顯示在首頁和側欄；成員照常參與聊天和工作。", "Only leaves the card off the home page and sidebar; the member still takes part."))
@@ -161,7 +161,7 @@ struct MembersView: View {
                                             card.persona = persona
                                             model.updateMember(card)
                                         }
-                                        .disabled(model.storage == .unavailable)
+                                        .disabled(!model.storage.canEdit)
                                         .buttonStyle(.borderless).font(.caption)
                                     }
                                 }
@@ -179,12 +179,12 @@ struct MembersView: View {
                                     Button(role: .destructive) { confirmingReset = true } label: {
                                         Label(t("恢復預設資料", "Restore defaults"), systemImage: "arrow.counterclockwise")
                                     }
-                                    .disabled(model.storage == .unavailable)
+                                    .disabled(!model.storage.canEdit)
                                     if !member.agent.isBuiltIn {
                                         Button(role: .destructive) { confirmingRemove = true } label: {
                                             Label(t("刪除成員", "Remove member"), systemImage: "trash")
                                         }
-                                        .disabled(model.storage == .unavailable || model.busyAgents.contains(member.agent))
+                                        .disabled(!model.storage.canEdit || model.busyAgents.contains(member.agent))
                                     }
                                     Spacer()
                                     Text(Self.saveHint(model.storage, lang))
@@ -428,7 +428,7 @@ private struct MemberArtworkEditor: View {
                    "Pictures are copied, encrypted, into AIROOM's folder; the originals stay untouched. PNG, JPG or WebP up to 8 MB. Without a separate avatar, the avatar is cut from the portrait."))
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .disabled(model.storage == .unavailable)
+        .disabled(!model.storage.canEdit)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.png, .jpeg, .webP]) { result in
             guard case .success(let url) = result, let stored = model.storeMemberImage(url) else { return }
             if pickingAvatar { save { $0.avatar = stored; $0.avatarImageCrop = nil } }
@@ -483,7 +483,7 @@ struct MemberExecutorPicker: View {
                 ForEach(Executor.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 440)
-            .disabled(model.storage == .unavailable || model.busyAgents.contains(member.agent))
+            .disabled(!model.storage.canEdit || model.busyAgents.contains(member.agent))
             Text(note).font(.caption).foregroundStyle(.secondary)
         }
     }

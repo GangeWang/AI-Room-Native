@@ -26,6 +26,7 @@
             steps.reportLoadFailure(error)
         }
 
+        if let room = StateRecovery.missingRoom(in: state.archive.rooms) { state.archive.rooms = [room] }
         steps.selectInitialRoom()
         StateRecovery.interruptUnfinishedWork(in: &state.archive, reason: "Interrupted by app restart")
         steps.recoverCommands()

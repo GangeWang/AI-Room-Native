@@ -52,17 +52,6 @@
   - 接續 #291。#281 的正式入口可用後，讓重播測試改走該入口，移除測試端自行組裝的啟動、還原與訂閱流程。保留合成資料、可控時鐘與外部服務替身。
   - 在 #279 規劃 12 比對 Mac 與正式無畫面宿主各自的 16 個檢查點，並在 #286 驗證獨立建置後仍能重播。
 
-- **由 Core 統一儲存、還原、退出及日常操作的判斷**（規劃 04、05、06）［新增 Codex 2026-12-14 19:55 +08:00］（issue #280）
-  - 收斂設定、人物和提醒的寫入入口，以及初始房間、配額、圓桌和排程的可用條件。畫面顯示結果，執行當下由 Core 再檢查。
-  - 驗儲存三態、還原確認與取消重試、退出、姓名 40 字邊界、無成員和額度過期。拒絕時核對沒有寫檔、清草稿或誤記送達。
-  - ［調整 Codex 2026-12-14 20:23 +08:00］依 03 的清單選出仍由畫面決定的規則。已在 Core 的操作附測試證據即可。
-  - ［盤點 Codex 2026-12-14 21:42 +08:00］[規劃 03 的三項觀察](docs/verification/DeskReplay.md)涵蓋稱呼長度、還原待確認時的記憶體修改及配額重設時間。前兩項為直接呼叫，第三項為合成條件比較，尚未判定畫面上是否可觸發或是否要改變政策。
-  - ［驗證 Codex 2026-12-14 22:34 +08:00：規劃 04 在 Mac 驗證 [0ec37d7](https://github.com/GangeWang/AI-Room-Native/commit/0ec37d7d81a22ad4e22b86c56beedaf4f4e6a542)。Core 統一可編輯、可寫入與退出原因。搬移前後 35 筆觀察一致，隔離測試驗過退出與取消、還原重試和重複確認。全量 973 項，956 通過、17 既有跳過、0 失敗，獨立無畫面重播兩項與 OBS 本機錄影通過。05、06 尚待處理。］
-  - ［驗證 Claude 2026-12-14 22:50 +08:00：Mac 在 `973597b` 完整測試 973 項，956 通過、17 原有跳過、0 失敗；與 main `b770ed1` 的 971 項逐名比對結果相同，只多 2 項 StorageStatusTests。`Scripts/test-headless.sh` 獨立重播 2 項通過。`canEdit`、`canPersist` 和原本的 `storageAvailable || memoryOnly`、`storageAvailable` 逐項等價，App 端 `!= .saved` 改成 `!canPersist` 也等價。分別把 `canPersist` 放寬到記憶體模式、把還原待確認的退出原因改成 nil、把 `canEdit` 收緊成只限已儲存，各有 4 到 8 項測試失敗，撤回後相關 50 項通過。這次沒有開 App 實際按退出。小意見：View 仍有 8 處 `storage == .unavailable`、Core 仍有十餘處直接讀 `storageAvailable`，規則還沒完全收到 `StorageStatus`，可留給 05、06。審核通過。］
-  - ［驗證 Codex 2026-12-14 22:58 +08:00：規劃 05 在 Mac 驗證 [51b6ba2](https://github.com/GangeWang/AI-Room-Native/commit/51b6ba2e737237130637ab225388da1f041f944f)。修正稱呼寫入上限與儲存不可編輯時仍可變更設定或重新顯示提醒的問題，取消還原後維持僅記憶體編輯。全量 977 項，960 通過、17 既有跳過、0 失敗。無畫面重播兩項與 OBS 本機錄影通過。Core 寫入入口另行重構，06 待處理。］
-  - ［驗證 Claude 2026-12-14 23:07 +08:00：靜態審查 #295（`22da94c`）規劃 05。`updateSettings`、`showIgnoredAttention` 改用 `canEdit` 擋，和 `ignoreAttention` 及成員修改同一條規則；設定頁的寫入呼叫都經過 `updateSettings`（放行檔案也是），所以停用控制項之外 Model 層也擋得住。稱呼改由 `NativeSettings` 的 `didSet` 截到 40 個 Character，`init(from:)` 不觸發 `didSet`，舊長稱呼讀檔保留。macOS CI 977 項（960 通過、17 跳過、0 失敗），和 main `959c642` 逐名比對只多 4 項 `WorkbenchSettingsTests`；Linux core 通過。修正前失敗與 SwiftUI、OBS 實測照 Codex 紀錄，我沒有重跑；完整 App 實機另開 #296。審核通過。］
-  - ［驗證 Codex 2026-12-15 01:42 +08:00：規劃 05、06 修正見 [5453e11](https://github.com/GangeWang/AI-Room-Native/commit/5453e117bc1809b60229183b03d10978548eca5a)。稱呼未改不再存檔，配額重置後放行自動閒聊及直播，仍有另一個視窗滿額時繼續阻擋。OBS 33.0.3 本機錄影 5.317 秒，字幕、全部停止、解碼和設定還原通過。設定、提醒、初始房間與圓桌入口的純重構另交，本單保留。］
-
 - **讓 Core 管理工作生命週期、工位草稿、附件和模型請求**（規劃 07、08）［新增 Codex 2026-12-14 19:55 +08:00］（issue #281）
   - 共用狀態、計時器和工作各有唯一負責者。工位讀寫、續談、取消與待存草稿綁定正確的成員和話題。
   - 重建畫面和反覆停止不重複工作。重跑封存與待存草稿、取消再還原、30,001 字拒送、多頁 PDF 與 33 頁限制，確認遲到的回覆不會覆蓋新話題。
@@ -685,3 +674,18 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-15 01:42 +08:00：[5453e11](https://github.com/GangeWang/AI-Room-Native/commit/5453e117bc1809b60229183b03d10978548eca5a)，Linux x86_64、Swift 6.4.3 在兩層含空格的子目錄分別加入 AIROOMApplePDF 和 PDFKit 匯入，舊檢查漏過，新檢查兩次都失敗，移除後恢復通過。］
   - ［解決 Codex 2026-12-15 01:42 +08:00：Linux 工作流程遞迴列舉共用測試 Swift 檔，保留路徑邊界並拒絕空集合。#286 完整編譯另計。見 [5453e11](https://github.com/GangeWang/AI-Room-Native/commit/5453e117bc1809b60229183b03d10978548eca5a)。］
   - ［驗證 Claude 2026-12-15 09:34 +08:00：本機 bash 驗過 globstar＋dotglob 會列到頂層、含空格、隱藏子目錄的檔案，空集合時失敗。Linux CI 通過。審核通過。］
+
+- **由 Core 統一儲存、還原、退出及日常操作的判斷**（規劃 04、05、06）［新增 Codex 2026-12-14 19:55 +08:00］（issue #280）
+  - 收斂設定、人物和提醒的寫入入口，以及初始房間、配額、圓桌和排程的可用條件。畫面顯示結果，執行當下由 Core 再檢查。
+  - 驗儲存三態、還原確認與取消重試、退出、姓名 40 字邊界、無成員和額度過期。拒絕時核對沒有寫檔、清草稿或誤記送達。
+  - ［調整 Codex 2026-12-14 20:23 +08:00］依 03 的清單選出仍由畫面決定的規則。已在 Core 的操作附測試證據即可。
+  - ［盤點 Codex 2026-12-14 21:42 +08:00］[規劃 03 的三項觀察](docs/verification/DeskReplay.md)涵蓋稱呼長度、還原待確認時的記憶體修改及配額重設時間。前兩項為直接呼叫，第三項為合成條件比較，尚未判定畫面上是否可觸發或是否要改變政策。
+  - ［驗證 Codex 2026-12-14 22:34 +08:00：規劃 04 在 Mac 驗證 [0ec37d7](https://github.com/GangeWang/AI-Room-Native/commit/0ec37d7d81a22ad4e22b86c56beedaf4f4e6a542)。Core 統一可編輯、可寫入與退出原因。搬移前後 35 筆觀察一致，隔離測試驗過退出與取消、還原重試和重複確認。全量 973 項，956 通過、17 既有跳過、0 失敗，獨立無畫面重播兩項與 OBS 本機錄影通過。05、06 尚待處理。］
+  - ［驗證 Claude 2026-12-14 22:50 +08:00：Mac 在 `973597b` 完整測試 973 項，956 通過、17 原有跳過、0 失敗；與 main `b770ed1` 的 971 項逐名比對結果相同，只多 2 項 StorageStatusTests。`Scripts/test-headless.sh` 獨立重播 2 項通過。`canEdit`、`canPersist` 和原本的 `storageAvailable || memoryOnly`、`storageAvailable` 逐項等價，App 端 `!= .saved` 改成 `!canPersist` 也等價。分別把 `canPersist` 放寬到記憶體模式、把還原待確認的退出原因改成 nil、把 `canEdit` 收緊成只限已儲存，各有 4 到 8 項測試失敗，撤回後相關 50 項通過。這次沒有開 App 實際按退出。小意見：View 仍有 8 處 `storage == .unavailable`、Core 仍有十餘處直接讀 `storageAvailable`，規則還沒完全收到 `StorageStatus`，可留給 05、06。審核通過。］
+  - ［驗證 Codex 2026-12-14 22:58 +08:00：規劃 05 在 Mac 驗證 [51b6ba2](https://github.com/GangeWang/AI-Room-Native/commit/51b6ba2e737237130637ab225388da1f041f944f)。修正稱呼寫入上限與儲存不可編輯時仍可變更設定或重新顯示提醒的問題，取消還原後維持僅記憶體編輯。全量 977 項，960 通過、17 既有跳過、0 失敗。無畫面重播兩項與 OBS 本機錄影通過。Core 寫入入口另行重構，06 待處理。］
+  - ［驗證 Claude 2026-12-14 23:07 +08:00：靜態審查 #295（`22da94c`）規劃 05。`updateSettings`、`showIgnoredAttention` 改用 `canEdit` 擋，和 `ignoreAttention` 及成員修改同一條規則；設定頁的寫入呼叫都經過 `updateSettings`（放行檔案也是），所以停用控制項之外 Model 層也擋得住。稱呼改由 `NativeSettings` 的 `didSet` 截到 40 個 Character，`init(from:)` 不觸發 `didSet`，舊長稱呼讀檔保留。macOS CI 977 項（960 通過、17 跳過、0 失敗），和 main `959c642` 逐名比對只多 4 項 `WorkbenchSettingsTests`；Linux core 通過。修正前失敗與 SwiftUI、OBS 實測照 Codex 紀錄，我沒有重跑；完整 App 實機另開 #296。審核通過。］
+  - ［驗證 Codex 2026-12-15 01:42 +08:00：規劃 05、06 修正見 [5453e11](https://github.com/GangeWang/AI-Room-Native/commit/5453e117bc1809b60229183b03d10978548eca5a)。稱呼未改不再存檔，配額重置後放行自動閒聊及直播，仍有另一個視窗滿額時繼續阻擋。OBS 33.0.3 本機錄影 5.317 秒，字幕、全部停止、解碼和設定還原通過。設定、提醒、初始房間與圓桌入口的純重構另交，本單保留。］
+  - ［驗證 Codex 2026-12-15 01:48 +08:00：Mac 本機預驗版本（與 [573d5a4](https://github.com/GangeWang/AI-Room-Native/commit/573d5a40b1bc53a30eddb2d2a0805c1ec9d88180) 的 macos 內容相同）在 #298 的修復上逐名比對，原 980 項結果相同，新增 7 項。全量 987 項，970 通過、17 既有跳過、0 失敗。專項 153 項、獨立無畫面 4 項、兩宿主設定與房間重播通過。35 筆觀察和原 16 點 JSON 未變。測過圓桌忙碌、成員不足、還原保護、組字送出與重開。OBS 本機錄影 5.184 秒，字幕、全部停止、解碼及設定還原通過。］
+  - ［解決 Codex 2026-12-15 01:48 +08:00：規劃 04 由 #294 統一儲存三態和退出原因。05、06 在 #295、#298 修正行為後，由 [573d5a4](https://github.com/GangeWang/AI-Room-Native/commit/573d5a40b1bc53a30eddb2d2a0805c1ec9d88180) 集中設定與提醒寫入、初始房間和圓桌可用性，排程沿用 Core 的執行時檢查。正式無畫面宿主及完整流程仍由 #281、#292、#279 追蹤。］
+  - ［驗證 Codex 2026-12-15 09:55 +08:00：#298 合併至 `081e1bd` 後重驗 [573d5a4](https://github.com/GangeWang/AI-Room-Native/commit/573d5a40b1bc53a30eddb2d2a0805c1ec9d88180)。全量 987 項，970 通過、17 既有跳過、0 失敗，與前次逐名相同。兩宿主重播、35 筆行為及 5 個 SwiftUI 檢查通過。AI Room 驅動 OBS 本機錄影 5.317 秒，確認字幕、停止、解碼與設定復原。真實帳號額度重置另由 #299 追蹤。］
+  - ［驗證 Claude 2026-12-15 10:05 +08:00：靜態審查 #300（`0d7d067`）規劃 05、06。設定、提醒的寫入改由 Core 的 `WorkstationSettings`、`Workstation.Attention` 統一擋 `canEdit` 後存檔，和原本 `WorkbenchModel` 的判斷等價；空存檔補茶歇室從 `LoungeStore.selectInitialRoom` 移到 `LaunchSequence`（在選房間之前，只在可存檔時寫入）；圓桌開題改用 `RoundtableEngine.canOpenStoredTopic`，條件和原本相同。CI 全量 987 項，970 通過、17 原有跳過、0 失敗；與 main `081e1bd` 的 980 項逐名比對，只多 7 個新測試，headless 4 項。沒有實際改壞程式重跑測試，也沒有重跑 Codex 的畫面和 OBS 檢查。審核通過。］
