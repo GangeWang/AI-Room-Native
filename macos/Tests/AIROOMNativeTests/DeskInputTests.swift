@@ -164,7 +164,7 @@ final class DeskInputTests: XCTestCase {
         fixture.desk.newTopic(for: .codex)
         let second = try XCTUnwrap(fixture.desk.activeTopic(for: .codex)?.id)
         XCTAssertNotEqual(first, second)
-        // An old field can finish input before SwiftUI dismantles the previous page.
+        // A previous edit can finish before SwiftUI applies the new target.
         original.insertText("late", replacementRange: original.markedRange())
         XCTAssertEqual(fixture.value, "")
         XCTAssertEqual(fixture.desk.chatAttachments[.codex], [])
@@ -353,5 +353,224 @@ final class DeskInputTests: XCTestCase {
         XCTAssertTrue(try sendShortcut(in: window))
         try await waitFor { !fixture.runner.requests.isEmpty }
         XCTAssertEqual(fixture.desk.messages(for: .codex).last { $0.role == .user }?.body, original)
+    }
+
+    @MainActor
+    func testNewAndReopenedTopicsKeepKeyboardFocus() async throws {
+        let fixture = try Fixture()
+        let window = try await mount(fixture)
+        defer { window.close() }
+        let original = try XCTUnwrap(fixture.desk.activeTopic(for: .codex))
+        let first = try XCTUnwrap(editor(in: window.contentView))
+        XCTAssertTrue(window.firstResponder === first)
+        fixture.desk.newTopic(for: .codex)
+        try await waitFor { self.editor(in: window.contentView)?.string == "" }
+        window.contentView?.layoutSubtreeIfNeeded()
+        let next = try XCTUnwrap(editor(in: window.contentView))
+        XCTAssertTrue(window.firstResponder === next)
+        let focused = try XCTUnwrap(window.firstResponder as? NSTextView)
+        focused.insertText("without clicking", replacementRange: focused.selectedRange())
+        XCTAssertEqual(fixture.value, "without clicking")
+        fixture.desk.openTopic(original.id)
+        try await waitFor { self.editor(in: window.contentView)?.string == original.draft }
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(window.firstResponder === editor(in: window.contentView))
+        XCTAssertTrue(fixture.runner.requests.isEmpty)
+    }
+
+    @MainActor
+    func testRestoreKeepsFocusAndEndsCompositionEvenWithIdenticalText() async throws {
+        let fixture = try Fixture()
+        let window = try await mount(fixture)
+        defer { window.close() }
+        let backup = try fixture.persistence.backup()
+        let view = try XCTUnwrap(editor(in: window.contentView))
+        let initial = fixture.value
+        mark(initial, in: view)
+        try await Task.sleep(for: .milliseconds(80))
+        fixture.model.restore(from: backup)
+        try await Task.sleep(for: .milliseconds(200))
+        window.contentView?.layoutSubtreeIfNeeded()
+        let restored = try XCTUnwrap(editor(in: window.contentView))
+        XCTAssertTrue(window.firstResponder === restored)
+        XCTAssertFalse(restored.hasMarkedText())
+        XCTAssertEqual(restored.string, initial)
+        XCTAssertEqual(fixture.value, initial)
+        XCTAssertFalse(try XCTUnwrap(restored.undoManager).canUndo)
+        XCTAssertTrue(fixture.runner.requests.isEmpty)
+    }
+
+    @MainActor
+    func testChangingTargetDoesNotStealFocus() async throws {
+        let fixture = try Fixture()
+        let window = try await mount(fixture)
+        defer { window.close() }
+        let backup = try fixture.persistence.backup()
+        let original = fixture.value
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        let other = try XCTUnwrap(window.firstResponder)
+        fixture.desk.newTopic(for: .codex)
+        try await waitFor { self.editor(in: window.contentView)?.string == "" }
+        XCTAssertTrue(window.firstResponder === other)
+        fixture.model.restore(from: backup)
+        try await waitFor { self.editor(in: window.contentView)?.string == original }
+        XCTAssertTrue(window.firstResponder === other)
+    }
+
+    @MainActor
+    func testUndoAfterSendingDoesNotReferToTheClearedDraft() async throws {
+        let fixture = try Fixture()
+        let window = try await mount(fixture)
+        defer { window.close() }
+        let view = try XCTUnwrap(editor(in: window.contentView))
+        let undo = try XCTUnwrap(view.undoManager)
+        view.selectAll(nil)
+        view.insertText("hello world", replacementRange: view.selectedRange())
+        XCTAssertTrue(undo.canUndo)
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertTrue(try sendShortcut(in: window))
+        try await waitFor { view.string.isEmpty && !fixture.desk.isBusy(.codex) }
+        XCTAssertEqual(fixture.runner.requests.count, 1)
+        // Do not invoke a stale AppKit range on a broken build. It aborts XCTest.
+        guard !undo.canUndo && !undo.canRedo else { return XCTFail("Sent draft still has undo history") }
+        undo.undo()
+        XCTAssertEqual(view.string, "")
+        XCTAssertEqual(fixture.value, "")
+        view.insertText("fresh", replacementRange: view.selectedRange())
+        XCTAssertTrue(undo.canUndo)
+        undo.undo()
+        XCTAssertEqual(view.string, "")
+        XCTAssertEqual(fixture.value, "")
+        XCTAssertFalse(undo.canUndo)
+        XCTAssertTrue(undo.canRedo)
+        undo.redo()
+        XCTAssertEqual(fixture.value, "fresh")
+        XCTAssertEqual(fixture.runner.requests.count, 1)
+    }
+
+    @MainActor
+    func testTopicSwitchDiscardsRedoAndPreservesWindowUndo() async throws {
+        final class Marker: NSObject { var restored = false }
+        let fixture = try Fixture()
+        let window = try await mount(fixture)
+        defer { window.close() }
+        let view = try XCTUnwrap(editor(in: window.contentView))
+        let undo = try XCTUnwrap(view.undoManager)
+        let shared = try XCTUnwrap(window.undoManager)
+        XCTAssertFalse(undo === shared)
+        let marker = Marker()
+        shared.registerUndo(withTarget: marker) { $0.restored = true }
+        view.selectAll(nil)
+        view.insertText("first topic", replacementRange: view.selectedRange())
+        guard undo !== shared, undo.canUndo else { return XCTFail("Expected independent typing history") }
+        undo.undo()
+        XCTAssertTrue(undo.canRedo)
+        XCTAssertFalse(marker.restored)
+        fixture.desk.newTopic(for: .codex)
+        try await waitFor { self.editor(in: window.contentView)?.string == "" }
+        let current = try XCTUnwrap(editor(in: window.contentView)?.undoManager)
+        XCTAssertFalse(undo.canRedo)
+        XCTAssertFalse(current.canUndo)
+        XCTAssertFalse(current.canRedo)
+        XCTAssertTrue(shared.canUndo)
+        shared.undo()
+        XCTAssertTrue(marker.restored)
+        XCTAssertEqual(fixture.value, "")
+        XCTAssertTrue(fixture.runner.requests.isEmpty)
+    }
+
+    @MainActor
+    func testUndoAndRedoStayWithinTheCurrentDraft() async throws {
+        let fixture = try Fixture()
+        let window = try await mount(fixture)
+        defer { window.close() }
+        let view = try XCTUnwrap(editor(in: window.contentView))
+        let undo = try XCTUnwrap(view.undoManager)
+        let original = fixture.value
+        view.selectAll(nil)
+        view.insertText("editing", replacementRange: view.selectedRange())
+        fixture.desk.chatDrafts[.claude] = "other member"
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(undo.canUndo)
+        undo.undo()
+        XCTAssertEqual(fixture.value, original)
+        XCTAssertEqual(view.string, original)
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertTrue(undo.canRedo)
+        undo.redo()
+        XCTAssertEqual(fixture.value, "editing")
+        XCTAssertEqual(fixture.desk.chatDrafts[.claude], "other member")
+        XCTAssertTrue(fixture.runner.requests.isEmpty)
+    }
+
+    @MainActor
+    func testAttachmentOnlySendStartsCleanHistoryWhenTextWasAlreadyEmpty() async throws {
+        let fixture = try Fixture()
+        let window = try await mount(fixture)
+        defer { window.close() }
+        let item = fixture.root.appendingPathComponent("only.txt")
+        try Data("attachment".utf8).write(to: item)
+        fixture.desk.addAttachments([item], to: .codex)
+        let view = try XCTUnwrap(editor(in: window.contentView))
+        let undo = try XCTUnwrap(view.undoManager)
+        view.selectAll(nil)
+        view.insertText("", replacementRange: view.selectedRange())
+        XCTAssertEqual(fixture.value, "")
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertTrue(undo.canUndo)
+        XCTAssertTrue(try sendShortcut(in: window))
+        try await waitFor { !fixture.runner.requests.isEmpty && !fixture.desk.isBusy(.codex) }
+        window.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertEqual(fixture.desk.messages(for: .codex).last { $0.role == .user }?.attachments.count, 1)
+        XCTAssertFalse(undo.canUndo)
+        XCTAssertFalse(undo.canRedo)
+        XCTAssertEqual(view.string, "")
+    }
+
+    @MainActor
+    func testRefusedSendPreservesTheDraftAndItsUndoHistory() async throws {
+        let fixture = try Fixture()
+        let window = try await mount(fixture)
+        defer { window.close() }
+        let view = try XCTUnwrap(editor(in: window.contentView))
+        let undo = try XCTUnwrap(view.undoManager)
+        let original = fixture.value
+        let oversized = String(repeating: "茶", count: 30_001)
+        view.selectAll(nil)
+        view.insertText(oversized, replacementRange: view.selectedRange())
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertTrue(try sendShortcut(in: window))
+        XCTAssertTrue(fixture.runner.requests.isEmpty)
+        XCTAssertEqual(fixture.value, oversized)
+        XCTAssertTrue(undo.canUndo)
+        undo.undo()
+        XCTAssertTrue(fixture.value == original, "Undo did not reach the draft after a refused send")
+        XCTAssertTrue(view.string == original, "Undo did not restore the visible text")
+        XCTAssertTrue(undo.canRedo)
+    }
+
+    @MainActor
+    func testEditMenuActionsUseOnlyTheFocusedDraftHistory() async throws {
+        let fixture = try Fixture()
+        let window = try await mount(fixture)
+        defer { window.close() }
+        let view = try XCTUnwrap(editor(in: window.contentView))
+        let undo = NSSelectorFromString("undo:")
+        let redo = NSSelectorFromString("redo:")
+        let undoItem = NSMenuItem(title: "Undo", action: undo, keyEquivalent: "z")
+        let redoItem = NSMenuItem(title: "Redo", action: redo, keyEquivalent: "Z")
+        let original = fixture.value
+        XCTAssertFalse(view.validateMenuItem(undoItem))
+        view.selectAll(nil)
+        view.insertText("new input", replacementRange: view.selectedRange())
+        XCTAssertTrue(view.validateMenuItem(undoItem))
+        XCTAssertTrue(view.tryToPerform(undo, with: undoItem))
+        XCTAssertEqual(fixture.value, original)
+        XCTAssertFalse(view.validateMenuItem(undoItem))
+        XCTAssertTrue(view.validateMenuItem(redoItem))
+        XCTAssertTrue(view.tryToPerform(redo, with: redoItem))
+        XCTAssertEqual(fixture.value, "new input")
+        XCTAssertFalse(view.validateMenuItem(redoItem))
+        XCTAssertTrue(fixture.runner.requests.isEmpty)
     }
 }

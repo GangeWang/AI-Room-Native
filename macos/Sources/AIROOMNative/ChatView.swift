@@ -397,7 +397,7 @@ struct ChatView: View {
 
     private var draftEditor: some View {
         let target = store.inputTarget(for: agent)
-        return DeskDraftEditor(text: draft) { text, marked in
+        return DeskDraftEditor(target: target, text: draft) { text, marked in
             // An input method can finish an edit after switching topics or restoring a backup.
             guard target == store.inputTarget(for: agent), model.unverifiedSafetyCopy == nil else { return }
             if composing != marked { composing = marked }
@@ -405,7 +405,6 @@ struct ChatView: View {
             store.chatDrafts[agent] = text
             store.draftChanged(agent)
         }
-        .id(target)
         .onChange(of: target) { _, _ in composing = false }
     }
 

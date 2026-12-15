@@ -4,6 +4,7 @@ import SwiftUI
 /// A desk draft must match the visible text even before the input method commits it.
 /// SwiftUI's TextEditor can keep marked text out of its binding until then.
 struct DeskDraftEditor: NSViewRepresentable {
+    let target: DeskStore.InputTarget
     let text: String
     let edited: (String, Bool) -> Void
 
@@ -33,24 +34,78 @@ struct DeskDraftEditor: NSViewRepresentable {
         guard let editor = scroll.documentView as? DraftTextView else { return }
         editor.edited = nil
         if editor.isEditable != context.environment.isEnabled { editor.isEditable = context.environment.isEnabled }
-        // Never replace equal text. Doing so resets the selection and the marked range.
-        if !editor.string.utf8.elementsEqual(text.utf8) {
-            editor.string = text
-            editor.undoManager?.removeAllActions(withTarget: editor)
-        }
+        editor.display(text, for: target)
         editor.edited = edited
     }
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: ()) {
-        (scroll.documentView as? DraftTextView)?.edited = nil
+        guard let editor = scroll.documentView as? DraftTextView else { return }
+        editor.edited = nil
+        editor.clearHistory()
     }
 }
 
 private final class DraftTextView: NSTextView {
     var edited: ((String, Bool) -> Void)?
 
+    private var target: DeskStore.InputTarget?
+    private lazy var history: UndoManager = {
+        let manager = UndoManager()
+        // Undo can replace the text storage before the next didChangeText callback.
+        for event in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(historyChanged(_:)),
+                                                   name: event, object: manager)
+        }
+        return manager
+    }()
+    override var undoManager: UndoManager? { history }
+
+    // AppKit normally routes the Edit menu to the window's undo manager.
+    @objc func undo(_ sender: Any?) {
+        if isEditable && history.canUndo { history.undo() }
+    }
+
+    @objc func redo(_ sender: Any?) {
+        if isEditable && history.canRedo { history.redo() }
+    }
+
+    override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(undo(_:)): return isEditable && history.canUndo
+        case #selector(redo(_:)): return isEditable && history.canRedo
+        default: return super.validateMenuItem(menuItem)
+        }
+    }
+
+    // Keep the same first responder. Only an external replacement or a different
+    // input target ends composition and starts a new, editor-local undo history.
+    func display(_ text: String, for next: DeskStore.InputTarget) {
+        guard target != next || !string.utf8.elementsEqual(text.utf8) else { return }
+        if hasMarkedText() {
+            unmarkText()
+            if window?.firstResponder === self { inputContext?.discardMarkedText() }
+        }
+        target = next
+        string = text
+        setSelectedRange(NSRange(location: 0, length: 0))
+        clearHistory()
+    }
+
+    func clearHistory() {
+        breakUndoCoalescing()
+        history.removeAllActions()
+    }
+
+    @objc private func historyChanged(_ notification: Notification) {
+        publish()
+    }
+
     override func didChangeText() {
         super.didChangeText()
+        publish()
+    }
+
+    private func publish() {
         guard isEditable else { return }
         edited?(string, hasMarkedText())
     }
