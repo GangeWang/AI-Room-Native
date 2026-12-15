@@ -180,4 +180,161 @@ final class HeadlessDeskHostTests: XCTestCase {
         XCTAssertEqual(disk.conversations.first { $0.id == old.id }?.draftAttachments, [])
         XCTAssertEqual(disk.conversations.first { $0.id == other.id }?.draft, "other")
     }
+
+    @MainActor private final class NextReport {
+        var action: (() -> Void)?
+        private(set) var invoked = false
+
+        func receive(_ message: String) {
+            guard let action else { return }
+            self.action = nil  // A broken guard must not recurse indefinitely.
+            invoked = true
+            action()
+        }
+    }
+
+    private struct RestoreFixture {
+        let host: HeadlessDeskHost
+        let store: LocalStateStore
+        let first: URL
+        let second: URL
+        let file: URL
+        let access: CountingFileAccess
+        let report: NextReport
+        let clock: DraftTestClock
+        let damaged = Data("unreadable-305".utf8)
+    }
+
+    private func restoreFixture() async throws -> RestoreFixture {
+        let store = try LocalStateStore(root: root, protector: BackupTestProtector())
+        func save(_ draft: String) throws {
+            try store.save(SavedState(conversations: [Conversation(agent: .codex, draft: draft)]))
+        }
+        try save("first")
+        let first = try store.backup()
+        try save("second")
+        let second = try store.backup()
+        try save("current")
+        let access = CountingFileAccess(), report = NextReport(), clock = DraftTestClock()
+        let host = HeadlessDeskHost(store: store, runner: runner, scheduler: clock,
+                                    fileAccess: access, report: report.receive)
+        try await loaded(host)
+        XCTAssertEqual(host.storage, .saved)
+        XCTAssertEqual(host.draft(for: .codex), "current")
+        return RestoreFixture(host: host, store: store, first: first, second: second,
+                              file: root.appendingPathComponent("state.aesgcm"),
+                              access: access, report: report, clock: clock)
+    }
+
+    private func askToRestore(_ f: RestoreFixture) throws {
+        // Damage the on-disk state only after loading the real topic and its attachments.
+        try f.damaged.write(to: f.file)
+        f.host.restore(from: .backup(f.first))
+        XCTAssertNotNil(f.host.unverifiedCopy)
+        XCTAssertEqual(f.host.storage, .unavailable)
+        XCTAssertEqual(try Data(contentsOf: f.file), f.damaged)
+    }
+
+    private func attemptAnotherRestoreOnReport(_ f: RestoreFixture) {
+        let second = f.second
+        f.report.action = { [weak host = f.host] in host?.restore(from: .backup(second)) }
+    }
+
+    func testRestoreCannotReenterFromItsCompletionReport() async throws {
+        let f = try await restoreFixture()
+        attemptAnotherRestoreOnReport(f)
+        f.host.restore(from: .backup(f.first))
+        XCTAssertTrue(f.report.invoked)
+        XCTAssertEqual(f.access.opened, [f.first])
+        XCTAssertEqual(f.host.draft(for: .codex), "first")
+        XCTAssertEqual(try f.store.load().conversations.first?.draft, "first")
+        f.host.restore(from: .backup(f.second))
+        XCTAssertEqual(f.access.opened, [f.first, f.second])
+        XCTAssertEqual(f.host.draft(for: .codex), "second")
+    }
+
+    func testRestoreQuestionMustWaitForTheReportingCallToReturn() async throws {
+        let f = try await restoreFixture()
+        f.report.action = { [weak host = f.host] in
+            host?.confirmRestore()
+            host?.cancelRestore()
+        }
+        try askToRestore(f)
+        XCTAssertTrue(f.report.invoked)
+        XCTAssertEqual(f.access.opened, [f.first])
+        f.host.confirmRestore()
+        XCTAssertNil(f.host.unverifiedCopy)
+        XCTAssertEqual(f.host.storage, .saved)
+        XCTAssertEqual(f.host.draft(for: .codex), "first")
+    }
+
+    func testConfirmationReportCannotStartAnotherRestore() async throws {
+        let f = try await restoreFixture()
+        try askToRestore(f)
+        attemptAnotherRestoreOnReport(f)
+        f.host.confirmRestore()
+        XCTAssertTrue(f.report.invoked)
+        XCTAssertEqual(f.access.opened, [f.first, f.first])
+        XCTAssertNil(f.host.unverifiedCopy)
+        XCTAssertEqual(f.host.draft(for: .codex), "first")
+        XCTAssertEqual(try f.store.load().conversations.first?.draft, "first")
+        f.host.restore(from: .backup(f.second))
+        XCTAssertEqual(f.host.draft(for: .codex), "second")
+    }
+
+    func testCancellationReportCannotStartAnotherRestore() async throws {
+        let f = try await restoreFixture()
+        try askToRestore(f)
+        attemptAnotherRestoreOnReport(f)
+        f.host.cancelRestore()
+        XCTAssertTrue(f.report.invoked)
+        XCTAssertEqual(f.access.opened, [f.first])
+        XCTAssertNil(f.host.unverifiedCopy)
+        XCTAssertEqual(f.host.storage, .memoryOnly)
+        XCTAssertEqual(try Data(contentsOf: f.file), f.damaged)
+        f.host.restore(from: .backup(f.second))
+        XCTAssertNotNil(f.host.unverifiedCopy)
+        f.host.confirmRestore()
+        XCTAssertEqual(f.host.draft(for: .codex), "second")
+    }
+
+    func testMemoryOnlyDraftCannotScheduleASave() async throws {
+        let f = try await restoreFixture()
+        f.host.setDraft("saved", for: .codex)
+        f.host.draftChanged(.codex)
+        XCTAssertTrue(f.clock.hasPendingSave)
+        f.clock.fire()
+        XCTAssertEqual(try f.store.load().conversations.first?.draft, "saved")
+        try askToRestore(f)
+        f.host.cancelRestore()
+        XCTAssertNil(f.host.unverifiedCopy)
+        XCTAssertEqual(f.host.storage, .memoryOnly)
+        f.host.setDraft("temporary", for: .codex)
+        f.host.draftChanged(.codex)
+        XCTAssertFalse(f.clock.hasPendingSave)
+        f.clock.fire()
+        XCTAssertEqual(f.host.draft(for: .codex), "temporary")
+        XCTAssertEqual(f.host.activeTopic(for: .codex)?.draft, "saved")
+        XCTAssertEqual(try Data(contentsOf: f.file), f.damaged)
+    }
+
+    func testMemoryOnlyAttachmentCannotBeRemoved() async throws {
+        let f = try await restoreFixture()
+        let input = root.appendingPathComponent("attachment.txt")
+        try Data("test attachment".utf8).write(to: input)
+        f.host.addAttachments([input], to: .codex)
+        let item = try XCTUnwrap(f.host.attachments(for: .codex).first)
+        XCTAssertEqual(try f.store.load().conversations.first?.draftAttachments, [item])
+        try askToRestore(f)
+        f.host.cancelRestore()
+        XCTAssertNil(f.host.unverifiedCopy)
+        XCTAssertEqual(f.host.storage, .memoryOnly)
+        f.host.setDraft("temporary", for: .codex)
+        XCTAssertEqual(f.host.draft(for: .codex), "temporary")
+        f.host.removeAttachment(item.id, from: .codex)
+        XCTAssertEqual(f.host.attachments(for: .codex), [item])
+        XCTAssertEqual(f.host.activeTopic(for: .codex)?.draftAttachments, [item])
+        XCTAssertEqual(f.host.activeTopic(for: .codex)?.draft, "current")
+        XCTAssertEqual(try Data(contentsOf: f.file), f.damaged)
+    }
 }

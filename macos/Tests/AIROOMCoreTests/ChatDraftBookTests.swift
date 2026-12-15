@@ -4,6 +4,7 @@ import XCTest
 @MainActor
 final class DraftTestClock: DraftSaveScheduling {
     private var pending: (@MainActor () -> Void)?
+    var hasPendingSave: Bool { pending != nil }
     func replace(after milliseconds: Int, _ save: @escaping @MainActor () -> Void) {
         XCTAssertEqual(milliseconds, 800)
         pending = save

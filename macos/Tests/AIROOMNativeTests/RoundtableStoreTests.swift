@@ -697,6 +697,83 @@ final class RoundtableStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testMissingDeliberationNeverWritesMinutesInTheSelectedLounge() async throws {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "wrong room")))])
+        let active = TeamRoom(title: "Other room", participants: [.claude, .codex])
+        var state = SavedState(rooms: [active])
+        var topic = RoundtableTopic(title: "Missing room", kind: .review, material: "Review",
+                                    members: [.claude, .codex], lead: .claude)
+        topic.roomID = UUID()
+        topic.status = .discussing
+        state.roundtableTopics = [topic]
+        let (model, store) = try await makeModel(state: state, runner: runner)
+        XCTAssertEqual(model.lounge.activeRoom?.id, active.id)
+        XCTAssertEqual(model.roundtable.topics.first?.roomID, topic.roomID)
+        XCTAssertNil(model.roundtable.room(for: topic))
+        let file = store.root.appendingPathComponent("state.aesgcm")
+        let before = try Data(contentsOf: file)
+
+        model.roundtable.concludeRoundtable(topic.id, by: .claude)
+        try await waitFor { !model.roundtable.roomRunning }
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertTrue(model.lounge.roomEntries().isEmpty)
+        XCTAssertTrue(try XCTUnwrap(store.load().rooms.first { $0.id == active.id }).entries.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), before)
+    }
+
+    @MainActor
+    func testMissingRoomDoesNotResumeOrDecideForTheActiveMeeting() async throws {
+        let runner = FakeCLIRunner([:])
+        var meeting = LoungeState(style: .meeting)
+        meeting.phase = .paused
+        let active = TeamRoom(title: "Active", lounge: meeting)
+        let other = TeamRoom(title: "Other", lounge: meeting)
+        let (model, store) = try await makeModel(state: SavedState(rooms: [active, other]), runner: runner)
+        let lounge = model.lounge
+        let missing = UUID()
+        XCTAssertEqual(lounge.activeRoom?.id, active.id)
+        XCTAssertEqual(lounge.activeRoom?.lounge.phase, .paused)
+        lounge.continueLounge(in: missing)
+        XCTAssertEqual(lounge.activeRoom?.lounge.phase, .paused)
+        XCTAssertEqual(try store.load().rooms.first?.lounge.phase, .paused)
+        lounge.continueLounge(in: other.id)
+        XCTAssertEqual(lounge.activeRoom?.lounge.phase, .paused)
+        XCTAssertEqual(try store.load().rooms.last?.lounge.phase, .waitingUser)
+        lounge.continueLounge()
+        XCTAssertEqual(lounge.activeRoom?.lounge.phase, .waitingUser)
+
+        model.archive.rooms[0].lounge.phase = .awaitingHost
+        model.archive.rooms[1].lounge.phase = .awaitingHost
+        lounge.pickHand(nil, in: missing)
+        XCTAssertEqual(lounge.activeRoom?.lounge.phase, .awaitingHost)
+        lounge.pickHand(nil, in: other.id)
+        XCTAssertEqual(lounge.activeRoom?.lounge.phase, .awaitingHost)
+        XCTAssertEqual(try store.load().rooms.last?.lounge.phase, .waitingUser)
+        lounge.pickHand(nil)
+        XCTAssertEqual(lounge.activeRoom?.lounge.phase, .waitingUser)
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    @MainActor
+    func testMinutesHonorAnExplicitRoomAndDefaultOnlyWhenOmitted() async throws {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "minutes")))])
+        let active = TeamRoom(title: "Active", participants: [.claude])
+        let other = TeamRoom(title: "Other", participants: [.claude])
+        let (model, store) = try await makeModel(state: SavedState(rooms: [active, other]), runner: runner)
+        let lounge = model.lounge
+        XCTAssertEqual(lounge.activeRoom?.id, active.id)
+        lounge.writeMinutes(by: .claude, in: other.id)
+        try await waitFor { !lounge.roomRunning }
+        XCTAssertTrue(lounge.roomEntries().isEmpty)
+        XCTAssertEqual(try store.load().rooms.last?.entries.filter(\.isMinutes).count, 1)
+        lounge.writeMinutes(by: .claude)
+        try await waitFor { !lounge.roomRunning }
+        XCTAssertEqual(try store.load().rooms.map { $0.entries.filter(\.isMinutes).count }, [1, 1])
+        XCTAssertEqual(runner.requests.count, 2)
+    }
+
+
+    @MainActor
     private func makeModel(state: SavedState = SavedState(), runner: FakeCLIRunner)
         async throws -> (WorkbenchModel, LocalStateStore) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-roundtable-\(UUID())", isDirectory: true)

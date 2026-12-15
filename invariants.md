@@ -1,0 +1,322 @@
+# AI-Room-Native 狀態不變量清單
+
+## 使用前先讀
+
+Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀錄。下方原稿保留當時的版本、判斷與行號。請沿用 [be706a6](https://github.com/GangeWang/AI-Room-Native/commit/be706a6f25a0de86fd68589e3b4d41ec5d087e0b) 比對候選提交，對照異動紀錄與當前程式。清單用於審查，不能代替逐項實測。
+
+- [#237](https://github.com/GangeWang/AI-Room-Native/issues/237) 在 A 段驗收 I1–I21。[#308](https://github.com/GangeWang/AI-Room-Native/issues/308) 在 B 段結束後驗收當時的完整清單。
+- I5、I13 的 Mac 還原與匯入由 [SettingsView](macos/Sources/AIROOMNative/SettingsView.swift) 發起，確認與取消由 [ContentView](macos/Sources/AIROOMNative/ContentView.swift) 的覆蓋層處理。待確認期間背景停用。#305 的 [HeadlessDeskHost](macos/Sources/AIROOMCore/HeadlessDeskHost.swift) 另提供不依賴畫面的還原入口。
+- I14 的現行上限依 [AGENTS.md](AGENTS.md) 與 [ArchitectureBudgetTests](macos/Tests/AIROOMNativeTests/ArchitectureBudgetTests.swift) 核對。收錄時 WorkbenchModel 函式 42、實例屬性 28、@Published 3。
+- #309 核對房間操作的目標。指定 ID 失效時不可改送目前選取的房間，只有省略 ID 才用目前選取。見[驗證紀錄](docs/verification/RoomTarget.md)。
+- ［同步 Claude 2026-12-15 14:04 +08:00］依使用者決定，本檔和審查用清單一直保持同步，每次審查兩份一起更新。這次補上 #305、#310 的紀錄與兩條不變量候選（I22、I23，尚未正式加入）。
+
+## 原始清單與沿革
+
+基底：be706a6。目前 main = 302f29d（#159–#165 都已合）。最後對照：PR #166 head 2df8008。
+用法：每個 PR 先看自己的差異，再拿這份清單對 be706a6..該 PR head 的累積差異。PR 動到某條的「在哪裡」或「誰會改」，就更新該條並在「異動紀錄」加一行。
+行號除非另外註明，都是 85611ad 的行號；#161 動到的條目改用 05f8aea 的行號。
+
+## 儲存狀態（storageAvailable / memoryOnly / storage）
+
+**I1 可編輯 = 能存檔 或 只在記憶體**
+- 在哪：`AIROOMCore/ArchiveState.swift` `canEdit = storageAvailable || memoryOnly`
+- 讀的人：core 成員與記憶的 guard（見 I11）、`WorkbenchModel.ignoreAttention`（#160 起）
+- 誰會改：沒有人直接寫，跟著兩個旗標走
+
+**I2 只在記憶體 ⇒ 不能存檔（memoryOnly ⇒ !storageAvailable）**
+- 在哪：`ArchiveState.swift:46` storageAvailable 的 didSet：變 true 就把 memoryOnly 清掉
+- 寫 memoryOnly 的地方（全部在 `AIROOMNative/WorkbenchModel.swift`）：
+  - :365 `cancelUnverifiedRestore` → true
+  - `ArchiveStore.swift:102` `suspendSavingForRestore` → false（#159 加的，#161 從 WorkbenchModel 搬進 ArchiveStore；05f8aea 行號）
+  - :383 `.failed` 且是確認後的替換 → true（05f8aea 行號）
+  - `ArchiveState.swift:46` didSet → false
+- 寫 storageAvailable 的地方：`ArchiveState.swift:87` acceptLoadedState → true；`WorkbenchModel.swift` :170 啟動解密失敗 → false、`ArchiveStore.swift:101` suspendSavingForRestore → false（#161 起）、`WorkbenchModel.swift:391` adopt → true（05f8aea 行號）
+- 為什麼成立：寫 memoryOnly=true 的兩處都只在 storageAvailable 已經是 false 時才跑得到（推論，沒有 assert）
+- 注意：這些規則散在 core didSet、WorkbenchModel、ArchiveStore、view 條件幾處。#161 把「暫停儲存」搬進 ArchiveStore，少了一處。之後的 7b BackupCenter 預計收攏。
+
+**I3 三態對應（#160 起）**
+- 在哪：`ArchiveState.swift` `StorageStatus` / `storage`：storageAvailable → .saved；否則 memoryOnly ? .memoryOnly : .unavailable
+- 讀的人：`WorkbenchModel.storage`、`ContentView` 的鎖頭（.saved 灰色 lock.shield / .memoryOnly 黃色 lock.fill / .unavailable 紅色 exclamationmark.lock）、所有 view 的 `.disabled`
+
+**I4 寫磁碟一定要 storageAvailable**
+- 有 guard 的：`ArchiveState.persist()`（guard storageAvailable）、`saveArchive()`（不能存就 throw）、`DeskStore` addAttachments（:41、:122）、草稿存檔
+- 只靠 UI 擋的例外（App 函式本身沒 guard）：`WorkbenchModel.storeMemberImage`、`backup()`、`exportPortable`、`deleteBackup`
+  - 上傳頭像/立繪、備份、匯出：view 用 `.disabled(storage != .saved)` 擋
+  - 刪除備份：任何狀態都能按（#160 PR 說明已列為未處理）
+
+**I5 等待「無法驗證」確認時什麼都不能改**
+- 在哪：`WorkbenchModel.swift:379` 呼叫 `ArchiveStore.suspendSavingForRestore`（`ArchiveStore.swift:98-103`）：取消排程中的草稿存檔、storageAvailable=false、memoryOnly=false → `.unavailable`（05f8aea 行號）
+- 來源：#159；#161 改成每次重試都走同一個函式
+- 依賴：確認框只在 `SettingsView`（:96 附近），按鈕以外關不掉（推論：視窗層級的 modal）
+
+**I6 只有 canRestore 時才能還原或匯入**
+- 在哪：`WorkbenchModel.swift:344`（85611ad 與 05f8aea 相同）`canRestore = stateLoaded && persistence != nil && !anythingRunning && !obs.showInProgress && memberLife.proposingMemory.isEmpty`
+- 保護對象：所有非同步寫入者（CLI 回覆、直播、提議記憶）不會在換檔之後寫進新的 archive
+- 誰會改：新增任何非同步、完成後會改 archive 的功能，都要加進這裡
+
+**I7 adopt 的順序**
+- 在哪：`WorkbenchModel.swift:392-406`：先丟掉草稿 → 換 archive → storageAvailable=true（連帶清 memoryOnly）→ 各 store reload → prepareWorkspace → persist → 排程
+- 只在記憶體時改的東西，還原成功後會被丟掉，也不會進任何還原前備份（#161 起，見 I15）。#160 審查時寫「安全備份不含這些修改」是錯的：#161 之前，確認還原時會把整份記憶體 archive 寫成可讀備份。
+
+**I8 啟動**
+- 在哪：`WorkbenchModel.swift:163-185`：storageAvailable 只有在 acceptLoadedState 後才是 true；prepareWorkspace（:179）、persist（:181）、排程與 windowOpened（:183）都要 storageAvailable
+- 後果：啟動解密失敗後取消還原進入 memoryOnly，工作資料夾可能沒建（只影響第一次啟動，推論）
+
+**I9 needsConfirmation 會先取消排程中的草稿存檔**
+- 在哪：`ArchiveStore.swift:100`，在 `suspendSavingForRestore` 裡（05f8aea 行號）；`cancelDraftSave` 從 #161 起是 private
+
+**I15 還原前備份只含「第一次暫停儲存那一刻」的資料（#161 起）**
+- 在哪：`ArchiveStore.swift`（05f8aea 行號）
+  - :14 `draftsBeforeSuspension`
+  - :79 `pendingBackupDrafts()`：不能存檔時一律回傳這份快照，可能是 nil
+  - :98-99 `suspendSavingForRestore`：只有在 storageAvailable 還是 true 時記下快照，重試不覆蓋
+  - :113 `discardPendingDrafts`：清掉快照，只在 adopt 時呼叫
+- 為什麼：`BackupDrafts.state` 是整份 archive。確認未驗證的還原時（`LocalState.makeBackup` 的 currentAlreadyPreserved 分支），它會整份寫成一份可讀的還原前備份。所以暫停之後才出現的東西（只在記憶體的成員、草稿）都不能進這份快照。
+- 誰會改：任何新的還原或匯入入口都要經過 `replaceState`，取得草稿都要經過 `pendingBackupDrafts()`
+- 已知行為：啟動解密失敗時沒有快照（nil），之後打的草稿在確認還原時不會另存可讀備份（推論，跟「只在記憶體」一致）
+
+## View 規則（#160 起）
+
+**I10 按鈕分兩類**
+- 只改記憶體的：`.disabled(storage == .unavailable)`
+  - `MembersView` :91、:110、:172、:177、:421、:476（#174 後行號）；`AvatarCropEditor:148`；`StudioDashboard:367`
+- 會寫檔的：`.disabled(storage != .saved)`
+  - `SettingsView` :312（備份）、:444（匯出）；`MembersView` :389、:401（上傳立繪/頭像，#174 後行號）
+- 立繪面板（MemberArtworkEditor）：整個面板跟著 `== .unavailable`，只有兩個上傳按鈕 `!= .saved`。柑橘 2026-12-12 決定保留這個拆法（#160 額外範圍）。
+- 新增按鈕時要先判斷屬於哪一類
+
+## Core guard
+
+**I11 成員與記憶的修改用 canEdit 擋**
+- `MemberRoster`：:19 updateMember、:27 resetMember、:39 addMember、:52 removeMember、:66 setExecutor
+- `MemberLifeEngine`：:47 editMemories、:75 importMemories、:89 proposeMemories、:131 updateLife
+- 已知例外：`resolveProposal`（約 :117）沒有 guard。keep:true 走 editMemories 會被擋；keep:false 直接改 memoryProposals（be706a6 就有）
+
+**I12 寫檔或跑工作的功能用 storageAvailable 擋（只在記憶體時不開）**
+- AutomationEngine 79/136、CommandRoomHub 194、DeskEngine 77/153、ImageGenerationEngine 41、LegacyProjectEngine 58/181、LiveShowEngine 158/198/225/249、LiveStageSetup 55/72、LoungeRoomEngine 68/100/116/365/414/493、ProjectFlowCoordinator 108、RoundtableEngine 72
+- App 端：DeskStore 41/122、LiveStore 62、LoungeStore 46
+
+## 結構
+
+**I13 確認框與還原入口只在 SettingsView**
+- restore / importPortable / confirm / cancel 只從 SettingsView 呼叫
+
+**I14 預算**
+- `ArchitectureBudgetTests`：WorkbenchModel 函式 48、var 29、@Published 3，必須剛好等於；基準只能往下調
+- 行數上限：原始碼 800、測試 1200；core 不能 import SwiftUI/AppKit/Combine
+
+## 其他（不是存檔狀態）
+
+**I16 ZCode 權杖只能是解得開的值（#162 起）**
+- 在哪：`AIROOMCore/ZCode.swift`（1477814 行號）
+  - :121 `isUnreadableFormat`：`enc:` 開頭但不是 `enc:v1:`
+  - :303 `decrypt`：遇到這種值就丟錯
+  - :125 `loadAuth`：解不開就回傳 nil，所以 `isSignedIn` 是 false，也不會啟動 app-server
+- 規則：`enc:v1:` 解密後的值和明文可以當權杖，其他任何 `enc:` 格式都不能原樣送出
+- 誰會讀：`CLIProcessRunner.swift:227`（執行 ZCode 成員）、`DesktopApps.swift:66`（帳號檢查、開工前檢查）
+- 說明文字：`hasUnreadableSignIn`（:112）只看前綴不解密，由 `CLIProcessRunner:228` 和 `SettingsView:187` 用來挑說明
+- 誰會改：之後支援 `enc:v2:os:` 的 PR。那個 PR 要讓 `isUnreadableFormat` 和 `decrypt` 一起改，不能只放寬其中一個
+
+**I17 續接失敗時，只有「會話確定不存在」才用完整歷史重送一次（#163 起）**
+- 在哪：`AIROOMCore/CLIEvents.swift`（a4793c9 行號）
+  - :22 `rejectedSession`
+  - :50 agy 的 `endedBeforeModel`：要同時符合狀態 `ERROR`、明確的 0 回合、明確的 0 總 token、沒有回覆
+- agy（Antigravity，跑 Gemini）的條件：
+  - `endedBeforeModel`、沒有串流文字
+  - 回報的會話 ID 是空的或跟要求的一樣
+  - 錯誤文字剛好是 `conversation "<id>" not found`
+- 其他執行器：維持原規則
+- 誰會用：`CLIProcessRunner.swift:321` 丟 `SessionUnavailable`，上層（:104-107）改用完整歷史重試一次
+- 另一條路沒變：agy 成功但換了會話（`Antigravity.lostConversation`，:327-328）
+- 已知風險：agy 改錯誤文字時，真的遺失的會話會變成每次都報錯，不會自動重建（推論）
+
+**I18 刪除專案：先存好「已移除」的紀錄，才移副本；移不走就把紀錄寫回（#165 起）**
+- 在哪裡：`ProjectFlowCoordinator.delete`（557274a 的 :515-550）
+- 前提：`canDelete` = 沒在跑專案流程且 `storageAvailable`（只在記憶體、待確認時都不能刪）；畫面的選單和確認按鈕都用它，`delete` 內部再查一次
+- 順序：查副本在不在（只有「確定不存在」才跳過移動，查不到就停）→ 存檔（移除專案和它的會議室）→ 移到垃圾桶 → 成功才改記憶體
+- 移動失敗：把記憶體裡原本的紀錄寫回磁碟；寫回也失敗就保留記憶體、報副本位置並提醒不要結束 App
+- 已知缺口（推論，PR 已記在 TODO.md）：存檔和移動之間斷電，副本會留在 `flows/<UUID>` 但紀錄已沒有；`protectedWrite` 換檔成功後設權限失敗，磁碟已是新紀錄但這裡當成失敗
+- 沒變的：只擋 `flowRunning`，不擋會議室正在討論（be706a6 以前就這樣）
+
+**I19 圓桌新議題：選檔只放記憶體，議題存檔成功時附件才進存檔目錄（#166 起）**
+- 在哪裡：選檔 `AttachmentImporter.pickMaterial`（只讀不寫）；提交 `LocalStateStore.save(_:adding:)`（LocalState.swift :227 起）；呼叫端 `RoundtableEngine.open`
+- 前提：`RoundtableStore.canOpenTopic` = `storageAvailable` 且有 persistence 且圓桌沒在跑；選檔回傳、「開新議題」、「開始準備」都看它，engine 內再擋 `storageAvailable`
+- 提交順序：在 root 下的 `.material-<UUID>` 先寫好加密存檔和附件 → 附件 `moveItem` 進 attachments（不覆蓋同 ID）→ `rename` 換掉存檔（提交點）→ 成功才改記憶體、選取議題、開始準備
+- 失敗：只撤回這次搬進去的附件；撤回失敗會報檔名。暫存目錄由 defer 移除
+- 已知缺口（推論，PR 已記在 TODO.md）：強制結束在搬附件和換存檔之間，會留下沒被引用的加密附件或 `.material-*` 目錄；可攜式匯出會帶上沒被引用的附件
+
+**I20 茶歇室訊息只有真的寫進房間才算送出（#171 起）**
+- 在哪裡：`LoungeRoomEngine.dispatch`（dd0c4bd）回傳 Bool；擋下的條件：存檔不可用、直播中、找不到房間、沒有啟用成員、隱私檢查失敗
+- 手動：`send` 回傳 `dispatch` 的結果，`LoungeStore.sendToRoom` 只在 true 時清草稿
+- 排程：`AutomationServices.post` 回傳 Bool；`AutomationEngine.tick` 收到 false 就 `continue`，跟房間忙碌、`enqueueLive` 拒收一樣等；過寬限期（120 秒）由 `evaluate` 判 `.missed` 記跳過
+- 不看結果的呼叫端：`ProjectFlowStore`、`RoundtableDeliberation.post`（被擋時跟以前一樣沒有後續）
+- 已知缺口（PR 已記在 TODO.md）：拒收過寬限期的跳過原因寫成「App 關閉或 Mac 睡眠」；拒收期間每次 tick 重報狀態列；Windows 同樣問題未修
+- 推論：存檔後隱私規則變嚴，排程每次 tick 都會被隱私檢查擋下、重報錯誤，到寬限期後記跳過（以前是記完成）
+
+**I21 ZCode（GLM）附件（#176 起）**
+- 送出前整批檢查：數量 ≤ 8、圖片 ≤ 10 MiB、PDF ≤ 20 MiB、敏感檔名、實際大小等於紀錄、圖片格式與副檔名一致、PDF 可開且未鎖。任一失敗整批不送。
+- 送出後比對最後一則使用者訊息的附件紀錄；ZCode 回報讀取失敗或完成時缺檔，顯示錯誤，不自動重送。
+- 工位對 ZCode 只送本輪選的檔，新工作階段不補送舊檔。
+- 續談（#178 起）：送出前先讀一次歷史記下既有使用者訊息（優先用訊息 ID，否則用建立時間，時間要嚴格晚於歷史）；只有本輪使用者訊息之後的紀錄才拿來串流、判斷完成和核對附件，完成後直接用已核對的回覆。歷史認不出時送出前就報錯，不另開對話。
+- 讀回傳時只略過 `"url":"data:image/<png|jpeg|gif|webp>;base64,` 的內容（#184 起斜線寫成 `\/` 也算）；一般 JSON 仍限 16 MiB，單張略過上限 20 MiB，超過就結束這一輪並報錯。
+
+## 異動紀錄
+- #159（6318b6b）：I5 加上 memoryOnly=false
+- #160（85611ad）：新增 I3、I10；I11 的 importMemories/proposeMemories 與 MemberRoster 四個函式改成 canEdit；ignoreAttention 改成 canEdit；立繪面板拆分經柑橘決定保留
+- #161（05f8aea）：新增 I15；I2、I5、I9 的寫入點從 WorkbenchModel 搬到 `ArchiveStore.suspendSavingForRestore`；更正 I7 對 #160 的錯誤描述
+- #162（1477814）：新增 I16；沒有動到 I1–I15
+- #161 已合（81e9030）
+- #163（a4793c9）：新增 I17；沒有動到 I1–I16
+- #162、#163、#164 已合（main 04abb6d），之後兩個 TODO.md commit（857a7ea、437e7a7）
+- #165（557274a）：新增 I18；I4、I12 多一個寫檔功能在 core 擋 storageAvailable；沒有動到 I1–I3、I5–I11、I13–I17
+- #165 已合（302f29d）
+- #166（2df8008）：新增 I19；I4、I12 多一個寫檔功能在 core 擋 storageAvailable（圓桌選檔不再寫檔）；沒有動到 I1–I3、I5–I11、I13–I18
+- #170（e6a63c5，只改文件）：HANDOFF_MAC.md 把 N1 標已修，TODO 拆條移已完成。I1–I19 都不涉及，沒有新增不變量。注意：N1 是 #159 直接改在 WorkbenchModel，#161 才搬進 `ArchiveStore.suspendSavingForRestore`。
+- #171（dd0c4bd）：新增 I20；I1–I19 都沒動到（tick 仍先擋 storageAvailable，dispatch 的存檔檢查沒變）
+- #171 補驗收（be7e515）：只加 docs/verification 和 TODO 一行，程式沒變；I20 照舊
+- #173（0bfdc33）：I4/I12 的 core guard 多一個入口：`MemberLifeEngine.resolveProposal` 開頭擋 `canEdit`（只在記憶體時照常）；已知缺口：`proposeMemories` CLI 回來後沒再檢查（TODO 已記）。I1–I3、I5–I11、I13–I20 沒動
+- #172（9fbbc38，只改 TODO 規則段）：加「驗證」動作和 ZCode 署名。I1–I20 不涉及。已合（7685329）；#173 已合（a0b9805）
+- #174（a62fdb1）：成員頁說明改成 `MembersView.saveHint(storage, language)` 依 `StorageStatus` 三種狀態回不同句子（switch 無 default）。只動顯示文字，所有 `.disabled(...)` 條件和 `canEdit` 沒變；I1–I20 不涉及，沒有新增不變量。說明文字現在跟 `model.storage` 一致（之前只在記憶體時寫「會直接儲存」是錯的）
+- #174 已合（3739191）；之後 #175（Codex PDF，af8a161）由別人審、已合。#175 沒有碰存檔狀態、canEdit、persist 或 `.disabled`，I1–I20 不受影響
+- #176（cee4d5b）：新增 I21；沒有碰存檔狀態，I1–I20 不受影響。`Executor.acceptsFiles` 加入 zcode，影響匯入、工位、圓桌和 ChatView 說明
+- #176 已合（14a69d3，含 TODO 4813307）
+- #178（4fa117e）：I21 加續談分界（`ZCodeResumeBoundary`）；新對話流程不變；I1–I20 不受影響
+- #178 疊上 Claude 的 b911246（純重構：runTurn 續談/新對話差別移到 `ZCodeTurnScope`，行為不變）、7fa9984 與 ec3b7fb（只改 TODO）；I21 不變
+- #178 已合（326ffad）。#179（3ec9c28）：只改附件提示文字（`ChatView.attachHelp`、`filesNotSupported` 名單），擋檔行為不變；I1–I21 不受影響
+- 2026-12-13 11:58 #179 複審（head d9c26ad，四個新 commit 98a4629..d9c26ad）：新增 `AttachmentError.unsupportedTextOnly`，只在工位 `addToMessage` 對不收檔的成員（DeepSeek）改說明；圓桌 `pickMaterial`、ZCodeTurnInput 的 `.unsupported` 不變。只動說明文字，不碰存檔、草稿、附件儲存，I1–I21 不受影響。CI 842 tests、17 skipped、0 failed；反向 patch `git apply --check` 通過；mergeable clean。
+- 2026-12-13 12:01 #179 已合（fc01fab）。
+- 2026-12-13 12:18 #180（head 818236a，GangeWang/roundtable-withheld-files-note）：圓桌獨立準備時，不收檔的成員（DeepSeek）題目後面加一段列出它拿不到的圖片／PDF 檔名；檔名去換行和「」、截 120 字。只改題目文字，不碰存檔、附件儲存或 I19 的選檔／提交流程；RoundtableEngine 新增兩行在 144 行之後，I 清單引用的 RoundtableEngine 72 不變。I1–I21 不受影響。CI 844 tests、17 skipped、0 failed；反向 patch 可套用；mergeable clean。疊 b71571e（TODO 雜項：互評、匯總沒附件也沒提，推論）。
+- 2026-12-13 13:06 #180 已合（c430fd5）。#181（head 20d6d37，roundtable-pick-problems）：只改 `NewRoundtableSheet` 顯示（選檔問題全部用換行接起來、拿掉 lineLimit(3)），新增 `static pickProblem`。不碰 core、存檔、I19 的選檔／提交流程；`RoundtableStore.pickMaterial` 不變。I1–I21 不受影響。CI 845 tests、17 skipped、0 failed；反向 patch 可套用；mergeable clean。疊 TODO 雜項一條（表單可能被長訊息撐高，推論）。
+- 2026-12-13 13:45 #181 已合（20673d2，含 5bb2a82：錯誤說明上限 9 行＋滑鼠停看全文，解掉我記的表單撐高疑慮）。#182（head 48de68f，roundtable-pick-blocked-notice）：`RoundtableStore.pickMaterial` 在 `canOpenTopic` 為 false（存檔不能用／沒有 persistence／圓桌在跑）時，回傳的 problems 多一句說明；檔案照舊不加入、不寫檔。I19 選檔只讀、提交才寫的流程不變（guard 在任何讀寫之前就回傳）。I1–I21 不受影響。CI 845 tests、0 failed；反向 patch 可套用；mergeable clean。
+- 2026-12-13 13:55 #182：擁有者決定 `pickBlocked` 維持 internal（只有 store 和測試用，不違反 I），不疊修正。
+- 2026-12-13 14:55 #182 已合。#183（已合 63b53d1，head 17a2e0b）：移掉 core 的 `AttachmentImporter.importMaterial`（沒有正式呼叫者），兩個測試改用 `pickMaterial`。圓桌只剩 I19 的「選檔只讀、提交才寫」一條路，I19 更單純；I1–I21 不受影響。CI 845 tests、0 failed；反向 patch 可套用。
+- #184（head c328f28，codex/fix-zcode-image-escape）：I21 讀回傳的略過規則加上 `\/` 寫法；16 MiB／20 MiB 上限不變。只動 `ZCodeReplyLine`，不碰存檔；I1–I20 不受影響。CI 849 tests、0 failed；反向 patch 可套用；mergeable clean。
+- #184 疊 5f42202（TODO 雜項：url 冒號後空格或 / 斜線不會略過圖片，推論）。
+- #184 疊 8c83f96（TODO 那條補程式位置、觸發寫法、建議修法、要加的測試；擁有者交給 GPT 修）。
+- 2026-12-13 16:25 #184 複審（GPT 修復 9139643、a98d777）：`ZCodeReplyLine` 改成跨分段的狀態機，認 url 鍵（含跳脫鍵名）、冒號前後空白和換行、標頭裡的 \/ 與 Unicode 跳脫。I21 的略過規則改為「解碼後等於 data:image/<png|jpeg|gif|webp>;base64,」；單張 20 MiB 依傳輸位元組算、保留的 JSON 仍限 16 MiB（候選標頭暫不計）。新行為：url 鍵後、值前遇到行尾會把換行當空白，等下一行（推論疑慮已放 TODO）。不碰存檔；I1–I20 不受影響。疊 3f685a1（補測）、11adc5c（更正 TODO 誤轉字元＋推論）、驗證 commit；CI 858 tests、0 failed；mergeable clean。
+- 2026-12-13 #185（head 28bec36，base 53829cf = #184 合併點）：`ZCodeReplyLine` 只在等 `url` 的冒號或值時遇到實際換行，才記下新行起點；新行以 `{` 開頭且能單獨解析成完整物件時捨棄殘缺前段，交出新回覆。兩段尚有歧義時各自限 16 MiB，交出時仍限 16 MiB；單張圖片 20 MiB 不變。呼叫端 readLoop 不變。I21 行為：url 冒號前後的合法換行、巢狀物件值仍照舊；新增「殘缺 url 行不吞掉下一筆回覆」。I1–I20 不受影響。CI 866 tests、17 skipped、0 failed；反向 patch `git apply --check` 通過；mergeable clean。沒有新增推論進 TODO。
+- 2026-12-13 17:28 #185 疊上 Claude 的 32e1365（只改 TODO 雜項：多行排版 JSON 時 url 物件值可能被誤當成新回覆的推論）；程式碼和 I21 不變。
+- 2026-12-13 #186（head 6138297，base f0d0863 = #185 合併點，含 32e1365）：`DeskEngine.submit` 在 storageAvailable 等既有 guard 之後、讀歷史和建立對話之前，依成員當下的程式檢查本輪圖片和 PDF；不收就提示並 return false，草稿和附件留著，不建對話、不呼叫 CLI。歷史附件不擋純文字續談。重送規則（ZCode 只送本輪、Codex 不重送 PDF）等價保留，I21 不變；I4/I12 的 guard 順序不變；I1–I21 不受影響。CI 869 tests、17 skipped、0 failed；反向 patch `git apply --check` 通過；mergeable clean。沒有新增推論進 TODO。
+- 2026-12-13 19:40 `codex/fix-desk-missing-text`（d79a67b，疊在 #186 的 6138297 上，尚無 PR）：`DeskEngine.submit` 在執行器檢查後逐份讀本輪文字檔，讀不到就提示檔名、return false，草稿保留，不建對話、不呼叫 CLI。仍在 storageAvailable 等 guard 之後、任何寫入之前；I1–I21 不受影響。反向 patch `git apply --check` 通過。沒有 PR，所以 CI 沒跑（macos.yml 只跑 pull_request 和 push main）。
+- 2026-12-13 19:40 `codex/fix-desk-text-budget`（8814397，疊在上一條上，尚無 PR）：新增 internal `AttachmentPolicy.inlineResult` 回傳內嵌文字和整份被略過的檔名，`inline` 介面和結果不變（圓桌、生圖不動）；工位有檔名被略過就提示、return false。I1–I21 不受影響。反向 patch 通過。CI 沒跑（同上）。疊上 Claude 的 2a1fecc（只改 TODO 雜項：點名的小檔縮短沒用的推論）。
+- 2026-12-13 19:56 開 #187（missing-text，base #186 分支）、#188（text-budget，base #187 分支）。CI：#187 871 tests、#188 875 tests，各 17 skipped、0 failed；兩個都 mergeable clean。
+- 2026-12-13 20:15 #187、#188 合進了堆疊分支而非 main；開 #189（codex/fix-desk-missing-text → main，head bb8e7cb）補進。對 main 差異只有兩個修正、驗證文件、TODO（含 Claude 2a1fecc），和審過的內容相同。CI 875 tests、17 skipped、0 failed；mergeable clean。
+- 2026-12-13 20:17 #189 已合（50db7e3）；#187、#188 的修正和 2a1fecc 都已在 main。
+- 2026-12-13 20:35 #190（head 4b5ec3c，base main 50db7e3）：`inlineResult` 加 internal 參數 `allowSmallRemainder`（預設 false），工位傳 true：剩 1–200 字時仍可附上整份放得下的小檔；提示改成請縮短前面的文字檔。`inline` 和圓桌、生圖行為不變。I1–I21 不受影響。CI 878 tests、17 skipped、0 failed；反向 patch 通過；mergeable clean。沒有新推論。
+- 2026-12-14 09:45 #253（head c7a9d46→疊 Claude 59e5b1f，base main 15920dd）：ApplePDFRenderer 移到新模組 AIROOMApplePDF，核心經 package 的 PDFPageRendering 注入；CLIProcessRunner()/CodexAppServerRunner() 無參數 init 移到 AIROOMApplePDF（對外 API 破壞，README 有寫）；架構測試禁 core 匯入 PDFKit/AIROOMApplePDF，加 otool 檢查兩個 CLI。I1–I21 不受影響。注意：本帳本 #191–#252（13 個合併）沒經這個 thread 審，累積檢查只針對 #253 碰到的部分。CI 918 tests、17 skipped、0 failed；mergeable clean。推論（AIROOMApplePDF 在 baseTargets，非 macOS 建置會卡在 #error）記進 TODO 雜項 59e5b1f。
+- 2026-12-14 09:50（Claude）#253 疊 c0f9c74：TODO #213 條目補［驗證 Claude 2026-12-14 09:44］。CI 918 tests、0 failed；mergeable clean。
+
+- 2026-12-14 10:16（Claude）#257（head b7fd9da，base main df7d057，含 #253）審查，疊 cb512df（TODO）。
+  - I18 更新：刪除改為「先寫加密回執 `.pending-project-<UUID>`（flow、room、`flows/<UUID>` 的 dev/inode/birthtime）→ 存檔移除 → 移入垃圾桶只用身分相符的目錄 → 清回執」。存檔失敗或移動失敗寫回後清回執。重開時專案清單列出未完成的刪除，身分相符才可復原（專案設暫停、房間加回，拒絕重複 ID/資料夾/房間）。原本「存檔與移動之間斷電留下孤兒副本」的缺口已補上。
+  - I18 新缺口（推論，已記 TODO 雜項）：刪完才中斷或回執清不掉時，清單一直顯示「找不到原副本」，沒有忽略方法。
+  - I19 更新：附件交易改為 `.material-<UUID>`＋標記檔（自身 inode、附件 ID），附件 `link()` 裝入，存檔 rename 提交；load／save(adding:)／exportPortable 都在 root 的 flock 內先 recover。未提交只撤回 inode 相同的連結，已提交只清暫存。無標記的舊暫存目錄保留不動（刻意，可能由備份引用）。原本「強制結束留下未引用附件或暫存目錄」的缺口已補上。
+  - 新增限制：附件寫入需要同磁碟區硬連結與目錄鎖（root 在 Application Support，正常情況符合）。非 macOS（protector 為 nil）有副本時刪除會被拒，現在只支援 Apple 平台，不影響。
+  - CI b7fd9da：943 項，926 通過、17 跳過、0 失敗。
+
+- 2026-12-14 10:43（Claude）#264（#215 App→core 搬移，head d0bd77f，base main 78de38e）審查，疊 TODO commit。
+  - 全部中止（Workstation.stopAll）：順序 desk→lounge→roundtable→legacy→project→live，每一項當下才檢查 isRunning，最後一定跑指揮室 stopAll，和原本相同。
+  - 還原（BackupCenter，core）：canRestore 五個條件不變；採用存檔順序（丟草稿→替換→storageAvailable→重載指揮室→prepareWorkspace→重載畫面→persist→背景工作）不變；needsConfirmation 先凍結草稿再關寫入、memoryOnly=false；取消與確認後失敗都進只在記憶體。I1–I21 相關的儲存三態規則不變。
+  - 草稿（ChatDraftBook，core）：800ms 延後、30,000 字、凍結快照規則不變。找開啟話題的規則和 ArchiveState.openTopicIndex 重複（推論，TODO #266）。
+  - OBS：OBSController 改發布整份 snapshot，畫面讀 snapshot。
+  - CI d0bd77f：951 項，934 通過、17 跳過、0 失敗（+8 新增，無消失）。整合後 Mac 複驗另開 #265。
+
+- 2026-12-14 12:35（Claude）#268（#267 啟動順序移到 core，head db7919f，base main c3ea17e＝#264 合併）審查，疊 TODO commit。
+  - LaunchSequence.run 和原 finishLoading 逐行相同：解密失敗先 storageAvailable=false 再報錯；可寫才 prepareWorkspace／persist／計時器／開窗；停用背景工作就結束；模型清單、用量觀察（弱持有）、帳號檢查在不可寫時仍跑；最後一定標記載入完成。I1–I21 中和啟動不寫壞存檔相關的條件不變。
+  - CI db7919f：955 項，938 通過、17 跳過、0 失敗（+4 新增，無消失）。Mac 實機複驗另開 #269。
+- 2026-12-14 16:19（Claude）#270（head 376edeb，base main 6df2748 = #268 合併點）＋疊 bb08fe8（只改 TODO）：
+  - 找開啟話題收斂成 `SavedState.openTopicIndex(for:)`（存檔順序最後一個未封存），`ArchiveState`、`DeskEngine`、`ChatDraftBook`（含還原前備份對副本查詢）共用；規則本身沒變。
+  - 工位草稿協調搬到 core `DeskDraftCoordinator`（載入、重載、切換、附件增刪、送出）。上面「有 guard 的」那行的 `DeskStore` addAttachments 改在 `DeskDraftCoordinator.addAttachments`，仍先 guard `storageAvailable` 和 `persistence`。
+  - `ChatDraftBook` 改由協調器建立，`BackupCenter` 拿 `desk.drafts`，仍是工位用的同一個物件，所以 I9（暫停前取消延後存檔）和 I15（`pendingBackupDrafts()` 凍結）作用在同一份待存清單。`DeskEngine` 的 state 從 `ArchiveStore` 改成 `archiveStore.state`（`ArchiveState`），寫入和通知路徑相同。
+  - I1–I21 不受影響。CI 961 tests、17 skipped、0 failed，和 main 955 項逐名比對只多 6 項新案例。mergeable clean。Mac 實機複驗 TODO＋issue #271。沒有新增推論。
+- 2026-12-14 17:04（Claude）#272（head 7e8ae45，base main c6f2be3 = #270 合併點）＋疊 TODO commit：
+  - I18 補充：`.pending-project-<UUID>` 回執多一條清除路徑 `ProjectDeletionJournal.dismiss`，只在使用者確認後走。條件：副本路徑 `lstat` ENOENT（讀不到、別的目錄、符號連結都不算）、沒有專案在執行、`writableStore` 存在、存檔沒有這個專案、回執密文 SHA-256 與列清單時相同，且確認當下副本仍不存在。只 `unlink` 該回執，不碰主檔、`flows`、垃圾桶、其他回執。
+  - 正常刪除、復原流程和存檔格式沒變。清單在副本身分對不上時文字改成「無法確認原副本」，不給移除也不給復原。
+  - I1–I21 不受影響。CI 965 tests、17 skipped、0 failed，和 main 961 項逐名比對只多 4 項新案例。mergeable clean。Mac 實機 TODO＋#273；提示文字推論 TODO 雜項＋#274。
+- 2026-12-14 17:47（Claude）#272 新增 015ed84（修 #274）＋疊 2291756（只改 TODO）：
+  - I18 補充：`dismiss` 讀回執得到「不存在」時，再用 `lstat` 確認路徑沒有檔案才當成已移除、直接返回（不寫任何東西）；回執存在但讀不了仍丟錯、不刪。
+  - 確認時有專案執行改丟 `ProjectDismissalError.projectRunning`（package），不能寫入仍是 `fileWriteNoPermission`。畫面在 `canDeleteFlow` 變 false 時重新整理但保留提示。
+  - I1–I21 不受影響。CI 968 tests、17 skipped、0 failed，和 main c6f2be3 的 961 項逐名比對只多 7 項（#272 全部新案例）。Mac 實機併入 #273。
+- 2026-12-14 19:00（Claude）#275（head 345edd6，base main c635a35 = #272 合併點）＋疊 TODO commit：只改 TODO 和新增 `docs/verification/MacAcceptance272.md`，沒有程式差異，I1–I21 不受影響。CI 968 tests、17 skipped、0 failed，和 main c635a35 逐名相同。實機結果是 Codex 的紀錄，我沒重跑；對照原驗收步驟，缺口開 #276（Mac），OBS 第一次切場景逾時開 #277（雜項）。TODO 被移動的 37 行原文逐行保留，新增只有 Codex 的 12 條驗證、11 條解決。
+
+- 2026-12-14 19:49 #278（codex/mac-qa-followup-276，Closes #276 #277）：只改 RecoveryTests（+59，1034 行）、docs/verification/MacAcceptance275.md、TODO（兩條 Claude 項目原文 8 行逐字移到已完成並加 Codex 驗證／解決）。沒有產品程式差異，be706a6..PR 累積的產品碼和 c635a35 相同，I1–I21 不受影響；新測試補強 I9/I15（換話題後還原前安全副本只存開啟話題的待存草稿）。CI 969（952/17/0），和 main 逐名只多新測試。疊 Claude 驗證署名一行。#277 底層開檔等待原因仍未定。
+- 2026-12-14 19:57 #278 追加：擁有者決定 #277 改列雜項觀察，開 issue #287，TODO 雜項加 4 行＋空行（e7c2d40）。中途 ecc1d38 腳本出錯把 TODO.md 清空並推上 PR 分支，fe24de3 從 fb47c98 還原；fb47c98..e7c2d40 淨差異只有那 5 行。
+
+- 2026-12-14 21:06 #289（codex/mac-pdf-targets-262，Closes #262）：Package.swift 把 AIROOMApplePDF 與 AIROOMCoreTests 對它的依賴移進 #if os(macOS)；AIROOMNative 照舊依賴它，CLI 不依賴。15 個測試改用 UnexpectedPDFRenderer（XCTFail＋throw），FixturePDF/chart 改成 Fixtures/ 下三份固定測資（產生程式移到 docs/verification，內容一致）。新增 core-linux.yml：目標圖＋測試匯入檢查必過，Core 編譯 continue-on-error（#286 追蹤）。沒有產品 Sources 差異，I1–I21 不受影響。macOS CI 969（952/17/0）和 main be186b1 逐名一致。疊 Claude 驗證署名＋雜項 #290（Linux 匯入檢查不掃子資料夾）。
+
+## 2026-12-14 22:05 #291（codex/core-baseline-279，`b2aefcf`，Closes 無；#279 規劃 03）
+- 自身差異：產品碼只在 `DeskStore`、`WorkbenchModel` init 加 `draftScheduler: (any DraftSaveScheduling)? = nil`，nil 仍落到 `MainDraftScheduler`；其餘是測試（DeskReplayTests、MacReplayHost、CoreReplayHost、desk-replay.json 16 檢查點）、`Scripts/test-headless.sh`、文件、README。
+- 不變量 I1–I21：產品行為未變，全部不受影響。WorkbenchModel 379 行，函式／var／@Published 數沒增加。
+- CI：macOS 971（954／17／0），和 main `86698bc` 逐名只多 2 項 Native DeskReplayTests；無畫面腳本另跑 2 項通過；Linux core 成功。
+- 注意：CoreReplayHost 是測試裡另寫的組裝，和日後正式無畫面宿主可能分岔（#281、#286）；基準照實凍結了 #280 要改的三項現況，那些改的時候要同步更新 JSON。
+- 疊了 9a6bfcb（TODO +1 行 Claude ［驗證］），numstat 1/0。
+
+## 2026-12-14 23:10 #295（codex/core-settings-280，`22da94c`；#280 規劃 05、#293）
+- 自身差異：`NativeSettings.userName` 加 `didSet` 截 40 個 Character（`init(from:)` 不觸發，舊長稱呼保留）；`WorkbenchModel.updateSettings`、`showIgnoredAttention` 加 `guard archiveStore.canEdit`；設定頁稱呼、語言、CLI 路徑、工作資料夾、自動更新開關、放行檔案勾選、「顯示已忽略」加 `.disabled(!canEdit)`；`StudioDashboard` 忽略鈕從 `== .unavailable` 改 `!canEdit`（等價）。
+- I5 補強：原本設定與重新顯示提醒在 `.unavailable` 時仍可改記憶體（#291 觀察），現在 Model 層擋住。I1／I10／I11 一致：這些都屬「只改記憶體」那類，用 canEdit。其餘不變量不受影響。WorkbenchModel 函式數未增加。
+- CI：macOS 977（960／17／0），和 main `959c642` 逐名只多 4 項 WorkbenchSettingsTests；Linux core 成功。
+- 疊 1c37521（TODO +6／-0）：#280、#293 底下 Claude ［驗證］，Mac 沒測到的路徑新增 #296（完整 App 還原待確認停用＋稱呼 40 字、注音組字推論）。
+
+## 2026-12-14 23:57 #295 再驗收（head ba8d188 → 疊 73154f9）
+- 1c37521 之後只有 gange/Codex 的 ba8d188：TODO +7／-0，記 #296 完整 App 實測結果，新開 #297（點進稱呼欄就把舊長稱呼截到 40 並寫回，main 959c642 也重現，非 #295 引入）。產品碼與上次相同。
+- I5 確認：等待確認時 ContentView `.disabled(unverifiedSafetyCopy != nil)` 停用整個背景，連還原、手動檢查都不能按；#296 驗收第一項是我寫錯。
+- CI ba8d188：macOS 977（960／17／0），逐名同上次；無畫面 2 項、Linux core 成功。
+- 疊 73154f9（TODO +2／-0）：#296 更正、#297 靜態推論（setter 不比對舊值；建議 `didSet` 只在 `!= oldValue` 時截斷）。
+
+## 2026-12-15 09:45 #298（codex/settings-batch-297，`87f694c`；Closes #290 #293 #296 #297）
+- 自身差異：`NativeSettings.userName` didSet 只在 `!= oldValue` 截斷；SettingsView 稱呼、CLI 路徑、工作資料夾用 `editedText`（utf8 相同就不呼叫 setter，不 persist）；AutomationStore／LiveStore 的配額判斷改用 Core `QuotaSignal.blocks`（已過 resetsAt 的視窗不擋，未知時間仍擋），LiveStore 加可注入 `quotaNow`；core-linux.yml 用 globstar+dotglob 遞迴列共用測試，空集合失敗。
+- 不變量：I5／I10 不變（.disabled 與 updateSettings 守門仍在）；無存檔格式改動；I14 WorkbenchModel 未動。I1–I21 不受影響。
+- CI：macOS 980（963／17／0），和 main `e922319` 977 項逐名只多 3 項新測試；Linux core 檢查通過，Core 編譯照預期失敗（continue-on-error，#286）。本機 bash 驗 glob：頂層、含空格、隱藏子目錄都列到，空集合 exit 1。
+- 一個 PR 綁三個修正（#297、#293、#290），與「一次一個改動」規則不同，回報給使用者。未推 commit（使用者早上檢查指示）。
+- 追加 09:45：使用者說不拆、TODO 照加。疊 2c63a13（+6：#297／#293／#290 Claude ［驗證］、Mac 沒測到的路徑新增 #299）、f416fc5（+1：#299 暫時沒辦法測，擁有者帳號額度太多）。#299 issue 內文同步註明。CI f416fc5：980（963／17／0），clean。
+
+### 2026-12-15 10:10 #300（head 0d7d067 → 疊 d6794b6，base main 081e1bd，Closes #280）
+- 內容：Core 新增 `WorkstationSettings`、`Workstation.Attention.ignore/showIgnored`；`StateRecovery.missingRoom`；`LaunchSequence` 在 `selectInitialRoom` 前補茶歇室；`LoungeStore.selectInitialRoom` 不再建房；`RoundtableEngine.canOpenStoredTopic`；WorkbenchModel 函式上限 46→42。
+- 對 be706a6..PR：I5（覆蓋層）不變；I8 啟動順序多一步記憶體內補房，寫檔仍只在 storageAvailable；I10 `== .unavailable` → `!canEdit` 等價；I12 圓桌仍看 storageAvailable 和 running；I14 預算下修。其他不受影響。
+- CI：987 項（970/17/0），對 main 980 只多 7 新測試；headless 4。
+- 測試紕漏：Mac 測試沒專門測 persistence 為 nil 時 `canOpenStoredTopic`；改壞會不會失敗只做靜態推論。
+- 疊：d6794b6 TODO +1（#280 驗證署名）。沒加新的實機項目（模型層變更，兩個 host 都有回放測試；啟動流程由最終實機驗收涵蓋）。
+
+### 2026-12-15 10:35 #301（head 215e6f3 → 疊 97d0eee，base main 9dc5bd6，#281 不結案）
+- 內容：`DeskEngine.activeRuns` 改成 running(UUID)/stopping；受理停止後不再重送取消，串流進度與遲到成功都丟掉（以 cancelled 走失敗分支、清 session）；`updateReply` 多比對 topicID；`AutomationEngine` deinit 取消 scheduleTimer。
+- 對 be706a6..PR：I17 不受影響（停止後清 session 是既有「未確認就下次重開」的路徑，不是重送）；I4/I12 寫檔入口沒變；I14 沒加 WorkbenchModel 成員；其他不涉及。沒有新增不變量（候選：工位每次工作的回呼只在仍是 running(同一 runID) 時寫回）。
+- CI：990 項（973/17/0），對 main 987 只多 3 新測試；headless 4。
+- 測試紕漏：topicID 檢查是多一層保護，沒有測試會因它失敗（工作中 newTopic/openTopic 都擋 idle）。
+- 疊：97d0eee TODO +1（#281 驗證署名）。沒加實機項目（#281 仍開著，驗收步驟已含反覆停止與遲到回覆）。
+
+### 2026-12-15 11:05 #302（head 8eb422f → 疊 bba02a1，base main 9dcd7f6，#281 不結案）
+- 內容：新增 `WillChangeObservers`／`WillChangeSubscription`（弱引用、取消即時、派送中新增下次生效）；`ArchiveState`、`ActivityState` 的 willSet 先呼叫舊 `onWillChange` 再分送訂閱；`ArchiveStore`、`AgentActivity` 改用訂閱；headless host 移除自管清單。補 #301 話題 ID 的回歸測試。
+- 對 be706a6..PR：I5 依賴 objectWillChange 刷新畫面，轉接器仍會送；其他不變量不涉及，沒有新增不變量。正式 App 每個狀態只有一個轉接器，使用者行為不變。
+- CI：997 項（980/17/0），對 main 990 只多 7 新測試；headless 4；相關檔案無新警告。
+- 測試紕漏：派送中取消/新增只在 ActivityState 測（共用同一個 helper）；headless host 丟掉取消閉包就會解除訂閱，跟以前不同，只影響測試宿主。
+- 疊：bba02a1 TODO +1（#281 驗證署名）。沒加實機項目。
+
+### 2026-12-15 11:40 #303（head 144ca56 → 疊 ed19612，base main 5cae528）
+- 內容：`DeskEngine.setReplyModel` 改用 `index(of:)`＋topicID 比對（同 updateReply）；補 Mac 圓桌 persistence=nil 拒開題測試（#300 缺口）、舊回呼→訂閱→onMembersChange 順序測試（#302）；DeskReplay.md 加反向檢查步驟。
+- 對 be706a6..PR：I12 圓桌仍需 storageAvailable 且現在連 persistence 都有測試；I4 寫檔入口沒變；其他不涉及。正式使用中忙碌時不能換題，模型名寫入行為不變。
+- CI：999 項（982/17/0），對 main 997 只多 2 新測試；headless 4。
+- 疊：ed19612 TODO +2（#281、#280 各一條驗證署名）。沒加實機項目。
+
+### 2026-12-15 12:16 #304（head 689dfd9 → 疊 f28c5a7，base main e7c7ad2，#281 不結案）
+- 內容：新增 package `DeskSession`（engine＋editing＋backups，共用同一份 ChatDraftBook）；Mac `DeskStore.make` 回傳 (desk, backups)，`WorkbenchModel` 改用；`DeskStore.drafts` 拿掉；headless host 改用 DeskSession。fileAccess nil = 原本預設 PlatformDefaults，report 同原本。
+- 對 be706a6..PR：I9（needsConfirmation 先取消排程中的草稿存檔）、I15（還原前備份內容）都靠同一份 ChatDraftBook，兩端原本就共用、現在由組裝保證；I7、I8 順序沒動；I14 WorkbenchModel 成員數不變。沒有新增不變量（候選：備份與輸入必須共用同一份 ChatDraftBook）。
+- CI：1000 項（983/17/0），對 main 999 只多 1 新測試；headless 4。
+- 疊：f28c5a7 TODO +1（#281 驗證署名）。沒加實機項目。
+
+### 2026-12-15 13:10 #305（head fb3cfcc → 疊 1bc19ff，base main 76bfd6a，Closes #281 #292）
+- 內容：Core 新增 public `HeadlessDeskHost`（載入、還原、工位操作、observeWillChange）；`LaunchSequence.prepare` 抽出（Mac `run` 呼叫它，順序不變）；`StateRecovery.recoverCommands` 抽出（CommandRoomHub 改呼叫，等價）；測試轉接器 CoreReplayHost 改走正式入口；共用重播新增工作中還原被擋。
+- 對 be706a6..PR：I5（待確認時 `ready` 擋所有輸入，測試 D 覆蓋）、I6（restore 與 confirm 前都重查 canRestore，測試 D、F 覆蓋）、I8（prepare 順序和原 run 相同）、I4/I12（draftChanged、removeAttachment 擋 storageAvailable；addAttachments 由 coordinator 擋；submit 由 engine 擋）、I11（updateMember 走 roster）。I13 不適用：無畫面宿主沒有畫面，確認入口是 API，不是 View。I14：WorkbenchModel 沒動。
+- 推論（未測）：`restoring` 防重入、draftChanged/removeAttachment 的 storageAvailable 守門在 HeadlessDeskHostTests 沒有專門測試；拿掉不一定有測試失敗。
+- 新不變量候選：I22 無畫面宿主確認還原前要重查 canRestore（確認時忙碌不能消耗待確認副本）。尚未加進清單。
+- TODO：Codex 把「整串結束後」標題改成「Mac 完整驗收（#283 之後、#279 規劃 12 簽核前）」，#237 原文 I1–I17 改寫成 I1–I21。commit 寫「依使用者決定」，GitHub 上查不到使用者留言，待使用者確認。（2026-12-15 13:17 使用者說明：core 搬完後 Windows 貢獻者才能進來，進來前要有基準，所以排程照 Codex 的改法；整串結束時要不要再做一次，待定。）
+- CI：1006（989/17/0），對 main 1000 多 7 個新測試；headless 5；core-linux 錯誤和 main 相同（#286）。
+- 疊：1bc19ff TODO +2（#281、#292 驗證署名）。沒加實機項目（#236 涵蓋）。
+- 13:20 補疊 ffefad3 TODO +8：使用者說整串結束時「也要」再總驗收一次，新增「整串結束後（B 段做完）」三項，issue #306–#308（label 雜項）。#235–#237 維持 A 段基準。
+
+### 2026-12-15 13:55 #310（head 85942b3 → 疊 823ab4b，base main 1e3865e，Closes #309）
+- 內容：`LoungeStore.roomID` 只有 nil 才用 activeRoomID；明確 ID 交給 LoungeRoomEngine（resume/pickHand/writeMinutes 都 `index(of:)` 找不到就 return）。呼叫端：RoomView 不傳 ID（不變）；RoundtableView continue/pickHand 和 RoundtableEngine.conclude 傳議題房間 ID（房間不在時不再誤送到目前茶歇室）。另補 6 項 HeadlessDeskHostTests（重入、memoryOnly 守門，補上 #305 我指出的缺口）。
+- 對 be706a6..PR：I4（writeMinutes 仍擋 storageAvailable）、I20（茶歇室訊息只在真的寫進房間才算）方向一致：失效房間不寫、不呼叫。其他不變量不受影響；I14 WorkbenchModel 沒動。
+- 新不變量候選：I23 房間操作指定 ID 失效時不得改送目前選取房間（只有省略 ID 才用目前選取）。尚未加入清單。（I22 候選是 #305 那條。）
+- repo 根目錄新增 invariants.md：Codex 收錄本檔截至 #304 的快照，加「使用前先讀」段。之後本檔與 repo 版本會分開更新，哪份為準待使用者決定。（2026-12-15 14:05 使用者決定：repo 版留著，一直和本檔保持同步；之後每次審查兩份一起更新。）
+- CI：1015（998/17/0），對 main 1006 多 9 新測試；headless 5；core-linux 錯誤與 main 相同。
+- 疊：823ab4b TODO +1（#309 驗證署名）。沒加實機項目。
+- 14:04 同步：repo 根目錄 invariants.md 補到最新（#305、#310 紀錄、兩條不變量候選），疊在 #310。
