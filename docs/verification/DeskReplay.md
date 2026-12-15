@@ -16,13 +16,14 @@ bash Scripts/test-headless.sh
 | `testRecordedDeskAndRecovery` 的 1–6 | 載入、兩名觀察者收到修改前的值、各自取消和釋放、拒絕 30,001 字且保留全文、首次送出、忙碌拒絕、完成回覆。觀察者和超長輸入各自有一個檢查點。 |
 | 7–12 | 損壞檔啟動、拒絕編輯和送出、還原等待確認、取消後可編輯但只能留在記憶體、重試等待確認、確認後恢復儲存。未確認前要求主檔與損壞測資逐位元組相同。 |
 | 13–16 | 正常啟動、送出、忙碌拒絕、取消。取消必須使用這次請求的 ID，不得產生成功回覆。 |
+| `testRestoreDoesNotReplaceARunningDeskOrCancelItsRequest` | 模型工作中直接要求還原，存檔與請求都不變。完成後再試，回到原始草稿。 |
 | `testDraftTimerReplacesAndCancelsPendingSaves` | 不等待真實時間。第一次輸入後前進 799 毫秒，再輸入後重新計時，確認第 799 毫秒尚未落盤，第 800 毫秒才寫入最新文字。還原後舊計時器不得回寫。 |
 
 [共用測試](../../macos/Tests/AIROOMNativeTests/DeskReplayTests.swift) 固定一名成員、話題 UUID 和初始日期。帳號和模型改由 `FakeCLIRunner` 代替，測試端在確定請求已登記後才放行或取消。載入失敗時使用當下名冊的成員 ID，避免誤把找不到舊 ID 當成儲存規則生效。每次測試使用新的暫存目錄，測試保護器只負責辨認合成檔案，沒有使用正式鑰匙圈。
 
 比對以檢查點順序和欄位值為準。除了草稿、成員、儲存模式與待確認狀態，也核對磁碟解碼後的指定話題、訊息數、模型輸入標記、呼叫與取消次數。比對不依賴新產生的 UUID 字串或系統時間。測試不會自動產生或更新預期結果。改變既有行為時需另外說明產品決策，並在審查中逐項列出差異。
 
-[Mac 宿主](../../macos/Tests/AIROOMNativeTests/MacReplayHost.swift) 走正式操作入口並關閉背景工作。[無畫面宿主](../../macos/Tests/HeadlessReplayTests/CoreReplayHost.swift) 只組裝 Core 的啟動、還原、工位、成員與設定操作，不啟動視窗、指揮室或外部帳號。它要求測資沒有指揮室。[獨立測試腳本](../../macos/Scripts/test-headless.sh) 只取兩份共用測試檔、測資、無畫面宿主和 Core。每次重新編譯，檢查四項測試都能執行，並拒絕測試執行檔直接連結 SwiftUI、AppKit、Combine 或 PDFKit。目前仍然使用 macOS 的系統服務，跨平台獨立編譯由 #286 驗收。
+[Mac 宿主](../../macos/Tests/AIROOMNativeTests/MacReplayHost.swift) 走正式操作入口並關閉背景工作。[無畫面測試轉接器](../../macos/Tests/HeadlessReplayTests/CoreReplayHost.swift) 把測資交給 [HeadlessDeskHost](../../macos/Sources/AIROOMCore/HeadlessDeskHost.swift)。啟動、指揮室中斷、工位、還原與訂閱由產品 Core 負責。[獨立測試腳本](../../macos/Scripts/test-headless.sh) 只取共用案例、執行器替身、基準檔、轉接器和 Core，檢查五項測試都能執行，並拒絕執行檔直接連結 SwiftUI、AppKit、Combine 或 PDFKit。實際仍使用 macOS 平台服務，跨平台建置由 #286 驗收。見[本輪驗證](HeadlessDesk.md)。
 
 規劃 05 的設定測試獨立於原本 16 個檢查點。兩端都用 [WorkstationSettings](../../macos/Sources/AIROOMCore/WorkstationSettings.swift) 寫入合成資料，從存檔讀回稱呼、語言、工作目錄、自動檢查更新和各執行端路徑。輸入 39、40、41 個多碼位字元時，預期保留 39、40、40 個。另確認草稿不變且沒有呼叫模型。提醒、檔案放行與寫入失敗另見 [Core 專項測試](../../macos/Tests/AIROOMCoreTests/WorkstationSettingsTests.swift)。
 
@@ -39,7 +40,7 @@ bash Scripts/test-headless.sh
 
 ## 規劃 07、08 的工位與備份
 
-Mac 與無畫面重播均透過 [DeskSession](../../macos/Sources/AIROOMCore/DeskSession.swift) 建立工位、草稿協調器和備份服務。兩端各自使用一份待存草稿。見[還原測資、反向驗證與重跑步驟](DeskSession.md)。正式無畫面啟動與還原入口仍由 #281、#292 追蹤。
+Mac 與無畫面重播均透過 [DeskSession](../../macos/Sources/AIROOMCore/DeskSession.swift) 建立工位、草稿協調器和備份服務。兩端各自使用一份待存草稿。見[還原測資、反向驗證與重跑步驟](DeskSession.md)。無畫面端透過 [正式入口](HeadlessDesk.md) 使用這組服務。
 
 ## 規劃 07 的狀態訂閱
 
@@ -47,7 +48,7 @@ Mac 與無畫面重播均透過 [DeskSession](../../macos/Sources/AIROOMCore/Des
 
 - 同時使用兩種入口時，先呼叫 `onWillChange`，再通知訂閱者。兩者同步讀到改動前的值。成員更新後才呼叫 `onMembersChange`。
 - 通知期間取消另一個訂閱，尚未輪到的回呼會跳過。新訂閱從下一次通知生效。見 [Core 訂閱測試](../../macos/Tests/AIROOMCoreTests/StateObservationTests.swift)。
-- Mac 由 [ArchiveStore](../../macos/Sources/AIROOMNative/ArchiveStore.swift) 和 [AgentActivity](../../macos/Sources/AIROOMNative/AgentActivity.swift) 轉送 Combine 通知。[轉接測試](../../macos/Tests/AIROOMNativeTests/SharedStateBridgeTests.swift)檢查兩個轉接器共用狀態、解除與釋放。無畫面測試宿主直接向兩個 Core 狀態訂閱，移除自行維護的回呼清單。正式無畫面宿主仍由 #281 和 #292 追蹤。
+- Mac 由 [ArchiveStore](../../macos/Sources/AIROOMNative/ArchiveStore.swift) 和 [AgentActivity](../../macos/Sources/AIROOMNative/AgentActivity.swift) 轉送 Combine 通知。[轉接測試](../../macos/Tests/AIROOMNativeTests/SharedStateBridgeTests.swift)檢查兩個轉接器共用狀態、解除與釋放。無畫面轉接器只呼叫正式入口的訂閱方法，由 Core 統一處理存檔、活動與輸入狀態的通知和解除。
 
 另有 [工位測試](../../macos/Tests/AIROOMCoreTests/DeskEngineTests.swift) 檢查 #301 的話題識別。操作介面會拒絕在忙碌時換題，測試直接替換記憶體中的話題 ID，保留工作、成員和回覆 ID。即使其他識別都相同，回覆文字與模型名稱也不能寫入替換後的話題。原話題正常完成時則應保留模型名稱與續談。
 
