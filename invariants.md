@@ -8,6 +8,7 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - I5、I13 的 Mac 還原與匯入由 [SettingsView](macos/Sources/AIROOMNative/SettingsView.swift) 發起，確認與取消由 [ContentView](macos/Sources/AIROOMNative/ContentView.swift) 的覆蓋層處理。待確認期間背景停用。#305 的 [HeadlessDeskHost](macos/Sources/AIROOMCore/HeadlessDeskHost.swift) 另提供不依賴畫面的還原入口。
 - I14 的現行上限依 [AGENTS.md](AGENTS.md) 與 [ArchitectureBudgetTests](macos/Tests/AIROOMNativeTests/ArchitectureBudgetTests.swift) 核對。收錄時 WorkbenchModel 函式 42、實例屬性 28、@Published 3。
 - #309 核對房間操作的目標。指定 ID 失效時不可改送目前選取的房間，只有省略 ID 才用目前選取。見[驗證紀錄](docs/verification/RoomTarget.md)。
+- ［同步 Claude 2026-12-15 14:04 +08:00］依使用者決定，本檔和審查用清單一直保持同步，每次審查兩份一起更新。這次補上 #305、#310 的紀錄與兩條不變量候選（I22、I23，尚未正式加入）。
 
 ## 原始清單與沿革
 
@@ -300,3 +301,22 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 對 be706a6..PR：I9（needsConfirmation 先取消排程中的草稿存檔）、I15（還原前備份內容）都靠同一份 ChatDraftBook，兩端原本就共用、現在由組裝保證；I7、I8 順序沒動；I14 WorkbenchModel 成員數不變。沒有新增不變量（候選：備份與輸入必須共用同一份 ChatDraftBook）。
 - CI：1000 項（983/17/0），對 main 999 只多 1 新測試；headless 4。
 - 疊：f28c5a7 TODO +1（#281 驗證署名）。沒加實機項目。
+
+### 2026-12-15 13:10 #305（head fb3cfcc → 疊 1bc19ff，base main 76bfd6a，Closes #281 #292）
+- 內容：Core 新增 public `HeadlessDeskHost`（載入、還原、工位操作、observeWillChange）；`LaunchSequence.prepare` 抽出（Mac `run` 呼叫它，順序不變）；`StateRecovery.recoverCommands` 抽出（CommandRoomHub 改呼叫，等價）；測試轉接器 CoreReplayHost 改走正式入口；共用重播新增工作中還原被擋。
+- 對 be706a6..PR：I5（待確認時 `ready` 擋所有輸入，測試 D 覆蓋）、I6（restore 與 confirm 前都重查 canRestore，測試 D、F 覆蓋）、I8（prepare 順序和原 run 相同）、I4/I12（draftChanged、removeAttachment 擋 storageAvailable；addAttachments 由 coordinator 擋；submit 由 engine 擋）、I11（updateMember 走 roster）。I13 不適用：無畫面宿主沒有畫面，確認入口是 API，不是 View。I14：WorkbenchModel 沒動。
+- 推論（未測）：`restoring` 防重入、draftChanged/removeAttachment 的 storageAvailable 守門在 HeadlessDeskHostTests 沒有專門測試；拿掉不一定有測試失敗。
+- 新不變量候選：I22 無畫面宿主確認還原前要重查 canRestore（確認時忙碌不能消耗待確認副本）。尚未加進清單。
+- TODO：Codex 把「整串結束後」標題改成「Mac 完整驗收（#283 之後、#279 規劃 12 簽核前）」，#237 原文 I1–I17 改寫成 I1–I21。commit 寫「依使用者決定」，GitHub 上查不到使用者留言，待使用者確認。（2026-12-15 13:17 使用者說明：core 搬完後 Windows 貢獻者才能進來，進來前要有基準，所以排程照 Codex 的改法；整串結束時要不要再做一次，待定。）
+- CI：1006（989/17/0），對 main 1000 多 7 個新測試；headless 5；core-linux 錯誤和 main 相同（#286）。
+- 疊：1bc19ff TODO +2（#281、#292 驗證署名）。沒加實機項目（#236 涵蓋）。
+- 13:20 補疊 ffefad3 TODO +8：使用者說整串結束時「也要」再總驗收一次，新增「整串結束後（B 段做完）」三項，issue #306–#308（label 雜項）。#235–#237 維持 A 段基準。
+
+### 2026-12-15 13:55 #310（head 85942b3 → 疊 823ab4b，base main 1e3865e，Closes #309）
+- 內容：`LoungeStore.roomID` 只有 nil 才用 activeRoomID；明確 ID 交給 LoungeRoomEngine（resume/pickHand/writeMinutes 都 `index(of:)` 找不到就 return）。呼叫端：RoomView 不傳 ID（不變）；RoundtableView continue/pickHand 和 RoundtableEngine.conclude 傳議題房間 ID（房間不在時不再誤送到目前茶歇室）。另補 6 項 HeadlessDeskHostTests（重入、memoryOnly 守門，補上 #305 我指出的缺口）。
+- 對 be706a6..PR：I4（writeMinutes 仍擋 storageAvailable）、I20（茶歇室訊息只在真的寫進房間才算）方向一致：失效房間不寫、不呼叫。其他不變量不受影響；I14 WorkbenchModel 沒動。
+- 新不變量候選：I23 房間操作指定 ID 失效時不得改送目前選取房間（只有省略 ID 才用目前選取）。尚未加入清單。（I22 候選是 #305 那條。）
+- repo 根目錄新增 invariants.md：Codex 收錄本檔截至 #304 的快照，加「使用前先讀」段。之後本檔與 repo 版本會分開更新，哪份為準待使用者決定。（2026-12-15 14:05 使用者決定：repo 版留著，一直和本檔保持同步；之後每次審查兩份一起更新。）
+- CI：1015（998/17/0），對 main 1006 多 9 新測試；headless 5；core-linux 錯誤與 main 相同。
+- 疊：823ab4b TODO +1（#309 驗證署名）。沒加實機項目。
+- 14:04 同步：repo 根目錄 invariants.md 補到最新（#305、#310 紀錄、兩條不變量候選），疊在 #310。
