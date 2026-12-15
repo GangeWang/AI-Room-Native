@@ -85,9 +85,10 @@ final class LoungeStore: ObservableObject {
 
     private var activeRoomID: UUID? { activeRoomIndex.map { archive.rooms[$0].id } }
 
-    /// The named room when it exists, otherwise the one the owner is looking at.
+    /// Only a local action without a target uses the selection. The engine checks
+    /// that an explicit ID still exists before it changes a room or starts work.
     private func roomID(_ roomID: UUID?) -> UUID? {
-        roomID.flatMap { id in archive.rooms.contains(where: { $0.id == id }) ? id : nil } ?? activeRoomID
+        roomID ?? activeRoomID
     }
 
     /// New topic. By default the previous topic's summary is carried over so
