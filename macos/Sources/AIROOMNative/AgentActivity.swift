@@ -7,10 +7,12 @@ import AIROOMCore
 final class AgentActivity: ObservableObject {
     let state: ActivityState
 
+    private var stateSubscription: WillChangeSubscription?
+
     init(state: ActivityState? = nil) {
         let state = state ?? ActivityState()
         self.state = state
-        state.onWillChange = { [weak self] in self?.objectWillChange.send() }
+        stateSubscription = state.observeWillChange { [weak self] in self?.objectWillChange.send() }
     }
 
     var busyAgents: Set<MemberID> {

@@ -4,18 +4,25 @@ import Foundation
 /// (a lounge reply and a live show, a member's desk and its life updates) check it here.
 @MainActor
 public final class ActivityState {
-    /// Called before any flag changes.
+    /// Single callback retained for existing clients. Package observers register independently.
     public var onWillChange: (() -> Void)?
 
-    public var busyAgents: Set<MemberID> = [] { willSet { onWillChange?() } }
-    public var roomRunning = false { willSet { onWillChange?() } }
-    public var roundtableRunning = false { willSet { onWillChange?() } }
-    public var projectBusy = false { willSet { onWillChange?() } }
-    public var flowRunning = false { willSet { onWillChange?() } }
+    private let changes = WillChangeObservers()
+
+    /// Retain the returned subscription to receive changes before the flags are updated.
+    package func observeWillChange(_ body: @escaping () -> Void) -> WillChangeSubscription {
+        changes.observe(body)
+    }
+
+    public var busyAgents: Set<MemberID> = [] { willSet { changes.send(legacy: onWillChange) } }
+    public var roomRunning = false { willSet { changes.send(legacy: onWillChange) } }
+    public var roundtableRunning = false { willSet { changes.send(legacy: onWillChange) } }
+    public var projectBusy = false { willSet { changes.send(legacy: onWillChange) } }
+    public var flowRunning = false { willSet { changes.send(legacy: onWillChange) } }
     // A broadcast starts only after an explicit action and never resumes at launch.
-    public var liveActive = false { willSet { onWillChange?() } }
+    public var liveActive = false { willSet { changes.send(legacy: onWillChange) } }
     /// A command room's commander or one of its tasks is running.
-    public var commandRoomRunning = false { willSet { onWillChange?() } }
+    public var commandRoomRunning = false { willSet { changes.send(legacy: onWillChange) } }
 
     public init() {}
 

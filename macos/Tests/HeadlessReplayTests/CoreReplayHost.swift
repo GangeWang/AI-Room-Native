@@ -17,7 +17,6 @@ final class DeskReplayHost: LaunchSteps, RestoreHost {
     private let roster: MemberRoster
     private let editing: DeskDraftCoordinator
     private let backups: BackupCenter
-    private var listeners: [UUID: () -> Void] = [:]
     private(set) var loaded = false
 
     init(store: LocalStateStore, runner: FakeCLIRunner, clock: any DraftSaveScheduling) {
@@ -27,20 +26,16 @@ final class DeskReplayHost: LaunchSteps, RestoreHost {
         roster = MemberRoster(state: state, activity: activity, report: { _ in })
         editing = DeskDraftCoordinator(engine: desk, composer: composer, scheduler: clock, report: { _ in })
         backups = BackupCenter(state: state, drafts: editing.drafts, report: { _ in })
-        state.onWillChange = { [weak self] in self?.notify() }
-        activity.onWillChange = { [weak self] in self?.notify() }
         LaunchSequence.run(Result { try store.load() }, state: state, startsBackgroundWork: false, steps: self)
     }
 
-    // The adapter owns subscriptions. Core still has a single callback per state owner.
-    private func notify() {
-        for id in Array(listeners.keys) { listeners[id]?() }
-    }
-
     func observeWillChange(_ body: @escaping () -> Void) -> () -> Void {
-        let id = UUID()
-        listeners[id] = body
-        return { [weak self] in self?.listeners.removeValue(forKey: id) }
+        let archiveChanges = state.observeWillChange(body)
+        let activityChanges = activity.observeWillChange(body)
+        return {
+            archiveChanges.cancel()
+            activityChanges.cancel()
+        }
     }
 
     var status: StorageStatus { state.storage }
