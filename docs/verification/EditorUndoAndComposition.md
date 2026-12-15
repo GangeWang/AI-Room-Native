@@ -1,5 +1,7 @@
 # Mac 文字框復原與組字驗證（#322、#323）
 
+> #327 最新結果見[複審修復](#複審修復)。下列首輪紀錄對應 `b0ef66c`，保留當時的案例與實測結果。
+
 Codex 於 2026-12-15 在 Apple Silicon、macOS 27.3（26C60）、Xcode 27.0（27A266a）、Swift 6.4 執行。以 [#326 合併後的 main](https://github.com/GangeWang/AI-Room-Native/commit/982d809bcb15dccf311dc28e7c9e89e27e1ae298) 為基準。候選版 `git rev-parse HEAD:macos` 為 `0a2709fd305f471002cd9231f1a66f5553cc0a3a`。
 
 ## 原因和更動
@@ -104,3 +106,75 @@ E05、E15 對應 [#325 的兩條審查意見](https://github.com/GangeWang/AI-Ro
 - 依[本機實錄步驟](RoomAndLiveSessions.md)核對隔離副本後加入觀測測試。AI Room 控制 OBS 33.0.3，檢查背景及字幕，連續兩次全部中止。工位及直播各取消一次，錄影啟停各一次。1920 × 1080、H.264 和 AAC，5.184 秒。用 `ffmpeg -v error -xerror -nostdin -i recording.mkv -map 0 -f null -` 解碼完整檔案，原設定檔、場景集合復原後退出。未對外推流。
 - 17 個既有跳過項目需另開 CLI、線上服務或雙 VTS。Antigravity 4、指揮者 2、指揮室整合 1、工作副本 2、模型清單 2、版本查詢 1、ZCode 4、雙 VTS 1。
 - 上述本機測試由 Codex 執行，未計入其他人的驗收。未替換正式安裝版。原生輸入事件為程式合成，真人輸入法選字、取消、快捷鍵與實體滑鼠的時序仍留 #236。未跑真實模型、VTS 或 Windows。
+
+## 複審修復
+
+Codex 於 2026-12-15 依 [Claude 的實測回饋](https://github.com/GangeWang/AI-Room-Native/pull/327#issuecomment-7738830618) 修正按「回答」後打字落在稱呼前面的回歸，並補三個測試缺口。修前為 [b0ef66c](https://github.com/GangeWang/AI-Room-Native/commit/b0ef66cd1dcf38dbd37327a598b4ae609eaacba6)。本輪交付的 `git rev-parse HEAD:macos` 是 `4f8f8ae508b2fbd8c79e51508220645e9dc80ae1`。Apple Silicon、macOS 27.3（26C60）、Xcode 27.0、Swift 6.4。
+
+### 原因與影響
+
+加上稱呼會替換草稿，原本 `DraftEditor.display` 一律把游標放在開頭。首輪 E20 檢查了焦點、組字與送出，沒檢查插入位置。這輪由茶歇室在回答時指定替換後將游標放在文末，按 AppKit 的 UTF-16 位置計算。未替換文字時保留選取。其他呼叫端沿用原本的開頭位置。
+
+核對共用元件的四個呼叫點及回答、拒絕送出、切換和還原路徑。代價是共用元件多一個有預設值的選項，元件仍只處理文字位置，無須知道茶歇室或提問。正式程式只動 [RoomView](../../macos/Sources/AIROOMNative/RoomView.swift) 與 [DraftEditor](../../macos/Sources/AIROOMNative/DraftEditor.swift)。未改 WorkbenchModel、Core、存檔、測試資料或 Windows。架構預算及舊存檔相容性通過。
+
+### 同案對照
+
+在 [main 982d809](https://github.com/GangeWang/AI-Room-Native/commit/982d809bcb15dccf311dc28e7c9e89e27e1ae298) 的隔離副本僅放入測試用的模型、視窗、焦點輔助方法與下表 E27–E30。main 執行 `swift test -j 4 --filter 'EditorInteractionTests.testRoomAnswer'`，修前 PR 使用相同篩選及 `-j 5`。修後重點選跑包含同一段測試，三版依方法名稱比對四案。E27–E29 以 `answerQuestion` 加入稱呼，在仍有焦點的原生文字框以當下選取位置 `insertText("好", replacementRange: field.selectedRange())`，同時核對文字框和記憶體草稿。
+
+| 草稿 | main | b0ef66c | 修後 |
+| --- | --- | --- | --- |
+| 空白 | 位置 13 | 位置 0，`好@Claude Code ` | 位置 13，`@Claude Code 好` |
+| `abc` | 位置 16 | 位置 0，`好@Claude Code abc` | 位置 16，`@Claude Code abc好` |
+| 第一行、換行、🫖 | 位置 19 | 位置 0，「好」出現在稱呼前 | 位置 19，最後一行為 🫖好 |
+| `@Claude Code abc` 選取最後三字 | 保留選取 | 保留選取 | 保留選取 |
+
+用 Swift 核對 `"@Claude Code 第一行\n🫖"`，`String.count` 是 18，`utf16.count` 與 `NSString.length` 都是 19。這是文字框的插入位置單位，草稿和存檔的編碼維持原樣。
+
+### 正式案例和結果
+
+新增 E27–E34，補強 E20 及一項工位測試。[編輯互動測試](../../macos/Tests/AIROOMNativeTests/EditorInteractionTests.swift)和[工位測試](../../macos/Tests/AIROOMNativeTests/DeskInputTests.swift)使用首輪相同模擬環境。以下預期均在 Debug、Release 通過。E31 以測試視窗滑鼠事件點擊正式按鈕，位置相對茶歇室編輯框右下角往左 118、向下 34 點。同一位置在組字結束後必須能開啟彈窗，以免漏點按鈕造成誤判。
+
+| 案例 | 測試方法 | 操作及結果 |
+| --- | --- | --- |
+| E20 | `testRoomAnswerPrefixEndsCompositionWithoutLeavingSendLocked` | 組字 `answer` 時按回答，結束組字、保留焦點，游標在文末。不再輸入，直接按 ⌘Return，送出一次，房間發言是加上稱呼的原文。 |
+| E27 | `testRoomAnswerTypesAfterMentionInEmptyDraft` | 空稿按回答。位置 13，輸入後畫面和茶歇室草稿均為 `@Claude Code 好`。 |
+| E28 | `testRoomAnswerTypesAfterMentionAndExistingDraft` | 原稿 `abc`。位置 16，輸入後兩處均為 `@Claude Code abc好`。 |
+| E29 | `testRoomAnswerUsesUTF16AfterMultilineDraft` | 原稿為 `第一行`、換行及 `🫖`。AppKit 位置 19，輸入在表情符號之後，兩處一致。 |
+| E30 | `testRoomAnswerWithoutPrefixChangePreservesSelection` | `@Claude Code abc` 原先選取 `abc`，按回答不重複加稱呼，原選取保留。輸入後只取代 `abc`。 |
+| E31 | `testRoomDrawButtonWaitsForTheConfirmedDraft` | 在有 Codex 的房間，以 `全形輸入１２３` 覆蓋 `old request` 並保持組字。點「畫圖」不開彈窗、不打斷組字。確認為 `已選字` 再按，畫圖彈窗帶入這三字，無模型請求。 |
+| E32 | `testRevertingTaskReplacementDoesNotReviveDiscardedComposition` | 工作需求 `task-A` 組字時存檔仍為原文。外部改為 `external change` 再改回 `task-A`，先前候選不再出現，續打並重讀得到 `task-A!`。 |
+| E33 | `testProjectTaskEditorTracksStorageAvailability` | 暫存檔改成 `unreadable` 再還原。待確認時原生工作需求欄不可編輯，直接寫 `blocked` 也被擋下。取消後記憶體可改為 `memory only`，檔案不變。確認還原後可編輯，重讀為 `saved task`。 |
+| E34 | `testRoomAnswerContinuesAfterMarkedTextBeforeSending` | 同 E20，但在按 ⌘Return 前先續打「好」。草稿和送出後第一則發言均為稱呼加 `answer好`，只送一次。 |
+| 工位 | `testNewAndReopenedTopicsKeepKeyboardFocus` | 工位另開話題後重開原非空草稿，焦點留在編輯器，游標仍位於開頭。 |
+
+### 反向與還原
+
+本輪重跑[原有 01–17 組](#反向驗證)，再驗下列 8 組。先測 13 及 18–25，再驗 01–12、14–17。逐次只套用該列變動，以 `swift test -j 4 --filter 'EditorInteractionTests.(方法一|方法二)'` 選取該列，工位以 `DeskInputTests.testNewAndReopenedTopicsKeepKeyboardFocus` 選取。每列都成功編譯，由表列斷言失敗。25 組涵蓋 34 個編輯互動方法與 1 個工位方法。每次還原後比對 358 份檔案，全部相同。隔離副本改動前與全部還原後各跑輸入組，兩次均為 64/64。
+
+| 次序 | 刻意改動 | 失敗案例 | 失敗原因 |
+| --- | --- | --- | --- |
+| 18 | `DraftEditor.swift` 一律將游標設為 0 | E20、E27–E29、E34 | 回答後游標回到開頭，續打內容落在稱呼前面。 |
+| 19 | `DraftEditor.swift` 將 `text.utf16.count` 換成 `text.count` | E29 | 多行稿的游標實際在 17，應為 19。「好」跑到 🫖 之前。 |
+| 20 | `DraftEditor.swift` 所有欄位換稿都移至文末 | 工位 | 原稿重開後游標位於 16，應為 0。 |
+| 21 | `RoomView.swift` 同時移除畫圖動作和停用條件的組字判斷 | E31 | 組字期間就開啟畫圖彈窗。這一列驗兩道保護同時缺失的情況。 |
+| 22 | `StoredTextEditor.swift` 在來源失效時不清理暫存 | E32 | 原稿回來後顯示舊候選 `全形輸入１２３`，續打把錯字寫進檔案。 |
+| 23 | `ProjectsView.swift` 僅移除 `canEditTask` 的 `store.canEdit` 條件 | E33 | 等待還原確認時原生欄位還可輸入。底層寫入檢查仍在。 |
+| 24 | `LegacyProjectStore.swift` 僅刪除 `updateProjectTask` 的寫入檢查 | E33 | 欄位仍停用，直接呼叫卻改動工作需求。 |
+| 25 | `LoungeStore.swift` 已有稱呼時也用相同內容替換草稿 | E30 | 選取從 `{13, 3}` 變成 `{16, 0}`，原本選取的文字沒有被取代。 |
+
+開發期間有兩個額外觀察。最早把續打放進 E20 時，第 13 組只有 E18 失敗。原因是續打剛好解除殘留的組字狀態。拆成 E20 直接送和 E34 續打再送後，第 13 組重新抓到 E18 和 E20。第 24 組初次直接驗到工作需求被改成 `blocked` 後，又因等待舊文字逾時。現在 E33 在驗到錯寫時立即報錯。開發中的兩次改版只調整測試，正式原始碼雜湊相同。
+
+### 全量、實錄和限制
+
+從根目錄執行。沿用[首輪完整指令](#比對與重跑)，下列是另外選跑的範圍。Release 用乾淨副本。
+
+```sh
+cd macos
+unset AIROOM_LIVE_CLI AIROOM_LIVE_VTS
+swift test -j 4 --filter 'EditorInteractionTests.test(RoomAnswer|RoomDraw|RevertingTask|ProjectTaskEditor)|DeskInputTests.testNewAndReopenedTopicsKeepKeyboardFocus'
+swift test -j 4 --filter 'DraftEditorTests|DeskInputTests|LegacyDiscussionDraftTests|EditorInteractionTests'
+```
+
+- **Codex 本機**。重點 10/10，Debug 專項 149/149，Release 輸入 64/64，原盤點隔離副本 25/25。Mac 全量 1,086 通過、17 既有跳過、0 失敗，無畫面另 5/5。逐名核對 [b0ef66c 的 CI](https://github.com/GangeWang/AI-Room-Native/actions/runs/49564297778/job/152612160007) 及首輪本機清單，1,100 筆原有結果未變，另增 8 案。選跑不重複計入全量。
+- **本機錄影**。AI Room 控制 OBS 33.0.3，三輪依序錄得 5.269、5.250、5.269 秒。每輪核對背景、字幕，連按兩次全部中止，直播和工位各取消一次，錄影啟停各一次。1920 × 1080、H.264 與 AAC，依[實錄步驟](RoomAndLiveSessions.md)完整解碼，設定檔和場景集合皆復原後退出。沒有對外推流。
+- **仍待驗證**。上方 Claude 留言指向修前版本。修後 CI 以本次提交的 GitHub Actions 為準。17 項外部測試跳過原因同首輪。未換正式安裝版，未使用真實模型、雙 VTS 或 Windows。真人輸入法和實體滑鼠時序仍由 #236 驗收。

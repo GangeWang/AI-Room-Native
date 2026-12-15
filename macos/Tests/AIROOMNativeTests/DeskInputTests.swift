@@ -375,6 +375,8 @@ final class DeskInputTests: XCTestCase {
         try await waitFor { self.editor(in: window.contentView)?.string == original.draft }
         window.contentView?.layoutSubtreeIfNeeded()
         XCTAssertTrue(window.firstResponder === editor(in: window.contentView))
+        XCTAssertFalse(original.draft.isEmpty)
+        XCTAssertEqual(editor(in: window.contentView)?.selectedRange(), NSRange(location: 0, length: 0))
         XCTAssertTrue(fixture.runner.requests.isEmpty)
     }
 

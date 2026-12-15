@@ -99,14 +99,16 @@ final class EditorInteractionTests: XCTestCase {
         _ = window.performKeyEquivalent(with: event)
     }
 
-    // Drive the actual SwiftUI Button. The discussion button is left aligned in the
-    // row immediately below the scroll view. Only this test window receives events.
     private func clickDiscuss(_ editor: NSTextView) async throws {
+        try await clickButton(below: editor) { NSPoint(x: $0.minX + 42, y: $0.minY - 30) }
+    }
+
+    // Drive the actual SwiftUI buttons in the row below this editor, in this window only.
+    private func clickButton(below editor: NSTextView, at position: (NSRect) -> NSPoint) async throws {
         let window = try XCTUnwrap(editor.window)
         let scroll = try XCTUnwrap(editor.enclosingScrollView)
         window.contentView?.layoutSubtreeIfNeeded()
-        let frame = scroll.convert(scroll.bounds, to: nil)
-        let point = NSPoint(x: frame.minX + 42, y: frame.minY - 30)
+        let point = position(scroll.convert(scroll.bounds, to: nil))
         func event(_ type: NSEvent.EventType) throws -> NSEvent {
             let down = type == .leftMouseDown
             return try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
@@ -525,6 +527,11 @@ final class EditorInteractionTests: XCTestCase {
     }
 
     func testRoomAnswerPrefixEndsCompositionWithoutLeavingSendLocked() async throws {
+        // Typing again would clear a stale composition flag and hide a blocked shortcut.
+        try await checkAnswerFromComposition(continuation: "")
+    }
+
+    private func checkAnswerFromComposition(continuation: String) async throws {
         let (model, _) = try await fixture()
         let lounge = model.lounge
         let window = host(RoomView(store: lounge), model)
@@ -537,10 +544,17 @@ final class EditorInteractionTests: XCTestCase {
         XCTAssertTrue(field.string.hasSuffix("answer"))
         XCTAssertFalse(field.hasMarkedText())
         XCTAssertTrue(window.firstResponder === field)
+        XCTAssertEqual(field.selectedRange(), NSRange(location: field.string.utf16.count, length: 0))
+        let expected = field.string + continuation
+        if !continuation.isEmpty {
+            field.insertText(continuation, replacementRange: field.selectedRange())
+        }
+        XCTAssertEqual(lounge.roomDraft, expected)
         try await Task.sleep(for: .milliseconds(90))
         try shortcut(window)
         try await Task.sleep(for: .milliseconds(140))
         XCTAssertEqual(runner.requests.count, 1)
+        XCTAssertEqual(lounge.roomEntries().first?.body, expected)
     }
 
     func testSameIDRestoreRejectsUpdatesFromThePreviousNativeViewsBeforeRedraw() async throws {
@@ -658,5 +672,149 @@ final class EditorInteractionTests: XCTestCase {
         try assertReset(editor, input)
         XCTAssertTrue(window.firstResponder === editor)
         XCTAssertEqual(store[draft: target], input)
+    }
+
+    private func checkAnswerContinuation(_ draft: String) async throws {
+        let (model, _) = try await fixture()
+        let lounge = model.lounge
+        let name = try XCTUnwrap(model.card(.claude)?.name)
+        lounge.roomDraft = draft
+        let window = host(RoomView(store: lounge), model)
+        defer { window.close() }
+        let field = try await focus(window, draft)
+        lounge.answerQuestion(LoungeQuestion(from: .claude, text: "fixture", entryID: UUID()))
+        let expected = "@\(name) " + draft
+        try await wait { field.string == expected }
+        XCTAssertTrue(window.firstResponder === field)
+        XCTAssertEqual(field.selectedRange(), NSRange(location: expected.utf16.count, length: 0))
+        field.insertText("好", replacementRange: field.selectedRange())
+        XCTAssertEqual(field.string, expected + "好")
+        XCTAssertEqual(lounge.roomDraft, expected + "好")
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    func testRoomAnswerTypesAfterMentionInEmptyDraft() async throws {
+        try await checkAnswerContinuation("")
+    }
+
+    func testRoomAnswerTypesAfterMentionAndExistingDraft() async throws {
+        try await checkAnswerContinuation("abc")
+    }
+
+    func testRoomAnswerUsesUTF16AfterMultilineDraft() async throws {
+        try await checkAnswerContinuation("第一行\n🫖")
+    }
+
+    func testRoomAnswerWithoutPrefixChangePreservesSelection() async throws {
+        let (model, _) = try await fixture()
+        let lounge = model.lounge
+        lounge.roomDraft = "@Claude Code abc"
+        let window = host(RoomView(store: lounge), model)
+        defer { window.close() }
+        let field = try await focus(window, lounge.roomDraft)
+        let selection = NSRange(location: field.string.utf16.count - 3, length: 3)
+        field.setSelectedRange(selection)
+        lounge.answerQuestion(LoungeQuestion(from: .claude, text: "fixture", entryID: UUID()))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(field.selectedRange(), selection)
+        field.insertText("好", replacementRange: field.selectedRange())
+        XCTAssertEqual(lounge.roomDraft, "@Claude Code 好")
+    }
+
+    func testRoomDrawButtonWaitsForTheConfirmedDraft() async throws {
+        let (model, _) = try await fixture()
+        let lounge = model.lounge
+        lounge.selectRoom(try XCTUnwrap(lounge.loungeRooms.last?.id))
+        XCTAssertTrue(lounge.canGenerateImage)
+        lounge.roomDraft = "old request"
+        let window = host(RoomView(store: lounge), model)
+        window.alphaValue = 0
+        window.animationBehavior = .none
+        window.orderBack(nil)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        let editor = try await focus(window, "old request")
+        func clickDraw() async throws {
+            // Draw is immediately to the left of Send.
+            try await clickButton(below: editor) { NSPoint(x: $0.maxX - 118, y: $0.minY - 34) }
+        }
+        mark(editor)
+        try await Task.sleep(for: .milliseconds(100))
+        try await clickDraw()
+        guard window.attachedSheet == nil else { return XCTFail("Draw opened during composition") }
+        guard editor.hasMarkedText() else { return XCTFail("Draw interrupted composition") }
+        XCTAssertTrue(runner.requests.isEmpty)
+
+        editor.insertText("已選字", replacementRange: editor.markedRange())
+        try await wait { lounge.roomDraft == "已選字" }
+        try await Task.sleep(for: .milliseconds(100))
+        try await clickDraw()
+        try await wait { window.attachedSheet != nil }
+        let sheet = try XCTUnwrap(window.attachedSheet)
+        sheet.alphaValue = 0
+        try await wait { self.fields(sheet).contains { $0.isEditable && $0.string == "已選字" } }
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    func testRevertingTaskReplacementDoesNotReviveDiscardedComposition() async throws {
+        let (model, disk) = try await fixture()
+        let store = model.legacyProjects
+        let window = projectWindow(model)
+        defer { window.close() }
+        let field = try await focus(window, "task-A")
+        mark(field)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(field.hasMarkedText())
+        XCTAssertEqual(try disk.load().projects.first?.task, "task-A")
+        store.updateProjectTask(id: a, task: "external change")
+        try await wait { field.string == "external change" }
+        XCTAssertFalse(field.hasMarkedText())
+
+        // Returning to the original value must not bring the old candidate back.
+        store.updateProjectTask(id: a, task: "task-A")
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertEqual(field.string, "task-A")
+        XCTAssertFalse(field.hasMarkedText())
+        field.insertText("!", replacementRange: NSRange(location: field.string.utf16.count, length: 0))
+        XCTAssertEqual(try disk.load().projects.first?.task, "task-A!")
+    }
+
+    func testProjectTaskEditorTracksStorageAvailability() async throws {
+        let (model, disk) = try await fixture()
+        let backup = try disk.backup()
+        let file = disk.root.appendingPathComponent("state.aesgcm")
+        let damaged = Data("unreadable".utf8)
+        let window = projectWindow(model)
+        defer { window.close() }
+        let field = try await focus(window, "task-A")
+        try damaged.write(to: file)
+        model.restore(from: backup)
+        XCTAssertEqual(model.storage, .unavailable)
+        try await Task.sleep(for: .milliseconds(140))
+        XCTAssertFalse(field.isEditable)
+        XCTAssertEqual(field.string, "task-A")
+        model.legacyProjects.updateProjectTask(id: a, task: "blocked")
+        guard model.legacyProjects.projects.first?.task == "task-A" else {
+            return XCTFail("Task changed while storage was unavailable")
+        }
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(model.storage, .memoryOnly)
+        let memory = try await focus(window, "task-A")
+        replace(memory, with: "memory only")
+        try await wait { model.legacyProjects.projects.first?.task == "memory only" }
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
+        model.restore(from: backup)
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(model.storage, .saved)
+        let restored = try await focus(window, "task-A")
+        replace(restored, with: "saved task")
+        try await wait { model.legacyProjects.projects.first?.task == "saved task" }
+        XCTAssertEqual(try disk.load().projects.first?.task, "saved task")
+    }
+
+    func testRoomAnswerContinuesAfterMarkedTextBeforeSending() async throws {
+        try await checkAnswerFromComposition(continuation: "好")
     }
 }
