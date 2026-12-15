@@ -359,6 +359,129 @@ final class ProjectStoresTests: XCTestCase {
     }
 
     @MainActor
+    private func suspendForRestore(_ model: WorkbenchModel, _ store: LocalStateStore) throws -> Data {
+        XCTAssertTrue(model.projectFlow.canRunProjects)
+        XCTAssertTrue(model.legacyProjects.canRunProjects)
+        let original = try store.backup()
+        let broken = Data("Damaged test archive".utf8)
+        try broken.write(to: store.root.appendingPathComponent("state.aesgcm"))
+        model.restore(from: original)
+        XCTAssertNotNil(model.unverifiedSafetyCopy)
+        XCTAssertEqual(model.storage, .unavailable)
+        return broken
+    }
+
+    @MainActor
+    func testSuspendedProjectCannotStartPlanningOrAskAMember() async throws {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: plan)))])
+        let (model, store, source) = try await makeModel(runner: runner)
+        let projects = model.projectFlow
+        projects.createFlow(title: "Plan", folder: source.deletingLastPathComponent().path,
+                            members: [.claude, .codex], reviewLevel: .standard)
+        let original = try XCTUnwrap(projects.flows.first)
+        let broken = try suspendForRestore(model, store)
+        for status in [StorageStatus.unavailable, .memoryOnly] {
+            if status == .memoryOnly { model.cancelUnverifiedRestore() }
+            XCTAssertEqual(model.storage, status)
+            XCTAssertFalse(projects.canRunProjects)
+            XCTAssertFalse(model.legacyProjects.canRunProjects)
+            projects.chooseFlowLead(original.id, agent: .claude)
+            XCTAssertFalse(projects.flowRunning)
+            try await waitFor { !projects.flowRunning }
+            projects.askFlowMember(original.id, member: .claude, question: "Blocked") { _ in XCTFail("Unexpected answer") }
+            XCTAssertFalse(projects.flowRunning)
+            try await waitFor { !projects.flowRunning }
+            projects.requestPlanChange(original.id, note: "Blocked")
+            projects.resumeFlow(original.id)
+            XCTAssertEqual(projects.flows.first, original)
+            XCTAssertTrue(runner.requests.isEmpty)
+            XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), broken)
+        }
+    }
+
+    @MainActor
+    func testSuspendedRoundCannotWriteBackOrConsumeItsCopy() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, store, source) = try await makeModel(runner: runner)
+        var flow = ProjectFlow(title: "Round", folder: source.deletingLastPathComponent().path, members: [.claude, .codex])
+        flow.plan = try ProjectFlowEngine.parsePlan(plan, members: flow.members)
+        flow.plan?.rounds[0].status = .awaitingAcceptance
+        flow.step = .acceptance
+        flow.lead = .claude
+        let round = try XCTUnwrap(flow.activeRound)
+        let workspace = try ProjectWorkspace(root: store.root, flowID: flow.id)
+        let copy = try workspace.roundFolder(round.id, original: flow.folder).appendingPathComponent("sample.txt")
+        let edited = Data("Pending round".utf8)
+        try edited.write(to: copy)
+        model.archive.projectFlows = [flow]
+        try store.save(model.archive)
+        let broken = try suspendForRestore(model, store)
+        for status in [StorageStatus.unavailable, .memoryOnly] {
+            if status == .memoryOnly { model.cancelUnverifiedRestore() }
+            XCTAssertEqual(model.storage, status)
+            model.projectFlow.acceptRound(flow.id)
+            XCTAssertFalse(model.projectFlow.flowRunning)
+            try await waitFor { !model.projectFlow.flowRunning }
+            XCTAssertEqual(try Data(contentsOf: source), Data("Original fixture".utf8))
+            XCTAssertEqual(try Data(contentsOf: copy), edited)
+            XCTAssertEqual(model.projectFlow.flows.first, flow)
+            XCTAssertTrue(runner.requests.isEmpty)
+            XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), broken)
+        }
+    }
+
+    @MainActor
+    func testSuspendedLegacyProjectCannotWriteBackOrRequestReview() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, store, source) = try await makeModel(runner: runner)
+        let folder = source.deletingLastPathComponent()
+        let project = ProjectRecord(title: "Older", originalFolder: folder.path, phase: .reviewing)
+        let workspace = try WorkspaceStaging(storage: store.root.appendingPathComponent("projects"))
+        let copy = try workspace.prepare(id: project.id, source: folder).appendingPathComponent("sample.txt")
+        let edited = Data("Pending legacy edit".utf8)
+        try edited.write(to: copy)
+        model.archive.projects = [project]
+        try store.save(model.archive)
+        let broken = try suspendForRestore(model, store)
+        for status in [StorageStatus.unavailable, .memoryOnly] {
+            if status == .memoryOnly { model.cancelUnverifiedRestore() }
+            XCTAssertEqual(model.storage, status)
+            model.legacyProjects.reviewProjectWithClaude(id: project.id)
+            XCTAssertFalse(model.legacyProjects.projectBusy)
+            try await waitFor { !model.legacyProjects.projectBusy }
+            model.legacyProjects.acceptProject(id: project.id)
+            XCTAssertEqual(try Data(contentsOf: source), Data("Original fixture".utf8))
+            XCTAssertEqual(try Data(contentsOf: copy), edited)
+            XCTAssertEqual(model.legacyProjects.projects.first, project)
+            XCTAssertTrue(runner.requests.isEmpty)
+            XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), broken)
+        }
+    }
+
+    @MainActor
+    func testSuspendedPreviewsDoNotCreateWorkspaceDirectories() async throws {
+        let (model, store, source) = try await makeModel(runner: FakeCLIRunner([:]))
+        let folder = source.deletingLastPathComponent()
+        var flow = ProjectFlow(title: "Round", folder: folder.path, members: [.claude, .codex])
+        flow.plan = try ProjectFlowEngine.parsePlan(plan, members: flow.members)
+        let older = ProjectRecord(title: "Older", originalFolder: folder.path, phase: .reviewing)
+        model.archive.projectFlows = [flow]
+        model.archive.projects = [older]
+        try store.save(model.archive)
+        _ = try suspendForRestore(model, store)
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(model.storage, .memoryOnly)
+        let directories = [store.root.appendingPathComponent("flows/\(flow.id.uuidString)"),
+                           store.root.appendingPathComponent("projects")]
+        for directory in directories { XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path)) }
+        XCTAssertTrue(model.projectFlow.flowRoundChanges(flow.id).isEmpty)
+        XCTAssertNil(model.projectFlow.flowPreview(flow.id, path: "sample.txt"))
+        XCTAssertTrue(try model.legacyProjects.projectChanges(id: older.id).isEmpty)
+        XCTAssertTrue(try model.legacyProjects.projectPreview(id: older.id, path: "sample.txt").after.isEmpty)
+        for directory in directories { XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path)) }
+    }
+
+    @MainActor
     private func makeModel(state: SavedState = SavedState(), runner: FakeCLIRunner,
                            quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
         async throws -> (WorkbenchModel, LocalStateStore, URL) {

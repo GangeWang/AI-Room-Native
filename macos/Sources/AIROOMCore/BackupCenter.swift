@@ -16,6 +16,8 @@ import Foundation
     private let restorer: StateRestorer
     private let fileAccess: any ScopedFileAccess
     private let report: (String) -> Void
+    /// Change observers and completion reports run synchronously on either host.
+    private(set) var isRestoring = false
 
     public init(state: ArchiveState, drafts: ChatDraftBook, fileAccess: (any ScopedFileAccess)? = nil,
                 report: @escaping (String) -> Void) {
@@ -33,11 +35,19 @@ import Foundation
     }
 
     public func confirm(using host: any RestoreHost) {
-        guard let (source, copy) = restorer.takePendingConfirmation() else { return }
-        replace(from: source, using: host, confirmedCopy: copy)
+        guard !isRestoring, unverifiedCopy != nil else { return }
+        isRestoring = true
+        defer { isRestoring = false }
+        // A busy host must be able to retry the very same question after it settles.
+        guard let store = state.persistence, host.canRestore,
+              let (source, copy) = restorer.takePendingConfirmation() else { return }
+        replace(from: source, in: store, using: host, confirmedCopy: copy)
     }
 
     public func cancel() {
+        guard !isRestoring else { return }
+        isRestoring = true
+        defer { isRestoring = false }
         guard let copy = restorer.cancelPendingConfirmation() else { return }
         enableMemoryOnlyEditing()
         report(state.archive.settings.language == .english
@@ -51,11 +61,15 @@ import Foundation
     }
 
     public func replace(from source: StateRestorer.Source, using host: any RestoreHost) {
-        replace(from: source, using: host, confirmedCopy: nil)
+        guard !isRestoring, unverifiedCopy == nil else { return }
+        isRestoring = true
+        defer { isRestoring = false }
+        guard let store = state.persistence, host.canRestore else { return }
+        replace(from: source, in: store, using: host, confirmedCopy: nil)
     }
 
-    private func replace(from source: StateRestorer.Source, using host: any RestoreHost, confirmedCopy: URL?) {
-        guard let store = state.persistence, host.canRestore else { return }
+    private func replace(from source: StateRestorer.Source, in store: LocalStateStore,
+                         using host: any RestoreHost, confirmedCopy: URL?) {
         let pending = drafts.pendingBackupDrafts()
         switch restorer.replace(from: source, in: store, drafts: pending, confirmedUnverifiedCopy: confirmedCopy) {
         case .restored(let restored, let paused, let message):

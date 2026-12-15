@@ -24,6 +24,7 @@ struct ProjectRoomView: View {
                     Text(t("專案", "Projects")).font(.title3.bold())
                     Spacer()
                     Button { creating = true } label: { Label(t("新增專案", "New project"), systemImage: "plus") }
+                        .disabled(!store.canRunProjects)
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
@@ -99,7 +100,7 @@ struct FlowDetailView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    nextStep
+                    nextStep.disabled(!store.canRunProjects)
                     Picker("", selection: $tab) {
                         Text(t("會議室", "Room")).tag(0)
                         Text(t("看板", "Board")).tag(1)
@@ -141,7 +142,7 @@ struct FlowDetailView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 if flow.step == .executing {
                     if flow.paused {
-                        Button(t("繼續", "Resume")) { store.resumeFlow(flow.id) }.disabled(store.flowRunning)
+                        Button(t("繼續", "Resume")) { store.resumeFlow(flow.id) }.disabled(!store.canRunProjects || store.flowRunning)
                     } else if store.flowRunning {
                         Button(t("暫停", "Pause")) { store.pauseFlow(flow.id) }
                             .help(t("做完正在做的任務後，不再派新任務", "Finish the current task, then stop dispatching"))
@@ -472,13 +473,14 @@ struct FlowRoom: View {
                         .textFieldStyle(.roundedBorder).onSubmit(send)
                     if store.roomRunning { Button(t("停止", "Stop"), role: .destructive) { store.stopDiscussion() } }
                     Button(t("送出", "Send"), action: send)
-                        .disabled(store.roomRunning || store.flowRunning && purpose == 0 || draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(!store.canRunProjects || store.roomRunning || store.flowRunning && purpose == 0 || draft.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
     }
 
     private func send() {
+        guard store.canRunProjects else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if working, let member = mentioned, purpose != 0 {
@@ -576,7 +578,7 @@ struct FlowReports: View {
                                 let question = questions[agent] ?? ""
                                 questions[agent] = ""
                                 store.askFlowMember(flow.id, member: agent, question: question) { answers[agent] = $0 }
-                            }.disabled(store.flowRunning || (questions[agent] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
+                            }.disabled(!store.canRunProjects || store.flowRunning || (questions[agent] ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
                         }
                         if let answer = answers[agent] { RichText(answer, font: .callout).textSelection(.enabled) }
                     }
@@ -627,7 +629,7 @@ struct NewFlowSheet: View {
                     store.createFlow(title: title, folder: folder, members: Array(members), reviewLevel: level)
                     dismiss()
                 }
-                .buttonStyle(.studioPrimary).disabled(members.count < 2 || folder.isEmpty)
+                .buttonStyle(.studioPrimary).disabled(!store.canRunProjects || members.count < 2 || folder.isEmpty)
             }
         }
         .padding(20).frame(width: 600)

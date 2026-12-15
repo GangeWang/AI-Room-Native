@@ -136,7 +136,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// Step 1: talk it through. Members may read the project files but not change them.
     public func say(_ id: UUID, text: String) {
-        guard let index = flowIndex(id), let roomID = archive.projectFlows[index].roomID,
+        guard state.storageAvailable, let index = flowIndex(id), let roomID = archive.projectFlows[index].roomID,
               !services.activity.roomRunning, !running else { return }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.count <= 8_000 else { return }
@@ -147,7 +147,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// Step 2 → 3: the chosen lead drafts the plan.
     public func chooseLead(_ id: UUID, agent: MemberID) {
-        guard let index = flowIndex(id), !running, archive.projectFlows[index].members.contains(agent) else { return }
+        guard state.storageAvailable, let index = flowIndex(id), !running, archive.projectFlows[index].members.contains(agent) else { return }
         archive.projectFlows[index].lead = agent
         archive.projectFlows[index].step = .leader
         persist()
@@ -155,7 +155,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     }
 
     public func requestPlanChange(_ id: UUID, note: String) {
-        guard let index = flowIndex(id), !running else { return }
+        guard state.storageAvailable, let index = flowIndex(id), !running else { return }
         let value = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
         archive.projectFlows[index].planRequests.append(String(value.prefix(4_000)))
@@ -196,7 +196,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// Step 3 → 4: the user confirms the plan and starts work.
     public func confirmPlan(_ id: UUID, reviewLevel: ReviewLevel, note: String = "") {
-        guard let index = flowIndex(id), !running, archive.projectFlows[index].plan != nil,
+        guard state.storageAvailable, let index = flowIndex(id), !running, archive.projectFlows[index].plan != nil,
               archive.projectFlows[index].step == .plan else { return }
         archive.projectFlows[index].reviewLevel = reviewLevel
         startRound(id, note: note)
@@ -204,7 +204,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// 按原計劃開始 (with an optional 附言 for this round).
     public func startRound(_ id: UUID, note: String) {
-        guard let index = flowIndex(id), !running, var plan = archive.projectFlows[index].plan else { return }
+        guard state.storageAvailable, let index = flowIndex(id), !running, var plan = archive.projectFlows[index].plan else { return }
         let roundIndex = archive.projectFlows[index].currentRound
         guard plan.rounds.indices.contains(roundIndex) else { return }
         plan.rounds[roundIndex].startNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(4_000))
@@ -230,7 +230,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// 繼續 / 接著做: failed tasks go again (a fix or review resumes on its copy); quota waits are cleared.
     public func resume(_ id: UUID) {
-        guard let index = flowIndex(id), !running else { return }
+        guard state.storageAvailable, let index = flowIndex(id), !running else { return }
         archive.projectFlows[index].paused = false
         quotaWaits.clear(id, refreshingAccounts: true)
         // A round report that stopped part-way is written again from the finished tasks.
@@ -317,7 +317,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// The owner rules on an author's disputes (支持作者 / 維持複核), then the task goes on.
     public func ruleDisputes(_ id: UUID, taskID: UUID, verdicts: [String: FlowVerdict]) {
-        guard let current = task(id, taskID), current.status == .disputed, leadRulings[taskID] == nil else { return }
+        guard state.storageAvailable, let current = task(id, taskID), current.status == .disputed, leadRulings[taskID] == nil else { return }
         var ruled = current
         ProjectFlowEngine.applyRulings(&ruled, verdicts: verdicts)
         guard ruled.status != .disputed else { services.report(t("請逐條裁定每一項異議。")); return }
@@ -328,7 +328,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// 換人接手: the member out of quota hands their unfinished tasks in this round to another member.
     public func handOverQuotaWork(_ id: UUID, from agent: MemberID, to other: MemberID) {
-        guard let index = flowIndex(id), agent != other, archive.projectFlows[index].members.contains(other),
+        guard state.storageAvailable, let index = flowIndex(id), agent != other, archive.projectFlows[index].members.contains(other),
               let round = archive.projectFlows[index].activeRound, var plan = archive.projectFlows[index].plan else { return }
         for t in plan.tasks.indices where plan.tasks[t].roundKey == round.key && plan.tasks[t].member == agent
             && [.pending, .failed, .fixing].contains(plan.tasks[t].status) {
@@ -391,7 +391,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// Step 5: 通過 writes the round into the project folder (conflict-checked).
     public func acceptRound(_ id: UUID) {
-        guard !running, let index = flowIndex(id), let round = archive.projectFlows[index].activeRound,
+        guard state.storageAvailable, !running, let index = flowIndex(id), let round = archive.projectFlows[index].activeRound,
               round.status == .awaitingAcceptance, let workspace = flowWorkspace(id) else { return }
         do {
             try workspace.acceptRound(round.id, original: archive.projectFlows[index].folder)
@@ -414,7 +414,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// 駁回: the round goes back with the user's opinion; each member gets a fix task on the same copy.
     public func returnRound(_ id: UUID, opinion: String) {
-        guard !running, let index = flowIndex(id), var plan = archive.projectFlows[index].plan,
+        guard state.storageAvailable, !running, let index = flowIndex(id), var plan = archive.projectFlows[index].plan,
               let round = archive.projectFlows[index].activeRound, round.status == .awaitingAcceptance else { return }
         let text = opinion.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { services.report(t("請寫下要修改什麼。")); return }
@@ -455,7 +455,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// 開始新的一段工作: keeps the room and carries this segment's summary forward.
     public func startNewSegment(_ id: UUID) {
-        guard let index = flowIndex(id), !running, archive.projectFlows[index].step == .completed else { return }
+        guard state.storageAvailable, let index = flowIndex(id), !running, archive.projectFlows[index].step == .completed else { return }
         archive.projectFlows[index].previousSummary = archive.projectFlows[index].completionReport
         archive.projectFlows[index].completionReport = ""
         archive.projectFlows[index].plan = nil
@@ -471,7 +471,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// @ a member at work: 安排新任務.
     public func addTask(_ id: UUID, member: MemberID, goal: String) {
-        guard let index = flowIndex(id), var plan = archive.projectFlows[index].plan,
+        guard state.storageAvailable, let index = flowIndex(id), var plan = archive.projectFlows[index].plan,
               let round = archive.projectFlows[index].activeRound, round.status != .accepted else { return }
         let text = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -483,6 +483,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// @ a member at work: 補充到他目前的任務.
     public func supplementTask(_ id: UUID, member: MemberID, text: String) {
+        guard state.storageAvailable else { return }
         guard let index = flowIndex(id), let plan = archive.projectFlows[index].plan,
               let target = plan.tasks.first(where: { $0.member == member && [.running, .fixing, .reviewing].contains($0.status) })
                 ?? plan.tasks.first(where: { $0.member == member && $0.status == .pending }) else {
@@ -493,7 +494,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// 成員匯報: ask a member about their work (read-only, no task changes).
     public func ask(_ id: UUID, member: MemberID, question: String, answer: @escaping (String) -> Void) {
-        guard let flow = flowIndex(id).map({ archive.projectFlows[$0] }), !running else { return }
+        guard state.storageAvailable, let flow = flowIndex(id).map({ archive.projectFlows[$0] }), !running else { return }
         job(id, activity: t("\(memberName(member)) 正在回答……")) { [self] in
             answer(try await context.call(id, agent: member, prompt: ProjectFlowEngine.askMemberPrompt(question, member: member, flow: flow, names: memberNames,
                                                                                                persona: MemberPersona.workPersona(for: member, in: archive)),

@@ -346,3 +346,11 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 對 be706a6..PR：和 15:10 段相同，測試補強讓「全部中止六種工作加指揮室收尾，各取消一次」從推論變成有測試保護（I24 候選相關）。I14：測試檔行數都在 1200 內（WorkbenchStopAllTests 191、RoundtableStoreTests 803）。
 - CI：1033（1016/17/0），對 main 1021 多 12 新測試；headless 5；core-linux 根因錯誤相同（#286）。
 - 疊：TODO +1（#283 二審署名與更正）＋ repo invariants.md 同步本段。
+
+### 2026-12-15 17:22 #317（head fa1747d → 疊下一個 commit，base main 6187a5f，Closes #314 #315）
+- 內容：ed110a3（#314）在 ProjectFlowCoordinator 14 個入口（say、chooseLead、requestPlanChange、confirmPlan、startRound、resume、ruleDisputes、handOverQuotaWork、acceptRound、returnRound、startNewSegment、addTask、supplementTask、ask）和 LegacyProjectEngine 9 個入口加 `state.storageAvailable` 檢查；`flowWorkspace` 不能存檔時回 nil（ProjectWorkspace／WorkspaceStaging 建立時會建目錄）。stop、pause、setParallel、updateProjectTask 不擋。App 端兩個 Store 加 `canRunProjects`（= storage.canPersist），專案頁對應按鈕停用。f262fe1（#315）BackupCenter 加 `isRestoring` 擋回呼重入；confirm 先查 `host.canRestore` 再 `takePendingConfirmation`；replace 在 `unverifiedCopy != nil` 時拒絕；HeadlessDeskHost 刪掉自己的 restoring 旗標改讀 BackupCenter。
+- 對 be706a6..PR：I4、I12 延伸到新舊專案（只在記憶體時不送執行器、不寫回原資料夾、不建工作目錄），兩端點都能重現，是原有問題不是這串造成。I5、I6 的確認權限與來源檢查從各宿主集中到 BackupCenter，Mac 與無畫面同一套；I22 候選（確認前重查 canRestore）現在在 Core 實作、兩個宿主都適用。I13 刪除專案原本就檢查，沒動。I14：WorkbenchModel 沒動；改動檔案行數在預算內。其他不相關。
+- 測試紕漏：四個專案測試涵蓋 chooseLead、ask、acceptRound、reviewProjectWithClaude、acceptProject、預覽四個讀取入口；其他約一半入口拿掉檢查抓不到（TODO 雜項 #319）。Mac 還原兩案涵蓋忙碌重試、拒絕第二備份與可攜匯入；回呼重入沒有直接測試。
+- 推論：專案頁停用時沒寫原因，差異清單變空（TODO 雜項 #318）。忙碌時 confirm 靜默返回不回報，但 Mac 設定頁按鈕已依 canRestore 停用並顯示原因，碰不到，未列。
+- CI：1044（1027/17/0），對 main 6187a5f 1038 多 6 新測試；headless 5；core-linux 根因錯誤相同（#286）。
+- 疊：TODO +8（#314、#315 驗證署名；雜項 #318、#319）＋ repo invariants.md 同步本段。沒加實機項目（#236 涵蓋最終候選複驗）。

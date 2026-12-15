@@ -450,6 +450,64 @@ final class RecoveryTests: XCTestCase {
     }
 
     @MainActor
+    private func pendingRestore() async throws -> (WorkbenchModel, LocalStateStore, URL, URL) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("restore-\(UUID())")
+        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        let store = try LocalStateStore(root: folder, protector: TestStateProtector())
+        var saved = SavedState()
+        saved.settings.userName = "Backup A"
+        try store.save(saved)
+        let first = try store.backup()
+        saved.settings.userName = "Backup B"
+        try store.save(saved)
+        let second = try store.backup()
+        XCTAssertNotEqual(first, second)
+        try Data("unreadable".utf8).write(to: folder.appendingPathComponent("state.aesgcm"))
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: FakeCLIRunner([:]))
+        try await waitFor { model.stateLoaded }
+        model.restore(from: first)
+        XCTAssertEqual(model.storage, .unavailable)
+        return (model, store, try XCTUnwrap(model.unverifiedSafetyCopy), second)
+    }
+
+    @MainActor
+    func testBusyMacConfirmationPreservesTheQuestionForRetry() async throws {
+        let (model, store, copy, _) = try await pendingRestore()
+        let damaged = Data("unreadable".utf8)
+        model.roomRunning = true
+        XCTAssertFalse(model.canRestore)
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(model.unverifiedSafetyCopy, copy)
+        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), damaged)
+        model.roomRunning = false
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(model.storage, .saved)
+        XCTAssertNil(model.unverifiedSafetyCopy)
+        XCTAssertEqual(try store.load().settings.userName, "Backup A")
+        XCTAssertEqual(try Data(contentsOf: copy), damaged)
+    }
+
+    @MainActor
+    func testPendingMacRestoreRefusesAnotherBackupAndPortableImport() async throws {
+        let (model, store, copy, second) = try await pendingRestore()
+        let backups = Set(store.backups().map(\.url))
+        model.restore(from: second)
+        XCTAssertEqual(model.unverifiedSafetyCopy, copy)
+        var incoming = SavedState()
+        incoming.settings.userName = "Portable"
+        model.importPortable(PortableExport(state: incoming, attachments: [:]))
+        XCTAssertEqual(model.unverifiedSafetyCopy, copy)
+        XCTAssertEqual(Set(store.backups().map(\.url)), backups)
+        XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), Data("unreadable".utf8))
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(try store.load().settings.userName, "Backup A")
+        model.restore(from: second)
+        XCTAssertEqual(try store.load().settings.userName, "Backup B")
+    }
+
+
+    @MainActor
     func testRestoreAfterAnUnreadableStartupRequiresItsSeparateConfirmation() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

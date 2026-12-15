@@ -20,7 +20,6 @@ public final class HeadlessDeskHost {
     private let roster: MemberRoster
     private let obsShowInProgress: @MainActor () -> Bool
     private let proposingMemory: @MainActor () -> Bool
-    private var restoring = false
 
     /// True when recovery finishes, including a failed read. Only .saved allows disk writes.
     public private(set) var isLoaded = false
@@ -85,7 +84,7 @@ public final class HeadlessDeskHost {
     public func draft(for agent: MemberID) -> String { input.chatDrafts[agent] ?? "" }
     public func attachments(for agent: MemberID) -> [ChatAttachment] { input.chatAttachments[agent] ?? [] }
 
-    private var ready: Bool { isLoaded && !restoring && unverifiedCopy == nil }
+    private var ready: Bool { isLoaded && !session.backups.isRestoring && unverifiedCopy == nil }
 
     /// Keep the complete input for validation. Call draftChanged to schedule persistence.
     /// Unreadable archives still accept transient text, just like the Mac input field.
@@ -133,24 +132,14 @@ public final class HeadlessDeskHost {
     }
 
     public func restore(from source: StateRestorer.Source) {
-        guard !restoring, unverifiedCopy == nil, canRestore else { return }
-        restoring = true
-        defer { restoring = false }
         session.backups.replace(from: source, using: Recovery(host: self))
     }
 
     public func confirmRestore() {
-        // Check before BackupCenter consumes the pending confirmation.
-        guard !restoring, unverifiedCopy != nil, canRestore else { return }
-        restoring = true
-        defer { restoring = false }
         session.backups.confirm(using: Recovery(host: self))
     }
 
     public func cancelRestore() {
-        guard !restoring else { return }
-        restoring = true
-        defer { restoring = false }
         session.backups.cancel()
     }
 
