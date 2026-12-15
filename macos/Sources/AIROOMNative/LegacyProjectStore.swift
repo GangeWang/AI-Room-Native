@@ -16,7 +16,7 @@ final class LegacyProjectStore: ObservableObject {
         fileprivate let generation: Int
     }
 
-    private var restoreGeneration = 0
+    private(set) var restoreGeneration = 0
     @Published private var discussionDrafts: [UUID: String] = [:]
     @Published var projectTitleDraft = ""
     @Published var projectTaskDraft = ""
@@ -36,6 +36,7 @@ final class LegacyProjectStore: ObservableObject {
     }
 
     var canRunProjects: Bool { archiveStore.storage.canPersist }
+    var canEdit: Bool { archiveStore.canEdit }
     var language: InterfaceLanguage { archiveStore.archive.settings.language }
     var projectBusy: Bool { activity.projectBusy }
     var projects: [ProjectRecord] { archiveStore.archive.projects }
@@ -79,7 +80,10 @@ final class LegacyProjectStore: ObservableObject {
         projectTitleDraft = ""; projectTaskDraft = ""; projectFolderDraft = ""
     }
 
-    func updateProjectTask(id: UUID, task: String) { engine.updateProjectTask(id: id, task: task) }
+    func updateProjectTask(id: UUID, task: String) {
+        guard canEdit else { return }
+        engine.updateProjectTask(id: id, task: task)
+    }
     func startProject(id: UUID) { engine.startProject(id: id) }
     /// Optional second-agent read-only review. Never approves or writes project files automatically.
     func reviewProjectWithClaude(id: UUID) { engine.reviewProjectWithClaude(id: id) }

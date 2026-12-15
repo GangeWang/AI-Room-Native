@@ -11,6 +11,16 @@ final class MemberLifeStore: ObservableObject {
     /// Desk topics a member is reading for memory proposals.
     @Published private(set) var proposingMemory: Set<UUID> = []
 
+    // Import, reset and restore may replace a persona with the same text and ID.
+    private var personaGenerations: [UUID: Int] = [:]
+
+    func personaGeneration(for id: UUID) -> Int { personaGenerations[id, default: 0] }
+    func willReplacePersona(_ id: UUID) { personaGenerations[id, default: 0] += 1 }
+
+    func reloadAfterRestore() {
+        for member in members { willReplacePersona(member.id) }
+    }
+
     init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
          runner: any CLIRunning, workspace: URL, notify: @escaping @MainActor (String, String) -> Void) {
         self.archiveStore = archiveStore

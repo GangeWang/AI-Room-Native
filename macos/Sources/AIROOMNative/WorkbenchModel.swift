@@ -198,7 +198,11 @@ final class WorkbenchModel: ObservableObject {
     func updateMember(_ member: MemberCard) { members.updateMember(member) }
 
     /// Back to the card's starting point; see `MemberRoster.resetMember`.
-    func resetMember(_ agent: MemberID) { members.resetMember(agent) }
+    func resetMember(_ agent: MemberID) {
+        guard storage.canEdit, let member = card(agent) else { return }
+        memberLife.willReplacePersona(member.id)
+        members.resetMember(agent)
+    }
 
     /// Adds a member from a template (or blank) and returns their id.
     @discardableResult
@@ -351,6 +355,7 @@ private struct WorkbenchRestoreHost: RestoreHost {
     func reloadAfterRestore() {
         model.lounge.reloadAfterRestore()
         model.legacyProjects.reloadAfterRestore()
+        model.memberLife.reloadAfterRestore()
         model.roundtable.selectedRoundtableID = nil
         model.projectFlow.selectedFlowID = nil
         model.memberImages.removeAll()
