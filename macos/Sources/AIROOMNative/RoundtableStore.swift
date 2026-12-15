@@ -8,23 +8,18 @@ final class RoundtableStore: ObservableObject {
     private let activity: AgentActivity
     private let status: WorkbenchStatus
     private let engine: RoundtableEngine
+    var work: any StoppableWork { engine }
     private var sharedChanges: AnyCancellable?
-    let lounge: LoungeStore
+    private let session: LoungeSession
 
     @Published var selectedRoundtableID: UUID?
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
-         runner: any CLIRunning, workspace: URL, lounge: LoungeStore,
-         notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
+    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus, session: LoungeSession) {
         self.archiveStore = archiveStore
         self.activity = activity
         self.status = status
-        self.lounge = lounge
-        engine = RoundtableEngine(state: archiveStore, deliberation: lounge, services: RoundtableServices(
-            runner: runner, workspace: workspace,
-            activity: activity.state,
-            report: { status.message = $0 },
-            notify: notify))
+        self.session = session
+        engine = session.makeRoundtable()
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
     }
@@ -58,6 +53,9 @@ final class RoundtableStore: ObservableObject {
     }
 
     func stopRoundtable() { engine.stop() }
+    func resumeDeliberation(in roomID: UUID) { session.rooms.resume(roomID) }
+    func pickHand(_ agent: MemberID?, in roomID: UUID) { session.rooms.pickHand(agent, in: roomID) }
+    func stopDeliberation() { session.stop() }
 
     @discardableResult
     func openRoundtable(title: String, kind: RoundtableKind, material: String, attachments: [ChatAttachment],

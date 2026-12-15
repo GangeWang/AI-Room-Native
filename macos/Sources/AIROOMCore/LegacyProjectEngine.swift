@@ -24,7 +24,7 @@ public struct LegacyProjectServices {
 /// discussion, the leader's proposal, one Codex run in a copy, an optional read-only
 /// review, and the owner's acceptance.
 @MainActor
-public final class LegacyProjectEngine: SavedStateBacked {
+public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
     let state: any SavedStateHolding
     private let services: LegacyProjectServices
     private var projectRunID: UUID?
@@ -33,6 +33,9 @@ public final class LegacyProjectEngine: SavedStateBacked {
         self.state = state
         self.services = services
     }
+
+    public var isRunning: Bool { projectBusy }
+    public func stop() { stopProject() }
 
     private var projectBusy: Bool {
         get { services.activity.projectBusy }

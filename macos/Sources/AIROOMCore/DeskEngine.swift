@@ -28,7 +28,7 @@ public struct DeskServices {
 /// its folder that can be applied, undone, discarded or recovered.
 /// The composer (drafts, picked files) belongs to the app.
 @MainActor
-public final class DeskEngine: SavedStateBacked {
+public final class DeskEngine: SavedStateBacked, StoppableWork {
     let state: any SavedStateHolding
     private let services: DeskServices
     // An accepted stop ends streaming, but the runner still owns its task copy until cleanup.
@@ -317,6 +317,11 @@ public final class DeskEngine: SavedStateBacked {
             persist()
         }
         return true
+    }
+
+    public var isRunning: Bool { !services.activity.busyAgents.isEmpty }
+    public func stop() {
+        for agent in services.activity.busyAgents { stop(agent: agent) }
     }
 
     public func stop(agent: MemberID) {

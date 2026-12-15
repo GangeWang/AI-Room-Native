@@ -67,7 +67,7 @@ package enum ProjectDismissalError: Error {
 /// the owner's acceptance and the closing summary. Each task's work, review and disputes
 /// are `FlowTaskRunner`'s; the CLI calls and progress line are `ProjectFlowContext`'s.
 @MainActor
-public final class ProjectFlowCoordinator: ProjectFlowRecords {
+public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     let state: any SavedStateHolding
     private let context: ProjectFlowContext
     private let tasks: FlowTaskRunner
@@ -88,6 +88,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords {
     }
 
     private var services: ProjectFlowServices { context.services }
+    public var isRunning: Bool { running }
+
     private var running: Bool {
         get { services.activity.flowRunning }
         set { services.activity.flowRunning = newValue }

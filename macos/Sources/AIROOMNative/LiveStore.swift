@@ -6,11 +6,9 @@ import AIROOMCore
 final class LiveStore: ObservableObject {
     private let archiveStore: ArchiveStore
     private let activity: AgentActivity
-    private let quotas: AccountQuotaStore
-    private let status: WorkbenchStatus
-    private let engine: LiveShowEngine
-    /// The stage's settings, VTube Studio links and rehearsals outside a show.
-    private let setup: LiveStageSetup
+    let session: LiveSession
+    private var engine: LiveShowEngine { session.engine }
+    private var setup: LiveStageSetup { session.setup }
     private var sharedChanges: AnyCancellable?
 
     @Published var liveAudienceDraft = ""
@@ -28,23 +26,12 @@ final class LiveStore: ObservableObject {
          }, bodyServices: LiveBodyServices = LiveBodyServices(), quotaNow: @escaping () -> Date = { .now }) {
         self.archiveStore = archiveStore
         self.activity = activity
-        self.quotas = quotas
-        self.status = status
         let obs = obs ?? OBSController()
         self.obs = obs
-        engine = LiveShowEngine(state: archiveStore, services: LiveShowServices(
-            runner: runner, workspace: workspace, stage: { [stageBox] in stageBox.stage.director }, broadcast: obs,
-            executor: { runner.executor(for: $0) },
-            quotaExhausted: { agent in QuotaSignal.blocks(quotas.quota(of: agent), now: quotaNow()) },
-            activity: activity.state,
-            bodyExecutable: bodyExecutable,
-            makeHub: bodyServices.makeHub,
-            makeSession: { agent, body, hub, cwd, settings in
-                try bodyServices.session(for: agent, runner: runner, body: body, hub: hub, cwd: cwd, settings: settings)
-            },
-            report: { status.message = $0 }))
-        setup = LiveStageSetup(state: archiveStore, activity: activity.state,
-                               stage: { [stageBox] in stageBox.stage.director }, obs: obs.director)
+        session = LiveSession(state: archiveStore.state, activity: activity.state, quotas: quotas.accounts,
+                              runner: runner, workspace: workspace, obs: obs.director,
+                              stage: { [stageBox] in stageBox.stage.director }, bodyExecutable: bodyExecutable,
+                              bodyServices: bodyServices, quotaNow: quotaNow, report: { status.message = $0 })
         // The live views observe this store. Archive and activity mutations
         // also change its computed properties and must invalidate those views.
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
@@ -56,7 +43,6 @@ final class LiveStore: ObservableObject {
         get { archiveStore.archive }
         set { archiveStore.archive = newValue }
     }
-    private var storageAvailable: Bool { archiveStore.storageAvailable }
 
     var liveActive: Bool { activity.liveActive }
     var roomRunning: Bool { activity.roomRunning }
@@ -109,7 +95,7 @@ final class LiveStore: ObservableObject {
     // MARK: OBS
     /// Builds AI Room's scene for the live room's current hosts: those with a VTube Studio
     /// model get an NDI picture, matched by their VTS port.
-    func buildOBSScene() { setup.buildOBSScene(participants: liveRoom?.participants ?? []) }
+    func buildOBSScene() { session.buildOBSScene() }
 
     // MARK: Live stage (TTS + VTube Studio)
     func updateLiveStage(_ change: (inout LiveStageSettings) -> Void) { setup.updateLiveStage(change) }
@@ -148,5 +134,3 @@ final class LiveStore: ObservableObject {
 private final class StageBox {
     lazy var stage = LiveStageController()
 }
-
-extension OBSController: LiveBroadcasting {}

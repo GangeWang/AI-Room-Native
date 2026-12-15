@@ -29,7 +29,7 @@ final class RoundtableStoreTests: XCTestCase {
         let lounge = LoungeStore(archiveStore: archive, activity: activity, status: status,
                                  runner: runner, workspace: workspace)
         let table = RoundtableStore(archiveStore: archive, activity: activity, status: status,
-                                    runner: runner, workspace: workspace, lounge: lounge)
+                                    session: lounge.session)
 
         // Keep the other gates open. A text-only request can run in Core without a file store.
         archive.storageAvailable = true
@@ -265,7 +265,7 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertEqual(discussed.peerReviews.count, 4)
         XCTAssertEqual(discussed.findings, markers[.claude])
         XCTAssertEqual(table.room(for: discussed)?.roundtableID, discussed.id)
-        XCTAssertFalse(table.lounge.loungeRooms.contains { $0.id == discussed.roomID })
+        XCTAssertFalse(model.lounge.loungeRooms.contains { $0.id == discussed.roomID })
         table.adoptCandidate(prepared.id, agent: .claude)
         XCTAssertNil(table.topics.first?.adopted)
         XCTAssertEqual(try persistence.load().roundtableTopics.first, table.topics.first)
@@ -393,8 +393,11 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertEqual(RoundtableStore.pickBlocked(.english),
                        "Files can't be attached right now: saving is unavailable or a roundtable is running. The files you picked were not added.")
         model.stopAll()
+        let expected = Set(runner.requests.map(\.id))
+        XCTAssertEqual(Set(runner.cancellations), expected)
+        guard Set(runner.cancellations) == expected else { return }
         try await waitFor { !model.roundtable.roundtableRunning }
-        XCTAssertEqual(Set(runner.cancellations), Set(runner.requests.map(\.id)))
+        XCTAssertEqual(runner.cancellations.count, expected.count)
         XCTAssertEqual(runner.requests.count, 2)
         let saved = try XCTUnwrap(try persistence.load().roundtableTopics.first)
         XCTAssertEqual(saved.status, .preparing)

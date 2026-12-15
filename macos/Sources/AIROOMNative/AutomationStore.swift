@@ -8,22 +8,9 @@ final class AutomationStore: ObservableObject {
     private let engine: AutomationEngine
     private var sharedChanges: AnyCancellable?
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus, quotas: AccountQuotaStore,
-         lounge: LoungeStore, live: LiveStore, notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
+    init(archiveStore: ArchiveStore, activity: AgentActivity, engine: AutomationEngine) {
         self.archiveStore = archiveStore
-        engine = AutomationEngine(state: archiveStore, services: AutomationServices(
-            activeRoomID: { lounge.activeRoom?.id },
-            activity: activity.state,
-            post: { roomID, text, target, name in
-                // Automatic retries must not replace the owner's status message every tick.
-                lounge.engine.dispatch(roomID: roomID, question: text, target: target, displayName: name,
-                                       reportRejection: false)
-            },
-            enqueueLive: { live.enqueueScheduledMessage(roomID: $0, text: $1) },
-            memberChat: { await lounge.runMemberChat(roomID: $0) },
-            quotaExhausted: { agent, now in QuotaSignal.blocks(quotas.quota(of: agent), now: now) },
-            report: { status.message = $0 },
-            notify: notify))
+        self.engine = engine
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
     }
