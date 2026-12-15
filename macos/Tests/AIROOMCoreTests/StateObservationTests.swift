@@ -56,6 +56,18 @@ final class StateObservationTests: XCTestCase {
         token.cancel()
     }
 
+    func testLegacyCallbackPrecedesSubscriptionsAndMemberUpdates() {
+        let state = ArchiveState(persistence: nil, runner: CatalogRunner())
+        var events = [String]()
+        let subscription = state.observeWillChange { events.append("subscription") }
+        defer { subscription.cancel() }
+        state.onWillChange = { events.append("legacy") }
+        state.onMembersChange = { _ in events.append("members") }
+
+        state.archive.members[0].name = "Updated"
+        XCTAssertEqual(events, ["legacy", "subscription", "members"])
+    }
+
     func testLegacyCallbackIsIndependentOfArchiveSubscriptionsAndMemberUpdates() {
         let state = ArchiveState(persistence: nil, runner: CatalogRunner())
         let initial = state.archive.members[0].name

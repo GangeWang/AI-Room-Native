@@ -20,6 +20,31 @@ final class RoundtableStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testStoredTopicRequiresPersistenceEvenWhenStorageIsAvailable() {
+        let runner = FakeCLIRunner([:])
+        let status = WorkbenchStatus()
+        let archive = ArchiveStore(persistence: nil, runner: runner, status: status)
+        let activity = AgentActivity()
+        let workspace = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let lounge = LoungeStore(archiveStore: archive, activity: activity, status: status,
+                                 runner: runner, workspace: workspace)
+        let table = RoundtableStore(archiveStore: archive, activity: activity, status: status,
+                                    runner: runner, workspace: workspace, lounge: lounge)
+
+        // Keep the other gates open. A text-only request can run in Core without a file store.
+        archive.storageAvailable = true
+        XCTAssertNil(archive.persistence)
+        XCTAssertFalse(table.roundtableRunning)
+        XCTAssertFalse(table.canOpenTopic)
+        XCTAssertFalse(table.openRoundtable(title: "Fixture", kind: .review, material: "Text", attachments: [],
+            members: [.claude, .codex], lead: .claude, peerReview: false))
+        XCTAssertNil(table.selectedRoundtableID)
+        XCTAssertTrue(table.topics.isEmpty)
+        XCTAssertFalse(table.roundtableRunning)
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    @MainActor
     func testPickingAndOpeningRecheckActivityWithoutWritingOrStartingWork() async throws {
         let runner = FakeCLIRunner([:])
         let (model, store) = try await makeModel(runner: runner)
