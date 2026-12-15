@@ -41,13 +41,26 @@ bash Scripts/test-headless.sh
 
 [ArchiveState](../../macos/Sources/AIROOMCore/ArchiveState.swift) 和 [ActivityState](../../macos/Sources/AIROOMCore/ActivityState.swift) 各自管理訂閱。呼叫端保留 `observeWillChange` 回傳的訂閱物件，呼叫 `cancel()` 或釋放物件即可解除。原本的 `onWillChange` 仍可使用，單獨更換它不影響其他訂閱。
 
-- 訂閱者同步讀到改動前的值。要看新值，在操作結束後讀取。成員更新後的 `onMembersChange` 仍單獨處理。
+- 同時使用兩種入口時，先呼叫 `onWillChange`，再通知訂閱者。兩者同步讀到改動前的值。成員更新後才呼叫 `onMembersChange`。
 - 通知期間取消另一個訂閱，尚未輪到的回呼會跳過。新訂閱從下一次通知生效。見 [Core 訂閱測試](../../macos/Tests/AIROOMCoreTests/StateObservationTests.swift)。
 - Mac 由 [ArchiveStore](../../macos/Sources/AIROOMNative/ArchiveStore.swift) 和 [AgentActivity](../../macos/Sources/AIROOMNative/AgentActivity.swift) 轉送 Combine 通知。[轉接測試](../../macos/Tests/AIROOMNativeTests/SharedStateBridgeTests.swift)檢查兩個轉接器共用狀態、解除與釋放。無畫面測試宿主直接向兩個 Core 狀態訂閱，移除自行維護的回呼清單。正式無畫面宿主仍由 #281 和 #292 追蹤。
 
-另有 [工位測試](../../macos/Tests/AIROOMCoreTests/DeskEngineTests.swift) 專門檢查 #301 的話題識別。操作介面會拒絕在忙碌時換題，測試直接替換記憶體中的話題 ID，保留工作、成員和回覆 ID。即使其他識別都相同，完成回覆的文字也不能寫入替換後的話題。這個測試沒有回傳模型名稱，`modelUsed` 的寫入條件在 #281 另行追蹤。
+另有 [工位測試](../../macos/Tests/AIROOMCoreTests/DeskEngineTests.swift) 檢查 #301 的話題識別。操作介面會拒絕在忙碌時換題，測試直接替換記憶體中的話題 ID，保留工作、成員和回覆 ID。即使其他識別都相同，回覆文字與模型名稱也不能寫入替換後的話題。原話題正常完成時則應保留模型名稱與續談。
 
 ## 反向檢查
+
+在一次性副本的 `macos` 目錄執行下列測試。先確認全部通過，再一次只改動表中一處。每次重跑時應只有對應案例失敗，還原後重跑應全部通過。
+
+```sh
+swift test --filter 'testStoredTopicRequiresPersistenceEvenWhenStorageIsAvailable|testLegacyCallbackPrecedesSubscriptionsAndMemberUpdates|testAReplyCannotFollowItsMessageIDIntoAReplacementTopic|testLateProgressCannotOverwriteACompletedAnswerOrTheNextRun'
+```
+
+| 隔離副本中的改動 | 預期失敗的案例 |
+| --- | --- |
+| 從 `canOpenStoredTopic` 移除 `state.persistence != nil` 檢查 | Mac 圓桌閒置、允許儲存但沒有檔案儲存位置時，仍應拒絕純文字開題 |
+| 在 `WillChangeObservers.send` 把 `legacy?()` 移到訂閱者之後 | 舊回呼、新訂閱、成員更新後通知的順序 |
+| 分別移除 `updateReply` 或 `setReplyModel` 的話題 ID 比對 | 更換話題後，舊回覆不得改動新話題 |
+| 略過 `setReplyModel` 對 `modelUsed` 的寫入 | 停止未受理而正常完成時，原話題仍要記錄模型名稱 |
 
 只在一次性副本操作。將 JSON 第 5 個檢查點（`normal / busy-reject`）的 `calls` 從字串 `1` 改成 `2`，再執行上面兩條命令。兩端皆應指出第 5 點的 `calls` 不同。還原檔案後兩者都應通過。另可在副本把 `ChatDraftBook.changed` 的延遲改成 801 毫秒，或讓 `DeskEngine` 寫入錯誤的模型回覆，以檢查兩端共用同一份錯誤邏輯時能否抓到。
 
