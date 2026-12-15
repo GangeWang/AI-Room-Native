@@ -139,8 +139,9 @@ final class DeskEngineTests: XCTestCase {
         runner.acceptsCancellation = false
         engine.stop(agent: .claude)
         XCTAssertEqual(reports.count, 1)
-        runner.finish()
+        runner.finish(model: "fixture-model")
         try await waitUntil { busy.isEmpty }
+        XCTAssertEqual(engine.activeTopic(for: .claude)?.messages.last?.modelUsed, "fixture-model")
         XCTAssertEqual(engine.activeTopic(for: .claude)?.sessionID, "session")
         previous.progress("late progress after completion")
         await Task { @MainActor in }.value
@@ -173,7 +174,7 @@ final class DeskEngineTests: XCTestCase {
         let replacement = try XCTUnwrap(engine.activeTopic(for: .claude))
         XCTAssertNotEqual(original.id, replacement.id)
         XCTAssertEqual(original.messages.last?.id, replacement.messages.last?.id)
-        runner.finish()
+        runner.finish(model: "late-model")
         try await waitUntil { busy.isEmpty }
         XCTAssertEqual(engine.activeTopic(for: .claude), replacement)
     }
@@ -244,11 +245,11 @@ private final class DeferredDeskRunner: CLITaskRunning {
         }
     }
 
-    func finish() {
+    func finish(model: String? = nil) {
         let current = lock.withLock {
             defer { request = nil }
             return request
         }
-        current?.completion.resume(returning: CLIRunResult(text: "final", sessionID: "session"))
+        current?.completion.resume(returning: CLIRunResult(text: "final", model: model, sessionID: "session"))
     }
 }
