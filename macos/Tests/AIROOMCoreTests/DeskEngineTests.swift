@@ -157,6 +157,27 @@ final class DeskEngineTests: XCTestCase {
         XCTAssertEqual(engine.activeTopic(for: .claude)?.messages.map(\.body), ["First", "final", "Second", "final"])
     }
 
+    func testAReplyCannotFollowItsMessageIDIntoAReplacementTopic() async throws {
+        let state = try SealedState(SavedState(conversations: [Conversation(agent: .claude)]), root: root)
+        let runner = DeferredDeskRunner()
+        defer { runner.finish() }
+        let engine = try makeEngine(state, runner: runner)
+        XCTAssertTrue(engine.submit("First", attachments: [], to: .claude))
+        try await waitUntil { runner.pending != nil }
+        XCTAssertFalse(engine.newTopic(for: .claude))
+
+        // The UI blocks switching while busy. Replace only the topic ID in the fixture
+        // so the run, member and reply IDs still match and cannot mask a missing topic check.
+        let original = try XCTUnwrap(engine.activeTopic(for: .claude))
+        state.archive.conversations[0].id = UUID()
+        let replacement = try XCTUnwrap(engine.activeTopic(for: .claude))
+        XCTAssertNotEqual(original.id, replacement.id)
+        XCTAssertEqual(original.messages.last?.id, replacement.messages.last?.id)
+        runner.finish()
+        try await waitUntil { busy.isEmpty }
+        XCTAssertEqual(engine.activeTopic(for: .claude), replacement)
+    }
+
     func testDeskWritesToLastOpenTopicAndReopeningChangesTheTarget() throws {
         let first = Conversation(agent: .claude, draft: "first")
         let current = Conversation(agent: .claude, updatedAt: Date(timeIntervalSince1970: 1), draft: "current")

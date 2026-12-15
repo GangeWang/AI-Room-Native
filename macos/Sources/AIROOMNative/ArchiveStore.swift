@@ -9,9 +9,11 @@ final class ArchiveStore: ObservableObject {
     @Published var chatDrafts: [MemberID: String] = [:]
     @Published var chatAttachments: [MemberID: [ChatAttachment]] = [:]
 
+    private var stateSubscription: WillChangeSubscription?
+
     init(persistence: LocalStateStore?, runner: any CLIRunning, status: WorkbenchStatus) {
         state = ArchiveState(persistence: persistence, runner: runner, report: { status.message = $0 })
-        state.onWillChange = { [weak self] in self?.objectWillChange.send() }
+        stateSubscription = state.observeWillChange { [weak self] in self?.objectWillChange.send() }
         // Chosen colors and names reach every view.
         state.onMembersChange = { saved in
             MemberDirectory.cards = Dictionary(saved.members.map { ($0.agent, $0) }, uniquingKeysWith: { first, _ in first })
