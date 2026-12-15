@@ -227,6 +227,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
         try await waitFor { runner.requests.count == 1 }
         XCTAssertEqual(model.lounge.roomEntries().last?.delivery, .inProgress)
         model.stopAll()
+        model.stopAll()
         XCTAssertEqual(model.lounge.roomEntries().last?.delivery, .interrupted)
         try await waitFor { !model.anythingRunning }
 
@@ -236,6 +237,47 @@ final class LoungeAutomationStoreTests: XCTestCase {
         let entry = try XCTUnwrap(try persistence.load().rooms.first?.entries.last)
         XCTAssertEqual(entry.delivery, .interrupted)
         XCTAssertTrue(entry.images.isEmpty)
+    }
+
+    @MainActor
+    func testOnlyUnacceptedImageCancellationCanBeRetried() async throws {
+        let runner = FakeCLIRunner([.codex: .init(
+            result: .success(CLIRunResult(text: "late")), waitsForRelease: true)])
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let room = TeamRoom(title: "Fixture image", participants: [.codex])
+        let (model, store) = try await makeModel(state: SavedState(rooms: [room]), runner: runner)
+        model.lounge.generateImage(request: "One image", references: [])
+        try await waitFor { runner.requests.count == 1 }
+        let id = try XCTUnwrap(runner.requests.first?.id)
+        runner.declineNextCancellation()
+        model.stopAll()
+        XCTAssertEqual(runner.cancellations, [id])
+        XCTAssertEqual(model.lounge.roomEntries().last?.delivery, .interrupted)
+        model.stopAll()
+        model.stopAll()
+        // Check the synchronous retries before waiting for teardown. If the retry
+        // never reached the runner, only the test's deferred release can unblock it.
+        XCTAssertEqual(runner.cancellations, [id, id])
+        guard runner.cancellations.count == 2 else { return }
+        try await waitFor { !model.anythingRunning }
+        XCTAssertEqual(runner.cancellations, [id, id])
+        XCTAssertEqual(try store.load().rooms.first?.entries.filter { $0.delivery == .interrupted }.count, 1)
+        XCTAssertTrue(model.lounge.canGenerateImage)
+    }
+
+    @MainActor
+    func testImageStoppedBeforeLaunchDoesNotStartARequest() async throws {
+        let runner = FakeCLIRunner([.codex: .init(result: .success(CLIRunResult(text: "too late")))])
+        let room = TeamRoom(title: "Fixture image", participants: [.codex])
+        let (model, store) = try await makeModel(state: SavedState(rooms: [room]), runner: runner)
+        model.lounge.generateImage(request: "Stop before launch", references: [])
+        model.stopAll()
+        model.stopAll()
+        try await waitFor { !model.anythingRunning }
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertTrue(runner.cancellations.isEmpty)
+        XCTAssertEqual(try store.load().rooms.first?.entries.last?.delivery, .interrupted)
+        XCTAssertTrue(model.lounge.canGenerateImage)
     }
 
     @MainActor

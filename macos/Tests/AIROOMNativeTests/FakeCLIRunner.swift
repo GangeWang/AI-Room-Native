@@ -30,6 +30,7 @@ final class FakeCLIRunner: CLIRunning {
     private let stubs: [MemberID: Stub]
     private var recordedRequests: [Request] = []
     private var recordedCancellations: [UUID] = []
+    private var declineOnce = false
     private var reservations: Set<UUID> = []
     private var cancelledBeforeStart: Set<UUID> = []
     private var pending: [UUID: Pending] = [:]
@@ -58,9 +59,15 @@ final class FakeCLIRunner: CLIRunning {
 
     func reserve(_ id: UUID) { _ = lock.withLock { reservations.insert(id) } }
 
+    func declineNextCancellation() { lock.withLock { declineOnce = true } }
+
     func cancel(id: UUID) -> Bool {
         let result: (Bool, Pending?) = lock.withLock {
             recordedCancellations.append(id)
+            if declineOnce {
+                declineOnce = false
+                return (false, nil)
+            }
             guard reservations.contains(id) else { return (false, nil) }
             if let call = pending.removeValue(forKey: id) {
                 reservations.remove(id)

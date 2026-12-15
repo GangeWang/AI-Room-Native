@@ -57,6 +57,7 @@ final class LiveStoreTests: XCTestCase {
         XCTAssertEqual(live.liveHostDraft, "")
 
         live.stopLiveShow()
+        live.stopLiveShow()
         try await waitFor { !live.liveActive && !obs.showInProgress }
         XCTAssertNil(live.liveStartedAt)
         XCTAssertFalse(fixture.activity.anythingRunning)
@@ -74,6 +75,99 @@ final class LiveStoreTests: XCTestCase {
         XCTAssertEqual(savedRoom.entries.first(where: { $0.speaker == .assistant })?.delivery, .interrupted)
         XCTAssertFalse(savedRoom.entries.contains { $0.body == "This partial line never aired." })
         XCTAssertTrue(savedRoom.entries.last?.body.contains("直播結束") == true)
+    }
+
+    @MainActor
+    func testOnlyUnacceptedLiveCancellationCanBeRetried() async throws {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "late")),
+                                                  waitsForRelease: true)])
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let client = TestOBS()
+        let obs = OBSController(client: client)
+        let fixture = try Fixture(runner: runner, obs: obs, stage: LiveStageSettings(
+            agentBodies: false, obs: OBSSettings(enabled: true, output: .record)))
+        let live = fixture.live
+        defer { live.stopLiveShow() }
+        live.startLiveShow()
+        try await waitFor {
+            let recording = await client.active(.record)
+            return !runner.requests.isEmpty && recording
+        }
+        let id = try XCTUnwrap(runner.requests.first?.id)
+        runner.declineNextCancellation()
+        live.stopLiveShow()
+        XCTAssertEqual(runner.cancellations, [id])
+        live.stopLiveShow()
+        live.stopLiveShow()
+        // Check the synchronous retries before waiting for teardown. If the retry
+        // never reached the runner, only the test's deferred release can unblock it.
+        XCTAssertEqual(runner.cancellations, [id, id])
+        guard runner.cancellations.count == 2 else { return }
+        try await waitFor { !live.liveActive && !obs.showInProgress }
+        XCTAssertEqual(runner.cancellations, [id, id])
+        let stops = await client.receivedCount("StopRecord")
+        XCTAssertEqual(stops, 1)
+        XCTAssertEqual(live.liveRoom?.entries.filter { $0.delivery == .interrupted }.count, 1)
+    }
+
+    @MainActor
+    func testIdleStopDoesNotAffectTheNextShow() async throws {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "unused")),
+                                                  waitsForRelease: true)])
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let client = TestOBS()
+        let obs = OBSController(client: client)
+        let fixture = try Fixture(runner: runner, obs: obs, stage: LiveStageSettings(
+            agentBodies: false, obs: OBSSettings(enabled: true, output: .record)))
+        let live = fixture.live
+        defer { live.stopLiveShow() }
+        live.stopLiveShow()
+        live.stopLiveShow()
+        let idleStops = await client.receivedCount("StopRecord")
+        XCTAssertEqual(idleStops, 0)
+        XCTAssertFalse(obs.showInProgress)
+        XCTAssertTrue(runner.cancellations.isEmpty)
+        for count in 1...2 {
+            live.startLiveShow()
+            try await waitFor {
+                let recording = await client.active(.record)
+                return runner.requests.count == count && recording
+            }
+            live.stopLiveShow()
+            live.stopLiveShow()
+            try await waitFor { !live.liveActive && !obs.showInProgress }
+            let stops = await client.receivedCount("StopRecord")
+            XCTAssertEqual(stops, count)
+            XCTAssertEqual(runner.cancellations, runner.requests.map(\.id))
+        }
+    }
+
+    @MainActor
+    func testStopFromLaunchNotificationDoesNotLeaveOBSRunning() async throws {
+        let runner = FakeCLIRunner([:])
+        let client = TestOBS()
+        let obs = OBSController(client: client)
+        let fixture = try Fixture(runner: runner, obs: obs, stage: LiveStageSettings(
+            agentBodies: false, obs: OBSSettings(enabled: true, output: .record)))
+        let live = fixture.live
+        var stopped = false
+        fixture.archive.state.onWillChange = {
+            guard live.liveActive, !stopped else { return }
+            stopped = true
+            live.stopLiveShow()
+        }
+        defer {
+            fixture.archive.state.onWillChange = nil
+            obs.showEnded()
+        }
+
+        live.startLiveShow()
+        try await waitFor { !live.liveActive }
+        XCTAssertTrue(stopped)
+        XCTAssertFalse(obs.showInProgress)
+        XCTAssertTrue(runner.requests.isEmpty)
+        let started = await client.received("StartRecord")
+        XCTAssertFalse(started)
     }
 
     @MainActor
