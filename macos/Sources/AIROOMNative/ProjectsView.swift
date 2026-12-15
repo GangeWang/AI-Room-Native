@@ -20,6 +20,7 @@ struct ProjectsView: View {
                 }
                 WithheldFilesNotice(folder: store.projectFolderDraft)
                 Button(t("建立專案")) { store.addProject() }
+                    .disabled(!store.canRunProjects)
                     .buttonStyle(.studioPrimary)
                 Divider()
                 List(selection: $selectedID) {
@@ -99,7 +100,7 @@ private struct ProjectDetailView: View {
                                 .frame(height: 70).padding(6)
                                 .background(StudioWell(), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                             Button(t("請 Claude 和 Codex 討論需求")) { store.discussProject(id: project.id) }
-                                .disabled(store.projectBusy || store.workflowDiscussionDraft.isEmpty)
+                                .disabled(!store.canRunProjects || store.projectBusy || store.workflowDiscussionDraft.isEmpty)
                             ForEach(workflow.discussion.suffix(12)) { entry in
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(entry.displayName).font(.caption.weight(.semibold))
@@ -110,18 +111,18 @@ private struct ProjectDetailView: View {
                                 Text(t("討論足夠後選負責人："))
                                 ForEach(workflow.participants) { agent in
                                     Button(agent.shortName) { store.chooseWorkflowLeader(id: project.id, agent: agent) }
-                                        .disabled(store.projectBusy)
+                                        .disabled(!store.canRunProjects || store.projectBusy)
                                 }
                             }
                         } else if workflow.step == .leader {
                             Text("負責人：" + (workflow.leader?.shortName ?? "未選擇"))
                             Button(t("由負責人擬定可驗收方案")) { store.generateWorkflowProposal(id: project.id) }
-                                .buttonStyle(.studioPrimary).disabled(store.projectBusy)
+                                .buttonStyle(.studioPrimary).disabled(!store.canRunProjects || store.projectBusy)
                         } else if workflow.step == .proposal {
                             Text(t("工作方案（請確認後才允許執行）")).font(.headline)
                             Text(workflow.proposal).textSelection(.enabled)
                             Button(t("核准方案並在副本執行")) { store.approveWorkflowAndRun(id: project.id) }
-                                .buttonStyle(.studioPrimary).disabled(store.projectBusy)
+                                .buttonStyle(.studioPrimary).disabled(!store.canRunProjects || store.projectBusy)
                             if workflow.reviewRejected { Text(t("上一輪被駁回，請重新檢查方案。"))
                                 .foregroundStyle(.orange).font(.caption) }
                         } else if workflow.step == .execution {
@@ -129,7 +130,7 @@ private struct ProjectDetailView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                             if project.phase == .failed {
                                 Button(t("重新在副本執行本輪任務")) { store.startProject(id: project.id) }
-                                    .disabled(store.projectBusy)
+                                    .disabled(!store.canRunProjects || store.projectBusy)
                             }
                         } else if workflow.step == .review {
                             Text(t("執行完畢；必須逐檔檢查，由你決定驗收或駁回。"))
@@ -154,7 +155,7 @@ private struct ProjectDetailView: View {
                     if store.workflow(for: project.id) == nil && (project.phase == .draft || project.phase == .rejected || project.phase == .failed) {
                         Button(t("在獨立副本執行（Codex）")) { store.startProject(id: project.id) }
                             .buttonStyle(.studioPrimary)
-                            .disabled(store.projectBusy)
+                            .disabled(!store.canRunProjects || store.projectBusy)
                     }
                     if project.phase == .executing {
                         ProgressView().controlSize(.small)
@@ -163,11 +164,11 @@ private struct ProjectDetailView: View {
                     if project.phase == .reviewing {
                         Button(t("確認套用到原資料夾")) { confirmWriteback = true }
                             .buttonStyle(.studioPrimary)
-                            .disabled(store.projectBusy)
+                            .disabled(!store.canRunProjects || store.projectBusy)
                         Button(t("請 Claude 進行唯讀審查")) { store.reviewProjectWithClaude(id: project.id) }
-                            .disabled(store.projectBusy)
+                            .disabled(!store.canRunProjects || store.projectBusy)
                         Button(t("駁回這次修改")) { store.rejectProject(id: project.id) }
-                            .disabled(store.projectBusy)
+                            .disabled(!store.canRunProjects || store.projectBusy)
                     }
                 }
                 Text(t("注意：這是工作副本與人工驗收機制，不是 macOS 系統沙箱。Codex CLI 仍以本機使用者權限啟動；不要用於不可信任的任務。"))
@@ -205,6 +206,7 @@ private struct ProjectDetailView: View {
         .alert(t("確認寫回原始專案？"), isPresented: $confirmWriteback) {
             Button(t("取消"), role: .cancel) { }
             Button(t("核准寫回")) { store.acceptProject(id: project.id) }
+                .disabled(!store.canRunProjects)
         } message: {
             Text(t("只有差異檢查中列出的檔案會寫入。若原始檔案已改變，系統將拒絕寫回。請先檢查每個變更。"))
         }

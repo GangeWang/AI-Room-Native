@@ -8,7 +8,9 @@ extension ProjectFlowRecords {
     var memberNames: [MemberID: String] { MemberPersona.names(in: archive) }
     func flowIndex(_ id: UUID) -> Int? { archive.projectFlows.firstIndex { $0.id == id } }
     func flowWorkspace(_ id: UUID) -> ProjectWorkspace? {
-        state.persistence.flatMap { try? ProjectWorkspace(root: $0.root, flowID: id) }
+        // Opening a workspace can create its directories, even for a preview.
+        guard state.storageAvailable, let store = state.persistence else { return nil }
+        return try? ProjectWorkspace(root: store.root, flowID: id)
     }
 
     func task(_ id: UUID, _ taskID: UUID) -> FlowTask? {

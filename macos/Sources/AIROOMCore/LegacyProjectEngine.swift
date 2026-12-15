@@ -108,13 +108,13 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
     }
 
     public func chooseWorkflowLeader(id: UUID, agent: MemberID) {
-        guard let index = archive.teamWorkflows.firstIndex(where: { $0.id == id }) else { return }
+        guard state.storageAvailable, let index = archive.teamWorkflows.firstIndex(where: { $0.id == id }) else { return }
         do { try TeamProjectCoordinator.chooseLeader(&archive.teamWorkflows[index], agent: agent); persist() }
         catch { services.report("目前階段無法選擇負責人。") }
     }
 
     public func generateWorkflowProposal(id: UUID) {
-        guard !projectBusy, let project = archive.projects.first(where: { $0.id == id }),
+        guard state.storageAvailable, !projectBusy, let project = archive.projects.first(where: { $0.id == id }),
               let workflow = self.workflow(for: id), workflow.step == .leader,
               let leader = workflow.leader else { return }
         projectBusy = true
@@ -143,7 +143,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
     }
 
     public func approveWorkflowAndRun(id: UUID) {
-        guard let index = archive.teamWorkflows.firstIndex(where: { $0.id == id }),
+        guard state.storageAvailable, let index = archive.teamWorkflows.firstIndex(where: { $0.id == id }),
               let project = archive.projects.first(where: { $0.id == id }),
               executor(of: project.agent) == .codex,
               !project.task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -158,6 +158,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
     /// True when the project was added (the form can clear).
     @discardableResult
     public func addProject(title draftTitle: String, folder draftFolder: String, task: String) -> Bool {
+        guard state.storageAvailable else { return false }
         let folder = (draftFolder as NSString).expandingTildeInPath
         let title = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         var directory: ObjCBool = false
@@ -243,7 +244,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
 
     /// Optional second-agent read-only review. Never approves or writes project files automatically.
     public func reviewProjectWithClaude(id: UUID) {
-        guard !projectBusy,
+        guard state.storageAvailable, !projectBusy,
               let index = archive.projects.firstIndex(where: { $0.id == id }),
               archive.projects[index].phase == .reviewing else { return }
         guard let storage = state.persistence?.root.appendingPathComponent("projects", isDirectory: true) else { return }
@@ -304,17 +305,17 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
     }
 
     public func projectChanges(id: UUID) throws -> [FileChange] {
-        guard let storage = state.persistence?.root.appendingPathComponent("projects") else { return [] }
+        guard state.storageAvailable, let storage = state.persistence?.root.appendingPathComponent("projects") else { return [] }
         return try WorkspaceStaging(storage: storage).changes(id: id)
     }
 
     public func projectPreview(id: UUID, path: String) throws -> (before: String, after: String) {
-        guard let storage = state.persistence?.root.appendingPathComponent("projects") else { return ("", "") }
+        guard state.storageAvailable, let storage = state.persistence?.root.appendingPathComponent("projects") else { return ("", "") }
         return try WorkspaceStaging(storage: storage).preview(id: id, file: path)
     }
 
     public func acceptProject(id: UUID) {
-        guard !projectBusy, let index = archive.projects.firstIndex(where: { $0.id == id }), archive.projects[index].phase == .reviewing else { return }
+        guard state.storageAvailable, !projectBusy, let index = archive.projects.firstIndex(where: { $0.id == id }), archive.projects[index].phase == .reviewing else { return }
         do {
             guard let storage = state.persistence?.root.appendingPathComponent("projects") else { return }
             _ = try WorkspaceStaging(storage: storage).apply(id: id, original: URL(fileURLWithPath: archive.projects[index].originalFolder))
@@ -328,7 +329,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
     }
 
     public func rejectProject(id: UUID) {
-        guard !projectBusy, let index = archive.projects.firstIndex(where: { $0.id == id }), archive.projects[index].phase == .reviewing else { return }
+        guard state.storageAvailable, !projectBusy, let index = archive.projects.firstIndex(where: { $0.id == id }), archive.projects[index].phase == .reviewing else { return }
         archive.projects[index].phase = .rejected
         if let wf = archive.teamWorkflows.firstIndex(where: { $0.id == id }),
            archive.teamWorkflows[wf].step == .review {
