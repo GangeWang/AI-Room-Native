@@ -299,7 +299,7 @@ public final class DeskEngine: SavedStateBacked {
                 }
                 guard activeRuns[agent] == .running(runID) else { throw NativeCLIError.cancelled }
                 updateReply(agent: agent, topicID: topicID, replyID: replyID, text: result.text, force: true)
-                setReplyModel(agent: agent, replyID: replyID,
+                setReplyModel(agent: agent, topicID: topicID, replyID: replyID,
                               model: result.model ?? (options.model.isEmpty ? nil : options.model))
                 updateTopicSession(topicID, sessionID: result.sessionID, through: replyID, profile: fingerprint)
                 services.notify("\(archive.memberName(agent)) \(t("回覆了"))", result.text)
@@ -348,10 +348,9 @@ public final class DeskEngine: SavedStateBacked {
         archive.conversations[index].sessionNotes = []
     }
 
-    private func setReplyModel(agent: MemberID, replyID: UUID, model: String?) {
-        guard let model, let conversation = archive.conversations.firstIndex(where: {
-            $0.agent == agent && $0.messages.contains(where: { $0.id == replyID })
-        }), let message = archive.conversations[conversation].messages.firstIndex(where: { $0.id == replyID }) else { return }
+    private func setReplyModel(agent: MemberID, topicID: UUID, replyID: UUID, model: String?) {
+        guard let model, let conversation = index(of: agent), archive.conversations[conversation].id == topicID,
+              let message = archive.conversations[conversation].messages.firstIndex(where: { $0.id == replyID }) else { return }
         archive.conversations[conversation].messages[message].modelUsed = String(model.prefix(80))
     }
 
