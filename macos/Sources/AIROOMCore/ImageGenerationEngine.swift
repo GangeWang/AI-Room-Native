@@ -28,7 +28,8 @@ public struct ImageGenerationServices {
 public final class ImageGenerationEngine: SavedStateBacked {
     let state: any SavedStateHolding
     private let services: ImageGenerationServices
-    private var pending: (id: UUID, room: UUID, entry: UUID)?
+    // The bubble may exist before the runner starts or after it accepts cancellation.
+    private var pending: (id: UUID?, room: UUID, entry: UUID)?
     private var cancelled = false
 
     public init(state: any SavedStateHolding, services: ImageGenerationServices) {
@@ -51,7 +52,9 @@ public final class ImageGenerationEngine: SavedStateBacked {
         guard let pending else { return }
         let firstStop = !cancelled
         cancelled = true
-        _ = services.runner.cancel(id: pending.id)
+        if let id = pending.id, services.runner.cancel(id: id) {
+            self.pending?.id = nil
+        }
         guard firstStop else { return }
         archive.finishRoomReply(roomID: pending.room, entryID: pending.entry,
                                      text: t("已停止，這則回覆沒有轉交。"), delivery: .interrupted)
@@ -95,7 +98,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
         onStart()
         services.activity.roomRunning = true
         cancelled = false
-        pending = (runID, roomID, entryID)
+        pending = (nil, roomID, entryID)
         persist()
         let prompt = GeneratedImages.prompt(request: request, member: member, team: archive.members,
                                             ownerName: archive.settings.ownerName, references: references.count)
@@ -106,11 +109,14 @@ public final class ImageGenerationEngine: SavedStateBacked {
                 services.activity.roomRunning = false
                 persist()
             }
+            guard !cancelled else { return }
             var scratch: URL?
             defer { if let scratch { try? FileManager.default.removeItem(at: scratch) } }
             do {
                 let prepared = try AttachmentPreparation.prepare(references.map(\.attachment), from: state.persistence)
                 scratch = prepared.scratch
+                services.runner.reserve(runID)
+                pending?.id = runID
                 let result = try await services.runner.runDetailed(id: runID, agent: member.agent, prompt: prompt, settings: settings,
                     fallbackWorkspace: services.workspace, access: .readOnly,
                     options: CLIRunOptions(attachments: prepared.files, imageGeneration: true), onUpdate: { _ in })

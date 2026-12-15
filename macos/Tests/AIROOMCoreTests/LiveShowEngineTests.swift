@@ -21,8 +21,16 @@ final class RecordingBroadcast: LiveBroadcasting {
     private(set) var showInProgress = false
     private(set) var captions: [String] = []
     private(set) var notes: [String] = []
-    func showStarted(_ settings: OBSSettings, topic: String) { showInProgress = true }
-    func showEnded() { showInProgress = false }
+    var onStart: (() -> Void)?
+    private(set) var ends = 0
+    func showStarted(_ settings: OBSSettings, topic: String) {
+        onStart?()
+        showInProgress = true
+    }
+    func showEnded() {
+        ends += 1
+        showInProgress = false
+    }
     func caption(speaker: String, line: String) async { captions.append(line) }
     func note(_ who: String, _ text: String) async { notes.append(text) }
 }
@@ -155,6 +163,22 @@ final class LiveShowEngineTests: XCTestCase {
         let room = try XCTUnwrap(state.archive.rooms.first(where: \.isLiveRoom))
         XCTAssertEqual(room.entries.filter { $0.speaker == .user }.map(\.displayName), ["觀眾 · 匿名", LiveShowPolicy.hostDisplayName(userName: state.archive.settings.userName)])
         XCTAssertEqual(room.entries.first { $0.speaker == .assistant }?.delivery, .interrupted)
+    }
+
+    func testStopDuringBroadcastSetupClosesOnceEvenIfStartFinishesLate() async throws {
+        let runner = ScriptedRunner()
+        let broadcast = RecordingBroadcast()
+        let (engine, _) = try makeEngine(runner: runner, broadcast: broadcast, stage: SilentStage())
+        broadcast.onStart = { [weak engine] in
+            engine?.stop()
+            engine?.stop()
+        }
+
+        engine.start()
+        try await waitUntil { !active }
+        XCTAssertFalse(broadcast.showInProgress)
+        XCTAssertEqual(broadcast.ends, 1)
+        XCTAssertTrue(runner.requests.isEmpty)
     }
 
     func testAnExhaustedQuotaEndsTheShowBeforeAnyRequest() async throws {
