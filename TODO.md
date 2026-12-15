@@ -227,6 +227,10 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 2026-12-12 從上面移過來的，內容照原文。
 
+- **Core 重複停止時對同一筆直播或圖片請求再次送出取消**［新增 Codex 2026-12-15 13:58 +08:00］（issue #311）
+  - ［解決 Codex 2026-12-15 14:31 +08:00：在 [62bb487](https://github.com/GangeWang/AI-Room-Native/commit/62bb4874b222c0c45725a956c000cbe5e90f0d7a) 移除已受理取消的工作 ID，保留未受理時的重試。圖片啟動前已停止就不送出。廣播啟動中收到停止時在返回後收尾一次。[認領](https://github.com/GangeWang/AI-Room-Native/issues/311#issuecomment-7725250997)。］
+  - ［驗證 Codex 2026-12-15 14:31 +08:00：Mac 基底 e4cad21 有七案失敗，初版另發現同步停止回歸，最終八案全過。七種反向驗證均命中，還原後通過。全量 1,021 項，1,004 通過、17 項原有跳過，無畫面另 5 項通過。AI Room 控制 OBS 錄影 5.250 秒，連按兩次全部中止，工位和直播各取消一次，已解碼並還原。見[逐案結果與限制](docs/verification/StopCancellation.md)。］
+
 - **Mac 圓桌指定的房間遺失時，操作可能落到目前選取的茶歇室**［新增 Codex 2026-12-15 13:37 +08:00］（issue #309）
   - ［解決 Codex 2026-12-15 13:44 +08:00：在 [f2a8bbd](https://github.com/GangeWang/AI-Room-Native/commit/f2a8bbddf3807ffb332b04f4e745ade6267b70e9) 讓 Core 驗證指定 ID，只有未指定才使用目前房間。[認領](https://github.com/GangeWang/AI-Room-Native/issues/309#issuecomment-7724833532)。］
   - ［驗證 Codex 2026-12-15 13:44 +08:00：Mac 合成資料直接呼叫，原版多一次請求和一筆紀要。修正後零請求、主檔不變，繼續與主持人操作也不再誤送。三種反向驗證均命中，還原後三案全過。全量 1,015 項，998 通過、17 既有跳過，無畫面另 5 項通過。AI Room 控制 OBS 本機錄影 5.317 秒並解碼還原。見[測資與驗證](docs/verification/RoomTarget.md)。］
