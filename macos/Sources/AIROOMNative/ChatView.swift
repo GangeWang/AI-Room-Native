@@ -9,6 +9,7 @@ struct ChatView: View {
     let agent: MemberID
     @ObservedObject var store: DeskStore
     @ObservedObject var memberLife: MemberLifeStore
+    @State private var composing = false
     @State private var importing = false
     @State private var renaming = false
     @State private var renameText = ""
@@ -40,15 +41,12 @@ struct ChatView: View {
     private var acceptsFiles: Bool { agent.executor.acceptsFiles }
     private var busy: Bool { store.isBusy(agent) }
     private var topic: Conversation? { store.activeTopic(for: agent) }
-    private var draft: Binding<String> {
-        Binding(get: { store.chatDrafts[agent] ?? "" },
-                set: { store.chatDrafts[agent] = $0; store.draftChanged(agent) })
-    }
+    private var draft: String { store.chatDrafts[agent] ?? "" }
     private var pendingAttachments: [ChatAttachment] { store.chatAttachments[agent] ?? [] }
     private var recoveryNotice: DeskWorkspace.RecoveryNotice? { topic.flatMap { store.deskRecoveryNotices[$0.id] } }
     private var canSend: Bool {
-        !busy && recoveryNotice == nil
-            && (!draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
+        !composing && !busy && recoveryNotice == nil && model.unverifiedSafetyCopy == nil
+            && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
     }
 
     var body: some View {
@@ -397,6 +395,19 @@ struct ChatView: View {
 
     // MARK: Composer
 
+    private var draftEditor: some View {
+        let target = store.inputTarget(for: agent)
+        return DeskDraftEditor(target: target, text: draft) { text, marked in
+            // An input method can finish an edit after switching topics or restoring a backup.
+            guard target == store.inputTarget(for: agent), model.unverifiedSafetyCopy == nil else { return }
+            if composing != marked { composing = marked }
+            guard !draft.utf8.elementsEqual(text.utf8) else { return }
+            store.chatDrafts[agent] = text
+            store.draftChanged(agent)
+        }
+        .onChange(of: target) { _, _ in composing = false }
+    }
+
     private var composer: some View {
         VStack(spacing: 9) {
             deskStrip
@@ -404,10 +415,8 @@ struct ChatView: View {
                 WithheldFilesNotice(folder: folder).frame(maxWidth: .infinity, alignment: .leading)
             }
             if !pendingAttachments.isEmpty { attachmentStrip(pendingAttachments, removable: true) }
-            TextEditor(text: draft)
-                .font(.body)
+            draftEditor
                 .frame(minHeight: 72, maxHeight: 130)
-                .scrollContentBackground(.hidden)
                 .padding(8)
                 .studioCard(radius: 12)
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -426,8 +435,11 @@ struct ChatView: View {
                 if busy {
                     Button(t("停止", "Stop"), role: .destructive) { store.stop(agent: agent) }
                 }
-                Button { store.submit(to: agent) } label: {
-                    Label(t("傳送", "Send"), systemImage: "arrow.up")
+                Button {
+                    guard canSend else { return }
+                    store.submit(to: agent)
+                } label: {
+                    Label(composing ? t("先完成選字", "Finish composing") : t("傳送", "Send"), systemImage: "arrow.up")
                 }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.studioPrimary)

@@ -47,7 +47,29 @@ final class DeskStore: ObservableObject {
     func isBusy(_ agent: MemberID) -> Bool { !activity.isDeskIdle(agent) }
 
     func loadAfterLaunch() { editing.loadAfterLaunch() }
-    func reloadAfterRestore() { editing.reloadAfterRestore() }
+
+    // A backup can replace a draft while keeping the same conversation ID.
+    struct InputTarget: Hashable {
+        let member: MemberID
+        let topic: UUID?
+        let lastSubmission: UUID?
+        let generation: Int
+    }
+
+    private var inputGeneration = 0
+
+    func inputTarget(for agent: MemberID) -> InputTarget {
+        let topic = activeTopic(for: agent)
+        // A successful attachment-only send also ends the draft, even when its text stays empty.
+        let lastSubmission = topic?.messages.last { $0.role == .user }?.id
+        return InputTarget(member: agent, topic: topic?.id, lastSubmission: lastSubmission,
+                           generation: inputGeneration)
+    }
+
+    func reloadAfterRestore() {
+        inputGeneration += 1
+        editing.reloadAfterRestore()
+    }
 
     var chatDrafts: [MemberID: String] {
         get { archiveStore.chatDrafts }
