@@ -37,6 +37,10 @@ bash Scripts/test-headless.sh
 - [啟動](../../macos/Sources/AIROOMCore/LaunchSequence.swift)與[還原](../../macos/Sources/AIROOMCore/StateRecovery.swift)共用補房規則。配額判斷沿用 #298 的 `QuotaSignal.blocks`，一般定時訊息保留獨立的送達條件。
 - [圓桌](../../macos/Sources/AIROOMCore/RoundtableEngine.swift)區分能否選檔與能否提交。Mac 選檔和開題都需要檔案儲存，執行時重查忙碌、成員及材料。純記憶體測試宿主仍可提交無附件的文字題，見 [Core 測試](../../macos/Tests/AIROOMCoreTests/RoundtableEngineTests.swift)和 [Mac 測試](../../macos/Tests/AIROOMNativeTests/RoundtableStoreTests.swift)。
 
+## 規劃 07、08 的工位與備份
+
+Mac 與無畫面重播均透過 [DeskSession](../../macos/Sources/AIROOMCore/DeskSession.swift) 建立工位、草稿協調器和備份服務。兩端各自使用一份待存草稿。見[還原測資、反向驗證與重跑步驟](DeskSession.md)。正式無畫面啟動與還原入口仍由 #281、#292 追蹤。
+
 ## 規劃 07 的狀態訂閱
 
 [ArchiveState](../../macos/Sources/AIROOMCore/ArchiveState.swift) 和 [ActivityState](../../macos/Sources/AIROOMCore/ActivityState.swift) 各自管理訂閱。呼叫端保留 `observeWillChange` 回傳的訂閱物件，呼叫 `cancel()` 或釋放物件即可解除。原本的 `onWillChange` 仍可使用，單獨更換它不影響其他訂閱。

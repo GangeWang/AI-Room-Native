@@ -130,11 +130,11 @@ final class WorkbenchModel: ObservableObject {
                                        report: { status.message = $0 })
         self.members = MemberRoster(state: archiveStore, activity: activity.state, report: { status.message = $0 })
         self.preferences = WorkstationSettings(state: archiveStore)
-        let desk = DeskStore(archiveStore: archiveStore, activity: activity, status: status, runner: runner,
-                             workspace: workspace, deskWorkspace: deskWorkspace,
-                             draftScheduler: draftScheduler, notify: notify)
+        let (desk, backups) = DeskStore.make(archiveStore: archiveStore, activity: activity, status: status,
+                                             runner: runner, workspace: workspace, deskWorkspace: deskWorkspace,
+                                             draftScheduler: draftScheduler, notify: notify)
         self.desk = desk
-        self.backups = BackupCenter(state: archiveStore.state, drafts: desk.drafts) { status.message = $0 }
+        self.backups = backups
         self.commandRoom = CommandRoomStore(archiveStore: archiveStore, activity: activity, quotas: quotas, runner: runner,
                                             dataFolder: root.appendingPathComponent("command-rooms", isDirectory: true),
                                             prepareProject: { [weak projectFlow] title, folder, members in

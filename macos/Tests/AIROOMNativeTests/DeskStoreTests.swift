@@ -461,8 +461,8 @@ final class DeskStoreTests: XCTestCase {
             persistence = try LocalStateStore(root: root.appendingPathComponent("state"), protector: TestStateProtector())
             archive = ArchiveStore(persistence: persistence, runner: runner, status: status)
             archive.acceptLoadedState(state)
-            store = DeskStore(archiveStore: archive, activity: activity, status: status,
-                              runner: runner, workspace: root.appendingPathComponent("workspace"))
+            store = DeskStore.make(archiveStore: archive, activity: activity, status: status,
+                                   runner: runner, workspace: root.appendingPathComponent("workspace")).desk
             store.loadAfterLaunch()
         }
 
