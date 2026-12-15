@@ -82,3 +82,67 @@ bash Scripts/test-headless.sh
 - 六個 Core 工作沿用 StoppableWork。公開引擎增加唯讀執行狀態和必要的停止操作。Workstation 仍依原順序即時讀取各狀態，最後通知指揮室。OBSController 仍發布完整快照，直播直接使用同一個 OBSShowDirector。
 - 核對 #312 的停止旗標、取消重試與廣播收尾順序均保留，未變更存檔格式、既有重播資料或檔案大小上限。WorkbenchModel 維持 42 個方法、28 個實例變數和 3 個 @Published。LegacyProjectEngine 兩個既有擷取警告的內容與基底相同。
 - #235、#236、#237 的同版 Mac 完整驗收與 #279 規劃 12 另行簽核。這次的七案獨立驗證只涵蓋上述交接及停止行為。
+
+## 全部中止的 Mac 接線補測
+
+Codex 於 2026-12-15 在同一台 Mac 補驗 [PR #313](https://github.com/GangeWang/AI-Room-Native/pull/313)。基底為 [Claude 署名的 ebe14e7](https://github.com/GangeWang/AI-Room-Native/commit/ebe14e7b5fb131d5efa0ae3689a6f8433cb683b0)，送測的 `macos` 目錄 Git 樹為 `a810df63db30460b89698bb4fbb288e41218a2ad`。本節更新先前審查對測試範圍的推論。
+
+先前已有五個測試直接經過 [WorkbenchModel.stopAll](../../macos/Sources/AIROOMNative/WorkbenchModel.swift#L259-L263)，其中三個測圖片，另兩個測圓桌和新版專案。在 main 及 PR 副本漏接後兩者，既有測試都會等不到結束而失敗。把工位、舊專案、直播都錯接到圓桌，再略過指揮室收尾，補測前的 Mac 全量仍是 1,012 通過、17 跳過。只在 Core 自行傳入六個工作也驗不到這個問題。
+
+### 重跑補測
+
+在 `macos` 內執行。使用文首的 `rooms` 與 `live` 變數。16 項停止專項與 303 項整合測試都包含在全量內。
+
+```bash
+unset AIROOM_LIVE_CLI AIROOM_LIVE_VTS
+swift build --build-tests -j 5
+swift test --skip-build --filter 'WorkbenchStopAllTests|testStopAllCancelsEachIndependentPreparation|testQuotaTickOnlyMarksRecoveryAndStopAllCancelsTheExplicitPlan|testStopAllCancelsImageAndSettlesThePlaceholderWithoutRetry|testOnlyUnacceptedImageCancellationCanBeRetried|testImageStoppedBeforeLaunchDoesNotStartARequest|testOrderedStopChecksCurrentFlagsAndAlwaysFlushesCommands|LiveSessionTests|testStartingARoomBuildsItsWorktreeAndStopAllStopsAndSavesIt|testStopAllCancelsAnUpgradeBeforeSavingIt|testStopAllCancelsDeliveryBeforeCreatingABranch'
+swift test --skip-build --filter "$rooms|$live|WorkbenchStopAllTests"
+swift test --skip-build
+bash Scripts/test-headless.sh
+```
+
+[四個新案例](../../macos/Tests/AIROOMNativeTests/WorkbenchStopAllTests.swift)走正式 Mac 入口，使用獨立暫存資料、停用背景工作並讓合成請求等待取消。茶歇室和直播互斥，因此拆開執行。啟動順序與預期的停止順序不同。逐筆比對請求 ID，圓桌的兩名成員並行，僅比較該組的集合。原本兩案另增同步檢查。下列輸入和預期都在未注入故障的版本通過。
+
+| 代號與測試 | 操作和實際結果 |
+| --- | --- |
+| A · testStopAllCancelsDeskBeforeLiveExactlyOnce | 直播開始後送出工位訊息，連按兩次全部中止。先取消工位再取消直播，各一次。直播持久化一筆中斷，工位沒有續談 ID |
+| B · testStopAllOrdersDeskRoomRoundtableLegacyAndPlan | 依序啟動新版方案、舊專案討論、兩份圓桌準備、茶歇室文字及工位。停止依工位、茶歇室、圓桌、舊專案、新版方案執行，六個 ID 均只取消一次，並核對儲存狀態 |
+| C · testStopAllCancelsPlanThenLiveBeforeCommandRepositorySetup | 讓指揮室停在空目錄初始化確認，開直播並起草方案。排入初始化後同一輪立即停止。取消方案及直播時，初始化都還沒被取消，接著初始化立即被取消，未建立 .git |
+| D · testIdleStopAllFlushesPendingCommandChangesImmediately | 閒置指揮室預算從 3 改為 9，磁碟仍是 3。在同一輪主執行緒全部中止後讀回 9，沒有執行器請求 |
+| E · [testStopAllCancelsEachIndependentPreparation](../../macos/Tests/AIROOMNativeTests/RoundtableStoreTests.swift) | 兩份準備立即核對取消 ID，結束後核對共兩次，避免把重複取消藏在集合裡 |
+| F · [testQuotaTickOnlyMarksRecoveryAndStopAllCancelsTheExplicitPlan](../../macos/Tests/AIROOMNativeTests/ProjectStoresTests.swift) | 配額恢復不自動啟動。手動起草後立即核對一次取消，再確認落盤狀態和沒有重送 |
+
+### 反向驗證與還原
+
+在隔離副本逐列改動 [WorkbenchModel](../../macos/Sources/AIROOMNative/WorkbenchModel.swift#L259-L263) 的傳參，下表 13、14 另指明改動位置。每列跑下列六案並還原，記錄實際失敗集合。只把斷言命中當作證據。
+
+```bash
+swift test -j 4 --filter 'testStopAllCancelsDeskBeforeLiveExactlyOnce|testStopAllOrdersDeskRoomRoundtableLegacyAndPlan|testStopAllCancelsPlanThenLiveBeforeCommandRepositorySetup|testIdleStopAllFlushesPendingCommandChangesImmediately|testStopAllCancelsEachIndependentPreparation|testQuotaTickOnlyMarksRecoveryAndStopAllCancelsTheExplicitPlan'
+```
+
+| # | 故障 | 失敗的測試及原因 |
+| ---: | --- | --- |
+| 1 | 工位改傳舊專案 | A、B 缺工位 ID。B 同時多一次舊專案取消 |
+| 2 | 茶歇室改傳工位 | B 缺文字回覆 ID |
+| 3 | 圓桌改傳工位 | B、E 缺兩份準備的取消 |
+| 4 | 舊專案改傳工位 | B 缺舊專案 ID |
+| 5 | 新版專案改傳工位 | B、C、F 缺方案 ID |
+| 6 | 直播改傳工位 | A、C 缺直播 ID |
+| 7 | 指揮室收尾換成空操作 | C 初始化工作仍待執行，D 讀回舊預算 3 |
+| 8 | 對調圓桌與新版專案 | B 的圓桌區段和最後兩筆順序錯誤 |
+| 9 | 對調直播與新版專案 | C 在方案之前先取消直播 |
+| 10 | 對調工位與直播 | A、B、C 中的工位或直播位置錯誤 |
+| 11 | 對調茶歇室與圓桌 | B 在茶歇室之前取消兩份準備 |
+| 12 | 對調新舊專案 | B 的最後兩筆相反 |
+| 13 | 在 Workstation.stopAll 中先執行指揮室收尾 | C 的取消回呼觀察到初始化過早被取消 |
+| 14 | 在 LoungeSession.stop 只保留圖片停止 | B 缺文字回覆 ID |
+| 15 | 工位、舊專案、直播一併改傳圓桌，清空指揮室收尾 | A、B、C 缺必要 ID，C、D 漏收尾，E 的兩筆請求共被取消八次 |
+
+初版第 1 列已能發現順序錯誤，但重複取消讓總數剛好一致，還會多等五秒。最終版在等待前比對完整 ID 集合。第 15 列的驗證腳本起初只預期 A–D，實測 E 也因 8 次與預期 2 次不同而失敗。核對原因後修正腳本，在全新副本重跑。十五列均命中對應的斷言，無非預期例外或逾時。第 15 列另以 `swift test -j 4` 跑全量，只有 A–E 五案失敗，其餘 1,011 通過、17 跳過。還原後 348 份檔案摘要一致，六案重跑通過，再以 `--skip-build` 重複十輪，60 次全部通過。
+
+### 正常版結果與範圍
+
+- 全量 1,033 項，1,016 通過、17 原有跳過、0 失敗。另跑獨立工位 5 項通過。原本 1,034 筆名稱和結果都保留。16 項停止測試、303 項整合測試全過。展開 PR 清單可查看 325 筆專項、重播與跳過項目。
+- 本機 OBS 使用上節步驟，只有正常版控制實際錄影。最終版 QA 切集合 3,577 ms，AI Room 切節目場景 9 ms。錄影 5.317 秒，背景及字幕、直播及工位各一次取消、一次啟停、全片解碼與設定還原通過。初版 5.205 秒的影片另存。正式模型、雙 VTS、人聲、Windows、正式安裝版總驗收和公開推流均未執行。
+- 靜態複審確認正式程式與儲存格式未變。測試沿用既有執行器替身，在鎖外回報取消時點。指揮室只觸及受測暫存資料夾。沒有為測試擴大正式介面或變更架構預算。Claude 在 ebe14e7 的審核對象為補測前的版本，補測版 CI 和交叉審查另列。

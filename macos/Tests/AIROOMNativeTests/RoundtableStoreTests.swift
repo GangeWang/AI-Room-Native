@@ -393,8 +393,11 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertEqual(RoundtableStore.pickBlocked(.english),
                        "Files can't be attached right now: saving is unavailable or a roundtable is running. The files you picked were not added.")
         model.stopAll()
+        let expected = Set(runner.requests.map(\.id))
+        XCTAssertEqual(Set(runner.cancellations), expected)
+        guard Set(runner.cancellations) == expected else { return }
         try await waitFor { !model.roundtable.roundtableRunning }
-        XCTAssertEqual(Set(runner.cancellations), Set(runner.requests.map(\.id)))
+        XCTAssertEqual(runner.cancellations.count, expected.count)
         XCTAssertEqual(runner.requests.count, 2)
         let saved = try XCTUnwrap(try persistence.load().roundtableTopics.first)
         XCTAssertEqual(saved.status, .preparing)

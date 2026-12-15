@@ -238,6 +238,8 @@ final class ProjectStoresTests: XCTestCase {
         XCTAssertTrue(observedWork)
         XCTAssertFalse(model.canRestore)
         model.stopAll()
+        XCTAssertEqual(runner.cancellations, runner.requests.map(\.id))
+        guard !runner.cancellations.isEmpty else { return }
         try await waitFor { !model.anythingRunning }
         XCTAssertEqual(runner.cancellations, runner.requests.map(\.id))
         let stopped = try XCTUnwrap(try persistence.load().projectFlows.first)

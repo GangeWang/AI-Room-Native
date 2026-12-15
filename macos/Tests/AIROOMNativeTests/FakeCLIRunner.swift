@@ -29,6 +29,7 @@ final class FakeCLIRunner: CLIRunning {
     private let lock = NSLock()
     private let stubs: [MemberID: Stub]
     private var recordedRequests: [Request] = []
+    private var cancellationObserver: (@Sendable (UUID) -> Void)?
     private var recordedCancellations: [UUID] = []
     private var declineOnce = false
     private var reservations: Set<UUID> = []
@@ -41,6 +42,12 @@ final class FakeCLIRunner: CLIRunning {
 
     var requests: [Request] { lock.withLock { recordedRequests } }
     var cancellations: [UUID] { lock.withLock { recordedCancellations } }
+
+    /// Observe the synchronous cancellation order without holding the runner lock.
+    var onCancel: (@Sendable (UUID) -> Void)? {
+        get { lock.withLock { cancellationObserver } }
+        set { lock.withLock { cancellationObserver = newValue } }
+    }
 
     func setDefaults(_ agent: MemberID, executor: Executor?, model: String, effort: String) {
         lock.withLock {
@@ -62,6 +69,7 @@ final class FakeCLIRunner: CLIRunning {
     func declineNextCancellation() { lock.withLock { declineOnce = true } }
 
     func cancel(id: UUID) -> Bool {
+        onCancel?(id)
         let result: (Bool, Pending?) = lock.withLock {
             recordedCancellations.append(id)
             if declineOnce {
