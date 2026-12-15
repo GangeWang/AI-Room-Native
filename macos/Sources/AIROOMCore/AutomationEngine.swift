@@ -103,6 +103,7 @@ public final class AutomationEngine: SavedStateBacked {
     private var liveActive: Bool { services.activity.liveActive }
 
     public func configureDailyOpening(enabled: Bool) {
+        guard state.canEdit else { return }
         archive.dailyOpening.enabled = enabled
         archive.dailyOpening.roomID = services.activeRoomID() ?? archive.dailyOpening.roomID
         persist()
@@ -155,12 +156,13 @@ public final class AutomationEngine: SavedStateBacked {
     }
 
     public func setSchedulesPaused(_ paused: Bool) {
+        guard state.canEdit else { return }
         archive.schedulesPaused = paused
         persist()
     }
 
     public func setSchedule(id: UUID, enabled: Bool) {
-        guard let index = archive.schedules.firstIndex(where: { $0.id == id }) else { return }
+        guard state.canEdit, let index = archive.schedules.firstIndex(where: { $0.id == id }) else { return }
         delays[id] = nil
         archive.schedules[index].enabled = enabled
         // Switching an interval back on counts from now, so nothing missed while off fires at once.
@@ -171,13 +173,14 @@ public final class AutomationEngine: SavedStateBacked {
     }
 
     public func deleteSchedule(id: UUID) {
+        guard state.canEdit else { return }
         delays[id] = nil
         archive.schedules.removeAll { $0.id == id }
         persist()
     }
 
     public func configureIdleChat(enabled: Bool, intervalMinutes: Int, dailyLimit: Int) {
-        guard !liveActive else { return }
+        guard state.canEdit, !liveActive else { return }
         archive.autoChat.enabled = enabled
         archive.autoChat.roomID = services.activeRoomID()
         archive.autoChat.intervalMinutes = min(1440, max(60, intervalMinutes))

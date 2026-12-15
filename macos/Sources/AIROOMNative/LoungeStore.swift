@@ -44,7 +44,7 @@ final class LoungeStore: ObservableObject {
         get { archiveStore.archive }
         set { archiveStore.archive = newValue }
     }
-    private var storageAvailable: Bool { archiveStore.storageAvailable }
+    var storageAvailable: Bool { archiveStore.storageAvailable }
 
     var statusMessage: String? {
         get { status.message }

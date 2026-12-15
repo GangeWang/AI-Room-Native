@@ -492,10 +492,12 @@ struct FlowRoom: View {
         guard !text.isEmpty else { return }
         if working, let member = mentioned, purpose != 0 {
             let body = text.replacingOccurrences(of: "@\(store.memberName(member))", with: "").trimmingCharacters(in: .whitespaces)
-            if purpose == 1 { store.addFlowTask(flow.id, member: member, goal: body) }
-            else { store.supplementFlowTask(flow.id, member: member, text: body) }
+            let accepted = purpose == 1
+                ? store.addFlowTask(flow.id, member: member, goal: body)
+                : store.supplementFlowTask(flow.id, member: member, text: body)
+            guard accepted else { return }
         } else {
-            store.sayInProject(flow.id, text: text)
+            guard store.sayInProject(flow.id, text: text) else { return }
         }
         draft = ""
         purpose = 0

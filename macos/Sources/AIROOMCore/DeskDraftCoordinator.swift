@@ -61,7 +61,7 @@ package struct DeskDraftCoordinator {
     // Check before flushing so a blocked action leaves the archive alone.
     // The engine rechecks before switching, after any synchronous change notifications.
     package func newTopic(for agent: MemberID) {
-        guard engine.idle(agent) else { return }
+        guard engine.state.canEdit, engine.idle(agent) else { return }
         drafts.flush(agent)
         if engine.newTopic(for: agent) { load(agent) }
     }
@@ -82,6 +82,7 @@ package struct DeskDraftCoordinator {
     }
 
     package func removeDraftAttachment(_ id: UUID, from agent: MemberID) {
+        guard engine.state.storageAvailable else { return }
         composer.chatAttachments[agent]?.removeAll { $0.id == id }
         saveAttachments(for: agent)
     }

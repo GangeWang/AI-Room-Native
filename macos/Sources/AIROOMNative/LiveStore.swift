@@ -44,6 +44,7 @@ final class LiveStore: ObservableObject {
         set { archiveStore.archive = newValue }
     }
 
+    var storageAvailable: Bool { archiveStore.storageAvailable }
     var liveActive: Bool { activity.liveActive }
     var roomRunning: Bool { activity.roomRunning }
     var configuration: LiveShowSettings { archive.liveShow }

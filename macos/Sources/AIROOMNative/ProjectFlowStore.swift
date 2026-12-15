@@ -75,7 +75,7 @@ final class ProjectFlowStore: ObservableObject {
 
     func stopDiscussion() { lounge.stop() }
 
-    func sayInProject(_ id: UUID, text: String) { coordinator.say(id, text: text) }
+    func sayInProject(_ id: UUID, text: String) -> Bool { coordinator.say(id, text: text) }
     /// Step 2 → 3: the chosen lead drafts the plan.
     func chooseFlowLead(_ id: UUID, agent: MemberID) { coordinator.chooseLead(id, agent: agent) }
     func requestPlanChange(_ id: UUID, note: String) { coordinator.requestPlanChange(id, note: note) }
@@ -111,9 +111,9 @@ final class ProjectFlowStore: ObservableObject {
     /// 開始新的一段工作: keeps the room and carries this segment's summary forward.
     func startNewSegment(_ id: UUID) { coordinator.startNewSegment(id) }
     /// @ a member at work: 安排新任務.
-    func addFlowTask(_ id: UUID, member: MemberID, goal: String) { coordinator.addTask(id, member: member, goal: goal) }
+    func addFlowTask(_ id: UUID, member: MemberID, goal: String) -> Bool { coordinator.addTask(id, member: member, goal: goal) }
     /// @ a member at work: 補充到他目前的任務.
-    func supplementFlowTask(_ id: UUID, member: MemberID, text: String) { coordinator.supplementTask(id, member: member, text: text) }
+    func supplementFlowTask(_ id: UUID, member: MemberID, text: String) -> Bool { coordinator.supplementTask(id, member: member, text: text) }
 
     /// 成員匯報: ask a member about their work (read-only, no task changes).
     func askFlowMember(_ id: UUID, member: MemberID, question: String, answer: @escaping (String) -> Void) {

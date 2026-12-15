@@ -11,10 +11,10 @@ cp Tests/AIROOMNativeTests/{DeskReplayTests,FakeCLIRunner}.swift "$tests/"
 cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
 # These are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
-for suite in BackupPreviewTests AttachmentFixtures DeskEngineTests \
+for suite in BackupPreviewTests AttachmentFixtures DeskEngineTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests \
-             ProjectFlowCoordinatorTests ProjectStorageTests LiveShowEngineTests; do
+             ProjectFlowCoordinatorTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
 done
 cp Tests/Fixtures/desk-replay.json "$stage/Tests/Fixtures/"
@@ -43,6 +43,10 @@ for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingS
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
 done
 for name in RoomHandoffTests/testBusyScheduleRetriesOnceInOriginalRoomAfterSelectionChanges \
+            ChatDraftBookTests/testSuspendedComposerCannotStartOrFinishASaveOrOverwriteAFrozenDraft \
+            DeskEngineTests/testSuspendedDeskRejectsTopicChangesAndDoesNotCreatePersonalDirectories \
+            RoomHandoffTests/testDiscussionDraftIsAcceptedOnlyIfTheProjectOrRoundtableActuallyPostsIt \
+            LiveStageSetupTests/testPendingRestoreDoesNotTouchTheStageAndMemoryOnlyDoesNotRunIt \
             LoungeRoomEngineTests/testARoomWithNobodyToAnswerTurnsTheMessageAwayAndPostsNothing \
             RoundtableEngineTests/testPreparationThenRevealOpensDeliberationWithTheLeadsIssueList \
             ProjectFlowCoordinatorTests/testAPlanRunsItsRoundInACopyAndWritesOnlyAfterAcceptance \

@@ -95,7 +95,7 @@ struct LiveStageView: View {
                     Button { store.launchVTubeStudio() } label: {
                         Label(t("開啟 VTube Studio", "Open VTube Studio"), systemImage: "play.rectangle")
                     }
-                    .disabled(!settings.vtsEnabled || stage.launchStatus != nil || store.avatarMembers.isEmpty)
+                    .disabled(!store.storageAvailable || !settings.vtsEnabled || stage.launchStatus != nil || store.avatarMembers.isEmpty)
                     if let status = stage.launchStatus {
                         ProgressView().controlSize(.small)
                         Text(status).font(.caption).foregroundStyle(.secondary)
@@ -153,7 +153,7 @@ struct LiveStageView: View {
                     Button { store.buildOBSScene() } label: {
                         Label(t("建立／更新直播場景", "Build or repair the scene"), systemImage: "rectangle.3.group")
                     }
-                    .disabled(!obs.isConnected)
+                    .disabled(!store.storageAvailable || !obs.isConnected)
                     if let status = obs.snapshot.sceneStatus {
                         Text(status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
@@ -216,7 +216,7 @@ struct LiveStageView: View {
                     .frame(width: 80).textFieldStyle(.roundedBorder)
                 Button(stage.isConnected(agent) ? t("重新連線", "Reconnect") : t("連線", "Connect")) { store.connectVTubeStudio(agent) }
                     .buttonStyle(.studioPrimary)
-                    .disabled(!settings.vtsEnabled || stage.isBusy(agent))
+                        .disabled(!store.storageAvailable || !settings.vtsEnabled || stage.isBusy(agent))
                 if stage.isConnected(agent) || stage.isBusy(agent) {
                     Button(t("重新讀取熱鍵", "Reload hotkeys")) { Task { await stage.refreshHotkeys(agent) } }
                     Button(t("中斷", "Disconnect")) { stage.disconnect(agent) }
@@ -286,7 +286,7 @@ struct LiveStageView: View {
                         Label(t("發言中", "Speaking"), systemImage: "speaker.wave.2.fill").font(.caption).foregroundStyle(agent.studioColor)
                     }
                     Button { store.rehearseStage(agent, script: scripts[agent] ?? "") } label: { Label(t("試演", "Rehearse"), systemImage: "play.circle") }
-                        .disabled(store.liveActive || !settings.performs)
+                        .disabled(!store.storageAvailable || store.liveActive || !settings.performs)
                 }
                 TextField(t("自訂試演台詞（可留空；可用 [happy]、[pose head=10 arms=1,0] 等標籤）",
                             "Custom rehearsal line (optional; tags like [happy] or [pose head=10 arms=1,0] work)"),

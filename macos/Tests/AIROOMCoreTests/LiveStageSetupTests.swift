@@ -23,6 +23,35 @@ final class LiveStageSetupTests: XCTestCase {
                                obs: OBSShowDirector(writeBackground: { _, _ in "" }))
     }
 
+    func testPendingRestoreDoesNotTouchTheStageAndMemoryOnlyDoesNotRunIt() async throws {
+        let obs = OBSShowDirector(writeBackground: { _, _ in "" })
+        let local = LiveStageSetup(state: state, activity: activity,
+                                   stage: { [unowned self] in stagesMade += 1; return director }, obs: obs)
+        let original = state.archive
+        state.storageAvailable = false
+        local.updateStageCharacter(.claude) { $0.vtsPort = 8006 }
+        XCTAssertEqual(local.autoMapStageEmotions(.claude), 0)
+        local.setStageRig(.claude, true)
+        local.chooseStageModel(.claude, VTSModel(loaded: true, name: "Model", id: "m1"))
+        local.forgetVTubeStudioToken(.claude)
+        XCTAssertTrue(state.archive == original)
+        XCTAssertEqual(state.saves, 0)
+        for memory in [false, true] {
+            state.memoryOnly = memory
+            local.rehearseStage(.claude)
+            local.buildOBSScene(participants: [.claude])
+            try await Task.sleep(for: .milliseconds(20))
+            XCTAssertEqual(stagesMade, 0)
+            XCTAssertNil(obs.sceneStatus)
+        }
+        local.updateStageCharacter(.claude) { $0.vtsPort = 8006 }
+        XCTAssertEqual(state.archive.liveStage.character(.claude).vtsPort, 8006)
+        state.storageAvailable = true
+        local.buildOBSScene(participants: [.claude])
+        for _ in 0..<100 where obs.sceneStatus == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNotNil(obs.sceneStatus, "The disconnected OBS director should receive the saved case")
+    }
+
     func testCharacterChangesAreSavedUnlessASliderIsStillMoving() {
         setup.updateStageCharacter(.claude, persist: false) { $0.vtsPort = 8005 }
         XCTAssertEqual(state.saves, 0)

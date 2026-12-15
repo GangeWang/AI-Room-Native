@@ -47,7 +47,10 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         ProjectFlowCoordinator(state: state, services: ProjectFlowServices(
             runner: runner, workspace: root, quotaWaits: quotas,
             activity: activity,
-            post: { [unowned self] roomID, text, _ in posts.append((roomID, text)) },
+            post: { [unowned self] roomID, text, _ in
+                posts.append((roomID, text))
+                return true
+            },
             report: { [unowned self] in reports.append($0) },
             progress: { [unowned self] in progress.append($0) },
             moveToTrash: { [unowned self] url in
@@ -71,6 +74,30 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         return source
     }
 
+    func testTaskEditsRejectMissingOrOverlongInputWithoutStoringAPrefix() throws {
+        var project = ProjectFlow(title: "Project", folder: root.path, members: [.claude, .codex])
+        project.step = .executing
+        let round = FlowRound(key: "one", title: "First", goal: "Test")
+        project.plan = FlowPlan(objective: "Plan", scope: "Test", deliverables: [], acceptance: [],
+                               rounds: [round], tasks: [])
+        let state = try SealedState(SavedState(projectFlows: [project]), root: root)
+        let engine = makeCoordinator(state, runner: ScriptedRunner(), quotas: RecordingQuotaWaits())
+        let unit = "👩‍💻"
+        let goal = String(repeating: unit, count: 4_000)
+        let note = String(repeating: unit, count: 2_000)
+        XCTAssertFalse(engine.supplementTask(project.id, member: .codex, text: "No task"))
+        XCTAssertFalse(engine.addTask(project.id, member: .codex, goal: "  "))
+        XCTAssertFalse(engine.addTask(project.id, member: .codex, goal: goal + unit))
+        XCTAssertEqual(state.saves, 0)
+        XCTAssertTrue(engine.addTask(project.id, member: .codex, goal: goal))
+        XCTAssertFalse(engine.supplementTask(project.id, member: .codex, text: " "))
+        XCTAssertFalse(engine.supplementTask(project.id, member: .codex, text: note + unit))
+        XCTAssertTrue(engine.supplementTask(project.id, member: .codex, text: note))
+        let tasks = try XCTUnwrap(state.archive.projectFlows[0].plan?.tasks)
+        XCTAssertTrue(tasks.map(\.goal) == [goal], "Only the 4,000-character task may be recorded")
+        XCTAssertTrue(tasks.map(\.supplements) == [[note]], "Only the 2,000-character supplement may be recorded")
+    }
+
     func testAPlanRunsItsRoundInACopyAndWritesOnlyAfterAcceptance() async throws {
         let source = try makeSource()
         let state = try SealedState(SavedState(), root: root.appendingPathComponent("state", isDirectory: true))
@@ -90,7 +117,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         let id = try XCTUnwrap(flows.create(title: "Fixture project", folder: source.path, members: [.claude, .codex],
                                             reviewLevel: .standard))
         let roomID = try XCTUnwrap(state.archive.projectFlows.first?.roomID)
-        flows.say(id, text: "  Read the brief.  ")
+        XCTAssertTrue(flows.say(id, text: "  Read the brief.  "))
         XCTAssertEqual(posts.map(\.1), ["Read the brief."])
         XCTAssertEqual(posts.first?.0, roomID)
 

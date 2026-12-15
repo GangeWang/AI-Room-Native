@@ -95,7 +95,7 @@ final class ProjectStoresTests: XCTestCase {
         XCTAssertFalse(model.lounge.loungeRooms.contains { $0.id == room.id })
 
         let message = "@\(project.memberName(.claude)) Read the fixture brief."
-        project.sayInProject(flow.id, text: message)
+        XCTAssertTrue(project.sayInProject(flow.id, text: message))
         try await waitFor { !project.roomRunning }
         XCTAssertEqual(runner.requests.map(\.agent), [.claude])
         XCTAssertEqual(runner.requests.first?.access, .readFiles)

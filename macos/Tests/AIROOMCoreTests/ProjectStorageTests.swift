@@ -73,6 +73,7 @@ final class ProjectStorageTests: XCTestCase {
                                                activity: activity, post: { id, text, name in
                 XCTAssertEqual(id, room.id)
                 state.archive.rooms[0].entries.append(RoomEntry(speaker: .user, displayName: name, body: text))
+                return true
             })
             let coordinator = ProjectFlowCoordinator(state: state, services: services)
             action(coordinator, project.id, task.id)
@@ -158,5 +159,24 @@ final class ProjectStorageTests: XCTestCase {
 
     func testRejectProjectRequiresStorage() async throws {
         try await legacy(step: .review) { engine, id in engine.rejectProject(id: id) }
+    }
+
+    func testDirectLegacyTaskEditsNeedPermissionEvenWithoutTheMacStore() {
+        let record = ProjectRecord(title: "Old", originalFolder: root.path, task: "Original")
+        let state = InMemoryState(SavedState(projects: [record]))
+        let runner = ScriptedRunner()
+        let engine = LegacyProjectEngine(state: state, services: .init(runner: runner, activity: ActivityState()))
+        state.storageAvailable = false
+        engine.updateProjectTask(id: record.id, task: "Rejected")
+        XCTAssertEqual(state.archive.projects, [record])
+        XCTAssertEqual(state.saves, 0)
+        state.memoryOnly = true
+        engine.updateProjectTask(id: record.id, task: "Memory")
+        XCTAssertEqual(state.archive.projects.first?.task, "Memory")
+        state.storageAvailable = true
+        state.memoryOnly = false
+        engine.updateProjectTask(id: record.id, task: "Saved")
+        XCTAssertEqual(state.archive.projects.first?.task, "Saved")
+        XCTAssertTrue(runner.requests.isEmpty)
     }
 }
