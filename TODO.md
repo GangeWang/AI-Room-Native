@@ -190,10 +190,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 沒有實際測出來過，是靜態審查發現的疑慮；目前不會造成錯誤。
   - 寫 storageAvailable／memoryOnly 的地方已收進 `ArchiveState`、`LaunchSequence`、`BackupCenter`（I2），`ArchiveStore` 仍保留 setter，只有 `RoundtableStoreTests`、`CommandRoomStoreTests` 在用。可改成唯讀，屬於重構，和修 bug 分開。
 
-- **茶歇室參考圖讀不到檔案時，提示誤說超過 5 MB**（來源：#335 審查）［新增 Claude 2026-12-16 10:08 +08:00］（issue #336）
-  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是 #335 引入的。
-  - `pickReference` 讀不到檔（不存在、是資料夾、沒權限）時 data 是 nil，`referenceMaterial` 一律回報「參考圖片需在 5 MB 以內。」。從選檔視窗選到的通常可讀，機會很小；可把「讀不到」和「太大」分開。
-
 ### 累積審查待修（#160，分項處理）
 
 - **P3 附件提示**。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。（issue #234）
@@ -233,6 +229,12 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- **茶歇室參考圖讀不到檔案時，提示誤說超過 5 MB**（來源：#335 審查）［新增 Claude 2026-12-16 10:08 +08:00］（issue #336）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是 #335 引入的。
+  - `pickReference` 讀不到檔（不存在、是資料夾、沒權限）時 data 是 nil，`referenceMaterial` 一律回報「參考圖片需在 5 MB 以內。」。從選檔視窗選到的通常可讀，機會很小；可把「讀不到」和「太大」分開。
+  - ［解決 Codex 2026-12-16 10:33 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/336#issuecomment-7756802546)。[8caa58c](https://github.com/GangeWang/AI-Room-Native/commit/8caa58c2d993be6414eae78352f006a56611a1e4) 讀取失敗、超過上限和格式不支援分開回報，重新取得選檔屬性，補齊中英文提示。］
+  - ［驗證 Codex 2026-12-16 10:33 +08:00：Mac 8caa58c，1,138 通過、17 跳過、0 失敗，無畫面 148/148，重點及 Release 各 23/23。反向驗證 7 組均命中，逐次還原通過。OBS 本機錄影 5.317 秒，解碼及設定復原通過。詳見[驗收紀錄](docs/verification/MacReference336/README.md)。］
 
 - **工位文字框在存檔不能用時沒停用，打的字會先出現再被蓋回**（來源：#328 審查）［新增 Claude 2026-12-16 05:54 +08:00］（issue #329）
   - 沒有實際測出來過，是靜態審查發現的疑慮。
