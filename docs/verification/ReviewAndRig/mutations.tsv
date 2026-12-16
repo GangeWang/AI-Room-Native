@@ -1,0 +1,10 @@
+case	file	original	replacement	failing test	reason	restored
+F1a	AIROOMCore/ProjectFlowExtras.swift	default: return FlowReview(verdict: .unreadable	"default: return FlowReview(verdict: text.contains(""通過"") ? .pass : .unreadable"	testOnlyAnExplicitReviewVerdictCanPass	把「不通過」的子字串當成通過	10/10
+F1b	AIROOMCore/ProjectFlowExtras.swift	let object = reviewObject(text) ?? [:]	let object = LoungeEngine.jsonObject(in: text) ?? [:]	testOnlyAnExplicitReviewVerdictCanPass	把否定句中的 JSON 範例和陣列內的物件當成整份決定	10/10
+F1c	AIROOMCore/FlowTaskRunner.swift	guard review.verdict != .unreadable else	guard checked.returns >= ProjectFlowEngine.maxReturns || review.verdict != .unreadable else	testUnreadableReviewCannotMergeAtReturnLimit	達退件上限就略過格式檢查，工作副本進入當輪合併	10/10
+F1d	AIROOMCore/FlowTaskRunner.swift	needsWork = start.status != .reviewing	needsWork = true	testUnreadableReviewPausesAndRetriesOnlyTheReview	續審時重派寫入，第一次請求與次數不符	10/10
+F2a	AIROOMCore/VTubeStudio.swift	.sendFailed(detail: error.localizedDescription)	".sendFailed(detail: ""lost"")"	testRigSendFailureKeepsTheTransportDetail	原始多行傳輸錯誤被固定字串覆寫	10/10
+F2b	AIROOMCore/VTubeStudio.swift	lastUnmatchedError = .api(code: code,	lastUnmatchedError = .api(code: 0,	testRigUnmatchedAPIErrorKeepsCodeAndMessage	VTS 代碼 154 遺失	10/10
+F2c	AIROOMCore/LiveStageDirector.swift	trace: self.rigTrace[agent], error: error	trace: self.rigTrace[agent], error: nil	testRigDiagnosticReachesOnlyTheConnectedMembersSample	舞台取樣漏傳診斷	10/10
+F2d	AIROOMNative/LiveStagePresentation.swift	"language == .english ? ""VTube Studio error"	"false ? ""VTube Studio error"	testRigErrorUsesTheCurrentLanguageWithoutChangingTheOriginalDiagnostic	英文骨架列仍使用中文 API 錯誤前綴	10/10
+F2e	AIROOMNative/LiveStagePresentation.swift	"language == .english ? ""Failed to send parameters"	"false ? ""Failed to send parameters"	testRigSamplePreservesPrecisionSegmentAndDiagnosticDetails	送出參數失敗的英文前綴退回中文	10/10

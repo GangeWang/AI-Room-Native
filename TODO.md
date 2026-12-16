@@ -218,13 +218,10 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就是這樣，#345 照原樣搬過去；和 #342、#344 同類、範圍不同。
   - 直播回報與舞台備註、OBS 場景／輸出／警告、VTS 手臂參數／模型／重連／開啟提示都沒有英文。補英文只需改 `Live／OBS／LiveStagePresentation.swift`。
   - ［調整 Claude 2026-12-16 19:33 +08:00］A 段最後核驗補一處：VTS 骨架除錯列的兩句錯誤（`VTubeStudio.lastUnmatchedError`）是 Core 直接組好的中文，補英文要改 Core 傳錯誤種類和參數，不只改 Presentation。見 [#347 留言](https://github.com/GangeWang/AI-Room-Native/issues/347#issuecomment-7769150242)。
+  - ［驗證 Codex 2026-12-16 19:57 +08:00：本輪[認領](https://github.com/GangeWang/AI-Room-Native/issues/347#issuecomment-7769298397)的骨架除錯列已在 [49e4363](https://github.com/GangeWang/AI-Room-Native/commit/49e4363d384f53bf2d8a2634cb91544a60280c33) 修復。模擬參數送出失敗與 API 錯誤可重現中文被寫入 Core，改由畫面依語系顯示，核對錯誤碼、原始訊息、舞台取樣及中英文切換。其他直播、OBS 與 VTS 英文訊息仍待處理。[逐案測試及反向驗證](docs/verification/ReviewAndRig/README.md)。］
 - **專案流程的提示、進度和通知在英文介面仍只有中文**（來源：#348 審查）［新增 Claude 2026-12-16 16:26 +08:00］（issue #349）
   - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就是這樣，#348 照原樣搬過去；和 #342、#344、#347 同類、範圍不同。
   - 選資料夾、成員不足、暫停、等額度、裁定異議、舊專案方案相關提示，各階段與各任務進度，以及方案、異議、驗收、完成、額度兩則通知都沒有英文。補英文改 `ProjectPresentation.swift`；`ProjectStage.quotaLabel` 也是存檔格式，要先把顯示和存檔分開。
-- **專案審查回覆不是 JSON 時，「不通過」會被當成通過**（來源：A 段最後核驗）［新增 Claude 2026-12-16 19:33 +08:00］（issue #353）
-  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就是這樣，不是這串造成的。
-  - `ProjectFlowEngine.parseReview` 遇到不是 JSON 的回覆時用 `text.contains("通過")` 判斷，「不通過」「未通過」也會算通過，任務會被當成驗收通過。這條備援路徑沒有測試；模型多常不回 JSON 沒有測過。
-
 ### 累積審查待修（#160，分項處理）
 
 - **P3 附件提示**。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。（issue #234）
@@ -264,6 +261,12 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- **專案審查回覆不是 JSON 時，「不通過」會被當成通過**（來源：A 段最後核驗）［新增 Claude 2026-12-16 19:33 +08:00］（issue #353）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就是這樣，不是這串造成的。
+  - `ProjectFlowEngine.parseReview` 遇到不是 JSON 的回覆時用 `text.contains("通過")` 判斷，「不通過」「未通過」也會算通過，任務會被當成驗收通過。這條備援路徑沒有測試；模型多常不回 JSON 沒有測過。
+  - ［解決 Codex 2026-12-16 19:57 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/353#issuecomment-7769296366)。[49e4363](https://github.com/GangeWang/AI-Room-Native/commit/49e4363d384f53bf2d8a2634cb91544a60280c33) 只採信整份 JSON 的明確決定。無法判讀時保留原工作副本並停在複核，按繼續只重試審查。到達退回上限也不會因缺少決定而合併。］
+  - ［驗證 Codex 2026-12-16 19:57 +08:00：原版重現「不通過」進入驗收，修後測否定句、錯誤格式、缺少決定、達上限與存檔重載續審。Mac 1,223 通過、17 既有跳過、0 失敗，無畫面 226/226，重點 Debug、Release 各 113/113。兩項修正共九組反向，各次還原後 10/10。OBS 本機錄影 5.317 秒，字幕、停止、解碼與還原通過。[逐案測試及反向驗證](docs/verification/ReviewAndRig/README.md)。］
 
 - **ArchiveStore 的 storageAvailable 還能直接寫，正式程式碼已經沒人用**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #332）
   - 沒有實際測出來過，是靜態審查發現的疑慮；目前不會造成錯誤。
