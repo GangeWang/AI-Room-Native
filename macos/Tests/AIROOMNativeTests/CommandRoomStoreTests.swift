@@ -192,7 +192,8 @@ final class CommandRoomStoreTests: XCTestCase {
         let store = makeStore()
         let id = try XCTUnwrap(store.create(title: "Readme", goal: "g", folder: repository.path, commander: .claude,
                                             members: [.claude], budgetLimit: 0))
-        archive.storageAvailable = false
+        archive.state.storageAvailable = false
+        XCTAssertFalse(archive.storageAvailable)
         XCTAssertNil(store.create(title: "Blocked", goal: "g", folder: repository.path, commander: .claude,
                                   members: [.claude], budgetLimit: 0))
         await store.start(id)
@@ -229,7 +230,9 @@ final class CommandRoomStoreTests: XCTestCase {
         let before = try XCTUnwrap(store.room(id))
 
         for storageAvailable in [false, true] {
-            archive.storageAvailable = storageAvailable
+            // Only suspend the Core fixture for the first pass. The second fails during the write.
+            if !storageAvailable { archive.state.storageAvailable = false }
+            XCTAssertEqual(archive.storageAvailable, storageAvailable)
             protector.failsWrites = storageAvailable
             await store.start(id)
             let startupError = try XCTUnwrap(store.lastError)
@@ -243,7 +246,8 @@ final class CommandRoomStoreTests: XCTestCase {
             XCTAssertEqual(try persistence.load().commandRooms.rooms.first, before)
 
             // A later save after storage recovers must still keep the original budget.
-            archive.storageAvailable = true
+            if !storageAvailable { archive.acceptLoadedState(archive.archive) }
+            XCTAssertTrue(archive.storageAvailable)
             protector.failsWrites = false
             archive.persist()
             XCTAssertEqual(try persistence.load().commandRooms.rooms.first, before)

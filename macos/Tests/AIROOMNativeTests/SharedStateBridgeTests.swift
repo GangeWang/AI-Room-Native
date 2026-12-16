@@ -5,6 +5,19 @@ import AIROOMCore
 
 @MainActor
 final class SharedStateBridgeTests: XCTestCase {
+    func testStorageAvailabilityIsAReadOnlyViewOfTheCoreState() {
+        let store = ArchiveStore(persistence: nil, runner: FakeCLIRunner([:]), status: WorkbenchStatus())
+        let availability: KeyPath<ArchiveStore, Bool> = \.storageAvailable
+        XCTAssertFalse(availability is WritableKeyPath<ArchiveStore, Bool>)
+        XCTAssertFalse(store.storageAvailable)
+        store.state.memoryOnly = true
+        XCTAssertTrue(store.canEdit)
+        XCTAssertFalse(store.storageAvailable)
+        store.acceptLoadedState(SavedState())
+        XCTAssertTrue(store.storageAvailable)
+        XCTAssertEqual(store.storage, .saved)
+    }
+
     func testArchiveBridgeSurvivesReplacingAndClearingTheSingleCallback() {
         let store = ArchiveStore(persistence: nil, runner: FakeCLIRunner([:]), status: WorkbenchStatus())
         let state = store.state
