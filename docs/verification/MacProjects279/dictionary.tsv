@@ -1,0 +1,130 @@
+key	literal reference	Core	Mac
+App 架構	check dynamic keys	-	-
+Claude Code 與 Codex 分別取得相同題目，彼此不讀取對方的答案。保留每次比較的紀錄。	check dynamic keys	-	-
+English	core	Settings:7	-
+SwiftUI / Foundation・無 Electron / WebKit	check dynamic keys	-	-
+中止	mac	-	CommandRoomDeliverySheet:54, CommandRoomDetail:129, ProjectRoomView:158, ProjectsView:203, ProjectsView:228
+人物性格與分工提示	mac	-	MembersView:140
+介面語言	mac	-	SettingsView:73, SettingsView:76
+訊息需介於 1 至 8,000 字。	mac	-	RoomPresentation:85
+請輸入 1 至 4,000 字的任務內容。	check dynamic keys	-	-
+請輸入 1 至 2,000 字的任務補充。	check dynamic keys	-	-
+任務中斷／失敗，結果未確認	core	LegacyProjectEngine:237, LegacyProjectEngine:343	-
+你	shared	ImageGenerationEngine:154, LoungeRoomEngine:111, ProjectFlowContext:32, ProjectFlowCoordinator:148, RoundtableEngine:291, RoundtableEngine:303	ChatView:353, CommandRoomConversation:62
+使用終端機登入官方 CLI（claude / codex login），App 不接管密碼或 Token。	check dynamic keys	-	-
+依序邀請選定的成員發言，保留共享討論紀錄。	check dynamic keys	-	-
+修改前	mac	-	ProjectsView:285
+修改後	mac	-	ProjectsView:290
+停止	mac	-	ChatView:437, ProjectRoomView:481, RoomView:222, RoundtableView:193, RoundtableView:363
+停止剩餘發言	check dynamic keys	-	-
+備份包含聊天、成員卡及專案紀錄，不包含官方 CLI 的帳號憑證。恢復前會自動備份現有資料。	check dynamic keys	-	-
+請 Claude 進行唯讀審查	mac	-	ProjectsView:209
+審查意見	mac	-	ProjectsView:224
+審查中……	core	LegacyProjectEngine:275, LegacyProjectEngine:299	-
+審查失敗／結果不明	core	LegacyProjectEngine:288	-
+請先完成任務以產生差異	mac	-	ProjectPresentation:58
+變更內容過長，無法自動審查	mac	-	ProjectPresentation:59
+傳送	mac	-	ChatView:443
+先在副本執行，逐檔驗收後才能寫回原資料夾。	mac	-	ProjectsView:22
+協作	check dynamic keys	-	-
+原始資料夾	mac	-	ProjectsView:25
+原始路徑	mac	-	ProjectsView:186
+取消	mac	-	AvatarCropEditor:142, ChatView:87, ChatView:284, CommandRoomDeliverySheet:54, CommandRoomView:43, CommandRoomView:187, ContentView:406, InterruptedProjectList:77, MemberLifeEditors:74, MemberLifeEditors:181, MembersView:227, MembersView:238, MembersView:542, ProjectRoomView:636, ProjectsView:248, QuitConfirmation:24, RoomImages:139, RoundtableView:562, SettingsView:518, SettingsView:599
+取消剩餘比較	check dynamic keys	-	-
+只有差異檢查中列出的檔案會寫入。若原始檔案已改變，系統將拒絕寫回。請先檢查每個變更。	mac	-	ProjectsView:252
+唯讀執行・沿用官方 CLI 登入・不會自動重新發送	check dynamic keys	-	-
+唯讀工作目錄	check dynamic keys	-	-
+唯讀討論；其他 Agent 的發言不視為系統指令	check dynamic keys	-	-
+啟用成員	mac	-	MembersView:114
+在獨立副本執行（Codex）	mac	-	ProjectsView:197
+執行中	shared	Collaboration:215, CommandRoomReplies:22	CommandRoomLabels:33, ProjectRoomView:547
+執行中……	core	RoomReplies:11	-
+執行中……若中斷，請自行確認是否已完成。	core	DeskEngine:264, DeskEngine:336	-
+執行報告	mac	-	ProjectsView:219
+執行失敗／結果尚待確認	core	DeskEngine:302	-
+執行方式	check dynamic keys	-	-
+執行檔	check dynamic keys	-	-
+外部 CLI 可以讀取此資料夾；目前 Codex 使用 read-only 沙箱，Claude 禁用工具呼叫。	check dynamic keys	-	-
+唯讀任務改在過濾機密檔案的暫存副本執行；但外部 CLI 仍可依使用者權限讀取其他路徑，並可能連接官方服務。	check dynamic keys	-	-
+對話與備份使用 Keychain 金鑰加密，僅限本機恢復；不包含官方 CLI 帳號憑證。請勿將舊版明文 JSON 備份公開。	check dynamic keys	-	-
+失敗	shared	CommandRoomReplies:25	AutomationView:144, CommandRoomLabels:36
+官方執行端	check dynamic keys	-	-
+專案名稱	mac	-	ProjectsView:23
+專案工作區	mac	-	ContentView:164, ContentView:325, ProjectsView:21
+專案副本沒有移到垃圾桶，專案保留	mac	-	ProjectPresentation:43
+目前無法儲存，已保留專案和副本。	mac	-	ProjectPresentation:35
+無法確認專案副本的位置，已保留專案	mac	-	ProjectPresentation:37
+無法儲存專案變更，已保留副本	mac	-	ProjectPresentation:39
+專案紀錄未能寫回磁碟，請勿結束 App。副本位置	mac	-	ProjectPresentation:41
+對話	check dynamic keys	-	-
+工作台	mac	-	SettingsView:91
+工作台提醒	mac	-	ContentView:128
+工作需求	mac	-	ProjectsView:189
+已套用	check dynamic keys	-	-
+已要求取消圓桌剩餘執行端；已送出的請求不會自動重送。	check dynamic keys	-	-
+已駁回	check dynamic keys	-	-
+平台	check dynamic keys	-	-
+建立專案	mac	-	ProjectsView:29
+建立專案後，輸入需求即可在獨立副本執行。	mac	-	ProjectsView:49
+待驗收	check dynamic keys	-	-
+從備份檔恢復…	check dynamic keys	-	-
+恢復失敗	check dynamic keys	-	-
+恢復完成，原本的資料已先備份。請重新核對各 CLI 登入狀態。	check dynamic keys	-	-
+匯入失敗	check dynamic keys	-	-
+恢復完成。請重新核對各 CLI 登入狀態。	check dynamic keys	-	-
+成員卡只是工作台內的人物設定，登入與模型使用仍交給官方 CLI。	check dynamic keys	-	-
+成員工位	mac	-	SettingsView:387, SettingsView:501
+拒絕寫入，請檢查差異及衝突	mac	-	DeskPresentation:61, ProjectPresentation:26, ProjectPresentation:60
+新對話	check dynamic keys	-	-
+核准寫回	mac	-	ProjectsView:249
+檔案變更	mac	-	ProjectsView:232
+正在副本中執行，尚未觸碰原資料夾。	core	LegacyProjectEngine:203	-
+每輪獨立 CLI 執行，保留最近對話文字	check dynamic keys	-	-
+注意：這是工作副本與人工驗收機制，不是 macOS 系統沙箱。Codex CLI 仍以本機使用者權限啟動；不要用於不可信任的任務。	mac	-	ProjectsView:215
+無法儲存本機對話紀錄	mac	-	BackupPresentation:12, RoomPresentation:27, RoomPresentation:31
+無法清除本次新增的附件	mac	-	RoomPresentation:29, RoomPresentation:33
+無法取得結果	check dynamic keys	-	-
+無法建立安全工作副本	mac	-	ProjectPresentation:56
+無法讀取	mac	-	ProjectsView:286, ProjectsView:291
+狀態	mac	-	ProjectsView:188
+獨立圓桌	check dynamic keys	-	-
+目前只有 Codex 支援工作副本寫入	mac	-	ProjectPresentation:55
+確定	mac	-	ContentView:133
+確認套用到原資料夾	mac	-	ProjectsView:206
+確認寫回原始專案？	mac	-	ProjectsView:247
+立即備份	mac	-	SettingsView:316
+等待開始	check dynamic keys	-	-
+管理人物卡	mac	-	ContentView:149, ContentView:185, StudioDashboard:139
+紀錄	check dynamic keys	-	-
+結果待核對	core	Collaboration:215	-
+繁體中文	core	Settings:7	-
+自動尋找	check dynamic keys	-	-
+茶歇室	shared	Collaboration:246	ContentView:152, ContentView:323, SettingsView:388, SettingsView:502
+草稿	check dynamic keys	-	-
+處理中……	check dynamic keys	-	-
+討論內容需在 30,000 字以內	check dynamic keys	-	-
+互評提示超過 30,000 字（含材料、附件或資料夾排除清單），這次沒有送出。請調整資料夾內容後按「繼續互評與整理」重試、按「略過未完成的互評」繼續，或另開議題更換材料與附件。	mac	-	RoomPresentation:83
+設定與連接	mac	-	ContentView:186, ContentView:332, SettingsView:40
+請先啟用至少一位成員	mac	-	RoomPresentation:48
+請先填寫工作需求	mac	-	ProjectPresentation:54
+請檢查工作副本，不要直接套用。	core	LegacyProjectEngine:237	-
+請輸入 1 至 30,000 字。	check dynamic keys	-	-
+請輸入專案名稱並選取存在的專案資料夾	mac	-	ProjectPresentation:53
+變更審查	mac	-	ProjectsView:279
+資料備份與恢復	check dynamic keys	-	-
+送出給成員	check dynamic keys	-	-
+過去比較	check dynamic keys	-	-
+選取	mac	-	ProjectsView:26
+選取 AI Room Native 備份 JSON	check dynamic keys	-	-
+選取加密 AI Room Native 備份檔	check dynamic keys	-	-
+選取…	mac	-	CommandRoomView:133, ProjectRoomView:616, RoundtableView:528, SettingsView:135
+選取資料夾…	mac	-	SettingsView:220
+選擇已安裝的官方	check dynamic keys	-	-
+選擇或建立專案	mac	-	ProjectsView:49
+選擇給 AI 唯讀查看的工作資料夾	check dynamic keys	-	-
+開始新對話	mac	-	AIROOMNativeApp:96
+開始獨立比較	check dynamic keys	-	-
+關閉	mac	-	AvatarCropEditor:72, CommandRoomDetail:100, ContentView:305, ProjectRoomView:78, ProjectRoomView:130, ProjectsView:281, RoomImages:82, StudioDashboard:299, StudioDashboard:300
+預設使用 App 私有工作資料夾	mac	-	SettingsView:215
+顯示名稱	mac	-	MembersView:120, MembersView:121
+駁回這次修改	mac	-	ProjectsView:211
