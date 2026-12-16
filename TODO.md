@@ -202,6 +202,10 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 沒有實際測出來過，是靜態審查發現的疑慮；目前不會造成錯誤。
   - 寫 storageAvailable／memoryOnly 的地方已收進 `ArchiveState`、`LaunchSequence`、`BackupCenter`（I2），`ArchiveStore` 仍保留 setter，只有 `RoundtableStoreTests`、`CommandRoomStoreTests` 在用。可改成唯讀，屬於重構，和修 bug 分開。
 
+- **Mac UI 測試「組字後回答再送出」在慢的 CI 上偶爾失敗**（來源：#333 CI）［新增 Claude 2026-12-16 08:53 +08:00］（issue #334）
+  - CI 實際出現過一次（#333 的 9a63fa1，只改文件），重跑同一個 job 就通過；程式碼和通過的 main 8d2cb1c 相同。原因是推論，沒驗證。
+  - `EditorInteractionTests.testRoomAnswerContinuesAfterMarkedTextBeforeSending` 第 556 行請求數得到 0。`checkAnswerFromComposition` 按送出後只固定等 140 ms，沒用 `wait { … }` 等條件；可改成等到 `runner.requests.count == 1`。
+
 ### 累積審查待修（#160，分項處理）
 
 - **P3 附件提示**。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。（issue #234）
