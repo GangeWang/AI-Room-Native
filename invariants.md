@@ -365,3 +365,14 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - CI：1278（1261/17/0）＝ main 9d4434d 的 1108 全部在且狀態相同，＋36 個新測試＋134 個新的無畫面項目；core-linux 根因錯誤相同（#286）。
 - TODO：#318、#319、#235、#237 原文搬到已完成並加 Codex 解決／驗證行，逐行比對無遺失；只有「收尾順序」第 2、3 點被改寫（Codex 自己寫的計畫步驟，非署名項目）。合併會自動關閉 #235、#237。
 - 疊：TODO +8（雜項 #329；#318、#319、#235、#237 Claude 驗證行）＋ repo invariants.md 同步本段。沒加實機項目（#236 涵蓋）。
+
+### 2026-12-16 08:18 be706a6 完整累積審查（終點 53696cb＝#328 head，Claude，紀錄見 docs/verification/FullReview-be706a6.md）
+- 範圍：`git diff be706a6 53696cb`，255 檔 +21,681／−1,140。只看終點的整體，重點是單一 PR 看不到的組合問題；沒重跑 Codex 的 178 路徑與反向驗證，沒有實機。
+- I2：正式程式碼寫 storageAvailable／memoryOnly 只剩 ArchiveState（didSet、acceptLoadedState）、LaunchSequence（讀檔失敗）、BackupCenter（還原成功、needsConfirmation、取消或確認後失敗）。memoryOnly=true 只在 enableMemoryOnlyEditing，兩個呼叫端都在 needsConfirmation 之後。成立。例外：ArchiveStore.storageAvailable 的 setter 正式程式碼沒人用、只有測試用（雜項 #332）。
+- I5、I6、I13、I22：還原入口只有 WorkbenchModel→BackupCenter 和 HeadlessDeskHost；兩邊 canRestore 都是 Workstation.canRestore，忙碌來自同一個 ActivityState（畫圖用 roomRunning）。BackupCenter 有 isRestoring 防重入、確認時再查 canRestore。成立。
+- I4：be706a6 只靠畫面擋的 storeMemberImage、backup、exportPortable、deleteBackup 現在都在函式內查 canPersist。新發現的例外：ImageGenerationEngine.storeReference 只查 persistence 就寫加密附件（be706a6 就有，雜項 #331）。BackupCenter.cancel 進只在記憶體時會建工作資料夾（a247bb6 為 I8 刻意加的），不寫存檔內容。
+- I11、I12：Core 引擎、Session、HeadlessDeskHost 的 public／package 入口逐一看第一個 guard，除停止類、唯讀查詢和指揮室 setBudgetLimit（指揮室這串沒改）外都有權限檢查。resolveProposal 已有 canEdit（be706a6 的已知例外消失）。
+- I10：排程頁、成員生活編輯、直播房、指揮室沒有任何存檔條件。排程頁新增／修改在只在記憶體或不能存檔時仍可按，Core 拒收卻回報「請填寫有效的排程名稱…」並清空表單（be706a6 就有，雜項 #330）。
+- I23：只剩 LoungeStore.roomID(_:) 在沒指定 ID 時用目前選取。成立。
+- 測試：be706a6 的 770 個測試名稱都在（3 個搬到同檔其他類別）；累積差異刪的 32 行 XCTAssert 抽查都是改寫或搬家；沒有新增 XCTSkip／XCTExpectFailure。
+- 結論：沒找到這串引入的新錯誤。這串引入、仍開著的：#329、#230、#231、#233、#229、#287、I20 的隱私推論。
