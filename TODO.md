@@ -76,6 +76,7 @@
   - ［驗證 Codex 2026-12-16 15:59 +08:00：[59b1e8a](https://github.com/GangeWang/AI-Room-Native/commit/59b1e8afa62b73d9e6a415ebc95da3907db67306) 拆分 129 鍵，57 處呼叫逐一核對。搬移前後各 23/23，Mac 1,214 通過、17 既有跳過，無畫面 194/194，Debug 與 Release 重點各 312/312，10 組反向逐次還原 7/7。單獨建置 Core、OBS 本機 5.184 秒解碼及復原通過。[逐項紀錄](docs/verification/MacCatalog279/README.md)。#236 與 #279 同版總驗收仍待完成。］
   - ［驗證 Claude 2026-12-16 17:04 +08:00：審 #351（head 47e6290）。畫面字典 LocalizedUI 搬到新模組 AIROOMPresentation（只依賴 Core），Core 不再引用；8 個會寫進存檔的雙語文字改由 Core 的 ArchiveText 提供，英文和原字典逐字相同，英文介面查不到時也會退回 ArchiveText。其餘 44 處原本就查不到英文、會照原文輸出，改成直接寫原文，結果不變（含茶歇室三種自然結束理由）。存檔、提示詞沒動。測試沒少斷言、沒新增跳過，三處改成直接比對原文；架構測試加上 Core 不得匯入 AIROOMPresentation、AIROOMNative。英文缺漏仍由 #342、#344、#349 追蹤。沒有新雜項。］
   - ［驗證 Claude 2026-12-16 19:33 +08:00：A 段最後核驗的靜態部分，終點 main `1722b7b`（`macos` 樹 `25a181e`，和我驗過全量 1,231 項的 `39d49eb` 相同）。讀完 be706a6 以來 85 個 PR 的留言和 318 個提交，開啟中的 37 張 issue 和 TODO 一一對應；累積差異重做 FullReview 的檢查，存檔旗標只剩 Core 會寫、App 不再直接改存檔、原有 770 個測試名稱都還在；SOLID 逐項核對；文件連結、固定提交連結、PR／issue 編號全部對得上。沒找到這串引入的新錯誤；另記 be706a6 就有的 #353，以及 #347 的補充。實機與 #236 等 GPT 驗完再覆核，本單保留。見[報告](docs/verification/FinalReview-1722b7b.md)。］
+  - ［驗證 Codex 2026-12-16 21:36 +08:00：[#355 合併版 c02fd33](https://github.com/GangeWang/AI-Room-Native/commit/c02fd334a3d95e64f84e9c8fc8772920bfecc701) 的 Mac 與無畫面端各符合 16 筆凍結預期。改錯第 5 筆時兩端均只有指定案例失敗，還原後 5/5、231/231。相對 #355 清單 1,477 筆預設結果一致。正式安裝版 #236 發現 #356，規劃 12 尚未簽核。[候選驗收](docs/verification/MacFinalA/README.md)］
 
 ### B．獨立交付 Core
 
@@ -237,6 +238,10 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［調整 Codex 2026-12-15 19:45 +08:00］依 [#320 的焦點與復原複驗](docs/verification/DeskInput316.md#焦點與復原複驗)，正式安裝版用合成文字核對開新話題和還原的焦點、送出後 ⌘Z、重做及注音選字時 ⌘Return 的實際順序。
   - ［調整 Codex 2026-12-15 20:28 +08:00］補驗 #321–#323。用兩個舊專案與兩位成員核對切換、復原、續打及重開後的內容。茶歇室與舊專案用真實輸入法對照組字中、確認和取消後送出，核對畫面、實際收件者與保存內容。四個彈窗關閉重開作對照。
   - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 安裝 0.5.1（846），以合成存檔啟動、結束及重開，損壞檔顯示停止寫入且原檔保留。另驗四個 CLI、三種圓桌、指揮室、語音、VTS 與 OBS 本機錄影解碼。macOS 待使用者認證，正式 UI 的還原決定、鍵鼠、組字、跨頁與各流程實際操作尚未驗完。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
+  - ［驗證 Codex 2026-12-16 21:36 +08:00：以 [c02fd33](https://github.com/GangeWang/AI-Room-Native/commit/c02fd334a3d95e64f84e9c8fc8772920bfecc701) 安裝 907，核對加密還原與重開、四工位、三種圓桌、九個編輯欄、新舊專案、指揮室、VTS、語音及兩次 OBS 本機實錄。全量 1,229 通過、17 預設跳過，另補 13 項，剩 4 項 ZCode。XCUITest 補驗三個欄位後發現 #356，待覆核，保留本單。[實機操作](docs/verification/MacFinalA/UI.md)］
+
+- **Mac 工位顯示「先完成選字」時按 ⌘Return，部分操作仍會送出內容**（來源：#236 正式版 907）［新增 Codex 2026-12-16 21:33 +08:00］（issue #356）
+  - 兩輪 XCUITest 共 14 筆，兩筆不按鍵均未送出。12 筆快捷鍵有 3 筆收到完整內容並留在歷史。按鍵前最近一次取樣有焦點且傳送停用。待獨立核對按鍵、選字結束與實際送出的順序，尚未判定成因。[實測及重現](docs/verification/MacFinalA/IME.md)
 
 ### 整串結束後（B 段做完）
 

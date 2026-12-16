@@ -1,0 +1,18 @@
+case	file	original	replacement	failing test	reason	restored
+F1a	AIROOMCore/ProjectFlowExtras.swift	default: return FlowReview(verdict: .unreadable	"default: return FlowReview(verdict: text.contains(""通過"") ? .pass : .unreadable"	testOnlyAnExplicitReviewVerdictCanPass	把「不通過」的子字串當成通過	16/16
+F1b	AIROOMCore/ProjectFlowExtras.swift	let object = reviewObject(text) ?? [:]	let object = LoungeEngine.jsonObject(in: text) ?? [:]	testOnlyAnExplicitReviewVerdictCanPass	把否定句中的 JSON 範例和陣列內的物件當成整份決定	16/16
+F1c	AIROOMCore/FlowTaskRunner.swift	guard review.verdict != .unreadable else	guard checked.returns >= ProjectFlowEngine.maxReturns || review.verdict != .unreadable else	testUnreadableReviewCannotMergeAtReturnLimit	達退件上限就略過格式檢查，工作副本進入當輪合併	16/16
+F1d	AIROOMCore/FlowTaskRunner.swift	needsWork = start.status != .reviewing	needsWork = true	testUnreadableReviewPausesAndRetriesOnlyTheReview	續審時重派寫入，第一次請求與次數不符	16/16
+F2a	AIROOMCore/VTubeStudio.swift	.sendFailed(detail: error.localizedDescription)	".sendFailed(detail: ""lost"")"	testRigSendFailureKeepsTheTransportDetail	原始多行傳輸錯誤被固定字串覆寫	16/16
+F2b	AIROOMCore/VTubeStudio.swift	lastUnmatchedError = .api(code: code,	lastUnmatchedError = .api(code: 0,	testRigUnmatchedAPIErrorKeepsCodeAndMessage	VTS 代碼 154 遺失	16/16
+F2c	AIROOMCore/LiveStageDirector.swift	trace: self.rigTrace[agent], error: error	trace: self.rigTrace[agent], error: nil	testRigDiagnosticReachesOnlyTheConnectedMembersSample	舞台取樣漏傳診斷	16/16
+F2d	AIROOMNative/LiveStagePresentation.swift	"language == .english ? ""VTube Studio error"	"false ? ""VTube Studio error"	testRigErrorUsesTheCurrentLanguageWithoutChangingTheOriginalDiagnostic	英文骨架列仍使用中文 API 錯誤前綴	16/16
+F2e	AIROOMNative/LiveStagePresentation.swift	"language == .english ? ""Failed to send parameters"	"false ? ""Failed to send parameters"	testRigSamplePreservesPrecisionSegmentAndDiagnosticDetails	送出參數失敗的英文前綴退回中文	16/16
+R1	AIROOMCore/ProjectFlowExtras.swift	let repaired = LoungeEngine.repairedJSON(json)	let repaired = json	testReviewRepairsUnescapedQuotesInSummaryAndFinding	略過完整內容修補，changes、摘要與修改要求無法辨認	16/16
+R2	AIROOMCore/Lounge.swift	"case ""\r\n"": out.append(""\\r\\n"")"	"case ""\r\n"": out.append(""\\n"")"	testReviewRepairsLiteralLineBreaksButKeepsValidEscapes	把 CRLF 壓成 LF，摘要不再逐字相同	16/16
+R3	AIROOMCore/ProjectFlowExtras.swift	json[..<first].trimmingCharacters(in: .whitespaces).lowercased()	json[..<first].lowercased()	testReviewAllowsWhitespaceOnFenceWithoutAcceptingSurroundingText	開頭標記尾端的空白或 Tab 使合法區塊無法判讀	16/16
+R4	AIROOMCore/ProjectFlowCoordinator.swift	"task.error = reply.map { message + ""\n"" + $0 } ?? message"	task.error = message	testUnreadableReviewerTextStaysWithTheFailedTaskAcrossReload	只留摘要，暫停與讀檔後都失去原文	16/16
+R5	AIROOMCore/ProjectFlowCoordinator.swift	failures.append(message)	failures.append(reply ?? message)	testUnreadableReviewerTextStaysWithTheFailedTaskAcrossReload	原文洩入共用的暫停提示	16/16
+R6	AIROOMNative/ProjectPresentation.swift	detail.isEmpty ? nil : String(detail)	detail.isEmpty ? nil : String(detail.prefix(10))	testReviewFailureDetailsPreserveVerbatimOutputOnlyDuringReview	詳情只取十個字，兩種語言都截斷長原文	16/16
+R7	AIROOMCore/FlowTaskRunner.swift	$0.findings = review.text; $0.openFindings = review.findings;	"$0.findings = """"; $0.openFindings = [];"	testRepairedReviewsRequestOneCorrectionThenWaitForAcceptance	退件時丟掉複核要求，第二次寫入提示缺指定的替換文字	16/16
+R8	AIROOMCore/FlowTaskRunner.swift	throw UnreadableReview(reply: review.summary)	throw UnreadableReview(reply: review.summary.trimmingCharacters(in: .whitespacesAndNewlines))	testUnreadableReviewerTextStaysWithTheFailedTaskAcrossReload	取得原文時裁切首尾空白，存檔前後與輸入不符	16/16
