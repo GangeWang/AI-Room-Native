@@ -7,7 +7,13 @@ final class ScheduleAndReferenceTests: XCTestCase {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("schedule-reference-\(UUID())")
     private let activity = ActivityState()
     private let runner = ScriptedRunner()
-    private var reports: [String] = []
+    private var reports: [RoomReport] = []
+    private var rejections: [RoomRejection?] {
+        reports.map {
+            guard case .rejected(let reason) = $0 else { return nil }
+            return reason
+        }
+    }
 
     override func tearDown() async throws {
         if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
@@ -121,7 +127,8 @@ final class ScheduleAndReferenceTests: XCTestCase {
         XCTAssertTrue(state.archive.rooms[0].entries.isEmpty)
         XCTAssertEqual(files, original)
         XCTAssertEqual(engine.imageData(old), png)
-        XCTAssertFalse(reports.isEmpty)
+        XCTAssertEqual(reports.count, 1)
+        guard case .imageSaveFailed? = reports.first else { return XCTFail("Expected imageSaveFailed") }
 
         try fm.moveItem(at: file, to: root.appendingPathComponent("blocker"))
         try fm.moveItem(at: saved, to: file)
@@ -145,7 +152,6 @@ final class ScheduleAndReferenceTests: XCTestCase {
         let state = try fixture()
         let engine = images(state)
         let url = root.appendingPathComponent("reference.png")
-        let unreadable = "無法讀取參考圖片，請確認檔案存在且可讀取。"
         XCTAssertNil(engine.pickReference(url))
         try Data().write(to: url)
         XCTAssertNil(engine.pickReference(url))
@@ -154,8 +160,8 @@ final class ScheduleAndReferenceTests: XCTestCase {
         try (png + Data(count: 5 * 1_048_576)).write(to: url)
         XCTAssertNil(engine.pickReference(url))
         XCTAssertNil(engine.pickReference(root))
-        let unsupported = "參考圖片只支援 PNG、JPG 或 WebP。"
-        XCTAssertEqual(reports, [unreadable, unsupported, unsupported, "參考圖片需在 5 MB 以內。", unreadable])
+        XCTAssertEqual(rejections, [.unreadableReference, .unsupportedReference, .unsupportedReference,
+                                    .oversizedReference(maxBytes: 5 * 1_048_576), .unreadableReference])
         XCTAssertTrue(files.isEmpty)
     }
 
@@ -175,9 +181,8 @@ final class ScheduleAndReferenceTests: XCTestCase {
         XCTAssertNil(engine.storeReference(nil, fileName: "missing.png"))
         XCTAssertNil(engine.pickReference(root))
         XCTAssertNil(engine.storeReference(Data("not a picture".utf8), fileName: "note.txt"))
-        let tooLarge = "Reference images must be 5 MB or smaller."
-        let unreadable = "Cannot read the reference image. Check that the file exists and is readable."
-        XCTAssertEqual(reports, [tooLarge, tooLarge, unreadable, unreadable, "Reference images must be PNG, JPG or WebP."])
+        let tooLarge = RoomRejection.oversizedReference(maxBytes: 5 * 1_048_576)
+        XCTAssertEqual(rejections, [tooLarge, tooLarge, .unreadableReference, .unreadableReference, .unsupportedReference])
         XCTAssertTrue(files.isEmpty)
     }
 
@@ -189,7 +194,7 @@ final class ScheduleAndReferenceTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path) }
         XCTAssertNil(engine.pickReference(url))
-        XCTAssertEqual(reports, ["無法讀取參考圖片，請確認檔案存在且可讀取。"])
+        XCTAssertEqual(rejections, [.unreadableReference])
         XCTAssertTrue(files.isEmpty)
     }
 
@@ -221,6 +226,24 @@ final class ScheduleAndReferenceTests: XCTestCase {
         XCTAssertEqual(files.count, 1)
     }
 
+    func testScheduleRefusalsPreserveNamesAndDoNotReportEveryTick() throws {
+        let state = try fixture()
+        let scheduler = scheduler(state)
+        let due = Date.now.addingTimeInterval(60)
+        XCTAssertFalse(scheduler.saveSchedule(name: "Tea", text: "Break", kind: .once, hour: 12, minute: 0,
+                                               onceAt: .distantPast, action: .roomMessage, target: nil))
+        XCTAssertFalse(scheduler.saveSchedule(id: UUID(), name: "Tea", text: "Break", hour: 12, minute: 0,
+                                               action: .roomMessage, target: nil))
+        XCTAssertTrue(scheduler.saveSchedule(name: "Tea 🍵", text: "Break", kind: .once, hour: 12, minute: 0,
+                                              onceAt: due, action: .roomMessage, target: nil))
+        scheduler.tick(now: due)
+        state.archive.settings.language = .english
+        scheduler.tick(now: due.addingTimeInterval(10))
+        XCTAssertEqual(rejections, [.pastSchedule, .missingSchedule, .scheduleRefused(name: "Tea 🍵")])
+        XCTAssertTrue(state.archive.scheduleRuns.isEmpty)
+        XCTAssertEqual(try state.persistence?.load().schedules.map(\.name), ["Tea 🍵"])
+    }
+
     func testValidScheduleWithSuspendedStorageReportsTheActualReason() throws {
         let state = try fixture()
         let engine = scheduler(state)
@@ -229,7 +252,7 @@ final class ScheduleAndReferenceTests: XCTestCase {
             state.memoryOnly = memory
             engine.saveSchedule(name: "Tea", text: "Break", hour: 12, minute: 0, action: .reminder, target: nil)
             XCTAssertTrue(state.archive.schedules.isEmpty)
-            XCTAssertTrue(reports.last?.contains(memory ? "記憶體" : "存檔") == true)
+            XCTAssertEqual(try XCTUnwrap(rejections.last), memory ? .memoryOnlySchedule : .unavailableSchedule)
         }
         state.storageAvailable = true
         engine.saveSchedule(name: "Tea", text: "Break", hour: 12, minute: 0, action: .reminder, target: nil)

@@ -13,14 +13,16 @@ final class LoungeRoomEngineTests: XCTestCase {
         get { activity.liveActive }
         set { activity.liveActive = newValue }
     }
-    private var reports: [String] = []
-    private var notices: [(String, String)] = []
+    private var reports: [RoomReport] = []
+    private var notices: [(RoomNotice, String)] = []
+    private var progress: [RoomProgress?] = []
 
     private func makeEngine(_ state: InMemoryState, runner: ScriptedRunner) -> LoungeRoomEngine {
         LoungeRoomEngine(state: state, services: LoungeRoomServices(
             runner: runner, workspace: FileManager.default.temporaryDirectory,
             activity: activity,
             report: { [unowned self] in reports.append($0) },
+            progress: { [unowned self] in progress.append($0) },
             notify: { [unowned self] in notices.append(($0, $1)) }))
     }
 
@@ -42,6 +44,7 @@ final class LoungeRoomEngineTests: XCTestCase {
 
         XCTAssertFalse(engine.send("   ", to: chat.id, target: nil, answering: nil))
         XCTAssertEqual(reports.count, 1)
+        guard case .rejected(.invalidRoomMessage)? = reports.first else { return XCTFail("Expected invalidRoomMessage") }
         XCTAssertTrue(runner.requests.isEmpty)
 
         XCTAssertTrue(engine.send("  Fixture hello  ", to: chat.id, target: nil, answering: nil))
@@ -66,9 +69,38 @@ final class LoungeRoomEngineTests: XCTestCase {
         XCTAssertFalse(engine.send("Fixture hello", to: chat.id, target: nil, answering: nil))
         XCTAssertFalse(engine.dispatch(roomID: chat.id, question: "Fixture schedule", target: nil, displayName: "Owner"))
         XCTAssertEqual(reports.count, 2)
+        for report in reports {
+            guard case .rejected(.noEnabledMember) = report else { return XCTFail("Expected noEnabledMember") }
+        }
         XCTAssertFalse(running)
         XCTAssertTrue(runner.requests.isEmpty)
         XCTAssertTrue(try room(state, chat.id).entries.isEmpty)
+    }
+
+    func testSummaryProgressAndFailureStayOutOfRoomHistory() async throws {
+        var room = TeamRoom(title: "Tea", participants: [.claude])
+        room.entries = [RoomEntry(speaker: .user, displayName: "Owner", body: "First")]
+        let state = InMemoryState(SavedState(rooms: [room]))
+        let runner = ScriptedRunner()
+        struct TestFailure: Error {}
+        runner.script = { _ in throw TestFailure() }
+        let engine = makeEngine(state, runner: runner)
+        engine.compress(room.id)
+        try await waitUntil { !running }
+        XCTAssertEqual(progress, [.compressingContext, nil])
+        XCTAssertEqual(reports.count, 1)
+        guard case .summaryFailed(let failure)? = reports.first else { return XCTFail("Expected summary failure") }
+        XCTAssertTrue(failure is TestFailure)
+        XCTAssertTrue(state.archive.rooms.first == room)
+
+        runner.script = { _ in "FIXTURE-SUMMARY" }
+        let next = try XCTUnwrap(engine.createRoom(after: room.id, carryOver: true))
+        try await waitUntil { !running }
+        XCTAssertEqual(progress, [.compressingContext, nil, .summarizingPreviousTopic, nil])
+        XCTAssertEqual(reports.count, 1)
+        XCTAssertEqual(try self.room(state, room.id).summary, "FIXTURE-SUMMARY")
+        XCTAssertEqual(try self.room(state, next).entries.first?.body, "已帶入上一個話題的摘要，成員不用從頭了解。")
+        XCTAssertEqual(runner.requests.count, 2)
     }
 
     func testStopSettlesTheThinkingBubbleAndPausesTheRoom() async throws {
@@ -113,6 +145,7 @@ final class LoungeRoomEngineTests: XCTestCase {
         XCTAssertEqual(concluded.conclusion, "FIXTURE-MINUTES")
         XCTAssertEqual(concluded.status, .conclusion)
         XCTAssertEqual(runner.requests.map(\.agent), [.codex])
+        XCTAssertEqual(notices.map(\.0), [.minutesReady])
         XCTAssertEqual(notices.map(\.1), ["FIXTURE-MINUTES"])
     }
 }

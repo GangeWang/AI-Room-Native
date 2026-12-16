@@ -122,12 +122,14 @@ final class SmallEngineTests: XCTestCase {
         var posts: [(UUID, String)] = []
         let activity = ActivityState()
         var queuedForLive: [String] = []
+        var feedback: [RoomReport] = []
+        var reminders: [(RoomNotice, String)] = []
         let automation = AutomationEngine(state: state, services: AutomationServices(
             activeRoomID: { room.id }, activity: activity,
             post: { roomID, text, _, _ in posts.append((roomID, text)); return true },
             enqueueLive: { _, text in queuedForLive.append(text); return true },
             memberChat: { _ in }, quotaExhausted: { _, _ in false },
-            report: { [unowned self] in reports.append($0) }, notify: { [unowned self] title, _ in notices.append(title) }))
+            report: { feedback.append($0) }, notify: { title, text in reminders.append((title, text)) }))
         let calendar = Calendar.current
         let now = Date()
         let soon = try XCTUnwrap(calendar.date(byAdding: .minute, value: 1, to: now))
@@ -141,7 +143,13 @@ final class SmallEngineTests: XCTestCase {
 
         automation.tick(now: soon.addingTimeInterval(5))
         XCTAssertEqual(posts.map(\.1), ["Hello room"])
-        XCTAssertEqual(notices, ["排程提醒 · Remind"])
+        XCTAssertEqual(reminders.map(\.0), [.reminder(name: "Remind")])
+        XCTAssertEqual(reminders.map(\.1), ["Stretch"])
+        XCTAssertEqual(feedback.count, 2)
+        guard case .rejected(.invalidSchedule)? = feedback.first,
+              case .reminder(name: "Remind", text: "Stretch")? = feedback.last else {
+            return XCTFail("Expected the invalid schedule and then the reminder")
+        }
         XCTAssertEqual(state.archive.scheduleRuns.map(\.outcome), [.done, .done])
 
         activity.liveActive = true
@@ -155,7 +163,7 @@ final class SmallEngineTests: XCTestCase {
                                 action: .reminder, target: nil)
         automation.tick(now: soon.addingTimeInterval(6 * 3_600))
         XCTAssertEqual(state.archive.scheduleRuns.last?.outcome, .skipped)
-        XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual(reminders.count, 1)
     }
 
     func testATurnedAwayScheduledMessageWaitsAndIsSentOnceWithinTheGracePeriod() throws {
@@ -211,13 +219,14 @@ final class SmallEngineTests: XCTestCase {
         let runner = ScriptedRunner()
         runner.script = { _ in throw NativeCLIError.processFailed("Fixture failure") }
         let activity = ActivityState()
+        var feedback: [RoomReport] = []
         let images = ImageGenerationEngine(state: state, services: ImageGenerationServices(
             runner: runner, workspace: root, activity: activity,
-            report: { [unowned self] in reports.append($0) }))
+            report: { feedback.append($0) }))
 
         XCTAssertNil(images.storeReference(nil, fileName: "missing.png"))
         XCTAssertNil(images.storeReference(Data("not a picture".utf8), fileName: "note.txt"))
-        XCTAssertEqual(reports.count, 2)
+        XCTAssertEqual(feedback.count, 2)
         let png = try XCTUnwrap(Data(base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2UAAAAASUVORK5CYII="))
         let reference = try XCTUnwrap(images.storeReference(png, fileName: "ref.png"))

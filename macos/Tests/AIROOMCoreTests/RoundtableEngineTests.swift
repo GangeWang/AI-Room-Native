@@ -42,8 +42,8 @@ final class RoundtableEngineTests: XCTestCase {
         get { activity.roomRunning }
         set { activity.roomRunning = newValue }
     }
-    private var reports: [String] = []
-    private var notices: [(String, String)] = []
+    private var reports: [RoomReport] = []
+    private var notices: [(RoomNotice, String)] = []
 
     private func makeEngine(_ state: InMemoryState, runner: ScriptedRunner,
                             deliberation: RecordingDeliberation? = nil) -> RoundtableEngine {
@@ -118,6 +118,7 @@ final class RoundtableEngineTests: XCTestCase {
         XCTAssertEqual(Set(topic.submissions.map(\.agent)), [.claude, .codex])
         XCTAssertEqual(runner.requests.count, 2)
         XCTAssertTrue(runner.requests.allSatisfy { $0.access == .readOnly && !$0.prompt.contains("FIXTURE-DRAFT") })
+        XCTAssertEqual(notices.map(\.0), [.roundtableReady])
         XCTAssertEqual(notices.map(\.1), ["Fixture"])
 
         engine.reveal(id)
@@ -146,7 +147,8 @@ final class RoundtableEngineTests: XCTestCase {
 
         XCTAssertNil(engine.open(title: "", kind: .review, material: "Text", attachments: [],
                                  members: [.claude], lead: .claude, peerReview: false))
-        XCTAssertEqual(reports, [LocalizedUI.text("圓桌至少需要兩位已啟用的成員。", language: state.archive.settings.language)])
+        XCTAssertEqual(reports.count, 1)
+        guard case .rejected(.tooFewMembers)? = reports.first else { return XCTFail("Expected tooFewMembers") }
 
         state.storageAvailable = false
         XCTAssertNil(engine.open(title: "", kind: .review, material: "Text", attachments: [],
@@ -154,6 +156,27 @@ final class RoundtableEngineTests: XCTestCase {
         XCTAssertEqual(reports.count, 1)
         XCTAssertTrue(state.archive.roundtableTopics.isEmpty)
         XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    func testRoundtableRefusalsPreserveLimitAndTypedPathInBothLanguages() {
+        let state = InMemoryState()
+        let runner = ScriptedRunner()
+        let engine = makeEngine(state, runner: runner)
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        for language in [InterfaceLanguage.english, .zhTW] {
+            state.archive.settings.language = language
+            reports = []
+            for text in ["", String(repeating: "茶", count: 20_001), "Read"] {
+                XCTAssertNil(engine.open(title: "Review", kind: .review, material: text, attachments: [],
+                                         folder: "  \(path)  ", members: [.claude, .codex], lead: .claude, peerReview: false))
+            }
+            XCTAssertEqual(reports.map { report -> RoomRejection? in
+                guard case .rejected(let reason) = report else { return nil }
+                return reason
+            }, [.missingMaterial, .materialTooLong(limit: 20_000), .missingFolder(path: path)])
+        }
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertTrue(state.archive.roundtableTopics.isEmpty)
     }
 
     func testStopCancelsRunningPreparations() async throws {
