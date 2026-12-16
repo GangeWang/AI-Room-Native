@@ -18,15 +18,15 @@ public struct RoundtableServices {
     public var workspace: URL
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
-    /// A line for the status bar.
-    public var report: @MainActor (String) -> Void
-    /// Something the owner should see now: a title and a line.
-    public var notify: @MainActor (String, String) -> Void
+    /// A result for the host, separate from persisted text.
+    public var report: @MainActor (RoomReport) -> Void
+    /// A notification and its unmodified content.
+    public var notify: @MainActor (RoomNotice, String) -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL,
                 activity: ActivityState,
-                report: @escaping @MainActor (String) -> Void = { _ in },
-                notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
+                report: @escaping @MainActor (RoomReport) -> Void = { _ in },
+                notify: @escaping @MainActor (RoomNotice, String) -> Void = { _, _ in }) {
         self.runner = runner
         self.workspace = workspace
         self.activity = activity
@@ -83,28 +83,26 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
         guard canStart else { return nil }
         let text = material.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty || !pickedFiles.isEmpty else {
-            services.report(t("請寫下材料或要求。")); return nil
+            services.report(.rejected(.missingMaterial)); return nil
         }
         guard text.count <= RoundtableTopic.materialLimit else {
-            services.report(archive.settings.language == .english
-                ? "Material exceeds 20,000 characters. Shorten it before starting."
-                : "材料超過 20,000 字，請縮短後再開始。")
+            services.report(.rejected(.materialTooLong(limit: RoundtableTopic.materialLimit)))
             return nil
         }
         guard attachments.count + pickedFiles.count <= AttachmentPolicy.maxPerMessage else {
-            services.report(AttachmentError.tooMany.localizedDescription); return nil
+            services.report(.failure(AttachmentError.tooMany)); return nil
         }
         let enabled = archive.members.filter(\.enabled).map(\.agent)
         let chosen = enabled.filter(members.contains)
-        guard chosen.count >= 2 else { services.report(t("圓桌至少需要兩位已啟用的成員。")); return nil }
-        do { try PrivacyGuard.validatePrompt(text) } catch { services.report(error.localizedDescription); return nil }
+        guard chosen.count >= 2 else { services.report(.rejected(.tooFewMembers)); return nil }
+        do { try PrivacyGuard.validatePrompt(text) } catch { services.report(.failure(error)); return nil }
         var readFolder = ""
         let typed = folder.trimmingCharacters(in: .whitespacesAndNewlines)
         if !typed.isEmpty {
             let path = URL(fileURLWithPath: (typed as NSString).expandingTildeInPath).standardizedFileURL.path
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
-                services.report("\(t("找不到資料夾"))：\(typed)"); return nil
+                services.report(.rejected(.missingFolder(path: typed))); return nil
             }
             readFolder = path
         }
@@ -115,19 +113,18 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
                                     peerReview: peerReview)
         let plan: RoundtablePreparation
         do { plan = try RoundtablePreparation(topic: topic, archive: archive, store: state.persistence, picked: pickedFiles) }
-        catch { services.report(error.localizedDescription); return nil }
+        catch { services.report(.failure(error)); return nil }
         var next = archive
         next.roundtableTopics.insert(topic, at: 0)
         let store = state.persistence
         if let store {
             do { try store.save(next, adding: pickedFiles) }
             catch let failure as AttachmentRollbackError {
-                let warning = "\(t("無法清除本次新增的附件")): \(failure.remaining.joined(separator: ", "))"
-                services.report("\(t("無法儲存本機對話紀錄")): \(failure.cause.localizedDescription)\n\(warning)")
+                services.report(.roundtableSaveFailed(failure.cause, remaining: failure.remaining))
                 return nil
             }
             catch {
-                services.report("\(t("無法儲存本機對話紀錄")): \(error.localizedDescription)")
+                services.report(.roundtableSaveFailed(error, remaining: []))
                 return nil
             }
         } else if !pickedFiles.isEmpty { return nil }
@@ -149,7 +146,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
         guard [.preparing, .prepared].contains(topic.status), !pending.isEmpty else { return }
         let plan: RoundtablePreparation
         do { plan = try savedPlan ?? RoundtablePreparation(topic: topic, archive: archive, store: state.persistence) }
-        catch { services.report(error.localizedDescription); return }
+        catch { services.report(.failure(error)); return }
         if savedPlan == nil { archive.roundtableTopics[index].status = .preparing }
         running = true
         cancelQueue = false
@@ -163,7 +160,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
             do {
                 requests = try plan.requests(withFolderNote: note)
                 prepared = try AttachmentPreparation.prepare(plan.binaries, from: state.persistence)
-            } catch { services.report(error.localizedDescription); return }
+            } catch { services.report(.failure(error)); return }
             defer { if let scratch = prepared.scratch { try? FileManager.default.removeItem(at: scratch) } }
             // Independent work: every member starts at once and none sees another's draft.
             await withTaskGroup(of: RoundtableSubmission?.self) { group in
@@ -184,7 +181,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
             if let current = topicIndex(id), archive.roundtableTopics[current].allPrepared,
                archive.roundtableTopics[current].completed > 0 {
                 archive.roundtableTopics[current].status = .prepared
-                services.notify(t("圓桌準備完成"), archive.roundtableTopics[current].title)
+                services.notify(.roundtableReady, archive.roundtableTopics[current].title)
             }
         }
     }
@@ -221,7 +218,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
                         if prompt.count > CLIRunOptions.promptLimit {
                             // Nothing is sent and the round stays in .reviewing, where the
                             // owner can retry or explicitly skip the reviews.
-                            services.report(t("互評提示超過 30,000 字（含材料、附件或資料夾排除清單），這次沒有送出。請調整資料夾內容後按「繼續互評與整理」重試、按「略過未完成的互評」繼續，或另開議題更換材料與附件。"))
+                            services.report(.rejected(.peerReviewTooLong))
                             return
                         }
                         prompts.append((agent: agent, prompt: prompt))
@@ -300,7 +297,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
               let roomID = archive.roundtableTopics[index].roomID else { return false }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.count <= 8_000 else {
-            services.report(t("訊息需介於 1 至 8,000 字。"))
+            services.report(.rejected(.invalidDeliberationMessage))
             return false
         }
         return deliberation.post(roomID: roomID, question: value, displayName: t("你"))

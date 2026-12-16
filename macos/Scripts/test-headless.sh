@@ -49,6 +49,9 @@ for name in QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForci
             DeskEngineTests/testSuspendedDeskRejectsTopicChangesAndDoesNotCreatePersonalDirectories \
             RoomHandoffTests/testDiscussionDraftIsAcceptedOnlyIfTheProjectOrRoundtableActuallyPostsIt \
             ScheduleAndReferenceTests/testValidScheduleWithSuspendedStorageReportsTheActualReason \
+            ScheduleAndReferenceTests/testScheduleRefusalsPreserveNamesAndDoNotReportEveryTick \
+            LoungeRoomEngineTests/testSummaryProgressAndFailureStayOutOfRoomHistory \
+            RoundtableEngineTests/testRoundtableRefusalsPreserveLimitAndTypedPathInBothLanguages \
             ScheduleAndReferenceTests/testRejectedImagePublicationRollsBackOnlyTheNewFilesAndAllowsRetry \
             LiveStageSetupTests/testPendingRestoreDoesNotTouchTheStageAndMemoryOnlyDoesNotRunIt \
             LoungeRoomEngineTests/testARoomWithNobodyToAnswerTurnsTheMessageAwayAndPostsNothing \

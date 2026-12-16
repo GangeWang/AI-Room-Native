@@ -415,3 +415,12 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 測試：刪掉的都是測試直接寫 archive／旗標的安排，改由 WorkbenchFixture 透過 Core 安排；XCTUnwrap 換成回傳 fixture，斷言沒少。沒新增跳過。新增唯讀 KeyPath 測試和兩個用量觀察器測試（加進無畫面重播）。
 - 推論：指定 init 的 runner 可以和 archiveStore 的不同（#340）。
 - 疊：TODO +4（#279 Claude 驗證行、#340 雜項）＋ repo invariants.md 同步本段。沒加實機項目。
+
+### 2026-12-16 12:29 +08:00 #341（Codex，head 81e3a01，程式 e0edac3，base main 27bb886，#279 第二批）
+- 內容：茶歇室、參考圖、排程、圓桌的 report／notify／progress 回呼改傳 RoomReport、RoomNotice、RoomProgress；Mac 新增 RoomPresentation，在 LoungeStore 依當下語言轉成文字。LocalizedUI 拿掉 9 個只有這些引擎用的鍵，譯文搬進 RoomPresentation。
+- 行為：逐條對過，中英文字串、5 MB、20,000 的數字格式、語言取法（回報當下讀 archive.settings.language）都和原本相同；通知正文照原樣傳。
+- I1–I24：只動回報與顯示，存檔、房間紀錄、提示詞、旗標、存檔檢查點都沒動，碰不到。
+- 相容性：Core 的四個 Services 回呼型別改變，Swift 呼叫端要跟著改；repo 內只有 LoungeStore 一處，已改。
+- 測試：刪掉的斷言都改成事件比對，文字比對移到 RoomPresentationTests（中英文），沒新增跳過。無畫面重播加 3 個名稱。
+- 推論：英文介面仍只有中文的幾則提示與通知（#342，be706a6 就有）。
+- 疊：TODO +4（#279 Claude 驗證行、#342 雜項）＋ repo invariants.md 同步本段。沒加實機項目。

@@ -7,18 +7,18 @@ public struct LoungeRoomServices {
     public var workspace: URL
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
-    /// A line for the status bar.
-    public var report: @MainActor (String) -> Void
+    /// A result for the host, separate from persisted text.
+    public var report: @MainActor (RoomReport) -> Void
     /// Inline progress (summaries), or nil when it is done.
-    public var progress: @MainActor (String?) -> Void
-    /// Something the owner should see now: a title and a line.
-    public var notify: @MainActor (String, String) -> Void
+    public var progress: @MainActor (RoomProgress?) -> Void
+    /// A notification and its unmodified content.
+    public var notify: @MainActor (RoomNotice, String) -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL,
                 activity: ActivityState,
-                report: @escaping @MainActor (String) -> Void = { _ in },
-                progress: @escaping @MainActor (String?) -> Void = { _ in },
-                notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
+                report: @escaping @MainActor (RoomReport) -> Void = { _ in },
+                progress: @escaping @MainActor (RoomProgress?) -> Void = { _ in },
+                notify: @escaping @MainActor (RoomNotice, String) -> Void = { _, _ in }) {
         self.runner = runner
         self.workspace = workspace
         self.activity = activity
@@ -100,14 +100,14 @@ public final class LoungeRoomEngine: SavedStateBacked {
         guard storageAvailable, !services.activity.liveActive, let index = index(of: roomID) else { return false }
         // A chat accepts interjections at any time; a meeting round must finish first.
         guard !running || archive.rooms[index].lounge.style == .chat else {
-            services.report(t("會議正在進行，請等這一輪結束或按停止。")); return false
+            services.report(.rejected(.meetingInProgress)); return false
         }
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, question.count <= 8_000 else {
-            services.report("共用對話室每則訊息需介於 1 至 8,000 字。"); return false
+            services.report(.rejected(.invalidRoomMessage)); return false
         }
         do { try PrivacyGuard.validatePrompt(question) }
-        catch { services.report(error.localizedDescription); return false }
+        catch { services.report(.failure(error)); return false }
         return dispatch(roomID: roomID, question: question, target: target, displayName: t("你"), answering: answering)
     }
 
@@ -119,12 +119,12 @@ public final class LoungeRoomEngine: SavedStateBacked {
         guard storageAvailable, !services.activity.liveActive, let roomIndex = index(of: roomID) else { return false }
         let members = presentMembers(in: roomIndex)
         guard !members.isEmpty else {
-            if reportRejection { services.report("請先啟用至少一位成員") }
+            if reportRejection { services.report(.rejected(.noEnabledMember)) }
             return false
         }
         do { try PrivacyGuard.validatePrompt(question) }
         catch {
-            if reportRejection { services.report(error.localizedDescription) }
+            if reportRejection { services.report(.failure(error)) }
             return false
         }
         let entryID = UUID()
@@ -219,7 +219,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
                 let outcome = LoungeEngine.apply(reply, from: speaker, present: present,
                                                  state: &archive.rooms[current].lounge, entryID: entryID, names: names)
                 if archive.rooms[current].lounge.pendingQuestions.count > questionsBefore {
-                    services.notify("\(member.name) \(t("問你"))", reply.body)
+                    services.notify(.question(member: member.name), reply.body)
                 }
                 switch outcome {
                 case .show(let body):
@@ -253,7 +253,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
         }
         if !cancelQueue, let index = index(of: roomID),
            [.waitingUser, .awaitingHost, .paused].contains(archive.rooms[index].lounge.phase) {
-            services.notify(t("茶歇室在等你"), archive.rooms[index].lounge.reason ?? archive.rooms[index].title)
+            services.notify(.waitingForOwner, archive.rooms[index].lounge.reason ?? archive.rooms[index].title)
         }
         if cancelQueue, let index = index(of: roomID),
            [.talking, .closing, .raising].contains(archive.rooms[index].lounge.phase) {
@@ -405,7 +405,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
                         archive.finishRoundtableMinutes(topicID, text: text)
                     }
                 }
-                services.notify(t("會議紀要已整理"), text)
+                services.notify(.minutesReady, text)
             } catch {
                 archive.finishRoomReply(roomID: roomID, entryID: entryID, text: "結果待核對: \(error.localizedDescription)",
                                         delivery: cancelQueue ? .interrupted : .failed)
@@ -430,7 +430,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
         running = true
         cancelQueue = false
         self.runID = runID
-        services.progress(target == nil ? t("正在壓縮上下文……") : t("正在整理上一個話題的摘要……"))
+        services.progress(target == nil ? .compressingContext : .summarizingPreviousTopic)
         let settings = archive.settings
         Task {
             defer { self.runID = nil; running = false; services.progress(nil); persist() }
@@ -447,7 +447,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
                         body: t("已壓縮上下文：之後成員會從摘要繼續，原本的訊息都保留。")))
                 }
             } catch {
-                services.report("\(t("摘要沒有完成")): \(error.localizedDescription)")
+                services.report(.summaryFailed(error))
             }
         }
     }
@@ -569,7 +569,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
             return text
         } catch {
             if !cancelQueue { archive.rooms.indices.forEach { archive.rooms[$0].entries.removeAll { $0.id == entryID } } }
-            services.report(t("\(member.name) 的日常發言沒有完成：\(error.localizedDescription)"))
+            services.report(.memberChatFailed(member: member.name, cause: error))
             return nil
         }
     }

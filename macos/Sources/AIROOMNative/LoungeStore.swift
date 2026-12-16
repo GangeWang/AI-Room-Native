@@ -27,12 +27,15 @@ final class LoungeStore: ObservableObject {
         self.activity = activity
         self.status = status
         var showProgress: (String?) -> Void = { _ in }
-        session = LoungeSession(state: archiveStore.state, services: LoungeRoomServices(
+        let state = archiveStore.state
+        // A restored archive can change the interface language during this session.
+        func presentation() -> RoomPresentation { RoomPresentation(language: state.archive.settings.language) }
+        session = LoungeSession(state: state, services: LoungeRoomServices(
             runner: runner, workspace: workspace,
             activity: activity.state,
-            report: { status.message = $0 },
-            progress: { showProgress($0) },
-            notify: notify))
+            report: { status.message = presentation().text($0) },
+            progress: { showProgress($0.map(presentation().progress)) },
+            notify: { notify(presentation().title($0), $1) }))
         imageGeneration = LoungeImageGeneration(engine: session.images)
         selectedRoomID = archiveStore.archive.rooms.first?.id
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)

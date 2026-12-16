@@ -14,18 +14,18 @@ public struct AutomationServices {
     public var memberChat: @MainActor (UUID) async -> Void
     /// A fresh reading at `now` says this member's official quota is used up.
     public var quotaExhausted: @MainActor (MemberID, Date) -> Bool
-    /// A line for the status bar.
-    public var report: @MainActor (String) -> Void
-    /// Something the owner should see now: a title and a line.
-    public var notify: @MainActor (String, String) -> Void
+    /// A result for the host, separate from persisted text.
+    public var report: @MainActor (RoomReport) -> Void
+    /// A notification and its unmodified content.
+    public var notify: @MainActor (RoomNotice, String) -> Void
 
     public init(activeRoomID: @escaping @MainActor () -> UUID?, activity: ActivityState,
                 post: @escaping @MainActor (UUID, String, MemberID?, String) -> Bool,
                 enqueueLive: @escaping @MainActor (UUID, String) -> Bool,
                 memberChat: @escaping @MainActor (UUID) async -> Void,
                 quotaExhausted: @escaping @MainActor (MemberID, Date) -> Bool,
-                report: @escaping @MainActor (String) -> Void = { _ in },
-                notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
+                report: @escaping @MainActor (RoomReport) -> Void = { _ in },
+                notify: @escaping @MainActor (RoomNotice, String) -> Void = { _, _ in }) {
         self.activeRoomID = activeRoomID
         self.activity = activity
         self.post = post
@@ -67,9 +67,7 @@ public final class AutomationEngine: SavedStateBacked {
         delay.reason = reason
         if reason == .refused && !delay.reported {
             delay.reported = true
-            services.report(archive.settings.language == .english
-                ? "The room did not accept “\(item.name)”. Check that a participant is enabled."
-                : "房間未接收排程「\(item.name)」，請確認有成員可回覆。")
+            services.report(.rejected(.scheduleRefused(name: item.name)))
         }
         delays[item.id] = delay
     }
@@ -125,25 +123,25 @@ public final class AutomationEngine: SavedStateBacked {
     public func saveSchedule(id: UUID? = nil, name: String, text: String, kind: ScheduleKind = .daily, hour: Int, minute: Int,
                       onceAt: Date? = nil, intervalMinutes: Int = 60, action: ScheduleAction, target: MemberID?) -> Bool {
         guard state.storageAvailable else {
-            services.report(state.canEdit ? t("目前只在記憶體中編輯，無法建立或修改排程。") : t("存檔暫時無法使用，無法變更排程。"))
+            services.report(.rejected(state.canEdit ? .memoryOnlySchedule : .unavailableSchedule))
             return false
         }
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (0...23).contains(hour), (0...59).contains(minute),
               !label.isEmpty, !message.isEmpty, message.count <= 8_000 else {
-            services.report(t("請填寫有效的排程名稱、時間與內容（最多 8000 字）。"))
+            services.report(.rejected(.invalidSchedule))
             return false
         }
         if kind == .once, (onceAt ?? .distantPast) <= .now {
-            services.report(t("一次性排程要選未來的時間。"))
+            services.report(.rejected(.pastSchedule))
             return false
         }
         do { try PrivacyGuard.validatePrompt(message) }
-        catch { services.report(error.localizedDescription); return false }
+        catch { services.report(.failure(error)); return false }
         let existing = id.flatMap { id in archive.schedules.firstIndex(where: { $0.id == id }) }
         guard id == nil || existing != nil else {
-            services.report(t("找不到原排程，請重新選取。"))
+            services.report(.rejected(.missingSchedule))
             return false
         }
         var item = ScheduledActivity(id: existing.map { archive.schedules[$0].id } ?? UUID(), name: label, action: action, text: message,
@@ -162,7 +160,7 @@ public final class AutomationEngine: SavedStateBacked {
         if state.storageAvailable, let store = state.persistence {
             do { try store.save(next) }
             catch {
-                services.report("\(t("排程未儲存")) · \(error.localizedDescription)")
+                services.report(.scheduleSaveFailed(error))
                 return false
             }
         }
@@ -248,8 +246,8 @@ public final class AutomationEngine: SavedStateBacked {
                 }
                 finishSchedule(idx, .done, t("已送到「\(room.title)」。"), now: now)
             } else {
-                services.report("排程提醒 · \(item.name)：\(item.text)")
-                services.notify(t("排程提醒 · \(item.name)"), item.text)
+                services.report(.reminder(name: item.name, text: item.text))
+                services.notify(.reminder(name: item.name), item.text)
                 finishSchedule(idx, .done, t("已提醒。"), now: now)
             }
         }

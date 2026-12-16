@@ -7,14 +7,14 @@ public struct ImageGenerationServices {
     public var workspace: URL
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
-    /// A line for the status bar.
-    public var report: @MainActor (String) -> Void
-    /// Something the owner should see now: a title and a line.
-    public var notify: @MainActor (String, String) -> Void
+    /// A result for the host, separate from persisted text.
+    public var report: @MainActor (RoomReport) -> Void
+    /// A notification and its unmodified content.
+    public var notify: @MainActor (RoomNotice, String) -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL, activity: ActivityState,
-                report: @escaping @MainActor (String) -> Void = { _ in },
-                notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
+                report: @escaping @MainActor (RoomReport) -> Void = { _ in },
+                notify: @escaping @MainActor (RoomNotice, String) -> Void = { _, _ in }) {
         self.runner = runner
         self.workspace = workspace
         self.activity = activity
@@ -92,7 +92,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
         guard state.storageAvailable, let persistence = state.persistence,
               let material = referenceMaterial(data.map(ReferenceRead.bytes), fileName: fileName) else { return nil }
         do { try persistence.storeAttachment(material.data, id: material.attachment.id) }
-        catch { services.report(error.localizedDescription); return nil }
+        catch { services.report(.failure(error)); return nil }
         return RoomImage(attachment: material.attachment)
     }
 
@@ -117,13 +117,13 @@ public final class ImageGenerationEngine: SavedStateBacked {
 
     private func referenceMaterial(_ read: ReferenceRead?, fileName: String) -> PickedMaterial? {
         guard let read else {
-            services.report(t("無法讀取參考圖片，請確認檔案存在且可讀取。")); return nil
+            services.report(.rejected(.unreadableReference)); return nil
         }
         guard case let .bytes(data) = read, data.count <= LoungeImageReference.maxBytes else {
-            services.report(t("參考圖片需在 5 MB 以內。")); return nil
+            services.report(.rejected(.oversizedReference(maxBytes: LoungeImageReference.maxBytes))); return nil
         }
         guard let type = GeneratedImages.imageType(data) else {
-            services.report(t("參考圖片只支援 PNG、JPG 或 WebP。")); return nil
+            services.report(.rejected(.unsupportedReference)); return nil
         }
         let attachment = ChatAttachment(fileName: fileName, kind: .image, mediaType: type.mediaType, byteCount: data.count)
         return PickedMaterial(attachment: attachment, data: data)
@@ -146,7 +146,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
               let roomID, let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
               let member = availableMember(in: archive.rooms[index]) else { return false }
         do { try PrivacyGuard.validatePrompt(request) }
-        catch { services.report(error.localizedDescription); return false }
+        catch { services.report(.failure(error)); return false }
         let images = references.map(\.image)
         let picks = references.compactMap(\.picked)
         let entryID = UUID(), runID = UUID()
@@ -161,11 +161,11 @@ public final class ImageGenerationEngine: SavedStateBacked {
             guard let store = state.persistence else { return false }
             do { try store.save(next, adding: picks) }
             catch let failure as AttachmentRollbackError {
-                services.report("\(t("無法清除本次新增的附件")) · \(failure.remaining.joined(separator: ", "))")
+                services.report(.imageCleanupFailed(remaining: failure.remaining))
                 return false
             }
             catch {
-                services.report("\(t("無法儲存本機對話紀錄")) · \(error.localizedDescription)")
+                services.report(.imageSaveFailed(error))
                 return false
             }
         }
@@ -206,7 +206,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
                     // Codex's continued room conversation never sees its own lines; start it afresh.
                     archive.rooms[room].sessions[member.agent.rawValue] = nil
                 }
-                services.notify(t("\(member.name) 畫好了"), text)
+                services.notify(.imageReady(member: member.name), text)
             } catch {
                 guard !cancelled else { return }
                 archive.finishRoomReply(roomID: roomID, entryID: entryID,
