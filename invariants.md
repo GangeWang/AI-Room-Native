@@ -390,3 +390,11 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 測試：刪掉的斷言都是改寫（storeImageReference→pickImageReference，比對 .image）；沒新增跳過。CI 1297（1280/17/0）＝ main fb9d51c 的 1278 全在且狀態相同，＋19 個新測試；headless 145。
 - 新雜項：#336 參考圖讀不到檔時提示誤說超過 5 MB（be706a6 就有，推論）。
 - 疊：TODO +8（四項 Claude 驗證行、雜項 #336）＋ repo invariants.md 同步本段。沒加實機項目：鍵鼠與系統輸入法由 #236 涵蓋。
+
+### 2026-12-16 10:43 +08:00 #337（Codex，head 9ccc31d，程式 8caa58c，base main 55a4e0a，Closes #336）
+- 內容：ImageGenerationEngine 加私有 ReferenceRead（tooLarge／bytes），讀不到、超過 5 MB、格式不支援分開回報，並補三句英文；pickReference 先清 URL 的屬性快取再查大小（同一 URL 換檔後會拿到舊大小）。
+- I4、I11、I12：storeReference、pickReference 的存檔檢查沒變；讀檔仍在 withAccess 範圍內，最多讀 5 MiB＋1，讀完再比一次大小，查大小後檔案變大也擋得住。
+- 其他 I1–I24：這次只動參考圖的讀檔與提示，碰不到。
+- 相容性：沒動公開 API；referenceMaterial 是 private。
+- 測試：刪的斷言只有 reports.count == 4，改成逐條比內容（5 筆）；沒新增跳過。CI 1303（1286/17/0）＝ main 55a4e0a 的 1297 全在且相同，＋3 個新測試（Core、無畫面各 3 筆名稱）。
+- 疊：TODO +1（#336 Claude 驗證行）＋ repo invariants.md 同步本段。沒新雜項，沒加實機項目。
