@@ -405,3 +405,13 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 其他 I1–I24：只動一個屬性的寫入權限，碰不到。
 - 測試：CommandRoomStoreTests、RoundtableStoreTests 改用 archive.state 或 acceptLoadedState 建前提，沒刪斷言；新增 testStorageAvailabilityIsAReadOnlyViewOfTheCoreState。沒新增跳過。
 - 疊：TODO +1（#332 Claude 驗證行）＋ repo invariants.md 同步本段。沒新雜項，沒加實機項目。
+
+### 2026-12-16 11:59 +08:00 #339（Codex，head 38c7b25，程式 9661fb7，base main 212bad7，#279 第一批）
+- 內容：App 端收回共用狀態的寫入口。WorkbenchModel、ArchiveStore、各 Store 的 archive 改唯讀；AgentActivity 七個旗標改唯讀；ArchiveStore 不再符合 SavedStateHolding；用量記錄搬到 Core 的 ArchiveState.installCallObserver（host 釋放後丟掉排隊的事件）。
+- I2：正式程式碼寫 storageAvailable 的地方仍只有 ArchiveState、LaunchSequence:45、BackupCenter:78、87。App 端連 archive 也寫不到，成立且更緊。
+- I4：用量記錄和原本一樣只改記憶體、不另外存檔，由下一次存檔帶出；沒有新的寫檔路徑。
+- I10、I11、I12：檢查點沒動；Store 和引擎改拿 archiveStore.state，走的是同一份 Core 狀態。
+- 其他 I1–I24：沒碰到還原、合併、房間選擇、停止流程。
+- 測試：刪掉的都是測試直接寫 archive／旗標的安排，改由 WorkbenchFixture 透過 Core 安排；XCTUnwrap 換成回傳 fixture，斷言沒少。沒新增跳過。新增唯讀 KeyPath 測試和兩個用量觀察器測試（加進無畫面重播）。
+- 推論：指定 init 的 runner 可以和 archiveStore 的不同（#340）。
+- 疊：TODO +4（#279 Claude 驗證行、#340 雜項）＋ repo invariants.md 同步本段。沒加實機項目。
