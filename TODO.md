@@ -190,6 +190,22 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 沒有實際測出來過，是靜態審查發現的疑慮。
   - 等待還原確認或啟動讀不到存檔時，ChatView 的文字框仍可輸入，但回呼因 canEdit 為 false 直接返回，字沒進草稿；下一次畫面更新會把文字框蓋回原稿，打的字和復原紀錄一起消失。不會送出錯的內容（送出在非已儲存時停用）。#328 之前等待還原確認時就這樣，#328 擴大到所有不能存檔的狀態。讓文字框跟著不能存檔停用即可，改不改由擁有者決定。
 
+- **排程頁在只在記憶體或存檔不能用時，建立排程會清空表單，提示也講錯原因**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #330）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是這串引入的。
+  - `AutomationView` 的「建立排程／儲存修改」只看名稱和內容是否空白。`AutomationEngine.saveSchedule` 要能存檔才收，拒收時回報「請填寫有效的排程名稱、時間與內容（最多 8000 字）。」，畫面接著呼叫 `resetForm()`，打的內容不見。同一頁的開關、刪除在只在記憶體時可用（#328 起用 canEdit），只有新增和修改不行；讀不到存檔時開關和刪除按了沒反應也沒說明。
+
+- **茶歇室畫圖的參考圖，Core 沒查存檔狀態就寫進附件目錄**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #331）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是這串引入的。
+  - `ImageGenerationEngine.storeReference` 只檢查有沒有 persistence 就寫加密附件，現在只靠畫面擋，和這串定下的「直接呼叫 Core 也要自己守住權限」不一致。另外，選了參考圖後取消畫圖視窗，寫進去的參考圖不會被任何存檔引用。
+
+- **ArchiveStore 的 storageAvailable 還能直接寫，正式程式碼已經沒人用**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #332）
+  - 沒有實際測出來過，是靜態審查發現的疑慮；目前不會造成錯誤。
+  - 寫 storageAvailable／memoryOnly 的地方已收進 `ArchiveState`、`LaunchSequence`、`BackupCenter`（I2），`ArchiveStore` 仍保留 setter，只有 `RoundtableStoreTests`、`CommandRoomStoreTests` 在用。可改成唯讀，屬於重構，和修 bug 分開。
+
+- **Mac UI 測試「組字後回答再送出」在慢的 CI 上偶爾失敗**（來源：#333 CI）［新增 Claude 2026-12-16 08:53 +08:00］（issue #334）
+  - CI 實際出現過一次（#333 的 9a63fa1，只改文件），重跑同一個 job 就通過；程式碼和通過的 main 8d2cb1c 相同。原因是推論，沒驗證。
+  - `EditorInteractionTests.testRoomAnswerContinuesAfterMarkedTextBeforeSending` 第 556 行請求數得到 0。`checkAnswerFromComposition` 按送出後只固定等 140 ms，沒用 `wait { … }` 等條件；可改成等到 `runner.requests.count == 1`。
+
 ### 累積審查待修（#160，分項處理）
 
 - **P3 附件提示**。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。（issue #234）
@@ -249,6 +265,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［解決 Codex 2026-12-16 00:47 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/235#issuecomment-7740378948)。[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 以 be706a6 為基線核對 178 個 macos 路徑及 SOLID，修正還原等待中的修改、無法儲存時的外部工作和發言遭拒遺失草稿等問題。］
   - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) Mac 全量 1,122 通過、17 跳過、0 失敗，另啟用 7 個跳過項通過。獨立無畫面 139、Release 218 均通過。兩個基線既有測試逐名比對無退步。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
   - ［驗證 Claude 2026-12-16 05:54 +08:00：審查 #328（`890af84`）本身的差異，並對照 be706a6 起的不變量清單 I1–I21 與候選 I22–I24（見 invariants.md #328 段）。沒找到新錯誤，另列雜項 #329。Codex 的 178 個路徑逐檔複核我沒有重做。macOS CI 1278 項（1261 通過、17 跳過、0 失敗），和 main `9d4434d` 逐名比對沒有消失或退步，多 36 個新測試和 134 個新的無畫面項目；core-linux 錯誤和 main 相同（#286）。審核通過，實機仍由 #236 補。］
+  - ［驗證 Claude 2026-12-16 08:18 +08:00：另做一次獨立的靜態完整審查，終點 `53696cb`（#328 的 head，程式碼與合併後的 main 相同），對 be706a6 的累積差異 255 檔。核對存檔狀態寫入點、還原入口、Core 入口權限、磁碟寫入、畫面停用條件、房間目標、測試名稱與斷言，以及整串的 SOLID。沒找到這串引入的新錯誤；另列雜項 #330、#331（be706a6 就有）和 #332（小事）。舊的 770 個測試名稱都還在，沒有新增跳過。沒有實機，沒有重跑 Codex 的 178 個路徑和反向驗證。見 [完整審查紀錄](docs/verification/FullReview-be706a6.md)。］
 
 - 以[狀態不變量清單](invariants.md)逐項核對 I1–I21。（issue #237）
   - ［調整 Codex 2026-12-15 13:00 +08:00］依專案根目錄的本機清單，將原列 I1–I17 補到 I21。#283 後與 #235、#236 使用同一候選提交，逐項記錄證據和未測原因，再簽核 #279。ZCode 只做離線驗證。
