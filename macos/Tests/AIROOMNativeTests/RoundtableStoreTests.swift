@@ -48,7 +48,8 @@ final class RoundtableStoreTests: XCTestCase {
     @MainActor
     func testPickingAndOpeningRecheckActivityWithoutWritingOrStartingWork() async throws {
         let runner = FakeCLIRunner([:])
-        let (model, store) = try await makeModel(runner: runner)
+        let (fixture, store) = try await makeFixture(runner: runner)
+        let model = fixture.model
         let table = model.roundtable
         let file = store.root.appendingPathComponent("fixture.txt")
         try Data("Only in the picker".utf8).write(to: file)
@@ -56,12 +57,12 @@ final class RoundtableStoreTests: XCTestCase {
         let before = try Data(contentsOf: primary)
         let pick = table.pickMaterial([file])
         XCTAssertEqual(pick.files.count, 1)
-        model.roundtableRunning = true
+        fixture.activity.roundtableRunning = true
         XCTAssertFalse(table.canOpenTopic)
         XCTAssertTrue(table.pickMaterial([file]).files.isEmpty)
         XCTAssertFalse(table.openRoundtable(title: "Busy", kind: .review, material: "", attachments: [],
             members: [.claude, .codex], lead: .claude, peerReview: false, pickedFiles: pick.files))
-        model.roundtableRunning = false
+        fixture.activity.roundtableRunning = false
         XCTAssertTrue(table.canOpenTopic)
         XCTAssertFalse(table.openRoundtable(title: "Too few members", kind: .review, material: "", attachments: [],
             members: [.claude], lead: .claude, peerReview: false, pickedFiles: pick.files))
@@ -223,7 +224,8 @@ final class RoundtableStoreTests: XCTestCase {
         let cards = MemberCard.defaults + [
             MemberCard(agent: deepSeek, executor: .deepseek), MemberCard(agent: gemini, executor: .antigravity),
         ]
-        let (model, persistence) = try await makeModel(state: SavedState(members: cards), runner: runner)
+        let (fixture, persistence) = try await makeFixture(state: SavedState(members: cards), runner: runner)
+        let model = fixture.model
         let table = model.roundtable
         let material = "Synthetic material for independent review."
         table.openRoundtable(title: "Fixture review", kind: .review, material: material, attachments: [],
@@ -242,8 +244,8 @@ final class RoundtableStoreTests: XCTestCase {
         }
 
         let leadIndex = try XCTUnwrap(model.archive.members.firstIndex { $0.agent == .claude })
-        model.archive.members[leadIndex].persona = "Fixture review persona"
-        model.archive.members[leadIndex].userTitle = "Fixture owner title"
+        fixture.state.archive.members[leadIndex].persona = "Fixture review persona"
+        fixture.state.archive.members[leadIndex].userTitle = "Fixture owner title"
         table.revealRoundtable(prepared.id)
         try await waitFor { !table.roundtableRunning && !table.roomRunning }
         let peerRequests = runner.requests.filter { $0.prompt.contains("=== 其他成員的版本 ===") }
@@ -732,7 +734,8 @@ final class RoundtableStoreTests: XCTestCase {
         meeting.phase = .paused
         let active = TeamRoom(title: "Active", lounge: meeting)
         let other = TeamRoom(title: "Other", lounge: meeting)
-        let (model, store) = try await makeModel(state: SavedState(rooms: [active, other]), runner: runner)
+        let (fixture, store) = try await makeFixture(state: SavedState(rooms: [active, other]), runner: runner)
+        let model = fixture.model
         let lounge = model.lounge
         let missing = UUID()
         XCTAssertEqual(lounge.activeRoom?.id, active.id)
@@ -746,8 +749,8 @@ final class RoundtableStoreTests: XCTestCase {
         lounge.continueLounge()
         XCTAssertEqual(lounge.activeRoom?.lounge.phase, .waitingUser)
 
-        model.archive.rooms[0].lounge.phase = .awaitingHost
-        model.archive.rooms[1].lounge.phase = .awaitingHost
+        fixture.state.archive.rooms[0].lounge.phase = .awaitingHost
+        fixture.state.archive.rooms[1].lounge.phase = .awaitingHost
         lounge.pickHand(nil, in: missing)
         XCTAssertEqual(lounge.activeRoom?.lounge.phase, .awaitingHost)
         lounge.pickHand(nil, in: other.id)
@@ -780,14 +783,22 @@ final class RoundtableStoreTests: XCTestCase {
     @MainActor
     private func makeModel(state: SavedState = SavedState(), runner: FakeCLIRunner)
         async throws -> (WorkbenchModel, LocalStateStore) {
+        let (fixture, store) = try await makeFixture(state: state, runner: runner)
+        return (fixture.model, store)
+    }
+
+    @MainActor
+    private func makeFixture(state: SavedState = SavedState(), runner: FakeCLIRunner)
+        async throws -> (WorkbenchFixture, LocalStateStore) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-roundtable-\(UUID())", isDirectory: true)
         addTeardownBlock { try FileManager.default.removeItem(at: root) }
         let persistence = try LocalStateStore(root: root, protector: TestStateProtector())
         try persistence.save(state)
-        let model = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner)
+        let fixture = WorkbenchFixture(store: persistence, runner: runner)
+        let model = fixture.model
         try await waitFor { model.stateLoaded }
         XCTAssertEqual(model.storage, .saved)
-        return (model, persistence)
+        return (fixture, persistence)
     }
 
     @MainActor

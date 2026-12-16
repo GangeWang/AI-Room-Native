@@ -6,7 +6,7 @@ import AIROOMApplePDF
 
 @MainActor
 final class WorkbenchModel: ObservableObject {
-    private let archiveStore: ArchiveStore
+    fileprivate let archiveStore: ArchiveStore
     let live: LiveStore
     let desk: DeskStore
     let quotas: AccountQuotaStore
@@ -24,10 +24,7 @@ final class WorkbenchModel: ObservableObject {
     private let activity: AgentActivity
     private var sharedStateChanges: AnyCancellable?
 
-    var archive: SavedState {
-        get { archiveStore.archive }
-        set { archiveStore.archive = newValue }
-    }
+    var archive: SavedState { archiveStore.archive }
     var storage: StorageStatus { archiveStore.storage }
 
     func card(_ agent: MemberID) -> MemberCard? { archiveStore.card(agent) }
@@ -42,18 +39,9 @@ final class WorkbenchModel: ObservableObject {
         set { status.message = newValue }
     }
     var busyAgents: Set<MemberID> { activity.busyAgents }
-    var roundtableRunning: Bool {
-        get { activity.roundtableRunning }
-        set { activity.roundtableRunning = newValue }
-    }
-    var roomRunning: Bool {
-        get { activity.roomRunning }
-        set { activity.roomRunning = newValue }
-    }
-    var liveActive: Bool {
-        get { activity.liveActive }
-        set { activity.liveActive = newValue }
-    }
+    var roundtableRunning: Bool { activity.roundtableRunning }
+    var roomRunning: Bool { activity.roomRunning }
+    var liveActive: Bool { activity.liveActive }
 
     /// Replaces the data with a backup or an import.
     private let backups: BackupCenter
@@ -80,7 +68,6 @@ final class WorkbenchModel: ObservableObject {
     fileprivate let startsBackgroundWork: Bool
     /// Where this app keeps its data (Application Support/AIROOMNative), if storage is available.
     var stateRoot: URL? { persistence?.root }
-    private let runner: any CLIRunning
     /// Decrypted member portraits and avatars, by attachment id.
     fileprivate var memberImages: [UUID: NSImage] = [:]
     private let workspace: URL
@@ -88,21 +75,28 @@ final class WorkbenchModel: ObservableObject {
     /// a Keychain approval). Nothing is written before then.
     @Published var stateLoaded = false
 
-    init(store: LocalStateStore? = try? LocalStateStore(), startsBackgroundWork: Bool = true,
+    convenience init(store: LocalStateStore? = try? LocalStateStore(), startsBackgroundWork: Bool = true,
          deskWorkspace: DeskWorkspace? = nil, runner: any CLIRunning = CLIProcessRunner(),
          quotaReader: any AccountQuotaReading = AccountQuotaReader(),
          draftScheduler: (any DraftSaveScheduling)? = nil) {
         let status = WorkbenchStatus()
+        let archiveStore = ArchiveStore(persistence: store, runner: runner, status: status)
+        self.init(archiveStore: archiveStore, activity: AgentActivity(), status: status,
+                  startsBackgroundWork: startsBackgroundWork, runner: runner, deskWorkspace: deskWorkspace,
+                  quotaReader: quotaReader, draftScheduler: draftScheduler)
+    }
+
+    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
+         startsBackgroundWork: Bool, runner: any CLIRunning, deskWorkspace: DeskWorkspace? = nil,
+         quotaReader: any AccountQuotaReading = AccountQuotaReader(),
+         draftScheduler: (any DraftSaveScheduling)? = nil) {
         self.status = status
         let notify: @MainActor (String, String) -> Void = startsBackgroundWork ? Notifier.post : { _, _ in }
-        let archiveStore = ArchiveStore(persistence: store, runner: runner, status: status)
         self.archiveStore = archiveStore
         self.startsBackgroundWork = startsBackgroundWork
-        self.runner = runner
-        let root = store?.root ?? FileManager.default.temporaryDirectory
+        let root = archiveStore.persistence?.root ?? FileManager.default.temporaryDirectory
         let workspace = LocalStateStore.workspace(in: root)
         self.workspace = workspace
-        let activity = AgentActivity()
         self.activity = activity
         let quotas = AccountQuotaStore(archiveStore: archiveStore, reader: quotaReader)
         self.quotas = quotas
@@ -130,8 +124,8 @@ final class WorkbenchModel: ObservableObject {
         self.updates = UpdateReminders(currentVersion: Self.bundleVersion,
                                        language: { archiveStore.archive.settings.language },
                                        report: { status.message = $0 })
-        self.members = MemberRoster(state: archiveStore, activity: activity.state, report: { status.message = $0 })
-        self.preferences = WorkstationSettings(state: archiveStore)
+        self.members = MemberRoster(state: archiveStore.state, activity: activity.state, report: { status.message = $0 })
+        self.preferences = WorkstationSettings(state: archiveStore.state)
         let (desk, backups) = DeskStore.make(archiveStore: archiveStore, activity: activity, status: status,
                                              runner: runner, workspace: workspace, deskWorkspace: deskWorkspace,
                                              draftScheduler: draftScheduler, notify: notify)
@@ -168,7 +162,7 @@ final class WorkbenchModel: ObservableObject {
 
     private func finishLoading(_ result: Result<SavedState, Error>) {
         LaunchSequence.run(result, state: archiveStore.state, startsBackgroundWork: startsBackgroundWork,
-                           steps: WorkbenchLaunchSteps(model: self, runner: runner))
+                           steps: WorkbenchLaunchSteps(model: self))
     }
 
     /// AIROOM's own call count for everyone running on a program.
@@ -250,11 +244,11 @@ final class WorkbenchModel: ObservableObject {
 
     /// Hides one reminder until its content changes; nothing it points to is answered or changed.
     func ignoreAttention(_ item: AttentionItem) {
-        Workstation.Attention.ignore(item, in: archiveStore, cli: officialCLIStatuses, ruling: projectFlow.leadRulings)
+        Workstation.Attention.ignore(item, in: archiveStore.state, cli: officialCLIStatuses, ruling: projectFlow.leadRulings)
     }
 
     func showIgnoredAttention() {
-        Workstation.Attention.showIgnored(in: archiveStore)
+        Workstation.Attention.showIgnored(in: archiveStore.state)
     }
 
     var anythingRunning: Bool { activity.anythingRunning }
@@ -314,9 +308,8 @@ final class WorkbenchModel: ObservableObject {
 
 /// Bound only while finishing a launch. The runner outlives these steps.
 @MainActor
-private struct WorkbenchLaunchSteps: LaunchSteps {
+struct WorkbenchLaunchSteps: LaunchSteps {
     let model: WorkbenchModel
-    let runner: any CLIRunning
 
     func reportLoadFailure(_ error: Error) {
         model.statusMessage = "無法解密本機資料，已停止寫入：\(error.localizedDescription) / Keychain unlock failed"
@@ -329,14 +322,7 @@ private struct WorkbenchLaunchSteps: LaunchSteps {
     func windowOpened() { model.windowOpened() }
     func refreshModelCatalogs() { model.refreshModelCatalogs() }
 
-    func installCallObserver() {
-        // Count AI Room's own calls for 用量與額度 without retaining the workbench.
-        runner.observer = { [weak model] agent, event in
-            Task { @MainActor [weak model] in
-                model?.archive.calls.record(event, agent: agent, day: LocalAutomation.dayKey(.now))
-            }
-        }
-    }
+    func installCallObserver() { model.archiveStore.state.installCallObserver(whileAlive: model) }
 
     func checkAccount(for executor: Executor) { model.checkVendorCLIAccount(for: executor) }
     func didFinishLoading() { model.stateLoaded = true }

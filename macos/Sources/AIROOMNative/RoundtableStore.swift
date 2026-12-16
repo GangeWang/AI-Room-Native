@@ -24,10 +24,7 @@ final class RoundtableStore: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
-    private var archive: SavedState {
-        get { archiveStore.archive }
-        set { archiveStore.archive = newValue }
-    }
+    private var archive: SavedState { archiveStore.archive }
     private var persistence: LocalStateStore? { archiveStore.persistence }
 
     var roundtableRunning: Bool { activity.roundtableRunning }

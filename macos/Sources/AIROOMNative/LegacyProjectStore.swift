@@ -26,7 +26,7 @@ final class LegacyProjectStore: ObservableObject {
          runner: any CLIRunning, notify: @escaping @MainActor (String, String) -> Void) {
         self.archiveStore = archiveStore
         self.activity = activity
-        engine = LegacyProjectEngine(state: archiveStore, services: LegacyProjectServices(
+        engine = LegacyProjectEngine(state: archiveStore.state, services: LegacyProjectServices(
             runner: runner,
             activity: activity.state,
             report: { status.message = $0 },

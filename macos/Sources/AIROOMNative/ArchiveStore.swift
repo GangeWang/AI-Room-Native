@@ -21,10 +21,7 @@ final class ArchiveStore: ObservableObject {
         }
     }
 
-    var archive: SavedState {
-        get { state.archive }
-        set { state.archive = newValue }
-    }
+    var archive: SavedState { state.archive }
     var storageAvailable: Bool { state.storageAvailable }
     var storage: StorageStatus { state.storage }
     var canEdit: Bool { state.canEdit }
@@ -41,14 +38,6 @@ final class ArchiveStore: ObservableObject {
     func card(_ agent: MemberID) -> MemberCard? { state.card(agent) }
     var enabledMemberIDs: [MemberID] { state.enabledMemberIDs }
     func executor(of agent: MemberID) -> Executor { state.executor(of: agent) }
-
-    func updateRoomReply(roomID: UUID, entryID: UUID, text: String) {
-        archive.updateRoomReply(roomID: roomID, entryID: entryID, text: text)
-    }
-
-    func finishRoomReply(roomID: UUID, entryID: UUID, text: String, delivery: RoomDelivery) {
-        archive.finishRoomReply(roomID: roomID, entryID: entryID, text: text, delivery: delivery)
-    }
 }
 
-extension ArchiveStore: SavedStateHolding, DeskComposer {}
+extension ArchiveStore: DeskComposer {}

@@ -215,13 +215,14 @@ final class ProjectStoresTests: XCTestCase {
     func testQuotaTickOnlyMarksRecoveryAndStopAllCancelsTheExplicitPlan() async throws {
         let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: plan)), waitsForRelease: true)])
         defer { runner.requests.forEach { runner.release($0.id) } }
-        let (model, persistence, source) = try await makeModel(runner: runner)
+        let (fixture, persistence, source) = try await makeFixture(runner: runner)
+        let model = fixture.model
         let project = model.projectFlow
         project.createFlow(title: "Fixture quota", folder: source.deletingLastPathComponent().path,
                            members: [.claude, .codex], reviewLevel: .standard)
         let id = try XCTUnwrap(project.flows.first?.id)
         let now = Date()
-        model.archive.projectFlows[0].quotaWaits = [
+        fixture.state.archive.projectFlows[0].quotaWaits = [
             FlowQuotaWait(agent: .claude, stage: "Planning", resetAt: now, message: "Fixture quota pause"),
         ]
         model.automation.tick(now: now.addingTimeInterval(-1)) { project.flowQuotaTick(now: $0) }
@@ -256,7 +257,8 @@ final class ProjectStoresTests: XCTestCase {
         let alias = MemberID(rawValue: "fixture-claude-alias")
         let cards = MemberCard.defaults + [MemberCard(agent: alias, executor: .claude)]
         let runner = FakeCLIRunner([.codex: .init(result: .success(CLIRunResult(text: "Fixture work.")))])
-        let (model, persistence, source) = try await makeModel(state: SavedState(members: cards), runner: runner)
+        let (fixture, persistence, source) = try await makeFixture(state: SavedState(members: cards), runner: runner)
+        let model = fixture.model
         let project = model.projectFlow
         project.createFlow(title: "Fixture handover", folder: source.deletingLastPathComponent().path,
                            members: [.claude, .codex, alias], reviewLevel: .standard)
@@ -272,7 +274,7 @@ final class ProjectStoresTests: XCTestCase {
         flow.plan?.rounds[0].status = .executing
         let wait = FlowQuotaWait(agent: .claude, stage: "Fixture wait", resetAt: .now.addingTimeInterval(600), message: "Quota exceeded.")
         flow.quotaWaits = [wait]
-        model.archive.projectFlows[0] = flow
+        fixture.state.archive.projectFlows[0] = flow
 
         project.handOverQuotaWork(flow.id, from: .claude, to: .codex)
         try await waitFor { !project.flowRunning }
@@ -403,7 +405,8 @@ final class ProjectStoresTests: XCTestCase {
     @MainActor
     func testSuspendedRoundCannotWriteBackOrConsumeItsCopy() async throws {
         let runner = FakeCLIRunner([:])
-        let (model, store, source) = try await makeModel(runner: runner)
+        let (fixture, store, source) = try await makeFixture(runner: runner)
+        let model = fixture.model
         var flow = ProjectFlow(title: "Round", folder: source.deletingLastPathComponent().path, members: [.claude, .codex])
         flow.plan = try ProjectFlowEngine.parsePlan(plan, members: flow.members)
         flow.plan?.rounds[0].status = .awaitingAcceptance
@@ -414,7 +417,7 @@ final class ProjectStoresTests: XCTestCase {
         let copy = try workspace.roundFolder(round.id, original: flow.folder).appendingPathComponent("sample.txt")
         let edited = Data("Pending round".utf8)
         try edited.write(to: copy)
-        model.archive.projectFlows = [flow]
+        fixture.state.archive.projectFlows = [flow]
         try store.save(model.archive)
         let broken = try suspendForRestore(model, store)
         for status in [StorageStatus.unavailable, .memoryOnly] {
@@ -434,14 +437,15 @@ final class ProjectStoresTests: XCTestCase {
     @MainActor
     func testSuspendedLegacyProjectCannotWriteBackOrRequestReview() async throws {
         let runner = FakeCLIRunner([:])
-        let (model, store, source) = try await makeModel(runner: runner)
+        let (fixture, store, source) = try await makeFixture(runner: runner)
+        let model = fixture.model
         let folder = source.deletingLastPathComponent()
         let project = ProjectRecord(title: "Older", originalFolder: folder.path, phase: .reviewing)
         let workspace = try WorkspaceStaging(storage: store.root.appendingPathComponent("projects"))
         let copy = try workspace.prepare(id: project.id, source: folder).appendingPathComponent("sample.txt")
         let edited = Data("Pending legacy edit".utf8)
         try edited.write(to: copy)
-        model.archive.projects = [project]
+        fixture.state.archive.projects = [project]
         try store.save(model.archive)
         let broken = try suspendForRestore(model, store)
         for status in [StorageStatus.unavailable, .memoryOnly] {
@@ -461,13 +465,14 @@ final class ProjectStoresTests: XCTestCase {
 
     @MainActor
     func testSuspendedPreviewsDoNotCreateWorkspaceDirectories() async throws {
-        let (model, store, source) = try await makeModel(runner: FakeCLIRunner([:]))
+        let (fixture, store, source) = try await makeFixture(runner: FakeCLIRunner([:]))
+        let model = fixture.model
         let folder = source.deletingLastPathComponent()
         var flow = ProjectFlow(title: "Round", folder: folder.path, members: [.claude, .codex])
         flow.plan = try ProjectFlowEngine.parsePlan(plan, members: flow.members)
         let older = ProjectRecord(title: "Older", originalFolder: folder.path, phase: .reviewing)
-        model.archive.projectFlows = [flow]
-        model.archive.projects = [older]
+        fixture.state.archive.projectFlows = [flow]
+        fixture.state.archive.projects = [older]
         try store.save(model.archive)
         _ = try suspendForRestore(model, store)
         model.cancelUnverifiedRestore()
@@ -486,6 +491,14 @@ final class ProjectStoresTests: XCTestCase {
     private func makeModel(state: SavedState = SavedState(), runner: FakeCLIRunner,
                            quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
         async throws -> (WorkbenchModel, LocalStateStore, URL) {
+        let (fixture, store, source) = try await makeFixture(state: state, runner: runner, quotaReader: quotaReader)
+        return (fixture.model, store, source)
+    }
+
+    @MainActor
+    private func makeFixture(state: SavedState = SavedState(), runner: FakeCLIRunner,
+                           quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
+        async throws -> (WorkbenchFixture, LocalStateStore, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-project-stores-\(UUID())", isDirectory: true)
         let original = root.appendingPathComponent("original", isDirectory: true)
         try FileManager.default.createDirectory(at: original, withIntermediateDirectories: true)
@@ -494,10 +507,11 @@ final class ProjectStoresTests: XCTestCase {
         try Data("Original fixture".utf8).write(to: source)
         let persistence = try LocalStateStore(root: root.appendingPathComponent("state"), protector: TestStateProtector())
         try persistence.save(state)
-        let model = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner, quotaReader: quotaReader)
+        let fixture = WorkbenchFixture(store: persistence, runner: runner, quotaReader: quotaReader)
+        let model = fixture.model
         try await waitFor { model.stateLoaded }
         XCTAssertEqual(model.storage, .saved)
-        return (model, persistence, source)
+        return (fixture, persistence, source)
     }
 
     @MainActor

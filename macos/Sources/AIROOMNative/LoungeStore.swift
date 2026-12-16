@@ -40,10 +40,7 @@ final class LoungeStore: ObservableObject {
         showProgress = { [weak self] in self?.loungeActivity = $0 }
     }
 
-    private var archive: SavedState {
-        get { archiveStore.archive }
-        set { archiveStore.archive = newValue }
-    }
+    private var archive: SavedState { archiveStore.archive }
     var storageAvailable: Bool { archiveStore.storageAvailable }
 
     var statusMessage: String? {

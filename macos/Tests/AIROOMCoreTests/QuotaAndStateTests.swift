@@ -26,6 +26,69 @@ final class QuotaAndStateTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
+    func testCallObserverUsesEventDayAndMemberWithoutForcingASave() async throws {
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
+        let disk = try LocalStateStore(root: root, protector: BackupTestProtector())
+        let state = ArchiveState(persistence: disk, runner: runner)
+        state.acceptLoadedState(SavedState())
+        try state.saveArchive()
+        let owner = ActivityState()
+        defer { withExtendedLifetime(owner) {} }
+        let first = Date(timeIntervalSince1970: 1_700_000_000)
+        let second = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: first))
+        var day = first
+        state.installCallObserver(whileAlive: owner, now: { day })
+        let send = try XCTUnwrap(runner.observer)
+        var previous: [Int] = []
+        state.onWillChange = { [weak state] in previous.append(state?.archive.calls.usage(.claude).total ?? -1) }
+        for (member, event) in [(MemberID.claude, CallEvent.attempt), (.claude, .delivered), (.claude, .completed),
+                                (.codex, .attempt), (.codex, .delivered), (.codex, .notReached),
+                                (.claude, .attempt), (.claude, .notSent), (.claude, .unknown)] {
+            if previous.count == 6 { day = second }
+            let count = previous.count
+            send(member, event)
+            try await waitForUsage { previous.count > count }
+        }
+        XCTAssertEqual(previous, [0, 1, 1, 1, 1, 1, 1, 2, 2])
+        let calls = state.archive.calls
+        let yesterday = calls.usage(.claude, day: LocalAutomation.dayKey(first))
+        let today = calls.usage(.claude, day: LocalAutomation.dayKey(second))
+        XCTAssertEqual([yesterday.total, yesterday.delivered, yesterday.completed], [1, 1, 1])
+        XCTAssertEqual([today.total, today.notSent, today.unknown], [1, 1, 1])
+        XCTAssertEqual(calls.usage(.codex).delivered, 0)
+        XCTAssertEqual(calls.usage(.codex).notSent, 1)
+        XCTAssertEqual(try disk.load().calls, CallLedger())
+        state.persist()
+        XCTAssertEqual(try disk.load().calls, calls)
+    }
+
+    func testCallObserverDropsQueuedEventsAfterHostRelease() async throws {
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
+        let state = ArchiveState(persistence: nil, runner: runner)
+        var owner: ActivityState? = ActivityState()
+        let released = { [weak owner] in owner == nil }
+        state.installCallObserver(whileAlive: try XCTUnwrap(owner))
+        let callback = try XCTUnwrap(runner.observer)
+        callback(.claude, .attempt)
+        owner = nil
+        XCTAssertTrue(released())
+        callback(.claude, .completed)
+        let replacement = ActivityState()
+        defer { withExtendedLifetime(replacement) {} }
+        state.installCallObserver(whileAlive: replacement)
+        runner.observer?(.codex, .attempt)
+        try await waitForUsage { state.archive.calls.usage(.codex).total == 1 }
+        XCTAssertEqual(state.archive.calls.usage(.claude), CallUsage())
+    }
+
+    private func waitForUsage(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !ready() {
+            guard ContinuousClock.now < deadline else { throw CancellationError() }
+            await Task.yield()
+        }
+    }
+
     func testTheSavedStateIsWrittenOnlyAfterLoadingAndReportsWhatChanged() throws {
         let persistence = try LocalStateStore(root: root, protector: BackupTestProtector())
         let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))

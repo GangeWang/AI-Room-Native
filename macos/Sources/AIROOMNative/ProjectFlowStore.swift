@@ -37,10 +37,7 @@ final class ProjectFlowStore: ObservableObject {
         coordinator.onLeadRulingsChange = { [weak self] in self?.leadRulings = $0 }
     }
 
-    private var archive: SavedState {
-        get { archiveStore.archive }
-        set { archiveStore.archive = newValue }
-    }
+    private var archive: SavedState { archiveStore.archive }
     var storage: StorageStatus { archiveStore.storage }
     var canRunProjects: Bool { storage.canPersist }
     var language: InterfaceLanguage { archive.settings.language }

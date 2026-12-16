@@ -24,7 +24,7 @@ final class MemberLifeStore: ObservableObject {
     init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
          runner: any CLIRunning, workspace: URL, notify: @escaping @MainActor (String, String) -> Void) {
         self.archiveStore = archiveStore
-        engine = MemberLifeEngine(state: archiveStore, services: MemberLifeServices(
+        engine = MemberLifeEngine(state: archiveStore.state, services: MemberLifeServices(
             runner: runner, workspace: workspace,
             activity: activity.state,
             report: { status.message = $0 },

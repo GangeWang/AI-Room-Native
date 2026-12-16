@@ -179,12 +179,12 @@ final class LiveStoreTests: XCTestCase {
         let fixture = try Fixture(runner: runner, stage: LiveStageSettings(agentBodies: true),
                                   hosts: [.claude, .codex])
         let live = fixture.live
-        fixture.activity.roomRunning = true
+        fixture.activity.state.roomRunning = true
         live.startLiveShow()
         XCTAssertFalse(live.liveActive)
         XCTAssertTrue(runner.requests.isEmpty)
 
-        fixture.activity.roomRunning = false
+        fixture.activity.state.roomRunning = false
         live.startLiveShow()
         XCTAssertTrue(live.liveActive)
         try await waitFor { !live.liveActive }
@@ -211,8 +211,8 @@ final class LiveStoreTests: XCTestCase {
             busy.append(live.roomRunning)
         }
 
-        fixture.archive.archive.liveShow.topic = "Updated fixture topic"
-        fixture.activity.roomRunning = true
+        fixture.archive.state.archive.liveShow.topic = "Updated fixture topic"
+        fixture.activity.state.roomRunning = true
 
         XCTAssertEqual(topics, ["Fixture topic", "Updated fixture topic"])
         XCTAssertEqual(busy, [false, false])

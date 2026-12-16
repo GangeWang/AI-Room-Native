@@ -5,6 +5,24 @@ import AIROOMCore
 
 @MainActor
 final class SharedStateBridgeTests: XCTestCase {
+    func testAppExposesOnlyReadOnlyArchiveAndActivitySnapshots() {
+        func readOnly<Root, Value>(_ path: KeyPath<Root, Value>, line: UInt = #line) {
+            XCTAssertFalse(path is WritableKeyPath<Root, Value>, line: line)
+        }
+        readOnly(\WorkbenchModel.archive)
+        readOnly(\ArchiveStore.archive)
+        readOnly(\WorkbenchModel.roomRunning)
+        readOnly(\WorkbenchModel.roundtableRunning)
+        readOnly(\WorkbenchModel.liveActive)
+        readOnly(\AgentActivity.busyAgents)
+        readOnly(\AgentActivity.roomRunning)
+        readOnly(\AgentActivity.roundtableRunning)
+        readOnly(\AgentActivity.projectBusy)
+        readOnly(\AgentActivity.flowRunning)
+        readOnly(\AgentActivity.liveActive)
+        readOnly(\AgentActivity.commandRoomRunning)
+    }
+
     func testStorageAvailabilityIsAReadOnlyViewOfTheCoreState() {
         let store = ArchiveStore(persistence: nil, runner: FakeCLIRunner([:]), status: WorkbenchStatus())
         let availability: KeyPath<ArchiveStore, Bool> = \.storageAvailable

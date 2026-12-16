@@ -39,10 +39,7 @@ final class LiveStore: ObservableObject {
         engine.onChange = { [weak self] in self?.objectWillChange.send() }
     }
 
-    private var archive: SavedState {
-        get { archiveStore.archive }
-        set { archiveStore.archive = newValue }
-    }
+    private var archive: SavedState { archiveStore.archive }
 
     var storageAvailable: Bool { archiveStore.storageAvailable }
     var liveActive: Bool { activity.liveActive }

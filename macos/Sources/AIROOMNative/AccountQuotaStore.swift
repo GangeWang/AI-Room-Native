@@ -6,7 +6,7 @@ final class AccountQuotaStore: ObservableObject {
     let accounts: AccountQuotas
 
     init(archiveStore: ArchiveStore, reader: any AccountQuotaReading) {
-        accounts = AccountQuotas(state: archiveStore, reader: reader)
+        accounts = AccountQuotas(state: archiveStore.state, reader: reader)
         accounts.onChange = { [weak self] in self?.objectWillChange.send() }
     }
 

@@ -39,13 +39,14 @@ final class SuspendedWorkflowTests: XCTestCase {
         try disk.save(SavedState(rooms: [room], projects: [record], schedules: [item],
                                  roundtableTopics: [table], projectFlows: [flow]))
         let backup = try disk.backup()
-        let model = WorkbenchModel(store: disk, startsBackgroundWork: false, runner: runner,
-                                   quotaReader: FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
+        let fixture = WorkbenchFixture(store: disk, runner: runner,
+                                       quotaReader: FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
+        let model = fixture.model
         try await wait { model.stateLoaded }
         XCTAssertEqual(model.storage, .saved)
-        model.archive.rooms[0].lounge.phase = phase
-        model.archive.rooms[0].lounge.meetingPending = [.claude]
-        model.archive.rooms[0].lounge.handRaise = false
+        fixture.state.archive.rooms[0].lounge.phase = phase
+        fixture.state.archive.rooms[0].lounge.meetingPending = [.claude]
+        fixture.state.archive.rooms[0].lounge.handRaise = false
         try damaged.write(to: file)
         model.restore(from: backup)
         XCTAssertNotNil(model.unverifiedSafetyCopy)
