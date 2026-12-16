@@ -1,0 +1,53 @@
+Core file	line 5c859d6	line in change	report or forwarding	host
+ArchiveState.swift	136	136	report(error, archive.settings.language)	BackupPresentation
+BackupCenter.swift	53	53	report(.cancelled(copy: copy))	BackupPresentation
+BackupCenter.swift	84	83	report(.restored(completion, previousLanguage: previousLanguage, paused: paused))	BackupPresentation
+BackupCenter.swift	89	88	report(.needsConfirmation(copy: copy))	BackupPresentation
+BackupCenter.swift	92	93	report(.restoreFailed(error, previousLanguage: previousLanguage))	BackupPresentation
+BackupCenter.swift	102	99	do { report(.backedUp(try store.backup())) }	BackupPresentation
+BackupCenter.swift	103	100	catch { report(.backupFailed(error)) }	BackupPresentation
+BackupCenter.swift	119	116	do { try store.deleteBackup(file); report(.deleted) }	BackupPresentation
+BackupCenter.swift	120	117	catch { report(.deleteFailed(error)) }	BackupPresentation
+BackupCenter.swift	125	122	report(.exportUnavailable)	BackupPresentation
+BackupCenter.swift	131	127	report(.exported(file))	BackupPresentation
+BackupCenter.swift	134	130	report(.exportFailed(error))	BackupPresentation
+DeskDraftCoordinator.swift	79	79	for problem in added.problems { report(.attachmentFailed(problem)) }	DeskPresentation
+DeskEngine.swift	166	167	guard prompt.count <= limit else { services.report(.inputTooLong(limit: limit)); return false }	DeskPresentation
+DeskEngine.swift	171	172	services.report(.textOnly(program))	DeskPresentation
+DeskEngine.swift	182	180	services.report(.unreadableText(name: item.fileName))	DeskPresentation
+DeskEngine.swift	192	186	services.report(.omittedText(names: inline.omittedNames))	DeskPresentation
+DeskEngine.swift	242	233	services.report(.failure(error))	DeskPresentation
+DeskEngine.swift	253	244	services.report(.workspaceFailed(error))	DeskPresentation
+DeskEngine.swift	308	299	services.notify(.reply(member: archive.memberName(agent), text: result.text))	DeskPresentation
+DeskEngine.swift	314	305	services.notify(.unfinished(member: archive.memberName(agent)))	DeskPresentation
+DeskEngine.swift	317	308	catch { services.report(.failure(error)) }	DeskPresentation
+DeskEngine.swift	334	325	services.report(.stopRequested(member: archive.memberName(agent)))	DeskPresentation
+DeskEngine.swift	336	327	services.report(.stopNotAccepted)	DeskPresentation
+DeskEngine.swift	393	383	reportRecovery(.recovered, result: result)	DeskPresentation
+DeskEngine.swift	395	384	} catch { services.report(.failure(error)) }	DeskPresentation
+DeskEngine.swift	412	401	reportRecovery(outcome, result: result)	DeskPresentation
+DeskEngine.swift	418	406	} catch { services.report(.failure(error)) }	DeskPresentation
+DeskEngine.swift	426	414	services.report(.unappliedChanges)	DeskPresentation
+DeskEngine.swift	430	418	catch { services.report(.failure(error)); return }	DeskPresentation
+DeskEngine.swift	441	429	services.report(.applied(count: applied.count))	DeskPresentation
+DeskEngine.swift	442	430	} catch { services.report(.applyFailed(error)) }	DeskPresentation
+DeskEngine.swift	455	443	} catch { services.report(.failure(error)) }	DeskPresentation
+DeskEngine.swift	469	457	services.report(.revertedSelection(count: reviewedPaths.count))	DeskPresentation
+DeskEngine.swift	476	464	services.report(.revertedRound)	DeskPresentation
+DeskEngine.swift	479	467	} catch { services.report(.undoFailed(error)) }	DeskPresentation
+DeskEngine.swift	485	473	do { reportDiscard(try desk.discard(topic: topic.id)) } catch { services.report(.failure(error)) }	DeskPresentation
+DeskEngine.swift	499	486	services.report(.snapshots(after: recovery, result: result))	DeskPresentation
+HeadlessDeskHost.swift	57	66	report(.loadFailed(error))	HeadlessDeskHost.Report
+MemberLifeEngine.swift	52	52	catch { services.report(.failure(error)); return false }	MemberPresentation
+MemberLifeEngine.swift	81	81	services.report(.imported(count: candidates.count, disabled: off))	MemberPresentation
+MemberLifeEngine.swift	84	82	} catch { services.report(.failure(error)) }	MemberPresentation
+MemberLifeEngine.swift	105	103	services.report(.proposalBlocked)	MemberPresentation
+MemberLifeEngine.swift	111	109	guard !fresh.isEmpty else { services.report(.nothingToPropose(member: member.name)); return }	MemberPresentation
+MemberLifeEngine.swift	115	113	services.report(.proposed(member: member.name, count: fresh.count))	MemberPresentation
+MemberLifeEngine.swift	116	114	services.notify(MemoryProposalNotice(member: member.name, entries: fresh))	MemberPresentation
+MemberLifeEngine.swift	118	116	services.report(.proposalFailed(error))	MemberPresentation
+MemberRoster.swift	53	53	guard activity.isDeskIdle(agent) else { report(.busy(agent)); return false }	MemberPresentation
+MemberRoster.swift	59	59	report(.failure(error))	MemberPresentation
+MemberRoster.swift	67	67	guard activity.isDeskIdle(agent) else { report(.busy(agent)); return }	MemberPresentation
+UpdateReminders.swift	58	72	if announce { self.report(self.status) }	UpdatePresentation
+UpdateReminders.swift	72	84	if announce && !newer { self.report(self.status) }	UpdatePresentation
