@@ -443,4 +443,58 @@ final class CompositionShortcutTests: XCTestCase {
         try await wait { !self.runner.requests.isEmpty }
         XCTAssertEqual(runner.requests.count, 1)
     }
+
+    // Emulate an input method that finalizes its pending text when its
+    // conversion session ends. No product code should deduplicate user text.
+    private final class FinishingContext: NSTextInputContext {
+        var finish: (() -> Void)?
+        override func discardMarkedText() {
+            let action = finish
+            finish = nil
+            action?()
+        }
+    }
+
+    private final class FinishingEditor: NSTextView, CommandReturnInput {
+        let shortcut = CompositionShortcut()
+        var editingView: NSTextView? { self }
+        var conversion: FinishingContext?
+        override var inputContext: NSTextInputContext? { conversion ?? super.inputContext }
+        var published = ""
+        func publishInput() { published = string }
+    }
+
+    func testFinalInputMethodCommitReplacesOnlyTheMarkedRange() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 400, height: 120),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let editor = FinishingEditor(frame: try XCTUnwrap(window.contentView).bounds)
+        window.contentView = editor
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        editor.shortcut.attach(to: editor)
+        defer {
+            editor.conversion = nil
+            editor.shortcut.detach()
+            window.close()
+        }
+        editor.string = "稿子３結尾"
+        editor.setMarkedText("３", selectedRange: NSRange(location: 1, length: 0),
+                             replacementRange: NSRange(location: 3, length: 0))
+        XCTAssertTrue(editor.hasMarkedText())
+        XCTAssertEqual(editor.string, "稿子３３結尾")
+        let conversion = FinishingContext(client: editor)
+        editor.conversion = conversion
+        var completions = 0
+        conversion.finish = {
+            completions += 1
+            editor.insertText("３", replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        XCTAssertNil(editor.shortcut.filter(try key(window, .keyDown, 36)))
+        XCTAssertEqual(completions, 1)
+        XCTAssertFalse(editor.hasMarkedText())
+        XCTAssertEqual(editor.string, "稿子３３結尾")
+        XCTAssertEqual(editor.published, "稿子３３結尾")
+        XCTAssertNotNil(editor.shortcut.filter(try key(window, .keyDown, 36)))
+    }
 }

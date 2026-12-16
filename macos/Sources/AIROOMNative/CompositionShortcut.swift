@@ -85,8 +85,10 @@ final class CompositionShortcut: NSObject {
             guard reserved || editor.hasMarkedText() else { return event }
             reset()
             if editor.hasMarkedText() {
-                editor.unmarkText()
+                // Ending the conversion can synchronously commit its text. Keep
+                // the replacement range until then or the final glyph is appended.
                 editor.inputContext?.discardMarkedText()
+                if editor.hasMarkedText() { editor.unmarkText() }
                 input.publishInput()
             }
             return nil
