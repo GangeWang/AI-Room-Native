@@ -186,10 +186,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - #278 Codex 冷啟動五次（三次直接執行、兩次經 macOS 開啟）都沒重現；開檔為什麼會卡住沒查出來，正式切節目場景的等待維持 10 秒。
   - 擁有者決定只觀察、不修：有使用者回報第一次開直播或錄影卡在切場景、背景圖沒出來或逾時，再回頭追查。
 
-- **ArchiveStore 的 storageAvailable 還能直接寫，正式程式碼已經沒人用**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #332）
-  - 沒有實際測出來過，是靜態審查發現的疑慮；目前不會造成錯誤。
-  - 寫 storageAvailable／memoryOnly 的地方已收進 `ArchiveState`、`LaunchSequence`、`BackupCenter`（I2），`ArchiveStore` 仍保留 setter，只有 `RoundtableStoreTests`、`CommandRoomStoreTests` 在用。可改成唯讀，屬於重構，和修 bug 分開。
-
 - **茶歇室參考圖讀不到檔案時，提示誤說超過 5 MB**（來源：#335 審查）［新增 Claude 2026-12-16 10:08 +08:00］（issue #336）
   - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是 #335 引入的。
   - `pickReference` 讀不到檔（不存在、是資料夾、沒權限）時 data 是 nil，`referenceMaterial` 一律回報「參考圖片需在 5 MB 以內。」。從選檔視窗選到的通常可讀，機會很小；可把「讀不到」和「太大」分開。
@@ -233,6 +229,12 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- **ArchiveStore 的 storageAvailable 還能直接寫，正式程式碼已經沒人用**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #332）
+  - 沒有實際測出來過，是靜態審查發現的疑慮；目前不會造成錯誤。
+  - 寫 storageAvailable／memoryOnly 的地方已收進 `ArchiveState`、`LaunchSequence`、`BackupCenter`（I2），`ArchiveStore` 仍保留 setter，只有 `RoundtableStoreTests`、`CommandRoomStoreTests` 在用。可改成唯讀，屬於重構，和修 bug 分開。
+  - ［解決 Codex 2026-12-16 10:33 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/332#issuecomment-7756803630)。[fb23c5e](https://github.com/GangeWang/AI-Room-Native/commit/fb23c5e645e6fe17e131a277dcd8694fdbf78214) 移除 ArchiveStore.storageAvailable 的 setter，測試改用 Core 狀態與正式載入入口。］
+  - ［驗證 Codex 2026-12-16 10:33 +08:00：Mac fb23c5e，1,136 通過、17 跳過、0 失敗，無畫面 145/145，重點及 Release 各 73/73。反向驗證 3 組均命中，逐次還原通過。OBS 本機錄影 5.250 秒，解碼及設定復原通過。詳見[驗收紀錄](docs/verification/MacArchive332/README.md)。］
 
 - **工位文字框在存檔不能用時沒停用，打的字會先出現再被蓋回**（來源：#328 審查）［新增 Claude 2026-12-16 05:54 +08:00］（issue #329）
   - 沒有實際測出來過，是靜態審查發現的疑慮。
