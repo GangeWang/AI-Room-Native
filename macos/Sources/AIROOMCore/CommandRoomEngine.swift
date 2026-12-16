@@ -14,8 +14,8 @@ public final class CommandRoomEngine {
     }
     /// Called after every change, to publish and save the room.
     public var onChange: ((CommandRoom) -> Void)?
-    /// Something the owner should see now: a title and a line.
-    public var onNotice: ((String, String) -> Void)?
+    /// A notification to present, separate from the room’s saved log.
+    public var onNotice: ((CommandNotice) -> Void)?
 
     /// How long one commander turn may take before AI Room stops waiting for it.
     static let turnTimeout: TimeInterval = 3_600
@@ -264,9 +264,11 @@ public final class CommandRoomEngine {
                 } catch is CancellationError {
                     return
                 } catch {
-                    let title = t("指揮官無法繼續", "The commander could not continue")
+                    // The log observer can change the preference before the related notification.
+                    let language = services.settings().language
+                    let title = language == .english ? "The commander could not continue" : "指揮官無法繼續"
                     log(.system, "\(title) · \(error.localizedDescription)")
-                    onNotice?(title, error.localizedDescription)
+                    onNotice?(.init(kind: .resumeFailed(detail: error.localizedDescription), language: language))
                 }
             } else {
                 log(.approval, t("預算用完，房間維持暫停。", "The budget is used up; the room stays paused."))
@@ -356,8 +358,8 @@ public final class CommandRoomEngine {
             log(kind, text, author: author, taskID: task)
         case .deliver(let text):
             deliver(text)
-        case .notice(let title, let message):
-            onNotice?(title, message)
+        case .notice(let notice):
+            onNotice?(notice)
         case .gitFailed(let cause):
             handleGitFailure(cause)
         }
@@ -377,7 +379,7 @@ public final class CommandRoomEngine {
             message = t("無法確認指揮官是否完成這一輪，本輪預算保留。", "The commander's turn did not finish in time or was interrupted. This call still counts.")
         }
         log(.system, message + t(" 房間已暫停。按「繼續」會開新的對話。", " The room is paused. Continue starts a new conversation."))
-        onNotice?(t("指揮官停下來了", "The commander stopped"), room.title)
+        onNotice?(.init(kind: .commanderStopped(room: room.title), language: services.settings().language))
     }
 
     private func commanderExited(_ reason: String, executor: Executor) {
@@ -386,7 +388,7 @@ public final class CommandRoomEngine {
         if room.status == .running { room.status = .paused }
         log(.system, t("指揮官的對話結束了（\(reason)）。按「繼續」會開新的對話。",
                        "The commander's conversation ended (\(reason)). Continue starts a new one."))
-        onNotice?(t("指揮官停下來了", "The commander stopped"), room.title)
+        onNotice?(.init(kind: .commanderStopped(room: room.title), language: services.settings().language))
     }
 
     private func pauseForBudget() {
@@ -396,7 +398,7 @@ public final class CommandRoomEngine {
         room.approvals.append(approval)
         log(.approval, t("預算用完了（已用 \(room.budget.used)／\(room.budget.limit) 次），房間暫停。要繼續請先調高預算再核准。",
                          "The budget is used up (\(room.budget.used) of \(room.budget.limit) calls); the room is paused. Raise the budget, then approve to continue."))
-        onNotice?(t("指揮室預算用完了", "The command room's budget is used up"), room.title)
+        onNotice?(.init(kind: .budgetExhausted(room: room.title), language: services.settings().language))
     }
 
     // MARK: Tool calls
@@ -413,7 +415,7 @@ public final class CommandRoomEngine {
         case .cancelRunning(let task): taskRuns.cancel(task, running: true, in: taskContext)
         case .askOwner(let question):
             log(.commander, t("想問你：", "Question for you: ") + question, author: room.commander)
-            onNotice?(t("指揮官有問題要問你", "The commander has a question"), String(question.prefix(200)))
+            onNotice?(.init(kind: .question(String(question.prefix(200))), language: services.settings().language))
         case .report(let summary, let done):
             log(.commander, summary, author: room.commander)
             if done {
@@ -421,7 +423,7 @@ public final class CommandRoomEngine {
                 if room.delivery == nil, !room.pendingApprovals.contains(where: { $0.action == .openPullRequest(branch: room.branch) }) {
                     room.approvals.append(CommandApproval(action: .openPullRequest(branch: room.branch), reason: .remote, requestedAt: services.now()))
                 }
-                onNotice?(t("指揮室回報完成", "The command room reports done"), room.title)
+                onNotice?(.init(kind: .reportedDone(room: room.title), language: services.settings().language))
             }
         }
     }
@@ -434,7 +436,7 @@ public final class CommandRoomEngine {
                 if room.status == .running { room.status = .paused }
                 log(.system, t("偵測到 AI Room 以外的 git 操作，已暫停房間：", "Git was changed outside AI Room, so the room is paused: ")
                     + (error.errorDescription ?? ""))
-                onNotice?(t("指揮室暫停了", "The command room paused"), error.errorDescription ?? "")
+                onNotice?(.init(kind: .paused(error), language: services.settings().language))
             default: break
             }
         }
@@ -455,7 +457,7 @@ public final class CommandRoomEngine {
         case .settled(let task, let uncommitted, let unclaimed):
             log(.taskResult, replies.detail(task, uncommitted: uncommitted), author: task.member, taskID: task.id)
             if !unclaimed.isEmpty {
-                onNotice?(t("有成員改了沒申請的檔案", "A member changed files it did not claim"), replies.list(unclaimed))
+                onNotice?(.init(kind: .unclaimedFiles(unclaimed), language: services.settings().language))
             }
             deliver(replies.taskEvent(task, uncommitted: uncommitted))
             toolHandler.wakeWaiters()

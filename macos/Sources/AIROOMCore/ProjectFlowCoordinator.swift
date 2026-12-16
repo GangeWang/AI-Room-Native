@@ -31,21 +31,21 @@ public struct ProjectFlowServices {
     public var activity: ActivityState
     /// Posts the owner's message to the project's meeting room and lets the members answer.
     public var post: @MainActor (_ roomID: UUID, _ text: String, _ displayName: String) -> Bool
-    /// A line for the status bar; nil clears it.
-    public var report: @MainActor (String?) -> Void
+    /// An action outcome. Nil clears the status on cancellation.
+    public var report: @MainActor (ProjectReport?) -> Void
     /// What the project room is doing right now; nil when it is idle.
-    public var progress: @MainActor (String?) -> Void
-    /// Something the owner should see now: a title and a line.
-    public var notify: @MainActor (String, String) -> Void
+    public var progress: @MainActor (ProjectProgress?) -> Void
+    /// Structured notice for the host to present.
+    public var notify: @MainActor (ProjectNotice) -> Void
     /// Moves a deleted project's copies out of the way; the Trash unless a test puts them elsewhere.
     public var moveToTrash: (URL) throws -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL, quotaWaits: any FlowQuotaWaiting,
                 activity: ActivityState,
                 post: @escaping @MainActor (UUID, String, String) -> Bool = { _, _, _ in false },
-                report: @escaping @MainActor (String?) -> Void = { _ in },
-                progress: @escaping @MainActor (String?) -> Void = { _ in },
-                notify: @escaping @MainActor (String, String) -> Void = { _, _ in },
+                report: @escaping @MainActor (ProjectReport?) -> Void = { _ in },
+                progress: @escaping @MainActor (ProjectProgress?) -> Void = { _ in },
+                notify: @escaping @MainActor (ProjectNotice) -> Void = { _ in },
                 moveToTrash: @escaping (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
         self.runner = runner
         self.workspace = workspace
@@ -115,12 +115,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         let path = (folder as NSString).expandingTildeInPath
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            services.report(t("請選擇存在的專案資料夾。"))
+            services.report(.missingFolder)
             return nil
         }
         let chosen = archive.members.filter(\.enabled).map(\.agent).filter(members.contains)
         guard chosen.count >= 2 else {
-            services.report(t("專案至少需要兩位已啟用的成員。"))
+            services.report(.tooFewMembers)
             return nil
         }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -140,8 +140,9 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         guard state.storageAvailable, let index = flowIndex(id), let roomID = archive.projectFlows[index].roomID,
               !services.activity.roomRunning, !running else { return false }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, value.count <= 8_000 else {
-            services.report(t("訊息需介於 1 至 8,000 字。"))
+        let limit = 8_000
+        guard !value.isEmpty, value.count <= limit else {
+            services.report(.invalidMessage(limit: limit))
             return false
         }
         return services.post(roomID, value, t("你"))
@@ -174,7 +175,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             .map { RoomPromptBuilder.snapshot(room: $0, maxEntries: 60, maxCharacters: 14_000, language: archive.settings.language).transcript } ?? ""
         let prompt = ProjectFlowEngine.planPrompt(flow, discussion: discussion, names: memberNames, ownerName: archive.settings.ownerName,
                                                   persona: MemberPersona.workPersona(for: lead, in: archive))
-        job(id, activity: t("\(memberName(lead)) 正在寫方案……")) { [self] in
+        job(id, activity: .planning(lead: memberName(lead))) { [self] in
             let text = try await context.call(id, agent: lead, prompt: prompt, folder: flow.folder, access: .readFiles)
             guard let current = flowIndex(id) else { return }
             let version = (archive.projectFlows[current].plan?.version ?? 0) + 1
@@ -194,7 +195,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             archive.projectFlows[current].plan = plan
             archive.projectFlows[current].step = .plan
             postRecord(id, from: lead, ProjectFlowEngine.planCard(plan))
-            services.notify(t("方案寫好了"), flow.title)
+            services.notify(.planReady(project: flow.title))
         }
     }
 
@@ -228,7 +229,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     public func pause(_ id: UUID) {
         guard state.canEdit, let index = flowIndex(id) else { return }
         archive.projectFlows[index].paused = true
-        context.show(t("目前的任務做完後就暫停，不再派新任務。"))
+        context.show(.pauseRequested)
         persist()
     }
 
@@ -270,7 +271,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     private func runRound(_ id: UUID) {
         guard let index = flowIndex(id), let round = archive.projectFlows[index].activeRound,
               let workspace = flowWorkspace(id) else { return }
-        job(id, activity: t("第 \(archive.projectFlows[index].currentRound + 1) 輪執行中……")) { [self] in
+        job(id, activity: .runningRound(archive.projectFlows[index].currentRound + 1)) { [self] in
             _ = try workspace.roundFolder(round.id, original: archive.projectFlows[index].folder)
             var failures: [String] = []
             await withTaskGroup(of: (UUID, String?).self) { group in
@@ -309,12 +310,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                 try await checkRound(id, round: round, workspace: workspace)
             } else if let failure = failures.first {
                 archive.projectFlows[current].paused = true
-                services.report("\(t("專案工作暫停")): \(failure)")
+                services.report(.paused(detail: failure))
             } else if roundTasks.contains(where: { $0.status != .done && $0.status != .disputed }) {
                 // Only tasks of members out of quota are left; a disputed one waits for its ruling.
                 archive.projectFlows[current].paused = true
                 let names = archive.projectFlows[current].quotaWaits.map { memberName($0.agent) }
-                services.report(t("專案工作暫停：等 \(Set(names).sorted().joined(separator: "、")) 的額度恢復，再按「接著做」。"))
+                services.report(.waitingForQuota(members: Set(names)))
             }
         }
     }
@@ -324,7 +325,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         guard state.storageAvailable, let current = task(id, taskID), current.status == .disputed, leadRulings[taskID] == nil else { return }
         var ruled = current
         ProjectFlowEngine.applyRulings(&ruled, verdicts: verdicts)
-        guard ruled.status != .disputed else { services.report(t("請逐條裁定每一項異議。")); return }
+        guard ruled.status != .disputed else { services.report(.unresolvedDisputes); return }
         updateTask(id, taskID) { $0 = ruled }
         postRecord(id, from: nil, ProjectFlowEngine.rulingCard(ruled, rulings: Array(ruled.rulings.dropFirst(current.rulings.count)), names: memberNames))
         continueRound(id)
@@ -368,7 +369,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         persist()
         let flow = archive.projectFlows[index]
         let verify = flow.reviewLevel != .fast
-        context.show(t("\(memberName(lead)) 正在整理本輪報告……"))
+        context.show(.reporting(lead: memberName(lead)))
         let report = try await context.call(id, agent: lead,
             prompt: ProjectFlowEngine.roundCheckPrompt(plan.rounds[r], flow: flow, tasks: plan.tasks(in: round),
                                                        checker: lead, names: memberNames, verify: verify, persona: MemberPersona.workPersona(for: lead, in: archive)),
@@ -380,7 +381,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             postRecord(id, from: lead, ProjectFlowEngine.roundReportCard(reported))
         }
         archive.projectFlows[current].step = .acceptance
-        services.notify(t("專案等你驗收"), "\(flow.title)：\(round.title)")
+        services.notify(.awaitingAcceptance(project: flow.title, round: round.title))
     }
 
     public func roundChanges(_ id: UUID) -> [FileChange] {
@@ -400,7 +401,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         do {
             try workspace.acceptRound(round.id, original: archive.projectFlows[index].folder)
         } catch {
-            services.report("\(t("拒絕寫入，請檢查差異及衝突")): \(error.localizedDescription)"); return
+            services.report(.applyFailed(error)); return
         }
         let r = archive.projectFlows[index].currentRound
         archive.projectFlows[index].plan?.rounds[r].status = .accepted
@@ -421,7 +422,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         guard state.storageAvailable, !running, let index = flowIndex(id), var plan = archive.projectFlows[index].plan,
               let round = archive.projectFlows[index].activeRound, round.status == .awaitingAcceptance else { return }
         let text = opinion.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { services.report(t("請寫下要修改什麼。")); return }
+        guard !text.isEmpty else { services.report(.revisionRequired); return }
         let r = archive.projectFlows[index].currentRound
         plan.rounds[r].userOpinion = String(text.prefix(4_000))
         plan.rounds[r].status = .executing
@@ -445,7 +446,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     private func writeCompletion(_ id: UUID) {
         guard let index = flowIndex(id), let lead = archive.projectFlows[index].lead else { return }
         let flow = archive.projectFlows[index]
-        job(id, activity: t("\(memberName(lead)) 正在寫整段工作總結……")) { [self] in
+        job(id, activity: .summarizing(lead: memberName(lead))) { [self] in
             let summary = try await context.call(id, agent: lead, prompt: ProjectFlowEngine.completionPrompt(flow, names: memberNames, writer: lead,
                                                                                                    persona: MemberPersona.workPersona(for: lead, in: archive)),
                                          folder: flow.folder, access: .readOnly)
@@ -453,7 +454,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             archive.projectFlows[current].completionReport = summary
             archive.projectFlows[current].step = .completed
             postRecord(id, from: lead, ProjectFlowEngine.completionCard(summary))
-            services.notify(t("專案完成"), flow.title)
+            services.notify(.completed(project: flow.title))
         }
     }
 
@@ -479,8 +480,9 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         guard state.storageAvailable, let index = flowIndex(id), var plan = archive.projectFlows[index].plan,
               let round = archive.projectFlows[index].activeRound, round.status != .accepted else { return false }
         let text = goal.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.count <= 4_000 else {
-            services.report(t("請輸入 1 至 4,000 字的任務內容。"))
+        let limit = 4_000
+        guard !text.isEmpty, text.count <= limit else {
+            services.report(.invalidTask(limit: limit))
             return false
         }
         plan.tasks.append(FlowTask(key: "\(round.key)-add\(plan.tasks.count)", roundKey: round.key,
@@ -494,14 +496,15 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     @discardableResult
     public func supplementTask(_ id: UUID, member: MemberID, text: String) -> Bool {
         guard state.storageAvailable else { return false }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 2_000 else {
-            services.report(t("請輸入 1 至 2,000 字的任務補充。"))
+        let limit = 2_000
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= limit else {
+            services.report(.invalidSupplement(limit: limit))
             return false
         }
         guard let index = flowIndex(id), let plan = archive.projectFlows[index].plan,
               let target = plan.tasks.first(where: { $0.member == member && [.running, .fixing, .reviewing].contains($0.status) })
                 ?? plan.tasks.first(where: { $0.member == member && $0.status == .pending }) else {
-            services.report(t("這位成員目前沒有進行中或待開始的任務。")); return false
+            services.report(.noTargetTask); return false
         }
         updateTask(id, target.id) { $0.supplements.append(text) }
         return true
@@ -510,7 +513,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     /// 成員匯報: ask a member about their work (read-only, no task changes).
     public func ask(_ id: UUID, member: MemberID, question: String, answer: @escaping (String) -> Void) {
         guard state.storageAvailable, let flow = flowIndex(id).map({ archive.projectFlows[$0] }), !running else { return }
-        job(id, activity: t("\(memberName(member)) 正在回答……")) { [self] in
+        job(id, activity: .answering(member: memberName(member))) { [self] in
             answer(try await context.call(id, agent: member, prompt: ProjectFlowEngine.askMemberPrompt(question, member: member, flow: flow, names: memberNames,
                                                                                                persona: MemberPersona.workPersona(for: member, in: archive)),
                                   folder: flow.folder, access: .readFiles))
@@ -544,7 +547,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     public func delete(_ id: UUID) -> Bool {
         guard !running, let index = flowIndex(id) else { return false }
         guard let store = writableStore else {
-            services.report(t("目前無法儲存，已保留專案和副本。"))
+            services.report(.storageUnavailable)
             return false
         }
         let journal = store.projectJournal
@@ -553,7 +556,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         let flow = archive.projectFlows[index]
         do { hasCopies = try journal.begin(flow, room: archive.rooms.first { $0.id == flow.roomID }) }
         catch {
-            services.report("\(t("無法確認專案副本的位置，已保留專案")): \(error.localizedDescription)")
+            services.report(.locatingCopiesFailed(error))
             return false
         }
         var updated = archive
@@ -562,7 +565,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         do { try store.save(updated) }
         catch {
             if hasCopies { try? journal.clear(id) }
-            services.report("\(t("無法儲存專案變更，已保留副本")): \(error.localizedDescription)")
+            services.report(.savingDeletionFailed(error))
             return false
         }
         do {
@@ -571,11 +574,11 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             // The in-memory archive still holds the project and its room.
             do { try store.save(archive) }
             catch {
-                services.report("\(t("專案紀錄未能寫回磁碟，請勿結束 App。副本位置")): \(copies.path) · \(error.localizedDescription)")
+                services.report(.restoringDeletionFailed(copies: copies, cause: error))
                 return false
             }
             try? journal.clear(id)
-            services.report("\(t("專案副本沒有移到垃圾桶，專案保留")): \(moveError.localizedDescription)")
+            services.report(.movingCopiesFailed(moveError))
             return false
         }
         archive = updated
@@ -586,7 +589,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     // MARK: Plumbing
 
     /// Runs one flow job; errors stop the job and are shown, never retried automatically.
-    private func job(_ id: UUID, activity: String, _ body: @escaping () async throws -> Void) {
+    private func job(_ id: UUID, activity: ProjectStage, _ body: @escaping () async throws -> Void) {
         guard !running else { return }
         running = true
         context.begin(activity)
@@ -594,7 +597,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             do { try await body() }
             catch {
                 if let index = flowIndex(id) { archive.projectFlows[index].paused = true }
-                services.report(context.cancelled ? nil : "\(t("專案工作暫停")): \(error.localizedDescription)")
+                services.report(context.cancelled ? nil : .paused(detail: error.localizedDescription))
             }
             running = false
             context.end()

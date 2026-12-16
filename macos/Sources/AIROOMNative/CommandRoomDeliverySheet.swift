@@ -233,7 +233,7 @@ struct CommandRoomDeliverySheet: View {
                 if updated.pushDestinations != plan.pushDestinations { push = false }
                 self.plan = updated
             case .failed(let error):
-                loadError = error
+                loadError = error.displayText
             }
         }
     }

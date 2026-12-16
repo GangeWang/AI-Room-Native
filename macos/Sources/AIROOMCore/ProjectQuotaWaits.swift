@@ -5,10 +5,10 @@ public final class ProjectQuotaWaits: FlowQuotaWaiting, SavedStateBacked {
     let state: any SavedStateHolding
     private let quotas: AccountQuotas
     private let recovery: QuotaWaitRecovery
-    private let notify: @MainActor (String, String) -> Void
+    private let notify: @MainActor (ProjectNotice) -> Void
 
     public init(state: any SavedStateHolding, quotas: AccountQuotas,
-                notify: @escaping @MainActor (String, String) -> Void) {
+                notify: @escaping @MainActor (ProjectNotice) -> Void) {
         self.state = state
         self.quotas = quotas
         recovery = QuotaWaitRecovery(quotas: quotas)
@@ -51,7 +51,7 @@ public final class ProjectQuotaWaits: FlowQuotaWaiting, SavedStateBacked {
         archive.projectFlows[index].quotaWaits.removeAll { $0.agent == agent }
         archive.projectFlows[index].quotaWaits.append(wait)
         persist()
-        notify(t("\(memberName(agent)) 的額度用完了"), t("專案「\(archive.projectFlows[index].title)」：TA 的工作先等著，不會自動重送。"))
+        notify(.quotaExhausted(member: memberName(agent), project: archive.projectFlows[index].title))
         guard reset == nil else { return }
         // Ask the official quota when it resets (no prompt is sent).
         let settings = archive.settings
@@ -73,8 +73,7 @@ public final class ProjectQuotaWaits: FlowQuotaWaiting, SavedStateBacked {
                 guard recovery.recovered(wait, checking: wait.agent, now: now) else { continue }
                 archive.projectFlows[f].quotaWaits[w].ready = true
                 changed = true
-                notify(t("\(memberName(wait.agent)) 的額度應該恢復了"),
-                       t("專案「\(archive.projectFlows[f].title)」：按「接著做」繼續，不會自動重送。"))
+                notify(.quotaRecovered(member: memberName(wait.agent), project: archive.projectFlows[f].title))
             }
         }
         if changed { persist() }

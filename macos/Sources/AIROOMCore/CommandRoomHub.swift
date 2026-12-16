@@ -3,7 +3,7 @@ import Foundation
 public enum CommandDeliverySubmission: Equatable {
     case delivered
     case previewChanged(CommandDeliveryPlan)
-    case failed(String)
+    case failed(CommandRoomIssue)
 }
 
 /// The command rooms (指揮室): the saved rooms, and a running engine for each
@@ -16,14 +16,14 @@ public final class CommandRoomHub {
     /// the saved state, which reports its own changes.
     public var onChange: (() -> Void)?
     /// The last thing that kept a room from starting, for the owner to read.
-    public private(set) var lastError: String? { willSet { onChange?() } }
+    public private(set) var lastError: CommandRoomIssue? { willSet { onChange?() } }
     /// A room whose folder is not a git repository yet, waiting for the owner to let AI Room initialise it.
     public private(set) var pendingRepository: UUID? { willSet { onChange?() } }
 
     private let archiveStore: ArchiveState
     private let activity: ActivityState
     public let quotaWaits: CommandQuotaWaits
-    private let notify: @MainActor (String, String) -> Void
+    private let notify: @MainActor (CommandNotice) -> Void
     private let runner: any CLITaskRunning
     private let worktree: CommandWorktree
     private let dataFolder: URL
@@ -51,7 +51,7 @@ public final class CommandRoomHub {
                 moveAside: (@Sendable (URL) throws -> Void)? = nil,
                 prepareProject: @escaping (String, String, [MemberID]) -> ProjectFlowDraft? = { _, _, _ in nil },
                 selectProject: @escaping (UUID) -> Void = { _ in },
-                notify: @escaping @MainActor (String, String) -> Void) {
+                notify: @escaping @MainActor (CommandNotice) -> Void) {
         self.archiveStore = archiveStore
         self.activity = activity
         quotaWaits = CommandQuotaWaits(state: archiveStore, quotas: quotas, notify: notify)
@@ -148,7 +148,7 @@ public final class CommandRoomHub {
             pendingRepository = id
             saveNow()
         } catch {
-            lastError = error.localizedDescription
+            lastError = issue(.operationFailed(detail: error.localizedDescription))
             saveNow()
         }
         refreshActivity()
@@ -178,7 +178,7 @@ public final class CommandRoomHub {
             } catch is CancellationError {
                 return
             } catch {
-                self.lastError = error.localizedDescription
+                self.lastError = self.issue(.operationFailed(detail: error.localizedDescription))
             }
         }
         repositoryStarts[id] = startup
@@ -188,11 +188,15 @@ public final class CommandRoomHub {
 
     public func isInitializing(_ id: UUID) -> Bool { repositoryStarts[id] != nil }
     public func cancelRepositoryInitialization() { pendingRepository = nil }
+    private func issue(_ kind: CommandRoomIssue.Kind) -> CommandRoomIssue {
+        CommandRoomIssue(kind: kind, language: language)
+    }
+
     public func clearError() { lastError = nil }
 
     private func checkStorage() -> Bool {
         guard archiveStore.storageAvailable else {
-            lastError = t("無法儲存指揮室。請先解鎖本機存檔。", "Command rooms cannot be saved. Unlock local storage before starting.")
+            lastError = issue(.storageUnavailable)
             return false
         }
         return true
@@ -205,7 +209,7 @@ public final class CommandRoomHub {
             lastError = nil
             return true
         } catch {
-            lastError = t("無法儲存指揮室。", "The command room could not be saved.") + " " + error.localizedDescription
+            lastError = issue(.saveFailed(detail: error.localizedDescription))
             return false
         }
     }
@@ -300,9 +304,9 @@ public final class CommandRoomHub {
     /// pushes / opens the pull request / retires the WIP area as the owner chose.
     @discardableResult
     public func deliver(_ id: UUID, approved: CommandDeliveryPlan, push: Bool, openPullRequest: Bool, title: String, body: String) async -> CommandDeliverySubmission {
-        guard finishingRooms[id] == nil else { return .failed(CommandDeliveryError.busy.localizedDescription) }
+        guard finishingRooms[id] == nil else { return .failed(issue(.delivery(.busy))) }
         guard canDeliver(id), let engine = engine(for: id), let workspace = engine.workspace else {
-            return .failed(CommandDeliveryError.notStarted.localizedDescription)
+            return .failed(issue(.delivery(.notStarted)))
         }
         let operation = Task { @MainActor in
             await engine.stopForDelivery()
@@ -318,14 +322,15 @@ public final class CommandRoomHub {
         do {
             let outcome = try await operation.value
             engine.delivered(outcome)
-            notify(t("分支已交回", "The branch is handed back"), outcome.pullRequestURL ?? outcome.branch)
+            notify(CommandNotice(kind: .handedBack(branch: outcome.branch, pullRequestURL: outcome.pullRequestURL),
+                                 language: language))
             saveNow()
             return .delivered
         } catch is CancellationError {
             saveNow()
-            let message = t("交回已中止。", "Delivery was stopped.")
-            lastError = message
-            return .failed(message)
+            let failure = issue(.deliveryStopped)
+            lastError = failure
+            return .failed(failure)
         } catch CommandDeliveryError.planChanged {
             saveNow()
             do { return .previewChanged(try await delivery.plan(for: engine.room, workspace: workspace)) }
@@ -337,9 +342,9 @@ public final class CommandRoomHub {
     }
 
     private func deliveryFailed(_ error: Error) -> CommandDeliverySubmission {
-        let message = error.localizedDescription
-        lastError = message
-        return .failed(message)
+        let failure = issue(.operationFailed(detail: error.localizedDescription))
+        lastError = failure
+        return .failed(failure)
     }
 
     /// Members a project made from this room would have: its members and its commander.
@@ -362,7 +367,7 @@ public final class CommandRoomHub {
         let members = projectMembers(id)
         // Preparing the values only validates inputs. Neither project record exists yet.
         guard let draft = prepareProject(engine.room.title, workspace.work.path, members) else {
-            lastError = t("沒有建立專案。", "No project was created.")
+            lastError = issue(.upgradeRefused)
             return
         }
         let operation = Task { @MainActor in
@@ -372,7 +377,7 @@ public final class CommandRoomHub {
             try Task.checkCancellation()
             guard engines[id] === engine, projectMembers(id) == members,
                   let index = archive.commandRooms.rooms.firstIndex(where: { $0.id == id }) else {
-                lastError = t("升級期間指揮室或成員有變更，請重新確認。", "The room or its members changed during the upgrade. Review it again.")
+                lastError = issue(.upgradeChanged)
                 return
             }
             var next = archive
@@ -392,9 +397,9 @@ public final class CommandRoomHub {
         do {
             try await operation.value
         } catch is CancellationError {
-            lastError = t("升級已中止。", "The upgrade was stopped.")
+            lastError = issue(.upgradeStopped)
         } catch {
-            lastError = t("沒有建立專案。", "No project was created.") + " " + error.localizedDescription
+            lastError = issue(.upgradeFailed(detail: error.localizedDescription))
         }
     }
 
@@ -405,7 +410,7 @@ public final class CommandRoomHub {
         guard let room = room(id) else { return nil }
         let engine = CommandRoomEngine(room: room, services: services())
         engine.onChange = { [weak self] room in self?.update(room) }
-        engine.onNotice = { [weak self] title, body in self?.notify(title, body) }
+        engine.onNotice = { [weak self] notice in self?.notify(notice) }
         engines[id] = engine
         return engine
     }

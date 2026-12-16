@@ -22,13 +22,17 @@ final class CommandRoomStore: ObservableObject {
         hub = CommandRoomHub(archiveStore: archiveStore.state, activity: activity.state, quotas: quotas.accounts,
                              runner: runner, dataFolder: dataFolder, socketFolder: socketFolder, worktree: worktree,
                              toolExecutable: toolExecutable, makeCommander: makeCommander, delivery: delivery,
-                             moveAside: moveAside, prepareProject: prepareProject, selectProject: selectProject, notify: notify)
+                             moveAside: moveAside, prepareProject: prepareProject, selectProject: selectProject,
+                             notify: { notice in
+                                 let message = notice.message
+                                 notify(message.title, message.body)
+                             })
         hub.onChange = { [weak self] in self?.objectWillChange.send() }
         sharedChanges = archiveStore.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
     /// The last thing that kept a room from starting, for the owner to read.
-    var lastError: String? { hub.lastError }
+    var lastError: String? { hub.lastError?.displayText }
     /// A room whose folder is not a git repository yet, waiting for the owner to let AI Room initialise it.
     var pendingRepository: UUID? { hub.pendingRepository }
     var quotaWaits: CommandQuotaWaits { hub.quotaWaits }

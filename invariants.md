@@ -444,3 +444,14 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 測試：刪掉的 5 個斷言都改成事件比對（額度用盡改成檢查第一則、更嚴），文字比對移到 LivePresentationTests、LiveOutputCompatibilityTests，沒新增跳過。無畫面重播加 2 個測試套件、5 個名稱。
 - 已知：makeHub 拋錯時留下空的 airoom-live-* 目錄（#346，Codex 兩版重現，be706a6 就有）。推論：英文介面仍只有中文的直播提示（#347，be706a6 就有）。
 - 疊：TODO +7（#279 Claude 驗證行、#346、#347 雜項）＋ repo invariants.md 同步本段。沒加實機項目（Codex 已做 OBS 本機錄影）。
+
+### 2026-12-16 16:26 +08:00 #348（Codex，head 9f78f9c，程式 b8819ba，base main 4104aaf，#279 第五批）
+- 內容：專案流程、舊專案、專案與指揮室額度、指揮室共 49 處回報改傳事件（ProjectReport、LegacyProjectReport、ProjectNotice、ProjectProgress、ProjectStage、ProjectTaskActivity、CommandNotice、CommandRoomIssue），Mac 新增 ProjectPresentation、CommandPresentation 轉成文字。LocalizedUI 沒動。
+- 行為：逐條對過，中英文字串、8,000／4,000／2,000 的千分位、分隔符號都和原本相同。專案回報在回呼當下用目前語言組句，和原本 t() 相同；指揮室通知與 lastError 在發生時記下語言，和原本先組好字串相同。提問通知仍先取 200 字；交回通知仍優先 PR 網址、沒有才用分支名。進度各任務仍是排序後換行。
+- 存檔：FlowQuotaWait.stage 仍是 Core 寫的原格式中文（ProjectStage.quotaLabel，package 層級）。各任務呼叫仍帶自己的階段；整體工作呼叫改用 jobStage，原本用最後顯示的進度行。實際上整體呼叫前都會先 show() 階段，結果相同。
+- I2：寫 storageAvailable／memoryOnly 的地方仍只有 ArchiveState、LaunchSequence:45、BackupCenter:58、77、86、87，成立。
+- 其他 I1–I24：專案刪除與還原順序、方案接受寫入、指揮室核准、預算、交回與升級流程都沒動，只換回報型別，碰不到。
+- 相容性：ProjectFlowServices、LegacyProjectServices、ProjectSession、ProjectQuotaWaits、CommandQuotaWaits、CommandRoomHub、CommandRoomEngine 的回呼型別，以及 CommandRoomHub.lastError、CommandDeliverySubmission.failed 型別改變；repo 內呼叫端都已改。
+- 測試：刪掉的 6 個斷言都改成事件比對（通知數量改成比對完整內容，更嚴），文字比對移到 ProjectPresentationTests、CommandPresentationTests、ProjectOutputCompatibilityTests，沒新增跳過。無畫面重播加 1 個測試套件、6 個名稱。
+- 既有、#279 追蹤中：四處用顯示文字判斷是否覆寫的條件（controls.tsv）。推論：英文介面仍只有中文的專案提示（#349，be706a6 就有）。
+- 疊：TODO +4（#279 Claude 驗證行、#349 雜項）＋ repo invariants.md 同步本段。沒加實機項目。

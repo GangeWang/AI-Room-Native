@@ -5,7 +5,7 @@ import XCTest
 /// Memories, schedules, lounge pictures and the older project flow, each on its own.
 @MainActor
 final class SmallEngineTests: XCTestCase {
-    private var reports: [String] = []
+    private var reports: [LegacyProjectReport] = []
     private var memberReports: [MemberReport] = []
     private var notices: [MemoryProposalNotice] = []
     private var root: URL!

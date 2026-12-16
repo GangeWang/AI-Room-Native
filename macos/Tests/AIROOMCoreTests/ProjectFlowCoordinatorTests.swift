@@ -26,8 +26,9 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         get { activity.flowRunning }
         set { activity.flowRunning = newValue }
     }
-    private var progress: [String?] = []
-    private var reports: [String?] = []
+    private var progress: [ProjectProgress?] = []
+    private var reports: [ProjectReport?] = []
+    private var notices: [ProjectNotice] = []
     private var posts: [(UUID, String)] = []
     private var trashed: [URL] = []
     private var beforeTrash: (() throws -> Void)?
@@ -53,6 +54,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
             },
             report: { [unowned self] in reports.append($0) },
             progress: { [unowned self] in progress.append($0) },
+            notify: { [unowned self] in notices.append($0) },
             moveToTrash: { [unowned self] url in
                 try beforeTrash?()
                 let aside = root.appendingPathComponent("trash/\(UUID().uuidString)", isDirectory: true)
@@ -138,6 +140,19 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: source.appendingPathComponent("sample.txt"), encoding: .utf8), "Changed in a task copy")
         XCTAssertEqual(runner.requests.last?.access, .readOnly)
         XCTAssertFalse(state.archive.projectFlows.first?.completionReport.isEmpty ?? true)
+
+        let lead = state.archive.memberName(.claude)
+        let worker = state.archive.memberName(.codex)
+        let task = try XCTUnwrap(state.archive.projectFlows.first?.plan?.tasks.first)
+        XCTAssertEqual(progress.compactMap { event -> ProjectStage? in
+            guard case .stage(let stage) = event else { return nil }
+            return stage
+        }, [.planning(lead: lead), .runningRound(1), .reporting(lead: lead), .summarizing(lead: lead)])
+        XCTAssertTrue(progress.contains(.tasks([task.id: .working(member: worker, task: "Edit the fixture")])))
+        XCTAssertEqual(progress.last, .some(nil))
+        XCTAssertEqual(notices, [.planReady(project: "Fixture project"),
+                                 .awaitingAcceptance(project: "Fixture project", round: "Fixture round"),
+                                 .completed(project: "Fixture project")])
     }
 
     func testCreatingNeedsAFolderAndTwoEnabledMembers() throws {
@@ -148,6 +163,8 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
                                   members: [.claude, .codex], reviewLevel: .standard))
         XCTAssertNil(flows.create(title: "", folder: source.path, members: [.claude], reviewLevel: .standard))
         XCTAssertEqual(reports.count, 2)
+        guard case .missingFolder? = reports.first ?? nil,
+              case .tooFewMembers? = reports.last ?? nil else { return XCTFail("Wrong project creation rejection") }
         XCTAssertTrue(state.archive.projectFlows.isEmpty)
 
         let id = try XCTUnwrap(flows.create(title: "", folder: source.path, members: [.claude, .codex], reviewLevel: .fast))
@@ -434,8 +451,11 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertEqual(state.archive, original)
         XCTAssertEqual(try Data(contentsOf: work), Data("Unaccepted work".utf8))
         let warning = try XCTUnwrap(reports.last ?? nil)
-        XCTAssertTrue(warning.contains("請勿結束 App"))
-        XCTAssertTrue(warning.contains(work.deletingLastPathComponent().path))
+        guard case let .restoringDeletionFailed(copies, cause) = warning else {
+            return XCTFail("Expected failure to write the restored project record")
+        }
+        XCTAssertEqual(copies.path, work.deletingLastPathComponent().path)
+        XCTAssertFalse(cause.localizedDescription.isEmpty)
     }
 
     func testDeletingMovesTheCopiesToTheTrashInsteadOfErasingThem() throws {
@@ -481,7 +501,36 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertTrue(state.archive.rooms.contains { $0.id == roomID })
         XCTAssertEqual(try Data(contentsOf: work), Data("Unaccepted work".utf8))
         XCTAssertEqual(reports.count, 1)
-        XCTAssertTrue(reports.first??.hasPrefix("專案副本沒有移到垃圾桶") ?? false)
+        guard case .movingCopiesFailed? = reports.first ?? nil else {
+            return XCTFail("Expected rollback after a failed move to the Trash")
+        }
+    }
+
+    func testPausedJobRetainsTheSavedStageAndTaskCallsKeepTheirOwnLabels() async throws {
+        let state = try SealedState(SavedState(), root: root.appendingPathComponent("state"))
+        let runner = ScriptedRunner()
+        runner.script = { _ in throw NativeCLIError.processFailed("You've hit your usage limit.") }
+        let quotas = RecordingQuotaWaits()
+        let context = ProjectFlowContext(state: state, services: ProjectFlowServices(
+            runner: runner, workspace: root, quotaWaits: quotas, activity: activity,
+            progress: { [unowned self] in progress.append($0) }))
+        let id = UUID(), first = UUID(), second = UUID()
+        let task = ProjectTaskActivity.reviewing(member: "Pat", task: "One")
+        context.begin(.runningRound(2))
+        context.setActivity(first, task)
+        context.setActivity(second, task)
+        context.setActivity(first, nil)
+        context.show(.pauseRequested)
+        for stage in ["", "Review task"] {
+            do {
+                _ = try await context.call(id, agent: .codex, prompt: "Review", folder: root.path, access: .readOnly, stage: stage)
+                XCTFail("Expected the quota error")
+            } catch { XCTAssertTrue(QuotaSignal.isQuotaFailure(error.localizedDescription)) }
+        }
+        context.end()
+        XCTAssertEqual(quotas.waits.map(\.stage), ["目前的任務做完後就暫停，不再派新任務。", "Review task"])
+        XCTAssertEqual(progress, [.stage(.runningRound(2)), .tasks([first: task]), .tasks([first: task, second: task]),
+                                  .tasks([second: task]), .stage(.pauseRequested), nil])
     }
 
     func testAQuotaFailureRecordsAWaitAndPausesTheProject() async throws {
@@ -496,6 +545,11 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         flows.chooseLead(id, agent: .codex)
         try await waitUntil { !running }
         XCTAssertEqual(quotas.waits.map(\.agent), [.codex])
+        let name = state.archive.memberName(.codex)
+        XCTAssertEqual(quotas.waits.map(\.stage), ["\(name) 正在寫方案……"])
+        XCTAssertEqual(progress, [.stage(.planning(lead: name)), nil])
+        guard case .paused(let detail)? = reports.last ?? nil else { return XCTFail("Expected a quota failure") }
+        XCTAssertTrue(detail.contains("usage limit"))
         XCTAssertEqual(state.archive.projectFlows.first?.paused, true)
         XCTAssertEqual(state.archive.projectFlows.first?.step, .leader)
     }

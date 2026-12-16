@@ -1,0 +1,50 @@
+Core file	line ae00434	line in change	typed report
+CommandQuotaWaits.swift	63	63	notify(CommandNotice(kind: .quotaExhausted(member: archive.memberName(member)), language: archive.settings.language))
+CommandRoomEngine.swift	269	271	onNotice?(.init(kind: .resumeFailed(detail: error.localizedDescription), language: language))
+CommandRoomEngine.swift	360	362	onNotice?(notice)
+CommandRoomEngine.swift	380	382	onNotice?(.init(kind: .commanderStopped(room: room.title), language: services.settings().language))
+CommandRoomEngine.swift	389	391	onNotice?(.init(kind: .commanderStopped(room: room.title), language: services.settings().language))
+CommandRoomEngine.swift	399	401	onNotice?(.init(kind: .budgetExhausted(room: room.title), language: services.settings().language))
+CommandRoomEngine.swift	416	418	onNotice?(.init(kind: .question(String(question.prefix(200))), language: services.settings().language))
+CommandRoomEngine.swift	424	426	onNotice?(.init(kind: .reportedDone(room: room.title), language: services.settings().language))
+CommandRoomEngine.swift	437	439	onNotice?(.init(kind: .paused(error), language: services.settings().language))
+CommandRoomEngine.swift	458	460	onNotice?(.init(kind: .unclaimedFiles(unclaimed), language: services.settings().language))
+CommandRoomHub.swift	321	325	notify(CommandNotice(kind: .handedBack(branch: outcome.branch, pullRequestURL: outcome.pullRequestURL),
+CommandRoomHub.swift	408	413	engine.onNotice = { [weak self] notice in self?.notify(notice) }
+FlowTaskRunner.swift	64	65	context.services.notify(.dispute(project: flow.title, task: current.title))
+LegacyProjectEngine.swift	68	68	catch { services.report(.failure(error)); return false }
+LegacyProjectEngine.swift	113	113	catch { services.report(.cannotSelectLead) }
+LegacyProjectEngine.swift	139	139	} catch { services.report(.proposalUnconfirmed(error)) }
+LegacyProjectEngine.swift	155	155	} catch { services.report(.approvalRequired) }
+LegacyProjectEngine.swift	167	167	services.report(.invalidProject); return false
+LegacyProjectEngine.swift	189	189	services.report(.taskRequired); return
+LegacyProjectEngine.swift	191	191	guard executor(of: project.agent) == .codex else { services.report(.codexRequired); return }
+LegacyProjectEngine.swift	199	199	} catch { services.report(.stagingFailed(error)); return }
+LegacyProjectEngine.swift	216	216	services.report(.proposalTooLong)
+LegacyProjectEngine.swift	230	230	services.notify(.awaitingAcceptance(project: archive.projects[idx].title, round: nil))
+LegacyProjectEngine.swift	256	256	} catch { services.report(.stagingFailed(error)); return }
+LegacyProjectEngine.swift	270	270	guard !changes.isEmpty else { services.report(.noChanges); return }
+LegacyProjectEngine.swift	271	271	guard prompt.count <= 30_000 else { services.report(.reviewTooLong); return }
+LegacyProjectEngine.swift	328	328	} catch { services.report(.applyFailed(error)) }
+ProjectFlowCoordinator.swift	118	118	services.report(.missingFolder)
+ProjectFlowCoordinator.swift	123	123	services.report(.tooFewMembers)
+ProjectFlowCoordinator.swift	144	145	services.report(.invalidMessage(limit: limit))
+ProjectFlowCoordinator.swift	197	198	services.notify(.planReady(project: flow.title))
+ProjectFlowCoordinator.swift	312	313	services.report(.paused(detail: failure))
+ProjectFlowCoordinator.swift	317	318	services.report(.waitingForQuota(members: Set(names)))
+ProjectFlowCoordinator.swift	327	328	guard ruled.status != .disputed else { services.report(.unresolvedDisputes); return }
+ProjectFlowCoordinator.swift	383	384	services.notify(.awaitingAcceptance(project: flow.title, round: round.title))
+ProjectFlowCoordinator.swift	403	404	services.report(.applyFailed(error)); return
+ProjectFlowCoordinator.swift	424	425	guard !text.isEmpty else { services.report(.revisionRequired); return }
+ProjectFlowCoordinator.swift	456	457	services.notify(.completed(project: flow.title))
+ProjectFlowCoordinator.swift	483	485	services.report(.invalidTask(limit: limit))
+ProjectFlowCoordinator.swift	498	501	services.report(.invalidSupplement(limit: limit))
+ProjectFlowCoordinator.swift	504	507	services.report(.noTargetTask); return false
+ProjectFlowCoordinator.swift	547	550	services.report(.storageUnavailable)
+ProjectFlowCoordinator.swift	556	559	services.report(.locatingCopiesFailed(error))
+ProjectFlowCoordinator.swift	565	568	services.report(.savingDeletionFailed(error))
+ProjectFlowCoordinator.swift	574	577	services.report(.restoringDeletionFailed(copies: copies, cause: error))
+ProjectFlowCoordinator.swift	578	581	services.report(.movingCopiesFailed(moveError))
+ProjectFlowCoordinator.swift	597	600	services.report(context.cancelled ? nil : .paused(detail: error.localizedDescription))
+ProjectQuotaWaits.swift	54	54	notify(.quotaExhausted(member: memberName(agent), project: archive.projectFlows[index].title))
+ProjectQuotaWaits.swift	76	76	notify(.quotaRecovered(member: memberName(wait.agent), project: archive.projectFlows[f].title))

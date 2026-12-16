@@ -1,0 +1,5 @@
+file	line	condition	also on ae00434
+DeskEngine.swift	336	"if force || text.count >= old.count || old == t(""執行中……若中斷，請自行確認是否已完成。"") {"	yes
+LegacyProjectEngine.swift	299	"if force || old == t(""審查中……"") || text.count >= old.count { archive.projects[index].reviewNotes = text }"	yes
+LegacyProjectEngine.swift	343	"if text.count >= archive.projects[idx].report.count || text.hasPrefix(t(""任務中斷／失敗，結果未確認"")) {"	yes
+RoomReplies.swift	11	"if old == LocalizedUI.text(""執行中……"", language: settings.language) || text.count >= old.count {"	yes

@@ -91,7 +91,7 @@ final class RoomHandoffTests: XCTestCase {
         let session = lounge(state)
         let projects = ProjectSession(state: state, runner: runner, workspace: root, activity: activity,
                                       quotas: AccountQuotas(state: state, reader: CountingQuotaReader()),
-                                      lounge: session, report: { _ in }, progress: { _ in }, notify: { _, _ in })
+                                      lounge: session, report: { _ in }, progress: { _ in }, notify: { _ in })
         let members: [MemberID] = [.claude, .codex]
         let draft = try XCTUnwrap(projects.prepareUpgrade(title: "Conversion", folder: root.path, members: members))
         XCTAssertEqual(draft.flow.roomID, draft.room.id)
@@ -128,7 +128,7 @@ final class RoomHandoffTests: XCTestCase {
         let table = session.makeRoundtable()
         let flow = ProjectSession(state: state, runner: runner, workspace: root, activity: activity,
                                   quotas: AccountQuotas(state: state, reader: CountingQuotaReader()),
-                                  lounge: session, report: { _ in }, progress: { _ in }, notify: { _, _ in })
+                                  lounge: session, report: { _ in }, progress: { _ in }, notify: { _ in })
         func rejected(_ text: String) {
             XCTAssertFalse(table.sendToDeliberation(topic.id, text: text))
             XCTAssertFalse(flow.coordinator.say(project.id, text: text))

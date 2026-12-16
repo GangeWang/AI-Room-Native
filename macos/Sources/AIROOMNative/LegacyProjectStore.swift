@@ -29,8 +29,11 @@ final class LegacyProjectStore: ObservableObject {
         engine = LegacyProjectEngine(state: archiveStore.state, services: LegacyProjectServices(
             runner: runner,
             activity: activity.state,
-            report: { status.message = $0 },
-            notify: notify))
+            report: { status.message = ProjectPresentation(language: archiveStore.archive.settings.language).legacy($0) },
+            notify: { notice in
+                let message = ProjectPresentation.notification(notice)
+                notify(message.title, message.body)
+            }))
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
     }

@@ -158,8 +158,8 @@ final class QuotaAndStateTests: XCTestCase {
         let state = try SealedState(saved, root: root)
         let reader = CountingQuotaReader()
         let accounts = AccountQuotas(state: state, reader: reader)
-        var notices: [String] = []
-        let waits = ProjectQuotaWaits(state: state, quotas: accounts, notify: { title, _ in notices.append(title) })
+        var notices: [ProjectNotice] = []
+        let waits = ProjectQuotaWaits(state: state, quotas: accounts, notify: { notices.append($0) })
 
         let reset = Date().addingTimeInterval(3_600)
         waits.recordWait(flow.id, agent: first, stage: "Fixture stage",
@@ -172,6 +172,11 @@ final class QuotaAndStateTests: XCTestCase {
         XCTAssertFalse(state.archive.projectFlows[0].quotaWaits[0].ready)
         waits.tick(now: reset.addingTimeInterval(60))
         XCTAssertTrue(state.archive.projectFlows[0].quotaWaits[0].ready)
+        let name = state.archive.memberName(first)
+        XCTAssertEqual(notices, [.quotaExhausted(member: name, project: "Fixture"),
+                                 .quotaRecovered(member: name, project: "Fixture")])
+        XCTAssertEqual(state.archive.projectFlows[0].quotaWaits.first?.stage, "Fixture stage")
+        waits.tick(now: reset.addingTimeInterval(120))
         XCTAssertEqual(notices.count, 2)
 
         waits.clear(flow.id, refreshingAccounts: true)
@@ -187,10 +192,12 @@ final class QuotaAndStateTests: XCTestCase {
         let member = saved.members[0].agent
         let executor = saved.members[0].executor ?? member.builtInExecutor ?? .claude
         let state = try SealedState(saved, root: root)
+        var notices: [CommandNotice] = []
         let waits = CommandQuotaWaits(state: state, quotas: AccountQuotas(state: state, reader: CountingQuotaReader()),
-                                      notify: { _, _ in })
+                                      notify: { notices.append($0) })
         let reset = Date().addingTimeInterval(3_600)
         waits.record(member, executor: executor, message: "Usage limit reached|\(Int(reset.timeIntervalSince1970))")
+        XCTAssertEqual(notices.map(\.kind), [.quotaExhausted(member: saved.memberName(member))])
         XCTAssertNotNil(waits.unavailable(member))
         XCTAssertNotNil(waits.refreshAvailability(member))
         XCTAssertEqual(state.archive.commandQuotaWaits.count, 1)

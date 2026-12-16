@@ -110,7 +110,7 @@ final class LiveSessionTests: XCTestCase {
         let table = lounge.makeRoundtable()
         let legacy = LegacyProjectEngine(state: state, services: LegacyProjectServices(runner: runner, activity: activity))
         let project = ProjectSession(state: state, runner: runner, workspace: root, activity: activity, quotas: quotas,
-                                     lounge: lounge, report: { _ in }, progress: { _ in }, notify: { _, _ in })
+                                     lounge: lounge, report: { _ in }, progress: { _ in }, notify: { _ in })
         let targets: [any StoppableWork] = [desk, lounge, table, legacy, project.coordinator, live.engine]
         let flags: [(Bool) -> Void] = [
             { [activity] in activity.busyAgents = $0 ? [.claude] : [] },

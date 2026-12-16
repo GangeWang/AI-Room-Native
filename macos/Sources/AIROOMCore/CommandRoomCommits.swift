@@ -11,7 +11,7 @@ final class CommandRoomCommits {
         case schedule
         case log(CommandEntryKind, String, author: MemberID? = nil, taskID: UUID? = nil)
         case deliver(String)
-        case notice(String, String)
+        case notice(CommandNotice)
         case gitFailed(Error)
     }
 
@@ -173,7 +173,7 @@ final class CommandRoomCommits {
             emit(.requestedApproval(approval))
             emit(.log(.approval, t("要提交「\(selected)」需要你核准：\(replies.reason(reason))。", "Committing \(selected) needs your approval: \(replies.reason(reason))."),
                       author: readRoom().tasks.first { $0.id == taskID }?.member, taskID: taskID))
-            emit(.notice(t("指揮室有一張核准卡", "A command room needs your approval"), selected))
+            emit(.notice(CommandNotice(kind: .approvalRequired(path: selected), language: services.settings().language)))
             return CommandToolReply(t("這個提交要等擁有者核准。在那之前不要再改這個檔案。",
                                       "This commit needs the owner's approval. Leave this file alone until then."))
         case .allow:

@@ -9,9 +9,9 @@ package final class ProjectSession {
 
     package init(state: any SavedStateHolding, runner: any CLITaskRunning, workspace: URL,
                  activity: ActivityState, quotas: AccountQuotas, lounge: LoungeSession,
-                 report: @escaping @MainActor (String?) -> Void,
-                 progress: @escaping @MainActor (String?) -> Void,
-                 notify: @escaping @MainActor (String, String) -> Void) {
+                 report: @escaping @MainActor (ProjectReport?) -> Void,
+                 progress: @escaping @MainActor (ProjectProgress?) -> Void,
+                 notify: @escaping @MainActor (ProjectNotice) -> Void) {
         quotaWaits = ProjectQuotaWaits(state: state, quotas: quotas, notify: notify)
         coordinator = ProjectFlowCoordinator(state: state, services: ProjectFlowServices(
             runner: runner, workspace: workspace, quotaWaits: quotaWaits, activity: activity,
