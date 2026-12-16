@@ -200,7 +200,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
         projectBusy = true
         let runID = UUID(); projectRunID = runID
         archive.projects[index].phase = .executing
-        archive.projects[index].report = t("正在副本中執行，尚未觸碰原資料夾。")
+        archive.projects[index].report = archiveText(.taskRunning)
         archive.projects[index].reviewNotes = nil
         persist()
         var settings = archive.settings
@@ -238,7 +238,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
                     try? TeamProjectCoordinator.readyForReview(&archive.teamWorkflows[wf])
                 }
             } catch {
-                setProjectReport(id: id, text: "\(t("任務中斷／失敗，結果未確認")): \(error.localizedDescription). \(t("請檢查工作副本，不要直接套用。"))")
+                setProjectReport(id: id, text: "\(archiveText(.taskInterrupted)): \(error.localizedDescription). \(archiveText(.inspectCopy))")
                 if let idx = archive.projects.firstIndex(where: { $0.id == id }) { archive.projects[idx].phase = .failed }
             }
             projectRunID = nil; projectBusy = false
@@ -276,7 +276,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
         let runID = UUID()
         projectRunID = runID
         projectBusy = true
-        archive.projects[index].reviewNotes = t("審查中……")
+        archive.projects[index].reviewNotes = archiveText(.reviewRunning)
         persist()
         var settings = archive.settings
         let work = stage.workingDirectory(id)
@@ -293,7 +293,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
                 }
                 setReviewNotes(id: id, text: result)
             } catch {
-                setReviewNotes(id: id, text: "\(t("審查失敗／結果不明")): \(error.localizedDescription)")
+                setReviewNotes(id: id, text: "\(archiveText(.reviewFailed)): \(error.localizedDescription)")
             }
             projectRunID = nil
             projectBusy = false

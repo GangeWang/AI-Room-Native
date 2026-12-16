@@ -194,7 +194,7 @@ final class RoundtableEngineTests: XCTestCase {
         try await waitUntil { !running }
         XCTAssertEqual(runner.cancellations, Set(runner.requests.map(\.id)))
         let topic = try XCTUnwrap(state.archive.roundtableTopics.first { $0.id == id })
-        let stopped = LocalizedUI.text("已停止", language: state.archive.settings.language)
+        let stopped = "已停止"
         XCTAssertEqual(topic.submissions.map(\.error), [stopped, stopped])
         XCTAssertEqual(topic.status, .preparing)
     }

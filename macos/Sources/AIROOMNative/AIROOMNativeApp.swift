@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AIROOMCore
+import AIROOMPresentation
 
 /// The menu bar icon keeps AIROOM running after its window is closed, and a click on
 /// the Dock icon then opened nothing by itself, so the app looked stuck.

@@ -36,7 +36,7 @@ public final class ProjectQuotaWaits: FlowQuotaWaiting, SavedStateBacked {
         out.formUnion(archive.projectFlows[index].members.filter { waiting.contains(executor(of: $0)) })
         for agent in archive.projectFlows[index].members where !out.contains(agent) && recovery.blocks(agent) {
             if !waits.contains(where: { $0.agent == agent }) {
-                recordWait(id, agent: agent, stage: t("派新任務前"), message: t("最新的官方額度顯示已用完，沒有派新任務給 TA。"))
+                recordWait(id, agent: agent, stage: "派新任務前", message: "最新的官方額度顯示已用完，沒有派新任務給 TA。")
             }
             out.insert(agent)
         }

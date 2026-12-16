@@ -1,0 +1,58 @@
+source	line	old expression	current expression
+AutomationEngine.swift	229	"t(""排程已全部暫停，這次跳過。"")"	"""排程已全部暫停，這次跳過。"""
+AutomationEngine.swift	234	"t(""找不到原本的聊天室，沒有送出。"")"	"""找不到原本的聊天室，沒有送出。"""
+AutomationEngine.swift	247	"t(""已送到「\(room.title)」。"")"	"""已送到「\(room.title)」。"""
+AutomationEngine.swift	251	"t(""已提醒。"")"	"""已提醒。"""
+DeskEngine.swift	209	"t(""請看附件。"")"	"""請看附件。"""
+DeskEngine.swift	264	"t(""執行中……若中斷，請自行確認是否已完成。"")"	archiveText(.deskRunning)
+DeskEngine.swift	303	"t(""執行失敗／結果尚待確認"")"	archiveText(.deskFailed)
+DeskEngine.swift	457	"t(""已撤銷這一輪的檔案變更"")"	"""已撤銷這一輪的檔案變更"""
+DeskEngine.swift	460	"t(""（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）"")"	"""（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）"""
+FlowTaskRunner.swift	51	"t(""執行任務「\(current.title)」"")"	"""執行任務「\(current.title)」"""
+FlowTaskRunner.swift	81	"t(""複核「\(checked.title)」"")"	"""複核「\(checked.title)」"""
+FlowTaskRunner.swift	92	"let message = t(""和同一輪另一項任務改到同一個檔案（\(files.prefix(5).joined(separator: ""、""))），沒有合併。按「繼續」會在最新的副本上重做這項任務。"")"	"let message = ""和同一輪另一項任務改到同一個檔案（\(files.prefix(5).joined(separator: ""、""))），沒有合併。按「繼續」會在最新的副本上重做這項任務。"""
+FlowTaskRunner.swift	111	"t(""負責人 \(memberName(lead)) 的額度用完了，沒有裁定。"")"	"""負責人 \(memberName(lead)) 的額度用完了，沒有裁定。"""
+FlowTaskRunner.swift	122	"t(""裁定「\(current.title)」的複核異議"")"	"""裁定「\(current.title)」的複核異議"""
+FlowTaskRunner.swift	124	"t(""負責人 \(memberName(lead)) 沒有完成裁定：\(error.localizedDescription)"")"	"""負責人 \(memberName(lead)) 沒有完成裁定：\(error.localizedDescription)"""
+FlowTaskRunner.swift	129	"t(""負責人 \(memberName(lead)) 的裁定讀不出來，請你裁定。"")"	"""負責人 \(memberName(lead)) 的裁定讀不出來，請你裁定。"""
+FlowTaskRunner.swift	136	"t(""傾向支持作者"")"	"""傾向支持作者"""
+FlowTaskRunner.swift	136	"t(""傾向維持複核"")"	"""傾向維持複核"""
+FlowTaskRunner.swift	136	"t(""無法確定"")"	"""無法確定"""
+ImageGenerationEngine.swift	80	"t(""已停止，這則回覆沒有轉交。"")"	"""已停止，這則回覆沒有轉交。"""
+ImageGenerationEngine.swift	154	"t(""你"")"	archiveText(.owner)
+ImageGenerationEngine.swift	157	"t(""正在畫圖……"")"	"""正在畫圖……"""
+ImageGenerationEngine.swift	202	"t(""畫好了。"")"	"""畫好了。"""
+ImageGenerationEngine.swift	213	"t(""圖片沒有完成，沒有自動重送："")"	"""圖片沒有完成，沒有自動重送："""
+LegacyProjectEngine.swift	203	"t(""正在副本中執行，尚未觸碰原資料夾。"")"	archiveText(.taskRunning)
+LegacyProjectEngine.swift	241	"t(""任務中斷／失敗，結果未確認"")"	archiveText(.taskInterrupted)
+LegacyProjectEngine.swift	241	"t(""請檢查工作副本，不要直接套用。"")"	archiveText(.inspectCopy)
+LegacyProjectEngine.swift	279	"t(""審查中……"")"	archiveText(.reviewRunning)
+LegacyProjectEngine.swift	296	"t(""審查失敗／結果不明"")"	archiveText(.reviewFailed)
+LoungeRoomEngine.swift	93	"t(""已帶入上一個話題的摘要，成員不用從頭了解。"")"	"""已帶入上一個話題的摘要，成員不用從頭了解。"""
+LoungeRoomEngine.swift	111	"t(""你"")"	archiveText(.owner)
+LoungeRoomEngine.swift	160	"t(""這段聊天已經聊了一陣子，先停下來等你。說句話或按「繼續聊」就會接著聊。"")"	"""這段聊天已經聊了一陣子，先停下來等你。說句話或按「繼續聊」就會接著聊。"""
+LoungeRoomEngine.swift	179	"t(""正在想……"")"	"""正在想……"""
+LoungeRoomEngine.swift	213	"t(""已停止；這則回覆沒有轉交。"")"	"""已停止；這則回覆沒有轉交。"""
+LoungeRoomEngine.swift	237	t(reason)	reason
+LoungeRoomEngine.swift	249	"t(""\(member.name) 這次沒有完成回覆，已暫停，沒有自動重送。檢查連線或額度後可按「繼續」。"")"	"""\(member.name) 這次沒有完成回覆，已暫停，沒有自動重送。檢查連線或額度後可按「繼續」。"""
+LoungeRoomEngine.swift	261	"t(""你已停止討論。"")"	"""你已停止討論。"""
+LoungeRoomEngine.swift	291	"t(""沒有回覆"")"	"""沒有回覆"""
+LoungeRoomEngine.swift	299	"t(""這一輪大家都沒有要補充的，等你說話。"")"	"""這一輪大家都沒有要補充的，等你說話。"""
+LoungeRoomEngine.swift	302	"t(""有人舉手了，請點名誰補充。"")"	"""有人舉手了，請點名誰補充。"""
+LoungeRoomEngine.swift	385	"t(""正在整理會議紀要……"")"	"""正在整理會議紀要……"""
+LoungeRoomEngine.swift	405	"t(""會議紀要已整理，會議結束。"")"	"""會議紀要已整理，會議結束。"""
+LoungeRoomEngine.swift	450	"t(""已壓縮上下文：之後成員會從摘要繼續，原本的訊息都保留。"")"	"""已壓縮上下文：之後成員會從摘要繼續，原本的訊息都保留。"""
+LoungeRoomEngine.swift	483	"t(""已停止，這則回覆沒有轉交。"")"	"""已停止，這則回覆沒有轉交。"""
+LoungeRoomEngine.swift	554	"t(""正在想……"")"	"""正在想……"""
+ProjectFlowContext.swift	32	"t(""你"")"	archiveText(.owner)
+ProjectFlowContext.swift	92	"t(""已停止"")"	"""已停止"""
+ProjectFlowContext.swift	109	"t(""專案工作"")"	"""專案工作"""
+ProjectFlowCoordinator.swift	148	"t(""你"")"	archiveText(.owner)
+ProjectFlowCoordinator.swift	436	"t(""依驗收意見修正"")"	"""依驗收意見修正"""
+ProjectFlowCoordinator.swift	437	"t(""驗收意見中提到的問題都已處理"")"	"""驗收意見中提到的問題都已處理"""
+ProjectQuotaWaits.swift	39	"t(""派新任務前"")"	"""派新任務前"""
+ProjectQuotaWaits.swift	39	"t(""最新的官方額度顯示已用完，沒有派新任務給 TA。"")"	"""最新的官方額度顯示已用完，沒有派新任務給 TA。"""
+RoundtableEngine.swift	259	"t(""沒有回覆"")"	"""沒有回覆"""
+RoundtableEngine.swift	291	"t(""你"")"	archiveText(.owner)
+RoundtableEngine.swift	303	"t(""你"")"	archiveText(.owner)
+RoundtableEngine.swift	378	"t(""已停止"")"	"""已停止"""

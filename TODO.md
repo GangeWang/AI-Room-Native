@@ -73,6 +73,8 @@
   - ［驗證 Claude 2026-12-16 16:26 +08:00：審 #348（head 9f78f9c）。專案、舊專案、額度和指揮室的回報、進度、通知改傳事件，Mac 的 ProjectPresentation、CommandPresentation 照原本的中英文逐條輸出；指揮室通知和錯誤在發生時記下語言，提問仍先取 200 字，交回優先用 PR 網址再退回分支名；額度存檔的階段文字仍由 Core 用原格式寫。存檔、工作流程、提示詞沒動。測試把文字比對換成事件比對，文字移到兩個 PresentationTests 和 ProjectOutputCompatibilityTests，沒少斷言、沒新增跳過。新雜項 #349（英文介面仍只有中文的專案提示，be706a6 就有）。］
   - ［驗證 Codex 2026-12-16 15:52 +08:00：[565e76e](https://github.com/GangeWang/AI-Room-Native/commit/565e76e08bde785d192fb7edeb6dbb47af6a2c1d) 修正四處文字判斷和舊任務遲到回呼。原版十案失敗六案，修後 10/10。Mac 1,209 通過、17 既有跳過，無畫面 192/192，Debug、Release 重點各 135/135，12 組反向逐次還原 10/10，OBS 本機實錄 5.317 秒解碼及復原通過。[逐項紀錄](docs/verification/MacStreams279/README.md)。#236 與 #279 同版總驗收仍待完成。］
   - ［驗證 Claude 2026-12-16 16:44 +08:00：審 #350（head d3ca59b）。工位、會議紀要、直播和舊專案改成每次請求各自記錄已收到的字數（ReplyProgress），拿掉四處用顯示文字判斷是否覆寫的條件；空片段不寫，第一個片段可短於提示；最終結果和失敗訊息一律寫入。遲到回呼由工位的 activeRuns、舊專案的 projectRunID、房間的進行中狀態擋下，三處在寫入最終結果和清掉狀態之間都沒有等待點。執行器遇到空的最終回覆會拋錯，所以不會用空字串蓋掉進度。存檔、提示詞沒動。測試沒少斷言、沒新增跳過，新增 StreamOutputCompatibilityTests 和一個直播測試。沒有新雜項。］
+  - ［驗證 Codex 2026-12-16 15:59 +08:00：[59b1e8a](https://github.com/GangeWang/AI-Room-Native/commit/59b1e8afa62b73d9e6a415ebc95da3907db67306) 拆分 129 鍵，57 處呼叫逐一核對。搬移前後各 23/23，Mac 1,214 通過、17 既有跳過，無畫面 194/194，Debug 與 Release 重點各 312/312，10 組反向逐次還原 7/7。單獨建置 Core、OBS 本機 5.184 秒解碼及復原通過。[逐項紀錄](docs/verification/MacCatalog279/README.md)。#236 與 #279 同版總驗收仍待完成。］
+  - ［驗證 Claude 2026-12-16 17:04 +08:00：審 #351（head 47e6290）。畫面字典 LocalizedUI 搬到新模組 AIROOMPresentation（只依賴 Core），Core 不再引用；8 個會寫進存檔的雙語文字改由 Core 的 ArchiveText 提供，英文和原字典逐字相同，英文介面查不到時也會退回 ArchiveText。其餘 44 處原本就查不到英文、會照原文輸出，改成直接寫原文，結果不變（含茶歇室三種自然結束理由）。存檔、提示詞沒動。測試沒少斷言、沒新增跳過，三處改成直接比對原文；架構測試加上 Core 不得匯入 AIROOMPresentation、AIROOMNative。英文缺漏仍由 #342、#344、#349 追蹤。沒有新雜項。］
 
 ### B．獨立交付 Core
 

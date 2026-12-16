@@ -38,7 +38,7 @@ final class ArchitectureBudgetTests: XCTestCase {
     func testCoreSourcesDoNotImportUIFrameworks() throws {
         let core = sources.appendingPathComponent("AIROOMCore", isDirectory: true)
         let forbiddenImport = try NSRegularExpression(
-            pattern: #"^[ \t]*(?:@\w+[ \t]+)*(?:(?:public|package|internal|fileprivate|private)[ \t]+)?import[ \t]+(?:(?:typealias|struct|class|enum|protocol|let|var|func)[ \t]+)?(?:SwiftUI|AppKit|Combine|PDFKit|AIROOMApplePDF)\b"#
+            pattern: #"^[ \t]*(?:@\w+[ \t]+)*(?:(?:public|package|internal|fileprivate|private)[ \t]+)?import[ \t]+(?:(?:typealias|struct|class|enum|protocol|let|var|func)[ \t]+)?(?:SwiftUI|AppKit|Combine|PDFKit|AIROOMApplePDF|AIROOMPresentation|AIROOMNative)\b"#
         )
         for file in try swiftFiles(in: core) {
             for (offset, sourceLine) in try sourceLines(in: file).enumerated() {

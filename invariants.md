@@ -465,3 +465,13 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 相容性：public SavedState.updateRoomReply 改成 @MainActor 並多一個 ReplyProgress 參數；repo 內只有 LiveShowEngine、LoungeRoomEngine 兩處呼叫，都已改。
 - 測試：沒刪斷言、沒新增跳過；LiveShowEngineTests 的 makeEngine 放寬成 any CLITaskRunning，新增一個直播測試；新增 StreamOutputCompatibilityTests 10 案，test-headless.sh 加進套件和 4 個重點。
 - 疊：TODO +1（#279 Claude 驗證行）＋ repo invariants.md 同步本段。沒新雜項、沒加實機項目。
+
+### 2026-12-16 17:04 +08:00 #351（Codex，head 47e6290，程式 59b1e8a，base main 0c10f35，#279 6B）
+- 內容：LocalizedUI 從 AIROOMCore 搬到新 target AIROOMPresentation（依賴 AIROOMCore；Native、兩個測試 target 加依賴，Body、Command 不變）。Core 的 t() 拿掉，改成 archiveText(_:)。
+- 存檔用語：8 鍵（你、工位執行中／失敗、舊專案執行中／中斷／請檢查副本、審查中／失敗）改由 package 層級的 ArchiveText 提供，中英文和原字典逐字相同，寫入時機仍是呼叫當下的語言。LocalizedUI 英文查不到時退回 ArchiveText，Mac 顯示結果不變。
+- 其他 44 處：逐條用原字典查過，全部原本就查不到英文（固定句或含插值），t() 原本就退回原文；改成直接寫原文，中英文介面結果都不變。t(reason) 的三種茶歇室結束理由也不在字典裡。
+- I2：寫 storageAvailable／memoryOnly 的地方仍只有 ArchiveState、LaunchSequence:45、BackupCenter:58、77、86、87，成立。
+- 其他 I1–I24：存檔欄位、提示詞、流程順序沒動，只換字串來源，碰不到。
+- 相容性：LocalizedUI 改在 AIROOMPresentation，外部要 import 新模組；沒有新增公開產品。ArchiveText 是 package 層級，之後 Core 若拆成獨立套件，呈現端要另外拿到這 8 鍵。
+- 測試：沒刪斷言、沒新增跳過；三處原本用 LocalizedUI 算預期值的斷言改成直接寫原文或依語言寫死，強度相同。新增 CatalogCompatibilityTests（129 鍵固定測資）和工位、茶歇室各一個換語言測試；ArchitectureBudgetTests 禁止 Core 匯入 AIROOMPresentation、AIROOMNative。
+- 疊：TODO +1（#279 Claude 驗證行）＋ repo invariants.md 同步本段。英文缺漏仍由 #342、#344、#349 追蹤，沒新雜項、沒加實機項目。

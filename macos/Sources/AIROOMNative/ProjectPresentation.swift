@@ -1,4 +1,5 @@
 import AIROOMCore
+import AIROOMPresentation
 import Foundation
 
 /// Transient project feedback. The saved plan, review, report and prompts are not translated here.

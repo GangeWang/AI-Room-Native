@@ -35,6 +35,23 @@ final class LoungeRoomEngineTests: XCTestCase {
         try XCTUnwrap(state.archive.rooms.first { $0.id == id })
     }
 
+    func testChangingLanguageKeepsPreviousOwnerLabelsAndLiteralMessages() async throws {
+        let chat = TeamRoom(title: "Chat", participants: [.claude], lounge: LoungeState(style: .chat))
+        let state = InMemoryState(SavedState(rooms: [chat]))
+        let runner = ScriptedRunner()
+        runner.script = { _ in #"{"action":"pass"}"# }
+        let engine = makeEngine(state, runner: runner)
+        for language in [InterfaceLanguage.zhTW, .english] {
+            state.archive.settings.language = language
+            XCTAssertTrue(engine.send("茶歇室", to: chat.id, target: nil, answering: nil))
+            try await waitUntil { !running }
+        }
+        let saved = try JSONDecoder().decode(SavedState.self, from: JSONEncoder().encode(state.archive))
+        let entries = try XCTUnwrap(saved.rooms.first?.entries.filter { $0.speaker == .user })
+        XCTAssertEqual(entries.map(\.displayName), ["你", "You"])
+        XCTAssertEqual(entries.map(\.body), ["茶歇室", "茶歇室"])
+    }
+
     func testChatRunsUntilEveryonePassesAndRefusesAnEmptyMessage() async throws {
         let chat = TeamRoom(title: "Chat", participants: [.claude, .codex], lounge: LoungeState(style: .chat))
         let state = InMemoryState(SavedState(members: MemberCard.defaults, rooms: [chat]))
@@ -120,7 +137,7 @@ final class LoungeRoomEngineTests: XCTestCase {
         try await waitUntil { !running }
         let stopped = try room(state, chat.id)
         XCTAssertEqual(stopped.lounge.phase, .paused)
-        XCTAssertEqual(stopped.lounge.reason, LocalizedUI.text("你已停止討論。", language: state.archive.settings.language))
+        XCTAssertEqual(stopped.lounge.reason, "你已停止討論。")
         XCTAssertEqual(runner.cancellations, [try XCTUnwrap(runner.requests.first?.id)])
     }
 
