@@ -67,6 +67,7 @@
   - ［驗證 Claude 2026-12-16 12:29 +08:00：審 #341（head 81e3a01）。Core 改傳 RoomReport、RoomNotice、RoomProgress，Mac 的 RoomPresentation 照原本的中英文逐條輸出，字串、數字格式、語言取法都和原本相同；存檔、房間紀錄、提示詞沒動。測試把文字比對換成事件比對，文字移到 RoomPresentationTests，沒少斷言、沒新增跳過。新雜項 #342（英文介面仍只有中文的幾則，be706a6 就有）。］
   - ［驗證 Codex 2026-12-16 12:50 +08:00：[ee1c0b9](https://github.com/GangeWang/AI-Room-Native/commit/ee1c0b96ab77ff1a59771e90eba4a45f71c2fe98) 工位、備份、成員和更新提醒的 52 處回報由宿主呈現。修正自審發現的兩項同步切換語言回歸，原版與修正後各 5/5。Mac 1,164 通過、17 既有跳過，無畫面 166/166，Debug、Release 重點各 243/243，15 組反向逐次還原 12/12。OBS 本機錄影 5.317 秒完整解碼、設定復原通過。[逐項紀錄](docs/verification/MacDesk279/README.md)。其餘領域和 A 段總驗收待完成。］
   - ［驗證 Claude 2026-12-16 13:20 +08:00：審 #343（head 5bcebfc）。工位、備份、成員、更新提醒改傳事件，Mac 的四個 Presentation 照原本的中英文逐條輸出；還原時「完成句用舊語言、暫停句用新語言」和失敗句的語言取法也和原本一致。存檔、工作流程、提示詞、session note 沒動。測試把文字比對換成事件比對，文字移到四個 PresentationTests，沒少斷言、沒新增跳過。新雜項 #344（英文介面仍只有中文的幾則，be706a6 就有）。］
+  - ［驗證 Codex 2026-12-16 13:40 +08:00：[4b889b8](https://github.com/GangeWang/AI-Room-Native/commit/4b889b8eaa3f9652dcfc9e6ec415a7924fbdb53c) 直播、OBS 和 VTS 狀態由宿主呈現，原版與本版各 6/6。Mac 1,184 通過、17 既有跳過，無畫面 179/179，Debug 和 Release 重點各 224/224。15 組反向逐次還原 14/14，OBS 本機錄影 5.250 秒解碼及設定復原通過。[逐項紀錄](docs/verification/MacLive279/README.md)。另測出兩版在 makeHub 失敗時皆殘留空暫存目錄，清理補丁和既有英文提示缺漏留待分開處理。其餘領域及 A 段總驗收待完成。］
 
 ### B．獨立交付 Core
 
