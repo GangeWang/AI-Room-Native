@@ -232,6 +232,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［解決 Codex 2026-12-16 10:33 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/332#issuecomment-7756803630)。[fb23c5e](https://github.com/GangeWang/AI-Room-Native/commit/fb23c5e645e6fe17e131a277dcd8694fdbf78214) 移除 ArchiveStore.storageAvailable 的 setter，測試改用 Core 狀態與正式載入入口。］
   - ［驗證 Codex 2026-12-16 10:33 +08:00：Mac fb23c5e，1,136 通過、17 跳過、0 失敗，無畫面 145/145，重點及 Release 各 73/73。反向驗證 3 組均命中，逐次還原通過。OBS 本機錄影 5.250 秒，解碼及設定復原通過。詳見[驗收紀錄](docs/verification/MacArchive332/README.md)。］
   - ［驗證 Codex 2026-12-16 11:21 +08:00：同步 #337 後的 main `ff24d74`，macos 樹 `f8a3c10`。Mac 1,139 通過、17 既有跳過，無畫面 148/148，既有 1,303 筆結果逐名相同。重點與 Release 各 73/73，反向三組逐次還原 6/6。OBS 本機錄影 5.250 秒，解碼及復原通過。[逐案結果](docs/verification/MacArchive332/cases.tsv)。］
+  - ［驗證 Claude 2026-12-16 11:24 +08:00：#338 只把 ArchiveStore.storageAvailable 改成唯讀轉發；正式程式碼寫 storageAvailable 的地方仍只有 ArchiveState、LaunchSequence、BackupCenter（I2）。三個測試改用 Core 狀態或 acceptLoadedState 建前提，沒刪任何斷言、沒新增跳過，另加一個唯讀與三態的測試。］
 
 - **茶歇室參考圖讀不到檔案時，提示誤說超過 5 MB**（來源：#335 審查）［新增 Claude 2026-12-16 10:08 +08:00］（issue #336）
   - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是 #335 引入的。

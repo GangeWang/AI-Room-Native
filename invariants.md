@@ -398,3 +398,10 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 相容性：沒動公開 API；referenceMaterial 是 private。
 - 測試：刪的斷言只有 reports.count == 4，改成逐條比內容（5 筆）；沒新增跳過。CI 1303（1286/17/0）＝ main 55a4e0a 的 1297 全在且相同，＋3 個新測試（Core、無畫面各 3 筆名稱）。
 - 疊：TODO +1（#336 Claude 驗證行）＋ repo invariants.md 同步本段。沒新雜項，沒加實機項目。
+
+### 2026-12-16 11:24 +08:00 #338（Codex，head 65bc81e，程式 fb23c5e，base main ff24d74，Closes #332）
+- 內容：ArchiveStore.storageAvailable 拿掉 setter，只讀 Core 的 ArchiveState。SavedStateHolding 只要求 get，不用改介面。
+- I2：正式程式碼寫 storageAvailable／memoryOnly 的地方仍只有 ArchiveState、LaunchSequence:45、BackupCenter:78、87。App 端不再有寫入口，成立且更緊。
+- 其他 I1–I24：只動一個屬性的寫入權限，碰不到。
+- 測試：CommandRoomStoreTests、RoundtableStoreTests 改用 archive.state 或 acceptLoadedState 建前提，沒刪斷言；新增 testStorageAvailabilityIsAReadOnlyViewOfTheCoreState。沒新增跳過。
+- 疊：TODO +1（#332 Claude 驗證行）＋ repo invariants.md 同步本段。沒新雜項，沒加實機項目。
