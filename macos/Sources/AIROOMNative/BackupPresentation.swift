@@ -1,0 +1,60 @@
+import AIROOMCore
+import Foundation
+
+struct BackupPresentation {
+    let language: InterfaceLanguage
+
+    private func pick(_ zh: String, _ en: String) -> String {
+        language == .english ? en : zh
+    }
+
+    func saveFailure(_ error: any Error) -> String {
+        let summary = LocalizedUI.text("無法儲存本機對話紀錄", language: language)
+        return "\(summary): \(error.localizedDescription)"
+    }
+
+    func text(_ report: BackupReport) -> String {
+        switch report {
+        case .cancelled(let copy):
+            return pick("已取消。接下來的修改只留在這次開啟的 App，不會寫入；原本的資料保留在備份 \(copy.lastPathComponent)。",
+                        "Cancelled. Changes from now on stay in this session and are not saved; the original data is kept in the backup \(copy.lastPathComponent).")
+        case let .restored(completion, previousLanguage, paused):
+            // The completion precedes adoption. The optional pause notice follows it.
+            let result = BackupPresentation(language: previousLanguage).completion(completion)
+            guard paused else { return result }
+            return result + pick("排程與成員閒聊已暫停，需要時到「排程與直播」重新打開。",
+                                 " Schedules and member chat are paused; turn them back on in Schedules & Live when needed.")
+        case .needsConfirmation(let copy):
+            return LocalBackupError.unverifiedSafetyBackup(copy).localizedDescription
+        case let .restoreFailed(error, previousLanguage):
+            let summary = previousLanguage == .english ? "Could not replace current data" : "無法替換目前資料"
+            return summary + " · " + error.localizedDescription
+        case .backedUp(let file):
+            return "\(pick("備份完成", "Backup saved")): \(file.path)"
+        case .backupFailed(let error):
+            return "\(pick("備份失敗", "Backup failed")): \(error.localizedDescription)"
+        case .deleted:
+            return "備份已刪除。"
+        case .deleteFailed(let error):
+            return "刪除失敗: \(error.localizedDescription)"
+        case .exportUnavailable:
+            return pick("目前無法儲存，未匯出檔案。", "Saving is unavailable. No file was exported.")
+        case .exported(let file):
+            return "\(pick("匯出完成", "Export saved")): \(file.path)"
+        case .exportFailed(let error):
+            return "\(pick("匯出失敗", "Export failed")): \(error.localizedDescription)"
+        }
+    }
+
+    private func completion(_ kind: StateRestorer.Completion) -> String {
+        switch kind {
+        case .backup:
+            pick("恢復完成，請重新核對各 CLI 登入狀態。", "Restore complete. Check the CLI sign-ins on this Mac.")
+        case .portable:
+            pick("匯入完成，原本的資料已先備份。請在這台 Mac 重新登入各 CLI。",
+                 "Import complete; the previous data was backed up first. Sign in to each CLI on this Mac.")
+        case .confirmed:
+            pick("資料替換完成，原始副本仍保存在備份清單。", "Data replaced. The raw copy is still in the backup list.")
+        }
+    }
+}

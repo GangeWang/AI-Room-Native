@@ -13,12 +13,12 @@ package struct DeskDraftCoordinator {
     private let engine: DeskEngine
     private let composer: any DeskComposer
     private let fileAccess: any ScopedFileAccess
-    private let report: @MainActor (String) -> Void
+    private let report: @MainActor (DeskReport) -> Void
     package let drafts: ChatDraftBook
 
     package init(engine: DeskEngine, composer: any DeskComposer,
                  scheduler: (any DraftSaveScheduling)? = nil, fileAccess: (any ScopedFileAccess)? = nil,
-                 report: @escaping @MainActor (String) -> Void) {
+                 report: @escaping @MainActor (DeskReport) -> Void) {
         self.engine = engine
         self.composer = composer
         self.fileAccess = fileAccess ?? PlatformDefaults.fileAccess
@@ -76,7 +76,7 @@ package struct DeskDraftCoordinator {
         guard engine.state.storageAvailable, let persistence = engine.state.persistence else { return }
         let added = AttachmentImporter(persistence: persistence, fileAccess: fileAccess)
             .addToMessage(urls, existing: composer.chatAttachments[agent] ?? [], executor: engine.executor(of: agent))
-        for problem in added.problems { report(problem) }
+        for problem in added.problems { report(.attachmentFailed(problem)) }
         composer.chatAttachments[agent] = added.attachments
         saveAttachments(for: agent)
     }

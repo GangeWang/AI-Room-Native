@@ -43,13 +43,43 @@ final class HeadlessDeskHostTests: XCTestCase {
         XCTAssertTrue(host.canRestore)
     }
 
+    func testHeadlessDeskSeparatesLoadInputAndRestoreReports() async throws {
+        let store = try LocalStateStore(root: root, protector: BackupTestProtector())
+        var original = SavedState(conversations: [Conversation(agent: .codex, draft: "Saved")])
+        original.settings.language = .english
+        original.autoChat.enabled = true
+        try store.save(original)
+        let source = try store.backup()
+        var current = original
+        current.settings.language = .zhTW
+        try store.save(current)
+        var reports: [HeadlessDeskHost.Report] = []
+        let host = HeadlessDeskHost(store: store, runner: runner, report: { reports.append($0) })
+        try await loaded(host)
+        XCTAssertTrue(reports.isEmpty)
+        let input = String(repeating: "Q", count: 30_001)
+        host.setDraft(input, for: .codex)
+        host.submit(to: .codex)
+        XCTAssertEqual(host.draft(for: .codex), input)
+        guard case .desk(.inputTooLong(limit: 30_000))? = reports.first else { return XCTFail("Expected input rejection") }
+        host.restore(from: .backup(source))
+        guard case .backup(.restored(.backup, previousLanguage: .zhTW, paused: true))? = reports.last
+        else { return XCTFail("Expected backup completion with the previous language") }
+        XCTAssertEqual(reports.count, 2)
+        XCTAssertEqual(host.draft(for: .codex), "Saved")
+        XCTAssertEqual(try store.load().settings.language, .english)
+        XCTAssertFalse(try store.load().autoChat.enabled)
+        XCTAssertTrue(runner.asked.isEmpty)
+    }
+
     func testMissingStoreReportsFailureAndNeverAllowsRestore() async throws {
-        var messages: [String] = []
+        var messages: [HeadlessDeskHost.Report] = []
         let host = HeadlessDeskHost(store: nil, runner: runner, report: { messages.append($0) })
         XCTAssertFalse(host.canRestore)
         try await loaded(host)
         XCTAssertNotNil(host.initialLoadError)
         XCTAssertEqual(messages.count, 1)
+        guard case .loadFailed? = messages.first else { return XCTFail("Expected a load failure") }
         XCTAssertEqual(host.storage, .unavailable)
         XCTAssertFalse(host.canRestore)
         XCTAssertTrue(runner.asked.isEmpty)
@@ -106,17 +136,21 @@ final class HeadlessDeskHostTests: XCTestCase {
         let file = root.appendingPathComponent("state.aesgcm")
         let damaged = Data("damaged-281".utf8)
         try damaged.write(to: file)
-        var failures: [String] = []
+        var failures: [HeadlessDeskHost.Report] = []
         let host = HeadlessDeskHost(store: store, runner: runner, activity: activity,
                                     obsShowInProgress: { gates.show }, proposingMemory: { gates.proposing },
                                     report: { failures.append($0) })
         try await loaded(host)
         XCTAssertNotNil(host.initialLoadError)
         XCTAssertEqual(failures.count, 1)
+        guard case .loadFailed? = failures.first else { return XCTFail("Expected an initial load failure") }
         XCTAssertEqual(host.storage, .unavailable)
         XCTAssertTrue(host.canRestore)
         host.restore(from: .backup(source))
         let copy = try XCTUnwrap(host.unverifiedCopy)
+        guard case .backup(.needsConfirmation(let reported))? = failures.last
+        else { return XCTFail("Expected the safety copy") }
+        XCTAssertEqual(reported, copy)
         host.restore(from: .backup(other))
         XCTAssertEqual(host.unverifiedCopy, copy)
         let topic = host.activeTopic(for: .codex)
@@ -145,6 +179,9 @@ final class HeadlessDeskHostTests: XCTestCase {
         host.confirmRestore()
         XCTAssertEqual(host.storage, .saved)
         XCTAssertNil(host.unverifiedCopy)
+        guard case .backup(.restored(.confirmed, _, _))? = failures.last
+        else { return XCTFail("Expected a confirmed restore") }
+        XCTAssertEqual(failures.count, 3)
         XCTAssertEqual(host.activeTopic(for: .codex)?.id, original.id)
         XCTAssertEqual(host.draft(for: .codex), "original")
         XCTAssertEqual(try Data(contentsOf: copy), damaged)
@@ -185,7 +222,7 @@ final class HeadlessDeskHostTests: XCTestCase {
         var action: (() -> Void)?
         private(set) var invoked = false
 
-        func receive(_ message: String) {
+        func receive(_ message: HeadlessDeskHost.Report) {
             guard let action else { return }
             self.action = nil  // A broken guard must not recurse indefinitely.
             invoked = true

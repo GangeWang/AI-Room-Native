@@ -4,6 +4,18 @@ import Foundation
 /// the reminder only points at the release page.
 @MainActor
 public final class UpdateReminders {
+    /// Keep the language at the time the status changed, even if the setting changes later.
+    public struct Status: Equatable, Sendable {
+        public enum Phase: Equatable, Sendable {
+            case checking
+            case unreachable
+            case available(version: String)
+            case current(version: String)
+        }
+        public let phase: Phase
+        public let language: InterfaceLanguage
+    }
+
     public typealias Fetch = @Sendable () async -> ReleaseInfo?
 
     static let lastCheckKey = "AIROOM.lastUpdateCheck"
@@ -14,7 +26,7 @@ public final class UpdateReminders {
     private let fetch: Fetch
     private let language: @MainActor () -> InterfaceLanguage
     /// The status line; set when a check was announced.
-    private let report: @MainActor (String?) -> Void
+    private let report: @MainActor (Status?) -> Void
 
     /// Called before any of the state below changes.
     public var onChange: (() -> Void)?
@@ -22,12 +34,12 @@ public final class UpdateReminders {
     public private(set) var available: ReleaseInfo? { willSet { onChange?() } }
     public private(set) var checking = false { willSet { onChange?() } }
     /// The result of the last check the owner asked for.
-    public private(set) var status: String? { willSet { onChange?() } }
+    public private(set) var status: Status? { willSet { onChange?() } }
 
     public init(currentVersion: String, defaults: UserDefaults = .standard,
                 fetch: @escaping Fetch = { try? await UpdateCheck.fetchLatest() },
                 language: @escaping @MainActor () -> InterfaceLanguage,
-                report: @escaping @MainActor (String?) -> Void) {
+                report: @escaping @MainActor (Status?) -> Void) {
         self.currentVersion = currentVersion
         self.defaults = defaults
         self.fetch = fetch
@@ -35,7 +47,9 @@ public final class UpdateReminders {
         self.report = report
     }
 
-    private func tr(_ zh: String, _ en: String) -> String { language() == .english ? en : zh }
+    private func setStatus(_ phase: Status.Phase) {
+        status = Status(phase: phase, language: language())
+    }
 
     /// Automatic checks run at most once a day while `automatic` allows them; a manual
     /// check always runs and reports its result. `announce` also puts the result on the
@@ -47,14 +61,14 @@ public final class UpdateReminders {
         }
         guard !checking else { return }
         checking = true
-        if manual { status = tr("正在檢查……", "Checking…") }
+        if manual { setStatus(.checking) }
         let fetch = fetch
         Task { [weak self] in
             let result = await Task.detached { await fetch() }.value
             guard let self else { return }
             self.checking = false
             guard let release = result else {
-                if manual { self.status = self.tr("無法連到 GitHub，請稍後再試。", "Couldn't reach GitHub. Try again later.") }
+                if manual { self.setStatus(.unreachable) }
                 if announce { self.report(self.status) }
                 return
             }
@@ -64,9 +78,7 @@ public final class UpdateReminders {
             let skipped = self.defaults.string(forKey: Self.skippedKey) == release.version
             self.available = newer && (manual || !skipped) ? release : nil
             if manual {
-                self.status = newer
-                    ? self.tr("有新版本 \(release.version)。", "Version \(release.version) is available.")
-                    : self.tr("已是最新版本（\(self.currentVersion)）。", "You're up to date (\(self.currentVersion)).")
+                self.setStatus(newer ? .available(version: release.version) : .current(version: self.currentVersion))
             }
             // A newer version shows as the banner; otherwise say so.
             if announce && !newer { self.report(self.status) }

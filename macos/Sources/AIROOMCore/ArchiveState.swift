@@ -86,10 +86,10 @@ public final class ArchiveState: SavedStateHolding {
     }
     public let persistence: LocalStateStore?
     private let runner: any CLIRunning
-    /// A line for the status bar.
-    private let report: @MainActor (String) -> Void
+    /// A write failure and the preference in effect when it happened.
+    private let report: @MainActor (any Error, InterfaceLanguage) -> Void
 
-    public init(persistence: LocalStateStore?, runner: any CLIRunning, report: @escaping @MainActor (String) -> Void = { _ in }) {
+    public init(persistence: LocalStateStore?, runner: any CLIRunning, report: @escaping @MainActor (any Error, InterfaceLanguage) -> Void = { _, _ in }) {
         self.persistence = persistence
         self.runner = runner
         self.report = report
@@ -133,7 +133,7 @@ public final class ArchiveState: SavedStateHolding {
         guard storage.canPersist, persistence != nil else { return }
         do { try saveArchive() }
         catch {
-            report("\(LocalizedUI.text("無法儲存本機對話紀錄", language: archive.settings.language)): \(error.localizedDescription)")
+            report(error, archive.settings.language)
         }
     }
 

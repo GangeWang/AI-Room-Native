@@ -12,7 +12,9 @@ final class ArchiveStore: ObservableObject {
     private var stateSubscription: WillChangeSubscription?
 
     init(persistence: LocalStateStore?, runner: any CLIRunning, status: WorkbenchStatus) {
-        state = ArchiveState(persistence: persistence, runner: runner, report: { status.message = $0 })
+        state = ArchiveState(persistence: persistence, runner: runner, report: { error, language in
+            status.message = BackupPresentation(language: language).saveFailure(error)
+        })
         stateSubscription = state.observeWillChange { [weak self] in self?.objectWillChange.send() }
         // Chosen colors and names reach every view.
         state.onMembersChange = { saved in

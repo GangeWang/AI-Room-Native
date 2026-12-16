@@ -7,7 +7,7 @@ import XCTest
 final class MemberRosterActionsTests: XCTestCase {
     private var state: InMemoryState!
     private var activity: ActivityState!
-    private var reports: [String] = []
+    private var reports: [MemberReport] = []
     private var roster: MemberRoster!
 
     override func setUp() async throws {
@@ -42,8 +42,11 @@ final class MemberRosterActionsTests: XCTestCase {
         roster.setExecutor(.codex, for: agent)
         XCTAssertEqual(state.archive.executor(of: agent), .claude)
         XCTAssertTrue(state.archive.members.contains { $0.agent == agent })
-        XCTAssertEqual(reports, [LocalizedUI.text("這位成員正在工作，請先停止。", language: state.archive.settings.language),
-                                 LocalizedUI.text("這位成員正在工作，請先停止。", language: state.archive.settings.language)])
+        XCTAssertEqual(reports.count, 2)
+        for report in reports {
+            guard case .busy(let id) = report else { return XCTFail("Expected a busy member") }
+            XCTAssertEqual(id, agent)
+        }
     }
 
     func testRemovingAMemberSavesAndARefusalIsReported() throws {

@@ -1,0 +1,92 @@
+import AIROOMCore
+import Foundation
+
+/// Only transient feedback passes through here. Engine-generated session notes stay in Core.
+struct DeskPresentation {
+    let language: InterfaceLanguage
+
+    private func pick(_ zh: String, _ en: String) -> String {
+        language == .english ? en : zh
+    }
+
+    func text(_ report: DeskReport) -> String {
+        switch report {
+        case .inputTooLong(let limit):
+            let maximum = limit.formatted(.number.locale(Locale(identifier: "en_US")))
+            return pick("輸入文字不可超過 \(maximum) 字。", "Input must be \(maximum) characters or fewer.")
+        case .textOnly(let program):
+            return pick(
+                "\(program.rawValue) 只收文字。訊息未送出，草稿已保留。請移除圖片和 PDF，或換用支援這些附件的程式。",
+                "\(program.rawValue) accepts only text. Your draft remains unsent. Remove images and PDFs or switch to a program that supports them."
+            )
+        case .unreadableText(let name):
+            return pick(
+                "無法讀取文字檔「\(name)」。訊息未送出，草稿已保留。請移除這份檔案或重新附上。",
+                "Could not read “\(name)”. Your draft remains unsent. Remove the file or attach it again."
+            )
+        case .omittedText(let files):
+            let names = files.joined(separator: pick("、", ", "))
+            return pick(
+                "前面的文字檔占用了大部分字數，無法完整附上「\(names)」。訊息未送出，草稿已保留。請縮短前面的文字檔，或移除部分附件。",
+                "Earlier text files leave too little room for these attachments: \(names). Your draft remains unsent. Shorten earlier text files or remove some attachments."
+            )
+        case .attachmentFailed(let error), .failure(let error):
+            return error.localizedDescription
+        case .workspaceFailed(let error):
+            return "無法準備工作資料夾: \(error.localizedDescription)"
+        case .stopRequested(let member):
+            return pick("已要求停止 \(member). 尚未確認的工作結果不會自動重送。",
+                        "Stop requested for \(member). Unconfirmed work will not be retried automatically.")
+        case .stopNotAccepted:
+            return pick("程序可能已經結束，請檢查本輪回覆。", "Process may have finished. Check the latest response.")
+        case .recovery(let summary):
+            return Self.recovery(summary)
+        case let .snapshots(summary, result):
+            var lines: [String] = []
+            if let summary { lines.append(Self.recovery(summary)) }
+            if !result.trashedSnapshots.isEmpty {
+                lines.append(pick("舊快照已移到垃圾桶", "Old snapshots moved to Trash"))
+                lines.append(contentsOf: result.trashedSnapshots.map(\.path))
+            }
+            if !result.remainingSnapshots.isEmpty {
+                lines.append(pick("無法移到垃圾桶，舊快照保留在原處", "Old snapshots could not be moved to Trash and remain in place"))
+                lines.append(contentsOf: result.remainingSnapshots.map(\.path))
+            }
+            return lines.joined(separator: "\n")
+        case .unappliedChanges:
+            return "工作副本還有未套用的變更，請先「應用到原資料夾」或「丟棄工作副本」。"
+        case .applied(let count):
+            return "已應用到原資料夾: \(count) 個檔案"
+        case .applyFailed(let error):
+            let reason = LocalizedUI.text("拒絕寫入，請檢查差異及衝突", language: language)
+            return "\(reason): \(error.localizedDescription)"
+        case .revertedSelection(let count):
+            return pick("已撤銷選取的 \(count) 個檔案。", "Reverted \(count) selected files.")
+        case .revertedRound:
+            return "已恢復到這一輪開始前的樣子。"
+        case .undoFailed(let error):
+            return "無法撤銷: \(error.localizedDescription)"
+        }
+    }
+
+    private static func recovery(_ summary: DeskRecoveryResult) -> String {
+        let pick = DeskPresentation(language: summary.language).pick
+        return switch summary.outcome {
+        case .recovered:
+            pick("已回復到中斷的操作之前。", "Recovered the state before the interrupted operation.")
+        case .cleanupIncomplete:
+            pick("復原資料尚未全部移到垃圾桶，請再試一次。", "Some recovery files are still in place. Try again.")
+        case .unlocked:
+            pick("話題已解鎖。", "The topic is unlocked.")
+        case .anotherRecordPending:
+            pick("這份復原紀錄已處理，話題還有其他待處理的紀錄。", "This recovery record is cleared. Another record still needs attention.")
+        }
+    }
+
+    static func notification(_ notice: DeskNotice) -> (title: String, body: String) {
+        switch notice {
+        case let .reply(member, text): ("\(member) 回覆了", text)
+        case .unfinished(let member): ("\(member) 的回覆未完成", "結果待核對，沒有自動重送。")
+        }
+    }
+}

@@ -24,8 +24,8 @@ final class DeskEngineTests: XCTestCase {
         get { activity.busyAgents }
         set { activity.busyAgents = newValue }
     }
-    private var reports: [String] = []
-    private var notices: [(String, String)] = []
+    private var reports: [DeskReport] = []
+    private var notices: [DeskNotice] = []
     private var root: URL!
 
     override func setUp() async throws {
@@ -43,7 +43,7 @@ final class DeskEngineTests: XCTestCase {
             runner: runner, workspace: root,
             activity: activity,
             report: { [unowned self] in reports.append($0) },
-            notify: { [unowned self] in notices.append(($0, $1)) }), deskWorkspace: desk)
+            notify: { [unowned self] in notices.append($0) }), deskWorkspace: desk)
     }
 
     private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
@@ -61,6 +61,7 @@ final class DeskEngineTests: XCTestCase {
 
         XCTAssertFalse(engine.submit(String(repeating: "x", count: 30_001), attachments: [], to: .claude))
         XCTAssertEqual(reports.count, 1)
+        guard case .inputTooLong(limit: 30_000)? = reports.first else { return XCTFail("Expected the input limit") }
         XCTAssertTrue(engine.submit("  Fixture question  ", attachments: [], to: .claude))
         XCTAssertTrue(busy.contains(.claude))
         XCTAssertEqual(state.archive.conversations.first?.draft, "")
@@ -74,9 +75,41 @@ final class DeskEngineTests: XCTestCase {
         XCTAssertEqual(runner.requests.count, 1)
         XCTAssertEqual(request.access, .stagedWrite)
         XCTAssertTrue(request.prompt.contains("Fixture question"))
-        XCTAssertEqual(notices.map(\.1), ["FIXTURE-REPLY"])
+        XCTAssertEqual(notices, [.reply(member: state.archive.memberName(.claude), text: "FIXTURE-REPLY")])
         XCTAssertNotNil(engine.folderURL(for: .claude))
         XCTAssertEqual(engine.changes[done.id], [])
+    }
+
+    func testAttachmentRefusalsPreserveExecutorAndOrderedNamesWithoutSending() throws {
+        let topic = Conversation(agent: .claude, draft: "unsent")
+        let state = try SealedState(SavedState(conversations: [topic]), root: root)
+        let disk = try XCTUnwrap(state.persistence)
+        let runner = ScriptedRunner()
+        let engine = try makeEngine(state, runner: runner)
+        let missing = try AttachmentPolicy.classify(fileName: "missing.txt", data: Data("gone".utf8))
+        XCTAssertFalse(engine.submit(topic.draft, attachments: [missing], to: .claude))
+        guard case .unreadableText(name: "missing.txt")? = reports.last else { return XCTFail("Missing file name") }
+
+        let inputs = [("first.txt", String(repeating: "a", count: 20_000)), ("b.txt", "B"), ("a.txt", "A")]
+        let files = try inputs.map { name, text in
+            let bytes = Data(text.utf8)
+            let attachment = try AttachmentPolicy.classify(fileName: name, data: bytes)
+            try disk.storeAttachment(bytes, id: attachment.id)
+            return attachment
+        }
+        state.archive.settings.language = .english
+        XCTAssertFalse(engine.submit(topic.draft, attachments: files, to: .claude))
+        guard case .omittedText(let names)? = reports.last else { return XCTFail("Missing omitted names") }
+        XCTAssertEqual(names, ["b.txt", "a.txt"])
+
+        state.archive.setExecutor(.deepseek, for: .claude)
+        let image = ChatAttachment(fileName: "image.png", kind: .image, mediaType: "image/png", byteCount: 1)
+        XCTAssertFalse(engine.submit(topic.draft, attachments: [image], to: .claude))
+        guard case .textOnly(.deepseek)? = reports.last else { return XCTFail("Missing executor") }
+        XCTAssertEqual(reports.count, 3)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(engine.activeTopic(for: .claude)?.draft, "unsent")
+        XCTAssertTrue(notices.isEmpty)
     }
 
     func testAFailedRoundIsMarkedUnconfirmedAndForgetsTheSession() async throws {
@@ -108,6 +141,8 @@ final class DeskEngineTests: XCTestCase {
         engine.stop(agent: .claude)
         engine.stop(agent: .claude)
         XCTAssertEqual(runner.cancelled, [run.id])
+        guard case .stopRequested(let name)? = reports.first else { return XCTFail("Expected an accepted stop") }
+        XCTAssertEqual(name, state.archive.memberName(.claude))
         XCTAssertEqual(reports.count, 1)
         XCTAssertTrue(busy.contains(.claude))
         XCTAssertFalse(engine.newTopic(for: .claude))
@@ -119,7 +154,7 @@ final class DeskEngineTests: XCTestCase {
         XCTAssertNil(stopped.sessionID)
         XCTAssertNotEqual(stopped.messages.last?.body, "final")
         XCTAssertEqual(notices.count, 1)
-        XCTAssertFalse(notices.contains { $0.1 == "final" })
+        XCTAssertEqual(notices, [.unfinished(member: state.archive.memberName(.claude))])
         run.progress(String(repeating: "late", count: 100))
         await Task { @MainActor in }.value
         XCTAssertEqual(engine.activeTopic(for: .claude)?.messages.last?.body, stopped.messages.last?.body)
@@ -138,6 +173,7 @@ final class DeskEngineTests: XCTestCase {
         let previous = try XCTUnwrap(runner.pending)
         runner.acceptsCancellation = false
         engine.stop(agent: .claude)
+        guard case .stopNotAccepted? = reports.first else { return XCTFail("Expected a declined stop") }
         XCTAssertEqual(reports.count, 1)
         runner.finish(model: "fixture-model")
         try await waitUntil { busy.isEmpty }
@@ -186,7 +222,7 @@ final class DeskEngineTests: XCTestCase {
         let runner = ScriptedRunner()
         let workspace = try DeskWorkspace(root: root.appendingPathComponent("desk"), trashSnapshot: { $0 })
         let engine = DeskEngine(state: state, services: DeskServices(
-            runner: runner, workspace: root, activity: activity, report: { _ in }, notify: { _, _ in }),
+            runner: runner, workspace: root, activity: activity, report: { _ in }, notify: { _ in }),
             deskWorkspace: workspace)
         let original = state.archive
         state.storageAvailable = false

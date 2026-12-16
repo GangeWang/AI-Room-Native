@@ -42,7 +42,7 @@ final class AttachmentImporterTests: XCTestCase {
 
         let textOnly = importer.addToMessage([picture], existing: codex.attachments, executor: .deepseek)
         XCTAssertEqual(textOnly.attachments, codex.attachments, "the earlier ones stay")
-        XCTAssertEqual(textOnly.problems, [AttachmentError.filesNotSupported("p.png").localizedDescription])
+        XCTAssertEqual(textOnly.problems.map(\.localizedDescription), [AttachmentError.filesNotSupported("p.png").localizedDescription])
     }
 
     func testDeepSeekTakesTextFilesButNeitherAPictureNorAPDF() throws {
@@ -52,7 +52,7 @@ final class AttachmentImporterTests: XCTestCase {
         let picture = try file("ds-p.png", png)
         let result = importer.addToMessage([note, pdf, picture], existing: [], executor: .deepseek)
         XCTAssertEqual(result.attachments.map(\.fileName), ["ds-note.txt"])
-        XCTAssertEqual(result.problems, [AttachmentError.filesNotSupported("ds-spec.pdf").localizedDescription,
+        XCTAssertEqual(result.problems.map(\.localizedDescription), [AttachmentError.filesNotSupported("ds-spec.pdf").localizedDescription,
                                          AttachmentError.filesNotSupported("ds-p.png").localizedDescription])
         XCTAssertFalse(Executor.deepseek.acceptsFiles)
     }
@@ -61,10 +61,10 @@ final class AttachmentImporterTests: XCTestCase {
         let binary = try file("blob-ds.bin", Data([0, 1, 2]))
         let deepseek = importer.addToMessage([binary], existing: [], executor: .deepseek)
         XCTAssertTrue(deepseek.attachments.isEmpty)
-        XCTAssertEqual(deepseek.problems, ["不支援的檔案類型：blob-ds.bin（這位成員只收文字檔）"])
+        XCTAssertEqual(deepseek.problems.map(\.localizedDescription), ["不支援的檔案類型：blob-ds.bin（這位成員只收文字檔）"])
         let claude = importer.addToMessage([binary], existing: [], executor: .claude)
         XCTAssertTrue(claude.attachments.isEmpty)
-        XCTAssertEqual(claude.problems, ["不支援的檔案類型：blob-ds.bin（可附圖片、PDF 或文字檔）"])
+        XCTAssertEqual(claude.problems.map(\.localizedDescription), ["不支援的檔案類型：blob-ds.bin（可附圖片、PDF 或文字檔）"])
         XCTAssertTrue(store.attachmentIDs().isEmpty)
     }
 
@@ -75,7 +75,7 @@ final class AttachmentImporterTests: XCTestCase {
         let urls = try (0..<3).map { try file("n\($0).txt", Data("x".utf8)) }
         let result = importer.addToMessage(urls, existing: existing, executor: .claude)
         XCTAssertEqual(result.attachments.count, AttachmentPolicy.maxPerMessage)
-        XCTAssertEqual(result.problems, [AttachmentError.tooMany.localizedDescription])
+        XCTAssertEqual(result.problems.map(\.localizedDescription), [AttachmentError.tooMany.localizedDescription])
     }
 
     func testRoundtableMaterialTakesTheFirstFilesUpToTheLimit() throws {
@@ -84,7 +84,7 @@ final class AttachmentImporterTests: XCTestCase {
         let result = importer.pickMaterial([binary] + urls)
         XCTAssertEqual(result.files.map(\.attachment.fileName), urls.prefix(AttachmentPolicy.maxPerMessage - 1).map(\.lastPathComponent),
                        "the bad file still takes a place")
-        XCTAssertEqual(result.problems, [AttachmentError.unsupported("blob.bin").localizedDescription,
+        XCTAssertEqual(result.problems.map(\.localizedDescription), [AttachmentError.unsupported("blob.bin").localizedDescription,
                                          AttachmentError.tooMany.localizedDescription])
         XCTAssertTrue(store.attachmentIDs().isEmpty, "picking writes nothing until a topic is opened")
     }
@@ -95,7 +95,7 @@ final class AttachmentImporterTests: XCTestCase {
         let last = importer.pickMaterial(Array(urls.suffix(2)), existingCount: first.files.count)
         XCTAssertEqual(first.files.count + last.files.count, AttachmentPolicy.maxPerMessage)
         XCTAssertEqual(last.files.map(\.attachment.fileName), [urls[urls.count - 2].lastPathComponent])
-        XCTAssertEqual(last.problems, [AttachmentError.tooMany.localizedDescription])
+        XCTAssertEqual(last.problems.map(\.localizedDescription), [AttachmentError.tooMany.localizedDescription])
         XCTAssertTrue(store.attachmentIDs().isEmpty)
         let backup = try store.exportPortable(password: "fixture-only", rounds: 10_000)
         XCTAssertTrue(try PortableExportCodec.open(backup, password: "fixture-only").attachments.isEmpty)
@@ -109,7 +109,7 @@ final class AttachmentImporterTests: XCTestCase {
         try handle.close()
         let result = importer.pickMaterial([binary, large, folder])
         XCTAssertTrue(result.files.isEmpty)
-        XCTAssertEqual(result.problems, [AttachmentError.unsupported("invalid.bin").localizedDescription,
+        XCTAssertEqual(result.problems.map(\.localizedDescription), [AttachmentError.unsupported("invalid.bin").localizedDescription,
                                          AttachmentError.tooLarge("large.pdf").localizedDescription,
                                          AttachmentError.unsupported(folder.lastPathComponent).localizedDescription])
         XCTAssertTrue(store.attachmentIDs().isEmpty)
@@ -162,15 +162,14 @@ final class AttachmentImporterTests: XCTestCase {
         let picture = try file("face.png", png)
         let notAnImage = try file("face.txt", Data("text".utf8))
         let huge = try file("huge.png", png + Data(count: 8 * 1_048_576))
-        let tooBig = LocalizedUI.text("圖片需在 8 MB 以內。", language: .english)
-        let unsupported = LocalizedUI.text("只支援 PNG、JPG 或 WebP 圖片。", language: .english)
-        XCTAssertEqual(importer.importMemberImage(huge, language: .english, decodes: { _ in true }),
-                       .failure(AttachmentImportFailure(message: tooBig)))
-        XCTAssertEqual(importer.importMemberImage(notAnImage, language: .english, decodes: { _ in true }),
-                       .failure(AttachmentImportFailure(message: unsupported)))
-        XCTAssertEqual(importer.importMemberImage(picture, language: .english, decodes: { _ in false }),
-                       .failure(AttachmentImportFailure(message: unsupported)), "the App's decoder has the last word")
-        let stored = try importer.importMemberImage(picture, language: .english, decodes: { _ in true }).get()
+        guard case .failure(.unreadableOrTooLarge(maxBytes: let limit)) = importer.importMemberImage(huge, decodes: { _ in true })
+        else { return XCTFail("Expected an image size limit") }
+        XCTAssertEqual(limit, 8 * 1_048_576)
+        guard case .failure(.unsupportedImage) = importer.importMemberImage(notAnImage, decodes: { _ in true })
+        else { return XCTFail("Expected an unsupported image") }
+        guard case .failure(.unsupportedImage) = importer.importMemberImage(picture, decodes: { _ in false })
+        else { return XCTFail("The App's decoder has the last word") }
+        let stored = try importer.importMemberImage(picture, decodes: { _ in true }).get()
         XCTAssertEqual(stored.mediaType, "image/png")
         XCTAssertEqual(try store.loadAttachment(id: stored.id), png)
     }

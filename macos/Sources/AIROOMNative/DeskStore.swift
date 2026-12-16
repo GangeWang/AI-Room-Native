@@ -18,10 +18,19 @@ final class DeskStore: ObservableObject {
                      draftScheduler: (any DraftSaveScheduling)? = nil,
                      notify: @escaping @MainActor (String, String) -> Void = { _, _ in })
         -> (desk: DeskStore, backups: BackupCenter) {
-        let services = DeskServices(runner: runner, workspace: workspace, activity: activity.state,
-                                    report: { status.message = $0 }, notify: notify)
-        let session = DeskSession(state: archiveStore.state, composer: archiveStore, services: services,
-                                  deskWorkspace: deskWorkspace, scheduler: draftScheduler)
+        let state = archiveStore.state
+        let services = DeskServices(
+            runner: runner, workspace: workspace, activity: activity.state,
+            report: { status.message = DeskPresentation(language: state.archive.settings.language).text($0) },
+            notify: { notice in
+                let message = DeskPresentation.notification(notice)
+                notify(message.title, message.body)
+            })
+        let session = DeskSession(state: state, composer: archiveStore, services: services,
+                                  deskWorkspace: deskWorkspace, scheduler: draftScheduler,
+                                  reportBackup: { report in
+                                      status.message = BackupPresentation(language: state.archive.settings.language).text(report)
+                                  })
         return (DeskStore(archiveStore: archiveStore, activity: activity, session: session), session.backups)
     }
 

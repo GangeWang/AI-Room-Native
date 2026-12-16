@@ -10,17 +10,22 @@ public final class StateRestorer {
         case portable(PortableExport)
     }
 
+    public enum Completion: Equatable, Sendable {
+        case backup
+        case portable
+        case confirmed
+    }
+
     public enum Outcome {
         /// Written; the caller adopts it. `paused` when schedules or chat were switched off.
-        case restored(SavedState, paused: Bool, message: String)
+        case restored(SavedState, paused: Bool, completion: Completion)
         /// The safety copy of the current data could not be verified: saving must stop
         /// until the owner confirms (`takePendingConfirmation`) or cancels. Saving stays off
         /// after a cancel; edits stay in memory and the unverified copy is kept.
-        case needsConfirmation(message: String)
-        case failed(message: String)
+        case needsConfirmation(copy: URL)
+        case failed(any Error)
     }
 
-    private let language: @MainActor () -> InterfaceLanguage
     private let fileAccess: any ScopedFileAccess
     private var pending: Source?
 
@@ -30,12 +35,9 @@ public final class StateRestorer {
     public private(set) var unverifiedCopy: URL? { willSet { onChange?() } }
 
     /// `fileAccess` defaults to the platform's own way of reading a picked file.
-    public init(language: @escaping @MainActor () -> InterfaceLanguage, fileAccess: (any ScopedFileAccess)? = nil) {
-        self.language = language
+    public init(fileAccess: (any ScopedFileAccess)? = nil) {
         self.fileAccess = fileAccess ?? PlatformDefaults.fileAccess
     }
-
-    private func tr(_ zh: String, _ en: String) -> String { language() == .english ? en : zh }
 
     public func replace(from source: Source, in persistence: LocalStateStore, drafts: BackupDrafts?,
                         confirmedUnverifiedCopy: URL? = nil) -> Outcome {
@@ -43,28 +45,26 @@ public final class StateRestorer {
             var paused = false
             let prepare: (inout SavedState) -> Void = { paused = StateRecovery.prepareRestored(&$0) }
             let restored: SavedState
-            let done: String
+            let completion: Completion
             switch source {
             case .backup(let file):
                 restored = try fileAccess.withAccess(to: file) {
                     try persistence.restore(from: file, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
                                             drafts: drafts, prepare: prepare)
                 }
-                done = tr("恢復完成，請重新核對各 CLI 登入狀態。", "Restore complete. Check the CLI sign-ins on this Mac.")
+                completion = .backup
             case .portable(let export):
                 restored = try persistence.importPortable(export, confirmedUnverifiedCopy: confirmedUnverifiedCopy,
                                                           drafts: drafts, prepare: prepare)
-                done = LocalizedUI.text("匯入完成，原本的資料已先備份。請在這台 Mac 重新登入各 CLI。", language: language())
+                completion = .portable
             }
-            let result = confirmedUnverifiedCopy == nil ? done :
-                tr("資料替換完成，原始副本仍保存在備份清單。", "Data replaced. The raw copy is still in the backup list.")
-            return .restored(restored, paused: paused, message: result)
+            return .restored(restored, paused: paused, completion: confirmedUnverifiedCopy == nil ? completion : .confirmed)
         } catch LocalBackupError.unverifiedSafetyBackup(let file) {
             pending = source
             unverifiedCopy = file
-            return .needsConfirmation(message: LocalBackupError.unverifiedSafetyBackup(file).localizedDescription)
+            return .needsConfirmation(copy: file)
         } catch {
-            return .failed(message: tr("無法替換目前資料", "Could not replace current data") + " · " + error.localizedDescription)
+            return .failed(error)
         }
     }
 

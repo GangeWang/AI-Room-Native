@@ -6,10 +6,10 @@ import Foundation
 public final class MemberRoster: SavedStateBacked {
     let state: any SavedStateHolding
     private let activity: ActivityState
-    /// A line for the status bar.
-    private let report: @MainActor (String) -> Void
+    /// Report the refusal separately from the action result.
+    private let report: @MainActor (MemberReport) -> Void
 
-    public init(state: any SavedStateHolding, activity: ActivityState, report: @escaping @MainActor (String) -> Void) {
+    public init(state: any SavedStateHolding, activity: ActivityState, report: @escaping @MainActor (MemberReport) -> Void) {
         self.state = state
         self.activity = activity
         self.report = report
@@ -50,13 +50,13 @@ public final class MemberRoster: SavedStateBacked {
     @discardableResult
     public func removeMember(_ agent: MemberID) -> Bool {
         guard state.canEdit else { return false }
-        guard activity.isDeskIdle(agent) else { report(t("這位成員正在工作，請先停止。")); return false }
+        guard activity.isDeskIdle(agent) else { report(.busy(agent)); return false }
         do {
             try archive.removeMember(agent)
             persist()
             return true
         } catch {
-            report(error.localizedDescription)
+            report(.failure(error))
             return false
         }
     }
@@ -64,7 +64,7 @@ public final class MemberRoster: SavedStateBacked {
     /// Switches the program a member runs on; their CLI conversations start afresh.
     public func setExecutor(_ executor: Executor, for agent: MemberID) {
         guard state.canEdit else { return }
-        guard activity.isDeskIdle(agent) else { report(t("這位成員正在工作，請先停止。")); return }
+        guard activity.isDeskIdle(agent) else { report(.busy(agent)); return }
         archive.setExecutor(executor, for: agent)
         persist()
     }
