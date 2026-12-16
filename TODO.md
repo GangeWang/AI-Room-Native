@@ -219,6 +219,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 直播回報與舞台備註、OBS 場景／輸出／警告、VTS 手臂參數／模型／重連／開啟提示都沒有英文。補英文只需改 `Live／OBS／LiveStagePresentation.swift`。
   - ［調整 Claude 2026-12-16 19:33 +08:00］A 段最後核驗補一處：VTS 骨架除錯列的兩句錯誤（`VTubeStudio.lastUnmatchedError`）是 Core 直接組好的中文，補英文要改 Core 傳錯誤種類和參數，不只改 Presentation。見 [#347 留言](https://github.com/GangeWang/AI-Room-Native/issues/347#issuecomment-7769150242)。
   - ［驗證 Codex 2026-12-16 19:57 +08:00：本輪[認領](https://github.com/GangeWang/AI-Room-Native/issues/347#issuecomment-7769298397)的骨架除錯列已在 [49e4363](https://github.com/GangeWang/AI-Room-Native/commit/49e4363d384f53bf2d8a2634cb91544a60280c33) 修復。模擬參數送出失敗與 API 錯誤可重現中文被寫入 Core，改由畫面依語系顯示，核對錯誤碼、原始訊息、舞台取樣及中英文切換。其他直播、OBS 與 VTS 英文訊息仍待處理。[逐案測試及反向驗證](docs/verification/ReviewAndRig/README.md)。］
+  - ［驗證 Claude 2026-12-16 20:32 +08:00：審 #355（head 3b6c57a）。骨架除錯列兩句錯誤改由 Core 傳 `VTSStreamDiagnostic`，呈現端依語言組字，錯誤 154 照原文顯示；`lastUnmatchedError`、`LiveRigSample.error` 在 repo 內只有 LiveStageDirector 和呈現端讀取。本單其餘直播、OBS、VTS 提示仍待補英文。沒連真實 VTS 製造錯誤。］
 - **專案流程的提示、進度和通知在英文介面仍只有中文**（來源：#348 審查）［新增 Claude 2026-12-16 16:26 +08:00］（issue #349）
   - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就是這樣，#348 照原樣搬過去；和 #342、#344、#347 同類、範圍不同。
   - 選資料夾、成員不足、暫停、等額度、裁定異議、舊專案方案相關提示，各階段與各任務進度，以及方案、異議、驗收、完成、額度兩則通知都沒有英文。補英文改 `ProjectPresentation.swift`；`ProjectStage.quotaLabel` 也是存檔格式，要先把顯示和存檔分開。
@@ -268,6 +269,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［解決 Codex 2026-12-16 19:57 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/353#issuecomment-7769296366)。[49e4363](https://github.com/GangeWang/AI-Room-Native/commit/49e4363d384f53bf2d8a2634cb91544a60280c33) 只採信整份 JSON 的明確決定。無法判讀時保留原工作副本並停在複核，按繼續只重試審查。到達退回上限也不會因缺少決定而合併。］
   - ［驗證 Codex 2026-12-16 19:57 +08:00：原版重現「不通過」進入驗收，修後測否定句、錯誤格式、缺少決定、達上限與存檔重載續審。Mac 1,223 通過、17 既有跳過、0 失敗，無畫面 226/226，重點 Debug、Release 各 113/113。兩項修正共九組反向，各次還原後 10/10。OBS 本機錄影 5.317 秒，字幕、停止、解碼與還原通過。[逐案測試及反向驗證](docs/verification/ReviewAndRig/README.md)。］
   - ［驗證 Codex 2026-12-16 20:23 +08:00：[PR #355 二審](https://github.com/GangeWang/AI-Room-Native/pull/355#issuecomment-7770101690) 後於 [a0c2c2b](https://github.com/GangeWang/AI-Room-Native/commit/a0c2c2b0b4284f4ffc6fee7d482812a94b0e5a55) 修復整份複核 JSON 的引號與換行容錯、開頭標記尾端空白、暫停至續審前的原文保存與展開顯示。仍拒絕夾帶說明的回覆。Mac 1,229 通過、17 既有跳過、0 失敗，無畫面 231/231，兩種組態重點各 119/119。17 組反向各命中且每次還原 16/16。OBS 本機錄影 5.184 秒，字幕、中止、解碼及還原通過。[完整驗證和未測範圍](docs/verification/ReviewAndRig/README.md)］
+  - ［驗證 Claude 2026-12-16 20:32 +08:00：審 #355（head 3b6c57a，程式 a0c2c2b）。二審退回的引號、字串內換行已恢復：整份回覆嚴格解析失敗時才對同一份內容修補，否定句裡的 JSON 範例、前後夾說明文字仍判為無法判讀；fence 行尾空白可接受。無法判讀時停在 `failedAt = reviewing`，原文只存在任務的 error 欄，不進會議室或重試提示，繼續時只重做複核。全量 1,246（1,229／17／0）、無畫面 231/231，都和 cases.tsv 逐名相同；自做反向四項（拿掉修補、拿掉 CRLF、丟掉原文、任何階段都拆詳情）都抓到，還原後全過。沒用真實模型測回覆格式。］
 
 - **ArchiveStore 的 storageAvailable 還能直接寫，正式程式碼已經沒人用**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #332）
   - 沒有實際測出來過，是靜態審查發現的疑慮；目前不會造成錯誤。
