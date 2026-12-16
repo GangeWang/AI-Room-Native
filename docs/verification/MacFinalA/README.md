@@ -32,11 +32,11 @@ Mac 原套件共 1,246 項，含 Native 323 項和 Core 923 項。重點與編�
 ## #279、#235、#237 覆核
 
 1. **兩個宿主**各自讀同一份 [03 凍結測資](../../../macos/Tests/Fixtures/desk-replay.json)，分別核對接受或拒絕、事件、呼叫次數、工作狀態、草稿及落盤結果。16 筆都符合預期。第五筆反向驗證兩端都有攔下。無畫面套件移除 App 和 Apple PDF 目標，以 `otool -L` 核對測試程式沒有直接連結 SwiftUI、AppKit、Combine 或 PDFKit。
-2. **結構與 SOLID**依[相對 be706a6 的 246 個路徑](paths.tsv)盤點，重新比對依賴、狀態寫入與架構預算，特別檢查 #355 的 12 個來源檔所涉流程。Core 148 個 Swift 檔未匯入呈現端或 UI 框架，Presentation 僅匯入 Core。複核辨識、是否續審、診斷顯示分開處理。VTS 傳遞類型與原始參數，組字留在呈現端。未新增 WorkbenchModel 職責。這次是對既有累積審查的差異覆核，沒有將 246 個路徑全數重做逐行人工審查。
+2. **結構與 SOLID**相對 be706a6，全倉庫共 370 個路徑有差異。本次盤點其中 [macOS 目錄的 246 個路徑](paths.tsv)，重新比對依賴、狀態寫入與架構預算，特別檢查 #355 的 12 個來源檔所涉流程。Core 148 個 Swift 檔未匯入呈現端或 UI 框架，Presentation 僅匯入 Core。複核辨識、是否續審、診斷顯示分開處理。VTS 傳遞類型與原始參數，組字留在呈現端。未新增 WorkbenchModel 職責。這次是對既有累積審查的差異覆核，沒有將 246 個路徑全數重做逐行人工審查。
 3. **不變量**以候選版根目錄 [invariants.md](https://github.com/GangeWang/AI-Room-Native/blob/c02fd334a3d95e64f84e9c8fc8772920bfecc701/invariants.md) 的 I1–I21 為準。沿用[條件與預期](../MacA279/invariants.md)，將代表案例映射到這次的 [45 筆結果](invariants.tsv)，包含另列的 I22–I24 候選。重新檢查 `storageAvailable`、`memoryOnly` 的旗標寫入仍在 Core 的 ArchiveState、LaunchSequence、BackupCenter。有效與損壞檔、取消、確認與重開另有安裝版證據。
 4. **邊界**未新增跨平台結論。#286 的 Linux、Windows 交付另計，Apple 平台依賴仍未全部拆除。#340 的指定初始化風險、#347 其餘翻譯都未在此改動。#355 的 VTS 錯誤顯示由替身驗證，本次雙 VTS 只驗啟動及連線埠。
 
-## 二審重點
+## 二審與後續
 
 請覆核 [UI 紀錄](UI.md) 中的選字結果和兩次實錄的分工，並以 [RERUN.md](RERUN.md) 核對重播、容錯、還原和逐名結果。這份報告只記 Codex 本機驗證。Claude 對 #355 的三審、GitHub CI 與這份驗收 PR 的覆核皆另計。
 
