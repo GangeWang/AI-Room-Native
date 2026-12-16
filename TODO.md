@@ -71,6 +71,7 @@
   - ［驗證 Claude 2026-12-16 13:59 +08:00：審 #345（head f378b52）。直播、OBS、VTube Studio 的回報和狀態改傳事件，Mac 的 Live／OBS／LiveStagePresentation 照原本的中文逐條輸出；「4 分鐘」由 240 秒換算、骨架串流除錯列、154 換模型提示、OBS 斷線句都和原本相同。存檔、直播流程、提示詞沒動。測試把文字比對換成事件比對，文字移到 LivePresentationTests、LiveOutputCompatibilityTests，沒少斷言、沒新增跳過。新雜項 #346（makeHub 失敗留下空暫存目錄，Codex 兩版都重現過）、#347（英文介面仍只有中文的直播提示，be706a6 就有）。］
   - ［驗證 Codex 2026-12-16 14:23 +08:00：[b8819ba](https://github.com/GangeWang/AI-Room-Native/commit/b8819ba7028c94990a216e290549f5f12b43a1a8) 專案、指揮室與額度的 49 處回報改由 Mac 顯示。Mac 1,199 通過、17 既有跳過，無畫面 182/182，Debug 和 Release 重點各 243/243，兩版各 6/6，16 組反向逐次還原 16/16，OBS 本機 5.184 秒完整解碼及設定復原通過。[逐項紀錄](docs/verification/MacProjects279/README.md)。共用字典、四處文字判斷及同版總驗收仍待完成。］
   - ［驗證 Codex 2026-12-16 15:52 +08:00：[565e76e](https://github.com/GangeWang/AI-Room-Native/commit/565e76e08bde785d192fb7edeb6dbb47af6a2c1d) 修正四處文字判斷和舊任務遲到回呼。原版十案失敗六案，修後 10/10。Mac 1,209 通過、17 既有跳過，無畫面 192/192，Debug、Release 重點各 135/135，12 組反向逐次還原 10/10，OBS 本機實錄 5.317 秒解碼及復原通過。[逐項紀錄](docs/verification/MacStreams279/README.md)。#236 與 #279 同版總驗收仍待完成。］
+  - ［驗證 Codex 2026-12-16 15:59 +08:00：[59b1e8a](https://github.com/GangeWang/AI-Room-Native/commit/59b1e8afa62b73d9e6a415ebc95da3907db67306) 拆分 129 鍵，57 處呼叫逐一核對。搬移前後各 23/23，Mac 1,214 通過、17 既有跳過，無畫面 194/194，Debug 與 Release 重點各 312/312，10 組反向逐次還原 7/7。單獨建置 Core、OBS 本機 5.184 秒解碼及復原通過。[逐項紀錄](docs/verification/MacCatalog279/README.md)。#236 與 #279 同版總驗收仍待完成。］
 
 ### B．獨立交付 Core
 
