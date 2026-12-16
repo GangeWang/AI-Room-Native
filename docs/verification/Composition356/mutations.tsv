@@ -1,0 +1,19 @@
+case	file	original	replacement	failing test	reason	restored
+C01	AIROOMNative/ChatView.swift	protectsCommandReturn: true	protectsCommandReturn: false	testDeskReservesTheFirstShortcutAcrossAnIMECommit	工位漏接保護，第一下已發出請求並清空草稿	17/17
+C02	AIROOMNative/RoomView.swift	protectsCommandReturn: true	protectsCommandReturn: false	testLoungeReservesTheFirstShortcutAcrossAnIMECommit	茶歇室漏接保護，第一下就進入討論	17/17
+C03	AIROOMNative/LiveHostField.swift	field.shortcut.attach(to: field)	field.shortcut.reset()	testLiveHostReservesTheFirstShortcutAcrossAnIMECommit	直播漏接保護，第一次就出現主持人發言	17/17
+C04	AIROOMNative/CompositionShortcut.swift	reserved = reserved || editor.hasMarkedText()	reserved = false	testDeskReservesTheFirstShortcutAcrossAnIMECommit	沒有記住按下 Command 時的組字狀態，重繪後提早送出	17/17
+C05	AIROOMNative/CompositionShortcut.swift	guard reserved || editor.hasMarkedText()	guard reserved	testStillMarkedTextIsConfirmedOnceAndRepeatsCannotSend	Return 當下仍有組字但沒攔下	17/17
+C06	AIROOMNative/CompositionShortcut.swift	if event.isARepeat { return nil }	if event.isARepeat { return event }	testStillMarkedTextIsConfirmedOnceAndRepeatsCannotSend	按住 Return 的連發未攔截	17/17
+C07	AIROOMNative/CompositionShortcut.swift	 || Int(event.keyCode) == kVK_RightCommand		testRightCommandAndKeypadEnterRespectCompositionAndUnrelatedKeysReset	右 Command 未保護	17/17
+C08	AIROOMNative/CompositionShortcut.swift	 || Int(event.keyCode) == kVK_ANSI_KeypadEnter		testRightCommandAndKeypadEnterRespectCompositionAndUnrelatedKeysReset	數字鍵盤 Enter 未保護	17/17
+C09	AIROOMNative/CompositionShortcut.swift	if note.object as? NSWindow === input?.window { reset() }	if note.object as? NSWindow === input?.window { return }	testReservationDoesNotFollowFocusWindowsOrDraftReplacement	視窗失焦後仍保留舊手勢	17/17
+C10	AIROOMNative/CompositionShortcut.swift	case .leftMouseDown, .rightMouseDown:	case .rightMouseDown:	testCommandAfterCommitSendsImmediatelyAndClickCancelsReservation	滑鼠點擊後仍錯擋下一次快捷鍵	17/17
+C11	AIROOMNative/LiveRoomView.swift	guard !hostComposing, !hostShortcut.hasMarkedText else	guard !hostComposing else	testHostStillMarkedDoesNotInterjectAndTheFollowingShortcutSendsOnlyOnce	略過原生欄位即時檢查，直播把第一版也當成插話	17/17
+C12	AIROOMNative/CompositionShortcut.swift	if let owner, input !== owner { return }	if let owner, input !== owner { reset() }	testOldControlTeardownCannotDisarmTheCurrentHost	舊欄位卸載時誤解除新欄位保護	17/17
+C13	AIROOMNative/DraftEditor.swift	var protectsCommandReturn = false	var protectsCommandReturn = true	testOtherDraftEditorsKeepTheirExistingReturnBehavior	未啟用快捷鍵的其他草稿也被攔截	17/17
+C14	AIROOMNative/LiveRoomView.swift	.keyboardShortcut(audienceFocus == nil ? KeyboardShortcut(.return, modifiers: .command) : nil)	.keyboardShortcut(.return, modifiers: .command)	testHostPlainReturnAndAudienceEditorRemainIndependent	在觀眾留言欄按快捷鍵誤送主持人草稿	17/17
+C15	AIROOMNative/CompositionShortcut.swift	reserved = !isReturn && Int(event.keyCode) != kVK_Escape && editor.hasMarkedText()	reserved = false	testDeskPreservesTheLastMarkedKeyUpUntilCommandArrives	漏掉輸入法早於 Command 事件結束組字的時序，工位提早送出	17/17
+C16	AIROOMNative/CompositionShortcut.swift	guard isReturn, modifiers == .command else {⏎                reset()	guard isReturn, modifiers == .command else {⏎                if !isReturn { reset() }	testRightCommandAndKeypadEnterRespectCompositionAndUnrelatedKeysReset	其他 Return 未解除舊的保留，正常快捷鍵被擋	17/17
+C17	AIROOMNative/CompositionShortcut.swift	editor.inputContext?.discardMarkedText()⏎            if editor.hasMarkedText() { editor.unmarkText() }	editor.unmarkText()⏎            editor.inputContext?.discardMarkedText()	testFinalInputMethodCommitReplacesOnlyTheMarkedRange	先清理組字範圍，輸入法回填時原本的兩個３變成三個，欄位與發布內容皆錯	17/17
+C18	AIROOMNative/CompositionShortcut.swift	editor.inputContext?.discardMarkedText()	if !editor.hasMarkedText() { return nil }⏎            editor.inputContext?.discardMarkedText()	testAnEarlyCommitEndsThePendingConversionBeforeTheNextKey	提前解除標記時漏結束輸入法轉換，未同步已確認的稿件	17/17

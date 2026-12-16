@@ -1,0 +1,9 @@
+input	before_editor	before_posts	before_post	first_editor	first_posts	first_post	second_editor	second_posts	second_post
+desk	QAimeDesk３	0	-	QAimeDesk３	0	-	-	1	QAimeDesk３
+room	QAimeRoom３	0	-	QAimeRoom３	0	-	-	1	QAimeRoom３
+host	QAimeHost３	0	-	QAimeHost３	0	-	-	1	QAimeHost３
+host-twin	QAimeTwin３３	0	-	QAimeTwin３３	0	-	-	1	QAimeTwin３３
+host-repeat	QAimeRepeat３	0	-	QAimeRepeat３	0	-	-	1	QAimeRepeat３
+zh-desk	QAHanDesk你	0	-	QAHanDesk你	0	-	-	1	QAHanDesk你
+zh-room	QAHanRoom你	0	-	QAHanRoom你	0	-	-	1	QAHanRoom你
+zh-host	QAHanHost你	0	-	QAHanHost你	0	-	-	1	QAHanHost你
