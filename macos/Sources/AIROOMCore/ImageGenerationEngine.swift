@@ -81,10 +81,16 @@ public final class ImageGenerationEngine: SavedStateBacked {
         persist()
     }
 
+    /// Reject a known oversized file without opening it. A failed read has no result.
+    private enum ReferenceRead {
+        case tooLarge
+        case bytes(Data)
+    }
+
     /// Immediate storage for callers that already own the reference. A picker uses pickReference instead.
     public func storeReference(_ data: Data?, fileName: String) -> RoomImage? {
         guard state.storageAvailable, let persistence = state.persistence,
-              let material = referenceMaterial(data, fileName: fileName) else { return nil }
+              let material = referenceMaterial(data.map(ReferenceRead.bytes), fileName: fileName) else { return nil }
         do { try persistence.storeAttachment(material.data, id: material.attachment.id) }
         catch { services.report(error.localizedDescription); return nil }
         return RoomImage(attachment: material.attachment)
@@ -94,20 +100,26 @@ public final class ImageGenerationEngine: SavedStateBacked {
     package func pickReference(_ url: URL, fileAccess: (any ScopedFileAccess)? = nil) -> LoungeImageReference? {
         guard state.storageAvailable, state.persistence != nil else { return nil }
         let access = fileAccess ?? PlatformDefaults.fileAccess
-        let data: Data? = try? access.withAccess(to: url) {
-            let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard info.isRegularFile == true,
-                  let size = info.fileSize, size <= LoungeImageReference.maxBytes else { return nil }
-            let handle = try FileHandle(forReadingFrom: url)
+        let read: ReferenceRead? = try? access.withAccess(to: url) {
+            // The picker may reuse a URL after the file was replaced.
+            var current = url
+            current.removeAllCachedResourceValues()
+            let info = try current.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard info.isRegularFile == true, let size = info.fileSize else { return nil }
+            guard size <= LoungeImageReference.maxBytes else { return .tooLarge }
+            let handle = try FileHandle(forReadingFrom: current)
             defer { try? handle.close() }
-            return try handle.read(upToCount: LoungeImageReference.maxBytes + 1)
+            return .bytes(try handle.read(upToCount: LoungeImageReference.maxBytes + 1) ?? Data())
         }
-        guard state.storageAvailable, let material = referenceMaterial(data, fileName: url.lastPathComponent) else { return nil }
+        guard state.storageAvailable, let material = referenceMaterial(read, fileName: url.lastPathComponent) else { return nil }
         return LoungeImageReference(material)
     }
 
-    private func referenceMaterial(_ data: Data?, fileName: String) -> PickedMaterial? {
-        guard let data, data.count <= LoungeImageReference.maxBytes else {
+    private func referenceMaterial(_ read: ReferenceRead?, fileName: String) -> PickedMaterial? {
+        guard let read else {
+            services.report(t("無法讀取參考圖片，請確認檔案存在且可讀取。")); return nil
+        }
+        guard case let .bytes(data) = read, data.count <= LoungeImageReference.maxBytes else {
             services.report(t("參考圖片需在 5 MB 以內。")); return nil
         }
         guard let type = GeneratedImages.imageType(data) else {

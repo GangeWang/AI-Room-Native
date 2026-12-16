@@ -186,10 +186,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - #278 Codex 冷啟動五次（三次直接執行、兩次經 macOS 開啟）都沒重現；開檔為什麼會卡住沒查出來，正式切節目場景的等待維持 10 秒。
   - 擁有者決定只觀察、不修：有使用者回報第一次開直播或錄影卡在切場景、背景圖沒出來或逾時，再回頭追查。
 
-- **茶歇室參考圖讀不到檔案時，提示誤說超過 5 MB**（來源：#335 審查）［新增 Claude 2026-12-16 10:08 +08:00］（issue #336）
-  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是 #335 引入的。
-  - `pickReference` 讀不到檔（不存在、是資料夾、沒權限）時 data 是 nil，`referenceMaterial` 一律回報「參考圖片需在 5 MB 以內。」。從選檔視窗選到的通常可讀，機會很小；可把「讀不到」和「太大」分開。
-
 ### 累積審查待修（#160，分項處理）
 
 - **P3 附件提示**。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。（issue #234）
@@ -235,6 +231,14 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 寫 storageAvailable／memoryOnly 的地方已收進 `ArchiveState`、`LaunchSequence`、`BackupCenter`（I2），`ArchiveStore` 仍保留 setter，只有 `RoundtableStoreTests`、`CommandRoomStoreTests` 在用。可改成唯讀，屬於重構，和修 bug 分開。
   - ［解決 Codex 2026-12-16 10:33 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/332#issuecomment-7756803630)。[fb23c5e](https://github.com/GangeWang/AI-Room-Native/commit/fb23c5e645e6fe17e131a277dcd8694fdbf78214) 移除 ArchiveStore.storageAvailable 的 setter，測試改用 Core 狀態與正式載入入口。］
   - ［驗證 Codex 2026-12-16 10:33 +08:00：Mac fb23c5e，1,136 通過、17 跳過、0 失敗，無畫面 145/145，重點及 Release 各 73/73。反向驗證 3 組均命中，逐次還原通過。OBS 本機錄影 5.250 秒，解碼及設定復原通過。詳見[驗收紀錄](docs/verification/MacArchive332/README.md)。］
+  - ［驗證 Codex 2026-12-16 11:21 +08:00：同步 #337 後的 main `ff24d74`，macos 樹 `f8a3c10`。Mac 1,139 通過、17 既有跳過，無畫面 148/148，既有 1,303 筆結果逐名相同。重點與 Release 各 73/73，反向三組逐次還原 6/6。OBS 本機錄影 5.250 秒，解碼及復原通過。[逐案結果](docs/verification/MacArchive332/cases.tsv)。］
+
+- **茶歇室參考圖讀不到檔案時，提示誤說超過 5 MB**（來源：#335 審查）［新增 Claude 2026-12-16 10:08 +08:00］（issue #336）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是 #335 引入的。
+  - `pickReference` 讀不到檔（不存在、是資料夾、沒權限）時 data 是 nil，`referenceMaterial` 一律回報「參考圖片需在 5 MB 以內。」。從選檔視窗選到的通常可讀，機會很小；可把「讀不到」和「太大」分開。
+  - ［解決 Codex 2026-12-16 10:33 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/336#issuecomment-7756802546)。[8caa58c](https://github.com/GangeWang/AI-Room-Native/commit/8caa58c2d993be6414eae78352f006a56611a1e4) 讀取失敗、超過上限和格式不支援分開回報，重新取得選檔屬性，補齊中英文提示。］
+  - ［驗證 Codex 2026-12-16 10:33 +08:00：Mac 8caa58c，1,138 通過、17 跳過、0 失敗，無畫面 148/148，重點及 Release 各 23/23。反向驗證 7 組均命中，逐次還原通過。OBS 本機錄影 5.317 秒，解碼及設定復原通過。詳見[驗收紀錄](docs/verification/MacReference336/README.md)。］
+  - ［驗證 Claude 2026-12-16 10:43 +08:00：#337 CI（9ccc31d）1303 項（1286 通過、17 跳過、0 失敗），main 55a4e0a 的 1297 項全在且相同，＋3 個新測試（Core 與無畫面各 3）。核對讀不到、超過 5 MB、格式不支援分開回報，選檔前清掉 URL 的屬性快取再查大小；讀檔仍在權限範圍內、最多讀 5 MiB＋1。］
 
 - **工位文字框在存檔不能用時沒停用，打的字會先出現再被蓋回**（來源：#328 審查）［新增 Claude 2026-12-16 05:54 +08:00］（issue #329）
   - 沒有實際測出來過，是靜態審查發現的疑慮。

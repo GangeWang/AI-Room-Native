@@ -145,13 +145,64 @@ final class ScheduleAndReferenceTests: XCTestCase {
         let state = try fixture()
         let engine = images(state)
         let url = root.appendingPathComponent("reference.png")
+        let unreadable = "無法讀取參考圖片，請確認檔案存在且可讀取。"
+        XCTAssertNil(engine.pickReference(url))
+        try Data().write(to: url)
         XCTAssertNil(engine.pickReference(url))
         try Data("not a picture".utf8).write(to: url)
         XCTAssertNil(engine.pickReference(url))
         try (png + Data(count: 5 * 1_048_576)).write(to: url)
         XCTAssertNil(engine.pickReference(url))
         XCTAssertNil(engine.pickReference(root))
-        XCTAssertEqual(reports.count, 4)
+        let unsupported = "參考圖片只支援 PNG、JPG 或 WebP。"
+        XCTAssertEqual(reports, [unreadable, unsupported, unsupported, "參考圖片需在 5 MB 以內。", unreadable])
+        XCTAssertTrue(files.isEmpty)
+    }
+
+    func testReferenceReadFailureAndSizeLimitInEnglish() throws {
+        let state = try fixture()
+        state.archive.settings.language = .english
+        let engine = images(state)
+        let url = root.appendingPathComponent("reference.png")
+        let limit = 5 * 1_048_576
+        let exact = png + Data(count: limit - png.count)
+        try exact.write(to: url)
+        XCTAssertEqual(engine.pickReference(url)?.preview, exact)
+        XCTAssertTrue(reports.isEmpty)
+        try (exact + Data([0])).write(to: url)
+        XCTAssertNil(engine.pickReference(url))
+        XCTAssertNil(engine.storeReference(exact + Data([0]), fileName: "large.png"))
+        XCTAssertNil(engine.storeReference(nil, fileName: "missing.png"))
+        XCTAssertNil(engine.pickReference(root))
+        XCTAssertNil(engine.storeReference(Data("not a picture".utf8), fileName: "note.txt"))
+        let tooLarge = "Reference images must be 5 MB or smaller."
+        let unreadable = "Cannot read the reference image. Check that the file exists and is readable."
+        XCTAssertEqual(reports, [tooLarge, tooLarge, unreadable, unreadable, "Reference images must be PNG, JPG or WebP."])
+        XCTAssertTrue(files.isEmpty)
+    }
+
+    func testUnreadableRegularReferenceIsNotReportedAsOversized() throws {
+        let state = try fixture()
+        let engine = images(state)
+        let url = root.appendingPathComponent("private.png")
+        try png.write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path) }
+        XCTAssertNil(engine.pickReference(url))
+        XCTAssertEqual(reports, ["無法讀取參考圖片，請確認檔案存在且可讀取。"])
+        XCTAssertTrue(files.isEmpty)
+    }
+
+    func testPickerRechecksAnImageReplacedAfterItsSizeWasCached() throws {
+        let state = try fixture()
+        let engine = images(state)
+        let url = root.appendingPathComponent("replaced.png")
+        let oversized = 5 * 1_048_576 + 1
+        try Data(count: oversized).write(to: url)
+        XCTAssertEqual(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, oversized)
+        try png.write(to: url)
+        XCTAssertEqual(engine.pickReference(url)?.preview, png)
+        XCTAssertTrue(reports.isEmpty)
         XCTAssertTrue(files.isEmpty)
     }
 
