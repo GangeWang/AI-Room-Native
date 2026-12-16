@@ -145,7 +145,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             services.report(.invalidMessage(limit: limit))
             return false
         }
-        return services.post(roomID, value, t("你"))
+        return services.post(roomID, value, archiveText(.owner))
     }
 
     // MARK: Plan
@@ -433,8 +433,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             let mine = plan.tasks(in: round).filter { $0.member == member }
             let files = mine.contains { $0.files.isEmpty } ? [] : mine.flatMap(\.files)
             plan.tasks.append(FlowTask(key: "\(round.key)-fix\(plan.tasks.count + n)", roundKey: round.key,
-                                       title: t("依驗收意見修正"), member: member, goal: text,
-                                       criteria: [t("驗收意見中提到的問題都已處理")], files: files))
+                                       title: "依驗收意見修正", member: member, goal: text,
+                                       criteria: ["驗收意見中提到的問題都已處理"], files: files))
         }
         archive.projectFlows[index].plan = plan
         archive.projectFlows[index].step = .executing

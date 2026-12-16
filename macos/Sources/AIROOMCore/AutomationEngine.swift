@@ -226,12 +226,12 @@ public final class AutomationEngine: SavedStateBacked {
                 continue
             }
             if archive.schedulesPaused {
-                finishSchedule(idx, .skipped, t("排程已全部暫停，這次跳過。"), now: now)
+                finishSchedule(idx, .skipped, "排程已全部暫停，這次跳過。", now: now)
                 continue
             }
             if item.action == .roomMessage {
                 guard let roomID = item.roomID, let room = archive.rooms.first(where: { $0.id == roomID }) else {
-                    finishSchedule(idx, .failed, t("找不到原本的聊天室，沒有送出。"), now: now)
+                    finishSchedule(idx, .failed, "找不到原本的聊天室，沒有送出。", now: now)
                     continue
                 }
                 // A busy room, or one that turns the message away (no member to answer), keeps the
@@ -244,11 +244,11 @@ public final class AutomationEngine: SavedStateBacked {
                 } else {
                     guard services.post(roomID, item.text, item.target, "定時任務") else { waiting(item, at: now, because: .refused); continue }
                 }
-                finishSchedule(idx, .done, t("已送到「\(room.title)」。"), now: now)
+                finishSchedule(idx, .done, "已送到「\(room.title)」。", now: now)
             } else {
                 services.report(.reminder(name: item.name, text: item.text))
                 services.notify(.reminder(name: item.name), item.text)
-                finishSchedule(idx, .done, t("已提醒。"), now: now)
+                finishSchedule(idx, .done, "已提醒。", now: now)
             }
         }
         // Occasional idle chat is distinct from the manually started, long-lived

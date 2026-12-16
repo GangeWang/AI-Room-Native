@@ -1,5 +1,6 @@
 import XCTest
 @testable import AIROOMCore
+import AIROOMPresentation
 
 final class RoundtableTests: XCTestCase {
     let claude = MemberCard(agent: .claude, name: "克勞蒂亞")

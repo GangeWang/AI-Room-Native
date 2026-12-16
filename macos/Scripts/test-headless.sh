@@ -68,6 +68,8 @@ for name in QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForci
             CommandRoomHubTests/testARoomIsNotCreatedWhileNothingCanBeSavedAndTheReasonIsShown \
             CommandRoomEngineTests/testOwnerMessagesWaitWhilePausedAndAQuestionReachesTheOwner \
             CommandRoomEngineTests/testADeletionWaitsForTheOwnerAndIsCommittedOnceApproved \
+            DeskEngineTests/testDeskFailureIsSavedInTheChosenLanguageWithoutTranslatingModelDetails \
+            LoungeRoomEngineTests/testChangingLanguageKeepsPreviousOwnerLabelsAndLiteralMessages \
             StreamOutputCompatibilityTests/testDeskLanguageChangeDoesNotHideTheFirstFrameOrTurnRealTextIntoAPlaceholder \
             StreamOutputCompatibilityTests/testTaskKeepsShortSuccessAndIgnoresProgressDuringTheNextReview \
             StreamOutputCompatibilityTests/testMinutesAllowOneCharacterAndNeverReinterpretALiteralRunningFrame \

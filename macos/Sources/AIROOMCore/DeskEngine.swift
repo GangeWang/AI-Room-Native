@@ -206,7 +206,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         let copyNote = needsNewCopy && !history.isEmpty
             ? pick("工作副本剛從原資料夾重建，請先核對目前檔案。", "The task copy was rebuilt from the original folder. Check the current files first.")
             : ""
-        let question = [copyNote, prompt.isEmpty ? t("請看附件。") : prompt, inline.text]
+        let question = [copyNote, prompt.isEmpty ? "請看附件。" : prompt, inline.text]
             .filter { !$0.isEmpty }.joined(separator: "\n\n")
         let persona = archive.members.first(where: { $0.agent == agent })?.persona ?? ""
         let profile = MemberPersona.profile(for: agent, in: archive)
@@ -261,7 +261,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                 : TopicNaming.title(from: prompt)
         }
         archive.conversations[index].messages.append(ChatMessage(role: .user, body: prompt, attachments: attachments))
-        archive.conversations[index].messages.append(ChatMessage(id: replyID, role: .assistant, body: t("執行中……若中斷，請自行確認是否已完成。")))
+        archive.conversations[index].messages.append(ChatMessage(id: replyID, role: .assistant, body: archiveText(.deskRunning)))
         archive.conversations[index].updatedAt = .now
         archive.conversations[index].draft = ""
         archive.conversations[index].draftAttachments = []
@@ -300,7 +300,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                 services.notify(.reply(member: archive.memberName(agent), text: result.text))
             } catch {
                 updateReply(agent: agent, topicID: topicID, replyID: replyID,
-                            text: "\(t("執行失敗／結果尚待確認")): \(error.localizedDescription)")
+                            text: "\(archiveText(.deskFailed)): \(error.localizedDescription)")
                 // An unconfirmed exchange may or may not be in the CLI conversation: start fresh next time.
                 updateTopicSession(topicID, sessionID: nil, through: nil)
                 services.notify(.unfinished(member: archive.memberName(agent)))
@@ -454,10 +454,10 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                 services.report(.revertedSelection(count: reviewedPaths.count))
             } else {
                 if let last = archive.conversations[index].messages.lastIndex(where: { $0.role == .assistant }) {
-                    archive.conversations[index].messages[last].body += "\n\n— " + t("已撤銷這一輪的檔案變更") + " —"
+                    archive.conversations[index].messages[last].body += "\n\n— 已撤銷這一輪的檔案變更 —"
                 }
                 // The CLI conversation still remembers those edits; tell it before the next message.
-                archive.conversations[index].sessionNotes.append(t("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）"))
+                archive.conversations[index].sessionNotes.append("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）")
                 services.report(.revertedRound)
             }
             persist()

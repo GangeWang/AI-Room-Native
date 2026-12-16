@@ -112,6 +112,21 @@ final class DeskEngineTests: XCTestCase {
         XCTAssertTrue(notices.isEmpty)
     }
 
+    func testDeskFailureIsSavedInTheChosenLanguageWithoutTranslatingModelDetails() async throws {
+        let state = try SealedState(SavedState(settings: NativeSettings(language: .english),
+                                              conversations: [Conversation(agent: .codex)]), root: root)
+        let runner = ScriptedRunner()
+        runner.script = { _ in throw NativeCLIError.processFailed("茶歇室") }
+        let engine = try makeEngine(state, runner: runner)
+        XCTAssertTrue(engine.submit("Fixture", attachments: [], to: .codex))
+        try await waitUntil { busy.isEmpty }
+        state.archive.settings.language = .zhTW
+        let saved = try JSONDecoder().decode(SavedState.self, from: JSONEncoder().encode(state.archive))
+        let text = try XCTUnwrap(saved.conversations.first?.messages.last?.body)
+        XCTAssertTrue(text.hasPrefix("Failed / Outcome Unknown: "))
+        XCTAssertTrue(text.contains("茶歇室"))
+    }
+
     func testAFailedRoundIsMarkedUnconfirmedAndForgetsTheSession() async throws {
         var topic = Conversation(agent: .codex)
         topic.sessionID = "old-session"
@@ -123,7 +138,8 @@ final class DeskEngineTests: XCTestCase {
         XCTAssertTrue(engine.submit("Fixture", attachments: [], to: .codex))
         try await waitUntil { busy.isEmpty }
         let failed = try XCTUnwrap(state.archive.conversations.first)
-        XCTAssertTrue(failed.messages.last?.body.hasPrefix(LocalizedUI.text("執行失敗／結果尚待確認", language: state.archive.settings.language)) == true)
+        let expected = state.archive.settings.language == .english ? "Failed / Outcome Unknown" : "執行失敗／結果尚待確認"
+        XCTAssertTrue(failed.messages.last?.body.hasPrefix(expected) == true)
         XCTAssertNil(failed.sessionID)
     }
 

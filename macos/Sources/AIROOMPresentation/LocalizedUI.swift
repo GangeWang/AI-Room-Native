@@ -1,4 +1,4 @@
-import Foundation
+import AIROOMCore
 
 /// Explicit user-selectable interface strings; does not depend on macOS system language.
 public enum LocalizedUI {
@@ -13,8 +13,6 @@ public enum LocalizedUI {
         "訊息需介於 1 至 8,000 字。": "Enter a message of 1 to 8,000 characters.",
         "請輸入 1 至 4,000 字的任務內容。": "Enter a task of 1 to 4,000 characters.",
         "請輸入 1 至 2,000 字的任務補充。": "Enter a task supplement of 1 to 2,000 characters.",
-        "任務中斷／失敗，結果未確認": "Task interrupted / failed; result unconfirmed",
-        "你": "You",
         "使用終端機登入官方 CLI（claude / codex login），App 不接管密碼或 Token。": "Sign in through the official CLI in Terminal (claude / codex login). The app never stores passwords or tokens.",
         "依序邀請選定的成員發言，保留共享討論紀錄。": "Invite selected agents to respond in sequence. Shared discussion history is saved.",
         "修改前": "Before",
@@ -24,8 +22,6 @@ public enum LocalizedUI {
         "備份包含聊天、成員卡及專案紀錄，不包含官方 CLI 的帳號憑證。恢復前會自動備份現有資料。": "Backups contain chats, agent cards and project records, not CLI credentials. Existing data is backed up before restoring.",
         "請 Claude 進行唯讀審查": "Request Claude Read-only Review",
         "審查意見": "Review Notes",
-        "審查中……": "Reviewing…",
-        "審查失敗／結果不明": "Review failed / outcome unknown",
         "請先完成任務以產生差異": "Finish the task to generate changes first.",
         "變更內容過長，無法自動審查": "Changes are too large for automatic review.",
         "傳送": "Send",
@@ -43,9 +39,7 @@ public enum LocalizedUI {
         "在獨立副本執行（Codex）": "Run in Working Copy (Codex)",
         "執行中": "Running",
         "執行中……": "Running…",
-        "執行中……若中斷，請自行確認是否已完成。": "Running… If interrupted, verify the result manually.",
         "執行報告": "Execution Report",
-        "執行失敗／結果尚待確認": "Failed / Outcome Unknown",
         "執行方式": "Runtime",
         "執行檔": "executable",
         "外部 CLI 可以讀取此資料夾；目前 Codex 使用 read-only 沙箱，Claude 禁用工具呼叫。": "External CLIs can read this folder. Codex uses read-only sandbox; Claude tools are disabled.",
@@ -82,7 +76,6 @@ public enum LocalizedUI {
         "新對話": "New Conversation",
         "核准寫回": "Approve and Apply",
         "檔案變更": "File Changes",
-        "正在副本中執行，尚未觸碰原資料夾。": "Running in the working copy. Original files are unchanged.",
         "每輪獨立 CLI 執行，保留最近對話文字": "Separate CLI process per turn, with recent context included",
         "注意：這是工作副本與人工驗收機制，不是 macOS 系統沙箱。Codex CLI 仍以本機使用者權限啟動；不要用於不可信任的任務。": "Warning: This is a working-copy and human-review mechanism, NOT an OS sandbox. Codex runs with your account permissions. Do not use for untrusted tasks.",
         "無法儲存本機對話紀錄": "Could not save local conversations",
@@ -111,7 +104,6 @@ public enum LocalizedUI {
         "設定與連接": "Settings & Connections",
         "請先啟用至少一位成員": "Enable at least one agent first.",
         "請先填寫工作需求": "Enter a task first.",
-        "請檢查工作副本，不要直接套用。": "Inspect the working copy before applying changes.",
         "請輸入 1 至 30,000 字。": "Enter 1–30,000 characters.",
         "請輸入專案名稱並選取存在的專案資料夾": "Enter a project name and choose an existing folder.",
         "變更審查": "Review Changes",
@@ -135,7 +127,8 @@ public enum LocalizedUI {
     ]
 
     public static func text(_ key: String, language: InterfaceLanguage) -> String {
-        language == .english ? (english[key] ?? key) : key
+        guard language == .english else { return key }
+        return english[key] ?? ArchiveText(rawValue: key)?.text(in: language) ?? key
     }
 
     public static func phase(_ value: ProjectPhase, language: InterfaceLanguage) -> String {

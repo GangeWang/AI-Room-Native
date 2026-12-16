@@ -90,7 +90,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
         guard let index = index(of: roomID) else { return }
         archive.rooms[index].carriedSummary = String(summary.prefix(5_000))
         archive.rooms[index].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM",
-            body: t("已帶入上一個話題的摘要，成員不用從頭了解。")))
+            body: "已帶入上一個話題的摘要，成員不用從頭了解。"))
         persist()
     }
 
@@ -108,7 +108,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
         }
         do { try PrivacyGuard.validatePrompt(question) }
         catch { services.report(.failure(error)); return false }
-        return dispatch(roomID: roomID, question: question, target: target, displayName: t("你"), answering: answering)
+        return dispatch(roomID: roomID, question: question, target: target, displayName: archiveText(.owner), answering: answering)
     }
 
     /// Posts a message and lets the members answer. Returns false (with a status line where
@@ -157,7 +157,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
             guard state.phase == .talking || state.phase == .closing else { break }
             if state.style == .chat && state.phase == .talking && state.calls >= LoungeEngine.chatBudget {
                 archive.rooms[index].lounge.phase = .paused
-                archive.rooms[index].lounge.reason = t("這段聊天已經聊了一陣子，先停下來等你。說句話或按「繼續聊」就會接著聊。")
+                archive.rooms[index].lounge.reason = "這段聊天已經聊了一陣子，先停下來等你。說句話或按「繼續聊」就會接著聊。"
                 break
             }
             let preferences = Dictionary(members.map { ($0.agent, $0.talkativeness) }, uniquingKeysWith: { a, _ in a })
@@ -176,7 +176,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
             // Everything up to here is what this member's CLI conversation will have seen.
             let seenThrough = archive.rooms[index].entries.last?.id
             archive.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant, agent: speaker,
-                displayName: member.name, body: t("正在想……"), delivery: .inProgress))
+                displayName: member.name, body: "正在想……", delivery: .inProgress))
             placeholder = (roomID, entryID)
             persist()
             defer { placeholder = nil }
@@ -210,7 +210,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
                     archive.rooms[current].sessions[speaker.rawValue] = RoomSession(id: id, through: seenThrough, profile: fingerprint)
                 }
                 if cancelQueue {
-                    archive.finishRoomReply(roomID: roomID, entryID: entryID, text: t("已停止；這則回覆沒有轉交。"), delivery: .interrupted)
+                    archive.finishRoomReply(roomID: roomID, entryID: entryID, text: "已停止；這則回覆沒有轉交。", delivery: .interrupted)
                     break
                 }
                 let reply = LoungeEngine.parseReply(text)
@@ -234,7 +234,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
                 case .ended(let reason):
                     if reply.body.isEmpty { archive.rooms[current].entries.removeAll { $0.id == entryID } }
                     else { archive.finishRoomReply(roomID: roomID, entryID: entryID, text: reply.body, delivery: .completed) }
-                    archive.rooms[current].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM", body: t(reason)))
+                    archive.rooms[current].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM", body: reason))
                 }
                 persist()
             } catch {
@@ -246,7 +246,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
                                         delivery: .failed)
                 if let current = self.index(of: roomID) {
                     archive.rooms[current].lounge.phase = .paused
-                    archive.rooms[current].lounge.reason = t("\(member.name) 這次沒有完成回覆，已暫停，沒有自動重送。檢查連線或額度後可按「繼續」。")
+                    archive.rooms[current].lounge.reason = "\(member.name) 這次沒有完成回覆，已暫停，沒有自動重送。檢查連線或額度後可按「繼續」。"
                 }
                 break
             }
@@ -258,7 +258,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
         if cancelQueue, let index = index(of: roomID),
            [.talking, .closing, .raising].contains(archive.rooms[index].lounge.phase) {
             archive.rooms[index].lounge.phase = .paused
-            archive.rooms[index].lounge.reason = t("你已停止討論。")
+            archive.rooms[index].lounge.reason = "你已停止討論。"
         }
     }
 
@@ -288,7 +288,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
             let text = try? await services.runner.runDetailed(id: runID, agent: member.agent, prompt: prompt, settings: settings,
                                                               fallbackWorkspace: services.workspace, access: .readOnly,
                                                               options: CLIRunOptions(), onUpdate: { _ in }).text
-            votes[member.agent.rawValue] = text.flatMap(LoungeEngine.parseHand) ?? HandVote(want: 0, why: t("沒有回覆"))
+            votes[member.agent.rawValue] = text.flatMap(LoungeEngine.parseHand) ?? HandVote(want: 0, why: "沒有回覆")
             archive.rooms[current].lounge.hands = votes
         }
         guard let current = self.index(of: roomID), !cancelQueue else { return false }
@@ -296,10 +296,10 @@ public final class LoungeRoomEngine: SavedStateBacked {
         let raised = votes.contains { $0.value.want > 0 }
         if !raised {
             lounge.phase = .waitingUser
-            lounge.reason = t("這一輪大家都沒有要補充的，等你說話。")
+            lounge.reason = "這一輪大家都沒有要補充的，等你說話。"
         } else if lounge.hostPick {
             lounge.phase = .awaitingHost
-            lounge.reason = t("有人舉手了，請點名誰補充。")
+            lounge.reason = "有人舉手了，請點名誰補充。"
         } else if let chosen = LoungeEngine.chooseHand(votes, state: lounge, present: members.map(\.agent)) {
             lounge.supplemented.append(chosen)
             lounge.meetingPending = [chosen]
@@ -382,7 +382,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
         let entryID = UUID(), runID = UUID()
         let progress = ReplyProgress()
         archive.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant, agent: agent,
-            displayName: member.name, body: t("正在整理會議紀要……"), delivery: .inProgress, isMinutes: true))
+            displayName: member.name, body: "正在整理會議紀要……", delivery: .inProgress, isMinutes: true))
         running = true
         cancelQueue = false
         self.runID = runID
@@ -402,7 +402,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
                 if let current = self.index(of: roomID) {
                     archive.rooms[current].lounge.phase = .idle
                     archive.rooms[current].lounge.meetingStartEntryID = nil
-                    archive.rooms[current].lounge.reason = t("會議紀要已整理，會議結束。")
+                    archive.rooms[current].lounge.reason = "會議紀要已整理，會議結束。"
                     // A roundtable's minutes become its conclusion, awaiting confirmation.
                     if let topicID = archive.rooms[current].roundtableID {
                         archive.finishRoundtableMinutes(topicID, text: text)
@@ -447,7 +447,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
                 if let target { setCarriedSummary(target, summary) }
                 else {
                     archive.rooms[current].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM",
-                        body: t("已壓縮上下文：之後成員會從摘要繼續，原本的訊息都保留。")))
+                        body: "已壓縮上下文：之後成員會從摘要繼續，原本的訊息都保留。"))
                 }
             } catch {
                 services.report(.summaryFailed(error))
@@ -480,7 +480,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
         if let id = runID { _ = services.runner.cancel(id: id) }
         // Don't leave a bubble spinning while the CLI winds down.
         if let pending = placeholder {
-            archive.finishRoomReply(roomID: pending.room, entryID: pending.entry, text: t("已停止，這則回覆沒有轉交。"), delivery: .interrupted)
+            archive.finishRoomReply(roomID: pending.room, entryID: pending.entry, text: "已停止，這則回覆沒有轉交。", delivery: .interrupted)
             placeholder = nil
             persist()
         }
@@ -551,7 +551,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
         cancelQueue = false
         self.runID = runID
         archive.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant, agent: member.agent,
-            displayName: member.name, body: t("正在想……"), delivery: .inProgress))
+            displayName: member.name, body: "正在想……", delivery: .inProgress))
         placeholder = (roomID, entryID)
         persist()
         defer { self.runID = nil; running = false; placeholder = nil; persist() }

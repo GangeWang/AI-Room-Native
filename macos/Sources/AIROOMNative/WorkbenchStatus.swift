@@ -1,5 +1,6 @@
 import Combine
 import AIROOMCore
+import AIROOMPresentation
 
 @MainActor
 final class WorkbenchStatus: ObservableObject {

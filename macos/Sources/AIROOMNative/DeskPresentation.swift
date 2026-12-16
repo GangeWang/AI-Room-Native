@@ -1,4 +1,5 @@
 import AIROOMCore
+import AIROOMPresentation
 import Foundation
 
 /// Only transient feedback passes through here. Engine-generated session notes stay in Core.

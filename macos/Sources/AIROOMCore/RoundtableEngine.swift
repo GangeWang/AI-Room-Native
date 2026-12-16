@@ -256,7 +256,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
             prompt: RoundtableFlow.findingsPrompt(topic, lead: lead, names: names, persona: MemberPersona.workPersona(for: lead.agent, in: archive)), files: [])
         guard let current = topicIndex(id) else { return }
         archive.roundtableTopics[current].findings = result.succeeded ? result.text : ""
-        archive.roundtableTopics[current].findingsError = result.succeeded ? nil : (result.error ?? t("沒有回覆"))
+        archive.roundtableTopics[current].findingsError = result.succeeded ? nil : (result.error ?? "沒有回覆")
         // Keep the deliberation room's briefing in step with the list.
         if let roomID = archive.roundtableTopics[current].roomID,
            let room = archive.rooms.firstIndex(where: { $0.id == roomID }) {
@@ -288,7 +288,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
         archive.roundtableTopics[index].roomID = room.id
         archive.roundtableTopics[index].status = .discussing
         persist()
-        deliberation.post(roomID: room.id, question: RoundtableFlow.deliberationOpening(topic), displayName: t("你"))
+        deliberation.post(roomID: room.id, question: RoundtableFlow.deliberationOpening(topic), displayName: archiveText(.owner))
     }
 
     @discardableResult
@@ -300,7 +300,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
             services.report(.rejected(.invalidDeliberationMessage))
             return false
         }
-        return deliberation.post(roomID: roomID, question: value, displayName: t("你"))
+        return deliberation.post(roomID: roomID, question: value, displayName: archiveText(.owner))
     }
 
     public func adoptCandidate(_ id: UUID, agent: MemberID?) {
@@ -375,7 +375,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
             guard !cancelQueue else { throw CancellationError() }
             return RoundtableSubmission(agent: agent, text: result.text)
         } catch {
-            return RoundtableSubmission(agent: agent, error: cancelQueue ? t("已停止") : error.localizedDescription)
+            return RoundtableSubmission(agent: agent, error: cancelQueue ? "已停止" : error.localizedDescription)
         }
     }
 }

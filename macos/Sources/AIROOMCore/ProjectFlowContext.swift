@@ -29,7 +29,7 @@ extension ProjectFlowRecords {
         guard let index = flowIndex(id), let roomID = archive.projectFlows[index].roomID,
               let room = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
         let entry = agent.map { RoomEntry(speaker: .assistant, agent: $0, displayName: memberName($0), body: text) }
-            ?? RoomEntry(speaker: .user, displayName: t("你"), body: text)
+            ?? RoomEntry(speaker: .user, displayName: archiveText(.owner), body: text)
         archive.rooms[room].entries.append(entry)
         archive.rooms[room].updatedAt = .now
         persist()
@@ -89,7 +89,7 @@ final class ProjectFlowContext: ProjectFlowRecords {
     /// read modes work on a filtered temporary copy of it.
     func call(_ id: UUID, agent: MemberID, prompt: String, folder: String,
               access: ExecutionAccess, stage: String = "") async throws -> String {
-        if cancelled { throw NativeCLIError.processFailed(t("已停止")) }
+        if cancelled { throw NativeCLIError.processFailed("已停止") }
         let runID = UUID()
         services.runner.reserve(runID)
         runIDs.insert(runID)
@@ -106,7 +106,7 @@ final class ProjectFlowContext: ProjectFlowRecords {
         } catch {
             // Out of quota: the member waits for a reset; nothing is re-sent by itself.
             if QuotaSignal.isQuotaFailure(error.localizedDescription) {
-                services.quotaWaits.recordWait(id, agent: agent, stage: stage.isEmpty ? jobStage?.quotaLabel ?? t("專案工作") : stage,
+                services.quotaWaits.recordWait(id, agent: agent, stage: stage.isEmpty ? jobStage?.quotaLabel ?? "專案工作" : stage,
                                                message: error.localizedDescription)
             }
             throw error

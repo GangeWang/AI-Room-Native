@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AIROOMCore
+import AIROOMPresentation
 
 // Native reconstruction of AIROOM's warm paper / lamplight design system.
 // The original Electron stylesheet is not loaded; all controls are SwiftUI.

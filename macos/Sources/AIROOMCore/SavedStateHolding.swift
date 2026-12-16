@@ -31,7 +31,7 @@ extension SavedStateBacked {
         get { state.archive }
         set { state.archive = newValue }
     }
-    func t(_ key: String) -> String { LocalizedUI.text(key, language: archive.settings.language) }
+    func archiveText(_ value: ArchiveText) -> String { value.text(in: archive.settings.language) }
     func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
     func executor(of agent: MemberID) -> Executor { archive.executor(of: agent) }
     func persist() { state.persist() }
