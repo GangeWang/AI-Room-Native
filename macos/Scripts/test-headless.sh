@@ -42,7 +42,9 @@ for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingS
             testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive; do
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
 done
-for name in RoomHandoffTests/testBusyScheduleRetriesOnceInOriginalRoomAfterSelectionChanges \
+for name in QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForcingASave \
+            QuotaAndStateTests/testCallObserverDropsQueuedEventsAfterHostRelease \
+            RoomHandoffTests/testBusyScheduleRetriesOnceInOriginalRoomAfterSelectionChanges \
             ChatDraftBookTests/testSuspendedComposerCannotStartOrFinishASaveOrOverwriteAFrozenDraft \
             DeskEngineTests/testSuspendedDeskRejectsTopicChangesAndDoesNotCreatePersonalDirectories \
             RoomHandoffTests/testDiscussionDraftIsAcceptedOnlyIfTheProjectOrRoundtableActuallyPostsIt \

@@ -95,6 +95,19 @@ public final class ArchiveState: SavedStateHolding {
         self.report = report
     }
 
+    /// The runner may outlive the attached host. Check its lifetime on the main actor,
+    /// including callbacks that were already queued when the host went away.
+    package func installCallObserver<Owner: AnyObject & Sendable>(
+        whileAlive owner: Owner, now: @escaping @MainActor () -> Date = { .now }
+    ) {
+        runner.observer = { [weak self, weak owner] agent, event in
+            Task { @MainActor [weak self, weak owner] in
+                guard let self, owner != nil else { return }
+                archive.calls.record(event, agent: agent, day: LocalAutomation.dayKey(now()))
+            }
+        }
+    }
+
     private func applyMembers() {
         MemberDefaults.apply(archive, to: runner)
         onMembersChange?(archive)

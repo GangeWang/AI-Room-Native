@@ -10,17 +10,18 @@ final class LoungeAutomationStoreTests: XCTestCase {
         let due = Date().addingTimeInterval(60)
         let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(
             text: #"{"action":"speak","body":"original room"}"#)))])
-        let (model, store) = try await makeModel(state: SavedState(rooms: [first, other]), runner: runner)
+        let (fixture, store) = try await makeFixture(state: SavedState(rooms: [first, other]), runner: runner)
+        let model = fixture.model
         model.lounge.selectRoom(other.id)
         model.automation.saveSchedule(name: "One delivery", text: "scheduled", kind: .once, hour: 0, minute: 0,
                                       onceAt: due, action: .roomMessage, target: .claude)
         XCTAssertEqual(model.automation.schedules.first?.roomID, other.id)
         model.lounge.selectRoom(first.id)
-        model.roomRunning = true
+        fixture.activity.roomRunning = true
         model.automation.tick(now: due)
         XCTAssertTrue(model.automation.scheduleRuns.isEmpty)
         XCTAssertTrue(runner.requests.isEmpty)
-        model.roomRunning = false
+        fixture.activity.roomRunning = false
         model.automation.tick(now: due.addingTimeInterval(1))
         try await waitFor { !model.roomRunning }
         model.automation.tick(now: due.addingTimeInterval(2))
@@ -147,12 +148,13 @@ final class LoungeAutomationStoreTests: XCTestCase {
         let room = meetingRoom()
         let schedule = once("Synthetic busy turn", roomID: room.id, at: now)
         let runner = FakeCLIRunner([:])
-        let (model, _) = try await makeModel(state: SavedState(rooms: [room], schedules: [schedule]), runner: runner)
-        model.roomRunning = true
+        let (fixture, _) = try await makeFixture(state: SavedState(rooms: [room], schedules: [schedule]), runner: runner)
+        let model = fixture.model
+        fixture.activity.roomRunning = true
         model.automation.tick(now: now)
         XCTAssertTrue(model.automation.scheduleRuns.isEmpty)
         XCTAssertEqual(model.automation.schedules.first?.enabled, true)
-        model.roomRunning = false
+        fixture.activity.roomRunning = false
 
         model.automation.tick(now: now.addingTimeInterval(LocalAutomation.grace + 1))
         XCTAssertEqual(model.automation.scheduleRuns.map(\.outcome), [.skipped])
@@ -205,11 +207,12 @@ final class LoungeAutomationStoreTests: XCTestCase {
         let wrong = once("Other room", roomID: lounge.id, at: now)
         let right = once("Active live room", roomID: live.id, at: now)
         let runner = FakeCLIRunner([:])
-        let (model, persistence) = try await makeModel(
+        let (fixture, persistence) = try await makeFixture(
             state: SavedState(rooms: [lounge, live], schedules: [wrong, right], liveShow: LiveShowSettings(roomID: live.id)),
             runner: runner)
+        let model = fixture.model
 
-        model.liveActive = true
+        fixture.activity.liveActive = true
         model.automation.tick(now: now)
 
         XCTAssertTrue(runner.requests.isEmpty)
@@ -483,14 +486,23 @@ final class LoungeAutomationStoreTests: XCTestCase {
     private func makeModel(state: SavedState, runner: FakeCLIRunner,
                            quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
         async throws -> (WorkbenchModel, LocalStateStore) {
+        let (fixture, store) = try await makeFixture(state: state, runner: runner, quotaReader: quotaReader)
+        return (fixture.model, store)
+    }
+
+    @MainActor
+    private func makeFixture(state: SavedState, runner: FakeCLIRunner,
+                           quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
+        async throws -> (WorkbenchFixture, LocalStateStore) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-lounge-\(UUID())", isDirectory: true)
         addTeardownBlock { try FileManager.default.removeItem(at: root) }
         let persistence = try LocalStateStore(root: root, protector: TestStateProtector())
         try persistence.save(state)
-        let model = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner, quotaReader: quotaReader)
+        let fixture = WorkbenchFixture(store: persistence, runner: runner, quotaReader: quotaReader)
+        let model = fixture.model
         try await waitFor { model.stateLoaded }
         XCTAssertEqual(model.storage, .saved)
-        return (model, persistence)
+        return (fixture, persistence)
     }
 
     @MainActor

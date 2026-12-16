@@ -120,7 +120,7 @@ final class CommandRoomStoreTests: XCTestCase {
         try Data("hello\nworld\n".utf8).write(to: workspace.work.appendingPathComponent("readme.md"))
         let message = CommandCommitMessage.make(summary: "Add world", path: "readme.md", room: room.id, task: UUID(), member: "codex")
         room.head = try await worktree.commit(path: "readme.md", message: message, in: workspace, expectedHead: start)
-        archive.archive.commandRooms.rooms.append(room)
+        archive.state.archive.commandRooms.rooms.append(room)
         return room.id
     }
 
@@ -146,7 +146,7 @@ final class CommandRoomStoreTests: XCTestCase {
         room.tasks = [CommandTask(member: .codex, instruction: "work", status: .running),
                       CommandTask(member: .codex, instruction: "done", status: .done)]
         let ended = CommandRoom(title: "Ended", goal: "g", folder: "/nowhere", commander: .claude, members: [], status: .stopped)
-        archive.archive.commandRooms.rooms = [room, ended]
+        archive.state.archive.commandRooms.rooms = [room, ended]
         makeStore().recoverAfterLaunch()
         let saved = try persistence.load().commandRooms.rooms
         XCTAssertEqual(saved.count, 2, "the recovery is saved")
@@ -223,8 +223,8 @@ final class CommandRoomStoreTests: XCTestCase {
         let repository = try await makeRepository(outsideTemporary: true)
         let id = try await pausedRoomWithACommit(in: repository, members: [.claude])
         let approval = CommandApproval(action: .spend(calls: 1), reason: .budgetExhausted)
-        archive.archive.commandRooms.rooms[0].approvals.append(approval)
-        archive.archive.commandRooms.rooms[0].budget = CommandBudget(limit: 3, used: 3)
+        archive.state.archive.commandRooms.rooms[0].approvals.append(approval)
+        archive.state.archive.commandRooms.rooms[0].budget = CommandBudget(limit: 3, used: 3)
         try archive.saveArchive()
         let store = makeStore()
         let before = try XCTUnwrap(store.room(id))
@@ -454,7 +454,7 @@ final class CommandRoomStoreTests: XCTestCase {
         await store.start(id)
         store.stop(id)
         store.send(id, "Only in the current room")
-        archive.archive = restored
+        archive.state.archive = restored
         store.reloadAfterRestore()
         store.send(id, "After restore")
         XCTAssertEqual(store.room(id)?.goal, "Restored")
@@ -595,7 +595,7 @@ final class CommandRoomStoreTests: XCTestCase {
         second.agent = MemberID(rawValue: "m-second")
         second.name = "Second"
         state.members.append(second)
-        archive.archive = state
+        archive.state.archive = state
         let store = makeStore()
         XCTAssertNil(store.quotaWaits.refreshAvailability(.claude))
         let reset = Int(Date().addingTimeInterval(3_600).timeIntervalSince1970)
@@ -610,16 +610,16 @@ final class CommandRoomStoreTests: XCTestCase {
     func testChangingExecutorsDoesNotTransferTheQuotaWait() throws {
         var second = try XCTUnwrap(archive.archive.members.first { $0.agent == .claude })
         second.agent = MemberID(rawValue: "m-quota-second")
-        archive.archive.members.append(second)
+        archive.state.archive.members.append(second)
         let reset = Date().addingTimeInterval(3_600)
         let legacy = FlowQuotaWait(agent: .claude, stage: "Old wait", resetAt: reset, message: "Usage limit")
-        archive.archive.commandQuotaWaits = [try JSONDecoder().decode(FlowQuotaWait.self, from: JSONEncoder().encode(legacy))]
+        archive.state.archive.commandQuotaWaits = [try JSONDecoder().decode(FlowQuotaWait.self, from: JSONEncoder().encode(legacy))]
         XCTAssertNil(archive.archive.commandQuotaWaits.first?.executor)
         let store = makeStore()
         XCTAssertNotNil(store.quotaWaits.refreshAvailability(second.agent))
 
         store.quotaWaits.record(.claude, executor: .claude, message: "You've hit your usage limit|\(Int(reset.timeIntervalSince1970))")
-        archive.archive.setExecutor(.codex, for: .claude)
+        archive.state.archive.setExecutor(.codex, for: .claude)
         XCTAssertNotNil(store.quotaWaits.refreshAvailability(second.agent))
         XCTAssertNil(store.quotaWaits.refreshAvailability(.codex))
         XCTAssertNil(store.quotaWaits.refreshAvailability(.claude))
@@ -630,7 +630,7 @@ final class CommandRoomStoreTests: XCTestCase {
         let repository = try await makeRepository(outsideTemporary: true)
         var peer = try XCTUnwrap(archive.archive.members.first { $0.agent == .claude })
         peer.agent = MemberID(rawValue: "m-quota-peer")
-        archive.archive.members.append(peer)
+        archive.state.archive.members.append(peer)
         let commander = Commander()
         commander.holdTurns = true
         let store = makeStore(commander: commander)
@@ -639,7 +639,7 @@ final class CommandRoomStoreTests: XCTestCase {
         await store.start(id)
         try await auditUntil { commander.hasHeldTurn }
 
-        archive.archive.setExecutor(.codex, for: .claude)
+        archive.state.archive.setExecutor(.codex, for: .claude)
         let reset = Int(Date().addingTimeInterval(3_600).timeIntervalSince1970)
         commander.completeHeldTurn(.failed("You've hit your usage limit|\(reset)"))
         try await auditUntil { !self.archive.archive.commandQuotaWaits.isEmpty }
@@ -653,7 +653,7 @@ final class CommandRoomStoreTests: XCTestCase {
     func testReadingQuotaDoesNotClearOrSaveARecoveredWait() throws {
         let wait = FlowQuotaWait(agent: .claude, stage: "Command room", resetAt: Date().addingTimeInterval(-60),
                                  message: "Usage limit", executor: .claude)
-        archive.archive.commandQuotaWaits = [wait]
+        archive.state.archive.commandQuotaWaits = [wait]
         try archive.saveArchive()
         let quotaWaits = makeStore().quotaWaits
 

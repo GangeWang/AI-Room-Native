@@ -6,8 +6,22 @@ import AIROOMCore
 
 final class WorkbenchSharedStateTests: XCTestCase {
     @MainActor
+    func testLaunchStepConnectsRunnerToTheObservedLedgerOnlyWhenRequested() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, store) = try await makeModel(runner: runner)
+        XCTAssertNil(runner.observer)
+        WorkbenchLaunchSteps(model: model).installCallObserver()
+        let send = try XCTUnwrap(runner.observer)
+        send(.claude, .attempt)
+        try await waitFor { model.callUsage(.claude).total == 1 }
+        XCTAssertEqual(model.callUsage(.codex).total, 0)
+        XCTAssertEqual(try store.load().calls, CallLedger())
+    }
+
+    @MainActor
     func testExistingWorkbenchObserversReceiveSharedStateChangesBeforeMutation() async throws {
-        let (model, _) = try await makeModel()
+        let (fixture, _) = try await makeFixture()
+        let model = fixture.model
         var ownerNames: [String] = []
         var drafts: [String?] = []
         var running: [Bool] = []
@@ -19,9 +33,9 @@ final class WorkbenchSharedStateTests: XCTestCase {
             messages.append(model.statusMessage)
         }
 
-        model.archive.settings.userName = "Fixture owner"
+        fixture.state.archive.settings.userName = "Fixture owner"
         model.desk.chatDrafts[.claude] = "Fixture draft"
-        model.roomRunning = true
+        fixture.activity.roomRunning = true
         model.statusMessage = "Fixture notice"
 
         XCTAssertEqual(ownerNames, ["", "Fixture owner", "Fixture owner", "Fixture owner"])
@@ -56,32 +70,34 @@ final class WorkbenchSharedStateTests: XCTestCase {
     @MainActor
     func testArchiveUpdatesStillApplyMemberDefaultsAndFileReleases() async throws {
         let runner = FakeCLIRunner([:])
-        let (model, _) = try await makeModel(runner: runner)
+        let (fixture, _) = try await makeFixture(runner: runner)
+        let model = fixture.model
         let member = try XCTUnwrap(model.archive.members.firstIndex { $0.agent == .claude })
-        model.archive.members[member].defaultModel = "fixture-model"
+        fixture.state.archive.members[member].defaultModel = "fixture-model"
         XCTAssertEqual(runner.modelChoice(for: .claude).model, "fixture-model")
 
         let previous = model.archive.settings.releasedFiles
-        defer { model.archive.settings.releasedFiles = previous }
+        defer { fixture.state.archive.settings.releasedFiles = previous }
         let release = ReleasedFile(folder: "/fixture", path: "sample.txt", digest: "synthetic-release-digest")
-        model.archive.settings.releasedFiles.append(release)
+        fixture.state.archive.settings.releasedFiles.append(release)
         XCTAssertTrue(ReleasedFiles.shared.contains(release.digest))
-        model.archive.settings.releasedFiles.removeAll { $0.digest == release.digest }
+        fixture.state.archive.settings.releasedFiles.removeAll { $0.digest == release.digest }
         XCTAssertFalse(ReleasedFiles.shared.contains(release.digest))
     }
 
     @MainActor
     func testRoomRoundtableAndBroadcastFlagsStillBlockRestore() async throws {
-        let (model, _) = try await makeModel()
-        let flags: [ReferenceWritableKeyPath<WorkbenchModel, Bool>] = [
+        let (fixture, _) = try await makeFixture()
+        let model = fixture.model
+        let flags: [ReferenceWritableKeyPath<ActivityState, Bool>] = [
             \.roomRunning, \.roundtableRunning, \.liveActive
         ]
         XCTAssertTrue(model.canRestore)
         for flag in flags {
-            model[keyPath: flag] = true
+            fixture.activity[keyPath: flag] = true
             XCTAssertTrue(model.anythingRunning)
             XCTAssertFalse(model.canRestore)
-            model[keyPath: flag] = false
+            fixture.activity[keyPath: flag] = false
             XCTAssertFalse(model.anythingRunning)
             XCTAssertTrue(model.canRestore)
         }
@@ -106,13 +122,20 @@ final class WorkbenchSharedStateTests: XCTestCase {
 
     @MainActor
     private func makeModel(runner: FakeCLIRunner = FakeCLIRunner([:])) async throws -> (WorkbenchModel, LocalStateStore) {
+        let (fixture, store) = try await makeFixture(runner: runner)
+        return (fixture.model, store)
+    }
+
+    @MainActor
+    private func makeFixture(runner: FakeCLIRunner = FakeCLIRunner([:])) async throws -> (WorkbenchFixture, LocalStateStore) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-shared-state-\(UUID())", isDirectory: true)
         let store = try LocalStateStore(root: root, protector: TestStateProtector())
         addTeardownBlock { try FileManager.default.removeItem(at: root) }
-        let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner)
+        let fixture = WorkbenchFixture(store: store, runner: runner)
+        let model = fixture.model
         try await waitFor { model.stateLoaded }
         XCTAssertEqual(model.storage, .saved)
-        return (model, store)
+        return (fixture, store)
     }
 
     @MainActor

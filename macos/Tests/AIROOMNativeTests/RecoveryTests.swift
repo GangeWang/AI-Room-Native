@@ -452,6 +452,12 @@ final class RecoveryTests: XCTestCase {
 
     @MainActor
     private func pendingRestore() async throws -> (WorkbenchModel, LocalStateStore, URL, URL) {
+        let (fixture, store, copy, second) = try await pendingFixture()
+        return (fixture.model, store, copy, second)
+    }
+
+    @MainActor
+    private func pendingFixture() async throws -> (WorkbenchFixture, LocalStateStore, URL, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("restore-\(UUID())")
         addTeardownBlock { try FileManager.default.removeItem(at: folder) }
         let store = try LocalStateStore(root: folder, protector: TestStateProtector())
@@ -464,11 +470,12 @@ final class RecoveryTests: XCTestCase {
         let second = try store.backup()
         XCTAssertNotEqual(first, second)
         try Data("unreadable".utf8).write(to: folder.appendingPathComponent("state.aesgcm"))
-        let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: FakeCLIRunner([:]))
+        let fixture = WorkbenchFixture(store: store, runner: FakeCLIRunner([:]))
+        let model = fixture.model
         try await waitFor { model.stateLoaded }
         model.restore(from: first)
         XCTAssertEqual(model.storage, .unavailable)
-        return (model, store, try XCTUnwrap(model.unverifiedSafetyCopy), second)
+        return (fixture, store, try XCTUnwrap(model.unverifiedSafetyCopy), second)
     }
 
     @MainActor
@@ -519,15 +526,16 @@ final class RecoveryTests: XCTestCase {
 
     @MainActor
     func testBusyMacConfirmationPreservesTheQuestionForRetry() async throws {
-        let (model, store, copy, _) = try await pendingRestore()
+        let (fixture, store, copy, _) = try await pendingFixture()
+        let model = fixture.model
         let damaged = Data("unreadable".utf8)
-        model.roomRunning = true
+        fixture.activity.roomRunning = true
         XCTAssertFalse(model.canRestore)
         model.confirmUnverifiedRestore()
         XCTAssertEqual(model.unverifiedSafetyCopy, copy)
         XCTAssertEqual(model.storage, .unavailable)
         XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), damaged)
-        model.roomRunning = false
+        fixture.activity.roomRunning = false
         model.confirmUnverifiedRestore()
         XCTAssertEqual(model.storage, .saved)
         XCTAssertNil(model.unverifiedSafetyCopy)
@@ -851,15 +859,18 @@ final class RecoveryTests: XCTestCase {
         let state = folder.appendingPathComponent("state.aesgcm")
         let broken = Data("damaged fixture".utf8)
         try broken.write(to: state)
-        let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner)
+        let fixture = WorkbenchFixture(store: store, runner: runner)
+        let model = fixture.model
         try await waitFor { model.stateLoaded }
         let builtIn = model.archive.members.map(\.agent)
         // A reminder to ignore, and a topic with a reply to ask for memories from.
         var member = try XCTUnwrap(model.archive.members.first)
         member.memoryProposals = [MemoryEntry(text: "Fixture proposal", source: .proposed)]
-        model.archive.members[0] = member
-        model.archive.conversations = [Conversation(agent: member.agent, title: "Fixture topic",
-                                                    messages: [ChatMessage(role: .assistant, body: "We talked.")])]
+        fixture.state.archive.members[0] = member
+        fixture.state.archive.conversations = [
+            Conversation(agent: member.agent, title: "Fixture topic",
+                         messages: [ChatMessage(role: .assistant, body: "We talked.")])
+        ]
         let topicID = try XCTUnwrap(model.archive.conversations.first?.id)
         let reminder = try XCTUnwrap(model.attentionItems.first)
 

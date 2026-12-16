@@ -425,7 +425,7 @@ final class DeskStoreTests: XCTestCase {
         }
 
         fixture.archive.chatDrafts[.claude] = "Fixture draft"
-        fixture.activity.busyAgents.insert(.claude)
+        fixture.activity.state.busyAgents.insert(.claude)
 
         XCTAssertEqual(snapshots.map { $0.0 }, ["", "Fixture draft"])
         XCTAssertEqual(snapshots.map { $0.1 }, [false, false])
