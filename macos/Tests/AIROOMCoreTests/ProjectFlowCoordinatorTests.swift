@@ -554,6 +554,82 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertEqual(state.archive.projectFlows.first?.step, .leader)
     }
 
+    func testUnreadableReviewPausesAndRetriesOnlyTheReview() async throws {
+        try await checkUnreadableReview("不通過", previousReturns: 0)
+    }
+
+    func testUnreadableReviewCannotMergeAtReturnLimit() async throws {
+        try await checkUnreadableReview("verdict: changes", previousReturns: ProjectFlowEngine.maxReturns)
+    }
+
+    func testMissingReviewVerdictDoesNotStartAnotherWrite() async throws {
+        try await checkUnreadableReview(#"{"summary":"未通過"}"#, previousReturns: 0)
+    }
+
+    private func checkUnreadableReview(_ invalid: String, previousReturns: Int) async throws {
+        let source = try makeSource()
+        let state = try SealedState(SavedState(), root: root.appendingPathComponent("state", isDirectory: true))
+        let reads = Counter()
+        let runner = ScriptedRunner()
+        runner.script = { [plan] request in
+            if request.access == .stagedWrite {
+                let sample = URL(fileURLWithPath: request.settings.workspacePath).appendingPathComponent("sample.txt")
+                try Data("Changed in a task copy".utf8).write(to: sample)
+                return "Updated the fixture."
+            }
+            let read = reads.next()
+            if read == 1 { return plan }
+            if read <= previousReturns + 1 {
+                return #"{"verdict":"changes","summary":"Fix the header","findings":["Add header"]}"#
+            }
+            if read == previousReturns + 2 { return invalid }
+            return #"{"verdict":"pass","summary":"Rechecked"}"#
+        }
+        let flows = makeCoordinator(state, runner: runner, quotas: RecordingQuotaWaits())
+        let id = try XCTUnwrap(flows.create(title: "Fixture project", folder: source.path,
+                                           members: [.claude, .codex], reviewLevel: .deep))
+        flows.chooseLead(id, agent: .claude)
+        try await waitUntil { !running }
+        flows.confirmPlan(id, reviewLevel: .deep)
+        try await waitUntil { !running }
+
+        let paused = try XCTUnwrap(state.archive.projectFlows.first)
+        let failed = try XCTUnwrap(paused.plan?.tasks.first)
+        XCTAssertTrue(paused.paused)
+        XCTAssertEqual(paused.step, .executing)
+        XCTAssertEqual(failed.status, .failed)
+        XCTAssertEqual(failed.failedAt, .reviewing)
+        XCTAssertEqual(failed.returns, previousReturns)
+        XCTAssertEqual(failed.openFindings.map(\.request), previousReturns == 0 ? [] : ["Add header"])
+        XCTAssertNotNil(failed.error)
+        XCTAssertTrue(flows.roundChanges(id).isEmpty)
+        XCTAssertEqual(reads.count, previousReturns + 2)
+        XCTAssertEqual(runner.requests.filter { $0.access == .stagedWrite }.count, previousReturns + 1)
+        guard case .paused? = reports.last ?? nil else { return XCTFail("Expected a recoverable pause") }
+
+        // SealedState counts persist calls. Explicitly round-trip the paused
+        // record on disk and resume it through a new coordinator.
+        let disk = try XCTUnwrap(state.persistence)
+        try disk.save(state.archive)
+        state.archive = try disk.load()
+        let restored = makeCoordinator(state, runner: runner, quotas: RecordingQuotaWaits())
+        let next = runner.requests.count
+        restored.resume(id)
+        try await waitUntil { !running }
+        let retried = try XCTUnwrap(runner.requests.dropFirst(next).first)
+        XCTAssertEqual(retried.access, .readFiles)
+        XCTAssertEqual(retried.agent, failed.reviewer)
+        XCTAssertEqual(retried.settings.workspacePath, runner.requests[next - 1].settings.workspacePath)
+        XCTAssertEqual(runner.requests.filter { $0.access == .stagedWrite }.count, previousReturns + 1)
+        let resumed = try XCTUnwrap(state.archive.projectFlows.first)
+        XCTAssertEqual(resumed.step, .acceptance)
+        XCTAssertEqual(resumed.plan?.tasks.first?.status, .done)
+        XCTAssertNil(resumed.plan?.tasks.first?.error)
+        XCTAssertEqual(restored.roundChanges(id).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try String(contentsOf: source.appendingPathComponent("sample.txt"), encoding: .utf8),
+                       "Original fixture")
+    }
+
     func testADisputedReviewIsRuledByTheLeadAndTheTaskGoesOn() async throws {
         let source = try makeSource()
         let third = MemberID(rawValue: "m-th0001")

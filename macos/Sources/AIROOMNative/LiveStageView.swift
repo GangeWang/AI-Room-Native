@@ -314,7 +314,7 @@ struct LiveStageView: View {
                                      set: { value in store.updateStageCharacter(agent) { $0.drivesAvatar = value } }))
                 if character.drivesAvatar {
                     vtsControls(agent, character)
-                    if character.aiRig, let status = stage.rigStatus(agent) {
+                    if character.aiRig, let status = stage.rigStatus(agent, language: store.language) {
                         Text(status).font(.caption.monospaced()).foregroundStyle(.secondary)
                     }
                     Toggle(isOn: Binding(get: { character.aiRig }, set: { store.setStageRig(agent, $0) })) {

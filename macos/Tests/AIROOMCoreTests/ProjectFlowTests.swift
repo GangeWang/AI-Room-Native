@@ -41,6 +41,26 @@ final class ProjectFlowTests: XCTestCase {
         XCTAssertEqual(ready(), ["t2"])
     }
 
+    func testOnlyAnExplicitReviewVerdictCanPass() {
+        for reply in ["不通過", "未通過", "沒有通過", "通過", "verdict: changes", "verdict: pass",
+                      "not verdict: pass", "verdict: passed", "", "{}", #"{"summary":"通過"}"#,
+                      #"{"verdict":true}"#, #"{"verdict":"unknown"}"#,
+                      #"不通過，例如 {"verdict":"pass"}"#, #"[{"verdict":"pass"}]"#,
+                      #"{"verdict":"pass"} 不通過"#, #"{"verdict":"pass","summary":"通過""#] {
+            let review = ProjectFlowEngine.parseReview(reply)
+            XCTAssertFalse(review.pass, reply)
+            XCTAssertEqual(review.verdict, .unreadable, reply)
+            XCTAssertEqual(review.summary, reply)
+        }
+        for reply in [#"{"verdict":"pass"}"#, " \n{\"verdict\":\"PASS\"}\n ",
+                      "```json\n{\"verdict\":\"pass\"}\n```", "```\r\n{\"verdict\":\"pass\"}\r\n```"] {
+            XCTAssertTrue(ProjectFlowEngine.parseReview(reply).pass, reply)
+        }
+        for reply in [#"{"verdict":"changes"}"#, #"{"verdict":"fail"}"#] {
+            XCTAssertEqual(ProjectFlowEngine.parseReview(reply).verdict, .changes)
+        }
+    }
+
     func testReviewerIsAnotherMemberAndVerdictsParse() {
         let task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
         XCTAssertEqual(ProjectFlowEngine.reviewer(for: task, lead: .claude, members: both), .codex)

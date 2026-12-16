@@ -251,6 +251,13 @@ public final class WebSocketVTSTransport: VTSTransport, @unchecked Sendable {
 
 // MARK: Client
 
+/// A tracking-frame send failure or a VTS error without a waiting request.
+/// Preserve the original detail for whichever host displays the next sample.
+public enum VTSStreamDiagnostic: Equatable, Sendable {
+    case sendFailed(detail: String)
+    case api(code: Int, message: String)
+}
+
 public actor VTubeStudioClient {
     public typealias TransportFactory = @Sendable (Int) -> any VTSTransport
 
@@ -263,7 +270,7 @@ public actor VTubeStudioClient {
     private var onLost: (@Sendable () -> Void)?
     /// Fire-and-forget requests (injection) get no waiter; an APIError they
     /// cause would otherwise vanish. The latest one is kept here.
-    public private(set) var lastUnmatchedError: String?
+    public private(set) var lastUnmatchedError: VTSStreamDiagnostic?
     public private(set) var injectedFrames = 0
     public private(set) var authenticated = false
 
@@ -401,7 +408,7 @@ public actor VTubeStudioClient {
         guard authenticated, let transport,
               let text = try? VTSProtocol.encode(VTSProtocol.inject(id: Self.newID(), parameters: parameters)) else { return }
         do { try await transport.send(text); injectedFrames += 1 }
-        catch { lastUnmatchedError = "送出參數失敗：\(error.localizedDescription)" }
+        catch { lastUnmatchedError = .sendFailed(detail: error.localizedDescription) }
     }
 
     // MARK: internals
@@ -434,7 +441,7 @@ public actor VTubeStudioClient {
     private func deliver(_ envelope: VTSEnvelope) {
         if pending[envelope.requestID] == nil, envelope.messageType == "APIError" {
             let code = Int(envelope.data?["errorID"]?.number ?? -1)
-            lastUnmatchedError = "VTube Studio 錯誤 \(code)：\(envelope.data?["message"]?.string ?? "")"
+            lastUnmatchedError = .api(code: code, message: envelope.data?["message"]?.string ?? "")
         }
         resolve(envelope.requestID, with: .success(envelope))
     }

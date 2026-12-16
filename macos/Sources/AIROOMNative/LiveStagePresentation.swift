@@ -25,18 +25,34 @@ extension LiveStageLaunch {
     }
 }
 
+private extension VTSStreamDiagnostic {
+    func displayText(language: InterfaceLanguage) -> String {
+        switch self {
+        case .sendFailed(let detail):
+            language == .english ? "Failed to send parameters: \(detail)" : "送出參數失敗：\(detail)"
+        case let .api(code, message):
+            language == .english ? "VTube Studio error \(code): \(message)" : "VTube Studio 錯誤 \(code)：\(message)"
+        }
+    }
+}
+
 extension LiveRigSample {
-    var displayText: String {
+    func displayText(language: InterfaceLanguage) -> String {
+        let english = language == .english
         let detail: String
         switch trace {
         case nil:
-            detail = "待機"
+            detail = english ? "Idle" : "待機"
         case let .pose(segment, angle):
-            detail = "第 \(segment) 段 → head \(angle.map { String(Int($0)) } ?? "-")"
+            let head = angle.map { String(Int($0)) } ?? "-"
+            detail = english ? "Segment \(segment) → head \(head)" : "第 \(segment) 段 → head \(head)"
         case let .playback(segment, rig, client, connected):
-            detail = "第 \(segment) 段 · rig=\(rig) client=\(client) 連線=\(connected)"
+            detail = english ? "Segment \(segment) · rig=\(rig) client=\(client) connected=\(connected)"
+                             : "第 \(segment) 段 · rig=\(rig) client=\(client) 連線=\(connected)"
         }
-        return String(format: "骨架串流：已送出 %d 幀 · FaceAngleX %.1f · 嘴 %.2f · %@", frames, headX, mouth, detail)
-            + (error.map { " · \($0)" } ?? "")
+        let format = english ? "Rig stream: %d frames sent · FaceAngleX %.1f · Mouth %.2f · %@"
+                             : "骨架串流：已送出 %d 幀 · FaceAngleX %.1f · 嘴 %.2f · %@"
+        return String(format: format, frames, headX, mouth, detail)
+            + (error.map { " · \($0.displayText(language: language))" } ?? "")
     }
 }
