@@ -41,5 +41,5 @@ public struct LiveRigSample: Equatable, Sendable {
     public let headX: Double
     public let mouth: Double
     public let trace: Trace?
-    public let error: String?
+    public let error: VTSStreamDiagnostic?
 }

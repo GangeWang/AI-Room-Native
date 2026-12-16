@@ -493,3 +493,12 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 新找到（be706a6 就有）：#353 專案審查回覆不是 JSON 時「不通過」會被當成通過；#347 補充 VTS 除錯列兩句錯誤由 Core 組中文。
 - 給 B 段：77 個 package 成員外部套件用不到（N1）；Core 直接用 FileManager.default 91→104，由 #284 規劃 14 追蹤（N2）。
 - 疊：TODO +5（#279 Claude 驗證行、#347 調整、#353 雜項）＋ repo invariants.md 同步本段。I1–I21 逐條核對不在這次範圍（#237 已結，B 段後由 #308 再對）。
+
+### 2026-12-16 20:32 +08:00 #355（Codex，head 3b6c57a，程式 a0c2c2b，base main 3576b17，Closes #353、#347 部分）
+- 內容：專案複核改成三態（pass／changes／unreadable），只採信整份 JSON 物件或單一完整程式碼區塊；嚴格解析失敗才對同一份內容套用 LoungeEngine.repairedJSON（repairedJSON 也補上 CRLF）。無法判讀時拋 UnreadableReview，任務停在 failedAt = reviewing，原文附在任務 error 欄，繼續只重做複核。VTS 骨架列錯誤改傳 VTSStreamDiagnostic，由 LiveStagePresentation 依語言組字；LiveStageDirector 內部可注入 makeClient。
+- 二審（00e751a）退回：拿掉修補後，含未跳脫引號或字串內換行的回覆會被判成無法判讀。三審確認已修，探測 P1、P2 恢復，P3、P5（前後夾說明）照設計仍擋。
+- I2：寫 storageAvailable／memoryOnly 的地方仍只有 ArchiveState、LaunchSequence:45、BackupCenter:58、77、86、87，成立。
+- 其他 I1–I24：存檔欄位、提示詞、刪除還原與接受寫入都沒動；FlowTask.error 仍是同一個 String? 欄位，只多存複核原文。
+- 相容性：public FlowReview 改成 verdict 加計算屬性 pass；VTubeStudioClient.lastUnmatchedError、LiveRigSample.error 由 String? 改為 VTSStreamDiagnostic?，repo 內呼叫端都已改。LoungeEngine.repairedJSON 的 CRLF 修正也影響茶歇室、記憶、方案等共用解析，只會讓更多輸入解析成功。
+- 測試：全量 1,246（1,229／17／0）、無畫面 231/231，和 cases.tsv 逐名相同；CI core、test 通過。自做反向四項都抓到，還原後重點 34＋6＋8 全過。
+- 疊：TODO +2（#353、#347 Claude 驗證行）＋ repo invariants.md 同步本段。沒新雜項、沒加實機項目。

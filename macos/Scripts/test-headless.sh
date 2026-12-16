@@ -15,7 +15,8 @@ for suite in BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputC
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
-             ProjectFlowCoordinatorTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
+             ProjectFlowTests ProjectFlowCoordinatorTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
+             LiveStageTests \
              OBSShowDirectorTests LiveStageDirectorTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
 done
@@ -75,6 +76,15 @@ for name in QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForci
             StreamOutputCompatibilityTests/testMinutesAllowOneCharacterAndNeverReinterpretALiteralRunningFrame \
             LiveShowEngineTests/testLiveProgressStartsFreshForEverySpeakerAndClosesEachEntry \
             ProjectFlowCoordinatorTests/testAPlanRunsItsRoundInACopyAndWritesOnlyAfterAcceptance \
+            ProjectFlowTests/testOnlyAnExplicitReviewVerdictCanPass \
+            ProjectFlowTests/testReviewRepairsUnescapedQuotesInSummaryAndFinding \
+            ProjectFlowTests/testReviewRepairsLiteralLineBreaksButKeepsValidEscapes \
+            ProjectFlowTests/testReviewAllowsWhitespaceOnFenceWithoutAcceptingSurroundingText \
+            ProjectFlowCoordinatorTests/testRepairedReviewsRequestOneCorrectionThenWaitForAcceptance \
+            ProjectFlowCoordinatorTests/testUnreadableReviewerTextStaysWithTheFailedTaskAcrossReload \
+            ProjectFlowCoordinatorTests/testUnreadableReviewPausesAndRetriesOnlyTheReview \
+            ProjectFlowCoordinatorTests/testUnreadableReviewCannotMergeAtReturnLimit \
+            VTubeStudioClientTests/testRigDiagnosticReachesOnlyTheConnectedMembersSample \
             ProjectStorageTests/testApproveWorkflowRequiresStorage \
             ProjectStorageTests/testResumeRequiresStorage \
             CommandRoomEngineTests/testAWorkerClaimsCommitsAndTheCommanderHearsTheResult \

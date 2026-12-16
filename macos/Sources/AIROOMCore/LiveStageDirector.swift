@@ -33,6 +33,7 @@ public final class LiveStageDirector: LiveStagePerforming {
         var onNewToken: (String) -> Void
     }
 
+    private let makeClient: () -> VTubeStudioClient
     private var clients: [MemberID: VTubeStudioClient] = [:]
     private var links: [MemberID: Link] = [:]
     private var retries: [MemberID: Task<Void, Never>] = [:]
@@ -48,8 +49,13 @@ public final class LiveStageDirector: LiveStagePerforming {
     private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     /// `speech` defaults to the platform's own voice.
-    public init(speech: (any SpeechPlaying)? = nil) {
+    public convenience init(speech: (any SpeechPlaying)? = nil) {
+        self.init(speech: speech, makeClient: { VTubeStudioClient() })
+    }
+
+    init(speech: (any SpeechPlaying)? = nil, makeClient: @escaping () -> VTubeStudioClient) {
         self.speech = speech ?? PlatformDefaults.makeSpeech()
+        self.makeClient = makeClient
     }
 
     /// Waits before each automatic reconnect: quickly at first, then every
@@ -170,7 +176,7 @@ public final class LiveStageDirector: LiveStagePerforming {
 
     private func client(for agent: MemberID) async -> VTubeStudioClient {
         if let existing = clients[agent] { return existing }
-        let client = VTubeStudioClient()
+        let client = makeClient()
         clients[agent] = client
         await client.setOnConnectionLost { [weak self] in
             Task { @MainActor in self?.connectionLost(agent) }

@@ -58,15 +58,28 @@ final class OBSPresentationTests: XCTestCase {
 final class LiveStagePresentationTests: XCTestCase {
     func testRigSamplePreservesPrecisionSegmentAndDiagnosticDetails() {
         let idle = LiveRigSample(frames: 30, headX: 2.25, mouth: 0.52, trace: nil, error: nil)
-        XCTAssertEqual(idle.displayText, "骨架串流：已送出 30 幀 · FaceAngleX 2.2 · 嘴 0.52 · 待機")
+        XCTAssertEqual(idle.displayText(language: .zhTW), "骨架串流：已送出 30 幀 · FaceAngleX 2.2 · 嘴 0.52 · 待機")
+        XCTAssertEqual(idle.displayText(language: .english), "Rig stream: 30 frames sent · FaceAngleX 2.2 · Mouth 0.52 · Idle")
         let pose = LiveRigSample(frames: 36, headX: -3.1, mouth: 0.125,
-                                 trace: .pose(segment: 4, headX: -12.9), error: "busy")
-        XCTAssertEqual(pose.displayText, "骨架串流：已送出 36 幀 · FaceAngleX -3.1 · 嘴 0.12 · 第 4 段 → head -12 · busy")
+                                 trace: .pose(segment: 4, headX: -12.9), error: .sendFailed(detail: "busy"))
+        XCTAssertEqual(pose.displayText(language: .zhTW), "骨架串流：已送出 36 幀 · FaceAngleX -3.1 · 嘴 0.12 · 第 4 段 → head -12 · 送出參數失敗：busy")
+        XCTAssertEqual(pose.displayText(language: .english), "Rig stream: 36 frames sent · FaceAngleX -3.1 · Mouth 0.12 · Segment 4 → head -12 · Failed to send parameters: busy")
         let playback = LiveRigSample(frames: 42, headX: 0, mouth: 0,
                                      trace: .playback(segment: 3, rig: false, client: true, connected: true), error: nil)
-        XCTAssertEqual(playback.displayText, "骨架串流：已送出 42 幀 · FaceAngleX 0.0 · 嘴 0.00 · 第 3 段 · rig=false client=true 連線=true")
+        XCTAssertEqual(playback.displayText(language: .zhTW), "骨架串流：已送出 42 幀 · FaceAngleX 0.0 · 嘴 0.00 · 第 3 段 · rig=false client=true 連線=true")
+        XCTAssertEqual(playback.displayText(language: .english), "Rig stream: 42 frames sent · FaceAngleX 0.0 · Mouth 0.00 · Segment 3 · rig=false client=true connected=true")
         let partial = LiveRigSample(frames: 48, headX: 2, mouth: 0, trace: .pose(segment: 5, headX: nil), error: nil)
-        XCTAssertTrue(partial.displayText.hasSuffix("第 5 段 → head -"))
+        XCTAssertTrue(partial.displayText(language: .zhTW).hasSuffix("第 5 段 → head -"))
+        XCTAssertTrue(partial.displayText(language: .english).hasSuffix("Segment 5 → head -"))
+    }
+
+    func testRigErrorUsesTheCurrentLanguageWithoutChangingTheOriginalDiagnostic() {
+        let detail = "MouthOpen 100% · 參數\nbusy"
+        let sample = LiveRigSample(frames: 6, headX: 0, mouth: 0, trace: nil, error: .api(code: 154, message: detail))
+        let zh = sample.displayText(language: .zhTW)
+        XCTAssertTrue(zh.hasSuffix("待機 · VTube Studio 錯誤 154：\(detail)"))
+        XCTAssertTrue(sample.displayText(language: .english).hasSuffix("Idle · VTube Studio error 154: \(detail)"))
+        XCTAssertEqual(sample.displayText(language: .zhTW), zh)
     }
 
     func testStageKeepsModelBusyDistinctFromOtherVTSErrorsAndShowsTheLaunchPort() {

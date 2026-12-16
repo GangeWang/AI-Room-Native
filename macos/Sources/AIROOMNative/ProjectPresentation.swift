@@ -6,6 +6,16 @@ import Foundation
 struct ProjectPresentation {
     let language: InterfaceLanguage
 
+    /// The first line stays visible in compact task rows. Keep the rest verbatim.
+    static func taskFailure(_ task: FlowTask) -> (summary: String, detail: String?) {
+        let text = task.error ?? ""
+        guard task.failedAt == .reviewing, let newline = text.firstIndex(where: \.isNewline) else {
+            return (text, nil)
+        }
+        let detail = text[text.index(after: newline)...]
+        return (String(text[..<newline]), detail.isEmpty ? nil : String(detail))
+    }
+
     private func text(_ key: String) -> String { LocalizedUI.text(key, language: language) }
 
     private func count(_ value: Int) -> String {

@@ -58,7 +58,16 @@ public struct LeadRuling: Equatable, Sendable {
 }
 
 public struct FlowReview: Equatable, Sendable {
-    public var pass: Bool
+    /// Only a completed review may consume a return or reach the merge step.
+    public enum Verdict: Equatable, Sendable {
+        case pass, changes, unreadable
+    }
+
+    public var verdict: Verdict
+    public var pass: Bool {
+        get { verdict == .pass }
+        set { verdict = newValue ? .pass : .changes }
+    }
     public var summary: String
     public var findings: [FlowFinding]
     public var text: String { findings.isEmpty ? summary : findings.map { "- " + $0.line }.joined(separator: "\n") }
@@ -171,13 +180,35 @@ extension ProjectFlowEngine {
         return picked
     }
 
+    /// A verdict must describe the whole reply. An example inside a rejection
+    /// must not count as approval. Allow one complete Markdown code fence.
+    private static func reviewObject(_ text: String) -> [String: Any]? {
+        var json = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if json.hasPrefix("```") {
+            guard let first = json.firstIndex(where: \.isNewline),
+                  let last = json.lastIndex(where: \.isNewline), first < last else { return nil }
+            let opening = json[..<first].trimmingCharacters(in: .whitespaces).lowercased()
+            guard ["```", "```json"].contains(opening),
+                  json[json.index(after: last)...] == "```" else { return nil }
+            json = String(json[json.index(after: first)..<last])
+        }
+        // Repair only the same complete payload. Extracting a substring between
+        // braces could turn a quoted example inside a rejection into an approval.
+        if let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] { return object }
+        let repaired = LoungeEngine.repairedJSON(json)
+        guard repaired != json else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(repaired.utf8)) as? [String: Any]
+    }
+
     /// Reads a reviewer's JSON verdict; findings get ids f1, f2, … for disputes.
     public static func parseReview(_ text: String) -> FlowReview {
-        guard let object = LoungeEngine.jsonObject(in: text) else {
-            let lowered = text.lowercased()
-            return FlowReview(pass: lowered.contains("verdict: pass") || text.contains("通過"), summary: text, findings: [])
+        let object = reviewObject(text) ?? [:]
+        let verdict: FlowReview.Verdict
+        switch (object["verdict"] as? String)?.lowercased() {
+        case "pass": verdict = .pass
+        case "changes", "fail": verdict = .changes
+        default: return FlowReview(verdict: .unreadable, summary: text, findings: [])
         }
-        let verdict = ((object["verdict"] as? String) ?? "").lowercased()
         var findings: [FlowFinding] = []
         for item in ((object["findings"] as? [Any]) ?? []).prefix(30) {
             let id = "f\(findings.count + 1)"
@@ -189,7 +220,7 @@ extension ProjectFlowEngine {
                                             request: (dict["request"] as? String) ?? (dict["text"] as? String) ?? ""))
             }
         }
-        return FlowReview(pass: verdict == "pass", summary: (object["summary"] as? String) ?? "", findings: findings)
+        return FlowReview(verdict: verdict, summary: (object["summary"] as? String) ?? "", findings: findings)
     }
 
     static let disputeMarker = "AIROOM_DISPUTES:"

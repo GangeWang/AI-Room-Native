@@ -85,14 +85,14 @@ private final class MockVTS: VTSTransport, @unchecked Sendable {
     private var inbox: [String] = []
     private var waiters: [CheckedContinuation<String, Error>] = []
     private(set) var sent: [VTSEnvelope] = []
-    let respond: (VTSEnvelope) -> VTSEnvelope?
+    let respond: (VTSEnvelope) throws -> VTSEnvelope?
 
-    init(respond: @escaping (VTSEnvelope) -> VTSEnvelope?) { self.respond = respond }
+    init(respond: @escaping (VTSEnvelope) throws -> VTSEnvelope?) { self.respond = respond }
 
     func send(_ text: String) async throws {
         let request = try VTSProtocol.decode(text)
         lock.lock(); sent.append(request); lock.unlock()
-        if let reply = respond(request) { push(try VTSProtocol.encode(reply)) }
+        if let reply = try respond(request) { push(try VTSProtocol.encode(reply)) }
     }
     func receive() async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
@@ -141,6 +141,75 @@ private func scriptedVTS(validToken: String) -> MockVTS {
 }
 
 final class VTubeStudioClientTests: XCTestCase {
+    private func injectFrame(_ response: @escaping (VTSEnvelope) throws -> VTSEnvelope?) async throws
+        -> (error: VTSStreamDiagnostic?, frames: Int) {
+        let normal = scriptedVTS(validToken: "kept")
+        let transport = MockVTS { request in
+            if request.messageType == "InjectParameterDataRequest" { return try response(request) }
+            return try normal.respond(request)
+        }
+        let client = VTubeStudioClient(makeTransport: { _ in transport })
+        _ = try await client.connect(port: 8001, token: "kept", plugin: "Fixture")
+        await client.inject([("MouthOpen", 0.5)])
+        // The next reply on this FIFO arrives after any injection error.
+        _ = try await client.currentModel()
+        let result = await (client.lastUnmatchedError, client.injectedFrames)
+        await client.disconnect()
+        return result
+    }
+
+    func testRigSendFailureKeepsTheTransportDetail() async throws {
+        let result = try await injectFrame { _ in
+            throw NSError(domain: "fixture", code: 8, userInfo: [NSLocalizedDescriptionKey: "socket\nbusy"])
+        }
+        XCTAssertEqual(result.error, .sendFailed(detail: "socket\nbusy"))
+        XCTAssertEqual(result.frames, 0)
+    }
+
+    func testRigUnmatchedAPIErrorKeepsCodeAndMessage() async throws {
+        let result = try await injectFrame { request in
+            reply(request, "APIError", ["errorID": .number(154), "message": .string("fixture 100%")])
+        }
+        XCTAssertEqual(result.error, .api(code: 154, message: "fixture 100%"))
+        XCTAssertEqual(result.frames, 1)
+    }
+
+    func testRigErrorDefaultsAndSuccessfulFramesStayDistinct() async throws {
+        let missingFields = try await injectFrame { reply($0, "APIError", [:]) }
+        XCTAssertEqual(missingFields.error, .api(code: -1, message: ""))
+        let successful = try await injectFrame { reply($0, "InjectParameterDataResponse", [:]) }
+        XCTAssertNil(successful.error)
+        XCTAssertEqual(successful.frames, 1)
+    }
+
+    @MainActor
+    func testRigDiagnosticReachesOnlyTheConnectedMembersSample() async throws {
+        let normal = scriptedVTS(validToken: "kept")
+        let transport = MockVTS { request in
+            switch request.messageType {
+            case "AvailableModelsRequest":
+                return reply(request, "AvailableModelsResponse", ["availableModels": .array([])])
+            case "ParameterCreationRequest":
+                return reply(request, "ParameterCreationResponse", [:])
+            case "InjectParameterDataRequest":
+                return reply(request, "APIError", ["errorID": .number(123), "message": .string("original")])
+            default:
+                return try normal.respond(request)
+            }
+        }
+        let director = LiveStageDirector(makeClient: { VTubeStudioClient(makeTransport: { _ in transport }) })
+        director.connect(.codex, port: 8001, token: "kept", modelID: "", aiRig: true,
+                         mouthParameter: "MouthOpen", onNewToken: { _ in XCTFail("Unexpected new token") })
+        defer { director.disconnect(.codex) }
+        for _ in 0..<300 where director.rigStatus[.codex]?.error == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let sample = try XCTUnwrap(director.rigStatus[.codex])
+        XCTAssertEqual(sample.error, .api(code: 123, message: "original"))
+        XCTAssertGreaterThanOrEqual(sample.frames, 6)
+        XCTAssertNil(director.rigStatus[.claude])
+    }
+
     func testNewTokenIsRequestedWhenStoredTokenIsRejected() async throws {
         let mock = scriptedVTS(validToken: "fresh")
         let client = VTubeStudioClient(makeTransport: { _ in mock })

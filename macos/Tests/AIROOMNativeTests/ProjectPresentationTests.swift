@@ -8,6 +8,27 @@ final class ProjectPresentationTests: XCTestCase {
     private let en = ProjectPresentation(language: .english)
     private let failure = NSError(domain: "fixture", code: 1, userInfo: [NSLocalizedDescriptionKey: "disk full"])
 
+    func testReviewFailureDetailsPreserveVerbatimOutputOnlyDuringReview() {
+        var task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+        task.status = .failed
+        let raw = "  [review](https://example.invalid) 🫖\r\n" + String(repeating: "未通過", count: 2_000) + "  "
+        for language in [InterfaceLanguage.zhTW, .english] {
+            let reason = ArchiveText.reviewFailed.text(in: language)
+            task.failedAt = .reviewing
+            task.error = reason + "\n" + raw
+            XCTAssertEqual(ProjectPresentation.taskFailure(task).summary, reason)
+            XCTAssertEqual(ProjectPresentation.taskFailure(task).detail, raw)
+            task.error = reason + "\n"
+            XCTAssertNil(ProjectPresentation.taskFailure(task).detail)
+            task.error = reason
+            XCTAssertNil(ProjectPresentation.taskFailure(task).detail)
+        }
+        task.failedAt = .running
+        task.error = "disk full\nretry later"
+        XCTAssertEqual(ProjectPresentation.taskFailure(task).summary, task.error)
+        XCTAssertNil(ProjectPresentation.taskFailure(task).detail)
+    }
+
     func testDeletionRecoveryKeepsTheWarningAndCopyLocationInBothLanguages() {
         let copies = URL(fileURLWithPath: "/fixture/茶 data")
         let issue = ProjectReport.restoringDeletionFailed(copies: copies, cause: failure)
