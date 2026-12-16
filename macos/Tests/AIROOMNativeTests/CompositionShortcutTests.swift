@@ -366,4 +366,81 @@ final class CompositionShortcutTests: XCTestCase {
         XCTAssertNotNil(try shortcut.filter(key(window, .keyDown, 36)))
         XCTAssertTrue(editor.hasMarkedText())
     }
+
+    // On the installed Mac the IME sometimes removed the mark a few milliseconds
+    // before Command's flagsChanged. The preceding typing keyUp was still marked.
+    private func precommit(_ editor: NSTextView, window: NSWindow) async throws {
+        mark(editor)
+        let typingKey = try key(window, .keyUp, 20, flags: [])
+        route(typingKey, in: window)
+        editor.insertText(confirmed, replacementRange: editor.markedRange())
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(editor.hasMarkedText())
+        XCTAssertEqual(editor.string, confirmed)
+    }
+
+    private func verifyFirstAndSecond(_ editor: NSTextView, window: NSWindow, draft: () -> String?,
+                                      posts: () -> [String]) async throws {
+        try await precommit(editor, window: window)
+        route(try key(window, .flagsChanged, 55), in: window)
+        route(try key(window, .keyDown, 36), in: window)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(posts().isEmpty)
+        XCTAssertEqual(draft(), confirmed)
+        try sendAgain(window)
+        try await wait { !posts().isEmpty }
+        XCTAssertEqual(posts(), [confirmed])
+    }
+
+    func testDeskPreservesTheLastMarkedKeyUpUntilCommandArrives() async throws {
+        let model = try await fixture()
+        let window = mount(ChatView(agent: .codex, store: model.desk, memberLife: model.memberLife), model: model)
+        defer { window.close() }
+        let editor = try await focusDraft(window)
+        try await verifyFirstAndSecond(editor, window: window, draft: { model.desk.chatDrafts[.codex] }) {
+            model.desk.messages(for: .codex).filter { $0.role == .user }.map(\.body)
+        }
+    }
+
+    func testLoungePreservesTheLastMarkedKeyUpUntilCommandArrives() async throws {
+        let model = try await fixture()
+        let window = mount(RoomView(store: model.lounge), model: model)
+        defer { window.close() }
+        let editor = try await focusDraft(window)
+        try await verifyFirstAndSecond(editor, window: window, draft: { model.lounge.roomDraft }) {
+            model.lounge.roomEntries().filter { $0.speaker == .user }.map(\.body)
+        }
+    }
+
+    func testHostPreservesTheLastMarkedKeyUpUntilCommandArrives() async throws {
+        let model = try await fixture()
+        let live = model.live
+        live.liveHostDraft = draft
+        live.startLiveShow()
+        defer { live.stopLiveShow() }
+        try await wait { !self.runner.requests.isEmpty }
+        let window = mount(LiveRoomView(store: live), model: model)
+        defer { window.close() }
+        let editor = try await focusHost(window)
+        try await verifyFirstAndSecond(editor, window: window, draft: { live.liveHostDraft }) {
+            live.liveRoom?.entries.filter { $0.speaker == .user }.map(\.body) ?? []
+        }
+    }
+
+    func testIndependentConfirmationBetweenMarkedKeyUpAndCommandStillSends() async throws {
+        let model = try await fixture()
+        let window = mount(RoomView(store: model.lounge), model: model)
+        defer { window.close() }
+        let editor = try await focusDraft(window)
+        mark(editor)
+        route(try key(window, .keyUp, 20, flags: []), in: window)
+        route(try key(window, .keyDown, 36, flags: []), in: window)
+        editor.insertText(confirmed, replacementRange: editor.markedRange())
+        route(try key(window, .keyUp, 36, flags: []), in: window)
+        try await Task.sleep(for: .milliseconds(100))
+        route(try key(window, .flagsChanged, 55), in: window)
+        route(try key(window, .keyDown, 36), in: window)
+        try await wait { !self.runner.requests.isEmpty }
+        XCTAssertEqual(runner.requests.count, 1)
+    }
 }

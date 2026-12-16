@@ -25,7 +25,7 @@ final class CompositionShortcut: NSObject {
     func attach(to input: any CommandReturnInput) {
         detach()
         self.input = input
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown]) {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown]) {
             [weak self] event in
             guard let self else { return event }
             return self.filter(event)
@@ -57,7 +57,18 @@ final class CompositionShortcut: NSObject {
             return event
         }
         let command = event.modifierFlags.contains(.command)
+        // keyCode is only defined for keyboard events.
+        var isReturn: Bool {
+            Int(event.keyCode) == kVK_Return || Int(event.keyCode) == kVK_ANSI_KeypadEnter
+        }
         switch event.type {
+        case .keyUp:
+            // Some IMEs unmark before AppKit delivers Command's flagsChanged.
+            // Only carry the last typing gesture across that gap. A separate
+            // confirmation, click or change of input cancels it.
+            if !command {
+                reserved = !isReturn && Int(event.keyCode) != kVK_Escape && editor.hasMarkedText()
+            }
         case .flagsChanged:
             if !command { reset() }
             else if Int(event.keyCode) == kVK_Command || Int(event.keyCode) == kVK_RightCommand {
@@ -65,8 +76,7 @@ final class CompositionShortcut: NSObject {
             }
         case .keyDown:
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-            guard (Int(event.keyCode) == kVK_Return || Int(event.keyCode) == kVK_ANSI_KeypadEnter),
-                  modifiers == .command else {
+            guard isReturn, modifiers == .command else {
                 reset()
                 return event
             }
