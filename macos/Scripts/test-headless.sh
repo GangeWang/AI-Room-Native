@@ -14,6 +14,7 @@ cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
 for suite in BackupPreviewTests AttachmentFixtures DeskEngineTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
+             StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
              ProjectFlowCoordinatorTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
 done
@@ -46,6 +47,10 @@ for name in QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForci
             QuotaAndStateTests/testCallObserverDropsQueuedEventsAfterHostRelease \
             RoomHandoffTests/testBusyScheduleRetriesOnceInOriginalRoomAfterSelectionChanges \
             ChatDraftBookTests/testSuspendedComposerCannotStartOrFinishASaveOrOverwriteAFrozenDraft \
+            DeskEngineTests/testAttachmentRefusalsPreserveExecutorAndOrderedNamesWithoutSending \
+            StateRestorerTests/testAnUnreadableCurrentStateWaitsForTheOwnerThenUsesTheConfirmedCopy \
+            MemberRosterActionsTests/testAWorkingMemberIsNeitherRemovedNorSwitched \
+            UpdateRemindersTests/testAnAnnouncedCheckReportsBeingUpToDateOrOffline \
             DeskEngineTests/testSuspendedDeskRejectsTopicChangesAndDoesNotCreatePersonalDirectories \
             RoomHandoffTests/testDiscussionDraftIsAcceptedOnlyIfTheProjectOrRoundtableActuallyPostsIt \
             ScheduleAndReferenceTests/testValidScheduleWithSuspendedStorageReportsTheActualReason \

@@ -27,8 +27,11 @@ final class MemberLifeStore: ObservableObject {
         engine = MemberLifeEngine(state: archiveStore.state, services: MemberLifeServices(
             runner: runner, workspace: workspace,
             activity: activity.state,
-            report: { status.message = $0 },
-            notify: notify))
+            report: { status.message = MemberPresentation(language: archiveStore.archive.settings.language).text($0) },
+            notify: { notice in
+                let message = MemberPresentation.notification(notice)
+                notify(message.title, message.body)
+            }))
         archiveChanges = archiveStore.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         engine.onProposingChange = { [weak self] in self?.proposingMemory = $0 }
     }

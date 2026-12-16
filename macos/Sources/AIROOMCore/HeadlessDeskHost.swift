@@ -5,6 +5,15 @@ import Foundation
 /// leaves a usable restore entry point. No account discovery or automation runs on launch.
 @MainActor
 public final class HeadlessDeskHost {
+    /// The host receives outcomes, without depending on the Mac presentation layer.
+    public enum Report: Sendable {
+        case loadFailed(any Error)
+        case saveFailed(any Error)
+        case desk(DeskReport)
+        case backup(BackupReport)
+        case member(MemberReport)
+    }
+
     private final class Input: DeskComposer {
         private let changes: WillChangeObservers
         init(changes: WillChangeObservers) { self.changes = changes }
@@ -35,9 +44,9 @@ public final class HeadlessDeskHost {
                 scheduler: (any DraftSaveScheduling)? = nil, fileAccess: (any ScopedFileAccess)? = nil,
                 obsShowInProgress: @escaping @MainActor () -> Bool = { false },
                 proposingMemory: @escaping @MainActor () -> Bool = { false },
-                report: @escaping @MainActor (String) -> Void = { _ in },
-                notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
-        let state = ArchiveState(persistence: store, runner: runner, report: report)
+                report: @escaping @MainActor (Report) -> Void = { _ in },
+                notify: @escaping @MainActor (DeskNotice) -> Void = { _ in }) {
+        let state = ArchiveState(persistence: store, runner: runner, report: { error, _ in report(.saveFailed(error)) })
         let activity = activity ?? ActivityState()
         self.state = state
         self.activity = activity
@@ -45,16 +54,16 @@ public final class HeadlessDeskHost {
         self.proposingMemory = proposingMemory
         input = Input(changes: changes)
         let services = DeskServices(runner: runner, workspace: store?.workspace ?? FileManager.default.temporaryDirectory,
-                                    activity: activity, report: report, notify: notify)
+                                    activity: activity, report: { report(.desk($0)) }, notify: notify)
         session = DeskSession(state: state, composer: input, services: services,
-                              scheduler: scheduler, fileAccess: fileAccess)
-        roster = MemberRoster(state: state, activity: activity, report: report)
+                              scheduler: scheduler, fileAccess: fileAccess, reportBackup: { report(.backup($0)) })
+        roster = MemberRoster(state: state, activity: activity, report: { report(.member($0)) })
         session.backups.onChange = { [weak self] in self?.changes.send(legacy: nil) }
         state.loadInBackground { [weak self] result in
             guard let self else { return }
             LaunchSequence.prepare(result, state: state, reportLoadFailure: { error in
                 self.initialLoadError = error
-                report(error.localizedDescription)
+                report(.loadFailed(error))
             }, recoverCommands: { StateRecovery.recoverCommands(in: state) },
                loadDesk: self.session.editing.loadAfterLaunch)
             self.changes.send(legacy: nil)

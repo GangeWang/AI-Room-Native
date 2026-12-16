@@ -7,15 +7,15 @@ public struct DeskServices {
     public var workspace: URL
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
-    /// A line for the status bar.
-    public var report: @MainActor (String) -> Void
-    /// Something the owner should see now: a title and a line.
-    public var notify: @MainActor (String, String) -> Void
+    /// Desk outcome, separate from the conversation.
+    public var report: @MainActor (DeskReport) -> Void
+    /// Structured notice for the host to present.
+    public var notify: @MainActor (DeskNotice) -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL,
                 activity: ActivityState,
-                report: @escaping @MainActor (String) -> Void = { _ in },
-                notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
+                report: @escaping @MainActor (DeskReport) -> Void = { _ in },
+                notify: @escaping @MainActor (DeskNotice) -> Void = { _ in }) {
         self.runner = runner
         self.workspace = workspace
         self.activity = activity
@@ -163,15 +163,13 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
               let persistence = state.persistence else { return false }
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty || !attachments.isEmpty else { return false }
-        guard prompt.count <= 30_000 else { services.report(t("輸入文字不可超過 30,000 字。")); return false }
+        let limit = 30_000
+        guard prompt.count <= limit else { services.report(.inputTooLong(limit: limit)); return false }
         // The member's executor may have changed since these files were added.
         let program = executor(of: agent)
         let currentFiles = attachments.filter { $0.kind != .text }
         guard program.acceptsFiles || currentFiles.isEmpty else {
-            services.report(pick(
-                "\(program.rawValue) 只收文字。訊息未送出，草稿已保留。請移除圖片和 PDF，或換用支援這些附件的程式。",
-                "\(program.rawValue) accepts only text. Your draft remains unsent. Remove images and PDFs or switch to a program that supports them."
-            ))
+            services.report(.textOnly(program))
             return false
         }
         var texts: [(ChatAttachment, Data)] = []
@@ -179,20 +177,13 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             do {
                 texts.append((item, try persistence.loadAttachment(id: item.id)))
             } catch {
-                services.report(pick(
-                    "無法讀取文字檔「\(item.fileName)」。訊息未送出，草稿已保留。請移除這份檔案或重新附上。",
-                    "Could not read “\(item.fileName)”. Your draft remains unsent. Remove the file or attach it again."
-                ))
+                services.report(.unreadableText(name: item.fileName))
                 return false
             }
         }
         let inline = AttachmentPolicy.inlineResult(texts, policy: .desk)
         guard inline.omittedNames.isEmpty else {
-            let names = inline.omittedNames.joined(separator: pick("、", ", "))
-            services.report(pick(
-                "前面的文字檔占用了大部分字數，無法完整附上「\(names)」。訊息未送出，草稿已保留。請縮短前面的文字檔，或移除部分附件。",
-                "Earlier text files leave too little room for these attachments: \(names). Your draft remains unsent. Shorten earlier text files or remove some attachments."
-            ))
+            services.report(.omittedText(names: inline.omittedNames))
             return false
         }
         let topic = archive.conversations[index]
@@ -239,7 +230,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             }
         } catch {
             try? FileManager.default.removeItem(at: scratch)
-            services.report(error.localizedDescription)
+            services.report(.failure(error))
             return false
         }
         // Rounds may edit the topic's folder: snapshot first so the round can be undone.
@@ -250,7 +241,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             folder = try desk.workingFolder(topic: topic.id, agent: agent, original: topic.workFolder)
         } catch {
             try? FileManager.default.removeItem(at: scratch)
-            services.report("\(t("無法準備工作資料夾")): \(error.localizedDescription)")
+            services.report(.workspaceFailed(error))
             refresh(topic.id)
             return false
         }
@@ -305,16 +296,16 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                 setReplyModel(agent: agent, topicID: topicID, replyID: replyID,
                               model: result.model ?? (options.model.isEmpty ? nil : options.model))
                 updateTopicSession(topicID, sessionID: result.sessionID, through: replyID, profile: fingerprint)
-                services.notify("\(archive.memberName(agent)) \(t("回覆了"))", result.text)
+                services.notify(.reply(member: archive.memberName(agent), text: result.text))
             } catch {
                 updateReply(agent: agent, topicID: topicID, replyID: replyID,
                             text: "\(t("執行失敗／結果尚待確認")): \(error.localizedDescription)", force: true)
                 // An unconfirmed exchange may or may not be in the CLI conversation: start fresh next time.
                 updateTopicSession(topicID, sessionID: nil, through: nil)
-                services.notify("\(archive.memberName(agent)) \(t("的回覆未完成"))", t("結果待核對，沒有自動重送。"))
+                services.notify(.unfinished(member: archive.memberName(agent)))
             }
             do { try desk?.finishRound(topic: topicID, agent: agent, original: topic.workFolder) }
-            catch { services.report(error.localizedDescription) }
+            catch { services.report(.failure(error)) }
             activeRuns.removeValue(forKey: agent)
             services.activity.busyAgents.remove(agent)
             persist()
@@ -331,9 +322,9 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         guard case let .running(id) = activeRuns[agent] else { return }
         if services.runner.cancel(id: id) {
             activeRuns[agent] = .stopping
-            services.report("\(t("已要求停止")) \(archive.memberName(agent)). \(t("尚未確認的工作結果不會自動重送。"))")
+            services.report(.stopRequested(member: archive.memberName(agent)))
         } else {
-            services.report(t("程序可能已經結束，請檢查本輪回覆。"))
+            services.report(.stopNotAccepted)
         }
     }
 
@@ -389,10 +380,8 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         guard idle(agent), let topic = activeTopic(for: agent), let desk else { return }
         do {
             let result = try desk.recover(topic: topic.id, agent: agent, original: topic.workFolder)
-            let line = pick("已回復到中斷的操作之前。", "Recovered the state before the interrupted operation.")
-            services.report(line)
-            reportDiscard(result, prefix: line)
-        } catch { services.report(error.localizedDescription) }
+            reportRecovery(.recovered, result: result)
+        } catch { services.report(.failure(error)) }
         refresh(topic.id)
     }
 
@@ -401,21 +390,20 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         defer { refresh(topicID) }
         do {
             let result = try desk.finishManualRecovery(topic: topicID, agent: agent, original: topic.workFolder, notice: notice)
-            let line: String
+            let outcome: DeskRecoveryResult.Outcome
             if !result.remainingSnapshots.isEmpty {
-                line = pick("復原資料尚未全部移到垃圾桶，請再試一次。", "Some recovery files are still in place. Try again.")
+                outcome = .cleanupIncomplete
             } else if desk.recoveryJournal(topic: topicID) == nil {
-                line = pick("話題已解鎖。", "The topic is unlocked.")
+                outcome = .unlocked
             } else {
-                line = pick("這份復原紀錄已處理，話題還有其他待處理的紀錄。", "This recovery record is cleared. Another record still needs attention.")
+                outcome = .anotherRecordPending
             }
-            services.report(line)
-            reportDiscard(result, prefix: line)
+            reportRecovery(outcome, result: result)
             if !topic.workFolder.isEmpty, !desk.hasCompleteCopy(topic: topicID) {
                 updateTopicSession(topicID, sessionID: nil, through: nil)
                 persist()
             }
-        } catch { services.report(error.localizedDescription) }
+        } catch { services.report(.failure(error)) }
     }
 
     /// nil = personal folder. A topic with unapplied copy changes must apply or discard first.
@@ -423,11 +411,11 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         guard idle(agent), let index = index(of: agent), let desk else { return }
         let topic = archive.conversations[index]
         if !(changes[topic.id] ?? []).isEmpty {
-            services.report(t("工作副本還有未套用的變更，請先「應用到原資料夾」或「丟棄工作副本」。"))
+            services.report(.unappliedChanges)
             return
         }
         do { reportDiscard(try desk.discard(topic: topic.id)) }
-        catch { services.report(error.localizedDescription); return }
+        catch { services.report(.failure(error)); return }
         archive.conversations[index].workFolder = url?.standardizedFileURL.path ?? ""
         archive.conversations[index].sessionID = nil // a different folder starts a new CLI conversation
         refresh(topic.id)
@@ -438,8 +426,8 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         guard idle(agent), let topic = activeTopic(for: agent), !topic.workFolder.isEmpty, let desk else { return }
         do {
             let applied = try desk.apply(topic: topic.id, original: topic.workFolder)
-            services.report("\(t("已應用到原資料夾")): \(applied.count) \(t("個檔案"))")
-        } catch { services.report("\(t("拒絕寫入，請檢查差異及衝突")): \(error.localizedDescription)") }
+            services.report(.applied(count: applied.count))
+        } catch { services.report(.applyFailed(error)) }
         refresh(topic.id)
     }
 
@@ -452,7 +440,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                 return (topic.id, changes)
             }
             undoRound(agent, topicID: topic.id)
-        } catch { services.report(error.localizedDescription) }
+        } catch { services.report(.failure(error)) }
         return nil
     }
 
@@ -466,36 +454,35 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                 let note = pick("使用者已撤銷選取檔案的變更，請先核對工作資料夾。",
                                 "The user reverted selected file changes. Check the working folder before continuing.")
                 archive.conversations[index].sessionNotes.append(note)
-                services.report(pick("已撤銷選取的 \(reviewedPaths.count) 個檔案。", "Reverted \(reviewedPaths.count) selected files."))
+                services.report(.revertedSelection(count: reviewedPaths.count))
             } else {
                 if let last = archive.conversations[index].messages.lastIndex(where: { $0.role == .assistant }) {
                     archive.conversations[index].messages[last].body += "\n\n— " + t("已撤銷這一輪的檔案變更") + " —"
                 }
                 // The CLI conversation still remembers those edits; tell it before the next message.
                 archive.conversations[index].sessionNotes.append(t("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）"))
-                services.report(t("已恢復到這一輪開始前的樣子。"))
+                services.report(.revertedRound)
             }
             persist()
-        } catch { services.report("\(t("無法撤銷")): \(error.localizedDescription)") }
+        } catch { services.report(.undoFailed(error)) }
         refresh(topic.id)
     }
 
     public func discardCopy(_ agent: MemberID) {
         guard idle(agent), let topic = activeTopic(for: agent), let desk else { return }
-        do { reportDiscard(try desk.discard(topic: topic.id)) } catch { services.report(error.localizedDescription) }
+        do { reportDiscard(try desk.discard(topic: topic.id)) } catch { services.report(.failure(error)) }
         refresh(topic.id)
     }
 
-    private func reportDiscard(_ result: DeskWorkspace.DiscardResult, prefix: String? = nil) {
-        var lines: [String] = []
-        if !result.trashedSnapshots.isEmpty {
-            lines.append(pick("舊快照已移到垃圾桶", "Old snapshots moved to Trash"))
-            lines.append(contentsOf: result.trashedSnapshots.map(\.path))
-        }
-        if !result.remainingSnapshots.isEmpty {
-            lines.append(pick("無法移到垃圾桶，舊快照保留在原處", "Old snapshots could not be moved to Trash and remain in place"))
-            lines.append(contentsOf: result.remainingSnapshots.map(\.path))
-        }
-        if !lines.isEmpty { services.report(([prefix].compactMap { $0 } + lines).joined(separator: "\n")) }
+    private func reportRecovery(_ outcome: DeskRecoveryResult.Outcome, result: DeskWorkspace.DiscardResult) {
+        // An observer may change the language while receiving the first report.
+        let recovery = DeskRecoveryResult(outcome: outcome, language: language)
+        services.report(.recovery(recovery))
+        reportDiscard(result, after: recovery)
+    }
+
+    private func reportDiscard(_ result: DeskWorkspace.DiscardResult, after recovery: DeskRecoveryResult? = nil) {
+        guard !result.trashedSnapshots.isEmpty || !result.remainingSnapshots.isEmpty else { return }
+        services.report(.snapshots(after: recovery, result: result))
     }
 }

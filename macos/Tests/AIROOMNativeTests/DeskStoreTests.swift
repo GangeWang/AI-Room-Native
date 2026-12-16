@@ -469,7 +469,9 @@ final class DeskStoreTests: XCTestCase {
         func setExecutor(_ executor: Executor) {
             // Keep test switches out of the app-wide display directory.
             archive.state.onMembersChange = nil
-            MemberRoster(state: archive.state, activity: activity.state, report: { [status] in status.message = $0 })
+            MemberRoster(state: archive.state, activity: activity.state, report: { [status, archive] in
+                status.message = MemberPresentation(language: archive.archive.settings.language).text($0)
+            })
                 .setExecutor(executor, for: .claude)
             XCTAssertEqual(archive.executor(of: .claude), executor)
         }

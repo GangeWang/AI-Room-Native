@@ -7,14 +7,14 @@ public struct MemberLifeServices {
     public var workspace: URL
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
-    /// A line for the status bar.
-    public var report: @MainActor (String) -> Void
-    /// Something the owner should see now: a title and a line.
-    public var notify: @MainActor (String, String) -> Void
+    /// An action outcome for the host.
+    public var report: @MainActor (MemberReport) -> Void
+    /// Structured notice for the host to present.
+    public var notify: @MainActor (MemoryProposalNotice) -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL, activity: ActivityState,
-                report: @escaping @MainActor (String) -> Void = { _ in },
-                notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
+                report: @escaping @MainActor (MemberReport) -> Void = { _ in },
+                notify: @escaping @MainActor (MemoryProposalNotice) -> Void = { _ in }) {
         self.runner = runner
         self.workspace = workspace
         self.activity = activity
@@ -49,7 +49,7 @@ public final class MemberLifeEngine: SavedStateBacked {
         change(&entries)
         entries.removeAll { $0.text.isEmpty }
         do { try MemberLife.validate(entries) }
-        catch { services.report(error.localizedDescription); return false }
+        catch { services.report(.failure(error)); return false }
         archive.members[index].memories = entries
         persist()
         return true
@@ -78,10 +78,8 @@ public final class MemberLifeEngine: SavedStateBacked {
             let off = try MemberLife.add(candidates, source: .imported, to: &entries)
             archive.members[index].memories = entries
             persist()
-            services.report(off > 0
-                ? t("已匯入；其中 \(off) 條超過啟用上限，先關閉保存，精簡後可再打開。")
-                : t("已匯入 \(candidates.count) 條記憶。"))
-        } catch { services.report(error.localizedDescription) }
+            services.report(.imported(count: candidates.count, disabled: off))
+        } catch { services.report(.failure(error)) }
     }
 
     /// Asks the topic's member which facts are worth keeping; they wait on the card for the owner.
@@ -102,20 +100,20 @@ public final class MemberLifeEngine: SavedStateBacked {
                 // The CLI takes a while; the owner may have suspended saving meanwhile. A proposal
                 // written then would sit in memory and be written to disk by a later save.
                 guard state.canEdit else {
-                    services.report(t("記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。"))
+                    services.report(.proposalBlocked)
                     return
                 }
                 guard let index = memberIndex(topic.agent) else { return }
                 let known = Set((archive.members[index].memories + archive.members[index].memoryProposals).map(\.text))
                 let fresh = MemberLife.parseProposals(text).filter { !known.contains($0) }
-                guard !fresh.isEmpty else { services.report(t("\(member.name) 覺得這個話題沒有需要長期記住的事。")); return }
+                guard !fresh.isEmpty else { services.report(.nothingToPropose(member: member.name)); return }
                 let origin = "\(member.name) · 話題「\(topic.title)」"
                 archive.members[index].memoryProposals += fresh.map { MemoryEntry(text: $0, source: .proposed, origin: origin) }
                 persist()
-                services.report(t("\(member.name) 提議了 \(fresh.count) 條記憶，到「成員」頁確認。"))
-                services.notify(t("\(member.name) 提議了新的記憶"), fresh.joined(separator: "\n"))
+                services.report(.proposed(member: member.name, count: fresh.count))
+                services.notify(MemoryProposalNotice(member: member.name, entries: fresh))
             } catch {
-                services.report(t("記憶提議沒有完成：\(error.localizedDescription)"))
+                services.report(.proposalFailed(error))
             }
         }
     }

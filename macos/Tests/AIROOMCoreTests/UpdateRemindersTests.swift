@@ -7,7 +7,7 @@ import XCTest
 final class UpdateRemindersTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suite = ""
-    private var reports: [String?] = []
+    private var reports: [UpdateReminders.Status?] = []
     private var fetches = 0
 
     override func setUp() async throws {
@@ -65,18 +65,19 @@ final class UpdateRemindersTests: XCTestCase {
         updates.check(manual: true, automatic: true)
         await settle(updates)
         XCTAssertEqual(updates.available?.version, "1.1.0", "shown again when asked")
-        XCTAssertEqual(updates.status, "Version 1.1.0 is available.")
+        XCTAssertEqual(updates.status, .init(phase: .available(version: "1.1.0"), language: .english))
     }
 
     func testAnAnnouncedCheckReportsBeingUpToDateOrOffline() async {
         let current = reminders(answer: release("1.0.0"))
         current.check(manual: true, announce: true, automatic: true)
-        XCTAssertEqual(current.status, "Checking…")
+        XCTAssertEqual(current.status, .init(phase: .checking, language: .english))
         await settle(current)
         XCTAssertNil(current.available)
         let offline = reminders(answer: nil)
         offline.check(manual: true, announce: true, automatic: true)
         await settle(offline)
-        XCTAssertEqual(reports, ["You're up to date (1.0.0).", "Couldn't reach GitHub. Try again later."])
+        XCTAssertEqual(reports, [.init(phase: .current(version: "1.0.0"), language: .english),
+                                 .init(phase: .unreachable, language: .english)])
     }
 }

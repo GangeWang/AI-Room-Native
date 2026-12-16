@@ -51,7 +51,7 @@ final class WorkbenchModel: ObservableObject {
     var availableUpdate: ReleaseInfo? { updates.available }
     var updateChecking: Bool { updates.checking }
     /// The result of the last check the owner asked for.
-    var updateStatus: String? { updates.status }
+    var updateStatus: String? { updates.status?.text }
     /// Whether each official CLI is installed and signed in.
     let cliAccounts = OfficialCLIAccountChecks()
     var officialCLIStatuses: [Executor: OfficialCLIStatus] { cliAccounts.statuses }
@@ -123,8 +123,10 @@ final class WorkbenchModel: ObservableObject {
         self.modelCatalogs = ModelCatalogLoader(runner: runner)
         self.updates = UpdateReminders(currentVersion: Self.bundleVersion,
                                        language: { archiveStore.archive.settings.language },
-                                       report: { status.message = $0 })
-        self.members = MemberRoster(state: archiveStore.state, activity: activity.state, report: { status.message = $0 })
+                                       report: { status.message = $0?.text })
+        self.members = MemberRoster(state: archiveStore.state, activity: activity.state, report: {
+            status.message = MemberPresentation(language: archiveStore.archive.settings.language).text($0)
+        })
         self.preferences = WorkstationSettings(state: archiveStore.state)
         let (desk, backups) = DeskStore.make(archiveStore: archiveStore, activity: activity, status: status,
                                              runner: runner, workspace: workspace, deskWorkspace: deskWorkspace,
@@ -216,9 +218,9 @@ final class WorkbenchModel: ObservableObject {
     func storeMemberImage(_ url: URL) -> ChatAttachment? {
         guard storage.canPersist, let persistence else { return nil }
         switch AttachmentImporter(persistence: persistence)
-            .importMemberImage(url, language: archive.settings.language, decodes: { NSImage(data: $0) != nil }) {
+            .importMemberImage(url, decodes: { NSImage(data: $0) != nil }) {
         case .success(let attachment): return attachment
-        case .failure(let failure): statusMessage = failure.message; return nil
+        case .failure(let failure): statusMessage = MemberPresentation.imageFailure(failure); return nil
         }
     }
 

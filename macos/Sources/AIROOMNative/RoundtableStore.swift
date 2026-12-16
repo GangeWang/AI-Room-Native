@@ -85,7 +85,8 @@ final class RoundtableStore: ObservableObject {
     /// the files are then dropped, and the sheet says so instead of showing nothing.
     func pickMaterial(_ urls: [URL], existingCount: Int = 0) -> (files: [PickedMaterial], problems: [String]) {
         guard canOpenTopic, let persistence else { return ([], urls.isEmpty ? [] : [Self.pickBlocked(language)]) }
-        return AttachmentImporter(persistence: persistence).pickMaterial(urls, existingCount: existingCount)
+        let result = AttachmentImporter(persistence: persistence).pickMaterial(urls, existingCount: existingCount)
+        return (result.files, result.problems.map(\.localizedDescription))
     }
 
     static func pickBlocked(_ language: InterfaceLanguage) -> String {

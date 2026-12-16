@@ -7,7 +7,7 @@ final class DeskDraftCoordinatorTests: XCTestCase {
     private final class Composer: DeskComposer {
         var chatDrafts: [MemberID: String] = [:]
         var chatAttachments: [MemberID: [ChatAttachment]] = [:]
-        var problems: [String] = []
+        var problems: [DeskReport] = []
     }
 
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("desk-drafts-\(UUID())")
@@ -50,7 +50,7 @@ final class DeskDraftCoordinatorTests: XCTestCase {
         state.acceptLoadedState(SavedState(conversations: [topic, other]))
         let services = DeskServices(runner: runner, workspace: root, activity: activity)
         let session = DeskSession(state: state, composer: composer, services: services,
-                                  scheduler: clock, fileAccess: access)
+                                  scheduler: clock, fileAccess: access, reportBackup: { _ in })
         session.editing.loadAfterLaunch()
         try store.save(state.archive)
         let source = try store.backup()
@@ -205,6 +205,7 @@ final class DeskDraftCoordinatorTests: XCTestCase {
         desk.addAttachments([missing, file], to: .claude)
         XCTAssertEqual(access.opened, [missing, file])
         XCTAssertEqual(composer.problems.count, 1)
+        guard case .attachmentFailed? = composer.problems.first else { return XCTFail("Missing pick failure") }
         let added = try XCTUnwrap(composer.chatAttachments[.claude]?.first)
         XCTAssertEqual(try store.loadAttachment(id: added.id), Data("note".utf8))
         let saved = try XCTUnwrap(store.load().conversations.first)
@@ -215,6 +216,7 @@ final class DeskDraftCoordinatorTests: XCTestCase {
         composer.chatDrafts[.claude] = overlong
         desk.submit(to: .claude)
         XCTAssertEqual(composer.problems.count, 2)
+        guard case .inputTooLong(limit: 30_000)? = composer.problems.last else { return XCTFail("Missing input limit") }
         XCTAssertEqual(composer.chatDrafts[.claude], overlong)
         XCTAssertEqual(composer.chatAttachments[.claude], [added])
         XCTAssertTrue(activity.busyAgents.isEmpty)

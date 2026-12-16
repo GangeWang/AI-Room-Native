@@ -8,7 +8,7 @@ public struct PickedMaterial: Sendable {
 
 /// Brings files the owner picked into the sealed attachment store. Each kind of upload keeps
 /// its own rules; what they share is reading the file with the owner's permission and
-/// storing it encrypted. Problems come back as status lines, in the order they happened.
+/// storing it encrypted. Return the original errors in selection order.
 public struct AttachmentImporter {
     private let persistence: LocalStateStore
     private let fileAccess: any ScopedFileAccess
@@ -22,12 +22,12 @@ public struct AttachmentImporter {
     /// Files for a member's next message: up to the per-message limit, each regular file
     /// small enough, of a kind the member's program can read.
     public func addToMessage(_ urls: [URL], existing: [ChatAttachment],
-                             executor: Executor) -> (attachments: [ChatAttachment], problems: [String]) {
+                             executor: Executor) -> (attachments: [ChatAttachment], problems: [any Error]) {
         var list = existing
-        var problems: [String] = []
+        var problems: [any Error] = []
         for url in urls {
             guard list.count < AttachmentPolicy.maxPerMessage else {
-                problems.append(AttachmentError.tooMany.localizedDescription); break
+                problems.append(AttachmentError.tooMany); break
             }
             do {
                 let attachment = try fileAccess.withAccess(to: url) { () throws -> ChatAttachment in
@@ -48,7 +48,7 @@ public struct AttachmentImporter {
                 }
                 list.append(attachment)
             } catch {
-                problems.append(error.localizedDescription)
+                problems.append(error)
             }
         }
         return (list, problems)
@@ -56,15 +56,15 @@ public struct AttachmentImporter {
 
     /// Keep the bytes selected by the owner even if the source changes before Start.
     /// The sheet can discard these values without having to undo any writes.
-    public func pickMaterial(_ urls: [URL], existingCount: Int = 0) -> (files: [PickedMaterial], problems: [String]) {
+    public func pickMaterial(_ urls: [URL], existingCount: Int = 0) -> (files: [PickedMaterial], problems: [any Error]) {
         let available = max(0, AttachmentPolicy.maxPerMessage - max(0, existingCount))
-        var problems: [String] = []
+        var problems: [any Error] = []
         var files: [PickedMaterial] = []
         for url in urls.prefix(available) {
             do { files.append(try readMaterial(url)) }
-            catch { problems.append(error.localizedDescription) }
+            catch { problems.append(error) }
         }
-        if urls.count > available { problems.append(AttachmentError.tooMany.localizedDescription) }
+        if urls.count > available { problems.append(AttachmentError.tooMany) }
         return (files, problems)
     }
 
@@ -83,27 +83,29 @@ public struct AttachmentImporter {
 
     /// A picture for a member's portrait or avatar: at most 8 MB, PNG, JPG or WebP, and
     /// one `decodes` can open (the App checks with its own image decoder).
-    public func importMemberImage(_ url: URL, language: InterfaceLanguage,
+    public func importMemberImage(_ url: URL,
                                   decodes: (Data) -> Bool) -> Result<ChatAttachment, AttachmentImportFailure> {
-        fileAccess.withAccess(to: url) { storeMemberImage(url, language: language, decodes: decodes) }
+        fileAccess.withAccess(to: url) { storeMemberImage(url, decodes: decodes) }
     }
 
-    private func storeMemberImage(_ url: URL, language: InterfaceLanguage,
+    private func storeMemberImage(_ url: URL,
                                   decodes: (Data) -> Bool) -> Result<ChatAttachment, AttachmentImportFailure> {
-        guard let data = try? Data(contentsOf: url), data.count <= 8 * 1_048_576 else {
-            return .failure(AttachmentImportFailure(message: LocalizedUI.text("圖片需在 8 MB 以內。", language: language)))
+        let limit = 8 * 1_048_576
+        guard let data = try? Data(contentsOf: url), data.count <= limit else {
+            return .failure(.unreadableOrTooLarge(maxBytes: limit))
         }
         guard let type = GeneratedImages.imageType(data), decodes(data) else {
-            return .failure(AttachmentImportFailure(message: LocalizedUI.text("只支援 PNG、JPG 或 WebP 圖片。", language: language)))
+            return .failure(.unsupportedImage)
         }
         let attachment = ChatAttachment(fileName: url.lastPathComponent, kind: .image, mediaType: type.mediaType, byteCount: data.count)
         do { try persistence.storeAttachment(data, id: attachment.id) }
-        catch { return .failure(AttachmentImportFailure(message: error.localizedDescription)) }
+        catch { return .failure(.storage(error)) }
         return .success(attachment)
     }
 }
 
-/// Why a picked file was not stored, as a line for the status bar.
-public struct AttachmentImportFailure: Error, Equatable {
-    public let message: String
+public enum AttachmentImportFailure: Error {
+    case unreadableOrTooLarge(maxBytes: Int)
+    case unsupportedImage
+    case storage(any Error)
 }

@@ -6,7 +6,8 @@ import XCTest
 @MainActor
 final class SmallEngineTests: XCTestCase {
     private var reports: [String] = []
-    private var notices: [String] = []
+    private var memberReports: [MemberReport] = []
+    private var notices: [MemoryProposalNotice] = []
     private var root: URL!
 
     override func setUp() async throws {
@@ -38,7 +39,7 @@ final class SmallEngineTests: XCTestCase {
         runner.script = { _ in #"{"memories":["Likes short replies","Already known"]}"# }
         let life = MemberLifeEngine(state: state, services: MemberLifeServices(
             runner: runner, workspace: root, activity: ActivityState(),
-            report: { [unowned self] in reports.append($0) }, notify: { [unowned self] title, _ in notices.append(title) }))
+            report: { [unowned self] in memberReports.append($0) }, notify: { [unowned self] in notices.append($0) }))
         var watched: [Set<UUID>] = []
         life.onProposingChange = { watched.append($0) }
         XCTAssertTrue(life.addMemory(agent, text: "  Already known "))
@@ -53,6 +54,10 @@ final class SmallEngineTests: XCTestCase {
         let proposals = try XCTUnwrap(state.archive.members.first { $0.agent == agent }?.memoryProposals)
         XCTAssertEqual(proposals.map(\.text), ["Likes short replies"])
         XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual(notices.first?.entries, ["Likes short replies"])
+        XCTAssertEqual(notices.first?.member, state.archive.memberName(agent))
+        guard case .proposed(let name, count: 1)? = memberReports.last else { return XCTFail("Missing proposal") }
+        XCTAssertEqual(name, state.archive.memberName(agent))
 
         life.resolveProposal(agent, id: try XCTUnwrap(proposals.first?.id), keep: true)
         let member = try XCTUnwrap(state.archive.members.first { $0.agent == agent })
@@ -68,7 +73,7 @@ final class SmallEngineTests: XCTestCase {
         let state = try makeState(saved)
         let life = MemberLifeEngine(state: state, services: MemberLifeServices(
             runner: ScriptedRunner(), workspace: root, activity: ActivityState(),
-            report: { [unowned self] in reports.append($0) }))
+            report: { [unowned self] in memberReports.append($0) }))
         state.storageAvailable = false
 
         life.resolveProposal(agent, id: proposal.id, keep: false)

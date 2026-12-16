@@ -65,7 +65,7 @@ final class PlatformServicesTests: XCTestCase {
 
         XCTAssertEqual(importer.addToMessage([note], existing: [], executor: .codex).attachments.count, 1)
         XCTAssertEqual(importer.pickMaterial([note]).files.count, 1)
-        _ = importer.importMemberImage(note, language: .english, decodes: { _ in true })
+        _ = importer.importMemberImage(note, decodes: { _ in true })
         XCTAssertEqual(access.opened, [note, note, note])
     }
 
@@ -78,7 +78,7 @@ final class PlatformServicesTests: XCTestCase {
         try store.save(SavedState())
         let backup = try store.backup()
         let access = CountingFileAccess()
-        let restorer = StateRestorer(language: { .english }, fileAccess: access)
+        let restorer = StateRestorer(fileAccess: access)
         guard case .restored = restorer.replace(from: .backup(backup), in: store, drafts: nil)
         else { return XCTFail("not restored") }
         XCTAssertEqual(access.opened, [backup])

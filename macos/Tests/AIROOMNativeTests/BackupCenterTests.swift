@@ -69,7 +69,9 @@ final class BackupCenterTests: XCTestCase {
         let access = Access()
         var messages = [String]()
         let drafts = ChatDraftBook(state: state) { _ in ("", []) }
-        let center = BackupCenter(state: state, drafts: drafts, fileAccess: access) { messages.append($0) }
+        let center = BackupCenter(state: state, drafts: drafts, fileAccess: access) {
+            messages.append(BackupPresentation(language: state.archive.settings.language).text($0))
+        }
         try store.save(state.archive)
         state.storageAvailable = true
         center.backup()

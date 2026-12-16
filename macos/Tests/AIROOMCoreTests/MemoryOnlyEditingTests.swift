@@ -126,11 +126,11 @@ final class MemoryOnlyEditingTests: XCTestCase {
             await gate.wait()
             return #"{"memories":["Likes short replies"]}"#
         }
-        var reports: [String] = []
-        var notices: [String] = []
+        var reports: [MemberReport] = []
+        var notices: [MemoryProposalNotice] = []
         let life = MemberLifeEngine(state: state, services: MemberLifeServices(
             runner: runner, workspace: root, activity: ActivityState(),
-            report: { reports.append($0) }, notify: { title, _ in notices.append(title) }))
+            report: { reports.append($0) }, notify: { notices.append($0) }))
 
         life.proposeMemories(topicID: topicID)
         for _ in 0..<500 where !gate.isWaiting { try await Task.sleep(nanoseconds: 10_000_000) }
@@ -146,8 +146,8 @@ final class MemoryOnlyEditingTests: XCTestCase {
         XCTAssertEqual(runner.requests.count, 1)
         let claude = try XCTUnwrap(state.card(.claude))
         XCTAssertTrue(claude.memoryProposals.isEmpty, "the proposal is not written")
-        XCTAssertEqual(reports, [LocalizedUI.text("記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。",
-                                                 language: state.archive.settings.language)])
+        XCTAssertEqual(reports.count, 1)
+        guard case .proposalBlocked? = reports.first else { return XCTFail("Expected a suspended proposal") }
         // Nothing was written, so no success notice either.
         XCTAssertTrue(notices.isEmpty, "no success notice was shown")
         try assertFileUnchanged()
@@ -167,11 +167,11 @@ final class MemoryOnlyEditingTests: XCTestCase {
             await gate.wait()
             return #"{"memories":["Likes short replies"]}"#
         }
-        var reports: [String] = []
-        var notices: [String] = []
+        var reports: [MemberReport] = []
+        var notices: [MemoryProposalNotice] = []
         let engine = MemberLifeEngine(state: memory, services: MemberLifeServices(
             runner: runner, workspace: root, activity: ActivityState(),
-            report: { reports.append($0) }, notify: { title, _ in notices.append(title) }))
+            report: { reports.append($0) }, notify: { notices.append($0) }))
 
         engine.proposeMemories(topicID: topic.id)
         for _ in 0..<500 where !gate.isWaiting { try await Task.sleep(nanoseconds: 10_000_000) }
@@ -188,8 +188,8 @@ final class MemoryOnlyEditingTests: XCTestCase {
         XCTAssertTrue(claude.memoryProposals.isEmpty, "the proposal is not written")
         XCTAssertEqual(memory.saves, 0, "nothing was saved")
         XCTAssertTrue(notices.isEmpty, "no success notice was shown")
-        XCTAssertEqual(reports, [LocalizedUI.text("記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。",
-                                                 language: memory.archive.settings.language)])
+        XCTAssertEqual(reports.count, 1)
+        guard case .proposalBlocked? = reports.first else { return XCTFail("Expected a suspended proposal") }
     }
 
     /// A proposal that arrives while only memory is available is kept for review: it waits
@@ -200,10 +200,10 @@ final class MemoryOnlyEditingTests: XCTestCase {
             await gate.wait()
             return #"{"memories":["Likes short replies"]}"#
         }
-        var notices: [String] = []
+        var notices: [MemoryProposalNotice] = []
         let engine = MemberLifeEngine(state: state, services: MemberLifeServices(
             runner: runner, workspace: root, activity: ActivityState(),
-            report: { _ in }, notify: { title, _ in notices.append(title) }))
+            report: { _ in }, notify: { notices.append($0) }))
 
         engine.proposeMemories(topicID: topicID)
         for _ in 0..<500 where !gate.isWaiting { try await Task.sleep(nanoseconds: 10_000_000) }

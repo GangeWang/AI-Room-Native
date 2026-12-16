@@ -138,7 +138,7 @@ final class CodexPDFTests: XCTestCase {
         let activity = ActivityState()
         let desk = try DeskWorkspace(root: folder.appendingPathComponent("desk"), trashSnapshot: { $0 })
         let engine = DeskEngine(state: state, services: DeskServices(runner: runner, workspace: folder, activity: activity,
-                                                                     report: { _ in }, notify: { _, _ in }), deskWorkspace: desk)
+                                                                     report: { _ in }, notify: { _ in }), deskWorkspace: desk)
         XCTAssertTrue(engine.submit("Read this", attachments: imported.attachments, to: id))
         for _ in 0..<500 where !activity.isDeskIdle(id) { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(activity.isDeskIdle(id))

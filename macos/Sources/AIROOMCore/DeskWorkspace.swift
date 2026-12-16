@@ -9,7 +9,7 @@ public final class DeskWorkspace {
     private let trashSnapshot: (URL) throws -> URL
     private var runningPersonalRounds: Set<UUID> = []
 
-    public struct DiscardResult {
+    public struct DiscardResult: Equatable, Sendable {
         public let trashedSnapshots: [URL]
         public let remainingSnapshots: [URL]
     }

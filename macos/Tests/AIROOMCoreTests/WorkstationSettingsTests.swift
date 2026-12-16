@@ -76,11 +76,12 @@ final class WorkstationSettingsTests: XCTestCase {
         let failing = try LocalStateStore(root: root, protector: BackupTestProtector()) { _ in
             throw CocoaError(.fileWriteNoPermission)
         }
-        var reports: [String] = []
-        let state = ArchiveState(persistence: failing, runner: CatalogRunner(), report: { reports.append($0) })
+        var reports: [(any Error, InterfaceLanguage)] = []
+        let state = ArchiveState(persistence: failing, runner: CatalogRunner(), report: { reports.append(($0, $1)) })
         state.acceptLoadedState(try original.load())
         WorkstationSettings(state: state).setUserName("In memory")
         XCTAssertEqual(reports.count, 1)
+        XCTAssertEqual(reports.first?.1, state.archive.settings.language)
         XCTAssertEqual(state.archive.settings.userName, "In memory")
         XCTAssertEqual(try original.load().settings.userName, "Original")
     }
