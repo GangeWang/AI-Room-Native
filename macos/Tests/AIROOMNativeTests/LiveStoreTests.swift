@@ -287,6 +287,36 @@ final class LiveStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testStageNotesAndTimeoutDoNotBecomeSpokenLines() async throws {
+        let bodies = BodyFixture()
+        let fixture = try Fixture(runner: FakeCLIRunner([:]), stage: LiveStageSettings(agentBodies: true),
+                                  hosts: [.claude], body: bodies)
+        let live = fixture.live
+        defer { live.stopLiveShow() }
+        let index = try XCTUnwrap(fixture.archive.archive.members.firstIndex { $0.agent == .claude })
+        fixture.archive.state.archive.members[index].name = "Stage 乙"
+        live.startLiveShow()
+        try await waitFor { bodies.sessions.first?.turnStarted == true }
+        let session = try XCTUnwrap(bodies.sessions.first)
+        bodies.hub.onStatus?(.claude, "ready")
+        XCTAssertEqual(live.liveBodyNotes[.claude], "ready")
+        session.onNote?("line 1\nline 2")
+        try await waitFor { live.liveBodyNotes[.claude] == "line 1\nline 2" }
+        session.onExit?("ended")
+        try await waitFor { live.liveBodyNotes[.claude] == "Stage 乙 的 agent 已結束：ended" }
+        let waiter = try XCTUnwrap(session.turnWaiter)
+        session.turnWaiter = nil
+        waiter.resume(returning: false)
+        try await waitFor { !live.liveActive }
+        XCTAssertEqual(fixture.status.message, "Stage 乙 這一輪沒有在 4 分鐘內結束，直播已停止。")
+        XCTAssertTrue(live.liveSubtitle.isEmpty)
+        XCTAssertEqual(live.liveTurns, 0)
+        let room = try XCTUnwrap(try fixture.persistence.load().rooms.first(where: \.isLiveRoom))
+        XCTAssertTrue(room.entries.allSatisfy { $0.speaker == .system })
+        XCTAssertFalse(room.entries.contains { $0.body.contains("ended") || $0.body.contains("分鐘內結束") })
+    }
+
+    @MainActor
     func testStopDuringBodyStartupStopsTheLateSessionWithoutStartingTheNext() async throws {
         let bodies = BodyFixture(holdStartup: true)
         let fixture = try Fixture(runner: FakeCLIRunner([:]), stage: LiveStageSettings(agentBodies: true),

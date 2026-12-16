@@ -57,8 +57,9 @@ struct LiveStageView: View {
                 Text(t("開播後，每位成員的 agent 從頭到尾都在場，用自己的工具（say、pose、expression、motion）說話、擺動作；別人說話時也聽得到、可以自己反應。AI Room 只負責輪流交出發言權。目前支援 Claude Code 和 Codex 成員；在場有其他成員時，改回由 AI Room 代演。每位成員每聽到一句話都會想一次要不要動，額度消耗會比較多。",
                        "During a show each member's agent stays on from start to end and speaks and moves with its own tools (say, pose, expression, motion); it also hears the others and may react. AI Room only passes the floor. Works for Claude Code and Codex members; with any other member present, AI Room performs instead. Every line heard is one more agent turn, so it uses more quota."))
                     .font(.caption).foregroundStyle(.secondary)
-                ForEach(store.enabledMemberIDs.filter { store.liveBodyNotes[$0] != nil }) { agent in
-                    Text("\(store.memberName(agent))：\(store.liveBodyNotes[agent] ?? "")")
+                let notes = store.liveBodyNotes
+                ForEach(store.enabledMemberIDs.filter { notes[$0] != nil }) { agent in
+                    Text("\(store.memberName(agent))：\(notes[agent] ?? "")")
                         .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
@@ -202,7 +203,7 @@ struct LiveStageView: View {
             Label(t("已連上 OBS \(version)", "Connected to OBS \(version)"), systemImage: "checkmark.circle")
                 .font(.caption).foregroundStyle(.green)
         case .failed(let message):
-            Label(message, systemImage: "xmark.octagon").font(.caption).foregroundStyle(.red)
+            Label(message.displayText, systemImage: "xmark.octagon").font(.caption).foregroundStyle(.red)
         }
     }
 
@@ -268,7 +269,7 @@ struct LiveStageView: View {
                   + " · \(stage.hotkeys(agent).count) " + t("個熱鍵", "hotkeys"),
                   systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
         case .failed(let message):
-            Label(message, systemImage: "xmark.octagon").font(.caption).foregroundStyle(.red)
+            Label(message.displayText, systemImage: "xmark.octagon").font(.caption).foregroundStyle(.red)
         }
     }
 
@@ -313,7 +314,7 @@ struct LiveStageView: View {
                                      set: { value in store.updateStageCharacter(agent) { $0.drivesAvatar = value } }))
                 if character.drivesAvatar {
                     vtsControls(agent, character)
-                    if character.aiRig, let status = stage.rigStatus[agent] {
+                    if character.aiRig, let status = stage.rigStatus(agent) {
                         Text(status).font(.caption.monospaced()).foregroundStyle(.secondary)
                     }
                     Toggle(isOn: Binding(get: { character.aiRig }, set: { store.setStageRig(agent, $0) })) {

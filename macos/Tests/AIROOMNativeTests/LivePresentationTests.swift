@@ -1,0 +1,90 @@
+import Foundation
+import XCTest
+@testable import AIROOMCore
+@testable import AIROOMNative
+
+final class LivePresentationTests: XCTestCase {
+    func testLimitsAndTimeoutUseTheValuesSentByCore() {
+        XCTAssertEqual(LivePresentation.text(.invalidAudienceMessage(messageLimit: 333, nameLimit: 12)),
+                       "觀眾訊息限 1–333 字，暱稱限 12 字。")
+        XCTAssertEqual(LivePresentation.text(.invalidInterjection(limit: 1_234)), "直播中的插話限 1–1,234 字。")
+        XCTAssertEqual(LivePresentation.text(.turnTimedOut(name: "茶", seconds: 240)),
+                       "茶 這一輪沒有在 4 分鐘內結束，直播已停止。")
+        XCTAssertEqual(LivePresentation.text(.turnTimedOut(name: "乙", seconds: 90)),
+                       "乙 這一輪沒有在 90 秒內結束，直播已停止。")
+        XCTAssertEqual(LivePresentation.text(.quotaExhausted(.codex)), "\(MemberID.codex.rawValue) 的官方額度已用盡，直播已暫停。")
+    }
+
+    func testBodyAndInputFailuresRetainTheirOriginalDetails() {
+        let error = NSError(domain: "Fixture", code: 7, userInfo: [NSLocalizedDescriptionKey: "first\nsecond"])
+        XCTAssertEqual(LivePresentation.text(.inputRejected(error)), "first\nsecond")
+        XCTAssertEqual(LivePresentation.text(.bodyUnavailable(error)), "直播無法開始：first\nsecond")
+        XCTAssertEqual(LivePresentation.text(.agentFailed(name: "Fixture 乙", cause: error)),
+                       "Fixture 乙 的 agent 無法啟動：first\nsecond")
+        XCTAssertEqual(LivePresentation.note(.received("A\nB")), "A\nB")
+        XCTAssertEqual(LivePresentation.note(.agentExited(name: "Alias", reason: "done")), "Alias 的 agent 已結束：done")
+        XCTAssertEqual(LivePresentation.note(.silentTurn), "這一輪沒有開口。")
+    }
+}
+
+final class OBSPresentationTests: XCTestCase {
+    func testSceneStatusNamesTheMissingStreamsInInputOrder() {
+        XCTAssertEqual(OBSPresentation.scene(.ready(scene: "Fixture")), "場景「Fixture」已就緒。")
+        XCTAssertEqual(OBSPresentation.scene(.building), "正在建立場景……")
+        let missing = OBSSceneStatus.missingSources([.init(host: "Zed", stream: "source2"),
+                                                      .init(host: "Ada", stream: "source1")])
+        XCTAssertEqual(OBSPresentation.scene(missing),
+                       "場景已建立。OBS 還沒看到這些 NDI 畫面，已先填好名稱，出現後會自動接上：Zed（source2）、Ada（source1）。若一直是黑的，請確認那個 VTube Studio 有開 NDI 輸出。")
+        XCTAssertEqual(OBSPresentation.scene(.failed(.other("bad background"))), "建立場景失敗：bad background")
+        XCTAssertEqual(OBSFailure.client(.disconnected).displayText, "和 OBS 的連線中斷了。")
+    }
+
+    func testOutputAndWarningsUseTheAffectedOutputsAndOriginalDetail() {
+        let outputs: Set<OBSOutputEvent.Output> = [.record, .stream]
+        XCTAssertEqual(OBSPresentation.output(.active(outputs)), "推流中、錄影中")
+        XCTAssertEqual(OBSPresentation.output(.stopped(outputs)), "收播時已停止推流、錄影。")
+        XCTAssertEqual(OBSPresentation.output(.confirmed), "已確認 OBS 輸出狀態。")
+        XCTAssertEqual(OBSPresentation.output(.stopping), "OBS 收播處理中……")
+        XCTAssertEqual(OBSPresentation.warning(.verifyStopped(outputs)), "請到 OBS 確認推流、錄影是否已停止。")
+        XCTAssertEqual(OBSPresentation.warning(.startPending(.record)), "OBS 啟動錄影的結果待確認。")
+        XCTAssertEqual(OBSPresentation.warning(.startPending(.stream)), "OBS 啟動推流的結果待確認。")
+        XCTAssertEqual(OBSPresentation.warning(.statusUnavailable(.record, .other("busy"))), "無法確認 OBS 的錄影狀態：busy")
+        XCTAssertEqual(OBSPresentation.warning(.inputUpdateFailed(name: "Example", cause: .client(.timedOut("write")))),
+                       "OBS 更新「Example」失敗：OBS 沒有回應 write。")
+        XCTAssertEqual(OBSPresentation.warning(.missingScene("Example")), "OBS 裡找不到場景「Example」，請先按「建立直播場景」。")
+    }
+}
+
+final class LiveStagePresentationTests: XCTestCase {
+    func testRigSamplePreservesPrecisionSegmentAndDiagnosticDetails() {
+        let idle = LiveRigSample(frames: 30, headX: 2.25, mouth: 0.52, trace: nil, error: nil)
+        XCTAssertEqual(idle.displayText, "骨架串流：已送出 30 幀 · FaceAngleX 2.2 · 嘴 0.52 · 待機")
+        let pose = LiveRigSample(frames: 36, headX: -3.1, mouth: 0.125,
+                                 trace: .pose(segment: 4, headX: -12.9), error: "busy")
+        XCTAssertEqual(pose.displayText, "骨架串流：已送出 36 幀 · FaceAngleX -3.1 · 嘴 0.12 · 第 4 段 → head -12 · busy")
+        let playback = LiveRigSample(frames: 42, headX: 0, mouth: 0,
+                                     trace: .playback(segment: 3, rig: false, client: true, connected: true), error: nil)
+        XCTAssertEqual(playback.displayText, "骨架串流：已送出 42 幀 · FaceAngleX 0.0 · 嘴 0.00 · 第 3 段 · rig=false client=true 連線=true")
+        let partial = LiveRigSample(frames: 48, headX: 2, mouth: 0, trace: .pose(segment: 5, headX: nil), error: nil)
+        XCTAssertTrue(partial.displayText.hasSuffix("第 5 段 → head -"))
+    }
+
+    func testStageKeepsModelBusyDistinctFromOtherVTSErrorsAndShowsTheLaunchPort() {
+        let busy = LiveStageIssue.failedModelChange(code: 154, message: "loading")
+        XCTAssertEqual(busy, .modelBusy(code: 154))
+        XCTAssertEqual(LiveStageIssue(VTSError.api(code: 154, message: "unrelated")),
+                       .client(.api(code: 154, message: "unrelated")))
+        XCTAssertEqual(LiveStageIssue(busy), busy)
+        XCTAssertEqual(busy.displayText, "VTube Studio 錯誤 154：VTube Studio 目前不能換模型，通常是 VTS 視窗裡有對話框或設定視窗開著（例如 Auto-Setup 詢問）。關掉後再按「連線」。")
+        let client = VTSError.api(code: 99, message: "fixture")
+        XCTAssertEqual(LiveStageIssue(client), .client(client))
+        XCTAssertEqual(LiveStageIssue.failedModelChange(code: 99, message: "fixture"), .client(client))
+        XCTAssertEqual(LiveStageIssue(client).displayText, "VTube Studio 錯誤 99：fixture")
+        let missing = VTubeStudioLauncher.Failure.notInstalled
+        XCTAssertEqual(LiveStageIssue(missing), .launcher(missing))
+        XCTAssertEqual(LiveStageIssue(missing).displayText, missing.localizedDescription)
+        XCTAssertEqual(LiveStageLaunch.checking.displayText, "檢查 VTube Studio…")
+        XCTAssertEqual(LiveStageLaunch.opening(port: 8017).displayText, "正在開啟 VTube Studio（連接埠 8017）…")
+        XCTAssertEqual(LiveStageIssue.armParameter(name: "fixture", reason: "busy").displayText, "建立手臂參數 fixture 失敗：busy")
+    }
+}

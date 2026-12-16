@@ -66,8 +66,8 @@ public struct LiveShowServices {
     public var makeHub: @MainActor ([MemberID: LiveBodyConfig]) throws -> any LiveBodyLink
     public var makeSession: @MainActor (_ agent: MemberID, _ body: URL, _ hub: any LiveBodyLink, _ cwd: URL,
                                         _ settings: NativeSettings) throws -> any LiveAgentSession
-    /// A line for the status bar.
-    public var report: @MainActor (String) -> Void
+    /// A transient result for the host, independent of the transcript.
+    public var report: @MainActor (LiveReport) -> Void
 
     public init(runner: any CLITaskRunning, workspace: URL, stage: @escaping @MainActor () -> any LiveStagePerforming,
                 broadcast: any LiveBroadcasting, executor: @escaping @MainActor (MemberID) -> Executor,
@@ -75,7 +75,7 @@ public struct LiveShowServices {
                 activity: ActivityState, bodyExecutable: @escaping () -> URL?,
                 makeHub: @escaping @MainActor ([MemberID: LiveBodyConfig]) throws -> any LiveBodyLink,
                 makeSession: @escaping @MainActor (MemberID, URL, any LiveBodyLink, URL, NativeSettings) throws -> any LiveAgentSession,
-                report: @escaping @MainActor (String) -> Void = { _ in }) {
+                report: @escaping @MainActor (LiveReport) -> Void = { _ in }) {
         self.runner = runner
         self.workspace = workspace
         self.stage = stage
@@ -104,7 +104,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     public private(set) var lastSpeaker: MemberID? { willSet { onChange?() } }
     public private(set) var startedAt: Date? { willSet { onChange?() } }
     /// Per member: the latest note from its body or agent session (stage panel).
-    public var bodyNotes: [MemberID: String] { bodyShow.notes }
+    public var bodyNotes: [MemberID: LiveBodyNote] { bodyShow.notes }
 
     /// Live-show runs in flight: the turn being awaited and, while a line is
     /// spoken, the next co-host's line being generated ahead.
@@ -205,11 +205,13 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
               let index = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return false }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.count <= 500, label.count <= 32 else {
-            services.report("觀眾訊息限 1–500 字，暱稱限 32 字。"); return false
+        let messageLimit = 500, nameLimit = 32
+        guard !text.isEmpty, text.count <= messageLimit, label.count <= nameLimit else {
+            services.report(.invalidAudienceMessage(messageLimit: messageLimit, nameLimit: nameLimit))
+            return false
         }
         do { try PrivacyGuard.validatePrompt(text) }
-        catch { services.report(error.localizedDescription); return false }
+        catch { services.report(.inputRejected(error)); return false }
         let viewer = "觀眾 · \(label.isEmpty ? "匿名" : label)"
         archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: viewer, body: text))
         archive.rooms[index].updatedAt = .now
@@ -231,11 +233,13 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
               let roomID = archive.liveShow.roomID,
               let index = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return false }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, text.count <= 2_000 else {
-            services.report("直播中的插話限 1–2,000 字。"); return false
+        let limit = 2_000
+        guard !text.isEmpty, text.count <= limit else {
+            services.report(.invalidInterjection(limit: limit))
+            return false
         }
         do { try PrivacyGuard.validatePrompt(text) }
-        catch { services.report(error.localizedDescription); return false }
+        catch { services.report(.inputRejected(error)); return false }
         let host = LiveShowPolicy.hostDisplayName(userName: archive.settings.userName)
         archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: host, body: text))
         archive.rooms[index].updatedAt = .now
@@ -244,7 +248,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         let obs = obs
         Task { await obs.note(host, text) }
         persist()
-        services.report("已插話，下一位發言的 AI 會先處理。")
+        services.report(.interjectionAccepted)
         return true
     }
 
@@ -257,10 +261,10 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         let enabled = Set(archive.members.filter(\.enabled).map(\.agent))
         var config = archive.liveShow
         guard LiveShowPolicy.canStart(participants: room.participants, enabled: enabled, config: config) else {
-            services.report("直播模式需要至少一位已啟用、在場的 AI 成員。"); return
+            services.report(.noHosts); return
         }
         guard !config.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            services.report("請先設定直播主題。"); return
+            services.report(.topicRequired); return
         }
         config.roomID = room.id
         config.summary = ""
@@ -373,7 +377,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         // A confirmed fresh 100% sample is an actual rate limit. Unknown quota
         // is NOT interpreted as 0%; bounded manual live sessions may continue.
         if services.quotaExhausted(speaker) {
-            services.report("\(speaker.rawValue) 的官方額度已用盡，直播已暫停。")
+            services.report(.quotaExhausted(speaker))
             return nil
         }
         return speaker
@@ -450,7 +454,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 finishReply(roomID: roomID, entryID: entryID, text: "直播回覆未確認：\(error.localizedDescription)",
                             delivery: stopRequested ? .interrupted : .failed)
                 if !stopRequested {
-                    services.report("直播已停止，因為 \(speaker.rawValue) 的回覆沒有成功完成。請檢查帳號及連線。")
+                    services.report(.replyFailed(speaker))
                 }
                 break
             }
@@ -474,7 +478,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     private func bodyLoop(roomID: UUID, started: Date, config: LiveShowSettings) async {
         guard archive.rooms.contains(where: { $0.id == roomID }) else { return }
         guard let body = services.bodyExecutable(), FileManager.default.isExecutableFile(atPath: body.path) else {
-            services.report(t("找不到身體程式（airoom-body），改用 AI Room 代演。"))
+            services.report(.missingBody)
             await lineLoop(roomID: roomID, started: started, config: config)
             return
         }

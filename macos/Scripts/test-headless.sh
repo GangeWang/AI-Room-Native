@@ -15,7 +15,8 @@ for suite in BackupPreviewTests AttachmentFixtures DeskEngineTests ChatDraftBook
              CommandRoomFakes CommandRoomEngineTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
-             ProjectFlowCoordinatorTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests; do
+             ProjectFlowCoordinatorTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
+             OBSShowDirectorTests LiveStageDirectorTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
 done
 cp Tests/Fixtures/desk-replay.json "$stage/Tests/Fixtures/"
@@ -65,6 +66,11 @@ for name in QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForci
             ProjectStorageTests/testApproveWorkflowRequiresStorage \
             ProjectStorageTests/testResumeRequiresStorage \
             CommandRoomEngineTests/testAWorkerClaimsCommitsAndTheCommanderHearsTheResult \
+            OBSShowDirectorTests/testMissingSourcesKeepHostAndStreamInParticipantOrder \
+            OBSShowDirectorTests/testSceneFailureRetainsProtocolCodeAndInput \
+            LiveStageDirectorTests/testLinesPlayInOrderAndTheStageClearsTheSpeakerAfterwards \
+            LiveShowEngineTests/testRejectedInputStaysOutOfNotesTranscriptAndNextPrompt \
+            LiveShowEngineTests/testBodyTurnTimeoutMatchesTheSessionDeadlineAndSpeaker \
             LiveShowEngineTests/testCoHostsTakeTurnsUntilTheLimitAndTheShowCloses; do
     grep -Fq "$name" cases.txt || { echo "Missing workflow: $name" >&2; exit 1; }
 done
