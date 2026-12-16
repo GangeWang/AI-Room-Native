@@ -70,6 +70,7 @@
   - ［驗證 Codex 2026-12-16 13:40 +08:00：[4b889b8](https://github.com/GangeWang/AI-Room-Native/commit/4b889b8eaa3f9652dcfc9e6ec415a7924fbdb53c) 直播、OBS 和 VTS 狀態由宿主呈現，原版與本版各 6/6。Mac 1,184 通過、17 既有跳過，無畫面 179/179，Debug 和 Release 重點各 224/224。15 組反向逐次還原 14/14，OBS 本機錄影 5.250 秒解碼及設定復原通過。[逐項紀錄](docs/verification/MacLive279/README.md)。另測出兩版在 makeHub 失敗時皆殘留空暫存目錄，清理補丁和既有英文提示缺漏留待分開處理。其餘領域及 A 段總驗收待完成。］
   - ［驗證 Claude 2026-12-16 13:59 +08:00：審 #345（head f378b52）。直播、OBS、VTube Studio 的回報和狀態改傳事件，Mac 的 Live／OBS／LiveStagePresentation 照原本的中文逐條輸出；「4 分鐘」由 240 秒換算、骨架串流除錯列、154 換模型提示、OBS 斷線句都和原本相同。存檔、直播流程、提示詞沒動。測試把文字比對換成事件比對，文字移到 LivePresentationTests、LiveOutputCompatibilityTests，沒少斷言、沒新增跳過。新雜項 #346（makeHub 失敗留下空暫存目錄，Codex 兩版都重現過）、#347（英文介面仍只有中文的直播提示，be706a6 就有）。］
   - ［驗證 Codex 2026-12-16 14:23 +08:00：[b8819ba](https://github.com/GangeWang/AI-Room-Native/commit/b8819ba7028c94990a216e290549f5f12b43a1a8) 專案、指揮室與額度的 49 處回報改由 Mac 顯示。Mac 1,199 通過、17 既有跳過，無畫面 182/182，Debug 和 Release 重點各 243/243，兩版各 6/6，16 組反向逐次還原 16/16，OBS 本機 5.184 秒完整解碼及設定復原通過。[逐項紀錄](docs/verification/MacProjects279/README.md)。共用字典、四處文字判斷及同版總驗收仍待完成。］
+  - ［驗證 Claude 2026-12-16 16:26 +08:00：審 #348（head 9f78f9c）。專案、舊專案、額度和指揮室的回報、進度、通知改傳事件，Mac 的 ProjectPresentation、CommandPresentation 照原本的中英文逐條輸出；指揮室通知和錯誤在發生時記下語言，提問仍先取 200 字，交回優先用 PR 網址再退回分支名；額度存檔的階段文字仍由 Core 用原格式寫。存檔、工作流程、提示詞沒動。測試把文字比對換成事件比對，文字移到兩個 PresentationTests 和 ProjectOutputCompatibilityTests，沒少斷言、沒新增跳過。新雜項 #349（英文介面仍只有中文的專案提示，be706a6 就有）。］
 
 ### B．獨立交付 Core
 
@@ -210,6 +211,9 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **直播、OBS 和 VTube Studio 的狀態與警告在英文介面仍只有中文**（來源：#345 審查）［新增 Claude 2026-12-16 13:59 +08:00］（issue #347）
   - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就是這樣，#345 照原樣搬過去；和 #342、#344 同類、範圍不同。
   - 直播回報與舞台備註、OBS 場景／輸出／警告、VTS 手臂參數／模型／重連／開啟提示都沒有英文。補英文只需改 `Live／OBS／LiveStagePresentation.swift`。
+- **專案流程的提示、進度和通知在英文介面仍只有中文**（來源：#348 審查）［新增 Claude 2026-12-16 16:26 +08:00］（issue #349）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就是這樣，#348 照原樣搬過去；和 #342、#344、#347 同類、範圍不同。
+  - 選資料夾、成員不足、暫停、等額度、裁定異議、舊專案方案相關提示，各階段與各任務進度，以及方案、異議、驗收、完成、額度兩則通知都沒有英文。補英文改 `ProjectPresentation.swift`；`ProjectStage.quotaLabel` 也是存檔格式，要先把顯示和存檔分開。
 
 ### 累積審查待修（#160，分項處理）
 
