@@ -186,25 +186,9 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - #278 Codex 冷啟動五次（三次直接執行、兩次經 macOS 開啟）都沒重現；開檔為什麼會卡住沒查出來，正式切節目場景的等待維持 10 秒。
   - 擁有者決定只觀察、不修：有使用者回報第一次開直播或錄影卡在切場景、背景圖沒出來或逾時，再回頭追查。
 
-- **工位文字框在存檔不能用時沒停用，打的字會先出現再被蓋回**（來源：#328 審查）［新增 Claude 2026-12-16 05:54 +08:00］（issue #329）
-  - 沒有實際測出來過，是靜態審查發現的疑慮。
-  - 等待還原確認或啟動讀不到存檔時，ChatView 的文字框仍可輸入，但回呼因 canEdit 為 false 直接返回，字沒進草稿；下一次畫面更新會把文字框蓋回原稿，打的字和復原紀錄一起消失。不會送出錯的內容（送出在非已儲存時停用）。#328 之前等待還原確認時就這樣，#328 擴大到所有不能存檔的狀態。讓文字框跟著不能存檔停用即可，改不改由擁有者決定。
-
-- **排程頁在只在記憶體或存檔不能用時，建立排程會清空表單，提示也講錯原因**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #330）
-  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是這串引入的。
-  - `AutomationView` 的「建立排程／儲存修改」只看名稱和內容是否空白。`AutomationEngine.saveSchedule` 要能存檔才收，拒收時回報「請填寫有效的排程名稱、時間與內容（最多 8000 字）。」，畫面接著呼叫 `resetForm()`，打的內容不見。同一頁的開關、刪除在只在記憶體時可用（#328 起用 canEdit），只有新增和修改不行；讀不到存檔時開關和刪除按了沒反應也沒說明。
-
-- **茶歇室畫圖的參考圖，Core 沒查存檔狀態就寫進附件目錄**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #331）
-  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是這串引入的。
-  - `ImageGenerationEngine.storeReference` 只檢查有沒有 persistence 就寫加密附件，現在只靠畫面擋，和這串定下的「直接呼叫 Core 也要自己守住權限」不一致。另外，選了參考圖後取消畫圖視窗，寫進去的參考圖不會被任何存檔引用。
-
 - **ArchiveStore 的 storageAvailable 還能直接寫，正式程式碼已經沒人用**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #332）
   - 沒有實際測出來過，是靜態審查發現的疑慮；目前不會造成錯誤。
   - 寫 storageAvailable／memoryOnly 的地方已收進 `ArchiveState`、`LaunchSequence`、`BackupCenter`（I2），`ArchiveStore` 仍保留 setter，只有 `RoundtableStoreTests`、`CommandRoomStoreTests` 在用。可改成唯讀，屬於重構，和修 bug 分開。
-
-- **Mac UI 測試「組字後回答再送出」在慢的 CI 上偶爾失敗**（來源：#333 CI）［新增 Claude 2026-12-16 08:53 +08:00］（issue #334）
-  - CI 實際出現過一次（#333 的 9a63fa1，只改文件），重跑同一個 job 就通過；程式碼和通過的 main 8d2cb1c 相同。原因是推論，沒驗證。
-  - `EditorInteractionTests.testRoomAnswerContinuesAfterMarkedTextBeforeSending` 第 556 行請求數得到 0。`checkAnswerFromComposition` 按送出後只固定等 140 ms，沒用 `wait { … }` 等條件；可改成等到 `runner.requests.count == 1`。
 
 ### 累積審查待修（#160，分項處理）
 
@@ -245,6 +229,30 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- **工位文字框在存檔不能用時沒停用，打的字會先出現再被蓋回**（來源：#328 審查）［新增 Claude 2026-12-16 05:54 +08:00］（issue #329）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。
+  - 等待還原確認或啟動讀不到存檔時，ChatView 的文字框仍可輸入，但回呼因 canEdit 為 false 直接返回，字沒進草稿；下一次畫面更新會把文字框蓋回原稿，打的字和復原紀錄一起消失。不會送出錯的內容（送出在非已儲存時停用）。#328 之前等待還原確認時就這樣，#328 擴大到所有不能存檔的狀態。讓文字框跟著不能存檔停用即可，改不改由擁有者決定。
+  - ［解決 Codex 2026-12-16 09:56 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/329#issuecomment-7755938350)。[48fa0ec](https://github.com/GangeWang/AI-Room-Native/commit/48fa0ec66caa78636d9a28c8dd0b292ed85ab74c) 文字框依可否編輯停用，保留送出權限與過期回呼檢查。］
+  - ［驗證 Codex 2026-12-16 09:56 +08:00：Mac [48fa0ec](https://github.com/GangeWang/AI-Room-Native/commit/48fa0ec66caa78636d9a28c8dd0b292ed85ab74c) 以損壞存檔啟動並掛載 ChatView，確認無還原遮罩時也不能編輯，另驗等待、取消後的記憶體編輯與重試確認。移除停用條件時測試失敗。詳見[驗收紀錄](docs/verification/MacInput329/README.md)。］
+
+- **排程頁在只在記憶體或存檔不能用時，建立排程會清空表單，提示也講錯原因**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #330）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是這串引入的。
+  - `AutomationView` 的「建立排程／儲存修改」只看名稱和內容是否空白。`AutomationEngine.saveSchedule` 要能存檔才收，拒收時回報「請填寫有效的排程名稱、時間與內容（最多 8000 字）。」，畫面接著呼叫 `resetForm()`，打的內容不見。同一頁的開關、刪除在只在記憶體時可用（#328 起用 canEdit），只有新增和修改不行；讀不到存檔時開關和刪除按了沒反應也沒說明。
+  - ［解決 Codex 2026-12-16 09:56 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/330#issuecomment-7755939918)。[48fa0ec](https://github.com/GangeWang/AI-Room-Native/commit/48fa0ec66caa78636d9a28c8dd0b292ed85ab74c) 排程建立、修改及刪除只在受理後才清稿。狀態說明及操作權限跟隨儲存狀態，寫入失敗時保留舊排程與表單。］
+  - ［驗證 Codex 2026-12-16 09:56 +08:00：Mac [48fa0ec](https://github.com/GangeWang/AI-Room-Native/commit/48fa0ec66caa78636d9a28c8dd0b292ed85ab74c) 三態、空白、8,000 與 8,001 字、過期、內容拒收、失效目標、磁碟失敗與恢復均實測，重驗中英文畫面。詳見[驗收紀錄](docs/verification/MacInput329/README.md)。］
+
+- **茶歇室畫圖的參考圖，Core 沒查存檔狀態就寫進附件目錄**（來源：be706a6 完整審查）［新增 Claude 2026-12-16 08:18 +08:00］（issue #331）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就有，不是這串引入的。
+  - `ImageGenerationEngine.storeReference` 只檢查有沒有 persistence 就寫加密附件，現在只靠畫面擋，和這串定下的「直接呼叫 Core 也要自己守住權限」不一致。另外，選了參考圖後取消畫圖視窗，寫進去的參考圖不會被任何存檔引用。
+  - ［解決 Codex 2026-12-16 09:56 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/331#issuecomment-7755941420)。[48fa0ec](https://github.com/GangeWang/AI-Room-Native/commit/48fa0ec66caa78636d9a28c8dd0b292ed85ab74c) 選圖只暫存在畫圖視窗，送出才連同房間記錄交給既有附件交易。直接存圖也查儲存權限，既有聊天圖片沿用原 ID。］
+  - ［驗證 Codex 2026-12-16 09:56 +08:00：Mac [48fa0ec](https://github.com/GangeWang/AI-Room-Native/commit/48fa0ec66caa78636d9a28c8dd0b292ed85ab74c) 驗證取消與移除、失去權限、跨房間拒收、四張上限、混用新舊圖、故障回滾再重試及失敗不重送。離屏縮圖能顯示且選圖期間沒有新增檔案。詳見[驗收紀錄](docs/verification/MacInput329/README.md)。］
+
+- **Mac UI 測試「組字後回答再送出」在慢的 CI 上偶爾失敗**（來源：#333 CI）［新增 Claude 2026-12-16 08:53 +08:00］（issue #334）
+  - CI 實際出現過一次（#333 的 9a63fa1，只改文件），重跑同一個 job 就通過；程式碼和通過的 main 8d2cb1c 相同。原因是推論，沒驗證。
+  - `EditorInteractionTests.testRoomAnswerContinuesAfterMarkedTextBeforeSending` 第 556 行請求數得到 0。`checkAnswerFromComposition` 按送出後只固定等 140 ms，沒用 `wait { … }` 等條件；可改成等到 `runner.requests.count == 1`。
+  - ［解決 Codex 2026-12-16 09:56 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/334#issuecomment-7755943082)。[48fa0ec](https://github.com/GangeWang/AI-Room-Native/commit/48fa0ec66caa78636d9a28c8dd0b292ed85ab74c) 同一個組字回答流程的兩案都改等請求登記及房間工作結束，保留單次和內容斷言。］
+  - ［驗證 Codex 2026-12-16 09:56 +08:00：Mac [48fa0ec](https://github.com/GangeWang/AI-Room-Native/commit/48fa0ec66caa78636d9a28c8dd0b292ed85ab74c) 替身延遲 350 毫秒，改回固定等 140 毫秒時兩案都讀到零，還原等待條件後都通過。拿掉送出仍會失敗。原 CI 那一次的實際延遲無法回推。詳見[驗收紀錄](docs/verification/MacInput329/README.md)。］
 
 - **專案頁在不能存檔時按鈕灰掉、差異清單空白，頁面沒寫原因**（來源：#317 審查）［新增 Claude 2026-12-15 17:22 +08:00］（issue #318）
   - 沒有實際測出來過，是靜態審查發現的疑慮。
