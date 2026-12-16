@@ -37,19 +37,50 @@ final class OBSShowDirectorTests: XCTestCase {
     }
 
     @MainActor
+    func testMissingSourcesKeepHostAndStreamInParticipantOrder() async {
+        let director = OBSShowDirector(client: EmptyOBS(), writeBackground: { _, _ in "/tmp/bg.png" })
+        await director.connect(OBSSettings(enabled: true))
+        var scenes: [OBSSceneStatus] = []
+        director.onChange = { [weak director] in
+            if let scene = director?.snapshot.scene { scenes.append(scene) }
+        }
+        await director.buildScene(hosts: [("Zed", 8002), ("voice only", nil), ("Ada", 8001)], topic: "Tea")
+        let absent: [OBSSceneStatus.MissingSource] = [
+            .init(host: "Zed", stream: OBSProtocol.vtsNDIName(port: 8002)),
+            .init(host: "Ada", stream: OBSProtocol.vtsNDIName(port: 8001))
+        ]
+        XCTAssertEqual(scenes, [.building, .missingSources(absent)])
+        XCTAssertEqual(director.sceneStatus, .missingSources(absent))
+        XCTAssertNil(director.snapshot.warning)
+        XCTAssertNil(director.snapshot.output)
+    }
+
+    @MainActor
+    func testSceneFailureRetainsProtocolCodeAndInput() async {
+        let problem = OBSError.requestFailed("background", "fixture denied")
+        let director = OBSShowDirector(client: EmptyOBS(), writeBackground: { _, _ in throw problem })
+        await director.connect(OBSSettings(enabled: true))
+        await director.buildScene(hosts: [], topic: "Tea")
+        XCTAssertEqual(director.sceneStatus, .failed(.client(problem)))
+        XCTAssertEqual(director.snapshot.scene, director.sceneStatus)
+        XCTAssertTrue(director.isConnected)
+        XCTAssertFalse(director.showInProgress)
+    }
+
+    @MainActor
     func testTheSceneIsBuiltWithTheInjectedBackgroundForTheCanvasSize() async {
         let client = EmptyOBS()
         var drawn: [(Int, Int)] = []
         let director = OBSShowDirector(client: client, writeBackground: { drawn.append(($0, $1)); return "/tmp/bg.png" })
         await director.buildScene(hosts: [], topic: "t")
-        XCTAssertEqual(director.sceneStatus, "請先連上 OBS。", "nothing is built before connecting")
+        XCTAssertEqual(director.sceneStatus, .notConnected, "nothing is built before connecting")
         XCTAssertTrue(drawn.isEmpty)
 
         await director.connect(OBSSettings(enabled: true))
         await director.buildScene(hosts: [(name: "Claude", vtsPort: nil)], topic: "t")
         XCTAssertEqual(drawn.map(\.0), [1280])
         XCTAssertEqual(drawn.map(\.1), [720])
-        XCTAssertEqual(director.sceneStatus, "場景「\(OBSProtocol.sceneName)」已就緒。")
+        XCTAssertEqual(director.sceneStatus, .ready(scene: OBSProtocol.sceneName))
         let requests = await client.requests
         XCTAssertTrue(requests.contains("CreateScene"))
         XCTAssertGreaterThanOrEqual(requests.count { $0 == "CreateInput" }, 4, "background, host, audio, topic and chat")

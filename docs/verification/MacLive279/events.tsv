@@ -1,0 +1,14 @@
+Core file	line d1e2806	line in change	typed report
+LiveBodyShow.swift	69	69	services.report(.bodyUnavailable(error))
+LiveBodyShow.swift	104	104	services.report(.agentFailed(name: memberName(agent), cause: error))
+LiveBodyShow.swift	129	130	services.report(.turnTimedOut(name: memberName(speaker), seconds: turnTimeoutSeconds))
+LiveShowEngine.swift	209	210	services.report(.invalidAudienceMessage(messageLimit: messageLimit, nameLimit: nameLimit))
+LiveShowEngine.swift	212	214	catch { services.report(.inputRejected(error)); return false }
+LiveShowEngine.swift	235	238	services.report(.invalidInterjection(limit: limit))
+LiveShowEngine.swift	238	242	catch { services.report(.inputRejected(error)); return false }
+LiveShowEngine.swift	247	251	services.report(.interjectionAccepted)
+LiveShowEngine.swift	260	264	services.report(.noHosts); return
+LiveShowEngine.swift	263	267	services.report(.topicRequired); return
+LiveShowEngine.swift	376	380	services.report(.quotaExhausted(speaker))
+LiveShowEngine.swift	453	457	services.report(.replyFailed(speaker))
+LiveShowEngine.swift	477	481	services.report(.missingBody)

@@ -6,7 +6,7 @@ import Foundation
 @MainActor
 public final class LiveStageDirector: LiveStagePerforming {
     public enum Connection: Equatable, Sendable {
-        case off, connecting, connected(model: String), reconnecting(attempt: Int), failed(String)
+        case off, connecting, connected(model: String), reconnecting(attempt: Int), failed(LiveStageIssue)
     }
 
     /// Called before any of the state below changes.
@@ -16,11 +16,11 @@ public final class LiveStageDirector: LiveStagePerforming {
     public private(set) var models: [MemberID: [VTSModel]] = [:] { willSet { onChange?() } }
     public private(set) var speaking: MemberID? { willSet { onChange?() } }
     public private(set) var subtitle = "" { willSet { onChange?() } }
-    public private(set) var lastWarning: String? { willSet { onChange?() } }
+    public private(set) var lastWarning: LiveStageIssue? { willSet { onChange?() } }
     /// Set while "Open VTube Studio" is starting instances.
-    public private(set) var launchStatus: String? { willSet { onChange?() } }
-    public private(set) var rigStatus: [MemberID: String] = [:] { willSet { onChange?() } }
-    private var rigTrace: [MemberID: String] = [:]
+    public private(set) var launchStatus: LiveStageLaunch? { willSet { onChange?() } }
+    public private(set) var rigStatus: [MemberID: LiveRigSample] = [:] { willSet { onChange?() } }
+    private var rigTrace: [MemberID: LiveRigSample.Trace] = [:]
 
     /// What a member's link was opened with, kept so a dropped link can be
     /// reopened. Removed when the user disconnects.
@@ -79,7 +79,7 @@ public final class LiveStageDirector: LiveStagePerforming {
         connections[agent] = .connecting
         Task {
             do { try await open(agent, mayAsk: true) }
-            catch { if links[agent] != nil { connections[agent] = .failed(error.localizedDescription) } }
+            catch { if links[agent] != nil { connections[agent] = .failed(LiveStageIssue(error)) } }
         }
     }
 
@@ -102,7 +102,7 @@ public final class LiveStageDirector: LiveStagePerforming {
             do {
                 try await loadIfNeeded(agent, modelID: modelID, client: client, current: nil)
                 await refreshHotkeys(agent)
-            } catch { lastWarning = error.localizedDescription }
+            } catch { lastWarning = LiveStageIssue(error) }
         }
     }
 
@@ -144,8 +144,8 @@ public final class LiveStageDirector: LiveStagePerforming {
                     let frames = await client.injectedFrames
                     let error = await client.lastUnmatchedError
                     let headX = animator.frame(at: Self.now()).first { $0.0 == LivePoseAnimator.Input.headX }?.1 ?? 0
-                    self.rigStatus[agent] = String(format: "骨架串流：已送出 %d 幀 · FaceAngleX %.1f · 嘴 %.2f · %@", frames, headX, animator.mouth,
-                                                   self.rigTrace[agent] ?? "待機") + (error.map { " · \($0)" } ?? "")
+                    self.rigStatus[agent] = LiveRigSample(frames: frames, headX: headX, mouth: animator.mouth,
+                                                          trace: self.rigTrace[agent], error: error)
                 }
                 try? await Task.sleep(nanoseconds: 33_000_000)
             }
@@ -159,13 +159,13 @@ public final class LiveStageDirector: LiveStagePerforming {
     public func refreshHotkeys(_ agent: MemberID) async {
         guard let client = clients[agent] else { return }
         do { hotkeys[agent] = try await client.hotkeys() }
-        catch { lastWarning = error.localizedDescription }
+        catch { lastWarning = LiveStageIssue(error) }
     }
 
     public func refreshModels(_ agent: MemberID) async {
         guard let client = clients[agent] else { return }
         do { models[agent] = try await client.availableModels() }
-        catch { lastWarning = error.localizedDescription }
+        catch { lastWarning = LiveStageIssue(error) }
     }
 
     private func client(for agent: MemberID) async -> VTubeStudioClient {
@@ -207,7 +207,7 @@ public final class LiveStageDirector: LiveStagePerforming {
         let explain = ["AI Room：左上臂", "AI Room：右上臂", "AI Room：左手肘", "AI Room：右手肘"]
         for (name, text) in zip(names.all, explain) {
             do { try await client.createParameter(name, explanation: text, min: -1, max: 1, defaultValue: 0) }
-            catch { lastWarning = "建立手臂參數 \(name) 失敗：\(error.localizedDescription)" }
+            catch { lastWarning = .armParameter(name: name, reason: error.localizedDescription) }
         }
     }
 
@@ -226,9 +226,7 @@ public final class LiveStageDirector: LiveStagePerforming {
                     catch VTSError.api(let code, let message) {
                         attempt += 1
                         guard attempt < 10 else {
-                            throw VTSError.api(code: code, message: code == 154
-                                ? "VTube Studio 目前不能換模型，通常是 VTS 視窗裡有對話框或設定視窗開著（例如 Auto-Setup 詢問）。關掉後再按「連線」。"
-                                : message)
+                            throw LiveStageIssue.failedModelChange(code: code, message: message)
                         }
                         try await Task.sleep(nanoseconds: 1_500_000_000)
                     }
@@ -241,7 +239,7 @@ public final class LiveStageDirector: LiveStagePerforming {
                     model = try await client.currentModel()
                 }
             } else {
-                lastWarning = "這個 VTube Studio 裡找不到指定的模型，先沿用目前開著的模型。"
+                lastWarning = .modelUnavailable
             }
         }
         // CurrentModelRequest can report a model's original name after it was
@@ -266,7 +264,7 @@ public final class LiveStageDirector: LiveStagePerforming {
                     self.retries[agent] = nil
                     return
                 } catch VTSError.needsApproval {
-                    self.connections[agent] = .failed(VTSError.needsApproval.localizedDescription)
+                    self.connections[agent] = .failed(.client(.needsApproval))
                     self.retries[agent] = nil
                     return
                 } catch {
@@ -274,7 +272,7 @@ public final class LiveStageDirector: LiveStagePerforming {
                 }
             }
             guard let self, self.links[agent] != nil else { return }
-            self.connections[agent] = .failed("VTube Studio 斷線，自動重連約 5 分鐘仍連不上。開好 VTS 後請按「連線」。")
+            self.connections[agent] = .failed(.reconnectTimedOut)
             self.retries[agent] = nil
         }
     }
@@ -283,21 +281,21 @@ public final class LiveStageDirector: LiveStagePerforming {
     public func launchVTubeStudio(ports: [Int], then: @escaping () -> Void) {
         guard launchStatus == nil else { return }
         guard let app = VTubeStudioLauncher.installedApp() else {
-            lastWarning = VTubeStudioLauncher.Failure.notInstalled.localizedDescription
+            lastWarning = .launcher(.notInstalled)
             return
         }
         lastWarning = nil
-        launchStatus = "檢查 VTube Studio…"
+        launchStatus = .checking
         Task {
             do {
                 try await VTubeStudioLauncher().start(ports: ports, app: app) { port in
-                    await MainActor.run { self.launchStatus = "正在開啟 VTube Studio（連接埠 \(port)）…" }
+                    await MainActor.run { self.launchStatus = .opening(port: port) }
                 }
                 launchStatus = nil
                 then()
             } catch {
                 launchStatus = nil
-                lastWarning = error.localizedDescription
+                lastWarning = LiveStageIssue(error)
             }
         }
     }
@@ -322,9 +320,10 @@ public final class LiveStageDirector: LiveStagePerforming {
             if rig, event.pose != nil || event.emotion != lastEmotion[event.speaker] {
                 let pose = event.pose ?? LivePose.preset(for: event.emotion)
                 animators[event.speaker]?.apply(pose, at: Self.now())
-                rigTrace[event.speaker] = "第 \(event.sequence + 1) 段 → head \(pose.headX.map { String(Int($0)) } ?? "-")"
+                rigTrace[event.speaker] = .pose(segment: event.sequence + 1, headX: pose.headX)
             } else {
-                rigTrace[event.speaker] = "第 \(event.sequence + 1) 段 · rig=\(rig) client=\(client != nil) 連線=\(isConnected(event.speaker))"
+                rigTrace[event.speaker] = .playback(segment: event.sequence + 1, rig: rig, client: client != nil,
+                                                    connected: isConnected(event.speaker))
             }
             lastEmotion[event.speaker] = event.emotion
             speaking = event.speaker
@@ -387,7 +386,7 @@ public final class LiveStageDirector: LiveStagePerforming {
             }
         } catch {
             // A dropped link reconnects by itself (see `connectionLost`).
-            lastWarning = error.localizedDescription
+            lastWarning = LiveStageIssue(error)
         }
     }
 }

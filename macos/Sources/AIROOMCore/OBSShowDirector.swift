@@ -27,16 +27,16 @@ public extension OBSControlClient {
 @MainActor
 public final class OBSShowDirector: LiveBroadcasting {
     public enum Connection: Equatable, Sendable {
-        case off, connecting, connected(version: String), failed(String)
+        case off, connecting, connected(version: String), failed(OBSFailure)
     }
 
     /// Called after any of the state below changed (the App copies it into its published state).
     public var onChange: (() -> Void)?
     public private(set) var connection: Connection = .off { didSet { onChange?() } }
-    public private(set) var sceneStatus: String? { didSet { onChange?() } }
-    public private(set) var lastWarning: String? { didSet { onChange?() } }
-    /// What AI Room did with OBS's output this show ("錄影中", "收播時已停止錄影。").
-    public private(set) var outputStatus: String? { didSet { onChange?() } }
+    public private(set) var sceneStatus: OBSSceneStatus? { didSet { onChange?() } }
+    public private(set) var lastWarning: OBSWarning? { didSet { onChange?() } }
+    /// Which OBS outputs this show started, stopped or needs the owner to verify.
+    public private(set) var outputStatus: OBSOutputStatus? { didSet { onChange?() } }
     public private(set) var showInProgress = false { didSet { onChange?() } }
     public enum StopActions: Equatable, Sendable {
         case confirm, retryOrConfirm
@@ -46,16 +46,16 @@ public final class OBSShowDirector: LiveBroadcasting {
 
     public struct Snapshot: Equatable, Sendable {
         public let connection: Connection
-        public let sceneStatus: String?
-        public let lastWarning: String?
-        public let outputStatus: String?
+        public let scene: OBSSceneStatus?
+        public let warning: OBSWarning?
+        public let output: OBSOutputStatus?
         public let showInProgress: Bool
         public let stopActions: StopActions?
     }
 
     public var snapshot: Snapshot {
-        Snapshot(connection: connection, sceneStatus: sceneStatus, lastWarning: lastWarning,
-                 outputStatus: outputStatus, showInProgress: showInProgress, stopActions: stopActions)
+        Snapshot(connection: connection, scene: sceneStatus, warning: lastWarning,
+                 output: outputStatus, showInProgress: showInProgress, stopActions: stopActions)
     }
 
     private typealias Output = OBSOutputEvent.Output
@@ -125,7 +125,7 @@ public final class OBSShowDirector: LiveBroadcasting {
                 case .startReply(let output, let attempt, let reply): self.receiveStartReply(output, attempt: attempt, reply)
                 case .lost:
                     self.invalidateConnection()
-                    self.connection = .failed("和 OBS 的連線中斷了。")
+                    self.connection = .failed(.client(.disconnected))
                 }
             }
         }
@@ -138,7 +138,7 @@ public final class OBSShowDirector: LiveBroadcasting {
         } catch {
             guard connectionID == id else { return }
             invalidateConnection()
-            connection = .failed(error.localizedDescription)
+            connection = .failed(OBSFailure(error))
         }
     }
 
@@ -164,8 +164,8 @@ public final class OBSShowDirector: LiveBroadcasting {
     /// Makes sure the scene and every AI Room input exist and sit where they belong.
     /// Existing items are moved back into place; nothing else in OBS is changed.
     public func buildScene(hosts: [(name: String, vtsPort: Int?)], topic: String) async {
-        guard isConnected else { sceneStatus = "請先連上 OBS。"; return }
-        sceneStatus = "正在建立場景……"
+        guard isConnected else { sceneStatus = .notConnected; return }
+        sceneStatus = .building
         do {
             let video = try await client.request("GetVideoSettings")
             let width = video["baseWidth"]?.number ?? 1920, height = video["baseHeight"]?.number ?? 1080
@@ -174,7 +174,7 @@ public final class OBSShowDirector: LiveBroadcasting {
             if !scenes.contains(where: { $0["sceneName"]?.string == OBSProtocol.sceneName }) {
                 try await client.request("CreateScene", ["sceneName": .string(OBSProtocol.sceneName)])
             }
-            var missing: [String] = []
+            var missing: [OBSSceneStatus.MissingSource] = []
             for old in OBSProtocol.retiredInputs where (try? await client.request("GetInputSettings", ["inputName": .string(old)])) != nil {
                 _ = try? await client.request("RemoveInput", ["inputName": .string(old)])
             }
@@ -201,7 +201,7 @@ public final class OBSShowDirector: LiveBroadcasting {
                     // Not listed yet (DistroAV may not have seen it): name it anyway, it connects when it appears.
                     let listed = OBSProtocol.ndiSource(for: wanted, among: names)
                     let source = listed ?? OBSProtocol.localNDIName(stream: wanted, hostName: ProcessInfo.processInfo.hostName)
-                    if listed == nil { missing.append("\(host.name)（\(wanted)）") }
+                    if listed == nil { missing.append(.init(host: host.name, stream: wanted)) }
                     ndi[OBSProtocol.ndiSourceSetting] = .string(source)
                     ndi[OBSProtocol.ndiSyncSetting] = .number(OBSProtocol.ndiSyncNetwork)
                     try await client.request("SetInputSettings", ["inputName": .string(input), "inputSettings": .object(ndi)])
@@ -223,11 +223,9 @@ public final class OBSShowDirector: LiveBroadcasting {
                                                                 wrapWidth: OBSProtocol.chatWrapWidth(width: width, height: height),
                                                                 outlined: false, color: 0xFFE6EEF5),
                              placement: OBSProtocol.chatPlacement(width: width, height: height), overwrite: true)
-            sceneStatus = missing.isEmpty
-                ? "場景「\(OBSProtocol.sceneName)」已就緒。"
-                : "場景已建立。OBS 還沒看到這些 NDI 畫面，已先填好名稱，出現後會自動接上：\(missing.joined(separator: "、"))。若一直是黑的，請確認那個 VTube Studio 有開 NDI 輸出。"
+            sceneStatus = missing.isEmpty ? .ready(scene: OBSProtocol.sceneName) : .missingSources(missing)
         } catch {
-            sceneStatus = "建立場景失敗：\(error.localizedDescription)"
+            sceneStatus = .failed(OBSFailure(error))
         }
     }
 
@@ -284,7 +282,7 @@ public final class OBSShowDirector: LiveBroadcasting {
         guard !stopRequested else { return }
         if !isConnected { await connect(settings) }
         guard !stopRequested else { return }
-        guard isConnected else { lastWarning = "OBS 沒連上，這場直播不會更新 OBS。"; return }
+        guard isConnected else { lastWarning = .notConnected; return }
         await setText(OBSProtocol.topicInput, OBSProtocol.wrap(topic, columns: topicColumns))
         guard !stopRequested else { return }
         await setText(OBSProtocol.chatInput, "")
@@ -292,7 +290,7 @@ public final class OBSShowDirector: LiveBroadcasting {
         do {
             try await client.request("SetCurrentProgramScene", ["sceneName": .string(OBSProtocol.sceneName)])
         } catch {
-            lastWarning = "OBS 裡找不到場景「\(OBSProtocol.sceneName)」，請先按「建立直播場景」。"
+            lastWarning = .missingScene(OBSProtocol.sceneName)
         }
         if settings.output.records { await startOutput(.record) }
         if settings.output.streams { await startOutput(.stream) }
@@ -312,7 +310,7 @@ public final class OBSShowDirector: LiveBroadcasting {
             let active = try await status(output)
             guard !stopRequested, !active, connectionID == id else { return }
         } catch {
-            lastWarning = "無法確認 OBS 的\(output.title)狀態：\(error.localizedDescription)"
+            lastWarning = .statusUnavailable(output, OBSFailure(error))
             return
         }
         let attempt = StartAttempt()
@@ -325,13 +323,9 @@ public final class OBSShowDirector: LiveBroadcasting {
             }
         } catch {
             if connectionID == id, startAttempts[output]?.accepted == false {
-                lastWarning = startingWarning(output)
+                lastWarning = .startPending(output)
             }
         }
-    }
-
-    private func startingWarning(_ output: Output) -> String {
-        "OBS 啟動\(output.title)的結果待確認。"
     }
 
     private func receiveStartReply(_ output: Output, attempt: UUID, _ reply: OBSStartReply) {
@@ -339,7 +333,7 @@ public final class OBSShowDirector: LiveBroadcasting {
         switch reply {
         case .accepted:
             startAttempts[output]?.accepted = true
-            if lastWarning == startingWarning(output) { lastWarning = nil }
+            if lastWarning == .startPending(output) { lastWarning = nil }
             if outputs[output] == .awaitingStartReply {
                 outputs[output] = .active
                 if stopRequested { stopOutputs() }
@@ -348,7 +342,7 @@ public final class OBSShowDirector: LiveBroadcasting {
             outputs.removeValue(forKey: output)
             lifecycles.removeValue(forKey: output)
             startAttempts.removeValue(forKey: output)
-            lastWarning = "OBS 沒有開始\(output.title)：\(reason)"
+            lastWarning = .startRejected(output, reason: reason)
         }
         updateOutputStatus()
     }
@@ -432,7 +426,7 @@ public final class OBSShowDirector: LiveBroadcasting {
         startAttempts.removeAll()
         confirmedStops.removeAll()
         finishShow()
-        outputStatus = "已確認 OBS 輸出狀態。"
+        outputStatus = .confirmed
         lastWarning = nil
     }
 
@@ -488,24 +482,24 @@ public final class OBSShowDirector: LiveBroadcasting {
         if stopRequested {
             if stopping != nil {
                 stopActions = nil
-                outputStatus = "OBS 收播處理中……"
+                outputStatus = .stopping
             } else if !outputs.isEmpty {
                 stopActions = isConnected && outputs.values.contains(.retryable) ? .retryOrConfirm : .confirm
-                outputStatus = connectionID == nil ? "OBS 連線中斷，輸出狀態待確認" : "OBS 停止待確認"
-                lastWarning = "請到 OBS 確認" + outputs.keys.map(\.title).sorted().joined(separator: "、") + "是否已停止。"
+                outputStatus = connectionID == nil ? .disconnected : .awaitingStop
+                lastWarning = .verifyStopped(Set(outputs.keys))
             } else {
-                let stopped = confirmedStops.map(\.title).sorted()
-                outputStatus = stopped.isEmpty ? nil : "收播時已停止" + stopped.joined(separator: "、") + "。"
+                let stopped = confirmedStops
+                outputStatus = stopped.isEmpty ? nil : .stopped(stopped)
                 if !stopped.isEmpty { lastWarning = nil }
                 finishShow()
             }
         } else if outputs.isEmpty {
             outputStatus = nil
         } else if connectionID == nil {
-            outputStatus = "OBS 連線中斷，輸出狀態待確認"
+            outputStatus = .disconnected
         } else {
-            let active = outputs.filter { $0.value == .active }.keys.map { $0.title + "中" }.sorted()
-            outputStatus = active.isEmpty ? "OBS 輸出啟動待確認" : active.joined(separator: "、")
+            let active = Set(outputs.filter { $0.value == .active }.keys)
+            outputStatus = active.isEmpty ? .awaitingStart : .active(active)
         }
     }
 
@@ -520,11 +514,7 @@ public final class OBSShowDirector: LiveBroadcasting {
             try await client.request("SetInputSettings", ["inputName": .string(input),
                                                           "inputSettings": .object(["text": .string(text)])])
         } catch {
-            lastWarning = "OBS 更新「\(input)」失敗：\(error.localizedDescription)"
+            lastWarning = .inputUpdateFailed(name: input, cause: OBSFailure(error))
         }
     }
-}
-
-private extension OBSOutputEvent.Output {
-    var title: String { self == .record ? "錄影" : "推流" }
 }

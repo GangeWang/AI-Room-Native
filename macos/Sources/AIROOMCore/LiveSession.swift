@@ -11,7 +11,7 @@ package final class LiveSession {
                  runner: any CLIRunning, workspace: URL, obs: OBSShowDirector,
                  stage: @escaping @MainActor () -> LiveStageDirector, bodyExecutable: @escaping () -> URL?,
                  bodyServices: LiveBodyServices = LiveBodyServices(), quotaNow: @escaping () -> Date = { .now },
-                 report: @escaping @MainActor (String) -> Void = { _ in }) {
+                 report: @escaping @MainActor (LiveReport) -> Void = { _ in }) {
         engine = LiveShowEngine(state: state, services: LiveShowServices(
             runner: runner, workspace: workspace, stage: stage, broadcast: obs,
             executor: { runner.executor(for: $0) },

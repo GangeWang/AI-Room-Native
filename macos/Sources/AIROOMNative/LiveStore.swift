@@ -31,7 +31,7 @@ final class LiveStore: ObservableObject {
         session = LiveSession(state: archiveStore.state, activity: activity.state, quotas: quotas.accounts,
                               runner: runner, workspace: workspace, obs: obs.director,
                               stage: { [stageBox] in stageBox.stage.director }, bodyExecutable: bodyExecutable,
-                              bodyServices: bodyServices, quotaNow: quotaNow, report: { status.message = $0 })
+                              bodyServices: bodyServices, quotaNow: quotaNow, report: { status.message = LivePresentation.text($0) })
         // The live views observe this store. Archive and activity mutations
         // also change its computed properties and must invalidate those views.
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
@@ -53,7 +53,7 @@ final class LiveStore: ObservableObject {
     var liveLastSpeaker: MemberID? { engine.lastSpeaker }
     var liveStartedAt: Date? { engine.startedAt }
     /// Per member: the latest note from its body or agent session (stage panel).
-    var liveBodyNotes: [MemberID: String] { engine.bodyNotes }
+    var liveBodyNotes: [MemberID: String] { engine.bodyNotes.mapValues(LivePresentation.note) }
 
     func card(_ agent: MemberID) -> MemberCard? { archiveStore.card(agent) }
     func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }

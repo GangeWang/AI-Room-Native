@@ -23,7 +23,7 @@ final class LiveBodyShow: SavedStateBacked {
     /// Called before `notes` changes, so the app can redraw.
     var onChange: (() -> Void)?
     /// Per member: the latest note from its body or agent session (stage panel).
-    private(set) var notes: [MemberID: String] = [:] { willSet { onChange?() } }
+    private(set) var notes: [MemberID: LiveBodyNote] = [:] { willSet { onChange?() } }
 
     /// Each member's show-long agent session and the hub that tells their bodies who holds the floor.
     private var sessions: [MemberID: any LiveAgentSession] = [:]
@@ -66,14 +66,14 @@ final class LiveBodyShow: SavedStateBacked {
             try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
             hub = try services.makeHub(configs)
         } catch {
-            services.report(t("直播無法開始：") + error.localizedDescription)
+            services.report(.bodyUnavailable(error))
             return
         }
         self.hub = hub
         notes = [:]
         hub.onSpeech = { [weak self] member, text, done in self?.spoke(roomID: roomID, member: member, text: text, done: done) }
         hub.onToken = { [weak self] member, token in self?.saveToken(member, token) }
-        hub.onStatus = { [weak self] member, text in self?.notes[member] = text }
+        hub.onStatus = { [weak self] member, text in self?.notes[member] = .received(text) }
         for agent in members { stage.handOver(agent) }
         defer {
             hub.stop()
@@ -90,10 +90,10 @@ final class LiveBodyShow: SavedStateBacked {
                 let session = try services.makeSession(agent, body, hub, cwd, settings)
                 let name = memberName(agent)
                 session.onExit = { [weak self] reason in
-                    Task { @MainActor in self?.notes[agent] = "\(name) 的 agent 已結束：\(reason)" }
+                    Task { @MainActor in self?.notes[agent] = .agentExited(name: name, reason: reason) }
                 }
                 session.onNote = { [weak self] text in
-                    Task { @MainActor in self?.notes[agent] = text }
+                    Task { @MainActor in self?.notes[agent] = .received(text) }
                 }
                 try await session.start()
                 guard !cues.stopped(), !Task.isCancelled else { session.stop(); return }
@@ -101,7 +101,7 @@ final class LiveBodyShow: SavedStateBacked {
             } catch is CancellationError {
                 return
             } catch {
-                services.report(t("\(memberName(agent)) 的 agent 無法啟動：") + error.localizedDescription)
+                services.report(.agentFailed(name: memberName(agent), cause: error))
                 return
             }
         }
@@ -115,6 +115,7 @@ final class LiveBodyShow: SavedStateBacked {
                 summary: archive.liveShow.summary, english: english))
         }
 
+        let turnTimeoutSeconds = 240
         var last: MemberID?
         while !cues.stopped() && !Task.isCancelled {
             guard let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
@@ -122,14 +123,14 @@ final class LiveBodyShow: SavedStateBacked {
                   let session = sessions[speaker] else { break }
             bodyEntry = nil
             hub.setFloor(speaker)
-            let ended = await session.sendAndWait(LiveBodyPrompt.yourTurn(english: english), timeout: 240)
+            let ended = await session.sendAndWait(LiveBodyPrompt.yourTurn(english: english), timeout: TimeInterval(turnTimeoutSeconds))
             hub.setFloor(nil)
             if cues.stopped() || Task.isCancelled { break }
             if !ended {
-                services.report(t("\(memberName(speaker)) 這一輪沒有在 4 分鐘內結束，直播已停止。"))
+                services.report(.turnTimedOut(name: memberName(speaker), seconds: turnTimeoutSeconds))
                 break
             }
-            if bodyEntry == nil { notes[speaker] = t("這一輪沒有開口。") }
+            if bodyEntry == nil { notes[speaker] = .silentTurn }
             bodyEntry = nil
             last = speaker
             cues.turnEnded(speaker)
