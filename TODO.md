@@ -98,6 +98,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 在乾淨環境用共用目標和測試替身完成啟動至結束，移除過渡期雙寫及對 App 和 Apple 專屬服務的直接或間接依賴。
   - 核對 SwiftPM 及 Release 連結、非 Apple 工具鏈實際編譯結果、完整情境與 Mac 行為差異。封存版本、測資、重跑步驟、OBS 錄影及未驗項目。
   - ［調整 Codex 2026-12-14 20:23 +08:00］提早在 GitHub Actions 的 Linux runner 執行 `swift build --target AIROOMCore`，記錄實際阻擋，初期允許失敗。17 驗收前移除允許失敗的設定，必須編譯成功。18 兩端分別重播 03 的固定基準。
+  - ［驗證 Claude 2026-12-16 19:11 +08:00：審 #352（`39d49eb`）。匯出 `AIROOMPresentation` library product；`ArchiveText` 收回模組內部，Core 只公開 `InterfaceLanguage.archiveText(for:)`，八個存檔用語和查不到時保留原文的行為與原本相同。存檔、提示詞、`WorkbenchModel` 沒動。全量 1,231 項（1,214 通過、17 既有跳過、0 失敗），和 PR 附的 cases.tsv 逐名逐結果相同；無畫面 194/194；Release 專項 66/66；`Scripts/test-swiftpm-consumers.sh` 的 Debug、release 都通過，跑完 `macos` 沒有留下檔案。反向四項：拿掉產品、查詢改成 `package` 只有跨套件檢查抓到；查詢固定回傳繁中或 `nil` 時 `CatalogCompatibilityTests` 各 8 個斷言失敗；還原後都通過。沒有安裝或實機操作，Linux、Windows 仍由本單追蹤。審核通過。］
 
 ## Mac 端
 

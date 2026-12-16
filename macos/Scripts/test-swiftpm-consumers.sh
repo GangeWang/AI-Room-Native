@@ -1,0 +1,57 @@
+#!/bin/bash
+# Compile a real SwiftPM client and the presentation sources across a package
+# boundary. Neither can use @testable or declarations internal to AIROOMNative.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+client="$(mktemp -d "${TMPDIR:-/tmp}/airoom-consumer.XXXXXXXX")"
+trap 'rm -rf "$client"' EXIT
+mkdir -p "$client/Sources/Consumer"
+cp -R Sources/AIROOMPresentation "$client/Sources/SeparatePresentation"
+# The path alias avoids embedding a machine-specific path into this test manifest.
+ln -s "$PWD" "$client/AIROOMNative"
+cat > "$client/Package.swift" <<'SWIFT'
+// swift-tools-version: 5.10
+import PackageDescription
+
+let core = Target.Dependency.product(name: "AIROOMCore", package: "AIROOMNative")
+let presentation = Target.Dependency.product(name: "AIROOMPresentation", package: "AIROOMNative")
+let package = Package(
+    name: "ConsumerCheck", platforms: [.macOS(.v14)],
+    dependencies: [.package(path: "AIROOMNative")],
+    targets: [
+        .target(name: "SeparatePresentation", dependencies: [core]),
+        .executableTarget(name: "Consumer", dependencies: [core, presentation, "SeparatePresentation"])
+    ])
+SWIFT
+cat > "$client/Sources/Consumer/main.swift" <<'SWIFT'
+import Foundation
+import AIROOMCore
+import AIROOMPresentation
+import SeparatePresentation
+
+let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+let catalog = try JSONDecoder().decode([String: String].self, from: data)
+precondition(catalog.count == 129)
+for language in InterfaceLanguage.allCases {
+    var archiveKeyCount = 0
+    for (key, english) in catalog {
+        let expected = language == .english ? english : key
+        if let recorded = language.archiveText(for: key) {
+            precondition(recorded == expected, "Archive mismatch for \(key)")
+            archiveKeyCount += 1
+        }
+        precondition(AIROOMPresentation.LocalizedUI.text(key, language: language) == expected, "Product mismatch for \(key)")
+        precondition(SeparatePresentation.LocalizedUI.text(key, language: language) == expected, "Split mismatch for \(key)")
+    }
+    precondition(archiveKeyCount == 8)
+    let unknown = "Custom 🍵\nUntranslated"
+    precondition(language.archiveText(for: unknown) == nil)
+    precondition(language.archiveText(for: "茶歇室") == nil)
+    precondition(AIROOMPresentation.LocalizedUI.text(unknown, language: language) == unknown)
+    precondition(SeparatePresentation.LocalizedUI.text(unknown, language: language) == unknown)
+}
+precondition(AIROOMPresentation.LocalizedUI.phase(.reviewing, language: .english) == "Review")
+precondition(SeparatePresentation.LocalizedUI.change(.deleted, language: .zhTW) == "刪除")
+print("SwiftPM clients passed: \(catalog.count) keys in \(InterfaceLanguage.allCases.count) languages, product and separate target")
+SWIFT
+swift run --package-path "$client" -c "${1:-debug}" -j 4 Consumer "$PWD/Tests/Fixtures/interface-279.json"

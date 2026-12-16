@@ -9,7 +9,10 @@ var targets: [Target] = [
     .target(name: "AIROOMCore"),
     .target(name: "AIROOMPresentation", dependencies: ["AIROOMCore"])
 ]
-var products: [Product] = [.library(name: "AIROOMCore", targets: ["AIROOMCore"])]
+var products: [Product] = [
+    .library(name: "AIROOMCore", targets: ["AIROOMCore"]),
+    .library(name: "AIROOMPresentation", targets: ["AIROOMPresentation"])
+]
 // Existing interface-language and roundtable tests also exercise the host catalog.
 var coreTestDependencies: [Target.Dependency] = ["AIROOMCore", "AIROOMPresentation"]
 

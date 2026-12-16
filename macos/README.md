@@ -31,6 +31,41 @@ swift test                        # 單元測試（不呼叫真正的 AI，不�
 
 **真機 CLI 測試**：`AIROOM_LIVE_CLI=1 swift test` 會另外測試這台 Mac 上已登入的 Claude Code 和 Codex（只讀模型清單，不送出對話）。
 
+## 從其他 Swift 套件使用畫面文字
+
+外部程式原先若只用 `import AIROOMCore` 取得 `LocalizedUI`，升級時也要加入 `AIROOMPresentation` 產品並匯入同名模組。只用 Core 的呼叫端不必加上畫面模組。以下範例假設 `Consumer` 與 `AIROOMNative` 是相鄰資料夾。先建立 `Consumer/Package.swift`。
+
+```swift
+// swift-tools-version: 5.10
+import PackageDescription
+
+let package = Package(
+    name: "Consumer",
+    platforms: [.macOS(.v14)],
+    dependencies: [.package(path: "../AIROOMNative/macos")],
+    targets: [
+        .executableTarget(name: "Consumer", dependencies: [
+            .product(name: "AIROOMCore", package: "macos"),
+            .product(name: "AIROOMPresentation", package: "macos")
+        ])
+    ]
+)
+```
+
+接著在 `Consumer/Sources/Consumer/main.swift` 加入下列程式，從 `Consumer` 目錄執行 `swift run Consumer`。
+
+```swift
+import AIROOMCore
+import AIROOMPresentation
+
+print(LocalizedUI.text("茶歇室", language: .english))  // Lounge
+print(LocalizedUI.text("你", language: .english))      // You
+```
+
+Core 用 `InterfaceLanguage.archiveText(for:)` 提供既有紀錄的雙語用語。找不到對應值時回傳 `nil`，由呈現端保留原字串。這個查詢不更動存檔。若未來把呈現端搬到獨立套件，也能經由同一個公開入口取得這些用語。
+
+在 `macos` 目錄執行 `bash Scripts/test-swiftpm-consumers.sh` 或 `bash Scripts/test-swiftpm-consumers.sh release`。測試以獨立的外部程式驗證已匯出的產品，也把呈現端原始碼複製到消費端的獨立目標，確認只使用 Core 的公開介面就能取得一致的結果。
+
 ## 程式結構
 
 在 `macos` 目錄執行 `swift test --filter DeskReplayTests` 可重播 Mac 工位與還原基準。再執行 `bash Scripts/test-headless.sh`，就能在只含 Core 和測試替身的獨立套件中對照同一份資料。兩者都不需登入模型帳號。詳見[檢查點、反向驗證與操作盤點](../docs/verification/DeskReplay.md)。
@@ -45,7 +80,8 @@ SwiftPM 只在 macOS 加入 `AIROOMApplePDF`。需要驗證實際繪圖和正式
 macos/
 ├── Package.swift
 ├── Scripts/                  # 建置、安裝、DMG、素材下載
-├── Sources/AIROOMCore/       # 只依賴 Foundation 的核心邏輯，全部有單元測試
+├── Sources/AIROOMCore/       # 核心邏輯及平台服務介面，現有實作仍需部分 Apple 框架
+├── Sources/AIROOMPresentation/ # 畫面字典、專案階段和變更標籤
 ├── Sources/AIROOMApplePDF/   # 用 PDFKit 繪製頁面，替桌面 App 組裝執行器
 ├── Sources/AIROOMNative/     # SwiftUI 介面與 App 狀態（WorkbenchModel）
 │   └── Resources/            # 原版圖片素材與 ARTWORK_NOTICE.txt

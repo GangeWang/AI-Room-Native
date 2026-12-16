@@ -1,6 +1,6 @@
 /// Words already written into transcripts and project history. Keep existing
 /// archives and model input stable even when a host changes its interface.
-package enum ArchiveText: String, Sendable {
+enum ArchiveText: String, Sendable {
     case owner = "你"
     case deskRunning = "執行中……若中斷，請自行確認是否已完成。"
     case deskFailed = "執行失敗／結果尚待確認"
@@ -10,7 +10,7 @@ package enum ArchiveText: String, Sendable {
     case reviewRunning = "審查中……"
     case reviewFailed = "審查失敗／結果不明"
 
-    package func text(in language: InterfaceLanguage) -> String {
+    func text(in language: InterfaceLanguage) -> String {
         switch language {
         case .zhTW: return rawValue
         case .english: return english
@@ -28,5 +28,13 @@ package enum ArchiveText: String, Sendable {
         case .reviewRunning: "Reviewing…"
         case .reviewFailed: "Review failed / outcome unknown"
         }
+    }
+}
+
+public extension InterfaceLanguage {
+    /// Returns the historic wording for a known archive key. An unknown key
+    /// belongs to the caller. Existing transcripts are never rewritten.
+    func archiveText(for key: String) -> String? {
+        ArchiveText(rawValue: key)?.text(in: self)
     }
 }

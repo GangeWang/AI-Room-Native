@@ -128,7 +128,7 @@ public enum LocalizedUI {
 
     public static func text(_ key: String, language: InterfaceLanguage) -> String {
         guard language == .english else { return key }
-        return english[key] ?? ArchiveText(rawValue: key)?.text(in: language) ?? key
+        return english[key] ?? language.archiveText(for: key) ?? key
     }
 
     public static func phase(_ value: ProjectPhase, language: InterfaceLanguage) -> String {
