@@ -30,7 +30,15 @@ final class ProjectFlowStore: ObservableObject {
         var showProgress: (String?) -> Void = { _ in }
         session = ProjectSession(state: archiveStore.state, runner: runner, workspace: workspace,
                                  activity: activity.state, quotas: quotas.accounts, lounge: lounge,
-                                 report: { status.message = $0 }, progress: { showProgress($0) }, notify: notify)
+                                 report: { result in
+                                     let presentation = ProjectPresentation(language: archiveStore.archive.settings.language)
+                                     status.message = result.map(presentation.report)
+                                 },
+                                 progress: { showProgress($0.map(ProjectPresentation.progress)) },
+                                 notify: { notice in
+                                     let message = ProjectPresentation.notification(notice)
+                                     notify(message.title, message.body)
+                                 })
         sharedChanges = Publishers.Merge3(archiveStore.objectWillChange, activity.objectWillChange, quotas.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
         showProgress = { [weak self] in self?.flowActivity = $0 }

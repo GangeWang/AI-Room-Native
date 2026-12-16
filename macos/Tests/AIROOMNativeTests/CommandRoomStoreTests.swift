@@ -14,6 +14,7 @@ final class CommandRoomStoreTests: XCTestCase {
     private var quotas: AccountQuotaStore!
     private var activity: AgentActivity!
     private var commanders: [Commander] = []
+    private var notices: [(title: String, body: String)] = []
     private var protector: WriteControlledProtector!
 
     private final class WriteControlledProtector: StateProtector {
@@ -93,7 +94,7 @@ final class CommandRoomStoreTests: XCTestCase {
                          delivery: delivery ?? CommandRoomDelivery(pullRequests: NoPullRequests()),
                          moveAside: { moved.urls.append($0) },
                          prepareProject: prepareProject, selectProject: selectProject,
-                         notify: { _, _ in })
+                         notify: { [weak self] in self?.notices.append(($0, $1)) })
     }
 
     @discardableResult
@@ -347,6 +348,8 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertEqual(room.delivery?.pushed, true)
         XCTAssertEqual(room.delivery?.retired, true)
         XCTAssertNil(room.delivery?.pullRequestURL, "no pull request without gh and GitHub")
+        XCTAssertEqual(notices.map(\.title), ["分支已交回"])
+        XCTAssertEqual(notices.map(\.body), [room.branch])
         XCTAssertEqual(try git(["rev-parse", room.branch], in: origin), plan.head, "origin has the branch")
         XCTAssertEqual(try git(["rev-parse", "--abbrev-ref", "HEAD"], in: repository), "main", "the owner's checkout did not move")
         XCTAssertTrue(moved.urls.contains(RoomWorkspace.workFolder(in: repository, branch: room.branch)), "the WIP area went aside")
@@ -701,8 +704,11 @@ final class CommandRoomStoreTests: XCTestCase {
         stop(store, id)
         gate.proceed.signal()
         let outcome = await delivery.value
-        guard case .failed(let message) = outcome else { return XCTFail("Delivery should stop before creating a branch") }
+        guard case .failed(let issue) = outcome else { return XCTFail("Delivery should stop before creating a branch") }
+        XCTAssertEqual(issue.kind, .deliveryStopped)
+        let message = issue.displayText
         XCTAssertTrue(message.contains("中止") || message.contains("stopped"))
+        XCTAssertEqual(store.lastError, message)
         XCTAssertEqual(try git(["branch", "--list", plan.branch], in: repository), "")
         XCTAssertEqual(try git(["ls-remote", "--heads", origin.path], in: repository), "")
         XCTAssertNil(store.room(id)?.delivery)

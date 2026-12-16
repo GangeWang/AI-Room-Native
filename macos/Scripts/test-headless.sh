@@ -12,7 +12,7 @@ cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
 # These are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
 for suite in BackupPreviewTests AttachmentFixtures DeskEngineTests ChatDraftBookTests \
-             CommandRoomFakes CommandRoomEngineTests CommandWorktreeTests \
+             CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
              ProjectFlowCoordinatorTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
@@ -62,6 +62,12 @@ for name in QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForci
             LiveStageSetupTests/testPendingRestoreDoesNotTouchTheStageAndMemoryOnlyDoesNotRunIt \
             LoungeRoomEngineTests/testARoomWithNobodyToAnswerTurnsTheMessageAwayAndPostsNothing \
             RoundtableEngineTests/testPreparationThenRevealOpensDeliberationWithTheLeadsIssueList \
+            ProjectFlowCoordinatorTests/testPausedJobRetainsTheSavedStageAndTaskCallsKeepTheirOwnLabels \
+            ProjectFlowCoordinatorTests/testAQuotaFailureRecordsAWaitAndPausesTheProject \
+            QuotaAndStateTests/testAProjectWaitHoldsTheSharedAccountUntilItsResetPasses \
+            CommandRoomHubTests/testARoomIsNotCreatedWhileNothingCanBeSavedAndTheReasonIsShown \
+            CommandRoomEngineTests/testOwnerMessagesWaitWhilePausedAndAQuestionReachesTheOwner \
+            CommandRoomEngineTests/testADeletionWaitsForTheOwnerAndIsCommittedOnceApproved \
             ProjectFlowCoordinatorTests/testAPlanRunsItsRoundInACopyAndWritesOnlyAfterAcceptance \
             ProjectStorageTests/testApproveWorkflowRequiresStorage \
             ProjectStorageTests/testResumeRequiresStorage \

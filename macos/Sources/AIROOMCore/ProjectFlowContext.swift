@@ -45,30 +45,30 @@ final class ProjectFlowContext: ProjectFlowRecords {
     private var runIDs: Set<UUID> = []
     /// Set by `cancel()`; the job stops at its next call.
     private(set) var cancelled = false
-    /// What each running task is doing; joined into the progress line.
-    private var activities: [UUID: String] = [:]
-    /// The progress line shown now.
-    private var progressLine: String?
+    private var activities: [UUID: ProjectTaskActivity] = [:]
+    /// Per-task calls pass an explicit quota stage. Job-wide calls use the
+    /// latest stage, including a pause requested while the call was pending.
+    private var jobStage: ProjectStage?
 
     init(state: any SavedStateHolding, services: ProjectFlowServices) {
         self.state = state
         self.services = services
     }
 
-    func show(_ text: String?) {
-        progressLine = text
-        services.progress(text)
+    func show(_ stage: ProjectStage?) {
+        jobStage = stage
+        services.progress(stage.map(ProjectProgress.stage))
     }
 
-    func setActivity(_ key: UUID, _ text: String?) {
-        activities[key] = text
-        if !activities.isEmpty { show(activities.values.sorted().joined(separator: "\n")) }
+    func setActivity(_ key: UUID, _ activity: ProjectTaskActivity?) {
+        activities[key] = activity
+        if !activities.isEmpty { services.progress(.tasks(activities)) }
     }
 
     func clearActivities() { activities = [:] }
 
     /// A flow job starts: an earlier stop no longer applies.
-    func begin(_ activity: String) {
+    func begin(_ activity: ProjectStage) {
         cancelled = false
         show(activity)
     }
@@ -106,7 +106,7 @@ final class ProjectFlowContext: ProjectFlowRecords {
         } catch {
             // Out of quota: the member waits for a reset; nothing is re-sent by itself.
             if QuotaSignal.isQuotaFailure(error.localizedDescription) {
-                services.quotaWaits.recordWait(id, agent: agent, stage: stage.isEmpty ? progressLine ?? t("專案工作") : stage,
+                services.quotaWaits.recordWait(id, agent: agent, stage: stage.isEmpty ? jobStage?.quotaLabel ?? t("專案工作") : stage,
                                                message: error.localizedDescription)
             }
             throw error

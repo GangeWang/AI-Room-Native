@@ -371,6 +371,8 @@ final class CommandRoomEngineTests: XCTestCase {
     func testADeletionWaitsForTheOwnerAndIsCommittedOnceApproved() async throws {
         deletingWorker()
         let engine = makeEngine()
+        var notices: [CommandNotice] = []
+        engine.onNotice = { notices.append($0) }
         try await engine.start()
         let workspace = try XCTUnwrap(engine.workspace)
         let tools = try commandTools(engine)
@@ -382,6 +384,7 @@ final class CommandRoomEngineTests: XCTestCase {
         let approval = try XCTUnwrap(engine.room.pendingApprovals.first)
         XCTAssertEqual(approval.reason, .deletesFile)
         XCTAssertEqual(approval.message, "Remove the brief")
+        XCTAssertEqual(notices, [CommandNotice(kind: .approvalRequired(path: "brief.txt"), language: .zhTW)])
 
         let other = try ToolClient(path: XCTUnwrap(engine.socketPath), secret: "not-registered", server: .worktree)
         let cutOff = await other.call("claim_files", ["paths": ["brief.txt"]])
@@ -729,6 +732,8 @@ final class CommandRoomEngineTests: XCTestCase {
     func testARoomOutOfBudgetPausesUntilTheOwnerRaisesItAndApproves() async throws {
         runner.script = { _ in "done" }
         let engine = makeEngine(budget: 2)
+        var notices: [CommandNotice] = []
+        engine.onNotice = { notices.append($0) }
         try await engine.start()
         let commander = commanders.last
         let tools = try commandTools(engine)
@@ -739,6 +744,7 @@ final class CommandRoomEngineTests: XCTestCase {
         XCTAssertEqual(commander.sent.count, 1, "the task's event waits for budget")
         let card = try XCTUnwrap(engine.room.pendingApprovals.first)
         XCTAssertEqual(card.reason, .budgetExhausted)
+        XCTAssertEqual(notices, [CommandNotice(kind: .budgetExhausted(room: engine.room.title), language: .zhTW)])
         let refused = await tools.call("dispatch", ["member": "Tom", "instruction": "More"]) ?? ""
         XCTAssertTrue(refused.hasPrefix("ERROR:"), refused)
 
@@ -922,8 +928,8 @@ final class CommandRoomEngineTests: XCTestCase {
 
     func testOwnerMessagesWaitWhilePausedAndAQuestionReachesTheOwner() async throws {
         let engine = makeEngine()
-        var notices: [String] = []
-        engine.onNotice = { title, _ in notices.append(title) }
+        var notices: [CommandNotice] = []
+        engine.onNotice = { notices.append($0) }
         try await engine.start()
         let commander = commanders.last
         await until("the brief") { commander.sent.count == 1 }
@@ -939,7 +945,12 @@ final class CommandRoomEngineTests: XCTestCase {
         let asked = await tools.call("ask_owner", ["question": "Which file first?"]) ?? ""
         XCTAssertFalse(asked.hasPrefix("ERROR:"))
         XCTAssertTrue(engine.room.entries.contains { $0.body.contains("Which file first?") })
-        XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual(notices, [CommandNotice(kind: .question("Which file first?"), language: .zhTW)])
+        let prefix = String(repeating: "🍵", count: 200)
+        let whole = prefix + "最後"
+        _ = await tools.call("ask_owner", ["question": whole])
+        XCTAssertEqual(notices.map(\.kind), [.question("Which file first?"), .question(prefix)])
+        XCTAssertTrue(engine.room.entries.contains { $0.body.hasSuffix(whole) })
         let listed = await tools.call("list_members") ?? ""
         XCTAssertTrue(listed.contains("Pat") && listed.contains("files"), listed)
     }
@@ -948,6 +959,8 @@ final class CommandRoomEngineTests: XCTestCase {
 
     func testReportingDoneAsksToHandTheBranchBackAndDeliveryEndsTheRoom() async throws {
         let engine = makeEngine()
+        var notices: [CommandNotice] = []
+        engine.onNotice = { notices.append($0) }
         try await engine.start()
         let commander = commanders.last
         await until("the brief") { commander.sent.count == 1 }
@@ -956,6 +969,8 @@ final class CommandRoomEngineTests: XCTestCase {
         _ = await tools.call("report", ["summary": "Still done", "done": true])
         let cards = engine.room.pendingApprovals.filter { $0.action == .openPullRequest(branch: engine.room.branch) }
         XCTAssertEqual(cards.count, 1, "one card, however often the commander reports")
+        XCTAssertEqual(notices, Array(repeating: CommandNotice(kind: .reportedDone(room: engine.room.title), language: .zhTW), count: 2),
+                       "Each report notifies the owner, but the approval card is shared.")
         XCTAssertEqual(cards.first?.reason, .remote)
 
         let outcome = CommandDeliveryOutcome(branch: engine.room.branch, head: engine.room.head ?? "", pushed: true,

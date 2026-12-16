@@ -4,9 +4,9 @@ import Foundation
 public final class CommandQuotaWaits: SavedStateBacked {
     let state: any SavedStateHolding
     private let recovery: QuotaWaitRecovery
-    private let notify: @MainActor (String, String) -> Void
+    private let notify: @MainActor (CommandNotice) -> Void
 
-    public init(state: any SavedStateHolding, quotas: AccountQuotas, notify: @escaping @MainActor (String, String) -> Void) {
+    public init(state: any SavedStateHolding, quotas: AccountQuotas, notify: @escaping @MainActor (CommandNotice) -> Void) {
         self.state = state
         recovery = QuotaWaitRecovery(quotas: quotas)
         self.notify = notify
@@ -60,8 +60,7 @@ public final class CommandQuotaWaits: SavedStateBacked {
         archive.commandQuotaWaits.removeAll { self.executor(of: $0) == executor }
         archive.commandQuotaWaits.append(wait)
         state.persist()
-        notify(t("\(archive.memberName(member)) 的額度用完了", "\(archive.memberName(member)) is out of quota"),
-               t("指揮室裡 TA 的工作先停下，不會自動重送。", "Its command room work stops here; nothing is re-sent by itself."))
+        notify(CommandNotice(kind: .quotaExhausted(member: archive.memberName(member)), language: archive.settings.language))
         guard reset == nil else { return }
         let settings = archive.settings
         Task { [weak self] in

@@ -42,8 +42,9 @@ final class FlowTaskRunner: ProjectFlowRecords {
                 return
             }
             if needsWork {
-                context.setActivity(taskID, current.status == .fixing ? t("\(memberName(current.member)) 正在修正「\(current.title)」……")
-                                                              : t("\(memberName(current.member)) 正在做「\(current.title)」……"))
+                let name = memberName(current.member)
+                context.setActivity(taskID, current.status == .fixing ? .fixing(member: name, task: current.title)
+                                                                      : .working(member: name, task: current.title))
                 let reply = try await context.call(id, agent: current.member,
                     prompt: ProjectFlowEngine.taskPrompt(current, flow: flow, round: round, names: memberNames, ownerName: archive.settings.ownerName,
                                                          profile: MemberPersona.workPersona(for: current.member, in: archive)),
@@ -61,7 +62,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
                         needsWork = ruled.status == .fixing
                         continue
                     }
-                    context.services.notify(t("有複核異議等你裁定"), "\(flow.title)：\(current.title)")
+                    context.services.notify(.dispute(project: flow.title, task: current.title))
                     return
                 }
             }
@@ -72,7 +73,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
                                                       assigned: flow.plan?.tasks ?? [], unavailable: quotaWaits.unavailableMembers(id))
             updateTask(id, taskID) { $0.status = .reviewing; $0.reviewer = reviewer }
             if quotaWaits.unavailableMembers(id).contains(reviewer) { return }
-            context.setActivity(taskID, t("\(memberName(reviewer)) 正在複核「\(checked.title)」……"))
+            context.setActivity(taskID, .reviewing(member: memberName(reviewer), task: checked.title))
             let review = ProjectFlowEngine.parseReview(try await context.call(id, agent: reviewer,
                 prompt: ProjectFlowEngine.taskReviewPrompt(checked, reviewer: reviewer, names: memberNames, ownerName: archive.settings.ownerName,
                                                    round: flow.plan?.rounds.first { $0.id == round.id } ?? round,
@@ -111,7 +112,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
         }
         leadRulings[taskID] = lead
         defer { leadRulings[taskID] = nil }
-        context.setActivity(taskID, t("負責人 \(memberName(lead)) 正在裁定「\(current.title)」的複核異議……"))
+        context.setActivity(taskID, .ruling(lead: memberName(lead), task: current.title))
         let reply: String
         do {
             reply = try await context.call(id, agent: lead,

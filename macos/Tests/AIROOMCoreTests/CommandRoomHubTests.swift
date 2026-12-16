@@ -21,18 +21,18 @@ final class CommandRoomHubTests: XCTestCase {
         CommandRoomHub(archiveStore: state, activity: activity ?? ActivityState(),
                        quotas: AccountQuotas(state: state, reader: CountingQuotaReader()), runner: ScriptedRunner(),
                        dataFolder: root.appendingPathComponent("command-rooms"), socketFolder: root,
-                       toolExecutable: { nil }, notify: { _, _ in })
+                       toolExecutable: { nil }, notify: { _ in })
     }
 
     func testARoomIsNotCreatedWhileNothingCanBeSavedAndTheReasonIsShown() throws {
         let state = ArchiveState(persistence: try LocalStateStore(root: root, protector: BackupTestProtector()),
                                  runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
         let rooms = hub(state)
-        var errorWhenNotified: [String?] = []
+        var errorWhenNotified: [CommandRoomIssue?] = []
         rooms.onChange = { errorWhenNotified.append(rooms.lastError) }
         XCTAssertNil(rooms.create(title: "", goal: "g", folder: root.path, commander: .claude, members: [.codex], budgetLimit: 5))
         XCTAssertTrue(rooms.rooms.isEmpty)
-        XCTAssertEqual(rooms.lastError, "無法儲存指揮室。請先解鎖本機存檔。")
+        XCTAssertEqual(rooms.lastError, CommandRoomIssue(kind: .storageUnavailable, language: .zhTW))
         XCTAssertEqual(errorWhenNotified, [nil], "told before the change, like @Published")
         rooms.clearError()
         XCTAssertNil(rooms.lastError)
