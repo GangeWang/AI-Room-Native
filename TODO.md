@@ -63,6 +63,7 @@
   - ［驗證 Codex 2026-12-16 11:56 +08:00：[9661fb7](https://github.com/GangeWang/AI-Room-Native/commit/9661fb7d2b2b043eb062d19b54e839ab4e0101a8) 收回 App 存檔與工作旗標寫入入口，由 Core 記錄用量。Mac 1,143 通過、17 既有跳過，無畫面 150/150，重點和 Release 各 195/195。九組反向逐次還原 4/4，OBS 本機錄影 5.317 秒，完整解碼及設定復原通過。[驗收紀錄](docs/verification/MacState279/README.md)。顯示訊息與本地化分離仍待完成。］
   - ［調整 Codex 2026-12-16 11:56 +08:00：規劃 12 的程式完成後，使用同一最終候選版完整重跑 #236 與 #279，覆核 #235、#237，通過再建立 A 段基線。固定提交、macos 目錄樹、測資、重播、逐名結果、實機與未驗項目，供 B 段對照。］
   - ［驗證 Claude 2026-12-16 11:59 +08:00：審 #339（head 38c7b25）。App 端已沒有寫存檔和工作旗標的入口，正式程式寫 storageAvailable 的仍只有 Core 三處；用量改由 Core 記錄，行為和原本一樣（不另外存檔）。測試沒刪斷言、沒新增跳過。新雜項 #340（推論）。］
+  - ［驗證 Codex 2026-12-16 12:22 +08:00：[e0edac3](https://github.com/GangeWang/AI-Room-Native/commit/e0edac3ce27ae82fec16583308f482b1c369d498) 茶歇室、圖片、排程和圓桌改傳原因與參數，由 Mac 處理顯示。Mac 1,152 通過、17 既有跳過，無畫面 153/153，Debug 和 Release 重點各 176/176，11 組反向逐次還原 11/11，OBS 本機 5.184 秒完整解碼及設定復原通過。[逐項紀錄](docs/verification/MacRoom279/README.md)。其餘顯示分離、同版總驗收與 A 段基線待完成。］
 
 ### B．獨立交付 Core
 
