@@ -60,6 +60,8 @@
   - ［驗證 Codex 2026-12-15 21:44 +08:00：依 [#324 審查](https://github.com/GangeWang/AI-Room-Native/pull/324#issuecomment-7735280039) 抽出共用編輯器，這一輪只接工位。Mac 上以 49b2cb5 比對程式樹 `c449e83`，既有 1,070 筆結果相同，新增四案全過。Debug 專項 36/36、Release 30/30、反向驗證 9/9，OBS 本機錄影 5.250 秒並解碼復原。見[驗證清單](docs/verification/SharedDraftEditor.md)。#322、#323 和規劃 12 仍待完成。］
   - ［驗證 Claude 2026-12-15 21:57 +08:00：審查 #326（`f2dcdaa`），純重構。`DeskDraftEditor` 改名為泛型的 `DraftEditor<Target: Equatable>`，只拿掉對 `DeskStore.InputTarget` 的相依，方法內容逐行相同；呼叫端仍只有 ChatView，Core、存檔格式、WorkbenchModel 都沒動，文件裡指向舊檔名的連結改成固定 commit。macOS 全量 1069 項（1052 通過、17 跳過、0 失敗），和 main `49b2cb5` 逐名比對只多 4 個 DraftEditorTests；無畫面重播 5 項通過；泛型 NSTextView 子類的 `@objc` 回應在 Release 建置也正常，DraftEditorTests、DeskInputTests、LegacyDiscussionDraftTests 共 30 項通過。反向驗證三項：目標換了但文字相同時不重設 3 項失敗、拿掉文字框自己的 `undo:` 3 項、不跟隨呼叫端停用 1 項，每項都有 DraftEditorTests 的案例抓到；還原後 30 項通過。#325 審查提的討論按鈕測試與討論欄停用不在這個 PR，照 PR 說明留給 #322、#323 的修正 PR。審核通過。］
   - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 兩個宿主各自核對 16 個固定檢查點。改錯第五筆呼叫次數，兩端都只有指定重播失敗，還原後 5/5 及 139/139。無畫面套件另驗主要流程與框架連結。待 #236 正式版操作和最後邊界核對，規劃 12 保留。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
+  - ［驗證 Codex 2026-12-16 11:56 +08:00：[9661fb7](https://github.com/GangeWang/AI-Room-Native/commit/9661fb7d2b2b043eb062d19b54e839ab4e0101a8) 收回 App 存檔與工作旗標寫入入口，由 Core 記錄用量。Mac 1,143 通過、17 既有跳過，無畫面 150/150，重點和 Release 各 195/195。九組反向逐次還原 4/4，OBS 本機錄影 5.317 秒，完整解碼及設定復原通過。[驗收紀錄](docs/verification/MacState279/README.md)。顯示訊息與本地化分離仍待完成。］
+  - ［調整 Codex 2026-12-16 11:56 +08:00：規劃 12 的程式完成後，使用同一最終候選版完整重跑 #236 與 #279，覆核 #235、#237，通過再建立 A 段基線。固定提交、macos 目錄樹、測資、重播、逐名結果、實機與未驗項目，供 B 段對照。］
 
 ### B．獨立交付 Core
 
