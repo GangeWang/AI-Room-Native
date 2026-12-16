@@ -4,7 +4,9 @@ import Foundation
 @MainActor
 public protocol RoundtableDeliberation: AnyObject {
     /// Posts the owner's message (or the opening) to the room and lets the members answer.
-    func post(roomID: UUID, question: String, displayName: String)
+    /// Return false if the room rejected the message so the composer keeps the draft.
+    @discardableResult
+    func post(roomID: UUID, question: String, displayName: String) -> Bool
     /// Ends the meeting: `agent` writes the minutes.
     func writeMinutes(by agent: MemberID, in roomID: UUID?)
 }
@@ -141,7 +143,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
     }
 
     private func beginPreparation(_ id: UUID, savedPlan: RoundtablePreparation?) {
-        guard !running, let index = topicIndex(id) else { return }
+        guard canStart, let index = topicIndex(id) else { return }
         let topic = archive.roundtableTopics[index]
         let pending = topic.pendingPreparations
         guard [.preparing, .prepared].contains(topic.status), !pending.isEmpty else { return }
@@ -189,7 +191,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
 
     /// Reveal: optional peer review, then the lead's issue list, then deliberation.
     public func reveal(_ id: UUID, skipPendingReviews: Bool = false) {
-        guard !running, let index = topicIndex(id),
+        guard canStart, let index = topicIndex(id),
               [.prepared, .reviewing].contains(archive.roundtableTopics[index].status),
               archive.roundtableTopics[index].completed >= 1 else { return }
         archive.roundtableTopics[index].status = .reviewing
@@ -268,7 +270,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
 
     /// Retry a failed issue list (e.g. after a usage limit resets).
     public func recompileFindings(_ id: UUID) {
-        guard !running, !services.activity.roomRunning, topicIndex(id) != nil else { return }
+        guard canStart, !services.activity.roomRunning, topicIndex(id) != nil else { return }
         running = true
         cancelQueue = false
         Task {
@@ -292,27 +294,32 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
         deliberation.post(roomID: room.id, question: RoundtableFlow.deliberationOpening(topic), displayName: t("你"))
     }
 
-    public func sendToDeliberation(_ id: UUID, text: String) {
-        guard let index = topicIndex(id), let roomID = archive.roundtableTopics[index].roomID, !services.activity.roomRunning else { return }
+    @discardableResult
+    public func sendToDeliberation(_ id: UUID, text: String) -> Bool {
+        guard state.storageAvailable, !services.activity.roomRunning, let index = topicIndex(id),
+              let roomID = archive.roundtableTopics[index].roomID else { return false }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, value.count <= 8_000 else { return }
-        deliberation.post(roomID: roomID, question: value, displayName: t("你"))
+        guard !value.isEmpty, value.count <= 8_000 else {
+            services.report(t("訊息需介於 1 至 8,000 字。"))
+            return false
+        }
+        return deliberation.post(roomID: roomID, question: value, displayName: t("你"))
     }
 
     public func adoptCandidate(_ id: UUID, agent: MemberID?) {
-        guard let index = topicIndex(id), archive.roundtableTopics[index].kind.hasCandidates else { return }
+        guard state.canEdit, let index = topicIndex(id), archive.roundtableTopics[index].kind.hasCandidates else { return }
         if let agent, !(archive.roundtableTopics[index].submission(agent)?.succeeded ?? false) { return }
         archive.roundtableTopics[index].adopted = agent
         persist()
     }
 
     public func conclude(_ id: UUID, by agent: MemberID) {
-        guard let index = topicIndex(id), let roomID = archive.roundtableTopics[index].roomID else { return }
+        guard state.storageAvailable, let index = topicIndex(id), let roomID = archive.roundtableTopics[index].roomID else { return }
         deliberation.writeMinutes(by: agent, in: roomID)
     }
 
     public func confirmConclusion(_ id: UUID) {
-        guard let index = topicIndex(id), archive.roundtableTopics[index].status == .conclusion,
+        guard state.canEdit, let index = topicIndex(id), archive.roundtableTopics[index].status == .conclusion,
               !archive.roundtableTopics[index].conclusion.isEmpty else { return }
         archive.roundtableTopics[index].status = .confirmed
         persist()
@@ -320,7 +327,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
 
     /// 帶回專案 (new-style): the conclusion becomes material for that project's next plan, once.
     public func handoff(_ id: UUID, toFlow flowID: UUID) {
-        guard let index = topicIndex(id), archive.roundtableTopics[index].status == .confirmed,
+        guard state.canEdit, let index = topicIndex(id), archive.roundtableTopics[index].status == .confirmed,
               archive.roundtableTopics[index].handoffProjectID == nil,
               let flow = archive.projectFlows.firstIndex(where: { $0.id == flowID }) else { return }
         archive.projectFlows[flow].materials.append(RoundtableFlow.handoff(archive.roundtableTopics[index], names: names))
@@ -331,7 +338,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
     /// Removes the topic and its deliberation room. Returns false when it is busy or gone.
     @discardableResult
     public func delete(_ id: UUID) -> Bool {
-        guard !running, let index = topicIndex(id) else { return false }
+        guard state.canEdit, !running, let index = topicIndex(id) else { return false }
         if let roomID = archive.roundtableTopics[index].roomID {
             guard !services.activity.roomRunning else { return false }
             archive.rooms.removeAll { $0.id == roomID }

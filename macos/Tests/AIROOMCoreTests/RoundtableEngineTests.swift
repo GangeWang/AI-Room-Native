@@ -24,7 +24,10 @@ final class RecordingDeliberation: RoundtableDeliberation {
     private(set) var posts: [(roomID: UUID, question: String, displayName: String)] = []
     private(set) var minutes: [(agent: MemberID, roomID: UUID?)] = []
 
-    func post(roomID: UUID, question: String, displayName: String) { posts.append((roomID, question, displayName)) }
+    func post(roomID: UUID, question: String, displayName: String) -> Bool {
+        posts.append((roomID, question, displayName))
+        return true
+    }
     func writeMinutes(by agent: MemberID, in roomID: UUID?) { minutes.append((agent, roomID)) }
 }
 
@@ -54,6 +57,46 @@ final class RoundtableEngineTests: XCTestCase {
     private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
         for _ in 0..<500 where !condition() { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertTrue(condition(), "Timed out waiting.", file: file, line: line)
+    }
+
+    func testSuspensionBlocksRoundtableEditsAndDoesNotCallDeliberation() {
+        let flow = ProjectFlow(title: "Flow", folder: "Test", members: [.claude, .codex])
+        var topic = RoundtableTopic(title: "Test", kind: .candidates, material: "Tea",
+                                    members: flow.members, lead: .claude)
+        topic.roomID = UUID()
+        topic.submissions = [RoundtableSubmission(agent: .claude, text: "Tea")]
+        topic.status = .conclusion
+        topic.conclusion = "Chosen"
+        var confirmed = topic
+        confirmed.status = .confirmed
+        let state = InMemoryState(SavedState(roundtableTopics: [topic], projectFlows: [flow]))
+        let discussion = RecordingDeliberation()
+        let engine = makeEngine(state, runner: ScriptedRunner(), deliberation: discussion)
+        state.storageAvailable = false
+        engine.adoptCandidate(topic.id, agent: .claude)
+        engine.confirmConclusion(topic.id)
+        XCTAssertEqual(state.archive.roundtableTopics, [topic])
+        state.archive.roundtableTopics = [confirmed]
+        engine.handoff(topic.id, toFlow: flow.id)
+        XCTAssertTrue(state.archive.projectFlows[0].materials.isEmpty)
+        XCTAssertFalse(engine.delete(topic.id))
+        XCTAssertEqual(state.archive.roundtableTopics, [confirmed])
+        state.archive.roundtableTopics = [topic]
+        for memory in [false, true] {
+            state.memoryOnly = memory
+            XCTAssertFalse(engine.sendToDeliberation(topic.id, text: "Question"))
+            engine.conclude(topic.id, by: .claude)
+            XCTAssertTrue(discussion.posts.isEmpty)
+            XCTAssertTrue(discussion.minutes.isEmpty)
+            XCTAssertEqual(state.saves, 0)
+        }
+        engine.adoptCandidate(topic.id, agent: .claude)
+        engine.confirmConclusion(topic.id)
+        XCTAssertEqual(state.archive.roundtableTopics.first?.adopted, .claude)
+        XCTAssertEqual(state.archive.roundtableTopics.first?.status, .confirmed)
+        engine.handoff(topic.id, toFlow: flow.id)
+        XCTAssertEqual(state.archive.projectFlows[0].materials.count, 1)
+        XCTAssertTrue(engine.delete(topic.id))
     }
 
     func testPreparationThenRevealOpensDeliberationWithTheLeadsIssueList() async throws {
@@ -88,7 +131,7 @@ final class RoundtableEngineTests: XCTestCase {
         XCTAssertEqual(state.archive.rooms.first { $0.id == roomID }?.roundtableID, id)
         XCTAssertEqual(deliberation.posts.map(\.roomID), [roomID])
 
-        engine.sendToDeliberation(id, text: "  Owner follow-up.  ")
+        XCTAssertTrue(engine.sendToDeliberation(id, text: "  Owner follow-up.  "))
         engine.conclude(id, by: .claude)
         XCTAssertEqual(deliberation.posts.last?.question, "Owner follow-up.")
         XCTAssertEqual(deliberation.minutes.map(\.agent), [.claude])

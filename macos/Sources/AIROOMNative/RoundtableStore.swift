@@ -31,6 +31,7 @@ final class RoundtableStore: ObservableObject {
     private var persistence: LocalStateStore? { archiveStore.persistence }
 
     var roundtableRunning: Bool { activity.roundtableRunning }
+    var storageAvailable: Bool { archiveStore.storageAvailable }
     var canOpenTopic: Bool { engine.canOpenStoredTopic }
     var statusMessage: String? { status.message }
     var roomRunning: Bool { activity.roomRunning }
@@ -72,7 +73,7 @@ final class RoundtableStore: ObservableObject {
     func prepareRoundtable(_ id: UUID) { engine.prepare(id) }
     func revealRoundtable(_ id: UUID, skipPendingReviews: Bool = false) { engine.reveal(id, skipPendingReviews: skipPendingReviews) }
     func recompileFindings(_ id: UUID) { engine.recompileFindings(id) }
-    func sendToDeliberation(_ id: UUID, text: String) { engine.sendToDeliberation(id, text: text) }
+    func sendToDeliberation(_ id: UUID, text: String) -> Bool { engine.sendToDeliberation(id, text: text) }
     func adoptCandidate(_ id: UUID, agent: MemberID?) { engine.adoptCandidate(id, agent: agent) }
     func concludeRoundtable(_ id: UUID, by agent: MemberID) { engine.conclude(id, by: agent) }
     func confirmConclusion(_ id: UUID) { engine.confirmConclusion(id) }

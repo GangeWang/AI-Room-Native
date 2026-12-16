@@ -42,9 +42,10 @@ import Foundation
     }
 
     public func changed(_ member: MemberID) {
+        guard state.storageAvailable else { return }
         dirty.insert(member)
         scheduler.replace(after: 800) { [weak self] in
-            guard let self else { return }
+            guard let self, state.storageAvailable else { return }
             for member in dirty { flush(member) }
             dirty.removeAll()
             state.persist()
@@ -57,7 +58,7 @@ import Foundation
     }
 
     public func flush(_ member: MemberID) {
-        guard let i = state.archive.openTopicIndex(for: member) else { return }
+        guard state.canEdit, let i = state.archive.openTopicIndex(for: member) else { return }
         let draft = current(member)
         state.archive.conversations[i].draft = draft.text
         state.archive.conversations[i].draftAttachments = draft.attachments

@@ -354,3 +354,14 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 推論：專案頁停用時沒寫原因，差異清單變空（TODO 雜項 #318）。忙碌時 confirm 靜默返回不回報，但 Mac 設定頁按鈕已依 canRestore 停用並顯示原因，碰不到，未列。
 - CI：1044（1027/17/0），對 main 6187a5f 1038 多 6 新測試；headless 5；core-linux 根因錯誤相同（#286）。
 - 疊：TODO +8（#314、#315 驗證署名；雜項 #318、#319）＋ repo invariants.md 同步本段。沒加實機項目（#236 涵蓋最終候選複驗）。
+
+### 2026-12-16 05:54 #328（head 890af84，程式 c3c6396 → 疊下一個 commit，base main 9d4434d，Closes #318 #319 #235 #237）
+- 內容：bc96bcf 新增 App 端 `ProjectStorageNotice`（兩種專案頁頂端，只在記憶體／不能存檔各一句中英文）、ProjectStorageTests 17 項（每個入口三態跑一次，已儲存那次當正向對照）、Mac 還原回呼重入兩項、無畫面腳本改成同時跑 15 個 Core 測試套件（共 139 項）。c3c6396：Core 的 Automation、ChatDraftBook、DeskDraftCoordinator、DeskEngine、LegacyProjectEngine.updateProjectTask、LiveShowEngine、LiveStageSetup、LoungeRoomEngine、ProjectFlowCoordinator（pause、setParallel）、RoundtableEngine 加 canEdit 或 storageAvailable 檢查；`RoundtableDeliberation.post`、`ProjectFlowServices.post` 改回傳 Bool；`say`、`addTask`、`supplementTask`、`sendToDeliberation` 回傳是否接受，畫面只在接受時清稿；addTask 4,000、supplementTask 2,000、say 8,000 超限改成拒收並提示（原本 supplement 截斷、addTask 不限）。DeskEngine 的個人工作區改成不能存檔時不開（開啟會建目錄）。
+- 對 be706a6..PR：I5 原本只靠 SettingsView 外的畫面停用，現在各 Core 入口自己擋 canEdit，等待確認時直接呼叫也改不到；I1、I11 不變（只在記憶體時仍可編輯）。I12 新增入口：LoungeRoomEngine resume/pickHand/runMemberChat、RoundtableEngine beginPreparation/reveal/recompileFindings/sendToDeliberation/conclude、LiveStageSetup buildOBSScene/rehearseStage、LiveShowEngine enqueueScheduledMessage、DeskEngine 工作區。I4：DeskWorkspace 不再在不能存檔時建目錄。I9、I15：草稿計時器觸發時再查 storageAvailable，`changed` 在不能存檔時不標 dirty，`pendingBackupDrafts` 沒動。I20：清單裡「不看結果的呼叫端 ProjectFlowStore、RoundtableDeliberation.post」這個缺口補上，被拒時保留草稿。I10：工位、茶歇、圓桌、直播舞台的寫檔或跑工作按鈕改成 `!storageAvailable` / `storage != .saved` 停用。I14：WorkbenchModel 沒動，ArchitectureBudgetTests 通過。I13、I16–I19、I21 不相關。
+- 相容性：`RoundtableDeliberation.post` 和 `ProjectFlowServices.post` 是 public，回傳型別改變，外部實作要跟著改（repo 內已同步，Windows 還沒接共用 Core）。`ProjectFlowServices` 的 post 預設值由什麼都不做改成回傳 false（＝拒收、保留草稿），只影響沒傳 post 的組裝。
+- 推論：工位文字框在 `.unavailable` 時沒停用，回呼因 canEdit 為 false 直接返回，下一次 updateNSView 由 `DraftTextView.display` 蓋回原稿（TODO 雜項 #329）。原本等待確認時就這樣，#328 擴大到所有 `.unavailable`。
+- 查過沒問題：pause 改成要 canEdit，但進入 `.unavailable` 只有啟動讀檔失敗和 suspendSavingForRestore（要 canRestore，閒置），不會有執行中的流程卡在無法暫停；stop 沒擋。只在記憶體時 ChatDraftBook 不再每 800 毫秒把草稿寫進 archive，切話題或開新話題仍會 flush；匯出在只在記憶體時本來就停用，沒有讀到舊草稿的路徑。
+- 測試：ProjectStorageTests 有正向對照，拿掉任何一個存檔檢查會失敗（Codex 反向驗證 89 次，我讀了 check() 的結構）。#319 列的缺口補齊。
+- CI：1278（1261/17/0）＝ main 9d4434d 的 1108 全部在且狀態相同，＋36 個新測試＋134 個新的無畫面項目；core-linux 根因錯誤相同（#286）。
+- TODO：#318、#319、#235、#237 原文搬到已完成並加 Codex 解決／驗證行，逐行比對無遺失；只有「收尾順序」第 2、3 點被改寫（Codex 自己寫的計畫步驟，非署名項目）。合併會自動關閉 #235、#237。
+- 疊：TODO +8（雜項 #329；#318、#319、#235、#237 Claude 驗證行）＋ repo invariants.md 同步本段。沒加實機項目（#236 涵蓋）。

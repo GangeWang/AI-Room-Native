@@ -315,7 +315,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
     // MARK: Controls
 
     public func setStyle(_ style: LoungeStyle, in roomID: UUID) {
-        guard !running, let index = index(of: roomID), archive.rooms[index].lounge.style != style else { return }
+        guard state.canEdit, !running, let index = index(of: roomID), archive.rooms[index].lounge.style != style else { return }
         var lounge = LoungeState(style: style)
         lounge.handRaise = archive.rooms[index].lounge.handRaise
         lounge.hostPick = archive.rooms[index].lounge.hostPick
@@ -326,7 +326,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
     }
 
     public func setOption(handRaise: Bool? = nil, hostPick: Bool? = nil, in roomID: UUID) {
-        guard let index = index(of: roomID) else { return }
+        guard state.canEdit, let index = index(of: roomID) else { return }
         if let handRaise { archive.rooms[index].lounge.handRaise = handRaise }
         if let hostPick { archive.rooms[index].lounge.hostPick = hostPick }
         persist()
@@ -334,7 +334,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
 
     /// Resume a paused chat or meeting without a new human message.
     public func resume(_ roomID: UUID) {
-        guard !running, let index = index(of: roomID) else { return }
+        guard state.storageAvailable, !running, let index = index(of: roomID) else { return }
         var lounge = archive.rooms[index].lounge
         guard lounge.phase == .paused else { return }
         lounge.phase = lounge.proposalFrom != nil ? .closing : .talking
@@ -348,7 +348,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
 
     /// Host picks who adds something after hands went up (nil = nobody).
     public func pickHand(_ agent: MemberID?, in roomID: UUID) {
-        guard !running, let index = index(of: roomID), archive.rooms[index].lounge.phase == .awaitingHost else { return }
+        guard state.storageAvailable, !running, let index = index(of: roomID), archive.rooms[index].lounge.phase == .awaitingHost else { return }
         if let agent {
             archive.rooms[index].lounge.supplemented.append(agent)
             archive.rooms[index].lounge.meetingPending = [agent]
@@ -364,7 +364,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
     }
 
     public func dismissQuestion(_ id: UUID, in roomID: UUID) {
-        guard let index = index(of: roomID),
+        guard state.canEdit, let index = index(of: roomID),
               let question = archive.rooms[index].lounge.questions.firstIndex(where: { $0.id == id }) else { return }
         archive.rooms[index].lounge.questions[question].answered = true
         persist()
@@ -455,7 +455,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
     /// Empties the room but keeps its style and options. Returns false when it is busy or gone.
     @discardableResult
     public func clear(_ roomID: UUID) -> Bool {
-        guard !running, let index = index(of: roomID) else { return false }
+        guard state.canEdit, !running, let index = index(of: roomID) else { return false }
         let old = archive.rooms[index].lounge
         var lounge = LoungeState(style: old.style)
         lounge.handRaise = old.handRaise
@@ -489,7 +489,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
     /// Returns false when the room is busy or gone.
     @discardableResult
     public func setParticipant(_ agent: MemberID, included: Bool, in roomID: UUID) -> Bool {
-        guard !running, let index = index(of: roomID) else { return false }
+        guard state.canEdit, !running, let index = index(of: roomID) else { return false }
         archive.rooms[index].participants.removeAll(where: { $0 == agent })
         if included { archive.rooms[index].participants.append(agent) }
         persist()
@@ -528,7 +528,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
 
     /// Two lines of small talk between two members, using their routines and relations.
     public func runMemberChat(roomID: UUID) async {
-        guard !running, let roomIndex = index(of: roomID) else { return }
+        guard state.storageAvailable, !running, let roomIndex = index(of: roomID) else { return }
         let pair = presentMembers(in: roomIndex).shuffled().prefix(2)
         guard pair.count == 2, let first = pair.first, let second = pair.last else { return }
         let opener = MemberLife.chatPrompt(member: first, other: second, team: archive.members, ownerName: ownerName)

@@ -22,6 +22,7 @@ public final class LiveStageSetup: SavedStateBacked {
     /// Builds the OBS scene for the live room's enabled hosts; only members whose
     /// avatar the stage drives get a VTube Studio source.
     public func buildOBSScene(participants: [MemberID]) {
+        guard state.storageAvailable else { return }
         let hosts = participants.filter { agent in archive.members.contains { $0.agent == agent && $0.enabled } }
         let stageSettings = archive.liveStage
         let entries = hosts.map { agent -> (name: String, vtsPort: Int?) in
@@ -34,6 +35,7 @@ public final class LiveStageSetup: SavedStateBacked {
     }
 
     public func updateLiveStage(_ change: (inout LiveStageSettings) -> Void) {
+        guard state.canEdit else { return }
         change(&archive.liveStage)
         let edited = archive.liveStage
         archive.liveStage = LiveStageSettings(speechEnabled: edited.speechEnabled, vtsEnabled: edited.vtsEnabled,
@@ -47,6 +49,7 @@ public final class LiveStageSetup: SavedStateBacked {
     /// Sliders pass `persist: false` while dragging and save once on release.
     public func updateStageCharacter(_ agent: MemberID, persist save: Bool = true,
                                      _ change: (inout LiveCharacterStage) -> Void) {
+        guard state.canEdit else { return }
         archive.liveStage.updateCharacter(agent, change)
         if save { persist() }
     }
@@ -83,6 +86,7 @@ public final class LiveStageSetup: SavedStateBacked {
     /// Fills emotion → hotkey from hotkey names; returns how many were mapped.
     @discardableResult
     public func autoMapStageEmotions(_ agent: MemberID) -> Int {
+        guard state.canEdit else { return 0 }
         let found = LiveHotkeyMatcher.match(stage().hotkeys(agent))
         guard !found.isEmpty else { return 0 }
         updateStageCharacter(agent) { character in
@@ -92,12 +96,14 @@ public final class LiveStageSetup: SavedStateBacked {
     }
 
     public func setStageRig(_ agent: MemberID, _ on: Bool) {
+        guard state.canEdit else { return }
         updateStageCharacter(agent) { $0.aiRig = on }
         let character = archive.liveStage.character(agent)
         stage().setRig(agent, on: on, mouthParameter: character.mouthParameter)
     }
 
     public func chooseStageModel(_ agent: MemberID, _ model: VTSModel?) {
+        guard state.canEdit else { return }
         updateStageCharacter(agent) {
             $0.vtsModelID = model?.id ?? ""
             $0.vtsModelName = model?.name ?? ""
@@ -106,13 +112,14 @@ public final class LiveStageSetup: SavedStateBacked {
     }
 
     public func forgetVTubeStudioToken(_ agent: MemberID) {
+        guard state.canEdit else { return }
         stage().disconnect(agent)
         updateStageCharacter(agent) { $0.vtsToken = "" }
     }
 
     /// A practice line on the stage; not while a show is on.
     public func rehearseStage(_ agent: MemberID, script: String = "") {
-        guard !activity.liveActive else { return }
+        guard state.storageAvailable, !activity.liveActive else { return }
         stage().rehearse(agent, name: memberName(agent), stage: archive.liveStage, language: archive.settings.language, script: script)
     }
 }

@@ -179,6 +179,45 @@ final class DeskEngineTests: XCTestCase {
         XCTAssertEqual(engine.activeTopic(for: .claude), replacement)
     }
 
+    func testSuspendedDeskRejectsTopicChangesAndDoesNotCreatePersonalDirectories() throws {
+        let current = Conversation(agent: .claude, messages: [ChatMessage(role: .user, body: "Original")])
+        let archived = Conversation(agent: .claude, archived: true)
+        let state = InMemoryState(SavedState(conversations: [current, archived]))
+        let runner = ScriptedRunner()
+        let workspace = try DeskWorkspace(root: root.appendingPathComponent("desk"), trashSnapshot: { $0 })
+        let engine = DeskEngine(state: state, services: DeskServices(
+            runner: runner, workspace: root, activity: activity, report: { _ in }, notify: { _, _ in }),
+            deskWorkspace: workspace)
+        let original = state.archive
+        state.storageAvailable = false
+        engine.renameTopic(current.id, title: "Changed")
+        engine.setTopicModel(.claude, model: "other", choices: [])
+        engine.setTopicEffort(.claude, effort: "high")
+        XCTAssertFalse(engine.newTopic(for: .claude))
+        XCTAssertNil(engine.openTopic(archived.id))
+        XCTAssertTrue(state.archive == original)
+        for memory in [false, true] {
+            state.memoryOnly = memory
+            XCTAssertNil(engine.folderURL(for: .claude))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("desk/members").path))
+            engine.setTopicFolder(.claude, to: root)
+            XCTAssertTrue(state.archive == original)
+            XCTAssertEqual(state.saves, 0)
+        }
+        engine.renameTopic(current.id, title: "Memory")
+        engine.setTopicModel(.claude, model: "other", choices: [])
+        engine.setTopicEffort(.claude, effort: "high")
+        XCTAssertEqual(engine.activeTopic(for: .claude)?.title, "Memory")
+        XCTAssertEqual(engine.activeTopic(for: .claude)?.model, "other")
+        XCTAssertEqual(engine.activeTopic(for: .claude)?.effort, "high")
+        XCTAssertTrue(engine.newTopic(for: .claude))
+        XCTAssertEqual(engine.openTopic(archived.id), .claude)
+        state.storageAvailable = true
+        XCTAssertNotNil(engine.folderURL(for: .claude))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("desk/members").path))
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
     func testDeskWritesToLastOpenTopicAndReopeningChangesTheTarget() throws {
         let first = Conversation(agent: .claude, draft: "first")
         let current = Conversation(agent: .claude, updatedAt: Date(timeIntervalSince1970: 1), draft: "current")

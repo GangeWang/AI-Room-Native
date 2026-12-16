@@ -1,5 +1,5 @@
 #!/bin/bash
-# Exercise the SAME desk replay without even making the desktop and PDF targets available.
+# Run the same desk baseline and production workflow tests with no app or PDF target.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stage="$(mktemp -d "${TMPDIR:-/tmp}/airoom-headless.XXXXXXXX")"
@@ -9,6 +9,14 @@ mkdir -p "$stage/Sources" "$tests" "$stage/Tests/Fixtures"
 cp -R Sources/AIROOMCore "$stage/Sources/"
 cp Tests/AIROOMNativeTests/{DeskReplayTests,FakeCLIRunner}.swift "$tests/"
 cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
+# These are the regular Core integration tests, including their local service doubles.
+# They must still compile and operate when the macOS executable is absent.
+for suite in BackupPreviewTests AttachmentFixtures DeskEngineTests ChatDraftBookTests \
+             CommandRoomFakes CommandRoomEngineTests CommandWorktreeTests \
+             QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests \
+             ProjectFlowCoordinatorTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests; do
+    cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
+done
 cp Tests/Fixtures/desk-replay.json "$stage/Tests/Fixtures/"
 
 cd "$stage"
@@ -33,6 +41,20 @@ for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingS
             testSettingsEditsReachTheArchiveWithoutStartingARequest \
             testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive; do
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
+done
+for name in RoomHandoffTests/testBusyScheduleRetriesOnceInOriginalRoomAfterSelectionChanges \
+            ChatDraftBookTests/testSuspendedComposerCannotStartOrFinishASaveOrOverwriteAFrozenDraft \
+            DeskEngineTests/testSuspendedDeskRejectsTopicChangesAndDoesNotCreatePersonalDirectories \
+            RoomHandoffTests/testDiscussionDraftIsAcceptedOnlyIfTheProjectOrRoundtableActuallyPostsIt \
+            LiveStageSetupTests/testPendingRestoreDoesNotTouchTheStageAndMemoryOnlyDoesNotRunIt \
+            LoungeRoomEngineTests/testARoomWithNobodyToAnswerTurnsTheMessageAwayAndPostsNothing \
+            RoundtableEngineTests/testPreparationThenRevealOpensDeliberationWithTheLeadsIssueList \
+            ProjectFlowCoordinatorTests/testAPlanRunsItsRoundInACopyAndWritesOnlyAfterAcceptance \
+            ProjectStorageTests/testApproveWorkflowRequiresStorage \
+            ProjectStorageTests/testResumeRequiresStorage \
+            CommandRoomEngineTests/testAWorkerClaimsCommitsAndTheCommanderHearsTheResult \
+            LiveShowEngineTests/testCoHostsTakeTurnsUntilTheLimitAndTheShowCloses; do
+    grep -Fq "$name" cases.txt || { echo "Missing workflow: $name" >&2; exit 1; }
 done
 # SwiftPM can link a package-wide test bundle or one bundle per test target.
 # This build directory is fresh and contains only the isolated package.

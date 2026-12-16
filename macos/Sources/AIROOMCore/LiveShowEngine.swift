@@ -168,7 +168,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     }
 
     public func setParticipant(_ agent: MemberID, included: Bool) {
-        guard !active, let index = ensureLiveRoom() else { return }
+        guard state.canEdit, !active, let index = ensureLiveRoom() else { return }
         archive.rooms[index].participants.removeAll(where: { $0 == agent })
         if included { archive.rooms[index].participants.append(agent) }
         persist()
@@ -176,14 +176,14 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
 
     /// Scheduling retains ownership of recording the trigger and saving the archive.
     public func enqueueScheduledMessage(roomID: UUID, text: String) -> Bool {
-        guard archive.liveShow.roomID == roomID,
+        guard state.storageAvailable, archive.liveShow.roomID == roomID,
               let index = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return false }
         archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: "定時主持", body: text))
         return true
     }
 
     public func updateConfig(_ change: (inout LiveShowSettings) -> Void) {
-        guard !active else { return }
+        guard state.canEdit, !active else { return }
         change(&archive.liveShow)
         // Re-apply bounds after edits from the controls.
         archive.liveShow = LiveShowSettings(

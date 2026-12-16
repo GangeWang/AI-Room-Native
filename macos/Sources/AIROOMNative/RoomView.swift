@@ -51,9 +51,10 @@ struct RoomView: View {
                         } primaryAction: { store.createRoom(carryOver: true) }
                         .buttonStyle(.automatic)
                         .fixedSize()
-                        .disabled(store.roomRunning || store.liveActive)
+                        .disabled(!store.storageAvailable || store.roomRunning || store.liveActive)
                         Menu {
                             Button { store.compressRoom() } label: { Label(t("壓縮上下文", "Compress context"), systemImage: "arrow.down.right.and.arrow.up.left") }
+                                .disabled(!store.storageAvailable)
                             Button { exportRoom() } label: { Label(t("匯出聊天室（Markdown）", "Export room (Markdown)"), systemImage: "square.and.arrow.up") }
                             Divider()
                             Button(role: .destructive) { confirmClear = true } label: { Label(t("清空當前話題", "Clear this topic"), systemImage: "trash") }
@@ -239,7 +240,7 @@ struct RoomView: View {
                         .buttonStyle(.studioPrimary)
                         // A chat accepts interjections while members are talking. During a live show
                         // the lounge waits, so two sets of AI requests never compete.
-                        .disabled(composing == target || store.liveActive
+                        .disabled(!store.storageAvailable || composing == target || store.liveActive
                                   || (store.roomRunning && store.activeRoom?.lounge.style != .chat)
                                   || store.roomDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
@@ -341,6 +342,7 @@ struct RoomView: View {
                 Spacer()
                 if lounge.phase == .paused && !store.roomRunning {
                     Button(t("繼續聊", "Continue")) { store.continueLounge() }.controlSize(.small)
+                        .disabled(!store.storageAvailable)
                 }
                 if hasMeeting && !store.roomRunning {
                     Menu(t("整理會議紀要", "Write minutes")) {
@@ -350,6 +352,7 @@ struct RoomView: View {
                     }
                     .buttonStyle(.automatic)
                     .fixedSize().controlSize(.small)
+                    .disabled(!store.storageAvailable)
                 }
             }
         }
@@ -397,6 +400,7 @@ struct RoomView: View {
                     Button(t("不用了，等我說話", "No one, back to me")) { store.pickHand(nil) }.controlSize(.small)
                 }
             }
+            .disabled(!store.storageAvailable)
             .padding(9)
             .background(StudioTheme.surface(scheme), in: RoundedRectangle(cornerRadius: 10))
         }

@@ -115,6 +115,22 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertTrue(condition(), "Timed out waiting.", file: file, line: line)
     }
 
+    func testSuspendedLiveRoomKeepsItsParticipantsAndRejectsScheduledMessages() throws {
+        let (engine, state) = try makeEngine(runner: ScriptedRunner(), broadcast: RecordingBroadcast(), stage: SilentStage())
+        let room = try XCTUnwrap(state.archive.rooms.first)
+        state.archive.liveShow.roomID = room.id
+        state.storageAvailable = false
+        engine.setParticipant(.claude, included: false)
+        XCTAssertFalse(engine.enqueueScheduledMessage(roomID: room.id, text: "Later"))
+        XCTAssertEqual(state.archive.rooms, [room])
+        XCTAssertEqual(state.saves, 0)
+        state.storageAvailable = true
+        engine.setParticipant(.claude, included: false)
+        XCTAssertTrue(engine.enqueueScheduledMessage(roomID: room.id, text: "Now"))
+        XCTAssertEqual(state.archive.rooms[0].participants, [.codex])
+        XCTAssertEqual(state.archive.rooms[0].entries.map(\.body), ["Now"])
+    }
+
     func testCoHostsTakeTurnsUntilTheLimitAndTheShowCloses() async throws {
         let runner = ScriptedRunner()
         runner.script = { "Line from \($0.agent.rawValue)" }

@@ -37,7 +37,10 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         case stopping
     }
     private var activeRuns: [MemberID: Run] = [:]
-    private lazy var desk: DeskWorkspace? = state.persistence.flatMap {
+    // Even looking up a personal folder can create directories. Keep the lazy workspace
+    // for later recovery, but do not open or use it while writes are suspended.
+    private var desk: DeskWorkspace? { state.storageAvailable ? workspace : nil }
+    private lazy var workspace: DeskWorkspace? = state.persistence.flatMap {
         try? DeskWorkspace(root: $0.root.appendingPathComponent("desk", isDirectory: true))
     }
 
@@ -51,7 +54,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     public init(state: any SavedStateHolding, services: DeskServices, deskWorkspace: DeskWorkspace? = nil) {
         self.state = state
         self.services = services
-        if let deskWorkspace { desk = deskWorkspace }
+        if let deskWorkspace { workspace = deskWorkspace }
     }
 
     private var ownerName: String { archive.settings.ownerName }
@@ -88,7 +91,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     /// the member is busy, or the open topic is still empty and is reused.
     @discardableResult
     public func newTopic(for agent: MemberID) -> Bool {
-        guard idle(agent) else { return false }
+        guard state.canEdit, idle(agent) else { return false }
         if let index = index(of: agent) {
             // An untouched empty topic is reused rather than archived.
             if archive.conversations[index].messages.isEmpty { return false }
@@ -100,7 +103,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     }
 
     func reopenableMember(for id: UUID) -> MemberID? {
-        guard let topic = archive.conversations.first(where: { $0.id == id }),
+        guard state.canEdit, let topic = archive.conversations.first(where: { $0.id == id }),
               topic.archived, idle(topic.agent) else { return nil }
         return topic.agent
     }
@@ -126,7 +129,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     }
 
     public func renameTopic(_ id: UUID, title: String) {
-        guard let index = archive.conversations.firstIndex(where: { $0.id == id }) else { return }
+        guard state.canEdit, let index = archive.conversations.firstIndex(where: { $0.id == id }) else { return }
         let value = title.trimmingCharacters(in: .whitespacesAndNewlines)
         archive.conversations[index].title = value.isEmpty ? TopicNaming.defaultTitle : String(value.prefix(60))
         archive.conversations[index].titleLocked = !value.isEmpty
@@ -134,7 +137,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     }
 
     public func setTopicModel(_ agent: MemberID, model: String, choices: [ModelChoice]) {
-        guard let index = index(of: agent) else { return }
+        guard state.canEdit, let index = index(of: agent) else { return }
         archive.conversations[index].model = ModelCatalog.sanitize(model)
         let efforts = choices.first(where: { $0.id == model })?.efforts ?? []
         if !archive.conversations[index].effort.isEmpty && !efforts.isEmpty
@@ -145,7 +148,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     }
 
     public func setTopicEffort(_ agent: MemberID, effort: String) {
-        guard let index = index(of: agent) else { return }
+        guard state.canEdit, let index = index(of: agent) else { return }
         archive.conversations[index].effort = ModelCatalog.sanitize(effort)
         persist()
     }

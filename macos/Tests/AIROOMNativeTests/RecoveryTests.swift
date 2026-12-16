@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import XCTest
 @testable import AIROOMCore
@@ -468,6 +469,52 @@ final class RecoveryTests: XCTestCase {
         model.restore(from: first)
         XCTAssertEqual(model.storage, .unavailable)
         return (model, store, try XCTUnwrap(model.unverifiedSafetyCopy), second)
+    }
+
+    @MainActor
+    func testMacRestoreNotificationCannotConfirmOrCancelItsOwnQuestion() async throws {
+        for confirm in [false, true] {
+            let (model, store, _, second) = try await pendingRestore()
+            model.cancelUnverifiedRestore()
+            var entered = false
+            let observation = model.objectWillChange.sink {
+                guard !entered, model.unverifiedSafetyCopy != nil else { return }
+                entered = true
+                if confirm { model.confirmUnverifiedRestore() }
+                else { model.cancelUnverifiedRestore() }
+            }
+            model.restore(from: second)
+            observation.cancel()
+            XCTAssertTrue(entered)
+            XCTAssertEqual(model.storage, .unavailable)
+            XCTAssertNotNil(model.unverifiedSafetyCopy)
+            XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), Data("unreadable".utf8))
+            model.confirmUnverifiedRestore()
+            XCTAssertNil(model.unverifiedSafetyCopy)
+            XCTAssertEqual(try store.load().settings.userName, "Backup B")
+        }
+    }
+
+    @MainActor
+    func testMacConfirmationNotificationCannotReplaceTheRestoreSource() async throws {
+        let (model, store, _, second) = try await pendingRestore()
+        var entered = false
+        let observation = model.objectWillChange.sink {
+            // A notification before adoption could hide the nested restore when A
+            // overwrites its result. Reenter once A is visible but confirm is on the stack.
+            guard !entered, model.unverifiedSafetyCopy == nil, model.storage == .saved,
+                  model.archive.settings.userName == "Backup A", model.canRestore else { return }
+            entered = true
+            model.restore(from: second)
+        }
+        model.confirmUnverifiedRestore()
+        observation.cancel()
+        XCTAssertTrue(entered)
+        XCTAssertEqual(model.storage, .saved)
+        XCTAssertNil(model.unverifiedSafetyCopy)
+        XCTAssertEqual(try store.load().settings.userName, "Backup A")
+        model.restore(from: second)
+        XCTAssertEqual(try store.load().settings.userName, "Backup B")
     }
 
     @MainActor

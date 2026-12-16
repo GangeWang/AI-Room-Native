@@ -45,7 +45,7 @@ struct ChatView: View {
     private var pendingAttachments: [ChatAttachment] { store.chatAttachments[agent] ?? [] }
     private var recoveryNotice: DeskWorkspace.RecoveryNotice? { topic.flatMap { store.deskRecoveryNotices[$0.id] } }
     private var canSend: Bool {
-        !composing && !busy && recoveryNotice == nil && model.unverifiedSafetyCopy == nil
+        !composing && !busy && recoveryNotice == nil && model.storage == .saved
             && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
     }
 
@@ -166,7 +166,7 @@ struct ChatView: View {
                 .lineLimit(1).frame(maxWidth: 170)
         }
         .buttonStyle(.automatic)
-        .disabled(busy)
+        .disabled(busy || model.storage != .saved)
         .help(folder.isEmpty ? t("成員的私人空間，改動直接保存", "The member's own space; edits are saved directly")
                              : t("成員在任務副本裡修改，原資料夾在你套用前不會變動：", "Edits happen in a task copy; the original stays untouched until you apply: ") + folder)
     }
@@ -286,7 +286,7 @@ struct ChatView: View {
                     store.undoDeskRound(agent, topicID: review.id, reviewedPaths: undoSelection)
                     undoReview = nil
                 }
-                .disabled(undoSelection.isEmpty)
+                .disabled(model.storage != .saved || undoSelection.isEmpty)
             }
         }
         .padding(20)
@@ -399,7 +399,7 @@ struct ChatView: View {
         let target = store.inputTarget(for: agent)
         return DraftEditor(target: target, text: draft) { text, marked in
             // An input method can finish an edit after switching topics or restoring a backup.
-            guard target == store.inputTarget(for: agent), model.unverifiedSafetyCopy == nil else { return }
+            guard target == store.inputTarget(for: agent), model.storage.canEdit else { return }
             if composing != marked { composing = marked }
             guard !draft.utf8.elementsEqual(text.utf8) else { return }
             store.chatDrafts[agent] = text
@@ -410,11 +410,11 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(spacing: 9) {
-            deskStrip
+            deskStrip.disabled(model.storage != .saved)
             if let folder = topic?.workFolder, !folder.isEmpty {
                 WithheldFilesNotice(folder: folder).frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !pendingAttachments.isEmpty { attachmentStrip(pendingAttachments, removable: true) }
+            if !pendingAttachments.isEmpty { attachmentStrip(pendingAttachments, removable: model.storage == .saved) }
             draftEditor
                 .frame(minHeight: 72, maxHeight: 130)
                 .padding(8)
@@ -423,7 +423,7 @@ struct ChatView: View {
                     .strokeBorder(dropTargeted ? agent.studioColor : .clear, lineWidth: 2))
             HStack(spacing: 10) {
                 Button { importing = true } label: { Image(systemName: "plus.circle") }
-                    .buttonStyle(.borderless).disabled(busy)
+                    .buttonStyle(.borderless).disabled(busy || model.storage != .saved)
                     .help(Self.attachHelp(acceptsFiles: acceptsFiles, lang))
                 modelPickers
                 Spacer()
@@ -450,7 +450,7 @@ struct ChatView: View {
         .background(StudioTheme.secondary(scheme))
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
-            guard !files.isEmpty, !busy else { return false }
+            guard model.storage == .saved, !files.isEmpty, !busy else { return false }
             store.addAttachments(files, to: agent)
             return true
         } isTargeted: { dropTargeted = $0 }

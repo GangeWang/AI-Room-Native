@@ -40,8 +40,8 @@
 工位啟動與還原（#281、#292）見[無畫面工位驗證](docs/verification/HeadlessDesk.md)。房間、專案、直播與全部中止（#282、#283）見[交接驗證](docs/verification/RoomAndLiveSessions.md)及「已完成」。接下來按以下順序收尾。
 
 1. 已完成[舊專案討論稿隔離](docs/verification/LegacyDiscussion321.md)、[工位編輯器重構](docs/verification/SharedDraftEditor.md)和[復原與組字修復](docs/verification/EditorUndoAndComposition.md)（#322、#323）。已補 [#325 審查](https://github.com/GangeWang/AI-Room-Native/pull/325#issuecomment-7736413688) 提出的討論欄編輯權限和實際按鈕送出測試。真人選字與滑鼠操作留給 #236。
-2. 凍結候選版前檢視雜項 #318（專案頁停用原因）和 #319（存檔守門補測）。兩項保留給擁有者決定，不列為簽核前提。
-3. 以同一候選版完成 Mac 累積審查（#235）、正式安裝版實測（#236）和狀態不變量核對（#237）。若有修正，重驗受影響的流程後再簽核 #279 規劃 12。
+2. #318、#319、#235 及 #237 見「已完成」及[驗收與交接](docs/verification/MacA279/README.md)。
+3. 在同一候選版補完 #236 的正式安裝版實測。若有修正，重驗受影響的流程後再簽核 #279 規劃 12。
 
 規劃 01 [#262](https://github.com/GangeWang/AI-Room-Native/issues/262) 已隔離 Apple PDF 目標與測試相依，詳見「已完成」。共用 Core 的 Linux 編譯仍由 [#286](https://github.com/GangeWang/AI-Room-Native/issues/286) 追蹤。
 
@@ -59,6 +59,7 @@
   - ［調整 Codex 2026-12-15 21:07 +08:00］#321 之後先重構工位編輯器。#322、#323 共用元件，一併納入九條越界、兩條跨對象寫入和兩條組字誤送回歸測試。兩個輸入問題仍由修復 PR 結案。
   - ［驗證 Codex 2026-12-15 21:44 +08:00：依 [#324 審查](https://github.com/GangeWang/AI-Room-Native/pull/324#issuecomment-7735280039) 抽出共用編輯器，這一輪只接工位。Mac 上以 49b2cb5 比對程式樹 `c449e83`，既有 1,070 筆結果相同，新增四案全過。Debug 專項 36/36、Release 30/30、反向驗證 9/9，OBS 本機錄影 5.250 秒並解碼復原。見[驗證清單](docs/verification/SharedDraftEditor.md)。#322、#323 和規劃 12 仍待完成。］
   - ［驗證 Claude 2026-12-15 21:57 +08:00：審查 #326（`f2dcdaa`），純重構。`DeskDraftEditor` 改名為泛型的 `DraftEditor<Target: Equatable>`，只拿掉對 `DeskStore.InputTarget` 的相依，方法內容逐行相同；呼叫端仍只有 ChatView，Core、存檔格式、WorkbenchModel 都沒動，文件裡指向舊檔名的連結改成固定 commit。macOS 全量 1069 項（1052 通過、17 跳過、0 失敗），和 main `49b2cb5` 逐名比對只多 4 個 DraftEditorTests；無畫面重播 5 項通過；泛型 NSTextView 子類的 `@objc` 回應在 Release 建置也正常，DraftEditorTests、DeskInputTests、LegacyDiscussionDraftTests 共 30 項通過。反向驗證三項：目標換了但文字相同時不重設 3 項失敗、拿掉文字框自己的 `undo:` 3 項、不跟隨呼叫端停用 1 項，每項都有 DraftEditorTests 的案例抓到；還原後 30 項通過。#325 審查提的討論按鈕測試與討論欄停用不在這個 PR，照 PR 說明留給 #322、#323 的修正 PR。審核通過。］
+  - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 兩個宿主各自核對 16 個固定檢查點。改錯第五筆呼叫次數，兩端都只有指定重播失敗，還原後 5/5 及 139/139。無畫面套件另驗主要流程與框架連結。待 #236 正式版操作和最後邊界核對，規劃 12 保留。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
 
 ### B．獨立交付 Core
 
@@ -185,11 +186,9 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - #278 Codex 冷啟動五次（三次直接執行、兩次經 macOS 開啟）都沒重現；開檔為什麼會卡住沒查出來，正式切節目場景的等待維持 10 秒。
   - 擁有者決定只觀察、不修：有使用者回報第一次開直播或錄影卡在切場景、背景圖沒出來或逾時，再回頭追查。
 
-- **專案頁在不能存檔時按鈕灰掉、差異清單空白，頁面沒寫原因**（來源：#317 審查）［新增 Claude 2026-12-15 17:22 +08:00］（issue #318）
+- **工位文字框在存檔不能用時沒停用，打的字會先出現再被蓋回**（來源：#328 審查）［新增 Claude 2026-12-16 05:54 +08:00］（issue #329）
   - 沒有實際測出來過，是靜態審查發現的疑慮。
-  - #317 在只在記憶體或存檔不能用時停用新舊專案的開始、送出、核准寫回等按鈕，Core 也不給差異清單和預覽（避免建目錄），所以審查中的舊專案差異、新版回合變更會是空的。專案頁沒寫原因，只有視窗上方的鎖頭，使用者可能以為工作副本不見了。要不要補一句說明由擁有者決定。
-- **#314 新增的專案存檔檢查約一半沒有測試**（來源：#317 審查）［新增 Claude 2026-12-15 17:22 +08:00］（issue #319）
-  - ProjectFlowCoordinator 的 say、confirmPlan、startRound、ruleDisputes、handOverQuotaWork、returnRound、startNewSegment、addTask、supplementTask，和 LegacyProjectEngine 的 chooseWorkflowLeader、generateWorkflowProposal、approveWorkflowAndRun、addProject、rejectProject，拿掉檢查時現有測試抓不到。requestPlanChange、resumeFlow 有呼叫，但測試流程沒有方案，不確定抓得到。畫面按鈕也停用了，正常使用碰不到；缺的是之後改 Core 時的保護。補不補由擁有者決定。
+  - 等待還原確認或啟動讀不到存檔時，ChatView 的文字框仍可輸入，但回呼因 canEdit 為 false 直接返回，字沒進草稿；下一次畫面更新會把文字框蓋回原稿，打的字和復原紀錄一起消失。不會送出錯的內容（送出在非已儲存時停用）。#328 之前等待還原確認時就這樣，#328 擴大到所有不能存檔的狀態。讓文字框跟著不能存檔停用即可，改不改由擁有者決定。
 
 ### 累積審查待修（#160，分項處理）
 
@@ -198,21 +197,13 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 ### Mac 完整驗收（#283 之後、#279 規劃 12 簽核前）
 
-- 用最新 commit 對 be706a6 做一次完整審查。（issue #235）
-  - ［調整 Codex 2026-12-15 12:34 +08:00］依 [#279](https://github.com/GangeWang/AI-Room-Native/issues/279) 的排程，以同一候選版本審查累積差異、SOLID 與新增回歸，重跑全量、無畫面基準並逐名核對。
-  - ［驗證 Codex 2026-12-15 17:07 +08:00：[6187a5f 與 be706a6 的首輪對照](docs/verification/MacAcceptance313.md)涵蓋 162 個 macos 路徑。Mac 1,016 通過、17 跳過，無畫面 5 通過。#314、#315 在兩端點重現，最終候選版須重驗。］
 - 在 Mac 實機走完整流程：還原、取消、只在記憶體編輯、重試還原、確認、結束 App、直播、各執行器跑一輪。（issue #236）
   - ［調整 Codex 2026-12-15 12:34 +08:00］同版正式安裝，另驗重開、茶歇、排程、評審、比稿、比較方案、專案與指揮室。由 AI Room 控制 OBS 本機實錄並解碼，記錄字幕、語音、VTS、停止和設定復原。ZCode 僅離線，未測項目另列原因。
   - ［驗證 Codex 2026-12-15 17:07 +08:00：6187a5f 正式安裝版已走過取消、暫改、重試、確認和重開，另驗四個執行器、雙 VTS 啟動及 OBS 實錄。工位輸入發現 [#316](https://github.com/GangeWang/AI-Room-Native/issues/316)。其餘流程、聲音、動作及最後版本重測見[驗收紀錄](docs/verification/MacAcceptance313.md)。］
   - ［調整 Codex 2026-12-15 18:16 +08:00］最終候選實機工位包含 [#316 全形覆寫與半形對照](docs/verification/DeskInput316.md)，在正式安裝版用合成資料手動鍵入，核對選字、切頁及重開。
   - ［調整 Codex 2026-12-15 19:45 +08:00］依 [#320 的焦點與復原複驗](docs/verification/DeskInput316.md#焦點與復原複驗)，正式安裝版用合成文字核對開新話題和還原的焦點、送出後 ⌘Z、重做及注音選字時 ⌘Return 的實際順序。
   - ［調整 Codex 2026-12-15 20:28 +08:00］補驗 #321–#323。用兩個舊專案與兩位成員核對切換、復原、續打及重開後的內容。茶歇室與舊專案用真實輸入法對照組字中、確認和取消後送出，核對畫面、實際收件者與保存內容。四個彈窗關閉重開作對照。
-- 以[狀態不變量清單](invariants.md)逐項核對 I1–I21。（issue #237）
-  - ［調整 Codex 2026-12-15 13:00 +08:00］依專案根目錄的本機清單，將原列 I1–I17 補到 I21。#283 後與 #235、#236 使用同一候選提交，逐項記錄證據和未測原因，再簽核 #279。ZCode 只做離線驗證。
-  - ［調整 Codex 2026-12-15 12:34 +08:00］逐條記錄輸入、期望、實測、反向驗證及重跑證據，受修正影響的流程在最終提交重驗，附上給 Windows 貢獻者的行為基準與測資。
-  - ［調整 Codex 2026-12-15 13:44 +08:00］收錄倉庫根目錄清單，保留歷次紀錄，列明 I5、I13 和 I14 的現況。原驗收時點不變。
-  - ［驗證 Codex 2026-12-15 17:07 +08:00：依 6187a5f 及修正後的 f262fe1 核對 [I1–I21](docs/verification/MacAcceptance313.md)，其中 I4、I12 由 #314 修正，I5、I6 由 #315 修正。保留最終候選與實機複驗。］
-  - ［調整 Codex 2026-12-15 20:28 +08:00］I5、I6 另補 Mac 宿主還原回呼重入的直接驗證，對照 [#315 既有案例](docs/verification/MacAcceptance313.md#315-確認來源與重入)，沿用本單，不重開已解決項目。
+  - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 安裝 0.5.1（846），以合成存檔啟動、結束及重開，損壞檔顯示停止寫入且原檔保留。另驗四個 CLI、三種圓桌、指揮室、語音、VTS 與 OBS 本機錄影解碼。macOS 待使用者認證，正式 UI 的還原決定、鍵鼠、組字、跨頁與各流程實際操作尚未驗完。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
 
 ### 整串結束後（B 段做完）
 
@@ -238,6 +229,36 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- **專案頁在不能存檔時按鈕灰掉、差異清單空白，頁面沒寫原因**（來源：#317 審查）［新增 Claude 2026-12-15 17:22 +08:00］（issue #318）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。
+  - #317 在只在記憶體或存檔不能用時停用新舊專案的開始、送出、核准寫回等按鈕，Core 也不給差異清單和預覽（避免建目錄），所以審查中的舊專案差異、新版回合變更會是空的。專案頁沒寫原因，只有視窗上方的鎖頭，使用者可能以為工作副本不見了。要不要補一句說明由擁有者決定。
+  - ［解決 Codex 2026-12-16 00:47 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/318#issuecomment-7740374056)。[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 兩種專案頁共用中英文存檔說明，清楚標示為何不能執行、看差異和寫回。］
+  - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 兩種專案頁各以中英文繪製已儲存、待確認、僅記憶體及恢復狀態，共 16 張。提示測試及三項反向驗證通過。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
+  - ［驗證 Claude 2026-12-16 05:54 +08:00：審查 #328（`c3c6396`）。新的 ProjectStorageNotice 放在新版和舊版專案頁頂端，只在記憶體與存檔不能用各一句中英文說明，已儲存時不顯示；兩個 ProjectStorageNoticeTests 涵蓋兩頁三態。審核通過。］
+
+- **#314 新增的專案存檔檢查約一半沒有測試**（來源：#317 審查）［新增 Claude 2026-12-15 17:22 +08:00］（issue #319）
+  - ProjectFlowCoordinator 的 say、confirmPlan、startRound、ruleDisputes、handOverQuotaWork、returnRound、startNewSegment、addTask、supplementTask，和 LegacyProjectEngine 的 chooseWorkflowLeader、generateWorkflowProposal、approveWorkflowAndRun、addProject、rejectProject，拿掉檢查時現有測試抓不到。requestPlanChange、resumeFlow 有呼叫，但測試流程沒有方案，不確定抓得到。畫面按鈕也停用了，正常使用碰不到；缺的是之後改 Core 時的保護。補不補由擁有者決定。
+  - ［解決 Codex 2026-12-16 00:47 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/319#issuecomment-7740376714)。[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 以有效方案及工作狀態直接測 11 個新式、5 個舊式專案入口。另補直接測舊專案的修改權限。］
+  - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) ProjectStorageTests 17/17，16 處存檔檢查及舊專案任務 canEdit 各自拿掉均使指定案例失敗。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
+  - ［驗證 Claude 2026-12-16 05:54 +08:00：審查 #328（`c3c6396`）。ProjectStorageTests 17 項逐一涵蓋我列的 14 個入口加 requestPlanChange、resume 和舊專案任務修改，測試用有方案、在執行中的流程，先在允許時呼叫一次確認有反應，再驗不能存檔時不送請求、不存檔。審核通過。］
+
+- 用最新 commit 對 be706a6 做一次完整審查。（issue #235）
+  - ［調整 Codex 2026-12-15 12:34 +08:00］依 [#279](https://github.com/GangeWang/AI-Room-Native/issues/279) 的排程，以同一候選版本審查累積差異、SOLID 與新增回歸，重跑全量、無畫面基準並逐名核對。
+  - ［驗證 Codex 2026-12-15 17:07 +08:00：[6187a5f 與 be706a6 的首輪對照](docs/verification/MacAcceptance313.md)涵蓋 162 個 macos 路徑。Mac 1,016 通過、17 跳過，無畫面 5 通過。#314、#315 在兩端點重現，最終候選版須重驗。］
+  - ［解決 Codex 2026-12-16 00:47 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/235#issuecomment-7740378948)。[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 以 be706a6 為基線核對 178 個 macos 路徑及 SOLID，修正還原等待中的修改、無法儲存時的外部工作和發言遭拒遺失草稿等問題。］
+  - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) Mac 全量 1,122 通過、17 跳過、0 失敗，另啟用 7 個跳過項通過。獨立無畫面 139、Release 218 均通過。兩個基線既有測試逐名比對無退步。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
+  - ［驗證 Claude 2026-12-16 05:54 +08:00：審查 #328（`890af84`）本身的差異，並對照 be706a6 起的不變量清單 I1–I21 與候選 I22–I24（見 invariants.md #328 段）。沒找到新錯誤，另列雜項 #329。Codex 的 178 個路徑逐檔複核我沒有重做。macOS CI 1278 項（1261 通過、17 跳過、0 失敗），和 main `9d4434d` 逐名比對沒有消失或退步，多 36 個新測試和 134 個新的無畫面項目；core-linux 錯誤和 main 相同（#286）。審核通過，實機仍由 #236 補。］
+
+- 以[狀態不變量清單](invariants.md)逐項核對 I1–I21。（issue #237）
+  - ［調整 Codex 2026-12-15 13:00 +08:00］依專案根目錄的本機清單，將原列 I1–I17 補到 I21。#283 後與 #235、#236 使用同一候選提交，逐項記錄證據和未測原因，再簽核 #279。ZCode 只做離線驗證。
+  - ［調整 Codex 2026-12-15 12:34 +08:00］逐條記錄輸入、期望、實測、反向驗證及重跑證據，受修正影響的流程在最終提交重驗，附上給 Windows 貢獻者的行為基準與測資。
+  - ［調整 Codex 2026-12-15 13:44 +08:00］收錄倉庫根目錄清單，保留歷次紀錄，列明 I5、I13 和 I14 的現況。原驗收時點不變。
+  - ［驗證 Codex 2026-12-15 17:07 +08:00：依 6187a5f 及修正後的 f262fe1 核對 [I1–I21](docs/verification/MacAcceptance313.md)，其中 I4、I12 由 #314 修正，I5、I6 由 #315 修正。保留最終候選與實機複驗。］
+  - ［調整 Codex 2026-12-15 20:28 +08:00］I5、I6 另補 Mac 宿主還原回呼重入的直接驗證，對照 [#315 既有案例](docs/verification/MacAcceptance313.md#315-確認來源與重入)，沿用本單，不重開已解決項目。
+  - ［解決 Codex 2026-12-16 00:47 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/237#issuecomment-7740386689)。[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 依候選版清單逐條核對 I1–I21，另驗候選 I22–I24。把權限檢查和 Mac 還原重入納入回歸測試。］
+  - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 逐項測試、靜態核對範圍與 89 次反向改動列於[不變量對照](docs/verification/MacA279/invariants.md)。實機操作另由 #236 補驗。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
+  - ［驗證 Claude 2026-12-16 05:54 +08:00：靜態核對 #328 對 I1–I21 的影響。I5「等待確認時什麼都不能改」原本靠畫面停用，現在茶歇、工位話題、提醒、直播設定、圓桌和專案的 Core 入口都自己擋 canEdit；I12 多了茶歇續聊、選人補充、成員閒聊、圓桌公開與紀要、OBS 場景、試演和排程送進直播；I20 原本「不看結果」的專案發言和圓桌審議發言改成看結果、被拒時保留草稿。只在記憶體時仍可編輯（I1、I11 沒變）。審核通過。］
 
 - **Mac 清空或切換文字框後，復原可能越界或把前一筆內容寫到別處**［新增 Codex 2026-12-15 20:27 +08:00］（issue #322）
   - 茶歇室、舊專案討論與工作需求、人物卡人設共四個文字框。換成短文字或空白後，九條路徑按復原會越界。切到文字相同的另一筆，復原再續打，曾把舊內容存到另一個專案或人物卡。

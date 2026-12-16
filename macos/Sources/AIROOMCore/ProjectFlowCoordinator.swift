@@ -30,7 +30,7 @@ public struct ProjectFlowServices {
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
     /// Posts the owner's message to the project's meeting room and lets the members answer.
-    public var post: @MainActor (_ roomID: UUID, _ text: String, _ displayName: String) -> Void
+    public var post: @MainActor (_ roomID: UUID, _ text: String, _ displayName: String) -> Bool
     /// A line for the status bar; nil clears it.
     public var report: @MainActor (String?) -> Void
     /// What the project room is doing right now; nil when it is idle.
@@ -42,7 +42,7 @@ public struct ProjectFlowServices {
 
     public init(runner: any CLITaskRunning, workspace: URL, quotaWaits: any FlowQuotaWaiting,
                 activity: ActivityState,
-                post: @escaping @MainActor (UUID, String, String) -> Void = { _, _, _ in },
+                post: @escaping @MainActor (UUID, String, String) -> Bool = { _, _, _ in false },
                 report: @escaping @MainActor (String?) -> Void = { _ in },
                 progress: @escaping @MainActor (String?) -> Void = { _ in },
                 notify: @escaping @MainActor (String, String) -> Void = { _, _ in },
@@ -135,12 +135,16 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     }
 
     /// Step 1: talk it through. Members may read the project files but not change them.
-    public func say(_ id: UUID, text: String) {
+    @discardableResult
+    public func say(_ id: UUID, text: String) -> Bool {
         guard state.storageAvailable, let index = flowIndex(id), let roomID = archive.projectFlows[index].roomID,
-              !services.activity.roomRunning, !running else { return }
+              !services.activity.roomRunning, !running else { return false }
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, value.count <= 8_000 else { return }
-        services.post(roomID, value, t("你"))
+        guard !value.isEmpty, value.count <= 8_000 else {
+            services.report(t("訊息需介於 1 至 8,000 字。"))
+            return false
+        }
+        return services.post(roomID, value, t("你"))
     }
 
     // MARK: Plan
@@ -222,7 +226,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     // MARK: Running
 
     public func pause(_ id: UUID) {
-        guard let index = flowIndex(id) else { return }
+        guard state.canEdit, let index = flowIndex(id) else { return }
         archive.projectFlows[index].paused = true
         context.show(t("目前的任務做完後就暫停，不再派新任務。"))
         persist()
@@ -256,7 +260,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     public func stop() { context.cancel() }
 
     public func setParallel(_ id: UUID, _ value: Int) {
-        guard let index = flowIndex(id) else { return }
+        guard state.canEdit, let index = flowIndex(id) else { return }
         archive.projectFlows[index].maxParallel = min(3, max(1, value))
         persist()
     }
@@ -470,26 +474,37 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     // MARK: Talking to members at work
 
     /// @ a member at work: 安排新任務.
-    public func addTask(_ id: UUID, member: MemberID, goal: String) {
+    @discardableResult
+    public func addTask(_ id: UUID, member: MemberID, goal: String) -> Bool {
         guard state.storageAvailable, let index = flowIndex(id), var plan = archive.projectFlows[index].plan,
-              let round = archive.projectFlows[index].activeRound, round.status != .accepted else { return }
+              let round = archive.projectFlows[index].activeRound, round.status != .accepted else { return false }
         let text = goal.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, text.count <= 4_000 else {
+            services.report(t("請輸入 1 至 4,000 字的任務內容。"))
+            return false
+        }
         plan.tasks.append(FlowTask(key: "\(round.key)-add\(plan.tasks.count)", roundKey: round.key,
                                    title: String(text.prefix(40)), member: member, goal: text))
         archive.projectFlows[index].plan = plan
         persist()
+        return true
     }
 
     /// @ a member at work: 補充到他目前的任務.
-    public func supplementTask(_ id: UUID, member: MemberID, text: String) {
-        guard state.storageAvailable else { return }
+    @discardableResult
+    public func supplementTask(_ id: UUID, member: MemberID, text: String) -> Bool {
+        guard state.storageAvailable else { return false }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 2_000 else {
+            services.report(t("請輸入 1 至 2,000 字的任務補充。"))
+            return false
+        }
         guard let index = flowIndex(id), let plan = archive.projectFlows[index].plan,
               let target = plan.tasks.first(where: { $0.member == member && [.running, .fixing, .reviewing].contains($0.status) })
                 ?? plan.tasks.first(where: { $0.member == member && $0.status == .pending }) else {
-            services.report(t("這位成員目前沒有進行中或待開始的任務。")); return
+            services.report(t("這位成員目前沒有進行中或待開始的任務。")); return false
         }
-        updateTask(id, target.id) { $0.supplements.append(String(text.prefix(2_000))) }
+        updateTask(id, target.id) { $0.supplements.append(text) }
+        return true
     }
 
     /// 成員匯報: ask a member about their work (read-only, no task changes).

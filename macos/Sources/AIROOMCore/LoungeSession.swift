@@ -34,7 +34,7 @@ package final class LoungeSession: RoundtableDeliberation, StoppableWork {
         }
     }
 
-    package func post(roomID: UUID, question: String, displayName: String) {
+    package func post(roomID: UUID, question: String, displayName: String) -> Bool {
         rooms.dispatch(roomID: roomID, question: question, target: nil, displayName: displayName)
     }
 

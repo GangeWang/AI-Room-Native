@@ -29,6 +29,27 @@ final class ChatDraftBookTests: XCTestCase {
         return try SealedState(archive, root: root)
     }
 
+    func testSuspendedComposerCannotStartOrFinishASaveOrOverwriteAFrozenDraft() throws {
+        let state = InMemoryState(SavedState(conversations: [Conversation(agent: .claude, draft: "old")]))
+        let clock = DraftTestClock()
+        let book = ChatDraftBook(state: state, scheduler: clock) { _ in ("edited", []) }
+        book.changed(.claude)
+        XCTAssertTrue(clock.hasPendingSave)
+        state.storageAvailable = false
+        clock.fire()
+        book.flush(.claude)
+        XCTAssertEqual(book.load(.claude).text, "old")
+        XCTAssertEqual(state.saves, 0)
+        for memory in [false, true] {
+            state.memoryOnly = memory
+            book.changed(.claude)
+            XCTAssertFalse(clock.hasPendingSave)
+        }
+        book.flush(.claude)
+        XCTAssertEqual(book.load(.claude).text, "edited")
+        XCTAssertEqual(state.saves, 0)
+    }
+
     func testOnlyOneSaveUsesLatestContentsAndCountsCharacters() throws {
         let state = try fixture(), clock = DraftTestClock()
         var text = "first"

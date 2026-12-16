@@ -203,6 +203,7 @@ struct RoundtableTopicView: View {
                 : t("準備被中斷了，可以繼續讓還沒交的成員準備。", "Preparation stopped; continue with members who haven't submitted."))
             if !store.roundtableRunning {
                 Button(t("繼續準備", "Continue preparing")) { store.prepareRoundtable(topic.id) }
+                    .disabled(!store.storageAvailable)
             }
         case .prepared:
             StudioPanel {
@@ -219,10 +220,10 @@ struct RoundtableTopicView: View {
                     Spacer()
                     if !topic.pendingPreparations.isEmpty {
                         Button(t("繼續準備", "Continue preparing")) { store.prepareRoundtable(topic.id) }
-                            .disabled(store.roundtableRunning)
+                            .disabled(!store.storageAvailable || store.roundtableRunning)
                     }
                     Button(t("公開", "Reveal")) { store.revealRoundtable(topic.id) }
-                        .buttonStyle(.studioPrimary).disabled(store.roundtableRunning || topic.completed == 0)
+                        .buttonStyle(.studioPrimary).disabled(!store.storageAvailable || store.roundtableRunning || topic.completed == 0)
                 }
             }
         default:
@@ -266,7 +267,7 @@ struct RoundtableTopicView: View {
                                 .font(.callout).foregroundStyle(.orange)
                             Spacer()
                             Button(t("重新整理問題清單", "Compile again")) { store.recompileFindings(topic.id) }
-                                .disabled(topic.status == .reviewing || store.roundtableRunning || store.roomRunning)
+                                .disabled(!store.storageAvailable || topic.status == .reviewing || store.roundtableRunning || store.roomRunning)
                         }
                     } else {
                         RichText(topic.findings.isEmpty ? t("整理中……", "Compiling…") : topic.findings, font: .callout)
@@ -287,6 +288,7 @@ struct RoundtableTopicView: View {
                         }
                     }
                 }
+                .disabled(!store.storageAvailable)
             }
         }
         if let room { deliberation(room) }
@@ -313,6 +315,7 @@ struct RoundtableTopicView: View {
                         } label: {
                             Text(t("整理會議紀要", "Write minutes"))
                         } primaryAction: { store.concludeRoundtable(topic.id, by: topic.lead) }
+                        .disabled(!store.storageAvailable)
                         .buttonStyle(.automatic)
                         .fixedSize()
                         .help(t("由匯總成員 \(store.memberName(topic.lead)) 整理；按箭頭可改請其他成員", "Written by the lead, \(store.memberName(topic.lead)); use the arrow to pick someone else"))
@@ -339,6 +342,7 @@ struct RoundtableTopicView: View {
                             .font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Button(t("繼續", "Continue")) { store.resumeDeliberation(in: room.id) }.controlSize(.small)
+                            .disabled(!store.storageAvailable)
                     }
                 }
                 if room.lounge.phase == .awaitingHost {
@@ -348,7 +352,7 @@ struct RoundtableTopicView: View {
                             Button(t("請 \(store.memberName(agent)) 補充", "Let \(store.memberName(agent)) add")) { store.pickHand(agent, in: room.id) }
                         }
                         Button(t("不用了", "No one")) { store.pickHand(nil, in: room.id) }
-                    }.controlSize(.small)
+                    }.controlSize(.small).disabled(!store.storageAvailable)
                 }
                 if topic.status == .discussing {
                     HStack {
@@ -359,7 +363,7 @@ struct RoundtableTopicView: View {
                             Button(t("停止", "Stop"), role: .destructive) { store.stopDeliberation() }
                         }
                         Button(t("送出", "Send"), action: send)
-                            .disabled(store.roomRunning || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(!store.storageAvailable || store.roomRunning || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
             }
@@ -367,8 +371,7 @@ struct RoundtableTopicView: View {
     }
 
     private func send() {
-        store.sendToDeliberation(topic.id, text: draft)
-        draft = ""
+        if store.sendToDeliberation(topic.id, text: draft) { draft = "" }
     }
 
     @ViewBuilder private var conclusionPanel: some View {

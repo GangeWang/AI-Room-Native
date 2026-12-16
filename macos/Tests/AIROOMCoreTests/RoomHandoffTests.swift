@@ -115,6 +115,76 @@ final class RoomHandoffTests: XCTestCase {
         XCTAssertFalse(runner.requests.isEmpty)
     }
 
+    func testDiscussionDraftIsAcceptedOnlyIfTheProjectOrRoundtableActuallyPostsIt() async throws {
+        let room = TeamRoom(title: "Meeting", participants: [], lounge: LoungeState(style: .meeting))
+        var topic = RoundtableTopic(title: "Review", kind: .review, material: "Test",
+                                    members: [.claude, .codex], lead: .claude)
+        topic.roomID = room.id
+        topic.status = .discussing
+        var project = ProjectFlow(title: "Project", folder: root.path, members: topic.members)
+        project.roomID = room.id
+        let state = InMemoryState(SavedState(rooms: [room], roundtableTopics: [topic], projectFlows: [project]))
+        let session = lounge(state)
+        let table = session.makeRoundtable()
+        let flow = ProjectSession(state: state, runner: runner, workspace: root, activity: activity,
+                                  quotas: AccountQuotas(state: state, reader: CountingQuotaReader()),
+                                  lounge: session, report: { _ in }, progress: { _ in }, notify: { _, _ in })
+        func rejected(_ text: String) {
+            XCTAssertFalse(table.sendToDeliberation(topic.id, text: text))
+            XCTAssertFalse(flow.coordinator.say(project.id, text: text))
+        }
+        rejected("Nobody here")
+        state.archive.rooms[0].participants = [.claude]
+        activity.roomRunning = true
+        rejected("Busy")
+        activity.roomRunning = false
+        rejected("  ")
+        rejected(String(repeating: "茶", count: 8_001))
+        XCTAssertTrue(state.archive.rooms[0].entries.isEmpty)
+        XCTAssertTrue(runner.requests.isEmpty)
+        runner.script = { _ in #"{"action":"pass"}"# }
+        XCTAssertTrue(table.sendToDeliberation(topic.id, text: "  Review  "))
+        try await waitForIdle()
+        XCTAssertTrue(flow.coordinator.say(project.id, text: "  Plan  "))
+        try await waitForIdle()
+        XCTAssertEqual(state.archive.rooms[0].entries.filter { $0.speaker == .user }.map(\.body), ["Review", "Plan"])
+    }
+
+    func testSuspensionBlocksLoungeEditsAndRequiresStorageForAutomaticChat() async throws {
+        let question = LoungeQuestion(from: .claude, text: "Question", entryID: UUID())
+        var room = TeamRoom(title: "Team", participants: [.claude, .codex])
+        room.lounge.questions = [question]
+        let state = InMemoryState(SavedState(rooms: [room]))
+        let session = lounge(state)
+        let engine = session.rooms
+        let original = state.archive
+        state.storageAvailable = false
+        engine.setStyle(.meeting, in: room.id)
+        engine.dismissQuestion(question.id, in: room.id)
+        XCTAssertFalse(engine.setParticipant(.codex, included: false, in: room.id))
+        XCTAssertFalse(engine.clear(room.id))
+        XCTAssertTrue(state.archive == original)
+        XCTAssertEqual(state.saves, 0)
+        runner.script = { _ in "Hello" }
+        for memory in [false, true] {
+            state.memoryOnly = memory
+            await engine.runMemberChat(roomID: room.id)
+            XCTAssertTrue(runner.requests.isEmpty)
+            XCTAssertEqual(state.saves, 0)
+        }
+        engine.setStyle(.meeting, in: room.id)
+        engine.dismissQuestion(question.id, in: room.id)
+        XCTAssertEqual(state.archive.rooms[0].lounge.style, .meeting)
+        XCTAssertEqual(state.archive.rooms[0].lounge.questions.first?.answered, true)
+        XCTAssertTrue(engine.clear(room.id))
+        XCTAssertTrue(engine.setParticipant(.codex, included: false, in: room.id))
+        XCTAssertEqual(state.archive.rooms[0].participants, [.claude])
+        state.storageAvailable = true
+        state.archive = original
+        await engine.runMemberChat(roomID: room.id)
+        XCTAssertEqual(runner.requests.count, 2)
+    }
+
     func testRoundtableConclusionUsesOnlyTheStoredMeeting() async throws {
         var topic = RoundtableTopic(title: "Review", kind: .review, material: "Test",
                                     members: [.claude, .codex], lead: .claude)

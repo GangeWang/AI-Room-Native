@@ -174,7 +174,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
     }
 
     public func updateProjectTask(id: UUID, task: String) {
-        guard let index = archive.projects.firstIndex(where: { $0.id == id }),
+        guard state.canEdit, let index = archive.projects.firstIndex(where: { $0.id == id }),
               archive.projects[index].phase == .draft,
               workflow(for: id)?.step == .discussion || workflow(for: id) == nil else { return }
         archive.projects[index].task = String(task.prefix(30_000))
