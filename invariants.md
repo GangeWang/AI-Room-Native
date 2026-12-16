@@ -424,3 +424,13 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 測試：刪掉的斷言都改成事件比對，文字比對移到 RoomPresentationTests（中英文），沒新增跳過。無畫面重播加 3 個名稱。
 - 推論：英文介面仍只有中文的幾則提示與通知（#342，be706a6 就有）。
 - 疊：TODO +4（#279 Claude 驗證行、#342 雜項）＋ repo invariants.md 同步本段。沒加實機項目。
+
+### 2026-12-16 13:20 +08:00 #343（Codex，head 5bcebfc，程式 ee1c0b9，base main 10c7d67，#279 第三批）
+- 內容：工位、存檔與備份還原、成員記憶、成員名冊、更新提醒共 52 處回報與通知改傳事件（DeskReport、DeskNotice、BackupReport、MemberReport、MemoryProposalNotice、UpdateReminders.Status、AttachmentImportFailure），Mac 新增 Desk／Backup／Member／UpdatePresentation 轉成文字。LocalizedUI 拿掉 11 個只有這些地方用的鍵，譯文搬進 Presentation。
+- 行為：逐條對過，中英文字串、分隔符號、30,000 與 8 MB 的寫法、語言取法都和原本相同。還原成功時完成句用採用前的語言、暫停句用採用後的語言；還原失敗用進入記憶體編輯前的語言；復原結果兩則回報共用同一個語言。都和原本一致。
+- I2：寫 storageAvailable／memoryOnly 的地方仍只有 ArchiveState、LaunchSequence:45、BackupCenter:58、77、86、87（memoryOnly 那兩行原本就在），成立。
+- 其他 I1–I24：還原、確認、取消、記憶體編輯的流程與順序沒動，只換回報型別，碰不到。
+- 相容性：Core 的 DeskServices、MemberLifeServices、MemberRoster、BackupCenter、StateRestorer、ArchiveState、UpdateReminders、AttachmentImporter、HeadlessDeskHost 回呼或回傳型別改變；repo 內呼叫端都已改。
+- 測試：刪掉的斷言都改成事件或 localizedDescription 比對，文字比對移到四個 PresentationTests（中英文），沒新增跳過。無畫面重播加 3 個測試套件、4 個名稱。
+- 推論：英文介面仍只有中文的幾則提示與通知（#344，be706a6 就有）。
+- 疊：TODO +4（#279 Claude 驗證行、#344 雜項）＋ repo invariants.md 同步本段。沒加實機項目。
