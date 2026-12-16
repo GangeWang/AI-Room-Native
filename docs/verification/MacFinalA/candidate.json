@@ -1,0 +1,81 @@
+{
+  "commit": "c02fd334a3d95e64f84e9c8fc8772920bfecc701",
+  "macos_tree": "1e102a9023d10d84ed6519e08e66317e7a97fa75",
+  "version": "0.5.1 (907)",
+  "host": "macOS 27.3 (26C60) arm64, Xcode 27.0 (27A266a), Swift 6.4",
+  "replay": "73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8",
+  "invariants": "8301a5cde45c18d26eb5e95678bba1664ae6e01755de940daa7341e479ec1d70",
+  "checks": {
+    "full": {
+      "passed": 1229,
+      "skipped": 17
+    },
+    "headless": {
+      "passed": 231
+    },
+    "target": {
+      "passed": 481
+    },
+    "release": {
+      "passed": 481
+    },
+    "workflows": {
+      "passed": 3
+    },
+    "extras": {
+      "passed": 12
+    },
+    "command-verification": {
+      "passed": 4
+    },
+    "vts": {
+      "passed": 1
+    },
+    "obs/launch1": {
+      "passed": 1
+    },
+    "installed-obs/launch1": {
+      "passed": 1
+    }
+  },
+  "videos": {
+    "installed-obs": {
+      "probe": {
+        "streams": [
+          {
+            "codec_name": "h264",
+            "width": 1920,
+            "height": 1080
+          },
+          {
+            "codec_name": "aac"
+          }
+        ],
+        "format": {
+          "duration": "13.674000"
+        }
+      },
+      "sha256": "f233efc161f254b7c1bb22a36b323876ad396825671be9d20ea4d3686d4fb72c"
+    },
+    "obs": {
+      "probe": {
+        "streams": [
+          {
+            "codec_name": "h264",
+            "width": 1920,
+            "height": 1080
+          },
+          {
+            "codec_name": "aac"
+          }
+        ],
+        "format": {
+          "duration": "5.250000"
+        }
+      },
+      "sha256": "63b2094e2575ba6aa1d8781b1ab00de60e66f83431bda905206e6ba7d4f1c273"
+    }
+  },
+  "local_case_manifest": "c0924a3cebed41189bd0e1f8cf2378aef5ed39fd148a6aa8aa7084416108c7fc",
+  "unchecked_live_executor": "ZCode"
+}
