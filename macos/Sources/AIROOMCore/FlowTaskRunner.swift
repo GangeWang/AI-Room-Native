@@ -4,6 +4,11 @@ import Foundation
 /// author's disputes (ruled by the lead when the lead can), then the merge into the round copy.
 @MainActor
 final class FlowTaskRunner: ProjectFlowRecords {
+    /// The reviewer reply belongs to the task, not the shared pause message.
+    struct UnreadableReview: Error {
+        let reply: String
+    }
+
     let state: any SavedStateHolding
     private let context: ProjectFlowContext
 
@@ -82,7 +87,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
             // Fail while still reviewing so Continue reuses the task copy.
             // Even at the return limit, an unreadable reply is not a decision.
             guard review.verdict != .unreadable else {
-                throw NativeCLIError.processFailed(archiveText(.reviewFailed))
+                throw UnreadableReview(reply: review.summary)
             }
             if review.pass || checked.returns >= ProjectFlowEngine.maxReturns {
                 updateTask(id, taskID) { $0.findings = review.pass ? "" : review.text; $0.openFindings = review.pass ? [] : review.findings }

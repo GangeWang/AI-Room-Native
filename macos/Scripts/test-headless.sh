@@ -77,6 +77,11 @@ for name in QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForci
             LiveShowEngineTests/testLiveProgressStartsFreshForEverySpeakerAndClosesEachEntry \
             ProjectFlowCoordinatorTests/testAPlanRunsItsRoundInACopyAndWritesOnlyAfterAcceptance \
             ProjectFlowTests/testOnlyAnExplicitReviewVerdictCanPass \
+            ProjectFlowTests/testReviewRepairsUnescapedQuotesInSummaryAndFinding \
+            ProjectFlowTests/testReviewRepairsLiteralLineBreaksButKeepsValidEscapes \
+            ProjectFlowTests/testReviewAllowsWhitespaceOnFenceWithoutAcceptingSurroundingText \
+            ProjectFlowCoordinatorTests/testRepairedReviewsRequestOneCorrectionThenWaitForAcceptance \
+            ProjectFlowCoordinatorTests/testUnreadableReviewerTextStaysWithTheFailedTaskAcrossReload \
             ProjectFlowCoordinatorTests/testUnreadableReviewPausesAndRetriesOnlyTheReview \
             ProjectFlowCoordinatorTests/testUnreadableReviewCannotMergeAtReturnLimit \
             VTubeStudioClientTests/testRigDiagnosticReachesOnlyTheConnectedMembersSample \

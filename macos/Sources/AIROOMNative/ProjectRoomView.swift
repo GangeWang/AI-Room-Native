@@ -278,8 +278,12 @@ struct FlowDetailView: View {
                     }
                 }
                 if let failed = tasks.first(where: { $0.status == .failed }) {
-                    Label(t("「\(failed.title)」沒有完成：\(failed.error ?? "")", "\(failed.title) failed: \(failed.error ?? "")"), systemImage: "exclamationmark.triangle")
+                    let failure = ProjectPresentation.taskFailure(failed)
+                    Label(t("「\(failed.title)」沒有完成：\(failure.summary)", "\(failed.title) failed: \(failure.summary)"), systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
+                    if let detail = failure.detail {
+                        FlowReviewDetails(text: detail, language: store.language).id(failed.id)
+                    }
                     Button(t("繼續（重新派這一輪未完成的任務）", "Continue (re-dispatch unfinished tasks)")) { store.resumeFlow(flow.id) }
                         .disabled(store.flowRunning)
                 } else if flow.paused && !store.flowRunning {
@@ -504,6 +508,21 @@ struct FlowRoom: View {
     }
 }
 
+private struct FlowReviewDetails: View {
+    let text: String
+    let language: InterfaceLanguage
+
+    var body: some View {
+        DisclosureGroup(StudioI18n.t("複核詳情", "Review details", language)) {
+            ScrollView {
+                Text(verbatim: text)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.frame(maxHeight: 140)
+        }.font(.caption)
+    }
+}
+
 // MARK: 看板
 
 struct FlowBoard: View {
@@ -524,6 +543,9 @@ struct FlowBoard: View {
                                 Text(task.title).font(.caption.weight(.semibold)).lineLimit(2)
                             }
                             Text(statusTitle(task)).font(.caption2).foregroundStyle(task.status == .failed ? .orange : .secondary)
+                            if task.status == .failed, let detail = ProjectPresentation.taskFailure(task).detail {
+                                FlowReviewDetails(text: detail, language: store.language)
+                            }
                             if !task.files.isEmpty {
                                 Text(task.files.joined(separator: "、")).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                             }
@@ -548,7 +570,7 @@ struct FlowBoard: View {
         case .reviewing: return t("複核中", "Reviewing") + (task.reviewer.map { "（\(store.memberName($0))）" } ?? "")
         case .fixing: return t("依複核修正（第 \(task.returns) 次退回）", "Fixing (return \(task.returns))")
         case .done: return t("完成", "Done") + (task.changes.isEmpty ? "" : t(" · 改了 \(task.changes.count) 個檔案", " · \(task.changes.count) files"))
-        case .failed: return t("沒有完成：", "Failed: ") + (task.error ?? "")
+        case .failed: return t("沒有完成：", "Failed: ") + ProjectPresentation.taskFailure(task).summary
         case .disputed: return store.leadRulings[task.id] != nil
             ? t("對複核有異議，負責人裁定中", "Disputed, the lead is ruling")
             : t("對複核有異議，等你裁定", "Disputed, waiting for your ruling")

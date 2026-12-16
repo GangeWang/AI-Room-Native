@@ -61,6 +61,43 @@ final class ProjectFlowTests: XCTestCase {
         }
     }
 
+    func testReviewRepairsUnescapedQuotesInSummaryAndFinding() throws {
+        let reply = #"{"verdict":"changes","summary":"請檢查 "Hello" 字樣","findings":[{"location":"index.html","request":"把 "Hello" 改成 "Hi"。"}]}"#
+        let review = ProjectFlowEngine.parseReview(reply)
+        XCTAssertEqual(review.verdict, .changes)
+        XCTAssertEqual(review.summary, #"請檢查 "Hello" 字樣"#)
+        let finding = try XCTUnwrap(review.findings.first)
+        XCTAssertEqual(finding.location, "index.html")
+        XCTAssertEqual(finding.request, #"把 "Hello" 改成 "Hi"。"#)
+    }
+
+    func testReviewRepairsLiteralLineBreaksButKeepsValidEscapes() {
+        for separator in ["\n", "\r", "\r\n"] {
+            let summary = "line one\(separator)line two"
+            let review = ProjectFlowEngine.parseReview("{\"verdict\":\"pass\",\"summary\":\"\(summary)\"}")
+            XCTAssertEqual(review.verdict, .pass)
+            XCTAssertEqual(review.summary, summary)
+        }
+        let escaped = ProjectFlowEngine.parseReview(#"{"verdict":"pass","summary":"One\n\"Two\"\\three"}"#)
+        XCTAssertTrue(escaped.pass)
+        XCTAssertEqual(escaped.summary, "One\n\"Two\"\\three")
+    }
+
+    func testReviewAllowsWhitespaceOnFenceWithoutAcceptingSurroundingText() {
+        let json = #"{"verdict":"pass","summary":"use "Hello" here"}"#
+        for opening in ["```json ", "```JSON\t", "```  "] {
+            let review = ProjectFlowEngine.parseReview("\(opening)\n\(json)\n```\n")
+            XCTAssertTrue(review.pass)
+            XCTAssertEqual(review.summary, #"use "Hello" here"#)
+        }
+        XCTAssertTrue(ProjectFlowEngine.parseReview("```json \n{\"verdict\":\"pass\"}\n```").pass)
+        for text in ["說明\n```json\n\(json)\n```", "\(json) 以上。", "```json\n\(json)\n```\n不通過",
+                     "```json 不通過\n\(json)\n```", "```json\n\(json)", "[\(json)]", "\(json)\n\(json)",
+                     #"{"verdict":"pass 不通過","summary":"有 "引號" 錯誤"}"#] {
+            XCTAssertEqual(ProjectFlowEngine.parseReview(text).verdict, .unreadable, text)
+        }
+    }
+
     func testReviewerIsAnotherMemberAndVerdictsParse() {
         let task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
         XCTAssertEqual(ProjectFlowEngine.reviewer(for: task, lead: .claude, members: both), .codex)

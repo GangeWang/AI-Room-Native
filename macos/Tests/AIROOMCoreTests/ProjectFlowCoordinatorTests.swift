@@ -554,6 +554,47 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertEqual(state.archive.projectFlows.first?.step, .leader)
     }
 
+    func testRepairedReviewsRequestOneCorrectionThenWaitForAcceptance() async throws {
+        let source = try makeSource()
+        let state = try SealedState(SavedState(), root: root.appendingPathComponent("state", isDirectory: true))
+        let reads = Counter()
+        let runner = ScriptedRunner()
+        runner.script = { [plan] request in
+            if request.access == .stagedWrite {
+                let sample = URL(fileURLWithPath: request.settings.workspacePath).appendingPathComponent("sample.txt")
+                let corrected = request.prompt.contains(#"把 "Hello" 改成 "Hi"。"#)
+                try Data((corrected ? "Hi" : "Hello").utf8).write(to: sample)
+                return "Updated the fixture."
+            }
+            switch reads.next() {
+            case 1: return plan
+            case 2: return #"{"verdict":"changes","summary":"替換 "Hello"。","findings":[{"request":"把 "Hello" 改成 "Hi"。"}]}"#
+            case 3: return "```json \r\n{\"verdict\":\"pass\",\"summary\":\"OK\r\nchecked\"}\r\n```"
+            default: return "FIXTURE-REPORT"
+            }
+        }
+        let flows = makeCoordinator(state, runner: runner, quotas: RecordingQuotaWaits())
+        let id = try XCTUnwrap(flows.create(title: "Fixture project", folder: source.path,
+                                           members: [.claude, .codex], reviewLevel: .deep))
+        flows.chooseLead(id, agent: .claude)
+        try await waitUntil { !running }
+        flows.confirmPlan(id, reviewLevel: .deep)
+        try await waitUntil { !running }
+
+        let flow = try XCTUnwrap(state.archive.projectFlows.first)
+        let task = try XCTUnwrap(flow.plan?.tasks.first)
+        XCTAssertEqual(flow.step, .acceptance)
+        XCTAssertEqual(task.status, .done)
+        XCTAssertEqual(task.returns, 1)
+        let writes = runner.requests.filter { $0.access == .stagedWrite }
+        XCTAssertEqual(writes.count, 2)
+        XCTAssertEqual(writes.first?.settings.workspacePath, writes.last?.settings.workspacePath)
+        XCTAssertTrue(try XCTUnwrap(writes.last).prompt.contains(#"把 "Hello" 改成 "Hi"。"#))
+        XCTAssertEqual(flows.roundChanges(id).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try String(contentsOf: source.appendingPathComponent("sample.txt"), encoding: .utf8),
+                       "Original fixture")
+    }
+
     func testUnreadableReviewPausesAndRetriesOnlyTheReview() async throws {
         try await checkUnreadableReview("不通過", previousReturns: 0)
     }
@@ -564,6 +605,10 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
 
     func testMissingReviewVerdictDoesNotStartAnotherWrite() async throws {
         try await checkUnreadableReview(#"{"summary":"未通過"}"#, previousReturns: 0)
+    }
+
+    func testUnreadableReviewerTextStaysWithTheFailedTaskAcrossReload() async throws {
+        try await checkUnreadableReview("  未通過 🫖\n[review-output] 100% \"quoted\"\r\nend  ", previousReturns: 1)
     }
 
     private func checkUnreadableReview(_ invalid: String, previousReturns: Int) async throws {
@@ -601,17 +646,21 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         XCTAssertEqual(failed.failedAt, .reviewing)
         XCTAssertEqual(failed.returns, previousReturns)
         XCTAssertEqual(failed.openFindings.map(\.request), previousReturns == 0 ? [] : ["Add header"])
-        XCTAssertNotNil(failed.error)
+        let message = ArchiveText.reviewFailed.text(in: state.archive.settings.language)
+        XCTAssertEqual(failed.error, message + "\n" + invalid)
         XCTAssertTrue(flows.roundChanges(id).isEmpty)
         XCTAssertEqual(reads.count, previousReturns + 2)
         XCTAssertEqual(runner.requests.filter { $0.access == .stagedWrite }.count, previousReturns + 1)
-        guard case .paused? = reports.last ?? nil else { return XCTFail("Expected a recoverable pause") }
+        guard case .paused(let detail)? = reports.last ?? nil else { return XCTFail("Expected a recoverable pause") }
+        XCTAssertEqual(detail, message)
+        XCTAssertFalse(state.archive.rooms.flatMap(\.entries).contains { $0.body.contains(invalid) })
 
         // SealedState counts persist calls. Explicitly round-trip the paused
         // record on disk and resume it through a new coordinator.
         let disk = try XCTUnwrap(state.persistence)
         try disk.save(state.archive)
         state.archive = try disk.load()
+        XCTAssertEqual(state.archive.projectFlows.first?.plan?.tasks.first?.error, message + "\n" + invalid)
         let restored = makeCoordinator(state, runner: runner, quotas: RecordingQuotaWaits())
         let next = runner.requests.count
         restored.resume(id)
@@ -619,6 +668,7 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         let retried = try XCTUnwrap(runner.requests.dropFirst(next).first)
         XCTAssertEqual(retried.access, .readFiles)
         XCTAssertEqual(retried.agent, failed.reviewer)
+        XCTAssertFalse(retried.prompt.contains(invalid))
         XCTAssertEqual(retried.settings.workspacePath, runner.requests[next - 1].settings.workspacePath)
         XCTAssertEqual(runner.requests.filter { $0.access == .stagedWrite }.count, previousReturns + 1)
         let resumed = try XCTUnwrap(state.archive.projectFlows.first)

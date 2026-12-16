@@ -349,6 +349,7 @@ public enum LoungeEngine {
                 } else {
                     out.append("\\\"")
                 }
+            case "\r\n": out.append("\\r\\n")
             case "\n": out.append("\\n")
             case "\r": out.append("\\r")
             case "\t": out.append("\\t")

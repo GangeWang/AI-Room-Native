@@ -185,12 +185,19 @@ extension ProjectFlowEngine {
     private static func reviewObject(_ text: String) -> [String: Any]? {
         var json = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if json.hasPrefix("```") {
-            let lines = json.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-            guard lines.count >= 3, ["```", "```json"].contains(lines[0].lowercased()),
-                  lines.last == "```" else { return nil }
-            json = lines.dropFirst().dropLast().joined(separator: "\n")
+            guard let first = json.firstIndex(where: \.isNewline),
+                  let last = json.lastIndex(where: \.isNewline), first < last else { return nil }
+            let opening = json[..<first].trimmingCharacters(in: .whitespaces).lowercased()
+            guard ["```", "```json"].contains(opening),
+                  json[json.index(after: last)...] == "```" else { return nil }
+            json = String(json[json.index(after: first)..<last])
         }
-        return try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        // Repair only the same complete payload. Extracting a substring between
+        // braces could turn a quoted example inside a rejection into an approval.
+        if let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] { return object }
+        let repaired = LoungeEngine.repairedJSON(json)
+        guard repaired != json else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(repaired.utf8)) as? [String: Any]
     }
 
     /// Reads a reviewer's JSON verdict; findings get ids f1, f2, … for disputes.

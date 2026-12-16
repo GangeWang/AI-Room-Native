@@ -274,7 +274,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         job(id, activity: .runningRound(archive.projectFlows[index].currentRound + 1)) { [self] in
             _ = try workspace.roundFolder(round.id, original: archive.projectFlows[index].folder)
             var failures: [String] = []
-            await withTaskGroup(of: (UUID, String?).self) { group in
+            await withTaskGroup(of: (UUID, (any Error)?).self) { group in
                 var active: Set<UUID> = []
                 while true {
                     if let current = flowIndex(id), !archive.projectFlows[current].paused, !context.cancelled,
@@ -286,7 +286,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                             active.insert(task.id)
                             group.addTask { @MainActor [self] in
                                 do { try await tasks.run(id, taskID: task.id, round: round, workspace: workspace); return (task.id, nil) }
-                                catch { return (task.id, error.localizedDescription) }
+                                catch { return (task.id, error) }
                             }
                         }
                     }
@@ -294,11 +294,15 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                     active.remove(taskID)
                     context.setActivity(taskID, nil)
                     if let failure {
+                        let reply = (failure as? FlowTaskRunner.UnreadableReview)?.reply
+                        let message = reply == nil ? failure.localizedDescription : archiveText(.reviewFailed)
                         updateTask(id, taskID) { task in
                             if task.status != .failed { task.failedAt = task.status; task.status = .failed }
-                            task.error = failure
+                            // Keep the verbatim reply in the existing error field until
+                            // retry. Findings and room history feed later model prompts.
+                            task.error = reply.map { message + "\n" + $0 } ?? message
                         }
-                        failures.append(failure)
+                        failures.append(message)
                     }
                 }
             }
