@@ -23,6 +23,26 @@ public struct ImageGenerationServices {
     }
 }
 
+/// A sheet owns the bytes of a new pick. Existing room pictures only carry their stored ID.
+package struct LoungeImageReference: Identifiable, Sendable {
+    package static let limit = 4
+    fileprivate static let maxBytes = 5 * 1_048_576
+    package let image: RoomImage
+    package var id: UUID { image.id }
+    package var preview: Data? { picked?.data }
+    fileprivate let picked: PickedMaterial?
+
+    package init(stored image: RoomImage) {
+        self.image = image
+        self.picked = nil
+    }
+
+    fileprivate init(_ material: PickedMaterial) {
+        self.image = RoomImage(attachment: material.attachment)
+        self.picked = material
+    }
+}
+
 /// Pictures in the lounge: a member who runs on Codex draws one, optionally from reference pictures.
 @MainActor
 public final class ImageGenerationEngine: SavedStateBacked {
@@ -61,47 +81,90 @@ public final class ImageGenerationEngine: SavedStateBacked {
         persist()
     }
 
-    /// Stores a picked picture's bytes (nil when unreadable) as a reference for an image request
-    /// (PNG, JPG or WebP, up to 5 MB).
+    /// Immediate storage for callers that already own the reference. A picker uses pickReference instead.
     public func storeReference(_ data: Data?, fileName: String) -> RoomImage? {
-        guard let persistence = state.persistence else { return nil }
-        guard let data, data.count <= 5 * 1_048_576 else {
+        guard state.storageAvailable, let persistence = state.persistence,
+              let material = referenceMaterial(data, fileName: fileName) else { return nil }
+        do { try persistence.storeAttachment(material.data, id: material.attachment.id) }
+        catch { services.report(error.localizedDescription); return nil }
+        return RoomImage(attachment: material.attachment)
+    }
+
+    /// Reading a selection never creates a sealed file. A late picker must recheck permission.
+    package func pickReference(_ url: URL, fileAccess: (any ScopedFileAccess)? = nil) -> LoungeImageReference? {
+        guard state.storageAvailable, state.persistence != nil else { return nil }
+        let access = fileAccess ?? PlatformDefaults.fileAccess
+        let data: Data? = try? access.withAccess(to: url) {
+            let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard info.isRegularFile == true,
+                  let size = info.fileSize, size <= LoungeImageReference.maxBytes else { return nil }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            return try handle.read(upToCount: LoungeImageReference.maxBytes + 1)
+        }
+        guard state.storageAvailable, let material = referenceMaterial(data, fileName: url.lastPathComponent) else { return nil }
+        return LoungeImageReference(material)
+    }
+
+    private func referenceMaterial(_ data: Data?, fileName: String) -> PickedMaterial? {
+        guard let data, data.count <= LoungeImageReference.maxBytes else {
             services.report(t("參考圖片需在 5 MB 以內。")); return nil
         }
         guard let type = GeneratedImages.imageType(data) else {
             services.report(t("參考圖片只支援 PNG、JPG 或 WebP。")); return nil
         }
         let attachment = ChatAttachment(fileName: fileName, kind: .image, mediaType: type.mediaType, byteCount: data.count)
-        do { try persistence.storeAttachment(data, id: attachment.id) }
-        catch { services.report(error.localizedDescription); return nil }
-        return RoomImage(attachment: attachment)
+        return PickedMaterial(attachment: attachment, data: data)
     }
 
     public func imageData(_ image: RoomImage) -> Data? { try? state.persistence?.loadAttachment(id: image.attachment.id) }
 
     /// Asks a member who runs on Codex for one picture. A failed or stopped request is never re-sent.
     public func generateImage(request: String, references: [RoomImage], in room: TeamRoom?,
-                       onStart: () -> Void) {
+                              onStart: () -> Void) {
+        _ = submitImage(request: request, references: references.map(LoungeImageReference.init(stored:)),
+                        in: room?.id, onStart: onStart)
+    }
+
+    /// Publish new references together with the room entry. A rejection leaves the sheet intact.
+    package func submitImage(request: String, references: [LoungeImageReference], in roomID: UUID?,
+                             onStart: () -> Void) -> Bool {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !request.isEmpty, request.count <= 4_000,
-              let room, let member = availableMember(in: room),
-              let index = archive.rooms.firstIndex(where: { $0.id == room.id }) else { return }
+        guard !request.isEmpty, request.count <= 4_000, references.count <= LoungeImageReference.limit,
+              let roomID, let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
+              let member = availableMember(in: archive.rooms[index]) else { return false }
         do { try PrivacyGuard.validatePrompt(request) }
-        catch { services.report(error.localizedDescription); return }
-        let roomID = archive.rooms[index].id, entryID = UUID(), runID = UUID()
-        archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: t("你"), body: request,
-                                                      isImageRequest: true, images: references))
-        archive.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant, agent: member.agent, displayName: member.name,
-                                                      body: t("正在畫圖……"), delivery: .inProgress, isImageRequest: true))
-        archive.rooms[index].updatedAt = .now
-        if archive.rooms[index].entries.count == 2 { archive.rooms[index].title = TopicNaming.title(from: request) }
+        catch { services.report(error.localizedDescription); return false }
+        let images = references.map(\.image)
+        let picks = references.compactMap(\.picked)
+        let entryID = UUID(), runID = UUID()
+        var next = archive
+        next.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: t("你"), body: request,
+                                                   isImageRequest: true, images: images))
+        next.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant, agent: member.agent, displayName: member.name,
+                                                   body: t("正在畫圖……"), delivery: .inProgress, isImageRequest: true))
+        next.rooms[index].updatedAt = .now
+        if next.rooms[index].entries.count == 2 { next.rooms[index].title = TopicNaming.title(from: request) }
+        if !picks.isEmpty {
+            guard let store = state.persistence else { return false }
+            do { try store.save(next, adding: picks) }
+            catch let failure as AttachmentRollbackError {
+                services.report("\(t("無法清除本次新增的附件")) · \(failure.remaining.joined(separator: ", "))")
+                return false
+            }
+            catch {
+                services.report("\(t("無法儲存本機對話紀錄")) · \(error.localizedDescription)")
+                return false
+            }
+        }
+        archive = next
         onStart()
         services.activity.roomRunning = true
         cancelled = false
         pending = (nil, roomID, entryID)
-        persist()
+        if picks.isEmpty { persist() }
         let prompt = GeneratedImages.prompt(request: request, member: member, team: archive.members,
-                                            ownerName: archive.settings.ownerName, references: references.count)
+                                            ownerName: archive.settings.ownerName, references: images.count)
         let settings = archive.settings
         Task {
             defer {
@@ -113,7 +176,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
             var scratch: URL?
             defer { if let scratch { try? FileManager.default.removeItem(at: scratch) } }
             do {
-                let prepared = try AttachmentPreparation.prepare(references.map(\.attachment), from: state.persistence)
+                let prepared = try AttachmentPreparation.prepare(images.map(\.attachment), from: state.persistence)
                 scratch = prepared.scratch
                 services.runner.reserve(runID)
                 pending?.id = runID
@@ -138,6 +201,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
                                              text: t("圖片沒有完成，沒有自動重送：") + error.localizedDescription, delivery: .failed)
             }
         }
+        return true
     }
 
     private func saveGeneratedImages(_ payloads: [GeneratedImagePayload]) throws -> [RoomImage] {

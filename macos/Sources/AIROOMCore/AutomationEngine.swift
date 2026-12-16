@@ -120,29 +120,56 @@ public final class AutomationEngine: SavedStateBacked {
         }
     }
 
-    /// Adds a schedule, or replaces the one with `id`. Daily fires at hour:minute, once at `onceAt`,
-    /// interval every `intervalMinutes` starting that long from now.
+    /// Return true only after accepting the form. An edit must still point at an existing item.
+    @discardableResult
     public func saveSchedule(id: UUID? = nil, name: String, text: String, kind: ScheduleKind = .daily, hour: Int, minute: Int,
-                      onceAt: Date? = nil, intervalMinutes: Int = 60, action: ScheduleAction, target: MemberID?) {
+                      onceAt: Date? = nil, intervalMinutes: Int = 60, action: ScheduleAction, target: MemberID?) -> Bool {
+        guard state.storageAvailable else {
+            services.report(state.canEdit ? t("目前只在記憶體中編輯，無法建立或修改排程。") : t("存檔暫時無法使用，無法變更排程。"))
+            return false
+        }
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard state.storageAvailable, (0...23).contains(hour), (0...59).contains(minute),
+        guard (0...23).contains(hour), (0...59).contains(minute),
               !label.isEmpty, !message.isEmpty, message.count <= 8_000 else {
-            services.report("請填寫有效的排程名稱、時間與內容（最多 8000 字）。"); return
+            services.report(t("請填寫有效的排程名稱、時間與內容（最多 8000 字）。"))
+            return false
         }
-        if kind == .once, (onceAt ?? .distantPast) <= .now { services.report(t("一次性排程要選未來的時間。")); return }
+        if kind == .once, (onceAt ?? .distantPast) <= .now {
+            services.report(t("一次性排程要選未來的時間。"))
+            return false
+        }
         do { try PrivacyGuard.validatePrompt(message) }
-        catch { services.report(error.localizedDescription); return }
+        catch { services.report(error.localizedDescription); return false }
         let existing = id.flatMap { id in archive.schedules.firstIndex(where: { $0.id == id }) }
+        guard id == nil || existing != nil else {
+            services.report(t("找不到原排程，請重新選取。"))
+            return false
+        }
         var item = ScheduledActivity(id: existing.map { archive.schedules[$0].id } ?? UUID(), name: label, action: action, text: message,
             hour: hour, minute: minute, enabled: existing.map { archive.schedules[$0].enabled } ?? true,
             roomID: existing.flatMap { archive.schedules[$0].roomID } ?? services.activeRoomID(), target: target,
             kind: kind, onceAt: kind == .once ? onceAt : nil, intervalMinutes: intervalMinutes)
         if kind == .interval { item.nextAt = Date.now.addingTimeInterval(TimeInterval(item.intervalMinutes * 60)) }
         if kind == .once { item.enabled = true }
-        delays[item.id] = nil
-        if let existing { archive.schedules[existing] = item } else { archive.schedules.append(item) }
-        persist()
+        var next = archive
+        if let existing { next.schedules[existing] = item } else { next.schedules.append(item) }
+        return commitScheduleChange(next, id: item.id)
+    }
+
+    /// Keep the previous occurrence (including its retry state) if the write fails.
+    private func commitScheduleChange(_ next: SavedState, id: UUID) -> Bool {
+        if state.storageAvailable, let store = state.persistence {
+            do { try store.save(next) }
+            catch {
+                services.report("\(t("排程未儲存")) · \(error.localizedDescription)")
+                return false
+            }
+        }
+        delays[id] = nil
+        archive = next
+        if state.persistence == nil && state.storageAvailable { persist() }
+        return true
     }
 
     /// Records a trigger and moves the schedule on.
@@ -172,11 +199,12 @@ public final class AutomationEngine: SavedStateBacked {
         persist()
     }
 
-    public func deleteSchedule(id: UUID) {
-        guard state.canEdit else { return }
-        delays[id] = nil
-        archive.schedules.removeAll { $0.id == id }
-        persist()
+    @discardableResult
+    public func deleteSchedule(id: UUID) -> Bool {
+        guard state.canEdit, let index = archive.schedules.firstIndex(where: { $0.id == id }) else { return false }
+        var next = archive
+        next.schedules.remove(at: index)
+        return commitScheduleChange(next, id: id)
     }
 
     public func configureIdleChat(enabled: Bool, intervalMinutes: Int, dailyLimit: Int) {

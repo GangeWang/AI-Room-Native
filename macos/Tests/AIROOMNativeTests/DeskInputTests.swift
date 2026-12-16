@@ -14,12 +14,13 @@ final class DeskInputTests: XCTestCase {
         var desk: DeskStore { model.desk }
         var value: String { desk.chatDrafts[.codex] ?? "" }
 
-        init() throws {
+        init(unreadable: Bool = false) throws {
             persistence = try LocalStateStore(root: root, protector: TestStateProtector())
             try persistence.save(SavedState(conversations: [
                 Conversation(agent: .codex, messages: [ChatMessage(role: .assistant, body: "first")], draft: "ａａ２２ｂｂ３３ｃｃ４４ｄｄ５５"),
                 Conversation(agent: .claude, draft: "unrelated")
             ]))
+            if unreadable { try Data("damaged".utf8).write(to: root.appendingPathComponent("state.aesgcm")) }
             model = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner)
         }
 
@@ -36,7 +37,7 @@ final class DeskInputTests: XCTestCase {
     }
 
     @MainActor
-    private func mount(_ fixture: Fixture) async throws -> NSWindow {
+    private func mount(_ fixture: Fixture, focus: Bool = true) async throws -> NSWindow {
         _ = NSApplication.shared
         try await waitFor { fixture.model.stateLoaded }
         let view = ChatView(agent: .codex, store: fixture.desk, memberLife: fixture.model.memberLife)
@@ -47,17 +48,19 @@ final class DeskInputTests: XCTestCase {
         let host = NSHostingView(rootView: view)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        try await waitFor { self.editor(in: host) != nil }
-        let editor = try XCTUnwrap(editor(in: host))
-        XCTAssertTrue(window.makeFirstResponder(editor))
+        try await waitFor { self.editor(in: host, includeDisabled: !focus) != nil }
+        if focus {
+            let editor = try XCTUnwrap(editor(in: host))
+            XCTAssertTrue(window.makeFirstResponder(editor))
+        }
         return window
     }
 
     @MainActor
-    private func editor(in root: NSView?) -> NSTextView? {
-        if let view = root as? NSTextView, view.isEditable, !view.isFieldEditor { return view }
+    private func editor(in root: NSView?, includeDisabled: Bool = false) -> NSTextView? {
+        if let view = root as? NSTextView, !view.isFieldEditor, includeDisabled || view.isEditable { return view }
         for child in root?.subviews ?? [] {
-            if let view = editor(in: child) { return view }
+            if let view = editor(in: child, includeDisabled: includeDisabled) { return view }
         }
         return nil
     }
@@ -202,6 +205,19 @@ final class DeskInputTests: XCTestCase {
     }
 
     @MainActor
+    func testUnreadableLaunchDisablesTheDeskEditorEvenWithoutARestoreSheet() async throws {
+        let fixture = try Fixture(unreadable: true)
+        let window = try await mount(fixture, focus: false)
+        defer { window.close() }
+        XCTAssertEqual(fixture.model.storage, .unavailable)
+        XCTAssertNil(fixture.model.unverifiedSafetyCopy)
+        let field = try XCTUnwrap(editor(in: window.contentView, includeDisabled: true))
+        XCTAssertFalse(field.isEditable)
+        XCTAssertNil(editor(in: window.contentView))
+        XCTAssertTrue(fixture.runner.requests.isEmpty)
+    }
+
+    @MainActor
     func testSuspensionRejectsPendingEditsAndMemoryOnlyNeverWrites() async throws {
         let fixture = try Fixture()
         let window = try await mount(fixture)
@@ -217,8 +233,10 @@ final class DeskInputTests: XCTestCase {
         mark("pending", in: view)
         XCTAssertEqual(fixture.value, original)
         view.unmarkText()
+        try await waitFor { !view.isEditable && view.string == original }
         fixture.model.cancelUnverifiedRestore()
         XCTAssertEqual(fixture.model.storage, .memoryOnly)
+        try await waitFor { view.isEditable }
         mark("memory", in: view)
         view.unmarkText()
         XCTAssertEqual(fixture.value, "memory")
@@ -227,6 +245,12 @@ final class DeskInputTests: XCTestCase {
         _ = try sendShortcut(in: window)
         XCTAssertTrue(fixture.runner.requests.isEmpty)
         XCTAssertEqual(fixture.value, "memory")
+        fixture.model.restore(from: backup)
+        try await waitFor { !view.isEditable }
+        fixture.model.confirmUnverifiedRestore()
+        XCTAssertEqual(fixture.model.storage, .saved)
+        try await waitFor { view.isEditable && view.string == original }
+        XCTAssertTrue(fixture.runner.requests.isEmpty)
     }
 
     @MainActor

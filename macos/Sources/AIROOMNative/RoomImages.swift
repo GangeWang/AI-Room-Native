@@ -30,6 +30,7 @@ struct RoomImagesStrip: View {
 struct RoomImageView: View {
     @ObservedObject var store: LoungeStore
     let image: RoomImage
+    var preview: Data?
     @State private var picture: NSImage?
     @State private var missing = false
 
@@ -46,7 +47,9 @@ struct RoomImageView: View {
             }
         }
         .task(id: image.id) {
-            if let data = store.imageGeneration.imageData(image), let loaded = NSImage(data: data) { picture = loaded } else { missing = true }
+            if let data = preview ?? store.imageGeneration.imageData(image), let loaded = NSImage(data: data) {
+                picture = loaded
+            } else { missing = true }
         }
     }
 }
@@ -102,8 +105,10 @@ private struct RoomImageViewer: View {
 struct ImageRequestSheet: View {
     @ObservedObject var store: LoungeStore
     @Environment(\.dismiss) private var dismiss
+    let target: Int
     @State var text: String
-    @State var references: [RoomImage]
+    @State var references: [LoungeImageReference]
+    private var canSubmit: Bool { target == store.draftGeneration && store.canGenerateImage }
     @State private var picking = false
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
 
@@ -117,35 +122,34 @@ struct ImageRequestSheet: View {
                 .frame(minHeight: 110).font(.body).scrollContentBackground(.hidden).padding(8)
                 .background(StudioWell(), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             HStack(spacing: 8) {
-                ForEach(references) { image in
+                ForEach(references) { reference in
                     ZStack(alignment: .topTrailing) {
-                        RoomImageView(store: store, image: image).frame(width: 72, height: 72)
-                        Button { references.removeAll { $0.id == image.id } } label: {
+                        RoomImageView(store: store, image: reference.image, preview: reference.preview).frame(width: 72, height: 72)
+                        Button { references.removeAll { $0.id == reference.id } } label: {
                             Image(systemName: "xmark.circle.fill").foregroundStyle(.white, .black.opacity(0.6))
                         }.buttonStyle(.plain)
                     }
                 }
                 Button { picking = true } label: { Label(t("加參考圖…", "Add reference…"), systemImage: "photo.badge.plus") }
-                    .disabled(references.count >= 4)
+                    .disabled(!canSubmit || references.count >= LoungeImageReference.limit)
                 Spacer()
             }
             HStack {
                 Spacer()
                 Button(t("取消", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(t("請 Codex 畫", "Draw")) {
-                    store.generateImage(request: text, references: references)
-                    dismiss()
+                    if store.generateImage(request: text, references: references, target: target) { dismiss() }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 4_000 || !store.canGenerateImage)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.count > 4_000 || !canSubmit)
             }
         }
         .padding(22)
         .frame(width: 560)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.png, .jpeg, .webP], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
-            for url in urls.prefix(4 - references.count) {
-                if let image = store.imageGeneration.storeImageReference(url) { references.append(image) }
+            guard canSubmit, case .success(let urls) = result else { return }
+            for url in urls.prefix(max(0, LoungeImageReference.limit - references.count)) {
+                if let image = store.imageGeneration.pickImageReference(url) { references.append(image) }
             }
         }
     }

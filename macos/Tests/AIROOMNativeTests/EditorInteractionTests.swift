@@ -552,7 +552,7 @@ final class EditorInteractionTests: XCTestCase {
         XCTAssertEqual(lounge.roomDraft, expected)
         try await Task.sleep(for: .milliseconds(90))
         try shortcut(window)
-        try await Task.sleep(for: .milliseconds(140))
+        try await wait { !self.runner.requests.isEmpty && !lounge.roomRunning }
         XCTAssertEqual(runner.requests.count, 1)
         XCTAssertEqual(lounge.roomEntries().first?.body, expected)
     }

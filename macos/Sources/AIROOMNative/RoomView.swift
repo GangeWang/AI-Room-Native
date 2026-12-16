@@ -152,7 +152,8 @@ struct RoomView: View {
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                         if !entry.images.isEmpty {
                                             RoomImagesStrip(store: store, images: entry.images) { image in
-                                                imageRequest = ImageRequestDraft(text: "", references: [image])
+                                                imageRequest = ImageRequestDraft(target: store.draftGeneration, text: "",
+                                                                                 references: [LoungeImageReference(stored: image)])
                                             }
                                         }
                                         if !item.reactions.isEmpty { reactionChips(item.reactions) }
@@ -222,7 +223,7 @@ struct RoomView: View {
                         }
                         Button {
                             guard target == store.draftGeneration, composing != target else { return }
-                            imageRequest = ImageRequestDraft(text: store.roomDraft, references: [])
+                            imageRequest = ImageRequestDraft(target: target, text: store.roomDraft, references: [])
                         } label: {
                             Label(t("畫圖", "Draw"), systemImage: "paintbrush.pointed")
                         }
@@ -253,7 +254,7 @@ struct RoomView: View {
             }
         }
         .sheet(item: $imageRequest) { draft in
-            ImageRequestSheet(store: store, text: draft.text, references: draft.references)
+            ImageRequestSheet(store: store, target: draft.target, text: draft.text, references: draft.references)
         }
         .confirmationDialog(t("清空這個話題的所有訊息？", "Clear every message in this topic?"), isPresented: $confirmClear) {
             Button(t("清空當前話題", "Clear this topic"), role: .destructive) { store.clearRoom() }
@@ -418,6 +419,7 @@ struct RoomView: View {
 
 private struct ImageRequestDraft: Identifiable {
     let id = UUID()
+    let target: Int
     var text: String
-    var references: [RoomImage]
+    var references: [LoungeImageReference]
 }

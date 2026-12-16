@@ -13,7 +13,7 @@ cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
 # They must still compile and operate when the macOS executable is absent.
 for suite in BackupPreviewTests AttachmentFixtures DeskEngineTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandWorktreeTests \
-             QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests \
+             QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              ProjectFlowCoordinatorTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
 done
@@ -46,6 +46,8 @@ for name in RoomHandoffTests/testBusyScheduleRetriesOnceInOriginalRoomAfterSelec
             ChatDraftBookTests/testSuspendedComposerCannotStartOrFinishASaveOrOverwriteAFrozenDraft \
             DeskEngineTests/testSuspendedDeskRejectsTopicChangesAndDoesNotCreatePersonalDirectories \
             RoomHandoffTests/testDiscussionDraftIsAcceptedOnlyIfTheProjectOrRoundtableActuallyPostsIt \
+            ScheduleAndReferenceTests/testValidScheduleWithSuspendedStorageReportsTheActualReason \
+            ScheduleAndReferenceTests/testRejectedImagePublicationRollsBackOnlyTheNewFilesAndAllowsRetry \
             LiveStageSetupTests/testPendingRestoreDoesNotTouchTheStageAndMemoryOnlyDoesNotRunIt \
             LoungeRoomEngineTests/testARoomWithNobodyToAnswerTurnsTheMessageAwayAndPostsNothing \
             RoundtableEngineTests/testPreparationThenRevealOpensDeliberationWithTheLeadsIssueList \
