@@ -217,12 +217,16 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
             persist()
             return
         }
-        Task {
+        let progress = ReplyProgress()
+        Task { [self] in
             do {
                 let output = try await services.runner.run(id: runID, agent: .codex, prompt: prompt,
                                                   settings: settings, fallbackWorkspace: working,
                                                   access: .stagedWrite) { [weak self] text in
-                    Task { @MainActor [weak self] in self?.setProjectReport(id: id, text: text) }
+                    Task { @MainActor [weak self] in
+                        guard let self, projectRunID == runID, progress.accepts(text) else { return }
+                        setProjectReport(id: id, text: text)
+                    }
                 }
                 setProjectReport(id: id, text: output)
                 if let idx = archive.projects.firstIndex(where: { $0.id == id }) {
@@ -277,15 +281,19 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
         var settings = archive.settings
         let work = stage.workingDirectory(id)
         settings.workspacePath = work.path
-        Task {
+        let progress = ReplyProgress()
+        Task { [self] in
             do {
                 let result = try await services.runner.run(id: runID, agent: .claude, prompt: prompt, settings: settings,
                                                   fallbackWorkspace: work) { [weak self] output in
-                    Task { @MainActor [weak self] in self?.setReviewNotes(id: id, text: output) }
+                    Task { @MainActor [weak self] in
+                        guard let self, projectRunID == runID, progress.accepts(output) else { return }
+                        setReviewNotes(id: id, text: output)
+                    }
                 }
                 setReviewNotes(id: id, text: result)
             } catch {
-                setReviewNotes(id: id, text: "\(t("審查失敗／結果不明")): \(error.localizedDescription)", force: true)
+                setReviewNotes(id: id, text: "\(t("審查失敗／結果不明")): \(error.localizedDescription)")
             }
             projectRunID = nil
             projectBusy = false
@@ -293,10 +301,9 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
         }
     }
 
-    private func setReviewNotes(id: UUID, text: String, force: Bool = false) {
+    private func setReviewNotes(id: UUID, text: String) {
         guard let index = archive.projects.firstIndex(where: { $0.id == id }) else { return }
-        let old = archive.projects[index].reviewNotes ?? ""
-        if force || old == t("審查中……") || text.count >= old.count { archive.projects[index].reviewNotes = text }
+        archive.projects[index].reviewNotes = text
     }
 
     public func stopProject() {
@@ -340,8 +347,6 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
 
     private func setProjectReport(id: UUID, text: String) {
         guard let idx = archive.projects.firstIndex(where: { $0.id == id }) else { return }
-        if text.count >= archive.projects[idx].report.count || text.hasPrefix(t("任務中斷／失敗，結果未確認")) {
-            archive.projects[idx].report = text
-        }
+        archive.projects[idx].report = text
     }
 }

@@ -1,17 +1,14 @@
 import Foundation
 
 public extension SavedState {
-    /// Streams a member's partial reply into its bubble while the bubble is still in progress.
-    /// The text only grows, except that it always replaces the "running" placeholder.
-    mutating func updateRoomReply(roomID: UUID, entryID: UUID, text: String) {
+    /// One progress tracker belongs to one pending entry, never to the whole room.
+    @MainActor
+    mutating func updateRoomReply(roomID: UUID, entryID: UUID, text: String, progress: ReplyProgress) {
         guard let room = rooms.firstIndex(where: { $0.id == roomID }),
               let idx = rooms[room].entries.firstIndex(where: { $0.id == entryID }),
-              rooms[room].entries[idx].delivery == .inProgress else { return }
-        let old = rooms[room].entries[idx].body
-        if old == LocalizedUI.text("執行中……", language: settings.language) || text.count >= old.count {
-            rooms[room].entries[idx].body = text
-            rooms[room].updatedAt = .now
-        }
+              rooms[room].entries[idx].delivery == .inProgress, progress.accepts(text) else { return }
+        rooms[room].entries[idx].body = text
+        rooms[room].updatedAt = .now
     }
 
     mutating func finishRoomReply(roomID: UUID, entryID: UUID, text: String, delivery: RoomDelivery) {

@@ -268,6 +268,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         services.activity.busyAgents.insert(agent)
         services.runner.reserve(runID)
         activeRuns[agent] = .running(runID)
+        let progress = ReplyProgress()
         persist()
         var settings = archive.settings
         settings.workspacePath = folder.path
@@ -287,19 +288,19 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                                                                    access: .stagedWrite, options: options) { [weak self] text in
                     Task { @MainActor [weak self] in
                         // A queued frame may reach the main actor after completion or a new request.
-                        guard let self, self.activeRuns[agent] == .running(runID) else { return }
+                        guard let self, self.activeRuns[agent] == .running(runID), progress.accepts(text) else { return }
                         self.updateReply(agent: agent, topicID: topicID, replyID: replyID, text: text)
                     }
                 }
                 guard activeRuns[agent] == .running(runID) else { throw NativeCLIError.cancelled }
-                updateReply(agent: agent, topicID: topicID, replyID: replyID, text: result.text, force: true)
+                updateReply(agent: agent, topicID: topicID, replyID: replyID, text: result.text)
                 setReplyModel(agent: agent, topicID: topicID, replyID: replyID,
                               model: result.model ?? (options.model.isEmpty ? nil : options.model))
                 updateTopicSession(topicID, sessionID: result.sessionID, through: replyID, profile: fingerprint)
                 services.notify(.reply(member: archive.memberName(agent), text: result.text))
             } catch {
                 updateReply(agent: agent, topicID: topicID, replyID: replyID,
-                            text: "\(t("執行失敗／結果尚待確認")): \(error.localizedDescription)", force: true)
+                            text: "\(t("執行失敗／結果尚待確認")): \(error.localizedDescription)")
                 // An unconfirmed exchange may or may not be in the CLI conversation: start fresh next time.
                 updateTopicSession(topicID, sessionID: nil, through: nil)
                 services.notify(.unfinished(member: archive.memberName(agent)))
@@ -328,14 +329,10 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         }
     }
 
-    private func updateReply(agent: MemberID, topicID: UUID, replyID: UUID, text: String, force: Bool = false) {
+    private func updateReply(agent: MemberID, topicID: UUID, replyID: UUID, text: String) {
         guard let index = index(of: agent), archive.conversations[index].id == topicID,
               let replyIndex = archive.conversations[index].messages.firstIndex(where: { $0.id == replyID }) else { return }
-        let old = archive.conversations[index].messages[replyIndex].body
-        // Main actor callbacks may arrive out of order; prefer the latest substantial stream frame.
-        if force || text.count >= old.count || old == t("執行中……若中斷，請自行確認是否已完成。") {
-            archive.conversations[index].messages[replyIndex].body = text
-        }
+        archive.conversations[index].messages[replyIndex].body = text
         archive.conversations[index].updatedAt = .now
     }
 

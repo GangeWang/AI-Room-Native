@@ -103,7 +103,7 @@ final class LiveShowEngineTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func makeEngine(runner: ScriptedRunner, hosts: [MemberID] = [.claude, .codex],
+    private func makeEngine(runner: any CLITaskRunning, hosts: [MemberID] = [.claude, .codex],
                             broadcast: RecordingBroadcast, stage: SilentStage) throws -> (LiveShowEngine, SealedState) {
         let state = try SealedState(SavedState(
             rooms: [TeamRoom(title: "Fixture live room", participants: hosts, isLiveRoom: true)],
@@ -138,6 +138,31 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertTrue(engine.enqueueScheduledMessage(roomID: room.id, text: "Now"))
         XCTAssertEqual(state.archive.rooms[0].participants, [.codex])
         XCTAssertEqual(state.archive.rooms[0].entries.map(\.body), ["Now"])
+    }
+
+    func testLiveProgressStartsFreshForEverySpeakerAndClosesEachEntry() async throws {
+        let runner = PausedStreamRunner()
+        defer { runner.finish() }
+        let (engine, state) = try makeEngine(runner: runner, broadcast: RecordingBroadcast(), stage: SilentStage())
+        func entries() -> [RoomEntry] {
+            state.archive.rooms.first(where: \.isLiveRoom)?.entries.filter { $0.speaker == .assistant } ?? []
+        }
+        engine.start()
+        try await waitUntil { runner.call != nil }
+        let first = try XCTUnwrap(runner.call)
+        first.update("First long frame")
+        try await waitUntil { entries().first?.body == "First long frame" }
+        runner.finish("One")
+        try await waitUntil { runner.call != nil }
+        let second = try XCTUnwrap(runner.call)
+        first.update("Late update for the previous speaker")
+        second.update("茶")
+        await Task { @MainActor in }.value
+        XCTAssertEqual(entries().map(\.body), ["One", "茶"])
+        runner.finish("Two")
+        try await waitUntil { !active }
+        XCTAssertEqual(entries().map(\.body), ["One", "Two"])
+        XCTAssertEqual(entries().map(\.delivery), [.completed, .completed])
     }
 
     func testCoHostsTakeTurnsUntilTheLimitAndTheShowCloses() async throws {
