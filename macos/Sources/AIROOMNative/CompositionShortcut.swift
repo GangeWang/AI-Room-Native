@@ -84,13 +84,12 @@ final class CompositionShortcut: NSObject {
             if event.isARepeat { return nil }
             guard reserved || editor.hasMarkedText() else { return event }
             reset()
-            if editor.hasMarkedText() {
-                // Ending the conversion can synchronously commit its text. Keep
-                // the replacement range until then or the final glyph is appended.
-                editor.inputContext?.discardMarkedText()
-                if editor.hasMarkedText() { editor.unmarkText() }
-                input.publishInput()
-            }
+            // The input method may still have a conversion after the editor
+            // unmarks. End it once for either ordering, keeping any replacement
+            // range intact for a synchronous final commit.
+            editor.inputContext?.discardMarkedText()
+            if editor.hasMarkedText() { editor.unmarkText() }
+            input.publishInput()
             return nil
         case .leftMouseDown, .rightMouseDown:
             reset()

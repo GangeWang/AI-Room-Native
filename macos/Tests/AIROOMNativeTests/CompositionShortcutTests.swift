@@ -464,7 +464,7 @@ final class CompositionShortcutTests: XCTestCase {
         func publishInput() { published = string }
     }
 
-    func testFinalInputMethodCommitReplacesOnlyTheMarkedRange() throws {
+    private func withFinishingEditor(_ test: (NSWindow, FinishingEditor, FinishingContext) throws -> Void) throws {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 400, height: 120),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -485,16 +485,40 @@ final class CompositionShortcutTests: XCTestCase {
         XCTAssertEqual(editor.string, "稿子３３結尾")
         let conversion = FinishingContext(client: editor)
         editor.conversion = conversion
-        var completions = 0
-        conversion.finish = {
-            completions += 1
-            editor.insertText("３", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try test(window, editor, conversion)
+    }
+
+    func testAnEarlyCommitEndsThePendingConversionBeforeTheNextKey() throws {
+        try withFinishingEditor { window, editor, conversion in
+            let shortcut = editor.shortcut
+            _ = shortcut.filter(try key(window, .keyUp, 20, flags: []))
+            editor.insertText("３", replacementRange: editor.markedRange())
+            XCTAssertFalse(editor.hasMarkedText())
+            var pending = true
+            conversion.finish = { pending = false }
+            _ = shortcut.filter(try key(window, .flagsChanged, 55))
+            XCTAssertNil(shortcut.filter(try key(window, .keyDown, 36)))
+            XCTAssertFalse(pending)
+            XCTAssertEqual(editor.published, "稿子３３結尾")
+            _ = shortcut.filter(try key(window, .flagsChanged, 55, flags: []))
+            conversion.finish = { XCTFail("An independent shortcut must leave the input context alone") }
+            XCTAssertNotNil(shortcut.filter(try key(window, .keyDown, 36)))
         }
-        XCTAssertNil(editor.shortcut.filter(try key(window, .keyDown, 36)))
-        XCTAssertEqual(completions, 1)
-        XCTAssertFalse(editor.hasMarkedText())
-        XCTAssertEqual(editor.string, "稿子３３結尾")
-        XCTAssertEqual(editor.published, "稿子３３結尾")
-        XCTAssertNotNil(editor.shortcut.filter(try key(window, .keyDown, 36)))
+    }
+
+    func testFinalInputMethodCommitReplacesOnlyTheMarkedRange() throws {
+        try withFinishingEditor { window, editor, conversion in
+            var completions = 0
+            conversion.finish = {
+                completions += 1
+                editor.insertText("３", replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+            XCTAssertNil(editor.shortcut.filter(try key(window, .keyDown, 36)))
+            XCTAssertEqual(completions, 1)
+            XCTAssertFalse(editor.hasMarkedText())
+            XCTAssertEqual(editor.string, "稿子３３結尾")
+            XCTAssertEqual(editor.published, "稿子３３結尾")
+            XCTAssertNotNil(editor.shortcut.filter(try key(window, .keyDown, 36)))
+        }
     }
 }
