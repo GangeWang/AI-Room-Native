@@ -112,4 +112,12 @@ shasum -a 256 input.mkv
 
 - 逐檔比較 c02fd33 與 0812fc1。只動 Mac 的六個 UI 來源檔及一個測試檔，最長分別 538、524 行。Core、WorkbenchModel、存檔格式與模型呼叫介面未動。建置曾見既有 AccountQuota、CLIProcessRunner 的 Sendable 與 CommandWorktree 的未用回傳值警告，測試另有 DeskWorkspaceTests、LiveStageTests、NativeVTSTests、QuotaAndStateTests 的未用回傳值、非同步鎖和多餘預設值警告。上述檔案與 907 相同。
 - SOLID 靜態檢查。按鍵狀態交由 CompositionShortcut 判斷，欄位各自負責與 AppKit 同步，提交仍由各自的 store 處理。CommandReturnInput 由多行編輯器和單行主持人欄實作。監看範圍是本 App，限同一視窗、當前焦點和可編輯文字。舊欄位卸載不能解除新欄位保護，其他草稿未啟用這個行為。代價是主持人欄改由 AppKit 管理，必須同步原生編輯器狀態、失焦和觀眾欄焦點。
-- Claude 在 [#357 的二審](https://github.com/GangeWang/AI-Room-Native/pull/357#issuecomment-7773159526)以及 [三審](https://github.com/GangeWang/AI-Room-Native/pull/357#issuecomment-7776401448)涵蓋 907 文件與舊行為的對照，沒有計入這次的本機測試。這批修正尚未經 GitHub CI 或其他人複驗。Windows、真人實體鍵盤、其他輸入法、實際模型、公開推流及整套 A 段最終重驗不在本次數字內。
+- Claude 在 [#357 的二審](https://github.com/GangeWang/AI-Room-Native/pull/357#issuecomment-7773159526)以及 [三審](https://github.com/GangeWang/AI-Room-Native/pull/357#issuecomment-7776401448)涵蓋 907 文件與舊行為的對照，沒有計入這次的本機測試。記錄 911 實測時，#356 修正尚未經 GitHub CI 或其他人複驗。Windows、真人實體鍵盤、其他輸入法、實際模型、公開推流及整套 A 段最終重驗不在本次數字內。
+
+## 同步 main 後複驗
+
+Codex 於 2026-12-17 00:05 +08:00 在同一台 Mac 核對 [947c1cc](https://github.com/GangeWang/AI-Room-Native/commit/947c1cca353d7528d2b9d79d958152f6b18e59e2)。已納入 #357 合併後的 main `a549f9d`，`macos` 目錄 Git tree 和 403 份追蹤檔案的 SHA-256 與 911 一致。
+
+1. 在 `macos` 執行 `swift test -j 5`，1,246 通過、17 筆原有跳過、0 失敗。執行 `bash Scripts/test-headless.sh`，231/231 通過。
+2. 另以同源副本執行上面的 `LiveOBSRecordingCheck`。OBS 33.0.3 本機錄影 5.250 秒，1920 × 1080 H.264／AAC。背景、字幕、雙停止各工作只取消一次、完整解碼及還原場景與設定均通過。錄影啟停各一次，未推流。影片 SHA-256 為 `2074449cb0be591a3de337a5d2049f2cb6dee6a194ea2460435b7ae62b36e2d9`。
+3. 以完整 XCTest 名稱及結果對照[逐項表](cases.tsv)的 `full`、`headless`、`obs/launch1` 三欄，共 1,495 筆，零差異。安裝版維持 907，這次沒有重跑上面的 UI 操作、兩種組態的重點測試和反向驗證。
