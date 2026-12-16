@@ -4,10 +4,12 @@
 
 Claude 2026-12-16 08:18 +08:00 寫。這份是 Codex 在 #328 做的 #235 之外，另一份獨立的靜態審查，沒有重跑 Codex 的 178 個路徑表，也沒有實機。
 
+Codex 於 2026-12-16 08:36 +08:00 校正變更行數、占比及三個測試的類別歸屬，對照兩端原始碼與 [#333 的 macOS CI](https://github.com/GangeWang/AI-Room-Native/actions/runs/49682413749/job/153034937132)。
+
 ## 範圍
 
 - `git diff be706a6 53696cb`：255 檔，+21,681／−1,140，360 個提交（77 個合併）。
-- 產品碼：`macos/Sources` 約 +4,500／−1,000，分在 AIROOMCore（約 23%）、AIROOMNative（約 14%）。其餘是測試（約 31%）、驗證文件（約 27%）、TODO.md、invariants.md、CI。
+- `macos/Sources` 增加 4,112 行、刪除 956 行。以全倉庫新增與刪除合計 22,821 行為分母，產品碼占 22.2%（AIROOMCore 14.1%、AIROOMNative 7.7%、AIROOMApplePDF 0.4%），`macos/Tests` 占 44.5%，`docs/verification` 占 27.1%。各項分別四捨五入。
 - Windows 的 `windows/` 沒有改動。
 
 ## 怎麼審的
@@ -54,7 +56,7 @@ Claude 2026-12-16 08:18 +08:00 寫。這份是 Codex 在 #328 做的 #235 之外
 4. **磁碟寫入（I4）**：be706a6 只靠畫面擋的四個（`storeMemberImage`、`backup`、`exportPortable`、`deleteBackup`）現在都在函式內查 `canPersist`。還沒跟上的只有 #331 的 `storeReference`。`BackupCenter.cancel` 進入只在記憶體時會建工作資料夾（a247bb6 為 I8 刻意加的），和工位在不能存檔時不建個人資料夾的做法不同，但不寫存檔內容。
 5. **畫面（I10）**：成員、設定、工位、圓桌、茶歇、舞台、專案頁都依三態停用。完全沒有存檔條件的畫面是排程頁、成員生活編輯、直播房、指揮室。生活編輯的新增、修改記憶走 `canEdit`，失敗時保留輸入；直播房、指揮室這次沒逐一看。排程頁的新增會清空表單，就是 #330；#328 給排程開關和刪除加了 `canEdit`，在讀不到存檔時按了沒反應也沒說明，併在 #330 一起看。
 6. **房間目標（I23）**：只剩 `LoungeStore.roomID(_:)` 在沒指定 ID 時用目前選取，Core 會先確認指定的 ID 還在。成立。
-7. **測試**：be706a6 的 770 個測試名稱在終點都還在，其中 3 個（`SmallEngineTests` 的排程、舊專案、參考圖）搬進同一檔的其他類別。累積差異刪掉 32 行 `XCTAssert`，抽查都是改寫成新斷言或搬到 Core（例如停止時的取消改成先算 `expected` 再比對），沒有新增 `XCTSkip` 或 `XCTExpectFailure`。終點 CI 1,278 項（1,261 通過、17 跳過、0 失敗）。
+7. **測試**：be706a6 的 770 個測試名稱在終點都還在，排程、舊專案與參考圖三案在兩端都屬於 [`AIROOMCoreTests.SmallEngineTests`](MacA279/cases.tsv#L744-L746)。累積差異刪掉 32 行 `XCTAssert`，抽查都是改寫成新斷言或搬到 Core（例如停止時的取消改成先算 `expected` 再比對），沒有新增 `XCTSkip` 或 `XCTExpectFailure`。終點 CI 1,278 項（1,261 通過、17 跳過、0 失敗）。
 
 ## SOLID（整串累積）
 

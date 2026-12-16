@@ -374,5 +374,6 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - I11、I12：Core 引擎、Session、HeadlessDeskHost 的 public／package 入口逐一看第一個 guard，除停止類、唯讀查詢和指揮室 setBudgetLimit（指揮室這串沒改）外都有權限檢查。resolveProposal 已有 canEdit（be706a6 的已知例外消失）。
 - I10：排程頁、成員生活編輯、直播房、指揮室沒有任何存檔條件。排程頁新增／修改在只在記憶體或不能存檔時仍可按，Core 拒收卻回報「請填寫有效的排程名稱…」並清空表單（be706a6 就有，雜項 #330）。
 - I23：只剩 LoungeStore.roomID(_:) 在沒指定 ID 時用目前選取。成立。
-- 測試：be706a6 的 770 個測試名稱都在（3 個搬到同檔其他類別）；累積差異刪的 32 行 XCTAssert 抽查都是改寫或搬家；沒有新增 XCTSkip／XCTExpectFailure。
+- 測試：be706a6 的 770 個測試名稱都在（排程、舊專案、參考圖三案仍在 `SmallEngineTests`）；累積差異刪的 32 行 XCTAssert 抽查都是改寫或搬家；沒有新增 XCTSkip／XCTExpectFailure。
 - 結論：沒找到這串引入的新錯誤。這串引入、仍開著的：#329、#230、#231、#233、#229、#287、I20 的隱私推論。
+- ［校正 Codex 2026-12-16 08:36 +08:00］上列三個測試的類別已按兩端原始碼與[逐名結果](docs/verification/MacA279/cases.tsv#L744-L746)核對。僅更正類別歸屬，不變量維持原樣。
