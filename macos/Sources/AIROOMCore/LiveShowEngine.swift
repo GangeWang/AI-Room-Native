@@ -347,13 +347,15 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
             cues: performs, poses: stage.drivesRig(speaker), solo: hosts.count == 1)
         let runner = runner, workspace = services.workspace
         runner.reserve(runID)
+        let progress = ReplyProgress()
         let reply = Task { @MainActor [weak self] () throws -> String in
             try await runner.runDetailed(id: runID, agent: speaker, prompt: prompt, settings: settings,
                                          fallbackWorkspace: workspace, access: .readOnly, options: CLIRunOptions()) { [weak self] output in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     archive.updateRoomReply(roomID: roomID, entryID: entryID,
-                                            text: performs ? LiveCueParser.parse(output).cleanText : output)
+                                            text: performs ? LiveCueParser.parse(output).cleanText : output,
+                                            progress: progress)
                 }
             }.text
         }

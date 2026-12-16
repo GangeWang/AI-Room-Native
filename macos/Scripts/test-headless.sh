@@ -11,7 +11,7 @@ cp Tests/AIROOMNativeTests/{DeskReplayTests,FakeCLIRunner}.swift "$tests/"
 cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
 # These are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
-for suite in BackupPreviewTests AttachmentFixtures DeskEngineTests ChatDraftBookTests \
+for suite in BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
@@ -68,6 +68,10 @@ for name in QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForci
             CommandRoomHubTests/testARoomIsNotCreatedWhileNothingCanBeSavedAndTheReasonIsShown \
             CommandRoomEngineTests/testOwnerMessagesWaitWhilePausedAndAQuestionReachesTheOwner \
             CommandRoomEngineTests/testADeletionWaitsForTheOwnerAndIsCommittedOnceApproved \
+            StreamOutputCompatibilityTests/testDeskLanguageChangeDoesNotHideTheFirstFrameOrTurnRealTextIntoAPlaceholder \
+            StreamOutputCompatibilityTests/testTaskKeepsShortSuccessAndIgnoresProgressDuringTheNextReview \
+            StreamOutputCompatibilityTests/testMinutesAllowOneCharacterAndNeverReinterpretALiteralRunningFrame \
+            LiveShowEngineTests/testLiveProgressStartsFreshForEverySpeakerAndClosesEachEntry \
             ProjectFlowCoordinatorTests/testAPlanRunsItsRoundInACopyAndWritesOnlyAfterAcceptance \
             ProjectStorageTests/testApproveWorkflowRequiresStorage \
             ProjectStorageTests/testResumeRequiresStorage \

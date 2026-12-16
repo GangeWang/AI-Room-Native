@@ -380,6 +380,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
         archive.rooms[index].lounge.phase = .summarizing
         archive.rooms[index].lounge.reason = nil
         let entryID = UUID(), runID = UUID()
+        let progress = ReplyProgress()
         archive.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant, agent: agent,
             displayName: member.name, body: t("正在整理會議紀要……"), delivery: .inProgress, isMinutes: true))
         running = true
@@ -387,13 +388,15 @@ public final class LoungeRoomEngine: SavedStateBacked {
         self.runID = runID
         persist()
         let settings = archive.settings
-        Task {
+        Task { [self] in
             defer { self.runID = nil; running = false; persist() }
             do {
                 let text = try await services.runner.runDetailed(id: runID, agent: agent, prompt: prompt, settings: settings,
                                                                  fallbackWorkspace: services.workspace, access: .readOnly,
                                                                  options: CLIRunOptions()) { [weak self] output in
-                    Task { @MainActor [weak self] in self?.archive.updateRoomReply(roomID: roomID, entryID: entryID, text: output) }
+                    Task { @MainActor [weak self] in
+                        self?.archive.updateRoomReply(roomID: roomID, entryID: entryID, text: output, progress: progress)
+                    }
                 }.text
                 archive.finishRoomReply(roomID: roomID, entryID: entryID, text: text, delivery: .completed)
                 if let current = self.index(of: roomID) {
