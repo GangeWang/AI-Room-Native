@@ -31,3 +31,5 @@ jobs:
         run: swift test --skip-build
       - name: Replay desk and recovery without the app or Apple PDF target
         run: bash Scripts/test-headless.sh
+      - name: Check SwiftPM clients across package boundaries
+        run: bash Scripts/test-swiftpm-consumers.sh
