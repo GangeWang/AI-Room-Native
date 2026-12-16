@@ -193,8 +193,10 @@ final class LoungeStore: ObservableObject {
 
     var canGenerateImage: Bool { session.images.availableMember(in: activeRoom) != nil }
 
-    func generateImage(request: String, references: [RoomImage]) {
-        session.generateImage(request: request, references: references, in: activeRoomID) {
+    @discardableResult
+    func generateImage(request: String, references: [LoungeImageReference], target: Int? = nil) -> Bool {
+        guard target == nil || target == draftGeneration else { return false }
+        return session.generateImage(request: request, references: references, in: activeRoomID) {
             replaceDraft()
         }
     }

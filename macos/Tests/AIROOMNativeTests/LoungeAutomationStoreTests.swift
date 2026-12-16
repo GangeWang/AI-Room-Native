@@ -34,6 +34,87 @@ final class LoungeAutomationStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testScheduleFormKeepsEveryFieldWhenRejectedAndClearsOnlyOnSuccess() async throws {
+        let (model, disk) = try await makeModel(state: SavedState(), runner: FakeCLIRunner([:]))
+        let store = model.automation
+        var form = ScheduleForm()
+        form.action = .roomMessage
+        form.target = .claude
+        form.title = "Tea"
+        form.hour = 9
+        form.minute = 17
+        form.kind = .interval
+        form.interval = 75
+        let limit = String(repeating: "茶", count: 8_000)
+        for input in ["   ", limit + "！", "PASSWORD=correcthorse9"] {
+            form.text = input
+            let original = form
+            form.save(in: store)
+            XCTAssertTrue(form == original)
+            XCTAssertTrue(store.schedules.isEmpty)
+            XCTAssertTrue(try disk.load().schedules.isEmpty)
+        }
+        form.text = limit
+        form.save(in: store)
+        let item = try XCTUnwrap(try disk.load().schedules.first)
+        XCTAssertTrue(item.text == limit)
+        XCTAssertEqual(item.intervalMinutes, 75)
+        XCTAssertTrue(form.title.isEmpty && form.text.isEmpty)
+        form.edit(item)
+        form.title = "Changed"
+        form.kind = .once
+        form.onceAt = .distantPast
+        let invalid = form
+        form.save(in: store)
+        XCTAssertTrue(form == invalid)
+        XCTAssertTrue(try disk.load().schedules == [item])
+        form.onceAt = Date.now.addingTimeInterval(600)
+        form.save(in: store)
+        XCTAssertNil(form.editing)
+        let saved = try disk.load().schedules
+        XCTAssertEqual(saved.map(\.id), [item.id])
+        XCTAssertEqual(saved.first?.name, "Changed")
+        XCTAssertEqual(saved.first?.target, .claude)
+    }
+
+    @MainActor
+    func testScheduleFormDoesNotRecreateAnItemDeletedDuringEditing() async throws {
+        let (model, _) = try await makeModel(state: SavedState(), runner: FakeCLIRunner([:]))
+        let store = model.automation
+        var form = ScheduleForm()
+        let stale = ScheduledActivity(name: "Old", action: .reminder, text: "Test", hour: 8, minute: 9)
+        form.edit(stale)
+        let original = form
+        form.delete(stale.id, from: store)
+        XCTAssertEqual(form, original)
+        form.save(in: store)
+        XCTAssertEqual(form, original)
+        XCTAssertTrue(store.schedules.isEmpty)
+    }
+
+    @MainActor
+    func testFailedScheduleWritePreservesTheFormAndThePreviousItem() async throws {
+        let item = ScheduledActivity(name: "Old", action: .reminder, text: "Keep", hour: 8, minute: 9)
+        let (model, disk) = try await makeModel(state: SavedState(schedules: [item]), runner: FakeCLIRunner([:]))
+        let store = model.automation
+        let file = disk.root.appendingPathComponent("state.aesgcm")
+        try FileManager.default.moveItem(at: file, to: disk.root.appendingPathComponent("saved"))
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        try Data("blocked".utf8).write(to: file.appendingPathComponent("block"))
+        var form = ScheduleForm()
+        form.edit(item)
+        form.title = "Unsaved"
+        let draft = form
+        form.save(in: store)
+        XCTAssertEqual(form, draft)
+        XCTAssertEqual(store.schedules, [item])
+        form.delete(item.id, from: store)
+        XCTAssertEqual(form, draft)
+        XCTAssertEqual(store.schedules, [item])
+        XCTAssertTrue(model.statusMessage?.contains("未儲存") == true)
+    }
+
+    @MainActor
     func testOneTimeScheduleSendsAndPersistsOnce() async throws {
         let now = Date()
         let room = meetingRoom()
@@ -205,6 +286,31 @@ final class LoungeAutomationStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testLateImageSheetCannotSendToAnotherLoungeOrDiscardItsDraft() async throws {
+        let a = TeamRoom(title: "First", participants: [.codex])
+        let b = TeamRoom(title: "Second", participants: [.codex])
+        let runner = FakeCLIRunner([:])
+        let (model, disk) = try await makeModel(state: SavedState(rooms: [a, b]), runner: runner)
+        let store = model.lounge
+        store.selectRoom(a.id)
+        let target = store.draftGeneration
+        let file = disk.root.appendingPathComponent("input.png")
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2UAAAAASUVORK5CYII="))
+        try png.write(to: file)
+        let ref = try XCTUnwrap(store.imageGeneration.pickImageReference(file))
+        store.selectRoom(b.id)
+        store.roomDraft = "Second draft"
+        XCTAssertTrue(store.canGenerateImage)
+        XCTAssertFalse(store.generateImage(request: "First", references: [ref], target: target))
+        XCTAssertFalse(store.generateImage(request: " ", references: [ref], target: store.draftGeneration))
+        XCTAssertEqual(store.roomDraft, "Second draft")
+        XCTAssertFalse(store.roomRunning)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertThrowsError(try disk.loadAttachment(id: ref.id))
+        XCTAssertTrue(try disk.load().rooms.allSatisfy { $0.entries.isEmpty })
+    }
+
+    @MainActor
     func testGeneratedPictureRemainsAnEncryptedRoomAttachment() async throws {
         let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2UAAAAASUVORK5CYII="
         let payload = GeneratedImagePayload(itemID: "fixture-image", base64: png, revisedPrompt: "A fixture pixel")
@@ -216,11 +322,14 @@ final class LoungeAutomationStoreTests: XCTestCase {
         let bytes = try XCTUnwrap(Data(base64Encoded: png))
         let file = persistence.root.appendingPathComponent("reference.png")
         try bytes.write(to: file)
-        let reference = try XCTUnwrap(model.lounge.imageGeneration.storeImageReference(file))
+        let reference = try XCTUnwrap(model.lounge.imageGeneration.pickImageReference(file))
+        XCTAssertEqual(reference.preview, bytes)
+        XCTAssertThrowsError(try persistence.loadAttachment(id: reference.id))
 
         XCTAssertTrue(model.lounge.canGenerateImage)
         model.lounge.roomDraft = "Draw a single fixture pixel."
-        model.lounge.generateImage(request: model.lounge.roomDraft, references: [reference])
+        XCTAssertTrue(model.lounge.generateImage(request: model.lounge.roomDraft, references: [reference]))
+        XCTAssertEqual(try persistence.loadAttachment(id: reference.id), bytes)
         XCTAssertEqual(model.lounge.roomDraft, "")
         XCTAssertFalse(model.lounge.canGenerateImage)
         try await waitFor { !runner.requests.isEmpty }
@@ -229,7 +338,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
         XCTAssertTrue(request.options.imageGeneration)
         XCTAssertEqual(request.access, .readOnly)
         let staged = try XCTUnwrap(request.options.attachments.first)
-        XCTAssertEqual(staged.attachment, reference.attachment)
+        XCTAssertEqual(staged.attachment, reference.image.attachment)
         XCTAssertEqual(try Data(contentsOf: staged.file), bytes)
         runner.release(request.id)
         try await waitFor { !model.roomRunning }
@@ -237,7 +346,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
         let entries = try XCTUnwrap(try persistence.load().rooms.first?.entries)
         let entry = try XCTUnwrap(entries.last)
         let image = try XCTUnwrap(entry.images.first)
-        XCTAssertEqual(entries.first?.images, [reference])
+        XCTAssertEqual(entries.first?.images, [reference.image])
         XCTAssertEqual(entry.delivery, .completed)
         XCTAssertEqual(image.revisedPrompt, "A fixture pixel")
         XCTAssertEqual(model.lounge.imageGeneration.imageData(image), bytes)

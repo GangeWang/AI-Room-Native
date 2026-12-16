@@ -16,6 +16,7 @@ final class AutomationStore: ObservableObject {
     }
 
     private var archive: SavedState { archiveStore.archive }
+    var storage: StorageStatus { archiveStore.storage }
     var schedules: [ScheduledActivity] { archive.schedules }
     var schedulesPaused: Bool { archive.schedulesPaused }
     var scheduleRuns: [ScheduleRun] { archive.scheduleRuns }
@@ -29,15 +30,17 @@ final class AutomationStore: ObservableObject {
 
     /// Adds a schedule, or replaces the one with `id`. Daily fires at hour:minute, once at `onceAt`,
     /// interval every `intervalMinutes` starting that long from now.
+    @discardableResult
     func saveSchedule(id: UUID? = nil, name: String, text: String, kind: ScheduleKind = .daily, hour: Int, minute: Int,
-                      onceAt: Date? = nil, intervalMinutes: Int = 60, action: ScheduleAction, target: MemberID?) {
+                      onceAt: Date? = nil, intervalMinutes: Int = 60, action: ScheduleAction, target: MemberID?) -> Bool {
         engine.saveSchedule(id: id, name: name, text: text, kind: kind, hour: hour, minute: minute,
                             onceAt: onceAt, intervalMinutes: intervalMinutes, action: action, target: target)
     }
 
     func setSchedulesPaused(_ paused: Bool) { engine.setSchedulesPaused(paused) }
     func setSchedule(id: UUID, enabled: Bool) { engine.setSchedule(id: id, enabled: enabled) }
-    func deleteSchedule(id: UUID) { engine.deleteSchedule(id: id) }
+    @discardableResult
+    func deleteSchedule(id: UUID) -> Bool { engine.deleteSchedule(id: id) }
     func configureIdleChat(enabled: Bool, intervalMinutes: Int, dailyLimit: Int) {
         engine.configureIdleChat(enabled: enabled, intervalMinutes: intervalMinutes, dailyLimit: dailyLimit)
     }

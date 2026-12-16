@@ -25,10 +25,9 @@ package final class LoungeSession: RoundtableDeliberation, StoppableWork {
         images.stop()
     }
 
-    package func generateImage(request: String, references: [RoomImage], in roomID: UUID?,
-                               onStart: () -> Void) {
-        guard let roomID, let room = state.archive.rooms.first(where: { $0.id == roomID }) else { return }
-        images.generateImage(request: request, references: references, in: room) {
+    package func generateImage(request: String, references: [LoungeImageReference], in roomID: UUID?,
+                               onStart: () -> Void) -> Bool {
+        images.submitImage(request: request, references: references, in: roomID) {
             onStart()
             rooms.clearStop()
         }

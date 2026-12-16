@@ -377,3 +377,16 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 測試：be706a6 的 770 個測試名稱都在（排程、舊專案、參考圖三案仍在 `SmallEngineTests`）；累積差異刪的 32 行 XCTAssert 抽查都是改寫或搬家；沒有新增 XCTSkip／XCTExpectFailure。
 - 結論：沒找到這串引入的新錯誤。這串引入、仍開著的：#329、#230、#231、#233、#229、#287、I20 的隱私推論。
 - ［校正 Codex 2026-12-16 08:36 +08:00］上列三個測試的類別已按兩端原始碼與[逐名結果](docs/verification/MacA279/cases.tsv#L744-L746)核對。僅更正類別歸屬，不變量維持原樣。
+
+### 2026-12-16 10:08 +08:00 #335（Codex，head ccf0d4b，程式 48fa0ec，base main fb9d51c，Closes #329 #330 #331 #334）
+- 內容：ChatView 文字框依 canEdit 停用（#329）；saveSchedule／deleteSchedule 回傳 Bool，先分辨只在記憶體／不能存檔，寫檔失敗或原排程已刪時不改 archive、不清 delays，表單抽成 ScheduleForm 只在成功時清空，排程頁依三態停用並提示（#330）；參考圖改成 pickReference 只讀進記憶體，submitImage 用 save(next, adding:) 和房間訊息一起寫，storeReference 改查 storageAvailable（#331）；#334 改成有上限的條件等待。
+- I2：沒有新的 storageAvailable／memoryOnly 寫入點。
+- I4：新增的寫檔路徑（commitScheduleChange 的 store.save、submitImage 的 save(next, adding:)）都在 storageAvailable 之後；submitImage 經 availableMember 擋 storageAvailable；pickReference 讀檔前後各查一次。#331 的例外消失。
+- I10：排程頁補上三態停用與提示，be706a6 的這個缺口補上；成員生活編輯、直播房、指揮室仍沒逐一看。
+- I11、I12：deleteSchedule 擋 canEdit 且要找得到項目；saveSchedule 擋 storageAvailable；submitImage 擋房間、人數上限、availableMember。
+- I23：submitImage 只用傳進來的 roomID，找不到就拒收，不退回目前選取；LoungeStore 另比對 draftGeneration。成立。
+- 查過沒問題：commitScheduleChange 的 `persistence == nil && storageAvailable` 那行只對測試用的記憶體 holder 有作用（正式 ArchiveState 的 persist 在沒有 persistence 時直接返回），不是死碼。
+- 相容性：saveSchedule／deleteSchedule 是 public，回傳 Bool 加 @discardableResult，當函式值用的外部呼叫要改（PR 有寫）。
+- 測試：刪掉的斷言都是改寫（storeImageReference→pickImageReference，比對 .image）；沒新增跳過。CI 1297（1280/17/0）＝ main fb9d51c 的 1278 全在且狀態相同，＋19 個新測試；headless 145。
+- 新雜項：#336 參考圖讀不到檔時提示誤說超過 5 MB（be706a6 就有，推論）。
+- 疊：TODO +8（四項 Claude 驗證行、雜項 #336）＋ repo invariants.md 同步本段。沒加實機項目：鍵鼠與系統輸入法由 #236 涵蓋。

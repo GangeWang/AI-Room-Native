@@ -69,6 +69,46 @@ final class SuspendedWorkflowTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), damaged)
     }
 
+    func testSchedulePageExplainsBothRestrictedStatesAndClearsAfterRestore() async throws {
+        let model = try await suspended()
+        let page = AutomationView(store: model.automation)
+        XCTAssertTrue(page.storageNotice?.contains("僅供查看") == true)
+        model.cancelUnverifiedRestore()
+        XCTAssertTrue(page.storageNotice?.contains("記憶體") == true)
+        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        let backup = try XCTUnwrap(store.backups().first(where: { !$0.unverified && !$0.beforeRestore }))
+        model.restore(from: backup.url)
+        XCTAssertTrue(page.storageNotice?.contains("僅供查看") == true)
+        model.confirmUnverifiedRestore()
+        XCTAssertEqual(model.storage, .saved)
+        XCTAssertNil(page.storageNotice)
+    }
+
+    func testScheduleFormHonorsSuspensionAndMemoryOnlyDeletion() async throws {
+        let model = try await suspended()
+        let store = model.automation
+        let item = try XCTUnwrap(store.schedules.first)
+        var form = ScheduleForm()
+        form.edit(item)
+        form.text = "Unsaved"
+        let original = form
+        XCTAssertEqual(store.storage, .unavailable)
+        form.save(in: store)
+        form.delete(item.id, from: store)
+        XCTAssertEqual(form, original)
+        XCTAssertEqual(store.schedules, [item])
+        model.cancelUnverifiedRestore()
+        XCTAssertEqual(store.storage, .memoryOnly)
+        form.save(in: store)
+        XCTAssertEqual(form, original)
+        XCTAssertEqual(store.schedules, [item])
+        form.delete(item.id, from: store)
+        XCTAssertNil(form.editing)
+        XCTAssertTrue(form.text.isEmpty)
+        XCTAssertTrue(store.schedules.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
+    }
+
     func testSettingsAndProjectEditsWaitForTheRestoreDecision() async throws {
         let model = try await suspended()
         let original = model.archive

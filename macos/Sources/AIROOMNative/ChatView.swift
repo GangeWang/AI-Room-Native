@@ -416,6 +416,7 @@ struct ChatView: View {
             }
             if !pendingAttachments.isEmpty { attachmentStrip(pendingAttachments, removable: model.storage == .saved) }
             draftEditor
+                .disabled(!model.storage.canEdit)
                 .frame(minHeight: 72, maxHeight: 130)
                 .padding(8)
                 .studioCard(radius: 12)

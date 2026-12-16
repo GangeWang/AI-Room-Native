@@ -4,17 +4,7 @@ import AIROOMCore
 struct AutomationView: View {
     @ObservedObject var store: AutomationStore
     @Environment(\.colorScheme) private var scheme
-    @State private var title = ""
-    @State private var text = ""
-    @State private var kind: ScheduleKind = .daily
-    @State private var hour = 12
-    @State private var minute = 0
-    @State private var onceAt = Date.now.addingTimeInterval(3_600)
-    @State private var interval = 60
-    @State private var action: ScheduleAction = .reminder
-    @State private var target: MemberID?
-    /// The schedule being edited; nil adds a new one.
-    @State private var editing: UUID?
+    @State private var form = ScheduleForm()
 
     private var english: Bool { store.language == .english }
     private func t(_ zh: String, _ en: String) -> String { english ? en : zh }
@@ -27,16 +17,16 @@ struct AutomationView: View {
         }
     }
 
-    private func edit(_ item: ScheduledActivity) {
-        editing = item.id
-        title = item.name; text = item.text; kind = item.kind; hour = item.hour; minute = item.minute
-        onceAt = item.onceAt ?? Date.now.addingTimeInterval(3_600); interval = item.intervalMinutes
-        action = item.action; target = item.target
-    }
-
-    private func resetForm() {
-        editing = nil; title = ""; text = ""; kind = .daily
-        onceAt = Date.now.addingTimeInterval(3_600)
+    var storageNotice: String? {
+        switch store.storage {
+        case .saved: return nil
+        case .memoryOnly:
+            return t("目前只在記憶體中編輯，無法建立或修改排程。開關與刪除只在本次開啟期間有效。",
+                     "Schedules cannot be created or edited in memory-only mode. Toggles and deletions last only for this session.")
+        case .unavailable:
+            return t("存檔暫時無法使用，排程與自動對話設定僅供查看。",
+                     "Saving is unavailable. Schedules and automatic chat settings are read-only.")
+        }
     }
 
     var body: some View {
@@ -44,41 +34,44 @@ struct AutomationView: View {
             VStack(alignment: .leading, spacing: 18) {
                 StudioPageHeading(title: t("排程與自動對話", "Schedules & Auto Chat"),
                     subtitle: t("只有 App 執行時才檢查（關掉視窗後在選單列仍會執行）；錯過的觸發不補發。", "Checked only while the app runs (the menu bar keeps it running); missed triggers are never replayed."))
+                if let storageNotice {
+                    StudioNotice(icon: "lock.fill", message: storageNotice)
+                }
                 StudioPanel {
                     VStack(alignment: .leading, spacing: 13) {
-                        Text(editing == nil ? t("建立排程", "New schedule") : t("編輯排程", "Edit schedule")).font(.headline)
-                        TextField(t("排程名稱", "Task name"), text: $title)
-                        Picker(t("類型", "Action"), selection: $action) {
+                        Text(form.editing == nil ? t("建立排程", "New schedule") : t("編輯排程", "Edit schedule")).font(.headline)
+                        TextField(t("排程名稱", "Task name"), text: $form.title)
+                        Picker(t("類型", "Action"), selection: $form.action) {
                             Text(t("提醒", "Reminder")).tag(ScheduleAction.reminder)
                             Text(t("讓 AI 在聊天室回應", "AI room message")).tag(ScheduleAction.roomMessage)
                         }
                         .pickerStyle(.segmented)
-                        TextField(t("內容或提示詞", "Message or prompt"), text: $text)
-                        Picker(t("觸發方式", "Trigger"), selection: $kind) {
+                        TextField(t("內容或提示詞", "Message or prompt"), text: $form.text)
+                        Picker(t("觸發方式", "Trigger"), selection: $form.kind) {
                             Text(t("每天", "Daily")).tag(ScheduleKind.daily)
                             Text(t("一次", "Once")).tag(ScheduleKind.once)
                             Text(t("固定間隔", "Interval")).tag(ScheduleKind.interval)
                         }
                         .pickerStyle(.segmented)
                         HStack {
-                            switch kind {
+                            switch form.kind {
                             case .daily:
-                                Picker(t("小時", "Hour"), selection: $hour) {
+                                Picker(t("小時", "Hour"), selection: $form.hour) {
                                     ForEach(0..<24, id: \.self) { value in Text(String(format: "%02d", value)).tag(value) }
                                 }.frame(width: 125)
-                                Picker(t("分鐘", "Minute"), selection: $minute) {
+                                Picker(t("分鐘", "Minute"), selection: $form.minute) {
                                     ForEach(0..<60, id: \.self) { value in Text(String(format: "%02d", value)).tag(value) }
                                 }.frame(width: 125)
                             case .once:
-                                DatePicker(t("時間", "At"), selection: $onceAt, in: Date.now..., displayedComponents: [.date, .hourAndMinute])
+                                DatePicker(t("時間", "At"), selection: $form.onceAt, in: Date.now..., displayedComponents: [.date, .hourAndMinute])
                                     .frame(maxWidth: 300)
                             case .interval:
-                                Stepper(t("每 \(interval) 分鐘", "Every \(interval) min"), value: $interval,
+                                Stepper(t("每 \(form.interval) 分鐘", "Every \(form.interval) min"), value: $form.interval,
                                         in: ScheduledActivity.intervalRange, step: 5)
                                     .frame(maxWidth: 220)
                             }
-                            if action == .roomMessage {
-                                Picker(t("回覆成員", "Responder"), selection: $target) {
+                            if form.action == .roomMessage {
+                                Picker(t("回覆成員", "Responder"), selection: $form.target) {
                                     Text(t("所有在場成員", "All present")).tag(nil as MemberID?)
                                     ForEach(store.enabledMemberIDs) { agent in
                                         Text(agent.shortName).tag(Optional(agent))
@@ -86,21 +79,20 @@ struct AutomationView: View {
                                 }.frame(maxWidth: 200)
                             }
                             Spacer()
-                            if editing != nil {
-                                Button(t("取消編輯", "Cancel")) { resetForm() }
+                            if form.editing != nil {
+                                Button(t("取消編輯", "Cancel")) { form.reset() }
                             }
-                            Button(editing == nil ? t("建立排程", "Add schedule") : t("儲存修改", "Save")) {
-                                store.saveSchedule(id: editing, name: title, text: text, kind: kind, hour: hour, minute: minute,
-                                                   onceAt: onceAt, intervalMinutes: interval, action: action, target: target)
-                                resetForm()
-                            }.buttonStyle(.studioPrimary).disabled(title.isEmpty || text.isEmpty)
+                            Button(form.editing == nil ? t("建立排程", "Add schedule") : t("儲存修改", "Save")) {
+                                form.save(in: store)
+                            }.buttonStyle(.studioPrimary).disabled(form.title.isEmpty || form.text.isEmpty)
                         }
-                        if action == .roomMessage {
+                        if form.action == .roomMessage {
                             Text(t("「讓 AI 在聊天室回應」會送到建立時所在的茶歇室話題，並使用成員額度。", "AI room messages go to the lounge topic open when the schedule is made, and use member quota."))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
+                .disabled(!store.storage.canPersist)
                 StudioPanel {
                     VStack(alignment: .leading, spacing: 13) {
                         HStack {
@@ -130,10 +122,10 @@ struct AutomationView: View {
                                     }
                                 }.toggleStyle(.checkbox)
                                 Spacer()
-                                Button(t("編輯", "Edit")) { edit(item) }.buttonStyle(.borderless)
+                                Button(t("編輯", "Edit")) { form.edit(item) }.buttonStyle(.borderless)
+                                    .disabled(!store.storage.canPersist)
                                 Button(role: .destructive) {
-                                    if editing == item.id { resetForm() }
-                                    store.deleteSchedule(id: item.id)
+                                    form.delete(item.id, from: store)
                                 } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
                             }
                             Divider()
@@ -192,6 +184,7 @@ struct AutomationView: View {
                     }
                 }
             }
+            .disabled(!store.storage.canEdit)
             .padding(StudioMetrics.page)
             .frame(maxWidth: 1000)
             .frame(maxWidth: .infinity)
