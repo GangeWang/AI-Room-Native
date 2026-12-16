@@ -434,3 +434,13 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 測試：刪掉的斷言都改成事件或 localizedDescription 比對，文字比對移到四個 PresentationTests（中英文），沒新增跳過。無畫面重播加 3 個測試套件、4 個名稱。
 - 推論：英文介面仍只有中文的幾則提示與通知（#344，be706a6 就有）。
 - 疊：TODO +4（#279 Claude 驗證行、#344 雜項）＋ repo invariants.md 同步本段。沒加實機項目。
+
+### 2026-12-16 13:59 +08:00 #345（Codex，head f378b52，程式 4b889b8，base main 02d0966，#279 第四批）
+- 內容：直播、OBS、VTube Studio 的回報與狀態改傳事件（LiveReport、LiveBodyNote、LiveStageIssue、LiveStageLaunch、LiveRigSample、OBSFailure、OBSSceneStatus、OBSOutputStatus、OBSWarning），Mac 新增 Live／LiveStage／OBSPresentation 轉成文字。LocalizedUI 沒動（這些字串本來就沒有英文對照）。
+- 行為：逐條對過，中文字串、「4 分鐘」（240 秒換算）、1–2,000 的千分位、骨架串流格式與「待機」、154 換模型提示（仍經 VTSError.localizedDescription）、OBS 斷線句（OBSError.disconnected 同字）、輸出名稱排序都和原本相同。154 只在換模型重試用完時轉 modelBusy，其他 API 錯誤保留原碼與訊息。
+- I2：寫 storageAvailable／memoryOnly 的地方仍只有 ArchiveState、LaunchSequence:45、BackupCenter:58、77、86、87，成立。
+- 其他 I1–I24：直播流程、VTS 連線與重連、OBS 開播收播順序都沒動，只換狀態型別，碰不到。
+- 相容性：LiveSession／LiveBodyShow 的 report 回呼、LiveStageDirector 的 lastWarning／launchStatus／rigStatus／Connection.failed、OBSShowDirector 的 Snapshot 欄位與 Connection.failed 型別改變；Mac 用 Snapshot 擴充保留舊屬性名，repo 內呼叫端都已改。
+- 測試：刪掉的 5 個斷言都改成事件比對（額度用盡改成檢查第一則、更嚴），文字比對移到 LivePresentationTests、LiveOutputCompatibilityTests，沒新增跳過。無畫面重播加 2 個測試套件、5 個名稱。
+- 已知：makeHub 拋錯時留下空的 airoom-live-* 目錄（#346，Codex 兩版重現，be706a6 就有）。推論：英文介面仍只有中文的直播提示（#347，be706a6 就有）。
+- 疊：TODO +7（#279 Claude 驗證行、#346、#347 雜項）＋ repo invariants.md 同步本段。沒加實機項目（Codex 已做 OBS 本機錄影）。
