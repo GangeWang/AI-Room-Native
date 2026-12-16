@@ -1,0 +1,4 @@
+case	removed	replacement	failed tests	reason	restored
+setter	var storageAvailable: Bool { state.storageAvailable }	var storageAvailable: Bool {\n        get { state.storageAvailable }\n        set { state.storageAvailable = newValue }\n    }	AIROOMNativeTests.SharedStateBridgeTests testStorageAvailabilityIsAReadOnlyViewOfTheCoreState	公開可寫入的 key path	6 passed
+edit	var storageAvailable: Bool { state.storageAvailable }	var storageAvailable: Bool { state.canEdit }	AIROOMNativeTests.SharedStateBridgeTests testStorageAvailabilityIsAReadOnlyViewOfTheCoreState	記憶體模式被誤判為可儲存	6 passed
+persistence	var storageAvailable: Bool { state.storageAvailable }	var storageAvailable: Bool { state.persistence != nil && state.storageAvailable }	AIROOMNativeTests.RoundtableStoreTests testStoredTopicRequiresPersistenceEvenWhenStorageIsAvailable / AIROOMNativeTests.SharedStateBridgeTests testStorageAvailabilityIsAReadOnlyViewOfTheCoreState	無持久化服務時，狀態不能忠實反映已載入的 Core	6 passed

@@ -25,10 +25,7 @@ final class ArchiveStore: ObservableObject {
         get { state.archive }
         set { state.archive = newValue }
     }
-    var storageAvailable: Bool {
-        get { state.storageAvailable }
-        set { state.storageAvailable = newValue }
-    }
+    var storageAvailable: Bool { state.storageAvailable }
     var storage: StorageStatus { state.storage }
     var canEdit: Bool { state.canEdit }
     var persistence: LocalStateStore? { state.persistence }

@@ -32,7 +32,8 @@ final class RoundtableStoreTests: XCTestCase {
                                     session: lounge.session)
 
         // Keep the other gates open. A text-only request can run in Core without a file store.
-        archive.storageAvailable = true
+        archive.acceptLoadedState(SavedState())
+        XCTAssertTrue(archive.storageAvailable)
         XCTAssertNil(archive.persistence)
         XCTAssertFalse(table.roundtableRunning)
         XCTAssertFalse(table.canOpenTopic)
