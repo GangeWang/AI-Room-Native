@@ -1,0 +1,17 @@
+number	Mac	headless	action	answer	busy	calls	cancels	canRestore	case	cliInput	disk	diskName	draft	messages	name	pending	savedDraft	sent	storage	topic
+1	passed	passed	launch	false	false	0	0	true	normal	false	decoded	Tea	initial	0	Tea	false	initial	false	saved	same-id
+2	passed	passed	two-observers-detached	false	false	0	0	true	normal	false	decoded	newer	initial	0	newer	false	initial	false	saved	same-id
+3	passed	passed	reject-30001	false	false	0	0	true	normal	false	decoded	newer	length=30001	0	newer	false	initial	false	saved	same-id
+4	passed	passed	request	false	true	1	0	false	normal	true	decoded	newer		2	newer	false		true	saved	same-id
+5	passed	passed	busy-reject	false	true	1	0	false	normal	true	decoded	newer	duplicate	2	newer	false		true	saved	same-id
+6	passed	passed	reply	true	false	1	0	true	normal	true	decoded	newer	duplicate	2	newer	false		true	saved	same-id
+7	passed	passed	launch	false	false	0	0	true	recovery	false	identical damaged bytes	-		0	Claude Code	false	-	false	unavailable	-
+8	passed	passed	refuse	false	false	0	0	true	recovery	false	identical damaged bytes	-	blocked	0	Claude Code	false	-	false	unavailable	-
+9	passed	passed	restore	false	false	0	0	true	recovery	false	identical damaged bytes	-	blocked	0	Claude Code	true	-	false	unavailable	-
+10	passed	passed	memory-edit	false	false	0	0	true	recovery	false	identical damaged bytes	-	pending	0	session-only	false	-	false	memoryOnly	-
+11	passed	passed	retry	false	false	0	0	true	recovery	false	identical damaged bytes	-	pending	0	session-only	true	-	false	unavailable	-
+12	passed	passed	confirm	false	false	0	0	true	recovery	false	decoded	Tea	initial	0	Tea	false	initial	false	saved	same-id
+13	passed	passed	launch	false	false	0	0	true	cancel	false	decoded	Tea	initial	0	Tea	false	initial	false	saved	same-id
+14	passed	passed	request	false	true	1	0	false	cancel	true	decoded	Tea		2	Tea	false		true	saved	same-id
+15	passed	passed	busy-reject	false	true	1	0	false	cancel	true	decoded	Tea	duplicate	2	Tea	false		true	saved	same-id
+16	passed	passed	cancel	false	false	1	1	true	cancel	true	decoded	Tea	duplicate	2	Tea	false		true	saved	same-id
