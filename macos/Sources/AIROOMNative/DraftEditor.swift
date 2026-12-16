@@ -8,6 +8,7 @@ struct DraftEditor<Target: Equatable>: NSViewRepresentable {
     let target: Target
     let text: String
     var caretAtEndOnReplacement = false
+    var protectsCommandReturn = false
     let edited: (String, Bool) -> Void
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -29,6 +30,7 @@ struct DraftEditor<Target: Equatable>: NSViewRepresentable {
         editor.textContainer?.widthTracksTextView = true
         editor.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
         scroll.documentView = editor
+        if protectsCommandReturn { editor.shortcut.attach(to: editor) }
         return scroll
     }
 
@@ -43,12 +45,21 @@ struct DraftEditor<Target: Equatable>: NSViewRepresentable {
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: ()) {
         guard let editor = scroll.documentView as? DraftTextView<Target> else { return }
         editor.edited = nil
+        editor.shortcut.detach(from: editor)
         editor.clearHistory()
     }
 }
 
-private final class DraftTextView<Target: Equatable>: NSTextView {
+private final class DraftTextView<Target: Equatable>: NSTextView, CommandReturnInput {
+    let shortcut = CompositionShortcut()
+    var editingView: NSTextView? { self }
     var edited: ((String, Bool) -> Void)?
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        shortcut.reset()
+        return true
+    }
 
     private var target: Target?
     private lazy var history: UndoManager = {
@@ -83,6 +94,7 @@ private final class DraftTextView<Target: Equatable>: NSTextView {
     // input target ends composition and starts a new, editor-local undo history.
     func display(_ text: String, for next: Target, caretAtEnd: Bool) {
         guard target != next || !string.utf8.elementsEqual(text.utf8) else { return }
+        shortcut.reset()
         if hasMarkedText() {
             unmarkText()
             if window?.firstResponder === self { inputContext?.discardMarkedText() }
@@ -99,15 +111,15 @@ private final class DraftTextView<Target: Equatable>: NSTextView {
     }
 
     @objc private func historyChanged(_ notification: Notification) {
-        publish()
+        publishInput()
     }
 
     override func didChangeText() {
         super.didChangeText()
-        publish()
+        publishInput()
     }
 
-    private func publish() {
+    func publishInput() {
         guard isEditable else { return }
         edited?(string, hasMarkedText())
     }

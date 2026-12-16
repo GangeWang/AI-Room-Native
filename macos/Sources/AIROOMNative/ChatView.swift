@@ -397,7 +397,7 @@ struct ChatView: View {
 
     private var draftEditor: some View {
         let target = store.inputTarget(for: agent)
-        return DraftEditor(target: target, text: draft) { text, marked in
+        return DraftEditor(target: target, text: draft, protectsCommandReturn: true) { text, marked in
             // An input method can finish an edit after switching topics or restoring a backup.
             guard target == store.inputTarget(for: agent), model.storage.canEdit else { return }
             if composing != marked { composing = marked }
