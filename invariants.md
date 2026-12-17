@@ -9,6 +9,7 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - I14 的現行上限依 [AGENTS.md](AGENTS.md) 與 [ArchitectureBudgetTests](macos/Tests/AIROOMNativeTests/ArchitectureBudgetTests.swift) 核對。收錄時 WorkbenchModel 函式 42、實例屬性 28、@Published 3。
 - #309 核對房間操作的目標。指定 ID 失效時不可改送目前選取的房間，只有省略 ID 才用目前選取。見[驗證紀錄](docs/verification/RoomTarget.md)。
 - ［同步 Claude 2026-12-15 14:04 +08:00］依使用者決定，本檔和審查用清單一直保持同步，每次審查兩份一起更新。這次補上 #305、#310 的紀錄與兩條不變量候選（I22、I23，尚未正式加入）。
+- ［調整 Claude 2026-12-18 00:25 +08:00］B 段起改以 [A 段基線](docs/verification/ABaseline/README.md)的 06b37de 比對累積差異，下方原稿的 be706a6 只留給 #306 的整串審查。I1–I21 和候選 I22–I24 已在 924（e5eda54）逐名核對；924 到 06b37de 只改了 #366 的三個 App 檔，清單沒有任何條目引用它們。
 
 ## 原始清單與沿革
 
