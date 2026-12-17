@@ -38,6 +38,6 @@ Mac 原套件共 1,246 項，含 Native 323 項和 Core 923 項。重點與編�
 
 ## 二審與後續
 
-請覆核 [UI 紀錄](UI.md) 中的選字結果和兩次實錄的分工，並以 [RERUN.md](RERUN.md) 核對重播、容錯、還原和逐名結果。這份報告只記 Codex 本機驗證。Claude 對 #355 的三審、GitHub CI 與這份驗收 PR 的覆核皆另計。
+Claude 已[核對舊版的選字時序](https://github.com/GangeWang/AI-Room-Native/pull/357#issuecomment-7773159526)，並在[三審](https://github.com/GangeWang/AI-Room-Native/pull/357#issuecomment-7776401448)確認補件通過。這份報告保留 907 的 [UI 紀錄](UI.md) 與[重跑方法](RERUN.md)。後續產品行為和重測另見 [#356 驗證](../Composition356/README.md)。
 
 [本次 main 的 macOS CI](https://github.com/GangeWang/AI-Room-Native/actions/runs/49800847888/job/153432305331) 成功。[Linux Core](https://github.com/GangeWang/AI-Room-Native/actions/runs/49800847762/job/153432305432) 的套件檢查成功，允許失敗的編譯步驟仍以 1 結束，日誌列出 SHA256Hashing、ScopedFileAccess、SpeechPlaying、CoreGraphics。

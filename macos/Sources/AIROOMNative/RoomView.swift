@@ -193,7 +193,8 @@ struct RoomView: View {
                     if let room = store.activeRoom { questionStrip(room); handsPanel(room) }
                     let target = store.draftGeneration
                     DraftEditor(target: target, text: store.roomDraft,
-                                caretAtEndOnReplacement: store.answeringQuestionID != nil) { text, marked in
+                                caretAtEndOnReplacement: store.answeringQuestionID != nil,
+                                protectsCommandReturn: true) { text, marked in
                         guard target == store.draftGeneration else { return }
                         composing = marked ? target : nil
                         if !store.roomDraft.utf8.elementsEqual(text.utf8) { store.roomDraft = text }

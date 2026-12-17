@@ -240,10 +240,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 安裝 0.5.1（846），以合成存檔啟動、結束及重開，損壞檔顯示停止寫入且原檔保留。另驗四個 CLI、三種圓桌、指揮室、語音、VTS 與 OBS 本機錄影解碼。macOS 待使用者認證，正式 UI 的還原決定、鍵鼠、組字、跨頁與各流程實際操作尚未驗完。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
   - ［驗證 Codex 2026-12-16 21:36 +08:00：以 [c02fd33](https://github.com/GangeWang/AI-Room-Native/commit/c02fd334a3d95e64f84e9c8fc8772920bfecc701) 安裝 907，核對加密還原與重開、四工位、三種圓桌、九個編輯欄、新舊專案、指揮室、VTS、語音及兩次 OBS 本機實錄。全量 1,229 通過、17 預設跳過，另補 13 項，剩 4 項 ZCode。XCUITest 補驗三個欄位後發現 #356，待覆核，保留本單。[實機操作](docs/verification/MacFinalA/UI.md)］
 
-- **Mac 工位顯示「先完成選字」時按 ⌘Return，部分操作仍會送出內容**（來源：#236 正式版 907）［新增 Codex 2026-12-16 21:33 +08:00］（issue #356）
-  - 兩輪 XCUITest 共 14 筆，兩筆不按鍵均未送出。12 筆快捷鍵有 3 筆收到完整內容並留在歷史。按鍵前最近一次取樣有焦點且傳送停用。待獨立核對按鍵、選字結束與實際送出的順序，尚未判定成因。[實測及重現](docs/verification/MacFinalA/IME.md)
-  - ［調整 Codex 2026-12-16 22:03 +08:00：依 [#357 二審](https://github.com/GangeWang/AI-Room-Native/pull/357#issuecomment-7773159526) 補回 #320 的既有時序。使用者決定按下 Command 時若仍在組字，這次 ⌘Return 只確認、不送出。範圍含工位、茶歇室和直播主持人插話。舊專案沒有綁定這個快捷鍵。］
-
 ### 整串結束後（B 段做完）
 
 上面那次是 A 段做完、Windows 貢獻者進來前的基準。整串（含 B 段）結束時，用同一個最後版本再做一次。
@@ -268,6 +264,17 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- **Mac 工位顯示「先完成選字」時按 ⌘Return，部分操作仍會送出內容**（來源：#236 正式版 907）［新增 Codex 2026-12-16 21:33 +08:00］（issue #356）
+  - 兩輪 XCUITest 共 14 筆，兩筆不按鍵均未送出。12 筆快捷鍵有 3 筆收到完整內容並留在歷史。按鍵前最近一次取樣有焦點且傳送停用。待獨立核對按鍵、選字結束與實際送出的順序，尚未判定成因。[實測及重現](docs/verification/MacFinalA/IME.md)
+  - ［調整 Codex 2026-12-16 22:03 +08:00：依 [#357 二審](https://github.com/GangeWang/AI-Room-Native/pull/357#issuecomment-7773159526) 補回 #320 的既有時序。使用者決定按下 Command 時若仍在組字，這次 ⌘Return 只確認、不送出。範圍含工位、茶歇室和直播主持人插話。舊專案沒有綁定這個快捷鍵。］
+  - ［解決 Codex 2026-12-16 23:57 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/356#issuecomment-7773332645)。[0812fc1](https://github.com/GangeWang/AI-Room-Native/commit/0812fc150e64293b941ec49c390e60fde7bc39a0) 在工位、茶歇室及主持人插話統一處理選字中的 ⌘Return，第一次確認留稿，下一次才送出。］
+  - ［驗證 Codex 2026-12-16 23:57 +08:00：macOS 27.3 暫裝 911，以系統注音、XCUITest 和桌面按鍵核對三欄八組雙按發言全文。Mac 全量 1,246 通過、17 預設跳過，無畫面 231、重點兩種組態各 101 通過，18 次反向、OBS 實錄及還原 907 通過。[結果與界線](docs/verification/Composition356/README.md)］
+  - ［驗證 Codex 2026-12-17 00:05 +08:00：同步 #357 後，在 [947c1cc](https://github.com/GangeWang/AI-Room-Native/commit/947c1cca353d7528d2b9d79d958152f6b18e59e2) 重跑 Mac 全量、無畫面與 OBS 本機實錄。1,495 筆具名測試逐項對照 911，結果一致，無新增跳過。[同步後複驗](docs/verification/Composition356/README.md#同步-main-後複驗)］
+  - ［驗證 Codex 2026-12-17 08:56 +08:00：回應 [#358 審查](https://github.com/GangeWang/AI-Room-Native/pull/358#issuecomment-7777778309)，[a33ef03](https://github.com/GangeWang/AI-Room-Native/commit/a33ef0370ce42ad74b5e17f3eb8c4d3f8905ecaf) 補兩項 AppKit 事件監看測試。macOS 27.3 全量 1,248 通過、17 既有跳過，無畫面 231、反向 24 組、主持人欄 16 組對照及 OBS 實錄通過。[複驗結果](docs/verification/Composition356/Monitor.md)］
+  - ［驗證 Claude 2026-12-17 09:23 +08:00：複審 #358（`5bad112`）。產品碼和 `26e4199` 相同，只補兩項走 `NSApp.sendEvent` 的監看測試。macOS 全量 1,265 項（1,248 通過、17 跳過、0 失敗），逐名對照 cases.tsv 0 差異。反向驗證六組：回呼直接放行、丟掉 filter 回傳值、遮罩拿掉 flagsChanged、拿掉 keyUp、detach 不解除，都被新測試抓到，每組還原後核對 SHA-256；遮罩拿掉滑鼠事件仍全過，後果是點擊後多留一次稿，不擋合併。兩項新測試連跑三輪後主選單已還原、沒有可見視窗；主持人欄 16 組外觀重跑逐位元組相同。沒有重做真實注音、真人鍵盤或 OBS 實錄。審核通過。[複審](https://github.com/GangeWang/AI-Room-Native/pull/358#issuecomment-7791587554)］
+  - ［驗證 Codex 2026-12-17 09:38 +08:00：回應 [#358 複審](https://github.com/GangeWang/AI-Room-Native/pull/358#issuecomment-7791587554)，[540d383](https://github.com/GangeWang/AI-Room-Native/commit/540d38322666b9f9ffacbcd225535762640acf53) 補左右鍵監看。移除兩鍵時原 19 項仍通過，只有新增兩項失敗。Mac 全量 1,250 通過、17 既有跳過、0 失敗，無畫面 231 項、反向 29 組及 OBS 本機實錄通過。[重跑與逐項結果](docs/verification/Composition356/Mouse.md)］
+  - ［驗證 Claude 2026-12-17 09:45 +08:00：三審 #358（`e0af803`）。產品碼仍是 `f4fbcf0`，只補左右鍵兩項經 `NSApp.sendEvent` 的點擊測試，測試視窗在 `sendEvent` 攔下點擊，不進文字欄追蹤。macOS 全量 1,267 項（1,250 通過、17 跳過、0 失敗），逐名對照 cases.tsv 0 差異。反向驗證四組：遮罩拿掉滑鼠事件（上次全過，這次兩項新測試失敗）、點擊不解除保留、只認右鍵、解除後吞掉點擊，都被抓到，和 C25–C29 一致，每組還原後核對 SHA-256。清理探測兩個重跑通過，整組連跑五輪各 23/23。真人鍵鼠與注音留給 #359，OBS 實錄沒有重跑。審核通過。[三審](https://github.com/GangeWang/AI-Room-Native/pull/358#issuecomment-7792030180)］
 
 - **專案審查回覆不是 JSON 時，「不通過」會被當成通過**（來源：A 段最後核驗）［新增 Claude 2026-12-16 19:33 +08:00］（issue #353）
   - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就是這樣，不是這串造成的。

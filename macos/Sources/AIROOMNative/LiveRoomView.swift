@@ -8,12 +8,16 @@ struct LiveRoomView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: Tab = .show
+    @State private var hostComposing = false
+    @State private var hostShortcut = CompositionShortcut()
+    @FocusState private var audienceFocus: AudienceField?
     @State private var obsShowInProgress = false
     @State private var obsStopActions: OBSController.StopActions?
     private var lang: InterfaceLanguage { store.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
     private enum Tab: Hashable { case show, stage }
+    private enum AudienceField: Hashable { case name, message }
 
     var body: some View {
         StudioTabContent(selection: tab, order: [.show, .stage]) { tab in
@@ -237,17 +241,21 @@ struct LiveRoomView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 HStack(spacing: 8) {
-                    TextField(t("以主持人身分插話，下一位發言的 AI 會先照做", "Cut in as the host; the next speaker follows it"),
-                              text: $store.liveHostDraft)
-                        .onSubmit { store.interjectLive() }
-                    Button { store.interjectLive() } label: { Label(t("插話", "Cut In"), systemImage: "megaphone") }
+                    LiveHostField(placeholder: t("以主持人身分插話，下一位發言的 AI 會先照做", "Cut in as the host; the next speaker follows it"),
+                                  shortcut: hostShortcut, text: $store.liveHostDraft,
+                                  composing: $hostComposing, submit: submitHost)
+                        .onDisappear { hostComposing = false }
+                    Button(action: submitHost) { Label(t("插話", "Cut In"), systemImage: "megaphone") }
                         .buttonStyle(.studioPrimary)
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .disabled(store.liveHostDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .keyboardShortcut(audienceFocus == nil ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                        .disabled(hostComposing || store.liveHostDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 HStack(spacing: 8) {
-                    TextField(t("觀眾暱稱", "Viewer name"), text: $store.liveAudienceName).frame(width: 120)
+                    TextField(t("觀眾暱稱", "Viewer name"), text: $store.liveAudienceName)
+                        .focused($audienceFocus, equals: .name)
+                        .frame(width: 120)
                     TextField(t("觀眾留言，下一輪 AI 會看到", "Viewer comment for the next turn"), text: $store.liveAudienceDraft)
+                        .focused($audienceFocus, equals: .message)
                         .onSubmit { store.enqueueLiveAudienceMessage() }
                     Button(t("加入留言", "Post Comment")) { store.enqueueLiveAudienceMessage() }
                         .disabled(store.liveAudienceDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -273,5 +281,10 @@ struct LiveRoomView: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24).padding(.vertical, 13)
         .background(.regularMaterial)
+    }
+
+    private func submitHost() {
+        guard !hostComposing, !hostShortcut.hasMarkedText else { return }
+        store.interjectLive()
     }
 }
