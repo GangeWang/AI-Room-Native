@@ -79,6 +79,7 @@
   - ［驗證 Claude 2026-12-16 19:33 +08:00：A 段最後核驗的靜態部分，終點 main `1722b7b`（`macos` 樹 `25a181e`，和我驗過全量 1,231 項的 `39d49eb` 相同）。讀完 be706a6 以來 85 個 PR 的留言和 318 個提交，開啟中的 37 張 issue 和 TODO 一一對應；累積差異重做 FullReview 的檢查，存檔旗標只剩 Core 會寫、App 不再直接改存檔、原有 770 個測試名稱都還在；SOLID 逐項核對；文件連結、固定提交連結、PR／issue 編號全部對得上。沒找到這串引入的新錯誤；另記 be706a6 就有的 #353，以及 #347 的補充。實機與 #236 等 GPT 驗完再覆核，本單保留。見[報告](docs/verification/FinalReview-1722b7b.md)。］
   - ［驗證 Codex 2026-12-16 21:36 +08:00：[#355 合併版 c02fd33](https://github.com/GangeWang/AI-Room-Native/commit/c02fd334a3d95e64f84e9c8fc8772920bfecc701) 的 Mac 與無畫面端各符合 16 筆凍結預期。改錯第 5 筆時兩端均只有指定案例失敗，還原後 5/5、231/231。相對 #355 清單 1,477 筆預設結果一致。正式安裝版 #236 發現 #356，規劃 12 尚未簽核。[候選驗收](docs/verification/MacFinalA/README.md)］
   - ［驗證 Codex 2026-12-17 10:34 +08:00：[e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f) 兩宿主各符合 16 筆固定預期，同樹副本改錯第 5 筆兩端各只失敗一項，還原後 5/5 和 231/231。Mac 全量 1,250 通過、17 原跳過另補過 13 項，僅剩 4 項 ZCode。核對狀態不變量 45 列。[924 驗收](docs/verification/MacASignoff/README.md)。規劃 12 待後兩方簽核。］
+  - ［驗證 Claude 2026-12-17 11:59 +08:00：獨立重驗 [e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f)。全量 1,250 通過、17 原跳過，無畫面 231/231，Debug、Release 重點各 502/502，四批逐名對照 0 差異。同樹副本改錯第 5 筆，兩端各只有 testRecordedDeskAndRecovery 失敗，還原後 5/5、231/231。狀態不變量 45 列、macOS 變更路徑 249 列與自行重算一致。同源替身 3 項、live 12＋4 項、雙 VTS 1 項全過，四個執行器 exact 均為 true。雙 VTS 會回寫 OrangeBlossom.vtube.json，經使用者同意後已還原。[複驗留言](https://github.com/GangeWang/AI-Room-Native/pull/361#issuecomment-7794562424)。規劃 12 待 #359。］
 
 ### B．獨立交付 Core
 
@@ -248,6 +249,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 安裝 0.5.1（846），以合成存檔啟動、結束及重開，損壞檔顯示停止寫入且原檔保留。另驗四個 CLI、三種圓桌、指揮室、語音、VTS 與 OBS 本機錄影解碼。macOS 待使用者認證，正式 UI 的還原決定、鍵鼠、組字、跨頁與各流程實際操作尚未驗完。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
   - ［驗證 Codex 2026-12-16 21:36 +08:00：以 [c02fd33](https://github.com/GangeWang/AI-Room-Native/commit/c02fd334a3d95e64f84e9c8fc8772920bfecc701) 安裝 907，核對加密還原與重開、四工位、三種圓桌、九個編輯欄、新舊專案、指揮室、VTS、語音及兩次 OBS 本機實錄。全量 1,229 通過、17 預設跳過，另補 13 項，剩 4 項 ZCode。XCUITest 補驗三個欄位後發現 #356，待覆核，保留本單。[實機操作](docs/verification/MacFinalA/UI.md)］
   - ［驗證 Codex 2026-12-17 10:34 +08:00：[e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f) 安裝 0.5.1（924），重驗工位、茶歇室、主持人欄、三筆原誤送、還原取消與重試、重開、四個真實工位及 OBS 兩段實錄。列明合成組字差異、Gemini 回覆尾端換行及沿用的舊版範圍。[924 驗收](docs/verification/MacASignoff/README.md)。待 Claude 複驗及 #359。］
+  - ［驗證 Claude 2026-12-17 11:59 +08:00：自建並安裝 [e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f) 的 0.5.1（924），簽章與 41 檔逐檔核對。在隔離資料重驗三欄雙按、三筆原誤送、備份拒絕取消與恢復、重開、四個真實工位及 OBS 兩段實錄（含雙停止）。Claude 工位回覆多一段道歉（模型誤叫一次工具被權限擋下），Gemini 尾端多一個換行，其餘兩位逐字相同。和 Codex 的送鍵方式、組字結果與未測項目見[複驗留言](https://github.com/GangeWang/AI-Room-Native/pull/361#issuecomment-7794562424)。待 #359。］
 
 ### 整串結束後（B 段做完）
 

@@ -5,7 +5,7 @@
 | 順序 | 驗收人 | 項目 | 狀態 |
 |---|---|---|---|
 | 1 | Codex | [#236](https://github.com/GangeWang/AI-Room-Native/issues/236) 正式版、[#279](https://github.com/GangeWang/AI-Room-Native/issues/279) 雙宿主 | 已驗證本輪範圍，2026-12-17 10:34 +08:00，差異與未測項目見下文 |
-| 2 | Claude | 獨立重驗同一版的 #236、#279 | 待複驗 |
+| 2 | Claude | 獨立重驗同一版的 #236、#279 | 已複驗本輪範圍，2026-12-17 11:59 +08:00，差異與未測項目見[複驗留言](https://github.com/GangeWang/AI-Room-Native/pull/361#issuecomment-7794562424) |
 | 3 | GangeWang | [#359 真人驗收](https://github.com/GangeWang/AI-Room-Native/issues/359) | 待前兩方完成 |
 
 各方只簽自己的項目，在 [TODO](../../../TODO.md) 對應項目下記錄驗證者、台灣時間、版本、實際範圍與結果。若有缺陷，保留失敗證據與受影響範圍，修正後用最後版本重測。三方都簽核後才更新結案狀態。CI 與 [#358 三審](https://github.com/GangeWang/AI-Room-Native/pull/358#issuecomment-7792030180) 均不代替本次任何一方的驗收。
