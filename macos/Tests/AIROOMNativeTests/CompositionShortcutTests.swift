@@ -461,7 +461,11 @@ final class CompositionShortcutTests: XCTestCase {
         var conversion: FinishingContext?
         override var inputContext: NSTextInputContext? { conversion ?? super.inputContext }
         var published = ""
-        func publishInput() { published = string }
+        private(set) var publicationCount = 0
+        func publishInput() {
+            publicationCount += 1
+            published = string
+        }
     }
 
     private func withFinishingEditor(_ test: (NSWindow, FinishingEditor, FinishingContext) throws -> Void) throws {
@@ -486,6 +490,80 @@ final class CompositionShortcutTests: XCTestCase {
         let conversion = FinishingContext(client: editor)
         editor.conversion = conversion
         try test(window, editor, conversion)
+    }
+
+    // XCTest has no key window. AppKit still forwards unconsumed shortcuts to
+    // the main menu. A second local monitor would run in an unspecified order.
+    private final class ShortcutMenu: NSMenu {
+        var targetWindowNumber = 0
+        private(set) var deliveryCount = 0
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            guard event.windowNumber == targetWindowNumber, event.type == .keyDown,
+                  event.keyCode == 36, event.modifierFlags.contains(.command) else { return false }
+            deliveryCount += 1
+            return true
+        }
+    }
+
+    private func withShortcutMenu(_ test: (NSWindow, FinishingEditor, ShortcutMenu) throws -> Void) throws {
+        try withFinishingEditor { window, editor, _ in
+            let app = NSApplication.shared
+            let original = app.mainMenu
+            let menu = ShortcutMenu(title: "Shortcut test")
+            menu.targetWindowNumber = window.windowNumber
+            app.mainMenu = menu
+            defer { app.mainMenu = original }
+            try test(window, editor, menu)
+        }
+    }
+
+    func testLocalMonitorInterceptsOnlyTheComposingShortcutAndDetaches() throws {
+        try withShortcutMenu { window, editor, menu in
+            let app = NSApplication.shared
+            app.sendEvent(try key(window, .flagsChanged, 55))
+            editor.insertText("你", replacementRange: editor.markedRange())
+            let confirmed = "稿子３你結尾"
+            XCTAssertFalse(editor.hasMarkedText())
+            XCTAssertEqual(editor.publicationCount, 0)
+            app.sendEvent(try key(window, .keyDown, 36))
+            XCTAssertEqual(menu.deliveryCount, 0)
+            XCTAssertEqual(editor.string, confirmed)
+            XCTAssertEqual(editor.published, confirmed)
+            XCTAssertEqual(editor.publicationCount, 1)
+
+            app.sendEvent(try key(window, .keyUp, 36))
+            app.sendEvent(try key(window, .flagsChanged, 55, flags: []))
+            app.sendEvent(try key(window, .flagsChanged, 55))
+            app.sendEvent(try key(window, .keyDown, 36))
+            XCTAssertEqual(menu.deliveryCount, 1)
+            XCTAssertEqual(editor.string, confirmed)
+            XCTAssertEqual(editor.publicationCount, 1)
+
+            editor.shortcut.detach()
+            mark(editor)
+            app.sendEvent(try key(window, .keyDown, 36))
+            XCTAssertTrue(editor.hasMarkedText())
+            XCTAssertEqual(menu.deliveryCount, 2)
+            XCTAssertEqual(editor.string, "注音ㄋㄧ")
+            XCTAssertEqual(editor.publicationCount, 1)
+        }
+    }
+
+    func testLocalMonitorRemembersMarkedKeyUpWhenTheIMECommitsBeforeCommand() throws {
+        try withShortcutMenu { window, editor, menu in
+            let app = NSApplication.shared
+            app.sendEvent(try key(window, .keyUp, 20, flags: []))
+            editor.insertText("你", replacementRange: editor.markedRange())
+            let confirmed = "稿子３你結尾"
+            XCTAssertFalse(editor.hasMarkedText())
+            app.sendEvent(try key(window, .flagsChanged, 55))
+            app.sendEvent(try key(window, .keyDown, 36))
+            XCTAssertEqual(menu.deliveryCount, 0)
+            XCTAssertEqual(editor.string, confirmed)
+            XCTAssertEqual(editor.published, confirmed)
+            XCTAssertEqual(editor.publicationCount, 1)
+        }
     }
 
     func testAnEarlyCommitEndsThePendingConversionBeforeTheNextKey() throws {
