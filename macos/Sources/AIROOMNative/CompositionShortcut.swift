@@ -82,7 +82,15 @@ final class CompositionShortcut: NSObject {
             }
             // Holding Return is not a second deliberate press.
             if event.isARepeat { return nil }
-            guard reserved || editor.hasMarkedText() else { return event }
+            guard reserved || editor.hasMarkedText() else {
+                // SwiftUI's ⌘Return shortcut matches CR, while keypad Enter sends ETX.
+                // Replace only this event so the existing button still owns enablement and delivery.
+                guard Int(event.keyCode) == kVK_ANSI_KeypadEnter else { return event }
+                return NSEvent.keyEvent(with: .keyDown, location: event.locationInWindow,
+                    modifierFlags: event.modifierFlags.subtracting(.numericPad), timestamp: event.timestamp,
+                    windowNumber: event.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                    isARepeat: false, keyCode: UInt16(kVK_Return)) ?? event
+            }
             reset()
             // The input method may still have a conversion after the editor
             // unmarks. End it once for either ordering, keeping any replacement
