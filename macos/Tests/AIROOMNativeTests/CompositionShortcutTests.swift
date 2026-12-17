@@ -468,10 +468,23 @@ final class CompositionShortcutTests: XCTestCase {
         }
     }
 
-    private func withFinishingEditor(_ test: (NSWindow, FinishingEditor, FinishingContext) throws -> Void) throws {
+    // Stop synthetic clicks at the window, after AppKit's local monitors and
+    // before NSTextView can track a drag or open a contextual menu.
+    private final class ShortcutWindow: NSWindow {
+        private(set) var clicks: [NSEvent.EventType] = []
+
+        override func sendEvent(_ event: NSEvent) {
+            switch event.type {
+            case .leftMouseDown, .rightMouseDown: clicks.append(event.type)
+            default: super.sendEvent(event)
+            }
+        }
+    }
+
+    private func withFinishingEditor(_ test: (ShortcutWindow, FinishingEditor, FinishingContext) throws -> Void) throws {
         _ = NSApplication.shared
-        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 400, height: 120),
-                              styleMask: [.titled], backing: .buffered, defer: false)
+        let window = ShortcutWindow(contentRect: .init(x: 0, y: 0, width: 400, height: 120),
+                                    styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let editor = FinishingEditor(frame: try XCTUnwrap(window.contentView).bounds)
         window.contentView = editor
@@ -506,7 +519,7 @@ final class CompositionShortcutTests: XCTestCase {
         }
     }
 
-    private func withShortcutMenu(_ test: (NSWindow, FinishingEditor, ShortcutMenu) throws -> Void) throws {
+    private func withShortcutMenu(_ test: (ShortcutWindow, FinishingEditor, ShortcutMenu) throws -> Void) throws {
         try withFinishingEditor { window, editor, _ in
             let app = NSApplication.shared
             let original = app.mainMenu
@@ -564,6 +577,41 @@ final class CompositionShortcutTests: XCTestCase {
             XCTAssertEqual(editor.published, confirmed)
             XCTAssertEqual(editor.publicationCount, 1)
         }
+    }
+
+    private func verifyClickReleasesShortcut(_ button: NSEvent.EventType) throws {
+        try withShortcutMenu { window, editor, menu in
+            let app = NSApplication.shared
+            app.sendEvent(try key(window, .keyUp, 20, flags: []))
+            editor.insertText("你", replacementRange: editor.markedRange())
+            XCTAssertFalse(editor.hasMarkedText())
+
+            // Same sequence as the early-commit test, with one intervening click.
+            let point = editor.convert(NSPoint(x: editor.bounds.midX, y: editor.bounds.midY), to: nil)
+            let down = try XCTUnwrap(NSEvent.mouseEvent(with: button, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            app.sendEvent(down)
+            XCTAssertEqual(window.clicks, [button])
+            XCTAssertTrue(window.firstResponder === editor)
+            XCTAssertFalse(window.isVisible)
+            XCTAssertEqual(menu.deliveryCount, 0)
+            XCTAssertEqual(editor.publicationCount, 0)
+
+            app.sendEvent(try key(window, .flagsChanged, 55))
+            app.sendEvent(try key(window, .keyDown, 36))
+            XCTAssertEqual(menu.deliveryCount, 1)
+            XCTAssertEqual(editor.string, "稿子３你結尾")
+            XCTAssertEqual(editor.publicationCount, 0)
+        }
+    }
+
+    func testLocalMonitorReleasesShortcutOnLeftMouseDown() throws {
+        try verifyClickReleasesShortcut(.leftMouseDown)
+    }
+
+    func testLocalMonitorReleasesShortcutOnRightMouseDown() throws {
+        try verifyClickReleasesShortcut(.rightMouseDown)
     }
 
     func testAnEarlyCommitEndsThePendingConversionBeforeTheNextKey() throws {
