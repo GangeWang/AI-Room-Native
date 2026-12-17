@@ -15,7 +15,7 @@ Codex 於 2026-12-17 08:55 +08:00 核對 [a33ef03](https://github.com/GangeWang/
 
 ## 本機重跑
 
-在 `macos` 目錄指定完整 Xcode，依序重跑下列命令。完整逐名清單見 [cases.tsv](cases.tsv)。重點測試和重複執行均不加進全量。
+在 `macos` 目錄指定完整 Xcode，依序重跑下列命令。完整逐名清單見 [cases.tsv](https://github.com/GangeWang/AI-Room-Native/blob/5bad1125a7cbeb33e89f20227ab44e9fec824aae/docs/verification/Composition356/cases.tsv)。重點測試和重複執行均不加進全量。
 
 ```bash
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -47,7 +47,7 @@ bash Scripts/test-swiftpm-consumers.sh release
 
 ## 反向驗證
 
-在兩份隔離副本先比對 403 份追蹤檔的 SHA-256。逐列按 [mutations.tsv](mutations.tsv) 的 `file` 在 `macos/Sources` 下替換唯一的 `original`。空欄表示移除，⏎ 表示換行。C01–C18 在各自副本執行 `swift test -j 4 --filter "$method"`，逐一確認指定斷言失敗。C19–C24 每次都跑 `swift test -j 4 --filter CompositionShortcutTests`，以完整 19 項驗證影響範圍。每次復原原檔、核對雜湊後重跑整組，24 次均 19/19。編譯失敗不列為命中。
+在兩份隔離副本先比對 403 份追蹤檔的 SHA-256。逐列按 [mutations.tsv](https://github.com/GangeWang/AI-Room-Native/blob/5bad1125a7cbeb33e89f20227ab44e9fec824aae/docs/verification/Composition356/mutations.tsv) 的 `file` 在 `macos/Sources` 下替換唯一的 `original`。空欄表示移除，⏎ 表示換行。C01–C18 在各自副本執行 `swift test -j 4 --filter "$method"`，逐一確認指定斷言失敗。C19–C24 每次都跑 `swift test -j 4 --filter CompositionShortcutTests`，以完整 19 項驗證影響範圍。每次復原原檔、核對雜湊後重跑整組，24 次均 19/19。編譯失敗不列為命中。
 
 | 編號 | 刻意改動 | 觀察到的失敗 | 其他測試通過 |
 |---|---|---|---:|

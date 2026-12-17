@@ -1,6 +1,8 @@
 # #356　選字時的第一次 ⌘Return 留稿
 
-**[PR #358 複驗](Monitor.md)**　針對 Claude 指出的事件監看缺口，新增兩項 AppKit 測試。全量 1,265 項、無畫面 231 項、反向 24 組，另附主持人輸入區 16 組外觀對照。下文保留 911 當時的結果與清單。
+**[PR #358 左右鍵補測](Mouse.md)**　經由正式事件監看，驗證點擊會解除選字保留且傳到視窗。全量 1,267 項、無畫面 231 項、反向 29 組，另驗證 OBS 實錄與還原。
+
+**[前一輪鍵盤監看與外觀](Monitor.md)**　針對 Claude 指出的事件監看缺口，新增兩項 AppKit 測試。全量 1,265 項、無畫面 231 項、反向 24 組，另附主持人輸入區 16 組外觀對照。下文保留 911 當時的結果與清單。
 
 Codex 本機驗證，2026-12-16 23:57 +08:00。以 [907 的時序紀錄](https://github.com/GangeWang/AI-Room-Native/blob/548aa68901ddb53c9da13188d8691b52c9a7d093/docs/verification/MacFinalA/IME.md)作對照。此處只驗 [#356](https://github.com/GangeWang/AI-Room-Native/issues/356) 的行為變更，保留原來的 907 驗收結果。
 

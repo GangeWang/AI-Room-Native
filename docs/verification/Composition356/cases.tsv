@@ -980,6 +980,8 @@ AIROOMNativeTests.CompositionShortcutTests testHostStillMarkedDoesNotInterjectAn
 AIROOMNativeTests.CompositionShortcutTests testIndependentConfirmationBetweenMarkedKeyUpAndCommandStillSends	-	passed	-	passed	passed	-
 AIROOMNativeTests.CompositionShortcutTests testLiveHostReservesTheFirstShortcutAcrossAnIMECommit	-	passed	-	passed	passed	-
 AIROOMNativeTests.CompositionShortcutTests testLocalMonitorInterceptsOnlyTheComposingShortcutAndDetaches	-	passed	-	passed	passed	-
+AIROOMNativeTests.CompositionShortcutTests testLocalMonitorReleasesShortcutOnLeftMouseDown	-	passed	-	passed	passed	-
+AIROOMNativeTests.CompositionShortcutTests testLocalMonitorReleasesShortcutOnRightMouseDown	-	passed	-	passed	passed	-
 AIROOMNativeTests.CompositionShortcutTests testLocalMonitorRemembersMarkedKeyUpWhenTheIMECommitsBeforeCommand	-	passed	-	passed	passed	-
 AIROOMNativeTests.CompositionShortcutTests testLoungePreservesTheLastMarkedKeyUpUntilCommandArrives	-	passed	-	passed	passed	-
 AIROOMNativeTests.CompositionShortcutTests testLoungeReservesTheFirstShortcutAcrossAnIMECommit	-	passed	-	passed	passed	-
