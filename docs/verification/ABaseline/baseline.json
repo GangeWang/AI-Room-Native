@@ -1,0 +1,29 @@
+{
+  "replaces": "be706a6f25a0de86fd68589e3b4d41ec5d087e0b",
+  "commit": "06b37de4ff12bc829190e61c0458a0e7c4fa8fd2",
+  "macos_tree": "d5695eb1d3b880cce1ff2e97ebb76e025036f353",
+  "sources_tree": "f738b346d4fd96a1c35a25e1e18500b5425a6629",
+  "core_tree": "4d0281b4ac05d7718fded9a2e9336a7e8aaa253a",
+  "version": "0.6.0",
+  "host": "macOS 27.3 (26C60) arm64, Xcode 27.0 (27A266a), Swift 6.4",
+  "batches": {
+    "full": { "passed": 1260, "skipped": 17, "failed": 0 },
+    "headless": { "passed": 231, "skipped": 0, "failed": 0 }
+  },
+  "distinct_names": 1508,
+  "names_from_924": 1267,
+  "workbench_model": { "functions": 42, "instance_vars": 28, "published": 3 },
+  "fixtures_sha256": {
+    "macos/Tests/Fixtures/desk-replay.json": "73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8",
+    "macos/Tests/Fixtures/interface-279.json": "458bbe0b8dfc453676bd8722b5faab269b0c7b1868b0f38d1f9558d20d2e8afb",
+    "macos/Tests/AIROOMCoreTests/Fixtures/legacy-state-0.2.49.json": "0d7ee362fcbf99b9816ddfa17ffdcfa4aeaa074eb59625cf4b6737e51d869a49",
+    "macos/Tests/AIROOMCoreTests/Fixtures/state-0.4.0.json": "b1d6783e73e1a020bbab817c4d7a2a7a01f3a555dedaa93a7a33fc95f98b3a96",
+    "macos/Tests/AIROOMCoreTests/Fixtures/state-0.6.0.json": "74ea4d7fa8cf49bcc80da878cf4a7346bd41b5247ce1f3871f43e5915146e168"
+  },
+  "linux_core_blockers": [
+    "PlatformServices.swift:58 SHA256Hashing",
+    "PlatformServices.swift:61 ScopedFileAccess",
+    "PlatformServices.swift:64 SpeechPlaying",
+    "ZCodeTurnInput.swift:1 CoreGraphics"
+  ]
+}
