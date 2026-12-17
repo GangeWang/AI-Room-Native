@@ -42,6 +42,7 @@
 1. 已完成[舊專案討論稿隔離](docs/verification/LegacyDiscussion321.md)、[工位編輯器重構](docs/verification/SharedDraftEditor.md)和[復原與組字修復](docs/verification/EditorUndoAndComposition.md)（#322、#323）。已補 [#325 審查](https://github.com/GangeWang/AI-Room-Native/pull/325#issuecomment-7736413688) 提出的討論欄編輯權限和實際按鈕送出測試。真人選字與滑鼠操作留給 #236。
 2. #318、#319、#235 及 #237 見「已完成」及[驗收與交接](docs/verification/MacA279/README.md)。
 3. 在同一候選版補完 #236 的正式安裝版實測。若有修正，重驗受影響的流程後再簽核 #279 規劃 12。
+4. ［調整 Codex 2026-12-17 10:34 +08:00］本次 A 段最後一份 PR 依序由 Codex、Claude 各自驗證 #236 和 #279，再由 GangeWang 親自驗收 #359。三方都簽核才通過。[924 驗收](docs/verification/MacASignoff/README.md)。
 
 規劃 01 [#262](https://github.com/GangeWang/AI-Room-Native/issues/262) 已隔離 Apple PDF 目標與測試相依，詳見「已完成」。共用 Core 的 Linux 編譯仍由 [#286](https://github.com/GangeWang/AI-Room-Native/issues/286) 追蹤。
 
@@ -77,6 +78,7 @@
   - ［驗證 Claude 2026-12-16 17:04 +08:00：審 #351（head 47e6290）。畫面字典 LocalizedUI 搬到新模組 AIROOMPresentation（只依賴 Core），Core 不再引用；8 個會寫進存檔的雙語文字改由 Core 的 ArchiveText 提供，英文和原字典逐字相同，英文介面查不到時也會退回 ArchiveText。其餘 44 處原本就查不到英文、會照原文輸出，改成直接寫原文，結果不變（含茶歇室三種自然結束理由）。存檔、提示詞沒動。測試沒少斷言、沒新增跳過，三處改成直接比對原文；架構測試加上 Core 不得匯入 AIROOMPresentation、AIROOMNative。英文缺漏仍由 #342、#344、#349 追蹤。沒有新雜項。］
   - ［驗證 Claude 2026-12-16 19:33 +08:00：A 段最後核驗的靜態部分，終點 main `1722b7b`（`macos` 樹 `25a181e`，和我驗過全量 1,231 項的 `39d49eb` 相同）。讀完 be706a6 以來 85 個 PR 的留言和 318 個提交，開啟中的 37 張 issue 和 TODO 一一對應；累積差異重做 FullReview 的檢查，存檔旗標只剩 Core 會寫、App 不再直接改存檔、原有 770 個測試名稱都還在；SOLID 逐項核對；文件連結、固定提交連結、PR／issue 編號全部對得上。沒找到這串引入的新錯誤；另記 be706a6 就有的 #353，以及 #347 的補充。實機與 #236 等 GPT 驗完再覆核，本單保留。見[報告](docs/verification/FinalReview-1722b7b.md)。］
   - ［驗證 Codex 2026-12-16 21:36 +08:00：[#355 合併版 c02fd33](https://github.com/GangeWang/AI-Room-Native/commit/c02fd334a3d95e64f84e9c8fc8772920bfecc701) 的 Mac 與無畫面端各符合 16 筆凍結預期。改錯第 5 筆時兩端均只有指定案例失敗，還原後 5/5、231/231。相對 #355 清單 1,477 筆預設結果一致。正式安裝版 #236 發現 #356，規劃 12 尚未簽核。[候選驗收](docs/verification/MacFinalA/README.md)］
+  - ［驗證 Codex 2026-12-17 10:34 +08:00：[e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f) 兩宿主各符合 16 筆固定預期，同樹副本改錯第 5 筆兩端各只失敗一項，還原後 5/5 和 231/231。Mac 全量 1,250 通過、17 原跳過另補過 13 項，僅剩 4 項 ZCode。核對狀態不變量 45 列。[924 驗收](docs/verification/MacASignoff/README.md)。規劃 12 待後兩方簽核。］
 
 ### B．獨立交付 Core
 
@@ -105,6 +107,12 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## Mac 端
 
 ### 沒測到的路徑
+
+- **只能由真人做的 Mac 驗收：輸入法、實體鍵盤、滑鼠、外觀、聽感、VTS 授權**（來源：#358 複審、#236）［新增 Claude 2026-12-17 09:26 +08:00］（issue #359）
+  - 轉錄自 [Claude 的 #359](https://github.com/GangeWang/AI-Room-Native/issues/359)。在兩位代理都完成 #236 和 #279 後，由 GangeWang 使用正式安裝版與隔離合成資料親自驗收，保留原主檔與正式直播設定。完整操作及預期見該單。
+  - 工位、茶歇室及主持人欄用實體鍵盤驗選字中雙按、先確認再送、Esc、長按、右 Command 及數字鍵盤 Enter。核對觀眾欄不送主持人發言。點選輸入法候選字後若多留一次稿，記錄能否接受。常用的其他輸入法各驗一次，未使用的註明略過。
+  - 選字期間驗全形與半形、復原重做、新話題、焦點、切換兩位成員和兩個舊專案、四個彈窗及實際收件者。另核對主持人欄在深淺色下的焦點外框、組字底線和候選視窗，親聽語音及中止效果，親自處理 VTS 首次授權並核對動作與表情。
+  - 完成後請由本人在本項下方註明驗證署名、時間、版本與結果。若發現問題，另開 issue 追蹤。
 
 - **macOS GLM 圖片及 PDF 的真實模型驗收**（接續 `4e2be7f`）［新增 Codex 2026-12-13 09:29 +08:00］（issue #196）
   - 這台 Mac 的 ZCode 4 登入格式尚未支援，見 core 的憑證待辦。服務端離線收件已驗。登入與額度可用後，用既有工位和圓桌驗證無文字圖表、雙頁 PDF 的隱藏答案、取消與純文字續談。步驟見 `docs/verification/GLMAttachments.md`。
@@ -239,6 +247,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［調整 Codex 2026-12-15 20:28 +08:00］補驗 #321–#323。用兩個舊專案與兩位成員核對切換、復原、續打及重開後的內容。茶歇室與舊專案用真實輸入法對照組字中、確認和取消後送出，核對畫面、實際收件者與保存內容。四個彈窗關閉重開作對照。
   - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 安裝 0.5.1（846），以合成存檔啟動、結束及重開，損壞檔顯示停止寫入且原檔保留。另驗四個 CLI、三種圓桌、指揮室、語音、VTS 與 OBS 本機錄影解碼。macOS 待使用者認證，正式 UI 的還原決定、鍵鼠、組字、跨頁與各流程實際操作尚未驗完。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
   - ［驗證 Codex 2026-12-16 21:36 +08:00：以 [c02fd33](https://github.com/GangeWang/AI-Room-Native/commit/c02fd334a3d95e64f84e9c8fc8772920bfecc701) 安裝 907，核對加密還原與重開、四工位、三種圓桌、九個編輯欄、新舊專案、指揮室、VTS、語音及兩次 OBS 本機實錄。全量 1,229 通過、17 預設跳過，另補 13 項，剩 4 項 ZCode。XCUITest 補驗三個欄位後發現 #356，待覆核，保留本單。[實機操作](docs/verification/MacFinalA/UI.md)］
+  - ［驗證 Codex 2026-12-17 10:34 +08:00：[e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f) 安裝 0.5.1（924），重驗工位、茶歇室、主持人欄、三筆原誤送、還原取消與重試、重開、四個真實工位及 OBS 兩段實錄。列明合成組字差異、Gemini 回覆尾端換行及沿用的舊版範圍。[924 驗收](docs/verification/MacASignoff/README.md)。待 Claude 複驗及 #359。］
 
 ### 整串結束後（B 段做完）
 
