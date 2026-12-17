@@ -55,6 +55,8 @@ bash Scripts/test-swiftpm-consumers.sh release
 
 只在隔離副本的測試目標加入[既有驗收替身](../MacA279/fixtures.md)。完整設定與 907 的[操作表](../MacFinalA/UI.md)、[重跑步驟](../MacFinalA/RERUN.md)一致。使用者既有授權涵蓋合成測資和少量模型額度，不需輸入或公開帳號資訊。真人驗收不需要執行下列自動化批次。
 
+**雙 VTS 測試前**，先確認 VTS 未在使用、兩個連線埠空閒。將可能載入的模型設定（含 `*.vtube.json`）按相對路徑備份在專案與 VTS 目錄以外的私人位置，核對來源及備份 SHA-256。排除授權憑證，勿提交原檔。若無法確認測前副本，先略過下方 VTS 指令。只結束本輪啟動的程序，退出後再比對模型檔，區分儲存時間、次數及實際設定。若有變更先保留差異，取得本人同意後才還原，避免覆蓋其他編輯。
+
 ```bash
 export QA279_EVIDENCE="$(mktemp -d)"
 swift build --build-tests -j 4

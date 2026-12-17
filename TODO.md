@@ -37,53 +37,20 @@
 
 ### A．替換 Mac UI
 
-工位啟動與還原（#281、#292）見[無畫面工位驗證](docs/verification/HeadlessDesk.md)。房間、專案、直播與全部中止（#282、#283）見[交接驗證](docs/verification/RoomAndLiveSessions.md)及「已完成」。接下來按以下順序收尾。
+工位啟動與還原（#281、#292）見[無畫面工位驗證](docs/verification/HeadlessDesk.md)。房間、專案、直播與全部中止（#282、#283）見[交接驗證](docs/verification/RoomAndLiveSessions.md)及「已完成」。A 段已依序完成以下驗收。
 
-1. 已完成[舊專案討論稿隔離](docs/verification/LegacyDiscussion321.md)、[工位編輯器重構](docs/verification/SharedDraftEditor.md)和[復原與組字修復](docs/verification/EditorUndoAndComposition.md)（#322、#323）。已補 [#325 審查](https://github.com/GangeWang/AI-Room-Native/pull/325#issuecomment-7736413688) 提出的討論欄編輯權限和實際按鈕送出測試。真人選字與滑鼠操作留給 #236。
+1. 已完成[舊專案討論稿隔離](docs/verification/LegacyDiscussion321.md)、[工位編輯器重構](docs/verification/SharedDraftEditor.md)和[復原與組字修復](docs/verification/EditorUndoAndComposition.md)（#322、#323）。已補 [#325 審查](https://github.com/GangeWang/AI-Room-Native/pull/325#issuecomment-7736413688) 提出的討論欄編輯權限和實際按鈕送出測試。真人選字與滑鼠操作見 #359。
 2. #318、#319、#235 及 #237 見「已完成」及[驗收與交接](docs/verification/MacA279/README.md)。
-3. 在同一候選版補完 #236 的正式安裝版實測。若有修正，重驗受影響的流程後再簽核 #279 規劃 12。
+3. 在同一候選版完成 #236 的正式安裝版實測與 #279 規劃 12。
 4. ［調整 Codex 2026-12-17 10:34 +08:00］本次 A 段最後一份 PR 依序由 Codex、Claude 各自驗證 #236 和 #279，再由 GangeWang 親自驗收 #359。三方都簽核才通過。[924 驗收](docs/verification/MacASignoff/README.md)。
 
 規劃 01 [#262](https://github.com/GangeWang/AI-Room-Native/issues/262) 已隔離 Apple PDF 目標與測試相依，詳見「已完成」。共用 Core 的 Linux 編譯仍由 [#286](https://github.com/GangeWang/AI-Room-Native/issues/286) 追蹤。
 
-[#279](https://github.com/GangeWang/AI-Room-Native/issues/279) 的規劃 03 已建立重播基準。規劃 12 要讓兩個宿主分別與基準核對所有主要操作。
-
-- **建立無畫面的測試入口，驗證替換 Mac UI 後行為一致**（規劃 03、12）［新增 Codex 2026-12-14 19:55 +08:00］（issue #279）
-  - 先讓同一份合成存檔能在 Mac 介面和無畫面測試端執行相同操作，分成起步和里程碑 A 兩次驗收。
-  - 起步先驗載入三態和單一工位，通過即可往下做。其餘流程接好後，不建置 AIROOMNative 也能跑完整流程，逐項比對接受與拒絕、事件、持久化和外部命令。
-  - ［調整 Codex 2026-12-14 20:23 +08:00］03 在搬移前用 Mac 宿主固定行為基準，記下提交、合成輸入、可控時鐘、接受或拒絕、事件順序、落盤資料與外部命令。列出各操作仍需 App 的原因。12 由 Mac 與無畫面端各自對照同一份基準，彼此比對只作補充。
-  - ［驗證 Codex 2026-12-14 21:42 +08:00：規劃 03 在 Mac 驗證 [120c267](https://github.com/GangeWang/AI-Room-Native/commit/120c26708e719a48a4bc9583bdf245d60727e971)，兩個宿主各自符合 16 個固定檢查點，草稿計時和反向驗證通過。Mac 全量 971 項，954 通過、17 既有跳過、0 失敗，無畫面套件另跑兩項通過。詳見[重播方式與操作盤點](docs/verification/DeskReplay.md)。規劃 12 尚未驗收，本單保留。］
-  - ［驗證 Claude 2026-12-14 22:03 +08:00：靜態審查 #291（`b2aefcf`）。產品碼只在 `DeskStore`、`WorkbenchModel` 各加一個預設 nil 的 `draftScheduler`，傳到 `ChatDraftBook` 時 nil 仍換成原本的 `MainDraftScheduler`，正式 App 行為不變。16 個檢查點逐欄核對（正常 6、還原 6、取消 4），兩個宿主讀同一份 JSON、不會自動更新預期值；草稿計時用可控時鐘，799／800 毫秒和還原後不回寫都有斷言。macOS CI 971 項（954 通過、17 跳過、0 失敗），和 main `86698bc` 逐名比對只多兩項 `DeskReplayTests`；`Scripts/test-headless.sh` 在獨立套件另跑同兩項通過。反向驗證照 Codex 紀錄，我沒有重跑。無畫面宿主的啟動、還原步驟和 `canRestore` 是測試裡另寫的組裝，通過代表 Core 加這份組裝符合基準，正式的無畫面呼叫端仍待 #281、#286。審核通過，本單照 Codex 說法保留到規劃 12。］
-  - ［調整 Codex 2026-12-15 12:34 +08:00］#283 完成後，先以同一個候選提交做 Mac 完整驗收，再簽核 #279 規劃 12，之後才進入 B。沿用 #235、#236、#237 分別留證，若有修正須以最後版本重驗受影響流程。
-  - ［調整 Codex 2026-12-15 20:28 +08:00］[文字框盤點](docs/verification/MacEditorInventory.md) 在 #320 前後都驗到 #321、#322、#323，排在 Mac 全量驗收前。輸入法、焦點與復原紀錄由 Mac 驗證，無畫面端核對接受或拒絕、事件、持久化與外部命令。規劃 03 的紀錄沿用，12 仍待簽核。
-  - ［驗證 Claude 2026-12-15 20:40 +08:00：靜態審查 #324（`dbbb2c0`），只改 TODO 與 MacEditorInventory.md。盤點表八個文字框的連結行號逐一對到 `TextEditor`；#321 由程式確認：LegacyProjectStore 只有一份 `workflowDiscussionDraft`，不分專案，只在討論成功送出後清空，切到 B 後送出就會進 B。九條復原越界加上五條其他失敗共 14 案，和清單相符，越界的機制與 #320 首審在工位重現的 NSRangeException 相同；A 段 7 張加兩張選項共 9 張，開啟中 issue 38 張與文件相符；規劃 03 的驗證紀錄存在。25 個額外案例沒有放進測試目標，我沒有重跑。修 #321–#323 時建議把對應案例轉成正式測試。審核通過。］
-  - ［調整 Codex 2026-12-15 21:07 +08:00］#321 之後先重構工位編輯器。#322、#323 共用元件，一併納入九條越界、兩條跨對象寫入和兩條組字誤送回歸測試。兩個輸入問題仍由修復 PR 結案。
-  - ［驗證 Codex 2026-12-15 21:44 +08:00：依 [#324 審查](https://github.com/GangeWang/AI-Room-Native/pull/324#issuecomment-7735280039) 抽出共用編輯器，這一輪只接工位。Mac 上以 49b2cb5 比對程式樹 `c449e83`，既有 1,070 筆結果相同，新增四案全過。Debug 專項 36/36、Release 30/30、反向驗證 9/9，OBS 本機錄影 5.250 秒並解碼復原。見[驗證清單](docs/verification/SharedDraftEditor.md)。#322、#323 和規劃 12 仍待完成。］
-  - ［驗證 Claude 2026-12-15 21:57 +08:00：審查 #326（`f2dcdaa`），純重構。`DeskDraftEditor` 改名為泛型的 `DraftEditor<Target: Equatable>`，只拿掉對 `DeskStore.InputTarget` 的相依，方法內容逐行相同；呼叫端仍只有 ChatView，Core、存檔格式、WorkbenchModel 都沒動，文件裡指向舊檔名的連結改成固定 commit。macOS 全量 1069 項（1052 通過、17 跳過、0 失敗），和 main `49b2cb5` 逐名比對只多 4 個 DraftEditorTests；無畫面重播 5 項通過；泛型 NSTextView 子類的 `@objc` 回應在 Release 建置也正常，DraftEditorTests、DeskInputTests、LegacyDiscussionDraftTests 共 30 項通過。反向驗證三項：目標換了但文字相同時不重設 3 項失敗、拿掉文字框自己的 `undo:` 3 項、不跟隨呼叫端停用 1 項，每項都有 DraftEditorTests 的案例抓到；還原後 30 項通過。#325 審查提的討論按鈕測試與討論欄停用不在這個 PR，照 PR 說明留給 #322、#323 的修正 PR。審核通過。］
-  - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 兩個宿主各自核對 16 個固定檢查點。改錯第五筆呼叫次數，兩端都只有指定重播失敗，還原後 5/5 及 139/139。無畫面套件另驗主要流程與框架連結。待 #236 正式版操作和最後邊界核對，規劃 12 保留。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
-  - ［驗證 Codex 2026-12-16 11:56 +08:00：[9661fb7](https://github.com/GangeWang/AI-Room-Native/commit/9661fb7d2b2b043eb062d19b54e839ab4e0101a8) 收回 App 存檔與工作旗標寫入入口，由 Core 記錄用量。Mac 1,143 通過、17 既有跳過，無畫面 150/150，重點和 Release 各 195/195。九組反向逐次還原 4/4，OBS 本機錄影 5.317 秒，完整解碼及設定復原通過。[驗收紀錄](docs/verification/MacState279/README.md)。顯示訊息與本地化分離仍待完成。］
-  - ［調整 Codex 2026-12-16 11:56 +08:00：規劃 12 的程式完成後，使用同一最終候選版完整重跑 #236 與 #279，覆核 #235、#237，通過再建立 A 段基線。固定提交、macos 目錄樹、測資、重播、逐名結果、實機與未驗項目，供 B 段對照。］
-  - ［驗證 Claude 2026-12-16 11:59 +08:00：審 #339（head 38c7b25）。App 端已沒有寫存檔和工作旗標的入口，正式程式寫 storageAvailable 的仍只有 Core 三處；用量改由 Core 記錄，行為和原本一樣（不另外存檔）。測試沒刪斷言、沒新增跳過。新雜項 #340（推論）。］
-  - ［驗證 Codex 2026-12-16 12:22 +08:00：[e0edac3](https://github.com/GangeWang/AI-Room-Native/commit/e0edac3ce27ae82fec16583308f482b1c369d498) 茶歇室、圖片、排程和圓桌改傳原因與參數，由 Mac 處理顯示。Mac 1,152 通過、17 既有跳過，無畫面 153/153，Debug 和 Release 重點各 176/176，11 組反向逐次還原 11/11，OBS 本機 5.184 秒完整解碼及設定復原通過。[逐項紀錄](docs/verification/MacRoom279/README.md)。其餘顯示分離、同版總驗收與 A 段基線待完成。］
-  - ［驗證 Claude 2026-12-16 12:29 +08:00：審 #341（head 81e3a01）。Core 改傳 RoomReport、RoomNotice、RoomProgress，Mac 的 RoomPresentation 照原本的中英文逐條輸出，字串、數字格式、語言取法都和原本相同；存檔、房間紀錄、提示詞沒動。測試把文字比對換成事件比對，文字移到 RoomPresentationTests，沒少斷言、沒新增跳過。新雜項 #342（英文介面仍只有中文的幾則，be706a6 就有）。］
-  - ［驗證 Codex 2026-12-16 12:50 +08:00：[ee1c0b9](https://github.com/GangeWang/AI-Room-Native/commit/ee1c0b96ab77ff1a59771e90eba4a45f71c2fe98) 工位、備份、成員和更新提醒的 52 處回報由宿主呈現。修正自審發現的兩項同步切換語言回歸，原版與修正後各 5/5。Mac 1,164 通過、17 既有跳過，無畫面 166/166，Debug、Release 重點各 243/243，15 組反向逐次還原 12/12。OBS 本機錄影 5.317 秒完整解碼、設定復原通過。[逐項紀錄](docs/verification/MacDesk279/README.md)。其餘領域和 A 段總驗收待完成。］
-  - ［驗證 Claude 2026-12-16 13:20 +08:00：審 #343（head 5bcebfc）。工位、備份、成員、更新提醒改傳事件，Mac 的四個 Presentation 照原本的中英文逐條輸出；還原時「完成句用舊語言、暫停句用新語言」和失敗句的語言取法也和原本一致。存檔、工作流程、提示詞、session note 沒動。測試把文字比對換成事件比對，文字移到四個 PresentationTests，沒少斷言、沒新增跳過。新雜項 #344（英文介面仍只有中文的幾則，be706a6 就有）。］
-  - ［驗證 Codex 2026-12-16 13:40 +08:00：[4b889b8](https://github.com/GangeWang/AI-Room-Native/commit/4b889b8eaa3f9652dcfc9e6ec415a7924fbdb53c) 直播、OBS 和 VTS 狀態由宿主呈現，原版與本版各 6/6。Mac 1,184 通過、17 既有跳過，無畫面 179/179，Debug 和 Release 重點各 224/224。15 組反向逐次還原 14/14，OBS 本機錄影 5.250 秒解碼及設定復原通過。[逐項紀錄](docs/verification/MacLive279/README.md)。另測出兩版在 makeHub 失敗時皆殘留空暫存目錄，清理補丁和既有英文提示缺漏留待分開處理。其餘領域及 A 段總驗收待完成。］
-  - ［驗證 Claude 2026-12-16 13:59 +08:00：審 #345（head f378b52）。直播、OBS、VTube Studio 的回報和狀態改傳事件，Mac 的 Live／OBS／LiveStagePresentation 照原本的中文逐條輸出；「4 分鐘」由 240 秒換算、骨架串流除錯列、154 換模型提示、OBS 斷線句都和原本相同。存檔、直播流程、提示詞沒動。測試把文字比對換成事件比對，文字移到 LivePresentationTests、LiveOutputCompatibilityTests，沒少斷言、沒新增跳過。新雜項 #346（makeHub 失敗留下空暫存目錄，Codex 兩版都重現過）、#347（英文介面仍只有中文的直播提示，be706a6 就有）。］
-  - ［驗證 Codex 2026-12-16 14:23 +08:00：[b8819ba](https://github.com/GangeWang/AI-Room-Native/commit/b8819ba7028c94990a216e290549f5f12b43a1a8) 專案、指揮室與額度的 49 處回報改由 Mac 顯示。Mac 1,199 通過、17 既有跳過，無畫面 182/182，Debug 和 Release 重點各 243/243，兩版各 6/6，16 組反向逐次還原 16/16，OBS 本機 5.184 秒完整解碼及設定復原通過。[逐項紀錄](docs/verification/MacProjects279/README.md)。共用字典、四處文字判斷及同版總驗收仍待完成。］
-  - ［驗證 Claude 2026-12-16 16:26 +08:00：審 #348（head 9f78f9c）。專案、舊專案、額度和指揮室的回報、進度、通知改傳事件，Mac 的 ProjectPresentation、CommandPresentation 照原本的中英文逐條輸出；指揮室通知和錯誤在發生時記下語言，提問仍先取 200 字，交回優先用 PR 網址再退回分支名；額度存檔的階段文字仍由 Core 用原格式寫。存檔、工作流程、提示詞沒動。測試把文字比對換成事件比對，文字移到兩個 PresentationTests 和 ProjectOutputCompatibilityTests，沒少斷言、沒新增跳過。新雜項 #349（英文介面仍只有中文的專案提示，be706a6 就有）。］
-  - ［驗證 Codex 2026-12-16 15:52 +08:00：[565e76e](https://github.com/GangeWang/AI-Room-Native/commit/565e76e08bde785d192fb7edeb6dbb47af6a2c1d) 修正四處文字判斷和舊任務遲到回呼。原版十案失敗六案，修後 10/10。Mac 1,209 通過、17 既有跳過，無畫面 192/192，Debug、Release 重點各 135/135，12 組反向逐次還原 10/10，OBS 本機實錄 5.317 秒解碼及復原通過。[逐項紀錄](docs/verification/MacStreams279/README.md)。#236 與 #279 同版總驗收仍待完成。］
-  - ［驗證 Claude 2026-12-16 16:44 +08:00：審 #350（head d3ca59b）。工位、會議紀要、直播和舊專案改成每次請求各自記錄已收到的字數（ReplyProgress），拿掉四處用顯示文字判斷是否覆寫的條件；空片段不寫，第一個片段可短於提示；最終結果和失敗訊息一律寫入。遲到回呼由工位的 activeRuns、舊專案的 projectRunID、房間的進行中狀態擋下，三處在寫入最終結果和清掉狀態之間都沒有等待點。執行器遇到空的最終回覆會拋錯，所以不會用空字串蓋掉進度。存檔、提示詞沒動。測試沒少斷言、沒新增跳過，新增 StreamOutputCompatibilityTests 和一個直播測試。沒有新雜項。］
-  - ［驗證 Codex 2026-12-16 15:59 +08:00：[59b1e8a](https://github.com/GangeWang/AI-Room-Native/commit/59b1e8afa62b73d9e6a415ebc95da3907db67306) 拆分 129 鍵，57 處呼叫逐一核對。搬移前後各 23/23，Mac 1,214 通過、17 既有跳過，無畫面 194/194，Debug 與 Release 重點各 312/312，10 組反向逐次還原 7/7。單獨建置 Core、OBS 本機 5.184 秒解碼及復原通過。[逐項紀錄](docs/verification/MacCatalog279/README.md)。#236 與 #279 同版總驗收仍待完成。］
-  - ［驗證 Claude 2026-12-16 17:04 +08:00：審 #351（head 47e6290）。畫面字典 LocalizedUI 搬到新模組 AIROOMPresentation（只依賴 Core），Core 不再引用；8 個會寫進存檔的雙語文字改由 Core 的 ArchiveText 提供，英文和原字典逐字相同，英文介面查不到時也會退回 ArchiveText。其餘 44 處原本就查不到英文、會照原文輸出，改成直接寫原文，結果不變（含茶歇室三種自然結束理由）。存檔、提示詞沒動。測試沒少斷言、沒新增跳過，三處改成直接比對原文；架構測試加上 Core 不得匯入 AIROOMPresentation、AIROOMNative。英文缺漏仍由 #342、#344、#349 追蹤。沒有新雜項。］
-  - ［驗證 Claude 2026-12-16 19:33 +08:00：A 段最後核驗的靜態部分，終點 main `1722b7b`（`macos` 樹 `25a181e`，和我驗過全量 1,231 項的 `39d49eb` 相同）。讀完 be706a6 以來 85 個 PR 的留言和 318 個提交，開啟中的 37 張 issue 和 TODO 一一對應；累積差異重做 FullReview 的檢查，存檔旗標只剩 Core 會寫、App 不再直接改存檔、原有 770 個測試名稱都還在；SOLID 逐項核對；文件連結、固定提交連結、PR／issue 編號全部對得上。沒找到這串引入的新錯誤；另記 be706a6 就有的 #353，以及 #347 的補充。實機與 #236 等 GPT 驗完再覆核，本單保留。見[報告](docs/verification/FinalReview-1722b7b.md)。］
-  - ［驗證 Codex 2026-12-16 21:36 +08:00：[#355 合併版 c02fd33](https://github.com/GangeWang/AI-Room-Native/commit/c02fd334a3d95e64f84e9c8fc8772920bfecc701) 的 Mac 與無畫面端各符合 16 筆凍結預期。改錯第 5 筆時兩端均只有指定案例失敗，還原後 5/5、231/231。相對 #355 清單 1,477 筆預設結果一致。正式安裝版 #236 發現 #356，規劃 12 尚未簽核。[候選驗收](docs/verification/MacFinalA/README.md)］
-  - ［驗證 Codex 2026-12-17 10:34 +08:00：[e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f) 兩宿主各符合 16 筆固定預期，同樹副本改錯第 5 筆兩端各只失敗一項，還原後 5/5 和 231/231。Mac 全量 1,250 通過、17 原跳過另補過 13 項，僅剩 4 項 ZCode。核對狀態不變量 45 列。[924 驗收](docs/verification/MacASignoff/README.md)。規劃 12 待後兩方簽核。］
-  - ［驗證 Claude 2026-12-17 11:59 +08:00：獨立重驗 [e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f)。全量 1,250 通過、17 原跳過，無畫面 231/231，Debug、Release 重點各 502/502，四批逐名對照 0 差異。同樹副本改錯第 5 筆，兩端各只有 testRecordedDeskAndRecovery 失敗，還原後 5/5、231/231。狀態不變量 45 列、macOS 變更路徑 249 列與自行重算一致。同源替身 3 項、live 12＋4 項、雙 VTS 1 項全過，四個執行器 exact 均為 true。雙 VTS 會回寫 OrangeBlossom.vtube.json，經使用者同意後已還原。[複驗留言](https://github.com/GangeWang/AI-Room-Native/pull/361#issuecomment-7794562424)。規劃 12 待 #359。］
+[#279](https://github.com/GangeWang/AI-Room-Native/issues/279) 的規劃 03 已建立重播基準。規劃 12 的重播與主要流程驗證見「已完成」的 #279、#236 和 #359。
 
 ### B．獨立交付 Core
 
-A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置。Windows 接入另排，ZCode 僅做離線檢查。雜項的整串驗收 [#235](https://github.com/GangeWang/AI-Room-Native/issues/235)、[#236](https://github.com/GangeWang/AI-Room-Native/issues/236)、[#237](https://github.com/GangeWang/AI-Room-Native/issues/237) 仍各自簽核。
+A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置。Windows 接入另排，ZCode 僅做離線檢查。B 段結束時依 #306、#307、#308 再驗一次。
 
 - **每個執行器的輸出解析和會話拒絕判斷做成各自型別**（來源：#163 的 SOLID 檢查）（issue #214）
   - 現在 `CLIEventAccumulator.consume` 用 `switch agent` 分執行器，`CLIProcessRunner` 另有 9 處 `agent == .xxx`，加新執行器要改好幾個地方。be706a6 之前就是這樣，不是 #163 引入的。
@@ -108,21 +75,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## Mac 端
 
 ### 沒測到的路徑
-
-- **只能由真人做的 Mac 驗收：輸入法、實體鍵盤、滑鼠、外觀、聽感、VTS 授權**（來源：#358 複審、#236）［新增 Claude 2026-12-17 09:26 +08:00］（issue #359）
-  - 轉錄自 [Claude 的 #359](https://github.com/GangeWang/AI-Room-Native/issues/359)。在兩位代理都完成 #236 和 #279 後，由 GangeWang 使用正式安裝版與隔離合成資料親自驗收，保留原主檔與正式直播設定。完整操作及預期見該單。
-  - 工位、茶歇室及主持人欄用實體鍵盤驗選字中雙按、先確認再送、Esc、長按、右 Command 及數字鍵盤 Enter。核對觀眾欄不送主持人發言。點選輸入法候選字後若多留一次稿，記錄能否接受。常用的其他輸入法各驗一次，未使用的註明略過。
-  - 選字期間驗全形與半形、復原重做、新話題、焦點、切換兩位成員和兩個舊專案、四個彈窗及實際收件者。另核對主持人欄在深淺色下的焦點外框、組字底線和候選視窗，親聽語音及中止效果，親自處理 VTS 首次授權並核對動作與表情。
-  - 完成後請由本人在本項下方註明驗證署名、時間、版本與結果。若發現問題，另開 issue 追蹤。
-  - ［驗證 柑橘 2026-12-17 23:12 +08:00：在這台 Mac 用 `/Applications` 的正式安裝版 0.5.1（924，[e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f)），以隔離主目錄和合成資料，照 #359 親自走過。用實體鍵盤和系統注音輸入。Claude、Codex 前段接本機替身，E 改用真帳號。結果如下：
-    - 選字中的 ⌘Return：工位、茶歇室、主持人欄都符合預期。唯一的例外是 ⌘＋數字鍵盤 Enter，三欄都只會確認選字、不會送出，另開 #362。
-    - 選字期間的編輯：全形與半形、復原與重做、開新話題、焦點、兩位成員和兩個舊專案之間切換、四個彈窗、實際收件者，都符合預期。
-    - 外觀：深色和淺色都沒有意見。
-    - 聽感：Mac 內建語音不合格，換 TTS 引擎另開 #363。
-    - VTS：兩個 VTS 的授權都是本人按 Allow。試演和真帳號直播中，角色的動作和表情都跟著發言。
-    - 其他輸入法：平時不用，本輪略過，另開 #365 徵求協助。
-    - 途中發現「舊版專案紀錄」彈窗點清單空白處會跑版，另開 #364。
-    - 正式主檔驗收前後雜湊相同（fe8634db…）。VTS 啟動與關閉時回寫了 OrangeBlossom 兩個檔案，只有儲存時間和次數不同，本人決定不還原。］
 
 - **其他輸入法（倉頡、拼音、日文等）的選字送出與編輯，還沒有真人測過**（來源：#359 F）［新增 Claude 2026-12-17 23:00 +08:00］（issue #365）
   - GangeWang 平時只用系統注音，#359 只驗了注音。徵求有在用其他輸入法的人，照 #365 的測項，在工位、茶歇室和主持人欄各測一次。
@@ -255,27 +207,15 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **「舊版專案紀錄」彈窗：點專案清單空白處會跑版，整頁也偏粗糙**（來源：#359 驗收途中）［新增 Claude 2026-12-17 22:58 +08:00］（issue #364）
   - 點清單空白處會取消選取。右邊換成空白頁後，整塊內容縮小，並置中在彈窗裡。
   - 只動到 UI 層（`AIROOMNative`），不需要改 core 和存檔格式。
+
 ### 累積審查待修（#160，分項處理）
 
 - **P3 附件提示**。Windows 的 Gemini 預設介紹宣稱支援圖片和 PDF，與執行端不符。分平台核對介面提示、選檔與實際收件類型，保留已自訂的人物卡。（issue #234）
   - 補註（Claude 2026-12-13 10:53 +08:00）：Mac 這半已拆成「DeepSeek 暫不開放圖片和 PDF…」那條。Windows 這半等換成共用 core 再處理，見 Windows 端「附件收件缺口」。
 
-### Mac 完整驗收（#283 之後、#279 規劃 12 簽核前）
-
-- 在 Mac 實機走完整流程：還原、取消、只在記憶體編輯、重試還原、確認、結束 App、直播、各執行器跑一輪。（issue #236）
-  - ［調整 Codex 2026-12-15 12:34 +08:00］同版正式安裝，另驗重開、茶歇、排程、評審、比稿、比較方案、專案與指揮室。由 AI Room 控制 OBS 本機實錄並解碼，記錄字幕、語音、VTS、停止和設定復原。ZCode 僅離線，未測項目另列原因。
-  - ［驗證 Codex 2026-12-15 17:07 +08:00：6187a5f 正式安裝版已走過取消、暫改、重試、確認和重開，另驗四個執行器、雙 VTS 啟動及 OBS 實錄。工位輸入發現 [#316](https://github.com/GangeWang/AI-Room-Native/issues/316)。其餘流程、聲音、動作及最後版本重測見[驗收紀錄](docs/verification/MacAcceptance313.md)。］
-  - ［調整 Codex 2026-12-15 18:16 +08:00］最終候選實機工位包含 [#316 全形覆寫與半形對照](docs/verification/DeskInput316.md)，在正式安裝版用合成資料手動鍵入，核對選字、切頁及重開。
-  - ［調整 Codex 2026-12-15 19:45 +08:00］依 [#320 的焦點與復原複驗](docs/verification/DeskInput316.md#焦點與復原複驗)，正式安裝版用合成文字核對開新話題和還原的焦點、送出後 ⌘Z、重做及注音選字時 ⌘Return 的實際順序。
-  - ［調整 Codex 2026-12-15 20:28 +08:00］補驗 #321–#323。用兩個舊專案與兩位成員核對切換、復原、續打及重開後的內容。茶歇室與舊專案用真實輸入法對照組字中、確認和取消後送出，核對畫面、實際收件者與保存內容。四個彈窗關閉重開作對照。
-  - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 安裝 0.5.1（846），以合成存檔啟動、結束及重開，損壞檔顯示停止寫入且原檔保留。另驗四個 CLI、三種圓桌、指揮室、語音、VTS 與 OBS 本機錄影解碼。macOS 待使用者認證，正式 UI 的還原決定、鍵鼠、組字、跨頁與各流程實際操作尚未驗完。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
-  - ［驗證 Codex 2026-12-16 21:36 +08:00：以 [c02fd33](https://github.com/GangeWang/AI-Room-Native/commit/c02fd334a3d95e64f84e9c8fc8772920bfecc701) 安裝 907，核對加密還原與重開、四工位、三種圓桌、九個編輯欄、新舊專案、指揮室、VTS、語音及兩次 OBS 本機實錄。全量 1,229 通過、17 預設跳過，另補 13 項，剩 4 項 ZCode。XCUITest 補驗三個欄位後發現 #356，待覆核，保留本單。[實機操作](docs/verification/MacFinalA/UI.md)］
-  - ［驗證 Codex 2026-12-17 10:34 +08:00：[e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f) 安裝 0.5.1（924），重驗工位、茶歇室、主持人欄、三筆原誤送、還原取消與重試、重開、四個真實工位及 OBS 兩段實錄。列明合成組字差異、Gemini 回覆尾端換行及沿用的舊版範圍。[924 驗收](docs/verification/MacASignoff/README.md)。待 Claude 複驗及 #359。］
-  - ［驗證 Claude 2026-12-17 11:59 +08:00：自建並安裝 [e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f) 的 0.5.1（924），簽章與 41 檔逐檔核對。在隔離資料重驗三欄雙按、三筆原誤送、備份拒絕取消與恢復、重開、四個真實工位及 OBS 兩段實錄（含雙停止）。Claude 工位回覆多一段道歉（模型誤叫一次工具被權限擋下），Gemini 尾端多一個換行，其餘兩位逐字相同。和 Codex 的送鍵方式、組字結果與未測項目見[複驗留言](https://github.com/GangeWang/AI-Room-Native/pull/361#issuecomment-7794562424)。待 #359。］
-
 ### 整串結束後（B 段做完）
 
-上面那次是 A 段做完、Windows 貢獻者進來前的基準。整串（含 B 段）結束時，用同一個最後版本再做一次。
+[A 段驗收](docs/verification/MacASignoff/README.md)保留了 Windows 貢獻者接手前的基準。整串（含 B 段）結束時，用同一個最後版本再做一次。
 
 - 用最新 commit 對 be706a6 再做一次完整審查。［新增 Claude 2026-12-15 13:17 +08:00］（issue #306）
 - 在 Mac 實機再走一次完整流程：還原、取消、只在記憶體編輯、重試還原、確認、結束 App、直播、各執行器跑一輪。［新增 Claude 2026-12-15 13:17 +08:00］（issue #307）
@@ -297,6 +237,68 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- 在 Mac 實機走完整流程：還原、取消、只在記憶體編輯、重試還原、確認、結束 App、直播、各執行器跑一輪。（issue #236）
+  - ［調整 Codex 2026-12-15 12:34 +08:00］同版正式安裝，另驗重開、茶歇、排程、評審、比稿、比較方案、專案與指揮室。由 AI Room 控制 OBS 本機實錄並解碼，記錄字幕、語音、VTS、停止和設定復原。ZCode 僅離線，未測項目另列原因。
+  - ［驗證 Codex 2026-12-15 17:07 +08:00：6187a5f 正式安裝版已走過取消、暫改、重試、確認和重開，另驗四個執行器、雙 VTS 啟動及 OBS 實錄。工位輸入發現 [#316](https://github.com/GangeWang/AI-Room-Native/issues/316)。其餘流程、聲音、動作及最後版本重測見[驗收紀錄](docs/verification/MacAcceptance313.md)。］
+  - ［調整 Codex 2026-12-15 18:16 +08:00］最終候選實機工位包含 [#316 全形覆寫與半形對照](docs/verification/DeskInput316.md)，在正式安裝版用合成資料手動鍵入，核對選字、切頁及重開。
+  - ［調整 Codex 2026-12-15 19:45 +08:00］依 [#320 的焦點與復原複驗](docs/verification/DeskInput316.md#焦點與復原複驗)，正式安裝版用合成文字核對開新話題和還原的焦點、送出後 ⌘Z、重做及注音選字時 ⌘Return 的實際順序。
+  - ［調整 Codex 2026-12-15 20:28 +08:00］補驗 #321–#323。用兩個舊專案與兩位成員核對切換、復原、續打及重開後的內容。茶歇室與舊專案用真實輸入法對照組字中、確認和取消後送出，核對畫面、實際收件者與保存內容。四個彈窗關閉重開作對照。
+  - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 安裝 0.5.1（846），以合成存檔啟動、結束及重開，損壞檔顯示停止寫入且原檔保留。另驗四個 CLI、三種圓桌、指揮室、語音、VTS 與 OBS 本機錄影解碼。macOS 待使用者認證，正式 UI 的還原決定、鍵鼠、組字、跨頁與各流程實際操作尚未驗完。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
+  - ［驗證 Codex 2026-12-16 21:36 +08:00：以 [c02fd33](https://github.com/GangeWang/AI-Room-Native/commit/c02fd334a3d95e64f84e9c8fc8772920bfecc701) 安裝 907，核對加密還原與重開、四工位、三種圓桌、九個編輯欄、新舊專案、指揮室、VTS、語音及兩次 OBS 本機實錄。全量 1,229 通過、17 預設跳過，另補 13 項，剩 4 項 ZCode。XCUITest 補驗三個欄位後發現 #356，待覆核，保留本單。[實機操作](docs/verification/MacFinalA/UI.md)］
+  - ［驗證 Codex 2026-12-17 10:34 +08:00：[e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f) 安裝 0.5.1（924），重驗工位、茶歇室、主持人欄、三筆原誤送、還原取消與重試、重開、四個真實工位及 OBS 兩段實錄。列明合成組字差異、Gemini 回覆尾端換行及沿用的舊版範圍。[924 驗收](docs/verification/MacASignoff/README.md)。待 Claude 複驗及 #359。］
+  - ［驗證 Claude 2026-12-17 11:59 +08:00：自建並安裝 [e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f) 的 0.5.1（924），簽章與 41 檔逐檔核對。在隔離資料重驗三欄雙按、三筆原誤送、備份拒絕取消與恢復、重開、四個真實工位及 OBS 兩段實錄（含雙停止）。Claude 工位回覆多一段道歉（模型誤叫一次工具被權限擋下），Gemini 尾端多一個換行，其餘兩位逐字相同。和 Codex 的送鍵方式、組字結果與未測項目見[複驗留言](https://github.com/GangeWang/AI-Room-Native/pull/361#issuecomment-7794562424)。待 #359。］
+  - ［解決 Codex 2026-12-17 23:23 +08:00：兩方各自重驗 924 正式安裝版與 OBS 本機錄影，真人補驗見 #359。四項 ZCode 真實帳號測試因帳號限制未跑。見 [PR #361](https://github.com/GangeWang/AI-Room-Native/pull/361)。］
+
+- **建立無畫面的測試入口，驗證替換 Mac UI 後行為一致**（規劃 03、12）［新增 Codex 2026-12-14 19:55 +08:00］（issue #279）
+  - 先讓同一份合成存檔能在 Mac 介面和無畫面測試端執行相同操作，分成起步和里程碑 A 兩次驗收。
+  - 起步先驗載入三態和單一工位，通過即可往下做。其餘流程接好後，不建置 AIROOMNative 也能跑完整流程，逐項比對接受與拒絕、事件、持久化和外部命令。
+  - ［調整 Codex 2026-12-14 20:23 +08:00］03 在搬移前用 Mac 宿主固定行為基準，記下提交、合成輸入、可控時鐘、接受或拒絕、事件順序、落盤資料與外部命令。列出各操作仍需 App 的原因。12 由 Mac 與無畫面端各自對照同一份基準，彼此比對只作補充。
+  - ［驗證 Codex 2026-12-14 21:42 +08:00：規劃 03 在 Mac 驗證 [120c267](https://github.com/GangeWang/AI-Room-Native/commit/120c26708e719a48a4bc9583bdf245d60727e971)，兩個宿主各自符合 16 個固定檢查點，草稿計時和反向驗證通過。Mac 全量 971 項，954 通過、17 既有跳過、0 失敗，無畫面套件另跑兩項通過。詳見[重播方式與操作盤點](docs/verification/DeskReplay.md)。規劃 12 尚未驗收，本單保留。］
+  - ［驗證 Claude 2026-12-14 22:03 +08:00：靜態審查 #291（`b2aefcf`）。產品碼只在 `DeskStore`、`WorkbenchModel` 各加一個預設 nil 的 `draftScheduler`，傳到 `ChatDraftBook` 時 nil 仍換成原本的 `MainDraftScheduler`，正式 App 行為不變。16 個檢查點逐欄核對（正常 6、還原 6、取消 4），兩個宿主讀同一份 JSON、不會自動更新預期值；草稿計時用可控時鐘，799／800 毫秒和還原後不回寫都有斷言。macOS CI 971 項（954 通過、17 跳過、0 失敗），和 main `86698bc` 逐名比對只多兩項 `DeskReplayTests`；`Scripts/test-headless.sh` 在獨立套件另跑同兩項通過。反向驗證照 Codex 紀錄，我沒有重跑。無畫面宿主的啟動、還原步驟和 `canRestore` 是測試裡另寫的組裝，通過代表 Core 加這份組裝符合基準，正式的無畫面呼叫端仍待 #281、#286。審核通過，本單照 Codex 說法保留到規劃 12。］
+  - ［調整 Codex 2026-12-15 12:34 +08:00］#283 完成後，先以同一個候選提交做 Mac 完整驗收，再簽核 #279 規劃 12，之後才進入 B。沿用 #235、#236、#237 分別留證，若有修正須以最後版本重驗受影響流程。
+  - ［調整 Codex 2026-12-15 20:28 +08:00］[文字框盤點](docs/verification/MacEditorInventory.md) 在 #320 前後都驗到 #321、#322、#323，排在 Mac 全量驗收前。輸入法、焦點與復原紀錄由 Mac 驗證，無畫面端核對接受或拒絕、事件、持久化與外部命令。規劃 03 的紀錄沿用，12 仍待簽核。
+  - ［驗證 Claude 2026-12-15 20:40 +08:00：靜態審查 #324（`dbbb2c0`），只改 TODO 與 MacEditorInventory.md。盤點表八個文字框的連結行號逐一對到 `TextEditor`；#321 由程式確認：LegacyProjectStore 只有一份 `workflowDiscussionDraft`，不分專案，只在討論成功送出後清空，切到 B 後送出就會進 B。九條復原越界加上五條其他失敗共 14 案，和清單相符，越界的機制與 #320 首審在工位重現的 NSRangeException 相同；A 段 7 張加兩張選項共 9 張，開啟中 issue 38 張與文件相符；規劃 03 的驗證紀錄存在。25 個額外案例沒有放進測試目標，我沒有重跑。修 #321–#323 時建議把對應案例轉成正式測試。審核通過。］
+  - ［調整 Codex 2026-12-15 21:07 +08:00］#321 之後先重構工位編輯器。#322、#323 共用元件，一併納入九條越界、兩條跨對象寫入和兩條組字誤送回歸測試。兩個輸入問題仍由修復 PR 結案。
+  - ［驗證 Codex 2026-12-15 21:44 +08:00：依 [#324 審查](https://github.com/GangeWang/AI-Room-Native/pull/324#issuecomment-7735280039) 抽出共用編輯器，這一輪只接工位。Mac 上以 49b2cb5 比對程式樹 `c449e83`，既有 1,070 筆結果相同，新增四案全過。Debug 專項 36/36、Release 30/30、反向驗證 9/9，OBS 本機錄影 5.250 秒並解碼復原。見[驗證清單](docs/verification/SharedDraftEditor.md)。#322、#323 和規劃 12 仍待完成。］
+  - ［驗證 Claude 2026-12-15 21:57 +08:00：審查 #326（`f2dcdaa`），純重構。`DeskDraftEditor` 改名為泛型的 `DraftEditor<Target: Equatable>`，只拿掉對 `DeskStore.InputTarget` 的相依，方法內容逐行相同；呼叫端仍只有 ChatView，Core、存檔格式、WorkbenchModel 都沒動，文件裡指向舊檔名的連結改成固定 commit。macOS 全量 1069 項（1052 通過、17 跳過、0 失敗），和 main `49b2cb5` 逐名比對只多 4 個 DraftEditorTests；無畫面重播 5 項通過；泛型 NSTextView 子類的 `@objc` 回應在 Release 建置也正常，DraftEditorTests、DeskInputTests、LegacyDiscussionDraftTests 共 30 項通過。反向驗證三項：目標換了但文字相同時不重設 3 項失敗、拿掉文字框自己的 `undo:` 3 項、不跟隨呼叫端停用 1 項，每項都有 DraftEditorTests 的案例抓到；還原後 30 項通過。#325 審查提的討論按鈕測試與討論欄停用不在這個 PR，照 PR 說明留給 #322、#323 的修正 PR。審核通過。］
+  - ［驗證 Codex 2026-12-16 00:47 +08:00：[c3c6396](https://github.com/GangeWang/AI-Room-Native/commit/c3c6396ea8c0c927cf51267367427a3ea5ff0a35) 兩個宿主各自核對 16 個固定檢查點。改錯第五筆呼叫次數，兩端都只有指定重播失敗，還原後 5/5 及 139/139。無畫面套件另驗主要流程與框架連結。待 #236 正式版操作和最後邊界核對，規劃 12 保留。詳見[驗收與交接](docs/verification/MacA279/README.md)。］
+  - ［驗證 Codex 2026-12-16 11:56 +08:00：[9661fb7](https://github.com/GangeWang/AI-Room-Native/commit/9661fb7d2b2b043eb062d19b54e839ab4e0101a8) 收回 App 存檔與工作旗標寫入入口，由 Core 記錄用量。Mac 1,143 通過、17 既有跳過，無畫面 150/150，重點和 Release 各 195/195。九組反向逐次還原 4/4，OBS 本機錄影 5.317 秒，完整解碼及設定復原通過。[驗收紀錄](docs/verification/MacState279/README.md)。顯示訊息與本地化分離仍待完成。］
+  - ［調整 Codex 2026-12-16 11:56 +08:00：規劃 12 的程式完成後，使用同一最終候選版完整重跑 #236 與 #279，覆核 #235、#237，通過再建立 A 段基線。固定提交、macos 目錄樹、測資、重播、逐名結果、實機與未驗項目，供 B 段對照。］
+  - ［驗證 Claude 2026-12-16 11:59 +08:00：審 #339（head 38c7b25）。App 端已沒有寫存檔和工作旗標的入口，正式程式寫 storageAvailable 的仍只有 Core 三處；用量改由 Core 記錄，行為和原本一樣（不另外存檔）。測試沒刪斷言、沒新增跳過。新雜項 #340（推論）。］
+  - ［驗證 Codex 2026-12-16 12:22 +08:00：[e0edac3](https://github.com/GangeWang/AI-Room-Native/commit/e0edac3ce27ae82fec16583308f482b1c369d498) 茶歇室、圖片、排程和圓桌改傳原因與參數，由 Mac 處理顯示。Mac 1,152 通過、17 既有跳過，無畫面 153/153，Debug 和 Release 重點各 176/176，11 組反向逐次還原 11/11，OBS 本機 5.184 秒完整解碼及設定復原通過。[逐項紀錄](docs/verification/MacRoom279/README.md)。其餘顯示分離、同版總驗收與 A 段基線待完成。］
+  - ［驗證 Claude 2026-12-16 12:29 +08:00：審 #341（head 81e3a01）。Core 改傳 RoomReport、RoomNotice、RoomProgress，Mac 的 RoomPresentation 照原本的中英文逐條輸出，字串、數字格式、語言取法都和原本相同；存檔、房間紀錄、提示詞沒動。測試把文字比對換成事件比對，文字移到 RoomPresentationTests，沒少斷言、沒新增跳過。新雜項 #342（英文介面仍只有中文的幾則，be706a6 就有）。］
+  - ［驗證 Codex 2026-12-16 12:50 +08:00：[ee1c0b9](https://github.com/GangeWang/AI-Room-Native/commit/ee1c0b96ab77ff1a59771e90eba4a45f71c2fe98) 工位、備份、成員和更新提醒的 52 處回報由宿主呈現。修正自審發現的兩項同步切換語言回歸，原版與修正後各 5/5。Mac 1,164 通過、17 既有跳過，無畫面 166/166，Debug、Release 重點各 243/243，15 組反向逐次還原 12/12。OBS 本機錄影 5.317 秒完整解碼、設定復原通過。[逐項紀錄](docs/verification/MacDesk279/README.md)。其餘領域和 A 段總驗收待完成。］
+  - ［驗證 Claude 2026-12-16 13:20 +08:00：審 #343（head 5bcebfc）。工位、備份、成員、更新提醒改傳事件，Mac 的四個 Presentation 照原本的中英文逐條輸出；還原時「完成句用舊語言、暫停句用新語言」和失敗句的語言取法也和原本一致。存檔、工作流程、提示詞、session note 沒動。測試把文字比對換成事件比對，文字移到四個 PresentationTests，沒少斷言、沒新增跳過。新雜項 #344（英文介面仍只有中文的幾則，be706a6 就有）。］
+  - ［驗證 Codex 2026-12-16 13:40 +08:00：[4b889b8](https://github.com/GangeWang/AI-Room-Native/commit/4b889b8eaa3f9652dcfc9e6ec415a7924fbdb53c) 直播、OBS 和 VTS 狀態由宿主呈現，原版與本版各 6/6。Mac 1,184 通過、17 既有跳過，無畫面 179/179，Debug 和 Release 重點各 224/224。15 組反向逐次還原 14/14，OBS 本機錄影 5.250 秒解碼及設定復原通過。[逐項紀錄](docs/verification/MacLive279/README.md)。另測出兩版在 makeHub 失敗時皆殘留空暫存目錄，清理補丁和既有英文提示缺漏留待分開處理。其餘領域及 A 段總驗收待完成。］
+  - ［驗證 Claude 2026-12-16 13:59 +08:00：審 #345（head f378b52）。直播、OBS、VTube Studio 的回報和狀態改傳事件，Mac 的 Live／OBS／LiveStagePresentation 照原本的中文逐條輸出；「4 分鐘」由 240 秒換算、骨架串流除錯列、154 換模型提示、OBS 斷線句都和原本相同。存檔、直播流程、提示詞沒動。測試把文字比對換成事件比對，文字移到 LivePresentationTests、LiveOutputCompatibilityTests，沒少斷言、沒新增跳過。新雜項 #346（makeHub 失敗留下空暫存目錄，Codex 兩版都重現過）、#347（英文介面仍只有中文的直播提示，be706a6 就有）。］
+  - ［驗證 Codex 2026-12-16 14:23 +08:00：[b8819ba](https://github.com/GangeWang/AI-Room-Native/commit/b8819ba7028c94990a216e290549f5f12b43a1a8) 專案、指揮室與額度的 49 處回報改由 Mac 顯示。Mac 1,199 通過、17 既有跳過，無畫面 182/182，Debug 和 Release 重點各 243/243，兩版各 6/6，16 組反向逐次還原 16/16，OBS 本機 5.184 秒完整解碼及設定復原通過。[逐項紀錄](docs/verification/MacProjects279/README.md)。共用字典、四處文字判斷及同版總驗收仍待完成。］
+  - ［驗證 Claude 2026-12-16 16:26 +08:00：審 #348（head 9f78f9c）。專案、舊專案、額度和指揮室的回報、進度、通知改傳事件，Mac 的 ProjectPresentation、CommandPresentation 照原本的中英文逐條輸出；指揮室通知和錯誤在發生時記下語言，提問仍先取 200 字，交回優先用 PR 網址再退回分支名；額度存檔的階段文字仍由 Core 用原格式寫。存檔、工作流程、提示詞沒動。測試把文字比對換成事件比對，文字移到兩個 PresentationTests 和 ProjectOutputCompatibilityTests，沒少斷言、沒新增跳過。新雜項 #349（英文介面仍只有中文的專案提示，be706a6 就有）。］
+  - ［驗證 Codex 2026-12-16 15:52 +08:00：[565e76e](https://github.com/GangeWang/AI-Room-Native/commit/565e76e08bde785d192fb7edeb6dbb47af6a2c1d) 修正四處文字判斷和舊任務遲到回呼。原版十案失敗六案，修後 10/10。Mac 1,209 通過、17 既有跳過，無畫面 192/192，Debug、Release 重點各 135/135，12 組反向逐次還原 10/10，OBS 本機實錄 5.317 秒解碼及復原通過。[逐項紀錄](docs/verification/MacStreams279/README.md)。#236 與 #279 同版總驗收仍待完成。］
+  - ［驗證 Claude 2026-12-16 16:44 +08:00：審 #350（head d3ca59b）。工位、會議紀要、直播和舊專案改成每次請求各自記錄已收到的字數（ReplyProgress），拿掉四處用顯示文字判斷是否覆寫的條件；空片段不寫，第一個片段可短於提示；最終結果和失敗訊息一律寫入。遲到回呼由工位的 activeRuns、舊專案的 projectRunID、房間的進行中狀態擋下，三處在寫入最終結果和清掉狀態之間都沒有等待點。執行器遇到空的最終回覆會拋錯，所以不會用空字串蓋掉進度。存檔、提示詞沒動。測試沒少斷言、沒新增跳過，新增 StreamOutputCompatibilityTests 和一個直播測試。沒有新雜項。］
+  - ［驗證 Codex 2026-12-16 15:59 +08:00：[59b1e8a](https://github.com/GangeWang/AI-Room-Native/commit/59b1e8afa62b73d9e6a415ebc95da3907db67306) 拆分 129 鍵，57 處呼叫逐一核對。搬移前後各 23/23，Mac 1,214 通過、17 既有跳過，無畫面 194/194，Debug 與 Release 重點各 312/312，10 組反向逐次還原 7/7。單獨建置 Core、OBS 本機 5.184 秒解碼及復原通過。[逐項紀錄](docs/verification/MacCatalog279/README.md)。#236 與 #279 同版總驗收仍待完成。］
+  - ［驗證 Claude 2026-12-16 17:04 +08:00：審 #351（head 47e6290）。畫面字典 LocalizedUI 搬到新模組 AIROOMPresentation（只依賴 Core），Core 不再引用；8 個會寫進存檔的雙語文字改由 Core 的 ArchiveText 提供，英文和原字典逐字相同，英文介面查不到時也會退回 ArchiveText。其餘 44 處原本就查不到英文、會照原文輸出，改成直接寫原文，結果不變（含茶歇室三種自然結束理由）。存檔、提示詞沒動。測試沒少斷言、沒新增跳過，三處改成直接比對原文；架構測試加上 Core 不得匯入 AIROOMPresentation、AIROOMNative。英文缺漏仍由 #342、#344、#349 追蹤。沒有新雜項。］
+  - ［驗證 Claude 2026-12-16 19:33 +08:00：A 段最後核驗的靜態部分，終點 main `1722b7b`（`macos` 樹 `25a181e`，和我驗過全量 1,231 項的 `39d49eb` 相同）。讀完 be706a6 以來 85 個 PR 的留言和 318 個提交，開啟中的 37 張 issue 和 TODO 一一對應；累積差異重做 FullReview 的檢查，存檔旗標只剩 Core 會寫、App 不再直接改存檔、原有 770 個測試名稱都還在；SOLID 逐項核對；文件連結、固定提交連結、PR／issue 編號全部對得上。沒找到這串引入的新錯誤；另記 be706a6 就有的 #353，以及 #347 的補充。實機與 #236 等 GPT 驗完再覆核，本單保留。見[報告](docs/verification/FinalReview-1722b7b.md)。］
+  - ［驗證 Codex 2026-12-16 21:36 +08:00：[#355 合併版 c02fd33](https://github.com/GangeWang/AI-Room-Native/commit/c02fd334a3d95e64f84e9c8fc8772920bfecc701) 的 Mac 與無畫面端各符合 16 筆凍結預期。改錯第 5 筆時兩端均只有指定案例失敗，還原後 5/5、231/231。相對 #355 清單 1,477 筆預設結果一致。正式安裝版 #236 發現 #356，規劃 12 尚未簽核。[候選驗收](docs/verification/MacFinalA/README.md)］
+  - ［驗證 Codex 2026-12-17 10:34 +08:00：[e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f) 兩宿主各符合 16 筆固定預期，同樹副本改錯第 5 筆兩端各只失敗一項，還原後 5/5 和 231/231。Mac 全量 1,250 通過、17 原跳過另補過 13 項，僅剩 4 項 ZCode。核對狀態不變量 45 列。[924 驗收](docs/verification/MacASignoff/README.md)。規劃 12 待後兩方簽核。］
+  - ［驗證 Claude 2026-12-17 11:59 +08:00：獨立重驗 [e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f)。全量 1,250 通過、17 原跳過，無畫面 231/231，Debug、Release 重點各 502/502，四批逐名對照 0 差異。同樹副本改錯第 5 筆，兩端各只有 testRecordedDeskAndRecovery 失敗，還原後 5/5、231/231。狀態不變量 45 列、macOS 變更路徑 249 列與自行重算一致。同源替身 3 項、live 12＋4 項、雙 VTS 1 項全過，四個執行器 exact 均為 true。雙 VTS 會回寫 OrangeBlossom.vtube.json，經使用者同意後已還原。[複驗留言](https://github.com/GangeWang/AI-Room-Native/pull/361#issuecomment-7794562424)。規劃 12 待 #359。］
+  - ［解決 Codex 2026-12-17 23:23 +08:00：兩個宿主各自核對 16 筆固定預期，兩位驗證者均確認反向測試會失敗、復原後通過。A 段以 924 為基準，獨立跨平台建置留給 #286。見 [PR #361](https://github.com/GangeWang/AI-Room-Native/pull/361)。］
+
+- **只能由真人做的 Mac 驗收：輸入法、實體鍵盤、滑鼠、外觀、聽感、VTS 授權**（來源：#358 複審、#236）［新增 Claude 2026-12-17 09:26 +08:00］（issue #359）
+  - 轉錄自 [Claude 的 #359](https://github.com/GangeWang/AI-Room-Native/issues/359)。在兩位代理都完成 #236 和 #279 後，由 GangeWang 使用正式安裝版與隔離合成資料親自驗收，保留原主檔與正式直播設定。完整操作及預期見該單。
+  - 工位、茶歇室及主持人欄用實體鍵盤驗選字中雙按、先確認再送、Esc、長按、右 Command 及數字鍵盤 Enter。核對觀眾欄不送主持人發言。點選輸入法候選字後若多留一次稿，記錄能否接受。常用的其他輸入法各驗一次，未使用的註明略過。
+  - 選字期間驗全形與半形、復原重做、新話題、焦點、切換兩位成員和兩個舊專案、四個彈窗及實際收件者。另核對主持人欄在深淺色下的焦點外框、組字底線和候選視窗，親聽語音及中止效果，親自處理 VTS 首次授權並核對動作與表情。
+  - 完成後請由本人在本項下方註明驗證署名、時間、版本與結果。若發現問題，另開 issue 追蹤。
+  - ［驗證 柑橘 2026-12-17 23:12 +08:00：在這台 Mac 用 `/Applications` 的正式安裝版 0.5.1（924，[e5eda54](https://github.com/GangeWang/AI-Room-Native/commit/e5eda54ac03b7f705470428bd701259555ae620f)），以隔離主目錄和合成資料，照 #359 親自走過。用實體鍵盤和系統注音輸入。Claude、Codex 前段接本機替身，E 改用真帳號。結果如下：
+    - 選字中的 ⌘Return：工位、茶歇室、主持人欄都符合預期。唯一的例外是 ⌘＋數字鍵盤 Enter，三欄都只會確認選字、不會送出，另開 #362。
+    - 選字期間的編輯：全形與半形、復原與重做、開新話題、焦點、兩位成員和兩個舊專案之間切換、四個彈窗、實際收件者，都符合預期。
+    - 外觀：深色和淺色都沒有意見。
+    - 聽感：Mac 內建語音不合格，換 TTS 引擎另開 #363。
+    - VTS：兩個 VTS 的授權都是本人按 Allow。試演和真帳號直播中，角色的動作和表情都跟著發言。
+    - 其他輸入法：平時不用，本輪略過，另開 #365 徵求協助。
+    - 途中發現「舊版專案紀錄」彈窗點清單空白處會跑版，另開 #364。
+    - 正式主檔驗收前後雜湊相同（fe8634db…）。VTS 啟動與關閉時回寫了 OrangeBlossom 兩個檔案，只有儲存時間和次數不同，本人決定不還原。］
+  - ［解決 Codex 2026-12-17 23:23 +08:00：依柑橘本人驗收紀錄結案。數字鍵盤、語音聽感、舊專案跑版與其他輸入法分由 #362、#363、#364、#365 繼續追蹤。見 [PR #361](https://github.com/GangeWang/AI-Room-Native/pull/361)。］
 
 - **Mac 工位顯示「先完成選字」時按 ⌘Return，部分操作仍會送出內容**（來源：#236 正式版 907）［新增 Codex 2026-12-16 21:33 +08:00］（issue #356）
   - 兩輪 XCUITest 共 14 筆，兩筆不按鍵均未送出。12 筆快捷鍵有 3 筆收到完整內容並留在歷史。按鍵前最近一次取樣有焦點且傳送停用。待獨立核對按鍵、選字結束與實際送出的順序，尚未判定成因。[實測及重現](docs/verification/MacFinalA/IME.md)
