@@ -1,0 +1,52 @@
+{
+  "commit": "e5eda54ac03b7f705470428bd701259555ae620f",
+  "macos_tree": "2dbf2abd2159fc7ee584424789566cf382d6817a",
+  "version": "0.5.1 (924)",
+  "host": "macOS 27.3 (26C60) arm64, Xcode 27.0 (27A266a), Swift 6.4, OBS 33.0.3",
+  "batches": {
+    "full": {
+      "passed": 1250,
+      "skipped": 17
+    },
+    "headless": {
+      "passed": 231
+    },
+    "focus": {
+      "passed": 502
+    },
+    "release": {
+      "passed": 502
+    },
+    "workflows": {
+      "passed": 3
+    },
+    "extras": {
+      "passed": 12
+    },
+    "command-verification": {
+      "passed": 4
+    },
+    "vts": {
+      "passed": 1
+    },
+    "obs/launch1": {
+      "passed": 1
+    },
+    "installed-obs/launch1": {
+      "passed": 1
+    }
+  },
+  "distinct_names": 1507,
+  "originals_checked": 403,
+  "replay_sha256": "73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8",
+  "local_recordings": {
+    "obs": {
+      "duration": "5.269000",
+      "sha256": "322c74b35641a88c532c0ba70d5a92ba4dc356a4d63e6a3cfb952b9da70f791e"
+    },
+    "installed-obs": {
+      "duration": "11.484000",
+      "sha256": "f5167f4dcf908fbfe7f658338149155022bff7765fd5090fbf0400b92e275e8e"
+    }
+  }
+}
