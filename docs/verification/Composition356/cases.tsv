@@ -979,6 +979,8 @@ AIROOMNativeTests.CompositionShortcutTests testHostPreservesTheLastMarkedKeyUpUn
 AIROOMNativeTests.CompositionShortcutTests testHostStillMarkedDoesNotInterjectAndTheFollowingShortcutSendsOnlyOnce	-	passed	-	passed	passed	-
 AIROOMNativeTests.CompositionShortcutTests testIndependentConfirmationBetweenMarkedKeyUpAndCommandStillSends	-	passed	-	passed	passed	-
 AIROOMNativeTests.CompositionShortcutTests testLiveHostReservesTheFirstShortcutAcrossAnIMECommit	-	passed	-	passed	passed	-
+AIROOMNativeTests.CompositionShortcutTests testLocalMonitorInterceptsOnlyTheComposingShortcutAndDetaches	-	passed	-	passed	passed	-
+AIROOMNativeTests.CompositionShortcutTests testLocalMonitorRemembersMarkedKeyUpWhenTheIMECommitsBeforeCommand	-	passed	-	passed	passed	-
 AIROOMNativeTests.CompositionShortcutTests testLoungePreservesTheLastMarkedKeyUpUntilCommandArrives	-	passed	-	passed	passed	-
 AIROOMNativeTests.CompositionShortcutTests testLoungeReservesTheFirstShortcutAcrossAnIMECommit	-	passed	-	passed	passed	-
 AIROOMNativeTests.CompositionShortcutTests testOldControlTeardownCannotDisarmTheCurrentHost	-	passed	-	passed	passed	-

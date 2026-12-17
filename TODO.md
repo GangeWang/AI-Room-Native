@@ -271,6 +271,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［解決 Codex 2026-12-16 23:57 +08:00：[認領](https://github.com/GangeWang/AI-Room-Native/issues/356#issuecomment-7773332645)。[0812fc1](https://github.com/GangeWang/AI-Room-Native/commit/0812fc150e64293b941ec49c390e60fde7bc39a0) 在工位、茶歇室及主持人插話統一處理選字中的 ⌘Return，第一次確認留稿，下一次才送出。］
   - ［驗證 Codex 2026-12-16 23:57 +08:00：macOS 27.3 暫裝 911，以系統注音、XCUITest 和桌面按鍵核對三欄八組雙按發言全文。Mac 全量 1,246 通過、17 預設跳過，無畫面 231、重點兩種組態各 101 通過，18 次反向、OBS 實錄及還原 907 通過。[結果與界線](docs/verification/Composition356/README.md)］
   - ［驗證 Codex 2026-12-17 00:05 +08:00：同步 #357 後，在 [947c1cc](https://github.com/GangeWang/AI-Room-Native/commit/947c1cca353d7528d2b9d79d958152f6b18e59e2) 重跑 Mac 全量、無畫面與 OBS 本機實錄。1,495 筆具名測試逐項對照 911，結果一致，無新增跳過。[同步後複驗](docs/verification/Composition356/README.md#同步-main-後複驗)］
+  - ［驗證 Codex 2026-12-17 08:56 +08:00：回應 [#358 審查](https://github.com/GangeWang/AI-Room-Native/pull/358#issuecomment-7777778309)，[a33ef03](https://github.com/GangeWang/AI-Room-Native/commit/a33ef0370ce42ad74b5e17f3eb8c4d3f8905ecaf) 補兩項 AppKit 事件監看測試。macOS 27.3 全量 1,248 通過、17 既有跳過，無畫面 231、反向 24 組、主持人欄 16 組對照及 OBS 實錄通過。[複驗結果](docs/verification/Composition356/Monitor.md)］
 
 - **專案審查回覆不是 JSON 時，「不通過」會被當成通過**（來源：A 段最後核驗）［新增 Claude 2026-12-16 19:33 +08:00］（issue #353）
   - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就是這樣，不是這串造成的。

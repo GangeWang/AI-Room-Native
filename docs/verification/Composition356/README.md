@@ -1,5 +1,7 @@
 # #356　選字時的第一次 ⌘Return 留稿
 
+**[PR #358 複驗](Monitor.md)**　針對 Claude 指出的事件監看缺口，新增兩項 AppKit 測試。全量 1,265 項、無畫面 231 項、反向 24 組，另附主持人輸入區 16 組外觀對照。下文保留 911 當時的結果與清單。
+
 Codex 本機驗證，2026-12-16 23:57 +08:00。以 [907 的時序紀錄](https://github.com/GangeWang/AI-Room-Native/blob/548aa68901ddb53c9da13188d8691b52c9a7d093/docs/verification/MacFinalA/IME.md)作對照。此處只驗 [#356](https://github.com/GangeWang/AI-Room-Native/issues/356) 的行為變更，保留原來的 907 驗收結果。
 
 | 範圍 | 版本與結果 |
@@ -38,7 +40,7 @@ swift test -c release -j 5 --filter "$focus"
 ./Scripts/package-app.sh
 ```
 
-[逐項結果](cases.tsv)以完整 XCTest 名稱對照 907 的兩套預設結果。橫線代表未排入該欄。Swift Testing 的額外 0 項沒有計入。
+[逐項結果](https://github.com/GangeWang/AI-Room-Native/blob/26e4199b93a7223c01a0f43dcce325999675b369/docs/verification/Composition356/cases.tsv)以完整 XCTest 名稱對照 907 的兩套預設結果。橫線代表未排入該欄。Swift Testing 的額外 0 項沒有計入。
 
 | 批次 | 通過 | 跳過 | 失敗 |
 |---|---:|---:|---:|
@@ -56,7 +58,7 @@ swift test -c release -j 5 --filter "$focus"
 - 在 908 只加四個測試，模擬打字鍵抬起時仍有標記、之後提交文字，100 ms 後才收到 Command。三個輸入欄的留稿斷言都失敗，有獨立 Return 確認的對照通過。修正後 15/15 都通過。
 - 以舊順序只加 `testFinalInputMethodCommitReplacesOnlyTheMarkedRange`。正文「稿子３結尾」在中間組另一個「３」，輸入法結束轉換時以未指定取代範圍回填。舊版編輯器及已發布草稿都變成「稿子３３３結尾」，兩個斷言失敗。調整後保留「稿子３３結尾」，確認只有一次回填、沒有剩餘組字、下一次快捷鍵照常通過。整組 16/16 通過。
 - 在 910 加入提前解除標記後仍須結束轉換、同步確認稿的測試。舊版的轉換未結束，測試欄位沒有收到同步通知。保留上一筆回填測試作對照。修正後 17/17 通過。
-- [18 次反向驗證](mutations.tsv)每列記錄替換內容、失敗的測試與原因、還原後結果。以本次 `macos` 的獨立副本先跑 `swift test -j 4 --filter CompositionShortcutTests`。逐列在 `Sources` 下指定檔案替換唯一的 original 為 replacement，空欄代表刪除，⏎ 代表換行。用 `swift test -j 4 --filter "$method"` 跑 failing test 所列方法。每次都只有指定測試失敗，還原原檔、核對 SHA-256 後重跑整組，每次 17/17 通過。
+- [18 次反向驗證](https://github.com/GangeWang/AI-Room-Native/blob/26e4199b93a7223c01a0f43dcce325999675b369/docs/verification/Composition356/mutations.tsv)每列記錄替換內容、失敗的測試與原因、還原後結果。以本次 `macos` 的獨立副本先跑 `swift test -j 4 --filter CompositionShortcutTests`。逐列在 `Sources` 下指定檔案替換唯一的 original 為 replacement，空欄代表刪除，⏎ 代表換行。用 `swift test -j 4 --filter "$method"` 跑 failing test 所列方法。每次都只有指定測試失敗，還原原檔、核對 SHA-256 後重跑整組，每次 17/17 通過。
 
 第 18 項獨立重跑。第一份腳本把換行誤作字面上的反斜線和 n，編譯失敗，該次排除。修正腳本後另用同一批核對過的檔案，先確認 17/17，再看到指定測試的待結束轉換與空字串兩個斷言失敗，復原後 17/17。表中只列有效的反向結果。
 
@@ -120,4 +122,4 @@ Codex 於 2026-12-17 00:05 +08:00 在同一台 Mac 核對 [947c1cc](https://gith
 
 1. 在 `macos` 執行 `swift test -j 5`，1,246 通過、17 筆原有跳過、0 失敗。執行 `bash Scripts/test-headless.sh`，231/231 通過。
 2. 另以同源副本執行上面的 `LiveOBSRecordingCheck`。OBS 33.0.3 本機錄影 5.250 秒，1920 × 1080 H.264／AAC。背景、字幕、雙停止各工作只取消一次、完整解碼及還原場景與設定均通過。錄影啟停各一次，未推流。影片 SHA-256 為 `2074449cb0be591a3de337a5d2049f2cb6dee6a194ea2460435b7ae62b36e2d9`。
-3. 以完整 XCTest 名稱及結果對照[逐項表](cases.tsv)的 `full`、`headless`、`obs/launch1` 三欄，共 1,495 筆，零差異。安裝版維持 907，這次沒有重跑上面的 UI 操作、兩種組態的重點測試和反向驗證。
+3. 以完整 XCTest 名稱及結果對照[逐項表](https://github.com/GangeWang/AI-Room-Native/blob/26e4199b93a7223c01a0f43dcce325999675b369/docs/verification/Composition356/cases.tsv)的 `full`、`headless`、`obs/launch1` 三欄，共 1,495 筆，零差異。安裝版維持 907，這次沒有重跑上面的 UI 操作、兩種組態的重點測試和反向驗證。
