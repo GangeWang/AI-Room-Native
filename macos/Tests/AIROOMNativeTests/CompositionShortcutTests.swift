@@ -82,7 +82,7 @@ final class CompositionShortcutTests: XCTestCase {
 
     private func key(_ window: NSWindow, _ type: NSEvent.EventType, _ code: UInt16,
                      flags: NSEvent.ModifierFlags = .command, repeated: Bool = false) throws -> NSEvent {
-        let text = type == .flagsChanged ? "" : "\r"
+        let text = type == .flagsChanged ? "" : (code == 76 ? "\u{3}" : "\r")
         return try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0,
             windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
             isARepeat: repeated, keyCode: code))
@@ -103,8 +103,8 @@ final class CompositionShortcutTests: XCTestCase {
     private func route(_ event: NSEvent, in window: NSWindow) {
         // XCTest has no key window. Dispatch through the mounted input's actual
         // local filter, then through SwiftUI's window shortcut if it passed.
-        if let target = input(in: window.contentView), target.shortcut.filter(event) == nil { return }
-        if event.type == .keyDown { _ = window.performKeyEquivalent(with: event) }
+        guard let target = input(in: window.contentView), let routed = target.shortcut.filter(event) else { return }
+        if routed.type == .keyDown { _ = window.performKeyEquivalent(with: routed) }
     }
 
     // Reproduce the order that a pre-key screenshot cannot distinguish:
@@ -195,6 +195,111 @@ final class CompositionShortcutTests: XCTestCase {
         try await wait { !self.runner.requests.isEmpty }
         XCTAssertEqual(runner.requests.count, 1)
         XCTAssertTrue(runner.requests[0].prompt.contains("注音ㄋㄧ"))
+    }
+
+    // Send the keypad's actual character, not the main keyboard's carriage return.
+    private func keypad(_ window: NSWindow, repeated: Bool = false) throws -> NSEvent {
+        try key(window, .keyDown, 76, flags: [.command, .numericPad], repeated: repeated)
+    }
+
+    private func confirmWithKeypad(_ editor: NSTextView, in window: NSWindow, command: UInt16) async throws {
+        mark(editor)
+        route(try key(window, .flagsChanged, command), in: window)
+        editor.insertText(confirmed, replacementRange: editor.markedRange())
+        try await Task.sleep(for: .milliseconds(100))
+        route(try keypad(window), in: window)
+        route(try keypad(window, repeated: true), in: window)
+        route(try key(window, .keyUp, 76, flags: [.command, .numericPad]), in: window)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(editor.string, confirmed)
+        XCTAssertFalse(editor.hasMarkedText())
+    }
+
+    func testDeskKeypadSendsExactlyOneConfirmedDraft() async throws {
+        let model = try await fixture()
+        let window = mount(ChatView(agent: .codex, store: model.desk, memberLife: model.memberLife), model: model)
+        defer { window.close() }
+        let editor = try await focusDraft(window)
+        try await confirmWithKeypad(editor, in: window, command: 55)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(model.desk.chatDrafts[.codex], confirmed)
+        route(try keypad(window), in: window)
+        try await wait { !self.runner.requests.isEmpty }
+        XCTAssertEqual(runner.requests.map(\.agent), [.codex])
+        XCTAssertTrue(try XCTUnwrap(runner.requests.first).prompt.contains(confirmed))
+        XCTAssertEqual(model.desk.messages(for: .codex).filter { $0.role == .user }.map(\.body), [confirmed])
+    }
+
+    func testLoungeKeypadSendsExactlyOneConfirmedDraft() async throws {
+        let model = try await fixture()
+        let window = mount(RoomView(store: model.lounge), model: model)
+        defer { window.close() }
+        let editor = try await focusDraft(window)
+        try await confirmWithKeypad(editor, in: window, command: 54)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(model.lounge.roomDraft, confirmed)
+        route(try keypad(window), in: window)
+        try await wait { !self.runner.requests.isEmpty }
+        XCTAssertEqual(runner.requests.map(\.agent), [.codex])
+        XCTAssertTrue(try XCTUnwrap(runner.requests.first).prompt.contains(confirmed))
+        XCTAssertEqual(model.lounge.roomEntries().filter { $0.speaker == .user }.map(\.body), [confirmed])
+    }
+
+    func testLiveHostKeypadSendsExactlyOneConfirmedInterjection() async throws {
+        let model = try await fixture()
+        let live = model.live
+        live.liveHostDraft = draft
+        live.startLiveShow()
+        defer { live.stopLiveShow() }
+        try await wait { !self.runner.requests.isEmpty }
+        let window = mount(LiveRoomView(store: live), model: model)
+        defer { window.close() }
+        let editor = try await focusHost(window)
+        try await confirmWithKeypad(editor, in: window, command: 54)
+        XCTAssertEqual(live.liveHostDraft, confirmed)
+        XCTAssertEqual(live.liveRoom?.entries.filter { $0.speaker == .user }.count, 0)
+        route(try keypad(window), in: window)
+        try await wait { live.liveHostDraft.isEmpty }
+        XCTAssertEqual(live.liveRoom?.entries.filter { $0.speaker == .user }.map(\.body), [confirmed])
+    }
+
+    func testKeypadOnAnAlreadyConfirmedDraftDoesNotNeedAnExtraPress() async throws {
+        let model = try await fixture()
+        model.desk.chatDrafts[.codex] = confirmed
+        let window = mount(ChatView(agent: .codex, store: model.desk, memberLife: model.memberLife), model: model)
+        defer { window.close() }
+        let editor = try await focusDraft(window)
+        XCTAssertEqual(editor.string, confirmed)
+        route(try key(window, .flagsChanged, 54), in: window)
+        route(try keypad(window), in: window)
+        try await wait { !self.runner.requests.isEmpty }
+        XCTAssertEqual(runner.requests.map(\.agent), [.codex])
+        XCTAssertEqual(model.desk.messages(for: .codex).filter { $0.role == .user }.map(\.body), [confirmed])
+    }
+
+    func testKeypadConversionIsLimitedToAnEditableSendFieldAndCommandAlone() async throws {
+        let model = try await fixture()
+        let window = mount(RoomView(store: model.lounge), model: model)
+        defer { window.close() }
+        let editor = try await focusDraft(window)
+        let shortcut = try XCTUnwrap(input(in: window.contentView)).shortcut
+        let enter = try keypad(window)
+        XCTAssertEqual(enter.charactersIgnoringModifiers, "\u{3}")
+        let send = try XCTUnwrap(shortcut.filter(enter))
+        XCTAssertEqual(send.keyCode, 36)
+        XCTAssertEqual(send.characters, "\r")
+        XCTAssertEqual(send.charactersIgnoringModifiers, "\r")
+        XCTAssertEqual(send.modifierFlags.intersection(.deviceIndependentFlagsMask), .command)
+        XCTAssertEqual(send.windowNumber, window.windowNumber)
+        XCTAssertNil(try shortcut.filter(keypad(window, repeated: true)))
+        for additional: NSEvent.ModifierFlags in [[], .shift, .option, .control] {
+            let flags: NSEvent.ModifierFlags = additional.isEmpty ? [.numericPad] : [.numericPad, .command, additional]
+            let other = try key(window, .keyDown, 76, flags: flags)
+            XCTAssertTrue(shortcut.filter(other) === other)
+        }
+        editor.isEditable = false
+        XCTAssertTrue(shortcut.filter(enter) === enter)
+        XCTAssertTrue(runner.requests.isEmpty)
     }
 
     func testRightCommandAndKeypadEnterRespectCompositionAndUnrelatedKeysReset() async throws {
@@ -304,6 +409,9 @@ final class CompositionShortcutTests: XCTestCase {
         XCTAssertTrue(shared.hasMarkedText())
         try await Task.sleep(for: .milliseconds(100))
         _ = window.performKeyEquivalent(with: event)
+        let pad = try keypad(window)
+        XCTAssertTrue(field.shortcut.filter(pad) === pad)
+        _ = window.performKeyEquivalent(with: pad)
         XCTAssertEqual(live.liveHostDraft, "另一段主持人的稿子")
         XCTAssertEqual(live.liveRoom?.entries.filter { $0.speaker == .user }.map(\.body), [confirmed])
     }
@@ -364,6 +472,8 @@ final class CompositionShortcutTests: XCTestCase {
         mark(editor)
         let shortcut = try XCTUnwrap(input(in: window.contentView)).shortcut
         XCTAssertNotNil(try shortcut.filter(key(window, .keyDown, 36)))
+        let enter = try keypad(window)
+        XCTAssertTrue(shortcut.filter(enter) === enter)
         XCTAssertTrue(editor.hasMarkedText())
     }
 
@@ -560,6 +670,22 @@ final class CompositionShortcutTests: XCTestCase {
             XCTAssertEqual(menu.deliveryCount, 2)
             XCTAssertEqual(editor.string, "注音ㄋㄧ")
             XCTAssertEqual(editor.publicationCount, 1)
+        }
+    }
+
+    func testKeypadThroughLocalMonitorOnlyDeliversAfterConfirmation() throws {
+        try withShortcutMenu { window, editor, menu in
+            let app = NSApplication.shared
+            app.sendEvent(try key(window, .flagsChanged, 54))
+            app.sendEvent(try keypad(window))
+            XCTAssertFalse(editor.hasMarkedText())
+            XCTAssertEqual(editor.publicationCount, 1)
+            XCTAssertEqual(menu.deliveryCount, 0)
+            app.sendEvent(try keypad(window, repeated: true))
+            XCTAssertEqual(menu.deliveryCount, 0)
+            app.sendEvent(try key(window, .keyUp, 76, flags: [.command, .numericPad]))
+            app.sendEvent(try keypad(window))
+            XCTAssertEqual(menu.deliveryCount, 1)
         }
     }
 

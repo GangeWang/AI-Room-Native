@@ -74,10 +74,21 @@ struct ProjectRoomView: View {
         .onAppear { if let id = initialProjectID, store.flows.contains(where: { $0.id == id }) { store.selectedFlowID = id } }
         .sheet(isPresented: $creating) { NewFlowSheet(store: store) }
         .sheet(isPresented: $showingLegacy) {
-            VStack(alignment: .trailing) {
-                Button(t("關閉", "Close")) { showingLegacy = false }.padding(10)
+            VStack(spacing: 0) {
+                HStack {
+                    Label(t("舊版專案紀錄", "Older projects"), systemImage: "archivebox")
+                        .font(.headline)
+                    Spacer()
+                    Button(t("關閉", "Close")) { showingLegacy = false }
+                }
+                .padding(.horizontal, 17).padding(.vertical, 10)
+                Divider()
                 ProjectsView(store: legacyProjects)
-            }.frame(minWidth: 960, minHeight: 640)
+            }
+            // Keep the sheet's preferred size independent of the selected detail.
+            .frame(minWidth: 960, idealWidth: 960, maxWidth: .infinity,
+                   minHeight: 640, idealHeight: 680, maxHeight: .infinity)
+            .background(StudioTheme.background(scheme))
         }
         .confirmationDialog(t("刪除這個專案的紀錄？副本會移到垃圾桶，原始資料夾不受影響。", "Delete this project's record? Its copies go to the Trash; the original folder is untouched."),
                             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {

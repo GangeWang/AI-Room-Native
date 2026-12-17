@@ -39,6 +39,7 @@ struct ProjectsView: View {
                         }.tag(project.id)
                     }
                 }
+                .scrollContentBackground(.hidden)
             }
             .padding(17)
             .frame(minWidth: 265, idealWidth: 295, maxWidth: 340)
@@ -47,7 +48,9 @@ struct ProjectsView: View {
             if let project = store.projects.first(where: { $0.id == selectedID }) {
                 ProjectDetailView(store: store, project: project)
             } else {
-                ContentUnavailableView(t("選擇或建立專案"), systemImage: "folder.badge.gearshape", description: Text(t("建立專案後，輸入需求即可在獨立副本執行。")))
+                StudioEmptyState(icon: "folder.badge.gearshape", title: t("選擇或建立專案"),
+                                 detail: t("建立專案後，輸入需求即可在獨立副本執行。"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .onAppear {
@@ -97,8 +100,18 @@ private struct ProjectDetailView: View {
         }
         .onChange(of: input) { composing = nil }
         .disabled(!store.canEdit)
+        .accessibilityLabel(StudioI18n.t("討論需求", "Discussion draft", store.language))
         .frame(height: 70).padding(6)
-        .background(StudioWell(), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(alignment: .topLeading) {
+            if store[draft: target].isEmpty && composing != input {
+                Text(StudioI18n.t("輸入想討論的需求…", "Describe what you’d like to discuss…", store.language))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 11).padding(.vertical, 6)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .studioCard(radius: StudioMetrics.radiusControl)
         Button(t("請 Claude 和 Codex 討論需求")) {
             guard input == discussionInput, composing != input else { return }
             store.discussProject(target)
@@ -144,10 +157,13 @@ private struct ProjectDetailView: View {
                         if workflow.step == .discussion {
                             discussionEditor
                             ForEach(workflow.discussion.suffix(12)) { entry in
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(entry.displayName).font(.caption.weight(.semibold))
-                                    Text(entry.body).font(.caption).textSelection(.enabled)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(entry.displayName).font(.subheadline.weight(.semibold))
+                                    Text(entry.body).font(.body).textSelection(.enabled)
                                 }
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .studioCard()
                             }
                             HStack {
                                 Text(t("討論足夠後選負責人："))

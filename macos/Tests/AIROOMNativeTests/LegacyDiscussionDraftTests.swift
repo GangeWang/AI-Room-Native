@@ -30,10 +30,13 @@ final class LegacyDiscussionDraftTests: XCTestCase {
         return (model, persistence)
     }
 
-    private func waitFor(_ ready: () -> Bool) async throws {
+    private func waitFor(line: UInt = #line, _ ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !ready() {
-            guard ContinuousClock.now < deadline else { throw CancellationError() }
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Window or store did not reach expected state", line: line)
+                throw CancellationError()
+            }
             try await Task.sleep(for: .milliseconds(10))
         }
     }
@@ -60,6 +63,91 @@ final class LegacyDiscussionDraftTests: XCTestCase {
         editor.selectAll(nil)
         editor.insertText(text, replacementRange: editor.selectedRange())
         XCTAssertEqual(editor.string, text)
+    }
+
+    private func click(_ point: NSPoint, in window: NSWindow) throws {
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: type == .leftMouseDown ? 0 : 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
+        }
+        let down = try event(.leftMouseDown)
+        NSApp.postEvent(try event(.leftMouseUp), atStart: true)
+        window.sendEvent(down)
+        if let up = NSApp.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
+            if up.window === window { window.sendEvent(up) } else { NSApp.postEvent(up, atStart: true) }
+        }
+    }
+
+    func testLegacySheetKeepsLayoutOnDeselectInDarkMode() async throws {
+        try await checkLegacySheet(appearance: .darkAqua)
+    }
+
+    func testResizedLegacySheetKeepsLayoutOnDeselectInLightMode() async throws {
+        try await checkLegacySheet(appearance: .aqua, resize: NSSize(width: 1080, height: 744))
+    }
+
+    private func checkLegacySheet(appearance: NSAppearance.Name, resize: NSSize? = nil) async throws {
+        _ = NSApplication.shared
+        let (model, _) = try await fixture()
+        let store = model.legacyProjects
+        let parent = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 800),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        parent.isReleasedWhenClosed = false
+        parent.alphaValue = 0
+        parent.appearance = NSAppearance(named: appearance)
+        parent.animationBehavior = .none
+        defer {
+            if let sheet = parent.attachedSheet { parent.endSheet(sheet) }
+            parent.close()
+        }
+        parent.contentView = NSHostingView(rootView:
+            ProjectRoomView(store: model.projectFlow, legacyProjects: store).environmentObject(model))
+        parent.orderBack(nil)
+        parent.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        // The Older projects button is the last control in the left sidebar.
+        try click(NSPoint(x: 48, y: 24), in: parent)
+        try await waitFor { parent.attachedSheet != nil }
+        let sheet = try XCTUnwrap(parent.attachedSheet)
+        sheet.alphaValue = 0
+        sheet.appearance = parent.appearance
+        let root = try XCTUnwrap(sheet.contentView)
+        let editor = try await discussion(in: sheet, task: "task-A")
+        try type("draft A", into: editor)
+        let table = try XCTUnwrap(views(NSTableView.self, in: root).first)
+        try await waitFor { table.selectedRow == 0 }
+        try await Task.sleep(for: .milliseconds(350))
+        if let resize {
+            sheet.setContentSize(resize)
+            try await Task.sleep(for: .milliseconds(350))
+        }
+        let start = root.bounds.size
+        XCTAssertGreaterThanOrEqual(start.width, 960)
+        XCTAssertGreaterThanOrEqual(start.height, 640)
+        let list = try XCTUnwrap(table.enclosingScrollView)
+        let left = list.convert(list.bounds, to: root)
+        // A click below the rows clears List selection. Drive that change on the
+        // real table without relying on a key window in the XCTest runner.
+        XCTAssertTrue(sheet.makeFirstResponder(table))
+        table.deselectAll(nil)
+        try await waitFor { table.selectedRow == -1 && editor.window == nil }
+        try await Task.sleep(for: .milliseconds(350))
+        root.layoutSubtreeIfNeeded()
+        let empty = list.convert(list.bounds, to: root)
+        XCTAssertEqual(root.bounds.width, start.width, accuracy: 1)
+        XCTAssertEqual(root.bounds.height, start.height, accuracy: 1)
+        XCTAssertEqual(empty.minX, left.minX, accuracy: 1)
+        XCTAssertEqual(empty.minY, left.minY, accuracy: 1)
+        XCTAssertEqual(empty.width, left.width, accuracy: 1)
+        XCTAssertEqual(empty.height, left.height, accuracy: 1)
+        table.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        let restored = try await discussion(in: sheet, task: "task-A")
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertEqual(root.bounds.width, start.width, accuracy: 1)
+        XCTAssertEqual(root.bounds.height, start.height, accuracy: 1)
+        XCTAssertEqual(restored.string, "draft A")
+        XCTAssertTrue(runner.requests.isEmpty)
     }
 
     func testSwitchViaProjectListKeepsDiscussionDraftsAndRequestsSeparate() async throws {
