@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run the same desk baseline and production workflow tests with no app or PDF target.
+# Run the same desk baseline and production workflow tests without the app, Apple storage or PDF targets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stage="$(mktemp -d "${TMPDIR:-/tmp}/airoom-headless.XXXXXXXX")"
@@ -11,7 +11,7 @@ cp Tests/AIROOMNativeTests/{DeskReplayTests,FakeCLIRunner}.swift "$tests/"
 cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
 # These are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
-for suite in BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
+for suite in ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
@@ -45,7 +45,10 @@ for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingS
             testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive; do
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
 done
-for name in QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForcingASave \
+for name in StorageBoundaryTests/testMissingDeviceProtectionFailsBeforeCreatingStore \
+            StorageBoundaryTests/testMissingExportServiceCannotReplaceFileOrTriggerMigration \
+            StorageBoundaryTests/testCoreOwnsFormatVersionAndBigEndianRounds \
+            QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForcingASave \
             QuotaAndStateTests/testCallObserverDropsQueuedEventsAfterHostRelease \
             RoomHandoffTests/testBusyScheduleRetriesOnceInOriginalRoomAfterSelectionChanges \
             ChatDraftBookTests/testSuspendedComposerCannotStartOrFinishASaveOrOverwriteAFrozenDraft \

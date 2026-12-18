@@ -18,21 +18,23 @@ var coreTestDependencies: [Target.Dependency] = ["AIROOMCore", "AIROOMPresentati
 
 #if os(macOS)
 // Only the desktop app and real rendering tests compose runners with PDFKit.
-coreTestDependencies.append("AIROOMApplePDF")
+coreTestDependencies += ["AIROOMApplePDF", "AIROOMAppleStorage"]
 products += [
+    .library(name: "AIROOMAppleStorage", targets: ["AIROOMAppleStorage"]),
     .library(name: "AIROOMApplePDF", targets: ["AIROOMApplePDF"]),
     .executable(name: "AIROOMNative", targets: ["AIROOMNative"]),
     .executable(name: "airoom-body", targets: ["AIROOMBody"]),
     .executable(name: "airoom-command", targets: ["AIROOMCommand"])
 ]
 targets += [
+    .target(name: "AIROOMAppleStorage", dependencies: ["AIROOMCore"]),
     .target(name: "AIROOMApplePDF", dependencies: ["AIROOMCore"]),
-    .executableTarget(name: "AIROOMNative", dependencies: ["AIROOMCore", "AIROOMPresentation", "AIROOMApplePDF"], resources: [.process("Resources")]),
+    .executableTarget(name: "AIROOMNative", dependencies: ["AIROOMCore", "AIROOMPresentation", "AIROOMApplePDF", "AIROOMAppleStorage"], resources: [.process("Resources")]),
     // A member's body during a live show: the MCP server its own agent CLI runs.
     .executableTarget(name: "AIROOMBody", dependencies: ["AIROOMCore"]),
     // A command room's tools: the MCP server a commander's or worker's agent CLI runs.
     .executableTarget(name: "AIROOMCommand", dependencies: ["AIROOMCore"]),
-    .testTarget(name: "AIROOMNativeTests", dependencies: ["AIROOMNative", "AIROOMCore", "AIROOMPresentation"])
+    .testTarget(name: "AIROOMNativeTests", dependencies: ["AIROOMNative", "AIROOMCore", "AIROOMPresentation", "AIROOMAppleStorage"])
 ]
 #endif
 

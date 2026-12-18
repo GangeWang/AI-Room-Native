@@ -14,20 +14,45 @@ cat > "$client/Package.swift" <<'SWIFT'
 import PackageDescription
 
 let core = Target.Dependency.product(name: "AIROOMCore", package: "AIROOMNative")
+let storage = Target.Dependency.product(name: "AIROOMAppleStorage", package: "AIROOMNative")
 let presentation = Target.Dependency.product(name: "AIROOMPresentation", package: "AIROOMNative")
 let package = Package(
     name: "ConsumerCheck", platforms: [.macOS(.v14)],
     dependencies: [.package(path: "AIROOMNative")],
     targets: [
         .target(name: "SeparatePresentation", dependencies: [core]),
-        .executableTarget(name: "Consumer", dependencies: [core, presentation, "SeparatePresentation"])
+        .executableTarget(name: "Consumer", dependencies: [core, presentation, storage, "SeparatePresentation"])
     ])
 SWIFT
 cat > "$client/Sources/Consumer/main.swift" <<'SWIFT'
 import Foundation
 import AIROOMCore
+import AIROOMAppleStorage
 import AIROOMPresentation
 import SeparatePresentation
+
+// Check the public Mac entry points without accessing the user's Keychain.
+struct LockedDevice: StateProtector {
+    func seal(_ plaintext: Data) throws -> Data { throw StateProtectionError.encryptionUnavailable }
+    func open(_ ciphertext: Data) throws -> Data { throw StateProtectionError.encryptionUnavailable }
+}
+let root = FileManager.default.temporaryDirectory.appendingPathComponent("storage-client-" + UUID().uuidString)
+try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+defer { try? FileManager.default.removeItem(at: root) }
+let device = try LocalStateStore(root: root)
+precondition(device.root == root)
+let isolated = try LocalStateStore(root: root, protector: LockedDevice())
+let file = root.appendingPathComponent("empty.airoomexport")
+try isolated.exportPortable(to: file, password: "fixture-only", rounds: 10_000)
+let decoded = try PortableExportCodec.open(Data(contentsOf: file), password: "fixture-only")
+precondition(decoded.version == 1 && decoded.attachments.isEmpty)
+do {
+    try isolated.save(decoded.state)
+    fatalError("Expected the injected protector to fail")
+} catch StateProtectionError.encryptionUnavailable {}
+precondition(!FileManager.default.fileExists(atPath: root.appendingPathComponent("state.json").path))
+precondition(!FileManager.default.fileExists(atPath: root.appendingPathComponent("state.aesgcm").path))
+print("Apple storage client passed")
 
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
 let catalog = try JSONDecoder().decode([String: String].self, from: data)

@@ -4,6 +4,7 @@ import Vision
 import CoreImage
 import CryptoKit
 import AIROOMCore
+import AIROOMAppleStorage
 
 /// Portraits with their background lifted off, for the relief card faces.
 ///
