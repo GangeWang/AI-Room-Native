@@ -53,6 +53,7 @@ jobs:
         run: |
           swift test --package-path Packages/AIROOMFiles
           swift build --target AIROOMFiles
+          bash Scripts/test-material.sh
       # #286: report platform blockers until step 17. The graph check above must always pass.
       - name: Compile AIROOMCore (diagnostic until step 17)
         continue-on-error: true

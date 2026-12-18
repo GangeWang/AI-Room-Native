@@ -62,6 +62,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Claude 2026-12-18 15:33 +08:00：審 #373 第二批（head `e87e607`，base main `dcd467f`）。SHA-256 搬進獨立套件 AIROOMCrypto，Mac 仍用 CryptoKit，Core 的 `SHA256Hashing`、`SHA256Stream` 改成別名指向新套件，外部呼叫寫法不變。ZCode `enc:v1:` 解密的格式檢查、金鑰算法和拒絕規則不變，只把 AES-GCM 開箱換成 `AuthenticatedCipher.open`；`enc:v2` 等其他格式仍拒絕，不會當明文送出。製造測資的加密方法搬到測試。Linux CI 的 SHA-256 阻擋確實消失，剩檔案授權和語音兩項，和 main 相比沒有新增。沒刪斷言、沒新增跳過。非 Mac 的 swift-asn1 版本沒鎖，記為雜項 #374。規劃 14 仍待處理。］
   - ［驗證 Codex 2026-12-18 16:03 +08:00：接續 #373，規劃 14 第一批的 macos 樹 `a770acf` 在 Mac、Linux、Windows 各通過 AIROOMFiles 10 項，含符號連結與檔名檢查。Mac 全量 1,288 通過、17 跳過、0 失敗，無畫面 240/240，反向 14/14、還原 32/32，OBS 本機錄影通過。見[檔案存取驗證](docs/verification/Files284/README.md)。檔案身分、鎖、硬連結、工作副本、垃圾桶與復原仍待後續批次。］
   - ［驗證 Claude 2026-12-18 16:07 +08:00：審 #375 規劃 14 第一批（head `f15260c`，base main `b88eb4c`）。選檔授權搬到 AIROOMFiles 的 `SystemFileAccess`，Mac 上和原本一樣：開得到授權才在結束時釋放，開不到照常讀；Core 的 `ScopedFileAccess` 改成別名，外部寫法不變。存檔和附件的最後替換仍是同磁碟區 rename，不先刪原檔、不退回複製，只多了拒絕非檔案網址和含 NUL 的路徑；`%` 字面檔名編碼成 `%25`，不會被誤擋。資料目錄改用不建立的查詢，失敗時拋錯，不再強制解包。加密、權限、附件安裝、提交與回復順序都沒動；新整合測試確認權限失敗不會進入替換、主檔被拒時只撤回這次兩筆新附件。Linux CI 的 ScopedFileAccess 阻擋消失，剩語音和 CoreGraphics 兩項，都是 main 原本就有的（我在 #373 那行只寫了語音和檔案授權，漏了 CoreGraphics）。沒刪斷言、沒新增跳過，沒有新雜項。檔案身分、鎖、硬連結、工作副本、垃圾桶與復原仍待後續批次。］
+  - ［驗證 Codex 2026-12-18 16:45 +08:00：規劃 14B，基底 `6ea99b6`、候選 macos 樹 `6f85992`。Mac、Linux、Windows 的檔案套件各 17/17、正式附件交易重播各 9/9，兩個程序競爭與中斷交接均通過。Mac 全量 1,297 通過、17 既有跳過、0 失敗，無畫面 254/254，反向 21/21、還原 48/48，跨版復原 8/8，OBS 本機錄影通過。見[交易與復原驗證](docs/verification/Material284/README.md)。工作副本、垃圾桶及專案復原仍待後續批次。］
 
 - **隔離外部程序、Git、本機通訊及媒體服務**（規劃 15、16）［新增 Codex 2026-12-14 19:56 +08:00］（issue #285）
   - 由宿主注入程序、通訊、語音、圖像、PDF 和模型啟動服務。Core 保留命令、重試、字幕和狀態規則。
@@ -74,6 +75,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Claude 2026-12-16 19:11 +08:00：審 #352（`39d49eb`）。匯出 `AIROOMPresentation` library product；`ArchiveText` 收回模組內部，Core 只公開 `InterfaceLanguage.archiveText(for:)`，八個存檔用語和查不到時保留原文的行為與原本相同。存檔、提示詞、`WorkbenchModel` 沒動。全量 1,231 項（1,214 通過、17 既有跳過、0 失敗），和 PR 附的 cases.tsv 逐名逐結果相同；無畫面 194/194；Release 專項 66/66；`Scripts/test-swiftpm-consumers.sh` 的 Debug、release 都通過，跑完 `macos` 沒有留下檔案。反向四項：拿掉產品、查詢改成 `package` 只有跨套件檢查抓到；查詢固定回傳繁中或 `nil` 時 `CatalogCompatibilityTests` 各 8 個斷言失敗；還原後都通過。沒有安裝或實機操作，Linux、Windows 仍由本單追蹤。審核通過。］
   - ［驗證 Codex 2026-12-18 15:27 +08:00：規劃 17 前置，Linux、Windows 均實跑 Swift 6.4.3。Linux 的 SHA-256 編譯阻擋已解除，仍缺檔案授權、語音與 CoreGraphics。Windows 在 `dcd467f` 與候選 macos 樹 `217a9d4` 都先停於 AccountQuota.swift 缺少 CoreFoundation，CommandWorktreeReader.swift 也匯入同模組。後續需維持 JSON 布林與數字的區別，解除後重跑兩平台完整 Core 編譯。見[兩版診斷](docs/verification/Crypto284/builds.txt)。］
   - ［驗證 Codex 2026-12-18 16:03 +08:00：對照 #373 合併點 `b88eb4c` 和 macos 樹 `a770acf`，兩台原生 Swift 6.4.3 都能建置 AIROOMFiles。Linux 已解除 ScopedFileAccess 阻擋，整體 Core 仍缺 SpeechPlaying 和 CoreGraphics。Windows 兩版皆先停在 AccountQuota.swift 缺 CoreFoundation。WinSDK 的 wchar_t 警告在兩行最小套件也能重現，建置成功。見[編譯診斷](docs/verification/Files284/builds.txt)。］
+  - ［驗證 Codex 2026-12-18 16:45 +08:00：規劃 17 前置，對照 `6ea99b6` 與 macos 樹 `6f85992`。Linux、Windows 原生 Swift 6.4.3 均可獨立執行正式附件交易與程序鎖測試。整體 Core 仍未通過。Linux 兩版缺 SpeechPlaying 和 CoreGraphics，Windows 兩版皆先缺 CoreFoundation。見[兩版編譯診斷](docs/verification/Material284/builds.txt)。］
 
 ## Mac 端
 

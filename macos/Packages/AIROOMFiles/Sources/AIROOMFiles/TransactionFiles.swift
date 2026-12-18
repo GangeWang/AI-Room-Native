@@ -1,0 +1,168 @@
+import Foundation
+#if os(Windows)
+import WinSDK
+#elseif canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+/// Filesystem primitives for a transaction within one directory. Ownership,
+/// the commit point and which entries to remove are decisions for the caller.
+public struct TransactionFiles {
+    public struct Entry: Equatable {
+        public enum Kind { case directory, regular, other }
+        public let kind: Kind
+        public let volume: UInt64
+        public let number: UInt64
+
+        public init(kind: Kind, volume: UInt64, number: UInt64) {
+            self.kind = kind
+            self.volume = volume
+            self.number = number
+        }
+    }
+
+    private let manager: FileManager
+
+    public init(manager: FileManager = .default) {
+        self.manager = manager
+    }
+
+    public func createPrivateDirectory(_ directory: URL) throws {
+        _ = try filePath(directory)
+        #if os(Windows)
+        // Inherit the ACL of the caller's private storage root.
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+        #else
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false,
+                                    attributes: [.posixPermissions: 0o700])
+        #endif
+    }
+
+    public func children(of directory: URL) throws -> [URL] {
+        _ = try filePath(directory)
+        return try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+    }
+
+    public func removeDirectory(_ directory: URL) throws {
+        _ = try filePath(directory)
+        try manager.removeItem(at: directory)
+    }
+
+    public func read(_ file: URL) throws -> Data {
+        _ = try filePath(file)
+        return try Data(contentsOf: file)
+    }
+
+    public func writeNew(_ data: Data, to file: URL) throws {
+        _ = try filePath(file)
+        try data.write(to: file, options: .withoutOverwriting)
+    }
+
+    #if os(Windows)
+    private func failure(_ code: DWORD) -> NSError { NSError(domain: "Win32", code: Int(code)) }
+
+    private func info(_ handle: HANDLE) throws -> BY_HANDLE_FILE_INFORMATION {
+        var value = BY_HANDLE_FILE_INFORMATION()
+        guard GetFileInformationByHandle(handle, &value) else { throw failure(GetLastError()) }
+        return value
+    }
+
+    /// Inspect the final component itself, never its reparse target.
+    public func entry(at url: URL) throws -> Entry? {
+        let path = try filePath(url)
+        return try path.withCString(encodedAs: UTF16.self) { name in
+            let flags = DWORD(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            let share = DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            let handle = CreateFileW(name, DWORD(FILE_READ_ATTRIBUTES), share, nil, DWORD(OPEN_EXISTING), flags, nil)
+            guard handle != INVALID_HANDLE_VALUE, let handle else {
+                let code = GetLastError()
+                if code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND { return nil }
+                throw failure(code)
+            }
+            defer { CloseHandle(handle) }
+            let value = try info(handle)
+            let attributes = value.dwFileAttributes
+            let kind: Entry.Kind
+            if attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE) != 0 { kind = .other }
+            else if attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 { kind = .directory }
+            else { kind = .regular }
+            let number = UInt64(value.nFileIndexHigh) << 32 | UInt64(value.nFileIndexLow)
+            return Entry(kind: kind, volume: UInt64(value.dwVolumeSerialNumber), number: number)
+        }
+    }
+
+    public func linkExclusive(from source: URL, to target: URL) throws {
+        let from = try filePath(source), to = try filePath(target)
+        try from.withCString(encodedAs: UTF16.self) { old in
+            try to.withCString(encodedAs: UTF16.self) { new in
+                guard CreateHardLinkW(new, old, nil) else { throw failure(GetLastError()) }
+            }
+        }
+    }
+
+    public func unlinkIfPresent(_ url: URL) throws {
+        try filePath(url).withCString(encodedAs: UTF16.self) { name in
+            if !DeleteFileW(name) {
+                let code = GetLastError()
+                if code != ERROR_FILE_NOT_FOUND && code != ERROR_PATH_NOT_FOUND { throw failure(code) }
+            }
+        }
+    }
+
+    /// Windows cannot byte-lock a directory. Keep a stable lock file per root.
+    /// Never delete it on release: waiting writers must lock the same file.
+    public func withExclusiveAccess<T>(to root: URL, _ body: () throws -> T) throws -> T {
+        _ = try filePath(root)
+        let path = root.appendingPathComponent(".airoom-material.lock")
+        let handle = try filePath(path).withCString(encodedAs: UTF16.self) { name -> HANDLE in
+            let access = DWORD(GENERIC_READ) | DWORD(GENERIC_WRITE)
+            let share = DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            let result = CreateFileW(name, access, share, nil, DWORD(OPEN_ALWAYS),
+                                     DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
+            guard result != INVALID_HANDLE_VALUE, let result else { throw failure(GetLastError()) }
+            return result
+        }
+        defer { CloseHandle(handle) }
+        let metadata = try info(handle)
+        guard metadata.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) == 0,
+              metadata.nNumberOfLinks == 1 else { throw CocoaError(.fileWriteNoPermission) }
+        var offset = OVERLAPPED()
+        guard LockFileEx(handle, DWORD(LOCKFILE_EXCLUSIVE_LOCK), 0, 1, 0, &offset) else {
+            throw failure(GetLastError())
+        }
+        defer { UnlockFileEx(handle, 0, 1, 0, &offset) }
+        return try body()
+    }
+    #else
+    private func failure(_ code: Int32) -> POSIXError { POSIXError(.init(rawValue: code) ?? .EIO) }
+
+    public func entry(at url: URL) throws -> Entry? {
+        var value = stat()
+        if lstat(try filePath(url), &value) != 0 {
+            if errno == ENOENT { return nil }
+            throw failure(errno)
+        }
+        let mode = value.st_mode & S_IFMT
+        let kind: Entry.Kind = mode == S_IFDIR ? .directory : (mode == S_IFREG ? .regular : .other)
+        return Entry(kind: kind, volume: UInt64(truncatingIfNeeded: value.st_dev), number: UInt64(value.st_ino))
+    }
+
+    public func linkExclusive(from source: URL, to target: URL) throws {
+        guard link(try filePath(source), try filePath(target)) == 0 else { throw failure(errno) }
+    }
+
+    public func unlinkIfPresent(_ url: URL) throws {
+        if unlink(try filePath(url)) != 0 && errno != ENOENT { throw failure(errno) }
+    }
+
+    public func withExclusiveAccess<T>(to root: URL, _ body: () throws -> T) throws -> T {
+        let fd = open(try filePath(root), O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard fd >= 0 else { throw failure(errno) }
+        defer { close(fd) }
+        guard flock(fd, LOCK_EX) == 0 else { throw failure(errno) }
+        return try body()
+    }
+    #endif
+}

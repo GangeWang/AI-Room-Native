@@ -141,12 +141,6 @@ public struct BackupDrafts {
     }
 }
 
-/// Saving failed and one or more new attachments could not be rolled back.
-struct AttachmentRollbackError: Error {
-    let cause: Error
-    let remaining: [String]
-}
-
 public final class LocalStateStore {
     public let root: URL
     private let protector: any StateProtector
