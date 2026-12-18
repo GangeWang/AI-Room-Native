@@ -1,5 +1,17 @@
 import Foundation
 
+/// The voice and avatar stage the show plays lines on.
+@MainActor
+public protocol LiveStagePerforming: AnyObject {
+    func drivesRig(_ agent: MemberID) -> Bool
+    func handOver(_ agent: MemberID)
+    func takeBack(_ agent: MemberID)
+    func stop()
+    /// Returns once the line has been spoken.
+    func perform(_ events: [LiveEvent], stage: LiveStageSettings, language: InterfaceLanguage) async
+    func resetAvatars() async
+}
+
 /// Plays LiveEvents one at a time: emotion hotkey → TTS with lip sync → next.
 /// Each co-host drives its own VTube Studio instance (own port, own model).
 /// The live loop awaits `perform`, so two co-hosts never talk over each other.
@@ -48,13 +60,12 @@ public final class LiveStageDirector: LiveStagePerforming {
     private var rigTasks: [MemberID: Task<Void, Never>] = [:]
     private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    /// `speech` defaults to the platform's own voice.
-    public convenience init(speech: (any SpeechPlaying)? = nil) {
-        self.init(speech: speech, makeClient: { VTubeStudioClient() })
-    }
+    private let launcher: VTubeStudioLauncher
 
-    init(speech: (any SpeechPlaying)? = nil, makeClient: @escaping () -> VTubeStudioClient) {
-        self.speech = speech ?? PlatformDefaults.makeSpeech()
+    public init(speech: any SpeechPlaying, launcher: VTubeStudioLauncher,
+                makeClient: @escaping () -> VTubeStudioClient) {
+        self.speech = speech
+        self.launcher = launcher
         self.makeClient = makeClient
     }
 
@@ -286,7 +297,7 @@ public final class LiveStageDirector: LiveStagePerforming {
     /// Starts native VTube Studio instances for these ports, lowest first.
     public func launchVTubeStudio(ports: [Int], then: @escaping () -> Void) {
         guard launchStatus == nil else { return }
-        guard let app = VTubeStudioLauncher.installedApp() else {
+        guard let app = launcher.locate() else {
             lastWarning = .launcher(.notInstalled)
             return
         }
@@ -294,7 +305,7 @@ public final class LiveStageDirector: LiveStagePerforming {
         launchStatus = .checking
         Task {
             do {
-                try await VTubeStudioLauncher().start(ports: ports, app: app) { port in
+                try await launcher.start(ports: ports, app: app) { port in
                     await MainActor.run { self.launchStatus = .opening(port: port) }
                 }
                 launchStatus = nil

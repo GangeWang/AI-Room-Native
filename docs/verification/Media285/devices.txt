@@ -1,0 +1,27 @@
+TTS · Mac test process, real voice playback and mouth levels
+TTS_CHECK interrupted=false samples=55 positive=53 final=0.0 elapsed=2.8741979598999023
+TTS_CHECK interrupted=true samples=4 positive=1 final=0.0 elapsed=0.1608600616455078
+TTS_CHECK interrupted=false samples=34 positive=31 final=0.0 elapsed=1.1836299896240234
+
+VTube Studio 1.35.10 · APIStateRequest, without token
+VTS_CHECK port=8001 round=1 stateReply=true closed=true
+VTS_CHECK port=8001 round=2 stateReply=true closed=true
+VTS_CHECK port=8002 round=1 stateReply=true closed=true
+VTS_CHECK port=8002 round=2 stateReply=true closed=true
+Two processes, one per port. After cleanup: 0 processes, 0 listeners on both ports.
+
+OBS · first launch: Metal initialization failed before any output. Normal mode retry:
+OBS_QA baselineVerified=true
+OBS_QA initial=Scene
+OBS_QA programChanged=true backgroundBytes=183689
+OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1
+OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=2 artifactExtension=mkv
+OBS_QA originalProfileAndCollectionRestored=true
+{'streams': [{'codec_name': 'h264', 'width': 1920, 'height': 1080}, {'codec_name': 'aac'}], 'format': {'duration': '5.269000'}}
+Start=1 Stop=1 Streaming=0 Decoded=true Restored=true Closed=true StateHashUnchanged=true
+MKV SHA-256 a3595ce002be47bb87503baa7849072eb8cc39bf641d97db01ce8647838deb6a
+
+#384 separate diagnostic · base and final both failed at bytes=32
+OFFLINE_PNG bytes=1931 decoded=true accepted=true
+OFFLINE_PNG bytes=32 decoded=false accepted=true
+OFFLINE_PNG bytes=8 decoded=false accepted=false

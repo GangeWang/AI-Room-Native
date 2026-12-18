@@ -2,12 +2,11 @@
 // Keep the Core names for existing callers and persisted values.
 import AIROOMIdentity
 import AIROOMStage
-#if canImport(AIROOMSpeech)
-import AIROOMSpeech
-public typealias SpeechPlayer = AIROOMSpeech.SpeechPlayer
-extension SpeechPlayer: SpeechPlaying {}
-#endif
+import AIROOMTransport
 
+public typealias VTSTransport = AIROOMTransport.VTSTransport
+
+public typealias SpeechPlaying = AIROOMStage.SpeechPlaying
 public typealias Executor = AIROOMIdentity.Executor
 public typealias MemberID = AIROOMIdentity.MemberID
 public typealias InterfaceLanguage = AIROOMIdentity.InterfaceLanguage

@@ -20,7 +20,7 @@ final class ZCodeInputTests: XCTestCase {
     }
 
     func testPlainTextKeepsOriginalWireFormatAndToolRestrictions() throws {
-        let input = try ZCodeTurnInput(attachments: [], check: {}, read: { _ in XCTFail(); return Data() })
+        let input = try ZCodeTurnInput(attachments: [], inspector: FixtureInspector(), check: {}, read: { _ in XCTFail(); return Data() })
         let params = input.parameters(sessionID: "s", prompt: "plain")
         XCTAssertEqual(Set(params.keys), ["sessionId", "content", "toolDenylist"])
         XCTAssertEqual(params["sessionId"] as? String, "s")
@@ -35,7 +35,7 @@ final class ZCodeInputTests: XCTestCase {
         let invalid = try file("empty.png", Data())
         let text = try file("note.txt", Data("inline".utf8))
         for item in [corrupt, locked, renamed, invalid, text] {
-            XCTAssertThrowsError(try ZCodeTurnInput(attachments: [item], check: {})) { error in
+            XCTAssertThrowsError(try ZCodeTurnInput(attachments: [item], inspector: FixtureInspector(), check: {})) { error in
                 if item.attachment.kind == .pdf {
                     XCTAssertEqual(error as? PDFInputError, item.attachment.id == locked.attachment.id ? .locked : .unreadable)
                 }
@@ -58,19 +58,19 @@ final class ZCodeInputTests: XCTestCase {
         let data = try AttachmentFixtures.data("chart.png")
         let image = try file("chart.png", data)
         let excess = Array(repeating: image, count: AttachmentPolicy.maxPerMessage + 1)
-        XCTAssertThrowsError(try ZCodeTurnInput(attachments: excess, check: {})) {
+        XCTAssertThrowsError(try ZCodeTurnInput(attachments: excess, inspector: FixtureInspector(), check: {})) {
             XCTAssertEqual($0 as? AttachmentError, .tooMany)
         }
         let sensitive = try file("sk-ant-" + String(repeating: "a", count: 36) + ".png", data)
-        XCTAssertThrowsError(try ZCodeTurnInput(attachments: [sensitive], check: {}, read: { _ in XCTFail(); return data }))
-        XCTAssertThrowsError(try ZCodeTurnInput(attachments: [image], check: {}, read: { _ in Data([1]) }))
-        XCTAssertThrowsError(try ZCodeTurnInput(attachments: [image], check: {}, read: { _ in
+        XCTAssertThrowsError(try ZCodeTurnInput(attachments: [sensitive], inspector: FixtureInspector(), check: {}, read: { _ in XCTFail(); return data }))
+        XCTAssertThrowsError(try ZCodeTurnInput(attachments: [image], inspector: FixtureInspector(), check: {}, read: { _ in Data([1]) }))
+        XCTAssertThrowsError(try ZCodeTurnInput(attachments: [image], inspector: FixtureInspector(), check: {}, read: { _ in
             Data(count: AttachmentPolicy.maxImageBytes + 1)
         })) { XCTAssertEqual($0 as? AttachmentError, .tooLarge("chart.png")) }
 
         let cancel = CLIRunCancellation()
         var reads = 0
-        XCTAssertThrowsError(try ZCodeTurnInput(attachments: [image, image], check: cancel.check, read: { _ in
+        XCTAssertThrowsError(try ZCodeTurnInput(attachments: [image, image], inspector: FixtureInspector(), check: cancel.check, read: { _ in
             reads += 1
             cancel.cancel()
             return data
@@ -106,7 +106,7 @@ final class ZCodeInputTests: XCTestCase {
 
     func testAcceptedSendIsNotProofOfReceipt() throws {
         let pdf = try file("paper.pdf", AttachmentFixtures.data("two-pages.pdf"))
-        let input = try ZCodeTurnInput(attachments: [pdf], check: {})
+        let input = try ZCodeTurnInput(attachments: [pdf], inspector: FixtureInspector(), check: {})
         let path = pdf.file.path
         func message(_ url: String, _ error: String? = nil) -> [String: Any] {
             var meta = ["originalUrl": url]
@@ -152,7 +152,7 @@ final class ZCodeInputTests: XCTestCase {
         try Data(stub.utf8).write(to: script)
         let auth = ZCode.Auth(token: "", deviceMid: "", builtinFile: folder.appendingPathComponent("fixture.json"),
                               basedOnRevision: "fixture", modelIDs: [ZCode.defaultModel], appVersion: "4.2.0")
-        return try ZCode.runTurn(executable: app, auth: auth, prompt: "Read both", cwd: folder,
+        return try ZCode.runTurn(inspector: FixtureInspector(), executable: app, auth: auth, prompt: "Read both", cwd: folder,
             options: CLIRunOptions(effort: "low", attachments: files), access: .readOnly,
             environment: ["HOME": folder.path], cancellation: CLIRunCancellation(), delivered: delivered,
             onUpdate: { _ in }, runtimeOverride: .init(executable: URL(fileURLWithPath: "/bin/sh"), isElectron: false))

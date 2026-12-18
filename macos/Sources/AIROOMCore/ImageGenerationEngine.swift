@@ -1,8 +1,12 @@
+import AIROOMFiles
 import Foundation
 
 /// Everything lounge pictures use from outside, passed in so tests can use stand-ins.
 public struct ImageGenerationServices {
     public var runner: any CLITaskRunning
+    /// The caller retains scope and path checks. A host supplies the byte readers.
+    package var readReference: (URL, Int) throws -> MediaFiles.ImageRead? = MediaFiles.readReference
+    package var readGenerated: (URL, Int) -> MediaFiles.ImageRead? = MediaFiles.readGenerated
     /// The working folder calls fall back to when the settings name none.
     public var workspace: URL
     /// What is running across the app; features that must not overlap check it here.
@@ -81,11 +85,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
         persist()
     }
 
-    /// Reject a known oversized file without opening it. A failed read has no result.
-    private enum ReferenceRead {
-        case tooLarge
-        case bytes(Data)
-    }
+    private typealias ReferenceRead = MediaFiles.ImageRead
 
     /// Immediate storage for callers that already own the reference. A picker uses pickReference instead.
     public func storeReference(_ data: Data?, fileName: String) -> RoomImage? {
@@ -101,15 +101,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
         guard state.storageAvailable, state.persistence != nil else { return nil }
         let access = fileAccess ?? PlatformDefaults.fileAccess
         let read: ReferenceRead? = try? access.withAccess(to: url) {
-            // The picker may reuse a URL after the file was replaced.
-            var current = url
-            current.removeAllCachedResourceValues()
-            let info = try current.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard info.isRegularFile == true, let size = info.fileSize else { return nil }
-            guard size <= LoungeImageReference.maxBytes else { return .tooLarge }
-            let handle = try FileHandle(forReadingFrom: current)
-            defer { try? handle.close() }
-            return .bytes(try handle.read(upToCount: LoungeImageReference.maxBytes + 1) ?? Data())
+            try services.readReference(url, LoungeImageReference.maxBytes)
         }
         guard state.storageAvailable, let material = referenceMaterial(read, fileName: url.lastPathComponent) else { return nil }
         return LoungeImageReference(material)
@@ -221,7 +213,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
         let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
         return try payloads.prefix(10).map { payload in
-            let image = try GeneratedImages.bytes(of: payload, codexHome: home)
+            let image = try GeneratedImages.bytes(of: payload, codexHome: home, read: services.readGenerated)
             let attachment = ChatAttachment(fileName: "AIROOM-圖片.\(image.fileExtension)", kind: .image,
                                             mediaType: image.mediaType, byteCount: image.data.count)
             try persistence.storeAttachment(image.data, id: attachment.id)

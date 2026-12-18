@@ -22,10 +22,6 @@ public final class CLIProcessRunner: CLIRunning {
 
     /// A CLI that exits before reading its prompt closes the pipe; with SIGPIPE ignored
     /// that write fails with EPIPE instead of killing AIROOM.
-    package convenience init(pdfRenderer: any PDFPageRendering) {
-        self.init(executors: CLIExecutors(pdfRenderer: pdfRenderer))
-    }
-
     package init(executors: CLIExecutors) {
         self.executors = executors
         ChildProcess.ignoreBrokenPipe()

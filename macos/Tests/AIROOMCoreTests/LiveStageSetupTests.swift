@@ -16,15 +16,15 @@ final class LiveStageSetupTests: XCTestCase {
         saved.settings.language = .english
         state = InMemoryState(saved)
         activity = ActivityState()
-        director = LiveStageDirector()
+        director = MediaTestHost.stage()
         stagesMade = 0
         setup = LiveStageSetup(state: state, activity: activity,
                                stage: { [unowned self] in stagesMade += 1; return director },
-                               obs: OBSShowDirector(writeBackground: { _, _ in "" }))
+                               obs: OBSShowDirector(client: MediaTestHost.obs(), writeBackground: { _, _ in "" }))
     }
 
     func testPendingRestoreDoesNotTouchTheStageAndMemoryOnlyDoesNotRunIt() async throws {
-        let obs = OBSShowDirector(writeBackground: { _, _ in "" })
+        let obs = OBSShowDirector(client: MediaTestHost.obs(), writeBackground: { _, _ in "" })
         let local = LiveStageSetup(state: state, activity: activity,
                                    stage: { [unowned self] in stagesMade += 1; return director }, obs: obs)
         let original = state.archive

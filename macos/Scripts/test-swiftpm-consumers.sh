@@ -15,21 +15,39 @@ import PackageDescription
 
 let core = Target.Dependency.product(name: "AIROOMCore", package: "AIROOMNative")
 let storage = Target.Dependency.product(name: "AIROOMAppleStorage", package: "AIROOMNative")
+let stage = Target.Dependency.product(name: "AIROOMAppleStage", package: "AIROOMNative")
 let presentation = Target.Dependency.product(name: "AIROOMPresentation", package: "AIROOMNative")
 let package = Package(
     name: "ConsumerCheck", platforms: [.macOS(.v14)],
     dependencies: [.package(path: "AIROOMNative")],
     targets: [
         .target(name: "SeparatePresentation", dependencies: [core]),
-        .executableTarget(name: "Consumer", dependencies: [core, presentation, storage, "SeparatePresentation"])
+        .executableTarget(name: "Consumer", dependencies: [core, presentation, storage, stage, "SeparatePresentation"])
     ])
 SWIFT
 cat > "$client/Sources/Consumer/main.swift" <<'SWIFT'
 import Foundation
 import AIROOMCore
+import AIROOMAppleStage
 import AIROOMAppleStorage
 import AIROOMPresentation
 import SeparatePresentation
+
+// Only the Mac host imports the default stage constructors. Check them
+// across the package boundary without starting devices or requesting access.
+@MainActor func macStage() {
+    let director = LiveStageDirector()
+    let speaker: any SpeechPlaying = SpeechPlayer()
+    _ = LiveStageDirector(speech: speaker)
+    _ = VTubeStudioLauncher()
+    _ = VTubeStudioClient()
+    _ = OBSClient()
+    _ = OBSShowDirector(writeBackground: { _, _ in "fixture" })
+    director.stop()
+}
+let macHost: @MainActor () -> Void = macStage
+_ = macHost
+print("Mac stage API compiled")
 
 // The companion and process split must not require new imports in a Core client.
 struct ClientGit: AIROOMCore.GitRunning {

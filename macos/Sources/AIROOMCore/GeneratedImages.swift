@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 // MARK: Codex image generation in the lounge, after upstream AIROOM:
@@ -69,6 +70,11 @@ public enum GeneratedImages {
     public static let maxBytes = 20 * 1024 * 1024
     /// The image bytes and their type. A saved file is read only from inside Codex's own folder.
     public static func bytes(of payload: GeneratedImagePayload, codexHome: URL) throws -> (data: Data, mediaType: String, fileExtension: String) {
+        try bytes(of: payload, codexHome: codexHome, read: MediaFiles.readGenerated)
+    }
+
+    static func bytes(of payload: GeneratedImagePayload, codexHome: URL, read: (URL, Int) -> MediaFiles.ImageRead?)
+        throws -> (data: Data, mediaType: String, fileExtension: String) {
         let data: Data
         if let encoded = payload.base64?.trimmingCharacters(in: .whitespacesAndNewlines), !encoded.isEmpty {
             guard encoded.count <= (maxBytes + 2) / 3 * 4 else { throw ImageGenerationError.tooLarge }
@@ -78,11 +84,11 @@ public enum GeneratedImages {
             let file = URL(fileURLWithPath: saved).resolvingSymlinksInPath()
             let root = codexHome.resolvingSymlinksInPath().path
             guard file.path.hasPrefix(root.hasSuffix("/") ? root : root + "/") else { throw ImageGenerationError.outsideStore }
-            let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard values?.isRegularFile == true else { throw ImageGenerationError.empty }
-            guard (values?.fileSize ?? .max) <= maxBytes else { throw ImageGenerationError.tooLarge }
-            guard let read = try? Data(contentsOf: file), !read.isEmpty else { throw ImageGenerationError.empty }
-            data = read
+            switch read(file, maxBytes) {
+            case .tooLarge: throw ImageGenerationError.tooLarge
+            case .bytes(let read): data = read
+            case nil: throw ImageGenerationError.empty
+            }
         } else {
             throw ImageGenerationError.empty
         }

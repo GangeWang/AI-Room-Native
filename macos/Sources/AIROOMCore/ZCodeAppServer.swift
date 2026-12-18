@@ -214,11 +214,11 @@ final class ZCodeAppServer {
 
 extension ZCode {
     /// Runs one turn and returns its reply.
-    static func runTurn(executable: URL, auth: Auth, prompt: String, cwd: URL,
+    static func runTurn(inspector: any AttachmentInspecting, executable: URL, auth: Auth, prompt: String, cwd: URL,
                         options: CLIRunOptions, access: ExecutionAccess, environment: [String: String],
                         cancellation: CLIRunCancellation, delivered: () -> Void,
                         onUpdate: (String) -> Void, runtimeOverride: Runtime? = nil) throws -> CLIRunResult {
-        let input = try ZCodeTurnInput(attachments: options.attachments, check: cancellation.check)
+        let input = try ZCodeTurnInput(attachments: options.attachments, inspector: inspector, check: cancellation.check)
         try cancellation.check()
         let server = ZCodeAppServer(runtime: runtimeOverride ?? runtime(app: executable), script: script(for: executable), cwd: cwd,
                                     auth: auth, access: access, environment: environment)

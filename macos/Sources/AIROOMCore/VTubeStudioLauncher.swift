@@ -1,16 +1,12 @@
-#if os(macOS)
 import Foundation
-import AIROOMTransport
 
-/// Starts native VTube Studio instances in a fixed order.
+/// Orders the host-provided launches and waits for each port.
 ///
 /// Every instance of the app takes the first free API port from 8001 up and
 /// names its NDI output by start order too ("Live2D Camera NDI5", then
 /// "… NDI5 2"). Starting one, waiting for its port, then starting the next
 /// keeps ports and OBS sources the same every time.
 public struct VTubeStudioLauncher: Sendable {
-    public static let bundleIdentifier = "com.Denchi.VTube-Studio"
-
     public enum Failure: Error, LocalizedError, Equatable {
         case notInstalled
         case launchFailed(String)
@@ -28,24 +24,19 @@ public struct VTubeStudioLauncher: Sendable {
         }
     }
 
+    public var locate: @Sendable () -> URL?
     public var isListening: @Sendable (Int) async -> Bool
     public var launch: @Sendable (URL) throws -> Void
     public var sleep: @Sendable (TimeInterval) async -> Void
 
-    public init(isListening: @escaping @Sendable (Int) async -> Bool = { Self.portIsOpen($0) },
-                launch: @escaping @Sendable (URL) throws -> Void = Self.openNewInstance,
+    public init(locate: @escaping @Sendable () -> URL? = { nil },
+                isListening: @escaping @Sendable (Int) async -> Bool,
+                launch: @escaping @Sendable (URL) throws -> Void,
                 sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
+        self.locate = locate
         self.isListening = isListening
         self.launch = launch
         self.sleep = sleep
-    }
-
-    /// The native (non-Steam) build, checked by bundle id.
-    public static func installedApp(candidates: [URL] = [
-        URL(fileURLWithPath: "/Applications/VTubeStudio.app"),
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/VTubeStudio.app"),
-    ]) -> URL? {
-        candidates.first { Bundle(url: $0)?.bundleIdentifier == bundleIdentifier }
     }
 
     /// Opens one instance per port that is not answering yet, lowest port
@@ -67,20 +58,4 @@ public struct VTubeStudioLauncher: Sendable {
         }
         return started
     }
-
-    /// `open -n` starts a separate instance; `--nosteam` skips Steam.
-    @Sendable public static func openNewInstance(_ app: URL) throws {
-        let process = ChildProcess(executable: URL(fileURLWithPath: "/usr/bin/open"),
-                                   arguments: ["-n", app.path, "--args", "--nosteam"], inheritInput: true)
-        let errors = process.errors()
-        do { try process.run() } catch { throw Failure.launchFailed(error.localizedDescription) }
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            let text = String(decoding: errors.readDataToEndOfFile(), as: UTF8.self)
-            throw Failure.launchFailed(text.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-    }
-
-    public static func portIsOpen(_ port: Int) -> Bool { Loopback.portIsOpen(port) }
 }
-#endif

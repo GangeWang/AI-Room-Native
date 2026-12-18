@@ -36,7 +36,7 @@ final class PlatformServicesTests: XCTestCase {
     @MainActor
     func testTheStageSpeaksThroughTheVoiceItIsGiven() async {
         let voice = FakeSpeech()
-        let director = LiveStageDirector(speech: voice)
+        let director = MediaTestHost.stage(speech: voice)
         let event = LiveEvent(turnID: UUID(), sequence: 0, speaker: .claude, utterance: "hello", emotion: .neutral)
         await director.perform([event], stage: LiveStageSettings(speechEnabled: true, vtsEnabled: false), language: .english)
         XCTAssertEqual(voice.spoken, ["hello"])
@@ -47,7 +47,7 @@ final class PlatformServicesTests: XCTestCase {
     @MainActor
     func testTheStageStaysSilentWhenSpeechIsOff() async {
         let voice = FakeSpeech()
-        let director = LiveStageDirector(speech: voice)
+        let director = MediaTestHost.stage(speech: voice)
         let event = LiveEvent(turnID: UUID(), sequence: 0, speaker: .claude, utterance: "quiet", emotion: .neutral)
         await director.perform([event], stage: LiveStageSettings(speechEnabled: false, vtsEnabled: false), language: .english)
         XCTAssertTrue(voice.spoken.isEmpty)

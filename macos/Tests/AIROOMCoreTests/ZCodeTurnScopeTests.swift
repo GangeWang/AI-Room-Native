@@ -27,7 +27,7 @@ final class ZCodeTurnScopeTests: XCTestCase {
 
     func testANewSessionReadsOnceMoreForTheFinalReply() throws {
         let scope = try ZCodeTurnScope.beforeSend(resumeID: nil) { [:] }
-        let input = try ZCodeTurnInput(attachments: [], check: {})
+        let input = try ZCodeTurnInput(attachments: [], inspector: UnexpectedInspector(), check: {})
         var reads = 0
         let final = try scope.finalReply(streamed: "partial", input: input) {
             reads += 1
@@ -51,7 +51,7 @@ final class ZCodeTurnScopeTests: XCTestCase {
 
     func testAResumeKeepsTheCheckedReplyWithoutAnotherRead() throws {
         let scope = try ZCodeTurnScope.beforeSend(resumeID: "sess") { ["messages": [self.user("u-1", at: 1)]] }
-        let input = try ZCodeTurnInput(attachments: [], check: {})
+        let input = try ZCodeTurnInput(attachments: [], inspector: UnexpectedInspector(), check: {})
         var reads = 0
         let final = try scope.finalReply(streamed: "checked", input: input) { reads += 1; return ["messages": []] }
         XCTAssertEqual(reads, 0)

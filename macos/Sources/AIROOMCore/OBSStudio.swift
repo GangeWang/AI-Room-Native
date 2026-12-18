@@ -1,53 +1,8 @@
 import Foundation
-#if canImport(os)
-import os
-#endif
 
 // MARK: OBS Studio (obs-websocket 5, built into OBS 28+, default ws://127.0.0.1:4455)
 // AI Room only ever touches its own scene and the inputs it named "AI Room …":
 // it never edits, removes or reorders anything the user made. Loopback only.
-
-/// What AI Room does with OBS during a show.
-public struct OBSSettings: Codable, Equatable, Sendable {
-    public enum Output: String, Codable, CaseIterable, Sendable {
-        /// AI Room only fills its scene; the user starts and stops OBS.
-        case none
-        case record
-        case stream
-        case streamAndRecord
-
-        public var records: Bool { self == .record || self == .streamAndRecord }
-        public var streams: Bool { self == .stream || self == .streamAndRecord }
-    }
-
-    public var enabled: Bool
-    public var port: Int
-    /// The obs-websocket server password (OBS → Tools → WebSocket Server Settings).
-    /// Stored with the encrypted state, like the VTube Studio tokens.
-    public var password: String
-    public var output: Output
-    /// The chat panel: every spoken line, host cut-in and audience comment.
-    public var notes: Bool
-
-    public init(enabled: Bool = false, port: Int = 4455, password: String = "", output: Output = .none,
-                notes: Bool = true) {
-        self.enabled = enabled
-        self.port = min(65_535, max(1_024, port))
-        self.password = String(password.prefix(256))
-        self.output = output
-        self.notes = notes
-    }
-
-    private enum CodingKeys: String, CodingKey { case enabled, port, password, output, notes }
-    public init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(enabled: try box.decodeIfPresent(Bool.self, forKey: .enabled) ?? false,
-                  port: try box.decodeIfPresent(Int.self, forKey: .port) ?? 4455,
-                  password: try box.decodeIfPresent(String.self, forKey: .password) ?? "",
-                  output: (try? box.decodeIfPresent(Output.self, forKey: .output)) ?? Output.none,
-                  notes: try box.decodeIfPresent(Bool.self, forKey: .notes) ?? true)
-    }
-}
 
 public enum OBSError: Error, LocalizedError, Equatable {
     case unexpected(String)
@@ -286,17 +241,6 @@ public enum OBSProtocol {
 
 // MARK: Client
 
-/// Request names and outcomes only (never settings, text or the password), for
-/// `log show --predicate 'subsystem == "dev.airoom.native" AND category == "obs"'`.
-public enum OBSLog {
-    #if canImport(os)
-    static let logger = Logger(subsystem: "dev.airoom.native", category: "obs")
-    public static func note(_ message: String) { logger.notice("\(message, privacy: .public)") }
-    #else
-    public static func note(_ message: String) {}
-    #endif
-}
-
 public struct OBSOutputEvent: Sendable {
     public enum Output: String, CaseIterable, Sendable {
         case stream = "Stream", record = "Record"
@@ -358,12 +302,6 @@ public actor OBSClient {
     public private(set) var connected = false
 
     public init(makeTransport: @escaping TransportFactory) { self.makeTransport = makeTransport }
-
-    #if canImport(Darwin)
-    public init() {
-        self.init(makeTransport: { WebSocketVTSTransport(url: URL(string: "ws://127.0.0.1:\(min(65_535, max(1_024, $0)))")!) })
-    }
-    #endif
 
     public func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) { onLost = handler }
     public func setOnOutputEvent(_ handler: (@Sendable (OBSOutputEvent) -> Void)?) { onOutputEvent = handler }

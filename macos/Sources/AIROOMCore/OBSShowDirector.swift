@@ -97,7 +97,7 @@ public final class OBSShowDirector: LiveBroadcasting {
     /// Draws the scene's background picture for a canvas size and returns the file's path.
     private let writeBackground: (_ width: Int, _ height: Int) throws -> String
 
-    public init(client: any OBSControlClient = OBSClient(),
+    public init(client: any OBSControlClient,
                 writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
         self.client = client
         self.writeBackground = writeBackground

@@ -55,6 +55,24 @@ final class ScheduleAndReferenceTests: XCTestCase {
         return try XCTUnwrap(engine.pickReference(url))
     }
 
+    func testInjectedReferenceReaderReturnsOnlyAnInMemoryPick() throws {
+        let state = try fixture()
+        let input = root.appendingPathComponent("virtual.png")
+        var reads = 0
+        var services = ImageGenerationServices(runner: runner, workspace: root, activity: activity)
+        let data = png
+        services.readReference = { url, limit in
+            reads += 1
+            XCTAssertEqual(url, input)
+            XCTAssertEqual(limit, 5 * 1_048_576)
+            return .bytes(data)
+        }
+        let engine = ImageGenerationEngine(state: state, services: services)
+        XCTAssertEqual(engine.pickReference(input)?.preview, data)
+        XCTAssertEqual(reads, 1)
+        XCTAssertTrue(files.isEmpty)
+    }
+
     func testRemovingOrCancellingPickedReferencesLeavesOnlyPreexistingFiles() throws {
         let state = try fixture()
         let engine = images(state)

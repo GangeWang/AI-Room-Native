@@ -21,7 +21,7 @@ public typealias CommandToolReply = AIROOMCommandWire.CommandToolReply
 public typealias LineSocket = AIROOMTransport.LineSocket
 public typealias LineSocketListening = AIROOMTransport.LineSocketListening
 public typealias LineSocketError = AIROOMTransport.LineSocketError
-public typealias VTSTransport = AIROOMTransport.VTSTransport
+public typealias OBSLog = AIROOMTransport.OBSLog
 
 public typealias ArchitectureGuard = AIROOMProcesses.ArchitectureGuard
 public typealias ArchitectureError = AIROOMProcesses.ArchitectureError

@@ -254,12 +254,6 @@ public actor VTubeStudioClient {
         self.makeTransport = makeTransport
     }
 
-    #if canImport(Darwin)
-    public init() {
-        self.init(makeTransport: { WebSocketVTSTransport(port: $0) })
-    }
-    #endif
-
     /// Called once when an authenticated link drops by itself (not on `disconnect()`).
     public func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) { onLost = handler }
 

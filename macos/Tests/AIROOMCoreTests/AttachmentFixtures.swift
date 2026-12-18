@@ -19,3 +19,14 @@ struct UnexpectedPDFRenderer: PDFPageRendering {
         throw PDFInputError.unreadable
     }
 }
+
+struct UnexpectedInspector: AttachmentInspecting {
+    func pdfState(_ data: Data) -> PDFDocumentState { XCTFail("Unexpected PDF"); return .unreadable }
+    func imageMIMEType(_ data: Data) -> String? { XCTFail("Unexpected image"); return nil }
+}
+
+extension CLIProcessRunner {
+    convenience init(pdfRenderer: any PDFPageRendering) {
+        self.init(executors: CLIExecutors(pdfRenderer: pdfRenderer, inspector: UnexpectedInspector()))
+    }
+}
