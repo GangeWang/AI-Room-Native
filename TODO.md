@@ -54,19 +54,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 ［調整 Claude 2026-12-18 00:25 +08:00］B 段改以 [A 段基線](docs/verification/ABaseline/README.md)（06b37de）對照累積差異、逐名測試結果和既有問題，接替 be706a6。#306 的整串審查仍對 be706a6。
 
-- **隔離金鑰、加密匯出和檔案存取的系統實作**（規劃 13、14）［新增 Codex 2026-12-14 19:56 +08:00］（issue #284）
-  - 平台處理金鑰、加解密、檔案授權、工作副本與垃圾桶。Core 決定格式、相容性、復原和清理順序。
-  - 驗舊存檔、匯出再匯入、密碼錯誤、權限不足、寫入中斷與路徑變動。不得覆寫原檔、誤刪其他專案或退回明文。
-  - ［驗證 Claude 2026-12-18 11:14 +08:00：審 #370 第一批（head `2386488`，base main `165a2b7`）。`KeychainStateProtector` 搬到 AIROOMAppleStorage，service、account、可存取性和讀取、新建、競爭後重讀的程式與原版相同；密碼匯出的隨機值、PBKDF2-SHA256（先轉 NFC）、AES-GCM 以完整檔頭當驗證資料、錯誤對應逐行相同，只多了鹽長檢查。Core 保留 AIROOM1、AIROOMX1、版本、迭代上限、舊明文遷移與還原順序。拿掉的是非 Mac 沒有保護服務時寫明文的分支，現在建構時就報錯；Mac 原本就一定用鑰匙圈，行為不變。CI 1,538 項（1,521 通過、17 既有跳過）＝ main 1,521 項＋新增 17 項，逐名比對沒有少、沒有變；沒刪斷言、沒新增跳過。真的登入鑰匙圈沒測，記在 Mac 端（issue #372）。新雜項 #371。本單其餘（共用雜湊、ZCode 離線加解密、規劃 14 檔案服務）仍待後續批次。］
-  - ［驗證 Codex 2026-12-18 15:27 +08:00：接續 #370，macos 樹 `217a9d4` 的 AIROOMCrypto 在 Mac、Linux、Windows 原生 Swift 都通過相同三項測試。Core 不再直接匯入 CryptoKit，ZCode 只驗合成資料。Mac 全量 1,286 通過、17 跳過，無畫面 238/238，10 組反向、還原及 OBS 錄影通過。見[第二批驗證](docs/verification/Crypto284/README.md)。規劃 14 仍待處理。］
-  - ［驗證 Claude 2026-12-18 15:33 +08:00：審 #373 第二批（head `e87e607`，base main `dcd467f`）。SHA-256 搬進獨立套件 AIROOMCrypto，Mac 仍用 CryptoKit，Core 的 `SHA256Hashing`、`SHA256Stream` 改成別名指向新套件，外部呼叫寫法不變。ZCode `enc:v1:` 解密的格式檢查、金鑰算法和拒絕規則不變，只把 AES-GCM 開箱換成 `AuthenticatedCipher.open`；`enc:v2` 等其他格式仍拒絕，不會當明文送出。製造測資的加密方法搬到測試。Linux CI 的 SHA-256 阻擋確實消失，剩檔案授權和語音兩項，和 main 相比沒有新增。沒刪斷言、沒新增跳過。非 Mac 的 swift-asn1 版本沒鎖，記為雜項 #374。規劃 14 仍待處理。］
-  - ［驗證 Codex 2026-12-18 16:03 +08:00：接續 #373，規劃 14 第一批的 macos 樹 `a770acf` 在 Mac、Linux、Windows 各通過 AIROOMFiles 10 項，含符號連結與檔名檢查。Mac 全量 1,288 通過、17 跳過、0 失敗，無畫面 240/240，反向 14/14、還原 32/32，OBS 本機錄影通過。見[檔案存取驗證](docs/verification/Files284/README.md)。檔案身分、鎖、硬連結、工作副本、垃圾桶與復原仍待後續批次。］
-  - ［驗證 Claude 2026-12-18 16:07 +08:00：審 #375 規劃 14 第一批（head `f15260c`，base main `b88eb4c`）。選檔授權搬到 AIROOMFiles 的 `SystemFileAccess`，Mac 上和原本一樣：開得到授權才在結束時釋放，開不到照常讀；Core 的 `ScopedFileAccess` 改成別名，外部寫法不變。存檔和附件的最後替換仍是同磁碟區 rename，不先刪原檔、不退回複製，只多了拒絕非檔案網址和含 NUL 的路徑；`%` 字面檔名編碼成 `%25`，不會被誤擋。資料目錄改用不建立的查詢，失敗時拋錯，不再強制解包。加密、權限、附件安裝、提交與回復順序都沒動；新整合測試確認權限失敗不會進入替換、主檔被拒時只撤回這次兩筆新附件。Linux CI 的 ScopedFileAccess 阻擋消失，剩語音和 CoreGraphics 兩項，都是 main 原本就有的（我在 #373 那行只寫了語音和檔案授權，漏了 CoreGraphics）。沒刪斷言、沒新增跳過，沒有新雜項。檔案身分、鎖、硬連結、工作副本、垃圾桶與復原仍待後續批次。］
-  - ［驗證 Codex 2026-12-18 16:45 +08:00：規劃 14B，基底 `6ea99b6`、候選 macos 樹 `6f85992`。Mac、Linux、Windows 的檔案套件各 17/17、正式附件交易重播各 9/9，兩個程序競爭與中斷交接均通過。Mac 全量 1,297 通過、17 既有跳過、0 失敗，無畫面 254/254，反向 21/21、還原 48/48，跨版復原 8/8，OBS 本機錄影通過。見[交易與復原驗證](docs/verification/Material284/README.md)。工作副本、垃圾桶及專案復原仍待後續批次。］
-  - ［驗證 Claude 2026-12-18 17:11 +08:00：審 #376 規劃 14B（head `edfc2ed`，base main `6ea99b6`）。附件交易的檔案身分、硬連結、鎖和清理搬到 AIROOMFiles 的 `TransactionFiles`，Mac、Linux 的判斷和原本逐行對得上：仍用 lstat 看最後一段本身、不跟符號連結；仍只在「主檔還沒提交、兩端上層都是目錄、兩端是同磁碟同編號的普通檔案」時才刪正式那份連結；刪除失敗照樣記下繼續下一筆、最後拋 `AttachmentRollbackError`；提交後才清暫存、清不掉不算存檔失敗。硬連結仍是不覆蓋的 link，鎖仍是目錄 flock。`AttachmentRollbackError` 只是從 LocalState 搬到同檔，呼叫端不變。Windows 改用控制代碼取身分、CreateHardLinkW、固定鎖檔 LockFileEx，鎖檔只在 Windows 建立，Mac、Linux 存檔目錄不會多檔；它放在存檔根目錄，附件列舉只看 `attachments/` 裡的 `.aesgcm`，不會被當成附件。Mac、Linux CI 都跑了新的交易重播和雙程序鎖檢查（LOCK_OK）。Linux 完整 Core 仍只缺語音和 CoreGraphics，和 main 相同。沒刪斷言、沒新增跳過。Windows 在 ReFS 上檔案編號截成 64 位元不保證唯一，記為雜項 #377。工作副本、垃圾桶及專案復原仍待後續批次。］
-  - ［驗證 Codex 2026-12-18 17:38 +08:00：規劃 14C，合併點 `b169941`、候選 macos 樹 `ca9465c`。Mac、Linux 和 Windows NTFS 的工作區重播各 13/13，涵蓋副本、衝突、回復與目錄改名。Mac 全量 1,310 通過、17 既有跳過、0 失敗，無畫面 267/267，反向 Mac 24 項、Windows 1 項均命中，還原 92/92 與 13/13，OBS 本機錄影通過。見[工作區驗證](docs/verification/Workspace284/README.md)。垃圾桶、專案刪除與復原回執仍待後續批次。］
-  - ［驗證 Claude 2026-12-18 17:59 +08:00：審 #378 規劃 14C（head `3de29b7`，base main `b169941`）。工作目錄的平台操作搬到 AIROOMFiles 的 `WorkspaceRoot`（Mac、Linux 一份、Windows 一份）和 `WorkspaceCopies`；Mac、Linux 的那份和原本 `WorkspaceDirectory` 逐行相同：仍相對已開啟的目錄操作、不跟符號連結，新檔仍用不覆蓋的改名或硬連結，外部改過就報衝突，回復前有外部修改仍保留新內容和回復紀錄。Core 仍決定哪些檔案進副本、容量、分頁、提交、快照和回復順序；錯誤經 `workspaceIO` 換回原本的 `WorkspaceError`，外部看到的錯誤不變。工作副本的建立、列舉、複製、搬移、刪除仍是同樣的 FileManager 呼叫，私有目錄仍設 0700。DeskRecovery 的檔案身分只在記憶體比對，沒有寫進磁碟。Windows 那份只做了靜態審查：每層目錄用不允許刪除的控制代碼固定、拒絕重解析點，新檔不覆蓋改名，沒看到問題。Mac、Linux CI 都跑了新的工作區重播（各 13 案）。Linux 完整 Core 仍只缺語音和 CoreGraphics，和 main 相同。沒刪斷言、沒新增跳過，沒有新雜項。垃圾桶、專案刪除與復原回執仍待後續批次。］
-
 - **隔離外部程序、Git、本機通訊及媒體服務**（規劃 15、16）［新增 Codex 2026-12-14 19:56 +08:00］（issue #285）
   - 由宿主注入程序、通訊、語音、圖像、PDF 和模型啟動服務。Core 保留命令、重試、字幕和狀態規則。
   - 驗程序取消、逾時、交付次數和兩個 CLI 的連結。Mac 另驗 PDF 頁圖與文字、TTS 停止、VTS 斷線和 OBS 本機錄影。
@@ -80,6 +67,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-18 16:03 +08:00：對照 #373 合併點 `b88eb4c` 和 macos 樹 `a770acf`，兩台原生 Swift 6.4.3 都能建置 AIROOMFiles。Linux 已解除 ScopedFileAccess 阻擋，整體 Core 仍缺 SpeechPlaying 和 CoreGraphics。Windows 兩版皆先停在 AccountQuota.swift 缺 CoreFoundation。WinSDK 的 wchar_t 警告在兩行最小套件也能重現，建置成功。見[編譯診斷](docs/verification/Files284/builds.txt)。］
   - ［驗證 Codex 2026-12-18 16:45 +08:00：規劃 17 前置，對照 `6ea99b6` 與 macos 樹 `6f85992`。Linux、Windows 原生 Swift 6.4.3 均可獨立執行正式附件交易與程序鎖測試。整體 Core 仍未通過。Linux 兩版缺 SpeechPlaying 和 CoreGraphics，Windows 兩版皆先缺 CoreFoundation。見[兩版編譯診斷](docs/verification/Material284/builds.txt)。］
   - ［驗證 Codex 2026-12-18 17:38 +08:00：對照 `b169941` 與 macos 樹 `ca9465c`。Swift 6.4.3 原生 Linux 46 項、Windows 45 項獨立測試通過，差一個 POSIX 權限案例。整套 Core 仍無法建置，Linux 兩版缺 SpeechPlaying、CoreGraphics，Windows 兩版皆先缺 CoreFoundation。見[編譯紀錄](docs/verification/Workspace284/builds.txt)。］
+  - ［驗證 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) 規劃 17 前置。對照 #378 合併點 ae564e6 與候選，Linux 和 Windows 均能建置檔案套件並重播刪除回執。完整 Core 兩版在 Linux 仍缺 SpeechPlaying、CoreGraphics，Windows 仍先缺 CoreFoundation。見[編譯診斷](docs/verification/Trash284/builds.txt)。］
 
 ## Mac 端
 
@@ -212,12 +200,12 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **直播語音換 TTS 引擎：Mac 內建語音聽感不合格**（來源：#359 D）［新增 Claude 2026-12-17 21:04 +08:00］（issue #363）
   - GangeWang 在 #359 聽過 Mac 內建語音，沒有一個滿意，確定要換引擎。候選有 Edge TTS 或其他引擎，還沒決定。
   - 換引擎時，嘴型、中途停止、舊存檔都要照原本的行為保留。
-- **ProjectDeletionJournal 的保護服務仍是 Optional，nil 分支已走不到**（來源：#370 審查）［新增 Claude 2026-12-18 11:14 +08:00］（issue #371）
-  - 沒有實際測出來過，是靜態審查發現的疑慮。#370 之後 `LocalStateStore` 一定有裝置保護服務，`ProjectDeletionJournal.protector` 卻還是 Optional，兩個 `guard let protector` 分支走不到。行為沒錯，只是型別比實際寬；可在 #284 後續批次改成非 Optional。
 - **非 Mac 建置時 swift-asn1 版本沒鎖**（來源：#373 審查）［新增 Claude 2026-12-18 15:33 +08:00］（issue #374）
   - 沒有實際測出來過，是靜態審查發現的疑慮。AIROOMCrypto 在非 Mac 用 `exact` 鎖住 swift-crypto 3.15.1，但 repo 沒有 `Package.resolved`，它依賴的 swift-asn1 會隨新版浮動（#373 的 Linux CI 解析到 1.8.1）。Mac 不抓遠端套件，不受影響。可在 #286 乾淨環境驗收時決定要不要提交 `Package.resolved`。
 - **Windows ReFS 上附件交易的檔案身分只取 64 位元，可能不唯一**（來源：#376 審查）［新增 Claude 2026-12-18 17:11 +08:00］（issue #377）
   - 沒有實際測出來過，是靜態審查發現的疑慮。`TransactionFiles` 在 Windows 用磁碟序號加 64 位元檔案編號判斷「正式那份是不是這次自己建的連結」；微軟文件說明 ReFS 的檔案編號是 128 位元，截短後不保證唯一，理論上可能把同名換上的另一個檔案誤刪。機率極低，NTFS、Mac、Linux 不受影響。可在 #286 讓 Windows 跑完整 Core 時決定要不要改用 `FILE_ID_INFO`。
+- **AIROOMFiles 的 Linux C 介面用建置機器判斷，交叉編譯時會漏掉**（來源：#379 審查）［新增 Claude 2026-12-18 18:42 +08:00］（issue #380）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。`Package.swift` 的 `#if os(Linux)` 判斷的是跑 SwiftPM 的機器，不是目標平台；三平台各自原生建置都正確，但從 Mac 交叉編譯 Linux 版時 `CFileBirth` 會被漏掉。慣用寫法是依賴加 `.when(platforms: [.linux])`、C 檔用 `#ifdef __linux__` 包起來。可在 #286 決定建置方式時一起看。
 
 ### 累積審查待修（#160，分項處理）
 
@@ -248,6 +236,28 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- **隔離金鑰、加密匯出和檔案存取的系統實作**（規劃 13、14）［新增 Codex 2026-12-14 19:56 +08:00］（issue #284）
+  - 平台處理金鑰、加解密、檔案授權、工作副本與垃圾桶。Core 決定格式、相容性、復原和清理順序。
+  - 驗舊存檔、匯出再匯入、密碼錯誤、權限不足、寫入中斷與路徑變動。不得覆寫原檔、誤刪其他專案或退回明文。
+  - ［驗證 Claude 2026-12-18 11:14 +08:00：審 #370 第一批（head `2386488`，base main `165a2b7`）。`KeychainStateProtector` 搬到 AIROOMAppleStorage，service、account、可存取性和讀取、新建、競爭後重讀的程式與原版相同；密碼匯出的隨機值、PBKDF2-SHA256（先轉 NFC）、AES-GCM 以完整檔頭當驗證資料、錯誤對應逐行相同，只多了鹽長檢查。Core 保留 AIROOM1、AIROOMX1、版本、迭代上限、舊明文遷移與還原順序。拿掉的是非 Mac 沒有保護服務時寫明文的分支，現在建構時就報錯；Mac 原本就一定用鑰匙圈，行為不變。CI 1,538 項（1,521 通過、17 既有跳過）＝ main 1,521 項＋新增 17 項，逐名比對沒有少、沒有變；沒刪斷言、沒新增跳過。真的登入鑰匙圈沒測，記在 Mac 端（issue #372）。新雜項 #371。本單其餘（共用雜湊、ZCode 離線加解密、規劃 14 檔案服務）仍待後續批次。］
+  - ［驗證 Codex 2026-12-18 15:27 +08:00：接續 #370，macos 樹 `217a9d4` 的 AIROOMCrypto 在 Mac、Linux、Windows 原生 Swift 都通過相同三項測試。Core 不再直接匯入 CryptoKit，ZCode 只驗合成資料。Mac 全量 1,286 通過、17 跳過，無畫面 238/238，10 組反向、還原及 OBS 錄影通過。見[第二批驗證](docs/verification/Crypto284/README.md)。規劃 14 仍待處理。］
+  - ［驗證 Claude 2026-12-18 15:33 +08:00：審 #373 第二批（head `e87e607`，base main `dcd467f`）。SHA-256 搬進獨立套件 AIROOMCrypto，Mac 仍用 CryptoKit，Core 的 `SHA256Hashing`、`SHA256Stream` 改成別名指向新套件，外部呼叫寫法不變。ZCode `enc:v1:` 解密的格式檢查、金鑰算法和拒絕規則不變，只把 AES-GCM 開箱換成 `AuthenticatedCipher.open`；`enc:v2` 等其他格式仍拒絕，不會當明文送出。製造測資的加密方法搬到測試。Linux CI 的 SHA-256 阻擋確實消失，剩檔案授權和語音兩項，和 main 相比沒有新增。沒刪斷言、沒新增跳過。非 Mac 的 swift-asn1 版本沒鎖，記為雜項 #374。規劃 14 仍待處理。］
+  - ［驗證 Codex 2026-12-18 16:03 +08:00：接續 #373，規劃 14 第一批的 macos 樹 `a770acf` 在 Mac、Linux、Windows 各通過 AIROOMFiles 10 項，含符號連結與檔名檢查。Mac 全量 1,288 通過、17 跳過、0 失敗，無畫面 240/240，反向 14/14、還原 32/32，OBS 本機錄影通過。見[檔案存取驗證](docs/verification/Files284/README.md)。檔案身分、鎖、硬連結、工作副本、垃圾桶與復原仍待後續批次。］
+  - ［驗證 Claude 2026-12-18 16:07 +08:00：審 #375 規劃 14 第一批（head `f15260c`，base main `b88eb4c`）。選檔授權搬到 AIROOMFiles 的 `SystemFileAccess`，Mac 上和原本一樣：開得到授權才在結束時釋放，開不到照常讀；Core 的 `ScopedFileAccess` 改成別名，外部寫法不變。存檔和附件的最後替換仍是同磁碟區 rename，不先刪原檔、不退回複製，只多了拒絕非檔案網址和含 NUL 的路徑；`%` 字面檔名編碼成 `%25`，不會被誤擋。資料目錄改用不建立的查詢，失敗時拋錯，不再強制解包。加密、權限、附件安裝、提交與回復順序都沒動；新整合測試確認權限失敗不會進入替換、主檔被拒時只撤回這次兩筆新附件。Linux CI 的 ScopedFileAccess 阻擋消失，剩語音和 CoreGraphics 兩項，都是 main 原本就有的（我在 #373 那行只寫了語音和檔案授權，漏了 CoreGraphics）。沒刪斷言、沒新增跳過，沒有新雜項。檔案身分、鎖、硬連結、工作副本、垃圾桶與復原仍待後續批次。］
+  - ［驗證 Codex 2026-12-18 16:45 +08:00：規劃 14B，基底 `6ea99b6`、候選 macos 樹 `6f85992`。Mac、Linux、Windows 的檔案套件各 17/17、正式附件交易重播各 9/9，兩個程序競爭與中斷交接均通過。Mac 全量 1,297 通過、17 既有跳過、0 失敗，無畫面 254/254，反向 21/21、還原 48/48，跨版復原 8/8，OBS 本機錄影通過。見[交易與復原驗證](docs/verification/Material284/README.md)。工作副本、垃圾桶及專案復原仍待後續批次。］
+  - ［驗證 Claude 2026-12-18 17:11 +08:00：審 #376 規劃 14B（head `edfc2ed`，base main `6ea99b6`）。附件交易的檔案身分、硬連結、鎖和清理搬到 AIROOMFiles 的 `TransactionFiles`，Mac、Linux 的判斷和原本逐行對得上：仍用 lstat 看最後一段本身、不跟符號連結；仍只在「主檔還沒提交、兩端上層都是目錄、兩端是同磁碟同編號的普通檔案」時才刪正式那份連結；刪除失敗照樣記下繼續下一筆、最後拋 `AttachmentRollbackError`；提交後才清暫存、清不掉不算存檔失敗。硬連結仍是不覆蓋的 link，鎖仍是目錄 flock。`AttachmentRollbackError` 只是從 LocalState 搬到同檔，呼叫端不變。Windows 改用控制代碼取身分、CreateHardLinkW、固定鎖檔 LockFileEx，鎖檔只在 Windows 建立，Mac、Linux 存檔目錄不會多檔；它放在存檔根目錄，附件列舉只看 `attachments/` 裡的 `.aesgcm`，不會被當成附件。Mac、Linux CI 都跑了新的交易重播和雙程序鎖檢查（LOCK_OK）。Linux 完整 Core 仍只缺語音和 CoreGraphics，和 main 相同。沒刪斷言、沒新增跳過。Windows 在 ReFS 上檔案編號截成 64 位元不保證唯一，記為雜項 #377。工作副本、垃圾桶及專案復原仍待後續批次。］
+  - ［驗證 Codex 2026-12-18 17:38 +08:00：規劃 14C，合併點 `b169941`、候選 macos 樹 `ca9465c`。Mac、Linux 和 Windows NTFS 的工作區重播各 13/13，涵蓋副本、衝突、回復與目錄改名。Mac 全量 1,310 通過、17 既有跳過、0 失敗，無畫面 267/267，反向 Mac 24 項、Windows 1 項均命中，還原 92/92 與 13/13，OBS 本機錄影通過。見[工作區驗證](docs/verification/Workspace284/README.md)。垃圾桶、專案刪除與復原回執仍待後續批次。］
+  - ［驗證 Claude 2026-12-18 17:59 +08:00：審 #378 規劃 14C（head `3de29b7`，base main `b169941`）。工作目錄的平台操作搬到 AIROOMFiles 的 `WorkspaceRoot`（Mac、Linux 一份、Windows 一份）和 `WorkspaceCopies`；Mac、Linux 的那份和原本 `WorkspaceDirectory` 逐行相同：仍相對已開啟的目錄操作、不跟符號連結，新檔仍用不覆蓋的改名或硬連結，外部改過就報衝突，回復前有外部修改仍保留新內容和回復紀錄。Core 仍決定哪些檔案進副本、容量、分頁、提交、快照和回復順序；錯誤經 `workspaceIO` 換回原本的 `WorkspaceError`，外部看到的錯誤不變。工作副本的建立、列舉、複製、搬移、刪除仍是同樣的 FileManager 呼叫，私有目錄仍設 0700。DeskRecovery 的檔案身分只在記憶體比對，沒有寫進磁碟。Windows 那份只做了靜態審查：每層目錄用不允許刪除的控制代碼固定、拒絕重解析點，新檔不覆蓋改名，沒看到問題。Mac、Linux CI 都跑了新的工作區重播（各 13 案）。Linux 完整 Core 仍只缺語音和 CoreGraphics，和 main 相同。沒刪斷言、沒新增跳過，沒有新雜項。垃圾桶、專案刪除與復原回執仍待後續批次。］
+  - ［解決 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) 規劃 13、14 已分批完成。#370、#373 隔離金鑰、匯出與加密，#375、#376、#378 處理檔案授權、附件交易與工作副本。本批將垃圾桶、專案目錄身分及工位快照交給平台，Core 保留交易與復原順序。］
+  - ［驗證 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) Mac 真實垃圾桶移出放回及 #378 ↔ 14D 回執互讀通過。全量 1,320 通過、17 既有跳過、0 失敗，無畫面 277/277，Release 專項 165/165。Linux 61/61、Windows NTFS 60/60，以隔離目錄實測搬移放回。反向 27/27，還原 Mac 106、Linux 29、Windows 28 全過，OBS 實錄通過。見[14D 驗證](docs/verification/Trash284/README.md)。］
+  - ［驗證 Claude 2026-12-18 18:42 +08:00：審 #379 規劃 14D（head `b903f6f`，base main `ae564e6`）。專案、工位、指揮室的移到垃圾桶改用 AIROOMFiles 的 `SystemTrash`，Mac 上和原本一樣呼叫系統垃圾桶，非 Mac 沒有服務時直接拒絕，不會改成永久刪除。回執的四個欄位（磁碟、編號、建立時間秒與奈秒）在 Mac 上和原本同樣用 lstat 讀，舊回執照樣認得；Linux 用 statx、Windows 用 FILE_ID_INFO，拿不到建立時間或編號超過 64 位元時拒絕，不會誤清回執。工位人工復原、快照比對、undo 檔案列舉都是原本程式搬位置，錯誤對外不變；工位多開放一個可注入搬移的公開建構式。I18 先存檔再移動的順序沒動。沒刪斷言、沒新增跳過。`Package.swift` 用建置機器判斷要不要加 Linux C 介面，交叉編譯會漏掉，記為雜項 #380。］
+
+- **ProjectDeletionJournal 的保護服務仍是 Optional，nil 分支已走不到**（來源：#370 審查）［新增 Claude 2026-12-18 11:14 +08:00］（issue #371）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。#370 之後 `LocalStateStore` 一定有裝置保護服務，`ProjectDeletionJournal.protector` 卻還是 Optional，兩個 `guard let protector` 分支走不到。行為沒錯，只是型別比實際寬；可在 #284 後續批次改成非 Optional。
+  - ［解決 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) ProjectDeletionJournal 改為必要的 StateProtector，移除兩個沒有保護服務的分支。］
+  - ［驗證 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) Mac 用拒絕解密的替身回報找不到金鑰，確認只嘗試一次、錯誤傳出，回執位元組及中斷清單不變。R13 略過回執存在檢查時指定案例失敗，還原後通過。見[14D 驗證](docs/verification/Trash284/README.md)。］
+  - ［驗證 Claude 2026-12-18 18:42 +08:00：審 #379（head `b903f6f`）。`ProjectDeletionJournal` 的保護服務改成必填，兩個 `guard let protector` 分支拿掉；唯一的建立處 `LocalStateStore` 本來就傳非空的保護服務，行為不變。原本傳 nil 的測試改成真的呼叫一個拒絕解密的替身，多驗了錯誤種類、只嘗試一次和回執內容沒被改，沒刪斷言。］
 
 - **每個執行器的輸出解析和會話拒絕判斷做成各自型別**（來源：#163 的 SOLID 檢查）（issue #214）
   - 現在 `CLIEventAccumulator.consume` 用 `switch agent` 分執行器，`CLIProcessRunner` 另有 9 處 `agent == .xxx`，加新執行器要改好幾個地方。be706a6 之前就是這樣，不是 #163 引入的。

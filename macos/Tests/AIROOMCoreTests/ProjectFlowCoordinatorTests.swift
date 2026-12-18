@@ -302,10 +302,23 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
     func testDismissDoesNotMistakeAnUnreadableReceiptForAMissingOne() throws {
         let pending = try afterTrash()
         let original = try Data(contentsOf: pending.file)
-        let unavailable = ProjectDeletionJournal(root: pending.store.root, protector: nil, write: { _, _ in
+        final class RefusingProtector: StateProtector {
+            var attempts = 0
+            func seal(_ plaintext: Data) throws -> Data { throw StateProtectionError.encryptionUnavailable }
+            func open(_ ciphertext: Data) throws -> Data {
+                attempts += 1
+                // The key is missing, but the receipt still exists.
+                throw CocoaError(.fileNoSuchFile)
+            }
+        }
+        let protector = RefusingProtector()
+        let unavailable = ProjectDeletionJournal(root: pending.store.root, protector: protector, write: { _, _ in
             XCTFail("Dismissing a receipt should never write to the store.")
         })
-        XCTAssertThrowsError(try unavailable.dismiss(pending.item, in: pending.state.archive))
+        XCTAssertThrowsError(try unavailable.dismiss(pending.item, in: pending.state.archive)) {
+            XCTAssertEqual(($0 as? CocoaError)?.code, .fileNoSuchFile)
+        }
+        XCTAssertEqual(protector.attempts, 1)
         XCTAssertEqual(try Data(contentsOf: pending.file), original)
         XCTAssertEqual(try pending.recovery.interruptedProjects(), [pending.item])
     }

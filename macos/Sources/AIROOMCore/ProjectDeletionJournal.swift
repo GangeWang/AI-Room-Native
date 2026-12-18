@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 /// The owner can put the original folder back from the Trash. A folder at
@@ -26,46 +27,54 @@ struct ProjectDeletionJournal {
     }
 
     let root: URL
-    let protector: (any StateProtector)?
-    let write: (Data, URL) throws -> Void
+    private let protector: any StateProtector
+    private let files: TransactionFiles
+    private let identify: (URL) throws -> DirectoryIdentity?
+    private let write: (Data, URL) throws -> Void
+
+    init(root: URL, protector: any StateProtector, files: TransactionFiles = TransactionFiles(),
+         identify: @escaping (URL) throws -> DirectoryIdentity? = DirectoryIdentity.read,
+         write: @escaping (Data, URL) throws -> Void) {
+        self.root = root
+        self.protector = protector
+        self.files = files
+        self.identify = identify
+        self.write = write
+    }
 
     private let prefix = ".pending-project-"
     private func path(_ id: UUID) -> URL { root.appendingPathComponent(prefix + id.uuidString) }
     func copies(_ id: UUID) -> URL { root.appendingPathComponent("flows/\(id)", isDirectory: true) }
 
-    private func metadata(_ url: URL, kind: mode_t) throws -> stat? {
-        var value = stat()
-        guard lstat(url.path, &value) == 0 else {
-            if errno == ENOENT { return nil }
-            throw POSIXError(.init(rawValue: errno) ?? .EIO)
-        }
-        guard value.st_mode & S_IFMT == kind else { throw CocoaError(.fileReadUnknown) }
-        return value
+    private func receiptExists(_ id: UUID) throws -> Bool {
+        guard let entry = try files.entry(at: path(id)) else { return false }
+        guard entry.kind == .regular else { throw CocoaError(.fileReadUnknown) }
+        return true
     }
 
     private func identity(_ id: UUID) throws -> Identity? {
         let directory = copies(id)
-        guard try metadata(directory.deletingLastPathComponent(), kind: S_IFDIR) != nil,
-              let value = try metadata(directory, kind: S_IFDIR) else { return nil }
-        return Identity(device: Int64(value.st_dev), inode: UInt64(value.st_ino),
-                        birthSeconds: value.st_birthtimespec.tv_sec, birthNanoseconds: value.st_birthtimespec.tv_nsec)
+        guard let parent = try files.entry(at: directory.deletingLastPathComponent()) else { return nil }
+        guard parent.kind == .directory else { throw CocoaError(.fileReadUnknown) }
+        guard let value = try identify(directory) else { return nil }
+        return Identity(device: value.device, inode: value.inode,
+                        birthSeconds: value.birthSeconds, birthNanoseconds: value.birthNanoseconds)
     }
 
     func begin(_ flow: ProjectFlow, room: TeamRoom?) throws -> Bool {
-        if try metadata(path(flow.id), kind: S_IFREG) != nil {
+        if try receiptExists(flow.id) {
             _ = try read(flow.id) // Refuse to overwrite invalid or unreadable data.
             try clear(flow.id)
         }
         guard let identity = try identity(flow.id) else { return false }
-        guard let protector else { throw StateProtectionError.encryptionUnavailable }
         let record = Receipt(flow: flow, room: room, identity: identity)
         try write(try protector.seal(JSONEncoder().encode(record)), path(flow.id))
         return true
     }
 
     private func read(_ id: UUID) throws -> (receipt: Receipt, sealed: Data) {
-        guard let protector, try metadata(path(id), kind: S_IFREG) != nil else { throw CocoaError(.fileNoSuchFile) }
-        let sealed = try Data(contentsOf: path(id))
+        guard try receiptExists(id) else { throw CocoaError(.fileNoSuchFile) }
+        let sealed = try files.read(path(id))
         let data = try protector.open(sealed)
         let record = try JSONDecoder().decode(Receipt.self, from: data)
         guard record.flow.id == id, record.room == nil || record.room?.id == record.flow.roomID else {
@@ -81,8 +90,8 @@ struct ProjectDeletionJournal {
     }
 
     func pending(in archive: SavedState) throws -> [InterruptedProject] {
-        let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-        return files.compactMap { url in
+        let entries = try files.children(of: root)
+        return entries.compactMap { url in
             guard url.lastPathComponent.hasPrefix(prefix),
                   let id = UUID(uuidString: String(url.lastPathComponent.dropFirst(prefix.count))),
                   !archive.projectFlows.contains(where: { $0.id == id }),
@@ -111,7 +120,7 @@ struct ProjectDeletionJournal {
         } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
             // Another action may have cleared the receipt while the dialog was open.
             // Only accept an absent path, never a read failure on an existing receipt.
-            guard try metadata(path(item.id), kind: S_IFREG) == nil else { throw error }
+            guard try !receiptExists(item.id) else { throw error }
             return
         }
         guard ContentHash.sha256Hex(sealed) == hash,
@@ -135,6 +144,6 @@ struct ProjectDeletionJournal {
     }
 
     func clear(_ id: UUID) throws {
-        if unlink(path(id).path) != 0 && errno != ENOENT { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        try files.unlinkIfPresent(path(id))
     }
 }

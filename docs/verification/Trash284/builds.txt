@@ -1,0 +1,29 @@
+linux-base · swift build --target AIROOMCore · exit 1
+PlatformServices.swift:39:8: error: AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().
+ZCodeTurnInput.swift:1:8: error: no such module 'CoreGraphics'
+
+linux-final · swift build --target AIROOMCore · exit 1
+PlatformServices.swift:39:8: error: AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().
+ZCodeTurnInput.swift:1:8: error: no such module 'CoreGraphics'
+
+win-base-core · swift build --target AIROOMCore · exit 1
+AccountQuota.swift:2:8: error: no such module 'CoreFoundation'
+
+win-final-core · swift build --target AIROOMCore · exit 1
+AccountQuota.swift:2:8: error: no such module 'CoreFoundation'
+
+Linux and Windows · swift build --target AIROOMFiles · exit 0
+Linux · AIROOMFiles · 29/29
+Windows · AIROOMFiles · 28/28 (no POSIX mode test)
+Mac, Linux and Windows · workspace and trash replay · 23/23 each
+Mac, Linux and Windows · material replay · 9/9 each
+linux-final : LOCK_OK: second writer blocked, then entered after owner exited without cleanup
+win-final-lock : LOCK_OK: second writer blocked, then entered after owner exited without cleanup
+material : LOCK_OK: second writer blocked, then entered after owner exited without cleanup
+
+WinSDK.swiftmodule · AIROOMFiles
+warning: reference to type 'wchar_t' broken by a context change; 'wchar_t' was expected to be in '_Builtin_stddef', but now a candidate is found only in 'SwiftShims'
+linux-final swift-crypto 3.15.1
+linux-final swift-asn1 1.8.1
+win-final-workspace swift-crypto 3.15.1
+win-final-workspace swift-asn1 1.8.1

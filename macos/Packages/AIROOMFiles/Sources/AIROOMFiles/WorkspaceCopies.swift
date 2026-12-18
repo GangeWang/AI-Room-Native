@@ -6,6 +6,8 @@ public struct WorkspaceCopies {
 
     public init(manager: FileManager = .default) { self.manager = manager }
 
+    public var snapshots: WorkspaceSnapshots { WorkspaceSnapshots(manager: manager) }
+
     public func create(_ folder: URL, privateRoot: Bool = false) throws {
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         #if !os(Windows)

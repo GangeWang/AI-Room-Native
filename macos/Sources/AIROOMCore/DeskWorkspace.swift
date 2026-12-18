@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 /// Personal folders are edited in place. Other folders are edited in a per-topic
@@ -5,7 +6,7 @@ import Foundation
 public final class DeskWorkspace {
     public let root: URL
     public let staging: WorkspaceStaging
-    private let fm = FileManager.default
+    private let copies: WorkspaceCopies
     private let trashSnapshot: (URL) throws -> URL
     private var runningPersonalRounds: Set<UUID> = []
 
@@ -23,24 +24,29 @@ public final class DeskWorkspace {
     }
 
     public convenience init(root: URL) throws {
-        try self.init(root: root, trashSnapshot: Self.moveToTrash)
+        try self.init(root: root, trashSnapshot: SystemTrash().move)
     }
 
-    init(root: URL, trashSnapshot: @escaping (URL) throws -> URL) throws {
+    /// A host may provide its own reversible move. Return the destination only after success.
+    public convenience init(root: URL, trashSnapshot: @escaping (URL) throws -> URL) throws {
+        try self.init(root: root, copies: WorkspaceCopies(), trashSnapshot: trashSnapshot)
+    }
+
+    init(root: URL, copies: WorkspaceCopies, trashSnapshot: @escaping (URL) throws -> URL) throws {
         self.root = root.standardizedFileURL
         self.trashSnapshot = trashSnapshot
-        try fm.createDirectory(at: self.root, withIntermediateDirectories: true)
-        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: self.root.path)
-        staging = try WorkspaceStaging(storage: self.root.appendingPathComponent("copies", isDirectory: true))
+        self.copies = copies
+        try copies.create(self.root, privateRoot: true)
+        staging = try WorkspaceStaging(storage: self.root.appendingPathComponent("copies", isDirectory: true), copies: copies)
     }
 
     public func personalFolder(_ agent: MemberID) throws -> URL {
         let folder = root.appendingPathComponent("members/\(agent.handle)/home", isDirectory: true)
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        try copies.create(folder)
         return folder
     }
 
-    public func hasCopy(topic: UUID) -> Bool { fm.fileExists(atPath: staging.workingDirectory(topic).path) }
+    public func hasCopy(topic: UUID) -> Bool { copies.exists(staging.workingDirectory(topic)) }
 
     public func hasCompleteCopy(topic: UUID) -> Bool {
         [staging.stageDirectory(topic), staging.workingDirectory(topic), staging.baselineDirectory(topic)].allSatisfy(isRegularDirectory)
@@ -62,7 +68,7 @@ public final class DeskWorkspace {
         root.appendingPathComponent("rounds/\(topic.uuidString)", isDirectory: true)
     }
 
-    private func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path) }
+    private func exists(_ url: URL) -> Bool { copies.exists(url) }
 
     public func recoveryJournal(topic: UUID) -> URL? {
         [roundDirectory(topic).appendingPathComponent("undo.json"),
@@ -122,7 +128,7 @@ public final class DeskWorkspace {
             }
         }
         return try DeskRecovery.archiveManualRecovery(journal: current.journal, revision: revision, incompleteStage: incompleteStage,
-                                                      trash: trashSnapshot)
+                                                      copies: copies, trash: trashSnapshot)
     }
 
     private func requirePrivateRecoveryDirectory(_ directory: URL, under parent: String, topic: UUID) throws {
@@ -133,14 +139,13 @@ public final class DeskWorkspace {
     }
 
     private func isRegularDirectory(_ directory: URL) -> Bool {
-        guard let values = try? directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return false }
-        return values.isDirectory == true && values.isSymbolicLink != true
+        (try? copies.snapshots.isPlainDirectory(directory)) == true
     }
 
     private func recovery(for journal: URL, topic: UUID, agent: MemberID?, original: String) throws -> DeskRecovery {
         if original.isEmpty {
             guard let agent, journal.lastPathComponent == "undo.json" else { throw WorkspaceError.unsafeFile(journal.path) }
-            return DeskRecovery(folder: try personalFolder(agent), journal: journal, targets: [:])
+            return DeskRecovery(folder: try personalFolder(agent), journal: journal, targets: [:], copies: copies)
         }
         let folder = try staging.validatedWriteFolder(URL(fileURLWithPath: original))
         var targets: [DeskRecovery.Target: URL] = [.baseline: staging.baselineDirectory(topic)]
@@ -149,7 +154,7 @@ public final class DeskWorkspace {
         } else {
             targets[.work] = staging.workingDirectory(topic)
         }
-        return DeskRecovery(folder: folder, journal: journal, targets: targets)
+        return DeskRecovery(folder: folder, journal: journal, targets: targets, copies: copies)
     }
 
     public func canUndo(topic: UUID) -> Bool {
@@ -170,17 +175,17 @@ public final class DeskWorkspace {
         let parent = round.deletingLastPathComponent()
         // A rebuilt copy must never make snapshots from an older copy eligible again.
         if exists(round), !canUndo(topic: topic) {
-            try fm.moveItem(at: round, to: parent.appendingPathComponent("retained-\(topic)-\(UUID())"))
+            try copies.move(round, to: parent.appendingPathComponent("retained-\(topic)-\(UUID())"))
         }
         let pending = parent.appendingPathComponent("pending-\(UUID().uuidString)")
-        try fm.createDirectory(at: pending, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: pending) }
+        try copies.create(pending)
+        defer { try? copies.remove(pending) }
         let work = try workingFolder(topic: topic, agent: agent, original: original)
-        try fm.copyItem(at: work, to: pending.appendingPathComponent("work"))
+        try copies.copy(work, to: pending.appendingPathComponent("work"))
         if !original.isEmpty {
-            try fm.copyItem(at: staging.baselineDirectory(topic), to: pending.appendingPathComponent("baseline"))
+            try copies.copy(staging.baselineDirectory(topic), to: pending.appendingPathComponent("baseline"))
         }
-        try WorkspaceStaging.replaceSnapshots([(round, pending)])
+        try WorkspaceStaging.replaceSnapshots([(round, pending)], copies: copies)
         if original.isEmpty { runningPersonalRounds.insert(topic) }
     }
 
@@ -190,7 +195,7 @@ public final class DeskWorkspace {
         defer { runningPersonalRounds.remove(topic) }
         let round = roundDirectory(topic)
         guard exists(round.appendingPathComponent("work")) else { throw WorkspaceError.invalidPhase }
-        try WorkspaceStaging.replaceSnapshots([(round.appendingPathComponent("personal-after"), try personalFolder(agent))])
+        try WorkspaceStaging.replaceSnapshots([(round.appendingPathComponent("personal-after"), try personalFolder(agent))], copies: copies)
     }
 
     /// A fresh DeskWorkspace can complete the snapshot left by a previous process.
@@ -200,7 +205,7 @@ public final class DeskWorkspace {
         guard exists(round.appendingPathComponent("work")), !exists(round.appendingPathComponent("personal-after")),
               !exists(round.appendingPathComponent("baseline")) else { return }
         // The after snapshot may include edits made while AI Room was closed.
-        try Data().write(to: round.appendingPathComponent("interrupted-personal"), options: .atomic)
+        try copies.snapshots.write(Data(), to: round.appendingPathComponent("interrupted-personal"), atomic: true)
         try finishRound(topic: topic, agent: agent, original: original)
     }
 
@@ -233,7 +238,7 @@ public final class DeskWorkspace {
             let written = folder.appendingPathComponent("written-next", isDirectory: true)
             let originals = written.appendingPathComponent("originals", isDirectory: true)
             let current = written.appendingPathComponent("current", isDirectory: true)
-            for directory in [originals, current] { try fm.createDirectory(at: directory, withIntermediateDirectories: true) }
+            for directory in [originals, current] { try copies.create(directory) }
             let updated = Dictionary(uniqueKeysWithValues: installed.map { ($0.path, $0) })
             let paths = Set(versions.paths).union(updated.keys).sorted()
             for path in paths {
@@ -243,7 +248,7 @@ public final class DeskWorkspace {
                 try copyVersion(firstOriginal, into: originals, path: path)
                 try copyVersion(latest, into: current, path: path)
             }
-            try JSONEncoder().encode(paths).write(to: written.appendingPathComponent("paths.json"))
+            try copies.snapshots.write(JSONEncoder().encode(paths), to: written.appendingPathComponent("paths.json"), atomic: false)
             return [.baseline: work, .written: written]
         }
         try transaction.apply(record)
@@ -284,7 +289,7 @@ public final class DeskWorkspace {
             record = try transaction.prepare(edits, preservePermissions: false) { _, _ in [.work: work, .baseline: baseline] }
         }
         try transaction.apply(record)
-        try fm.removeItem(at: round)
+        try copies.remove(round)
     }
 
     private func writtenVersions(round: URL, baseline: URL) throws
@@ -296,7 +301,7 @@ public final class DeskWorkspace {
             if modern { throw WorkspaceError.recoveryRequired(written.path) }
             return ([], [:], [:], false)
         }
-        let paths = try JSONDecoder().decode([String].self, from: Data(contentsOf: manifest))
+        let paths = try JSONDecoder().decode([String].self, from: copies.read(manifest))
         for path in paths { try WorkspaceDirectory.pathComponents(path) }
         let originals = modern ? written.appendingPathComponent("originals") : round.appendingPathComponent("baseline")
         let current = modern ? written.appendingPathComponent("current") : baseline
@@ -306,32 +311,12 @@ public final class DeskWorkspace {
     private func copyVersion(_ source: URL?, into directory: URL, path: String) throws {
         guard let source else { return }
         let file = directory.appendingPathComponent(path)
-        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try fm.copyItem(at: source, to: file)
+        try copies.create(file.deletingLastPathComponent())
+        try copies.copy(source, to: file)
     }
 
-    /// Undo manages regular files only. A link or special file at a target
-    /// is refused by WorkspaceDirectory when the edit is checked.
     private func snapshotFiles(_ folder: URL) throws -> [String: URL] {
-        let directory = folder.resolvingSymlinksInPath()
-        var failure: Error?
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey]
-        guard let entries = fm.enumerator(at: directory, includingPropertiesForKeys: keys, errorHandler: { _, error in
-            failure = error
-            return false
-        }) else { throw WorkspaceError.missing(folder.path) }
-        var files: [String: URL] = [:]
-        for case let url as URL in entries {
-            let values = try url.resourceValues(forKeys: Set(keys))
-            if values.isSymbolicLink == true { entries.skipDescendants() }
-            guard values.isRegularFile == true, values.isSymbolicLink != true else { continue }
-            let path = url.resolvingSymlinksInPath().path
-            let prefix = directory.path + "/"
-            guard path.hasPrefix(prefix) else { throw WorkspaceError.unsafeFile(path) }
-            files[String(path.dropFirst(prefix.count))] = url
-        }
-        if let failure { throw failure }
-        return files
+        try workspaceIO { try copies.snapshots.files(in: folder) }
     }
 
     @discardableResult
@@ -340,28 +325,18 @@ public final class DeskWorkspace {
         let round = roundDirectory(topic)
         let directory = round.deletingLastPathComponent()
         let prefix = "retained-\(topic.uuidString)-"
-        let entries = exists(directory) ? try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) : []
+        let entries = exists(directory) ? try copies.snapshots.entries(in: directory) : []
         let retained = entries.filter {
             $0.lastPathComponent.hasPrefix(prefix)
                 && UUID(uuidString: String($0.lastPathComponent.dropFirst(prefix.count))) != nil
         }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         try staging.discard(id: topic)
-        if exists(round) { try fm.removeItem(at: round) }
+        if exists(round) { try copies.remove(round) }
         var trashed: [URL] = [], remaining: [URL] = []
         for snapshot in retained {
             do { trashed.append(try trashSnapshot(snapshot)) }
             catch { remaining.append(snapshot) }
         }
         return DiscardResult(trashedSnapshots: trashed, remainingSnapshots: remaining)
-    }
-
-    private static func moveToTrash(_ snapshot: URL) throws -> URL {
-        #if os(macOS)
-        var destination: NSURL?
-        try FileManager.default.trashItem(at: snapshot, resultingItemURL: &destination)
-        return destination.map { $0 as URL } ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
-        #else
-        throw CocoaError(.featureUnsupported)
-        #endif
     }
 }
