@@ -525,3 +525,14 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 相容性：外部呼叫端照舊從 AIROOMCore 用 SHA256Hashing／SHA256Stream／ContentHash（test-swiftpm-consumers.sh 驗過）。非 Mac 第一次建置要網路；repo 沒有 Package.resolved，swift-asn1 浮動（雜項 #374）。
 - 測試：沒刪斷言、沒新增跳過。新增 ZCodeTests 2 案、AIROOMCrypto 套件 3 案（Mac、Linux CI 都跑）。
 - 疊：TODO +3（#284 Claude 驗證行、雜項 #374）＋ repo invariants.md 同步本段。
+
+### 2026-12-18 16:07 +08:00 #375（Codex，head f15260c，base main b88eb4c，#284 規劃 14 第一批；累積差異對 06b37de）
+- 內容：新本地套件 macos/Packages/AIROOMFiles（無外部相依）：SystemFileAccess、FilePublication、UserDirectories。Core 的 ScopedFileAccess 改成 public typealias；PlatformDefaults.fileAccess 改用 SystemFileAccess；ApplePlatformServices.swift 刪除。LocalStateStore 的最後替換改成可注入的 publish（預設 FilePublication.publish），暫存寫入與附件交易共用。
+- 行為：Mac 選檔授權和原本相同（start 成功才 stop，失敗照讀）。替換仍是同磁碟區 rename（Windows 用 MoveFileExW 不帶 COPY_ALLOWED），不先刪原檔；新增拒絕非 file URL 和含 NUL（%00）的路徑，字面 % 會編成 %25 不受影響。資料目錄由 urls(...).first! 改成 url(for:create:false)，失敗拋錯，路徑相同。
+- Linux 診斷：ScopedFileAccess 的 #error 消失，剩 SpeechPlaying 和 ZCodeTurnInput 的 CoreGraphics，兩項 main 原本就有（#373 段漏記 CoreGraphics）。
+- I2：寫 storageAvailable／memoryOnly 的地方仍只有 ArchiveState、LaunchSequence:45、BackupCenter:58、77、86、87，成立。
+- I4、I18、I19：權限設定仍在替換之前，失敗不進入替換；附件交易主檔被拒時只撤回這次的新附件，舊主檔逐位元組不變（FilePublicationTests 兩案鎖住）。成立。
+- 其他 I1–I24：狀態欄位、確認流程、還原入口、提示詞沒動，碰不到。
+- 相容性：外部照舊從 AIROOMCore 用 ScopedFileAccess（test-swiftpm-consumers.sh 驗過）。MaterialTransaction、DeskRecovery、DeskWorkspace 的 moveItem／link 留給下一批。
+- 測試：沒刪斷言、沒新增跳過。新增 FilePublicationTests 2 案（一般與無畫面各跑）、AIROOMFiles 套件 10 案（Mac、Linux CI 都跑）；ArchitectureBudgetTests 把新套件納入行數預算。
+- 疊：TODO +1（#284 Claude 驗證行，含 #373 漏記 CoreGraphics 的更正）＋ repo invariants.md 同步本段。沒新雜項、沒加實機項目。

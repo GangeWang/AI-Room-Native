@@ -1,4 +1,5 @@
 import Foundation
+import AIROOMFiles
 
 public struct SavedState: Codable, Equatable, Sendable {
     public var settings: NativeSettings
@@ -150,6 +151,7 @@ public final class LocalStateStore {
     public let root: URL
     private let protector: any StateProtector
     private let exportCrypto: (any PortableExportCryptography)?
+    private let publish: @Sendable (URL, URL) throws -> Void
     private let setFilePermissions: @Sendable (URL) throws -> Void
     private let magic = Data("AIROOM1\n".utf8)
     private var protectedState: URL { root.appendingPathComponent("state.aesgcm") }
@@ -165,14 +167,16 @@ public final class LocalStateStore {
     }
 
     init(root: URL?, protector: (any StateProtector)?, exportCrypto: (any PortableExportCryptography)? = nil,
+         publish: @escaping @Sendable (URL, URL) throws -> Void = { try FilePublication.publish($0, to: $1) },
          setFilePermissions: @escaping @Sendable (URL) throws -> Void) throws {
         guard let protector else { throw StateProtectionError.encryptionUnavailable }
         self.protector = protector
         self.exportCrypto = exportCrypto
+        self.publish = publish
         self.setFilePermissions = setFilePermissions
         if let root { self.root = root }
         else {
-            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            let base = try UserDirectories.applicationSupport()
             self.root = base.appendingPathComponent("AIROOMNative", isDirectory: true)
         }
         try FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
@@ -202,15 +206,7 @@ public final class LocalStateStore {
         let temporary = staging.appendingPathComponent(file.lastPathComponent)
         try data.write(to: temporary, options: .withoutOverwriting)
         try setFilePermissions(temporary)
-        try publish(temporary, to: file)
-    }
-
-    /// Both paths are on the same volume. Nothing after this point may turn a
-    /// successful replacement into a reported failure.
-    private func publish(_ source: URL, to target: URL) throws {
-        guard rename(source.path, target.path) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
+        try publish(temporary, file)
     }
 
     public func load() throws -> SavedState {
@@ -273,12 +269,12 @@ public final class LocalStateStore {
             let directory = try transaction.begin(ids: files.map(\.attachment.id), encrypted: true)
             do {
                 let staged = try LocalStateStore(root: directory, protector: protector, exportCrypto: exportCrypto,
-                                                 setFilePermissions: setFilePermissions)
+                                                 publish: publish, setFilePermissions: setFilePermissions)
                 try staged.save(state)
                 for file in files { try staged.storeAttachment(file.data, id: file.attachment.id) }
                 if !files.isEmpty { try prepareAttachmentDirectory() }
                 for file in files { try transaction.install(file.attachment.id, from: directory) }
-                try publish(staged.protectedState, to: protectedState)
+                try publish(staged.protectedState, protectedState)
             } catch let failure {
                 do { try transaction.finish(directory) }
                 catch let error as AttachmentRollbackError {

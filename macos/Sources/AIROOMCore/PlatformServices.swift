@@ -1,14 +1,13 @@
 import Foundation
 import AIROOMCrypto
+import AIROOMFiles
 
 // Preserve the Core API for clients that supply a hash service or consume a stream.
 public typealias SHA256Hashing = AIROOMCrypto.SHA256Hashing
 public typealias SHA256Stream = AIROOMCrypto.SHA256Stream
 
-/// Reading a file the owner picked, with whatever permission the platform asks for.
-public protocol ScopedFileAccess: Sendable {
-    func withAccess<T>(to url: URL, _ body: () throws -> T) rethrows -> T
-}
+/// Hosts can still inject their own policy for owner-selected files.
+public typealias ScopedFileAccess = AIROOMFiles.ScopedFileAccess
 
 /// Speaking a live show's lines aloud. Returns once playback finishes or `stop()` is called;
 /// `onMouth` receives 0...1 mouth openness while speaking and a final 0.
@@ -29,18 +28,13 @@ package protocol PDFPageRendering: Sendable {
 enum PlatformDefaults {
     static let sha256: any SHA256Hashing = PlatformSHA256()
 
-    #if canImport(Darwin)
-    static let fileAccess: any ScopedFileAccess = SecurityScopedFileAccess()
-    #endif
+    static let fileAccess: any ScopedFileAccess = SystemFileAccess()
 
     #if canImport(AVFoundation)
     @MainActor static func makeSpeech() -> any SpeechPlaying { SpeechPlayer() }
     #endif
 }
 
-#if !canImport(Darwin)
-#error("AIROOMCore needs a ScopedFileAccess for this platform: add it and set PlatformDefaults.fileAccess.")
-#endif
 #if !canImport(AVFoundation)
 #error("AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().")
 #endif

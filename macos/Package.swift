@@ -1,12 +1,14 @@
 // swift-tools-version: 5.10
 import PackageDescription
 
-// Hashing is portable. AIROOMCore still reaches speech and
-// picked-file access through PlatformServices.swift; another platform needs its own
-// implementations there before the core builds (see the #error checks in that file).
+// The shared target uses portable packages for hashing and selected file operations.
+// Speech and media still need platform adapters before all of Core builds elsewhere.
 // The host's presentation strings depend on the domain types. Core builds alone.
 var targets: [Target] = [
-    .target(name: "AIROOMCore", dependencies: [.product(name: "AIROOMCrypto", package: "AIROOMCrypto")]),
+    .target(name: "AIROOMCore", dependencies: [
+        .product(name: "AIROOMCrypto", package: "AIROOMCrypto"),
+        .product(name: "AIROOMFiles", package: "AIROOMFiles")
+    ]),
     .target(name: "AIROOMPresentation", dependencies: ["AIROOMCore"])
 ]
 var products: [Product] = [
@@ -46,6 +48,6 @@ let package = Package(
     name: "AIROOMNative",
     platforms: [.macOS(.v14)],
     products: products,
-    dependencies: [.package(path: "Packages/AIROOMCrypto")],
+    dependencies: [.package(path: "Packages/AIROOMCrypto"), .package(path: "Packages/AIROOMFiles")],
     targets: targets
 )
