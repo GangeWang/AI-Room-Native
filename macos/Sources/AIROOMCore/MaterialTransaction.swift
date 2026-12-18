@@ -1,4 +1,11 @@
+import AIROOMFiles
 import Foundation
+
+/// Saving failed and one or more new attachments could not be rolled back.
+struct AttachmentRollbackError: Error {
+    let cause: Error
+    let remaining: [String]
+}
 
 /// New material is hard-linked into place until state is atomically published.
 /// The source state disappears at commit, so restart never has to infer ownership
@@ -12,32 +19,22 @@ struct MaterialTransaction {
     }
 
     let root: URL
+    private let files: TransactionFiles
     private let removeLink: (URL) throws -> Void
     private let removeStage: (URL) throws -> Void
 
-    init(root: URL, removeLink: @escaping (URL) throws -> Void = { url in
-        if unlink(url.path) != 0 && errno != ENOENT { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-    }, removeStage: @escaping (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
+    init(root: URL, files: TransactionFiles = TransactionFiles(),
+         removeLink: ((URL) throws -> Void)? = nil,
+         removeStage: ((URL) throws -> Void)? = nil) {
         self.root = root
-        self.removeLink = removeLink
-        self.removeStage = removeStage
+        self.files = files
+        self.removeLink = removeLink ?? files.unlinkIfPresent
+        self.removeStage = removeStage ?? files.removeDirectory
     }
 
     /// Serialize recovery, publication and export, including across app processes.
-    /// The kernel drops the lock when an interrupted writer exits.
     func locked<T>(_ body: () throws -> T) throws -> T {
-        let fd = open(root.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        defer { close(fd) }
-        guard flock(fd, LOCK_EX) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        return try body()
-    }
-
-    private func info(_ url: URL) throws -> stat? {
-        var value = stat()
-        if lstat(url.path, &value) == 0 { return value }
-        if errno == ENOENT { return nil }
-        throw POSIXError(.init(rawValue: errno) ?? .EIO)
+        try files.withExclusiveAccess(to: root, body)
     }
 
     private func marker(_ folder: URL) -> URL { folder.appendingPathComponent("airoom-material-v1") }
@@ -45,12 +42,13 @@ struct MaterialTransaction {
     func begin(ids: [UUID], encrypted: Bool) throws -> URL {
         let id = UUID()
         let folder = root.appendingPathComponent(".material-\(id)", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
-                                                attributes: [.posixPermissions: 0o700])
+        try files.createPrivateDirectory(folder)
         do {
-            guard let metadata = try info(folder) else { throw CocoaError(.fileNoSuchFile) }
-            let manifest = Manifest(id: id, directory: UInt64(metadata.st_ino), encrypted: encrypted, attachments: ids)
-            try JSONEncoder().encode(manifest).write(to: marker(folder), options: .withoutOverwriting)
+            guard let metadata = try files.entry(at: folder), metadata.kind == .directory else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            let manifest = Manifest(id: id, directory: metadata.number, encrypted: encrypted, attachments: ids)
+            try files.writeNew(JSONEncoder().encode(manifest), to: marker(folder))
             return folder
         } catch {
             try? removeStage(folder)
@@ -63,37 +61,33 @@ struct MaterialTransaction {
     }
 
     func install(_ id: UUID, from folder: URL) throws {
-        // link() is exclusive: it cannot replace an earlier attachment.
-        if link(file(id, under: folder).path, file(id, under: root).path) != 0 {
-            throw POSIXError(.init(rawValue: errno) ?? .EIO)
-        }
+        try files.linkExclusive(from: file(id, under: folder), to: file(id, under: root))
     }
 
     func recover() throws {
-        let items = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        let items = try files.children(of: root)
         for folder in items where folder.lastPathComponent.hasPrefix(".material-") {
             try finish(folder)
         }
     }
 
     func finish(_ folder: URL) throws {
-        guard let stat = try info(folder), stat.st_mode & S_IFMT == S_IFDIR,
-              let token = try info(marker(folder)), token.st_mode & S_IFMT == S_IFREG,
-              let manifest = try? JSONDecoder().decode(Manifest.self, from: Data(contentsOf: marker(folder))),
+        guard let directory = try files.entry(at: folder), directory.kind == .directory,
+              try files.entry(at: marker(folder))?.kind == .regular,
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: files.read(marker(folder))),
               folder.lastPathComponent == ".material-\(manifest.id)",
-              manifest.directory == UInt64(stat.st_ino) else { return } // Legacy or unrelated directories.
+              manifest.directory == directory.number else { return } // Legacy or unrelated directories.
         let state = folder.appendingPathComponent(manifest.encrypted ? "state.aesgcm" : "state.json")
-        if let staged = try info(state) {
-            guard staged.st_mode & S_IFMT == S_IFREG else { throw CocoaError(.fileReadCorruptFile) }
+        if let staged = try files.entry(at: state) {
+            guard staged.kind == .regular else { throw CocoaError(.fileReadCorruptFile) }
             var remaining: [String] = []
             for id in manifest.attachments {
                 let source = file(id, under: folder), target = file(id, under: root)
                 do {
-                    guard try info(source.deletingLastPathComponent()).map({ $0.st_mode & S_IFMT == S_IFDIR }) == true,
-                          try info(target.deletingLastPathComponent()).map({ $0.st_mode & S_IFMT == S_IFDIR }) == true,
-                          let a = try info(source), a.st_mode & S_IFMT == S_IFREG,
-                          let b = try info(target), b.st_mode & S_IFMT == S_IFREG,
-                          a.st_dev == b.st_dev, a.st_ino == b.st_ino else { continue }
+                    guard try files.entry(at: source.deletingLastPathComponent())?.kind == .directory,
+                          try files.entry(at: target.deletingLastPathComponent())?.kind == .directory,
+                          let original = try files.entry(at: source), original.kind == .regular,
+                          try files.entry(at: target) == original else { continue }
                     try removeLink(target)
                 } catch {
                     remaining.append("\(target.lastPathComponent) (\(error.localizedDescription))")

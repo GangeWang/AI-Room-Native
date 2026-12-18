@@ -1,0 +1,34 @@
+linux-base · swift build --target AIROOMCore · exit 1
+PlatformServices.swift:39:8: error: AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().
+ZCodeTurnInput.swift:1:8: error: no such module 'CoreGraphics'
+
+linux-final · swift build --target AIROOMCore · exit 1
+PlatformServices.swift:39:8: error: AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().
+ZCodeTurnInput.swift:1:8: error: no such module 'CoreGraphics'
+
+win-base-core · swift build --target AIROOMCore · exit 1
+AccountQuota.swift:2:8: error: no such module 'CoreFoundation'
+
+win-final-core · swift build --target AIROOMCore · exit 1
+AccountQuota.swift:2:8: error: no such module 'CoreFoundation'
+
+Linux and Windows · swift build --target AIROOMFiles · exit 0
+Linux and Windows · swift test --package-path Packages/AIROOMFiles · exit 0 (17 passed each)
+Linux and Windows · standalone material replay · exit 0 (9 passed each)
+
+WinSDK.swiftmodule · AIROOMFiles
+warning: reference to type 'wchar_t' broken by a context change; 'wchar_t' was expected to be in '_Builtin_stddef', but now a candidate is found only in 'SwiftShims'
+linux-final : LOCK_OK: second writer blocked, then entered after owner exited without cleanup
+win-final-lock : LOCK_OK: second writer blocked, then entered after owner exited without cleanup
+reverse/restored-lock : LOCK_OK: second writer blocked, then entered after owner exited without cleanup
+reverse/R21 : LOCK_FAILED: overlappingWriters
+
+compatibility.sh
+PASS old -> new / encrypted / before
+PASS old -> new / encrypted / after
+PASS old -> new / legacy / before
+PASS old -> new / legacy / after
+PASS new -> old / encrypted / before
+PASS new -> old / encrypted / after
+PASS new -> old / legacy / before
+PASS new -> old / legacy / after

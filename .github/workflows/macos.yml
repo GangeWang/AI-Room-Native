@@ -29,6 +29,8 @@ jobs:
         run: swift test --package-path Packages/AIROOMCrypto
       - name: Test portable file access and replacement
         run: swift test --package-path Packages/AIROOMFiles
+      - name: Check attachment recovery and cross-process locking
+        run: bash Scripts/test-material.sh
       - name: Build
         run: swift build --build-tests
       - name: Test

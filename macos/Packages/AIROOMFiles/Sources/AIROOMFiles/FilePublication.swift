@@ -11,28 +11,33 @@ import Foundation
 /// destination first, copy across volumes or perform fallible work after the move.
 public enum FilePublication {
     public static func publish(_ source: URL, to target: URL) throws {
+        // Reject either unsupported scheme before checking names, even for two invalid inputs.
         guard source.isFileURL, target.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
-        // URL.path can spell both a NUL and a literal "%00" as "%00".
-        // Check before decoding so we never publish to the other filename.
-        // Some Foundation versions instead return an empty file URL.
-        guard !source.path.isEmpty, !target.path.isEmpty,
-              !source.absoluteURL.path(percentEncoded: true).contains("%00"),
-              !target.absoluteURL.path(percentEncoded: true).contains("%00") else {
-            throw CocoaError(.fileWriteInvalidFileName)
-        }
+        let source = try filePath(source), target = try filePath(target)
         #if os(Windows)
         // MoveFileExW does not copy across volumes unless MOVEFILE_COPY_ALLOWED is set.
-        try source.path.withCString(encodedAs: UTF16.self) { from in
-            try target.path.withCString(encodedAs: UTF16.self) { to in
+        try source.withCString(encodedAs: UTF16.self) { from in
+            try target.withCString(encodedAs: UTF16.self) { to in
                 guard MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING)) else {
                     throw NSError(domain: "Win32", code: Int(GetLastError()))
                 }
             }
         }
         #else
-        guard rename(source.path, target.path) == 0 else {
+        guard rename(source, target) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         #endif
     }
+}
+
+// URL.path can spell both a NUL and a literal "%00" as "%00".
+// Some Foundation versions instead return an empty file URL.
+func filePath(_ url: URL) throws -> String {
+    guard url.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
+    let path = url.path
+    guard !path.isEmpty, !url.absoluteURL.path(percentEncoded: true).contains("%00") else {
+        throw CocoaError(.fileWriteInvalidFileName)
+    }
+    return path
 }

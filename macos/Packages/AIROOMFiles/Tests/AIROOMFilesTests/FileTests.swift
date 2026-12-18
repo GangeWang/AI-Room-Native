@@ -94,6 +94,14 @@ final class FileTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: destination.path))
     }
 
+    func testInvalidSchemeTakesPrecedenceOverInvalidFileName() throws {
+        let invalidName = try XCTUnwrap(URL(string: source.absoluteString + "%00x"))
+        let remote = try XCTUnwrap(URL(string: "https://example.invalid/file"))
+        XCTAssertThrowsError(try FilePublication.publish(invalidName, to: remote)) {
+            XCTAssertEqual(($0 as? CocoaError)?.code, .fileWriteUnsupportedScheme)
+        }
+    }
+
     func testEmbeddedZeroCannotSelectADifferentFile() throws {
         try Data([1]).write(to: destination)
         try Data([2]).write(to: source)
