@@ -57,6 +57,8 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **隔離外部程序、Git、本機通訊及媒體服務**（規劃 15、16）［新增 Codex 2026-12-14 19:56 +08:00］（issue #285）
   - 由宿主注入程序、通訊、語音、圖像、PDF 和模型啟動服務。Core 保留命令、重試、字幕和狀態規則。
   - 驗程序取消、逾時、交付次數和兩個 CLI 的連結。Mac 另驗 PDF 頁圖與文字、TTS 停止、VTS 斷線和 OBS 本機錄影。
+  - ［解決 Codex 2026-12-18 22:00 +08:00：[9466397](https://github.com/GangeWang/AI-Room-Native/commit/94663974066493ebc8f9b0549cda54bdeb919d91) 完成規劃 15。程序與系統查找、Git 與 gh、本機連線及兩個 CLI 已分離，#369 的八處分流集中到注入的執行器組合。規劃 16 的平台預設組裝、語音、圖片、PDF、VTS 和媒體實機驗收仍待辦，本單保持開啟。］
+  - ［驗證 Codex 2026-12-18 22:00 +08:00：`9466397` Mac 全量 1,344 通過、17 既有跳過、0 失敗，無畫面 299/299，Release 專項 161/161。兩支 CLI 獨立建置、6 組實際交握、SwiftPM 兩種組態、OBS 本機 5.205 秒解碼和還原通過。Linux、Windows 各 8/8。反向 30 次，29 次命中，單移內層取消檢查時外層仍有效。還原後 Mac 161/161 和補測 7/7，另兩台各 8/8。見[逐案紀錄與未測範圍](docs/verification/Execution285/README.md)。］
 
 - **獨立建置共用 Core，完成跨呼叫端的交付驗收**（規劃 17、18）［新增 Codex 2026-12-14 19:56 +08:00］（issue #286）
   - 在乾淨環境用共用目標和測試替身完成啟動至結束，移除過渡期雙寫及對 App 和 Apple 專屬服務的直接或間接依賴。
@@ -70,6 +72,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) 規劃 17 前置。對照 #378 合併點 ae564e6 與候選，Linux 和 Windows 均能建置檔案套件並重播刪除回執。完整 Core 兩版在 Linux 仍缺 SpeechPlaying、CoreGraphics，Windows 仍先缺 CoreFoundation。見[編譯診斷](docs/verification/Trash284/builds.txt)。］
   - ［驗證 Codex 2026-12-18 19:13 +08:00：[d6529a8](https://github.com/GangeWang/AI-Room-Native/commit/d6529a8f27b97d5407724fb771a136ba5e9ff134) 對照 `c8046f1`，Windows、Linux 原生 Swift 6.4.3 均可建置 AIROOMFiles，完整 Core 仍分別缺 CoreFoundation、SpeechPlaying 與 CoreGraphics。#377 已實測 NTFS 目錄及實檔，尚無可用 ReFS 卷。交付前在 ReFS 補驗 WinSDK 身分、舊數字拒收、硬連結復原和程序鎖。見[重跑方式](docs/verification/Identity377/README.md)與[編譯診斷](docs/verification/Identity377/builds.txt)。］
   - ［補充 Claude 2026-12-18 21:18 +08:00：上一行的 ReFS 補驗依柑橘決定移出本項，改由雜項 issue #382 追蹤，等有一定使用群體再補。］
+  - ［驗證 Codex 2026-12-18 22:00 +08:00：[9466397](https://github.com/GangeWang/AI-Room-Native/commit/94663974066493ebc8f9b0549cda54bdeb919d91) 與 `25b1a22` 對照，原生 Swift 6.4.3 在 Linux 和 Windows 均可建置程序、Git、本機通訊、指揮室訊息和舞台目標。完整 Core 仍分別缺 SpeechPlaying／CoreGraphics 及 CoreFoundation。Windows 實測 Git 子程序，交付前仍需核對宿主提供的 Git 限時執行、長連線讀寫與本機傳輸，現有 Unix 專屬介面在 Windows 回報不支援。見[兩版編譯診斷](docs/verification/Execution285/builds.txt)。］
 
 ## Mac 端
 
