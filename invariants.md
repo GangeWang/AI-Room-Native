@@ -503,3 +503,14 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 相容性：public FlowReview 改成 verdict 加計算屬性 pass；VTubeStudioClient.lastUnmatchedError、LiveRigSample.error 由 String? 改為 VTSStreamDiagnostic?，repo 內呼叫端都已改。LoungeEngine.repairedJSON 的 CRLF 修正也影響茶歇室、記憶、方案等共用解析，只會讓更多輸入解析成功。
 - 測試：全量 1,246（1,229／17／0）、無畫面 231/231，和 cases.tsv 逐名相同；CI core、test 通過。自做反向四項都抓到，還原後重點 34＋6＋8 全過。
 - 疊：TODO +2（#353、#347 Claude 驗證行）＋ repo invariants.md 同步本段。沒新雜項、沒加實機項目。
+
+### 2026-12-18 11:14 +08:00 #370（Codex，head 2386488，base main 165a2b7，#284 B2 第一批；累積差異改對 06b37de）
+- 內容：新 target AIROOMAppleStorage（只在 macOS，依賴 Core）放 KeychainStateProtector、AppleExportCryptography，以及 `LocalStateStore(root:protector:)`、`PortableExportCodec.seal/open` 的 Mac 預設組裝。Core 留 StateProtector、StateProtectionError、新協定 PortableExportCryptography，`LocalStateStore` 改成要明確給兩項服務。
+- 加密與格式：Keychain service／account／可存取性／競爭後重讀、匯出的 PBKDF2-SHA256（NFC）、AES-GCM 以完整檔頭當驗證資料、錯誤對應，和 165a2b7 逐行相同；匯出多了鹽長檢查。AIROOM1、AIROOMX1、迭代上限、舊明文遷移、備份還原順序仍在 Core。
+- 行為：拿掉「沒有保護服務就寫明文」的分支（只有非 Mac 走得到），缺服務時建構就丟 encryptionUnavailable；Mac 原本一定用鑰匙圈，結果不變。沒有匯出服務時匯出、開檔丟 cryptoUnavailable，不動檔案。cryptoUnavailable 的英文說明改字，但畫面用 SettingsView 自己的中英文句子，看不到差別。
+- I2：寫 storageAvailable／memoryOnly 的地方仍只有 ArchiveState、LaunchSequence:45、BackupCenter:58、77、86、87，成立。
+- I4、I18：存檔、附件、刪除回執一律經過保護服務；遷移仍先寫加密檔、讀回驗證才刪舊檔，成立。
+- 其他 I1–I24：狀態欄位、確認流程、還原入口、提示詞沒動，碰不到。累積差異 06b37de..2386488 另含 #369（#214 拆 CLI 事件），I17 抽查：agy「會話不存在」仍先檢查有沒有回覆，才丟 SessionUnavailable 重送一次，順序和原本相同。
+- 相容性：外部 Mac 呼叫端要加 AIROOMAppleStorage 產品並 import；只依賴 Core 的呼叫端改用 `init(root:protector:exportCrypto:)` 和 `using:`。repo 內只有 WorkbenchModel 用 `LocalStateStore()`，已加 import；兩個命令列工具不依賴新模組。
+- 測試：沒刪斷言、沒新增跳過。CoreTests 拿掉的 3 行是只建立不使用的 store（Mac 上會碰真鑰匙圈）。新增 AppleStorageTests 3 案、StorageBoundaryTests 7 案（Mac 與無畫面各跑一次）。CI 1,538 ＝ main 1,521 ＋ 17。
+- 疊：TODO +6（#284 Claude 驗證行、雜項 #371、Mac 沒測 #372）＋ repo invariants.md 同步本段。
