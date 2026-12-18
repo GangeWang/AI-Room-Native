@@ -15,7 +15,7 @@ cp Tests/AIROOMNativeTests/{DeskReplayTests,FakeCLIRunner}.swift "$tests/"
 cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
 # These are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
-for suite in MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
+for suite in WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
@@ -53,7 +53,9 @@ for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingS
             testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive; do
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
 done
-for name in MaterialTransactionTests/testLegacyRollbackKeepsSameBytesUnderNewIdentity \
+for name in WorkspaceReplayTests/testCommitFailureRestoresAddedModifiedDeletedAndBaseline \
+            WorkspaceReplayTests/testFailedRollbackPreservesNewerEditsAndJournal \
+            MaterialTransactionTests/testLegacyRollbackKeepsSameBytesUnderNewIdentity \
             InterruptedMaterialTests/testInterruptedAfterPublicationAndFailedStageCleanup \
             FilePublicationTests/testFinalPublicationFailureRollsBackOnlyNewLinks \
             StorageBoundaryTests/testMissingDeviceProtectionFailsBeforeCreatingStore \

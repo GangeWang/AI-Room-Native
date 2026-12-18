@@ -1,0 +1,256 @@
+#if os(Windows)
+import Foundation
+import WinSDK
+
+/// Pin directory handles without FILE_SHARE_DELETE while using their paths.
+/// Reject reparse points instead of silently following them into another tree.
+public final class WorkspaceRoot {
+    private let root: URL
+    private let directories: [Handle]
+
+    private final class Handle {
+        let value: HANDLE
+        init(_ value: HANDLE) { self.value = value }
+        deinit { CloseHandle(value) }
+    }
+
+    public init(_ folder: URL) throws {
+        root = folder.standardizedFileURL
+        var chain: [URL] = []
+        var cursor = root
+        while cursor.path != cursor.deletingLastPathComponent().path {
+            chain.append(cursor)
+            let parent = cursor.deletingLastPathComponent()
+            guard parent.path.count < cursor.path.count else { throw WorkspaceFileError.unsafeFile(folder.path) }
+            cursor = parent
+        }
+        if chain.isEmpty { chain.append(root) }
+        directories = try chain.reversed().map {
+            guard let directory = try Self.open($0, directory: true) else { throw WorkspaceFileError.missing($0.path) }
+            return directory
+        }
+    }
+
+    private static func failure(_ code: DWORD) -> NSError { NSError(domain: "Win32", code: Int(code)) }
+
+    private static func open(_ url: URL, directory: Bool = false) throws -> Handle? {
+        let path = try filePath(url)
+        return try path.withCString(encodedAs: UTF16.self) { name in
+            let flags = DWORD(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+            // FILE_READ_ATTRIBUTES alone does not participate in rename exclusion.
+            let access = directory ? DWORD(FILE_LIST_DIRECTORY) | DWORD(FILE_READ_ATTRIBUTES) : DWORD(GENERIC_READ)
+            let share = directory ? DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE) : DWORD(FILE_SHARE_READ)
+            let raw = CreateFileW(name, access, share, nil, DWORD(OPEN_EXISTING), flags, nil)
+            guard raw != INVALID_HANDLE_VALUE, let raw else {
+                let code = GetLastError()
+                if code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND { return nil }
+                throw failure(code)
+            }
+            let handle = Handle(raw)
+            var value = BY_HANDLE_FILE_INFORMATION()
+            guard GetFileInformationByHandle(handle.value, &value) else { throw failure(GetLastError()) }
+            let attributes = value.dwFileAttributes
+            guard attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE) == 0,
+                  (attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0) == directory,
+                  GetFileType(handle.value) == FILE_TYPE_DISK else { throw WorkspaceFileError.unsafeFile(path) }
+            return handle
+        }
+    }
+
+    private static func required(_ file: URL) throws -> Handle {
+        guard let handle = try open(file) else { throw WorkspaceFileError.missing(file.path) }
+        return handle
+    }
+
+    private func withParent<T>(_ path: String, create: Bool, _ action: (URL) throws -> T) throws -> T? {
+        let parts = try Self.pathComponents(path)
+        var parent = root
+        var pins = directories
+        for part in parts.dropLast() {
+            parent.appendPathComponent(part, isDirectory: true)
+            if let handle = try Self.open(parent, directory: true) { pins.append(handle); continue }
+            guard create else { return nil }
+            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+            guard let handle = try Self.open(parent, directory: true) else { throw WorkspaceFileError.missing(path) }
+            pins.append(handle)
+        }
+        return try withExtendedLifetime(pins) {
+            try action(parent.appendingPathComponent(parts[parts.count - 1], isDirectory: false))
+        }
+    }
+
+    private static func chunk(_ source: Handle, _ size: Int = 65_536) throws -> Data {
+        var bytes = Data(count: size)
+        var n: DWORD = 0
+        try bytes.withUnsafeMutableBytes { buffer in
+            guard ReadFile(source.value, buffer.baseAddress, DWORD(size), &n, nil) else { throw failure(GetLastError()) }
+        }
+        bytes.count = Int(n)
+        return bytes
+    }
+
+    private static func same(_ a: Handle, _ b: Handle) throws -> Bool {
+        while true {
+            let left = try chunk(a)
+            guard try chunk(b) == left else { return false }
+            if left.isEmpty { return true }
+        }
+    }
+
+    public static func equal(_ a: URL, _ b: URL, checkPermissions: Bool = false) throws -> Bool {
+        try same(required(a), required(b))
+    }
+
+    public static func readRegularFile(_ url: URL) throws -> (data: Data, identity: WorkspaceIdentity) {
+        let h = try required(url)
+        var info = FILE_ID_INFO()
+        guard GetFileInformationByHandleEx(h.value, FileIdInfo, &info, DWORD(MemoryLayout<FILE_ID_INFO>.size)) else {
+            throw failure(GetLastError())
+        }
+        let identity = WorkspaceIdentity(volume: info.VolumeSerialNumber, identifier: withUnsafeBytes(of: info.FileId) { Data($0) })
+        var data = Data()
+        while true {
+            let part = try chunk(h)
+            if part.isEmpty { return (data, identity) }
+            data.append(part)
+        }
+    }
+
+    public func read(_ path: String, offset: Int, count: Int) throws -> Data {
+        guard offset >= 0, count >= 0 else { throw WorkspaceFileError.unsafeFile(path) }
+        let result = try withParent(path, create: false) { file -> Data in
+            let handle = try Self.required(file)
+            var position = LARGE_INTEGER()
+            position.QuadPart = Int64(offset)
+            guard SetFilePointerEx(handle.value, position, nil, DWORD(FILE_BEGIN)) else { throw Self.failure(GetLastError()) }
+            var bytes = Data()
+            while bytes.count < count {
+                let part = try Self.chunk(handle, min(count - bytes.count, 65_536))
+                if part.isEmpty { break }
+                bytes.append(part)
+            }
+            return bytes
+        }
+        guard let result else { throw WorkspaceFileError.missing(path) }
+        return result
+    }
+
+    public func forEachName(in path: String, _ visit: (String) -> Void) throws {
+        func list(_ url: URL) throws {
+            guard let handle = try Self.open(url, directory: true) else { throw WorkspaceFileError.missing(path) }
+            try withExtendedLifetime(handle) {
+                for name in try FileManager.default.contentsOfDirectory(atPath: url.path) { visit(name) }
+            }
+        }
+        if path.isEmpty { try list(root) }
+        else if try withParent(path, create: false, list) == nil { throw WorkspaceFileError.missing(path) }
+    }
+
+    private static func write(_ data: Data, to file: Handle) throws {
+        try data.withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return }
+            var offset = 0
+            while offset < bytes.count {
+                var written: DWORD = 0
+                guard WriteFile(file.value, base.advanced(by: offset), DWORD(min(bytes.count - offset, 65_536)),
+                                &written, nil), written != 0 else { throw failure(GetLastError()) }
+                offset += Int(written)
+            }
+        }
+    }
+
+    private static func create(_ url: URL, _ body: (Handle) throws -> Void) throws {
+        let path = try filePath(url)
+        try path.withCString(encodedAs: UTF16.self) { name in
+            let raw = CreateFileW(name, DWORD(GENERIC_WRITE), 0, nil, DWORD(CREATE_NEW), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+            guard raw != INVALID_HANDLE_VALUE, let raw else {
+                let code = GetLastError()
+                if code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS {
+                    throw WorkspaceFileError.recoveryRequired(path)
+                }
+                throw failure(code)
+            }
+            do { try body(Handle(raw)) }
+            catch {
+                try? FileManager.default.removeItem(at: url)
+                throw error
+            }
+        }
+    }
+
+    public static func writeJournal(_ data: Data, to journal: URL) throws {
+        try create(journal) { destination in
+            try write(data, to: destination)
+            guard FlushFileBuffers(destination.value) else { throw failure(GetLastError()) }
+        }
+    }
+
+    private static func copy(_ source: Handle, to destination: URL) throws {
+        try create(destination) { file in
+            while true {
+                let bytes = try chunk(source)
+                if bytes.isEmpty { return }
+                try write(bytes, to: file)
+            }
+        }
+    }
+
+    public func saveOriginal(_ path: String, expected: URL, to saved: URL, checkPermissions: Bool) throws {
+        let captured = try withParent(path, create: false) { url in
+            guard let actual = try Self.open(url), try Self.same(actual, Self.required(expected)) else {
+                throw WorkspaceFileError.conflict([path])
+            }
+            guard SetFilePointerEx(actual.value, LARGE_INTEGER(), nil, DWORD(FILE_BEGIN)) else {
+                throw Self.failure(GetLastError())
+            }
+            try Self.copy(actual, to: saved)
+            return true
+        }
+        guard captured == true else { throw WorkspaceFileError.conflict([path]) }
+    }
+
+    public func saveReplacement(_ replacement: URL, to saved: URL, expected: URL?, before: URL?) throws {
+        try Self.copy(Self.required(replacement), to: saved)
+    }
+
+    private static func matches(_ file: URL, _ expected: URL?) throws -> Bool {
+        let actual = try open(file)
+        guard let expected else { return actual == nil }
+        let saved = try required(expected)
+        guard let actual else { return false }
+        return try same(saved, actual)
+    }
+
+    public func matches(_ path: String, _ expected: URL?, checkPermissions: Bool) throws -> Bool {
+        try withParent(path, create: false) { try Self.matches($0, expected) } ?? (expected == nil)
+    }
+
+    public func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool) throws {
+        let found = try withParent(path, create: replacement != nil) { file in
+            if let replacement {
+                let temporary = file.deletingLastPathComponent().appendingPathComponent(".airoom-\(UUID())")
+                try Self.copy(Self.required(replacement), to: temporary)
+                defer { try? FileManager.default.removeItem(at: temporary) }
+                guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
+                let flags = expected == nil ? DWORD(0) : DWORD(MOVEFILE_REPLACE_EXISTING)
+                try temporary.path.withCString(encodedAs: UTF16.self) { from in
+                    try file.path.withCString(encodedAs: UTF16.self) { to in
+                        guard MoveFileExW(from, to, flags) else {
+                            let code = GetLastError()
+                            if code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS {
+                                throw WorkspaceFileError.conflict([path])
+                            }
+                            throw Self.failure(code)
+                        }
+                    }
+                }
+            } else {
+                guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
+                if expected != nil { try TransactionFiles().unlinkIfPresent(file) }
+            }
+            return true
+        }
+        if found == nil, expected != nil { throw WorkspaceFileError.conflict([path]) }
+    }
+}
+#endif

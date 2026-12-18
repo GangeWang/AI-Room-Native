@@ -54,6 +54,8 @@ jobs:
           swift test --package-path Packages/AIROOMFiles
           swift build --target AIROOMFiles
           bash Scripts/test-material.sh
+      - name: Replay workspace copies and rollback
+        run: bash Scripts/test-workspace.sh
       # #286: report platform blockers until step 17. The graph check above must always pass.
       - name: Compile AIROOMCore (diagnostic until step 17)
         continue-on-error: true

@@ -31,6 +31,8 @@ jobs:
         run: swift test --package-path Packages/AIROOMFiles
       - name: Check attachment recovery and cross-process locking
         run: bash Scripts/test-material.sh
+      - name: Replay workspace copies and rollback
+        run: bash Scripts/test-workspace.sh
       - name: Build
         run: swift build --build-tests
       - name: Test

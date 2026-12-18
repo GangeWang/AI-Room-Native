@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 /// The journal names only files in this topic's recovery directory and known private destinations.
@@ -25,8 +26,7 @@ final class DeskRecovery {
     }
 
     struct JournalRevision: Equatable {
-        let device: dev_t
-        let inode: ino_t
+        let identity: WorkspaceIdentity
         let digest: Data
     }
 
@@ -125,7 +125,7 @@ final class DeskRecovery {
 
     static func journalSnapshot(_ journal: URL) throws -> (data: Data, revision: JournalRevision) {
         let file = try WorkspaceDirectory.readRegularFile(journal)
-        return (file.data, JournalRevision(device: file.device, inode: file.inode, digest: ContentHash.sha256(file.data)))
+        return (file.data, JournalRevision(identity: file.identity, digest: ContentHash.sha256(file.data)))
     }
 
     static func archiveManualRecovery(journal: URL, revision: JournalRevision, incompleteStage: URL?,
