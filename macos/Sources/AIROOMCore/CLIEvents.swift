@@ -2,6 +2,7 @@ import Foundation
 
 /// Convert JSONL into displayable answers. Keep each parser a value type so
 /// copies of an in-progress accumulator can continue independently.
+/// Never display tool calls or raw JSON events as assistant answers.
 public struct CLIEventAccumulator {
     private var parser: any CLIEventParser
 
@@ -18,8 +19,11 @@ public struct CLIEventAccumulator {
     public var agent: Executor { parser.output.agent }
     public var text: String { parser.output.text }
     public var failure: String? { parser.output.failure }
+    /// Model reported by the CLI itself, such as Claude's `system/init` event.
     public var model: String? { parser.output.model }
+    /// Session ID reported by the CLI, which may differ from the requested resume ID.
     public var sessionID: String? { parser.output.sessionID }
+    /// The CLI reported an error before any model turn. This alone does not prove the session was lost.
     public var endedBeforeModel: Bool { parser.output.endedBeforeModel }
 
     @discardableResult public mutating func consume(line: String) -> String? {
@@ -166,11 +170,15 @@ private struct DeepSeekEvents: CLIEventParser {
     }
 }
 
+/// agy stream-json emits `init`, then `step_update` events, then `result`.
+/// Stream agent text between tool steps. A nonempty final response replaces the streamed text.
 private struct AntigravityEvents: CLIEventParser {
     var output = CLIOutput(agent: .antigravity)
     private var streamed = ""
 
     func rejectedSession(_ resumeID: String, stderr: String) -> Bool {
+        // Retrying resends the full history. Even a zero-turn error needs an explicit
+        // missing-conversation diagnostic for the requested ID and no streamed answer.
         Antigravity.isMissingConversation(resumeID, reported: output.sessionID, failure: output.failure,
                                            endedBeforeModel: output.endedBeforeModel, hasOutput: !output.text.isEmpty)
     }

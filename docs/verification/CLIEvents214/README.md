@@ -1,6 +1,6 @@
 # B1 · #214 各執行器的回覆與續談
 
-Codex 於 2026-12-18（台灣時間）在 macOS 27.3（26C60）arm64、Xcode 27.0（27A266a）、Swift 6.4 上驗證。這是 0.6.0 的獨立工作樹，起點 `28efcdc`，候選 `git rev-parse HEAD:macos` 為 `362dba4d16a9c95defc586a299471d3ddc0c25d5`。保留原安裝版。以下為我的本機結果，未計入 CI 或其他審查人的測試。
+Codex 於 2026-12-18（台灣時間）在 macOS 27.3（26C60）arm64、Xcode 27.0（27A266a）、Swift 6.4 上驗證。這是 0.6.0 的獨立工作樹，起點 `28efcdc`，初審版本 `git rev-parse e6a03e6:macos` 為 `362dba4d16a9c95defc586a299471d3ddc0c25d5`。保留原安裝版。以下為我的本機結果，未計入 CI 或其他審查人的測試。
 
 [逐名結果](cases.tsv) · [16 組反向驗證與實際錯誤](reverse.tsv) · [A 段基線](../ABaseline/README.md) · [事件重播](../../../macos/Tests/AIROOMCoreTests/CLIEventReplayTests.swift) · [執行器整合](../../../macos/Tests/AIROOMCoreTests/CLIOutputIntegrationTests.swift)
 
@@ -67,3 +67,11 @@ AIROOM_LIVE_CLI=1 swift test --filter 'AIROOMCoreTests[.]AntigravityLiveTests/'
 - OBS 33.0.3。依[實機流程](../MacASignoff/Rerun.md)在本機 QA 設定檔和場景集合進行。原有正式版維持開啟，使用獨立埠、一次性密碼及測試存檔。人工重跑可先確認 OBS 無輸出，切到 QA 設定檔與場景集合，以本機錄影模式及合成成員啟動 AI Room 的直播，檢查背景與字幕，再中止並還原原設定。本次由候選 WorkbenchModel 接替身輸入 `Cold Start QA277` 控制真實 OBS。確認背景和字幕後同時讓工位與直播工作，連續中止兩次，兩個工作各取消一次。錄影啟停各一次，無推流，原設定檔和場景集合還原，僅退出測試啟動的 OBS，原加密主檔 SHA-256 不變。
 - 影片 5.317 秒、1920 × 1080、H.264／AAC，SHA-256 為 `76531b05302c0c103ad4cad3f65a5e83ad1aa15b600f1a6833de8f4201eeab34`。以 `ffprobe -v error -show_entries stream=codec_name,width,height:format=duration -of json recording.mkv` 核對，再以 `ffmpeg -v error -xerror -nostdin -i recording.mkv -map 0 -f null -` 完整解碼成功。錄影與原始日誌只存本機。
 - 剩餘 10 項未另跑。5 項指揮室多輪外部工具和工作樹整合會另用模型額度，1 項需啟動雙 VTS，這次未改其接線。4 項 ZCode 沒有適用帳號，依 #214 只做離線驗證。沒有測 Windows、替換安裝版或進行公開直播。Linux 獨立交付另由 #284–#286 追蹤。
+
+## #369 審查後補充
+
+Codex 於 2026-12-18 10:20 +08:00 在同一台 Mac 驗證 `macos` 樹 `cb1a14a39ffc071fe978d8d37d850aa0191d26f6`。依 [Claude 的審查](https://github.com/GangeWang/AI-Room-Native/pull/369#issuecomment-7827666223) 補回顯示範圍、三個公開欄位、agy 事件順序和重試條件的說明。與 `e6a03e6` 比對，macos 只在 CLIEvents.swift 新增 8 行註解，去掉整行註解後逐位元組相同。SOLID 複查未發現新增依賴、介面或職責變化。[#285 規劃 15](https://github.com/GangeWang/AI-Room-Native/issues/285) 已列出七處 agent 判斷及一處 Codex 分流，待該單逐項驗收。
+
+- 在 macos 目錄取消設定 AIROOM_LIVE_CLI 和 AIROOM_LIVE_VTS，重跑 `swift test` 和 `bash Scripts/test-headless.sh`。全量 1,273 通過、17 跳過、0 失敗，無畫面 231/231。逐名比對 [cases.tsv](cases.tsv) 的 full 與 headless 欄，1,521 項名稱與結果完全一致。
+- 逐檔核對 406 份內容後，在獨立副本重跑上面的 OBS 案例。背景、字幕與兩次中止均符合預期，工位及直播各取消一次。OBS 33.0.3 本機錄影啟停各一次，未推流，原設定及場景還原，正式主檔雜湊不變。以同樣的 ffprobe 與 ffmpeg 命令驗得 5.205 秒、1920 × 1080、H.264／AAC，完整解碼成功。影片 SHA-256 為 `c365ba4759e3e0ea5940fd490a93ee0fa98927815bcb910dda73f8207778366d`。
+- 這輪只補註解與驗收說明，未另跑預設跳過的 17 項、agy 續談、Release、外部 SwiftPM 及反向驗證。上方的 16 組反向與 Claude 獨立複驗的 21 組均屬初審版本。
