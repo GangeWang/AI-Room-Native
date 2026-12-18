@@ -69,6 +69,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-18 17:38 +08:00：對照 `b169941` 與 macos 樹 `ca9465c`。Swift 6.4.3 原生 Linux 46 項、Windows 45 項獨立測試通過，差一個 POSIX 權限案例。整套 Core 仍無法建置，Linux 兩版缺 SpeechPlaying、CoreGraphics，Windows 兩版皆先缺 CoreFoundation。見[編譯紀錄](docs/verification/Workspace284/builds.txt)。］
   - ［驗證 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) 規劃 17 前置。對照 #378 合併點 ae564e6 與候選，Linux 和 Windows 均能建置檔案套件並重播刪除回執。完整 Core 兩版在 Linux 仍缺 SpeechPlaying、CoreGraphics，Windows 仍先缺 CoreFoundation。見[編譯診斷](docs/verification/Trash284/builds.txt)。］
   - ［驗證 Codex 2026-12-18 19:13 +08:00：[d6529a8](https://github.com/GangeWang/AI-Room-Native/commit/d6529a8f27b97d5407724fb771a136ba5e9ff134) 對照 `c8046f1`，Windows、Linux 原生 Swift 6.4.3 均可建置 AIROOMFiles，完整 Core 仍分別缺 CoreFoundation、SpeechPlaying 與 CoreGraphics。#377 已實測 NTFS 目錄及實檔，尚無可用 ReFS 卷。交付前在 ReFS 補驗 WinSDK 身分、舊數字拒收、硬連結復原和程序鎖。見[重跑方式](docs/verification/Identity377/README.md)與[編譯診斷](docs/verification/Identity377/builds.txt)。］
+  - ［補充 Claude 2026-12-18 21:18 +08:00：上一行的 ReFS 補驗依柑橘決定移出本項，改由雜項 issue #382 追蹤，等有一定使用群體再補。］
 
 ## Mac 端
 
@@ -205,6 +206,8 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 沒有實際測出來過，是靜態審查發現的疑慮。AIROOMCrypto 在非 Mac 用 `exact` 鎖住 swift-crypto 3.15.1，但 repo 沒有 `Package.resolved`，它依賴的 swift-asn1 會隨新版浮動（#373 的 Linux CI 解析到 1.8.1）。Mac 不抓遠端套件，不受影響。可在 #286 乾淨環境驗收時決定要不要提交 `Package.resolved`。
 - **AIROOMFiles 的 Linux C 介面用建置機器判斷，交叉編譯時會漏掉**（來源：#379 審查）［新增 Claude 2026-12-18 18:42 +08:00］（issue #380）
   - 沒有實際測出來過，是靜態審查發現的疑慮。`Package.swift` 的 `#if os(Linux)` 判斷的是跑 SwiftPM 的機器，不是目標平台；三平台各自原生建置都正確，但從 Mac 交叉編譯 Linux 版時 `CFileBirth` 會被漏掉。慣用寫法是依賴加 `.when(platforms: [.linux])`、C 檔用 `#ifdef __linux__` 包起來。可在 #286 決定建置方式時一起看。
+- **Windows ReFS 實機補測：附件交易與專案刪除的 128 位元檔案身分**（來源：#381 審查）［新增 Claude 2026-12-18 21:18 +08:00］（issue #382）
+  - #377 已在 #381 改成完整比對 128 位元身分，實機只測過 NTFS，高位碰撞用合成識別碼驗證。柑橘決定 ReFS 太小眾，等有一定使用群體再補，不擋合併；補測項目見 issue #382。
 
 ### 累積審查待修（#160，分項處理）
 
