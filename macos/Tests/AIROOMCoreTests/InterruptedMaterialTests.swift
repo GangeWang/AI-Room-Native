@@ -1,4 +1,7 @@
 import XCTest
+#if os(Windows)
+import AIROOMFiles
+#endif
 @testable import AIROOMCore
 
 final class InterruptedMaterialTests: XCTestCase {
@@ -67,8 +70,15 @@ final class InterruptedMaterialTests: XCTestCase {
         let folder = try staged()
         let transaction = MaterialTransaction(root: root, removeStage: { _ in throw CocoaError(.fileWriteNoPermission) })
         try transaction.install(fresh, from: folder)
-        XCTAssertEqual(rename(folder.appendingPathComponent("state.aesgcm").path,
-                              root.appendingPathComponent("state.aesgcm").path), 0)
+        let stagedState = folder.appendingPathComponent("state.aesgcm")
+        let liveState = root.appendingPathComponent("state.aesgcm")
+        #if os(Windows)
+        // The Windows C runtime refuses to rename over an existing file.
+        try FilePublication.publish(stagedState, to: liveState)
+        #else
+        XCTAssertEqual(rename(stagedState.path, liveState.path), 0)
+        #endif
+        XCTAssertFalse(fm.fileExists(atPath: stagedState.path))
         try transaction.finish(folder)
         XCTAssertTrue(fm.fileExists(atPath: folder.path))
         try check(folder, committed: true, data: Data([2]))

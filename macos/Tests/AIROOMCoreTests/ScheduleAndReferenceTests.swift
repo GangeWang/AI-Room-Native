@@ -209,8 +209,13 @@ final class ScheduleAndReferenceTests: XCTestCase {
         let engine = images(state)
         let url = root.appendingPathComponent("private.png")
         try png.write(to: url)
+        #if os(Windows)
+        let release = try WindowsFileFixture.denyReading(of: url)
+        defer { release() }
+        #else
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path) }
+        #endif
         XCTAssertNil(engine.pickReference(url))
         XCTAssertEqual(rejections, [.unreadableReference])
         XCTAssertTrue(files.isEmpty)

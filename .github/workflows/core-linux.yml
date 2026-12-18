@@ -27,6 +27,7 @@ jobs:
       - name: Check the Linux package and test imports
         shell: bash
         run: |
+          python3 Scripts/check-core-graph.py
           swift package describe --type json > "$RUNNER_TEMP/package.json"
           jq -e '
             any(.targets[]; .name == "AIROOMCore" and
@@ -41,7 +42,7 @@ jobs:
           swiftc -frontend -emit-imported-modules "${tests[@]}" > "$RUNNER_TEMP/imports"
           cat "$RUNNER_TEMP/imports"
           grep -Fxq AIROOMCore "$RUNNER_TEMP/imports"
-          if grep -Ex 'AIROOMApplePDF|AIROOMAppleStorage|AIROOMAppleStage|AIROOMSpeech|PDFKit|CryptoKit|ImageIO|CoreGraphics|AVFoundation' "$RUNNER_TEMP/imports"; then
+          if grep -Ex 'AIROOMApplePDF|AIROOMAppleStorage|AIROOMAppleStage|AIROOMSpeech|PDFKit|CryptoKit|ImageIO|CoreGraphics|CoreFoundation|AVFoundation' "$RUNNER_TEMP/imports"; then
             echo "::error::Shared tests import an Apple-only adapter on Linux"
             exit 1
           fi
@@ -60,7 +61,7 @@ jobs:
         run: bash Scripts/test-execution.sh
       - name: Replay stage control and page geometry without Apple SDKs
         run: bash Scripts/test-media.sh
-      # #286: report platform blockers until step 17. The graph check above must always pass.
-      - name: Compile AIROOMCore (diagnostic until step 17)
-        continue-on-error: true
+      - name: Compile AIROOMCore
         run: swift build --target AIROOMCore
+      - name: Run the complete Linux package tests
+        run: swift test

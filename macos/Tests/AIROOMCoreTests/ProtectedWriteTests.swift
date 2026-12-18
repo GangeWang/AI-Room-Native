@@ -61,7 +61,7 @@ final class ProtectedWriteTests: XCTestCase {
         XCTAssertEqual(reopened.rooms.map(\.id), [room.id])
         XCTAssertEqual(try Data(contentsOf: stateFile), original)
         XCTAssertEqual(try Data(contentsOf: file), Data("pending".utf8))
-        XCTAssertEqual(try names(root), ["flows", "original", "state.aesgcm"])
+        XCTAssertEqual(try names(root), expectedAfterMaterialLock(["flows", "original", "state.aesgcm"]))
     }
 
     func testFailedFirstWritePublishesNothing() throws {
@@ -125,7 +125,7 @@ final class ProtectedWriteTests: XCTestCase {
             XCTAssertEqual(($0 as? CocoaError)?.code, .fileWriteNoPermission)
         }
         XCTAssertEqual(try Data(contentsOf: stateFile), before)
-        XCTAssertEqual(try names(root), ["state.aesgcm"])
+        XCTAssertEqual(try names(root), expectedAfterMaterialLock(["state.aesgcm"]))
     }
 
     func testFailedFinalRenamePreservesDestinationAndRemovesStagingFiles() throws {
@@ -151,7 +151,7 @@ final class ProtectedWriteTests: XCTestCase {
         XCTAssertEqual(try mode(stateFile), 0o600)
         XCTAssertEqual(try mode(root.appendingPathComponent("attachments/\(id.uuidString).aesgcm")), 0o600)
         XCTAssertEqual(try mode(backup), 0o600)
-        XCTAssertEqual(try names(root), ["attachments", "backups", "state.aesgcm"])
+        XCTAssertEqual(try names(root), expectedAfterMaterialLock(["attachments", "backups", "state.aesgcm"]))
         XCTAssertEqual(try names(backup.deletingLastPathComponent()), [backup.lastPathComponent])
     }
 }

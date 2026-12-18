@@ -91,7 +91,7 @@ private final class MockVTS: VTSTransport, @unchecked Sendable {
 
     func send(_ text: String) async throws {
         let request = try VTSProtocol.decode(text)
-        lock.lock(); sent.append(request); lock.unlock()
+        lock.withLock { sent.append(request) }
         if let reply = try respond(request) { push(try VTSProtocol.encode(reply)) }
     }
     func receive() async throws -> String {

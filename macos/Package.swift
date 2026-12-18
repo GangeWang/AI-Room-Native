@@ -25,7 +25,12 @@ var products: [Product] = [
     .library(name: "AIROOMPresentation", targets: ["AIROOMPresentation"])
 ]
 // Existing interface-language and roundtable tests also exercise the host catalog.
-var coreTestDependencies: [Target.Dependency] = ["AIROOMCore", "AIROOMPresentation", "AIROOMProcesses"]
+var coreTestDependencies: [Target.Dependency] = [
+    "AIROOMCore", "AIROOMPresentation", "AIROOMProcesses",
+    // The command hub replay injects in-memory connections on Windows.
+    .target(name: "AIROOMTransport", condition: .when(platforms: [.windows])),
+    .product(name: "AIROOMFiles", package: "AIROOMFiles", condition: .when(platforms: [.windows]))
+]
 
 #if os(macOS)
 // Only the desktop app and real rendering tests compose runners with PDFKit.

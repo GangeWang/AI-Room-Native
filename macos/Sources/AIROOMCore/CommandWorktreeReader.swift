@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 
 /// Read-only dynamic tools. The workspace descriptor stays pinned for the
 /// session, and WorkspaceDirectory opens every relative component without links.
@@ -45,7 +44,7 @@ final class CommandWorktreeReader {
             case "read_worktree_file":
                 let offset: Int
                 if let value = arguments["offset"] {
-                    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                    guard JSONNumber.read(value) != nil,
                           let bytes = value as? Int, bytes >= 0 else {
                         return Self.result("Expected a nonnegative byte offset.", success: false)
                     }

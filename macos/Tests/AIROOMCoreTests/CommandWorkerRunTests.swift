@@ -79,8 +79,13 @@ final class CommandWorkerRunTests: XCTestCase {
 
     func testAWorkerIsShieldedFromEverythingButItsOwnFolder() throws {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("airoom-shield-\(UUID().uuidString)", isDirectory: true)
-        defer { try? fm.removeItem(at: root) }
+        let fixture = fm.temporaryDirectory.appendingPathComponent("airoom-shield-\(UUID().uuidString)", isDirectory: true)
+        let target = fixture.appendingPathComponent("repository", isDirectory: true)
+        try fm.createDirectory(at: target, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: fixture) }
+        // Exercise both spellings even when the system temp directory has no aliases.
+        let root = fixture.appendingPathComponent("alias", isDirectory: true)
+        try fm.createSymbolicLink(at: root, withDestinationURL: target)
         let area = root.appendingPathComponent(RoomWorkspace.areaName, isDirectory: true)
         for folder in [".git", "src", "\(RoomWorkspace.areaName)/mine", "\(RoomWorkspace.areaName)/other"] {
             try fm.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
@@ -89,7 +94,8 @@ final class CommandWorkerRunTests: XCTestCase {
         let shielded = Set(CommandWorkerRun.shieldedPaths(repository: root, work: area.appendingPathComponent("mine")))
         let names = [".env", ".git", "\(RoomWorkspace.areaName)/other", "src"]
         let real = try XCTUnwrap(WorktreePath.resolve(root.path, hops: 0))
-        XCTAssertNotEqual(real, root.path, "the temporary folder is reached through /var → /private/var")
+        XCTAssertNotEqual(real, root.path)
+        XCTAssertEqual(real, try XCTUnwrap(WorktreePath.resolve(target.path, hops: 0)))
         XCTAssertEqual(shielded, Set(names.map { root.appendingPathComponent($0).path } + names.map { real + "/" + $0 }))
     }
 }

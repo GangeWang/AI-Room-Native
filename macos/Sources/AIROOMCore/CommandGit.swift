@@ -5,7 +5,7 @@ import Foundation
 /// The owner's repository and all rooms served by that instance share its queue.
 struct CommandGit: Sendable {
     let git: any GitRunning
-    let queue = DispatchSerialQueue(label: "org.airoom.command-git")
+    let queue = GitSerialExecutor()
 
     /// Prefixed to every git command: config a member might have written must
     /// not make AI Room run a program outside the sandbox, and a path is only
@@ -40,5 +40,16 @@ struct CommandGit: Sendable {
             throw CommandWorktreeError.gitFailed(detail.isEmpty ? "git \(arguments.joined(separator: " ")) (\(result.status))" : detail)
         }
         return result
+    }
+}
+
+/// DispatchSerialQueue is Apple-only. Both actors must run each job on
+/// this exact executor so OwnerRepository.assumeIsolated remains valid.
+final class GitSerialExecutor: SerialExecutor {
+    private let queue = DispatchQueue(label: "org.airoom.command-git")
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let pending = UnownedJob(job)
+        queue.async { pending.runSynchronously(on: self.asUnownedSerialExecutor()) }
     }
 }

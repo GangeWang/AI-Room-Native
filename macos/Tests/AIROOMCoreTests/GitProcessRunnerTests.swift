@@ -1,4 +1,7 @@
 import Foundation
+#if os(Windows)
+import WinSDK
+#endif
 import XCTest
 @testable import AIROOMCore
 
@@ -116,6 +119,14 @@ final class GitProcessRunnerTests: XCTestCase {
             return false
         }
         #endif
+        #if os(Windows)
+        guard let handle = OpenProcess(DWORD(SYNCHRONIZE), false, DWORD(bitPattern: pid)) else {
+            return GetLastError() != ERROR_INVALID_PARAMETER
+        }
+        defer { CloseHandle(handle) }
+        return WaitForSingleObject(handle, 0) != WAIT_OBJECT_0
+        #else
         return kill(pid, 0) == 0 || errno != ESRCH
+        #endif
     }
 }
