@@ -590,3 +590,12 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 其他 I1–I24：沒有新錯誤引入。
 - 測試：沒刪 assert（PDFKit 斷言併入 PDFKit/AppKit/SwiftUI 迴圈）、沒新 XCTSkip；架構預算加嚴；新增 CLIExecutorRoutingTests、ExecutionAdapterTests，CI 腳本加 test-execution.sh、test-companions.sh。
 - 疊：TODO #285 Claude 驗證行；依柑橘指示把 #286 的 ReFS 句子和 21:18 補充行移到 #382（原文保留在 #382 調整行），#377 加一行指向 #382。
+
+## #385 規劃 16 媒體與舞台服務隔離（head 63d2267，base main 01d690a，Claude 2026-12-18 23:23 +08:00）
+- 搬移：SpeechPlaying、LiveStagePerforming、OBSSettings、OBSLog、LocalPDFPageFiles 逐行比對為搬移；OBS 設定存檔欄位與預設值不變。
+- 新 target AIROOMAppleStage（只在 Mac）：預設 SpeechPlayer、VTS 啟動（installedApp、openNewInstance、portIsOpen）、VTS／OBS 的 WebSocket 連線組裝都和原本相同；OBS 連線埠範圍限制與原 URL 建構式相同。Core 不再依賴 AIROOMSpeech。
+- 媒體：MediaFiles 的參考圖、生成圖、ZCode 附件讀檔和原本三處相同（大小上限、只讀一般檔、不跟連結），readReference 多一個 maximumBytes < Int.max 防呆；PDFPageLayout 旋轉、1800 縮放、取整、置中與舊 ApplePDFRenderer 相同；AppleAttachmentInspector 的 PDF 鎖定與圖片類型判斷與舊 ZCodeTurnInput 相同。
+- I2：寫入點不變（ArchiveState 73/75/79/129、LaunchSequence:45、BackupCenter:58/77/86/87）。
+- 其他 I1–I24：沒有新錯誤引入。截斷 PNG 被放行在 main 就有（#384，不是這個 PR 造成）。
+- 測試：沒刪 assert（ZCodeTurnInput 呼叫改傳 FixtureInspector）、沒新 XCTSkip；架構預算加嚴（AVFoundation、CoreGraphics、ImageIO、AIROOMSpeech、AIROOMAppleStage 等）；core-linux 圖譜也禁止這些；新增 test-media.sh。
+- 疊：TODO #285（已完成段）Claude 驗證行。
