@@ -204,6 +204,8 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 沒有實際測出來過，是靜態審查發現的疑慮。AIROOMCrypto 在非 Mac 用 `exact` 鎖住 swift-crypto 3.15.1，但 repo 沒有 `Package.resolved`，它依賴的 swift-asn1 會隨新版浮動（#373 的 Linux CI 解析到 1.8.1）。Mac 不抓遠端套件，不受影響。可在 #286 乾淨環境驗收時決定要不要提交 `Package.resolved`。
 - **Windows ReFS 上附件交易的檔案身分只取 64 位元，可能不唯一**（來源：#376 審查）［新增 Claude 2026-12-18 17:11 +08:00］（issue #377）
   - 沒有實際測出來過，是靜態審查發現的疑慮。`TransactionFiles` 在 Windows 用磁碟序號加 64 位元檔案編號判斷「正式那份是不是這次自己建的連結」；微軟文件說明 ReFS 的檔案編號是 128 位元，截短後不保證唯一，理論上可能把同名換上的另一個檔案誤刪。機率極低，NTFS、Mac、Linux 不受影響。可在 #286 讓 Windows 跑完整 Core 時決定要不要改用 `FILE_ID_INFO`。
+- **AIROOMFiles 的 Linux C 介面用建置機器判斷，交叉編譯時會漏掉**（來源：#379 審查）［新增 Claude 2026-12-18 18:42 +08:00］（issue #380）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。`Package.swift` 的 `#if os(Linux)` 判斷的是跑 SwiftPM 的機器，不是目標平台；三平台各自原生建置都正確，但從 Mac 交叉編譯 Linux 版時 `CFileBirth` 會被漏掉。慣用寫法是依賴加 `.when(platforms: [.linux])`、C 檔用 `#ifdef __linux__` 包起來。可在 #286 決定建置方式時一起看。
 
 ### 累積審查待修（#160，分項處理）
 
@@ -249,11 +251,13 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Claude 2026-12-18 17:59 +08:00：審 #378 規劃 14C（head `3de29b7`，base main `b169941`）。工作目錄的平台操作搬到 AIROOMFiles 的 `WorkspaceRoot`（Mac、Linux 一份、Windows 一份）和 `WorkspaceCopies`；Mac、Linux 的那份和原本 `WorkspaceDirectory` 逐行相同：仍相對已開啟的目錄操作、不跟符號連結，新檔仍用不覆蓋的改名或硬連結，外部改過就報衝突，回復前有外部修改仍保留新內容和回復紀錄。Core 仍決定哪些檔案進副本、容量、分頁、提交、快照和回復順序；錯誤經 `workspaceIO` 換回原本的 `WorkspaceError`，外部看到的錯誤不變。工作副本的建立、列舉、複製、搬移、刪除仍是同樣的 FileManager 呼叫，私有目錄仍設 0700。DeskRecovery 的檔案身分只在記憶體比對，沒有寫進磁碟。Windows 那份只做了靜態審查：每層目錄用不允許刪除的控制代碼固定、拒絕重解析點，新檔不覆蓋改名，沒看到問題。Mac、Linux CI 都跑了新的工作區重播（各 13 案）。Linux 完整 Core 仍只缺語音和 CoreGraphics，和 main 相同。沒刪斷言、沒新增跳過，沒有新雜項。垃圾桶、專案刪除與復原回執仍待後續批次。］
   - ［解決 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) 規劃 13、14 已分批完成。#370、#373 隔離金鑰、匯出與加密，#375、#376、#378 處理檔案授權、附件交易與工作副本。本批將垃圾桶、專案目錄身分及工位快照交給平台，Core 保留交易與復原順序。］
   - ［驗證 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) Mac 真實垃圾桶移出放回及 #378 ↔ 14D 回執互讀通過。全量 1,320 通過、17 既有跳過、0 失敗，無畫面 277/277，Release 專項 165/165。Linux 61/61、Windows NTFS 60/60，以隔離目錄實測搬移放回。反向 27/27，還原 Mac 106、Linux 29、Windows 28 全過，OBS 實錄通過。見[14D 驗證](docs/verification/Trash284/README.md)。］
+  - ［驗證 Claude 2026-12-18 18:42 +08:00：審 #379 規劃 14D（head `b903f6f`，base main `ae564e6`）。專案、工位、指揮室的移到垃圾桶改用 AIROOMFiles 的 `SystemTrash`，Mac 上和原本一樣呼叫系統垃圾桶，非 Mac 沒有服務時直接拒絕，不會改成永久刪除。回執的四個欄位（磁碟、編號、建立時間秒與奈秒）在 Mac 上和原本同樣用 lstat 讀，舊回執照樣認得；Linux 用 statx、Windows 用 FILE_ID_INFO，拿不到建立時間或編號超過 64 位元時拒絕，不會誤清回執。工位人工復原、快照比對、undo 檔案列舉都是原本程式搬位置，錯誤對外不變；工位多開放一個可注入搬移的公開建構式。I18 先存檔再移動的順序沒動。沒刪斷言、沒新增跳過。`Package.swift` 用建置機器判斷要不要加 Linux C 介面，交叉編譯會漏掉，記為雜項 #380。］
 
 - **ProjectDeletionJournal 的保護服務仍是 Optional，nil 分支已走不到**（來源：#370 審查）［新增 Claude 2026-12-18 11:14 +08:00］（issue #371）
   - 沒有實際測出來過，是靜態審查發現的疑慮。#370 之後 `LocalStateStore` 一定有裝置保護服務，`ProjectDeletionJournal.protector` 卻還是 Optional，兩個 `guard let protector` 分支走不到。行為沒錯，只是型別比實際寬；可在 #284 後續批次改成非 Optional。
   - ［解決 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) ProjectDeletionJournal 改為必要的 StateProtector，移除兩個沒有保護服務的分支。］
   - ［驗證 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) Mac 用拒絕解密的替身回報找不到金鑰，確認只嘗試一次、錯誤傳出，回執位元組及中斷清單不變。R13 略過回執存在檢查時指定案例失敗，還原後通過。見[14D 驗證](docs/verification/Trash284/README.md)。］
+  - ［驗證 Claude 2026-12-18 18:42 +08:00：審 #379（head `b903f6f`）。`ProjectDeletionJournal` 的保護服務改成必填，兩個 `guard let protector` 分支拿掉；唯一的建立處 `LocalStateStore` 本來就傳非空的保護服務，行為不變。原本傳 nil 的測試改成真的呼叫一個拒絕解密的替身，多驗了錯誤種類、只嘗試一次和回執內容沒被改，沒刪斷言。］
 
 - **每個執行器的輸出解析和會話拒絕判斷做成各自型別**（來源：#163 的 SOLID 檢查）（issue #214）
   - 現在 `CLIEventAccumulator.consume` 用 `switch agent` 分執行器，`CLIProcessRunner` 另有 9 處 `agent == .xxx`，加新執行器要改好幾個地方。be706a6 之前就是這樣，不是 #163 引入的。

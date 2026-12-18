@@ -558,3 +558,14 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 其他 I1–I24：狀態欄位、確認流程、還原入口、提示詞沒動，碰不到。
 - 測試：沒刪斷言、沒新增跳過。Mac CI 1,643＝main 1,597＋46（WorkspaceReplayTests 13 案一般＋無畫面＋獨立套件各跑、WorkspaceFilesTests 7 案），沒少、沒有結果改變。
 - 疊：TODO +1（#284 Claude 驗證行）＋ repo invariants.md 同步本段。沒新雜項、沒加實機項目。
+
+### 2026-12-18 18:42 +08:00 #379（Codex，head b903f6f，base main ae564e6，#284 規劃 14D、#371；累積差異對 06b37de）
+- 內容：新增 SystemTrash、DirectoryIdentity、WorkspaceSnapshots；ProjectDeletionJournal 的保護服務改成必填（#371），讀寫改用 TransactionFiles；DeskWorkspace 加 `init(root:trashSnapshot:)`；CommandWorktree、ProjectFlowCoordinator 預設改用 SystemTrash。
+- 行為（Mac）：SystemTrash.move 與舊 DeskWorkspace.moveToTrash 同一段 trashItem；DirectoryIdentity 的 Mac 分支與舊 ProjectDeletionJournal.metadata 同樣用 lstat 取四個欄位；WorkspaceSnapshots 的 files／sameTree／isPlainDirectory 是原碼搬移；唯一呼叫端 LocalState:235 本來就傳保護服務。
+- Linux／Windows：Linux 用 CFileBirth statx 讀建立時間，讀不到就拒絕操作（不會誤刪）；Windows 用 FILE_ID_INFO，超過 64 位元的 id、建立時間為 0 都拒絕。兩者都只做靜態審查。
+- Linux 診斷：阻擋點不變（SpeechPlaying #error、CoreGraphics no such module）。
+- I2：寫入點不變（ArchiveState 73/75/79/129、LaunchSequence:45、BackupCenter:58/77/86/87）。
+- I18：順序不變。
+- 其他 I1–I24：沒有新錯誤引入。
+- 測試：沒有刪掉 assert、沒有新 XCTSkip；原本傳 nil 的測試改成 RefusingProtector，assert 變多（錯誤碼、只嘗試一次）；新增 TrashReplayTests、RecoveryFilesTests。CI 名單逐項比對見審查回報。
+- 疊：TODO +4 行（#284、#371 Claude 驗證行，雜項 #380）；新雜項 #380（Package.swift 用 `#if os(Linux)` 判斷的是建置主機，交叉編譯會漏掉 CFileBirth，推論、沒實測）。
