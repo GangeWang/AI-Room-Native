@@ -1,3 +1,4 @@
+import AIROOMTransport
 import Foundation
 
 /// Who is calling AI Room's command tools. AI Room decides this from the
@@ -32,6 +33,7 @@ public struct CommandToolReply: Equatable, Sendable {
 
 /// One JSON line on the local socket between AI Room and `airoom-command`.
 public struct CommandLinkMessage: Codable, Equatable, Sendable {
+    public static let secretVariable = "AIROOM_COMMAND_SECRET"
     public enum Kind: String, Codable, Sendable {
         /// tool server → AI Room: the secret it was started with, and which tool set it serves.
         case hello

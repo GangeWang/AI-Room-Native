@@ -1,0 +1,84 @@
+import Foundation
+import AIROOMProcesses
+
+/// The choice of executor is fixed for one attempt, including a worker
+/// override. A rejected resume creates a new attempt with the same cancellation.
+struct CLIAttempt {
+    let member: MemberID
+    let binary: URL
+    let cwd: URL
+    let prompt: String
+    let language: InterfaceLanguage
+    let access: ExecutionAccess
+    let options: CLIRunOptions
+    let cancellation: CLIRunCancellation
+    let delivered: @Sendable () -> Void
+    let onUpdate: (String) -> Void
+
+    var environment: [String: String] {
+        PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
+    }
+
+    func staged(_ backend: any StagedCLI) throws -> CLIRunResult {
+        if !backend.agent.acceptsFiles, let file = options.attachments.first {
+            throw AttachmentError.filesNotSupported(file.attachment.fileName)
+        }
+        let copy = access.editsInPlace ? nil : backend.copy(for: self)
+        defer { copy?.remove() }
+        let folder = try copy?.prepare(source: cwd, cancellation: cancellation) ?? cwd
+        try cancellation.check()
+        return try backend.run(self, in: folder)
+    }
+
+    func submit(_ agent: Executor, in directory: URL, input: Data, environment: [String: String],
+                patch: URL? = nil, stream: CLIStream) throws -> CLIRunResult {
+        let args = CommandPlan.arguments(for: agent, access: access, options: options, patch: patch?.path,
+                                         shielded: access.editsInPlace ? nil : cwd.path)
+        let command = PromptProcess(executable: binary, arguments: args, directory: directory,
+                                    environment: environment, input: input)
+        var parser = CLIEventAccumulator(agent: agent)
+        var buffer = Data()
+        let exit: PromptProcess.Exit
+        do {
+            exit = try stream.run(command, cancellation, delivered) { chunk in
+                buffer.append(chunk)
+                while let idx = buffer.firstIndex(of: 0x0A) {
+                    let bytes = buffer.prefix(upTo: idx)
+                    buffer.removeSubrange(...idx)
+                    let line = String(decoding: bytes, as: UTF8.self)
+                    if let text = parser.consume(line: line) { onUpdate(PrivacyGuard.redact(text)) }
+                }
+                let oversized = buffer.count > 4 * 1_024 * 1_024
+                if (chunk.isEmpty || oversized), !buffer.isEmpty,
+                   let text = parser.consume(line: String(decoding: buffer, as: UTF8.self)) {
+                    onUpdate(PrivacyGuard.redact(text))
+                }
+                if oversized {
+                    throw NativeCLIError.processFailed("CLI 輸出單行過長，已停止執行")
+                }
+            }
+        } catch {
+            try cancellation.check()
+            throw error
+        }
+        try cancellation.check()
+        if exit.status != 0 || parser.failure != nil {
+            let stderrText = String(decoding: exit.errors, as: UTF8.self)
+            if let resumeID = options.session?.resumeID, parser.rejectedSession(resumeID, stderr: stderrText) {
+                throw SessionUnavailable()
+            }
+            let message = parser.failure ?? stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw NativeCLIError.processFailed("\(agent.rawValue) 執行失敗（exit \(exit.status)）：\(String(PrivacyGuard.redact(message).prefix(2_000)))")
+        }
+        return try parser.result(resumeID: options.session?.resumeID, requestedModel: options.model, language: language)
+    }
+}
+
+struct CLIStream: Sendable {
+    let run: @Sendable (PromptProcess, CLIRunCancellation, @escaping @Sendable () -> Void, (Data) throws -> Void) throws -> PromptProcess.Exit
+
+    static let system = CLIStream { command, cancellation, delivered, receive in
+        try command.run(launch: cancellation.launch, detach: cancellation.detach,
+                        shouldWrite: { !cancellation.isCancelled }, delivered: delivered, receive: receive)
+    }
+}

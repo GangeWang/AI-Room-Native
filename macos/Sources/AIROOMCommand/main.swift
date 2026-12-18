@@ -1,5 +1,5 @@
 import Foundation
-import AIROOMCore
+import AIROOMCommandWire
 
 // The command room's tools: the MCP server a commander's or worker's own
 // agent CLI starts (stdio). It does no work itself; every tool call is
@@ -22,7 +22,7 @@ guard let serverName = option("--server"), let server = CommandTools.Server(rawV
     note("usage: airoom-command --server command|worktree --socket <path> [--english]")
     exit(64)
 }
-let secret = ProcessInfo.processInfo.environment[CommandHub.secretVariable] ?? ""
+let secret = ProcessInfo.processInfo.environment[CommandLinkMessage.secretVariable] ?? ""
 
 let outputLock = NSLock()
 let link = CommandLinkClient(path: socketPath, secret: secret, server: server)

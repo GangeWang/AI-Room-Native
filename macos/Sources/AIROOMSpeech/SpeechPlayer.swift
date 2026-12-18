@@ -1,5 +1,7 @@
 #if canImport(AVFoundation)
 import AVFoundation
+import AIROOMStage
+import AIROOMIdentity
 
 /// Synthesises each line to PCM first so the mouth follows real loudness, then
 /// plays it on the default output device (OBS picks it up as desktop audio).
@@ -178,5 +180,4 @@ private final class OnceFlag: @unchecked Sendable {
         action()
     }
 }
-extension SpeechPlayer: SpeechPlaying {}
 #endif

@@ -1,10 +1,4 @@
 import Foundation
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#endif
-
 /// A bounded, fail-closed adapter for Codex's documented stdio JSONL app-server API.
 /// AIROOM owns the cross-agent history; a fresh *ephemeral* Codex thread is used
 /// for each call so a previous Codex-only thread cannot silently double-inject
@@ -138,7 +132,7 @@ public final class CodexAppServerRunner: Sendable {
         turnBuilder = CodexTurnInput(renderer: pdfRenderer, files: pdfFiles)
         // A vendor binary may exit between a response and the next write.
         // Convert EPIPE to an error instead of allowing SIGPIPE to terminate AIROOM.
-        _ = signal(SIGPIPE, SIG_IGN)
+        ChildProcess.ignoreBrokenPipe()
     }
 
     /// How long the server may stay silent before a turn is given up.
@@ -226,45 +220,20 @@ public final class CodexAppServerRunner: Sendable {
         }
         defer { if let scratch { try? FileManager.default.removeItem(at: scratch) } }
 
-        let process = Process()
-        process.executableURL = binary
-        process.arguments = ["app-server", "--listen", "stdio://"]
-        process.currentDirectoryURL = actualCWD
-        process.environment = PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
-        let input = Pipe(), output = Pipe(), errors = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = errors
+        let process = ChildProcess(executable: binary, arguments: ["app-server", "--listen", "stdio://"], directory: actualCWD,
+                                   environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary))
+        let input = process.input(), output = process.output(), errors = process.errors()
         try cancellation.launch(process)
-        // Close the parent copies of child-only pipe endpoints immediately.
-        // Without this, stderr never reaches EOF and timeout/cancellation can
-        // deadlock while waiting for the bounded stderr reader to finish.
-        try? input.fileHandleForReading.close()
-        try? output.fileHandleForWriting.close()
-        try? errors.fileHandleForWriting.close()
         defer {
             defer { cancellation.detach() }
-            if process.isRunning {
-                _ = kill(process.processIdentifier, SIGTERM)
-                // Some wrapped CLI launchers ignore or defer SIGTERM while
-                // blocked reading stdin. Never leave AIROOM waiting forever.
-                for _ in 0..<10 where process.isRunning { Thread.sleep(forTimeInterval: 0.05) }
-                if process.isRunning { _ = kill(process.processIdentifier, SIGKILL) }
-            }
-            process.waitUntilExit()
-            try? input.fileHandleForWriting.close()
-            try? output.fileHandleForReading.close()
-            try? errors.fileHandleForReading.close()
+            process.stopAndWait()
+            for handle in [input, output, errors] { try? handle.close() }
         }
-        // Drain stdout and stderr in the same poll loop. A background
-        // FileHandle reader waiting for stderr EOF can deadlock on process
-        // cancellation, even after Process.terminate() on some platforms.
+        var stream = ProcessOutput(stdout: output, stderr: errors)
         var stderrData = Data()
-        let stderrFD = errors.fileHandleForReading.fileDescriptor
-        var stderrEOF = false
 
         var wire = CodexServerWire()
-        try input.fileHandleForWriting.write(contentsOf: CodexServerWire.request(
+        try input.write(contentsOf: CodexServerWire.request(
             id: 1, method: "initialize", params: [
                 "clientInfo": ["name": "airoom_native", "title": "AI Room Native", "version": "0.2.0"]
             ]))
@@ -276,47 +245,26 @@ public final class CodexAppServerRunner: Sendable {
         // ends a turn that keeps talking forever.
         let started = ProcessInfo.processInfo.systemUptime
         var lastHeard = started
-        let outputFD = output.fileHandleForReading.fileDescriptor
-        // poll + POSIX read avoids Foundation FileHandle buffering indefinitely
-        // when a JSON-RPC server emits a short line without exiting. Also permits
-        // a bounded timeout for an unresponsive or broken vendor process.
         while true {
             try cancellation.check()
             let now = ProcessInfo.processInfo.systemUptime
             if let reason = Self.timeout(now: now, started: started, lastHeard: lastHeard, idle: timeoutSeconds) {
                 throw NativeCLIError.processFailed(reason)
             }
-            var fds = [
-                pollfd(fd: outputFD, events: Int16(POLLIN | POLLHUP), revents: 0),
-                pollfd(fd: stderrEOF ? -1 : stderrFD, events: Int16(POLLIN | POLLHUP), revents: 0)
-            ]
-            let ready = fds.withUnsafeMutableBufferPointer { poll($0.baseAddress, nfds_t($0.count), 250) }
-            if ready == 0 { continue }
-            if ready < 0 {
-                if errno == EINTR { continue }
+            let event: ProcessOutput.Event
+            do {
+                guard let next = try stream.next(milliseconds: 250) else { continue }
+                event = next
+            } catch ProcessOutput.Failure.pollFailed {
                 throw NativeCLIError.processFailed("Codex App Server pipe polling failed")
-            }
-            lastHeard = ProcessInfo.processInfo.systemUptime
-            // Always drain stderr, including when it is too large to retain.
-            if fds[1].revents != 0, !stderrEOF {
-                var errorChunk = [UInt8](repeating: 0, count: 8192)
-                let count = read(stderrFD, &errorChunk, errorChunk.count)
-                if count == 0 { stderrEOF = true }
-                else if count > 0, stderrData.count < 32_768 {
-                    stderrData.append(contentsOf: errorChunk.prefix(min(count, 32_768 - stderrData.count)))
-                } else if count < 0 && errno != EINTR {
-                    stderrEOF = true
-                }
-            }
-            if fds[0].revents == 0 { continue }
-            var chunk = [UInt8](repeating: 0, count: 8192)
-            let bytesRead = read(outputFD, &chunk, chunk.count)
-            if bytesRead == 0 { break }
-            if bytesRead < 0 {
-                if errno == EINTR { continue }
+            } catch ProcessOutput.Failure.readFailed {
                 throw NativeCLIError.processFailed("Codex App Server stdout read failed")
             }
-            buffer.append(contentsOf: chunk.prefix(bytesRead))
+            lastHeard = ProcessInfo.processInfo.systemUptime
+            stderrData.append(event.errors.prefix(32_768 - stderrData.count))
+            guard let chunk = event.output else { continue }
+            if chunk.isEmpty { break }
+            buffer.append(chunk)
             // An image item carries the picture inline (base64), so allow for a 20 MB image.
             if buffer.count > (options.imageGeneration ? 32 * 1_048_576 : 4_194_304) {
                 throw NativeCLIError.processFailed("Codex App Server event exceeds \(options.imageGeneration ? 32 : 4) MB")
@@ -329,7 +277,7 @@ public final class CodexAppServerRunner: Sendable {
                 if let method = frame["method"] as? String, frame["id"] != nil {
                     // Never auto-approve a side effect or spend tokens on elicitation.
                     if let requestID = frame["id"] {
-                        try input.fileHandleForWriting.write(contentsOf: CodexServerWire.rejectServerRequest(id: requestID, method: method))
+                        try input.write(contentsOf: CodexServerWire.rejectServerRequest(id: requestID, method: method))
                     }
                     _ = method
                     continue
@@ -352,7 +300,7 @@ public final class CodexAppServerRunner: Sendable {
                 }
                 if wire.stage == .startThread && !sentThread {
                     sentThread = true
-                    try input.fileHandleForWriting.write(contentsOf: CodexServerWire.notification(method: "initialized"))
+                    try input.write(contentsOf: CodexServerWire.notification(method: "initialized"))
                     var thread: [String: Any] = [
                         "cwd": actualCWD.path,
                         "approvalPolicy": "never",
@@ -371,7 +319,7 @@ public final class CodexAppServerRunner: Sendable {
                         // A command room worker's lock and commit tools.
                         thread["config"] = CommandWorkerRun.codexThreadConfig(tools)
                     }
-                    try input.fileHandleForWriting.write(contentsOf: CodexServerWire.request(
+                    try input.write(contentsOf: CodexServerWire.request(
                         id: 2, method: options.session?.resumeID != nil ? "thread/resume" : "thread/start", params: thread))
                 }
                 if wire.stage == .startTurn && !sentTurn, let threadID = wire.threadID {
@@ -383,7 +331,7 @@ public final class CodexAppServerRunner: Sendable {
                     ]
                     if !options.model.isEmpty { params["model"] = options.model }
                     if !options.effort.isEmpty { params["effort"] = options.effort }
-                    try input.fileHandleForWriting.write(contentsOf: CodexServerWire.request(
+                    try input.write(contentsOf: CodexServerWire.request(
                         id: 3, method: "turn/start", params: params))
                     delivered()
                 }
@@ -404,32 +352,27 @@ public final class CodexAppServerRunner: Sendable {
     }
 
     private func listModelsBlocking(binary: URL, timeout: TimeInterval) throws -> [ModelChoice] {
-        let process = Process()
-        process.executableURL = binary
-        process.arguments = ["app-server", "--listen", "stdio://"]
-        process.currentDirectoryURL = FileManager.default.temporaryDirectory
-        process.environment = PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
-        let input = Pipe(), output = Pipe()
-        process.standardInput = input
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
+        let process = ChildProcess(executable: binary, arguments: ["app-server", "--listen", "stdio://"],
+                                   directory: FileManager.default.temporaryDirectory,
+                                   environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary))
+        let input = process.input(), output = process.output()
         try process.run()
         defer {
             if process.isRunning { process.terminate() }
-            try? input.fileHandleForWriting.close()
+            try? input.close()
         }
         let lines = LineCollector()
-        output.fileHandleForReading.readabilityHandler = { handle in
+        output.readabilityHandler = { handle in
             let chunk = handle.availableData
             if chunk.isEmpty { handle.readabilityHandler = nil }
             lines.append(chunk)
         }
-        defer { output.fileHandleForReading.readabilityHandler = nil }
-        try input.fileHandleForWriting.write(contentsOf: CodexServerWire.request(id: 1, method: "initialize", params: [
+        defer { output.readabilityHandler = nil }
+        try input.write(contentsOf: CodexServerWire.request(id: 1, method: "initialize", params: [
             "clientInfo": ["name": "airoom_native", "title": "AI Room Native", "version": "0.2.0"]]))
         _ = try lines.waitForResponse(id: 1, timeout: timeout)
-        try input.fileHandleForWriting.write(contentsOf: CodexServerWire.notification(method: "initialized"))
-        try input.fileHandleForWriting.write(contentsOf: CodexServerWire.request(id: 2, method: "model/list", params: [:]))
+        try input.write(contentsOf: CodexServerWire.notification(method: "initialized"))
+        try input.write(contentsOf: CodexServerWire.request(id: 2, method: "model/list", params: [:]))
         let result = try lines.waitForResponse(id: 2, timeout: timeout)
         return (result["data"] as? [[String: Any]] ?? []).compactMap { item in
             guard item["hidden"] as? Bool != true,

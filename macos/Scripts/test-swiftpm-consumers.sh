@@ -31,6 +31,27 @@ import AIROOMAppleStorage
 import AIROOMPresentation
 import SeparatePresentation
 
+// The companion and process split must not require new imports in a Core client.
+struct ClientGit: AIROOMCore.GitRunning {
+    func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> AIROOMCore.GitResult {
+        AIROOMCore.GitResult(status: 0, stdout: input ?? Data())
+    }
+}
+let git: any AIROOMCore.GitRunning = ClientGit()
+let raw = Data([0, 255])
+let echoed = try git.run(["status"], in: URL(fileURLWithPath: "."), input: raw)
+precondition(echoed.succeeded && echoed.stdout == raw)
+let member: AIROOMCore.MemberID = .codex
+let character = AIROOMCore.LiveCharacterStage(agent: member)
+let saved = try JSONEncoder().encode(character)
+let restored = try JSONDecoder().decode(AIROOMCore.LiveCharacterStage.self, from: saved)
+precondition(restored == character && restored.agent.rawValue == "Codex")
+let request = AIROOMCore.CommandLinkMessage(kind: .hello, server: AIROOMCore.CommandTools.Server.command.rawValue)
+precondition(AIROOMCore.CommandLinkMessage.parse(request.encoded()) == request)
+let listener: (any AIROOMCore.LineSocketListening).Type = (any AIROOMCore.LineSocketListening).self
+_ = listener
+print("Core execution and stage client passed")
+
 // An external consumer can still name both hashing protocols through Core.
 let stream: any AIROOMCore.SHA256Stream = ContentHash.sha256Stream()
 let providerType: (any AIROOMCore.SHA256Hashing).Type = AIROOMCore.SHA256Hashing.self

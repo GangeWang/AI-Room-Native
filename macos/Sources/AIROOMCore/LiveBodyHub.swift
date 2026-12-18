@@ -1,4 +1,5 @@
 import Foundation
+import AIROOMTransport
 
 /// AI Room's end of the bodies' local socket. It only hands each body its
 /// settings and says who holds the floor; it never speaks or moves for anyone.
@@ -9,7 +10,7 @@ public final class LiveBodyHub: LiveBodyLink {
     public let path: String
     public let secret: String
     private let configs: [MemberID: LiveBodyConfig]
-    private let listener: LineSocketListener
+    private let listener: any LineSocketListening
     private var links: [MemberID: LineSocket] = [:]
     private var connections: [ObjectIdentifier: LineSocket] = [:]
     /// Which member each introduced connection speaks for.
@@ -21,13 +22,14 @@ public final class LiveBodyHub: LiveBodyLink {
     public var onToken: ((MemberID, String) -> Void)?
     public var onStatus: ((MemberID, String) -> Void)?
 
-    public init(configs: [MemberID: LiveBodyConfig]) throws {
+    public init(configs: [MemberID: LiveBodyConfig],
+                makeListener: (String) throws -> any LineSocketListening = LocalListener.open) throws {
         self.configs = configs
         secret = UUID().uuidString + UUID().uuidString
         let folder = FileManager.default.temporaryDirectory.path
         path = (folder as NSString).appendingPathComponent("airoom-body-\(UUID().uuidString.prefix(8)).sock")
         do {
-            listener = try LineSocketListener(path: path)
+            listener = try makeListener(path)
         } catch LineSocketError.pathTooLong {
             throw NativeCLIError.processFailed("socket path too long")
         } catch {

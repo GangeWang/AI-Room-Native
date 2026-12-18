@@ -1,3 +1,4 @@
+import AIROOMIdentity
 import Foundation
 
 /// Persisted user-defined agent cards, separate from the vendor's CLI credentials.

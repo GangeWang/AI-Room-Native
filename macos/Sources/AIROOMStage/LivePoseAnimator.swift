@@ -1,3 +1,4 @@
+import AIROOMIdentity
 import Foundation
 
 /// Turns pose keyframes into a steady stream of VTube Studio tracking inputs,

@@ -4,7 +4,7 @@ import Foundation
 final class CLIRunCancellation: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false
-    private var process: Process?
+    private var process: ChildProcess?
 
     var isCancelled: Bool { lock.withLock { cancelled } }
 
@@ -12,7 +12,7 @@ final class CLIRunCancellation: @unchecked Sendable {
         if isCancelled { throw NativeCLIError.cancelled }
     }
 
-    func launch(_ process: Process) throws {
+    func launch(_ process: ChildProcess) throws {
         try lock.withLock {
             guard !cancelled else { throw NativeCLIError.cancelled }
             try process.run()

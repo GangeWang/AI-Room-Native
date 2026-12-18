@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import AIROOMCore
+import AIROOMIdentity
 
 /// 圓桌: topics on the left; the selected topic's stage on the right.
 struct RoundtableView: View {

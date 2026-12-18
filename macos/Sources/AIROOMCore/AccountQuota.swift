@@ -1,10 +1,5 @@
 import Foundation
 import CoreFoundation
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#endif
 
 /// Account subscription limits reported by the official executables, not inferred from token usage.
 /// A missing or expired sample MUST NOT be presented as zero quota.
@@ -155,8 +150,8 @@ public extension AccountQuotaReading {
     }
 }
 
-public final class AccountQuotaReader: AccountQuotaReading {
-    public init() { _ = signal(SIGPIPE, SIG_IGN) }
+public final class AccountQuotaReader: AccountQuotaReading, Sendable {
+    public init() { ChildProcess.ignoreBrokenPipe() }
 
     public func query(agent: Executor, settings: NativeSettings,
                       timeout: TimeInterval) async -> AccountQuota {
@@ -172,35 +167,22 @@ public final class AccountQuotaReader: AccountQuotaReading {
         // DeepSeek's API is pay-as-you-go, and agy has no quota report: nothing to ask about.
         guard agent == .claude || agent == .codex else { return [] }
         let binary = try CommandPlan.resolveExecutable(agent: agent, settings: settings)
-        let task = Process()
-        task.executableURL = binary
-        task.arguments = agent == .codex ? ["app-server", "--listen", "stdio://"] : [
+        let arguments = agent == .codex ? ["app-server", "--listen", "stdio://"] : [
             "--restricted", "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json",
             "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}"
         ]
-        task.environment = PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
-        task.currentDirectoryURL = FileManager.default.temporaryDirectory
-        let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
-        task.standardInput = stdin; task.standardOutput = stdout; task.standardError = stderr
+        let task = ChildProcess(executable: binary, arguments: arguments, directory: FileManager.default.temporaryDirectory,
+                                environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary))
+        let stdin = task.input(), stdout = task.output(), stderr = task.errors()
         try task.run()
-        try? stdin.fileHandleForReading.close()
-        try? stdout.fileHandleForWriting.close()
-        try? stderr.fileHandleForWriting.close()
         defer {
-            if task.isRunning {
-                _ = kill(task.processIdentifier, SIGTERM)
-                for _ in 0..<10 where task.isRunning { Thread.sleep(forTimeInterval: 0.05) }
-                if task.isRunning { _ = kill(task.processIdentifier, SIGKILL) }
-            }
-            task.waitUntilExit()
-            try? stdin.fileHandleForWriting.close()
-            try? stdout.fileHandleForReading.close()
-            try? stderr.fileHandleForReading.close()
+            task.stopAndWait()
+            for handle in [stdin, stdout, stderr] { try? handle.close() }
         }
         func send(_ value: [String: Any]) throws {
             var data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])
             data.append(0x0a)
-            try stdin.fileHandleForWriting.write(contentsOf: data)
+            try stdin.write(contentsOf: data)
         }
         var wire = QuotaWire(agent: agent)
         if agent == .codex {
@@ -208,27 +190,13 @@ public final class AccountQuotaReader: AccountQuotaReading {
         } else {
             try send(["type": "control_request", "request_id": wire.requestID, "request": ["subtype": "initialize"]])
         }
-        let outFD = stdout.fileHandleForReading.fileDescriptor
-        let errFD = stderr.fileHandleForReading.fileDescriptor
-        var stderrEnded = false, buffer = Data(), initialized = false
+        var stream = ProcessOutput(stdout: stdout, stderr: stderr)
+        var buffer = Data(), initialized = false
         let deadline = ProcessInfo.processInfo.systemUptime + max(1, timeout)
         while ProcessInfo.processInfo.systemUptime < deadline {
-            var fds = [pollfd(fd: outFD, events: Int16(POLLIN | POLLHUP), revents: 0),
-                       pollfd(fd: stderrEnded ? -1 : errFD, events: Int16(POLLIN | POLLHUP), revents: 0)]
-            let count = fds.withUnsafeMutableBufferPointer { poll($0.baseAddress, nfds_t($0.count), 200) }
-            if count < 0 { if errno == EINTR { continue }; return [] }
-            if count == 0 { continue }
-            if fds[1].revents != 0 && !stderrEnded {
-                var bytes = [UInt8](repeating: 0, count: 8192)
-                let n = read(errFD, &bytes, bytes.count)
-                if n <= 0 { stderrEnded = true }
-            }
-            if fds[0].revents == 0 { continue }
-            var bytes = [UInt8](repeating: 0, count: 8192)
-            let n = read(outFD, &bytes, bytes.count)
-            if n == 0 { return [] }
-            if n < 0 { if errno == EINTR { continue }; return [] }
-            buffer.append(contentsOf: bytes.prefix(n))
+            guard let bytes = try stream.next(milliseconds: 200)?.output else { continue }
+            if bytes.isEmpty { return [] }
+            buffer.append(bytes)
             if buffer.count > 2 * 1_024 * 1_024 { return [] }
             while let end = buffer.firstIndex(of: 0x0a) {
                 let line = String(decoding: buffer[..<end], as: UTF8.self)

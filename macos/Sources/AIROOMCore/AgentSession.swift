@@ -19,7 +19,7 @@ public final class AgentSession: @unchecked Sendable {
     private let cwd: URL
     private let wire: any AgentSessionWire
     private let lock = NSLock()
-    private var process: Process?
+    private var process: ChildProcess?
     private var input: AgentSessionInput?
     private var ready = false
     private var busy = false
@@ -50,7 +50,7 @@ public final class AgentSession: @unchecked Sendable {
     public init(kind: Kind, binary: URL, cwd: URL, plan: AgentSessionPlan, model: String = "", effort: String = "",
                 serverListTimeout: TimeInterval = 20, subAgentStopTimeout: TimeInterval = 15) {
         // A write that reaches a CLI which has just exited must fail, not end the app.
-        _ = signal(SIGPIPE, SIG_IGN)
+        ChildProcess.ignoreBrokenPipe()
         self.kind = kind
         self.binary = binary
         self.cwd = cwd
@@ -86,21 +86,14 @@ public final class AgentSession: @unchecked Sendable {
     }
 
     private func launch(options: AgentSessionProcessOptions) throws {
-        let process = Process()
-        process.executableURL = binary
-        process.currentDirectoryURL = cwd
         var environment = PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
         environment["MCP_TOOL_TIMEOUT"] = String(AgentSessionArguments.toolTimeoutSeconds * 1000)
-        process.arguments = options.arguments
         environment.merge(options.environment) { _, plannedValue in plannedValue }
-        process.environment = environment
-        let stdin = Pipe(), stdout = Pipe()
-        let input = try AgentSessionInput(stdin.fileHandleForWriting)
-        process.standardInput = stdin
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
-        process.terminationHandler = { [weak self] proc in
-            self?.finished("exited (\(proc.terminationStatus))")
+        let process = ChildProcess(executable: binary, arguments: options.arguments, directory: cwd, environment: environment)
+        let input = try AgentSessionInput(process.input())
+        let output = process.output()
+        process.onExit { [weak self] status in
+            self?.finished("exited (\(status))")
         }
         try lock.withLock {
             guard !stopped else { throw CancellationError() }
@@ -110,10 +103,7 @@ public final class AgentSession: @unchecked Sendable {
             self.input = input
             options.bindState()
         }
-        try? stdin.fileHandleForReading.close()
-        try? stdout.fileHandleForWriting.close()
-        let fd = stdout.fileHandleForReading.fileDescriptor
-        let reader = Thread { [weak self] in self?.readLoop(fd: fd) }
+        let reader = Thread { [weak self] in self?.readLoop(output) }
         reader.name = "AIROOM agent session"
         reader.start()
         wire.didLaunch(on: self)
@@ -170,12 +160,7 @@ public final class AgentSession: @unchecked Sendable {
         lock.unlock()
         preflight?.cancel()
         for (waiter, outcome) in all { waiter.finish(outcome) }
-        if let process, process.isRunning {
-            process.terminate()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-            }
-        }
+        process?.stopInBackground()
     }
 
     // MARK: Wire and delivery
@@ -268,11 +253,11 @@ public final class AgentSession: @unchecked Sendable {
 
     // MARK: Reading
 
-    private func readLoop(fd: Int32) {
+    private func readLoop(_ output: FileHandle) {
         var buffer = Data()
         var chunk = [UInt8](repeating: 0, count: 65_536)
         while true {
-            let count = read(fd, &chunk, chunk.count)
+            let count = ChildProcess.readAvailable(output, into: &chunk)
             if count <= 0 { break }
             buffer.append(contentsOf: chunk[0..<count])
             while let newline = buffer.firstIndex(of: 0x0A) {

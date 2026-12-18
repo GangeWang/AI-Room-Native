@@ -1,3 +1,4 @@
+import AIROOMIdentity
 import Foundation
 
 /// The models each CLI offers right now. New models appear without an app update:

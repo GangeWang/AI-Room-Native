@@ -1,7 +1,7 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 
@@ -16,6 +16,61 @@ public enum LineSocketError: Error, LocalizedError, Equatable {
         }
     }
 }
+
+public protocol LineSocketListening: Sendable {
+    var path: String { get }
+    func acceptLoop(_ handle: @escaping @Sendable (LineSocket) -> Void)
+    func close()
+}
+
+public protocol LineConnection: AnyObject, Sendable {
+    @discardableResult func send(_ line: Data) -> Bool
+    func readLines(limit: Int, _ handle: (Data) -> Void)
+    func close()
+}
+
+public final class LineSocket: Sendable {
+    private let connection: any LineConnection
+    public init(connection: any LineConnection) { self.connection = connection }
+    #if canImport(Darwin) || canImport(Glibc)
+    public convenience init(fd: Int32) { self.init(connection: UnixConnection(fd: fd)) }
+    #endif
+
+    public static func connect(to path: String) -> LineSocket? {
+        #if canImport(Darwin) || canImport(Glibc)
+        return UnixConnection.connect(to: path).map(LineSocket.init(connection:))
+        #else
+        return nil
+        #endif
+    }
+
+    @discardableResult public func send(_ line: Data) -> Bool { connection.send(line) }
+    public func readLines(limit: Int = 1_000_000, _ handle: (Data) -> Void) {
+        connection.readLines(limit: limit, handle)
+    }
+    public func close() { connection.close() }
+}
+
+public enum LocalListener {
+    public static func open(_ path: String) throws -> any LineSocketListening {
+        #if canImport(Darwin) || canImport(Glibc)
+        return try LineSocketListener(path: path)
+        #else
+        throw LineSocketError.cannotListen(path)
+        #endif
+    }
+}
+
+#if canImport(Darwin) || canImport(Glibc)
+#if canImport(Glibc)
+private let systemBind = Glibc.bind
+private let systemConnect = Glibc.connect
+private let streamSocket = Int32(SOCK_STREAM.rawValue)
+#else
+private let systemBind = Darwin.bind
+private let systemConnect = Darwin.connect
+private let streamSocket = SOCK_STREAM
+#endif
 
 /// Keeps a descriptor valid while a system call uses it. Shutdown interrupts
 /// blocked I/O; the last user closes the descriptor before it can be reused.
@@ -35,7 +90,7 @@ private final class SocketDescriptor: @unchecked Sendable {
         defer {
             lock.lock()
             users -= 1
-            if closed && users == 0 { LineSocket.closeDescriptor(fd) }
+            if closed && users == 0 { UnixConnection.closeDescriptor(fd) }
             lock.unlock()
         }
         return operation(fd)
@@ -47,14 +102,14 @@ private final class SocketDescriptor: @unchecked Sendable {
         guard !closed else { return false }
         closed = true
         shutdown(fd, Int32(SHUT_RDWR))
-        if users == 0 { LineSocket.closeDescriptor(fd) }
+        if users == 0 { UnixConnection.closeDescriptor(fd) }
         return true
     }
 }
 
 /// One end of a local (Unix domain) socket that carries one JSON message per
 /// line. Writes may come from any thread; reading happens on the caller's thread.
-public final class LineSocket: @unchecked Sendable {
+private final class UnixConnection: LineConnection, @unchecked Sendable {
     private let descriptor: SocketDescriptor
     private let writeLock = NSLock()
 
@@ -69,17 +124,17 @@ public final class LineSocket: @unchecked Sendable {
     deinit { close() }
 
     /// Connects to a listening socket, or nil when nothing listens there.
-    public static func connect(to path: String) -> LineSocket? {
+    public static func connect(to path: String) -> UnixConnection? {
         guard var address = try? address(path) else { return nil }
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        let fd = socket(AF_UNIX, streamSocket, 0)
         guard fd >= 0 else { return nil }
         let result = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Foundation.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                systemConnect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
         guard result == 0 else { closeDescriptor(fd); return nil }
-        return LineSocket(fd: fd)
+        return UnixConnection(fd: fd)
     }
 
     /// Sends `line` followed by a newline. False once the socket is closed or broken.
@@ -163,12 +218,6 @@ public final class LineSocket: @unchecked Sendable {
     }
 }
 
-public protocol LineSocketListening: Sendable {
-    var path: String { get }
-    func acceptLoop(_ handle: @escaping @Sendable (LineSocket) -> Void)
-    func close()
-}
-
 /// A pipe that wakes a thread waiting in `poll`. Both ends close when the last
 /// holder lets go, so the waiting thread never polls a reused descriptor.
 private final class WakeSignal: @unchecked Sendable {
@@ -188,8 +237,8 @@ private final class WakeSignal: @unchecked Sendable {
     }
 
     deinit {
-        LineSocket.closeDescriptor(readEnd)
-        LineSocket.closeDescriptor(writeEnd)
+        UnixConnection.closeDescriptor(readEnd)
+        UnixConnection.closeDescriptor(writeEnd)
     }
 }
 
@@ -203,18 +252,18 @@ public final class LineSocketListener: LineSocketListening {
 
     public init(path: String) throws {
         self.path = path
-        var address = try LineSocket.address(path)
+        var address = try UnixConnection.address(path)
         unlink(path)
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        let fd = socket(AF_UNIX, streamSocket, 0)
         guard fd >= 0 else { throw LineSocketError.cannotListen(path) }
         let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { systemBind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
         // Non-blocking, so a client that leaves between poll and accept cannot stall the loop.
         let flags = fcntl(fd, F_GETFL)
         guard bound == 0, chmod(path, 0o600) == 0, listen(fd, 16) == 0,
               flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0, let wake = WakeSignal() else {
-            LineSocket.closeDescriptor(fd)
+            UnixConnection.closeDescriptor(fd)
             unlink(path)
             throw LineSocketError.cannotListen(path)
         }
@@ -263,3 +312,5 @@ public final class LineSocketListener: LineSocketListening {
         return client
     }
 }
+
+#endif

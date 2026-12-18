@@ -33,7 +33,7 @@ public enum ZCode {
 
     /// The desktop app, in /Applications or ~/Applications.
     public static func appCandidates(home: String = NSHomeDirectory()) -> [String] {
-        ["/Applications/ZCode.app/Contents/MacOS/ZCode", "\(home)/Applications/ZCode.app/Contents/MacOS/ZCode"]
+        ExecutableDiscovery.zcodePaths(home: home)
     }
 
     /// `ZCode.app/Contents/MacOS/ZCode` → `ZCode.app/Contents/Resources/glm/zcode.cjs`.
@@ -52,16 +52,15 @@ public enum ZCode {
     }
 
     public static func nodeCandidates(home: String = NSHomeDirectory()) -> [String] {
-        ["/opt/homebrew/bin/node", "/usr/local/bin/node", "\(home)/.volta/bin/node", "\(home)/.local/bin/node"]
+        ExecutableDiscovery.nodePaths(home: home)
     }
 
     public static func runtime(app executable: URL, home: String = NSHomeDirectory(),
                                nodeVersion: (URL) -> String? = installedNodeVersion) -> Runtime {
-        for path in nodeCandidates(home: home) where FileManager.default.isExecutableFile(atPath: path) {
-            let node = URL(fileURLWithPath: path)
-            if let version = nodeVersion(node), nodeMajor(version).map({ $0 >= 22 }) == true {
-                return Runtime(executable: node, isElectron: false)
-            }
+        if let node = ExecutableDiscovery.firstNode(nodeCandidates(home: home), acceptable: {
+            nodeVersion($0).flatMap(nodeMajor).map { $0 >= 22 } == true
+        }) {
+            return Runtime(executable: node, isElectron: false)
         }
         return Runtime(executable: executable, isElectron: true)
     }
@@ -73,28 +72,12 @@ public enum ZCode {
     }
 
     public static func installedNodeVersion(_ node: URL) -> String? {
-        let process = Process()
-        process.executableURL = node
-        process.arguments = ["--version"]
-        process.environment = ["PATH": "/usr/bin:/bin"]
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        guard (try? process.run()) != nil else { return nil }
-        let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: watchdog)
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        watchdog.cancel()
-        return process.terminationStatus == 0 ? String(decoding: data.prefix(64), as: UTF8.self) : nil
+        ExecutableDiscovery.installedNodeVersion(node)
     }
 
     /// The desktop build's version, which the plan gateway expects to see.
     public static func appVersion(for executable: URL) -> String {
-        let plist = executable.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Info.plist")
-        let info = (try? Data(contentsOf: plist)).flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [String: Any]
-        return info?["CFBundleShortVersionString"] as? String ?? "3.17.2"
+        ExecutableDiscovery.zcodeVersion(for: executable)
     }
 
     // MARK: Shared state

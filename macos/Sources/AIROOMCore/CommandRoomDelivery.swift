@@ -1,4 +1,5 @@
 import Foundation
+import AIROOMGit
 
 /// One of the room's commits, as the owner reviews it before delivery.
 public struct CommandDeliveryCommit: Equatable, Sendable {
@@ -97,11 +98,12 @@ public protocol PullRequestOpening: Sendable {
 
 /// GitHub's own CLI, run with its prompts off. AI Room never sees the token: `gh` reads its own login.
 public struct GitHubCLI: PullRequestOpening {
-    public static let searchPaths = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"]
-    let executable: URL?
+    public static let searchPaths = GitHubProcess.searchPaths
+    private let executable: URL?
 
-    public init(executable: URL? = GitHubCLI.searchPaths.map { URL(fileURLWithPath: $0) }
-                    .first { FileManager.default.isExecutableFile(atPath: $0.path) }) {
+    public init() { self.init(executable: GitHubProcess.find()) }
+
+    public init(executable: URL?) {
         self.executable = executable
     }
 
@@ -110,9 +112,7 @@ public struct GitHubCLI: PullRequestOpening {
     public func open(branch: String, title: String, body: String, repository: String?, in directory: URL) throws -> String {
         guard let executable else { throw CommandWorktreeError.gitFailed("gh was not found") }
         guard let repository else { throw CommandDeliveryError.planChanged }
-        let runner = GitProcessRunner(executable: executable, timeout: 90,
-                                      passing: GitProcessRunner.passedEnvironment + ["SSH_AUTH_SOCK"],
-                                      extraEnvironment: ["GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1"])
+        let runner = GitHubProcess.runner(executable)
         let result = try runner.run(["pr", "create", "--repo", "github.com/\(repository)", "--head", branch,
                                      "--title", title, "--body-file", "-"],
                                     in: directory, input: Data(body.utf8))

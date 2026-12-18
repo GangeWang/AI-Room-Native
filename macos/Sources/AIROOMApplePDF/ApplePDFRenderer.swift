@@ -73,7 +73,7 @@ package struct ApplePDFRenderer: PDFPageRendering {
 
 // Only clients importing this adapter compose the production runners with PDFKit.
 extension CLIProcessRunner {
-    public convenience init() { self.init(pdfRenderer: ApplePDFRenderer()) }
+    public convenience init() { self.init(executors: CLIExecutors(pdfRenderer: ApplePDFRenderer())) }
 }
 
 extension CodexAppServerRunner {

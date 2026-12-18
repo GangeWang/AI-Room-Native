@@ -9,7 +9,7 @@ final class ZCodeAppServer {
         var errorDescription: String? { message }
     }
 
-    private let process: Process
+    private let process: ChildProcess
     private let input: FileHandle
     private let output: FileHandle
     private let auth: ZCode.Auth
@@ -46,10 +46,6 @@ final class ZCodeAppServer {
         self.auth = auth
         workspace = cwd
         self.access = access
-        process = Process()
-        process.executableURL = runtime.executable
-        process.arguments = [script.path, "app-server"]
-        process.currentDirectoryURL = cwd
         var env = environment
         // The desktop's own executable runs the CLI as Node only when told to.
         if runtime.isElectron { env["ELECTRON_RUN_AS_NODE"] = "1" } else { env.removeValue(forKey: "ELECTRON_RUN_AS_NODE") }
@@ -57,16 +53,13 @@ final class ZCodeAppServer {
         env["ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"] = (environment["HOME"] ?? NSHomeDirectory()) + "/.zcode/v2/provider_config.json"
         env["ZCODE_APP_VERSION"] = auth.appVersion
         if !auth.deviceMid.isEmpty { env["ZCODE_TELEMETRY_DEVICE_MID"] = auth.deviceMid }
-        process.environment = env
-        let stdin = Pipe(), stdout = Pipe()
-        process.standardInput = stdin
-        process.standardOutput = stdout
-        process.standardError = FileHandle.nullDevice
-        input = stdin.fileHandleForWriting
-        output = stdout.fileHandleForReading
+        process = ChildProcess(executable: runtime.executable, arguments: [script.path, "app-server"],
+                               directory: cwd, environment: env)
+        input = process.input()
+        output = process.output()
     }
 
-    var underlyingProcess: Process { process }
+    var underlyingProcess: ChildProcess { process }
     var sessionFromServer: String? { lock.lock(); defer { lock.unlock() }; return reportedSession }
     var failure: String? { lock.lock(); defer { lock.unlock() }; return turnFailure }
 
