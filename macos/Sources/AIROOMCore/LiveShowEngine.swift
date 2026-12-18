@@ -26,18 +26,6 @@ public protocol LiveBodyLink: AnyObject {
     func stop()
 }
 
-/// The voice and avatar stage the show plays lines on.
-@MainActor
-public protocol LiveStagePerforming: AnyObject {
-    func drivesRig(_ agent: MemberID) -> Bool
-    func handOver(_ agent: MemberID)
-    func takeBack(_ agent: MemberID)
-    func stop()
-    /// Returns once the line has been spoken.
-    func perform(_ events: [LiveEvent], stage: LiveStageSettings, language: InterfaceLanguage) async
-    func resetAvatars() async
-}
-
 /// The broadcast (OBS) the show starts, captions and ends.
 @MainActor
 public protocol LiveBroadcasting: AnyObject {

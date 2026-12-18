@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import AIROOMAppleStage
 import AIROOMCore
 
 /// Drive the production Core entry points directly. Only the external services are fakes.

@@ -50,7 +50,7 @@ final class Body {
     var english: Bool
     let room: RoomLink?
     var config: LiveBodyConfig?
-    let vts = VTubeStudioClient()
+    let vts = VTubeStudioClient(makeTransport: { WebSocketVTSTransport(port: $0) })
     var connected = false
     var modelName = ""
     var hotkeys: [VTSHotkey] = []

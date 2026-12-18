@@ -10,7 +10,7 @@ final class LiveStageDirectorTests: XCTestCase {
 
     @MainActor
     func testLinesPlayInOrderAndTheStageClearsTheSpeakerAfterwards() async {
-        let director = LiveStageDirector()
+        let director = MediaTestHost.stage()
         var shown: [String] = []
         director.onChange = { shown.append(director.subtitle) }
         let silent = LiveStageSettings(speechEnabled: false, vtsEnabled: false)
@@ -25,7 +25,7 @@ final class LiveStageDirectorTests: XCTestCase {
 
     @MainActor
     func testANewPerformanceClearsAnEarlierStop() async {
-        let director = LiveStageDirector()
+        let director = MediaTestHost.stage()
         director.stop()
         let silent = LiveStageSettings(speechEnabled: false, vtsEnabled: false)
         await director.perform([event(0, .claude, "again")], stage: silent, language: .zhTW)
@@ -34,7 +34,7 @@ final class LiveStageDirectorTests: XCTestCase {
 
     @MainActor
     func testAMemberWithoutALinkIsOffAndNotDrivenByTheStage() {
-        let director = LiveStageDirector()
+        let director = MediaTestHost.stage()
         XCTAssertEqual(director.connection(.claude), .off)
         XCTAssertFalse(director.isConnected(.claude))
         XCTAssertFalse(director.isBusy(.claude))

@@ -339,7 +339,7 @@ final class ZCodeTests: XCTestCase {
 
     private func turn(_ exe: URL, _ auth: ZCode.Auth, _ prompt: String, in dir: URL, access: ExecutionAccess,
                       resume: String? = nil) throws -> CLIRunResult {
-        try ZCode.runTurn(executable: exe, auth: auth, prompt: prompt, cwd: dir,
+        try ZCode.runTurn(inspector: UnexpectedInspector(), executable: exe, auth: auth, prompt: prompt, cwd: dir,
                           options: CLIRunOptions(effort: "low", session: SessionPlan(resumeID: resume, fallbackPrompt: prompt)),
                           access: access, environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: exe),
                           cancellation: CLIRunCancellation(), delivered: {}, onUpdate: { _ in })

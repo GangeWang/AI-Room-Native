@@ -1,5 +1,6 @@
 #if os(macOS)
 import XCTest
+import AIROOMAppleStage
 @testable import AIROOMCore
 
 /// Grants as VTube Studio keeps them: one token per plugin name, in a folder

@@ -197,7 +197,7 @@ final class VTubeStudioClientTests: XCTestCase {
                 return try normal.respond(request)
             }
         }
-        let director = LiveStageDirector(makeClient: { VTubeStudioClient(makeTransport: { _ in transport }) })
+        let director = MediaTestHost.stage(makeClient: { VTubeStudioClient(makeTransport: { _ in transport }) })
         director.connect(.codex, port: 8001, token: "kept", modelID: "", aiRig: true,
                          mouthParameter: "MouthOpen", onNewToken: { _ in XCTFail("Unexpected new token") })
         defer { director.disconnect(.codex) }

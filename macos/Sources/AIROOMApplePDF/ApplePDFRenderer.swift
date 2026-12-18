@@ -34,17 +34,10 @@ package struct ApplePDFRenderer: PDFPageRendering {
     private func image(of page: CGPDFPage) throws -> Data {
         let box = page.getBoxRect(.cropBox).standardized
         guard box.origin.x.isFinite, box.origin.y.isFinite,
-              box.width.isFinite, box.height.isFinite, box.width > 0, box.height > 0 else {
-            throw PDFInputError.unreadable
-        }
-        let swapped = page.rotationAngle % 180 != 0
-        let pageRect = CGRect(x: 0, y: 0, width: swapped ? box.height : box.width,
-                              height: swapped ? box.width : box.height)
-        let scale = 1800 / max(pageRect.width, pageRect.height)
-        guard scale.isFinite, scale > 0 else { throw PDFInputError.unreadable }
-        let scaled = CGSize(width: pageRect.width * scale, height: pageRect.height * scale)
-        let width = max(1, Int(scaled.width.rounded()))
-        let height = max(1, Int(scaled.height.rounded()))
+              let layout = PDFPageLayout(width: box.width, height: box.height, rotation: Int(page.rotationAngle))
+        else { throw PDFInputError.unreadable }
+        let pageRect = CGRect(x: 0, y: 0, width: layout.pageWidth, height: layout.pageHeight)
+        let width = layout.width, height = layout.height
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                       bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
@@ -55,8 +48,8 @@ package struct ApplePDFRenderer: PDFPageRendering {
         context.fill(target)
         // Quartz fits large pages but does not enlarge small ones. Scale explicitly,
         // keep crop/rotation in points and center any subpixel rounding difference.
-        context.translateBy(x: (target.width - scaled.width) / 2, y: (target.height - scaled.height) / 2)
-        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: layout.offsetX, y: layout.offsetY)
+        context.scaleBy(x: layout.scale, y: layout.scale)
         context.concatenate(page.getDrawingTransform(.cropBox, rect: pageRect, rotate: 0, preserveAspectRatio: true))
         context.clip(to: box)
         context.drawPDFPage(page)
@@ -73,7 +66,9 @@ package struct ApplePDFRenderer: PDFPageRendering {
 
 // Only clients importing this adapter compose the production runners with PDFKit.
 extension CLIProcessRunner {
-    public convenience init() { self.init(executors: CLIExecutors(pdfRenderer: ApplePDFRenderer())) }
+    public convenience init() {
+        self.init(executors: CLIExecutors(pdfRenderer: ApplePDFRenderer(), inspector: AppleAttachmentInspector()))
+    }
 }
 
 extension CodexAppServerRunner {

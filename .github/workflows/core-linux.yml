@@ -33,7 +33,7 @@ jobs:
               (.product_dependencies | index("AIROOMCrypto") != null and index("AIROOMFiles") != null)) and
             any(.targets[]; .name == "AIROOMCoreTests" and
               (.target_dependencies | index("AIROOMCore") != null)) and
-            (all(.. | strings; . != "AIROOMApplePDF" and . != "AIROOMAppleStorage"))
+            (all(.. | strings; . != "AIROOMApplePDF" and . != "AIROOMAppleStorage" and . != "AIROOMAppleStage" and . != "AIROOMSpeech"))
           ' "$RUNNER_TEMP/package.json"
           shopt -s globstar nullglob dotglob
           tests=(Tests/AIROOMCoreTests/**/*.swift)
@@ -41,7 +41,7 @@ jobs:
           swiftc -frontend -emit-imported-modules "${tests[@]}" > "$RUNNER_TEMP/imports"
           cat "$RUNNER_TEMP/imports"
           grep -Fxq AIROOMCore "$RUNNER_TEMP/imports"
-          if grep -Ex 'AIROOMApplePDF|AIROOMAppleStorage|PDFKit|CryptoKit' "$RUNNER_TEMP/imports"; then
+          if grep -Ex 'AIROOMApplePDF|AIROOMAppleStorage|AIROOMAppleStage|AIROOMSpeech|PDFKit|CryptoKit|ImageIO|CoreGraphics|AVFoundation' "$RUNNER_TEMP/imports"; then
             echo "::error::Shared tests import an Apple-only adapter on Linux"
             exit 1
           fi
@@ -58,6 +58,8 @@ jobs:
         run: bash Scripts/test-workspace.sh
       - name: Exercise process, Git and local transport adapters
         run: bash Scripts/test-execution.sh
+      - name: Replay stage control and page geometry without Apple SDKs
+        run: bash Scripts/test-media.sh
       # #286: report platform blockers until step 17. The graph check above must always pass.
       - name: Compile AIROOMCore (diagnostic until step 17)
         continue-on-error: true

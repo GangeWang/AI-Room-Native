@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// A published AI Room Native release.
 public struct ReleaseInfo: Equatable, Sendable {

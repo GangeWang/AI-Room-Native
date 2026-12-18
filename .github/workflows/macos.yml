@@ -33,6 +33,8 @@ jobs:
         run: bash Scripts/test-material.sh
       - name: Replay workspace copies and rollback
         run: bash Scripts/test-workspace.sh
+      - name: Check stage and page geometry without platform adapters
+        run: bash Scripts/test-media.sh
       - name: Build both companions without the app, PDF or speech
         run: bash Scripts/test-companions.sh
       - name: Build

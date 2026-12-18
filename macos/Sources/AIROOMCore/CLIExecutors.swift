@@ -8,11 +8,11 @@ package struct CLIExecutors {
     private enum Route { case appServer, staged(any StagedCLI) }
     private let select: (Executor) -> Route
 
-    package init(pdfRenderer: any PDFPageRendering) {
-        self.init(codex: CodexAppServerRunner(renderer: pdfRenderer))
+    package init(pdfRenderer: any PDFPageRendering, inspector: any AttachmentInspecting) {
+        self.init(codex: CodexAppServerRunner(renderer: pdfRenderer), zcode: ZCodeCLI(inspector: inspector))
     }
 
-    init(codex: CodexAppServerRunner, stream: CLIStream = .system, zcode: ZCodeCLI = ZCodeCLI(),
+    init(codex: CodexAppServerRunner, stream: CLIStream = .system, zcode: ZCodeCLI,
          resolve: @escaping (Executor, NativeSettings) throws -> URL = { try CommandPlan.resolveExecutable(agent: $0, settings: $1) }) {
         self.codex = codex
         self.resolve = resolve
@@ -136,11 +136,7 @@ private struct ClaudeCLI: StagedCLI {
 
 struct ZCodeCLI: StagedCLI {
     let agent = Executor.zcode
-    var turn: @Sendable (CLIAttempt, URL, ZCode.Auth) throws -> CLIRunResult = { attempt, folder, auth in
-        try ZCode.runTurn(executable: attempt.binary, auth: auth, prompt: attempt.prompt, cwd: folder,
-                          options: attempt.options, access: attempt.access, environment: attempt.environment,
-                          cancellation: attempt.cancellation, delivered: attempt.delivered, onUpdate: attempt.onUpdate)
-    }
+    let turn: @Sendable (CLIAttempt, URL, ZCode.Auth) throws -> CLIRunResult
     var loadAuth: @Sendable (URL) -> ZCode.Auth? = { ZCode.loadAuth(appVersion: ZCode.appVersion(for: $0)) }
     var unreadable: @Sendable () -> Bool = { ZCode.hasUnreadableSignIn() }
 
@@ -152,5 +148,16 @@ struct ZCodeCLI: StagedCLI {
                 : "ZCode 尚未登入：請先在 ZCode 桌面版登入 Z.AI。")
         }
         return try turn(attempt, actualCWD, auth)
+    }
+}
+
+extension ZCodeCLI {
+    init(inspector: any AttachmentInspecting) {
+        self.init(turn: { attempt, folder, auth in
+            try ZCode.runTurn(inspector: inspector, executable: attempt.binary, auth: auth, prompt: attempt.prompt,
+                              cwd: folder, options: attempt.options, access: attempt.access,
+                              environment: attempt.environment, cancellation: attempt.cancellation,
+                              delivered: attempt.delivered, onUpdate: attempt.onUpdate)
+        })
     }
 }

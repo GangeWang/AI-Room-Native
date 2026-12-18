@@ -26,7 +26,7 @@ final class CLIExecutorRoutingTests: XCTestCase {
         if fm.fileExists(atPath: root.path) { try fm.removeItem(at: root) }
     }
 
-    private func runner(_ stream: CLIStream, zcode: ZCodeCLI = ZCodeCLI()) -> CLIProcessRunner {
+    private func runner(_ stream: CLIStream, zcode: ZCodeCLI = ZCodeCLI(inspector: UnexpectedInspector())) -> CLIProcessRunner {
         CLIProcessRunner(executors: CLIExecutors(codex: CodexAppServerRunner(renderer: UnexpectedPDFRenderer()),
                                                 stream: stream, zcode: zcode))
     }
@@ -180,7 +180,7 @@ final class CLIExecutorRoutingTests: XCTestCase {
         try installFixture()
         for unreadable in [false, true] {
             let calls = Records()
-            let zcode = ZCodeCLI(loadAuth: { url in calls.add(url.lastPathComponent); return nil }, unreadable: { unreadable })
+            let zcode = ZCodeCLI(turn: { _, _, _ in XCTFail("Not signed in"); throw CancellationError() }, loadAuth: { url in calls.add(url.lastPathComponent); return nil }, unreadable: { unreadable })
             let host = runner(CLIStream { _, _, _, _ in
                 XCTFail("ZCode must use its own transport")
                 throw CancellationError()
@@ -229,7 +229,7 @@ final class CLIExecutorRoutingTests: XCTestCase {
                                      stream: CLIStream { _, _, _, _ in
             XCTFail("workspace missing")
             throw CancellationError()
-        }, resolve: { [self] executor, _ in
+        }, zcode: ZCodeCLI(inspector: UnexpectedInspector()), resolve: { [self] executor, _ in
             calls.add(executor.rawValue)
             try fm.removeItem(at: root)
             return root.appendingPathComponent("fixture")

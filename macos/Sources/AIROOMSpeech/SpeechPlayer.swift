@@ -6,7 +6,7 @@ import AIROOMIdentity
 /// Synthesises each line to PCM first so the mouth follows real loudness, then
 /// plays it on the default output device (OBS picks it up as desktop audio).
 @MainActor
-public final class SpeechPlayer {
+public final class SpeechPlayer: SpeechPlaying {
     public static let mouthFrameRate = 30.0
 
     private let synthesizer = AVSpeechSynthesizer()

@@ -165,7 +165,7 @@ final class ZCodeResumeTests: XCTestCase {
         let auth = ZCode.Auth(token: "", deviceMid: "", builtinFile: folder.appendingPathComponent("fixture.json"),
                               basedOnRevision: "fixture", modelIDs: [ZCode.defaultModel], appVersion: "4.2.0")
         let session = SessionPlan(resumeID: "sess_resume", fallbackPrompt: "fallback")
-        return try ZCode.runTurn(executable: app, auth: auth, prompt: "same question", cwd: folder,
+        return try ZCode.runTurn(inspector: FixtureInspector(), executable: app, auth: auth, prompt: "same question", cwd: folder,
             options: CLIRunOptions(attachments: files, session: session), access: .readOnly,
             environment: ["HOME": folder.path, "PATH": "/bin:/usr/bin"], cancellation: CLIRunCancellation(),
             delivered: {}, onUpdate: onUpdate, runtimeOverride: .init(executable: URL(fileURLWithPath: "/bin/sh"), isElectron: false))

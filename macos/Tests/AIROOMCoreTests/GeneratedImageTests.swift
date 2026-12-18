@@ -72,6 +72,35 @@ final class GeneratedImageTests: XCTestCase {
         }
     }
 
+    func testGeneratedReaderIsOnlyCalledForOwnedPathsAndItsResultIsChecked() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let other = root.appendingPathExtension("other").appendingPathComponent("image.png")
+        let valid = root.appendingPathComponent("image.png")
+        let inline = GeneratedImagePayload(itemID: "inline", base64: png.base64EncodedString(), savedPath: other.path)
+        XCTAssertEqual(try GeneratedImages.bytes(of: inline, codexHome: root) { _, _ in
+            XCTFail("inline image should not read disk")
+            return nil
+        }.data, png)
+        let outside = GeneratedImagePayload(itemID: "outside", savedPath: other.path)
+        XCTAssertThrowsError(try GeneratedImages.bytes(of: outside, codexHome: root) { _, _ in
+            XCTFail("the store prefix must end at a folder boundary")
+            return nil
+        }) { XCTAssertEqual($0 as? ImageGenerationError, .outsideStore) }
+        let owned = GeneratedImagePayload(itemID: "inside", savedPath: valid.path)
+        var reads = 0
+        let result = try GeneratedImages.bytes(of: owned, codexHome: root) { url, limit in
+            reads += 1
+            XCTAssertEqual(url, valid.resolvingSymlinksInPath())
+            XCTAssertEqual(limit, 20 * 1024 * 1024)
+            return .bytes(png)
+        }
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(result.data, png)
+        XCTAssertThrowsError(try GeneratedImages.bytes(of: owned, codexHome: root) { _, _ in .tooLarge }) {
+            XCTAssertEqual($0 as? ImageGenerationError, .tooLarge)
+        }
+    }
+
     func testImageTypesBySignature() {
         XCTAssertEqual(GeneratedImages.imageType(png)?.mediaType, "image/png")
         XCTAssertEqual(GeneratedImages.imageType(Data([0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0xFF, 0xD9]))?.mediaType, "image/jpeg")
