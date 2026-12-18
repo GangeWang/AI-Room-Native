@@ -136,4 +136,123 @@ final class MaterialTransactionTests: XCTestCase {
         XCTAssertThrowsError(try MaterialTransaction(root: missing).locked { XCTFail("locked a missing directory") })
         XCTAssertFalse(fm.fileExists(atPath: missing.path))
     }
+
+    // Real files, links and receipts with controlled identities. The three
+    // hosts can all exercise high-bit collisions without a ReFS volume.
+    private typealias Entry = MaterialTransaction.Entry
+    private let serial: UInt64 = 0xf000_0000_0000_0042
+    private var wide: Entry { Entry(kind: .directory, volume: serial, number: 17, upperNumber: UInt64.max) }
+
+    private func simulated(_ directory: Entry, target: Entry? = nil, failTarget: Bool = false) -> MaterialTransaction {
+        MaterialTransaction(root: root, inspect: { [self] url in
+            var isDirectory: ObjCBool = false
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return nil }
+            if isDirectory.boolValue {
+                return url.lastPathComponent.hasPrefix(".material-")
+                    ? directory : Entry(kind: .directory, volume: serial, number: 11, upperNumber: 1)
+            }
+            if url.path == file(first).path {
+                if failTarget { throw CocoaError(.fileReadUnknown) }
+                if let target { return target }
+            }
+            return Entry(kind: .regular, volume: serial, number: 42, upperNumber: UInt64.max)
+        })
+    }
+
+    private func prepareWide(_ directory: Entry) throws -> URL {
+        let writer = simulated(directory)
+        let stage = try writer.begin(ids: [first], encrypted: true)
+        try fm.createDirectory(at: stage.appendingPathComponent("attachments"), withIntermediateDirectories: false)
+        try Data([1]).write(to: file(first, in: stage))
+        try Data([2]).write(to: stage.appendingPathComponent("state.aesgcm"))
+        try writer.install(first, from: stage)
+        return stage
+    }
+
+    func testWideFileCollisionDoesNotRemoveReplacement() throws {
+        let stage = try prepareWide(wide)
+        try fm.removeItem(at: file(first))
+        try Data([9]).write(to: file(first))
+        let replacement = Entry(kind: .regular, volume: serial, number: 42, upperNumber: 0x7fff_ffff_ffff_ffff)
+        try simulated(wide, target: replacement).recover()
+        XCTAssertEqual(try Data(contentsOf: file(first)), Data([9]))
+        XCTAssertFalse(fm.fileExists(atPath: stage.path))
+    }
+
+    func testVolumeCollisionDoesNotRemoveReplacement() throws {
+        let stage = try prepareWide(wide)
+        try fm.removeItem(at: file(first))
+        try Data([9]).write(to: file(first))
+        let otherVolume = Entry(kind: .regular, volume: 0x42, number: 42, upperNumber: UInt64.max)
+        try simulated(wide, target: otherVolume).recover()
+        XCTAssertEqual(try Data(contentsOf: file(first)), Data([9]))
+        XCTAssertFalse(fm.fileExists(atPath: stage.path))
+    }
+
+    func testWideDirectoryMustMatchBothHalvesAndVolumeBeforeCleanup() throws {
+        let stage = try prepareWide(wide)
+        let marker = stage.appendingPathComponent("airoom-material-v1")
+        let data = try Data(contentsOf: marker)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(json["directory"])
+        struct OldMarker: Decodable { let directory: UInt64 }
+        XCTAssertThrowsError(try JSONDecoder().decode(OldMarker.self, from: data))
+        for directory in [
+            Entry(kind: .directory, volume: serial, number: 17, upperNumber: 0),
+            Entry(kind: .directory, volume: serial, number: 18, upperNumber: UInt64.max),
+            Entry(kind: .directory, volume: 0x42, number: 17, upperNumber: UInt64.max)
+        ] {
+            try simulated(directory).recover()
+            XCTAssertEqual(try Data(contentsOf: marker), data)
+            XCTAssertEqual(try Data(contentsOf: file(first)), Data([1]))
+        }
+        try simulated(wide).recover()
+        XCTAssertFalse(fm.fileExists(atPath: stage.path))
+        XCTAssertFalse(fm.fileExists(atPath: file(first).path))
+    }
+
+    func testOldNumberIsNotProofOnWideVolumeEvenWithZeroHighBits() throws {
+        let legacy = Entry(kind: .directory, volume: serial, number: 17)
+        let stage = try prepareWide(legacy)
+        let marker = stage.appendingPathComponent("airoom-material-v1")
+        let data = try Data(contentsOf: marker)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["directory"] as? Int, 17)
+        XCTAssertNil(json["wideDirectory"])
+        try simulated(Entry(kind: .directory, volume: serial, number: 17, upperNumber: 0)).recover()
+        XCTAssertEqual(try Data(contentsOf: marker), data)
+        XCTAssertEqual(try Data(contentsOf: file(first)), Data([1]))
+        try simulated(legacy).recover()
+        XCTAssertFalse(fm.fileExists(atPath: stage.path))
+        XCTAssertFalse(fm.fileExists(atPath: file(first).path))
+    }
+
+    func testIncompleteOrMixedMarkersCannotAuthorizeCleanup() throws {
+        let stage = try prepareWide(wide)
+        let marker = stage.appendingPathComponent("airoom-material-v1")
+        let valid = try Data(contentsOf: marker)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: valid) as? [String: Any])
+        var mixed = json, incomplete = json
+        mixed["directory"] = 17
+        incomplete["wideDirectory"] = ["volume": serial, "low": 17]
+        for value in [mixed, incomplete] {
+            let data = try JSONSerialization.data(withJSONObject: value)
+            try data.write(to: marker)
+            try simulated(wide).recover()
+            XCTAssertEqual(try Data(contentsOf: marker), data)
+            XCTAssertEqual(try Data(contentsOf: file(first)), Data([1]))
+        }
+    }
+
+    func testIdentityQueryFailurePreservesLinkAndMarkerForRetry() throws {
+        let stage = try prepareWide(wide)
+        XCTAssertThrowsError(try simulated(wide, failTarget: true).recover()) { error in
+            XCTAssertEqual((error as? AttachmentRollbackError)?.remaining.count, 1)
+        }
+        XCTAssertTrue(fm.fileExists(atPath: stage.path))
+        XCTAssertEqual(try Data(contentsOf: file(first)), Data([1]))
+        try simulated(wide).recover()
+        XCTAssertFalse(fm.fileExists(atPath: stage.path))
+        XCTAssertFalse(fm.fileExists(atPath: file(first).path))
+    }
 }

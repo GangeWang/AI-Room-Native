@@ -57,6 +57,8 @@ for name in TrashReplayTests/testOriginalFolderMustReturnBeforeRestoring \
             TrashReplayTests/testManualRecoveryStopsWhenJournalChangesBetweenMoves \
             WorkspaceReplayTests/testCommitFailureRestoresAddedModifiedDeletedAndBaseline \
             WorkspaceReplayTests/testFailedRollbackPreservesNewerEditsAndJournal \
+            MaterialTransactionTests/testWideFileCollisionDoesNotRemoveReplacement \
+            MaterialTransactionTests/testWideDirectoryMustMatchBothHalvesAndVolumeBeforeCleanup \
             MaterialTransactionTests/testLegacyRollbackKeepsSameBytesUnderNewIdentity \
             InterruptedMaterialTests/testInterruptedAfterPublicationAndFailedStageCleanup \
             FilePublicationTests/testFinalPublicationFailureRollsBackOnlyNewLinks \

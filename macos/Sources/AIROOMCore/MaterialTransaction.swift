@@ -11,23 +11,58 @@ struct AttachmentRollbackError: Error {
 /// The source state disappears at commit, so restart never has to infer ownership
 /// from the current topic list (which omits attachments held only by backups).
 struct MaterialTransaction {
+    typealias Entry = TransactionFiles.Entry
+
+    private struct WideDirectory: Codable, Equatable {
+        let volume: UInt64
+        let low: UInt64
+        let high: UInt64
+
+        init(_ entry: Entry) {
+            volume = entry.volume
+            low = entry.number
+            high = entry.upperNumber
+        }
+    }
+
     private struct Manifest: Codable {
         let id: UUID
-        let directory: UInt64
+        // Mutually exclusive. Older readers require "directory" and will
+        // safely ignore a wide marker rather than compare a truncated ID.
+        let directory: UInt64?
+        let wideDirectory: WideDirectory?
         let encrypted: Bool
         let attachments: [UUID]
+
+        init(id: UUID, directory: Entry, encrypted: Bool, attachments: [UUID]) {
+            self.id = id
+            self.directory = directory.acceptsLegacyDirectoryNumber ? directory.number : nil
+            wideDirectory = directory.acceptsLegacyDirectoryNumber ? nil : WideDirectory(directory)
+            self.encrypted = encrypted
+            self.attachments = attachments
+        }
+
+        func matches(_ entry: Entry) -> Bool {
+            if let wideDirectory {
+                return directory == nil && wideDirectory == WideDirectory(entry)
+            }
+            return entry.acceptsLegacyDirectoryNumber && directory == entry.number
+        }
     }
 
     let root: URL
     private let files: TransactionFiles
+    private let inspect: (URL) throws -> Entry?
     private let removeLink: (URL) throws -> Void
     private let removeStage: (URL) throws -> Void
 
     init(root: URL, files: TransactionFiles = TransactionFiles(),
+         inspect: ((URL) throws -> Entry?)? = nil,
          removeLink: ((URL) throws -> Void)? = nil,
          removeStage: ((URL) throws -> Void)? = nil) {
         self.root = root
         self.files = files
+        self.inspect = inspect ?? files.entry
         self.removeLink = removeLink ?? files.unlinkIfPresent
         self.removeStage = removeStage ?? files.removeDirectory
     }
@@ -44,10 +79,10 @@ struct MaterialTransaction {
         let folder = root.appendingPathComponent(".material-\(id)", isDirectory: true)
         try files.createPrivateDirectory(folder)
         do {
-            guard let metadata = try files.entry(at: folder), metadata.kind == .directory else {
+            guard let metadata = try inspect(folder), metadata.kind == .directory else {
                 throw CocoaError(.fileNoSuchFile)
             }
-            let manifest = Manifest(id: id, directory: metadata.number, encrypted: encrypted, attachments: ids)
+            let manifest = Manifest(id: id, directory: metadata, encrypted: encrypted, attachments: ids)
             try files.writeNew(JSONEncoder().encode(manifest), to: marker(folder))
             return folder
         } catch {
@@ -72,22 +107,22 @@ struct MaterialTransaction {
     }
 
     func finish(_ folder: URL) throws {
-        guard let directory = try files.entry(at: folder), directory.kind == .directory,
-              try files.entry(at: marker(folder))?.kind == .regular,
+        guard let directory = try inspect(folder), directory.kind == .directory,
+              try inspect(marker(folder))?.kind == .regular,
               let manifest = try? JSONDecoder().decode(Manifest.self, from: files.read(marker(folder))),
               folder.lastPathComponent == ".material-\(manifest.id)",
-              manifest.directory == directory.number else { return } // Legacy or unrelated directories.
+              manifest.matches(directory) else { return } // Legacy or unrelated directories.
         let state = folder.appendingPathComponent(manifest.encrypted ? "state.aesgcm" : "state.json")
-        if let staged = try files.entry(at: state) {
+        if let staged = try inspect(state) {
             guard staged.kind == .regular else { throw CocoaError(.fileReadCorruptFile) }
             var remaining: [String] = []
             for id in manifest.attachments {
                 let source = file(id, under: folder), target = file(id, under: root)
                 do {
-                    guard try files.entry(at: source.deletingLastPathComponent())?.kind == .directory,
-                          try files.entry(at: target.deletingLastPathComponent())?.kind == .directory,
-                          let original = try files.entry(at: source), original.kind == .regular,
-                          try files.entry(at: target) == original else { continue }
+                    guard try inspect(source.deletingLastPathComponent())?.kind == .directory,
+                          try inspect(target.deletingLastPathComponent())?.kind == .directory,
+                          let original = try inspect(source), original.kind == .regular,
+                          try inspect(target) == original else { continue }
                     try removeLink(target)
                 } catch {
                     remaining.append("\(target.lastPathComponent) (\(error.localizedDescription))")
