@@ -46,7 +46,8 @@ public final class WorkspaceStaging {
                       releases: releases, copies: WorkspaceCopies())
     }
 
-    init(storage: URL, maximumFiles: Int, maximumBytes: Int64, releases: ReleasedFiles,
+    init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024,
+         releases: ReleasedFiles = .shared,
          copies: WorkspaceCopies) throws {
         self.copies = copies
         self.storage = storage.standardizedFileURL

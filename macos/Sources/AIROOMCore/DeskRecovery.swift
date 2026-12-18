@@ -33,12 +33,13 @@ final class DeskRecovery {
     private let folder: URL
     private let journal: URL
     private let targets: [Target: URL]
-    private let fm = FileManager.default
+    private let copies: WorkspaceCopies
 
-    init(folder: URL, journal: URL, targets: [Target: URL]) {
+    init(folder: URL, journal: URL, targets: [Target: URL], copies: WorkspaceCopies = WorkspaceCopies()) {
         self.folder = folder
         self.journal = journal
         self.targets = targets
+        self.copies = copies
     }
 
     func transactionFolder(_ id: UUID) -> URL {
@@ -53,16 +54,16 @@ final class DeskRecovery {
                  snapshots: ([WorkspaceDirectory.Edit], URL) throws -> [Target: URL]) throws -> Record {
         let id = UUID()
         let transaction = transactionFolder(id)
-        try fm.createDirectory(at: transaction, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try copies.snapshots.createPrivateTransaction(transaction)
         do {
-            let destination = try WorkspaceDirectory(folder)
+            let destination = try WorkspaceDirectory(folder, copies: copies)
             let files = try destination.snapshot(edits, inside: transaction, preserveUnchangedPermissions: preservePermissions)
             let planned = try snapshots(files, transaction)
             let changes = try Target.allCases.compactMap { target -> Snapshot? in
                 guard let source = planned[target], let destination = targets[target] else { return nil }
-                let existing = fm.fileExists(atPath: destination.path)
-                if existing { try fm.copyItem(at: destination, to: snapshotURL(target, before: true, transaction)) }
-                try fm.copyItem(at: source, to: snapshotURL(target, before: false, transaction))
+                let existing = copies.exists(destination)
+                if existing { try copies.copy(destination, to: snapshotURL(target, before: true, transaction)) }
+                try copies.copy(source, to: snapshotURL(target, before: false, transaction))
                 return Snapshot(target: target, before: existing)
             }
             let record = Record(id: id, destination: folder.standardizedFileURL.path, edits: files.map {
@@ -71,15 +72,15 @@ final class DeskRecovery {
             try WorkspaceDirectory.writeJournal(JSONEncoder().encode(record), to: journal)
             return record
         } catch {
-            try? fm.removeItem(at: transaction)
+            try? copies.remove(transaction)
             throw error
         }
     }
 
     func apply(_ record: Record) throws {
         let transaction = transactionFolder(record.id)
-        defer { if !fm.fileExists(atPath: journal.path) { try? fm.removeItem(at: transaction) } }
-        let destination = try WorkspaceDirectory(folder)
+        defer { if !copies.exists(journal) { try? copies.remove(transaction) } }
+        let destination = try WorkspaceDirectory(folder, copies: copies)
         try destination.applyJournaled(fileEdits(record, transaction), journal: journal) {
             do {
                 for snapshot in record.snapshots {
@@ -97,7 +98,7 @@ final class DeskRecovery {
                 throw error
             }
         }
-        do { try fm.removeItem(at: journal) }
+        do { try copies.remove(journal) }
         catch { throw WorkspaceError.recoveryRequired(journal.path) }
     }
 
@@ -129,6 +130,7 @@ final class DeskRecovery {
     }
 
     static func archiveManualRecovery(journal: URL, revision: JournalRevision, incompleteStage: URL?,
+                                      copies: WorkspaceCopies = WorkspaceCopies(),
                                       trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
         let directory = journal.deletingLastPathComponent()
         let snapshot = try journalSnapshot(journal)
@@ -139,7 +141,7 @@ final class DeskRecovery {
             return try trash(item)
         }
         if let incompleteStage, incompleteStage.path == directory.path {
-            return moveToTrash([incompleteStage], trash: trashConfirmed)
+            return moveToTrash([incompleteStage], copies: copies, trash: trashConfirmed)
         }
 
         var files = [incompleteStage].compactMap { $0 }
@@ -152,12 +154,11 @@ final class DeskRecovery {
                 ? ["baseline-previous", "baseline-next"] : ["undo-expected"]
             files.append(contentsOf: names.map { directory.appendingPathComponent($0, isDirectory: true) })
         }
-        for item in files where FileManager.default.fileExists(atPath: item.path) {
-            let values = try item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-            guard values.isDirectory == true, values.isSymbolicLink != true else { throw WorkspaceError.unsafeFile(item.path) }
+        for item in files where copies.exists(item) {
+            guard try copies.snapshots.isPlainDirectory(item) else { throw WorkspaceError.unsafeFile(item.path) }
         }
         // Keep the journal as the lock until all identified data has moved.
-        return moveToTrash(files + [journal], trash: trashConfirmed)
+        return moveToTrash(files + [journal], copies: copies, trash: trashConfirmed)
     }
 
     func availableAction(_ data: Data) -> DeskWorkspace.RecoveryNotice.Action {
@@ -180,26 +181,25 @@ final class DeskRecovery {
         let transaction = transactionFolder(record.id)
         if !record.rolledBack {
             try requireTransactionFolder(record.id)
-            let destination = try WorkspaceDirectory(folder)
+            let destination = try WorkspaceDirectory(folder, copies: copies)
             let edits = try destination.recoveryEdits(fileEdits(record, transaction))
             let snapshots = try snapshotsToRestore(record, transaction)
             try destination.recover(edits)
             try restoreSnapshots(snapshots, in: transaction)
             record.rolledBack = true
-            try JSONEncoder().encode(record).write(to: journal, options: .atomic)
+            try copies.snapshots.write(JSONEncoder().encode(record), to: journal, atomic: true)
         }
         if record.legacyCleanup == true {
             let directory = journal.deletingLastPathComponent()
             return Self.moveToTrash([directory.appendingPathComponent("baseline-previous"),
-                                directory.appendingPathComponent("baseline-next"), journal], trash: trash)
+                                     directory.appendingPathComponent("baseline-next"), journal], copies: copies, trash: trash)
         }
-        return Self.moveToTrash([transaction, journal], trash: trash)
+        return Self.moveToTrash([transaction, journal], copies: copies, trash: trash)
     }
 
     private func requireTransactionFolder(_ id: UUID) throws {
         let folder = transactionFolder(id)
-        let values = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-        guard values.isDirectory == true, values.isSymbolicLink != true else { throw WorkspaceError.unsafeFile(folder.path) }
+        guard try copies.snapshots.isPlainDirectory(folder) else { throw WorkspaceError.unsafeFile(folder.path) }
     }
 
     private func fileEdits(_ record: Record, _ transaction: URL) -> [WorkspaceDirectory.Edit] {
@@ -228,7 +228,7 @@ final class DeskRecovery {
             if try sameSnapshot(current, before) { continue }
             let after = snapshotURL(snapshot.target, before: false, transaction)
             let displaced = transaction.appendingPathComponent("\(snapshot.target.rawValue)-displaced")
-            if try sameSnapshot(current, after) || (!fm.fileExists(atPath: current.path) && sameSnapshot(displaced, before)) {
+            if try sameSnapshot(current, after) || (!copies.exists(current) && sameSnapshot(displaced, before)) {
                 replacements.append((snapshot.target, before))
             } else {
                 conflicts.append(current.path)
@@ -245,41 +245,26 @@ final class DeskRecovery {
     private func replaceSnapshot(_ target: Target, with source: URL?, in transaction: URL) throws {
         let destination = try targetURL(target)
         let fresh = transaction.appendingPathComponent("install-\(UUID().uuidString)")
-        if let source { try fm.copyItem(at: source, to: fresh) }
-        if fm.fileExists(atPath: destination.path) {
+        if let source { try copies.copy(source, to: fresh) }
+        if copies.exists(destination) {
             let displaced = transaction.appendingPathComponent("\(target.rawValue)-displaced")
-            let storage = fm.fileExists(atPath: displaced.path)
+            let storage = copies.exists(displaced)
                 ? transaction.appendingPathComponent("displaced-\(UUID().uuidString)") : displaced
-            try fm.moveItem(at: destination, to: storage)
+            try copies.move(destination, to: storage)
         }
-        if source != nil { try fm.moveItem(at: fresh, to: destination) }
+        if source != nil { try copies.move(fresh, to: destination) }
     }
 
     private func sameSnapshot(_ current: URL, _ expected: URL?) throws -> Bool {
-        guard let expected else { return !fm.fileExists(atPath: current.path) }
-        guard fm.fileExists(atPath: expected.path) else { throw WorkspaceError.missing(expected.path) }
-        guard fm.fileExists(atPath: current.path) else { return false }
-        return try sameTree(current, expected)
+        guard let expected else { return !copies.exists(current) }
+        guard copies.exists(expected) else { throw WorkspaceError.missing(expected.path) }
+        guard copies.exists(current) else { return false }
+        return try workspaceIO { try copies.snapshots.sameTree(current, expected) }
     }
 
-    private func sameTree(_ a: URL, _ b: URL) throws -> Bool {
-        let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey]
-        let left = try a.resourceValues(forKeys: keys), right = try b.resourceValues(forKeys: keys)
-        if left.isSymbolicLink == true || right.isSymbolicLink == true {
-            guard left.isSymbolicLink == true, right.isSymbolicLink == true else { return false }
-            return try fm.destinationOfSymbolicLink(atPath: a.path) == fm.destinationOfSymbolicLink(atPath: b.path)
-        }
-        if left.isRegularFile == true && right.isRegularFile == true {
-            return try WorkspaceDirectory.equal(a, b, checkPermissions: true)
-        }
-        guard left.isDirectory == true, right.isDirectory == true else { return false }
-        let names = try fm.contentsOfDirectory(atPath: a.path).sorted()
-        guard try names == fm.contentsOfDirectory(atPath: b.path).sorted() else { return false }
-        return try names.allSatisfy { try sameTree(a.appendingPathComponent($0), b.appendingPathComponent($0)) }
-    }
-
-    private static func moveToTrash(_ files: [URL], trash: (URL) throws -> URL) -> DeskWorkspace.DiscardResult {
-        let existing = files.filter { FileManager.default.fileExists(atPath: $0.path) }
+    private static func moveToTrash(_ files: [URL], copies: WorkspaceCopies,
+                                    trash: (URL) throws -> URL) -> DeskWorkspace.DiscardResult {
+        let existing = files.filter { copies.exists($0) }
         var moved: [URL] = []
         for (index, item) in existing.enumerated() {
             do { moved.append(try trash(item)) }
@@ -307,7 +292,7 @@ final class DeskRecovery {
         if isWriteBack {
             let before = directory.appendingPathComponent("baseline-previous")
             let after = directory.appendingPathComponent("baseline-next")
-            guard fm.fileExists(atPath: after.path), try sameSnapshot(targetURL(.baseline), before) else {
+            guard copies.exists(after), try sameSnapshot(targetURL(.baseline), before) else {
                 throw WorkspaceError.recoveryRequired(journal.path)
             }
             return (before, after)
@@ -315,7 +300,7 @@ final class DeskRecovery {
         guard targets.isEmpty else { throw WorkspaceError.recoveryRequired(journal.path) }
         let before = directory.appendingPathComponent("personal-after")
         let after = directory.appendingPathComponent("work")
-        guard fm.fileExists(atPath: before.path), fm.fileExists(atPath: after.path) else {
+        guard copies.exists(before), copies.exists(after) else {
             throw WorkspaceError.recoveryRequired(journal.path)
         }
         return (before, after)
@@ -338,14 +323,14 @@ final class DeskRecovery {
             }
             return WorkspaceDirectory.Edit(path: edit.path, before: try side(edit.before, in: before), after: try side(edit.after, in: after))
         }
-        let destination = try WorkspaceDirectory(folder)
+        let destination = try WorkspaceDirectory(folder, copies: copies)
         try destination.recover(destination.recoveryEdits(edits))
         if isWriteBack {
             let cleanup = Record(id: UUID(), destination: legacy.destination, edits: [], snapshots: [],
                                  rolledBack: true, legacyCleanup: true)
-            try JSONEncoder().encode(cleanup).write(to: journal, options: .atomic)
-            return Self.moveToTrash([before, after, journal], trash: trash)
+            try copies.snapshots.write(JSONEncoder().encode(cleanup), to: journal, atomic: true)
+            return Self.moveToTrash([before, after, journal], copies: copies, trash: trash)
         }
-        return Self.moveToTrash([journal], trash: trash)
+        return Self.moveToTrash([journal], copies: copies, trash: trash)
     }
 }

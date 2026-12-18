@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 /// A project and its meeting room, prepared together before saving.
@@ -46,7 +47,7 @@ public struct ProjectFlowServices {
                 report: @escaping @MainActor (ProjectReport?) -> Void = { _ in },
                 progress: @escaping @MainActor (ProjectProgress?) -> Void = { _ in },
                 notify: @escaping @MainActor (ProjectNotice) -> Void = { _ in },
-                moveToTrash: @escaping (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
+                moveToTrash: @escaping (URL) throws -> Void = { _ = try SystemTrash().move($0) }) {
         self.runner = runner
         self.workspace = workspace
         self.quotaWaits = quotaWaits

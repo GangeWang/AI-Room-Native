@@ -55,6 +55,18 @@ let device = try LocalStateStore(root: root)
 precondition(device.root == root)
 let _ = AttachmentImporter(persistence: device, fileAccess: ClientFileAccess())
 print("Core file access client passed")
+let topic = UUID()
+let desk = try DeskWorkspace(root: root) { snapshot in
+    let destination = root.appendingPathComponent("kept")
+    try FileManager.default.moveItem(at: snapshot, to: destination)
+    return destination
+}
+let retained = root.appendingPathComponent("rounds/retained-\(topic)-\(UUID())", isDirectory: true)
+try FileManager.default.createDirectory(at: retained, withIntermediateDirectories: true)
+let discarded = try desk.discard(topic: topic)
+precondition(discarded.trashedSnapshots.map(\.lastPathComponent) == ["kept"])
+precondition(discarded.remainingSnapshots.isEmpty)
+print("Core reversible trash client passed")
 let isolated = try LocalStateStore(root: root, protector: LockedDevice())
 let file = root.appendingPathComponent("empty.airoomexport")
 try isolated.exportPortable(to: file, password: "fixture-only", rounds: 10_000)

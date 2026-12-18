@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 public enum CommandWorktreeError: Error, LocalizedError, Equatable {
@@ -350,7 +351,7 @@ public actor CommandWorktree {
             guard expectedHead == actual else { throw CommandWorktreeError.headMoved(expected: expectedHead, actual: actual) }
         }
         let files = self.files
-        let move = moveAside ?? { try files.trashItem(at: $0, resultingItemURL: nil) }
+        let move = moveAside ?? { _ = try SystemTrash(manager: files).move($0) }
         try Task.checkCancellation()
         try move(workspace.work)
         try move(workspace.gitDirectory)
