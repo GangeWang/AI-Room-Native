@@ -1,6 +1,20 @@
 #if os(macOS)
 import XCTest
+import CryptoKit
 @testable import AIROOMCore
+
+private extension ZCode {
+    /// For tests: seal a value the way ZCode does.
+    static func encrypt(_ value: String, home: String, user: String, platform: String = "darwin") throws -> String {
+        let key = SymmetricKey(data: ContentHash.sha256(Data("zcode-credential-fallback:\(platform):\(home):\(user)".utf8)))
+        let box = try AES.GCM.seal(Data(value.utf8), using: key)
+        func url(_ data: Data) -> String {
+            data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+        }
+        return "enc:v1:\(url(Data(box.nonce))).\(url(box.tag)).\(url(box.ciphertext))"
+    }
+}
 
 final class ZCodeTests: XCTestCase {
     private func home() throws -> URL {
@@ -84,6 +98,26 @@ final class ZCodeTests: XCTestCase {
         XCTAssertEqual(item.target, .settings)
         XCTAssertTrue(item.detail.contains("格式"))
         XCTAssertFalse(item.title.contains("需要登入"))
+    }
+
+    func testInvalidV1AndUnknownFormatsNeverPassThroughAsPlainText() throws {
+        for malformed in ["enc:v1:", "enc:v1:bad.parts", "enc:v1:..", "enc:v1:AA.AA.AA", "enc:v2:os:fixture"] {
+            XCTAssertThrowsError(try ZCode.decrypt(malformed, home: "/fixture", user: "tester")) { error in
+                guard case StateProtectionError.invalidCiphertext = error else { return XCTFail("Unexpected error") }
+            }
+        }
+    }
+
+    func testV1AuthenticatesTheMessageBeforeReturningText() throws {
+        let value = "synthetic-茶"
+        let sealed = try ZCode.encrypt(value, home: "/fixture", user: "tester")
+        XCTAssertEqual(try ZCode.decrypt(sealed, home: "/fixture", user: "tester"), value)
+        XCTAssertThrowsError(try ZCode.decrypt(sealed, home: "/another", user: "tester"))
+        let index = try XCTUnwrap(sealed.lastIndex(of: "."))
+        let start = sealed.index(after: index)
+        var changed = sealed
+        changed.replaceSubrange(start...start, with: sealed[start] == "A" ? "B" : "A")
+        XCTAssertThrowsError(try ZCode.decrypt(changed, home: "/fixture", user: "tester"))
     }
 
     func testANewerEncryptionFormatIsNeverSentAsTheToken() throws {

@@ -1,12 +1,12 @@
 // swift-tools-version: 5.10
 import PackageDescription
 
-// Only Apple platforms are supported for now. AIROOMCore reaches hashing, speech and
+// Hashing is portable. AIROOMCore still reaches speech and
 // picked-file access through PlatformServices.swift; another platform needs its own
 // implementations there before the core builds (see the #error checks in that file).
 // The host's presentation strings depend on the domain types. Core builds alone.
 var targets: [Target] = [
-    .target(name: "AIROOMCore"),
+    .target(name: "AIROOMCore", dependencies: [.product(name: "AIROOMCrypto", package: "AIROOMCrypto")]),
     .target(name: "AIROOMPresentation", dependencies: ["AIROOMCore"])
 ]
 var products: [Product] = [
@@ -46,5 +46,6 @@ let package = Package(
     name: "AIROOMNative",
     platforms: [.macOS(.v14)],
     products: products,
+    dependencies: [.package(path: "Packages/AIROOMCrypto")],
     targets: targets
 )
