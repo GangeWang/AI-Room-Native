@@ -6,6 +6,8 @@ stage="$(mktemp -d "${TMPDIR:-/tmp}/airoom-headless.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 tests="$stage/Tests/HeadlessReplayTests"
 mkdir -p "$stage/Sources" "$tests" "$stage/Tests/Fixtures"
+mkdir -p "$stage/Packages/AIROOMCrypto"
+cp -R Packages/AIROOMCrypto/{Package.swift,Sources,Tests} "$stage/Packages/AIROOMCrypto/"
 cp -R Sources/AIROOMCore "$stage/Sources/"
 cp Tests/AIROOMNativeTests/{DeskReplayTests,FakeCLIRunner}.swift "$tests/"
 cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
@@ -30,8 +32,9 @@ import PackageDescription
 let package = Package(
     name: "HeadlessReplay",
     platforms: [.macOS(.v14)],
+    dependencies: [.package(path: "Packages/AIROOMCrypto")],
     targets: [
-        .target(name: "AIROOMCore"),
+        .target(name: "AIROOMCore", dependencies: [.product(name: "AIROOMCrypto", package: "AIROOMCrypto")]),
         .testTarget(name: "HeadlessReplayTests", dependencies: ["AIROOMCore"])
     ]
 )

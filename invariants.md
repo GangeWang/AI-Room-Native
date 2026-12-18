@@ -514,3 +514,14 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 相容性：外部 Mac 呼叫端要加 AIROOMAppleStorage 產品並 import；只依賴 Core 的呼叫端改用 `init(root:protector:exportCrypto:)` 和 `using:`。repo 內只有 WorkbenchModel 用 `LocalStateStore()`，已加 import；兩個命令列工具不依賴新模組。
 - 測試：沒刪斷言、沒新增跳過。CoreTests 拿掉的 3 行是只建立不使用的 store（Mac 上會碰真鑰匙圈）。新增 AppleStorageTests 3 案、StorageBoundaryTests 7 案（Mac 與無畫面各跑一次）。CI 1,538 ＝ main 1,521 ＋ 17。
 - 疊：TODO +6（#284 Claude 驗證行、雜項 #371、Mac 沒測 #372）＋ repo invariants.md 同步本段。
+
+### 2026-12-18 15:33 +08:00 #373（Codex，head e87e607，base main dcd467f，#284 B2 第二批；累積差異對 06b37de）
+- 內容：新本地套件 macos/Packages/AIROOMCrypto（PlatformSHA256、AuthenticatedCipher）。Mac 用系統 CryptoKit、不抓遠端；非 Mac 用 swift-crypto 3.15.1（exact）。AIROOMCore 依賴它，`SHA256Hashing`、`SHA256Stream` 改成 public typealias，ContentHash 不變。Core 不再 import CryptoKit，ArchitectureBudgetTests 鎖住。
+- 行為：Mac 上 SHA-256 仍是 CryptoKit，結果相同。ZCode `enc:v1:` 解密的格式檢查、金鑰（sha256 of zcode-credential-fallback:平台:home:user）、拒絕其他 `enc:` 格式都不變，只換開箱呼叫；條件由 canImport(CryptoKit) 改成 os(macOS)，對 Mac 一樣。ZCode.encrypt 搬到測試。
+- Linux 診斷：SHA256Hashing 的 #error 消失，剩 ScopedFileAccess、SpeechPlaying，和 main dcd467f 比沒有新增阻擋。
+- I2：寫 storageAvailable／memoryOnly 的地方仍只有 ArchiveState、LaunchSequence:45、BackupCenter:58、77、86、87，成立。
+- I16：ZCode 權杖仍只能是解得開的值；新增測試確認壞掉的 v1、未知格式都丟 invalidCiphertext，改動密文或換 home 都解不開。成立。
+- 其他 I1–I24：存檔、確認、還原、提示詞沒動，碰不到。
+- 相容性：外部呼叫端照舊從 AIROOMCore 用 SHA256Hashing／SHA256Stream／ContentHash（test-swiftpm-consumers.sh 驗過）。非 Mac 第一次建置要網路；repo 沒有 Package.resolved，swift-asn1 浮動（雜項 #374）。
+- 測試：沒刪斷言、沒新增跳過。新增 ZCodeTests 2 案、AIROOMCrypto 套件 3 案（Mac、Linux CI 都跑）。
+- 疊：TODO +3（#284 Claude 驗證行、雜項 #374）＋ repo invariants.md 同步本段。

@@ -1,0 +1,18 @@
+Swift 6.4.3 x86_64 | swift build --target AIROOMCore | exit 1
+
+linux dcd467f
+PlatformServices.swift:58:8: error: AIROOMCore needs a SHA256Hashing for this platform: add it and set PlatformDefaults.sha256.
+PlatformServices.swift:61:8: error: AIROOMCore needs a ScopedFileAccess for this platform: add it and set PlatformDefaults.fileAccess.
+PlatformServices.swift:64:8: error: AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().
+ZCodeTurnInput.swift:1:8: error: no such module 'CoreGraphics'
+
+linux 217a9d4 (macos)
+PlatformServices.swift:42:8: error: AIROOMCore needs a ScopedFileAccess for this platform: add it and set PlatformDefaults.fileAccess.
+PlatformServices.swift:45:8: error: AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().
+ZCodeTurnInput.swift:1:8: error: no such module 'CoreGraphics'
+
+windows dcd467f
+AccountQuota.swift:2:8: error: no such module 'CoreFoundation'
+
+windows 217a9d4 (macos)
+AccountQuota.swift:2:8: error: no such module 'CoreFoundation'

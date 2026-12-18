@@ -66,6 +66,19 @@ Core 用 `InterfaceLanguage.archiveText(for:)` 提供既有紀錄的雙語用語
 
 在 `macos` 目錄執行 `bash Scripts/test-swiftpm-consumers.sh` 或 `bash Scripts/test-swiftpm-consumers.sh release`。測試以獨立的外部程式驗證已匯出的產品，也把呈現端原始碼複製到消費端的獨立目標，確認只使用 Core 的公開介面就能取得一致的結果。
 
+## 在 Mac、Linux 與 Windows 驗證共用加密運算
+
+在 `macos` 目錄下，三個平台的原生 Swift 工具鏈都可執行下列命令。
+
+```sh
+swift test --package-path Packages/AIROOMCrypto
+swift build --target AIROOMCrypto
+```
+
+`Packages/AIROOMCrypto` 獨立測試整份與串流 SHA-256、分離式 AES-GCM 密文和驗證標記。Mac 使用系統 CryptoKit。Linux 和 Windows 由 SwiftPM 取用 Apple Swift Crypto 3.15.1，首次解析需要網路，無需 Apple SDK 或登入模型帳號。請保留 `macos/Packages` 與 `macos/Package.swift` 的相對位置。既有呼叫端仍可從 AIROOMCore 使用 `ContentHash`、`SHA256Hashing` 與 `SHA256Stream`。
+
+完整核心另以 `swift build --target AIROOMCore` 檢查。非 Mac 平台仍須處理檔案與媒體相依。上述測試不啟動 ZCode，亦不會替換 Windows 應用程式現用的 .NET 核心。
+
 ## 程式結構
 
 在 `macos` 目錄執行 `swift test --filter DeskReplayTests` 可重播 Mac 工位與還原基準。再執行 `bash Scripts/test-headless.sh`，就能在只含 Core 和測試替身的獨立套件中對照同一份資料。兩者都不需登入模型帳號。詳見[檢查點、反向驗證與操作盤點](../docs/verification/DeskReplay.md)。

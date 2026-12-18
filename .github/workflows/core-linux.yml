@@ -29,7 +29,8 @@ jobs:
         run: |
           swift package describe --type json > "$RUNNER_TEMP/package.json"
           jq -e '
-            any(.targets[]; .name == "AIROOMCore") and
+            any(.targets[]; .name == "AIROOMCore" and
+              (.product_dependencies | index("AIROOMCrypto") != null)) and
             any(.targets[]; .name == "AIROOMCoreTests" and
               (.target_dependencies | index("AIROOMCore") != null)) and
             (all(.. | strings; . != "AIROOMApplePDF" and . != "AIROOMAppleStorage"))
@@ -40,10 +41,14 @@ jobs:
           swiftc -frontend -emit-imported-modules "${tests[@]}" > "$RUNNER_TEMP/imports"
           cat "$RUNNER_TEMP/imports"
           grep -Fxq AIROOMCore "$RUNNER_TEMP/imports"
-          if grep -Ex 'AIROOMApplePDF|AIROOMAppleStorage|PDFKit' "$RUNNER_TEMP/imports"; then
+          if grep -Ex 'AIROOMApplePDF|AIROOMAppleStorage|PDFKit|CryptoKit' "$RUNNER_TEMP/imports"; then
             echo "::error::Shared tests import an Apple-only adapter on Linux"
             exit 1
           fi
+      - name: Test portable hash and authenticated decryption on Linux
+        run: |
+          swift test --package-path Packages/AIROOMCrypto
+          swift build --target AIROOMCrypto
       # #286: report platform blockers until step 17. The graph check above must always pass.
       - name: Compile AIROOMCore (diagnostic until step 17)
         continue-on-error: true

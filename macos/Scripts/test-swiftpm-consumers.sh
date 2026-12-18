@@ -31,6 +31,13 @@ import AIROOMAppleStorage
 import AIROOMPresentation
 import SeparatePresentation
 
+// An external consumer can still name both hashing protocols through Core.
+let stream: any AIROOMCore.SHA256Stream = ContentHash.sha256Stream()
+let providerType: (any AIROOMCore.SHA256Hashing).Type = AIROOMCore.SHA256Hashing.self
+stream.update(Data("abc".utf8))
+precondition(ContentHash.hex(stream.finalize()) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+print("Core hash client passed")
+
 // Check the public Mac entry points without accessing the user's Keychain.
 struct LockedDevice: StateProtector {
     func seal(_ plaintext: Data) throws -> Data { throw StateProtectionError.encryptionUnavailable }

@@ -1,23 +1,9 @@
 import Foundation
+import AIROOMCrypto
 
-// Platform-specific services the core uses. Each platform supplies its own implementation:
-// security and cryptography have a best answer per platform, so none is shared here.
-// Apple platforms: ApplePlatformServices.swift, and SpeechPlayer for speech.
-// Another platform must add its implementations and its line in `PlatformDefaults` before the
-// core builds there; until then the `#error` lines below stop the build instead of falling
-// back to something that only looks like it works.
-
-/// SHA-256, for fingerprints, file digests and keys.
-public protocol SHA256Hashing: Sendable {
-    func hash(_ data: Data) -> Data
-    /// For data read in pieces, such as a large file.
-    func makeStream() -> any SHA256Stream
-}
-
-public protocol SHA256Stream: AnyObject {
-    func update(_ data: Data)
-    func finalize() -> Data
-}
+// Preserve the Core API for clients that supply a hash service or consume a stream.
+public typealias SHA256Hashing = AIROOMCrypto.SHA256Hashing
+public typealias SHA256Stream = AIROOMCrypto.SHA256Stream
 
 /// Reading a file the owner picked, with whatever permission the platform asks for.
 public protocol ScopedFileAccess: Sendable {
@@ -41,9 +27,7 @@ package protocol PDFPageRendering: Sendable {
 
 /// The implementations used when a caller does not pass its own.
 enum PlatformDefaults {
-    #if canImport(CryptoKit)
-    static let sha256: any SHA256Hashing = CryptoKitSHA256()
-    #endif
+    static let sha256: any SHA256Hashing = PlatformSHA256()
 
     #if canImport(Darwin)
     static let fileAccess: any ScopedFileAccess = SecurityScopedFileAccess()
@@ -54,9 +38,6 @@ enum PlatformDefaults {
     #endif
 }
 
-#if !canImport(CryptoKit)
-#error("AIROOMCore needs a SHA256Hashing for this platform: add it and set PlatformDefaults.sha256.")
-#endif
 #if !canImport(Darwin)
 #error("AIROOMCore needs a ScopedFileAccess for this platform: add it and set PlatformDefaults.fileAccess.")
 #endif

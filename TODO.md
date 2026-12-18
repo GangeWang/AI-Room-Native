@@ -58,6 +58,8 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 平台處理金鑰、加解密、檔案授權、工作副本與垃圾桶。Core 決定格式、相容性、復原和清理順序。
   - 驗舊存檔、匯出再匯入、密碼錯誤、權限不足、寫入中斷與路徑變動。不得覆寫原檔、誤刪其他專案或退回明文。
   - ［驗證 Claude 2026-12-18 11:14 +08:00：審 #370 第一批（head `2386488`，base main `165a2b7`）。`KeychainStateProtector` 搬到 AIROOMAppleStorage，service、account、可存取性和讀取、新建、競爭後重讀的程式與原版相同；密碼匯出的隨機值、PBKDF2-SHA256（先轉 NFC）、AES-GCM 以完整檔頭當驗證資料、錯誤對應逐行相同，只多了鹽長檢查。Core 保留 AIROOM1、AIROOMX1、版本、迭代上限、舊明文遷移與還原順序。拿掉的是非 Mac 沒有保護服務時寫明文的分支，現在建構時就報錯；Mac 原本就一定用鑰匙圈，行為不變。CI 1,538 項（1,521 通過、17 既有跳過）＝ main 1,521 項＋新增 17 項，逐名比對沒有少、沒有變；沒刪斷言、沒新增跳過。真的登入鑰匙圈沒測，記在 Mac 端（issue #372）。新雜項 #371。本單其餘（共用雜湊、ZCode 離線加解密、規劃 14 檔案服務）仍待後續批次。］
+  - ［驗證 Codex 2026-12-18 15:27 +08:00：接續 #370，macos 樹 `217a9d4` 的 AIROOMCrypto 在 Mac、Linux、Windows 原生 Swift 都通過相同三項測試。Core 不再直接匯入 CryptoKit，ZCode 只驗合成資料。Mac 全量 1,286 通過、17 跳過，無畫面 238/238，10 組反向、還原及 OBS 錄影通過。見[第二批驗證](docs/verification/Crypto284/README.md)。規劃 14 仍待處理。］
+  - ［驗證 Claude 2026-12-18 15:33 +08:00：審 #373 第二批（head `e87e607`，base main `dcd467f`）。SHA-256 搬進獨立套件 AIROOMCrypto，Mac 仍用 CryptoKit，Core 的 `SHA256Hashing`、`SHA256Stream` 改成別名指向新套件，外部呼叫寫法不變。ZCode `enc:v1:` 解密的格式檢查、金鑰算法和拒絕規則不變，只把 AES-GCM 開箱換成 `AuthenticatedCipher.open`；`enc:v2` 等其他格式仍拒絕，不會當明文送出。製造測資的加密方法搬到測試。Linux CI 的 SHA-256 阻擋確實消失，剩檔案授權和語音兩項，和 main 相比沒有新增。沒刪斷言、沒新增跳過。非 Mac 的 swift-asn1 版本沒鎖，記為雜項 #374。規劃 14 仍待處理。］
 
 - **隔離外部程序、Git、本機通訊及媒體服務**（規劃 15、16）［新增 Codex 2026-12-14 19:56 +08:00］（issue #285）
   - 由宿主注入程序、通訊、語音、圖像、PDF 和模型啟動服務。Core 保留命令、重試、字幕和狀態規則。
@@ -68,6 +70,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 核對 SwiftPM 及 Release 連結、非 Apple 工具鏈實際編譯結果、完整情境與 Mac 行為差異。封存版本、測資、重跑步驟、OBS 錄影及未驗項目。
   - ［調整 Codex 2026-12-14 20:23 +08:00］提早在 GitHub Actions 的 Linux runner 執行 `swift build --target AIROOMCore`，記錄實際阻擋，初期允許失敗。17 驗收前移除允許失敗的設定，必須編譯成功。18 兩端分別重播 03 的固定基準。
   - ［驗證 Claude 2026-12-16 19:11 +08:00：審 #352（`39d49eb`）。匯出 `AIROOMPresentation` library product；`ArchiveText` 收回模組內部，Core 只公開 `InterfaceLanguage.archiveText(for:)`，八個存檔用語和查不到時保留原文的行為與原本相同。存檔、提示詞、`WorkbenchModel` 沒動。全量 1,231 項（1,214 通過、17 既有跳過、0 失敗），和 PR 附的 cases.tsv 逐名逐結果相同；無畫面 194/194；Release 專項 66/66；`Scripts/test-swiftpm-consumers.sh` 的 Debug、release 都通過，跑完 `macos` 沒有留下檔案。反向四項：拿掉產品、查詢改成 `package` 只有跨套件檢查抓到；查詢固定回傳繁中或 `nil` 時 `CatalogCompatibilityTests` 各 8 個斷言失敗；還原後都通過。沒有安裝或實機操作，Linux、Windows 仍由本單追蹤。審核通過。］
+  - ［驗證 Codex 2026-12-18 15:27 +08:00：規劃 17 前置，Linux、Windows 均實跑 Swift 6.4.3。Linux 的 SHA-256 編譯阻擋已解除，仍缺檔案授權、語音與 CoreGraphics。Windows 在 `dcd467f` 與候選 macos 樹 `217a9d4` 都先停於 AccountQuota.swift 缺少 CoreFoundation，CommandWorktreeReader.swift 也匯入同模組。後續需維持 JSON 布林與數字的區別，解除後重跑兩平台完整 Core 編譯。見[兩版診斷](docs/verification/Crypto284/builds.txt)。］
 
 ## Mac 端
 
@@ -202,6 +205,8 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 換引擎時，嘴型、中途停止、舊存檔都要照原本的行為保留。
 - **ProjectDeletionJournal 的保護服務仍是 Optional，nil 分支已走不到**（來源：#370 審查）［新增 Claude 2026-12-18 11:14 +08:00］（issue #371）
   - 沒有實際測出來過，是靜態審查發現的疑慮。#370 之後 `LocalStateStore` 一定有裝置保護服務，`ProjectDeletionJournal.protector` 卻還是 Optional，兩個 `guard let protector` 分支走不到。行為沒錯，只是型別比實際寬；可在 #284 後續批次改成非 Optional。
+- **非 Mac 建置時 swift-asn1 版本沒鎖**（來源：#373 審查）［新增 Claude 2026-12-18 15:33 +08:00］（issue #374）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。AIROOMCrypto 在非 Mac 用 `exact` 鎖住 swift-crypto 3.15.1，但 repo 沒有 `Package.resolved`，它依賴的 swift-asn1 會隨新版浮動（#373 的 Linux CI 解析到 1.8.1）。Mac 不抓遠端套件，不受影響。可在 #286 乾淨環境驗收時決定要不要提交 `Package.resolved`。
 
 ### 累積審查待修（#160，分項處理）
 
