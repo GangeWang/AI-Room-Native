@@ -68,6 +68,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-18 16:45 +08:00：規劃 17 前置，對照 `6ea99b6` 與 macos 樹 `6f85992`。Linux、Windows 原生 Swift 6.4.3 均可獨立執行正式附件交易與程序鎖測試。整體 Core 仍未通過。Linux 兩版缺 SpeechPlaying 和 CoreGraphics，Windows 兩版皆先缺 CoreFoundation。見[兩版編譯診斷](docs/verification/Material284/builds.txt)。］
   - ［驗證 Codex 2026-12-18 17:38 +08:00：對照 `b169941` 與 macos 樹 `ca9465c`。Swift 6.4.3 原生 Linux 46 項、Windows 45 項獨立測試通過，差一個 POSIX 權限案例。整套 Core 仍無法建置，Linux 兩版缺 SpeechPlaying、CoreGraphics，Windows 兩版皆先缺 CoreFoundation。見[編譯紀錄](docs/verification/Workspace284/builds.txt)。］
   - ［驗證 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) 規劃 17 前置。對照 #378 合併點 ae564e6 與候選，Linux 和 Windows 均能建置檔案套件並重播刪除回執。完整 Core 兩版在 Linux 仍缺 SpeechPlaying、CoreGraphics，Windows 仍先缺 CoreFoundation。見[編譯診斷](docs/verification/Trash284/builds.txt)。］
+  - ［驗證 Codex 2026-12-18 19:13 +08:00：[d6529a8](https://github.com/GangeWang/AI-Room-Native/commit/d6529a8f27b97d5407724fb771a136ba5e9ff134) 對照 `c8046f1`，Windows、Linux 原生 Swift 6.4.3 均可建置 AIROOMFiles，完整 Core 仍分別缺 CoreFoundation、SpeechPlaying 與 CoreGraphics。#377 已實測 NTFS 目錄及實檔，尚無可用 ReFS 卷。交付前在 ReFS 補驗 WinSDK 身分、舊數字拒收、硬連結復原和程序鎖。見[重跑方式](docs/verification/Identity377/README.md)與[編譯診斷](docs/verification/Identity377/builds.txt)。］
 
 ## Mac 端
 
@@ -202,8 +203,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 換引擎時，嘴型、中途停止、舊存檔都要照原本的行為保留。
 - **非 Mac 建置時 swift-asn1 版本沒鎖**（來源：#373 審查）［新增 Claude 2026-12-18 15:33 +08:00］（issue #374）
   - 沒有實際測出來過，是靜態審查發現的疑慮。AIROOMCrypto 在非 Mac 用 `exact` 鎖住 swift-crypto 3.15.1，但 repo 沒有 `Package.resolved`，它依賴的 swift-asn1 會隨新版浮動（#373 的 Linux CI 解析到 1.8.1）。Mac 不抓遠端套件，不受影響。可在 #286 乾淨環境驗收時決定要不要提交 `Package.resolved`。
-- **Windows ReFS 上附件交易的檔案身分只取 64 位元，可能不唯一**（來源：#376 審查）［新增 Claude 2026-12-18 17:11 +08:00］（issue #377）
-  - 沒有實際測出來過，是靜態審查發現的疑慮。`TransactionFiles` 在 Windows 用磁碟序號加 64 位元檔案編號判斷「正式那份是不是這次自己建的連結」；微軟文件說明 ReFS 的檔案編號是 128 位元，截短後不保證唯一，理論上可能把同名換上的另一個檔案誤刪。機率極低，NTFS、Mac、Linux 不受影響。可在 #286 讓 Windows 跑完整 Core 時決定要不要改用 `FILE_ID_INFO`。
 - **AIROOMFiles 的 Linux C 介面用建置機器判斷，交叉編譯時會漏掉**（來源：#379 審查）［新增 Claude 2026-12-18 18:42 +08:00］（issue #380）
   - 沒有實際測出來過，是靜態審查發現的疑慮。`Package.swift` 的 `#if os(Linux)` 判斷的是跑 SwiftPM 的機器，不是目標平台；三平台各自原生建置都正確，但從 Mac 交叉編譯 Linux 版時 `CFileBirth` 會被漏掉。慣用寫法是依賴加 `.when(platforms: [.linux])`、C 檔用 `#ifdef __linux__` 包起來。可在 #286 決定建置方式時一起看。
 
@@ -237,6 +236,10 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 2026-12-12 從上面移過來的，內容照原文。
 
+- **Windows ReFS 上附件交易的檔案身分只取 64 位元，可能不唯一**（來源：#376 審查）［新增 Claude 2026-12-18 17:11 +08:00］（issue #377）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。`TransactionFiles` 在 Windows 用磁碟序號加 64 位元檔案編號判斷「正式那份是不是這次自己建的連結」；微軟文件說明 ReFS 的檔案編號是 128 位元，截短後不保證唯一，理論上可能把同名換上的另一個檔案誤刪。機率極低，NTFS、Mac、Linux 不受影響。可在 #286 讓 Windows 跑完整 Core 時決定要不要改用 `FILE_ID_INFO`。
+  - ［解決 Codex 2026-12-18 19:13 +08:00：[d6529a8](https://github.com/GangeWang/AI-Room-Native/commit/d6529a8f27b97d5407724fb771a136ba5e9ff134) 以 FILE_ID_INFO 完整比對磁碟區序號和 128 位元檔案身分。暫存目錄只有在 POSIX 或舊索引確實相符且高半為零的 NTFS 才接受舊數字。其餘採完整身分，遇到不確定的舊標記保留現場，避免誤刪。］
+  - ［驗證 Codex 2026-12-18 19:13 +08:00：`d6529a8` 在 Mac 全量 1,326 通過、17 既有跳過、0 失敗，無畫面 283/283，Release 專項 113/113，跨版 8/8，SwiftPM 兩組通過。Windows NTFS 與 Linux 各 70/70。21 次反向皆命中，還原後 Mac 69/69、另兩台各 32/32。OBS 本機 5.205 秒，解碼和還原通過。高位碰撞用合成識別碼，真實 ReFS 留 #286。見[逐項紀錄](docs/verification/Identity377/README.md)。］
 - **隔離金鑰、加密匯出和檔案存取的系統實作**（規劃 13、14）［新增 Codex 2026-12-14 19:56 +08:00］（issue #284）
   - 平台處理金鑰、加解密、檔案授權、工作副本與垃圾桶。Core 決定格式、相容性、復原和清理順序。
   - 驗舊存檔、匯出再匯入、密碼錯誤、權限不足、寫入中斷與路徑變動。不得覆寫原檔、誤刪其他專案或退回明文。
