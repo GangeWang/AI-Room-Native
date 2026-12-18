@@ -54,13 +54,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 ［調整 Claude 2026-12-18 00:25 +08:00］B 段改以 [A 段基線](docs/verification/ABaseline/README.md)（06b37de）對照累積差異、逐名測試結果和既有問題，接替 be706a6。#306 的整串審查仍對 be706a6。
 
-- **隔離外部程序、Git、本機通訊及媒體服務**（規劃 15、16）［新增 Codex 2026-12-14 19:56 +08:00］（issue #285）
-  - 由宿主注入程序、通訊、語音、圖像、PDF 和模型啟動服務。Core 保留命令、重試、字幕和狀態規則。
-  - 驗程序取消、逾時、交付次數和兩個 CLI 的連結。Mac 另驗 PDF 頁圖與文字、TTS 停止、VTS 斷線和 OBS 本機錄影。
-  - ［解決 Codex 2026-12-18 22:00 +08:00：[9466397](https://github.com/GangeWang/AI-Room-Native/commit/94663974066493ebc8f9b0549cda54bdeb919d91) 完成規劃 15。程序與系統查找、Git 與 gh、本機連線及兩個 CLI 已分離，#369 的八處分流集中到注入的執行器組合。規劃 16 的平台預設組裝、語音、圖片、PDF、VTS 和媒體實機驗收仍待辦，本單保持開啟。］
-  - ［驗證 Codex 2026-12-18 22:00 +08:00：`9466397` Mac 全量 1,344 通過、17 既有跳過、0 失敗，無畫面 299/299，Release 專項 161/161。兩支 CLI 獨立建置、6 組實際交握、SwiftPM 兩種組態、OBS 本機 5.205 秒解碼和還原通過。Linux、Windows 各 8/8。反向 30 次，29 次命中，單移內層取消檢查時外層仍有效。還原後 Mac 161/161 和補測 7/7，另兩台各 8/8。見[逐案紀錄與未測範圍](docs/verification/Execution285/README.md)。］
-  - ［驗證 Claude 2026-12-18 22:06 +08:00：審 #383 規劃 15（head `fde7448`，base main `25b1a22`；累積差異對 `06b37de`）。程序、Git、本機通訊、指令線路、舞台、語音和成員身分拆成獨立目標；LiveStage、LiveBody、成員型別、GitRunning、LineSocket、CommandLinkClient 逐行比對都是搬移，存檔用的列舉值不變。舊的單次呼叫流程改成執行器組合和 `PromptProcess`，逐項對照：附件拒收、DeepSeek 固定副本的佔用與釋放、暫存後的取消檢查、ZCode 登入訊息、暫存檔權限、只在原地修改時給 Claude 工作者環境、stderr 保留 32 KB、單行 4 MB 上限、結束狀態判斷和送達旗標都和 main 相同；讀取出錯時仍以取消優先。Codex app-server、額度查詢、背景工作階段、MCP 清單、ZCode、VTS 啟動改用 `ChildProcess`，先 SIGTERM、約 0.5 秒後 SIGKILL 再等待，和背景 2 秒後 SIGKILL 的兩種收尾都和原本一樣；未要求的標準輸入一律接空裝置，VTS 啟動保留繼承。架構預算只加嚴（兩支 CLI 不得連 AppKit、SwiftUI，指令橋不得連語音和圖像；Core 不得直接用程序和 socket 原語），沒刪斷言、沒新增跳過。I2 寫入點與 main 相同。沒找到新錯誤。］
-
 - **獨立建置共用 Core，完成跨呼叫端的交付驗收**（規劃 17、18）［新增 Codex 2026-12-14 19:56 +08:00］（issue #286）
   - 在乾淨環境用共用目標和測試替身完成啟動至結束，移除過渡期雙寫及對 App 和 Apple 專屬服務的直接或間接依賴。
   - 核對 SwiftPM 及 Release 連結、非 Apple 工具鏈實際編譯結果、完整情境與 Mac 行為差異。封存版本、測資、重跑步驟、OBS 錄影及未驗項目。
@@ -73,8 +66,15 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-18 18:38 +08:00：[c19d2be](https://github.com/GangeWang/AI-Room-Native/commit/c19d2bed9691b1b08aa1f983676b2d93428f17c9) 規劃 17 前置。對照 #378 合併點 ae564e6 與候選，Linux 和 Windows 均能建置檔案套件並重播刪除回執。完整 Core 兩版在 Linux 仍缺 SpeechPlaying、CoreGraphics，Windows 仍先缺 CoreFoundation。見[編譯診斷](docs/verification/Trash284/builds.txt)。］
   - ［驗證 Codex 2026-12-18 19:13 +08:00：[d6529a8](https://github.com/GangeWang/AI-Room-Native/commit/d6529a8f27b97d5407724fb771a136ba5e9ff134) 對照 `c8046f1`，Windows、Linux 原生 Swift 6.4.3 均可建置 AIROOMFiles，完整 Core 仍分別缺 CoreFoundation、SpeechPlaying 與 CoreGraphics。見[重跑方式](docs/verification/Identity377/README.md)與[編譯診斷](docs/verification/Identity377/builds.txt)。］
   - ［驗證 Codex 2026-12-18 22:00 +08:00：[9466397](https://github.com/GangeWang/AI-Room-Native/commit/94663974066493ebc8f9b0549cda54bdeb919d91) 與 `25b1a22` 對照，原生 Swift 6.4.3 在 Linux 和 Windows 均可建置程序、Git、本機通訊、指揮室訊息和舞台目標。完整 Core 仍分別缺 SpeechPlaying／CoreGraphics 及 CoreFoundation。Windows 實測 Git 子程序，交付前仍需核對宿主提供的 Git 限時執行、長連線讀寫與本機傳輸，現有 Unix 專屬介面在 Windows 回報不支援。見[兩版編譯診斷](docs/verification/Execution285/builds.txt)。］
+  - ［驗證 Codex 2026-12-18 22:47 +08:00：`01d690a` 與 [41ba222](https://github.com/GangeWang/AI-Room-Native/commit/41ba222b71731368e7476b86e41e56681d77ff3f) 原生 Swift 6.4.3 對照。Linux 已解除語音、CoreGraphics 和網路匯入阻擋，完整 Core 停在 CommandGit.swift 缺 DispatchSerialQueue，需保留 CommandWorktree 和 OwnerRepository 共用序列執行器的順序保證。Windows 兩版仍先缺 AccountQuota.swift 的 CoreFoundation。兩台的 AIROOMStage 都已獨立建置，見[兩版診斷](docs/verification/Media285/builds.txt)。］
 
 ## Mac 端
+
+### 附件檢查
+
+- **Mac 的 ZCode 附件檢查會放行無法解碼的截斷 PNG**［新增 Codex 2026-12-18 22:47 +08:00］（issue #384）
+  - 來源為 #285 規劃 16。先檢查影像能否解碼並限制處理大型圖片的成本。補上完整圖、損壞圖、空檔和副檔名不符的離線測試，確認錯誤會在送出前擋下。
+  - ［驗證 Codex 2026-12-18 22:47 +08:00：Mac 27.3 以[離線診斷](docs/verification/Media285/TruncatedImageCheck.swift)對照 `01d690a` 和 `41ba222`，chart.png 只留前 32 bytes 時兩版都無法解碼卻被接受，完整圖接受、前 8 bytes 拒絕。沒有呼叫 ZCode 帳號。］
 
 ### 沒測到的路徑
 
@@ -242,6 +242,15 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- **隔離外部程序、Git、本機通訊及媒體服務**（規劃 15、16）［新增 Codex 2026-12-14 19:56 +08:00］（issue #285）
+  - 由宿主注入程序、通訊、語音、圖像、PDF 和模型啟動服務。Core 保留命令、重試、字幕和狀態規則。
+  - 驗程序取消、逾時、交付次數和兩個 CLI 的連結。Mac 另驗 PDF 頁圖與文字、TTS 停止、VTS 斷線和 OBS 本機錄影。
+  - ［解決 Codex 2026-12-18 22:00 +08:00：[9466397](https://github.com/GangeWang/AI-Room-Native/commit/94663974066493ebc8f9b0549cda54bdeb919d91) 完成規劃 15。程序與系統查找、Git 與 gh、本機連線及兩個 CLI 已分離，#369 的八處分流集中到注入的執行器組合。規劃 16 的平台預設組裝、語音、圖片、PDF、VTS 和媒體實機驗收仍待辦，本單保持開啟。］
+  - ［驗證 Codex 2026-12-18 22:00 +08:00：`9466397` Mac 全量 1,344 通過、17 既有跳過、0 失敗，無畫面 299/299，Release 專項 161/161。兩支 CLI 獨立建置、6 組實際交握、SwiftPM 兩種組態、OBS 本機 5.205 秒解碼和還原通過。Linux、Windows 各 8/8。反向 30 次，29 次命中，單移內層取消檢查時外層仍有效。還原後 Mac 161/161 和補測 7/7，另兩台各 8/8。見[逐案紀錄與未測範圍](docs/verification/Execution285/README.md)。］
+  - ［驗證 Claude 2026-12-18 22:06 +08:00：審 #383 規劃 15（head `fde7448`，base main `25b1a22`；累積差異對 `06b37de`）。程序、Git、本機通訊、指令線路、舞台、語音和成員身分拆成獨立目標；LiveStage、LiveBody、成員型別、GitRunning、LineSocket、CommandLinkClient 逐行比對都是搬移，存檔用的列舉值不變。舊的單次呼叫流程改成執行器組合和 `PromptProcess`，逐項對照：附件拒收、DeepSeek 固定副本的佔用與釋放、暫存後的取消檢查、ZCode 登入訊息、暫存檔權限、只在原地修改時給 Claude 工作者環境、stderr 保留 32 KB、單行 4 MB 上限、結束狀態判斷和送達旗標都和 main 相同；讀取出錯時仍以取消優先。Codex app-server、額度查詢、背景工作階段、MCP 清單、ZCode、VTS 啟動改用 `ChildProcess`，先 SIGTERM、約 0.5 秒後 SIGKILL 再等待，和背景 2 秒後 SIGKILL 的兩種收尾都和原本一樣；未要求的標準輸入一律接空裝置，VTS 啟動保留繼承。架構預算只加嚴（兩支 CLI 不得連 AppKit、SwiftUI，指令橋不得連語音和圖像；Core 不得直接用程序和 socket 原語），沒刪斷言、沒新增跳過。I2 寫入點與 main 相同。沒找到新錯誤。］
+  - ［解決 Codex 2026-12-18 22:47 +08:00：[41ba222](https://github.com/GangeWang/AI-Room-Native/commit/41ba222b71731368e7476b86e41e56681d77ff3f) 完成規劃 16。Mac 組裝語音、VTS、OBS、圖片辨識與 PDF 繪製，檔案服務負責讀寫。Core 保留字幕、啟動順序、頁面座標和附件規則。外部 SwiftPM 客戶端使用 Mac 舞台預設建構式須加入 AIROOMAppleStage。規劃 15 見 #383。］
+  - ［驗證 Codex 2026-12-18 22:47 +08:00：`41ba222` Mac 全量 1,357 通過、17 既有跳過、0 失敗，無畫面 318/318，Release 專項 148/148。雙 VTS 另驗通過，PDF 頁圖和文字、語音中止後再播、OBS 本機錄影 5.269 秒和完整解碼通過。Windows、Linux 各 51/51。反向 27 項都命中，還原後 Mac 152 項及另兩台媒體各 7 項通過。完整 Core 編譯及截斷 PNG 另見 #286、#384 和[逐項驗證](docs/verification/Media285/README.md)。］
 
 - **Windows ReFS 上附件交易的檔案身分只取 64 位元，可能不唯一**（來源：#376 審查）［新增 Claude 2026-12-18 17:11 +08:00］（issue #377）
   - 沒有實際測出來過，是靜態審查發現的疑慮。`TransactionFiles` 在 Windows 用磁碟序號加 64 位元檔案編號判斷「正式那份是不是這次自己建的連結」；微軟文件說明 ReFS 的檔案編號是 128 位元，截短後不保證唯一，理論上可能把同名換上的另一個檔案誤刪。機率極低，NTFS、Mac、Linux 不受影響。可在 #286 讓 Windows 跑完整 Core 時決定要不要改用 `FILE_ID_INFO`。
