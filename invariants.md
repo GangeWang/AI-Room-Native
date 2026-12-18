@@ -580,3 +580,13 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 其他 I1–I24：沒有新錯誤引入。
 - 測試：沒有刪 assert、沒有新 XCTSkip；新增 MaterialTransactionTests 六案（三個 target）與 WindowsFileIDTests 三案，CI 1,699 = 1,678 + 21，沒有缺漏、沒有狀態變動，跳過 17 與 main 相同。
 - 疊：TODO +1 行（#377 Claude 驗證行）。沒有新雜項（FAT 不支援硬連結，原本就不能走附件交易，不算退步）。
+
+## #383（Codex，#285 規劃 15，head `fde7448`，base main `25b1a22`；累積對 `06b37de`）
+- 範圍：拆出 AIROOMProcesses、AIROOMGit、AIROOMTransport、AIROOMCommandWire、AIROOMStage、AIROOMSpeech、AIROOMIdentity；兩支 CLI 只依賴需要的目標。
+- 搬移：LiveStage、LiveBody、Member／Executor／MemberID／InterfaceLanguage、GitRunning、LineSocket、CommandLinkClient、MCPWire、CommandTools 逐行比對為搬移；Core 以 typealias 保留舊名，存檔列舉值不變。
+- 行為改寫：單次呼叫改為 CLIExecutors＋CLIAttempt＋PromptProcess，和舊 runBlocking 逐項相同（附件拒收、DeepSeek 固定副本佔用釋放、暫存後取消檢查、ZCode 訊息、0o600／0o700、原地修改才給 Claude 工作者環境、stderr 32 KB、4 MB 單行、結束狀態、送達旗標）；讀取錯誤仍取消優先。
+- 程序收尾：ChildProcess.stopAndWait＝SIGTERM、10×50 ms、SIGKILL、wait；stopInBackground＝terminate、2 秒後 SIGKILL，和原本相同。未要求的 stdin 接空裝置；VTS 的 open 保留繼承。ProcessOutput 的 stderr／stdout 讀取與 EOF 判斷和原本兩處 poll 迴圈相同；額度查詢的讀取錯誤從回傳空改成拋出，但外層 try? 仍得到空，結果相同。
+- I2：寫入點不變（ArchiveState 73/75/79/129、LaunchSequence:45、BackupCenter:58/77/86/87）。
+- 其他 I1–I24：沒有新錯誤引入。
+- 測試：沒刪 assert（PDFKit 斷言併入 PDFKit/AppKit/SwiftUI 迴圈）、沒新 XCTSkip；架構預算加嚴；新增 CLIExecutorRoutingTests、ExecutionAdapterTests，CI 腳本加 test-execution.sh、test-companions.sh。
+- 疊：TODO #285 Claude 驗證行；依柑橘指示把 #286 的 ReFS 句子和 21:18 補充行移到 #382（原文保留在 #382 調整行），#377 加一行指向 #382。
