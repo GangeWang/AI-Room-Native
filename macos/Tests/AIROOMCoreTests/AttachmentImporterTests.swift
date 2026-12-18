@@ -11,7 +11,7 @@ final class AttachmentImporterTests: XCTestCase {
     override func setUpWithError() throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-import-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        store = try LocalStateStore(root: folder.appendingPathComponent("data"), protector: BackupTestProtector())
+        store = try LocalStateStore(root: folder.appendingPathComponent("data"), protector: BackupTestProtector(), exportCrypto: fixtureExportCrypto)
         importer = AttachmentImporter(persistence: store)
     }
 
@@ -98,7 +98,7 @@ final class AttachmentImporterTests: XCTestCase {
         XCTAssertEqual(last.problems.map(\.localizedDescription), [AttachmentError.tooMany.localizedDescription])
         XCTAssertTrue(store.attachmentIDs().isEmpty)
         let backup = try store.exportPortable(password: "fixture-only", rounds: 10_000)
-        XCTAssertTrue(try PortableExportCodec.open(backup, password: "fixture-only").attachments.isEmpty)
+        XCTAssertTrue(try PortableExportCodec.open(backup, password: "fixture-only", using: fixtureExportCrypto).attachments.isEmpty)
     }
 
     func testPickerRejectsInvalidOrOversizedMaterialWithoutWritingAnything() throws {

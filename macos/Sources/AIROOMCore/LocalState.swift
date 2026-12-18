@@ -148,48 +148,48 @@ struct AttachmentRollbackError: Error {
 
 public final class LocalStateStore {
     public let root: URL
-    private let protector: (any StateProtector)?
+    private let protector: any StateProtector
+    private let exportCrypto: (any PortableExportCryptography)?
     private let setFilePermissions: @Sendable (URL) throws -> Void
     private let magic = Data("AIROOM1\n".utf8)
     private var protectedState: URL { root.appendingPathComponent("state.aesgcm") }
     private var legacyState: URL { root.appendingPathComponent("state.json") }
 
-    public convenience init(root: URL? = nil, protector: (any StateProtector)? = nil) throws {
-        try self.init(root: root, protector: protector) { file in
+    /// Hosts must supply device protection. Without a password cipher the store
+    /// can use local backups, but cannot read or write portable exports.
+    public convenience init(root: URL? = nil, protector: (any StateProtector)?,
+                            exportCrypto: (any PortableExportCryptography)?) throws {
+        try self.init(root: root, protector: protector, exportCrypto: exportCrypto) { file in
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         }
     }
 
-    init(root: URL?, protector customProtector: (any StateProtector)?,
+    init(root: URL?, protector: (any StateProtector)?, exportCrypto: (any PortableExportCryptography)? = nil,
          setFilePermissions: @escaping @Sendable (URL) throws -> Void) throws {
+        guard let protector else { throw StateProtectionError.encryptionUnavailable }
+        self.protector = protector
+        self.exportCrypto = exportCrypto
         self.setFilePermissions = setFilePermissions
         if let root { self.root = root }
         else {
             let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             self.root = base.appendingPathComponent("AIROOMNative", isDirectory: true)
         }
-        #if os(macOS)
-        self.protector = customProtector ?? KeychainStateProtector()
-        #else
-        self.protector = customProtector // Foundation tests only; shipping app is macOS-only.
-        #endif
         try FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: self.root.path)
     }
 
     private func decode(_ data: Data) throws -> SavedState {
-        if data.starts(with: magic) {
-            guard let protector else { throw StateProtectionError.encryptionUnavailable }
-            return try JSONDecoder().decode(SavedState.self, from: protector.open(Data(data.dropFirst(magic.count))))
-        }
-        guard protector == nil else { throw StateProtectionError.invalidCiphertext }
-        return try JSONDecoder().decode(SavedState.self, from: data)
+        try JSONDecoder().decode(SavedState.self, from: openProtected(data))
+    }
+
+    private func openProtected(_ data: Data) throws -> Data {
+        guard data.starts(with: magic) else { throw StateProtectionError.invalidCiphertext }
+        return try protector.open(Data(data.dropFirst(magic.count)))
     }
 
     private func encode(_ state: SavedState) throws -> Data {
-        let plaintext = try JSONEncoder().encode(state)
-        guard let protector else { return plaintext }
-        return magic + (try protector.seal(plaintext))
+        magic + (try protector.seal(JSONEncoder().encode(state)))
     }
 
     /// Permission errors must happen before the old record is replaced. A failed
@@ -229,18 +229,16 @@ public final class LocalStateStore {
         }
         if fm.fileExists(atPath: legacyState.path) {
             let value = try JSONDecoder().decode(SavedState.self, from: Data(contentsOf: legacyState))
-            if protector != nil {
-                try save(value) // Fail closed: never erase legacy data before verifying encrypted write.
-                _ = try decode(Data(contentsOf: protectedState))
-                try fm.removeItem(at: legacyState)
-            }
+            try save(value) // Never erase legacy data before verifying the encrypted write.
+            _ = try decode(Data(contentsOf: protectedState))
+            try fm.removeItem(at: legacyState)
             return value
         }
         return SavedState()
     }
 
     public func save(_ state: SavedState) throws {
-        try protectedWrite(try encode(state), to: protector == nil ? legacyState : protectedState)
+        try protectedWrite(try encode(state), to: protectedState)
     }
 
     var projectJournal: ProjectDeletionJournal {
@@ -261,7 +259,7 @@ public final class LocalStateStore {
 
     public func storeAttachment(_ data: Data, id: UUID) throws {
         try prepareAttachmentDirectory()
-        let sealed = try protector.map { magic + (try $0.seal(data)) } ?? data
+        let sealed = magic + (try protector.seal(data))
         try protectedWrite(sealed, to: attachmentFile(id))
     }
 
@@ -272,15 +270,15 @@ public final class LocalStateStore {
         let transaction = MaterialTransaction(root: root)
         try transaction.locked {
             try transaction.recover()
-            let directory = try transaction.begin(ids: files.map(\.attachment.id), encrypted: protector != nil)
+            let directory = try transaction.begin(ids: files.map(\.attachment.id), encrypted: true)
             do {
-                let staged = try LocalStateStore(root: directory, protector: protector, setFilePermissions: setFilePermissions)
+                let staged = try LocalStateStore(root: directory, protector: protector, exportCrypto: exportCrypto,
+                                                 setFilePermissions: setFilePermissions)
                 try staged.save(state)
                 for file in files { try staged.storeAttachment(file.data, id: file.attachment.id) }
                 if !files.isEmpty { try prepareAttachmentDirectory() }
                 for file in files { try transaction.install(file.attachment.id, from: directory) }
-                try publish(protector == nil ? staged.legacyState : staged.protectedState,
-                            to: protector == nil ? legacyState : protectedState)
+                try publish(staged.protectedState, to: protectedState)
             } catch let failure {
                 do { try transaction.finish(directory) }
                 catch let error as AttachmentRollbackError {
@@ -293,13 +291,7 @@ public final class LocalStateStore {
     }
 
     public func loadAttachment(id: UUID) throws -> Data {
-        let data = try Data(contentsOf: attachmentFile(id))
-        guard data.starts(with: magic) else {
-            guard protector == nil else { throw StateProtectionError.invalidCiphertext }
-            return data
-        }
-        guard let protector else { throw StateProtectionError.encryptionUnavailable }
-        return try protector.open(Data(data.dropFirst(magic.count)))
+        try openProtected(Data(contentsOf: attachmentFile(id)))
     }
 
     /// Backups contain conversations and metadata, never official CLI credentials.
@@ -334,10 +326,10 @@ public final class LocalStateStore {
         let now = Date()
         let date = ISO8601DateFormatter().string(from: now).replacingOccurrences(of: ":", with: "-")
         let name = "\(Self.backupPrefix)\(date)-\(UUID().uuidString)\(beforeRestore ? Self.beforeRestoreTag : "")"
-        let suffix = protector == nil ? ".json" : ".airoombackup"
+        let suffix = ".airoombackup"
         let file = target.appendingPathComponent(name + suffix)
-        let source = protector == nil ? legacyState : protectedState
-        if protector != nil, !fm.fileExists(atPath: source.path), fm.fileExists(atPath: legacyState.path) {
+        let source = protectedState
+        if !fm.fileExists(atPath: source.path), fm.fileExists(atPath: legacyState.path) {
             _ = try load() // Migrate before making an encrypted backup.
         }
         let temporary = target.appendingPathComponent(".backup-\(UUID())")
@@ -374,7 +366,7 @@ public final class LocalStateStore {
 
     private func preserveCurrentState(confirmedUnverifiedCopy: URL?, drafts: BackupDrafts?) throws {
         do {
-            let current = protector == nil ? legacyState : protectedState
+            let current = protectedState
             if let confirmedUnverifiedCopy,
                let copy = backups().first(where: {
                    $0.beforeRestore && $0.unverified
@@ -456,6 +448,7 @@ public final class LocalStateStore {
 
     /// The current data and every attachment, decrypted and sealed again with the password.
     public func exportPortable(password: String, rounds: UInt32 = PortableExportCodec.defaultRounds) throws -> Data {
+        guard let exportCrypto else { throw PortableExportError.cryptoUnavailable }
         let transaction = MaterialTransaction(root: root)
         let export = try transaction.locked {
             try transaction.recover()
@@ -464,7 +457,7 @@ public final class LocalStateStore {
             for id in attachmentIDs() { attachments[id.uuidString] = try loadAttachment(id: id) }
             return PortableExport(state: state, attachments: attachments)
         }
-        return try PortableExportCodec.seal(export, password: password, rounds: rounds)
+        return try PortableExportCodec.seal(export, password: password, rounds: rounds, using: exportCrypto)
     }
 
     /// Writes the export to a file only the owner can read.
@@ -476,9 +469,10 @@ public final class LocalStateStore {
 
     /// Opens an export without changing anything; a wrong password fails here.
     public func openPortable(_ file: URL, password: String) throws -> PortableExport {
+        guard let exportCrypto else { throw PortableExportError.cryptoUnavailable }
         let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         guard size <= PortableExportCodec.maximumBytes else { throw PortableExportError.tooLarge }
-        return try PortableExportCodec.open(Data(contentsOf: file), password: password)
+        return try PortableExportCodec.open(Data(contentsOf: file), password: password, using: exportCrypto)
     }
 
     /// Backs up the current data first, stores the attachments under this Mac's key,

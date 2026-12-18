@@ -72,6 +72,10 @@ Core 用 `InterfaceLanguage.archiveText(for:)` 提供既有紀錄的雙語用語
 
 桌面 App 和需要實際建立 `CLIProcessRunner()`、`CodexAppServerRunner()` 的測試，在 `import AIROOMCore` 之外也要 `import AIROOMApplePDF`，並在 SwiftPM 目標加入同名依賴。這個模組負責注入 Apple 的 PDF 繪製器。兩個命令列工具只依賴核心。建置後可用 `otool -L .build/debug/airoom-body .build/debug/airoom-command` 確認兩者都沒有連結 PDFKit。
 
+在 Mac 使用 `LocalStateStore()`、`KeychainStateProtector` 或密碼匯出的預設方法，請在 SwiftPM 加入 `AIROOMAppleStorage` 產品，並同時 `import AIROOMCore` 和 `import AIROOMAppleStorage`。舊的 `LocalStateStore(root:protector:)` 也由 Apple 模組組裝，自訂本機保護服務時仍使用 Mac 密碼加密。這項依賴從 Apple 模組指向 Core，兩個命令列工具都不需要引入它。
+
+只依賴 Core 的宿主使用 `LocalStateStore(root:protector:exportCrypto:)`。本機保護服務必須可用。沒有密碼匯入匯出功能時可以明確傳入 `exportCrypto: nil`，這時要求開啟或建立可攜檔會得到 `cryptoUnavailable`。使用 `PortableExportCodec` 時以 `using:` 傳入同一服務。舊版明文存檔仍可遷移，新寫入一律經過本機保護服務。
+
 SwiftPM 只在 macOS 加入 `AIROOMApplePDF`。需要驗證實際繪圖和正式執行器組裝的案例留在 Mac。共用測試透過 `CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())` 建立不該繪製 PDF 的執行器，一旦誤用繪製器就會失敗。工位、圓桌和 ZCode 離線測試從 `Tests/AIROOMCoreTests/Fixtures` 讀取合成附件。若要重新產生兩份 PDF 與圖表，請在 Mac 的專案根目錄執行 `swift docs/verification/MakeAttachmentFixtures.swift`。此指令會覆寫這三份測資，PDF 的建立時間和加密資料可能不同。
 
 [Linux Core 檢查](../.github/workflows/core-linux.yml) 會核對套件目標與共用測試的匯入。獨立編譯 `swift build --target AIROOMCore` 在規劃 17 前僅記錄平台相依的阻擋原因。判讀結果時請分開看這兩個步驟。
@@ -105,7 +109,7 @@ macos/
 | `Models.swift`（`MemberID`、`Executor`）、`TeamRoster.swift`、`MemberTemplates.swift` | 成員與執行端分開：新增、刪除、換程式，以及形象模板 |
 | `Workstation.swift`、`WorkflowFeatures.swift` | 待你處理、排程 |
 | `AccountQuota.swift` | 向官方 CLI 查詢 5 小時與每週額度 |
-| `LocalState.swift`、`KeychainStateProtector.swift` | 加密存檔、備份與還原 |
+| `LocalState.swift`、`StateProtector.swift`、`AIROOMAppleStorage/` | 加密存檔、備份與還原 |
 | `PrivacyGuard.swift` | 子程序環境變數白名單、副本中的機密檔案過濾、輸出遮蔽 |
 | `LiveStage.swift`、`VTubeStudio.swift` | 直播舞台：情緒標籤、TTS 事件、VTube Studio API（見 [docs/LIVE_STAGE.md](../docs/LIVE_STAGE.md)） |
 

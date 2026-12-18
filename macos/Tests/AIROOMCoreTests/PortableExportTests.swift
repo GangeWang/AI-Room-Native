@@ -1,5 +1,6 @@
 #if os(macOS)
 import XCTest
+import AIROOMAppleStorage
 @testable import AIROOMCore
 
 /// Stands in for one Mac's Keychain key; another byte is another Mac.
@@ -20,7 +21,7 @@ final class PortableExportTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-export-\(UUID())")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
-        return try LocalStateStore(root: dir, protector: XORProtector(key: key))
+        return try LocalStateStore(root: dir, protector: XORProtector(key: key), exportCrypto: AppleExportCryptography())
     }
 
     private lazy var fixture: SavedState = {

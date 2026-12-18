@@ -1,0 +1,9 @@
+Swift 6.4.3 x86_64-unknown-linux-gnu
+165a2b7 and c506e57 (macos tree)
+GRAPH_AND_IMPORTS_OK
+swift build --target AIROOMCore -j 4
+build_exit=1
+PlatformServices.swift:58:8: error: AIROOMCore needs a SHA256Hashing for this platform: add it and set PlatformDefaults.sha256.
+PlatformServices.swift:61:8: error: AIROOMCore needs a ScopedFileAccess for this platform: add it and set PlatformDefaults.fileAccess.
+PlatformServices.swift:64:8: error: AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().
+ZCodeTurnInput.swift:1:8: error: no such module 'CoreGraphics'

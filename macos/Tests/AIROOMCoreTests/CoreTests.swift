@@ -429,10 +429,7 @@ final class SecurityTests: XCTestCase {
     func testEncryptedStoreAndLegacyMigrationWithoutDroppingData() throws {
         let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
         let plaintext = SavedState(rooms: [TeamRoom(title: "private discussion")])
-        let legacy = try LocalStateStore(root: dir)
-        // Linux test stores plaintext; on macOS the production default is protected.
         try put(String(decoding: try JSONEncoder().encode(plaintext), as: UTF8.self), to: dir.appendingPathComponent("state.json"))
-        _ = legacy
         let secure = try LocalStateStore(root: dir, protector: TestOnlyProtector())
         XCTAssertEqual(try secure.load(), plaintext)
         XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("state.json").path))

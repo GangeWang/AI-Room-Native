@@ -9,7 +9,7 @@ final class InterruptedMaterialTests: XCTestCase {
     override func tearDown() { try? fm.removeItem(at: root) }
 
     private func store(at url: URL? = nil) throws -> LocalStateStore {
-        try LocalStateStore(root: url ?? root, protector: BackupTestProtector())
+        try LocalStateStore(root: url ?? root, protector: BackupTestProtector(), exportCrypto: fixtureExportCrypto)
     }
 
     // Leave the same on-disk layout an interrupted process would leave, with no defer/cleanup.
@@ -32,7 +32,7 @@ final class InterruptedMaterialTests: XCTestCase {
         let reopened = try store()
         let password = "fixture-material"
         let bytes = try reopened.exportPortable(password: password, rounds: 10_000)
-        let exported = try PortableExportCodec.open(bytes, password: password)
+        let exported = try PortableExportCodec.open(bytes, password: password, using: fixtureExportCrypto)
         XCTAssertEqual(exported.state.settings.userName, committed ? "updated" : "original")
         XCTAssertEqual(exported.attachments[old.uuidString], Data([1]))
         XCTAssertEqual(exported.attachments[fresh.uuidString], data)

@@ -1,38 +1,20 @@
 import Foundation
-
-/// An abstract seam for tests. Production macOS always uses Keychain + AES-GCM.
-public protocol StateProtector {
-    func seal(_ plaintext: Data) throws -> Data
-    func open(_ ciphertext: Data) throws -> Data
-}
-
-public enum StateProtectionError: Error, LocalizedError {
-    case keychain(OSStatusCode)
-    case invalidCiphertext
-    case encryptionUnavailable
-
-    public var errorDescription: String? {
-        switch self {
-        case .keychain(let code): return "Keychain error: \(code). State was not written as plaintext."
-        case .invalidCiphertext: return "Encrypted state cannot be decoded or authenticated."
-        case .encryptionUnavailable: return "Encryption is required on macOS."
-        }
-    }
-}
-// Cross-platform representation of OSStatus without importing Security on Linux.
-public typealias OSStatusCode = Int32
-
-#if os(macOS)
+import AIROOMCore
 import Security
 import CryptoKit
 
 public final class KeychainStateProtector: StateProtector {
-    private let service = "dev.airoom.native.state.v1"
-    private let account = "local-state-aes256-gcm"
+    private static let service = "dev.airoom.native.state.v1"
+    private static let account = "local-state-aes256-gcm"
 
-    public init() {}
+    private let key: () throws -> SymmetricKey
 
-    private func key() throws -> SymmetricKey {
+    public init() { key = Self.deviceKey }
+
+    // A test host can exercise the real file cipher without touching the login Keychain.
+    package init(key: @escaping () throws -> SymmetricKey) { self.key = key }
+
+    private static func deviceKey() throws -> SymmetricKey {
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service,
                                     kSecAttrAccount as String: account,
@@ -73,4 +55,3 @@ public final class KeychainStateProtector: StateProtector {
         try AES.GCM.open(try AES.GCM.SealedBox(combined: ciphertext), using: key())
     }
 }
-#endif

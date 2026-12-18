@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import SwiftUI
 import AIROOMCore
+import AIROOMAppleStorage
 import AIROOMApplePDF
 
 @MainActor
