@@ -1,0 +1,171 @@
+import XCTest
+@testable import AIROOMCore
+
+/// Drive the production runner with local programs. No accounts or network.
+final class CLIOutputIntegrationTests: XCTestCase {
+    private final class Trace: @unchecked Sendable {
+        private let lock = NSLock()
+        private var log = [String]()
+        func record(_ value: String) { lock.withLock { log.append(value) } }
+        var events: [String] { lock.withLock { log } }
+    }
+
+    private func runFixture(_ executor: Executor, program: String, resume: String? = "old",
+                            model: String = "", trace: Trace, cancelBeforeRetry: Bool = false) async throws -> CLIRunResult {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cli-replay-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let binary = root.appendingPathComponent(executor.executableName)
+        try ("#!/bin/sh\n" + program + "\n").write(to: binary, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        var settings = NativeSettings(workspacePath: root.path)
+        settings.setPath(binary.path, for: executor)
+        settings.language = .english
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
+        let id = UUID()
+        runner.setDefaults(.claude, executor: executor, model: model, effort: "")
+        runner.observer = { [weak runner] _, event in
+            trace.record(String(describing: event))
+            if cancelBeforeRetry, case .notReached = event { runner?.cancel(id: id) }
+        }
+        let plan = SessionPlan(resumeID: resume, fallbackPrompt: "FULL HISTORY")
+        return try await runner.runDetailed(id: id, agent: .claude, prompt: "DELTA", settings: settings,
+            fallbackWorkspace: root, options: CLIRunOptions(session: plan), onUpdate: { trace.record("update:\($0)") })
+    }
+
+    func testCancelAfterRejectionPreventsFallbackDelivery() async throws {
+        let trace = Trace()
+        let program = #"""
+        cat >/dev/null
+        printf '%s' '{"type":"result","is_error":true,"num_turns":0,"duration_api_ms":0}'
+        """#
+        do {
+            _ = try await runFixture(.claude, program: program, trace: trace, cancelBeforeRetry: true)
+            XCTFail("A cancelled fallback must not run")
+        } catch NativeCLIError.cancelled {}
+        XCTAssertEqual(trace.events, ["attempt", "delivered", "notReached"])
+    }
+
+    func testClaudeUsesReportedModelAndFlushesLastLineWithoutNewline() async throws {
+        let trace = Trace()
+        let program = #"""
+        cat >/dev/null
+        echo '{"type":"system","subtype":"init","model":"actual","session_id":"old"}'
+        printf '%s' '{"type":"result","result":"ok"}'
+        """#
+        let result = try await runFixture(.claude, program: program, model: "requested", trace: trace)
+        XCTAssertEqual(result.text, "ok")
+        XCTAssertEqual(result.model, "actual")
+        XCTAssertEqual(result.sessionID, "old")
+        XCTAssertTrue(result.resumed)
+        XCTAssertEqual(trace.events, ["attempt", "delivered", "update:ok", "completed"])
+    }
+
+    func testClaudeEmptyReplyAndRedactionWithoutAReportedModel() async throws {
+        let empty = Trace()
+        do {
+            _ = try await runFixture(.claude, program: "cat >/dev/null", trace: empty)
+            XCTFail("An empty reply must not start over")
+        } catch NativeCLIError.noResponse(let executor) {
+            XCTAssertEqual(executor, Executor.claude.rawValue)
+        }
+        XCTAssertEqual(empty.events, ["attempt", "delivered", "unknown"])
+        let trace = Trace()
+        let program = #"""
+        cat >/dev/null
+        echo '{"type":"result","result":"hello sk-ant-abcdefghijklmnopqrstuvwxyz0123456789"}'
+        """#
+        let result = try await runFixture(.claude, program: program, resume: nil, model: "requested", trace: trace)
+        XCTAssertNil(result.model)
+        XCTAssertNil(result.sessionID)
+        XCTAssertEqual(result.text, "hello [REDACTED]")
+        XCTAssertEqual(trace.events, ["attempt", "delivered", "update:hello [REDACTED]", "completed"])
+    }
+
+    func testDeepSeekDefaultModelAndNoRetryAfterSessionWasReported() async throws {
+        let success = #"""
+        cat >/dev/null
+        echo '{"type":"session","sessionId":"old"}'
+        echo '{"type":"final","text":"ok"}'
+        """#
+        let result = try await runFixture(.deepseek, program: success, trace: Trace())
+        XCTAssertEqual(result.model, DeepSeekHarness.defaultModel)
+        XCTAssertEqual(result.sessionID, "old")
+        let trace = Trace()
+        let failure = #"""
+        cat >/dev/null
+        echo '{"type":"session","sessionId":"old"}'
+        echo 'unknown session' >&2
+        exit 1
+        """#
+        do {
+            _ = try await runFixture(.deepseek, program: failure, trace: trace)
+            XCTFail("A known session must not be retried on this diagnostic")
+        } catch NativeCLIError.processFailed(let reason) {
+            XCTAssertTrue(reason.contains("unknown session"))
+        }
+        XCTAssertEqual(trace.events, ["attempt", "delivered", "unknown"])
+    }
+
+    func testAgyEmptySuccessPrecedesLostConversationAndDoesNotRetry() async throws {
+        let trace = Trace()
+        let program = #"""
+        cat >/dev/null
+        echo '{"event":"result","result":{"status":"SUCCESS","response":" "}}'
+        """#
+        do {
+            _ = try await runFixture(.antigravity, program: program, trace: trace)
+            XCTFail("Empty output must fail")
+        } catch NativeCLIError.geminiNoResponse(let language) {
+            XCTAssertEqual(language, .english)
+        }
+        XCTAssertEqual(trace.events, ["attempt", "delivered", "update: ", "unknown"])
+    }
+
+    func testAgySilentlyChangedConversationReplaysExactlyOnce() async throws {
+        let trace = Trace()
+        let program = #"""
+        input=$(cat)
+        case "$input" in
+          *DELTA*) echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"changed","response":"partial"}}' ;;
+          *"FULL HISTORY"*) echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"fresh","response":"done"}}' ;;
+          *) exit 2 ;;
+        esac
+        """#
+        let result = try await runFixture(.antigravity, program: program, model: "gemini-test", trace: trace)
+        XCTAssertEqual(result.text, "done")
+        XCTAssertEqual(result.model, "gemini-test")
+        XCTAssertEqual(result.sessionID, "fresh")
+        XCTAssertFalse(result.resumed)
+        XCTAssertEqual(trace.events, ["attempt", "delivered", "update:partial", "notReached",
+                                      "attempt", "delivered", "update:done", "completed"])
+    }
+
+    func testCodexAppServerRefusalRestartsBeforeTurnDelivery() async throws {
+        let trace = Trace()
+        let program = #"""
+        [ "$1" = app-server ] || exit 1
+        while IFS= read -r line; do
+          case "$line" in
+            *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+            *'"initialized"'*) ;;
+            *'"thread/resume"'*'"threadId":"old"'*) echo '{"id":2,"error":{"message":"not found"}}' ;;
+            *'"thread/start"'*) echo '{"id":2,"result":{"thread":{"id":"fresh"},"model":"actual"}}' ;;
+            *'"turn/start"'*'FULL HISTORY'*)
+              echo '{"id":3,"result":{}}'
+              echo '{"method":"item/agentMessage/delta","params":{"delta":"a"}}'
+              echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"ab"}}}'
+              echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
+              ;;
+            *) exit 2 ;;
+          esac
+        done
+        """#
+        let result = try await runFixture(.codex, program: program, trace: trace)
+        XCTAssertEqual(result.text, "ab")
+        XCTAssertEqual(result.sessionID, "fresh")
+        XCTAssertEqual(result.model, "actual")
+        XCTAssertFalse(result.resumed)
+        XCTAssertEqual(trace.events, ["attempt", "notSent", "attempt", "delivered", "update:a", "update:ab", "completed"])
+    }
+}
