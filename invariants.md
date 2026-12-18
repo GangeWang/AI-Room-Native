@@ -547,3 +547,14 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 其他 I1–I24：狀態欄位、確認流程、還原入口、提示詞沒動，碰不到。
 - 測試：沒刪斷言、沒新增跳過。Mac CI 1,597＝main 1,558＋39（MaterialTransactionTests 9 案一般＋無畫面＋獨立套件各跑、InterruptedMaterialTests 5 案、AIROOMFiles 7 案），沒少、沒有結果改變。
 - 疊：TODO +3（#284 Claude 驗證行、雜項 #377）＋ repo invariants.md 同步本段。沒加實機項目。
+
+### 2026-12-18 17:59 +08:00 #378（Codex，head 3de29b7，base main b169941，#284 規劃 14C；累積差異對 06b37de）
+- 內容：AIROOMFiles 新增 WorkspaceRoot（POSIXWorkspaceRoot.swift、WindowsWorkspaceRoot.swift）、WorkspaceCopies、WorkspaceFileError、WorkspaceIdentity。WorkspaceDirectory 只留分頁、衝突、交易順序；平台呼叫全交給 WorkspaceRoot，錯誤經 workspaceIO 換回 WorkspaceError。WorkspaceStaging 的 FileManager 呼叫改走可注入的 WorkspaceCopies。DeskRecovery.JournalRevision 改用 WorkspaceIdentity（只在記憶體比對，非 Codable）。新增 Scripts/test-workspace.sh，Mac、Linux CI 都跑。
+- 行為（Mac、Linux）：POSIXWorkspaceRoot 從 replace() 起和 main 的 WorkspaceDirectory 機械比對逐行相同（只差 private→public、pathComponents 搬位置）；readText 讀 limit+1 位元組、UTF-8 邊界退回、目錄分頁排序與游標都不變。WorkspaceCopies 在非 Windows 是原本同一組 FileManager 呼叫（createDirectory 含中間層、私有目錄 0700、fileExists、resourceValues 判斷符號連結先於目錄、copyItem、moveItem、removeItem），overlaps 和原本字串比對相同。
+- Windows：每層祖先目錄用 FILE_LIST_DIRECTORY＋不含 FILE_SHARE_DELETE 的控制代碼固定，拒絕重解析點與裝置；新檔 MoveFileExW 不帶 REPLACE_EXISTING＝不覆蓋；檔名拒絕保留裝置名、冒號、反斜線、結尾點或空白；身分用 128 位元 FILE_ID_INFO。只做靜態審查，CI 不跑 Windows。
+- Linux 診斷：完整 Core 仍只缺 SpeechPlaying 和 CoreGraphics，和 main 相同；工作區重播 13 案三處各跑、AIROOMFiles 24/24、附件 9/9。
+- I2：寫 storageAvailable／memoryOnly 的地方仍只有 ArchiveState 73、75、79、129、LaunchSequence:45、BackupCenter:58、77、86、87。
+- I4、I18、I19：存檔、附件交易、權限順序沒動。
+- 其他 I1–I24：狀態欄位、確認流程、還原入口、提示詞沒動，碰不到。
+- 測試：沒刪斷言、沒新增跳過。Mac CI 1,643＝main 1,597＋46（WorkspaceReplayTests 13 案一般＋無畫面＋獨立套件各跑、WorkspaceFilesTests 7 案），沒少、沒有結果改變。
+- 疊：TODO +1（#284 Claude 驗證行）＋ repo invariants.md 同步本段。沒新雜項、沒加實機項目。
