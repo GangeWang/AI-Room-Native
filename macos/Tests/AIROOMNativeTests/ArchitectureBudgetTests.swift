@@ -18,10 +18,14 @@ final class ArchitectureBudgetTests: XCTestCase {
 
     private var sources: URL { macOS.appendingPathComponent("Sources", isDirectory: true) }
 
-    private var crypto: URL { macOS.appendingPathComponent("Packages/AIROOMCrypto", isDirectory: true) }
+    private func moduleFiles(_ subdirectory: String) throws -> [URL] {
+        try ["", "Packages/AIROOMCrypto", "Packages/AIROOMFiles"].flatMap { path in
+            try swiftFiles(in: macOS.appendingPathComponent(path).appendingPathComponent(subdirectory))
+        }
+    }
 
     func testSourceFilesStayWithinLineBudgets() throws {
-        for file in try swiftFiles(in: sources) + swiftFiles(in: crypto.appendingPathComponent("Sources")) {
+        for file in try moduleFiles("Sources") {
             let relativePath = String(file.path.dropFirst(macOS.path.count + 1))
             let lineCount = try sourceLines(in: file).count
             let limit = Self.defaultLineLimit
@@ -30,8 +34,7 @@ final class ArchitectureBudgetTests: XCTestCase {
     }
 
     func testTestFilesStayWithinLineBudget() throws {
-        let tests = macOS.appendingPathComponent("Tests", isDirectory: true)
-        for file in try swiftFiles(in: tests) + swiftFiles(in: crypto.appendingPathComponent("Tests")) {
+        for file in try moduleFiles("Tests") {
             let lineCount = try sourceLines(in: file).count
             XCTAssertLessThanOrEqual(lineCount, Self.testLineLimit, "\(file.path) has \(lineCount) lines (limit: \(Self.testLineLimit)).")
         }

@@ -27,6 +27,8 @@ jobs:
         run: swift --version
       - name: Test the portable crypto package with the system backend
         run: swift test --package-path Packages/AIROOMCrypto
+      - name: Test portable file access and replacement
+        run: swift test --package-path Packages/AIROOMFiles
       - name: Build
         run: swift build --build-tests
       - name: Test

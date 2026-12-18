@@ -38,6 +38,11 @@ stream.update(Data("abc".utf8))
 precondition(ContentHash.hex(stream.finalize()) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 print("Core hash client passed")
 
+// Existing hosts can supply their own selection policy using the Core name.
+struct ClientFileAccess: AIROOMCore.ScopedFileAccess {
+    func withAccess<T>(to url: URL, _ body: () throws -> T) rethrows -> T { try body() }
+}
+
 // Check the public Mac entry points without accessing the user's Keychain.
 struct LockedDevice: StateProtector {
     func seal(_ plaintext: Data) throws -> Data { throw StateProtectionError.encryptionUnavailable }
@@ -48,6 +53,8 @@ try FileManager.default.createDirectory(at: root, withIntermediateDirectories: f
 defer { try? FileManager.default.removeItem(at: root) }
 let device = try LocalStateStore(root: root)
 precondition(device.root == root)
+let _ = AttachmentImporter(persistence: device, fileAccess: ClientFileAccess())
+print("Core file access client passed")
 let isolated = try LocalStateStore(root: root, protector: LockedDevice())
 let file = root.appendingPathComponent("empty.airoomexport")
 try isolated.exportPortable(to: file, password: "fixture-only", rounds: 10_000)

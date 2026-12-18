@@ -6,14 +6,16 @@ stage="$(mktemp -d "${TMPDIR:-/tmp}/airoom-headless.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 tests="$stage/Tests/HeadlessReplayTests"
 mkdir -p "$stage/Sources" "$tests" "$stage/Tests/Fixtures"
-mkdir -p "$stage/Packages/AIROOMCrypto"
-cp -R Packages/AIROOMCrypto/{Package.swift,Sources,Tests} "$stage/Packages/AIROOMCrypto/"
+for module in AIROOMCrypto AIROOMFiles; do
+    mkdir -p "$stage/Packages/$module"
+    cp -R "Packages/$module/"{Package.swift,Sources,Tests} "$stage/Packages/$module/"
+done
 cp -R Sources/AIROOMCore "$stage/Sources/"
 cp Tests/AIROOMNativeTests/{DeskReplayTests,FakeCLIRunner}.swift "$tests/"
 cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
 # These are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
-for suite in ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
+for suite in FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
@@ -32,9 +34,12 @@ import PackageDescription
 let package = Package(
     name: "HeadlessReplay",
     platforms: [.macOS(.v14)],
-    dependencies: [.package(path: "Packages/AIROOMCrypto")],
+    dependencies: [.package(path: "Packages/AIROOMCrypto"), .package(path: "Packages/AIROOMFiles")],
     targets: [
-        .target(name: "AIROOMCore", dependencies: [.product(name: "AIROOMCrypto", package: "AIROOMCrypto")]),
+        .target(name: "AIROOMCore", dependencies: [
+            .product(name: "AIROOMCrypto", package: "AIROOMCrypto"),
+            .product(name: "AIROOMFiles", package: "AIROOMFiles")
+        ]),
         .testTarget(name: "HeadlessReplayTests", dependencies: ["AIROOMCore"])
     ]
 )
@@ -48,7 +53,8 @@ for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingS
             testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive; do
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
 done
-for name in StorageBoundaryTests/testMissingDeviceProtectionFailsBeforeCreatingStore \
+for name in FilePublicationTests/testFinalPublicationFailureRollsBackOnlyNewLinks \
+            StorageBoundaryTests/testMissingDeviceProtectionFailsBeforeCreatingStore \
             StorageBoundaryTests/testMissingExportServiceCannotReplaceFileOrTriggerMigration \
             StorageBoundaryTests/testCoreOwnsFormatVersionAndBigEndianRounds \
             QuotaAndStateTests/testCallObserverUsesEventDayAndMemberWithoutForcingASave \

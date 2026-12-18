@@ -30,7 +30,7 @@ jobs:
           swift package describe --type json > "$RUNNER_TEMP/package.json"
           jq -e '
             any(.targets[]; .name == "AIROOMCore" and
-              (.product_dependencies | index("AIROOMCrypto") != null)) and
+              (.product_dependencies | index("AIROOMCrypto") != null and index("AIROOMFiles") != null)) and
             any(.targets[]; .name == "AIROOMCoreTests" and
               (.target_dependencies | index("AIROOMCore") != null)) and
             (all(.. | strings; . != "AIROOMApplePDF" and . != "AIROOMAppleStorage"))
@@ -49,6 +49,10 @@ jobs:
         run: |
           swift test --package-path Packages/AIROOMCrypto
           swift build --target AIROOMCrypto
+      - name: Test portable file access and replacement
+        run: |
+          swift test --package-path Packages/AIROOMFiles
+          swift build --target AIROOMFiles
       # #286: report platform blockers until step 17. The graph check above must always pass.
       - name: Compile AIROOMCore (diagnostic until step 17)
         continue-on-error: true

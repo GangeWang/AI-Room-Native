@@ -79,6 +79,19 @@ swift build --target AIROOMCrypto
 
 完整核心另以 `swift build --target AIROOMCore` 檢查。非 Mac 平台仍須處理檔案與媒體相依。上述測試不啟動 ZCode，亦不會替換 Windows 應用程式現用的 .NET 核心。
 
+## 三平台檔案操作
+
+從 `macos` 目錄用各平台的原生 Swift 執行下列命令，無需登入或開啟正式存檔。
+
+```sh
+swift test --package-path Packages/AIROOMFiles
+swift build --target AIROOMFiles
+```
+
+請將 `Packages/AIROOMFiles` 和 `Packages/AIROOMCrypto` 隨主套件一起保留。原有宿主仍可透過 `AIROOMCore.ScopedFileAccess` 注入選檔服務。預設在 Mac 取得 URL 授權後，依序於讀取成功或拋錯時釋放。未取得額外授權的普通 URL、Linux 與 Windows 使用行程原有的檔案權限，實際讀取失敗會回報錯誤。
+
+`AIROOMFiles` 也提供使用者資料目錄查詢與同磁碟區的檔案替換。呼叫端應先在目的檔所在磁碟區備妥內容及權限。Core 負責在主檔替換前安裝附件，失敗時只回收本次交易的連結。獨立套件測試不代表整個 Core 或 Windows App 已完成換核。
+
 ## 程式結構
 
 在 `macos` 目錄執行 `swift test --filter DeskReplayTests` 可重播 Mac 工位與還原基準。再執行 `bash Scripts/test-headless.sh`，就能在只含 Core 和測試替身的獨立套件中對照同一份資料。兩者都不需登入模型帳號。詳見[檢查點、反向驗證與操作盤點](../docs/verification/DeskReplay.md)。

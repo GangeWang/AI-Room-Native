@@ -1,0 +1,20 @@
+linux-base · swift build --target AIROOMCore · exit 1
+PlatformServices.swift:42:8: error: AIROOMCore needs a ScopedFileAccess for this platform: add it and set PlatformDefaults.fileAccess.
+PlatformServices.swift:45:8: error: AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().
+ZCodeTurnInput.swift:1:8: error: no such module 'CoreGraphics'
+
+linux-verified · swift build --target AIROOMCore · exit 1
+PlatformServices.swift:39:8: error: AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().
+ZCodeTurnInput.swift:1:8: error: no such module 'CoreGraphics'
+
+win-base-core · swift build --target AIROOMCore · exit 1
+AccountQuota.swift:2:8: error: no such module 'CoreFoundation'
+
+win-verified-core · swift build --target AIROOMCore · exit 1
+AccountQuota.swift:2:8: error: no such module 'CoreFoundation'
+
+Linux and Windows · swift build --target AIROOMFiles · exit 0
+Linux and Windows · swift test --package-path Packages/AIROOMFiles · exit 0 (10 passed each)
+
+WinSDK.swiftmodule · AIROOMFiles and FileSDKProbe
+warning: reference to type 'wchar_t' broken by a context change; 'wchar_t' was expected to be in '_Builtin_stddef', but now a candidate is found only in 'SwiftShims'
