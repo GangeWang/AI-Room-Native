@@ -1,0 +1,39 @@
+base debug airoom-command AVFAudio, CoreFoundation, CoreGraphics, CryptoKit, Foundation, ImageIO
+final debug airoom-command Foundation
+standalone debug airoom-command no app, PDF or speech frameworks
+base debug airoom-body AVFAudio, CoreFoundation, CoreGraphics, CryptoKit, Foundation, ImageIO
+final debug airoom-body AVFAudio, CoreFoundation, Foundation
+standalone debug airoom-body no app, PDF or speech frameworks
+final release airoom-command Foundation
+standalone release airoom-command no app, PDF or speech frameworks
+final release airoom-body AVFAudio, CoreFoundation, Foundation
+standalone release airoom-body no app, PDF or speech frameworks
+LOCK_OK: second writer blocked, then entered after owner exited without cleanup
+
+base-linux swift build --target AIROOMCore exit 1
+PlatformServices.swift:39:8: error: AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().
+ZCodeTurnInput.swift:1:8: error: no such module 'CoreGraphics'
+
+final-linux swift build --target AIROOMCore exit 1
+PlatformServices.swift:39:8: error: AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().
+ZCodeTurnInput.swift:1:8: error: no such module 'CoreGraphics'
+linux swift build --target AIROOMProcesses exit 0
+linux swift build --target AIROOMGit exit 0
+linux swift build --target AIROOMTransport exit 0
+linux swift build --target AIROOMCommandWire exit 0
+linux swift build --target AIROOMStage exit 0
+linux execution replay 8/8
+linux fresh mutation AIROOMExecutionTests.ExecutionAdapterTests testNativeChildReceivesStdinOnceAndReturnsKnownBlob [1, 0, 1, 1] != [1, 1, 1, 1], restored 8/8
+
+base-windows swift build --target AIROOMCore exit 1
+AccountQuota.swift:2:8: error: no such module 'CoreFoundation'
+
+final-windows swift build --target AIROOMCore exit 1
+AccountQuota.swift:2:8: error: no such module 'CoreFoundation'
+windows swift build --target AIROOMProcesses exit 0
+windows swift build --target AIROOMGit exit 0
+windows swift build --target AIROOMTransport exit 0
+windows swift build --target AIROOMCommandWire exit 0
+windows swift build --target AIROOMStage exit 0
+windows execution replay 8/8
+windows fresh mutation AIROOMExecutionTests.ExecutionAdapterTests testNativeChildReceivesStdinOnceAndReturnsKnownBlob [1, 0, 1, 1] != [1, 1, 1, 1], restored 8/8

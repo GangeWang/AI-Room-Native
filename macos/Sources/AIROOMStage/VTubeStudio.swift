@@ -1,3 +1,5 @@
+import AIROOMIdentity
+import AIROOMTransport
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -59,6 +61,10 @@ public struct VTSHotkey: Identifiable, Equatable, Sendable {
     public var type: String
     /// The expression or animation file the hotkey uses ("" when it has none).
     public var file: String = ""
+    package init(id: String, name: String, type: String, file: String = "") {
+        self.id = id; self.name = name; self.type = type; self.file = file
+    }
+
     /// VTS expression hotkeys toggle; triggering one again turns it off.
     public var toggles: Bool { type == "ToggleExpression" }
     /// Plays a motion (wave, nod …) instead of switching an expression.
@@ -74,6 +80,10 @@ public struct VTSExpression: Equatable, Sendable {
 }
 
 public struct VTSModel: Identifiable, Equatable, Sendable {
+    package init(loaded: Bool, name: String, id: String) {
+        self.loaded = loaded; self.name = name; self.id = id
+    }
+
     public var loaded: Bool
     public var name: String
     public var id: String
@@ -214,40 +224,6 @@ public enum VTSProtocol {
         }
     }
 }
-
-// MARK: Transport
-
-public protocol VTSTransport: AnyObject, Sendable {
-    func send(_ text: String) async throws
-    func receive() async throws -> String
-    func close()
-}
-
-#if canImport(Darwin)
-public final class WebSocketVTSTransport: VTSTransport, @unchecked Sendable {
-    private let task: URLSessionWebSocketTask
-
-    /// Loopback only; the port is the one shown in VTS → Settings → "Start API".
-    public convenience init(port: Int) {
-        self.init(url: URL(string: "ws://127.0.0.1:\(min(65_535, max(1_024, port)))")!)
-    }
-    /// Any loopback WebSocket (OBS uses this too).
-    public init(url: URL) {
-        task = URLSession(configuration: .ephemeral).webSocketTask(with: url)
-        task.maximumMessageSize = 4 * 1024 * 1024
-        task.resume()
-    }
-    public func send(_ text: String) async throws { try await task.send(.string(text)) }
-    public func receive() async throws -> String {
-        switch try await task.receive() {
-        case .string(let text): return text
-        case .data(let data): return String(decoding: data, as: UTF8.self)
-        @unknown default: return ""
-        }
-    }
-    public func close() { task.cancel(with: .normalClosure, reason: nil) }
-}
-#endif
 
 // MARK: Client
 

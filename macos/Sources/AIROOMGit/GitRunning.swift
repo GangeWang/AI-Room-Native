@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#endif
 
 public struct GitResult: Equatable, Sendable {
     public var status: Int32
@@ -55,12 +58,19 @@ public struct GitProcessRunner: GitRunning {
         self.timeout = timeout
         self.passing = passing
         self.extraEnvironment = extraEnvironment
+        #if !os(Windows)
         _ = signal(SIGPIPE, SIG_IGN)
+        #endif
     }
 
     public static let passedEnvironment = ["HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "USER", "LOGNAME"]
 
     public func run(_ arguments: [String], in directory: URL, input: Data?, environment overrides: [String: String]) throws -> GitResult {
+        #if os(Windows)
+        // The Windows host supplies its own GitRunning. Do not launch a
+        // blocking child without process-group and pipe deadline support.
+        throw CocoaError(.featureUnsupported)
+        #else
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
@@ -111,9 +121,11 @@ public struct GitProcessRunner: GitRunning {
             _ = finished.wait(timeout: .now() + 1)
             throw error
         }
+        #endif
     }
 }
 
+#if !os(Windows)
 private enum GitProcessIO {
     /// Drain both outputs while writing input, under the same deadline as process exit.
     /// Only this caller touches the parent ends, so a timeout can close them immediately.
@@ -168,3 +180,5 @@ private enum GitProcessIO {
         POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
     }
 }
+
+#endif

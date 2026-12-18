@@ -1,3 +1,4 @@
+import AIROOMIdentity
 import Foundation
 
 // MARK: Scheduled activities (only while the foreground application is running)

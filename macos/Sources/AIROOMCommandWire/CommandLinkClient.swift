@@ -1,13 +1,14 @@
 import Foundation
+import AIROOMTransport
 
-protocol CommandLinkConnection: AnyObject, Sendable {
+package protocol CommandLinkConnection: AnyObject, Sendable {
     func send(_ line: Data) -> Bool
     func readCommandLines(_ handle: (Data) -> Void)
     func close()
 }
 
 extension LineSocket: CommandLinkConnection {
-    func readCommandLines(_ handle: (Data) -> Void) { readLines(handle) }
+    package func readCommandLines(_ handle: (Data) -> Void) { readLines(handle) }
 }
 
 /// `airoom-command`'s link to AI Room. It connects and introduces itself on
@@ -33,7 +34,7 @@ public final class CommandLinkClient: @unchecked Sendable {
         self.init(path: path, secret: secret, server: server, open: { LineSocket.connect(to: $0) })
     }
 
-    init(path: String, secret: String, server: CommandTools.Server,
+    package init(path: String, secret: String, server: CommandTools.Server,
          open: @escaping @Sendable (String) -> (any CommandLinkConnection)?) {
         self.path = path
         self.open = open

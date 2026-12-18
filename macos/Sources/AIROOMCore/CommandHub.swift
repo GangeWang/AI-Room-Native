@@ -1,4 +1,5 @@
 import Foundation
+import AIROOMTransport
 
 public typealias CommandRoomToolHandler = @Sendable (CommandCaller, CommandToolCall) async -> CommandToolReply
 
@@ -17,7 +18,7 @@ public protocol CommandRoomToolLink: AnyObject {
 public final class CommandHub: CommandRoomToolLink, @unchecked Sendable {
     public typealias Handler = CommandRoomToolHandler
 
-    public static let secretVariable = "AIROOM_COMMAND_SECRET"
+    public static let secretVariable = CommandLinkMessage.secretVariable
 
     public var path: String { listener.path }
     private let listener: any LineSocketListening
@@ -29,7 +30,7 @@ public final class CommandHub: CommandRoomToolLink, @unchecked Sendable {
 
     /// Listens in `folder` (the per-user temporary folder by default).
     public init(folder: URL = FileManager.default.temporaryDirectory,
-                makeListener: (String) throws -> any LineSocketListening = { try LineSocketListener(path: $0) },
+                makeListener: (String) throws -> any LineSocketListening = LocalListener.open,
                 handler: @escaping Handler) throws {
         let path = folder.appendingPathComponent("airoom-command-\(UUID().uuidString.prefix(8)).sock").path
         listener = try makeListener(path)

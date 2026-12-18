@@ -1,9 +1,4 @@
 import Foundation
-#if canImport(Darwin)
-import Darwin
-#else
-import Glibc
-#endif
 
 /// A short-lived Codex process. Startup proceeds only after a complete output
 /// stream and a successful process exit have both arrived before the deadline.
@@ -39,18 +34,12 @@ final class CodexServerInventory: @unchecked Sendable {
     private func readProcess(binary: URL, cwd: URL, timeout: TimeInterval) throws -> Data {
         if lock.withLock({ cancelled }) { throw CancellationError() }
         let deadline = DispatchTime.now() + max(0.1, timeout)
-        let process = Process()
-        process.executableURL = binary
-        process.currentDirectoryURL = cwd
-        process.arguments = ["-c", "features.plugins=false", "mcp", "list", "--json"]
-        process.environment = PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
-        let pipe = Pipe()
-        let reader = pipe.fileHandleForReading
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        process.terminationHandler = { [self] child in
-            lock.withLock { exitStatus = child.terminationStatus }
+        let process = ChildProcess(executable: binary, arguments: ["-c", "features.plugins=false", "mcp", "list", "--json"],
+                                   directory: cwd, environment: PrivacyGuard.cliEnvironment(
+                                    from: ProcessInfo.processInfo.environment, executable: binary))
+        let reader = process.output()
+        process.onExit { [self] status in
+            lock.withLock { exitStatus = status }
             changed.signal()
         }
         reader.readabilityHandler = { [self] handle in
@@ -64,16 +53,10 @@ final class CodexServerInventory: @unchecked Sendable {
         }
         defer {
             reader.readabilityHandler = nil
-            if process.isRunning {
-                process.terminate()
-                DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-                    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-                }
-            }
+            process.stopInBackground()
         }
         do { try process.run() }
         catch { throw AgentSessionError.serverListFailed }
-        try? pipe.fileHandleForWriting.close()
 
         repeat {
             let state = lock.withLock { (cancelled, exitStatus, reachedEOF, output) }

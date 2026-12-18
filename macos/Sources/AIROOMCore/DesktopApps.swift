@@ -68,24 +68,19 @@ public enum OfficialCLIProbe {
             if ZCode.isSignedIn(home: directory) { return .authenticated }
             return ZCode.hasUnreadableSignIn(home: directory) ? .unreadableSignIn : .notLoggedIn
         }
-        let child = Process()
-        child.executableURL = executable
-        child.arguments = agent == .antigravity ? ["models"] : agent == .codex ? ["login", "status"] : ["auth", "status"]
-        child.environment = PrivacyGuard.cliEnvironment(from: environment, executable: executable, home: home)
-        child.standardInput = FileHandle.nullDevice
-        // `claude auth status` prints a small JSON report (no token values).
-        let output = Pipe()
-        child.standardOutput = output
-        child.standardError = FileHandle.nullDevice
+        let arguments = agent == .antigravity ? ["models"] : agent == .codex ? ["login", "status"] : ["auth", "status"]
+        let child = ChildProcess(executable: executable, arguments: arguments,
+                                 environment: PrivacyGuard.cliEnvironment(from: environment, executable: executable, home: home))
+        let output = child.output()
         let finished = DispatchSemaphore(value: 0)
-        child.terminationHandler = { _ in finished.signal() }
+        child.onExit { _ in finished.signal() }
         do { try child.run() }
         catch { return .notConfirmed }
         if finished.wait(timeout: .now() + max(0.2, timeout)) == .timedOut {
             if child.isRunning { child.terminate() }
             return .timedOut
         }
-        let report = output.fileHandleForReading.readDataToEndOfFile()
+        let report = output.readDataToEndOfFile()
         if agent == .antigravity { return Antigravity.status(modelsOutput: report) }
         return interpret(exitCode: child.terminationStatus, output: report)
     }

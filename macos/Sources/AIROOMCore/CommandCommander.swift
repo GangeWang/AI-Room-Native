@@ -1,4 +1,5 @@
 import Foundation
+import AIROOMCommandWire
 
 /// How AI Room starts the command tools and the commander's long-lived
 /// session. Pure, so the isolation rules are unit-tested.

@@ -1,16 +1,16 @@
 import Foundation
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 
 /// Serializes complete JSON lines. Non-blocking writes let close discard
 /// queued messages and release stdin even when the child stops reading.
-final class AgentSessionInput: @unchecked Sendable {
-    struct SendFailure: Error {
-        let underlying: Error
-        let bytesWritten: Int
+package final class AgentSessionInput: @unchecked Sendable {
+    package struct SendFailure: Error {
+        package let underlying: Error
+        package let bytesWritten: Int
     }
 
     private enum WriteError: LocalizedError {
@@ -32,16 +32,20 @@ final class AgentSessionInput: @unchecked Sendable {
     private let lock = NSLock()
     private var closed = false
 
-    init(_ handle: FileHandle, timeout: TimeInterval = 10) throws {
+    package init(_ handle: FileHandle, timeout: TimeInterval = 10) throws {
+        #if os(Windows)
+        throw CocoaError(.featureUnsupported)
+        #else
         let fd = handle.fileDescriptor
         let flags = fcntl(fd, F_GETFL)
         guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { throw WriteError.pipe(errno) }
         self.handle = handle
         self.fd = fd
         self.timeout = timeout
+        #endif
     }
 
-    func send(_ data: Data, completion: @escaping @Sendable (Result<Void, SendFailure>) -> Void) {
+    package func send(_ data: Data, completion: @escaping @Sendable (Result<Void, SendFailure>) -> Void) {
         queue.async { [self] in
             var offset = 0
             do {
@@ -53,7 +57,7 @@ final class AgentSessionInput: @unchecked Sendable {
         }
     }
 
-    func close() {
+    package func close() {
         let changed = lock.withLock {
             guard !closed else { return false }
             closed = true
@@ -63,6 +67,9 @@ final class AgentSessionInput: @unchecked Sendable {
     }
 
     private func sendLine(_ data: Data, offset: inout Int) throws {
+        #if os(Windows)
+        throw CocoaError(.featureUnsupported)
+        #else
         let deadline = DispatchTime.now() + timeout
         try data.withUnsafeBytes { bytes in
             while offset < bytes.count {
@@ -91,5 +98,6 @@ final class AgentSessionInput: @unchecked Sendable {
                 if result < 0, errno != EINTR { throw WriteError.pipe(errno) }
             }
         }
+        #endif
     }
 }

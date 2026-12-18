@@ -1,6 +1,6 @@
 #if os(macOS)
 import Foundation
-import Darwin
+import AIROOMTransport
 
 /// Starts native VTube Studio instances in a fixed order.
 ///
@@ -70,35 +70,17 @@ public struct VTubeStudioLauncher: Sendable {
 
     /// `open -n` starts a separate instance; `--nosteam` skips Steam.
     @Sendable public static func openNewInstance(_ app: URL) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        process.arguments = ["-n", app.path, "--args", "--nosteam"]
-        let errors = Pipe()
-        process.standardError = errors
-        process.standardOutput = FileHandle.nullDevice
+        let process = ChildProcess(executable: URL(fileURLWithPath: "/usr/bin/open"),
+                                   arguments: ["-n", app.path, "--args", "--nosteam"], inheritInput: true)
+        let errors = process.errors()
         do { try process.run() } catch { throw Failure.launchFailed(error.localizedDescription) }
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
-            let text = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let text = String(decoding: errors.readDataToEndOfFile(), as: UTF8.self)
             throw Failure.launchFailed(text.trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
 
-    /// Whether something accepts TCP connections on 127.0.0.1:`port`.
-    public static func portIsOpen(_ port: Int) -> Bool {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { return false }
-        defer { close(fd) }
-        var address = sockaddr_in()
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = in_port_t(UInt16(clamping: port)).bigEndian
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        return withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
-            }
-        }
-    }
+    public static func portIsOpen(_ port: Int) -> Bool { Loopback.portIsOpen(port) }
 }
 #endif

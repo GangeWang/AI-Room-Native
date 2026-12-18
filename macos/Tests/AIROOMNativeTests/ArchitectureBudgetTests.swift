@@ -77,7 +77,37 @@ final class ArchitectureBudgetTests: XCTestCase {
             process.waitUntilExit()
             XCTAssertEqual(process.terminationStatus, 0, tool)
             XCTAssertTrue(links.contains("libSystem"), "Missing link information for \(tool)")
-            XCTAssertFalse(links.contains("/PDFKit.framework/"), tool)
+            for framework in ["PDFKit", "AppKit", "SwiftUI"] {
+                XCTAssertFalse(links.contains("/\(framework).framework/"), tool)
+            }
+            // Body uses speech directly. The command bridge only relays JSON.
+            if tool == "airoom-body" {
+                XCTAssertTrue(links.contains("/AVFAudio.framework/") || links.contains("/AVFoundation.framework/"),
+                              "The production body must keep speech")
+            }
+            if tool == "airoom-command" {
+                for framework in ["AVFAudio", "AVFoundation", "Speech", "ImageIO", "CoreGraphics"] {
+                    XCTAssertFalse(links.contains("/\(framework).framework/"), tool)
+                }
+            }
+        }
+    }
+
+    func testProcessAndSocketPrimitivesStayOutsideCore() throws {
+        try assertCoreExcludes("Darwin|Glibc|WinSDK")
+        let runner = try String(contentsOf: sources.appendingPathComponent("AIROOMCore/CLIProcessRunner.swift"),
+                                encoding: .utf8)
+        for pattern in ["agent ==", "executor ==", "switch agent", "switch executor"] {
+            XCTAssertFalse(runner.contains(pattern), "Executor routing belongs to the injected executor set")
+        }
+        let forbidden = try NSRegularExpression(pattern: #"\b(Process|Pipe|socket|kill|poll|fcntl|posix_spawn|isExecutableFile)\s*\(|Bundle\.main\.executableURL"#)
+        for file in try swiftFiles(in: sources.appendingPathComponent("AIROOMCore")) {
+            for line in try sourceLines(in: file) {
+                let text = String(line).trimmingCharacters(in: .whitespaces)
+                if text.hasPrefix("//") { continue }
+                XCTAssertNil(forbidden.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                             "\(file.lastPathComponent) uses a platform primitive")
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 import AIROOMFiles
 import Foundation
+import AIROOMGit
 
 public enum CommandWorktreeError: Error, LocalizedError, Equatable {
     /// The repository has no commit yet, so there is nothing to branch from.

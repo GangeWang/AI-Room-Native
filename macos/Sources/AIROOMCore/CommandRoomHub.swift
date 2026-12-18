@@ -75,9 +75,7 @@ public final class CommandRoomHub {
     }
 
     public nonisolated static func bundledTool() -> URL? {
-        guard let tool = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("airoom-command"),
-              FileManager.default.isExecutableFile(atPath: tool.path) else { return nil }
-        return tool
+        ExecutableDiscovery.companion(named: CommandAgentPlan.executableName)
     }
 
     private var archive: SavedState {

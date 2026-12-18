@@ -10,12 +10,12 @@ for module in AIROOMCrypto AIROOMFiles; do
     mkdir -p "$stage/Packages/$module"
     cp -R "Packages/$module/"{Package.swift,Sources,Tests} "$stage/Packages/$module/"
 done
-cp -R Sources/AIROOMCore "$stage/Sources/"
+cp -R Sources/{AIROOMCore,AIROOMIdentity,AIROOMStage,AIROOMSpeech,AIROOMProcesses,AIROOMTransport,AIROOMCommandWire,AIROOMGit} "$stage/Sources/"
 cp Tests/AIROOMNativeTests/{DeskReplayTests,FakeCLIRunner}.swift "$tests/"
 cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
 # These are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
-for suite in TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
+for suite in CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
@@ -36,11 +36,20 @@ let package = Package(
     platforms: [.macOS(.v14)],
     dependencies: [.package(path: "Packages/AIROOMCrypto"), .package(path: "Packages/AIROOMFiles")],
     targets: [
+        .target(name: "AIROOMIdentity"),
+        .target(name: "AIROOMStage", dependencies: ["AIROOMIdentity", "AIROOMTransport"]),
+        .target(name: "AIROOMSpeech", dependencies: ["AIROOMStage", "AIROOMIdentity"]),
+        .target(name: "AIROOMTransport"),
+        .target(name: "AIROOMCommandWire", dependencies: ["AIROOMTransport"]),
+        .target(name: "AIROOMProcesses"),
+        .target(name: "AIROOMGit"),
         .target(name: "AIROOMCore", dependencies: [
+            "AIROOMIdentity", "AIROOMStage", .target(name: "AIROOMSpeech", condition: .when(platforms: [.macOS])),
+            "AIROOMProcesses", "AIROOMGit", "AIROOMTransport", "AIROOMCommandWire",
             .product(name: "AIROOMCrypto", package: "AIROOMCrypto"),
             .product(name: "AIROOMFiles", package: "AIROOMFiles")
         ]),
-        .testTarget(name: "HeadlessReplayTests", dependencies: ["AIROOMCore"])
+        .testTarget(name: "HeadlessReplayTests", dependencies: ["AIROOMCore", "AIROOMProcesses"])
     ]
 )
 SWIFT
@@ -53,7 +62,9 @@ for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingS
             testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive; do
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
 done
-for name in TrashReplayTests/testOriginalFolderMustReturnBeforeRestoring \
+for name in CLIExecutorRoutingTests/testBusyDeepSeekCopyFallsBackThenReusesTheOriginalLease \
+            CLIOutputIntegrationTests/testCodexAppServerRefusalRestartsBeforeTurnDelivery \
+            TrashReplayTests/testOriginalFolderMustReturnBeforeRestoring \
             TrashReplayTests/testManualRecoveryStopsWhenJournalChangesBetweenMoves \
             WorkspaceReplayTests/testCommitFailureRestoresAddedModifiedDeletedAndBaseline \
             WorkspaceReplayTests/testFailedRollbackPreservesNewerEditsAndJournal \

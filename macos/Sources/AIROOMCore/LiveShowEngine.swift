@@ -479,7 +479,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     /// program AI Room plays the lines instead.
     private func bodyLoop(roomID: UUID, started: Date, config: LiveShowSettings) async {
         guard archive.rooms.contains(where: { $0.id == roomID }) else { return }
-        guard let body = services.bodyExecutable(), FileManager.default.isExecutableFile(atPath: body.path) else {
+        guard let body = services.bodyExecutable(), ExecutableDiscovery.isExecutable(body) else {
             services.report(.missingBody)
             await lineLoop(roomID: roomID, started: started, config: config)
             return

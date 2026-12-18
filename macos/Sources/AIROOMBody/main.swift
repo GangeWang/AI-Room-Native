@@ -1,5 +1,10 @@
 import Foundation
-import AIROOMCore
+import AIROOMStage
+import AIROOMIdentity
+import AIROOMTransport
+#if canImport(AIROOMSpeech)
+import AIROOMSpeech
+#endif
 
 // A member's body during a live show. The member's own agent CLI starts this
 // as its MCP server (stdio). It speaks and moves only when the agent calls a
@@ -59,7 +64,7 @@ final class Body {
     var floor = false
     var speaking = false
     var vtsNote = ""
-    #if canImport(AVFoundation)
+    #if canImport(AIROOMSpeech)
     let speech = SpeechPlayer()
     #endif
 
@@ -81,7 +86,7 @@ final class Body {
             if config.port > 0 { Task { await self.connectVTS() } }
         case .floor:
             floor = message.granted ?? false
-            #if canImport(AVFoundation)
+            #if canImport(AIROOMSpeech)
             if !floor && speaking { speech.stop() }
             #endif
         default: break
@@ -90,7 +95,7 @@ final class Body {
 
     func roomClosed() {
         floor = false
-        #if canImport(AVFoundation)
+        #if canImport(AIROOMSpeech)
         speech.stop()
         #endif
     }
@@ -230,22 +235,23 @@ final class Body {
             return (t("現在不是你的發言時間，這句沒有說出來。等主持人說輪到你。", "You do not hold the floor; nothing was said. Wait until it is your turn."), true)
         }
         guard !speaking else { return (t("你正在說上一句，等它念完再說。", "You are still speaking; wait for that line to finish."), true) }
+        #if canImport(AIROOMSpeech)
         speaking = true
         defer { speaking = false }
         room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text))
-        var completed = true
-        #if canImport(AVFoundation)
         let character = LiveCharacterStage(agent: member, voiceIdentifier: config?.voiceIdentifier ?? "",
                                            speechRate: config?.speechRate ?? 0.5, pitch: config?.pitch ?? 1)
         await speech.speak(text, character: character, language: english ? .english : .zhTW) { [weak self] level in
             await MainActor.run { self?.animator.mouth = level }
         }
         animator.mouth = 0
-        completed = floor
-        #endif
+        let completed = floor
         room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text, done: true))
         return completed ? (t("說完了。", "Spoken."), false)
             : (t("說到一半被主持人收回了發言權。", "The host took the floor back mid-line."), true)
+        #else
+        return (t("這個版本沒有語音服務。", "Speech is unavailable in this build."), true)
+        #endif
     }
 
     func describe() -> String {

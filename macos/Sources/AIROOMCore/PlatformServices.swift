@@ -30,12 +30,12 @@ enum PlatformDefaults {
 
     static let fileAccess: any ScopedFileAccess = SystemFileAccess()
 
-    #if canImport(AVFoundation)
+    #if canImport(AIROOMSpeech)
     @MainActor static func makeSpeech() -> any SpeechPlaying { SpeechPlayer() }
     #endif
 }
 
-#if !canImport(AVFoundation)
+#if !canImport(AIROOMSpeech)
 #error("AIROOMCore needs a SpeechPlaying for this platform: add it and PlatformDefaults.makeSpeech().")
 #endif
 
