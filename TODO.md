@@ -63,6 +63,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-18 16:03 +08:00：接續 #373，規劃 14 第一批的 macos 樹 `a770acf` 在 Mac、Linux、Windows 各通過 AIROOMFiles 10 項，含符號連結與檔名檢查。Mac 全量 1,288 通過、17 跳過、0 失敗，無畫面 240/240，反向 14/14、還原 32/32，OBS 本機錄影通過。見[檔案存取驗證](docs/verification/Files284/README.md)。檔案身分、鎖、硬連結、工作副本、垃圾桶與復原仍待後續批次。］
   - ［驗證 Claude 2026-12-18 16:07 +08:00：審 #375 規劃 14 第一批（head `f15260c`，base main `b88eb4c`）。選檔授權搬到 AIROOMFiles 的 `SystemFileAccess`，Mac 上和原本一樣：開得到授權才在結束時釋放，開不到照常讀；Core 的 `ScopedFileAccess` 改成別名，外部寫法不變。存檔和附件的最後替換仍是同磁碟區 rename，不先刪原檔、不退回複製，只多了拒絕非檔案網址和含 NUL 的路徑；`%` 字面檔名編碼成 `%25`，不會被誤擋。資料目錄改用不建立的查詢，失敗時拋錯，不再強制解包。加密、權限、附件安裝、提交與回復順序都沒動；新整合測試確認權限失敗不會進入替換、主檔被拒時只撤回這次兩筆新附件。Linux CI 的 ScopedFileAccess 阻擋消失，剩語音和 CoreGraphics 兩項，都是 main 原本就有的（我在 #373 那行只寫了語音和檔案授權，漏了 CoreGraphics）。沒刪斷言、沒新增跳過，沒有新雜項。檔案身分、鎖、硬連結、工作副本、垃圾桶與復原仍待後續批次。］
   - ［驗證 Codex 2026-12-18 16:45 +08:00：規劃 14B，基底 `6ea99b6`、候選 macos 樹 `6f85992`。Mac、Linux、Windows 的檔案套件各 17/17、正式附件交易重播各 9/9，兩個程序競爭與中斷交接均通過。Mac 全量 1,297 通過、17 既有跳過、0 失敗，無畫面 254/254，反向 21/21、還原 48/48，跨版復原 8/8，OBS 本機錄影通過。見[交易與復原驗證](docs/verification/Material284/README.md)。工作副本、垃圾桶及專案復原仍待後續批次。］
+  - ［驗證 Claude 2026-12-18 17:11 +08:00：審 #376 規劃 14B（head `edfc2ed`，base main `6ea99b6`）。附件交易的檔案身分、硬連結、鎖和清理搬到 AIROOMFiles 的 `TransactionFiles`，Mac、Linux 的判斷和原本逐行對得上：仍用 lstat 看最後一段本身、不跟符號連結；仍只在「主檔還沒提交、兩端上層都是目錄、兩端是同磁碟同編號的普通檔案」時才刪正式那份連結；刪除失敗照樣記下繼續下一筆、最後拋 `AttachmentRollbackError`；提交後才清暫存、清不掉不算存檔失敗。硬連結仍是不覆蓋的 link，鎖仍是目錄 flock。`AttachmentRollbackError` 只是從 LocalState 搬到同檔，呼叫端不變。Windows 改用控制代碼取身分、CreateHardLinkW、固定鎖檔 LockFileEx，鎖檔只在 Windows 建立，Mac、Linux 存檔目錄不會多檔；它放在存檔根目錄，附件列舉只看 `attachments/` 裡的 `.aesgcm`，不會被當成附件。Mac、Linux CI 都跑了新的交易重播和雙程序鎖檢查（LOCK_OK）。Linux 完整 Core 仍只缺語音和 CoreGraphics，和 main 相同。沒刪斷言、沒新增跳過。Windows 在 ReFS 上檔案編號截成 64 位元不保證唯一，記為雜項 #377。工作副本、垃圾桶及專案復原仍待後續批次。］
 
 - **隔離外部程序、Git、本機通訊及媒體服務**（規劃 15、16）［新增 Codex 2026-12-14 19:56 +08:00］（issue #285）
   - 由宿主注入程序、通訊、語音、圖像、PDF 和模型啟動服務。Core 保留命令、重試、字幕和狀態規則。
@@ -212,6 +213,8 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 沒有實際測出來過，是靜態審查發現的疑慮。#370 之後 `LocalStateStore` 一定有裝置保護服務，`ProjectDeletionJournal.protector` 卻還是 Optional，兩個 `guard let protector` 分支走不到。行為沒錯，只是型別比實際寬；可在 #284 後續批次改成非 Optional。
 - **非 Mac 建置時 swift-asn1 版本沒鎖**（來源：#373 審查）［新增 Claude 2026-12-18 15:33 +08:00］（issue #374）
   - 沒有實際測出來過，是靜態審查發現的疑慮。AIROOMCrypto 在非 Mac 用 `exact` 鎖住 swift-crypto 3.15.1，但 repo 沒有 `Package.resolved`，它依賴的 swift-asn1 會隨新版浮動（#373 的 Linux CI 解析到 1.8.1）。Mac 不抓遠端套件，不受影響。可在 #286 乾淨環境驗收時決定要不要提交 `Package.resolved`。
+- **Windows ReFS 上附件交易的檔案身分只取 64 位元，可能不唯一**（來源：#376 審查）［新增 Claude 2026-12-18 17:11 +08:00］（issue #377）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。`TransactionFiles` 在 Windows 用磁碟序號加 64 位元檔案編號判斷「正式那份是不是這次自己建的連結」；微軟文件說明 ReFS 的檔案編號是 128 位元，截短後不保證唯一，理論上可能把同名換上的另一個檔案誤刪。機率極低，NTFS、Mac、Linux 不受影響。可在 #286 讓 Windows 跑完整 Core 時決定要不要改用 `FILE_ID_INFO`。
 
 ### 累積審查待修（#160，分項處理）
 

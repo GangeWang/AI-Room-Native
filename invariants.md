@@ -536,3 +536,14 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 相容性：外部照舊從 AIROOMCore 用 ScopedFileAccess（test-swiftpm-consumers.sh 驗過）。MaterialTransaction、DeskRecovery、DeskWorkspace 的 moveItem／link 留給下一批。
 - 測試：沒刪斷言、沒新增跳過。新增 FilePublicationTests 2 案（一般與無畫面各跑）、AIROOMFiles 套件 10 案（Mac、Linux CI 都跑）；ArchitectureBudgetTests 把新套件納入行數預算。
 - 疊：TODO +1（#284 Claude 驗證行，含 #373 漏記 CoreGraphics 的更正）＋ repo invariants.md 同步本段。沒新雜項、沒加實機項目。
+
+### 2026-12-18 17:11 +08:00 #376（Codex，head edfc2ed，base main 6ea99b6，#284 規劃 14B；累積差異對 06b37de）
+- 內容：AIROOMFiles 新增 TransactionFiles（私有暫存目錄、列舉、讀、不覆蓋寫、entry 取種類＋磁碟＋編號、不覆蓋硬連結、可重複的刪除、整個根目錄的互斥鎖）。MaterialTransaction 改用它，預設 removeLink／removeStage 改成它的方法，仍可注入失敗。AttachmentRollbackError 從 LocalState 搬進 MaterialTransaction.swift。FilePublication 的檢查抽成 filePath()。新增 Scripts/test-material.sh（只取正式交易檔＋AIROOMFiles＋測試另建套件），Mac、Linux CI 都跑。
+- 行為（Mac、Linux）：和 6ea99b6 逐行對照相同。lstat 不跟最後一段符號連結；回收只在主檔未提交、兩端上層是目錄、兩端是同 st_dev＋st_ino 的普通檔案時刪正式連結；刪除失敗繼續下一筆並拋 AttachmentRollbackError；提交後清暫存失敗不算存檔失敗；link() 不覆蓋；鎖是目錄 flock，程序結束由核心釋放。錯誤優先順序：兩端都非 file URL 時仍先拋 unsupportedScheme。
+- Windows：控制代碼取身分（FILE_FLAG_OPEN_REPARSE_POINT，重解析點與裝置算 other）、CreateHardLinkW、固定鎖檔 .airoom-material.lock＋LockFileEx（拒絕重解析點、目錄或多連結的鎖檔），鎖檔不刪。鎖檔在存檔根目錄，attachmentIDs 只列 attachments/ 裡的 .aesgcm，不受影響。推論：ReFS 的 64 位元檔案編號不保證唯一（雜項 #377）。
+- Linux 診斷：完整 Core 仍只缺 SpeechPlaying 和 CoreGraphics，和 main 相同；新的交易重播 9/9、AIROOMFiles 17/17、LOCK_OK。
+- I2：寫 storageAvailable／memoryOnly 的地方仍只有 ArchiveState 73、75、79、129、LaunchSequence:45、BackupCenter:58、77、86、87。
+- I4、I18、I19：附件安裝、提交、回收順序沒變；權限失敗仍不進入替換。
+- 其他 I1–I24：狀態欄位、確認流程、還原入口、提示詞沒動，碰不到。
+- 測試：沒刪斷言、沒新增跳過。Mac CI 1,597＝main 1,558＋39（MaterialTransactionTests 9 案一般＋無畫面＋獨立套件各跑、InterruptedMaterialTests 5 案、AIROOMFiles 7 案），沒少、沒有結果改變。
+- 疊：TODO +3（#284 Claude 驗證行、雜項 #377）＋ repo invariants.md 同步本段。沒加實機項目。
