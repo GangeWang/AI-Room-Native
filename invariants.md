@@ -569,3 +569,14 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 其他 I1–I24：沒有新錯誤引入。
 - 測試：沒有刪掉 assert、沒有新 XCTSkip；原本傳 nil 的測試改成 RefusingProtector，assert 變多（錯誤碼、只嘗試一次）；新增 TrashReplayTests、RecoveryFilesTests。CI 名單逐項比對見審查回報。
 - 疊：TODO +4 行（#284、#371 Claude 驗證行，雜項 #380）；新雜項 #380（Package.swift 用 `#if os(Linux)` 判斷的是建置主機，交叉編譯會漏掉 CFileBirth，推論、沒實測）。
+
+### 2026-12-18 19:32 +08:00 #381（Codex，head 73eb3b4，base main c8046f1，修 #377；累積差異對 06b37de）
+- 內容：新增 WindowsFileID（FILE_ID_INFO 的磁碟區序號＋16 位元組識別碼）；TransactionFiles.Entry 加 upperNumber 和 acceptsLegacyDirectoryNumber；MaterialTransaction 的暫存標記加 wideDirectory，與舊 directory 欄位互斥；身分查詢可注入（測試用）。
+- 行為（Mac、Linux）：Entry 走原本的建構子，高半為 0、目錄接受舊數字，標記仍只寫 directory，格式與 main 相同；舊版 App 讀得懂。
+- Windows：只有證實為 NTFS、高半為 0、舊索引相符的目錄沿用舊數字；其他寫完整身分（舊版讀不到 directory 會略過，不會誤刪）。混合或缺欄位的標記不授權清理；查詢失敗留重試紀錄。專案刪除回執仍拒收高位（DirectoryIdentity 行為與 #379 相同）。只做靜態審查，實機只有 Codex 的 NTFS。
+- Linux 診斷：阻擋點不變。
+- I2：寫入點不變。
+- I18：順序不變（沒碰）。
+- 其他 I1–I24：沒有新錯誤引入。
+- 測試：沒有刪 assert、沒有新 XCTSkip；新增 MaterialTransactionTests 六案（三個 target）與 WindowsFileIDTests 三案，CI 1,699 = 1,678 + 21，沒有缺漏、沒有狀態變動，跳過 17 與 main 相同。
+- 疊：TODO +1 行（#377 Claude 驗證行）。沒有新雜項（FAT 不支援硬連結，原本就不能走附件交易，不算退步）。

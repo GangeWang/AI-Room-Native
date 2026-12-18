@@ -14,12 +14,25 @@ public struct TransactionFiles {
         public enum Kind { case directory, regular, other }
         public let kind: Kind
         public let volume: UInt64
+        /// The low half alone must never establish ownership on ReFS.
         public let number: UInt64
+        public let upperNumber: UInt64
+        public let acceptsLegacyDirectoryNumber: Bool
 
         public init(kind: Kind, volume: UInt64, number: UInt64) {
             self.kind = kind
             self.volume = volume
             self.number = number
+            self.upperNumber = 0
+            self.acceptsLegacyDirectoryNumber = kind == .directory
+        }
+
+        public init(kind: Kind, volume: UInt64, number: UInt64, upperNumber: UInt64) {
+            self.kind = kind
+            self.volume = volume
+            self.number = number
+            self.upperNumber = upperNumber
+            self.acceptsLegacyDirectoryNumber = false
         }
     }
 
@@ -88,8 +101,10 @@ public struct TransactionFiles {
             if attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE) != 0 { kind = .other }
             else if attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 { kind = .directory }
             else { kind = .regular }
-            let number = UInt64(value.nFileIndexHigh) << 32 | UInt64(value.nFileIndexLow)
-            return Entry(kind: kind, volume: UInt64(value.dwVolumeSerialNumber), number: number)
+            let identity = try WindowsFileID(handle: handle)
+            let fileSystem = kind == .directory ? WindowsFileID.fileSystem(of: handle) : nil
+            let previous = UInt64(value.nFileIndexHigh) << 32 | UInt64(value.nFileIndexLow)
+            return identity.entry(kind: kind, fileSystem: fileSystem, legacyIndex: previous)
         }
     }
 

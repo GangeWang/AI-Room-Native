@@ -40,17 +40,12 @@ public struct DirectoryIdentity: Equatable {
                 throw CocoaError(.fileReadUnknown)
             }
             // A 128-bit identifier must fit the original receipt losslessly.
-            var identity = FILE_ID_INFO()
-            guard GetFileInformationByHandleEx(raw, FileIdInfo, &identity, DWORD(MemoryLayout<FILE_ID_INFO>.size)) else {
-                throw NSError(domain: "Win32", code: Int(GetLastError()))
-            }
-            let bytes = withUnsafeBytes(of: identity.FileId) { Array($0) }
-            guard bytes.dropFirst(8).allSatisfy({ $0 == 0 }) else { throw CocoaError(.featureUnsupported) }
-            let number = bytes.prefix(8).reversed().reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+            let identity = try WindowsFileID(handle: raw)
+            let number = try identity.projectNumber()
             let time = info.ftCreationTime
             let ticks = UInt64(time.dwHighDateTime) << 32 | UInt64(time.dwLowDateTime)
             guard ticks != 0 else { throw CocoaError(.featureUnsupported) }
-            return DirectoryIdentity(device: Int64(bitPattern: identity.VolumeSerialNumber), inode: number,
+            return DirectoryIdentity(device: Int64(bitPattern: identity.volume), inode: number,
                                      birthSeconds: Int(ticks / 10_000_000) - 11_644_473_600,
                                      birthNanoseconds: Int(ticks % 10_000_000) * 100)
         }
