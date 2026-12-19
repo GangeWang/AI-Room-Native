@@ -609,3 +609,12 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 測試：Mac／Linux 斷言不變，Windows 分支另寫；沒新 XCTSkip。架構預算加禁 CoreFoundation。CommandWorkerRunTests 改自建符號連結，不再靠 /var 別名。Mac 1,784 對 main 1,776：0 少、0 狀態變、8 新全過；Linux 整套 957（948 過、9 外部服務跳過）。
 - Windows：80 個失敗由 #386–#389 追蹤，本 PR 不啟用 Windows 宿主。
 - 疊：TODO #286 Claude 驗證行。
+
+## #396 規劃 18 PR 1 建置鎖版本（head 3bc1570，base main 6203962，Claude 2026-12-19 20:48 +08:00）
+- 只改建置設定和文件：macos/Package.resolved（swift-crypto 3.15.1、swift-asn1 1.8.1，revision 和上游 tag 一致）、AIROOMFiles CFileBirth 改目標平台條件、C 檔 #ifdef __linux__、AIROOMCrypto 註解、check-core-graph.py 加 dump-package 核對、Linux CI 加 Release 建置、兩個 workflow 檢查 Package.resolved 未被改寫。
+- 沒改 macos/Sources、macos/Tests，不碰存檔、還原、停止和房間流程。
+- I2：寫入點不變。I14：架構預算不變。其他 I1–I24：沒有新錯誤引入。
+- Linux 整套 957（948 過、9 外部跳過），和 main 逐名相同。
+- 已知行為改變：Mac 會依釘選下載兩個套件，沒快取又斷網時無法建置（PR 與交接文件已寫明）。
+- 既有不穩定測試 #395（Antigravity JSON 鍵順序，非 Apple 平台），main 就有。
+- 疊：TODO #374（已完成段）Claude 驗證行。
