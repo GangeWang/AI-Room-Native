@@ -96,6 +96,8 @@ swift build --target AIROOMFiles
 
 在 `macos` 目錄執行 `swift test --filter DeskReplayTests` 可重播 Mac 工位與還原基準，會跑到兩個宿主：`AIROOMNativeTests` 走 Mac 的 `MacReplayHost`，`AIROOMCoreTests` 走 Core 的 `CoreReplayHost`。Linux 的整套 `swift test` 沒有 App 目標，只跑後者。再執行 `bash Scripts/test-headless.sh`，就能在只含 Core 和測試替身的獨立套件中對照同一份資料，並檢查測試執行檔沒有直接連結 UI 框架。兩者都不需登入模型帳號。詳見[檢查點、反向驗證與操作盤點](../docs/verification/DeskReplay.md)。
 
+沒有視窗的呼叫端從 [`WorkstationHost`](Sources/AIROOMCore/WorkstationHost.swift) 進入：它組好存檔、工作狀態和每個房間，自己跑啟動序列、還原和全部中止；外部服務（執行器、存檔、舞台和 OBS、時鐘、家目錄、環境變數）都由 `WorkstationServices` 注入。`swift test --filter WorkstationHostTests` 只用公開介面從啟動跑到結束，三個平台都會跑。只需要工位的呼叫端可以繼續用範圍較小的 `HeadlessDeskHost`。詳見 [WorkstationHost.md](../docs/verification/WorkstationHost.md)。
+
 桌面 App 和需要實際建立 `CLIProcessRunner()`、`CodexAppServerRunner()` 的測試，在 `import AIROOMCore` 之外也要 `import AIROOMApplePDF`，並在 SwiftPM 目標加入同名依賴。這個模組負責注入 Apple 的 PDF 繪製器。兩個命令列工具只依賴核心。建置後可用 `otool -L .build/debug/airoom-body .build/debug/airoom-command` 確認兩者都沒有連結 PDFKit。
 
 在 Mac 使用 `LocalStateStore()`、`KeychainStateProtector` 或密碼匯出的預設方法，請在 SwiftPM 加入 `AIROOMAppleStorage` 產品，並同時 `import AIROOMCore` 和 `import AIROOMAppleStorage`。舊的 `LocalStateStore(root:protector:)` 也由 Apple 模組組裝，自訂本機保護服務時仍使用 Mac 密碼加密。這項依賴從 Apple 模組指向 Core，兩個命令列工具都不需要引入它。
@@ -134,6 +136,7 @@ macos/
 | `Collaboration.swift`、`MemberLife.swift`、`PortraitFraming.swift` | 人物卡、長期記憶、作息、立繪與頭像取景 |
 | `Models.swift`（`MemberID`、`Executor`）、`TeamRoster.swift`、`MemberTemplates.swift` | 成員與執行端分開：新增、刪除、換程式，以及形象模板 |
 | `Workstation.swift`、`WorkflowFeatures.swift` | 待你處理、排程 |
+| `WorkstationHost.swift`、`WorkstationServices.swift` | 完整工作站的入口：組裝各房間、啟動序列、還原、全部中止；外部服務和回報的型別 |
 | `AccountQuota.swift` | 向官方 CLI 查詢 5 小時與每週額度 |
 | `LocalState.swift`、`StateProtector.swift`、`AIROOMAppleStorage/` | 加密存檔、備份與還原 |
 | `PrivacyGuard.swift` | 子程序環境變數白名單、副本中的機密檔案過濾、輸出遮蔽 |

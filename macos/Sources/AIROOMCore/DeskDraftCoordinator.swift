@@ -3,7 +3,7 @@ import Foundation
 /// The live input fields belong to the host. Both the desk and backups read
 /// them through the same draft book, even while a delayed save is pending.
 @MainActor
-package protocol DeskComposer: AnyObject {
+public protocol DeskComposer: AnyObject {
     var chatDrafts: [MemberID: String] { get set }
     var chatAttachments: [MemberID: [ChatAttachment]] { get set }
 }

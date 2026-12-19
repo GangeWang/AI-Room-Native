@@ -6,6 +6,7 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 
 - [#237](https://github.com/GangeWang/AI-Room-Native/issues/237) 在 A 段驗收 I1–I21。[#308](https://github.com/GangeWang/AI-Room-Native/issues/308) 在 B 段結束後驗收當時的完整清單。
 - I5、I13 的 Mac 還原與匯入由 [SettingsView](macos/Sources/AIROOMNative/SettingsView.swift) 發起，確認與取消由 [ContentView](macos/Sources/AIROOMNative/ContentView.swift) 的覆蓋層處理。待確認期間背景停用。#305 的 [HeadlessDeskHost](macos/Sources/AIROOMCore/HeadlessDeskHost.swift) 另提供不依賴畫面的還原入口。
+- #286 規劃 18 PR 3a 的 [`WorkstationHost`](macos/Sources/AIROOMCore/WorkstationHost.swift) 是完整工作站的無畫面入口，還原、確認、取消和全部中止都在 Core；它的 `canRestore` 直接讀直播（`LiveBroadcasting.showInProgress`）和 `memberLife.proposingMemory`。PR 3b 之前 `WorkbenchModel.canRestore` 和它並存，改其中一個要同時改另一個。［調整 ZCode 2026-12-19 22:14 +08:00］
 - I14 的現行上限依 [AGENTS.md](AGENTS.md) 與 [ArchitectureBudgetTests](macos/Tests/AIROOMNativeTests/ArchitectureBudgetTests.swift) 核對。收錄時 WorkbenchModel 函式 42、實例屬性 28、@Published 3。
 - #309 核對房間操作的目標。指定 ID 失效時不可改送目前選取的房間，只有省略 ID 才用目前選取。見[驗證紀錄](docs/verification/RoomTarget.md)。
 - ［同步 Claude 2026-12-15 14:04 +08:00］依使用者決定，本檔和審查用清單一直保持同步，每次審查兩份一起更新。這次補上 #305、#310 的紀錄與兩條不變量候選（I22、I23，尚未正式加入）。
@@ -101,6 +102,7 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 
 **I13 確認框與還原入口只在 SettingsView**
 - restore / importPortable / confirm / cancel 只從 SettingsView 呼叫
+- ［調整 ZCode 2026-12-19 22:14 +08:00］無畫面的還原入口有兩個，都在 Core、都經過 `BackupCenter`：`HeadlessDeskHost`（#305）和 `WorkstationHost`（#286 規劃 18 PR 3a）。
 
 **I14 預算**
 - `ArchitectureBudgetTests`：WorkbenchModel 函式 48、var 29、@Published 3，必須剛好等於；基準只能往下調

@@ -12,8 +12,22 @@ package final class LiveSession {
                  stage: @escaping @MainActor () -> LiveStageDirector, bodyExecutable: @escaping () -> URL?,
                  bodyServices: LiveBodyServices = LiveBodyServices(), quotaNow: @escaping () -> Date = { .now },
                  report: @escaping @MainActor (LiveReport) -> Void = { _ in }) {
-        engine = LiveShowEngine(state: state, services: LiveShowServices(
-            runner: runner, workspace: workspace, stage: stage, broadcast: obs,
+        engine = Self.show(state: state, activity: activity, quotas: quotas, runner: runner, workspace: workspace,
+                           stage: stage, broadcast: obs, bodyExecutable: bodyExecutable, bodyServices: bodyServices,
+                           quotaNow: quotaNow, report: report)
+        setup = LiveStageSetup(state: state, activity: activity, stage: stage, obs: obs)
+    }
+
+    /// The show on any stage and broadcast. Rehearsal controls need the real directors,
+    /// which a client without VTube Studio or OBS never creates.
+    package static func show(state: any SavedStateHolding, activity: ActivityState, quotas: AccountQuotas,
+                             runner: any CLIRunning, workspace: URL,
+                             stage: @escaping @MainActor () -> any LiveStagePerforming,
+                             broadcast: any LiveBroadcasting, bodyExecutable: @escaping () -> URL?,
+                             bodyServices: LiveBodyServices = LiveBodyServices(), quotaNow: @escaping () -> Date = { .now },
+                             report: @escaping @MainActor (LiveReport) -> Void = { _ in }) -> LiveShowEngine {
+        LiveShowEngine(state: state, services: LiveShowServices(
+            runner: runner, workspace: workspace, stage: stage, broadcast: broadcast,
             executor: { runner.executor(for: $0) },
             quotaExhausted: { agent in QuotaSignal.blocks(quotas.quota(of: agent), now: quotaNow()) },
             activity: activity, bodyExecutable: bodyExecutable, makeHub: bodyServices.makeHub,
@@ -21,7 +35,6 @@ package final class LiveSession {
                 try bodyServices.session(for: agent, runner: runner, body: body, hub: hub, cwd: cwd, settings: settings)
             },
             report: report))
-        setup = LiveStageSetup(state: state, activity: activity, stage: stage, obs: obs)
     }
 
     package func buildOBSScene() {

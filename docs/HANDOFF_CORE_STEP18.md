@@ -42,6 +42,7 @@ B 段只做到「Core 能獨立運行」。這是擁有者 2026-12-19 定的：
 ### 還沒有的（推論，動工前確認）
 
 - **房間、圓桌、排程、專案、直播、全部中止沒有無畫面入口：** 這些流程目前靠 AIROOMNative 的 `LoungeStore`、`RoundtableStore`、`AutomationStore`、`ProjectFlowStore`、`LiveStore`、`CommandRoomStore` 組裝 Core 服務，測試也在 `AIROOMNativeTests`。所以「第二個無 UI 呼叫端跑完整情境」目前只做到工位。
+  - ［調整 ZCode 2026-12-19 22:14 +08:00：這一點由 PR 3a 處理。Core 新增 [`WorkstationHost`](../macos/Sources/AIROOMCore/WorkstationHost.swift)，把組裝、`LaunchSequence`、還原、全部中止和結束提醒搬進 Core；房間的 engine 以 public 屬性露出，工位給一組和 `HeadlessDeskHost` 相同的方法。情境測試 `AIROOMCoreTests.WorkstationHostTests` 用一般的 `import AIROOMCore` 從啟動跑到結束，Mac、Linux、Windows 都會跑。App 自己的組裝還在，PR 3b 改用。說明見 [WorkstationHost.md](verification/WorkstationHost.md)。］
 - **`WorkbenchModel` 還有轉送：** 它把子物件的 `objectWillChange` 轉給舊畫面（`WorkbenchModel.swift` 約 143 行的註解寫「while these property bridges exist」）。這屬於 UI 端，要不要算進「過渡期替代入口」，請在盤點時判斷。
 - **非 Mac 建置設定還沒定（[#374](https://github.com/GangeWang/AI-Room-Native/issues/374)，#380 已併入）：**
   - repo 沒有 `Package.resolved`，非 Mac 的 swift-asn1 版本沒鎖。
@@ -68,6 +69,7 @@ B 段只做到「Core 能獨立運行」。這是擁有者 2026-12-19 定的：
    - 組好存檔、工作狀態、工位、茶歇室、圓桌、新舊專案、指揮室、直播和排程；外部服務全部注入（執行器、存檔、舞台和 OBS、時鐘、家目錄、環境變數）。
    - 用測試替身從啟動跑到結束：開題、送出、停下、全部中止、還原與確認、取消後只在記憶體、結束提醒。Mac 和 Linux CI 都跑。
    - 入口不得匯入 AIROOMNative 或 Apple 轉接器；直播用現有的舞台替身，不接真實 VTS 或 OBS。
+   - ［調整 ZCode 2026-12-19 22:14 +08:00：實作時的決定，給 3b 和審查。(1) 房間的 engine 本來就是 public，直接以屬性露出，不寫轉發 facade（只有一個實作的抽象）；工位的編輯協調器是 package，所以 `WorkstationHost` 給工位一組方法，`DeskComposer`、`WorkstationSettings`、`QuitConfirmation` 改成 public。(2) `LiveSession` 多一個 `show(…)`：直播 engine 可以吃協定型別的舞台和 OBS（`LiveStagePerforming`、`LiveBroadcasting`），排練控制仍要真正的導播；原本的 init 不變，App 不動。(3) `WorkstationServices.runner` 沒有預設值，因為正式的 `CLIProcessRunner()` 在 Apple 轉接器裡；`home`、`environment` 目前只送到啟動時的帳號探測，執行器自己的查找留給 PR 4 的平台介面。(4) 3b 要用的 package 存取：`state`、`activity`、`desk`、`loungeSession`、`projectSession`、`members`；`composer` 參數讓 App 傳自己的 `ArchiveStore`。畫面狀態（圓桌和專案目前看哪一個、各房間草稿、更新提醒、成員圖片）留在 App，App 需要掛鉤時在 3b 加。(5) 並存期間 `WorkbenchModel.canRestore` 和 `WorkstationHost.canRestore` 各算一次，改一個要同時改另一個。］
 4. **PR 3b　App 改用同一個入口（重構，行為不變）：**
    - `WorkbenchModel` 透過 3a 的型別取得各房間，`WorkbenchLaunchSteps`、`WorkbenchRestoreHost` 只留 App 自己的部分。
    - 啟動、還原重載、全部中止的順序逐行對照 main；Mac 全量逐名不變，OBS 本機錄影一次。
