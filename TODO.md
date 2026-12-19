@@ -75,6 +75,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［補充 Claude 2026-12-19 15:28 +08:00：#374（#380 已併入）的套件版本鎖定和 AIROOMFiles 平台判斷，規劃 18 決定建置方式時一起處理。］
   - ［補充 Claude 2026-12-19 18:09 +08:00：規劃 18 的交接計畫見 [HANDOFF_CORE_STEP18.md](docs/HANDOFF_CORE_STEP18.md)：範圍只到 Core 獨立運行，Windows 宿主留 #391；拆成 6 個 PR（建置鎖版本、03 基準跨平台、Core 完整工作站入口、App 改用、拿掉過渡殘留、交付驗收），6 個決定點柑橘已在 2026-12-19 定案，見文件。］
   - ［補充 Claude 2026-12-19 20:34 +08:00：規劃 18 PR 1（建置鎖版本）完成：#374、#380 見「已完成」，Linux CI 加 AIROOMCore 的 Release 建置，兩個 workflow 檢查 `Package.resolved` 沒被改寫。Windows 全量另有既有不穩定測試 #395。決定 1 的實測補在交接文件。］
+  - ［補充 ZCode 2026-12-19 21:41 +08:00：規劃 18 PR 2（03 基準跨平台）開在 [#397](https://github.com/GangeWang/AI-Room-Native/pull/397)，等審查合併。`DeskReplayTests`、`FakeCLIRunner` 在 `AIROOMCoreTests` 也有一份逐位元組相同的檔案，`CoreReplayHost` 搬進 `AIROOMCoreTests`，`AIROOMCoreTests.DeskReplayTests` 五項成為 Mac、Linux、Windows 的正式測試；Mac 原有的 `AIROOMNativeTests.DeskReplayTests` 名稱不變，`ArchitectureBudgetTests` 多一個案例比對兩份檔案。Linux CI 的整套測試會跑 Core 宿主的重播，另加一步確認五個名稱有列出來。做法和取捨補在交接文件。］
 
 ## Mac 端
 
