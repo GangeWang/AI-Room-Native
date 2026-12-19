@@ -1,7 +1,8 @@
 // swift-tools-version: 5.10
 import PackageDescription
 
-// Keep the Mac build offline. Other hosts use the same primitives through Swift Crypto.
+// Mac builds use CryptoKit and never compile Swift Crypto. Other hosts use the same
+// primitives through it; macos/Package.resolved pins it and swift-asn1 for them.
 var packages: [Package.Dependency] = []
 var libraries: [Target.Dependency] = []
 #if !os(macOS)

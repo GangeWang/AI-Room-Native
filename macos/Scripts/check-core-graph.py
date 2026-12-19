@@ -11,6 +11,11 @@ def describe(path):
     return json.loads(data)
 
 
+def dump(path):
+    data = subprocess.check_output(["swift", "package", "--package-path", str(path), "dump-package"])
+    return json.loads(data)
+
+
 def check(root, replay=False):
     package = describe(root)
     targets = {target["name"]: target for target in package["targets"]}
@@ -41,12 +46,18 @@ def check(root, replay=False):
         leaf = describe(root / "Packages" / name)
         product = next(p for p in leaf["products"] if p["name"] == name)
         backing = next(t for t in leaf["targets"] if t["name"] == name)
-        local = {"CFileBirth"} if name == "AIROOMFiles" and sys.platform.startswith("linux") else set()
+        # Every host declares the Linux shim; its platform condition is not in the description.
+        local = {"CFileBirth"} if name == "AIROOMFiles" else set()
         external = {"Crypto"} if name == "AIROOMCrypto" and sys.platform != "darwin" else set()
         if product["targets"] != [name] or set(backing.get("target_dependencies", [])) != local:
             raise SystemExit(f"Unexpected target under {name}")
         if set(backing.get("product_dependencies", [])) != external:
             raise SystemExit(f"Unexpected product under {name}")
+        if local:
+            # The target platform, not the host running SwiftPM, decides when the shim links.
+            manifest = next(t for t in dump(root / "Packages" / name)["targets"] if t["name"] == name)
+            if manifest["dependencies"] != [{"target": ["CFileBirth", {"platformNames": ["linux"]}]}]:
+                raise SystemExit(f"{name} must link CFileBirth only on Linux")
         for child in local:
             shim = next(t for t in leaf["targets"] if t["name"] == child)
             if shim.get("target_dependencies") or shim.get("product_dependencies"):
