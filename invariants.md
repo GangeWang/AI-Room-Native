@@ -599,3 +599,13 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 其他 I1–I24：沒有新錯誤引入。截斷 PNG 被放行在 main 就有（#384，不是這個 PR 造成）。
 - 測試：沒刪 assert（ZCodeTurnInput 呼叫改傳 FixtureInspector）、沒新 XCTSkip；架構預算加嚴（AVFoundation、CoreGraphics、ImageIO、AIROOMSpeech、AIROOMAppleStage 等）；core-linux 圖譜也禁止這些；新增 test-media.sh。
 - 疊：TODO #285（已完成段）Claude 驗證行。
+
+## #390 規劃 17 Core 獨立建置（head f736267，base main ed1b400，Claude 2026-12-19 13:08 +08:00）
+- CommandGit：DispatchSerialQueue 換成 GitSerialExecutor（DispatchQueue 上 runSynchronously）。OwnerRepository、CommandWorktree 的 unownedExecutor 仍指向同一個物件；assumeIsolated 只在 CommandWorktree 的 actor 工作內呼叫，前提不變。
+- 數字判別：AccountQuota 的百分比、重設時間和 CommandWorktreeReader 的 offset 改用 JSONNumber.read（比對布林包裝型別），結果與原本 CFBoolean 判別相同；offset 仍要求可轉成非負 Int。
+- CI：core-linux 取消 continue-on-error，加 swift build --target AIROOMCore 和完整 swift test；check-core-graph.py 進兩個 workflow 和 test-headless.sh。
+- I2：ArchiveState、LaunchSequence、BackupCenter 與 06b37de 相同。
+- 其他 I1–I24：沒有新錯誤引入。
+- 測試：Mac／Linux 斷言不變，Windows 分支另寫；沒新 XCTSkip。架構預算加禁 CoreFoundation。CommandWorkerRunTests 改自建符號連結，不再靠 /var 別名。Mac 1,784 對 main 1,776：0 少、0 狀態變、8 新全過；Linux 整套 957（948 過、9 外部服務跳過）。
+- Windows：80 個失敗由 #386–#389 追蹤，本 PR 不啟用 Windows 宿主。
+- 疊：TODO #286 Claude 驗證行。
