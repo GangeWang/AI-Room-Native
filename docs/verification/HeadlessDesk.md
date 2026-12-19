@@ -20,6 +20,8 @@ Windows 貢獻者可先用[固定 16 點資料](../../macos/Tests/Fixtures/desk-
 
 ［調整 ZCode 2026-12-19 21:12 +08:00：#286 規劃 18 PR 2 起，共用案例和 `FakeCLIRunner` 在 `AIROOMCoreTests` 也有一份逐位元組相同的檔案，`CoreReplayHost` 搬進 `AIROOMCoreTests`。Core 宿主的 16 點重播因此是 `AIROOMCoreTests.DeskReplayTests` 的正式測試，Linux 的整套 `swift test` 和 Linux CI 都會跑；Mac 的 `AIROOMNativeTests.DeskReplayTests` 照舊走 `MacReplayHost`，名稱不變。兩份檔案由 `ArchitectureBudgetTests` 比對，不同就失敗。`test-headless.sh` 改從 `AIROOMCoreTests` 複製，用途剩 Mac 的連結檢查。］
 
+［補充 ZCode 2026-12-19 22:14 +08:00：需要全部房間的無畫面呼叫端改用 [`WorkstationHost`](WorkstationHost.md)（#286 規劃 18 PR 3a）。它有茶歇室、圓桌、專案、指揮室、直播、排程和全部中止，`canRestore` 直接讀自己的直播和記憶提案，所以不需要這裡的 `obsShowInProgress`、`proposingMemory` 閉包。只要工位的呼叫端和 `CoreReplayHost` 繼續用 `HeadlessDeskHost`。］
+
 ## 重跑與實測
 
 Codex 於 2026-12-15 在 Apple Silicon、macOS 27.3（26C60）、Xcode 27.0、Swift 6.4 測試 [d55bc12](https://github.com/GangeWang/AI-Room-Native/commit/d55bc12b7d95f34fc9f6a969ea0b4f6af3cadf7e)。基底為 [76bfd6a](https://github.com/GangeWang/AI-Room-Native/commit/76bfd6aa48ca414ce9126de356b504ca60fc5a80)。以下從專案根目錄執行，未設定外部實機選項。

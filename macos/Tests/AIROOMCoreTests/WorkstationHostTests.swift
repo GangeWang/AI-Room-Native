@@ -1,0 +1,497 @@
+import Foundation
+import XCTest
+import AIROOMCore
+
+/// The public entry is enough to run a workstation from launch to end: every call goes
+/// through `WorkstationHost` or a type it exposes. Nothing here reads the owner's files,
+/// talks to VTube Studio or OBS, or runs a real CLI.
+@MainActor
+final class WorkstationHostTests: XCTestCase {
+    private enum WaitFailure: Error { case timedOut }
+
+    /// The account probe blocks, so the core runs it off the main actor.
+    private final class ProbeLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var record: [Executor] = []
+        func add(_ executor: Executor) { lock.withLock { record.append(executor) } }
+        var asked: [Executor] { lock.withLock { record } }
+    }
+
+    /// A broadcast whose show can stay on while nothing runs, to tell the OBS gate from busy work.
+    private final class GateBroadcast: LiveBroadcasting {
+        var showInProgress = false
+        func showStarted(_ settings: OBSSettings, topic: String) { showInProgress = true }
+        func showEnded() { showInProgress = false }
+        func caption(speaker: String, line: String) async {}
+        func note(_ who: String, _ text: String) async {}
+    }
+
+    private var root: URL!
+    private let held = FakeCLIRunner.Stub(result: .failure(CancellationError()), waitsForRelease: true)
+    private lazy var runner = FakeCLIRunner([.claude: held, .codex: held])
+    private let probe = ProbeLog()
+    private var reports: [WorkstationReport] = []
+    private var notices: [WorkstationNotice] = []
+
+    override func setUp() async throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("workstation-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
+
+    // MARK: Fixtures
+
+    private var stateRoot: URL { root.appendingPathComponent("state", isDirectory: true) }
+
+    private func meeting(participants: [MemberID] = [.claude]) -> TeamRoom {
+        TeamRoom(title: "Meeting", participants: participants, lounge: LoungeState(style: .meeting))
+    }
+
+    private var liveRoom: TeamRoom { TeamRoom(title: "Live", participants: [.claude], isLiveRoom: true) }
+
+    private var showSettings: (liveShow: LiveShowSettings, liveStage: LiveStageSettings) {
+        (LiveShowSettings(topic: "Fixture", turnDelaySeconds: 0, maxTurns: 2),
+         LiveStageSettings(agentBodies: false, obs: OBSSettings(enabled: false)))
+    }
+
+    private func store(_ state: SavedState) throws -> LocalStateStore {
+        let store = try LocalStateStore(root: stateRoot, protector: BackupTestProtector())
+        try store.save(state)
+        return store
+    }
+
+    private func services(runner: any CLIRunning, stage: @escaping @MainActor () -> any LiveStagePerforming = { SilentStage() },
+                          broadcast: (any LiveBroadcasting)? = nil, scheduler: (any DraftSaveScheduling)? = nil,
+                          now: @escaping @MainActor () -> Date = { .now }) -> WorkstationServices {
+        var services = WorkstationServices(runner: runner, quotaReader: CountingQuotaReader(), stage: stage,
+                                           broadcast: broadcast ?? RecordingBroadcast(), draftScheduler: scheduler,
+                                           home: root.appendingPathComponent("home", isDirectory: true), environment: [:], now: now)
+        services.accountProbe = { [probe] executor, _ in
+            probe.add(executor)
+            return .notLoggedIn
+        }
+        return services
+    }
+
+    private func launch(_ store: LocalStateStore?, services: WorkstationServices,
+                        startsBackgroundWork: Bool = false) async throws -> WorkstationHost {
+        let host = WorkstationHost(store: store, services: services, startsBackgroundWork: startsBackgroundWork,
+                                   outlets: WorkstationOutlets(report: { self.reports.append($0) },
+                                                               notify: { self.notices.append($0) }))
+        try await wait { host.isLoaded }
+        return host
+    }
+
+    private func wait(file: StaticString = #filePath, line: UInt = #line, until ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !ready() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("The workstation did not reach the expected state.", file: file, line: line)
+                throw WaitFailure.timedOut
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    private func startRequest(_ start: () -> Void) async throws -> UUID {
+        let before = runner.requests.count
+        start()
+        try await wait { self.runner.requests.count == before + 1 }
+        return try XCTUnwrap(runner.requests.last?.id)
+    }
+
+    /// Saved work that a relaunch must settle without resuming any of it.
+    private func interruptedState() -> SavedState {
+        var room = meeting()
+        room.entries = [RoomEntry(speaker: .assistant, agent: .claude, displayName: "Claude",
+                                  body: "partial", delivery: .inProgress)]
+        var saved = SavedState(rooms: [room, liveRoom], liveShow: showSettings.liveShow, liveStage: showSettings.liveStage)
+        let task = CommandTask(member: .codex, instruction: "fixture", status: .running)
+        saved.commandRooms = CommandRoomList([CommandRoom(title: "Deploy", goal: "Wait", folder: "", commander: .claude,
+                                                          members: [.codex], status: .running, tasks: [task])])
+        // Due already, inside the grace period: only a running scheduler picks it up.
+        saved.schedules = [ScheduledActivity(name: "stand-up", action: .reminder, text: "Stand up.", hour: 9, minute: 0,
+                                             kind: .once, onceAt: Date.now.addingTimeInterval(-5))]
+        return saved
+    }
+
+    private func reminders() -> Int {
+        reports.filter { if case .room(.reminder) = $0 { return true }; return false }.count
+    }
+
+    // MARK: Launch
+
+    func testLaunchRecoversEveryRoomWithoutStartingBackgroundWork() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let saved = interruptedState()
+        let room = try XCTUnwrap(saved.rooms.first)
+        let store = try store(saved)
+        let host = try await launch(store, services: services(runner: runner, now: { now }))
+
+        XCTAssertNil(host.initialLoadError)
+        XCTAssertEqual(host.storage, .saved)
+        XCTAssertNil(host.quitReason)
+        XCTAssertEqual(host.selectedRoomID, room.id)
+        XCTAssertEqual(host.activeRoom?.id, room.id)
+        XCTAssertTrue(host.canRestore)
+        XCTAssertFalse(host.anythingRunning)
+        let disk = try store.load()
+        XCTAssertEqual(disk.rooms.map(\.id), saved.rooms.map(\.id))
+        XCTAssertEqual(disk.rooms.first?.entries.first?.delivery, .interrupted)
+        let recovered = try XCTUnwrap(disk.commandRooms.rooms.first)
+        XCTAssertEqual(recovered.status, .paused)
+        XCTAssertEqual(recovered.tasks.first?.status, .interrupted)
+        XCTAssertEqual(recovered.tasks.first?.finishedAt, now, "the injected clock marks the interruption")
+        XCTAssertEqual(disk.scheduleRuns, [])
+        XCTAssertEqual(disk.schedules.first?.enabled, true)
+        XCTAssertNil(disk.dailyOpening.lastDay)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertNil(runner.observer)
+        XCTAssertTrue(probe.asked.isEmpty)
+    }
+
+    func testLaunchWithBackgroundWorkStartsSchedulesAndDiscoversAccountsAndModels() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = try store(interruptedState())
+        let runner = CatalogRunner()
+        let host = try await launch(store, services: services(runner: runner, now: { now }), startsBackgroundWork: true)
+        try await wait { self.probe.asked.count == Executor.allCases.count }
+        try await wait {
+            host.cliAccounts.statuses.count == Executor.allCases.count && host.modelCatalogs.loading.isEmpty
+        }
+        try await wait { !host.archive.scheduleRuns.isEmpty }
+
+        // The checks run concurrently, so only which programs were asked is fixed.
+        XCTAssertEqual(probe.asked.count, Executor.allCases.count)
+        XCTAssertEqual(Set(probe.asked), Set(Executor.allCases))
+        XCTAssertEqual(Set(host.cliAccounts.statuses.values), [.notLoggedIn])
+        // DeepSeek and ZCode have fixed lists and are never asked.
+        XCTAssertEqual(Set(runner.asked), [.claude, .codex, .antigravity])
+        XCTAssertNotNil(runner.observer)
+        let disk = try store.load()
+        XCTAssertEqual(disk.scheduleRuns.last?.name, "stand-up")
+        XCTAssertEqual(disk.scheduleRuns.last?.outcome, .done)
+        XCTAssertEqual(disk.schedules.first?.enabled, false, "a one-time schedule switches itself off")
+        XCTAssertEqual(disk.dailyOpening.lastDay, LocalAutomation.dayKey(now))
+        XCTAssertEqual(disk.commandRooms.rooms.first?.tasks.first?.finishedAt, now)
+        try await wait { self.reminders() == 1 && self.notices == [.room(.reminder(name: "stand-up"), "Stand up.")] }
+    }
+
+    func testDefaultAccountProbeReadsTheGivenHomeAndEnvironment() throws {
+        let home = root.appendingPathComponent("home", isDirectory: true)
+        let bin = home.appendingPathComponent("bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        #if os(Windows)
+        // Windows treats only a name in PATHEXT as an executable.
+        let name = "zcode.COM"
+        #else
+        let name = "zcode"
+        #endif
+        let zcode = bin.appendingPathComponent(name)
+        try Data("#!/bin/sh\nexit 1\n".utf8).write(to: zcode)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: zcode.path)
+        var settings = NativeSettings()
+        settings.setPath(zcode.path, for: .zcode)
+        let services = WorkstationServices(runner: runner, stage: { SilentStage() }, broadcast: RecordingBroadcast(),
+                                           home: home, environment: ["PATH": ""])
+        // Nothing signed in under this home, whatever the owner's own home says.
+        XCTAssertEqual(services.accountProbe(.zcode, settings), .notLoggedIn)
+
+        let v2 = home.appendingPathComponent(".zcode/v2", isDirectory: true)
+        try FileManager.default.createDirectory(at: v2, withIntermediateDirectories: true)
+        try Data(#"{"zcodejwttoken":"enc:v2:os:opaque"}"#.utf8).write(to: v2.appendingPathComponent("credentials.json"))
+        XCTAssertEqual(services.accountProbe(.zcode, settings), .unreadableSignIn)
+    }
+
+    // MARK: Sending and stopping
+
+    func testStoppingOneRoomEndsOnlyItsOwnRequest() async throws {
+        let room = meeting(participants: [.codex])
+        let store = try store(SavedState(rooms: [room]))
+        let host = try await launch(store, services: services(runner: runner))
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let desk = try await startRequest {
+            host.newTopic(for: .claude)
+            host.setDraft("Hold the desk reply.", for: .claude)
+            host.submit(to: .claude)
+        }
+        let topic = try XCTUnwrap(host.activeTopic(for: .claude))
+        var turn = try XCTUnwrap(host.createRoom(carryOver: false))
+        XCTAssertEqual(host.activeRoom?.id, turn)
+        turn = try await startRequest {
+            XCTAssertTrue(host.lounge.send("One meeting turn.", to: turn, target: nil, answering: nil))
+        }
+        XCTAssertTrue(host.isBusy(.claude))
+        XCTAssertTrue(host.roomRunning)
+        XCTAssertFalse(host.canRestore)
+
+        host.stopDesk(.claude)
+        XCTAssertEqual(runner.cancellations, [desk])
+        XCTAssertTrue(host.roomRunning, "the lounge turn goes on")
+        try await wait { !host.busyAgents.contains(.claude) }
+        XCTAssertEqual(host.activeTopic(for: .claude)?.id, topic.id)
+        host.lounge.stop()
+        XCTAssertEqual(runner.cancellations, [desk, turn])
+        try await wait { !host.anythingRunning }
+        XCTAssertEqual(runner.requests.count, 2, "nothing is sent again")
+        XCTAssertTrue(host.canRestore)
+    }
+
+    func testStopAllEndsEveryRoomOnceAndNothingIsResent() async throws {
+        let lounge = meeting()
+        let store = try store(SavedState(rooms: [lounge]))
+        let host = try await launch(store, services: services(runner: runner))
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let folders = ["plan", "legacy"].map { root.appendingPathComponent($0, isDirectory: true) }
+        for folder in folders { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+
+        // Start in reverse order. Use request IDs because the same members work on several jobs.
+        let planID = try XCTUnwrap(host.projectFlow.create(title: "New project", folder: folders[0].path,
+                                                           members: [.claude, .codex], reviewLevel: .standard))
+        let plan = try await startRequest { host.projectFlow.chooseLead(planID, agent: .claude) }
+        XCTAssertTrue(host.legacyProjects.addProject(title: "Old project", folder: folders[1].path, task: "Build it."))
+        let legacyID = try XCTUnwrap(host.archive.projects.first?.id)
+        let legacy = try await startRequest {
+            XCTAssertTrue(host.legacyProjects.discussProject(id: legacyID, request: "Discuss the original request."))
+        }
+        XCTAssertNotNil(host.roundtable.open(title: "Review", kind: .review, material: "Review this.", attachments: [],
+                                            members: [.claude, .codex], lead: .claude, peerReview: false))
+        try await wait { self.runner.requests.count == 4 }
+        let preparations = Set(runner.requests.suffix(2).map(\.id))
+        let room = try await startRequest {
+            XCTAssertTrue(host.lounge.send("One meeting turn.", to: lounge.id, target: nil, answering: nil))
+        }
+        let desk = try await startRequest {
+            host.setDraft("Hold the desk reply.", for: .codex)
+            host.submit(to: .codex)
+        }
+        XCTAssertTrue(runner.cancellations.isEmpty)
+
+        host.stopAll()
+        let cancelled = runner.cancellations
+        XCTAssertEqual(Array(cancelled.prefix(2)), [desk, room])
+        // The two preparations run concurrently and have no order relative to one another.
+        XCTAssertEqual(Set(cancelled.dropFirst(2).prefix(2)), preparations)
+        XCTAssertEqual(Array(cancelled.suffix(2)), [legacy, plan])
+        XCTAssertEqual(Set(cancelled), preparations.union([desk, room, legacy, plan]))
+        host.stopAll()
+        XCTAssertEqual(Set(runner.cancellations), Set(cancelled), "a second stop touches no other request")
+        try await wait { !host.anythingRunning }
+        XCTAssertEqual(runner.requests.count, 6, "nothing is sent again")
+        let disk = try store.load()
+        XCTAssertEqual(disk.rooms.first(where: \.isLounge)?.entries.last?.delivery, .interrupted)
+        XCTAssertEqual(disk.roundtableTopics.first?.completed, 0)
+        XCTAssertEqual(disk.teamWorkflows.first(where: { $0.id == legacyID })?.discussion.last?.delivery, .failed)
+        XCTAssertEqual(disk.projectFlows.first?.paused, true)
+        XCTAssertTrue(host.canRestore)
+    }
+
+    /// Nothing else runs, so no other stop saves the whole archive: only the command hub's
+    /// own flush can put the deferred change on disk.
+    func testStopAllOnAnIdleWorkstationFlushesPendingCommandChangesAtOnce() async throws {
+        let store = try store(SavedState(rooms: [meeting()]))
+        let host = try await launch(store, services: services(runner: runner))
+        let command = try XCTUnwrap(host.commands.create(title: "Idle", goal: "Wait", folder: root.path,
+                                                         commander: .claude, members: [], budgetLimit: 3))
+        host.commands.setBudget(command, limit: 9)
+        XCTAssertFalse(host.anythingRunning)
+        XCTAssertEqual(host.commands.room(command)?.budget.limit, 9)
+        // Stay on the main actor until the stop: the deferred save would otherwise land on its own.
+        XCTAssertEqual(try store.load().commandRooms.rooms.first?.budget.limit, 3)
+        host.stopAll()
+        XCTAssertEqual(try store.load().commandRooms.rooms.first?.budget.limit, 9)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertTrue(runner.cancellations.isEmpty)
+    }
+
+    func testLiveShowRunsOnTheGivenStageAndBroadcastAndStopAllEndsIt() async throws {
+        let store = try store(SavedState(rooms: [liveRoom], liveShow: showSettings.liveShow, liveStage: showSettings.liveStage))
+        let stage = SilentStage(), broadcast = RecordingBroadcast()
+        let host = try await launch(store, services: services(runner: runner, stage: { stage }, broadcast: broadcast))
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let show = try await startRequest { host.live.start() }
+        try await wait { broadcast.showInProgress }
+        XCTAssertFalse(host.canRestore)
+        XCTAssertTrue(host.anythingRunning)
+
+        host.stopAll()
+        XCTAssertEqual(runner.cancellations, [show])
+        try await wait { !host.anythingRunning }
+        try await wait { broadcast.ends == 1 }
+        XCTAssertTrue(stage.stopped)
+        XCTAssertEqual(runner.requests.count, 1)
+        let room = try XCTUnwrap(try store.load().rooms.first(where: \.isLiveRoom))
+        XCTAssertEqual(room.entries.filter { $0.delivery == .interrupted }.count, 1)
+        XCTAssertTrue(host.canRestore)
+    }
+
+    // MARK: Replacing the data
+
+    func testRestoreWaitsForIdleWorkThenReloadsEveryRoom() async throws {
+        let lounge = meeting()
+        let store = try store(SavedState(conversations: [Conversation(agent: .codex, draft: "original")], rooms: [lounge]))
+        let host = try await launch(store, services: services(runner: runner))
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        host.backup()
+        guard case .backup(.backedUp(let backup))? = reports.last else { return XCTFail("Expected the backup location") }
+        XCTAssertNotEqual(host.createRoom(carryOver: false), lounge.id)
+        let command = try XCTUnwrap(host.commands.create(title: "Gone after restore", goal: "Wait", folder: root.path,
+                                                         commander: .claude, members: [], budgetLimit: 0))
+        host.setDraft("changed", for: .codex)
+        _ = try await startRequest { host.submit(to: .codex) }
+        let settled = reports.count
+        XCTAssertFalse(host.canRestore)
+        host.restore(from: .backup(backup))
+        XCTAssertEqual(reports.count, settled, "a busy workstation keeps its data")
+        XCTAssertEqual(host.archive.rooms.count, 2)
+        XCTAssertEqual(host.commands.rooms.map(\.id), [command])
+
+        host.stopAll()
+        try await wait { !host.anythingRunning }
+        let idle = reports.count
+        host.restore(from: .backup(backup))
+        XCTAssertEqual(host.selectedRoomID, lounge.id)
+        XCTAssertEqual(host.archive.rooms.map(\.id), [lounge.id])
+        XCTAssertTrue(host.commands.rooms.isEmpty)
+        XCTAssertEqual(host.draft(for: .codex), "original")
+        XCTAssertEqual(host.storage, .saved)
+        XCTAssertTrue(host.canRestore)
+        XCTAssertEqual(reports.count, idle + 1)
+        guard case .backup(.restored(.backup, let previous, paused: false))? = reports.last else {
+            return XCTFail("Expected the restore to complete")
+        }
+        XCTAssertEqual(previous, host.archive.settings.language)
+        XCTAssertEqual(try store.load().rooms.map(\.id), [lounge.id])
+    }
+
+    func testARestoreWaitsWhileOBSIsStillEndingAShow() async throws {
+        let gate = GateBroadcast()
+        gate.showInProgress = true
+        let lounge = meeting()
+        let store = try store(SavedState(rooms: [lounge]))
+        let backup = try store.backup()
+        let host = try await launch(store, services: services(runner: runner, broadcast: gate))
+        XCTAssertFalse(host.anythingRunning)
+        XCTAssertFalse(host.canRestore)
+        host.restore(from: .backup(backup))
+        XCTAssertEqual(host.archive.rooms.map(\.id), [lounge.id])
+        XCTAssertTrue(reports.isEmpty)
+        XCTAssertEqual(try store.load().rooms.map(\.id), [lounge.id])
+
+        gate.showInProgress = false
+        XCTAssertTrue(host.canRestore)
+    }
+
+    func testARestoreWaitsWhileAMemberIsProposingMemories() async throws {
+        let topic = Conversation(agent: .codex, messages: [ChatMessage(role: .assistant, body: "An earlier answer")])
+        let store = try store(SavedState(conversations: [topic]))
+        let host = try await launch(store, services: services(runner: runner))
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        XCTAssertTrue(host.canRestore)
+        let proposal = try await startRequest { host.memberLife.proposeMemories(topicID: topic.id) }
+        XCTAssertEqual(host.memberLife.proposingMemory, [topic.id])
+        // Nothing else runs, so only the proposal keeps the restore out; stop-all leaves it alone.
+        XCTAssertFalse(host.anythingRunning)
+        XCTAssertFalse(host.canRestore)
+
+        runner.release(proposal)
+        try await wait { host.memberLife.proposingMemory.isEmpty }
+        XCTAssertTrue(host.canRestore)
+    }
+
+    func testCancelledRestoreKeepsEditsInMemoryAndEndingThenNeedsConfirmation() async throws {
+        let clock = DraftTestClock()
+        let store = try LocalStateStore(root: stateRoot, protector: BackupTestProtector())
+        func save(_ draft: String) throws {
+            try store.save(SavedState(conversations: [Conversation(agent: .codex, draft: draft)]))
+        }
+        try save("first")
+        let first = try store.backup()
+        try save("second")
+        let second = try store.backup()
+        let file = stateRoot.appendingPathComponent("state.aesgcm")
+        let damaged = Data("unreadable-398".utf8)
+        try damaged.write(to: file)
+        let host = try await launch(store, services: services(runner: runner, scheduler: clock))
+        XCTAssertNotNil(host.initialLoadError)
+        XCTAssertEqual(host.storage, .unavailable)
+        XCTAssertTrue(host.canRestore, "a failed load still allows a restore")
+        XCTAssertNil(host.quitReason)
+        guard case .loadFailed? = reports.first else { return XCTFail("Expected the load failure") }
+
+        host.restore(from: .backup(first))
+        let copy = try XCTUnwrap(host.unverifiedCopy)
+        XCTAssertEqual(host.storage, .unavailable)
+        XCTAssertEqual(host.quitReason, .restoreQuestion)
+        host.setDraft("blocked", for: .codex)
+        XCTAssertEqual(host.draft(for: .codex), "", "nothing may change while the question waits")
+        host.cancelRestore()
+        XCTAssertNil(host.unverifiedCopy)
+        XCTAssertEqual(host.storage, .memoryOnly)
+        XCTAssertEqual(host.quitReason, .memoryOnly)
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
+        guard case .backup(.cancelled(let kept))? = reports.last else { return XCTFail("Expected the cancellation") }
+        XCTAssertEqual(kept, copy)
+
+        var member = try XCTUnwrap(host.member(.codex))
+        let savedName = member.name
+        member.name = "session-only"
+        host.updateMember(member)
+        XCTAssertEqual(host.member(.codex)?.name, "session-only")
+        host.setDraft("temporary", for: .codex)
+        host.draftChanged(.codex)
+        XCTAssertFalse(clock.hasPendingSave, "a memory-only draft never schedules a save")
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
+
+        host.restore(from: .backup(second))
+        XCTAssertNotNil(host.unverifiedCopy)
+        XCTAssertEqual(host.quitReason, .restoreQuestion)
+        host.confirmRestore()
+        XCTAssertNil(host.unverifiedCopy)
+        XCTAssertEqual(host.storage, .saved)
+        XCTAssertNil(host.quitReason)
+        XCTAssertEqual(host.member(.codex)?.name, savedName)
+        XCTAssertEqual(host.draft(for: .codex), "second")
+        XCTAssertEqual(try Data(contentsOf: copy), damaged)
+        guard case .backup(.restored(.confirmed, _, _))? = reports.last else { return XCTFail("Expected the confirmed restore") }
+    }
+
+    // MARK: Observers, members, topics, settings
+
+    func testObserversMembersTopicsAndSettingsGoThroughTheHost() async throws {
+        let old = Conversation(agent: .codex, messages: [ChatMessage(role: .user, body: "earlier")])
+        let store = try store(SavedState(conversations: [old], rooms: [meeting()]))
+        let host = try await launch(store, services: services(runner: runner))
+        var drafts: [String] = []
+        let stopObserving = host.observeWillChange { drafts.append(host.draft(for: .codex)) }
+        host.setDraft("new", for: .codex)
+        stopObserving()
+        stopObserving()
+        host.setDraft("newer", for: .codex)
+        XCTAssertEqual(drafts, [""], "observers hear the previous value, then detach")
+        XCTAssertEqual(host.draft(for: .codex), "newer")
+
+        host.newTopic(for: .codex)
+        let topic = try XCTUnwrap(host.activeTopic(for: .codex))
+        XCTAssertNotEqual(topic.id, old.id)
+        host.openTopic(old.id)
+        XCTAssertEqual(host.activeTopic(for: .codex)?.id, old.id)
+
+        let nova = try XCTUnwrap(host.addMember(template: nil, executor: .claude, name: "Nova"))
+        XCTAssertEqual(host.member(nova)?.name, "Nova")
+        XCTAssertTrue(host.enabledMemberIDs.contains(nova))
+        host.setExecutor(.codex, for: nova)
+        XCTAssertEqual(host.executor(of: nova), .codex)
+        XCTAssertEqual(try store.load().members.first { $0.agent == nova }?.executor, .codex)
+        host.setDraft("gone", for: nova)
+        host.removeMember(nova)
+        XCTAssertNil(host.member(nova))
+        XCTAssertFalse(host.enabledMemberIDs.contains(nova))
+        XCTAssertEqual(host.draft(for: nova), "", "a removed member's draft goes with them")
+
+        host.preferences.setUserName("小明")
+        XCTAssertEqual(try store.load().settings.userName, "小明")
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+}

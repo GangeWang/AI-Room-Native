@@ -12,6 +12,9 @@ public struct LiveBodyServices {
         self.makeSession = makeSession
     }
 
+    /// `airoom-body` beside this executable, or nil when it is not installed.
+    public static func bundledBody() -> URL? { ExecutableDiscovery.companion(named: "airoom-body") }
+
     /// The member's own Claude Code or Codex, with the body as its MCP server.
     @MainActor
     public static func agentSession(executor: Executor, cwd: URL, launch: MCPServerLaunch, model: String, effort: String,

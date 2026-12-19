@@ -26,14 +26,14 @@ public enum StorageStatus: Equatable, Sendable {
 }
 
 /// Why ending this session needs the owner's confirmation.
-package enum QuitConfirmation {
-    package enum Reason: Equatable, Sendable {
+public enum QuitConfirmation {
+    public enum Reason: Equatable, Sendable {
         case memoryOnly
         /// A restore question pauses editing. Earlier in-memory edits can still be lost.
         case restoreQuestion
     }
 
-    package static func reason(storage: StorageStatus, restoreQuestionPending: Bool) -> Reason? {
+    public static func reason(storage: StorageStatus, restoreQuestionPending: Bool) -> Reason? {
         switch storage {
         case .memoryOnly: return .memoryOnly
         case .unavailable where restoreQuestionPending: return .restoreQuestion

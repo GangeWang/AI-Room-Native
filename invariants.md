@@ -6,6 +6,7 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 
 - [#237](https://github.com/GangeWang/AI-Room-Native/issues/237) 在 A 段驗收 I1–I21。[#308](https://github.com/GangeWang/AI-Room-Native/issues/308) 在 B 段結束後驗收當時的完整清單。
 - I5、I13 的 Mac 還原與匯入由 [SettingsView](macos/Sources/AIROOMNative/SettingsView.swift) 發起，確認與取消由 [ContentView](macos/Sources/AIROOMNative/ContentView.swift) 的覆蓋層處理。待確認期間背景停用。#305 的 [HeadlessDeskHost](macos/Sources/AIROOMCore/HeadlessDeskHost.swift) 另提供不依賴畫面的還原入口。
+- #286 規劃 18 PR 3a 的 [`WorkstationHost`](macos/Sources/AIROOMCore/WorkstationHost.swift) 是完整工作站的無畫面入口，還原、確認、取消和全部中止都在 Core；它的 `canRestore` 直接讀直播（`LiveBroadcasting.showInProgress`）和 `memberLife.proposingMemory`。PR 3b 之前 `WorkbenchModel.canRestore` 和它並存，改其中一個要同時改另一個。［調整 ZCode 2026-12-19 22:14 +08:00］
 - I14 的現行上限依 [AGENTS.md](AGENTS.md) 與 [ArchitectureBudgetTests](macos/Tests/AIROOMNativeTests/ArchitectureBudgetTests.swift) 核對。收錄時 WorkbenchModel 函式 42、實例屬性 28、@Published 3。
 - #309 核對房間操作的目標。指定 ID 失效時不可改送目前選取的房間，只有省略 ID 才用目前選取。見[驗證紀錄](docs/verification/RoomTarget.md)。
 - ［同步 Claude 2026-12-15 14:04 +08:00］依使用者決定，本檔和審查用清單一直保持同步，每次審查兩份一起更新。這次補上 #305、#310 的紀錄與兩條不變量候選（I22、I23，尚未正式加入）。
@@ -101,6 +102,7 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 
 **I13 確認框與還原入口只在 SettingsView**
 - restore / importPortable / confirm / cancel 只從 SettingsView 呼叫
+- ［調整 ZCode 2026-12-19 22:14 +08:00］無畫面的還原入口有兩個，都在 Core、都經過 `BackupCenter`：`HeadlessDeskHost`（#305）和 `WorkstationHost`（#286 規劃 18 PR 3a）。
 
 **I14 預算**
 - `ArchitectureBudgetTests`：WorkbenchModel 函式 48、var 29、@Published 3，必須剛好等於；基準只能往下調
@@ -624,3 +626,18 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 沒改 macos/Sources；desk-replay.json 沒動；原測試名稱都保留，只新增。
 - I2：寫入點不變。I14：WorkbenchModel 預算 42/28/3 不變。其他 I1–I24：沒有新錯誤引入。
 - 疊：TODO #286 Claude 驗證行；交接文件 CoreReplayHost 連結改到新路徑。
+
+## #398 規劃 18 PR 3a Core 完整工作站入口（head 519a036，base main e01ab26，ZCode 2026-12-19 22:56 +08:00）
+- 新增 `WorkstationHost`、`WorkstationServices`：`WorkbenchModel.init` 的組裝、`LaunchSteps` 和 `RestoreHost` 的 Core 實作、全部中止、結束提醒搬進 Core。`macos/Sources/AIROOMNative` 沒改，各房間的 engine 沒改。`DeskComposer`、`WorkstationSettings`、`QuitConfirmation` 改 public；`LiveSession.show(…)` 從原 init 抽出（逐行相同），原 init 不變；`LiveBodyServices.bundledBody()` 比照 `CommandRoomHub.bundledTool()`。
+- I1–I5、I7–I9、I15：`ArchiveState`、`BackupCenter`、`StateRestorer`、`ChatDraftBook`、`LaunchSequence` 沒改；入口寫入 `memoryOnly`／`storageAvailable` 只經過 `BackupCenter`，等待確認時工位的操作被 `ready` 擋住（反向驗證）。
+- I6、I22：`WorkstationHost.canRestore` 用同一個 `Workstation.canRestore`，讀 `LiveBroadcasting.showInProgress` 和 `memberLife.proposingMemory`；還原、確認、取消都經 `BackupCenter`，它問的 `canRestore` 就是 `host.canRestore`（反向驗證三項：拿掉 OBS 閘門、拿掉記憶提案閘門、把 `Recovery` 回答的 canRestore 改成永遠 true）。PR 3b 前和 `WorkbenchModel.canRestore` 並存，改一個要同時改另一個。
+- I10、I13：沒有新的畫面按鈕；無畫面的還原入口多一個，同樣經過 `BackupCenter`。I11、I12：engine 的 guard 沒改，入口的成員和工位方法多一層 `ready`（已載入、不在還原、沒有待確認副本）。I23：`selectRoom(_:)` 只設成指定的 ID，不是茶歇室就拒收，不退回目前選取。I24：`stopAll()` 是同一個 `Workstation.stopAll`，各取消一次；開播與收尾在 engine，沒改（反向驗證）。
+- I14：`WorkbenchModel` 沒動（42/28/3）；`WorkstationHost.swift` 321 行、`WorkstationServices.swift` 86 行、`WorkstationHostTests.swift` 497 行；Core 沒有匯入 UI 框架，也沒有 `Process`、`socket`、`Bundle.main`（`ArchitectureBudgetTests` 通過）。I16–I21：相關程式碼沒改。
+- 測試只新增 `AIROOMCoreTests.WorkstationHostTests` 12 項，原名稱都保留；`ModelCatalogLoaderTests.CatalogRunner` 加鎖（一次只問一個程式時行為不變）。Mac 1,396（1,379 通過、17 跳過、0 失敗），對 main 0 消失、0 退步；Linux 974（965／9／0）；Windows 974（818／76／80，80 個失敗名稱和 main 相同）。反向驗證 Mac 13 項、Linux 6 項全部抓到。
+- 疊：TODO #286 Claude 驗證行之後補一行；交接文件兩個 ［調整 ZCode］ 子項；`HeadlessDesk.md`、`macos/README.md` 補註。
+
+## #398 審查（Claude 2026-12-19 23:01 +08:00，head 4b0ce24）
+- 對照 WorkbenchModel.init：WorkstationHost 的房間組裝、排程→直播佇列、指揮室→專案接線相同；Launch／Recovery 對照 WorkbenchLaunchSteps／WorkbenchRestoreHost，只少 App 的畫面狀態（LoungeStore 草稿與問題、LegacyProjectStore 討論稿世代、MemberLifeStore persona 世代、圓桌與專案選取、成員圖片）。canRestore、stopAll 都用同一個 Workstation 函式；LiveSession.show 是原 init 逐行抽出。
+- I2：寫入點不變（ArchiveState、LaunchSequence、BackupCenter 沒改）。I14：WorkbenchModel 42/28/3 不變。其他 I1–I24：沒有新錯誤引入。
+- 給 PR 3b：App 的 notify 只在 startsBackgroundWork 時發，入口一律轉給 outlets；茶歇室目前話題 LoungeStore.selectedRoomID 和 WorkstationHost.selectedRoomID 各一份，3b 要合一；並存期間 canRestore 兩處要一起改（作者已記在 I6）。
+- 疊：TODO #286 Claude 驗證行。
