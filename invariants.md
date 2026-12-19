@@ -626,3 +626,12 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 沒改 macos/Sources；desk-replay.json 沒動；原測試名稱都保留，只新增。
 - I2：寫入點不變。I14：WorkbenchModel 預算 42/28/3 不變。其他 I1–I24：沒有新錯誤引入。
 - 疊：TODO #286 Claude 驗證行；交接文件 CoreReplayHost 連結改到新路徑。
+
+## #398 規劃 18 PR 3a Core 完整工作站入口（head 519a036，base main e01ab26，ZCode 2026-12-19 22:56 +08:00）
+- 新增 `WorkstationHost`、`WorkstationServices`：`WorkbenchModel.init` 的組裝、`LaunchSteps` 和 `RestoreHost` 的 Core 實作、全部中止、結束提醒搬進 Core。`macos/Sources/AIROOMNative` 沒改，各房間的 engine 沒改。`DeskComposer`、`WorkstationSettings`、`QuitConfirmation` 改 public；`LiveSession.show(…)` 從原 init 抽出（逐行相同），原 init 不變；`LiveBodyServices.bundledBody()` 比照 `CommandRoomHub.bundledTool()`。
+- I1–I5、I7–I9、I15：`ArchiveState`、`BackupCenter`、`StateRestorer`、`ChatDraftBook`、`LaunchSequence` 沒改；入口寫入 `memoryOnly`／`storageAvailable` 只經過 `BackupCenter`，等待確認時工位的操作被 `ready` 擋住（反向驗證）。
+- I6、I22：`WorkstationHost.canRestore` 用同一個 `Workstation.canRestore`，讀 `LiveBroadcasting.showInProgress` 和 `memberLife.proposingMemory`；還原、確認、取消都經 `BackupCenter`，它問的 `canRestore` 就是 `host.canRestore`（反向驗證三項：拿掉 OBS 閘門、拿掉記憶提案閘門、把 `Recovery` 回答的 canRestore 改成永遠 true）。PR 3b 前和 `WorkbenchModel.canRestore` 並存，改一個要同時改另一個。
+- I10、I13：沒有新的畫面按鈕；無畫面的還原入口多一個，同樣經過 `BackupCenter`。I11、I12：engine 的 guard 沒改，入口的成員和工位方法多一層 `ready`（已載入、不在還原、沒有待確認副本）。I23：`selectRoom(_:)` 只設成指定的 ID，不是茶歇室就拒收，不退回目前選取。I24：`stopAll()` 是同一個 `Workstation.stopAll`，各取消一次；開播與收尾在 engine，沒改（反向驗證）。
+- I14：`WorkbenchModel` 沒動（42/28/3）；`WorkstationHost.swift` 321 行、`WorkstationServices.swift` 86 行、`WorkstationHostTests.swift` 497 行；Core 沒有匯入 UI 框架，也沒有 `Process`、`socket`、`Bundle.main`（`ArchitectureBudgetTests` 通過）。I16–I21：相關程式碼沒改。
+- 測試只新增 `AIROOMCoreTests.WorkstationHostTests` 12 項，原名稱都保留；`ModelCatalogLoaderTests.CatalogRunner` 加鎖（一次只問一個程式時行為不變）。Mac 1,396（1,379 通過、17 跳過、0 失敗），對 main 0 消失、0 退步；Linux 974（965／9／0）；Windows 974（818／76／80，80 個失敗名稱和 main 相同）。反向驗證 Mac 13 項、Linux 6 項全部抓到。
+- 疊：TODO #286 Claude 驗證行之後補一行；交接文件兩個 ［調整 ZCode］ 子項；`HeadlessDesk.md`、`macos/README.md` 補註。
