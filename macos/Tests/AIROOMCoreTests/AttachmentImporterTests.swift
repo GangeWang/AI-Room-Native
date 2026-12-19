@@ -135,7 +135,8 @@ final class AttachmentImporterTests: XCTestCase {
             guard case StateProtectionError.encryptionUnavailable = $0 else { return XCTFail("\($0)") }
         }
         XCTAssertEqual(try Data(contentsOf: state), original)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.root.path), ["state.aesgcm"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.root.path).sorted(),
+                       expectedAfterMaterialLock(["state.aesgcm"]))
     }
 
     func testCollisionOnSecondAttachmentRollsBackOnlyNewFilesAndKeepsOriginalState() throws {

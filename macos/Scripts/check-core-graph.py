@@ -1,0 +1,88 @@
+"""Check SwiftPM's resolved first-party target graph, including test-only edges."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+
+def describe(path):
+    data = subprocess.check_output(["swift", "package", "--package-path", str(path), "describe", "--type", "json"])
+    return json.loads(data)
+
+
+def check(root, replay=False):
+    package = describe(root)
+    targets = {target["name"]: target for target in package["targets"]}
+    products = {product["name"]: product["targets"] for product in package["products"]}
+    apple = sys.platform == "darwin" and not replay
+
+    def verify(name, roots, expected):
+        found = set()
+        pending = list(roots)
+        while pending:
+            item = pending.pop()
+            if item in found:
+                continue
+            found.add(item)
+            if item in targets:
+                pending.extend(targets[item].get("target_dependencies", []))
+                pending.extend(targets[item].get("product_dependencies", []))
+        if found != expected:
+            raise SystemExit(f"{name}: unexpected {sorted(found - expected)}, missing {sorted(expected - found)}")
+        print(name, *sorted(found))
+
+    # Crypto and Files are the only package products reachable from Core.
+    # No local target may masquerade as one of those external products.
+    libraries = {"AIROOMCrypto", "AIROOMFiles"}
+    for name in libraries:
+        if name in targets:
+            raise SystemExit(f"Expected package product {name}")
+        leaf = describe(root / "Packages" / name)
+        product = next(p for p in leaf["products"] if p["name"] == name)
+        backing = next(t for t in leaf["targets"] if t["name"] == name)
+        local = {"CFileBirth"} if name == "AIROOMFiles" and sys.platform.startswith("linux") else set()
+        external = {"Crypto"} if name == "AIROOMCrypto" and sys.platform != "darwin" else set()
+        if product["targets"] != [name] or set(backing.get("target_dependencies", [])) != local:
+            raise SystemExit(f"Unexpected target under {name}")
+        if set(backing.get("product_dependencies", [])) != external:
+            raise SystemExit(f"Unexpected product under {name}")
+        for child in local:
+            shim = next(t for t in leaf["targets"] if t["name"] == child)
+            if shim.get("target_dependencies") or shim.get("product_dependencies"):
+                raise SystemExit(f"Unexpected dependency under {child}")
+
+    transport = {"AIROOMTransport"}
+    stage = transport | {"AIROOMIdentity", "AIROOMStage"}
+    wire = transport | {"AIROOMCommandWire"}
+    execution = wire | {"AIROOMProcesses", "AIROOMGit"}
+    core = stage | execution | libraries | {"AIROOMCore"}
+    if replay:
+        verify("HeadlessReplayTests", ["HeadlessReplayTests"], core | {"HeadlessReplayTests"})
+        return
+    verify("AIROOMCore", products["AIROOMCore"], core)
+    verify("AIROOMExecutionTests", ["AIROOMExecutionTests"], execution | {"AIROOMExecutionTests"})
+    presentation = core | {"AIROOMPresentation"}
+    verify("AIROOMPresentation", products["AIROOMPresentation"], presentation)
+    adapters = {"AIROOMAppleStage", "AIROOMSpeech", "AIROOMApplePDF", "AIROOMAppleStorage"}
+    verify("AIROOMCoreTests", ["AIROOMCoreTests"],
+           presentation | {"AIROOMCoreTests"} | (adapters if apple else set()))
+    if apple:
+        for name in ("AIROOMAppleStage", "AIROOMAppleStorage", "AIROOMApplePDF"):
+            verify(name, products[name], core | {name} | ({"AIROOMSpeech"} if name == "AIROOMAppleStage" else set()))
+        verify("airoom-body", products["airoom-body"], stage | {"AIROOMBody", "AIROOMSpeech"})
+        verify("airoom-command", products["airoom-command"], wire | {"AIROOMCommand"})
+        app = presentation | adapters | {"AIROOMNative"}
+        verify("AIROOMNative", products["AIROOMNative"], app)
+        verify("AIROOMNativeTests", ["AIROOMNativeTests"], app | {"AIROOMNativeTests"})
+    elif adapters.intersection(targets) or "AIROOMNative" in targets:
+        raise SystemExit("Apple targets present on non-Apple host")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 1:
+        check(Path(__file__).resolve().parents[1])
+    elif len(sys.argv) == 3 and sys.argv[1] == "--replay":
+        check(Path(sys.argv[2]), replay=True)
+    else:
+        raise SystemExit("Usage: check-core-graph.py [--replay package-path]")

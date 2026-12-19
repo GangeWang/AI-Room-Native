@@ -27,3 +27,14 @@ extension LocalStateStore {
         try self.init(root: root, protector: protector, exportCrypto: fixtureExportCrypto)
     }
 }
+
+/// Only use for roots where a material transaction or recovery took the lock.
+/// NTFS retains a stable lock file for waiting writers. Require that exact
+/// extra entry rather than filtering files from the actual directory listing.
+func expectedAfterMaterialLock(_ entries: [String]) -> [String] {
+    #if os(Windows)
+    return (entries + [".airoom-material.lock"]).sorted()
+    #else
+    return entries
+    #endif
+}

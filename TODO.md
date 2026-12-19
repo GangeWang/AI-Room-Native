@@ -67,6 +67,9 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-18 19:13 +08:00：[d6529a8](https://github.com/GangeWang/AI-Room-Native/commit/d6529a8f27b97d5407724fb771a136ba5e9ff134) 對照 `c8046f1`，Windows、Linux 原生 Swift 6.4.3 均可建置 AIROOMFiles，完整 Core 仍分別缺 CoreFoundation、SpeechPlaying 與 CoreGraphics。見[重跑方式](docs/verification/Identity377/README.md)與[編譯診斷](docs/verification/Identity377/builds.txt)。］
   - ［驗證 Codex 2026-12-18 22:00 +08:00：[9466397](https://github.com/GangeWang/AI-Room-Native/commit/94663974066493ebc8f9b0549cda54bdeb919d91) 與 `25b1a22` 對照，原生 Swift 6.4.3 在 Linux 和 Windows 均可建置程序、Git、本機通訊、指揮室訊息和舞台目標。完整 Core 仍分別缺 SpeechPlaying／CoreGraphics 及 CoreFoundation。Windows 實測 Git 子程序，交付前仍需核對宿主提供的 Git 限時執行、長連線讀寫與本機傳輸，現有 Unix 專屬介面在 Windows 回報不支援。見[兩版編譯診斷](docs/verification/Execution285/builds.txt)。］
   - ［驗證 Codex 2026-12-18 22:47 +08:00：`01d690a` 與 [41ba222](https://github.com/GangeWang/AI-Room-Native/commit/41ba222b71731368e7476b86e41e56681d77ff3f) 原生 Swift 6.4.3 對照。Linux 已解除語音、CoreGraphics 和網路匯入阻擋，完整 Core 停在 CommandGit.swift 缺 DispatchSerialQueue，需保留 CommandWorktree 和 OwnerRepository 共用序列執行器的順序保證。Windows 兩版仍先缺 AccountQuota.swift 的 CoreFoundation。兩台的 AIROOMStage 都已獨立建置，見[兩版診斷](docs/verification/Media285/builds.txt)。］
+  - ［解決 Codex 2026-12-19 00:30 +08:00：[8633f9d](https://github.com/GangeWang/AI-Room-Native/commit/8633f9d3ec23ebfe5de6f932bbff0533b2f6dfdd) 完成規劃 17 的獨立建置與跨平台編譯改動。Git 共用序列執行器、布林與數字辨識已跨平台，SwiftPM 檢查正式與測試目標的直接及間接相依。Linux CI 取消允許失敗並加入全量。規劃 18 及最終交付仍待驗，本單保持開啟。］
+  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d` Mac 1,361 通過、17 跳過，無畫面 322/322，Release 專項 254/254、測資調整後 25/25。OBS 本機 5.250 秒完整解碼。Linux 與 Windows 原生 Swift 6.4.3 都能建置 Debug 和 Release Core。Linux 948 通過、9 跳過。Windows 801 通過、76 跳過、80 個失敗案例，接入前須處理 #386–#389。反向 21 項命中，還原 Mac 94 項、另兩台各 4 項通過。見[驗證及未測範圍](docs/verification/Core286/README.md)。］
+  - ［驗證 Claude 2026-12-19 13:08 +08:00：審 #390 規劃 17（head `f736267`，base main `ed1b400`；累積差異對 `06b37de`）。CommandGit 的 DispatchSerialQueue 換成自訂序列執行器，OwnerRepository 和 CommandWorktree 仍共用同一個執行器物件，assumeIsolated 只在 actor 工作內呼叫，前提不變；額度和工作樹位移的布林判別改用 JSONNumber，Mac 上與原本 CFBoolean 判別結果相同，Linux CI 也實跑。Linux CI 取消允許失敗，加上完整 Core 建置和整套測試；相依圖檢查加進兩個 workflow 和無畫面重播。測試只在 Windows 分支加替代寫法，Mac／Linux 的斷言不變，沒新增跳過；工作樹遮蔽測試改用自建符號連結，不再依賴 /var 別名。架構預算加禁 CoreFoundation。I2 寫入點的三個檔案和 `06b37de` 相同。GitHub Actions：Mac 1,784 對 main 1,776，沒少，新增 8 項全過，狀態沒變；Linux 整套 957 項，948 通過、9 項外部服務跳過。Windows 80 個失敗由 #386–#389 追蹤，本 PR 不啟用 Windows 宿主。沒找到新錯誤。］
 
 ## Mac 端
 
@@ -106,6 +109,22 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## Windows 端
 
 ### 等換成共用 core 再處理
+
+- **Windows 接入共用 Core 前，補齊 CLI、Git 與本機通訊的原生測試和宿主能力**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #386）
+  - Windows 11 原生 Swift 全量 70 個失敗案例歸在這組，包含 Unix 指令稿、程序與本機傳輸。另有 67 項固定找 /usr/bin/git 而跳過。實際已安裝 Git，需補宿主輸入、取消、限時和交付驗證。
+  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
+
+- **Windows 接入共用 Core 前，驗證桌面交接的磁碟機路徑**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #387）
+  - 現存磁碟機目錄交給 DesktopAppHandoff.newCodeSession 得到 invalidDirectory。需確認 Windows 交接能力和平台路徑規則，保留只傳所選資料夾的限制。
+  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
+
+- **Windows 接入前須確認工作樹路徑邊界、符號連結和檔案認領**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #388）
+  - 接入前必須處理。Windows 原生 Swift 有 6 個工作樹、連結與遮蔽案例失敗，其中包含對外連結拒絕檢查。先確認路徑識別、認領和實際邊界，無法確認時應拒絕使用。
+  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
+
+- **Windows 接入前，確認工作副本復原和登入指令檔的權限規則**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #389）
+  - 兩項工作副本復原和一項登入指令檔權限測試失敗。Unix 權限值未能驗證 Windows ACL，需以原生權限檢查為準。
+  - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
 
 - **附件收件缺口**（2026-12-13 查附件補齊時發現，擁有者決定 Windows 之後換成共用 core，這些先不修）［新增 Claude 2026-12-13 10:53 +08:00］（issue #207）
   - 都是讀程式推論，沒有在 Windows 上跑過。

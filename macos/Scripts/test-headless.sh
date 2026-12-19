@@ -2,6 +2,7 @@
 # Run the same desk baseline and production workflow tests without the app, Apple storage or PDF targets.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+graph="$PWD/Scripts/check-core-graph.py"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/airoom-headless.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 tests="$stage/Tests/HeadlessReplayTests"
@@ -15,7 +16,7 @@ cp Tests/AIROOMNativeTests/{DeskReplayTests,FakeCLIRunner}.swift "$tests/"
 cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
 # These are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
-for suite in GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
+for suite in CorePortabilityTests GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
@@ -53,6 +54,7 @@ let package = Package(
 )
 SWIFT
 
+python3 "$graph" --replay "$stage"
 swift build --build-tests
 swift test list --skip-build > cases.txt
 for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingSaves \
@@ -61,7 +63,11 @@ for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingS
             testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive; do
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
 done
-for name in PortableMediaTests/testStageOrdersSpeechAndStopsBeforeTheNextLine \
+for name in CorePortabilityTests/testQuotaDistinguishesNumbersFromBothBooleanValues \
+            CorePortabilityTests/testReaderAcceptsNumericZeroAndOneButNotBooleansOrFractions \
+            CorePortabilityTests/testOwnerAndRoomNeverRunGitAtTheSameTime \
+            CorePortabilityTests/testWorkspaceValidationCanEnterTheOwnerWithoutSuspending \
+            PortableMediaTests/testStageOrdersSpeechAndStopsBeforeTheNextLine \
             PortableMediaTests/testDisconnectClearsAuthenticationAndClosesExactlyTheInjectedLink \
             AttachmentInspectionTests/testEveryPDFStateIsHandledBeforeParametersAreCreated \
             CLIExecutorRoutingTests/testBusyDeepSeekCopyFallsBackThenReusesTheOriginalLease \

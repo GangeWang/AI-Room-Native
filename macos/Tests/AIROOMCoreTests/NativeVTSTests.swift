@@ -1,7 +1,8 @@
-#if os(macOS)
 import XCTest
-import AIROOMAppleStage
 @testable import AIROOMCore
+#if canImport(AIROOMAppleStage)
+import AIROOMAppleStage
+#endif
 
 /// Grants as VTube Studio keeps them: one token per plugin name, in a folder
 /// every instance of the app shares. Issuing a token for a name revokes the
@@ -39,7 +40,7 @@ private final class FakeInstance: VTSTransport, @unchecked Sendable {
 
     func send(_ text: String) async throws {
         let request = try VTSProtocol.decode(text)
-        lock.lock(); types.append(request.messageType); lock.unlock()
+        lock.withLock { types.append(request.messageType) }
         let plugin = request.data?["pluginName"]?.string ?? ""
         let data: [String: JSONValue]
         let type: String
@@ -59,15 +60,17 @@ private final class FakeInstance: VTSTransport, @unchecked Sendable {
             })]
         case "ExpressionStateRequest":
             type = "ExpressionStateResponse"
-            lock.lock(); let states = expressionsOn; lock.unlock()
+            let states = lock.withLock { expressionsOn }
             data = ["modelLoaded": .bool(true), "expressions": .array(states.keys.sorted().map { file in
                 .object(["name": .string(String(file.dropLast(10))), "file": .string(file), "active": .bool(states[file]!)])
             })]
         case "ExpressionActivationRequest":
             let file = request.data?["expressionFile"]?.string ?? ""
-            lock.lock(); let known = expressionsOn[file] != nil
-            if known { expressionsOn[file] = request.data?["active"]?.bool ?? false }
-            lock.unlock()
+            let known = lock.withLock {
+                guard expressionsOn[file] != nil else { return false }
+                expressionsOn[file] = request.data?["active"]?.bool ?? false
+                return true
+            }
             if known { type = "ExpressionActivationResponse"; data = [:] }
             else { type = "APIError"; data = ["errorID": .number(400), "message": .string("no such expression")] }
         case "ModelLoadRequest":
@@ -267,13 +270,14 @@ final class VTubeStudioLauncherTests: XCTestCase {
         } catch { XCTAssertEqual(error as? VTubeStudioLauncher.Failure, .portNeverOpened(8001)) }
     }
 
+    #if canImport(AIROOMAppleStage)
     func testPortProbe() {
         XCTAssertFalse(VTubeStudioLauncher.portIsOpen(1))
     }
+    #endif
 }
-#endif
 
-#if os(macOS)
+#if canImport(AIROOMAppleStage)
 /// Opens two real native VTube Studio instances. Opt in with AIROOM_LIVE_VTS=1;
 /// needs "Start API" on in VTS. Leaves the instances running.
 final class NativeVTSLiveTests: XCTestCase {

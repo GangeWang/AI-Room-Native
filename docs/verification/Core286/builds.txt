@@ -1,0 +1,106 @@
+main ed1b40001d3cacb7676a28cf846bfac45adaca98
+initial macos 155e18e576031697b8ae9927cda0db8b34df05ec
+final macos 6da3704e5ae34aa3441d97d616f6b626f37d4769
+Fresh Mac debug build: swift build --target AIROOMCore
+Build complete! (7.51 sec)
+
+base-linux-core exit=1 CommandGit.swift:8:17: error: cannot find 'DispatchSerialQueue' in scope
+final-linux-core exit=0 Build complete! (60.33 secs)
+final-linux-release exit=0 Build complete! (152.17 secs)
+rerun-linux-core exit=0 Build complete! (14.34 secs)
+final linux 334 source files. SHA256 of manifest: 631d881bc37994efe0d79505fe7be79a9da864dfc75e97b34709ea4c96b3962c
+rerun linux 334 source files. SHA256 of manifest: a84c3bab98265313c832fe8106ad21f6f403c7efbb346b52ce7f55a78b396332
+AIROOMCore targets: AIROOMIdentity AIROOMStage AIROOMProcesses AIROOMGit AIROOMTransport AIROOMCommandWire products: AIROOMCrypto AIROOMFiles
+AIROOMCoreTests targets: AIROOMCore AIROOMPresentation AIROOMProcesses AIROOMTransport products: AIROOMFiles
+
+base-windows-core exit=1 AccountQuota.swift:2:8: error: no such module 'CoreFoundation'
+final-windows-core exit=0 Build complete! (98.75 secs)
+final-windows-release exit=0 Build complete! (167.56 secs)
+rerun-windows-core exit=0 Build complete! (6.00 secs)
+final windows 334 source files. SHA256 of manifest: 631d881bc37994efe0d79505fe7be79a9da864dfc75e97b34709ea4c96b3962c
+rerun windows 334 source files. SHA256 of manifest: a84c3bab98265313c832fe8106ad21f6f403c7efbb346b52ce7f55a78b396332
+AIROOMCore targets: AIROOMIdentity AIROOMStage AIROOMProcesses AIROOMGit AIROOMTransport AIROOMCommandWire products: AIROOMCrypto AIROOMFiles
+AIROOMCoreTests targets: AIROOMCore AIROOMPresentation AIROOMProcesses AIROOMTransport products: AIROOMFiles
+
+Mac SwiftPM dependency closures
+AIROOMCore AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMProcesses AIROOMStage AIROOMTransport
+AIROOMExecutionTests AIROOMCommandWire AIROOMExecutionTests AIROOMGit AIROOMProcesses AIROOMTransport
+AIROOMPresentation AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMPresentation AIROOMProcesses AIROOMStage AIROOMTransport
+AIROOMCoreTests AIROOMApplePDF AIROOMAppleStage AIROOMAppleStorage AIROOMCommandWire AIROOMCore AIROOMCoreTests AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMPresentation AIROOMProcesses AIROOMSpeech AIROOMStage AIROOMTransport
+AIROOMAppleStage AIROOMAppleStage AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMProcesses AIROOMSpeech AIROOMStage AIROOMTransport
+AIROOMAppleStorage AIROOMAppleStorage AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMProcesses AIROOMStage AIROOMTransport
+AIROOMApplePDF AIROOMApplePDF AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMProcesses AIROOMStage AIROOMTransport
+airoom-body AIROOMBody AIROOMIdentity AIROOMSpeech AIROOMStage AIROOMTransport
+airoom-command AIROOMCommand AIROOMCommandWire AIROOMTransport
+AIROOMNative AIROOMApplePDF AIROOMAppleStage AIROOMAppleStorage AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMNative AIROOMPresentation AIROOMProcesses AIROOMSpeech AIROOMStage AIROOMTransport
+AIROOMNativeTests AIROOMApplePDF AIROOMAppleStage AIROOMAppleStorage AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMNative AIROOMNativeTests AIROOMPresentation AIROOMProcesses AIROOMSpeech AIROOMStage AIROOMTransport
+
+Linux SwiftPM dependency closures
+AIROOMCore AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMProcesses AIROOMStage AIROOMTransport
+AIROOMExecutionTests AIROOMCommandWire AIROOMExecutionTests AIROOMGit AIROOMProcesses AIROOMTransport
+AIROOMPresentation AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMPresentation AIROOMProcesses AIROOMStage AIROOMTransport
+AIROOMCoreTests AIROOMCommandWire AIROOMCore AIROOMCoreTests AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMPresentation AIROOMProcesses AIROOMStage AIROOMTransport
+Linux test module imports: XCTest AIROOMCore Foundation Glibc AIROOMProcesses AIROOMPresentation
+
+Mac test groups, local timestamps
+done graph 0 00:13:21
+done core 0 00:13:31
+done full 0 00:15:57
+done release 0 00:17:54
+done leaf 0 00:18:01
+done crypto 0 00:18:07
+done material 0 00:18:17
+done workspace 0 00:18:26
+done execution 0 00:18:34
+done media 0 00:18:42
+done cli 0 00:18:43
+done headless 0 00:19:14
+done companions-debug 0 00:19:21
+done consumers-debug 0 00:19:34
+done companions-release 0 00:19:45
+done consumers-release 0 00:20:25
+
+airoom-command debug direct frameworks: Foundation
+airoom-body debug direct frameworks: Foundation AVFAudio CoreFoundation
+airoom-command standalone debug passed
+airoom-body standalone debug passed
+Mac stage API compiled
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+
+airoom-command release direct frameworks: Foundation
+airoom-body release direct frameworks: Foundation AVFAudio CoreFoundation
+airoom-command standalone release passed
+airoom-body standalone release passed
+Mac stage API compiled
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+
+Mac CLI synthetic handshake
+debug body OK describe_body,expression,motion,pose,say
+debug command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+debug worktree OK claim_files,commit
+release body OK describe_body,expression,motion,pose,say
+release command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+release worktree OK claim_files,commit
+
+Mac OBS 33.0.3
+Attempt 1: Metal initialization failed before output. Only this process was forced to quit following timeout.
+Attempt 2: normal mode
+OBS_QA baselineVerified=true
+OBS_QA initial=Scene
+OBS_QA programChanged=true backgroundBytes=183689
+OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1
+OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=1 artifactExtension=mkv
+OBS_QA originalProfileAndCollectionRestored=true
+{'streams': [{'codec_name': 'h264', 'width': 1920, 'height': 1080}, {'codec_name': 'aac'}], 'format': {'duration': '5.250000'}}
+record start=1 stop=1 streaming=0, decoded=true, closed=true, profile and scene collection restored, encrypted state file unchanged
+sha256 57d2e3b97e34131adcef479c056211a6da1553876dc903db25bbc3fa3a333df4

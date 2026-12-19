@@ -85,7 +85,9 @@ final class ReviewFixesTests: XCTestCase {
     // MARK: P1-1 a CLI that quit before reading its prompt doesn't abort the app
 
     func testWritingToAClosedPipeFailsInsteadOfCrashing() {
+        #if !os(Windows)
         _ = signal(SIGPIPE, SIG_IGN)
+        #endif
         let pipe = Pipe()
         try? pipe.fileHandleForReading.close()
         let reached = expectation(description: "not delivered")
@@ -154,7 +156,7 @@ final class ReviewFixesTests: XCTestCase {
         let line = String(repeating: "let value = 1\n", count: 1_048_576 / 14 * 2) // ~2 MB, was skipped at 1 MB
         XCTAssertNil(try verdict(line, "Big.swift"))
         let file = root.appendingPathComponent("Huge.json")
-        fm.createFile(atPath: file.path, contents: nil)
+        _ = fm.createFile(atPath: file.path, contents: nil)
         let handle = try FileHandle(forWritingTo: file)
         try handle.truncate(atOffset: UInt64(PrivacyGuard.scanLimit + 1))
         try handle.close()

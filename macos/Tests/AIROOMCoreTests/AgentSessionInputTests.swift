@@ -3,13 +3,20 @@ import XCTest
 @testable import AIROOMCore
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 
 final class AgentSessionInputTests: XCTestCase {
     func testCloseDiscardsQueuedLinesWhileTheReaderIsStalled() async throws {
         let pipe = Pipe()
+        #if os(Windows)
+        // This platform cannot set non-blocking POSIX pipe mode. It must
+        // reject the operation before any bytes or callbacks are queued.
+        XCTAssertThrowsError(try AgentSessionInput(pipe.fileHandleForWriting)) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .featureUnsupported)
+        }
+        #else
         let input = try AgentSessionInput(pipe.fileHandleForWriting)
         defer { input.close() }
         let first = expectation(description: "The blocked write was cancelled")
@@ -43,5 +50,6 @@ final class AgentSessionInputTests: XCTestCase {
         let received = pipe.fileHandleForReading.readDataToEndOfFile()
         XCTAssertFalse(received.isEmpty)
         XCTAssertTrue(received.allSatisfy { $0 == 120 }, "The follow-up line must never reach the pipe.")
+        #endif
     }
 }

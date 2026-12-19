@@ -1,4 +1,7 @@
 import Foundation
+#if os(Windows)
+import AIROOMTransport
+#endif
 import XCTest
 @testable import AIROOMCore
 
@@ -68,11 +71,23 @@ private final class HandOverListener: LineSocketListening, @unchecked Sendable {
 
     /// Hands one end to the hub as if it had just been accepted; returns the other.
     func connect() throws -> LineSocket {
+        #if os(Windows)
+        let left = Inbox(), right = Inbox()
+        let server = LineSocket(connection: LocalEnd(input: left, output: right))
+        let client = LineSocket(connection: LocalEnd(input: right, output: left))
+        #else
         var ends: [Int32] = [-1, -1]
-        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &ends) == 0 else { throw LineSocketError.cannotListen(path) }
+        #if canImport(Glibc)
+        let stream = Int32(SOCK_STREAM.rawValue)
+        #else
+        let stream = SOCK_STREAM
+        #endif
+        guard socketpair(AF_UNIX, stream, 0, &ends) == 0 else { throw LineSocketError.cannotListen(path) }
+        let server = LineSocket(fd: ends[0]), client = LineSocket(fd: ends[1])
+        #endif
         lock.lock(); let handler = handler; lock.unlock()
-        handler?(LineSocket(fd: ends[0]))
-        return LineSocket(fd: ends[1])
+        handler?(server)
+        return client
     }
 }
 
@@ -86,11 +101,28 @@ private final class CallLog: @unchecked Sendable {
 
 final class CommandHubTests: XCTestCase {
     private func hub(_ log: CallLog) throws -> CommandHub {
-        try CommandHub { caller, call in
+        let handler: CommandHub.Handler = { caller, call in
             log.add(caller, call)
             if case .wait = call { try? await Task.sleep(nanoseconds: 800_000_000) }
             return CommandToolReply("handled \(call)")
         }
+        #if os(Windows)
+        return try CommandHub(makeListener: { _ in listener }, handler: handler)
+        #else
+        return try CommandHub(handler: handler)
+        #endif
+    }
+
+    #if os(Windows)
+    private let listener = HandOverListener()
+    #endif
+
+    private func peer(_ hub: CommandHub) throws -> Peer {
+        #if os(Windows)
+        return Peer(socket: try listener.connect())
+        #else
+        return try XCTUnwrap(Peer(path: hub.path))
+        #endif
     }
 
     func testAConnectionBecomesACallerOnlyWithItsOwnSecretAndToolSet() throws {
@@ -100,21 +132,21 @@ final class CommandHubTests: XCTestCase {
         let room = UUID()
         let secret = hub.register(.commander(room: room))
 
-        let stranger = try XCTUnwrap(Peer(path: hub.path))
+        let stranger = try peer(hub)
         stranger.hello("guess", server: "command")
         stranger.call("1", "list_members")
         XCTAssertTrue(stranger.isClosed, "A wrong secret is cut off.")
 
-        let wrongSet = try XCTUnwrap(Peer(path: hub.path))
+        let wrongSet = try peer(hub)
         wrongSet.hello(secret, server: "worktree")
         XCTAssertTrue(wrongSet.isClosed, "A commander's secret does not open the worker's tools.")
 
-        let silent = try XCTUnwrap(Peer(path: hub.path))
+        let silent = try peer(hub)
         silent.call("1", "list_members")
         XCTAssertTrue(silent.isClosed, "A call before hello is cut off.")
         XCTAssertTrue(log.all.isEmpty)
 
-        let commander = try XCTUnwrap(Peer(path: hub.path))
+        let commander = try peer(hub)
         commander.hello(secret, server: "command")
         commander.call("a", "list_members")
         let replies = commander.replies(1)
@@ -129,7 +161,7 @@ final class CommandHubTests: XCTestCase {
         let hub = try hub(log)
         defer { hub.stop() }
         let caller = CommandCaller.worker(room: UUID(), task: UUID())
-        let worker = try XCTUnwrap(Peer(path: hub.path))
+        let worker = try peer(hub)
         worker.hello(hub.register(caller), server: "worktree")
         worker.call("1", "dispatch", #"{"member":"x","instruction":"y"}"#)
         worker.call("2", "claim_files", #"{"paths":[]}"#)
@@ -147,7 +179,7 @@ final class CommandHubTests: XCTestCase {
         let log = CallLog()
         let hub = try hub(log)
         defer { hub.stop() }
-        let commander = try XCTUnwrap(Peer(path: hub.path))
+        let commander = try peer(hub)
         commander.hello(hub.register(.commander(room: UUID())), server: "command")
         commander.call("slow", "wait", #"{"timeout_seconds":5}"#)
         commander.call("quick", "list_members")
@@ -160,13 +192,13 @@ final class CommandHubTests: XCTestCase {
         defer { hub.stop() }
         let caller = CommandCaller.commander(room: UUID())
         let secret = hub.register(caller)
-        let first = try XCTUnwrap(Peer(path: hub.path))
+        let first = try peer(hub)
         first.hello(secret, server: "command")
         first.call("1", "list_members")
         XCTAssertEqual(first.replies(1).count, 1)
         hub.revoke(caller)
         XCTAssertTrue(first.isClosed)
-        let again = try XCTUnwrap(Peer(path: hub.path))
+        let again = try peer(hub)
         again.hello(secret, server: "command")
         XCTAssertTrue(again.isClosed)
         XCTAssertNotEqual(hub.register(caller), secret, "Registering again gives a new secret.")
@@ -176,7 +208,7 @@ final class CommandHubTests: XCTestCase {
         let hub = try hub(CallLog())
         defer { hub.stop() }
         let caller = CommandCaller.commander(room: UUID())
-        let first = try XCTUnwrap(Peer(path: hub.path))
+        let first = try peer(hub)
         first.hello(hub.register(caller), server: "command")
         first.call("ready", "list_members")
         XCTAssertEqual(first.replies(1).count, 1)
@@ -184,7 +216,7 @@ final class CommandHubTests: XCTestCase {
         let replacement = hub.register(caller)
         XCTAssertTrue(first.isClosed)
         XCTAssertTrue(hub.connectedCallers.isEmpty)
-        let second = try XCTUnwrap(Peer(path: hub.path))
+        let second = try peer(hub)
         second.hello(replacement, server: "command")
         second.call("ready", "list_members")
         XCTAssertEqual(second.replies(1).count, 1)
@@ -193,11 +225,20 @@ final class CommandHubTests: XCTestCase {
 
     func testStoppingRemovesTheSocket() throws {
         let hub = try hub(CallLog())
+        #if os(Windows)
+        XCTAssertFalse(listener.closed)
+        hub.stop()
+        XCTAssertTrue(listener.closed)
+        XCTAssertThrowsError(try CommandHub { _, _ in CommandToolReply("unused") }) { error in
+            guard case LineSocketError.cannotListen = error else { return XCTFail("\(error)") }
+        }
+        #else
         XCTAssertTrue(FileManager.default.fileExists(atPath: hub.path))
         let attributes = try FileManager.default.attributesOfItem(atPath: hub.path)
         XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600, "Only the owner may connect.")
         hub.stop()
         XCTAssertFalse(FileManager.default.fileExists(atPath: hub.path))
+        #endif
         XCTAssertNil(LineSocket.connect(to: hub.path))
     }
 
@@ -223,3 +264,42 @@ final class CommandHubTests: XCTestCase {
         XCTAssertEqual(log.all.count, 1)
     }
 }
+
+#if os(Windows)
+/// Exercise the real hub without assuming the host has a Unix listener.
+private final class Inbox: @unchecked Sendable {
+    private let condition = NSCondition()
+    private var queue: [Data] = []
+    private var closed = false
+
+    func send(_ data: Data) -> Bool {
+        condition.lock(); defer { condition.unlock() }
+        guard !closed else { return false }
+        queue.append(data)
+        condition.signal()
+        return true
+    }
+
+    func next() -> Data? {
+        condition.lock(); defer { condition.unlock() }
+        while queue.isEmpty && !closed { condition.wait() }
+        return queue.isEmpty ? nil : queue.removeFirst()
+    }
+
+    func close() {
+        condition.lock(); defer { condition.unlock() }
+        closed = true
+        condition.broadcast()
+    }
+}
+
+private final class LocalEnd: LineConnection {
+    private let input: Inbox, output: Inbox
+    init(input: Inbox, output: Inbox) { self.input = input; self.output = output }
+    func send(_ line: Data) -> Bool { output.send(line) }
+    func readLines(limit: Int, _ handle: (Data) -> Void) {
+        while let data = input.next(), data.count <= limit { handle(data) }
+    }
+    func close() { input.close(); output.close() }
+}
+#endif

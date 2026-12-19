@@ -1,5 +1,4 @@
 import Foundation
-import CoreFoundation
 
 /// Account subscription limits reported by the official executables, not inferred from token usage.
 /// A missing or expired sample MUST NOT be presented as zero quota.
@@ -33,12 +32,12 @@ public struct AccountQuota: Equatable, Sendable {
 public enum QuotaProjection {
     private static func dictionary(_ value: Any?) -> [String: Any] { value as? [String: Any] ?? [:] }
     private static func validPercent(_ value: Any?) -> Double? {
-        guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+        guard let n = JSONNumber.read(value) else { return nil }
         let result = n.doubleValue
         return result.isFinite && (0...100).contains(result) ? result : nil
     }
     private static func resetTimestamp(_ value: Any?) -> Date? {
-        guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue > 0, n.doubleValue.isFinite else { return nil }
+        guard let n = JSONNumber.read(value), n.doubleValue > 0, n.doubleValue.isFinite else { return nil }
         return Date(timeIntervalSince1970: n.doubleValue)
     }
     public static func codex(_ source: Any?) -> [QuotaWindow] {

@@ -366,13 +366,24 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
 
     func testFailedDismissReportsTheWriteErrorAndCanBeRetried() throws {
         let pending = try afterTrash()
-        let fm = FileManager.default
-        let path = pending.store.root.path
         do {
+            #if os(Windows)
+            // Keep the receipt readable but deny deletion until the retry.
+            let release = try WindowsFileFixture.denyDeletion(of: pending.file)
+            defer { release() }
+            #else
+            let fm = FileManager.default
+            let path = pending.store.root.path
             try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: path)
             defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path) }
+            #endif
             XCTAssertThrowsError(try pending.recovery.dismissInterruptedProject(pending.item)) { error in
+                #if os(Windows)
+                XCTAssertEqual((error as NSError).domain, "Win32")
+                XCTAssertEqual((error as NSError).code, WindowsFileFixture.sharingViolation)
+                #else
                 XCTAssertEqual((error as? POSIXError)?.code, .EACCES)
+                #endif
             }
             XCTAssertEqual(try pending.recovery.interruptedProjects(), [pending.item])
         }
@@ -443,13 +454,26 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         let (state, store, flows, id, work) = try makeDeletionFixture()
         let parent = store.root.appendingPathComponent("flows")
         let files = FileManager.default
+        #if os(Windows)
+        // A non-directory at the expected parent blocks inspection. Keep the real copies intact.
+        let held = store.root.appendingPathComponent("held-flows")
+        try files.moveItem(at: parent, to: held)
+        try Data([1]).write(to: parent, options: .withoutOverwriting)
+        #else
         try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: parent.path)
         defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parent.path) }
+        #endif
         XCTAssertFalse(flows.delete(id))
         XCTAssertEqual(state.archive.projectFlows.map(\.id), [id])
         XCTAssertEqual(try store.load().projectFlows.map(\.id), [id])
         XCTAssertTrue(trashed.isEmpty)
+        #if os(Windows)
+        XCTAssertEqual(try Data(contentsOf: parent), Data([1]))
+        try files.removeItem(at: parent)
+        try files.moveItem(at: held, to: parent)
+        #else
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parent.path)
+        #endif
         XCTAssertEqual(try Data(contentsOf: work), Data("Unaccepted work".utf8))
     }
 
