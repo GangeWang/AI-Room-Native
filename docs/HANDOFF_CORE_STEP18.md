@@ -47,29 +47,49 @@ B 段只做到「Core 能獨立運行」。這是擁有者 2026-12-19 定的：
   - repo 沒有 `Package.resolved`，非 Mac 的 swift-asn1 版本沒鎖。
   - `AIROOMFiles/Package.swift` 用 `#if os(Linux)` 判斷的是建置機器，不是目標平台。
   - 規劃 18 決定建置方式時一起處理。
+- **規劃 03 的 16 點固定基準只在 Mac 重播過：** `DeskReplayTests` 和 `FakeCLIRunner` 放在只在 Mac 建置的 `AIROOMNativeTests`；`test-headless.sh` 把它們複製到臨時套件，靠 `otool` 和 `.xctest/Contents/MacOS` 檢查，只能在 Mac 跑。兩個宿主都在同一台 Mac 跑，Linux 沒有重播過。
+- **「過渡期雙寫」的原意還沒確認：** 沒找到同一份資料寫到兩個地方的存檔路徑，只找到雙重通知（`ArchiveState`、`ActivityState` 的單一槽 `onWillChange`，`WillChangeObservers.send(legacy:)` 每次先叫它再叫訂閱者）和替代入口（`ExecutionServices.swift`、`PlatformServices.swift` 的 `public typealias` 再匯出、只剩直播身體在用的 `AgentSession.sendAndWait`）。把這兩樣當成「雙寫」是推論，PR 4 動工前要先確認原意。
 
 ## 建議步驟
 
-每一步一個 PR，合了再開下一個。重構和修錯分開。
+［調整 Claude 2026-12-19 18:30 +08:00：依規劃 thread 的實作計畫（已關閉的 #393，`docs/plans/Core286-Plan18.md`）改成 6 個 PR，和擁有者看過的拆法一致。］每一步一個 PR，合了再開下一個。重構和修錯分開。
 
-1. **盤點（只寫文件）：**
-   - 列出 AIROOMNative 每個 Store 裡除了顯示以外還有哪些邏輯，逐項標「搬到 Core」或「留在 UI」。
-   - 標出「雙寫」「替代入口」「UI 物件依賴」的候選，附檔案和行號。
-   - 先把這張表交給擁有者看，再動程式。
-2. **補無畫面入口：**
-   - 照 `HeadlessDeskHost` 的做法，替房間／圓桌／排程、專案、直播和全部中止補 Core 入口。可以擴充成一個工作站宿主，也可以分區塊各做一個，選一種並說明理由。
-   - 入口不得匯入 AIROOMNative 或 Apple 轉接器；check-core-graph.py 和架構預算會擋。
-   - 直播用現有的舞台替身（`PortableMediaTests` 和 `Scripts/test-media.sh` 的 MediaReplay 重播），不接真實 VTS 或 OBS。
-3. **兩個宿主跑同一份情境：**
-   - Mac App 和無畫面端從同一份固定資料跑：啟動 → 還原 → 工位 → 房間、圓桌、排程 → 專案 → 直播 → 全部中止 → 結束。
-   - 比對存檔、取消和事件。
-   - 寫下比較方法，凍結測資並記錄雜湊。
-4. **移除過渡期程式：** 無畫面入口涵蓋之後，再拿掉步驟 1 標出的雙寫和替代入口。存檔格式和現有操作行為不變。
-5. **定建置方式（#374）：** 提交 `Package.resolved`，或在文件記下驗證時的版本；AIROOMFiles 改用 `condition: .when(platforms: [.linux])` 或維持原樣並寫明理由。
-6. **整理證據：**
-   - 交給 #306–#308（以及 #235–#237 的對照）用：候選版本、測資雜湊、重跑指令、Mac 全量和無畫面結果。
-   - 舊資料和冷啟動要實測。本機錄影比照規劃 17 的 OBS 做法。
-   - 沒測到的分開列出，例如 Windows、ReFS（#382）、真實模型、VTS 實例、正式推流。
+1. **PR 1　建置鎖版本（修建置設定，不改程式行為）：**
+   - 依決定 1 處理 #374。#380（已併入 #374）改成目標無條件宣告、相依寫 `.when(platforms: [.linux])`，C 檔用 `#ifdef __linux__` 包起來。
+   - Linux CI 加 AIROOMCore 的 Release 建置。
+   - 驗收：Linux Debug、Release 都過，全量結果不變；Mac 建置後 `git status` 乾淨。
+2. **PR 2　03 固定基準變成跨平台的正式測試（只動測試）：**
+   - 共用案例和 `FakeCLIRunner` 搬到 Linux 也會建置的測試目標，Mac 用 `MacReplayHost`、Core 用 `CoreReplayHost`，同一份 `desk-replay.json`。
+   - Linux CI 跑 Core 宿主的重播；`test-headless.sh` 保留 Mac 的連結檢查。
+   - 搬目標會改測試全名，要附舊名對新名的對照表，或保留原名。
+3. **PR 3a　Core 新增完整工作站入口（新型別，不動 App）：**
+   - 組好存檔、工作狀態、工位、茶歇室、圓桌、新舊專案、指揮室、直播和排程；外部服務全部注入（執行器、存檔、舞台和 OBS、時鐘、家目錄、環境變數）。
+   - 用測試替身從啟動跑到結束：開題、送出、停下、全部中止、還原與確認、取消後只在記憶體、結束提醒。Mac 和 Linux CI 都跑。
+   - 入口不得匯入 AIROOMNative 或 Apple 轉接器；直播用現有的舞台替身，不接真實 VTS 或 OBS。
+4. **PR 3b　App 改用同一個入口（重構，行為不變）：**
+   - `WorkbenchModel` 透過 3a 的型別取得各房間，`WorkbenchLaunchSteps`、`WorkbenchRestoreHost` 只留 App 自己的部分。
+   - 啟動、還原重載、全部中止的順序逐行對照 main；Mac 全量逐名不變，OBS 本機錄影一次。
+5. **PR 4　拿掉過渡期留下的東西（重構）：**
+   - 動工前先確認「過渡期雙寫」的原意（見現況）。
+   - 拿掉 `onWillChange` 單一槽和 `send(legacy:)`；依決定 3、4、5 處理 App 轉接屬性、型別別名和 `LoginScript`；`sendAndWait` 的呼叫端改用 `sendAndAwaitTurn`。
+   - SwiftUI 畫面靠 `objectWillChange` 更新，轉接拿錯單元測試抓不到，要在 Mac 實機看一輪。
+6. **PR 5　交付驗收和封存（只加文件和測資）：**
+   - 兩個宿主在 Mac 和 Linux 各自重播 16 點、取消和事件；舊存檔在 Linux 讀得回；冷啟動；Mac OBS 本機錄影；SwiftPM 外部消費端 Debug、Release。
+   - 封存版本、測資 SHA-256、重跑步驟、未驗項目和兩個宿主的行為差異表，整理 #235–#237 和 #306–#308 要用的證據。
+   - 這個 PR 寫 `Closes #286`，之後才進 #306–#308。沒測到的分開列出，例如 Windows、ReFS（#382）、真實模型、VTS 實例、正式推流。
+
+## 待柑橘決定
+
+［新增 Claude 2026-12-19 18:30 +08:00］以下六點擁有者還沒回覆，「建議」欄是規劃 thread 的意見，不是定案。接手前先看擁有者的回覆。
+
+| # | 問題 | 選項 | 建議 |
+| --- | --- | --- | --- |
+| 1 | swift-asn1 怎麼鎖（#374） | A 提交 `macos/Package.resolved`；B 只在驗證文件記版本；C 在 AIROOMCrypto 的套件設定寫死 swift-asn1 版本 | A。Linux、Windows 每次拿到一樣的版本。PR 1 要先實測 Mac 建置會不會改寫這個檔；會的話改用 C |
+| 2 | 第二個呼叫端做成什麼 | A 只做 Core 的公開入口加跨平台測試；B 另外做一個 Linux 可執行的 CLI | A。B 段範圍是 Core 能獨立運行，CLI 是新產品，等 B 段結束再決定 |
+| 3 | App 的轉接屬性拿多少 | A 全拿掉，畫面直接觀察各 Store；B 只拿 PR 3b 之後沒人用的，其餘記進 Mac 端 TODO | B。轉接只在 App 內，不影響 Core 獨立；全拿掉要改很多畫面 |
+| 4 | Core 重新匯出的型別別名 | A 保留，改寫成正式公開介面並拿掉「過渡」說法；B 刪掉，外部客戶端改 import 子模組 | A。刪掉會打破外部客戶端（`test-swiftpm-consumers.sh` 刻意驗這點），對 Core 獨立沒幫助 |
+| 5 | Core 裡只適用 Mac 的寫法 | A 只把 `LoginScript` 搬到 Mac 宿主，`/Applications` 查找留著並記進 TODO；B 全部搬走；C 都不動 | A。`LoginScript` 只有 App 在用，搬走小又安全；查找路徑在 Linux 找不到會正確拒絕 |
+| 6 | #306 的整串審查對哪個基準 | A 改成 06b37de；B 維持 be706a6（A 段基線文件和 TODO「B．獨立交付 Core」段的調整行目前的寫法） | A。**這是新的決定，不是照之前的話。** 2026-12-18 改用 06b37de 時，TODO 刻意寫「#306 的整串審查仍對 be706a6」。若選 A，TODO 那一行和 A 段基線文件要跟著改 |
 
 ## 每個 PR 都要做到
 
@@ -81,7 +101,7 @@ B 段只做到「Core 能獨立運行」。這是擁有者 2026-12-19 定的：
   - 架構預算只能加嚴。
 - 存檔格式和現有操作行為不變。必要的修錯另外開 PR。
 - PR 寫 `Refs #286`，只有最後一個把規劃 18 全部做完的 PR 才寫 `Closes #286`，並在同一個 PR 把 TODO 的 #286 移到「已完成」。
-- #306 依 A 段基線文件的安排，仍對 be706a6 做整串審查；要不要改成 06b37de 等擁有者決定，這裡先不動。
+- #306 的基準照「待柑橘決定」第 6 點的結果；在擁有者決定之前，仍依 A 段基線文件對 be706a6。
 
 ## 建議先讀
 
