@@ -635,3 +635,9 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - I14：`WorkbenchModel` 沒動（42/28/3）；`WorkstationHost.swift` 321 行、`WorkstationServices.swift` 86 行、`WorkstationHostTests.swift` 497 行；Core 沒有匯入 UI 框架，也沒有 `Process`、`socket`、`Bundle.main`（`ArchitectureBudgetTests` 通過）。I16–I21：相關程式碼沒改。
 - 測試只新增 `AIROOMCoreTests.WorkstationHostTests` 12 項，原名稱都保留；`ModelCatalogLoaderTests.CatalogRunner` 加鎖（一次只問一個程式時行為不變）。Mac 1,396（1,379 通過、17 跳過、0 失敗），對 main 0 消失、0 退步；Linux 974（965／9／0）；Windows 974（818／76／80，80 個失敗名稱和 main 相同）。反向驗證 Mac 13 項、Linux 6 項全部抓到。
 - 疊：TODO #286 Claude 驗證行之後補一行；交接文件兩個 ［調整 ZCode］ 子項；`HeadlessDesk.md`、`macos/README.md` 補註。
+
+## #398 審查（Claude 2026-12-19 23:01 +08:00，head 4b0ce24）
+- 對照 WorkbenchModel.init：WorkstationHost 的房間組裝、排程→直播佇列、指揮室→專案接線相同；Launch／Recovery 對照 WorkbenchLaunchSteps／WorkbenchRestoreHost，只少 App 的畫面狀態（LoungeStore 草稿與問題、LegacyProjectStore 討論稿世代、MemberLifeStore persona 世代、圓桌與專案選取、成員圖片）。canRestore、stopAll 都用同一個 Workstation 函式；LiveSession.show 是原 init 逐行抽出。
+- I2：寫入點不變（ArchiveState、LaunchSequence、BackupCenter 沒改）。I14：WorkbenchModel 42/28/3 不變。其他 I1–I24：沒有新錯誤引入。
+- 給 PR 3b：App 的 notify 只在 startsBackgroundWork 時發，入口一律轉給 outlets；茶歇室目前話題 LoungeStore.selectedRoomID 和 WorkstationHost.selectedRoomID 各一份，3b 要合一；並存期間 canRestore 兩處要一起改（作者已記在 I6）。
+- 疊：TODO #286 Claude 驗證行。
