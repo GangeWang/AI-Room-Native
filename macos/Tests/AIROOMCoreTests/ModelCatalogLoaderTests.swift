@@ -6,7 +6,10 @@ import XCTest
 final class CatalogRunner: CLIRunning, @unchecked Sendable {
     struct Failure: Error {}
     var answers: [Executor: Result<[ModelChoice], Error>] = [:]
-    private(set) var asked: [Executor] = []
+    // A refresh asks several CLIs at once, each on its own thread.
+    private let lock = NSLock()
+    private var record: [Executor] = []
+    var asked: [Executor] { lock.withLock { record } }
 
     var observer: (@Sendable (MemberID, CallEvent) -> Void)?
     func setDefaults(_ agent: MemberID, executor: Executor?, model: String, effort: String) {}
@@ -19,7 +22,7 @@ final class CatalogRunner: CLIRunning, @unchecked Sendable {
                      onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult { throw Failure() }
 
     private func answer(_ executor: Executor) throws -> [ModelChoice] {
-        asked.append(executor)
+        lock.withLock { record.append(executor) }
         return try (answers[executor] ?? .success([])).get()
     }
     func claudeModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] { try answer(.claude) }

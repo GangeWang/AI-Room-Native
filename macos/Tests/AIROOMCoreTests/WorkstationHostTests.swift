@@ -182,7 +182,13 @@ final class WorkstationHostTests: XCTestCase {
         let home = root.appendingPathComponent("home", isDirectory: true)
         let bin = home.appendingPathComponent("bin", isDirectory: true)
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
-        let zcode = bin.appendingPathComponent("zcode")
+        #if os(Windows)
+        // Windows treats only a name in PATHEXT as an executable.
+        let name = "zcode.COM"
+        #else
+        let name = "zcode"
+        #endif
+        let zcode = bin.appendingPathComponent(name)
         try Data("#!/bin/sh\nexit 1\n".utf8).write(to: zcode)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: zcode.path)
         var settings = NativeSettings()
@@ -267,6 +273,8 @@ final class WorkstationHostTests: XCTestCase {
         XCTAssertTrue(runner.cancellations.isEmpty)
 
         host.stopAll()
+        // Read the disk before yielding: the deferred save would otherwise land on its own.
+        XCTAssertEqual(try store.load().commandRooms.rooms.first?.budget.limit, 9, "command changes are flushed at once")
         let cancelled = runner.cancellations
         XCTAssertEqual(Array(cancelled.prefix(2)), [desk, room])
         // The two preparations run concurrently and have no order relative to one another.
@@ -278,7 +286,6 @@ final class WorkstationHostTests: XCTestCase {
         try await wait { !host.anythingRunning }
         XCTAssertEqual(runner.requests.count, 6, "nothing is sent again")
         let disk = try store.load()
-        XCTAssertEqual(disk.commandRooms.rooms.first?.budget.limit, 9, "command changes are flushed at once")
         XCTAssertEqual(disk.rooms.first(where: \.isLounge)?.entries.last?.delivery, .interrupted)
         XCTAssertEqual(disk.roundtableTopics.first?.completed, 0)
         XCTAssertEqual(disk.teamWorkflows.first(where: { $0.id == legacyID })?.discussion.last?.delivery, .failed)
