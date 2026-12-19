@@ -1,0 +1,121 @@
+# #286 規劃 18 交接：替換呼叫端、封存基準和交付驗收
+
+［新增 Claude 2026-12-19 18:09 +08:00］給下一位接 [#286](https://github.com/GangeWang/AI-Room-Native/issues/286) 的工作者。這份只是計畫，沒有改程式。內容依 #286 的規劃 18 原文、擁有者的決定和 main [`2a90076`](https://github.com/GangeWang/AI-Room-Native/commit/2a9007636391260e2eab79b32c6824454b476c66) 的程式整理。「現況」一節是讀程式看到的，動工前請自己再確認一次。
+
+## 範圍
+
+B 段只做到「Core 能獨立運行」。這是擁有者 2026-12-19 定的：
+
+- **在範圍內：** 規劃 18 的兩項（見下面原文），以及 B 段結束時的 [#306](https://github.com/GangeWang/AI-Room-Native/issues/306)、[#307](https://github.com/GangeWang/AI-Room-Native/issues/307)、[#308](https://github.com/GangeWang/AI-Room-Native/issues/308) 三張總驗收要用的證據。
+- **不在範圍內：**
+  - Windows 宿主。#386–#389 由 [Windows 換核總表 #391](https://github.com/GangeWang/AI-Room-Native/issues/391) 另外排。
+  - 「等外部協助」那一段（GLM、Kimi、額度少的帳號）。
+  - ZCode 只做離線檢查。
+- **總驗收不代簽：** #306–#308 由實際驗收的人各自簽。這一批只整理證據，不替人簽。
+
+#286 規劃 18 原文：
+
+> - 用第二個無 UI 呼叫端跑完整情境，移除過渡期的雙寫、替代入口和 UI 物件依賴。凍結可重跑測資與比較方法，整理 #235–#237 所需的版本和證據。
+> - 從無 UI 的乾淨目標完成啟動到結束。兩個宿主各自比對 03 的固定資料、取消與事件。驗舊資料、冷啟動和本機影片，將未能實測的部分留在報告。
+>
+> 注意事項：完成共用邊界後再評估 Windows 接法。三張總驗收仍分別由實際驗收者簽核，這一批不代簽。
+
+## 現況（main `2a90076`）
+
+### 已經有的
+
+- **規劃 17 完成（#390）：**
+  - Core 可以在 Linux 獨立建置。
+  - Linux CI 會跑完整的 `swift test`，結果必須通過（948 通過，9 項外部服務跳過）。
+  - `Scripts/check-core-graph.py` 在 Mac、Linux 和無畫面重播都會檢查正式產品和測試的相依圖。
+- **無畫面呼叫端只有工位：** [`HeadlessDeskHost`](../macos/Sources/AIROOMCore/HeadlessDeskHost.swift) 涵蓋載入、草稿、送出、停止、還原和還原確認。
+  - Mac 端用 [`MacReplayHost`](../macos/Tests/AIROOMNativeTests/MacReplayHost.swift)，無畫面端用 [`CoreReplayHost`](../macos/Tests/HeadlessReplayTests/CoreReplayHost.swift)。
+  - 兩者跑同一份 [`DeskReplayTests`](../macos/Tests/AIROOMNativeTests/DeskReplayTests.swift) 和[固定資料](../macos/Tests/Fixtures/desk-replay.json)。
+  - 接入方式見 [HeadlessDesk.md](verification/HeadlessDesk.md)。
+- **App 端不直接寫存檔：**
+  - [`SharedStateBridgeTests`](../macos/Tests/AIROOMNativeTests/SharedStateBridgeTests.swift) 確認 `WorkbenchModel.archive`、`ArchiveStore.archive` 和各種執行中狀態在 App 端都是唯讀。
+  - 存檔寫入點都在 Core：ArchiveState 73/75/79/129、LaunchSequence:45、BackupCenter:58/77/86/87（不變量 I2）。
+- **對照基準：**
+  - [A 段基線](verification/ABaseline/README.md)（`06b37de`），共 1,508 個測試名稱。
+  - [規劃 17 的逐名對照](verification/Core286/cases.tsv)。
+
+### 還沒有的（推論，動工前確認）
+
+- **房間、圓桌、排程、專案、直播、全部中止沒有無畫面入口：** 這些流程目前靠 AIROOMNative 的 `LoungeStore`、`RoundtableStore`、`AutomationStore`、`ProjectFlowStore`、`LiveStore`、`CommandRoomStore` 組裝 Core 服務，測試也在 `AIROOMNativeTests`。所以「第二個無 UI 呼叫端跑完整情境」目前只做到工位。
+- **`WorkbenchModel` 還有轉送：** 它把子物件的 `objectWillChange` 轉給舊畫面（`WorkbenchModel.swift` 約 143 行的註解寫「while these property bridges exist」）。這屬於 UI 端，要不要算進「過渡期替代入口」，請在盤點時判斷。
+- **非 Mac 建置設定還沒定（[#374](https://github.com/GangeWang/AI-Room-Native/issues/374)，#380 已併入）：**
+  - repo 沒有 `Package.resolved`，非 Mac 的 swift-asn1 版本沒鎖。
+  - `AIROOMFiles/Package.swift` 用 `#if os(Linux)` 判斷的是建置機器，不是目標平台。
+  - 規劃 18 決定建置方式時一起處理。
+- **規劃 03 的 16 點固定基準只在 Mac 重播過：** `DeskReplayTests` 和 `FakeCLIRunner` 放在只在 Mac 建置的 `AIROOMNativeTests`；`test-headless.sh` 把它們複製到臨時套件，靠 `otool` 和 `.xctest/Contents/MacOS` 檢查，只能在 Mac 跑。兩個宿主都在同一台 Mac 跑，Linux 沒有重播過。
+- **「過渡期雙寫」的原意還沒確認：** 沒找到同一份資料寫到兩個地方的存檔路徑，只找到雙重通知（`ArchiveState`、`ActivityState` 的單一槽 `onWillChange`，`WillChangeObservers.send(legacy:)` 每次先叫它再叫訂閱者）和替代入口（`ExecutionServices.swift`、`PlatformServices.swift` 的 `public typealias` 再匯出、只剩直播身體在用的 `AgentSession.sendAndWait`）。把這兩樣當成「雙寫」是推論，PR 4 動工前要先確認原意。
+
+## 建議步驟
+
+［調整 Claude 2026-12-19 18:30 +08:00：依規劃 thread 的實作計畫（已關閉的 #393，`docs/plans/Core286-Plan18.md`）改成 6 個 PR，和擁有者看過的拆法一致。］每一步一個 PR，合了再開下一個。重構和修錯分開。
+
+1. **PR 1　建置鎖版本（修建置設定，不改程式行為）：**
+   - 依決定 1 處理 #374：提交 `Package.resolved`，先實測 Mac 會不會改寫。#380（已併入 #374）改成目標無條件宣告、相依寫 `.when(platforms: [.linux])`，C 檔用 `#ifdef __linux__` 包起來。
+   - Linux CI 加 AIROOMCore 的 Release 建置。
+   - 驗收：Linux Debug、Release 都過，全量結果不變；Mac 建置後 `git status` 乾淨。
+2. **PR 2　03 固定基準變成跨平台的正式測試（只動測試）：**
+   - 共用案例和 `FakeCLIRunner` 搬到 Linux 也會建置的測試目標，Mac 用 `MacReplayHost`、Core 用 `CoreReplayHost`，同一份 `desk-replay.json`。
+   - Linux CI 跑 Core 宿主的重播；`test-headless.sh` 保留 Mac 的連結檢查。
+   - 搬目標會改測試全名，要附舊名對新名的對照表，或保留原名。
+3. **PR 3a　Core 新增完整工作站入口（新型別，不動 App）：**
+   - 組好存檔、工作狀態、工位、茶歇室、圓桌、新舊專案、指揮室、直播和排程；外部服務全部注入（執行器、存檔、舞台和 OBS、時鐘、家目錄、環境變數）。
+   - 用測試替身從啟動跑到結束：開題、送出、停下、全部中止、還原與確認、取消後只在記憶體、結束提醒。Mac 和 Linux CI 都跑。
+   - 入口不得匯入 AIROOMNative 或 Apple 轉接器；直播用現有的舞台替身，不接真實 VTS 或 OBS。
+4. **PR 3b　App 改用同一個入口（重構，行為不變）：**
+   - `WorkbenchModel` 透過 3a 的型別取得各房間，`WorkbenchLaunchSteps`、`WorkbenchRestoreHost` 只留 App 自己的部分。
+   - 啟動、還原重載、全部中止的順序逐行對照 main；Mac 全量逐名不變，OBS 本機錄影一次。
+5. **PR 4　拿掉過渡期留下的東西（重構）：**
+   - 動工前先確認「過渡期雙寫」的原意（見現況）。
+   - 拿掉 `onWillChange` 單一槽和 `send(legacy:)`；App 轉接屬性全部拿掉（決定 3）；型別別名保留並改寫成正式介面（決定 4）；Mac 專屬寫法改成依系統分支（決定 5）；`sendAndWait` 的呼叫端改用 `sendAndAwaitTurn`。
+   - SwiftUI 畫面靠 `objectWillChange` 更新，轉接拿錯單元測試抓不到，要在 Mac 實機把各頁看一輪。轉接全拿掉範圍較大，可再拆成「Core 雙重通知和型別別名」「App 轉接屬性」「平台分支」幾個 PR。
+6. **PR 5　交付驗收和封存（只加文件和測資）：**
+   - 兩個宿主在 Mac 和 Linux 各自重播 16 點、取消和事件；舊存檔在 Linux 讀得回；冷啟動；Mac OBS 本機錄影；SwiftPM 外部消費端 Debug、Release。
+   - 封存版本、測資 SHA-256、重跑步驟、未驗項目和兩個宿主的行為差異表，整理 #235–#237 和 #306–#308 要用的證據。
+   - 這個 PR 寫 `Closes #286`，之後才進 #306–#308。沒測到的分開列出，例如 Windows、ReFS（#382）、真實模型、VTS 實例、正式推流。
+
+## 已定案的六點
+
+［調整 Claude 2026-12-19 18:47 +08:00：柑橘 2026-12-19 18:46 回覆，以下六點已定案，取代原本的「待柑橘決定」表。］
+
+| # | 問題 | 柑橘的決定 | 落在哪個 PR |
+| --- | --- | --- | --- |
+| 1 | swift-asn1 怎麼鎖（#374） | 照建議：提交 `macos/Package.resolved`。PR 1 先實測 Mac 建置會不會改寫或刪掉這個檔；會的話改成在 AIROOMCrypto 的套件設定寫死 swift-asn1 版本 | PR 1 |
+| 2 | 第二個呼叫端做成什麼 | 只做 Core 的公開入口加跨平台測試，先做到 Core 獨立。Linux CLI 等 B 段結束再做 | PR 3a |
+| 3 | App 的轉接屬性拿多少 | **全部拿掉**，盡量保持 App 乾淨，畫面直接觀察各 Store | PR 4 |
+| 4 | Core 重新匯出的型別別名 | 保留，改寫成正式公開介面，拿掉「過渡」說法；`test-swiftpm-consumers.sh` 照樣要過 | PR 4 |
+| 5 | Core 裡只適用 Mac 的寫法 | 做成**依系統分支**：偵測在什麼系統下用什麼方法（見下面說明） | PR 4 |
+| 6 | #306 的整串審查對哪個基準 | 照 A 段新基線，改成 **06b37de**。06b37de 之前由 #333（be706a6..53696cb 完整審查）和 A 段三方簽核涵蓋，#306 報告要寫明前半段引用這兩份；be706a6 只在判斷「是不是這串造成的」時參考 | #306 |
+
+**第 3 點的風險：** SwiftUI 畫面靠 `objectWillChange` 刷新，轉接拿錯時畫面不更新，單元測試抓不到。PR 4 除了 Mac 全量，還要在 Mac 實機把各頁看一輪（工位、茶歇室、圓桌、排程、專案、指揮室、直播、設定），並在 PR 寫下看過哪些頁、怎麼操作。
+
+**第 5 點的做法（柑橘的方向，介面切法由實作者提案）：**
+- Core 定一個平台介面，涵蓋登入指令檔（現在的 `LoginScript`）、執行檔查找（現在寫死的 `/Applications/*.app`）、家目錄和環境變數這類只在某個系統成立的寫法。
+- 每個平台各一份實作，依目前系統選用。可以用編譯期 `#if os()`，也可以由宿主注入；照 repo 現有的做法，例如 AIROOMFiles 的 `POSIXWorkspaceRoot`（Mac、Linux）和 `WindowsWorkspaceRoot`（Windows）各一份。
+- Mac：搬現有的 `LoginScript` 和 `/Applications` 查找，行為不變。
+- Linux：寫對應的實作（例如從 `PATH` 找執行檔、Linux 的登入指令檔寫法）；做不到的功能回明確的「不支援」，不可用空實作假裝成功。
+- Windows：先回明確的「不支援」，真正的實作留給 #386（掛在 #391）。
+- 切法（一個介面還是按功能拆幾個、編譯期還是注入）由實作者在 PR 4 提案，附 SOLID 說明。
+
+## 每個 PR 都要做到
+
+- 動工前在 #286 留言認領，格式照 TODO.md 開頭的規則。
+- 累積差異對 `06b37de` 檢查不變量 I1–I24，並寫 SOLID 逐條檢查。
+- 測試：
+  - 不刪斷言、不新增跳過。
+  - Mac 全量、無畫面重播和 Linux CI 都要過，結果和 main 逐名比對，名稱不能消失，結果不能退步。
+  - 架構預算只能加嚴。
+- 存檔格式和現有操作行為不變。必要的修錯另外開 PR。
+- PR 寫 `Refs #286`，只有最後一個把規劃 18 全部做完的 PR 才寫 `Closes #286`，並在同一個 PR 把 TODO 的 #286 移到「已完成」。
+- #306 照決定 6 對 06b37de；報告前半段引用 #333 和 A 段三方簽核。
+
+## 建議先讀
+
+- [#286 原文](https://github.com/GangeWang/AI-Room-Native/issues/286)和 TODO.md 的 #286 項目（含規劃 17 的驗證紀錄）
+- [HeadlessDesk.md](verification/HeadlessDesk.md)、[AppCore215.md](verification/AppCore215.md)、[LaunchSequence.md](verification/LaunchSequence.md)、[HANDOFF_MAC.md](HANDOFF_MAC.md)
+- [規劃 17 實測紀錄](verification/Core286/README.md)、[A 段基線](verification/ABaseline/README.md)
+- [invariants.md](../invariants.md)
