@@ -1,6 +1,8 @@
 import Foundation
 import AIROOMCore
 
+// Used by the desk replay cases and the App tests. Compiled into AIROOMNativeTests and
+// AIROOMCoreTests; ArchitectureBudgetTests keeps the two copies byte-identical.
 final class FakeCLIRunner: CLIRunning {
     struct Request {
         let id: UUID

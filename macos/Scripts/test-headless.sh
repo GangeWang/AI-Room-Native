@@ -12,11 +12,12 @@ for module in AIROOMCrypto AIROOMFiles; do
     cp -R "Packages/$module/"{Package.swift,Sources,Tests} "$stage/Packages/$module/"
 done
 cp -R Sources/{AIROOMCore,AIROOMIdentity,AIROOMStage,AIROOMProcesses,AIROOMTransport,AIROOMCommandWire,AIROOMGit} "$stage/Sources/"
-cp Tests/AIROOMNativeTests/{DeskReplayTests,FakeCLIRunner}.swift "$tests/"
-cp Tests/HeadlessReplayTests/CoreReplayHost.swift "$tests/"
-# These are the regular Core integration tests, including their local service doubles.
+# The Core host's copies of the desk cases are regular Core tests as well. Here they run in a
+# package without the Apple targets, which the full Mac suite links.
+# The rest are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
-for suite in CorePortabilityTests GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
+for suite in DeskReplayTests CoreReplayHost FakeCLIRunner \
+             CorePortabilityTests GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \

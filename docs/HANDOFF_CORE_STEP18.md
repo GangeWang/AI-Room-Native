@@ -48,6 +48,7 @@ B 段只做到「Core 能獨立運行」。這是擁有者 2026-12-19 定的：
   - `AIROOMFiles/Package.swift` 用 `#if os(Linux)` 判斷的是建置機器，不是目標平台。
   - 規劃 18 決定建置方式時一起處理。
 - **規劃 03 的 16 點固定基準只在 Mac 重播過：** `DeskReplayTests` 和 `FakeCLIRunner` 放在只在 Mac 建置的 `AIROOMNativeTests`；`test-headless.sh` 把它們複製到臨時套件，靠 `otool` 和 `.xctest/Contents/MacOS` 檢查，只能在 Mac 跑。兩個宿主都在同一台 Mac 跑，Linux 沒有重播過。
+  - ［調整 ZCode 2026-12-19 21:17 +08:00：這一點由 PR 2 處理。共用案例和 `FakeCLIRunner` 現在在 `AIROOMCoreTests` 也有一份逐位元組相同的檔案，`CoreReplayHost` 搬進 `AIROOMCoreTests`，所以 Core 宿主的 16 點重播是正式測試 `AIROOMCoreTests.DeskReplayTests`，Mac、Linux、Windows 的整套 `swift test` 都會建置並執行，Linux CI 另外確認五個名稱有列出來。`test-headless.sh` 只剩 Mac 的連結檢查。三平台的實際結果以 PR 的紀錄為準。］
 - **「過渡期雙寫」的原意還沒確認：** 沒找到同一份資料寫到兩個地方的存檔路徑，只找到雙重通知（`ArchiveState`、`ActivityState` 的單一槽 `onWillChange`，`WillChangeObservers.send(legacy:)` 每次先叫它再叫訂閱者）和替代入口（`ExecutionServices.swift`、`PlatformServices.swift` 的 `public typealias` 再匯出、只剩直播身體在用的 `AgentSession.sendAndWait`）。把這兩樣當成「雙寫」是推論，PR 4 動工前要先確認原意。
 
 ## 建議步驟
@@ -62,6 +63,7 @@ B 段只做到「Core 能獨立運行」。這是擁有者 2026-12-19 定的：
    - 共用案例和 `FakeCLIRunner` 搬到 Linux 也會建置的測試目標，Mac 用 `MacReplayHost`、Core 用 `CoreReplayHost`，同一份 `desk-replay.json`。
    - Linux CI 跑 Core 宿主的重播；`test-headless.sh` 保留 Mac 的連結檢查。
    - 搬目標會改測試全名，要附舊名對新名的對照表，或保留原名。
+   - ［調整 ZCode 2026-12-19 21:17 +08:00：實作時保留原名，所以沒有改名對照表。Mac 宿主的案例離不開 `AIROOMNativeTests`（要 `WorkbenchModel`），而同一個原始檔只能屬於一個目標：用符號連結的話，沒開 symlink 的 Windows checkout 會拿到文字檔；讓測試目標相依另一個測試目標的話，SwiftPM 6.4 可以建置，但相依的那個 bundle 會把對方的測試再跑一次（用小套件實測）。所以 `DeskReplayTests.swift`、`FakeCLIRunner.swift` 在 `AIROOMNativeTests` 和 `AIROOMCoreTests` 各一份，`ArchitectureBudgetTests` 比對兩份逐位元組相同。名稱：`AIROOMNativeTests.DeskReplayTests` 5 個和無畫面套件的 `HeadlessReplayTests.DeskReplayTests` 5 個都不變；新增 `AIROOMCoreTests.DeskReplayTests` 5 個（Mac、Linux、Windows 的整套測試）和 `AIROOMNativeTests.ArchitectureBudgetTests.testSharedDeskReplayFilesAreIdenticalInBothTestTargets`（只在 Mac）。PR 5 的兩個宿主對照用 `AIROOMNativeTests.DeskReplayTests` 和 `AIROOMCoreTests.DeskReplayTests` 這兩組。］
 3. **PR 3a　Core 新增完整工作站入口（新型別，不動 App）：**
    - 組好存檔、工作狀態、工位、茶歇室、圓桌、新舊專案、指揮室、直播和排程；外部服務全部注入（執行器、存檔、舞台和 OBS、時鐘、家目錄、環境變數）。
    - 用測試替身從啟動跑到結束：開題、送出、停下、全部中止、還原與確認、取消後只在記憶體、結束提醒。Mac 和 Linux CI 都跑。

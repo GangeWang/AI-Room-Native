@@ -40,6 +40,24 @@ final class ArchitectureBudgetTests: XCTestCase {
         }
     }
 
+    /// SwiftPM gives each source file to one test target, so the desk cases that both hosts replay
+    /// exist in AIROOMNativeTests and in AIROOMCoreTests. A difference would let one host quietly
+    /// test something else.
+    func testSharedDeskReplayFilesAreIdenticalInBothTestTargets() throws {
+        let tests = macOS.appendingPathComponent("Tests", isDirectory: true)
+        for name in ["DeskReplayTests.swift", "FakeCLIRunner.swift"] {
+            let native = try Data(contentsOf: tests.appendingPathComponent("AIROOMNativeTests/\(name)"))
+            let core = try Data(contentsOf: tests.appendingPathComponent("AIROOMCoreTests/\(name)"))
+            if native == core { continue }
+            // Keep empty lines, or the reported line number would not match the file.
+            let nativeLines = native.split(separator: 0x0A, omittingEmptySubsequences: false)
+            let coreLines = core.split(separator: 0x0A, omittingEmptySubsequences: false)
+            let differing = zip(nativeLines, coreLines).enumerated().first { $0.element.0 != $0.element.1 }
+            let line = (differing?.offset ?? min(nativeLines.count, coreLines.count)) + 1
+            XCTFail("\(name) differs between AIROOMNativeTests and AIROOMCoreTests (first difference on line \(line)). Copy the newer file over the other one.")
+        }
+    }
+
     func testCoreSourcesDoNotImportUIFrameworks() throws {
         try assertCoreExcludes("SwiftUI|AppKit|Combine|PDFKit|AVFoundation|AVFAudio|CoreGraphics|ImageIO|CoreFoundation|UniformTypeIdentifiers|AIROOMSpeech|AIROOMAppleStage|AIROOMApplePDF|AIROOMPresentation|AIROOMNative")
     }

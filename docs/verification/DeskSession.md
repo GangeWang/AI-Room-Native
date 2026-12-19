@@ -2,7 +2,7 @@
 
 Codex 於 2026-12-15 在 Apple Silicon Mac 執行。[送測版本 8e1bb7b](https://github.com/GangeWang/AI-Room-Native/commit/8e1bb7b655a367dd141716fc481e40499cc2099e) 從 [#303 合併點 e7c7ad2](https://github.com/GangeWang/AI-Room-Native/commit/e7c7ad2a69e89ddec0901c5781ce30408f38a747) 建立。環境為 macOS 27.3（26C60）、Xcode 27.0（27A266a）、Swift 6.4、OBS 33.0.3。
 
-[DeskSession](../../macos/Sources/AIROOMCore/DeskSession.swift) 讓輸入協調器和還原前備份持有同一份待存草稿。每個呼叫端各有自己的工作階段。[Mac 端](../../macos/Sources/AIROOMNative/DeskStore.swift) 用同一組存檔與活動狀態建立介面和引擎。[無畫面重播端](../../macos/Tests/HeadlessReplayTests/CoreReplayHost.swift) 沿用合成資料及時鐘。啟動和還原仍有測試端專用的組裝，#281、#292 繼續追蹤。
+[DeskSession](../../macos/Sources/AIROOMCore/DeskSession.swift) 讓輸入協調器和還原前備份持有同一份待存草稿。每個呼叫端各有自己的工作階段。[Mac 端](../../macos/Sources/AIROOMNative/DeskStore.swift) 用同一組存檔與活動狀態建立介面和引擎。[無畫面重播端](../../macos/Tests/AIROOMCoreTests/CoreReplayHost.swift) 沿用合成資料及時鐘。啟動和還原仍有測試端專用的組裝，#281、#292 繼續追蹤。
 
 ## 在送測版本重跑
 
