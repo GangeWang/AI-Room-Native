@@ -27,6 +27,7 @@ git rev-parse <提交>:macos/Sources
 - 審查找到既有問題時寫「06b37de 就有」，不再追溯到 be706a6。
 - be706a6 起的舊紀錄（[FullReview-be706a6](../FullReview-be706a6.md)、[FinalReview-1722b7b](../FinalReview-1722b7b.md)、invariants.md 的原稿與異動紀錄）保留原樣。
 - [#306](https://github.com/GangeWang/AI-Room-Native/issues/306)（B 段做完後對 be706a6 做整串審查）照原計畫保留，用來檢查整個分離工程的累積結果。
+  - ［調整 Claude 2026-12-19 18:47 +08:00］柑橘 2026-12-19 決定 #306 改對 06b37de。06b37de 之前由 #333（be706a6..53696cb）和 A 段三方簽核涵蓋，#306 報告前半段引用這兩份；be706a6 只在判斷「是不是這串造成的」時參考。
 
 ## 基線內容
 
