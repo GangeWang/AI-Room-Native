@@ -29,7 +29,7 @@ B 段只做到「Core 能獨立運行」。這是擁有者 2026-12-19 定的：
   - Linux CI 會跑完整的 `swift test`，結果必須通過（948 通過，9 項外部服務跳過）。
   - `Scripts/check-core-graph.py` 在 Mac、Linux 和無畫面重播都會檢查正式產品和測試的相依圖。
 - **無畫面呼叫端只有工位：** [`HeadlessDeskHost`](../macos/Sources/AIROOMCore/HeadlessDeskHost.swift) 涵蓋載入、草稿、送出、停止、還原和還原確認。
-  - Mac 端用 [`MacReplayHost`](../macos/Tests/AIROOMNativeTests/MacReplayHost.swift)，無畫面端用 [`CoreReplayHost`](../macos/Tests/HeadlessReplayTests/CoreReplayHost.swift)。
+  - Mac 端用 [`MacReplayHost`](../macos/Tests/AIROOMNativeTests/MacReplayHost.swift)，無畫面端用 [`CoreReplayHost`](../macos/Tests/AIROOMCoreTests/CoreReplayHost.swift)（［調整 Claude 2026-12-19 21:44 +08:00］PR 2 起從 `Tests/HeadlessReplayTests/` 搬到這裡）。
   - 兩者跑同一份 [`DeskReplayTests`](../macos/Tests/AIROOMNativeTests/DeskReplayTests.swift) 和[固定資料](../macos/Tests/Fixtures/desk-replay.json)。
   - 接入方式見 [HeadlessDesk.md](verification/HeadlessDesk.md)。
 - **App 端不直接寫存檔：**

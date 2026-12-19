@@ -618,3 +618,9 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 已知行為改變：Mac 會依釘選下載兩個套件，沒快取又斷網時無法建置（PR 與交接文件已寫明）。
 - 既有不穩定測試 #395（Antigravity JSON 鍵順序，非 Apple 平台），main 就有。
 - 疊：TODO #374（已完成段）Claude 驗證行。
+
+## #397 規劃 18 PR 2 03 基準跨平台（head 12b1500，base main 40e51d7，Claude 2026-12-19 21:44 +08:00）
+- 只動測試、腳本、CI、文件：CoreReplayHost 搬進 AIROOMCoreTests（內容不變）；DeskReplayTests.swift、FakeCLIRunner.swift 在 AIROOMCoreTests 另有一份，與 AIROOMNativeTests 逐位元組相同（cmp），ArchitectureBudgetTests 把關；test-headless.sh 改從 AIROOMCoreTests 複製；Linux CI 加計數＋單獨重播 AIROOMCoreTests.DeskReplayTests 五項。
+- 沒改 macos/Sources；desk-replay.json 沒動；原測試名稱都保留，只新增。
+- I2：寫入點不變。I14：WorkbenchModel 預算 42/28/3 不變。其他 I1–I24：沒有新錯誤引入。
+- 疊：TODO #286 Claude 驗證行；交接文件 CoreReplayHost 連結改到新路徑。
