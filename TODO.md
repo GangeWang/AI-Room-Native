@@ -71,6 +71,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d` Mac 1,361 通過、17 跳過，無畫面 322/322，Release 專項 254/254、測資調整後 25/25。OBS 本機 5.250 秒完整解碼。Linux 與 Windows 原生 Swift 6.4.3 都能建置 Debug 和 Release Core。Linux 948 通過、9 跳過。Windows 801 通過、76 跳過、80 個失敗案例，接入前須處理 #386–#389。反向 21 項命中，還原 Mac 94 項、另兩台各 4 項通過。見[驗證及未測範圍](docs/verification/Core286/README.md)。］
   - ［驗證 Claude 2026-12-19 13:08 +08:00：審 #390 規劃 17（head `f736267`，base main `ed1b400`；累積差異對 `06b37de`）。CommandGit 的 DispatchSerialQueue 換成自訂序列執行器，OwnerRepository 和 CommandWorktree 仍共用同一個執行器物件，assumeIsolated 只在 actor 工作內呼叫，前提不變；額度和工作樹位移的布林判別改用 JSONNumber，Mac 上與原本 CFBoolean 判別結果相同，Linux CI 也實跑。Linux CI 取消允許失敗，加上完整 Core 建置和整套測試；相依圖檢查加進兩個 workflow 和無畫面重播。測試只在 Windows 分支加替代寫法，Mac／Linux 的斷言不變，沒新增跳過；工作樹遮蔽測試改用自建符號連結，不再依賴 /var 別名。架構預算加禁 CoreFoundation。I2 寫入點的三個檔案和 `06b37de` 相同。GitHub Actions：Mac 1,784 對 main 1,776，沒少，新增 8 項全過，狀態沒變；Linux 整套 957 項，948 通過、9 項外部服務跳過。Windows 80 個失敗由 #386–#389 追蹤，本 PR 不啟用 Windows 宿主。沒找到新錯誤。］
   - ［補充 Claude 2026-12-19 15:28 +08:00：#374（#380 已併入）的套件版本鎖定和 AIROOMFiles 平台判斷，規劃 18 決定建置方式時一起處理。］
+  - ［補充 Claude 2026-12-19 18:09 +08:00：規劃 18 的交接計畫見 [HANDOFF_CORE_STEP18.md](docs/HANDOFF_CORE_STEP18.md)：範圍只到 Core 獨立運行，Windows 宿主留 #391；先盤點 App 端剩下的雙寫和替代入口，再補房間、專案、直播和全部中止的無畫面入口，兩個宿主跑同一份情境比對。］
 
 ## Mac 端
 
