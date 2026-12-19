@@ -23,7 +23,9 @@ bash Scripts/test-headless.sh
 
 比對以檢查點順序和欄位值為準。除了草稿、成員、儲存模式與待確認狀態，也核對磁碟解碼後的指定話題、訊息數、模型輸入標記、呼叫與取消次數。比對不依賴新產生的 UUID 字串或系統時間。測試不會自動產生或更新預期結果。改變既有行為時需另外說明產品決策，並在審查中逐項列出差異。
 
-[Mac 宿主](../../macos/Tests/AIROOMNativeTests/MacReplayHost.swift) 走正式操作入口並關閉背景工作。[無畫面測試轉接器](../../macos/Tests/HeadlessReplayTests/CoreReplayHost.swift) 把測資交給 [HeadlessDeskHost](../../macos/Sources/AIROOMCore/HeadlessDeskHost.swift)。啟動、指揮室中斷、工位、還原與訂閱由產品 Core 負責。[獨立測試腳本](../../macos/Scripts/test-headless.sh) 只取共用案例、執行器替身、基準檔、轉接器和 Core，檢查五項測試都能執行，並拒絕執行檔直接連結 SwiftUI、AppKit、Combine 或 PDFKit。實際仍使用 macOS 平台服務，跨平台建置由 #286 驗收。見[本輪驗證](HeadlessDesk.md)。
+[Mac 宿主](../../macos/Tests/AIROOMNativeTests/MacReplayHost.swift) 走正式操作入口並關閉背景工作。[無畫面測試轉接器](../../macos/Tests/AIROOMCoreTests/CoreReplayHost.swift) 把測資交給 [HeadlessDeskHost](../../macos/Sources/AIROOMCore/HeadlessDeskHost.swift)。啟動、指揮室中斷、工位、還原與訂閱由產品 Core 負責。[獨立測試腳本](../../macos/Scripts/test-headless.sh) 只取共用案例、執行器替身、基準檔、轉接器和 Core，檢查五項測試都能執行，並拒絕執行檔直接連結 SwiftUI、AppKit、Combine 或 PDFKit。實際仍使用 macOS 平台服務，跨平台建置由 #286 驗收。見[本輪驗證](HeadlessDesk.md)。
+
+［調整 ZCode 2026-12-19 21:12 +08:00：#286 規劃 18 PR 2 起，上面的 `swift test --filter DeskReplayTests` 在 Mac 會跑到兩個宿主：`AIROOMNativeTests.DeskReplayTests`（`MacReplayHost`）和 `AIROOMCoreTests.DeskReplayTests`（`CoreReplayHost`）。共用案例和 `FakeCLIRunner` 在兩個測試目標各有一份逐位元組相同的檔案（SwiftPM 不能讓兩個目標共用一個原始檔），由 `ArchitectureBudgetTests` 比對。Linux 的整套 `swift test` 只跑後者，Linux CI 另外確認五個名稱有列出來並單獨跑一次。測試名稱沒有消失：Mac 原有五個名稱不變，新增 `AIROOMCoreTests.DeskReplayTests` 五個，無畫面套件的 `HeadlessReplayTests.DeskReplayTests` 也不變。］
 
 規劃 05 的設定測試獨立於原本 16 個檢查點。兩端都用 [WorkstationSettings](../../macos/Sources/AIROOMCore/WorkstationSettings.swift) 寫入合成資料，從存檔讀回稱呼、語言、工作目錄、自動檢查更新和各執行端路徑。輸入 39、40、41 個多碼位字元時，預期保留 39、40、40 個。另確認草稿不變且沒有呼叫模型。提醒、檔案放行與寫入失敗另見 [Core 專項測試](../../macos/Tests/AIROOMCoreTests/WorkstationSettingsTests.swift)。
 

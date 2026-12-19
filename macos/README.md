@@ -94,7 +94,7 @@ swift build --target AIROOMFiles
 
 ## 程式結構
 
-在 `macos` 目錄執行 `swift test --filter DeskReplayTests` 可重播 Mac 工位與還原基準。再執行 `bash Scripts/test-headless.sh`，就能在只含 Core 和測試替身的獨立套件中對照同一份資料。兩者都不需登入模型帳號。詳見[檢查點、反向驗證與操作盤點](../docs/verification/DeskReplay.md)。
+在 `macos` 目錄執行 `swift test --filter DeskReplayTests` 可重播 Mac 工位與還原基準，會跑到兩個宿主：`AIROOMNativeTests` 走 Mac 的 `MacReplayHost`，`AIROOMCoreTests` 走 Core 的 `CoreReplayHost`。Linux 的整套 `swift test` 沒有 App 目標，只跑後者。再執行 `bash Scripts/test-headless.sh`，就能在只含 Core 和測試替身的獨立套件中對照同一份資料，並檢查測試執行檔沒有直接連結 UI 框架。兩者都不需登入模型帳號。詳見[檢查點、反向驗證與操作盤點](../docs/verification/DeskReplay.md)。
 
 桌面 App 和需要實際建立 `CLIProcessRunner()`、`CodexAppServerRunner()` 的測試，在 `import AIROOMCore` 之外也要 `import AIROOMApplePDF`，並在 SwiftPM 目標加入同名依賴。這個模組負責注入 Apple 的 PDF 繪製器。兩個命令列工具只依賴核心。建置後可用 `otool -L .build/debug/airoom-body .build/debug/airoom-command` 確認兩者都沒有連結 PDFKit。
 

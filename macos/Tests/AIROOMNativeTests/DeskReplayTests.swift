@@ -2,8 +2,11 @@ import Foundation
 import XCTest
 import AIROOMCore
 
-// The normal test target supplies MacReplayHost. Scripts/test-headless.sh builds this same
-// file with CoreReplayHost instead. Neither path records or updates the expected results.
+// Two test targets compile this file so that both hosts replay the same cases: AIROOMNativeTests
+// supplies MacReplayHost, AIROOMCoreTests (built on Linux too) supplies CoreReplayHost. A symlink
+// would not survive a Windows checkout, and depending on another test target runs its tests twice,
+// so ArchitectureBudgetTests keeps the two copies byte-identical. Neither path records or updates
+// the expected results.
 private typealias Checkpoint = [String: String]
 
 private struct ReplayProtector: StateProtector {

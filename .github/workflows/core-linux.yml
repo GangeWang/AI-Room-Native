@@ -67,5 +67,11 @@ jobs:
         run: swift build -c release --target AIROOMCore
       - name: Run the complete Linux package tests
         run: swift test
+      - name: Replay the fixed desk baseline through the Core host
+        # The desk cases are regular Core tests. Fail unless Linux lists and passes all five.
+        run: |
+          swift test list --skip-build > "$RUNNER_TEMP/cases.txt"
+          test "$(grep -c 'AIROOMCoreTests\.DeskReplayTests/' "$RUNNER_TEMP/cases.txt")" -eq 5
+          swift test --skip-build --filter 'AIROOMCoreTests\.DeskReplayTests/'
       - name: Keep the pinned Swift Crypto and swift-asn1 versions
         run: git diff --exit-code -- Package.resolved
