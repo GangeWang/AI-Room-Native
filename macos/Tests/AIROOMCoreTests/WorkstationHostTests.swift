@@ -266,15 +266,9 @@ final class WorkstationHostTests: XCTestCase {
             host.setDraft("Hold the desk reply.", for: .codex)
             host.submit(to: .codex)
         }
-        let command = try XCTUnwrap(host.commands.create(title: "Idle", goal: "Wait", folder: root.path,
-                                                         commander: .claude, members: [], budgetLimit: 3))
-        host.commands.setBudget(command, limit: 9)
-        XCTAssertEqual(try store.load().commandRooms.rooms.first?.budget.limit, 3, "a deferred save")
         XCTAssertTrue(runner.cancellations.isEmpty)
 
         host.stopAll()
-        // Read the disk before yielding: the deferred save would otherwise land on its own.
-        XCTAssertEqual(try store.load().commandRooms.rooms.first?.budget.limit, 9, "command changes are flushed at once")
         let cancelled = runner.cancellations
         XCTAssertEqual(Array(cancelled.prefix(2)), [desk, room])
         // The two preparations run concurrently and have no order relative to one another.
@@ -291,6 +285,24 @@ final class WorkstationHostTests: XCTestCase {
         XCTAssertEqual(disk.teamWorkflows.first(where: { $0.id == legacyID })?.discussion.last?.delivery, .failed)
         XCTAssertEqual(disk.projectFlows.first?.paused, true)
         XCTAssertTrue(host.canRestore)
+    }
+
+    /// Nothing else runs, so no other stop saves the whole archive: only the command hub's
+    /// own flush can put the deferred change on disk.
+    func testStopAllOnAnIdleWorkstationFlushesPendingCommandChangesAtOnce() async throws {
+        let store = try store(SavedState(rooms: [meeting()]))
+        let host = try await launch(store, services: services(runner: runner))
+        let command = try XCTUnwrap(host.commands.create(title: "Idle", goal: "Wait", folder: root.path,
+                                                         commander: .claude, members: [], budgetLimit: 3))
+        host.commands.setBudget(command, limit: 9)
+        XCTAssertFalse(host.anythingRunning)
+        XCTAssertEqual(host.commands.room(command)?.budget.limit, 9)
+        // Stay on the main actor until the stop: the deferred save would otherwise land on its own.
+        XCTAssertEqual(try store.load().commandRooms.rooms.first?.budget.limit, 3)
+        host.stopAll()
+        XCTAssertEqual(try store.load().commandRooms.rooms.first?.budget.limit, 9)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertTrue(runner.cancellations.isEmpty)
     }
 
     func testLiveShowRunsOnTheGivenStageAndBroadcastAndStopAllEndsIt() async throws {
