@@ -49,3 +49,5 @@ jobs:
         run: bash Scripts/test-headless.sh
       - name: Check SwiftPM clients across package boundaries
         run: bash Scripts/test-swiftpm-consumers.sh
+      - name: Leave the pinned dependency versions untouched
+        run: git diff --exit-code -- Package.resolved

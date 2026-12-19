@@ -63,5 +63,9 @@ jobs:
         run: bash Scripts/test-media.sh
       - name: Compile AIROOMCore
         run: swift build --target AIROOMCore
+      - name: Compile AIROOMCore for release
+        run: swift build -c release --target AIROOMCore
       - name: Run the complete Linux package tests
         run: swift test
+      - name: Keep the pinned Swift Crypto and swift-asn1 versions
+        run: git diff --exit-code -- Package.resolved

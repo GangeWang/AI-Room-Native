@@ -1,3 +1,5 @@
+// AIROOMFiles links this shim only on Linux. Other hosts compile it empty.
+#ifdef __linux__
 #define _GNU_SOURCE
 #include "CFileBirth.h"
 #include <errno.h>
@@ -20,3 +22,5 @@ int airoom_directory_info(const char *path, AIROOMDirectoryInfo *result) {
     result->nanoseconds = entry.stx_btime.tv_nsec;
     return 0;
 }
+
+#endif

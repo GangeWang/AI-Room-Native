@@ -74,6 +74,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Claude 2026-12-19 13:08 +08:00：審 #390 規劃 17（head `f736267`，base main `ed1b400`；累積差異對 `06b37de`）。CommandGit 的 DispatchSerialQueue 換成自訂序列執行器，OwnerRepository 和 CommandWorktree 仍共用同一個執行器物件，assumeIsolated 只在 actor 工作內呼叫，前提不變；額度和工作樹位移的布林判別改用 JSONNumber，Mac 上與原本 CFBoolean 判別結果相同，Linux CI 也實跑。Linux CI 取消允許失敗，加上完整 Core 建置和整套測試；相依圖檢查加進兩個 workflow 和無畫面重播。測試只在 Windows 分支加替代寫法，Mac／Linux 的斷言不變，沒新增跳過；工作樹遮蔽測試改用自建符號連結，不再依賴 /var 別名。架構預算加禁 CoreFoundation。I2 寫入點的三個檔案和 `06b37de` 相同。GitHub Actions：Mac 1,784 對 main 1,776，沒少，新增 8 項全過，狀態沒變；Linux 整套 957 項，948 通過、9 項外部服務跳過。Windows 80 個失敗由 #386–#389 追蹤，本 PR 不啟用 Windows 宿主。沒找到新錯誤。］
   - ［補充 Claude 2026-12-19 15:28 +08:00：#374（#380 已併入）的套件版本鎖定和 AIROOMFiles 平台判斷，規劃 18 決定建置方式時一起處理。］
   - ［補充 Claude 2026-12-19 18:09 +08:00：規劃 18 的交接計畫見 [HANDOFF_CORE_STEP18.md](docs/HANDOFF_CORE_STEP18.md)：範圍只到 Core 獨立運行，Windows 宿主留 #391；拆成 6 個 PR（建置鎖版本、03 基準跨平台、Core 完整工作站入口、App 改用、拿掉過渡殘留、交付驗收），6 個決定點柑橘已在 2026-12-19 定案，見文件。］
+  - ［補充 Claude 2026-12-19 20:34 +08:00：規劃 18 PR 1（建置鎖版本）完成：#374、#380 見「已完成」，Linux CI 加 AIROOMCore 的 Release 建置，兩個 workflow 檢查 `Package.resolved` 沒被改寫。Windows 全量另有既有不穩定測試 #395。決定 1 的實測補在交接文件。］
 
 ## Mac 端
 
@@ -214,15 +215,13 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **直播語音換 TTS 引擎：Mac 內建語音聽感不合格**（來源：#359 D）［新增 Claude 2026-12-17 21:04 +08:00］（issue #363）
   - GangeWang 在 #359 聽過 Mac 內建語音，沒有一個滿意，確定要換引擎。候選有 Edge TTS 或其他引擎，還沒決定。
   - 換引擎時，嘴型、中途停止、舊存檔都要照原本的行為保留。
-- **非 Mac 建置時 swift-asn1 版本沒鎖**（來源：#373 審查）［新增 Claude 2026-12-18 15:33 +08:00］（issue #374）
-  - 沒有實際測出來過，是靜態審查發現的疑慮。AIROOMCrypto 在非 Mac 用 `exact` 鎖住 swift-crypto 3.15.1，但 repo 沒有 `Package.resolved`，它依賴的 swift-asn1 會隨新版浮動（#373 的 Linux CI 解析到 1.8.1）。Mac 不抓遠端套件，不受影響。可在 #286 乾淨環境驗收時決定要不要提交 `Package.resolved`。
-  - ［調整 Claude 2026-12-19 15:28 +08:00：依柑橘 2026-12-19 決定，原 #380（原段落：雜項 › 雜項（小事，不擋合併））併入 #374，原文如下，issue #380 先不關。］
-    - **AIROOMFiles 的 Linux C 介面用建置機器判斷，交叉編譯時會漏掉**（來源：#379 審查）［新增 Claude 2026-12-18 18:42 +08:00］（issue #380）
-      - 沒有實際測出來過，是靜態審查發現的疑慮。`Package.swift` 的 `#if os(Linux)` 判斷的是跑 SwiftPM 的機器，不是目標平台；三平台各自原生建置都正確，但從 Mac 交叉編譯 Linux 版時 `CFileBirth` 會被漏掉。慣用寫法是依賴加 `.when(platforms: [.linux])`、C 檔用 `#ifdef __linux__` 包起來。可在 #286 決定建置方式時一起看。
-  - ［補充 Claude 2026-12-19 15:28 +08:00：兩件都是非 Mac 建置設定。#390（規劃 17）合併後 main 仍沒有 `Package.resolved`，AIROOMFiles 仍用 `#if os(Linux)`，改到 #286 規劃 18 決定建置方式時一起處理。］
 - **Windows ReFS 實機補測：附件交易與專案刪除的 128 位元檔案身分**（來源：#381 審查）［新增 Claude 2026-12-18 21:18 +08:00］（issue #382）
   - #377 已在 #381 改成完整比對 128 位元身分，實機只測過 NTFS，高位碰撞用合成識別碼驗證。柑橘決定 ReFS 太小眾，等有一定使用群體再補，不擋合併；補測項目見 issue #382。
   - ［調整 Claude 2026-12-18 22:06 +08:00：依柑橘指示，ReFS 相關內容從 #286 移到這裡，#286 不再追蹤 ReFS。移來的原文（Codex 2026-12-18 19:13 驗證行）：「#377 已實測 NTFS 目錄及實檔，尚無可用 ReFS 卷。交付前在 ReFS 補驗 WinSDK 身分、舊數字拒收、硬連結復原和程序鎖。」］
+- **Antigravity 使用者訊息的 JSON 鍵順序在非 Apple 平台不固定，測試偶爾失敗**（來源：#286 規劃 18 PR 1 實測）［新增 Claude 2026-12-19 20:33 +08:00］（issue #395）
+  - 實測過。`AntigravityTests.testAttachmentsAreListedByPathAndTheirFolderJoinsTheWorkspace` 第 81 行比對兩次 `Antigravity.userMessage(prompt: "hi")` 的位元組，同一份執行檔重跑 30 次，Windows 失敗 7 次、Linux 失敗 1 次（main 的 `macos` 樹 `6da3704`）。
+  - `userMessage` 用 `JSONSerialization` 編兩個鍵的字典、沒加 `.sortedKeys`，非 Apple 平台每個字典實例的鍵順序可能不同。Linux CI 是必要檢查，會偶爾無故變紅；正式送給 agy 的只差鍵順序，推論不影響功能。
+  - 修法二選一：測試改成解碼後比較，或 `userMessage` 加 `.sortedKeys`（會改 Mac 送出的位元組順序，當成修錯另開 PR）。`MemberDesk.userMessage` 寫法相同，順便找其他直接比較 JSON 位元組的測試。
 
 ### 等外部協助
 
@@ -300,6 +299,15 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 2026-12-12 從上面移過來的，內容照原文。
 
+- **非 Mac 建置時 swift-asn1 版本沒鎖**（來源：#373 審查）［新增 Claude 2026-12-18 15:33 +08:00］（issue #374）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。AIROOMCrypto 在非 Mac 用 `exact` 鎖住 swift-crypto 3.15.1，但 repo 沒有 `Package.resolved`，它依賴的 swift-asn1 會隨新版浮動（#373 的 Linux CI 解析到 1.8.1）。Mac 不抓遠端套件，不受影響。可在 #286 乾淨環境驗收時決定要不要提交 `Package.resolved`。
+  - ［調整 Claude 2026-12-19 15:28 +08:00：依柑橘 2026-12-19 決定，原 #380（原段落：雜項 › 雜項（小事，不擋合併））併入 #374，原文如下，issue #380 先不關。］
+    - **AIROOMFiles 的 Linux C 介面用建置機器判斷，交叉編譯時會漏掉**（來源：#379 審查）［新增 Claude 2026-12-18 18:42 +08:00］（issue #380）
+      - 沒有實際測出來過，是靜態審查發現的疑慮。`Package.swift` 的 `#if os(Linux)` 判斷的是跑 SwiftPM 的機器，不是目標平台；三平台各自原生建置都正確，但從 Mac 交叉編譯 Linux 版時 `CFileBirth` 會被漏掉。慣用寫法是依賴加 `.when(platforms: [.linux])`、C 檔用 `#ifdef __linux__` 包起來。可在 #286 決定建置方式時一起看。
+  - ［補充 Claude 2026-12-19 15:28 +08:00：兩件都是非 Mac 建置設定。#390（規劃 17）合併後 main 仍沒有 `Package.resolved`，AIROOMFiles 仍用 `#if os(Linux)`，改到 #286 規劃 18 決定建置方式時一起處理。］
+  - ［解決 Claude 2026-12-19 20:34 +08:00：[90ec79a](https://github.com/GangeWang/AI-Room-Native/commit/90ec79aa72c1f29b3f5221a06659ec52046c88c3) 規劃 18 PR 1。#374：提交 `macos/Package.resolved`，非 Mac 釘住 swift-crypto 3.15.1、swift-asn1 1.8.1。Mac 實測不會改寫或刪掉這個檔，但會照釘選下載兩個套件（不編譯），柑橘看過後決定照原案提交。#380：CFileBirth 改成每個平台都宣告，相依寫 `.when(platforms: [.linux])`，C 檔包 `#ifdef __linux__`；`check-core-graph.py` 另用 dump-package 核對這個條件。CI 自組的臨時套件、單獨測 AIROOMCrypto 和外部 SwiftPM 使用者不讀這個檔，swift-asn1 在那些地方仍會浮動。根套件和 AIROOMCrypto 仍依建置機器判斷（Apple 目標、Mac 用 CryptoKit）；柑橘說明 Linux 有實機原生建置，不需要交叉編譯。］
+  - ［驗證 Claude 2026-12-19 20:34 +08:00：`90ec79a`。Mac 全量 1,378 個名稱（1,361 通過、17 跳過），無畫面 322/322，和 main（`macos` 樹 `6da3704`）逐名 0 差異；Core Debug、Release、companions、SwiftPM 消費端 Debug 和 Release、打包都通過，跑完 `Package.resolved` 雜湊不變，三支執行檔沒有 `airoom_directory_info`。Linux 照 CI 步驟加 Release 建置全過，全量 957（948 通過、9 跳過）逐名 0 差異，檢出 swift-asn1 1.8.1、swift-crypto 3.15.1。Windows Core Debug、Release 建置通過，957 個名稱裡只有 `AntigravityTests` 一項從通過變失敗；重跑 30 次失敗 7 次（Linux 30 次失敗 1 次），是既有的 JSON 鍵順序不固定，記為 #395。反向：拿掉或改錯平台條件、拿掉 `__linux__` 保護，Mac 3/3、Linux 4/4、Windows 2/2 都抓到，還原後逐檔相同；把釘選改成 1.8.0 時 Linux 照檔案檢出 1.8.0。沒有安裝 App 實機操作。］
+  - ［驗證 Claude 2026-12-19 20:48 +08:00：審 #396（head `3bc1570`，base main `6203962`；累積差異對 `06b37de`）。`Package.resolved` 的兩個 revision 和上游 tag swift-asn1 1.8.1、swift-crypto 3.15.1 一致；AIROOMFiles 改成無條件宣告 CFileBirth、相依加 `.when(platforms: [.linux])`，C 檔用 `#ifdef __linux__` 包住，標頭只有 stdint 型別，非 Linux 編成空檔；check-core-graph.py 改用 dump-package 核對平台條件。照 #394 決定 1 和 PR 1 步驟做。GitHub Actions Linux：Release 建置約 112 秒通過，swift-asn1 檢出 1.8.1，整套 957 項和 main 逐名相同，`Package.resolved` 檢查通過。沒改 `macos/Sources`、`macos/Tests`。Mac 改成會依釘選下載兩個套件，沒快取又斷網時無法建置，PR 和交接文件已寫明。沒找到新錯誤。］
 - **隔離外部程序、Git、本機通訊及媒體服務**（規劃 15、16）［新增 Codex 2026-12-14 19:56 +08:00］（issue #285）
   - 由宿主注入程序、通訊、語音、圖像、PDF 和模型啟動服務。Core 保留命令、重試、字幕和狀態規則。
   - 驗程序取消、逾時、交付次數和兩個 CLI 的連結。Mac 另驗 PDF 頁圖與文字、TTS 停止、VTS 斷線和 OBS 本機錄影。
