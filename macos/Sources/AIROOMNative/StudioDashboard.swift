@@ -338,6 +338,8 @@ extension StudioDashboard {
                 Button(t("去登入", "Sign in")) { model.openOfficialLogin(for: executor) }.controlSize(.small)
                 Button { model.checkVendorCLIAccount(for: executor) } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless).help(t("重新檢查", "Check again"))
+            case .unsupportedPlatform:
+                StudioStatusBadge(text: t("此平台不支援", "Unsupported platform"), tint: StudioTheme.slate)
             case .missingExecutable:
                 StudioStatusBadge(text: t("缺少程式", "CLI missing"), tint: .red)
                 Button(t("設定路徑", "Set path"), action: onSettings).controlSize(.small)

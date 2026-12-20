@@ -65,6 +65,11 @@ print("Mac stage API compiled")
 await MainActor.run { exerciseObservers() }
 print("Core state subscription client passed")
 
+// Existing Mac clients can still render a preview without launching a real CLI.
+let loginPreview: String = LoginScript.contents(agent: .codex, executable: URL(fileURLWithPath: "/fixture/codex"))
+precondition(loginPreview.hasPrefix("#!/bin/zsh") && loginPreview.contains("'/fixture/codex' login"))
+print("Mac login preview client passed")
+
 // The companion and process split must not require new imports in a Core client.
 struct ClientGit: AIROOMCore.GitRunning {
     func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> AIROOMCore.GitResult {

@@ -70,8 +70,8 @@ public struct WorkstationServices {
                 bodyServices: LiveBodyServices = LiveBodyServices(),
                 deskWorkspace: DeskWorkspace? = nil, draftScheduler: (any DraftSaveScheduling)? = nil,
                 fileAccess: (any ScopedFileAccess)? = nil,
-                home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                environment: [String: String] = ProcessInfo.processInfo.environment,
+                home: URL = CLIHost.homeDirectory,
+                environment: [String: String] = CLIHost.environment,
                 now: @escaping @MainActor () -> Date = { .now }) {
         self.runner = runner
         self.quotaReader = quotaReader

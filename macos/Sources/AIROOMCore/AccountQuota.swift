@@ -171,7 +171,7 @@ public final class AccountQuotaReader: AccountQuotaReading, Sendable {
             "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}"
         ]
         let task = ChildProcess(executable: binary, arguments: arguments, directory: FileManager.default.temporaryDirectory,
-                                environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary))
+                                environment: PrivacyGuard.cliEnvironment(from: CLIHost.environment, executable: binary))
         let stdin = task.input(), stdout = task.output(), stderr = task.errors()
         try task.run()
         defer {

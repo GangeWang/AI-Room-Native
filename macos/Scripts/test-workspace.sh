@@ -29,7 +29,6 @@ cat > "$core/ReplayHost.swift" <<'SWIFT'
 import Foundation
 import AIROOMCrypto
 
-enum CommandPlan { static var fallbackPATH: [String] { fatalError("unexpected CLI launch") } }
 enum CLIRunOptions { static var promptLimit: Int { fatalError("unexpected prompt") } }
 enum ContentHash {
     static func sha256(_ data: Data) -> Data { PlatformSHA256().hash(data) }

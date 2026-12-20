@@ -43,7 +43,7 @@ public enum DesktopAppHandoff {
 }
 
 public enum OfficialCLIStatus: String, Equatable, Sendable {
-    case checking, authenticated, notLoggedIn, unreadableSignIn, notConfirmed, missingExecutable, timedOut
+    case checking, authenticated, notLoggedIn, unreadableSignIn, notConfirmed, missingExecutable, timedOut, unsupportedPlatform
 }
 
 /// Read-only status probes use the vendor's own public CLI commands. The app
@@ -53,21 +53,21 @@ public enum OfficialCLIStatus: String, Equatable, Sendable {
 public enum OfficialCLIProbe {
     public static func check(
         agent: Executor, settings: NativeSettings,
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        home: String = NSHomeDirectory(), timeout: TimeInterval = 8
+        environment: [String: String] = CLIHost.environment,
+        home: String = CLIHost.homePath, timeout: TimeInterval = 8
     ) -> OfficialCLIStatus {
         let executable: URL
-        do { executable = try CommandPlan.resolveExecutable(agent: agent, settings: settings, environment: environment, home: home) }
-        catch { return .missingExecutable }
-        // DSH has no status command: its key is saved by the DeepSeek Harness app.
-        // Only the credential file's presence is checked, never its contents.
-        if agent == .deepseek { return DeepSeekHarness.hasSavedCredentials(home: home) ? .authenticated : .notLoggedIn }
-        // Keep both checks on the same injected home and off the settings view's render path.
-        if agent == .zcode {
-            let directory = URL(fileURLWithPath: home, isDirectory: true)
-            if ZCode.isSignedIn(home: directory) { return .authenticated }
-            return ZCode.hasUnreadableSignIn(home: directory) ? .unreadableSignIn : .notLoggedIn
-        }
+        do {
+            executable = try CommandPlan.resolveExecutable(agent: agent, settings: settings, environment: environment, home: home)
+        } catch is CLIPlatformError {
+            // Local file-based checks need no CLI launch. Preserve these for an explicitly
+            // supplied installation, without ever running an unsupported executable.
+            let path = settings.configuredPath(for: agent).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard agent == .zcode || agent == .deepseek, !path.isEmpty,
+                  ExecutableDiscovery.isExecutable(URL(fileURLWithPath: path)) else { return .unsupportedPlatform }
+            return fileStatus(agent, home: home)
+        } catch { return .missingExecutable }
+        if agent == .deepseek || agent == .zcode { return fileStatus(agent, home: home) }
         let arguments = agent == .antigravity ? ["models"] : agent == .codex ? ["login", "status"] : ["auth", "status"]
         let child = ChildProcess(executable: executable, arguments: arguments,
                                  environment: PrivacyGuard.cliEnvironment(from: environment, executable: executable, home: home))
@@ -83,6 +83,16 @@ public enum OfficialCLIProbe {
         let report = output.readDataToEndOfFile()
         if agent == .antigravity { return Antigravity.status(modelsOutput: report) }
         return interpret(exitCode: child.terminationStatus, output: report)
+    }
+
+    private static func fileStatus(_ agent: Executor, home: String) -> OfficialCLIStatus {
+        // DSH has no status command: its key is saved by the DeepSeek Harness app.
+        // Only the credential file's presence is checked, never its contents.
+        if agent == .deepseek { return DeepSeekHarness.hasSavedCredentials(home: home) ? .authenticated : .notLoggedIn }
+        // Keep both checks on the same injected home and off the settings view's render path.
+        let directory = URL(fileURLWithPath: home, isDirectory: true)
+        if ZCode.isSignedIn(home: directory) { return .authenticated }
+        return ZCode.hasUnreadableSignIn(home: directory) ? .unreadableSignIn : .notLoggedIn
     }
 
     /// Claude Desktop authenticates its own Code tab by passing credentials to

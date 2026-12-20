@@ -16,7 +16,7 @@ cp -R Sources/{AIROOMCore,AIROOMIdentity,AIROOMStage,AIROOMProcesses,AIROOMTrans
 # package without the Apple targets, which the full Mac suite links.
 # The rest are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
-for suite in DeskReplayTests CoreReplayHost FakeCLIRunner \
+for suite in DeskReplayTests CoreReplayHost FakeCLIRunner CLIPlatformTests \
              CorePortabilityTests GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
@@ -64,7 +64,8 @@ for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingS
             testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive; do
     grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
 done
-for name in CorePortabilityTests/testQuotaDistinguishesNumbersFromBothBooleanValues \
+for name in CLIPlatformTests/testChildPathDoesNotInheritDiscoveryPathOrUnrelatedVariables \
+            CorePortabilityTests/testQuotaDistinguishesNumbersFromBothBooleanValues \
             CorePortabilityTests/testReaderAcceptsNumericZeroAndOneButNotBooleansOrFractions \
             CorePortabilityTests/testOwnerAndRoomNeverRunGitAtTheSameTime \
             CorePortabilityTests/testWorkspaceValidationCanEnterTheOwnerWithoutSuspending \

@@ -38,3 +38,4 @@ typealias ChildProcess = AIROOMProcesses.ChildProcess
 typealias ProcessOutput = AIROOMProcesses.ProcessOutput
 typealias StdinWriter = AIROOMProcesses.StdinWriter
 typealias ExecutableDiscovery = AIROOMProcesses.ExecutableDiscovery
+typealias MacExecutableLayout = AIROOMProcesses.MacExecutableLayout

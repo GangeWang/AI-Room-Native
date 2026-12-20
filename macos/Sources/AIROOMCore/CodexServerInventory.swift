@@ -36,7 +36,7 @@ final class CodexServerInventory: @unchecked Sendable {
         let deadline = DispatchTime.now() + max(0.1, timeout)
         let process = ChildProcess(executable: binary, arguments: ["-c", "features.plugins=false", "mcp", "list", "--json"],
                                    directory: cwd, environment: PrivacyGuard.cliEnvironment(
-                                    from: ProcessInfo.processInfo.environment, executable: binary))
+                                    from: CLIHost.environment, executable: binary))
         let reader = process.output()
         process.onExit { [self] status in
             lock.withLock { exitStatus = status }

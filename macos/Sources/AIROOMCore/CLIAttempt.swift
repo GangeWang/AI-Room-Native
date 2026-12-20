@@ -16,7 +16,7 @@ struct CLIAttempt {
     let onUpdate: (String) -> Void
 
     var environment: [String: String] {
-        PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
+        PrivacyGuard.cliEnvironment(from: CLIHost.environment, executable: binary)
     }
 
     func staged(_ backend: any StagedCLI) throws -> CLIRunResult {
