@@ -62,22 +62,30 @@ final class WorkbenchEnvironmentTests: XCTestCase {
     }
 
     func testNoticeLivesInWorkbenchAndCanBeDismissedWithoutASheet() async throws {
+        try await checkNoticeDismissal(key: "\r", code: 36, message: "Backup complete")
+    }
+
+    func testEscapeClosesALongLaunchNoticeWithoutAnActiveEditor() async throws {
+        try await checkNoticeDismissal(key: "\u{1b}", code: 53, message: String(repeating: "Cannot load.\n", count: 150))
+    }
+
+    private func checkNoticeDismissal(key: String, code: UInt16, message: String) async throws {
         let model = try await loaded()
         var appeared = false
-        model.status.message = "Backup complete"
+        model.status.message = message
         let window = mount(ContentView().onAppear { appeared = true }, model: model)
         defer {
             if let sheet = window.attachedSheet { window.endSheet(sheet) }
             window.close()
         }
         try await waitUntil { appeared }
-        XCTAssertEqual(model.status.message, "Backup complete")
+        XCTAssertEqual(model.status.message, message)
         XCTAssertNil(window.attachedSheet)
-        let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                                                   timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                                                  characters: "\r", charactersIgnoringModifiers: "\r",
-                                                  isARepeat: false, keyCode: 36))
-        XCTAssertTrue(window.performKeyEquivalent(with: enter))
+                                                  characters: key, charactersIgnoringModifiers: key,
+                                                  isARepeat: false, keyCode: code))
+        XCTAssertTrue(window.performKeyEquivalent(with: event))
         try await waitUntil { model.status.message == nil }
         XCTAssertEqual(model.archiveStore.storage, .saved)
     }

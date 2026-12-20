@@ -7,13 +7,26 @@ struct WorkbenchNotice: View {
     let message: String
     let language: InterfaceLanguage
     let dismiss: () -> Void
-    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label(StudioI18n.t("工作台提醒", "Workbench Notice", language), systemImage: "info.circle")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Label(StudioI18n.t("工作台提醒", "Workbench Notice", language), systemImage: "info.circle")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                // A launch notice can arrive before any control has keyboard focus.
+                Button(action: dismiss) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel(StudioI18n.t("關閉", "Close", language))
+                .help(StudioI18n.t("關閉", "Close", language))
+            }
             ViewThatFits(in: .vertical) {
                 Text(verbatim: message).fixedSize(horizontal: false, vertical: true)
                 ScrollView { Text(verbatim: message).frame(maxWidth: .infinity, alignment: .leading) }
@@ -23,7 +36,6 @@ struct WorkbenchNotice: View {
                 Button(StudioI18n.t("確定", "OK", language), action: dismiss)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .focused($focused)
                     .accessibilityIdentifier("workbench.notice.dismiss")
             }
         }
@@ -34,7 +46,5 @@ struct WorkbenchNotice: View {
         .padding(20)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
-        .onAppear { focused = true }
-        .onExitCommand(perform: dismiss)
     }
 }
