@@ -2,14 +2,14 @@ import Foundation
 import XCTest
 import AIROOMCore
 
-// Two test targets compile this file so that both hosts replay the same cases: AIROOMNativeTests
-// supplies MacReplayHost, AIROOMCoreTests (built on Linux too) supplies CoreReplayHost. A symlink
+// AIROOMNativeTests supplies the Mac adapter. AIROOMCoreTests runs the same assertions
+// against both HeadlessDeskHost and WorkstationHost, including on Linux. A symlink
 // would not survive a Windows checkout, and depending on another test target runs its tests twice,
 // so ArchitectureBudgetTests keeps the two copies byte-identical. Neither path records or updates
 // the expected results.
 private typealias Checkpoint = [String: String]
 
-private struct ReplayProtector: StateProtector {
+struct ReplayProtector: StateProtector {
     // These synthetic archives need to distinguish the damaged file. No Keychain or user data.
     func seal(_ plaintext: Data) throws -> Data { Data([0x47, 0x39]) + plaintext }
     func open(_ ciphertext: Data) throws -> Data {
@@ -37,6 +37,8 @@ private final class ReplayClock: DraftSaveScheduling {
     }
 }
 
+typealias ReplayHostFactory = @MainActor (LocalStateStore, FakeCLIRunner, any DraftSaveScheduling) -> DeskReplayHost
+
 @MainActor
 private final class Replay {
     private let topic = UUID(uuidString: "00000000-0000-0000-0000-000000000279")!
@@ -48,7 +50,7 @@ private final class Replay {
     let host: DeskReplayHost
     let backup: URL
 
-    init(root: URL, damaged: Bool, rooms: [TeamRoom]) throws {
+    init(root: URL, damaged: Bool, rooms: [TeamRoom], makeHost: ReplayHostFactory) throws {
         store = try LocalStateStore(root: root, protector: ReplayProtector())
         file = root.appendingPathComponent("state.aesgcm")
         var member = MemberCard(id: UUID(uuidString: "00000000-0000-0000-0000-000000000227")!, agent: .claude)
@@ -58,7 +60,7 @@ private final class Replay {
         try store.save(SavedState(conversations: [conversation], members: [member], rooms: rooms))
         backup = try store.backup()
         if damaged { try damage.write(to: file) }
-        host = DeskReplayHost(store: store, runner: runner, clock: clock)
+        host = makeHost(store, runner, clock)
     }
 
     func savedTopic() throws -> Conversation {
@@ -99,6 +101,37 @@ private final class Replay {
 
 @MainActor
 final class DeskReplayTests: XCTestCase {
+    private var scenarios: DeskReplayScenarios {
+        DeskReplayScenarios(test: self, makeHost: DeskReplayHost.init)
+    }
+
+    func testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive() async throws {
+        try await scenarios.checkLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive()
+    }
+
+    func testSettingsEditsReachTheArchiveWithoutStartingARequest() async throws {
+        try await scenarios.checkSettingsEditsReachTheArchiveWithoutStartingARequest()
+    }
+
+    func testRecordedDeskAndRecovery() async throws {
+        try await scenarios.checkRecordedDeskAndRecovery()
+    }
+
+    func testRestoreDoesNotReplaceARunningDeskOrCancelItsRequest() async throws {
+        try await scenarios.checkRestoreDoesNotReplaceARunningDeskOrCancelItsRequest()
+    }
+
+    func testDraftTimerReplacesAndCancelsPendingSaves() async throws {
+        try await scenarios.checkDraftTimerReplacesAndCancelsPendingSaves()
+    }
+}
+
+/// Each XCTest suite declares its own methods for discovery and chooses only the host.
+@MainActor
+struct DeskReplayScenarios {
+    let test: XCTestCase
+    let makeHost: ReplayHostFactory
+
     private final class Listener {
         var names: [String] = []
     }
@@ -110,7 +143,7 @@ final class DeskReplayTests: XCTestCase {
     private enum Failure: Error { case timeout }
 
     // Only bound the wait for a task to be scheduled. The fixture controls reply and draft timing.
-    private func waitFor(_ condition: () -> Bool) async throws {
+    func waitFor(_ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(10)
         while !condition() {
             if ContinuousClock.now >= deadline { throw Failure.timeout }
@@ -120,13 +153,13 @@ final class DeskReplayTests: XCTestCase {
 
     private func start(damaged: Bool = false, rooms: [TeamRoom] = [TeamRoom()]) async throws -> Replay {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("desk-replay-\(UUID())")
-        addTeardownBlock { try FileManager.default.removeItem(at: root) }
-        let replay = try Replay(root: root, damaged: damaged, rooms: rooms)
+        test.addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        let replay = try Replay(root: root, damaged: damaged, rooms: rooms, makeHost: makeHost)
         try await waitFor { replay.host.loaded }
         return replay
     }
 
-    func testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive() async throws {
+    func checkLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive() async throws {
         let live = TeamRoom(title: "Live", participants: [.claude], isLiveRoom: true)
         let lounge = TeamRoom(title: "Lounge", participants: [.claude])
         for rooms in [[], [live], [live, lounge]] {
@@ -147,7 +180,7 @@ final class DeskReplayTests: XCTestCase {
         }
     }
 
-    func testSettingsEditsReachTheArchiveWithoutStartingARequest() async throws {
+    func checkSettingsEditsReachTheArchiveWithoutStartingARequest() async throws {
         let replay = try await start()
         let preferences = replay.host.preferences
         for length in [39, 40, 41] {
@@ -172,7 +205,7 @@ final class DeskReplayTests: XCTestCase {
         XCTAssertTrue(replay.runner.requests.isEmpty)
     }
 
-    func testRecordedDeskAndRecovery() async throws {
+    func checkRecordedDeskAndRecovery() async throws {
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Fixtures/desk-replay.json")
         let expected = try JSONDecoder().decode([Checkpoint].self, from: Data(contentsOf: fixture))
@@ -187,6 +220,7 @@ final class DeskReplayTests: XCTestCase {
                 try await send(replay, scenario: scenario, into: &observed)
             }
         }
+        XCTAssertEqual(observed.count, 16)
         XCTAssertEqual(observed.count, expected.count)
         for (index, pair) in zip(observed, expected).enumerated() {
             for key in Set(pair.0.keys).union(pair.1.keys).sorted() {
@@ -281,7 +315,7 @@ final class DeskReplayTests: XCTestCase {
         try rows.append(replay.capture(scenario, scenario == "normal" ? "reply" : "cancel"))
     }
 
-    func testRestoreDoesNotReplaceARunningDeskOrCancelItsRequest() async throws {
+    func checkRestoreDoesNotReplaceARunningDeskOrCancelItsRequest() async throws {
         let replay = try await start()
         let host = replay.host
         defer { replay.runner.requests.forEach { replay.runner.release($0.id) } }
@@ -306,7 +340,7 @@ final class DeskReplayTests: XCTestCase {
         XCTAssertEqual(replay.runner.requests.count, 1)
     }
 
-    func testDraftTimerReplacesAndCancelsPendingSaves() async throws {
+    func checkDraftTimerReplacesAndCancelsPendingSaves() async throws {
         let replay = try await start()
         let host = replay.host, clock = replay.clock
         host.draft = "early"

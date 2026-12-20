@@ -1,0 +1,88 @@
+import Foundation
+import XCTest
+import AIROOMCore
+
+/// The full public workstation has different launch, restore and observation wiring from
+/// HeadlessDeskHost. Keep the commands and fixture assertions identical across those paths.
+@MainActor
+final class DeliveryReplayTests: XCTestCase {
+    private static func workstation(store: LocalStateStore, runner: FakeCLIRunner,
+                                    clock: (any DraftSaveScheduling)? = nil) -> WorkstationHost {
+        let services = WorkstationServices(
+            runner: runner, quotaReader: CountingQuotaReader(), stage: { SilentStage() },
+            broadcast: RecordingBroadcast(), draftScheduler: clock,
+            home: store.root.appendingPathComponent("isolated-home"), environment: [:])
+        return WorkstationHost(store: store, services: services, startsBackgroundWork: false)
+    }
+
+    private var scenarios: DeskReplayScenarios {
+        DeskReplayScenarios(test: self) { store, runner, clock in
+            DeskReplayHost(workstation: Self.workstation(store: store, runner: runner, clock: clock))
+        }
+    }
+
+    func testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive() async throws {
+        try await scenarios.checkLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive()
+    }
+
+    func testSettingsEditsReachTheArchiveWithoutStartingARequest() async throws {
+        try await scenarios.checkSettingsEditsReachTheArchiveWithoutStartingARequest()
+    }
+
+    func testRecordedDeskAndRecovery() async throws {
+        try await scenarios.checkRecordedDeskAndRecovery()
+    }
+
+    func testRestoreDoesNotReplaceARunningDeskOrCancelItsRequest() async throws {
+        try await scenarios.checkRestoreDoesNotReplaceARunningDeskOrCancelItsRequest()
+    }
+
+    func testDraftTimerReplacesAndCancelsPendingSaves() async throws {
+        try await scenarios.checkDraftTimerReplacesAndCancelsPendingSaves()
+    }
+
+    func testThreeLegacyFilesOnTwoColdStarts() async throws {
+        let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures")
+        for name in ["legacy-state-0.2.49", "state-0.4.0", "state-0.6.0"] {
+            let fm = FileManager.default
+            let root = fm.temporaryDirectory.appendingPathComponent("delivery-\(UUID())", isDirectory: true)
+            try fm.createDirectory(at: root, withIntermediateDirectories: false)
+            addTeardownBlock { try fm.removeItem(at: root) }
+            let original = try Data(contentsOf: fixtures.appendingPathComponent(name + ".json"))
+            let expected = try JSONDecoder().decode(SavedState.self, from: original)
+            XCTAssertEqual(expected.members.count, 2, name)
+            XCTAssertEqual(expected.conversations.count, 1, name)
+            XCTAssertEqual(expected.rooms.count, name == "legacy-state-0.2.49" ? 1 : 2, name)
+            XCTAssertEqual(expected.commandRooms.rooms.count, name == "state-0.6.0" ? 2 : 0, name)
+            XCTAssertEqual(expected.commandRooms.unreadable.count, name == "state-0.6.0" ? 1 : 0, name)
+
+            // Only the first launch receives plaintext. The second must load the protected file.
+            try original.write(to: root.appendingPathComponent("state.json"), options: .withoutOverwriting)
+            try await checkColdStart(root: root, expected: expected, label: "\(name) migration")
+            try await checkColdStart(root: root, expected: expected, label: "\(name) reopen")
+        }
+    }
+
+    private func checkColdStart(root: URL, expected: SavedState, label: String) async throws {
+        let store = try LocalStateStore(root: root, protector: ReplayProtector())
+        let runner = FakeCLIRunner([:])
+        let host = Self.workstation(store: store, runner: runner)
+        try await scenarios.waitFor { host.isLoaded }
+        XCTAssertNil(host.initialLoadError, label)
+        XCTAssertEqual(host.storage, .saved, label)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("state.json").path), label)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("state.aesgcm").path), label)
+        let topic = try XCTUnwrap(expected.conversations.first, label)
+        for state in [host.archive, try store.load()] {
+            XCTAssertEqual(state.rooms.map(\.id), expected.rooms.map(\.id), label)
+            XCTAssertEqual(state.members.map(\.name), expected.members.map(\.name), label)
+            let saved = try XCTUnwrap(state.conversations.first { $0.id == topic.id }, label)
+            XCTAssertEqual(saved.messages, topic.messages, label)
+            XCTAssertEqual(state.commandRooms.rooms.map(\.id), expected.commandRooms.rooms.map(\.id), label)
+            XCTAssertEqual(state.commandRooms.unreadable, expected.commandRooms.unreadable, label)
+        }
+        host.stopAll()
+        XCTAssertFalse(host.anythingRunning, label)
+        XCTAssertTrue(runner.requests.isEmpty, label)
+    }
+}

@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 graph="$PWD/Scripts/check-core-graph.py"
+replayCheck="$PWD/Scripts/check-replay-cases.sh"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/airoom-headless.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 tests="$stage/Tests/HeadlessReplayTests"
@@ -16,7 +17,8 @@ cp -R Sources/{AIROOMCore,AIROOMIdentity,AIROOMStage,AIROOMProcesses,AIROOMTrans
 # package without the Apple targets, which the full Mac suite links.
 # The rest are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
-for suite in DeskReplayTests CoreReplayHost FakeCLIRunner CLIPlatformTests \
+for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostTests ModelCatalogLoaderTests \
+             FakeCLIRunner CLIPlatformTests \
              CorePortabilityTests GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
@@ -27,6 +29,11 @@ for suite in DeskReplayTests CoreReplayHost FakeCLIRunner CLIPlatformTests \
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
 done
 cp Tests/Fixtures/desk-replay.json "$stage/Tests/Fixtures/"
+# The migration replay opens the same files by #filePath as the normal Core test target.
+mkdir "$tests/Fixtures"
+for file in legacy-state-0.2.49.json state-0.4.0.json state-0.6.0.json; do
+    cp "Tests/AIROOMCoreTests/Fixtures/$file" "$tests/Fixtures/"
+done
 
 cd "$stage"
 cat > Package.swift <<'SWIFT'
@@ -50,7 +57,7 @@ let package = Package(
             .product(name: "AIROOMCrypto", package: "AIROOMCrypto"),
             .product(name: "AIROOMFiles", package: "AIROOMFiles")
         ]),
-        .testTarget(name: "HeadlessReplayTests", dependencies: ["AIROOMCore", "AIROOMProcesses"])
+        .testTarget(name: "HeadlessReplayTests", dependencies: ["AIROOMCore", "AIROOMProcesses"], exclude: ["Fixtures"])
     ]
 )
 SWIFT
@@ -58,12 +65,7 @@ SWIFT
 python3 "$graph" --replay "$stage"
 swift build --build-tests
 swift test list --skip-build > cases.txt
-for name in testRecordedDeskAndRecovery testDraftTimerReplacesAndCancelsPendingSaves \
-            testRestoreDoesNotReplaceARunningDeskOrCancelItsRequest \
-            testSettingsEditsReachTheArchiveWithoutStartingARequest \
-            testLaunchAndRestoreCreateARoomOnlyForAnEmptyArchive; do
-    grep -Fq "DeskReplayTests/$name" cases.txt || { echo "Missing replay: $name" >&2; exit 1; }
-done
+bash "$replayCheck" cases.txt HeadlessReplayTests
 for name in CLIPlatformTests/testChildPathDoesNotInheritDiscoveryPathOrUnrelatedVariables \
             CorePortabilityTests/testQuotaDistinguishesNumbersFromBothBooleanValues \
             CorePortabilityTests/testReaderAcceptsNumericZeroAndOneButNotBooleansOrFractions \

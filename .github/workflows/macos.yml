@@ -43,6 +43,10 @@ jobs:
         run: bash Scripts/test-companions.sh
       - name: Build
         run: swift build --build-tests
+      - name: Check discovery of desk, workstation and legacy startup replays
+        run: |
+          swift test list --skip-build > "$RUNNER_TEMP/cases.txt"
+          bash Scripts/check-replay-cases.sh "$RUNNER_TEMP/cases.txt" AIROOMCoreTests
       - name: Test
         run: swift test --skip-build
       - name: Replay desk and recovery without the app or Apple PDF target

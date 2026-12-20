@@ -207,9 +207,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **Linux 每次產生登入腳本都留下一個新的暫存資料夾**（來源：#402 審查，[#403](https://github.com/GangeWang/AI-Room-Native/issues/403)）［新增 Claude 2026-12-20 13:35 +08:00］
   - 沒有實際測出來過，是靜態審查發現的疑慮。
   - `LoginScript.defaultFolder` 在 Linux 每次讀取都換一個 `airoom-login-<UUID>`，`write` 的預設參數每次呼叫都讀一次，舊資料夾和腳本不會清掉。Mac、Windows 不受影響；目前 Linux 沒有畫面呼叫，影響很小。修不修由柑橘決定。
-- **交付驗收的完整工作站重播和舊存檔雙啟動只存在臨時測試，CI 不會跑**（來源：#404 審查，[#405](https://github.com/GangeWang/AI-Room-Native/issues/405)）［新增 Claude 2026-12-20 16:13 +08:00］
-  - 不是錯誤，是回歸保護的缺口；沒有實際出過問題。
-  - `DeliveryReplayTests`（16 點接到 `WorkstationHost` 的 5 項）和 `testThreeLegacyFilesOnTwoColdStarts` 由 `docs/verification/Delivery286/Rerun.md` 的 Python 臨時產生。之後改到完整工作站或舊檔轉存，要照 Rerun.md 手動重跑；要不要轉成正式測試由柑橘決定。
 
 ### 等外部協助
 
@@ -286,6 +283,13 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- **交付驗收的完整工作站重播和舊存檔雙啟動只存在臨時測試，CI 不會跑**（來源：#404 審查，[#405](https://github.com/GangeWang/AI-Room-Native/issues/405)）［新增 Claude 2026-12-20 16:13 +08:00］
+  - 不是錯誤，是回歸保護的缺口；沒有實際出過問題。
+  - `DeliveryReplayTests`（16 點接到 `WorkstationHost` 的 5 項）和 `testThreeLegacyFilesOnTwoColdStarts` 由 `docs/verification/Delivery286/Rerun.md` 的 Python 臨時產生。之後改到完整工作站或舊檔轉存，要照 Rerun.md 手動重跑；要不要轉成正式測試由柑橘決定。
+  - ［解決 Codex 2026-12-20 16:57 +08:00：在 [#404 合併點 7055e76](https://github.com/GangeWang/AI-Room-Native/commit/7055e7669e9fcd7889e7853d41493c4383b3b051) 上將六項 [DeliveryReplayTests](macos/Tests/AIROOMCoreTests/DeliveryReplayTests.swift) 納入正式套件，Mac 與 Linux CI 逐名檢查。原有五項重播與 App 端共用斷言，獨立無畫面測試也包含三版存檔的轉存與重開。］
+  - ［驗證 Codex 2026-12-20 16:57 +08:00：#405 候選[輸入清單](docs/verification/Delivery405/inputs.sha256) `37ce6846`。三台新增六項均過。Mac 1,407 過、17 跳過，無畫面 353/353。Linux 982 過、9 跳過。Windows 837 過、76 失敗、76 跳過，唯一差異 #395 在基準與候選都能重現。行為與測資反向 14/14、清單檢查 18/18，OBS 本機錄影 5.250 秒完整解碼。見[重跑與驗證紀錄](docs/verification/Delivery405/README.md)。］
+  - ［驗證 Claude 2026-12-20 17:03 +08:00：審 #406（head `01e57ad`，base main `7055e76`；累積差異對 `06b37de`）。只動測試、測試腳本、CI 和文件，`macos/Sources` 沒改。兩份 `DeskReplayTests.swift` 仍逐位元組相同（cmp 確認）；五個情境的斷言原封搬進共用的 `DeskReplayScenarios`，各測試類別只選宿主，另加「16 個檢查點」一個斷言，沒刪斷言、沒加跳過。`DeliveryReplayTests` 用公開 `WorkstationHost`，舊存檔測試在暫存目錄轉存，原測資檔不動。新的 `check-replay-cases.sh` 在 Mac、Linux CI 和無畫面腳本逐名確認六項存在，避免篩選選到 0 項也算過。PR 說明寫 Closes #405，對象正確。沒找到新錯誤。］
 
 - **獨立建置共用 Core，完成跨呼叫端的交付驗收**（規劃 17、18）［新增 Codex 2026-12-14 19:56 +08:00］（issue #286）
   - 在乾淨環境用共用目標和測試替身完成啟動至結束，移除過渡期雙寫及對 App 和 Apple 專屬服務的直接或間接依賴。

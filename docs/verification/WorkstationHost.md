@@ -61,6 +61,10 @@
 | 取消後只在記憶體 | 損壞的主檔和兩份備份。等待確認時什麼都不能改；取消後 `.memoryOnly`、`quitReason == .memoryOnly`，成員改名和草稿都留在記憶體、不排存檔、主檔位元組不變；再還原一次進入 `.restoreQuestion`，確認後回到 `.saved` |
 | 觀察者、成員、主題、設定 | 觀察者讀到舊值、解除後不再通知；開新話題再開回舊的；新增成員、換程式、移除後草稿跟著消失；設定寫進存檔 |
 
+## 完整工作站重播（#405）
+
+［補充 Codex 2026-12-20 16:57 +08:00］[DeliveryReplayTests](../../macos/Tests/AIROOMCoreTests/DeliveryReplayTests.swift) 用公開工作站入口跑工位的五個共用情境，另將三份歷史存檔分別轉存，再由新的工作站讀回。這六項已納入 SwiftPM。請直接跑下方指令，#404 的臨時產生器只適用當時的驗收版本。見[逐案結果和反向驗證](Delivery405/README.md)。
+
 ## 重跑
 
 從 `macos` 目錄執行，不需登入模型帳號：
@@ -68,6 +72,7 @@
 ```bash
 swift build --build-tests -j 6
 swift test --skip-build --filter WorkstationHostTests
+swift test --skip-build --filter DeliveryReplayTests
 swift test --skip-build                      # 整套
 ```
 
