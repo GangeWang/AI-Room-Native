@@ -30,7 +30,9 @@
 | `accountProbe` | 由 `home`、`environment` 組成 | 啟動時的帳號探測。找執行檔、查本機登入檔和啟動狀態指令都使用同一個家目錄 |
 | `now` | `.now` | 啟動、還原和額度判斷用的時鐘。排程本身仍每 15 秒自行檢查一次，和 App 相同 |
 
-工作站的 `home` 和 `environment` 只供預設的帳號探測使用。明確傳入 `home` 時，該目錄優先於環境中的 HOME。省略或傳入 nil 時，先找 `environment` 中的絕對路徑 HOME，再用主機預設家目錄。Windows 的本機登入檔探測改查 USERPROFILE，原生 CLI 尚未支援。Mac、Linux 的 `~/` 執行檔路徑和探測子程序的 HOME 都跟著同一個選擇。一般執行器、指揮室及直播身體的設定不受這兩個參數影響。詳見 [#407 與 #408 驗證](AccountProbes407/README.md)。
+啟動帳號探測與執行時查找 CLI 都採用同一套家目錄規則。明確指定的 `home` 優先，省略或傳 nil 時先選本次 `environment` 中的絕對路徑 HOME，再用主機預設值。這也適用於 macOS 以隔離 HOME 啟動的情形。Mac、Linux 的 `~/` 路徑與依家目錄組合的安裝路徑都依此展開。Windows 的本機登入檔探測使用 USERPROFILE，尚未支援原生 CLI。
+
+`WorkstationServices` 的 home 與 environment 只傳給預設的帳號探測。一般執行器、指揮室和直播身體仍使用各自的執行環境。外部宿主若刻意給探測指定另一個目錄，執行時也要將相同參數傳給 `CommandPlan.resolveExecutable` 才會選到同一位置。詳見[家目錄與帳號驗收](AccountProbes407/README.md)。
 
 `composer` 可以讓宿主提供自己的工位輸入（Mac App 的 `ArchiveStore` 就是），不給的話入口自己保管草稿。
 

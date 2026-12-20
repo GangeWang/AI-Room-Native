@@ -63,6 +63,14 @@ final class AccountProbeTests: XCTestCase {
         XCTAssertEqual(report.status(exitCode: 0), .notLoggedIn)
     }
 
+    func testCarriageReturnSeparatesAModelFromAnOversizedLine() {
+        var report = AccountProbeOutput(agent: .antigravity)
+        report.append(Data("model-id\t模型".utf8))
+        report.append(Data([0x0D]))
+        report.append(Data(repeating: 65, count: 64_001))
+        XCTAssertEqual(report.status(exitCode: 0), .authenticated)
+    }
+
     func testModelParsingSpansChunksAndIgnoresOversizedLineTails() {
         var report = AccountProbeOutput(agent: .antigravity)
         report.append(Data(repeating: 65, count: 64_000))
@@ -88,6 +96,27 @@ final class AccountProbeTests: XCTestCase {
         echo '{"loggedIn":false}'
     fi
     """#
+
+    func testProbeAndExecutionResolveTheSameHome() throws {
+        let home = try scratch().resolvingSymlinksInPath()
+        let override = try scratch().resolvingSymlinksInPath()
+        let name = "probe-\(UUID().uuidString)"
+        let cli = try fixture(in: home, name: name, body: homeCheck)
+        let other = try fixture(in: override, name: name, body: #"echo '{"loggedIn":false}'"#)
+        let settings = NativeSettings(claudePath: "~/\(name)")
+        let environment = ["HOME": home.path]
+
+        XCTAssertEqual(OfficialCLIProbe.check(agent: .claude, settings: settings, environment: environment),
+                       .authenticated)
+        XCTAssertEqual(try CommandPlan.resolveExecutable(agent: .claude, settings: settings,
+                                                         environment: environment).path, cli.path)
+        XCTAssertEqual(OfficialCLIProbe.check(agent: .claude, settings: settings, environment: environment,
+                                              home: override.path), .notLoggedIn)
+        XCTAssertEqual(try CommandPlan.resolveExecutable(agent: .claude, settings: settings,
+                                                         environment: environment, home: override.path).path, other.path)
+        XCTAssertEqual(CLIHost.resolvedHome(nil, in: ["HOME": "relative"]), CLIHost.homeDirectory.path)
+        XCTAssertEqual(CLIHost.resolvedHome(nil, in: [:]), CLIHost.homeDirectory.path)
+    }
 
     func testProbeChoosesOneHomeForLookupAndChild() throws {
         let home = try scratch().resolvingSymlinksInPath(), other = try scratch()

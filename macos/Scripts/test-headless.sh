@@ -66,7 +66,9 @@ python3 "$graph" --replay "$stage"
 swift build --build-tests
 swift test list --skip-build > cases.txt
 bash "$replayCheck" cases.txt HeadlessReplayTests
-for name in AccountProbeTests/testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource \
+for name in AccountProbeTests/testProbeAndExecutionResolveTheSameHome \
+            AccountProbeTests/testCarriageReturnSeparatesAModelFromAnOversizedLine \
+            AccountProbeTests/testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource \
             AccountProbeTests/testModelParsingSpansChunksAndIgnoresOversizedLineTails \
             AccountProbeTests/testModelListsAcrossPipeBoundary \
             AccountProbeTests/testShortAndLargeModelListsFinishBeforeTheDeadline \

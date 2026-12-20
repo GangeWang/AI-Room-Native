@@ -58,7 +58,7 @@ public enum OfficialCLIProbe {
         environment: [String: String] = CLIHost.environment,
         home: String? = nil, timeout: TimeInterval = 8
     ) -> OfficialCLIStatus {
-        let home = home ?? CLIHost.homeDirectory(in: environment, fallback: CLIHost.homeDirectory).path
+        let home = CLIHost.resolvedHome(home, in: environment)
         let executable: URL
         do {
             executable = try CommandPlan.resolveExecutable(agent: agent, settings: settings, environment: environment, home: home)

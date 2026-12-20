@@ -1,51 +1,60 @@
-Base 4977ab882be379d8333925e0f170453e736ff85d
-Mac inputs 501, SHA-256 f69ece0871de9a3a9e21d20abd05e991647d252ea7cc05e144d57985d5ceeeb6
-Linux and Windows identical shared inputs, SHA-256 6b9e0204cf93b9ae2aac3f4d019fdb6a6f13f72d149572ccce33901941b46801
-349/349 files each verified by readback after restoration
-Package.resolved SHA-256 2d0fcf807c6305052ea9e204ce0f696dfbf182f20114544c198b70e2930c4009
-Frozen A suite 1508 cases and 5 fixture hashes unchanged
+PR #410 before d228b7bff080184d0e1bf4c858bf7fe57de63d72
+501 input manifest SHA-256 a54239c3eab076afbb6907f34ff143ea17653b9197b92e88ea14af7e5fde902d
+349 shared input SHA-256 (both hosts verified after restore) 947f79494a892ce8178d5cb5515856e18126d1951cb3d61826e2d6ff931c1026
+Package.resolved 2d0fcf807c6305052ea9e204ce0f696dfbf182f20114544c198b70e2930c4009
+A: all 1508 cases and 5 fixture hashes unchanged
 
 suite	passed	failed	skipped
-verified/mac	1420	0	17
-verified/headless	366	0	0
-verified/release	221	0	4
-verified/focus	13	0	0
+verified/mac	1422	0	17
+verified/headless	368	0	0
+verified/release	223	0	4
+verified/focus	15	0	0
+verified/extra	30	0	0
 verified/AIROOMCrypto	3	0	0
 verified/AIROOMFiles	36	0	0
 verified/workspace	23	0	0
 verified/material	15	0	0
 verified/media	7	0	0
 verified/execution	8	0	0
-rev/start	52	0	0
-rev/restored	52	0	0
+rev/start	69	0	0
+rev/restored	69	0	0
 obs/launch1	1	0	0
-red	0	5	0
+oldmac	2	1	0
+launch-oldmac	0	1	0
+launch-dev	1	0	0
 original-2	3	0	0
 original-8	3	0	0
 ordinary-2	3	0	0
 ordinary-8	3	0	0
-verified-linux-tests	994	1	9
-verified-linux-focus	13	0	0
-restored-linux-test	36	0	0
+verified-linux-tests	997	0	9
+verified-linux-focus	15	0	0
+restored-linux-test	53	0	0
+restored-linux-recheck	30	0	0
 unit-linux-files	36	0	0
 unit-linux-crypto	3	0	0
 unit-linux-execution	8	0	0
 unit-linux-workspace	23	0	0
 unit-linux-material	15	0	0
 unit-linux-media	7	0	0
-verified-windows-tests	842	75	76
-verified-windows-focus	4	0	0
-restored-windows-test	24	1	0
+verified-windows-tests	843	75	76
+verified-windows-focus	5	0	0
+restored-windows-test	38	3	0
+restored-windows-recheck	18	2	0
 unit-windows-files	36	0	0
 unit-windows-crypto	3	0	0
 unit-windows-execution	8	0	0
 unit-windows-workspace	23	0	0
 unit-windows-material	15	0	0
 unit-windows-media	7	0	0
-red-linux-test	0	5	0
-reconfirm-windows-test	4	0	0
-ontime-linux-test	1	0	0
-after-linux-tests	995	0	9
+targeted-windows-probe	6	0	0
+
+#395 binary SHA-256
+before mac 3be3a0dedce0181324fcf0fd608a701b219ab5c669cf752bcfd0ef8f77e1d283
+after mac 97e887fc19f51bdca1b23ffcf260958cca693be328b8e0ed4dbc99c19edd3485
+before linux dd01f6577e3fd1adec9be11a63c4eef058de5e6e9c2fd421a27ad081cdae65a5
+after linux a2e8df1521c1d2ef63ceffbdaee7ed78149559a734e1082cc1ef8a62049ce481
+before windows F6874902608BE17A2DBF774EEF83D08CA005BF56B1EDDC87EAA107F636EAE5CA
+after windows E09D2C26C59B9F56187929A8683D33FE421CE74432B60D5AD34C8BC79451DDCA
 
 Exit codes
 unit-linux-crypto	0
@@ -68,6 +77,7 @@ verified/cli-release	0
 verified/client-debug	0
 verified/client-release	0
 verified/execution	0
+verified/extra	0
 verified/focus	0
 verified/graph	0
 verified/handshake	0
@@ -86,14 +96,14 @@ verified-linux-list	0
 verified-linux-pin	0
 verified-linux-pinend	0
 verified-linux-release	0
-verified-linux-tests	1
+verified-linux-tests	0
 verified-windows-focus	0
 verified-windows-list	0
 verified-windows-pin	0
 verified-windows-pinend	0
 verified-windows-tests	1
 
-Original API shapes, source compile with SwiftPM consumer, exit 0
+Original SwiftPM call shapes, source compile, exit 0
 @MainActor
 func previousCallShapes(_ runner: any CLIRunning, _ stage: @escaping @MainActor () -> any LiveStagePerforming,
                         _ broadcast: any LiveBroadcasting, _ home: URL) {
@@ -107,13 +117,21 @@ func previousCallShapes(_ runner: any CLIRunning, _ stage: @escaping @MainActor 
     _ = OfficialCLIProbe.check(agent: .claude, settings: NativeSettings(), home: home.path)
 }
 
-Names removed from launch list (from headless log)
+func referenceForLookup() {
+    let lookup: (AIROOMCore.Executor, NativeSettings, [String: String], String) throws -> URL
+        = CommandPlan.resolveExecutable
+    _ = lookup
+}
+
+Missing test names
+AccountProbeTests/testProbeAndExecutionResolveTheSameHome 1 Missing workflow: AccountProbeTests/testProbeAndExecutionResolveTheSameHome restored=0
+AccountProbeTests/testCarriageReturnSeparatesAModelFromAnOversizedLine 1 Missing workflow: AccountProbeTests/testCarriageReturnSeparatesAModelFromAnOversizedLine restored=0
 AccountProbeTests/testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource 1 Missing workflow: AccountProbeTests/testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource restored=0
 AccountProbeTests/testModelParsingSpansChunksAndIgnoresOversizedLineTails 1 Missing workflow: AccountProbeTests/testModelParsingSpansChunksAndIgnoresOversizedLineTails restored=0
 AccountProbeTests/testModelListsAcrossPipeBoundary 1 Missing workflow: AccountProbeTests/testModelListsAcrossPipeBoundary restored=0
 AccountProbeTests/testShortAndLargeModelListsFinishBeforeTheDeadline 1 Missing workflow: AccountProbeTests/testShortAndLargeModelListsFinishBeforeTheDeadline restored=0
 
-Companion checks
+Companion handshakes
 debug body OK describe_body,expression,motion,pose,say
 debug command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
 debug worktree OK claim_files,commit
@@ -121,19 +139,26 @@ release body OK describe_body,expression,motion,pose,say
 release command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
 release worktree OK claim_files,commit
 
-Isolated OBS harness SHA-256 556d2c054f1ac54d269349d9dc8dbbd7c274e141fd1ad0454bf4e02b78a5c6c5
-Local MKV SHA-256 b0fc118be201d27dfdc9bef85d3bcf488068c7da9d82e0fbdd325253a58f36de
+OBS test harness SHA-256 556d2c054f1ac54d269349d9dc8dbbd7c274e141fd1ad0454bf4e02b78a5c6c5
+Local MKV SHA-256 c5e43b170baaee5ed781b8521a49aef033006361ccdb7a39fa2bfe37db96072f
 OBS_QA baselineVerified=true
 OBS_QA programChanged=true backgroundBytes=183689
 OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1
 OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=2 artifactExtension=mkv
 OBS_QA originalProfileAndCollectionRestored=true
 QA_config_files 12 matches 12 allEqual True
-QA_authenticated=true wildcardListener=True ephemeralPresentInOBSLog=True closed=true elapsedSeconds=19.2
-launch1 restored=true closed=true decoded=true duration=5.269000
+QA_authenticated=true wildcardListener=True ephemeralPresentInOBSLog=True closed=true elapsedSeconds=17.4
+launch1 restored=true closed=true decoded=true duration=5.250000
 state=unchanged
 
-original-2
+launch-oldmac rc=1
+QA410 defaultHomeDistinct=true probe=authenticated
+
+launch-dev rc=0
+QA410 defaultHomeDistinct=true probe=authenticated
+QA410 identicalBinary=true childExit=0
+
+original-2 rc=0
 QA306 models 1 46 authenticated
 QA306 models 6000 276000 authenticated
 QA306 models 1 46 authenticated
@@ -145,7 +170,7 @@ QA306 services same authenticated
 QA306 services different authenticated
 QA306 services default authenticated
 
-original-8
+original-8 rc=0
 QA306 models 1 46 authenticated
 QA306 models 6000 276000 authenticated
 QA306 models 1 46 authenticated
@@ -157,7 +182,7 @@ QA306 services same authenticated
 QA306 services different authenticated
 QA306 services default authenticated
 
-ordinary-2
+ordinary-2 rc=0
 QA306 models 1 46 authenticated
 QA306 models 6000 276000 authenticated
 QA306 models 1 46 authenticated
@@ -169,7 +194,7 @@ QA306 services same authenticated
 QA306 services different authenticated
 QA306 services default authenticated
 
-ordinary-8
+ordinary-8 rc=0
 QA306 models 1 46 authenticated
 QA306 models 6000 276000 authenticated
 QA306 models 1 46 authenticated
@@ -180,64 +205,3 @@ QA306 services empty authenticated
 QA306 services same authenticated
 QA306 services different authenticated
 QA306 services default authenticated
-
-Linux #395 reruns, binary SHA-256 before and after
-4c69e6aa06dc970b7ac91bd227c4264d77ef16c06adeb75d3d2d3428029b1a7a  .build/out/Products/Debug-linux-x86_64/AIROOMCoreTests-test-runner
-1 passed
-2 passed
-3 passed
-4 passed
-5 passed
-6 passed
-7 passed
-8 passed
-9 passed
-10 passed
-11 passed
-12 passed
-13 passed
-14 passed
-15 passed
-16 failed-line81
-17 passed
-18 passed
-19 passed
-20 passed
-21 passed
-22 passed
-23 passed
-24 passed
-25 passed
-26 passed
-27 passed
-28 passed
-29 passed
-30 passed
-4c69e6aa06dc970b7ac91bd227c4264d77ef16c06adeb75d3d2d3428029b1a7a  .build/out/Products/Debug-linux-x86_64/AIROOMCoreTests-test-runner
-
-Boundary failures from dd, timeouts in the unmodified version and the two wait-first controls
-red ("timedOut") is not equal to ("authenticated") - 65537 bytes
-red ("timedOut") is not equal to ("authenticated") - 65582 bytes
-red-linux-test ("timedOut") is not equal to ("authenticated") - 65537 bytes
-red-linux-test ("timedOut") is not equal to ("authenticated") - 65582 bytes
-rev/M13 ("timedOut") is not equal to ("authenticated") - 65537 bytes
-rev/M13 ("timedOut") is not equal to ("authenticated") - 65582 bytes
-late-linux-test ("timedOut") is not equal to ("authenticated") - 65537 bytes
-late-linux-test ("timedOut") is not equal to ("authenticated") - 65582 bytes
-
-Additional test exit codes
-red 1
-red-linux-test 1
-original-2 0
-original-8 0
-ordinary-2 0
-ordinary-8 0
-negative-linux-test 1
-negative-windows-test 1
-late-linux-test 1
-ontime-linux-test 0
-restored-linux-test 0
-restored-windows-test 1
-reconfirm-windows-test 0
-flake-linux-run 0
-after-linux-tests 0

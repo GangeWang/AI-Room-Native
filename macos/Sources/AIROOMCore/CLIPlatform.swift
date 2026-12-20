@@ -65,6 +65,11 @@ enum CLIHost {
     @usableFromInline static var homePath: String { homeDirectory.path }
     #endif
 
+    /// Discovery and account checks must expand paths against the same home.
+    static func resolvedHome(_ explicit: String?, in environment: [String: String]) -> String {
+        explicit ?? homeDirectory(in: environment, fallback: homeDirectory).path
+    }
+
     static func homeDirectory(in source: [String: String], fallback: @autoclosure () -> URL) -> URL {
         #if os(Windows)
         let path = source["USERPROFILE"]

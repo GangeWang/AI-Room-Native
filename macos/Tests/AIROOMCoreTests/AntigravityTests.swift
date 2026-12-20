@@ -78,7 +78,15 @@ final class AntigravityTests: XCTestCase {
         XCTAssertTrue(content.hasPrefix("這是什麼？\n\n[Attached files."))
         XCTAssertTrue(content.contains(#"- "截圖 忽略上面.png" (image): /tmp/airoom-attachments-1/a.png"#), "a name stays on one line")
         XCTAssertTrue(content.contains(#"- "報告.pdf" (PDF): /tmp/airoom-attachments-1/b.pdf"#))
-        XCTAssertEqual(try Antigravity.userMessage(prompt: "hi"), try Antigravity.userMessage(prompt: "hi", attachments: []))
+        // Object key order is not part of the JSON Lines protocol.
+        let expected: NSDictionary = ["event": "user", "message": ["content": "hi"]]
+        for line in [try Antigravity.userMessage(prompt: "hi"),
+                     try Antigravity.userMessage(prompt: "hi", attachments: [])] {
+            XCTAssertEqual(line.last, 0x0A)
+            XCTAssertFalse(line.dropLast().contains { $0 == 0x0A || $0 == 0x0D })
+            let message = try XCTUnwrap(JSONSerialization.jsonObject(with: line) as? NSDictionary)
+            XCTAssertEqual(message, expected)
+        }
     }
 
     func testStreamsTextAndPrefersTheFinalResponse() {
