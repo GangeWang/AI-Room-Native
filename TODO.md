@@ -82,6 +82,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［補充 Codex 2026-12-20 08:08 +08:00］規劃 18 PR 3b（Mac App 接入）以 #398 合併點 `2569c36` 為基準。WorkbenchModel 和無畫面呼叫端共用 WorkstationHost，啟動、還原、全部中止及結束提醒由 Core 統一處理。已修正接線時發現的記憶提案通知順序。轉接屬性清理與交付驗收留給第 4、5 批，#286 保持開啟。
   - ［驗證 Codex 2026-12-20 08:08 +08:00：3b 候選版（[來源清單雜湊](docs/verification/WorkstationApp286/checks.txt) `1daa65f5`）Mac 1,385 通過、17 既有跳過，無畫面 322/322，Release 專項 208/208。Linux 965 通過、9 跳過，Windows 工作站及重播 17/17。反向 15 項命中，還原後 208/208。OBS 本機錄影 5.250 秒完整解碼，見[逐案驗證及未測範圍](docs/verification/WorkstationApp286/README.md)。］
   - ［驗證 Claude 2026-12-20 08:50 +08:00：審 #399 規劃 18 PR 3b（head `8413000`，base main `2569c36`；累積差異對 `06b37de`）。照交接文件步驟 3b：`WorkbenchModel` 改由 `WorkstationHost` 組裝，各 Store 只綁同一批工作物件，`WorkbenchLaunchSteps` 拿掉、`WorkbenchRestoreHost` 只剩 App 的編輯狀態。#398 留的三點：通知仍只在開背景工作時發（`WorkbenchModel` 那行 `notify` 沒改，經 `WorkbenchPresentation` 送出）；茶歇室目前話題合成 Core 的 `LoungeSelection` 一份，`LoungeStore` 不再自存；`canRestore` 只剩 `WorkstationHost` 一處，仍含忙碌、OBS 收尾、記憶提案。啟動順序逐行對照 main 相同（開窗時先檢查更新再每日開場）；還原重載順序相同（選第一間茶歇室→清 App 編輯狀態→換工位輸入代數→載入工位草稿）；全部中止用同一個 `Workstation.stopAll`。記憶提案改在 `willSet` 通知，順序和原本 `@Published` 一致。沒有刪測試、沒加跳過，架構預算收緊為 40/28/2。PR 說明只寫 Refs #286。沒找到新錯誤。小事留給 PR 4：`DeskStore.loadAfterLaunch` 已沒有呼叫端。］
+  - ［驗證 Claude 2026-12-20 13:35 +08:00：審 #402 規劃 18 第 4C 批（head `18cd365`，base main `393633f`；累積差異對 `06b37de`）。照決定 5：CLI 查找、登入腳本、家目錄和環境來源依系統分支（`CLIHost` 編譯時選 Mac／Linux／不支援），Windows 一律回 `CLIPlatformError`，原生支援留 #386、#389。Mac 行為逐行對照搬移前相同：指定路徑展開、內附 CLI 優先序、PATH 與後備目錄順序、`.command` 內容與 0700、子程序環境允許清單；`MacExecutableLayout` 是 `ExecutableDiscovery` 原段落原封搬過去。測試只把呼叫改成明確指定 `MacCLIPlatform` 或依平台分支，沒刪斷言、沒加跳過。PR 說明只寫 Refs #286。沒找到新錯誤。#399 留給 PR 4 的 `DeskStore.loadAfterLaunch` 已在 #400 拿掉（main 上已無此函式）。小事放雜項 #403（Linux 每次產生登入腳本都留新暫存資料夾）。#400、#401 沒經過這個審查 thread，PR 5 前要不要補審由柑橘決定。］
 
 ## Mac 端
 
@@ -229,6 +230,9 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 實測過。`AntigravityTests.testAttachmentsAreListedByPathAndTheirFolderJoinsTheWorkspace` 第 81 行比對兩次 `Antigravity.userMessage(prompt: "hi")` 的位元組，同一份執行檔重跑 30 次，Windows 失敗 7 次、Linux 失敗 1 次（main 的 `macos` 樹 `6da3704`）。
   - `userMessage` 用 `JSONSerialization` 編兩個鍵的字典、沒加 `.sortedKeys`，非 Apple 平台每個字典實例的鍵順序可能不同。Linux CI 是必要檢查，會偶爾無故變紅；正式送給 agy 的只差鍵順序，推論不影響功能。
   - 修法二選一：測試改成解碼後比較，或 `userMessage` 加 `.sortedKeys`（會改 Mac 送出的位元組順序，當成修錯另開 PR）。`MemberDesk.userMessage` 寫法相同，順便找其他直接比較 JSON 位元組的測試。
+- **Linux 每次產生登入腳本都留下一個新的暫存資料夾**（來源：#402 審查，[#403](https://github.com/GangeWang/AI-Room-Native/issues/403)）［新增 Claude 2026-12-20 13:35 +08:00］
+  - 沒有實際測出來過，是靜態審查發現的疑慮。
+  - `LoginScript.defaultFolder` 在 Linux 每次讀取都換一個 `airoom-login-<UUID>`，`write` 的預設參數每次呼叫都讀一次，舊資料夾和腳本不會清掉。Mac、Windows 不受影響；目前 Linux 沒有畫面呼叫，影響很小。修不修由柑橘決定。
 
 ### 等外部協助
 
