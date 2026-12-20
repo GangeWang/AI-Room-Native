@@ -221,7 +221,7 @@ final class CommandCommanderLiveTests: XCTestCase {
         defer { session.stop() }
         let brief = CommandPrompt.brief(goal: "Verify the command tools.", branch: "command-room/20261204-live",
                                         members: ["Gemini (Gemini CLI)"], budget: CommandBudget(limit: 0), commander: .claude, english: true)
-        let ended = await session.sendAndWait(brief + """
+        let ended = await session.sendAndAwaitTurn(brief + """
 
         This is a wiring check of AI Room with stand-in answers; no real work happens. Do exactly this, one tool call at a time:
         1. Read goal.txt in your folder.
@@ -235,7 +235,7 @@ final class CommandCommanderLiveTests: XCTestCase {
         9. report with summary "Wiring check done" and done true.
         Then end your turn with one short sentence.
         """, timeout: 600)
-        XCTAssertTrue(ended, "The commander finished its turn.")
+        XCTAssertEqual(ended, .completed, "The commander finished its turn.")
 
         let made = calls.list, replies = calls.replies
         print("COMMANDER CALLS:", made)
@@ -309,7 +309,7 @@ final class CommandCommanderLiveTests: XCTestCase {
         defer { session.stop() }
         let brief = CommandPrompt.brief(goal: "Verify the command tools.", branch: "command-room/20261204-codex",
                                         members: ["Gemini (Gemini CLI)"], budget: CommandBudget(limit: 0), commander: .codex, english: true)
-        let ended = await session.sendAndWait(brief + """
+        let ended = await session.sendAndAwaitTurn(brief + """
 
         This is a wiring check of AI Room with stand-in answers; no real work happens. Do exactly this, one step at a time:
         1. Call read_worktree_file for goal.txt.
@@ -326,7 +326,7 @@ final class CommandCommanderLiveTests: XCTestCase {
         12. report with summary "Wiring check done" and done true.
         Then end your turn with one short sentence.
         """, timeout: 240)
-        XCTAssertTrue(ended, "The commander finished its turn.")
+        XCTAssertEqual(ended, .completed, "The commander finished its turn.")
 
         let made = calls.list, replies = calls.replies
         print("CODEX COMMANDER CALLS:", made)

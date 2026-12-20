@@ -11,8 +11,8 @@ public final class WorkstationHost: Sendable {
     private final class Input: DeskComposer {
         private let changes: WillChangeObservers
         init(changes: WillChangeObservers) { self.changes = changes }
-        var chatDrafts: [MemberID: String] = [:] { willSet { changes.send(legacy: nil) } }
-        var chatAttachments: [MemberID: [ChatAttachment]] = [:] { willSet { changes.send(legacy: nil) } }
+        var chatDrafts: [MemberID: String] = [:] { willSet { changes.send() } }
+        var chatAttachments: [MemberID: [ChatAttachment]] = [:] { willSet { changes.send() } }
     }
 
     package let state: ArchiveState
@@ -43,7 +43,7 @@ public final class WorkstationHost: Sendable {
     public var selectedRoomID: UUID? { selection.id }
     package let selection: LoungeSelection
     /// True when recovery finishes, including a failed read. Only .saved allows disk writes.
-    public private(set) var isLoaded = false { willSet { changes.send(legacy: nil) } }
+    public private(set) var isLoaded = false { willSet { changes.send() } }
     public private(set) var initialLoadError: Error?
     public var storage: StorageStatus { state.storage }
     public var stateRoot: URL? { state.persistence?.root }
@@ -102,7 +102,7 @@ public final class WorkstationHost: Sendable {
             runner: runner, workspace: workspace, activity: activity,
             report: { outlets.report(.member($0)) },
             notify: { outlets.notify(.memoryProposal($0)) })
-        life.willChangeProposals = { [changes] in changes.send(legacy: nil) }
+        life.willChangeProposals = { [changes] in changes.send() }
         memberLife = MemberLifeEngine(state: state, services: life)
         commands = CommandRoomHub(archiveStore: state, activity: activity, quotas: quotas, runner: runner,
                                   dataFolder: root.appendingPathComponent("command-rooms", isDirectory: true),
@@ -120,7 +120,7 @@ public final class WorkstationHost: Sendable {
         modelCatalogs = ModelCatalogLoader(runner: runner)
         cliAccounts = OfficialCLIAccountChecks(probe: services.accountProbe)
         selection = LoungeSelection(state.archive.rooms.first?.id)
-        desk.backups.onChange = { [weak self] in self?.changes.send(legacy: nil) }
+        desk.backups.onChange = { [weak self] in self?.changes.send() }
         state.loadInBackground { [weak self] result in
             guard let self else { return }
             LaunchSequence.run(result, state: self.state, startsBackgroundWork: self.startsBackgroundWork,

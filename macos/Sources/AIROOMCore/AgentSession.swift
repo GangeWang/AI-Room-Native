@@ -117,14 +117,6 @@ public final class AgentSession: @unchecked Sendable {
         pump()
     }
 
-    /// Compatibility for callers that only need to know if the turn ended.
-    public func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool {
-        switch await sendAndAwaitTurn(text, timeout: timeout) {
-        case .completed, .failed: return true
-        case .notSent, .completionUnconfirmed: return false
-        }
-    }
-
     /// Withdraws a request that is still queued at its deadline. A request
     /// given to the writer may already have reached the CLI.
     public func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome {

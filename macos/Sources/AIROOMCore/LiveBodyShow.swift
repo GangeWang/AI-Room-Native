@@ -117,18 +117,23 @@ final class LiveBodyShow: SavedStateBacked {
 
         let turnTimeoutSeconds = 240
         var last: MemberID?
-        while !cues.stopped() && !Task.isCancelled {
+        showLoop: while !cues.stopped() && !Task.isCancelled {
             guard let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
                   let speaker = cues.nextSpeaker(index, started, config, last),
                   let session = sessions[speaker] else { break }
             bodyEntry = nil
             hub.setFloor(speaker)
-            let ended = await session.sendAndWait(LiveBodyPrompt.yourTurn(english: english), timeout: TimeInterval(turnTimeoutSeconds))
+            let outcome = await session.sendAndAwaitTurn(
+                LiveBodyPrompt.yourTurn(english: english), timeout: TimeInterval(turnTimeoutSeconds))
             hub.setFloor(nil)
             if cues.stopped() || Task.isCancelled { break }
-            if !ended {
-                services.report(.turnTimedOut(name: memberName(speaker), seconds: turnTimeoutSeconds))
+            switch outcome {
+            case .completed, .failed:
+                // Both terminal responses release the floor and finish this turn.
                 break
+            case .notSent, .completionUnconfirmed:
+                services.report(.turnTimedOut(name: memberName(speaker), seconds: turnTimeoutSeconds))
+                break showLoop
             }
             if bodyEntry == nil { notes[speaker] = .silentTurn }
             bodyEntry = nil

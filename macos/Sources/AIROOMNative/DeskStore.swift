@@ -33,8 +33,6 @@ final class DeskStore: ObservableObject {
     func card(_ agent: MemberID) -> MemberCard? { archiveStore.card(agent) }
     func isBusy(_ agent: MemberID) -> Bool { !activity.isDeskIdle(agent) }
 
-    func loadAfterLaunch() { editing.loadAfterLaunch() }
-
     // A backup can replace a draft while keeping the same conversation ID.
     struct InputTarget: Hashable {
         let member: MemberID

@@ -68,7 +68,7 @@ package final class LoungeSession: RoundtableDeliberation, StoppableWork {
 @MainActor
 package final class LoungeSelection {
     private let changes = WillChangeObservers()
-    package var id: UUID? { willSet { changes.send(legacy: nil) } }
+    package var id: UUID? { willSet { changes.send() } }
 
     package init(_ id: UUID?) { self.id = id }
 

@@ -59,20 +59,21 @@ final class StateObservationTests: XCTestCase {
     func testLegacyCallbackPrecedesSubscriptionsAndMemberUpdates() {
         let state = ArchiveState(persistence: nil, runner: CatalogRunner())
         var events = [String]()
+        // Keep the baseline case name. The former callback now registers first.
+        let first = state.observeWillChange { events.append("first") }
         let subscription = state.observeWillChange { events.append("subscription") }
-        defer { subscription.cancel() }
-        state.onWillChange = { events.append("legacy") }
+        defer { first.cancel(); subscription.cancel() }
         state.onMembersChange = { _ in events.append("members") }
 
         state.archive.members[0].name = "Updated"
-        XCTAssertEqual(events, ["legacy", "subscription", "members"])
+        XCTAssertEqual(events, ["first", "subscription", "members"])
     }
 
     func testLegacyCallbackIsIndependentOfArchiveSubscriptionsAndMemberUpdates() {
         let state = ArchiveState(persistence: nil, runner: CatalogRunner())
         let initial = state.archive.members[0].name
-        var legacy = 0, first = [String](), second = [String](), after = [String]()
-        state.onWillChange = { legacy += 1 }
+        var count = 0, first = [String](), second = [String](), after = [String]()
+        let observer = state.observeWillChange { count += 1 }
         state.onMembersChange = { after.append($0.members[0].name) }
         let one = state.observeWillChange { first.append(state.archive.members[0].name) }
         let two = state.observeWillChange { second.append(state.archive.members[0].name) }
@@ -80,12 +81,12 @@ final class StateObservationTests: XCTestCase {
         XCTAssertEqual(first, [initial])
         XCTAssertEqual(second, [initial])
         two.cancel()
-        state.onWillChange = nil
+        observer.cancel()
         state.archive.members[0].name = "Two"
         XCTAssertEqual(first, [initial, "One"])
         XCTAssertEqual(second, [initial])
         XCTAssertEqual(after, ["One", "Two"])
-        XCTAssertEqual(legacy, 1)
+        XCTAssertEqual(count, 1)
         one.cancel()
     }
 }

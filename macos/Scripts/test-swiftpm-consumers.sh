@@ -49,6 +49,22 @@ let macHost: @MainActor () -> Void = macStage
 _ = macHost
 print("Mac stage API compiled")
 
+// Subscriptions must work from a separate package, without @testable or UI bridges.
+@MainActor func exerciseObservers() {
+    let activity = ActivityState()
+    var before: [Bool] = []
+    let token: WillChangeSubscription = activity.observeWillChange { before.append(activity.liveActive) }
+    activity.liveActive = true
+    token.cancel()
+    activity.liveActive = false
+    precondition(before == [false])
+}
+@MainActor func watchArchive(_ archive: ArchiveState) -> WillChangeSubscription {
+    archive.observeWillChange {}
+}
+await MainActor.run { exerciseObservers() }
+print("Core state subscription client passed")
+
 // The companion and process split must not require new imports in a Core client.
 struct ClientGit: AIROOMCore.GitRunning {
     func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String: String]) throws -> AIROOMCore.GitResult {

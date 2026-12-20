@@ -10,7 +10,8 @@ final class ActivityStateTests: XCTestCase {
         for flag in flags {
             let activity = ActivityState()
             var seenBefore: [Bool] = []
-            activity.onWillChange = { seenBefore.append(activity.anythingRunning) }
+            let subscription = activity.observeWillChange { seenBefore.append(activity.anythingRunning) }
+            defer { subscription.cancel() }
             XCTAssertFalse(activity.anythingRunning)
             activity[keyPath: flag] = true
             XCTAssertEqual(seenBefore, [false], "the change is announced before it lands")
@@ -23,7 +24,8 @@ final class ActivityStateTests: XCTestCase {
     func testABusyDeskIsOnlyThatMembersDesk() {
         let activity = ActivityState()
         var changes = 0
-        activity.onWillChange = { changes += 1 }
+        let subscription = activity.observeWillChange { changes += 1 }
+        defer { subscription.cancel() }
         activity.busyAgents.insert(.claude)
         XCTAssertFalse(activity.isDeskIdle(.claude))
         XCTAssertTrue(activity.isDeskIdle(.codex))

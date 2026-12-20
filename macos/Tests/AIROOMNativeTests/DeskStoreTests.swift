@@ -6,6 +6,15 @@ import XCTest
 
 final class DeskStoreTests: XCTestCase {
     @MainActor
+    func testDeskFixtureLoadsSavedDraftsBeforeTheFirstEdit() throws {
+        let topic = Conversation(agent: .claude, draft: "Saved before launch")
+        let other = Conversation(agent: .codex, draft: "Separate member")
+        let fixture = try Fixture(state: SavedState(conversations: [topic, other]))
+        XCTAssertEqual(fixture.store.chatDrafts[.claude], topic.draft)
+        XCTAssertEqual(fixture.store.chatDrafts[.codex], other.draft)
+    }
+
+    @MainActor
     func testReopeningTopicsRestoresEachDraftAndAttachment() throws {
         let first = Conversation(agent: .claude, messages: [ChatMessage(role: .assistant, body: "First reply")])
         let fixture = try Fixture(state: SavedState(conversations: [first]))
@@ -462,8 +471,8 @@ final class DeskStoreTests: XCTestCase {
             archive = ArchiveStore(persistence: persistence, runner: runner, status: status)
             archive.acceptLoadedState(state)
             store = DeskStore.make(archiveStore: archive, activity: activity, status: status,
-                                   runner: runner, workspace: root.appendingPathComponent("workspace")).desk
-            store.loadAfterLaunch()
+                                   runner: runner, workspace: root.appendingPathComponent("workspace"),
+                                   loadDrafts: true).desk
         }
 
         func setExecutor(_ executor: Executor) {

@@ -219,8 +219,8 @@ final class AgentSessionTests: XCTestCase {
         session.send("first")
         session.send("second")
         session.send("third")
-        let ended = await session.sendAndWait("your turn", timeout: 10)
-        XCTAssertTrue(ended)
+        let ended = await session.sendAndAwaitTurn("your turn", timeout: 10)
+        XCTAssertEqual(ended, .completed)
         let got = try String(contentsOf: fake.log, encoding: .utf8).split(separator: "\n")
         XCTAssertEqual(got.count, 2, "the first message alone, then everything that queued up behind it")
         XCTAssertTrue(got[0].contains("first"))
@@ -239,7 +239,7 @@ final class AgentSessionTests: XCTestCase {
                                                                model: "", effort: ""))
         try await session.start()
         defer { session.stop() }
-        let ended = await session.sendAndWait("hello", timeout: 10)
-        XCTAssertFalse(ended)
+        let ended = await session.sendAndAwaitTurn("hello", timeout: 10)
+        XCTAssertEqual(ended, .completionUnconfirmed)
     }
 }

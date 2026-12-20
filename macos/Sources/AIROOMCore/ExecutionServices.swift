@@ -1,4 +1,4 @@
-// Keep existing hosts source-compatible when they import AIROOMCore.
+// Public Core interface for Git, command transport and process execution.
 import AIROOMGit
 import AIROOMCommandWire
 import AIROOMTransport

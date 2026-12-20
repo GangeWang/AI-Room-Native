@@ -2,11 +2,11 @@ import Foundation
 import AIROOMCrypto
 import AIROOMFiles
 
-// Preserve the Core API for clients that supply a hash service or consume a stream.
+// Public Core interface for hashing and streaming digests.
 public typealias SHA256Hashing = AIROOMCrypto.SHA256Hashing
 public typealias SHA256Stream = AIROOMCrypto.SHA256Stream
 
-/// Hosts can still inject their own policy for owner-selected files.
+/// Hosts supply the access policy for owner-selected files.
 public typealias ScopedFileAccess = AIROOMFiles.ScopedFileAccess
 
 /// Supplies 1-based page numbers, selectable text and rendered JPEGs in order.
