@@ -61,6 +61,42 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         try await check(StudioAttentionView(onOpen: { _ in }))
     }
 
+    func testNoticeLivesInWorkbenchAndCanBeDismissedWithoutASheet() async throws {
+        let model = try await loaded()
+        var appeared = false
+        model.status.message = "Backup complete"
+        let window = mount(ContentView().onAppear { appeared = true }, model: model)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            window.close()
+        }
+        try await waitUntil { appeared }
+        XCTAssertEqual(model.status.message, "Backup complete")
+        XCTAssertNil(window.attachedSheet)
+        let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                  timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                  characters: "\r", charactersIgnoringModifiers: "\r",
+                                                  isARepeat: false, keyCode: 36))
+        XCTAssertTrue(window.performKeyEquivalent(with: enter))
+        try await waitUntil { model.status.message == nil }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
+    }
+
+    func testRestoreTakesPriorityAndAnOlderDismissalCannotClearANewerNotice() {
+        let status = WorkbenchStatus()
+        let copy = URL(fileURLWithPath: "/synthetic/before-restore")
+        XCTAssertNil(status.prompt(unverifiedCopy: nil))
+        status.message = "First"
+        XCTAssertEqual(status.prompt(unverifiedCopy: nil), .notice("First"))
+        status.message = "Second"
+        XCTAssertEqual(status.prompt(unverifiedCopy: copy), .restore(copy))
+        status.dismissNotice("First")
+        XCTAssertEqual(status.prompt(unverifiedCopy: nil), .notice("Second"))
+        status.dismissNotice("Second")
+        XCTAssertNil(status.prompt(unverifiedCopy: nil))
+        XCTAssertEqual(status.prompt(unverifiedCopy: copy), .restore(copy))
+    }
+
     func testMemberSheetsInheritTheSameArchiveAndFollowLanguageChanges() async throws {
         let model = try await loaded()
 

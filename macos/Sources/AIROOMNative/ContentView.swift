@@ -52,7 +52,8 @@ struct ContentView: View {
     }
 
     private var workbench: some View {
-        NavigationSplitView {
+        let prompt = notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy)
+        return NavigationSplitView {
             sidebar
                 .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 340)
         } detail: {
@@ -111,13 +112,18 @@ struct ContentView: View {
             // instead of the system's near-white, which glared in light mode.
             .toolbarBackground(StudioTheme.background(scheme), for: .windowToolbar)
         }
-        .disabled(lifecycle.host.unverifiedCopy != nil)
-        .accessibilityHidden(lifecycle.host.unverifiedCopy != nil)
+        .disabled(prompt != nil)
+        .accessibilityHidden(prompt != nil)
         .overlay {
-            if let file = lifecycle.host.unverifiedCopy {
+            if let prompt {
                 Color.black.opacity(0.32).ignoresSafeArea()
-                RestoreConfirmation(file: file, language: lang, cancel: model.cancelUnverifiedRestore,
-                                    confirm: model.confirmUnverifiedRestore)
+                switch prompt {
+                case .restore(let file):
+                    RestoreConfirmation(file: file, language: lang, cancel: model.cancelUnverifiedRestore,
+                                        confirm: model.confirmUnverifiedRestore)
+                case .notice(let message):
+                    WorkbenchNotice(message: message, language: lang) { notices.dismissNotice(message) }
+                }
             }
         }
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
@@ -133,15 +139,6 @@ struct ContentView: View {
                 .tint(StudioTheme.orange)
                 .buttonStyle(.studioSecondary)
                 .frame(minWidth: 420, idealWidth: 520, minHeight: 380)
-        }
-        .alert(t("工作台提醒", "Workbench Notice"), isPresented: Binding(
-            // The restore prompt already explains the unverified copy.
-            get: { notices.message != nil && lifecycle.host.unverifiedCopy == nil },
-            set: { if !$0 { notices.message = nil } }
-        )) {
-            Button(t("確定", "OK")) { notices.message = nil }
-        } message: {
-            Text(notices.message ?? "")
         }
     }
 

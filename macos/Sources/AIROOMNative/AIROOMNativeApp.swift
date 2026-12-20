@@ -79,7 +79,7 @@ struct AIROOMNativeApp: App {
         .commands {
             WorkbenchCommands(workbench: workbench, archiveStore: workbench.archiveStore,
                               activity: workbench.activity, updates: workbench.updates,
-                              lifecycle: workbench.lifecycle)
+                              lifecycle: workbench.lifecycle, notices: workbench.status)
         }
     }
 }
@@ -90,8 +90,10 @@ private struct WorkbenchCommands: Commands {
     @ObservedObject var activity: AgentActivity
     @ObservedObject var updates: ServiceStore<UpdateReminders>
     @ObservedObject var lifecycle: WorkstationStore
+    @ObservedObject var notices: WorkbenchStatus
 
     var body: some Commands {
+        let blocked = notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy) != nil
         // View › Show/Hide Sidebar (⌃⌘S), as in every Mac app with a sidebar.
         SidebarCommands()
         // AIROOM › Settings… (⌘,), where Mac users look for settings first.
@@ -100,17 +102,18 @@ private struct WorkbenchCommands: Commands {
                 workbench.settingsRequest += 1
             }
             .keyboardShortcut(",", modifiers: .command)
+            .disabled(blocked)
         }
         CommandGroup(after: .appInfo) {
             Button(StudioI18n.t("檢查更新…", "Check for Updates…", archiveStore.archive.settings.language)) {
                 workbench.checkForUpdates(manual: true, announce: true)
             }
-            .disabled(updates.service.checking)
+            .disabled(blocked || updates.service.checking)
         }
         CommandGroup(replacing: .newItem) {
             Button(LocalizedUI.text("開始新對話", language: archiveStore.archive.settings.language)) { workbench.desk.newTopic(for: .claude) }
                 .keyboardShortcut("n", modifiers: .command)
-                .disabled(lifecycle.host.unverifiedCopy != nil)
+                .disabled(blocked)
         }
         // The same 全部中止 as the menu bar icon, reachable while the window is in front.
         CommandMenu(StudioI18n.t("工作", "Work", archiveStore.archive.settings.language)) {
