@@ -19,29 +19,18 @@ final class ProjectFlowStore: ObservableObject {
     /// Disputed tasks the lead is ruling on right now (task → lead); the owner's card waits.
     @Published private(set) var leadRulings: [UUID: MemberID] = [:]
 
+    func showProgress(_ value: ProjectProgress?) { flowActivity = value.map(ProjectPresentation.progress) }
+
     init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
-         runner: any CLIRunning, workspace: URL, quotas: AccountQuotaStore, lounge: LoungeSession,
-         notify: @escaping @MainActor (String, String) -> Void) {
+         session: ProjectSession, quotas: AccountQuotaStore, lounge: LoungeSession) {
         self.archiveStore = archiveStore
         self.activity = activity
         self.status = status
         self.quotas = quotas
         self.lounge = lounge
-        var showProgress: (String?) -> Void = { _ in }
-        session = ProjectSession(state: archiveStore.state, runner: runner, workspace: workspace,
-                                 activity: activity.state, quotas: quotas.accounts, lounge: lounge,
-                                 report: { result in
-                                     let presentation = ProjectPresentation(language: archiveStore.archive.settings.language)
-                                     status.message = result.map(presentation.report)
-                                 },
-                                 progress: { showProgress($0.map(ProjectPresentation.progress)) },
-                                 notify: { notice in
-                                     let message = ProjectPresentation.notification(notice)
-                                     notify(message.title, message.body)
-                                 })
+        self.session = session
         sharedChanges = Publishers.Merge3(archiveStore.objectWillChange, activity.objectWillChange, quotas.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
-        showProgress = { [weak self] in self?.flowActivity = $0 }
         coordinator.onLeadRulingsChange = { [weak self] in self?.leadRulings = $0 }
     }
 

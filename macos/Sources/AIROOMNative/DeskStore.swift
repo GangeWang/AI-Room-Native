@@ -12,29 +12,7 @@ final class DeskStore: ObservableObject {
     private let editing: DeskDraftCoordinator
     private var sharedChanges: AnyCancellable?
 
-    /// Bind the engine to the same archive and activity that publish changes to these views.
-    static func make(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
-                     runner: any CLIRunning, workspace: URL, deskWorkspace: DeskWorkspace? = nil,
-                     draftScheduler: (any DraftSaveScheduling)? = nil,
-                     notify: @escaping @MainActor (String, String) -> Void = { _, _ in })
-        -> (desk: DeskStore, backups: BackupCenter) {
-        let state = archiveStore.state
-        let services = DeskServices(
-            runner: runner, workspace: workspace, activity: activity.state,
-            report: { status.message = DeskPresentation(language: state.archive.settings.language).text($0) },
-            notify: { notice in
-                let message = DeskPresentation.notification(notice)
-                notify(message.title, message.body)
-            })
-        let session = DeskSession(state: state, composer: archiveStore, services: services,
-                                  deskWorkspace: deskWorkspace, scheduler: draftScheduler,
-                                  reportBackup: { report in
-                                      status.message = BackupPresentation(language: state.archive.settings.language).text(report)
-                                  })
-        return (DeskStore(archiveStore: archiveStore, activity: activity, session: session), session.backups)
-    }
-
-    private init(archiveStore: ArchiveStore, activity: AgentActivity, session: DeskSession) {
+    init(archiveStore: ArchiveStore, activity: AgentActivity, session: DeskSession) {
         self.archiveStore = archiveStore
         self.activity = activity
         engine = session.engine
@@ -75,10 +53,7 @@ final class DeskStore: ObservableObject {
                            generation: inputGeneration)
     }
 
-    func reloadAfterRestore() {
-        inputGeneration += 1
-        editing.reloadAfterRestore()
-    }
+    func resetEditor() { inputGeneration += 1 }
 
     var chatDrafts: [MemberID: String] {
         get { archiveStore.chatDrafts }

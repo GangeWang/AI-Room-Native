@@ -73,6 +73,7 @@ B 段只做到「Core 能獨立運行」。這是擁有者 2026-12-19 定的：
 4. **PR 3b　App 改用同一個入口（重構，行為不變）：**
    - `WorkbenchModel` 透過 3a 的型別取得各房間，`WorkbenchLaunchSteps`、`WorkbenchRestoreHost` 只留 App 自己的部分。
    - 啟動、還原重載、全部中止的順序逐行對照 main；Mac 全量逐名不變，OBS 本機錄影一次。
+   - ［補充 Codex 2026-12-20 06:25 +08:00］3b 已在分支 `codex/core-286-app` 實作，基準為 #398 合併點 `2569c36`。Mac 已改由 WorkstationHost 組裝和判斷能否還原，上述「兩邊並存」僅描述 3a。驗證與重跑見 [3b 紀錄](verification/WorkstationApp286/README.md)。
 5. **PR 4　拿掉過渡期留下的東西（重構）：**
    - 動工前先確認「過渡期雙寫」的原意（見現況）。
    - 拿掉 `onWillChange` 單一槽和 `send(legacy:)`；App 轉接屬性全部拿掉（決定 3）；型別別名保留並改寫成正式介面（決定 4）；Mac 專屬寫法改成依系統分支（決定 5）；`sendAndWait` 的呼叫端改用 `sendAndAwaitTurn`。

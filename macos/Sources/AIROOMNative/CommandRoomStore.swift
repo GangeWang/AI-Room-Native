@@ -8,25 +8,8 @@ final class CommandRoomStore: ObservableObject {
     let hub: CommandRoomHub
     private var sharedChanges: AnyCancellable?
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, quotas: AccountQuotaStore, runner: any CLITaskRunning, dataFolder: URL,
-         socketFolder: URL = CommandRoomHub.defaultSocketFolder,
-         worktree: CommandWorktree = CommandWorktree(),
-         toolExecutable: @escaping () -> URL? = CommandRoomHub.bundledTool,
-         makeCommander: @escaping (Executor, URL, AgentSessionPlan, String, String, NativeSettings) throws -> any CommanderSession
-            = CommandRoomServices.agentSession,
-         delivery: CommandRoomDelivery = CommandRoomDelivery(),
-         moveAside: (@Sendable (URL) throws -> Void)? = nil,
-         prepareProject: @escaping (String, String, [MemberID]) -> ProjectFlowDraft? = { _, _, _ in nil },
-         selectProject: @escaping (UUID) -> Void = { _ in },
-         notify: @escaping @MainActor (String, String) -> Void) {
-        hub = CommandRoomHub(archiveStore: archiveStore.state, activity: activity.state, quotas: quotas.accounts,
-                             runner: runner, dataFolder: dataFolder, socketFolder: socketFolder, worktree: worktree,
-                             toolExecutable: toolExecutable, makeCommander: makeCommander, delivery: delivery,
-                             moveAside: moveAside, prepareProject: prepareProject, selectProject: selectProject,
-                             notify: { notice in
-                                 let message = notice.message
-                                 notify(message.title, message.body)
-                             })
+    init(archiveStore: ArchiveStore, hub: CommandRoomHub) {
+        self.hub = hub
         hub.onChange = { [weak self] in self?.objectWillChange.send() }
         sharedChanges = archiveStore.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }

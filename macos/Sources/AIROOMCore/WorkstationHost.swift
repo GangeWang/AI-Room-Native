@@ -2,9 +2,8 @@ import Foundation
 
 /// The whole workstation as the core assembles it: the saved state, what is running, and
 /// every room sharing them (desk, lounge, roundtable, projects, command rooms, live show,
-/// schedules). A client without a window drives the rooms from here. The Mac app reads the
-/// same rooms through package access once it adopts this entry; until then it assembles its
-/// own. Loading starts once, off the main actor. Wait for isLoaded and inspect storage
+/// schedules). Both the Mac app and a client without a window use this entry.
+/// Loading starts once, off the main actor. Wait for isLoaded and inspect storage
 /// before sending work. A failed load still leaves a usable restore entry point.
 @MainActor
 public final class WorkstationHost: Sendable {
@@ -41,7 +40,8 @@ public final class WorkstationHost: Sendable {
         activeRoomID: { [weak self] in self?.activeRoom?.id }, enqueueLive: live.enqueueScheduledMessage, quotas: quotas)
 
     /// The lounge topic in front. Nil falls back to the first lounge topic.
-    public private(set) var selectedRoomID: UUID? { willSet { changes.send(legacy: nil) } }
+    public var selectedRoomID: UUID? { selection.id }
+    package let selection: LoungeSelection
     /// True when recovery finishes, including a failed read. Only .saved allows disk writes.
     public private(set) var isLoaded = false { willSet { changes.send(legacy: nil) } }
     public private(set) var initialLoadError: Error?
@@ -55,19 +55,24 @@ public final class WorkstationHost: Sendable {
 
     /// `composer` keeps the desk's drafts somewhere the host already publishes them
     /// (the Mac app's archive store); without one the workstation keeps them itself.
-    public init(store: LocalStateStore?, services: WorkstationServices, composer: (any DeskComposer)? = nil,
-                startsBackgroundWork: Bool = true, outlets: WorkstationOutlets = WorkstationOutlets()) {
-        let outlets = outlets
+    public convenience init(store: LocalStateStore?, services: WorkstationServices, composer: (any DeskComposer)? = nil,
+                            startsBackgroundWork: Bool = true, outlets: WorkstationOutlets = WorkstationOutlets()) {
         let state = ArchiveState(persistence: store, runner: services.runner,
                                  report: { error, language in outlets.report(.saveFailed(error, language)) })
-        let activity = ActivityState()
+        self.init(state: state, activity: ActivityState(), services: services, composer: composer,
+                  startsBackgroundWork: startsBackgroundWork, outlets: outlets)
+    }
+
+    /// A host with observable wrappers supplies their exact state and composer before loading.
+    package init(state: ArchiveState, activity: ActivityState, services: WorkstationServices,
+                 composer: (any DeskComposer)?, startsBackgroundWork: Bool, outlets: WorkstationOutlets) {
         self.state = state
         self.activity = activity
         self.services = services
         self.startsBackgroundWork = startsBackgroundWork
         self.outlets = outlets
         let runner = services.runner
-        let root = store?.root ?? FileManager.default.temporaryDirectory
+        let root = state.persistence?.root ?? FileManager.default.temporaryDirectory
         let workspace = LocalStateStore.workspace(in: root)
         let quotas = AccountQuotas(state: state, reader: services.quotaReader)
         self.quotas = quotas
@@ -93,13 +98,15 @@ public final class WorkstationHost: Sendable {
             runner: runner, activity: activity,
             report: { outlets.report(.legacyProject($0)) },
             notify: { outlets.notify(.project($0)) }))
-        memberLife = MemberLifeEngine(state: state, services: MemberLifeServices(
+        var life = MemberLifeServices(
             runner: runner, workspace: workspace, activity: activity,
             report: { outlets.report(.member($0)) },
-            notify: { outlets.notify(.memoryProposal($0)) }))
+            notify: { outlets.notify(.memoryProposal($0)) })
+        life.willChangeProposals = { [changes] in changes.send(legacy: nil) }
+        memberLife = MemberLifeEngine(state: state, services: life)
         commands = CommandRoomHub(archiveStore: state, activity: activity, quotas: quotas, runner: runner,
                                   dataFolder: root.appendingPathComponent("command-rooms", isDirectory: true),
-                                  prepareProject: projects.prepareUpgrade,
+                                  prepareProject: projects.prepareUpgrade, selectProject: outlets.selectProject,
                                   notify: { outlets.notify(.commandRoom($0)) })
         let input = composer ?? Input(changes: changes)
         self.composer = input
@@ -112,7 +119,7 @@ public final class WorkstationHost: Sendable {
         members = MemberRoster(state: state, activity: activity, report: { outlets.report(.member($0)) })
         modelCatalogs = ModelCatalogLoader(runner: runner)
         cliAccounts = OfficialCLIAccountChecks(probe: services.accountProbe)
-        selectedRoomID = state.archive.rooms.first?.id
+        selection = LoungeSelection(state.archive.rooms.first?.id)
         desk.backups.onChange = { [weak self] in self?.changes.send(legacy: nil) }
         state.loadInBackground { [weak self] result in
             guard let self else { return }
@@ -126,12 +133,21 @@ public final class WorkstationHost: Sendable {
         let archive = state.observeWillChange(body)
         let work = activity.observeWillChange(body)
         let fields = changes.observe(body)
+        let room = selection.observeWillChange(body)
         return {
             archive.cancel()
             work.cancel()
             fields.cancel()
+            room.cancel()
         }
     }
+
+    /// App stores already subscribe to archive, activity and selection separately.
+    package func observeLocalChanges(_ body: @escaping () -> Void) -> WillChangeSubscription {
+        changes.observe(body)
+    }
+
+    package func installCallObserver() { state.installCallObserver(whileAlive: self) }
 
     // MARK: What is running
 
@@ -154,19 +170,19 @@ public final class WorkstationHost: Sendable {
         return rooms.first(where: \.isLounge)
     }
 
-    func selectInitialRoom() { selectedRoomID = state.archive.rooms.first(where: \.isLounge)?.id }
+    func selectInitialRoom() { selection.id = state.archive.rooms.first(where: \.isLounge)?.id }
 
     /// Only lounge topics: the live show and roundtables have their own rooms.
     public func selectRoom(_ id: UUID) {
         guard !activity.roomRunning, state.archive.rooms.contains(where: { $0.id == id && $0.isLounge }) else { return }
-        selectedRoomID = id
+        selection.id = id
     }
 
     /// A new lounge topic, by default carrying the previous topic's summary over.
     @discardableResult
     public func createRoom(carryOver: Bool = true) -> UUID? {
         guard let id = lounge.createRoom(after: activeRoom?.id, carryOver: carryOver) else { return nil }
-        selectedRoomID = id
+        selection.id = id
         return id
     }
 
@@ -277,7 +293,7 @@ public final class WorkstationHost: Sendable {
         schedules.start(beforeSchedules: projectSession.quotaWaits.tick)
     }
 
-    /// The core's part of a launch. The Mac app adds its own steps on top.
+    /// The Mac app supplies its update check immediately before the daily opening.
     private struct Launch: LaunchSteps {
         let host: WorkstationHost
 
@@ -290,11 +306,15 @@ public final class WorkstationHost: Sendable {
         func recoverCommands() { host.commands.recoverAfterLaunch(now: host.services.now()) }
         func loadDesk() { host.desk.editing.loadAfterLaunch() }
         func startAutomationTimer() { host.startAutomationTimer() }
-        func windowOpened() { host.lounge.windowOpened(now: host.services.now()) }
+        func windowOpened() {
+            let now = host.services.now()
+            host.outlets.beforeOpening(now)
+            host.lounge.windowOpened(now: now)
+        }
         func refreshModelCatalogs() {
             host.modelCatalogs.refresh(Executor.allCases, settings: host.state.archive.settings)
         }
-        func installCallObserver() { host.state.installCallObserver(whileAlive: host) }
+        func installCallObserver() { host.installCallObserver() }
         func checkAccount(for executor: Executor) {
             host.cliAccounts.check(executor, settings: host.state.archive.settings)
         }
@@ -311,6 +331,7 @@ public final class WorkstationHost: Sendable {
 
         func reloadAfterRestore() {
             host.selectInitialRoom()
+            host.outlets.resetEditors()
             host.desk.editing.reloadAfterRestore()
         }
 

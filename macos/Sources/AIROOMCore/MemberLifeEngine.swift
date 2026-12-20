@@ -11,6 +11,8 @@ public struct MemberLifeServices {
     public var report: @MainActor (MemberReport) -> Void
     /// Structured notice for the host to present.
     public var notify: @MainActor (MemoryProposalNotice) -> Void
+    /// A host that reads canRestore from the engine must invalidate before its value changes.
+    var willChangeProposals: @MainActor () -> Void = {}
 
     public init(runner: any CLITaskRunning, workspace: URL, activity: ActivityState,
                 report: @escaping @MainActor (MemberReport) -> Void = { _ in },
@@ -31,7 +33,10 @@ public final class MemberLifeEngine: SavedStateBacked {
     private let services: MemberLifeServices
 
     /// Desk topics a member is reading for memory proposals.
-    public private(set) var proposingMemory: Set<UUID> = [] { didSet { onProposingChange?(proposingMemory) } }
+    public private(set) var proposingMemory: Set<UUID> = [] {
+        willSet { services.willChangeProposals() }
+        didSet { onProposingChange?(proposingMemory) }
+    }
     public var onProposingChange: ((Set<UUID>) -> Void)?
 
     public init(state: any SavedStateHolding, services: MemberLifeServices) {

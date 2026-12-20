@@ -26,7 +26,6 @@ final class AutomationStore: ObservableObject {
     var enabledMemberIDs: [MemberID] { archiveStore.enabledMemberIDs }
 
     func configureDailyOpening(enabled: Bool) { engine.configureDailyOpening(enabled: enabled) }
-    func start(beforeSchedules: @escaping @MainActor (Date) -> Void) { engine.start(beforeSchedules: beforeSchedules) }
 
     /// Adds a schedule, or replaces the one with `id`. Daily fires at hour:minute, once at `onceAt`,
     /// interval every `intervalMinutes` starting that long from now.

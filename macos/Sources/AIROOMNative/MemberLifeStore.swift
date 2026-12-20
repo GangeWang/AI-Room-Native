@@ -21,17 +21,9 @@ final class MemberLifeStore: ObservableObject {
         for member in members { willReplacePersona(member.id) }
     }
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
-         runner: any CLIRunning, workspace: URL, notify: @escaping @MainActor (String, String) -> Void) {
+    init(archiveStore: ArchiveStore, engine: MemberLifeEngine) {
         self.archiveStore = archiveStore
-        engine = MemberLifeEngine(state: archiveStore.state, services: MemberLifeServices(
-            runner: runner, workspace: workspace,
-            activity: activity.state,
-            report: { status.message = MemberPresentation(language: archiveStore.archive.settings.language).text($0) },
-            notify: { notice in
-                let message = MemberPresentation.notification(notice)
-                notify(message.title, message.body)
-            }))
+        self.engine = engine
         archiveChanges = archiveStore.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         engine.onProposingChange = { [weak self] in self?.proposingMemory = $0 }
     }

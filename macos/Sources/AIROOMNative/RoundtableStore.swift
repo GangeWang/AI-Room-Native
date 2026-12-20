@@ -14,12 +14,13 @@ final class RoundtableStore: ObservableObject {
 
     @Published var selectedRoundtableID: UUID?
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus, session: LoungeSession) {
+    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
+         session: LoungeSession, engine: RoundtableEngine) {
         self.archiveStore = archiveStore
         self.activity = activity
         self.status = status
         self.session = session
-        engine = session.makeRoundtable()
+        self.engine = engine
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
     }

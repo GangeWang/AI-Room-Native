@@ -22,18 +22,10 @@ final class LegacyProjectStore: ObservableObject {
     @Published var projectTaskDraft = ""
     @Published var projectFolderDraft = ""
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
-         runner: any CLIRunning, notify: @escaping @MainActor (String, String) -> Void) {
+    init(archiveStore: ArchiveStore, activity: AgentActivity, engine: LegacyProjectEngine) {
         self.archiveStore = archiveStore
         self.activity = activity
-        engine = LegacyProjectEngine(state: archiveStore.state, services: LegacyProjectServices(
-            runner: runner,
-            activity: activity.state,
-            report: { status.message = ProjectPresentation(language: archiveStore.archive.settings.language).legacy($0) },
-            notify: { notice in
-                let message = ProjectPresentation.notification(notice)
-                notify(message.title, message.body)
-            }))
+        self.engine = engine
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
     }
