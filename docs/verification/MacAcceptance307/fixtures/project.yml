@@ -1,0 +1,28 @@
+name: Acceptance313
+options:
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  Acceptance313UI:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.airoom.acceptance313.ui
+schemes:
+  Acceptance313:
+    build:
+      targets:
+        Acceptance313UI: [test]
+    test:
+      targets:
+        - Acceptance313UI
+      gatherCoverageData: false

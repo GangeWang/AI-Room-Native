@@ -1,0 +1,4 @@
+round	backupBytes	damagedBytes	writtenToDamagedFile	input	navigate	quitCancel	backupShaChanged	restore	reopen	preservedRawCopies
+recovery-a	3233	24	no	組字中	未測	未測	no	seed307	seed307	2
+recovery-b	3233	24	no	已確認	跨頁保留	選單取消後保留	no	seed307	seed307	2
+recovery-c	3233	24	no	已確認	跨頁保留	注音 ⌘Q 取樣未見警告，ASCII ⌘Q 警告後取消保留	no	seed307	seed307	2
