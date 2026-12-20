@@ -210,7 +210,7 @@ struct WorkbenchRestoreHost {
         model.memberLife.reloadAfterRestore()
         model.roundtable.selectedRoundtableID = nil
         model.projectFlow.selectedFlowID = nil
-        model.archiveStore.resetMemberImages()
+        model.archiveStore.memberImages.removeAll()
         model.desk.resetEditor()
     }
 }

@@ -146,14 +146,6 @@ enum PortraitMasks {
     }
 }
 
-extension ArchiveStore {
-    /// Identifies the picture `portraitImage` returns, for caching its cut-out.
-    func portraitKey(_ agent: MemberID) -> String {
-        if let upload = card(agent)?.portrait, memberImage(upload) != nil { return "upload:\(upload.id)" }
-        return "art:\(agent.templateArt ?? agent.rawValue)"
-    }
-}
-
 /// A character card face in relief: the member's colour as card stock, their silhouette
 /// pressed into it, and the cut-out figure standing in front with a soft rim light.
 /// Shows the plain portrait until the cut-out is ready.
@@ -169,8 +161,8 @@ struct StudioReliefPortrait: View {
 
     var body: some View {
         let color = agent.studioColor
-        let source = archiveStore.portraitImage(agent)
-        let cut = source.flatMap { cutouts.image(for: archiveStore.portraitKey(agent), source: $0, stateRoot: archiveStore.persistence?.root) }
+        let source = archiveStore.memberImages.portraitImage(agent)
+        let cut = source.flatMap { cutouts.image(for: archiveStore.memberImages.portraitKey(agent), source: $0, stateRoot: archiveStore.persistence?.root) }
         ZStack {
             stock(color)
             if let cut {

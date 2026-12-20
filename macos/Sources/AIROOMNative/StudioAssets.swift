@@ -45,7 +45,7 @@ struct StudioPortrait: View {
         let scale = preview?.scale ?? card?.portraitScale ?? 1
         let offset = preview?.offset ?? card?.portraitOffset ?? PortraitOffset(x: 0, y: 0)
         GeometryReader { geo in
-            if let art = image ?? archiveStore.portraitImage(agent) {
+            if let art = image ?? archiveStore.memberImages.portraitImage(agent) {
                 let drawnWidth = min(geo.size.width, geo.size.height * art.size.width / max(art.size.height, 1)) * scale
                 Image(nsImage: art)
                     .renderingMode(silhouette == nil ? .original : .template)

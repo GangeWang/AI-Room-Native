@@ -284,7 +284,7 @@ struct StudioFaceArtwork: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if let source = archiveStore.avatarSource(agent),
+            if let source = archiveStore.memberImages.avatarSource(agent),
                let crop = PortraitCropLayout.make(
                    diameter: Double(geometry.size.width),
                    sourceWidth: Double(source.image.size.width),
@@ -325,39 +325,6 @@ struct AvatarSource {
 
     func fitted(_ anchor: PortraitFaceAnchor) -> PortraitFaceAnchor {
         anchor.constrained(sourceWidth: Double(image.size.width), sourceHeight: Double(image.size.height), zoomRange: zoomRange)
-    }
-}
-
-extension ArchiveStore {
-    /// Every member, in card order.
-    var memberIDs: [MemberID] { archive.members.map(\.agent) }
-
-    /// Members whose card shows on the home page and in the sidebar.
-    var visibleAgents: [MemberID] { archive.members.filter { !$0.cardHidden }.map(\.agent) }
-
-    /// The uploaded portrait, else the built-in art.
-    func portraitImage(_ agent: MemberID) -> NSImage? {
-        memberImage(card(agent)?.portrait) ?? agent.templateArt.flatMap(StudioAsset.image)
-    }
-
-    func avatarSource(_ agent: MemberID) -> AvatarSource? {
-        let card = card(agent)
-        if let image = memberImage(card?.avatar), image.size.width > 0, image.size.height > 0 {
-            // An uploaded avatar always covers the circle.
-            let cover = max(1, Double(image.size.width / image.size.height))
-            let fallback = PortraitFaceAnchor(x: 0.5, y: 0.5, zoom: cover)
-            return AvatarSource(image: image, anchor: card?.avatarImageCrop ?? fallback, defaultAnchor: fallback,
-                                zoomRange: cover...max(cover, 8), isUploadedAvatar: true)
-        }
-        if let image = memberImage(card?.portrait) {
-            let fallback = PortraitFaceAnchor(x: 0.5, y: 0.15, zoom: 3)
-            return AvatarSource(image: image, anchor: card?.avatarCrop ?? fallback, defaultAnchor: fallback,
-                                zoomRange: 1...8, isUploadedAvatar: false)
-        }
-        guard let image = agent.templateArt.flatMap(StudioAsset.image) else { return nil }
-        let face = card?.look?.face ?? MemberTemplate.initialFace
-        return AvatarSource(image: image, anchor: card?.avatarCrop ?? face, defaultAnchor: face,
-                            zoomRange: 2.5...7, isUploadedAvatar: false)
     }
 }
 

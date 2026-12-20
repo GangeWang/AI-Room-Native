@@ -13,7 +13,19 @@ struct StudioDashboard: View {
     let onRoom: () -> Void
     let onMembers: () -> Void
     let onMemberCard: (MemberID) -> Void
-    var onSettings: () -> Void = {}
+    let onSettings: () -> Void
+
+    init(onChat: @escaping (MemberID) -> Void, onProject: @escaping () -> Void,
+         onRoom: @escaping () -> Void, onMembers: @escaping () -> Void,
+         onMemberCard: @escaping (MemberID) -> Void, onSettings: @escaping () -> Void = {}) {
+        self.onChat = onChat
+        self.onProject = onProject
+        self.onRoom = onRoom
+        self.onMembers = onMembers
+        self.onMemberCard = onMemberCard
+        self.onSettings = onSettings
+    }
+
     private var lang: InterfaceLanguage { archiveStore.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
@@ -346,6 +358,11 @@ struct StudioAttentionView: View {
     @EnvironmentObject private var archiveStore: ArchiveStore
     private var attention = AttentionSource()
     let onOpen: (AttentionItem.Target) -> Void
+
+    init(onOpen: @escaping (AttentionItem.Target) -> Void) {
+        self.onOpen = onOpen
+    }
+
     private func t(_ zh: String, _ en: String) -> String {
         StudioI18n.t(zh, en, archiveStore.archive.settings.language)
     }

@@ -1,0 +1,110 @@
+Review base 48d6b3a731d7d42bb297aae6072dcdd7697dcfc8, PR base be05708a1d749421674f2b2a35d9ce283404227f
+Mac SHA-256 manifest (489 files) 33c1f21b355b8a73224fdfedd8e38227c7eedf160e4d662e7f67311c1c5a95d0
+Shared SHA-256 manifest (340 identical Linux and Windows inputs) b9c211e088b6da37d69547de4600cd90f01283ef3f3fd4078dd7f1189fe394e0
+Package.resolved 2d0fcf807c6305052ea9e204ce0f696dfbf182f20114544c198b70e2930c4009
+A baseline 06b37de, 1508 cases and 5 fixtures unchanged
+cachecheck 24 {'passed': 24}
+envfirst 26 {'passed': 26}
+verified/mac 1411 {'passed': 1394, 'skipped': 17}
+verified/headless 325 {'passed': 325}
+verified/release 246 {'passed': 246}
+rev/start 50 {'passed': 50}
+rev/restored 50 {'passed': 50}
+gui/pages3 1 {'passed': 1}
+obs/launch1 1 {'passed': 1}
+checked-linux-tests 977 {'passed': 968, 'skipped': 9}
+checked-windows-host 45 {'passed': 45}
+exit status 0 for all ordinary batches
+debug
+Core state subscription client passed
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+airoom-command standalone debug passed
+airoom-body standalone debug passed
+release
+Core state subscription client passed
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+airoom-command standalone release passed
+airoom-body standalone release passed
+debug body OK describe_body,expression,motion,pose,say
+debug command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+debug worktree OK claim_files,commit
+release body OK describe_body,expression,motion,pose,say
+release command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+release worktree OK claim_files,commit
+X4 XCTAssertTrue failed - Stopping a pending turn must not report a timeout: [AIROOMCore.LiveReport.turnTimedOut(name: "Fixture 乙", seconds: 240)]
+B01 XCTAssertEqual failed: ("[]") is not equal to ("["account", "update", "idle"]")
+B02 XCTAssertEqual failed: ("nil") is not equal to ("Optional(true)")
+B03 XCTAssertEqual failed: ("[]") is not equal to ("[false]")
+B04 XCTAssertEqual failed: ("[]") is not equal to ("[true, false]")
+B05 XCTAssertEqual failed: ("["Fixture owner", "Fixture owner", "Fixture owner"]") is not equal to ("["", "Fixture owner", "Fixture owner", "Fixture owner"]")
+B06 XCTAssertEqual failed: ("["", "Fixture owner", "Fixture owner"]") is not equal to ("["", "Fixture owner", "Fixture owner", "Fixture owner"]")
+B07 XCTAssertEqual failed: ("["account", "navigation", "idle"]") is not equal to ("["account", "update", "idle"]")
+Y1 XCTAssertEqual failed: ("[false, false, false, true]") is not equal to ("[false, true]")
+Y2 No ObservableObject of type ServiceStore<OfficialCLIAccountChecks> found. A View.environmentObject(_:) for ServiceStore<OfficialCLIAccountChecks> may be missing as an ancestor
+Y3 No ObservableObject of type WorkstationStore found. A View.environmentObject(_:) for WorkstationStore may be missing as an ancestor of this view.
+Y4 XCTAssertFalse failed
+OBS local recording SHA-256 fa8936fdbb5b238c27dd6c269b65d489659fa51664596e527254f520df163ad7
+OBS_QA baselineVerified=true
+OBS_QA programChanged=true backgroundBytes=183689
+OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1
+OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=1 artifactExtension=mkv
+OBS_QA originalProfileAndCollectionRestored=true
+launch1 restored=true closed=true decoded=true duration=5.205000
+1920x1080 H.264/AAC, decoded in full. No streaming start. State file hash unchanged.
+4B_QA 01-desk 117993 117423 mounted=true
+4B_QA 02-lounge 569874 570870 mounted=true
+4B_QA 03-roundtable 30788 29799 mounted=true
+4B_QA 04-schedule 95440 88229 mounted=true
+4B_QA 05-projects 32807 30428 mounted=true
+4B_QA 06-command 40203 42271 mounted=true
+4B_QA 07-live 606028 599189 mounted=true
+4B_QA 08-settings 116655 117191 mounted=true
+4B_QA 09-members 227703 226668 mounted=true
+4B_QA 10-quota 132317 130274 mounted=true
+4B_QA 11-attention 45797 40991 mounted=true
+4B_QA 12-updates 39664 38756 mounted=true
+4B_QA 13-menu 27201 25102 mounted=true
+4B_QA 14-root 524742 542617 mounted=true
+48d6b3a vs review. PNG width height differingPixelCount xMin yMin xMax yMax
+01-desk-en.png 1090 720 212 748 105 781 113
+01-desk-zh.png 1090 720 212 748 105 781 113
+02-lounge-en.png identical
+02-lounge-zh.png identical
+03-roundtable-en.png identical
+03-roundtable-zh.png identical
+04-schedule-en.png identical
+04-schedule-zh.png identical
+05-projects-en.png identical
+05-projects-zh.png identical
+06-command-en.png identical
+06-command-zh.png identical
+07-live-en.png identical
+07-live-zh.png identical
+08-settings-en.png identical
+08-settings-zh.png identical
+09-members-en.png identical
+09-members-zh.png identical
+10-quota-en.png identical
+10-quota-zh.png identical
+11-attention-en.png identical
+11-attention-zh.png identical
+12-updates-en.png identical
+12-updates-zh.png identical
+13-menu-en.png identical
+13-menu-idle.png identical
+13-menu-working.png identical
+13-menu-zh.png identical
+14-root-en.png identical
+14-root-working.png 1090 720 116 35 106 468 263
+14-root-zh.png identical
+15-settings-command.png identical

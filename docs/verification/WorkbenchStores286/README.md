@@ -4,6 +4,10 @@ Codex 於 2026-12-20 驗證，基準為 #400 合併點 `be05708a1d749421674f2b2a
 
 [逐案結果](cases.tsv) · [反向驗證逐項清單](reverse.tsv) · [建置、實機與輸入核對](checks.txt) · [SwiftUI 視窗測試](StoreRefreshCheck.swift) · [Claude 的 X4](https://github.com/GangeWang/AI-Room-Native/pull/400#issuecomment-7879053660)
 
+## 初審後的修正
+
+[複審版驗證與重跑](review/README.md) 涵蓋 Swift 6.3.3 初始化器修正、圖片快取拆分、三個新增測試及 Y1–Y4。以下為初版 `48d6b3a` 的紀錄。OBS 收尾會立即觸發還原按鈕更新，這是 4B 帶來的刷新時機改善，還原資格仍由 Core 判斷。
+
 ## 變更與審查重點
 
 - WorkbenchModel 移除資料轉接屬性和向整個工作台廣播子物件變更的程式。保留導覽用的 `focusedMember` 與 `settingsRequest`。架構預算從 40 個函式、28 個實例 var、2 個 @Published 收緊至 30、2、2。

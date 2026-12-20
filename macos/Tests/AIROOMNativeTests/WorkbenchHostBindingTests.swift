@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import XCTest
@@ -64,6 +65,50 @@ final class WorkbenchHostBindingTests: XCTestCase {
         model.automation.configureDailyOpening(enabled: true)
         XCTAssertEqual(try store.load().dailyOpening.roomID, new)
         withExtendedLifetime(subscription) {}
+    }
+
+    func testRestoreDropsCachedMemberImageEvenWhenAttachmentIDIsUnchanged() async throws {
+        func png(width: Int) throws -> Data {
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: 2,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            for x in 0..<width {
+                for y in 0..<2 { bitmap.setColor(.red, atX: x, y: y) }
+            }
+            return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        }
+
+        let (model, store) = try await loaded()
+        let images = model.archiveStore.memberImages
+        var member = try XCTUnwrap(model.archiveStore.card(.claude))
+        let first = try png(width: 3)
+        let replacement = try png(width: 7)
+        let attachment = ChatAttachment(fileName: "avatar.png", kind: .image, mediaType: "image/png",
+                                        byteCount: first.count)
+        try store.storeAttachment(first, id: attachment.id)
+        member.avatar = attachment
+        member.name = "Saved card"
+        model.updateMember(member)
+        let backup = try store.backup()
+        let cached = try XCTUnwrap(images.avatarSource(.claude))
+        XCTAssertTrue(cached.isUploadedAvatar)
+        XCTAssertEqual(cached.image.representations.first?.pixelsWide, 3)
+
+        member.name = "Current card"
+        model.updateMember(member)
+        // Backups contain metadata. Replace only the encrypted bytes in this disposable store.
+        try store.storeAttachment(replacement, id: attachment.id)
+        XCTAssertTrue(images.avatarSource(.claude)?.image === cached.image)
+        XCTAssertEqual(model.archiveStore.card(.claude)?.name, "Current card")
+
+        model.restore(from: backup)
+        XCTAssertEqual(model.archiveStore.card(.claude)?.name, "Saved card")
+        XCTAssertEqual(model.archiveStore.card(.claude)?.avatar?.id, attachment.id)
+        let restored = try XCTUnwrap(images.avatarSource(.claude))
+        XCTAssertTrue(restored.isUploadedAvatar)
+        XCTAssertFalse(restored.image === cached.image)
+        XCTAssertEqual(restored.image.representations.first?.pixelsWide, 7)
+        XCTAssertTrue(images.avatarSource(.claude)?.image === restored.image)
     }
 
     func testHostRestoreResetsMacEditorsBeforeDeskPublishesRestoredDrafts() async throws {

@@ -247,7 +247,7 @@ struct MembersView: View {
         }
         .sheet(isPresented: $editingCrop) {
             if let member = current {
-                if let source = archiveStore.avatarSource(member.agent) {
+                if let source = archiveStore.memberImages.avatarSource(member.agent) {
                     AvatarCropEditor(agent: member.agent, source: source) { newCrop in
                         guard var updated = archiveStore.card(member.agent) else { return }
                         if source.isUploadedAvatar { updated.avatarImageCrop = newCrop } else { updated.avatarCrop = newCrop }
@@ -421,7 +421,7 @@ private struct MemberArtworkEditor: View {
                             Button(t("移除頭像", "Remove avatar")) { save { $0.avatar = nil; $0.avatarImageCrop = nil } }
                         }
                         Button { editingCrop = true } label: { Label(t("調整頭像…", "Adjust avatar…"), systemImage: "crop.rotate") }
-                            .disabled(archiveStore.avatarSource(member.agent) == nil)
+                            .disabled(archiveStore.memberImages.avatarSource(member.agent) == nil)
                     }
                     slider(t("立繪大小", "Portrait size"), \.scale, range: MemberCard.portraitScaleRange) { "\(Int(($0 * 100).rounded()))%" }
                     slider(t("左右位置", "Horizontal"), \.x, range: -0.5...0.5) { String(format: "%+.0f%%", $0 * 100) }

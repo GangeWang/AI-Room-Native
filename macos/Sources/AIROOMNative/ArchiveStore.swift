@@ -1,4 +1,3 @@
-import AppKit
 import Combine
 import Foundation
 import AIROOMCore
@@ -7,6 +6,7 @@ import AIROOMCore
 final class ArchiveStore: ObservableObject {
     /// The saved state and its file; this store adds the composers' drafts.
     let state: ArchiveState
+    let memberImages: MemberImageCache
     @Published var chatDrafts: [MemberID: String] = [:]
     @Published var chatAttachments: [MemberID: [ChatAttachment]] = [:]
 
@@ -16,6 +16,7 @@ final class ArchiveStore: ObservableObject {
         state = ArchiveState(persistence: persistence, runner: runner, report: { error, language in
             status.message = BackupPresentation(language: language).saveFailure(error)
         })
+        memberImages = MemberImageCache(state: state)
         stateSubscription = state.observeWillChange { [weak self] in self?.objectWillChange.send() }
         // Chosen colors and names reach every view.
         state.onMembersChange = { saved in
@@ -39,18 +40,11 @@ final class ArchiveStore: ObservableObject {
         Workstation.usage(executor, day: day, in: archive)
     }
 
-    private var memberImages: [UUID: NSImage] = [:]
+    /// Every member, in card order.
+    var memberIDs: [MemberID] { archive.members.map(\.agent) }
 
-    func resetMemberImages() { memberImages.removeAll() }
-
-    /// A member's uploaded picture, decrypted once.
-    func memberImage(_ attachment: ChatAttachment?) -> NSImage? {
-        guard let attachment else { return nil }
-        if let cached = memberImages[attachment.id] { return cached }
-        guard let data = try? persistence?.loadAttachment(id: attachment.id), let image = NSImage(data: data) else { return nil }
-        memberImages[attachment.id] = image
-        return image
-    }
+    /// Members whose card shows on the home page and in the sidebar.
+    var visibleAgents: [MemberID] { archive.members.filter { !$0.cardHidden }.map(\.agent) }
 
     func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
 
