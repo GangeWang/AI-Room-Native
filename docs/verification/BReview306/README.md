@@ -7,7 +7,9 @@ Codex 於 2026-12-20 在 [#406 合併點 9620a07](https://github.com/GangeWang/A
 | 優先序與追蹤 | 實測結果 | 影響與建議 |
 |---|---|---|
 | P2 [#407](https://github.com/GangeWang/AI-Room-Native/issues/407) | Mac 與 Linux 指定 home 後，若環境有不同 HOME，工作站啟動的替身 CLI 會在另一個目錄下判定狀態。 | 底層順序從 A 段就有，B 段在 #398 加入公開工作站後，與新入口宣告的家目錄注入行為不符。先釐清參數優先序並補正式測試。 |
-| P3 [#408](https://github.com/GangeWang/AI-Room-Native/issues/408) | Mac 的 276,000 bytes 合成模型清單在期限 2 秒和 8 秒時都逾時。直接解析成功，兩次小清單都成功。Linux 相同測資未重現。 | A 基線與候選皆有。建議讓讀取與等待同時進行，保留超時和輸出量限制。未確認真實服務輸出是否達此長度。 |
+| P3 [#408](https://github.com/GangeWang/AI-Room-Native/issues/408) | Mac 的 276,000 bytes 合成模型清單在期限 2 秒和 8 秒時都逾時。直接解析成功，兩次小清單都成功。Linux 用 `cat` 傳同一份檔案時未逾時。[#409 複核](https://github.com/GangeWang/AI-Room-Native/pull/409#issuecomment-7885456628) 後改用 `dd bs=1024`，Mac 和 Linux 都在 65,536 bytes 成功、65,537 bytes 逾時。 | A 基線與候選皆有。建議讓讀取與等待同時進行，保留超時和輸出量限制。未確認真實服務輸出是否達此長度。 |
+
+本頁保留 #306 當時的基準結果。後續的跨平台重現、修復及還原驗證見[帳號探測報告](../AccountProbes407/README.md)。
 
 詳細判定、還原與失敗證據見[補測報告](Probes.md)及[逐次觀察值](probes.tsv)。兩個問題均在獨立副本加入替身後發現。以下列的是未加入探測檔的正式測試，不能用正式測試通過推論這兩項也正常。
 

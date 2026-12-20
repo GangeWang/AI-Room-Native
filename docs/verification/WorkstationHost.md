@@ -27,10 +27,10 @@
 | `quotaReader` | `AccountQuotaReader()` | 額度讀取 |
 | `bodyExecutable`、`bodyServices` | `LiveBodyServices.bundledBody()`、`LiveBodyServices()` | 直播身體程式：主程式旁的 `airoom-body`，沒安裝就是 nil。Core 不直接讀 `Bundle.main`，和 `CommandRoomHub.bundledTool()` 同一個做法 |
 | `deskWorkspace`、`draftScheduler`、`fileAccess` | nil | 工位工作區、草稿存檔時鐘、選檔存取 |
-| `accountProbe` | 由 `home`、`environment` 組成 | 啟動時的帳號探測。預設的探測只在給定的家目錄找登入檔、用給定的環境變數找執行檔 |
+| `accountProbe` | 由 `home`、`environment` 組成 | 啟動時的帳號探測。找執行檔、查本機登入檔和啟動狀態指令都使用同一個家目錄 |
 | `now` | `.now` | 啟動、還原和額度判斷用的時鐘。排程本身仍每 15 秒自行檢查一次，和 App 相同 |
 
-`home` 和 `environment` 目前只送到啟動時的帳號探測。執行器、指揮室和直播身體在執行時自己找執行檔，仍讀行程的預設值；這是規劃 18 第 5 點（平台介面）的範圍，排在 PR 4。
+工作站的 `home` 和 `environment` 只供預設的帳號探測使用。明確傳入 `home` 時，該目錄優先於環境中的 HOME。省略或傳入 nil 時，先找 `environment` 中的絕對路徑 HOME，再用主機預設家目錄。Windows 的本機登入檔探測改查 USERPROFILE，原生 CLI 尚未支援。Mac、Linux 的 `~/` 執行檔路徑和探測子程序的 HOME 都跟著同一個選擇。一般執行器、指揮室及直播身體的設定不受這兩個參數影響。詳見 [#407 與 #408 驗證](AccountProbes407/README.md)。
 
 `composer` 可以讓宿主提供自己的工位輸入（Mac App 的 `ArchiveStore` 就是），不給的話入口自己保管草稿。
 

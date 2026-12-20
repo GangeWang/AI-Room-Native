@@ -19,7 +19,7 @@
 | #376，附件交易 | [MaterialTransaction](../../../macos/Sources/AIROOMCore/MaterialTransaction.swift) 持鎖處理回復與發佈，確認資料夾身分和來源連結後才移除。M05、M06。另跑 MaterialLockCheck。 | 三台測得第二個寫入者會等第一個結束，之後可接手。複製的標記不能當成原始目錄。 |
 | #378，工作副本 | 比對 WorkspaceStaging、WorkspaceDirectory、DeskRecovery 搬移前後的篩選、頁面切分、快照、衝突與還原順序。M07、M08。 | 固定快照與忽略生成檔的案例通過。Windows 完整工作樹處理仍受 #388 限制。 |
 | #379、#381，刪除及檔案身分 | 核對刪除回執、移動失敗後的補償、不同目錄替換、卷號與完整檔案編號。M09、M10。 | 實測 Windows NTFS。M10 用合成卷號，沒有實體 ReFS 資料，#382 仍開啟。 |
-| #383，外部程序與 Git | 比對 [CLIExecutors](../../../macos/Sources/AIROOMCore/CLIExecutors.swift)、CLIAttempt、PromptProcess、帳號狀態及命令中心。檢查租用釋放、拒絕續談後的完整提示、寫入事件，M11–M13。 | 發現 [#408](https://github.com/GangeWang/AI-Room-Native/issues/408) 的 Mac 長輸出逾時。06b37de 已存在。Windows 原生 CLI 和本機通訊尚未驗收。 |
+| #383，外部程序與 Git | 比對 [CLIExecutors](../../../macos/Sources/AIROOMCore/CLIExecutors.swift)、CLIAttempt、PromptProcess、帳號狀態及命令中心。檢查租用釋放、拒絕續談後的完整提示、寫入事件，M11–M13。 | 發現 [#408](https://github.com/GangeWang/AI-Room-Native/issues/408) 的 Mac 長輸出逾時，06b37de 已存在。[複核](Probes.md) 使用一般寫入後，在 Linux 也重現。Windows 原生 CLI 和本機通訊尚未驗收。 |
 | #385，舞台、圖片及 PDF | 比對影像讀取上限、旋轉後尺寸、PDF 文字、語音及舞台注入。M14–M16。OBS 透過測試版工作台實際錄影。 | 裝置測試覆蓋 OBS。VTS、真實語音與模型服務沒有在此批重跑。#384 的截斷 PNG 問題仍另列。 |
 | #390，獨立建置 | 核對 JSON 數字與布林判別、指揮室和擁有者共用序列執行器。M17、M18。Linux Release Core、依賴圖與獨立套件分開驗。 | Linux 通過。Windows 75 個原有失敗保留逐案紀錄，交給 #386–#389。 |
 | #392、#394、#396、#397 | 核對換核工作歸屬、基線決定、相依鎖檔、平台條件、兩份 DeskReplayTests 與 FakeCLIRunner 內容相同。 | 三台的套件鎖檔未改。固定測資沒有因拆分目標重寫。 |

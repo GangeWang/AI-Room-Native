@@ -126,7 +126,9 @@ final class AccountProbeTests: XCTestCase {
 
     private func models(_ data: Data, timeout: TimeInterval = 2) throws -> OfficialCLIStatus {
         let root = try scratch()
-        let cli = try fixture(in: root, body: #"exec /bin/cat "$0.txt""#)
+        // GNU cat can transfer a large file even when the parent is not reading.
+        // Exercise ordinary writes on both macOS and Linux.
+        let cli = try fixture(in: root, body: #"exec /bin/dd if="$0.txt" bs=1024"#)
         try data.write(to: cli.appendingPathExtension("txt"))
         return OfficialCLIProbe.check(agent: .antigravity, settings: NativeSettings(antigravityPath: cli.path),
                                       environment: [:], home: root.path, timeout: timeout)
@@ -139,6 +141,18 @@ final class AccountProbeTests: XCTestCase {
         XCTAssertEqual(try models(Data(row.utf8)), .authenticated)
         XCTAssertEqual(try models(data), .authenticated)
         XCTAssertEqual(try models(Data(row.utf8)), .authenticated)
+    }
+
+    func testModelListsAcrossPipeBoundary() throws {
+        // The two original hosts stalled just above 64 KiB. Other hosts may
+        // have a different pipe capacity. All three sizes must work everywhere.
+        let exact = Data(String(repeating: "model\tSynthetic\n", count: 4_096).utf8)
+        let row = Data("gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n".utf8)
+        for (data, size) in [(exact, 65_536), (exact + Data([10]), 65_537), (exact + row, 65_582)] {
+            XCTAssertEqual(data.count, size)
+            XCTAssertEqual(Antigravity.status(modelsOutput: data), .authenticated)
+            XCTAssertEqual(try models(data), .authenticated, "\(size) bytes")
+        }
     }
 
     func testModelAfterLongProgressAndUnterminatedFinalLine() throws {

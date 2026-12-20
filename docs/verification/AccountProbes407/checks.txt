@@ -1,30 +1,32 @@
-Base 9620a0719304d0722d1ed82951821c65a5cad66e
-Mac inputs 501, SHA-256 3999b4da1ea77696329c0fc834e8c44dd2a281af4869547fa441508e5e8fe931
-Linux and Windows identical shared inputs, SHA-256 e8bef7e0f3a28c8fcf6afbea21092669fd33174733114210b8a0733e47e655c0
+Base 4977ab882be379d8333925e0f170453e736ff85d
+Mac inputs 501, SHA-256 f69ece0871de9a3a9e21d20abd05e991647d252ea7cc05e144d57985d5ceeeb6
+Linux and Windows identical shared inputs, SHA-256 6b9e0204cf93b9ae2aac3f4d019fdb6a6f13f72d149572ccce33901941b46801
 349/349 files each verified by readback after restoration
 Package.resolved SHA-256 2d0fcf807c6305052ea9e204ce0f696dfbf182f20114544c198b70e2930c4009
 Frozen A suite 1508 cases and 5 fixture hashes unchanged
 
 suite	passed	failed	skipped
-verified/mac	1419	0	17
-verified/headless	365	0	0
-verified/release	220	0	4
-verified/focus	12	0	0
+verified/mac	1420	0	17
+verified/headless	366	0	0
+verified/release	221	0	4
+verified/focus	13	0	0
 verified/AIROOMCrypto	3	0	0
 verified/AIROOMFiles	36	0	0
 verified/workspace	23	0	0
 verified/material	15	0	0
 verified/media	7	0	0
 verified/execution	8	0	0
-rev/start	51	0	0
-rev/restored	51	0	0
+rev/start	52	0	0
+rev/restored	52	0	0
 obs/launch1	1	0	0
-red	3	5	0
+red	0	5	0
 original-2	3	0	0
 original-8	3	0	0
-verified-linux-tests	994	0	9
-verified-linux-focus	12	0	0
-restored-linux-test	35	0	0
+ordinary-2	3	0	0
+ordinary-8	3	0	0
+verified-linux-tests	994	1	9
+verified-linux-focus	13	0	0
+restored-linux-test	36	0	0
 unit-linux-files	36	0	0
 unit-linux-crypto	3	0	0
 unit-linux-execution	8	0	0
@@ -40,7 +42,10 @@ unit-windows-execution	8	0	0
 unit-windows-workspace	23	0	0
 unit-windows-material	15	0	0
 unit-windows-media	7	0	0
+red-linux-test	0	5	0
 reconfirm-windows-test	4	0	0
+ontime-linux-test	1	0	0
+after-linux-tests	995	0	9
 
 Exit codes
 unit-linux-crypto	0
@@ -81,7 +86,7 @@ verified-linux-list	0
 verified-linux-pin	0
 verified-linux-pinend	0
 verified-linux-release	0
-verified-linux-tests	0
+verified-linux-tests	1
 verified-windows-focus	0
 verified-windows-list	0
 verified-windows-pin	0
@@ -105,6 +110,8 @@ func previousCallShapes(_ runner: any CLIRunning, _ stage: @escaping @MainActor 
 Names removed from launch list (from headless log)
 AccountProbeTests/testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource 1 Missing workflow: AccountProbeTests/testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource restored=0
 AccountProbeTests/testModelParsingSpansChunksAndIgnoresOversizedLineTails 1 Missing workflow: AccountProbeTests/testModelParsingSpansChunksAndIgnoresOversizedLineTails restored=0
+AccountProbeTests/testModelListsAcrossPipeBoundary 1 Missing workflow: AccountProbeTests/testModelListsAcrossPipeBoundary restored=0
+AccountProbeTests/testShortAndLargeModelListsFinishBeforeTheDeadline 1 Missing workflow: AccountProbeTests/testShortAndLargeModelListsFinishBeforeTheDeadline restored=0
 
 Companion checks
 debug body OK describe_body,expression,motion,pose,say
@@ -115,13 +122,15 @@ release command OK ask_owner,cancel,dispatch,list_members,report,task_status,wai
 release worktree OK claim_files,commit
 
 Isolated OBS harness SHA-256 556d2c054f1ac54d269349d9dc8dbbd7c274e141fd1ad0454bf4e02b78a5c6c5
-Local MKV SHA-256 0ca1aea6543b2a86c75ead198841ceb02b91296297f4d401539e2c5a1e9206c6
+Local MKV SHA-256 b0fc118be201d27dfdc9bef85d3bcf488068c7da9d82e0fbdd325253a58f36de
 OBS_QA baselineVerified=true
 OBS_QA programChanged=true backgroundBytes=183689
 OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1
 OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=2 artifactExtension=mkv
 OBS_QA originalProfileAndCollectionRestored=true
-launch1 restored=true closed=true decoded=true duration=5.317000
+QA_config_files 12 matches 12 allEqual True
+QA_authenticated=true wildcardListener=True ephemeralPresentInOBSLog=True closed=true elapsedSeconds=19.2
+launch1 restored=true closed=true decoded=true duration=5.269000
 state=unchanged
 
 original-2
@@ -147,3 +156,88 @@ QA306 services empty authenticated
 QA306 services same authenticated
 QA306 services different authenticated
 QA306 services default authenticated
+
+ordinary-2
+QA306 models 1 46 authenticated
+QA306 models 6000 276000 authenticated
+QA306 models 1 46 authenticated
+QA306 explicit home none authenticated
+QA306 explicit home same authenticated
+QA306 explicit home different authenticated
+QA306 services empty authenticated
+QA306 services same authenticated
+QA306 services different authenticated
+QA306 services default authenticated
+
+ordinary-8
+QA306 models 1 46 authenticated
+QA306 models 6000 276000 authenticated
+QA306 models 1 46 authenticated
+QA306 explicit home none authenticated
+QA306 explicit home same authenticated
+QA306 explicit home different authenticated
+QA306 services empty authenticated
+QA306 services same authenticated
+QA306 services different authenticated
+QA306 services default authenticated
+
+Linux #395 reruns, binary SHA-256 before and after
+4c69e6aa06dc970b7ac91bd227c4264d77ef16c06adeb75d3d2d3428029b1a7a  .build/out/Products/Debug-linux-x86_64/AIROOMCoreTests-test-runner
+1 passed
+2 passed
+3 passed
+4 passed
+5 passed
+6 passed
+7 passed
+8 passed
+9 passed
+10 passed
+11 passed
+12 passed
+13 passed
+14 passed
+15 passed
+16 failed-line81
+17 passed
+18 passed
+19 passed
+20 passed
+21 passed
+22 passed
+23 passed
+24 passed
+25 passed
+26 passed
+27 passed
+28 passed
+29 passed
+30 passed
+4c69e6aa06dc970b7ac91bd227c4264d77ef16c06adeb75d3d2d3428029b1a7a  .build/out/Products/Debug-linux-x86_64/AIROOMCoreTests-test-runner
+
+Boundary failures from dd, timeouts in the unmodified version and the two wait-first controls
+red ("timedOut") is not equal to ("authenticated") - 65537 bytes
+red ("timedOut") is not equal to ("authenticated") - 65582 bytes
+red-linux-test ("timedOut") is not equal to ("authenticated") - 65537 bytes
+red-linux-test ("timedOut") is not equal to ("authenticated") - 65582 bytes
+rev/M13 ("timedOut") is not equal to ("authenticated") - 65537 bytes
+rev/M13 ("timedOut") is not equal to ("authenticated") - 65582 bytes
+late-linux-test ("timedOut") is not equal to ("authenticated") - 65537 bytes
+late-linux-test ("timedOut") is not equal to ("authenticated") - 65582 bytes
+
+Additional test exit codes
+red 1
+red-linux-test 1
+original-2 0
+original-8 0
+ordinary-2 0
+ordinary-8 0
+negative-linux-test 1
+negative-windows-test 1
+late-linux-test 1
+ontime-linux-test 0
+restored-linux-test 0
+restored-windows-test 1
+reconfirm-windows-test 0
+flake-linux-run 0
+after-linux-tests 0

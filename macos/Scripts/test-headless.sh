@@ -68,6 +68,8 @@ swift test list --skip-build > cases.txt
 bash "$replayCheck" cases.txt HeadlessReplayTests
 for name in AccountProbeTests/testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource \
             AccountProbeTests/testModelParsingSpansChunksAndIgnoresOversizedLineTails \
+            AccountProbeTests/testModelListsAcrossPipeBoundary \
+            AccountProbeTests/testShortAndLargeModelListsFinishBeforeTheDeadline \
             CLIPlatformTests/testChildPathDoesNotInheritDiscoveryPathOrUnrelatedVariables \
             CorePortabilityTests/testQuotaDistinguishesNumbersFromBothBooleanValues \
             CorePortabilityTests/testReaderAcceptsNumericZeroAndOneButNotBooleansOrFractions \
