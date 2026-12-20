@@ -73,9 +73,12 @@ swift test --skip-build                      # 整套
 
 三個平台的實際結果、和 main 的逐名比對、反向驗證，記在 PR。
 
+## Mac App 接入（3b）
+
+［補充 Codex 2026-12-20 06:25 +08:00］`WorkbenchModel` 使用同一個 `WorkstationHost`。App 提供 ArchiveStore 持有的草稿和存檔狀態、工作狀態、舞台、OBS 及呈現回呼。Core 負責啟動、排程、全部中止、還原及結束提醒。新增會影響還原的工作時，請核對 `WorkstationHost.canRestore`、畫面變更前通知及兩個宿主的測試。接線順序、實測及未測範圍見 [3b 驗證紀錄](WorkstationApp286/README.md)。
+
 ## 還沒做的
 
-- Mac App 仍自己組裝一份（`WorkbenchModel.init`），改用這個入口是 PR 3b。兩邊並存期間，新增「完成後會改存檔的非同步功能」要同時加進 `WorkbenchModel.canRestore` 和 `WorkstationHost.canRestore`。
 - `HeadlessDeskHost` 的工位方法和 `WorkstationHost` 重複。兩者並存到有決定要不要收掉前者。
 - 指揮室在情境測試裡只到建立、待存、復原和中止；啟動引擎需要 git 和工具程式，那些由 `CommandRoomEngine`、`CommandRoomHub` 自己的測試用替身覆蓋。
 - 圓桌和專案的「目前在看哪一個」、各房間的輸入草稿、更新提醒（UserDefaults）、成員圖片快取屬於畫面，留在 App。

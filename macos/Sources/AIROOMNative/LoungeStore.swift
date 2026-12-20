@@ -14,33 +14,25 @@ final class LoungeStore: ObservableObject {
 
     @Published var roomDraft = ""
     private(set) var draftGeneration = 0
-    @Published private(set) var selectedRoomID: UUID?
+    private let selection: LoungeSelection
+    private var selectionChanges: WillChangeSubscription?
     @Published var roomTarget: MemberID?
     /// Pending lounge question the human is answering with the next message.
     @Published var answeringQuestionID: UUID?
     /// Inline lounge progress (summaries etc.), shown without a modal alert.
     @Published var loungeActivity: String?
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus, runner: any CLIRunning,
-         workspace: URL, notify: @escaping @MainActor (String, String) -> Void = { _, _ in }) {
+    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
+         session: LoungeSession, selection: LoungeSelection) {
         self.archiveStore = archiveStore
         self.activity = activity
         self.status = status
-        var showProgress: (String?) -> Void = { _ in }
-        let state = archiveStore.state
-        // A restored archive can change the interface language during this session.
-        func presentation() -> RoomPresentation { RoomPresentation(language: state.archive.settings.language) }
-        session = LoungeSession(state: state, services: LoungeRoomServices(
-            runner: runner, workspace: workspace,
-            activity: activity.state,
-            report: { status.message = presentation().text($0) },
-            progress: { showProgress($0.map(presentation().progress)) },
-            notify: { notify(presentation().title($0), $1) }))
+        self.session = session
+        self.selection = selection
         imageGeneration = LoungeImageGeneration(engine: session.images)
-        selectedRoomID = archiveStore.archive.rooms.first?.id
+        selectionChanges = selection.observeWillChange { [weak self] in self?.objectWillChange.send() }
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
             .sink { [weak self] _ in self?.objectWillChange.send() }
-        showProgress = { [weak self] in self?.loungeActivity = $0 }
     }
 
     private var archive: SavedState { archiveStore.archive }
@@ -59,10 +51,6 @@ final class LoungeStore: ObservableObject {
 
     private func persist() { archiveStore.persist() }
 
-    func selectInitialRoom() {
-        selectedRoomID = archive.rooms.first(where: \.isLounge)?.id
-    }
-
     // End the old editor session even if both drafts are empty or a room ID is reused.
     private func replaceDraft(with value: String = "") {
         draftGeneration += 1
@@ -70,14 +58,13 @@ final class LoungeStore: ObservableObject {
     }
 
     func reloadAfterRestore() {
-        selectInitialRoom()
         roomTarget = nil
         replaceDraft()
         answeringQuestionID = nil
     }
 
     private var activeRoomIndex: Int? {
-        if let selectedRoomID {
+        if let selectedRoomID = selection.id {
             return archive.rooms.firstIndex(where: { $0.id == selectedRoomID })
         }
         return archive.rooms.firstIndex(where: \.isLounge)
@@ -102,7 +89,7 @@ final class LoungeStore: ObservableObject {
     /// members need not start from scratch ("不再延續" opens it blank).
     func createRoom(carryOver: Bool = true) {
         guard let id = engine.createRoom(after: activeRoom?.id, carryOver: carryOver) else { return }
-        selectedRoomID = id
+        selection.id = id
         roomTarget = nil
         replaceDraft()
         answeringQuestionID = nil
@@ -111,7 +98,7 @@ final class LoungeStore: ObservableObject {
     func selectRoom(_ id: UUID) {
         // Only lounge topics: the live show and roundtables have their own pages.
         guard !roomRunning, archive.rooms.contains(where: { $0.id == id && $0.isLounge }) else { return }
-        selectedRoomID = id
+        selection.id = id
         roomTarget = nil
         replaceDraft()
         answeringQuestionID = nil

@@ -10,7 +10,7 @@ final class WorkbenchSharedStateTests: XCTestCase {
         let runner = FakeCLIRunner([:])
         let (model, store) = try await makeModel(runner: runner)
         XCTAssertNil(runner.observer)
-        WorkbenchLaunchSteps(model: model).installCallObserver()
+        model.workstation.installCallObserver()
         let send = try XCTUnwrap(runner.observer)
         send(.claude, .attempt)
         try await waitFor { model.callUsage(.claude).total == 1 }

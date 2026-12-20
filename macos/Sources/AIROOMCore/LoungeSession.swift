@@ -63,3 +63,16 @@ package final class LoungeSession: RoundtableDeliberation, StoppableWork {
             report: services.report, notify: services.notify))
     }
 }
+
+/// Shared by the scheduler and the visible lounge. Drafts remain with the UI.
+@MainActor
+package final class LoungeSelection {
+    private let changes = WillChangeObservers()
+    package var id: UUID? { willSet { changes.send(legacy: nil) } }
+
+    package init(_ id: UUID?) { self.id = id }
+
+    package func observeWillChange(_ body: @escaping () -> Void) -> WillChangeSubscription {
+        changes.observe(body)
+    }
+}

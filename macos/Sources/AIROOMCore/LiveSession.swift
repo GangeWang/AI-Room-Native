@@ -7,6 +7,11 @@ package final class LiveSession {
     package let engine: LiveShowEngine
     package let setup: LiveStageSetup
 
+    package init(engine: LiveShowEngine, setup: LiveStageSetup) {
+        self.engine = engine
+        self.setup = setup
+    }
+
     package init(state: any SavedStateHolding, activity: ActivityState, quotas: AccountQuotas,
                  runner: any CLIRunning, workspace: URL, obs: OBSShowDirector,
                  stage: @escaping @MainActor () -> LiveStageDirector, bodyExecutable: @escaping () -> URL?,

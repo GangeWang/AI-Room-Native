@@ -31,6 +31,11 @@ public struct WorkstationOutlets {
     public var report: @MainActor (WorkstationReport) -> Void
     public var notify: @MainActor (WorkstationNotice) -> Void
 
+    // Synchronous presentation effects at the existing boundaries. No UI state in Core.
+    package var selectProject: @MainActor (UUID) -> Void = { _ in }
+    package var beforeOpening: @MainActor (Date) -> Void = { _ in }
+    package var resetEditors: @MainActor () -> Void = {}
+
     public init(report: @escaping @MainActor (WorkstationReport) -> Void = { _ in },
                 notify: @escaping @MainActor (WorkstationNotice) -> Void = { _ in }) {
         self.report = report

@@ -641,3 +641,12 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - I2：寫入點不變（ArchiveState、LaunchSequence、BackupCenter 沒改）。I14：WorkbenchModel 42/28/3 不變。其他 I1–I24：沒有新錯誤引入。
 - 給 PR 3b：App 的 notify 只在 startsBackgroundWork 時發，入口一律轉給 outlets；茶歇室目前話題 LoungeStore.selectedRoomID 和 WorkstationHost.selectedRoomID 各一份，3b 要合一；並存期間 canRestore 兩處要一起改（作者已記在 I6）。
 - 疊：TODO #286 Claude 驗證行。
+
+## #399 審查（Claude 2026-12-20 08:50 +08:00，head 8413000）
+- WorkbenchModel 改用 WorkstationHost：各 Store 綁 host 的工作物件；App 只留 WorkbenchPresentation（狀態、進度、通知）和 WorkbenchRestoreHost.resetEditors（茶歇、舊專案、成員編輯、圓桌與專案選取、圖片、工位輸入代數）。
+- I6：canRestore 只剩 WorkstationHost.canRestore 一處（忙碌、OBS 收尾、記憶提案）；記憶提案改由 MemberLifeEngine willSet 先通知，畫面讀到的值和舊 @Published 時一致。
+- I7／I8：還原重載順序（選茶歇室→清 App 編輯→換代→載入工位草稿）、啟動順序（開窗先檢查更新再每日開場）逐行對照 main 相同；載入仍只在背景跑一次。
+- I14：WorkbenchModel 預算收緊為 40 函式／28 var／2 @Published。其他 I1–I24：沒有新錯誤引入。
+- 茶歇室目前話題合成 LoungeSelection 一份；通知仍只在 startsBackgroundWork 時發。
+- 給 PR 4：DeskStore.loadAfterLaunch 已無呼叫端。
+- 疊：TODO #286 Claude 驗證行。

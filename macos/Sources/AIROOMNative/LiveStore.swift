@@ -16,22 +16,18 @@ final class LiveStore: ObservableObject {
     /// The host's cut-in line, typed in the live room (the lounge composer stays the lounge's).
     @Published var liveHostDraft = ""
     /// Initialize the audio engine only when the stage is first used.
-    private let stageBox = StageBox()
+    private let stageBox: StageBox
     var stage: LiveStageController { stageBox.stage }
     let obs: OBSController
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, quotas: AccountQuotaStore,
-         status: WorkbenchStatus, runner: any CLIRunning, workspace: URL, obs: OBSController? = nil, bodyExecutable: @escaping () -> URL? = {
-             Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("airoom-body")
-         }, bodyServices: LiveBodyServices = LiveBodyServices(), quotaNow: @escaping () -> Date = { .now }) {
+    init(archiveStore: ArchiveStore, activity: AgentActivity, engine: LiveShowEngine,
+         stageBox: StageBox, obs: OBSController) {
         self.archiveStore = archiveStore
         self.activity = activity
-        let obs = obs ?? OBSController()
         self.obs = obs
-        session = LiveSession(state: archiveStore.state, activity: activity.state, quotas: quotas.accounts,
-                              runner: runner, workspace: workspace, obs: obs.director,
-                              stage: { [stageBox] in stageBox.stage.director }, bodyExecutable: bodyExecutable,
-                              bodyServices: bodyServices, quotaNow: quotaNow, report: { status.message = LivePresentation.text($0) })
+        self.stageBox = stageBox
+        session = LiveSession(engine: engine, setup: LiveStageSetup(
+            state: archiveStore.state, activity: activity.state, stage: { stageBox.stage.director }, obs: obs.director))
         // The live views observe this store. Archive and activity mutations
         // also change its computed properties and must invalidate those views.
         sharedChanges = Publishers.Merge(archiveStore.objectWillChange, activity.objectWillChange)
@@ -129,6 +125,6 @@ final class LiveStore: ObservableObject {
 
 /// Holds the stage so the engine can reach it without holding the store.
 @MainActor
-private final class StageBox {
+final class StageBox {
     lazy var stage = LiveStageController()
 }

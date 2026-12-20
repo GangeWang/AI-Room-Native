@@ -1,0 +1,167 @@
+import Combine
+import Foundation
+import XCTest
+import AIROOMCore
+@testable import AIROOMNative
+
+@MainActor
+final class WorkbenchHostBindingTests: XCTestCase {
+    private func loaded(runner: FakeCLIRunner = FakeCLIRunner([:])) async throws -> (WorkbenchModel, LocalStateStore) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStateStore(root: root, protector: TestStateProtector())
+        let rooms = [TeamRoom(title: "Stage", participants: [.claude], isLiveRoom: true),
+                     TeamRoom(title: "Lounge A", participants: [.claude]),
+                     TeamRoom(title: "Lounge B", participants: [.codex])]
+        try store.save(SavedState(rooms: rooms))
+        let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !model.stateLoaded {
+            guard ContinuousClock.now < deadline else { throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.lounge.activeRoom?.id, rooms[1].id)
+        return (model, store)
+    }
+
+    func testStoresUseHostInstancesAndTheLiveComposer() async throws {
+        let (model, _) = try await loaded()
+        let host = model.workstation
+        XCTAssertTrue(host.isLoaded)
+        XCTAssertTrue(host.live === model.live.session.engine)
+        XCTAssertTrue(host.commands === model.commandRoom.hub)
+        XCTAssertTrue(host.quotas === model.quotas.accounts)
+        XCTAssertTrue(host.loungeSession === model.lounge.session)
+        XCTAssertTrue(host.projectSession === model.projectFlow.session)
+        XCTAssertTrue(host.modelCatalogs === model.modelCatalogs)
+        XCTAssertTrue(host.cliAccounts === model.cliAccounts)
+        model.desk.chatDrafts[.claude] = "unsaved"
+        XCTAssertEqual(host.draft(for: .claude), "unsaved")
+        host.setDraft("from host", for: .codex)
+        XCTAssertEqual(model.desk.chatDrafts[.codex], "from host")
+    }
+
+    func testAutomationTracksTheVisibleLoungeAndNotifiesBeforeSelection() async throws {
+        let (model, store) = try await loaded()
+        let rooms = model.lounge.loungeRooms
+        let first = try XCTUnwrap(rooms.first?.id)
+        let last = try XCTUnwrap(rooms.last?.id)
+        XCTAssertNotEqual(first, last)
+        var observed: [UUID?] = []
+        let subscription = model.lounge.objectWillChange.sink { observed.append(model.lounge.activeRoom?.id) }
+        model.lounge.selectRoom(last)
+        XCTAssertEqual(observed.first ?? nil, first)
+        XCTAssertEqual(model.workstation.selectedRoomID, last)
+        model.automation.configureDailyOpening(enabled: true)
+        XCTAssertEqual(try store.load().dailyOpening.roomID, last)
+
+        model.workstation.selectRoom(first)
+        XCTAssertEqual(model.lounge.activeRoom?.id, first)
+        model.lounge.createRoom(carryOver: false)
+        let new = try XCTUnwrap(model.lounge.activeRoom?.id)
+        XCTAssertFalse(rooms.contains { $0.id == new })
+        model.automation.configureDailyOpening(enabled: true)
+        XCTAssertEqual(try store.load().dailyOpening.roomID, new)
+        withExtendedLifetime(subscription) {}
+    }
+
+    func testHostRestoreResetsMacEditorsBeforeDeskPublishesRestoredDrafts() async throws {
+        let (model, store) = try await loaded()
+        let original = model.lounge.activeRoom?.id
+        let backup = try store.backup()
+        let other = try XCTUnwrap(model.lounge.loungeRooms.last?.id)
+        model.lounge.selectRoom(other)
+        model.lounge.roomDraft = "old topic"
+        model.lounge.roomTarget = .claude
+        model.lounge.answeringQuestionID = UUID()
+        model.roundtable.selectedRoundtableID = UUID()
+        model.projectFlow.selectedFlowID = UUID()
+        let generation = model.lounge.draftGeneration
+        let oldTarget = model.desk.inputTarget(for: .claude)
+        model.desk.chatDrafts[.claude] = "old input"
+        var seenDuringReload = false
+        let token = model.desk.objectWillChange.sink {
+            if model.desk.inputTarget(for: .claude) != oldTarget && model.desk.chatDrafts[.claude] == "old input" {
+                seenDuringReload = true
+                XCTAssertEqual(model.lounge.activeRoom?.id, original)
+                XCTAssertEqual(model.lounge.roomDraft, "")
+                XCTAssertNil(model.projectFlow.selectedFlowID)
+                XCTAssertNil(model.roundtable.selectedRoundtableID)
+            }
+        }
+        model.workstation.restore(from: .backup(backup))
+        XCTAssertTrue(seenDuringReload)
+        XCTAssertEqual(model.lounge.draftGeneration, generation + 1)
+        XCTAssertNil(model.lounge.roomTarget)
+        XCTAssertNil(model.lounge.answeringQuestionID)
+        XCTAssertEqual(model.desk.chatDrafts[.claude] ?? "", "")
+        XCTAssertEqual(model.desk.inputTarget(for: .claude).generation, oldTarget.generation + 1)
+        XCTAssertEqual(model.workstation.selectedRoomID, original)
+        withExtendedLifetime(token) {}
+    }
+
+    func testPresentationOpensUpgradedProjectAndClearsBothProgressIndicators() async throws {
+        let (model, _) = try await loaded()
+        let callbacks = model.workstation.outlets
+        let id = UUID()
+        callbacks.selectProject(id)
+        XCTAssertEqual(model.projectFlow.selectedFlowID, id)
+        callbacks.report(.projectProgress(.stage(.planning(lead: "A"))))
+        XCTAssertEqual(model.projectFlow.flowActivity, ProjectPresentation.progress(.stage(.planning(lead: "A"))))
+        callbacks.report(.roomProgress(.compressingContext))
+        XCTAssertEqual(model.lounge.loungeActivity, "正在壓縮上下文……")
+        callbacks.report(.roomProgress(nil))
+        callbacks.report(.projectProgress(nil))
+        XCTAssertNil(model.lounge.loungeActivity)
+        XCTAssertNil(model.projectFlow.flowActivity)
+        for language in [InterfaceLanguage.zhTW, .english] {
+            model.preferences.setLanguage(language)
+            callbacks.report(.room(.rejected(.unreadableReference)))
+            XCTAssertEqual(model.statusMessage, RoomPresentation(language: language).text(.rejected(.unreadableReference)))
+            callbacks.report(.project(nil))
+            XCTAssertNil(model.statusMessage)
+        }
+        callbacks.report(.live(.missingBody))
+        XCTAssertEqual(model.statusMessage, LivePresentation.text(.missingBody))
+    }
+
+    func testReportsAndNotificationsKeepTheirOriginalDestinations() {
+        let status = WorkbenchStatus()
+        let archive = ArchiveStore(persistence: nil, runner: FakeCLIRunner([:]), status: status)
+        var titles: [String] = []
+        var bodies: [String] = []
+        let callbacks = WorkbenchPresentation(archive, status: status, notify: {
+            titles.append($0)
+            bodies.append($1)
+        }).outlets
+        callbacks.notify(.desk(.reply(member: "Tea", text: "123")))
+        callbacks.notify(.room(.question(member: "A"), "456"))
+        callbacks.notify(.project(.completed(project: "789")))
+        XCTAssertEqual(titles, ["Tea 回覆了", "A 問你", "專案完成"])
+        XCTAssertEqual(bodies, ["123", "456", "789"])
+        XCTAssertNil(status.message)
+        callbacks.report(.room(.reminder(name: "Tea", text: "123")))
+        XCTAssertEqual(status.message, "排程提醒 · Tea：123")
+        XCTAssertEqual(bodies.count, 3)
+    }
+
+    func testKeepingTheRunnerAndCallbacksDoesNotKeepTheWindowOrHostAlive() async throws {
+        let runner = FakeCLIRunner([:])
+        weak var weakModel: WorkbenchModel?
+        weak var weakHost: WorkstationHost?
+        let callbacks: WorkstationOutlets
+        do {
+            let (model, _) = try await loaded(runner: runner)
+            weakModel = model
+            weakHost = model.workstation
+            callbacks = model.workstation.outlets
+        }
+        await Task.yield()
+        XCTAssertNil(weakModel)
+        XCTAssertNil(weakHost)
+        callbacks.report(.roomProgress(nil))
+        callbacks.selectProject(UUID())
+        withExtendedLifetime(runner) {}
+    }
+}
