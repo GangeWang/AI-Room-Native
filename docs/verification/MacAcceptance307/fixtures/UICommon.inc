@@ -39,6 +39,18 @@ let target=running[0]
         }
         func accept(_ expected:String, _ action:String) throws {
             try guardActive()
+            // #413 moved informational notices into the workbench. Preserve the
+            // original sheet path for build 1024 and for real restore decisions.
+            let dismiss = win.buttons["workbench.notice.dismiss"]
+            if action == "確定", dismiss.waitForExistence(timeout: 1) {
+                guard win.debugDescription.contains(expected), dismiss.isEnabled else {
+                    throw NSError(domain:"Unexpected workbench notice",code:125)
+                }
+                try saveUI("notice-"+expected)
+                dismiss.click()
+                pause(0.85)
+                return
+            }
             let sheet = win.sheets.firstMatch
             guard sheet.waitForExistence(timeout:5),sheet.debugDescription.contains(expected),sheet.buttons[action].exists else {
                 try saveUI("unexpected-modal")

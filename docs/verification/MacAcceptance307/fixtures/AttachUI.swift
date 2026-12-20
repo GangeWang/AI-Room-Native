@@ -8,6 +8,11 @@ import Carbon
 
     func testInstalledApp() throws {
         continueAfterFailure = false
+        let interruption = addUIInterruptionMonitor(withDescription: "Stop on unexpected UI") { _ in
+            XCTFail("Unexpected system dialog. Leave it for the user.")
+            return true
+        }
+        defer { removeUIInterruptionMonitor(interruption) }
         let running = NSRunningApplication.runningApplications(withBundleIdentifier:"dev.airoom.native")
         guard running.count == 1, running[0].processIdentifier == pid else { XCTFail("Unexpected app instance"); return }
         let app = XCUIApplication(url: url)
