@@ -1,0 +1,373 @@
+group	git_status	added	deleted	renamed_from	path	first_parent_prs
+CI	M	42	7	-	.github/workflows/core-linux.yml	#370 #373 #375 #376 #378 #383 #385 #390 #396 #397 #398 #406
+CI	M	22	0	-	.github/workflows/macos.yml	#373 #375 #376 #378 #383 #385 #390 #396 #406
+build	M	1	1	-	AGENTS.md	#399 #401
+doc	M	213	64	-	TODO.md	#367 #369 #370 #373 #375 #376 #378 #379 #381 #383 #385 #390 #392 #394 #396 #397 #398 #399 #402 #404 #406
+build	M	1	1	-	VERSION	#368
+doc	A	138	0	-	docs/HANDOFF_CORE_STEP18.md	#394 #396 #397 #398 #399 #400 #401 #402 #404
+doc	A	118	0	-	docs/verification/ABaseline/README.md	#367 #394
+doc	A	29	0	-	docs/verification/ABaseline/baseline.json	#367
+doc	A	1509	0	-	docs/verification/ABaseline/cases.tsv	#367
+doc	A	72	0	-	docs/verification/ABaseline/uncovered-fields.tsv	#367
+doc	A	77	0	-	docs/verification/CLIEvents214/README.md	#369
+doc	A	1524	0	-	docs/verification/CLIEvents214/cases.tsv	#369
+doc	A	17	0	-	docs/verification/CLIEvents214/reverse.tsv	#369
+doc	A	98	0	-	docs/verification/CLIPlatform286/README.md	#402
+doc	A	1839	0	-	docs/verification/CLIPlatform286/cases.tsv	#402
+doc	A	72	0	-	docs/verification/CLIPlatform286/checks.txt	#402
+doc	A	15	0	-	docs/verification/CLIPlatform286/reverse.tsv	#402
+doc	A	133	0	-	docs/verification/Core286/README.md	#390
+doc	A	106	0	-	docs/verification/Core286/builds.txt	#390
+doc	A	1788	0	-	docs/verification/Core286/cases.tsv	#390
+doc	A	22	0	-	docs/verification/Core286/reverse.tsv	#390
+doc	A	7	0	-	docs/verification/Core286/windows-filters.txt	#390
+doc	A	157	0	-	docs/verification/Core286/windows.tsv	#390
+doc	A	101	0	-	docs/verification/CoreCleanup286/README.md	#400
+doc	A	1731	0	-	docs/verification/CoreCleanup286/cases.tsv	#400
+doc	A	82	0	-	docs/verification/CoreCleanup286/checks.txt	#400
+doc	A	11	0	-	docs/verification/CoreCleanup286/reverse.tsv	#400
+doc	A	71	0	-	docs/verification/Crypto284/README.md	#373
+doc	A	18	0	-	docs/verification/Crypto284/builds.txt	#373
+doc	A	1546	0	-	docs/verification/Crypto284/cases.tsv	#373
+doc	A	11	0	-	docs/verification/Crypto284/reverse.tsv	#373
+doc	A	46	0	-	docs/verification/Delivery286/README.md	#404
+doc	A	185	0	-	docs/verification/Delivery286/Rerun.md	#404
+doc	A	62	0	-	docs/verification/Delivery286/Review.md	#404
+doc	A	135	0	-	docs/verification/Delivery286/baseline.json	#404
+doc	A	1866	0	-	docs/verification/Delivery286/cases.tsv	#404
+doc	A	97	0	-	docs/verification/Delivery286/checks.txt	#404
+doc	A	44	0	-	docs/verification/Delivery286/invariants.tsv	#404
+doc	A	8	0	-	docs/verification/Delivery286/reverse.tsv	#404
+doc	A	52	0	-	docs/verification/Delivery405/README.md	#406
+doc	A	98	0	-	docs/verification/Delivery405/Rerun.md	#406
+doc	A	1866	0	-	docs/verification/Delivery405/cases.tsv	#406
+doc	A	176	0	-	docs/verification/Delivery405/checks.txt	#406
+doc	A	499	0	-	docs/verification/Delivery405/inputs.sha256	#406
+doc	A	33	0	-	docs/verification/Delivery405/reverse.tsv	#406
+doc	M	3	1	-	docs/verification/DeskReplay.md	#397
+doc	M	1	1	-	docs/verification/DeskSession.md	#397
+doc	A	122	0	-	docs/verification/Execution285/README.md	#383
+doc	A	39	0	-	docs/verification/Execution285/builds.txt	#383
+doc	A	1736	0	-	docs/verification/Execution285/cases.tsv	#383
+doc	A	58	0	-	docs/verification/Execution285/companions.py	#383
+doc	A	31	0	-	docs/verification/Execution285/reverse.tsv	#383
+doc	A	83	0	-	docs/verification/Files284/README.md	#375
+doc	A	20	0	-	docs/verification/Files284/builds.txt	#375
+doc	A	1560	0	-	docs/verification/Files284/cases.tsv	#375
+doc	A	15	0	-	docs/verification/Files284/reverse.tsv	#375
+doc	M	6	2	-	docs/verification/HeadlessDesk.md	#397 #398
+doc	A	105	0	-	docs/verification/Identity377/README.md	#381
+doc	A	29	0	-	docs/verification/Identity377/builds.txt	#381
+doc	A	1702	0	-	docs/verification/Identity377/cases.tsv	#381
+doc	A	22	0	-	docs/verification/Identity377/reverse.tsv	#381
+doc	A	97	0	-	docs/verification/Material284/README.md	#376
+doc	A	34	0	-	docs/verification/Material284/builds.txt	#376
+doc	A	1599	0	-	docs/verification/Material284/cases.tsv	#376
+doc	A	65	0	-	docs/verification/Material284/compatibility.sh	#376
+doc	A	22	0	-	docs/verification/Material284/reverse.tsv	#376
+doc	A	207	0	-	docs/verification/Media285/LiveOBSRecordingCheck.swift	#385 #401
+doc	A	73	0	-	docs/verification/Media285/NativeMediaChecks.swift	#385
+doc	A	125	0	-	docs/verification/Media285/README.md	#385
+doc	A	37	0	-	docs/verification/Media285/TruncatedImageCheck.swift	#385
+doc	A	36	0	-	docs/verification/Media285/builds.txt	#385
+doc	A	1782	0	-	docs/verification/Media285/cases.tsv	#385
+doc	A	27	0	-	docs/verification/Media285/devices.txt	#385
+doc	A	28	0	-	docs/verification/Media285/reverse.tsv	#385
+doc	A	31	0	-	docs/verification/Storage284/PortableBridgeCheck.swift	#370
+doc	A	74	0	-	docs/verification/Storage284/README.md	#370
+doc	A	1541	0	-	docs/verification/Storage284/cases.tsv	#370
+doc	A	9	0	-	docs/verification/Storage284/linux.txt	#370
+doc	A	16	0	-	docs/verification/Storage284/reverse.tsv	#370
+doc	A	55	0	-	docs/verification/Trash284/MacTrashRoundTrip.swift	#379
+doc	A	125	0	-	docs/verification/Trash284/README.md	#379
+doc	A	33	0	-	docs/verification/Trash284/ReceiptExchangeTests.swift	#379
+doc	A	29	0	-	docs/verification/Trash284/builds.txt	#379
+doc	A	1682	0	-	docs/verification/Trash284/cases.tsv	#379
+doc	A	18	0	-	docs/verification/Trash284/exchange.sh	#379
+doc	A	28	0	-	docs/verification/Trash284/reverse.tsv	#379
+doc	A	115	0	-	docs/verification/WorkbenchStores286/README.md	#401
+doc	A	107	0	-	docs/verification/WorkbenchStores286/StoreRefreshCheck.swift	#401
+doc	A	1736	0	-	docs/verification/WorkbenchStores286/cases.tsv	#401
+doc	A	115	0	-	docs/verification/WorkbenchStores286/checks.txt	#401
+doc	A	9	0	-	docs/verification/WorkbenchStores286/reverse.tsv	#401
+doc	A	52	0	-	docs/verification/WorkbenchStores286/review/README.md	#401
+doc	A	1739	0	-	docs/verification/WorkbenchStores286/review/cases.tsv	#401
+doc	A	110	0	-	docs/verification/WorkbenchStores286/review/checks.txt	#401
+doc	A	13	0	-	docs/verification/WorkbenchStores286/review/reverse.tsv	#401
+doc	A	109	0	-	docs/verification/Workspace284/README.md	#378
+doc	A	29	0	-	docs/verification/Workspace284/builds.txt	#378
+doc	A	1645	0	-	docs/verification/Workspace284/cases.tsv	#378
+doc	A	26	0	-	docs/verification/Workspace284/reverse.tsv	#378
+doc	A	90	0	-	docs/verification/WorkstationApp286/README.md	#399
+doc	A	1726	0	-	docs/verification/WorkstationApp286/cases.tsv	#399
+doc	A	76	0	-	docs/verification/WorkstationApp286/checks.txt	#399
+doc	A	16	0	-	docs/verification/WorkstationApp286/reverse.tsv	#399
+doc	A	89	0	-	docs/verification/WorkstationHost.md	#398 #399 #406
+doc	M	176	0	-	invariants.md	#367 #370 #373 #375 #376 #378 #379 #381 #383 #385 #390 #396 #397 #398 #399 #401 #402 #404 #406
+build	A	24	0	-	macos/Package.resolved	#396
+build	M	32	10	-	macos/Package.swift	#370 #373 #375 #383 #385 #390
+build	A	22	0	-	macos/Packages/AIROOMCrypto/Package.swift	#373 #396
+storage	A	14	0	-	macos/Packages/AIROOMCrypto/Sources/AIROOMCrypto/AuthenticatedCipher.swift	#373
+storage	A	32	0	-	macos/Packages/AIROOMCrypto/Sources/AIROOMCrypto/PlatformSHA256.swift	#373
+test	A	52	0	-	macos/Packages/AIROOMCrypto/Tests/AIROOMCryptoTests/CryptoTests.swift	#373
+build	A	18	0	-	macos/Packages/AIROOMFiles/Package.swift	#375 #379 #396
+files	A	70	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/DirectoryIdentity.swift	#379 #381
+files	A	43	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/FilePublication.swift	#375 #376
+files	A	64	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/MediaFiles.swift	#385
+files	A	309	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/POSIXWorkspaceRoot.swift	#378
+files	A	36	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/ScopedFileAccess.swift	#375
+files	A	21	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/SystemTrash.swift	#379
+files	A	183	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/TransactionFiles.swift	#376 #381
+files	A	9	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/UserDirectories.swift	#375
+files	A	50	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/WindowsFileID.swift	#381
+files	A	256	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/WindowsWorkspaceRoot.swift	#378
+files	A	117	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/WorkspaceCopies.swift	#378 #379
+files	A	70	0	-	macos/Packages/AIROOMFiles/Sources/AIROOMFiles/WorkspaceSnapshots.swift	#379
+files	A	26	0	-	macos/Packages/AIROOMFiles/Sources/CFileBirth/CFileBirth.c	#379 #396
+files	A	12	0	-	macos/Packages/AIROOMFiles/Sources/CFileBirth/include/CFileBirth.h	#379
+test	A	143	0	-	macos/Packages/AIROOMFiles/Tests/AIROOMFilesTests/FileTests.swift	#375 #376
+test	A	61	0	-	macos/Packages/AIROOMFiles/Tests/AIROOMFilesTests/MediaFilesTests.swift	#385
+test	A	88	0	-	macos/Packages/AIROOMFiles/Tests/AIROOMFilesTests/RecoveryFilesTests.swift	#379
+test	A	83	0	-	macos/Packages/AIROOMFiles/Tests/AIROOMFilesTests/TransactionFilesTests.swift	#376
+test	A	88	0	-	macos/Packages/AIROOMFiles/Tests/AIROOMFilesTests/WindowsFileIDTests.swift	#381
+test	A	104	0	-	macos/Packages/AIROOMFiles/Tests/AIROOMFilesTests/WorkspaceFilesTests.swift	#378
+doc	M	35	2	-	macos/README.md	#370 #373 #375 #397 #398
+CI	A	99	0	-	macos/Scripts/check-core-graph.py	#390 #396
+CI	A	22	0	-	macos/Scripts/check-replay-cases.sh	#406
+CI	A	39	0	-	macos/Scripts/test-companions.sh	#383
+CI	A	34	0	-	macos/Scripts/test-execution.sh	#383
+CI	M	59	16	-	macos/Scripts/test-headless.sh	#370 #373 #375 #376 #378 #379 #381 #383 #385 #390 #397 #402 #406
+CI	A	43	0	-	macos/Scripts/test-material.sh	#376
+CI	A	35	0	-	macos/Scripts/test-media.sh	#385
+CI	M	112	1	-	macos/Scripts/test-swiftpm-consumers.sh	#370 #373 #375 #379 #383 #385 #400 #402
+CI	A	80	0	-	macos/Scripts/test-workspace.sh	#378 #379 #402
+media	A	25	0	-	macos/Sources/AIROOMApplePDF/AppleAttachmentInspector.swift	#385
+media	M	9	14	-	macos/Sources/AIROOMApplePDF/ApplePDFRenderer.swift	#383 #385
+media	A	63	0	-	macos/Sources/AIROOMAppleStage/AppleStage.swift	#385
+storage	A	47	0	-	macos/Sources/AIROOMAppleStorage/AppleExportCryptography.swift	#370
+storage	R068	10	29	macos/Sources/AIROOMCore/KeychainStateProtector.swift	macos/Sources/AIROOMAppleStorage/KeychainStateProtector.swift	#370
+storage	A	19	0	-	macos/Sources/AIROOMAppleStorage/StorageDefaults.swift	#370
+media	M	15	9	-	macos/Sources/AIROOMBody/main.swift	#383 #385
+exec	M	2	2	-	macos/Sources/AIROOMCommand/main.swift	#383
+exec	R098	2	0	macos/Sources/AIROOMCore/CommandLink.swift	macos/Sources/AIROOMCommandWire/CommandLink.swift	#383
+exec	R094	4	3	macos/Sources/AIROOMCore/CommandLinkClient.swift	macos/Sources/AIROOMCommandWire/CommandLinkClient.swift	#383
+exec	R100	0	0	macos/Sources/AIROOMCore/CommandTools.swift	macos/Sources/AIROOMCommandWire/CommandTools.swift	#383
+cli	M	16	49	-	macos/Sources/AIROOMCore/AccountQuota.swift	#383 #390 #402
+host	M	8	11	-	macos/Sources/AIROOMCore/ActivityState.swift	#400
+exec	M	12	35	-	macos/Sources/AIROOMCore/AgentSession.swift	#383 #400 #402
+storage	D	0	28	-	macos/Sources/AIROOMCore/ApplePlatformServices.swift	#373 #375
+host	M	7	10	-	macos/Sources/AIROOMCore/ArchiveState.swift	#398 #400
+cli	A	84	0	-	macos/Sources/AIROOMCore/CLIAttempt.swift	#383 #402
+cli	A	20	0	-	macos/Sources/AIROOMCore/CLIEnvironment.swift	#402
+cli	M	215	109	-	macos/Sources/AIROOMCore/CLIEvents.swift	#369
+cli	A	163	0	-	macos/Sources/AIROOMCore/CLIExecutors.swift	#383 #385
+cli	A	147	0	-	macos/Sources/AIROOMCore/CLIPlatform.swift	#402
+cli	M	26	261	-	macos/Sources/AIROOMCore/CLIProcessRunner.swift	#369 #383 #385 #402
+cli	M	2	2	-	macos/Sources/AIROOMCore/CLIRunCancellation.swift	#383
+cli	M	33	90	-	macos/Sources/AIROOMCore/CodexAppServer.swift	#383 #402
+cli	M	7	24	-	macos/Sources/AIROOMCore/CodexServerInventory.swift	#383 #402
+host	M	1	0	-	macos/Sources/AIROOMCore/Collaboration.swift	#383
+exec	M	1	0	-	macos/Sources/AIROOMCore/CommandCommander.swift	#383
+exec	M	12	1	-	macos/Sources/AIROOMCore/CommandGit.swift	#390
+exec	M	3	2	-	macos/Sources/AIROOMCore/CommandHub.swift	#383
+exec	M	7	7	-	macos/Sources/AIROOMCore/CommandRoomDelivery.swift	#383
+exec	M	1	3	-	macos/Sources/AIROOMCore/CommandRoomHub.swift	#383
+exec	M	3	1	-	macos/Sources/AIROOMCore/CommandWorktree.swift	#379 #383
+exec	M	1	2	-	macos/Sources/AIROOMCore/CommandWorktreeReader.swift	#390
+cli	M	1	1	-	macos/Sources/AIROOMCore/DeepSeekHarness.swift	#402
+host	M	1	1	-	macos/Sources/AIROOMCore/DeskDraftCoordinator.swift	#398
+files	M	44	59	-	macos/Sources/AIROOMCore/DeskRecovery.swift	#378 #379
+files	M	36	61	-	macos/Sources/AIROOMCore/DeskWorkspace.swift	#379
+cli	M	30	25	-	macos/Sources/AIROOMCore/DesktopApps.swift	#383 #402
+exec	A	41	0	-	macos/Sources/AIROOMCore/ExecutionServices.swift	#383 #385 #400 #402
+media	M	11	5	-	macos/Sources/AIROOMCore/GeneratedImages.swift	#385
+host	M	4	4	-	macos/Sources/AIROOMCore/HeadlessDeskHost.swift	#400
+media	M	9	17	-	macos/Sources/AIROOMCore/ImageGenerationEngine.swift	#385 #402
+cli	A	11	0	-	macos/Sources/AIROOMCore/JSONNumber.swift	#390
+media	M	0	232	-	macos/Sources/AIROOMCore/LiveBody.swift	#383
+media	M	5	3	-	macos/Sources/AIROOMCore/LiveBodyHub.swift	#383
+media	M	3	0	-	macos/Sources/AIROOMCore/LiveBodyServices.swift	#398
+media	M	9	4	-	macos/Sources/AIROOMCore/LiveBodyShow.swift	#400
+media	M	21	3	-	macos/Sources/AIROOMCore/LiveSession.swift	#398 #399
+media	M	2	14	-	macos/Sources/AIROOMCore/LiveShowEngine.swift	#383 #385 #400
+media	M	2	388	-	macos/Sources/AIROOMCore/LiveStage.swift	#383
+media	M	19	8	-	macos/Sources/AIROOMCore/LiveStageDirector.swift	#385
+storage	M	42	58	-	macos/Sources/AIROOMCore/LocalState.swift	#370 #375 #376
+cli	A	90	0	-	macos/Sources/AIROOMCore/LoginScript.swift	#402
+host	M	13	0	-	macos/Sources/AIROOMCore/LoungeSession.swift	#399 #400
+files	M	69	40	-	macos/Sources/AIROOMCore/MaterialTransaction.swift	#376 #381
+media	A	34	0	-	macos/Sources/AIROOMCore/MediaInspection.swift	#385
+host	M	4	4	-	macos/Sources/AIROOMCore/MemberLife.swift	#402
+host	M	6	1	-	macos/Sources/AIROOMCore/MemberLifeEngine.swift	#399
+cli	M	1	0	-	macos/Sources/AIROOMCore/ModelCatalogLoader.swift	#383
+media	M	1	85	-	macos/Sources/AIROOMCore/Models.swift	#383
+media	A	43	0	-	macos/Sources/AIROOMCore/OBSSettings.swift	#385
+media	M	1	1	-	macos/Sources/AIROOMCore/OBSShowDirector.swift	#385
+media	M	0	62	-	macos/Sources/AIROOMCore/OBSStudio.swift	#385
+media	M	3	24	-	macos/Sources/AIROOMCore/PDFPageFiles.swift	#385
+storage	M	9	51	-	macos/Sources/AIROOMCore/PlatformServices.swift	#373 #375 #383 #385 #400
+storage	M	19	63	-	macos/Sources/AIROOMCore/PortableExport.swift	#370
+cli	M	0	17	-	macos/Sources/AIROOMCore/PrivacyGuard.swift	#402
+files	M	31	22	-	macos/Sources/AIROOMCore/ProjectDeletionJournal.swift	#379
+files	M	2	1	-	macos/Sources/AIROOMCore/ProjectFlowCoordinator.swift	#379
+cli	M	24	113	-	macos/Sources/AIROOMCore/Settings.swift	#383 #402
+media	A	36	0	-	macos/Sources/AIROOMCore/StageServices.swift	#383 #385 #400
+storage	A	23	0	-	macos/Sources/AIROOMCore/StateProtector.swift	#370
+host	M	3	0	-	macos/Sources/AIROOMCore/UpdateCheck.swift	#385
+media	M	6	49	-	macos/Sources/AIROOMCore/VTubeStudioLauncher.swift	#383 #385
+host	M	3	4	-	macos/Sources/AIROOMCore/WillChangeObservers.swift	#400
+host	M	1	0	-	macos/Sources/AIROOMCore/WorkflowFeatures.swift	#383
+files	M	65	298	-	macos/Sources/AIROOMCore/WorkspaceDirectory.swift	#378
+files	M	60	59	-	macos/Sources/AIROOMCore/WorkspaceStaging.swift	#378 #379
+host	M	0	42	-	macos/Sources/AIROOMCore/Workstation.swift	#402
+host	A	342	0	-	macos/Sources/AIROOMCore/WorkstationHost.swift	#398 #399 #400
+host	A	91	0	-	macos/Sources/AIROOMCore/WorkstationServices.swift	#398 #399 #402
+host	M	8	8	-	macos/Sources/AIROOMCore/WorkstationSettings.swift	#398
+cli	M	27	48	-	macos/Sources/AIROOMCore/ZCode.swift	#373 #383 #402
+cli	M	10	17	-	macos/Sources/AIROOMCore/ZCodeAppServer.swift	#383 #385 #402
+cli	M	12	22	-	macos/Sources/AIROOMCore/ZCodeTurnInput.swift	#385
+exec	A	17	0	-	macos/Sources/AIROOMGit/GitHubProcess.swift	#383
+exec	R095	14	0	macos/Sources/AIROOMCore/GitRunning.swift	macos/Sources/AIROOMGit/GitRunning.swift	#383
+media	A	93	0	-	macos/Sources/AIROOMIdentity/Member.swift	#383
+UI	M	56	39	-	macos/Sources/AIROOMNative/AIROOMNativeApp.swift	#401
+UI	M	2	2	-	macos/Sources/AIROOMNative/AccountQuotaStore.swift	#399
+UI	M	15	4	-	macos/Sources/AIROOMNative/ArchiveStore.swift	#399 #401
+UI	M	0	1	-	macos/Sources/AIROOMNative/AutomationStore.swift	#399
+UI	M	3	3	-	macos/Sources/AIROOMNative/AvatarCropEditor.swift	#401
+UI	M	17	13	-	macos/Sources/AIROOMNative/ChatView.swift	#401
+UI	M	2	19	-	macos/Sources/AIROOMNative/CommandRoomStore.swift	#399
+UI	M	31	22	-	macos/Sources/AIROOMNative/ContentView.swift	#401
+UI	M	2	29	-	macos/Sources/AIROOMNative/DeskStore.swift	#399 #400
+UI	M	8	8	-	macos/Sources/AIROOMNative/DesktopAppBridge.swift	#401
+UI	M	2	10	-	macos/Sources/AIROOMNative/LegacyProjectStore.swift	#399
+UI	M	1	0	-	macos/Sources/AIROOMNative/LiveStageController.swift	#385
+UI	M	1	0	-	macos/Sources/AIROOMNative/LiveStageView.swift	#385
+UI	M	7	11	-	macos/Sources/AIROOMNative/LiveStore.swift	#399
+UI	M	10	23	-	macos/Sources/AIROOMNative/LoungeStore.swift	#399
+UI	A	55	0	-	macos/Sources/AIROOMNative/MemberImageCache.swift	#401
+UI	M	2	10	-	macos/Sources/AIROOMNative/MemberLifeStore.swift	#399
+UI	M	48	41	-	macos/Sources/AIROOMNative/MembersView.swift	#401
+UI	M	1	0	-	macos/Sources/AIROOMNative/OBSController.swift	#385
+UI	M	4	11	-	macos/Sources/AIROOMNative/PortraitRelief.swift	#370 #401
+UI	M	4	15	-	macos/Sources/AIROOMNative/ProjectFlowStore.swift	#399
+UI	M	1	0	-	macos/Sources/AIROOMNative/ProjectRoomView.swift	#383
+UI	M	1	1	-	macos/Sources/AIROOMNative/QuitConfirmation.swift	#399 #401
+UI	M	3	2	-	macos/Sources/AIROOMNative/RoundtableStore.swift	#399
+UI	M	1	0	-	macos/Sources/AIROOMNative/RoundtableView.swift	#383
+UI	M	42	33	-	macos/Sources/AIROOMNative/SettingsView.swift	#401 #402
+UI	M	3	3	-	macos/Sources/AIROOMNative/StudioAssets.swift	#401
+UI	M	50	25	-	macos/Sources/AIROOMNative/StudioDashboard.swift	#401 #402
+UI	M	6	39	-	macos/Sources/AIROOMNative/StudioDesign.swift	#401
+UI	M	5	5	-	macos/Sources/AIROOMNative/StudioQuotaView.swift	#401
+UI	M	19	17	-	macos/Sources/AIROOMNative/UpdateReminder.swift	#401
+UI	M	5	4	-	macos/Sources/AIROOMNative/WithheldFilesNotice.swift	#401
+UI	M	65	205	-	macos/Sources/AIROOMNative/WorkbenchModel.swift	#370 #399 #401
+UI	A	72	0	-	macos/Sources/AIROOMNative/WorkbenchPresentation.swift	#399 #401
+UI	A	66	0	-	macos/Sources/AIROOMNative/WorkbenchStores.swift	#401
+exec	R083	16	8	macos/Sources/AIROOMCore/AgentSessionInput.swift	macos/Sources/AIROOMProcesses/AgentSessionInput.swift	#383
+exec	R100	0	0	macos/Sources/AIROOMCore/ArchitectureGuard.swift	macos/Sources/AIROOMProcesses/ArchitectureGuard.swift	#383
+exec	A	152	0	-	macos/Sources/AIROOMProcesses/ChildProcess.swift	#383
+exec	A	48	0	-	macos/Sources/AIROOMProcesses/ExecutableDiscovery.swift	#383 #402
+exec	A	89	0	-	macos/Sources/AIROOMProcesses/MacExecutableLayout.swift	#402
+exec	A	72	0	-	macos/Sources/AIROOMProcesses/PromptProcess.swift	#383
+exec	A	30	0	-	macos/Sources/AIROOMProcesses/StdinWriter.swift	#383
+media	R098	3	2	macos/Sources/AIROOMCore/SpeechPlayer.swift	macos/Sources/AIROOMSpeech/SpeechPlayer.swift	#383 #385
+media	A	233	0	-	macos/Sources/AIROOMStage/LiveBody.swift	#383
+media	R099	1	0	macos/Sources/AIROOMCore/LivePoseAnimator.swift	macos/Sources/AIROOMStage/LivePoseAnimator.swift	#383
+media	A	390	0	-	macos/Sources/AIROOMStage/LiveStage.swift	#383
+media	A	10	0	-	macos/Sources/AIROOMStage/SpeechPlaying.swift	#385
+media	R094	10	40	macos/Sources/AIROOMCore/VTubeStudio.swift	macos/Sources/AIROOMStage/VTubeStudio.swift	#383 #385
+exec	R079	71	20	macos/Sources/AIROOMCore/LineSocket.swift	macos/Sources/AIROOMTransport/LineSocket.swift	#383
+exec	A	22	0	-	macos/Sources/AIROOMTransport/Loopback.swift	#383
+exec	R100	0	0	macos/Sources/AIROOMCore/MCPWire.swift	macos/Sources/AIROOMTransport/MCPWire.swift	#383
+exec	A	14	0	-	macos/Sources/AIROOMTransport/OBSLog.swift	#385
+exec	A	33	0	-	macos/Sources/AIROOMTransport/WebSocket.swift	#383
+test	M	4	2	-	macos/Tests/AIROOMCoreTests/ActivityStateTests.swift	#400
+test	M	9	1	-	macos/Tests/AIROOMCoreTests/AgentSessionInputTests.swift	#390
+test	A	75	0	-	macos/Tests/AIROOMCoreTests/AppleStorageTests.swift	#370
+test	M	11	0	-	macos/Tests/AIROOMCoreTests/AttachmentFixtures.swift	#385
+test	M	4	3	-	macos/Tests/AIROOMCoreTests/AttachmentImporterTests.swift	#370 #390
+test	A	64	0	-	macos/Tests/AIROOMCoreTests/AttachmentInspectionTests.swift	#385
+test	A	103	0	-	macos/Tests/AIROOMCoreTests/CLIEventReplayTests.swift	#369
+test	A	282	0	-	macos/Tests/AIROOMCoreTests/CLIExecutorRoutingTests.swift	#383 #385
+test	A	171	0	-	macos/Tests/AIROOMCoreTests/CLIOutputIntegrationTests.swift	#369
+test	A	205	0	-	macos/Tests/AIROOMCoreTests/CLIPlatformTests.swift	#402
+test	M	94	14	-	macos/Tests/AIROOMCoreTests/CommandHubTests.swift	#390
+test	M	17	17	-	macos/Tests/AIROOMCoreTests/CommandLinkTests.swift	#400
+test	M	4	4	-	macos/Tests/AIROOMCoreTests/CommandToolServerTests.swift	#400
+test	M	9	3	-	macos/Tests/AIROOMCoreTests/CommandWorkerRunTests.swift	#390
+test	A	109	0	-	macos/Tests/AIROOMCoreTests/CorePortabilityTests.swift	#390
+test	R051	36	2	macos/Tests/HeadlessReplayTests/CoreReplayHost.swift	macos/Tests/AIROOMCoreTests/CoreReplayHost.swift	#397 #406
+test	M	8	10	-	macos/Tests/AIROOMCoreTests/CoreTests.swift	#370 #402
+test	M	1	1	-	macos/Tests/AIROOMCoreTests/DeepSeekHarnessTests.swift	#402
+test	A	88	0	-	macos/Tests/AIROOMCoreTests/DeliveryReplayTests.swift	#406
+test	A	367	0	-	macos/Tests/AIROOMCoreTests/DeskReplayTests.swift	#397 #406
+test	A	40	0	-	macos/Tests/AIROOMCoreTests/ExportFixture.swift	#370 #390
+test	A	128	0	-	macos/Tests/AIROOMCoreTests/FakeCLIRunner.swift	#397
+test	A	74	0	-	macos/Tests/AIROOMCoreTests/FilePublicationTests.swift	#375 #390
+test	A	958	0	-	macos/Tests/AIROOMCoreTests/Fixtures/state-0.6.0.json	#367
+test	M	29	0	-	macos/Tests/AIROOMCoreTests/GeneratedImageTests.swift	#385
+test	M	11	0	-	macos/Tests/AIROOMCoreTests/GitProcessRunnerTests.swift	#390
+test	M	14	4	-	macos/Tests/AIROOMCoreTests/InterruptedMaterialTests.swift	#370 #390
+test	M	4	4	-	macos/Tests/AIROOMCoreTests/LiveBodyTests.swift	#400
+test	M	56	8	-	macos/Tests/AIROOMCoreTests/LiveShowEngineTests.swift	#400 #401
+test	M	3	3	-	macos/Tests/AIROOMCoreTests/LiveStageDirectorTests.swift	#385
+test	M	3	3	-	macos/Tests/AIROOMCoreTests/LiveStageSetupTests.swift	#385
+test	M	2	2	-	macos/Tests/AIROOMCoreTests/LiveStageTests.swift	#385 #390
+test	A	258	0	-	macos/Tests/AIROOMCoreTests/MaterialTransactionTests.swift	#376 #381
+test	A	33	0	-	macos/Tests/AIROOMCoreTests/MediaFixtures.swift	#385
+test	A	30	0	-	macos/Tests/AIROOMCoreTests/MediaTestHost.swift	#385
+test	M	5	2	-	macos/Tests/AIROOMCoreTests/ModelCatalogLoaderTests.swift	#398
+test	M	13	8	-	macos/Tests/AIROOMCoreTests/NativeVTSTests.swift	#385 #390
+test	M	2	2	-	macos/Tests/AIROOMCoreTests/PlatformServicesTests.swift	#385
+test	M	2	1	-	macos/Tests/AIROOMCoreTests/PortableExportTests.swift	#370
+test	A	189	0	-	macos/Tests/AIROOMCoreTests/PortableMediaTests.swift	#385
+test	M	41	4	-	macos/Tests/AIROOMCoreTests/ProjectFlowCoordinatorTests.swift	#379 #390
+test	M	3	3	-	macos/Tests/AIROOMCoreTests/ProtectedWriteTests.swift	#390
+test	M	4	2	-	macos/Tests/AIROOMCoreTests/QuotaAndStateTests.swift	#400
+test	M	3	1	-	macos/Tests/AIROOMCoreTests/ReviewFixesTests.swift	#390
+test	M	93	14	-	macos/Tests/AIROOMCoreTests/SavedStateCompatibilityTests.swift	#367
+test	M	23	0	-	macos/Tests/AIROOMCoreTests/ScheduleAndReferenceTests.swift	#385 #390
+test	M	8	7	-	macos/Tests/AIROOMCoreTests/StateObservationTests.swift	#400
+test	A	110	0	-	macos/Tests/AIROOMCoreTests/StorageBoundaryTests.swift	#370
+test	A	225	0	-	macos/Tests/AIROOMCoreTests/TrashReplayTests.swift	#379
+test	A	40	0	-	macos/Tests/AIROOMCoreTests/WindowsFileFixture.swift	#390
+test	A	236	0	-	macos/Tests/AIROOMCoreTests/WorkspaceReplayTests.swift	#378
+test	A	497	0	-	macos/Tests/AIROOMCoreTests/WorkstationHostTests.swift	#398
+test	M	24	3	-	macos/Tests/AIROOMCoreTests/WorkstationTests.swift	#402
+test	M	9	9	-	macos/Tests/AIROOMCoreTests/ZCodeInputTests.swift	#385
+test	M	1	1	-	macos/Tests/AIROOMCoreTests/ZCodeResumeTests.swift	#385
+test	M	35	1	-	macos/Tests/AIROOMCoreTests/ZCodeTests.swift	#373 #385
+test	M	2	2	-	macos/Tests/AIROOMCoreTests/ZCodeTurnScopeTests.swift	#385
+test	A	168	0	-	macos/Tests/AIROOMExecutionTests/ExecutionAdapterTests.swift	#383
+test	M	71	10	-	macos/Tests/AIROOMNativeTests/ArchitectureBudgetTests.swift	#373 #375 #383 #385 #390 #397 #399 #401
+test	M	4	2	-	macos/Tests/AIROOMNativeTests/BackupPresentationTests.swift	#400
+test	M	2	2	-	macos/Tests/AIROOMNativeTests/CompositionShortcutTests.swift	#401
+test	M	8	8	-	macos/Tests/AIROOMNativeTests/DeskInputTests.swift	#401
+test	M	50	13	-	macos/Tests/AIROOMNativeTests/DeskReplayTests.swift	#397 #406
+test	M	11	2	-	macos/Tests/AIROOMNativeTests/DeskStoreTests.swift	#400
+test	M	16	16	-	macos/Tests/AIROOMNativeTests/EditorInteractionTests.swift	#401
+test	M	2	0	-	macos/Tests/AIROOMNativeTests/FakeCLIRunner.swift	#397
+test	M	9	9	-	macos/Tests/AIROOMNativeTests/LegacyDiscussionDraftTests.swift	#401
+test	M	1	0	-	macos/Tests/AIROOMNativeTests/LiveSessionTests.swift	#385
+test	M	6	6	-	macos/Tests/AIROOMNativeTests/LiveStoreTests.swift	#400
+test	M	21	21	-	macos/Tests/AIROOMNativeTests/LoungeAutomationStoreTests.swift	#401
+test	M	6	6	-	macos/Tests/AIROOMNativeTests/MacReplayHost.swift	#401
+test	M	8	8	-	macos/Tests/AIROOMNativeTests/MemberLifeStoreTests.swift	#401
+test	M	2	2	-	macos/Tests/AIROOMNativeTests/ProjectStorageNoticeTests.swift	#401
+test	M	25	25	-	macos/Tests/AIROOMNativeTests/ProjectStoresTests.swift	#401
+test	M	5	5	-	macos/Tests/AIROOMNativeTests/QuitConfirmationTests.swift	#401
+test	M	120	117	-	macos/Tests/AIROOMNativeTests/RecoveryTests.swift	#401
+test	M	11	11	-	macos/Tests/AIROOMNativeTests/RoundtableStoreTests.swift	#401
+test	M	10	10	-	macos/Tests/AIROOMNativeTests/SharedStateBridgeTests.swift	#400 #401
+test	A	129	0	-	macos/Tests/AIROOMNativeTests/StoreFixtures.swift	#399 #400
+test	M	35	35	-	macos/Tests/AIROOMNativeTests/SuspendedWorkflowTests.swift	#401
+test	A	10	0	-	macos/Tests/AIROOMNativeTests/TestStorage.swift	#370
+test	M	14	14	-	macos/Tests/AIROOMNativeTests/WorkbenchCLIInjectionTests.swift	#401
+test	A	128	0	-	macos/Tests/AIROOMNativeTests/WorkbenchEnvironmentTests.swift	#401
+test	M	2	1	-	macos/Tests/AIROOMNativeTests/WorkbenchFixture.swift	#401
+test	A	212	0	-	macos/Tests/AIROOMNativeTests/WorkbenchHostBindingTests.swift	#399 #401
+test	M	26	23	-	macos/Tests/AIROOMNativeTests/WorkbenchSettingsTests.swift	#401
+test	M	73	23	-	macos/Tests/AIROOMNativeTests/WorkbenchSharedStateTests.swift	#399 #401
+test	M	10	10	-	macos/Tests/AIROOMNativeTests/WorkbenchStopAllTests.swift	#401
+test	A	79	0	-	macos/Tests/MaterialReplay/main.swift	#376

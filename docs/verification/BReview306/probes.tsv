@@ -1,0 +1,83 @@
+run	fixture_and_observed_status	suite_exit
+probeA	models 1 46 authenticated	1
+probeA	models 6000 276000 timedOut	1
+probeA	models 1 46 authenticated	1
+probeA	explicit home none authenticated	1
+probeA	explicit home same authenticated	1
+probeA	explicit home different notLoggedIn	1
+probeA-default	models 1 46 authenticated	1
+probeA-default	models 6000 276000 timedOut	1
+probeA-default	models 1 46 authenticated	1
+probeA-default	explicit home none authenticated	1
+probeA-default	explicit home same authenticated	1
+probeA-default	explicit home different notLoggedIn	1
+probe398	models 1 46 authenticated	1
+probe398	models 6000 276000 timedOut	1
+probe398	models 1 46 authenticated	1
+probe398	explicit home none authenticated	1
+probe398	explicit home same authenticated	1
+probe398	explicit home different notLoggedIn	1
+probe398	services empty authenticated	1
+probe398	services same authenticated	1
+probe398	services different notLoggedIn	1
+probe398	services default notLoggedIn	1
+probeB	models 1 46 authenticated	1
+probeB	models 6000 276000 timedOut	1
+probeB	models 1 46 authenticated	1
+probeB	explicit home none authenticated	1
+probeB	explicit home same authenticated	1
+probeB	explicit home different notLoggedIn	1
+probeB	services empty authenticated	1
+probeB	services same authenticated	1
+probeB	services different notLoggedIn	1
+probeB	services default notLoggedIn	1
+probeB-default	models 1 46 authenticated	1
+probeB-default	models 6000 276000 timedOut	1
+probeB-default	models 1 46 authenticated	1
+probeB-default	explicit home none authenticated	1
+probeB-default	explicit home same authenticated	1
+probeB-default	explicit home different notLoggedIn	1
+probeB-default	services empty authenticated	1
+probeB-default	services same authenticated	1
+probeB-default	services different notLoggedIn	1
+probeB-default	services default notLoggedIn	1
+probe-linux-cases	models 1 46 authenticated	1
+probe-linux-cases	models 6000 276000 authenticated	1
+probe-linux-cases	models 1 46 authenticated	1
+probe-linux-cases	explicit home none authenticated	1
+probe-linux-cases	explicit home same authenticated	1
+probe-linux-cases	explicit home different notLoggedIn	1
+probe-linux-cases	services empty authenticated	1
+probe-linux-cases	services same authenticated	1
+probe-linux-cases	services different notLoggedIn	1
+probe-linux-cases	services default notLoggedIn	1
+probe-linux-again	models 1 46 authenticated	1
+probe-linux-again	models 6000 276000 authenticated	1
+probe-linux-again	models 1 46 authenticated	1
+probe-linux-again	explicit home none authenticated	1
+probe-linux-again	explicit home same authenticated	1
+probe-linux-again	explicit home different notLoggedIn	1
+probe-linux-again	services empty authenticated	1
+probe-linux-again	services same authenticated	1
+probe-linux-again	services different notLoggedIn	1
+probe-linux-again	services default notLoggedIn	1
+check-home	explicit home none authenticated	0
+check-home	explicit home same authenticated	0
+check-home	explicit home different authenticated	0
+check-home	services empty authenticated	0
+check-home	services same authenticated	0
+check-home	services different authenticated	0
+check-home	services default authenticated	0
+check-output	models 1 46 authenticated	0
+check-output	models 6000 276000 authenticated	0
+check-output	models 1 46 authenticated	0
+check-restored	models 1 46 authenticated	1
+check-restored	models 6000 276000 timedOut	1
+check-restored	models 1 46 authenticated	1
+check-restored	explicit home none authenticated	1
+check-restored	explicit home same authenticated	1
+check-restored	explicit home different notLoggedIn	1
+check-restored	services empty authenticated	1
+check-restored	services same authenticated	1
+check-restored	services different notLoggedIn	1
+check-restored	services default notLoggedIn	1

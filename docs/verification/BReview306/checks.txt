@@ -1,0 +1,118 @@
+A 06b37de4ff12bc829190e61c0458a0e7c4fa8fd2
+Previous 7055e7669e9fcd7889e7853d41493c4383b3b051
+Candidate 9620a0719304d0722d1ed82951821c65a5cad66e
+Product tree 5022f4cb62c9d26e488d43169e2c6c23eefd8723
+Mac inputs 499, same as docs/verification/Delivery405/inputs.sha256, list SHA-256 37ce6846932edc3894229cb3c9e2f7931e696a8ca2779f2b7a155d80e13ae16b
+Remote inputs 347/347 verified after restoring source, list SHA-256 f67791ea57b8ff86c3e459302b9264a6e0ef9d192970b5c85d80fc4742b2a01b
+Pinned dependencies SHA-256 2d0fcf807c6305052ea9e204ce0f696dfbf182f20114544c198b70e2930c4009
+A 1508 frozen cases and 5 fixture hashes unchanged
+Windows full failures {'#386': 66, '#388': 6, '#389': 2, '#387': 1}
+
+Distinct XCTest names 1866
+abase-mac {'passed': 1258, 'skipped': 17}
+abase-headless {'passed': 231}
+base-mac {'passed': 1401, 'skipped': 17}
+base-headless {'passed': 332}
+verified/mac {'passed': 1407, 'skipped': 17}
+verified/headless {'passed': 353}
+verified/release {'passed': 208, 'skipped': 4}
+verified/focus {'passed': 6}
+verified/AIROOMCrypto {'passed': 3}
+verified/AIROOMFiles {'passed': 36}
+verified/workspace {'passed': 23}
+verified/material {'passed': 15}
+verified/media {'passed': 7}
+verified/execution {'passed': 8}
+rev/start {'passed': 37}
+rev/restored {'passed': 37}
+obs/launch1 {'passed': 1}
+verified-linux-tests {'passed': 982, 'skipped': 9}
+verified-linux-focus {'passed': 28}
+restoreone-linux-test {'passed': 1}
+restored-linux-test {'passed': 28}
+unit-linux-files {'passed': 36}
+unit-linux-crypto {'passed': 3}
+unit-linux-execution {'passed': 8}
+unit-linux-workspace {'passed': 23}
+unit-linux-material {'passed': 15}
+unit-linux-media {'passed': 7}
+verified-windows-tests {'passed': 838, 'failed': 75, 'skipped': 76}
+verified-windows-focus {'passed': 28}
+restoreone-windows-test {'passed': 1}
+restored-windows-test {'passed': 28}
+unit-windows-files {'passed': 36}
+unit-windows-crypto {'passed': 3}
+unit-windows-execution {'passed': 8}
+unit-windows-workspace {'passed': 23}
+unit-windows-material {'passed': 15}
+unit-windows-media {'passed': 7}
+
+[verified/graph]
+AIROOMCore AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMProcesses AIROOMStage AIROOMTransport
+AIROOMExecutionTests AIROOMCommandWire AIROOMExecutionTests AIROOMGit AIROOMProcesses AIROOMTransport
+AIROOMPresentation AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMPresentation AIROOMProcesses AIROOMStage AIROOMTransport
+AIROOMCoreTests AIROOMApplePDF AIROOMAppleStage AIROOMAppleStorage AIROOMCommandWire AIROOMCore AIROOMCoreTests AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMPresentation AIROOMProcesses AIROOMSpeech AIROOMStage AIROOMTransport
+AIROOMAppleStage AIROOMAppleStage AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMProcesses AIROOMSpeech AIROOMStage AIROOMTransport
+AIROOMAppleStorage AIROOMAppleStorage AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMProcesses AIROOMStage AIROOMTransport
+AIROOMApplePDF AIROOMApplePDF AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMProcesses AIROOMStage AIROOMTransport
+airoom-body AIROOMBody AIROOMIdentity AIROOMSpeech AIROOMStage AIROOMTransport
+airoom-command AIROOMCommand AIROOMCommandWire AIROOMTransport
+AIROOMNative AIROOMApplePDF AIROOMAppleStage AIROOMAppleStorage AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMNative AIROOMPresentation AIROOMProcesses AIROOMSpeech AIROOMStage AIROOMTransport
+AIROOMNativeTests AIROOMApplePDF AIROOMAppleStage AIROOMAppleStorage AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMNative AIROOMNativeTests AIROOMPresentation AIROOMProcesses AIROOMSpeech AIROOMStage AIROOMTransport
+
+[verified-linux-graph]
+AIROOMCore AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMProcesses AIROOMStage AIROOMTransport
+AIROOMExecutionTests AIROOMCommandWire AIROOMExecutionTests AIROOMGit AIROOMProcesses AIROOMTransport
+AIROOMPresentation AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMPresentation AIROOMProcesses AIROOMStage AIROOMTransport
+AIROOMCoreTests AIROOMCommandWire AIROOMCore AIROOMCoreTests AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMPresentation AIROOMProcesses AIROOMStage AIROOMTransport
+
+[verified/handshake]
+debug body OK describe_body,expression,motion,pose,say
+debug command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+debug worktree OK claim_files,commit
+release body OK describe_body,expression,motion,pose,say
+release command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+release worktree OK claim_files,commit
+
+[verified/headless]
+HeadlessReplayTests AIROOMCommandWire AIROOMCore AIROOMCrypto AIROOMFiles AIROOMGit AIROOMIdentity AIROOMProcesses AIROOMStage AIROOMTransport HeadlessReplayTests
+
+[verified/client-debug]
+Core state subscription client passed
+Mac login preview client passed
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+
+[verified/client-release]
+Core state subscription client passed
+Mac login preview client passed
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+
+[verified/cli-debug]
+airoom-command standalone debug passed
+airoom-body standalone debug passed
+
+[verified/cli-release]
+airoom-command standalone release passed
+airoom-body standalone release passed
+
+[OBS]
+OBS_QA baselineVerified=true
+OBS_QA initial=Scene
+OBS_QA programChanged=true backgroundBytes=183689
+OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1
+OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=2 artifactExtension=mkv
+OBS_QA originalProfileAndCollectionRestored=true
+launch1 restored=true closed=true decoded=true duration=5.317000
+state=unchanged
+{"streams": [{"codec_name": "h264", "width": 1920, "height": 1080}, {"codec_name": "aac"}], "format": {"duration": "5.317000"}}
+Recording SHA-256 22bb8f7b6060d5c1539854981e3c473981d50046c9e1e7eaece280adc507fafc

@@ -1,0 +1,778 @@
+core_path_change	path	06b37de_declarations	9620a07_declarations
+absent	AccountQuota.Status.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	AccountQuota.Status.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+added	ActivityState.observeWillChange(_:)	-	method @MainActor func observeWillChange(_ body: @escaping () -> Void) -> WillChangeSubscription
+absent	ActivityState.onWillChange	property @MainActor var onWillChange: (() -> Void)?	-
+absent	AgentSession.sendAndWait(_:timeout:)	method func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool	-
+changed	ArchitectureError	enum enum ArchitectureError	typealias typealias ArchitectureError = ArchitectureError
+absent	ArchitectureError.errorDescription	property var errorDescription: String? { get }	-
+absent	ArchitectureError.failureReason	property var failureReason: String? { get }	-
+absent	ArchitectureError.helpAnchor	property var helpAnchor: String? { get }	-
+absent	ArchitectureError.intelOnly(_:)	case case intelOnly(String)	-
+absent	ArchitectureError.localizedDescription	property var localizedDescription: String { get }	-
+absent	ArchitectureError.recoverySuggestion	property var recoverySuggestion: String? { get }	-
+absent	ArchitectureError.unverified(_:)	case case unverified(String)	-
+changed	ArchitectureGuard	enum enum ArchitectureGuard	typealias typealias ArchitectureGuard = ArchitectureGuard
+absent	ArchitectureGuard.verifyDirectExecutable(_:)	method static func verifyDirectExecutable(_ executable: URL) throws	-
+added	ArchiveState.observeWillChange(_:)	-	method @MainActor func observeWillChange(_ body: @escaping () -> Void) -> WillChangeSubscription
+absent	ArchiveState.onWillChange	property @MainActor var onWillChange: (() -> Void)?	-
+absent	AttachmentKind.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	AttachmentKind.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	AttentionKind.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	AttentionKind.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+changed	CLIEventAccumulator.agent	property let agent: Executor	property var agent: Executor { get }
+added	CLIPlatformError	-	enum enum CLIPlatformError
+added	CLIPlatformError.!=(_:_:)	-	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool
+added	CLIPlatformError.errorDescription	-	property var errorDescription: String? { get }
+added	CLIPlatformError.failureReason	-	property var failureReason: String? { get }
+added	CLIPlatformError.helpAnchor	-	property var helpAnchor: String? { get }
+added	CLIPlatformError.localizedDescription	-	property var localizedDescription: String { get }
+added	CLIPlatformError.recoverySuggestion	-	property var recoverySuggestion: String? { get }
+added	CLIPlatformError.unsupportedDiscovery(_:)	-	case case unsupportedDiscovery(String)
+added	CLIPlatformError.unsupportedLogin(_:_:)	-	case case unsupportedLogin(String, Executor)
+absent	ChangeKind.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	ChangeKind.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	CommandApprovalDecision.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	CommandApprovalDecision.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+changed	CommandCaller	enum enum CommandCaller	typealias typealias CommandCaller = CommandCaller
+absent	CommandCaller.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	CommandCaller.commander(room:)	case case commander(room: UUID)	-
+absent	CommandCaller.room	property var room: UUID { get }	-
+absent	CommandCaller.server	property var server: CommandTools.Server { get }	-
+absent	CommandCaller.worker(room:task:)	case case worker(room: UUID, task: UUID)	-
+absent	CommandEntryKind.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	CommandEntryKind.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+changed	CommandHub.init(folder:makeListener:handler:)	init init(folder: URL = FileManager.default.temporaryDirectory, makeListener: (String) throws -> any LineSocketListening = { try LineSocketListener(path: $0) }, handler: @escaping CommandHub.Handler) throws	init init(folder: URL = FileManager.default.temporaryDirectory, makeListener: (String) throws -> any LineSocketListening = LocalListener.open, handler: @escaping CommandHub.Handler) throws
+changed	CommandLinkClient	class final class CommandLinkClient	typealias typealias CommandLinkClient = CommandLinkClient
+absent	CommandLinkClient.close()	method func close()	-
+absent	CommandLinkClient.connect()	method @discardableResult func connect() -> Bool	-
+absent	CommandLinkClient.init(path:secret:server:)	init convenience init(path: String, secret: String, server: CommandTools.Server)	-
+absent	CommandLinkClient.onLost	property var onLost: (@Sendable ([String]) -> Void)?	-
+absent	CommandLinkClient.onReply	property var onReply: (@Sendable (CommandLinkMessage) -> Void)?	-
+absent	CommandLinkClient.send(_:)	method func send(_ message: CommandLinkMessage) -> Bool	-
+changed	CommandLinkMessage	struct struct CommandLinkMessage	typealias typealias CommandLinkMessage = CommandLinkMessage
+absent	CommandLinkMessage.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	CommandLinkMessage.Kind	enum enum Kind	-
+absent	CommandLinkMessage.Kind.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	CommandLinkMessage.Kind.call	case case call	-
+absent	CommandLinkMessage.Kind.encode(to:)	method func encode(to encoder: any Encoder) throws	-
+absent	CommandLinkMessage.Kind.hash(into:)	method func hash(into hasher: inout Hasher)	-
+absent	CommandLinkMessage.Kind.hashValue	property var hashValue: Int { get }	-
+absent	CommandLinkMessage.Kind.hello	case case hello	-
+absent	CommandLinkMessage.Kind.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	CommandLinkMessage.Kind.init(rawValue:)	init init?(rawValue: String)	-
+absent	CommandLinkMessage.Kind.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	CommandLinkMessage.Kind.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	CommandLinkMessage.Kind.reply	case case reply	-
+absent	CommandLinkMessage.argumentObject	property var argumentObject: [String : Any] { get }	-
+absent	CommandLinkMessage.arguments	property var arguments: String?	-
+absent	CommandLinkMessage.encoded()	method func encoded() -> Data	-
+absent	CommandLinkMessage.id	property var id: String?	-
+absent	CommandLinkMessage.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	CommandLinkMessage.init(kind:secret:server:id:tool:arguments:text:isError:)	init init(kind: CommandLinkMessage.Kind, secret: String? = nil, server: String? = nil, id: String? = nil, tool: String? = nil, arguments: String? = nil, text: String? = nil, isError: Bool? = nil)	-
+absent	CommandLinkMessage.isError	property var isError: Bool?	-
+absent	CommandLinkMessage.kind	property var kind: CommandLinkMessage.Kind	-
+absent	CommandLinkMessage.parse(_:)	method static func parse(_ line: Data) -> CommandLinkMessage?	-
+absent	CommandLinkMessage.secret	property var secret: String?	-
+absent	CommandLinkMessage.server	property var server: String?	-
+absent	CommandLinkMessage.text	property var text: String?	-
+absent	CommandLinkMessage.tool	property var tool: String?	-
+changed	CommandMCPBridge	class final class CommandMCPBridge	typealias typealias CommandMCPBridge = CommandMCPBridge
+absent	CommandMCPBridge.english	property let english: Bool	-
+absent	CommandMCPBridge.handle(_:)	method func handle(_ message: [String : Any])	-
+absent	CommandMCPBridge.init(server:english:send:output:)	init init(server: CommandTools.Server, english: Bool, send: @escaping @Sendable (CommandLinkMessage) -> Bool, output: @escaping @Sendable (Data) -> Void)	-
+absent	CommandMCPBridge.linkLost(_:)	method func linkLost(_ linkIDs: [String])	-
+absent	CommandMCPBridge.received(_:)	method func received(_ message: CommandLinkMessage)	-
+absent	CommandMCPBridge.server	property let server: CommandTools.Server	-
+changed	CommandPlan.bundledClaudePaths(home:fileManager:)	method static func bundledClaudePaths(home: String = NSHomeDirectory(), fileManager: FileManager = .default) -> [String]	method static func bundledClaudePaths(home: String = CLIHost.homePath, fileManager: FileManager = .default) -> [String]
+changed	CommandPlan.bundledCodexPaths(home:)	method static func bundledCodexPaths(home: String = NSHomeDirectory()) -> [String]	method static func bundledCodexPaths(home: String = CLIHost.homePath) -> [String]
+changed	CommandPlan.bundledDeepSeekPaths(home:)	method static func bundledDeepSeekPaths(home: String = NSHomeDirectory()) -> [String]	method static func bundledDeepSeekPaths(home: String = CLIHost.homePath) -> [String]
+changed	CommandPlan.resolveExecutable(agent:settings:environment:home:)	method static func resolveExecutable(agent: Executor, settings: NativeSettings, environment: [String : String] = ProcessInfo.processInfo.environment, home: String = NSHomeDirectory()) throws -> URL	method static func resolveExecutable(agent: Executor, settings: NativeSettings, environment: [String : String] = CLIHost.environment, home: String = CLIHost.homePath) throws -> URL
+absent	CommandRiskReason.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	CommandRiskReason.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	CommandRoomStatus.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	CommandRoomStatus.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	CommandTaskStatus.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	CommandTaskStatus.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+changed	CommandToolCall	enum enum CommandToolCall	typealias typealias CommandToolCall = CommandToolCall
+absent	CommandToolCall.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	CommandToolCall.askOwner(question:)	case case askOwner(question: String)	-
+absent	CommandToolCall.cancel(taskID:)	case case cancel(taskID: String)	-
+absent	CommandToolCall.claimFiles(paths:)	case case claimFiles(paths: [String])	-
+absent	CommandToolCall.commit(path:message:)	case case commit(path: String, message: String)	-
+absent	CommandToolCall.dispatch(member:instruction:files:)	case case dispatch(member: String, instruction: String, files: [String])	-
+absent	CommandToolCall.listMembers	case case listMembers	-
+absent	CommandToolCall.report(summary:done:)	case case report(summary: String, done: Bool)	-
+absent	CommandToolCall.taskStatus(taskID:)	case case taskStatus(taskID: String)	-
+absent	CommandToolCall.wait(taskIDs:timeoutSeconds:)	case case wait(taskIDs: [String], timeoutSeconds: Int)	-
+changed	CommandToolReply	struct struct CommandToolReply	typealias typealias CommandToolReply = CommandToolReply
+absent	CommandToolReply.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	CommandToolReply.init(_:isError:)	init init(_ text: String, isError: Bool = false)	-
+absent	CommandToolReply.isError	property var isError: Bool	-
+absent	CommandToolReply.text	property var text: String	-
+changed	CommandTools	enum enum CommandTools	typealias typealias CommandTools = CommandTools
+absent	CommandTools.Server	enum enum Server	-
+absent	CommandTools.Server.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	CommandTools.Server.command	case case command	-
+absent	CommandTools.Server.hash(into:)	method func hash(into hasher: inout Hasher)	-
+absent	CommandTools.Server.hashValue	property var hashValue: Int { get }	-
+absent	CommandTools.Server.init(rawValue:)	init init?(rawValue: String)	-
+absent	CommandTools.Server.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	CommandTools.Server.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	CommandTools.Server.worktree	case case worktree	-
+absent	CommandTools.ToolError	enum enum ToolError	-
+absent	CommandTools.ToolError.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	CommandTools.ToolError.badArguments(_:)	case case badArguments(String)	-
+absent	CommandTools.ToolError.localizedDescription	property var localizedDescription: String { get }	-
+absent	CommandTools.ToolError.unknownTool(_:)	case case unknownTool(String)	-
+absent	CommandTools.call(_:name:arguments:)	method static func call(_ server: CommandTools.Server, name: String, arguments: [String : Any]) -> Result<CommandToolCall, CommandTools.ToolError>	-
+absent	CommandTools.definitions(_:english:)	method static func definitions(_ server: CommandTools.Server, english: Bool) -> [[String : Any]]	-
+absent	CommandTools.maxFiles	property static let maxFiles: Int	-
+absent	CommandTools.maxInstruction	property static let maxInstruction: Int	-
+absent	CommandTools.maxText	property static let maxText: Int	-
+absent	CommandTools.maxWaitSeconds	property static let maxWaitSeconds: Int	-
+absent	CommandTools.names(_:)	method static func names(_ server: CommandTools.Server) -> [String]	-
+changed	DeepSeekHarness.hasSavedCredentials(home:)	method static func hasSavedCredentials(home: String = NSHomeDirectory()) -> Bool	method static func hasSavedCredentials(home: String = CLIHost.homePath) -> Bool
+added	DeskComposer	-	protocol @MainActor protocol DeskComposer : AnyObject
+added	DeskComposer.chatAttachments	-	property @MainActor var chatAttachments: [MemberID : [ChatAttachment]] { get set }
+added	DeskComposer.chatDrafts	-	property @MainActor var chatDrafts: [MemberID : String] { get set }
+added	DeskWorkspace.init(root:trashSnapshot:)	-	init convenience init(root: URL, trashSnapshot: @escaping (URL) throws -> URL) throws
+changed	Executor	enum enum Executor	typealias typealias Executor = Executor
+absent	Executor.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	Executor.acceptsFiles	property var acceptsFiles: Bool { get }	-
+absent	Executor.antigravity	case case antigravity	-
+absent	Executor.claude	case case claude	-
+absent	Executor.codex	case case codex	-
+absent	Executor.deepseek	case case deepseek	-
+absent	Executor.encode(to:)	method func encode(to encoder: any Encoder) throws	-
+absent	Executor.executableName	property var executableName: String { get }	-
+absent	Executor.hash(into:)	method func hash(into hasher: inout Hasher)	-
+absent	Executor.hashValue	property var hashValue: Int { get }	-
+absent	Executor.id	property var id: String { get }	-
+absent	Executor.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	Executor.init(rawValue:)	init init?(rawValue: String)	-
+absent	Executor.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	Executor.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	Executor.symbol	property var symbol: String { get }	-
+absent	Executor.zcode	case case zcode	-
+absent	FlowRoundStatus.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	FlowRoundStatus.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	FlowStep.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	FlowStep.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	FlowTaskStatus.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	FlowTaskStatus.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	FlowVerdict.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	FlowVerdict.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+added	GitHubCLI.init()	-	init init()
+changed	GitHubCLI.init(executable:)	init init(executable: URL? = GitHubCLI.searchPaths.map { URL(fileURLWithPath: $0) } .first { FileManager.default.isExecutableFile(atPath: $0.path) })	init init(executable: URL?)
+changed	GitProcessRunner	struct struct GitProcessRunner	typealias typealias GitProcessRunner = GitProcessRunner
+absent	GitProcessRunner.executable	property var executable: URL	-
+absent	GitProcessRunner.extraEnvironment	property var extraEnvironment: [String : String]	-
+absent	GitProcessRunner.init(executable:timeout:passing:extraEnvironment:)	"init init(executable: URL = URL(fileURLWithPath: ""/usr/bin/git""), timeout: TimeInterval = 120, passing: [String] = GitProcessRunner.passedEnvironment, extraEnvironment: [String : String] = [:])"	-
+absent	GitProcessRunner.passedEnvironment	property static let passedEnvironment: [String]	-
+absent	GitProcessRunner.passing	property var passing: [String]	-
+absent	GitProcessRunner.run(_:in:input:)	method func run(_ arguments: [String], in directory: URL, input: Data?) throws -> GitResult	-
+absent	GitProcessRunner.run(_:in:input:environment:)	method func run(_ arguments: [String], in directory: URL, input: Data?, environment overrides: [String : String]) throws -> GitResult	-
+absent	GitProcessRunner.timeout	property var timeout: TimeInterval	-
+changed	GitResult	struct struct GitResult	typealias typealias GitResult = GitResult
+absent	GitResult.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	GitResult.init(status:stdout:stderr:)	"init init(status: Int32, stdout: Data = Data(), stderr: String = """")"	-
+absent	GitResult.output	property var output: String { get }	-
+absent	GitResult.status	property var status: Int32	-
+absent	GitResult.stderr	property var stderr: String	-
+absent	GitResult.stdout	property var stdout: Data	-
+absent	GitResult.succeeded	property var succeeded: Bool { get }	-
+changed	GitRunError	enum enum GitRunError	typealias typealias GitRunError = GitRunError
+absent	GitRunError.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	GitRunError.errorDescription	property var errorDescription: String? { get }	-
+absent	GitRunError.failureReason	property var failureReason: String? { get }	-
+absent	GitRunError.helpAnchor	property var helpAnchor: String? { get }	-
+absent	GitRunError.localizedDescription	property var localizedDescription: String { get }	-
+absent	GitRunError.recoverySuggestion	property var recoverySuggestion: String? { get }	-
+absent	GitRunError.timedOut(_:)	case case timedOut([String])	-
+changed	GitRunning	protocol protocol GitRunning : Sendable	typealias typealias GitRunning = GitRunning
+absent	GitRunning.run(_:in:input:)	method func run(_ arguments: [String], in directory: URL, input: Data?) throws -> GitResult	-
+absent	GitRunning.run(_:in:input:environment:)	method func run(_ arguments: [String], in directory: URL, input: Data?, environment: [String : String]) throws -> GitResult	-
+changed	InterfaceLanguage	enum enum InterfaceLanguage	typealias typealias InterfaceLanguage = InterfaceLanguage
+absent	InterfaceLanguage.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	InterfaceLanguage.encode(to:)	method func encode(to encoder: any Encoder) throws	-
+absent	InterfaceLanguage.english	case case english	-
+absent	InterfaceLanguage.hash(into:)	method func hash(into hasher: inout Hasher)	-
+absent	InterfaceLanguage.hashValue	property var hashValue: Int { get }	-
+absent	InterfaceLanguage.id	property var id: String { get }	-
+absent	InterfaceLanguage.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	InterfaceLanguage.init(rawValue:)	init init?(rawValue: String)	-
+absent	InterfaceLanguage.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	InterfaceLanguage.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	InterfaceLanguage.title	property var title: String { get }	-
+absent	InterfaceLanguage.zhTW	case case zhTW	-
+changed	JSONValue	enum indirect enum JSONValue	typealias typealias JSONValue = JSONValue
+absent	JSONValue.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	JSONValue.array	property var array: [JSONValue]? { get }	-
+absent	JSONValue.array(_:)	case case array([JSONValue])	-
+absent	JSONValue.bool	property var bool: Bool? { get }	-
+absent	JSONValue.bool(_:)	case case bool(Bool)	-
+absent	JSONValue.encode(to:)	method func encode(to encoder: any Encoder) throws	-
+absent	JSONValue.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	JSONValue.null	case case null	-
+absent	JSONValue.number	property var number: Double? { get }	-
+absent	JSONValue.number(_:)	case case number(Double)	-
+absent	JSONValue.object(_:)	case case object([String : JSONValue])	-
+absent	JSONValue.string	property var string: String? { get }	-
+absent	JSONValue.string(_:)	case case string(String)	-
+absent	JSONValue.subscript(_:)	subscript subscript(key: String) -> JSONValue? { get }	-
+absent	KeychainStateProtector	class final class KeychainStateProtector	-
+absent	KeychainStateProtector.init()	init init()	-
+absent	KeychainStateProtector.open(_:)	method func open(_ ciphertext: Data) throws -> Data	-
+absent	KeychainStateProtector.seal(_:)	method func seal(_ plaintext: Data) throws -> Data	-
+changed	LineSocket	class final class LineSocket	typealias typealias LineSocket = LineSocket
+absent	LineSocket.close()	method func close()	-
+absent	LineSocket.connect(to:)	method static func connect(to path: String) -> LineSocket?	-
+absent	LineSocket.init(fd:)	init init(fd: Int32)	-
+absent	LineSocket.readLines(limit:_:)	method func readLines(limit: Int = 1_000_000, _ handle: (Data) -> Void)	-
+absent	LineSocket.send(_:)	method @discardableResult func send(_ line: Data) -> Bool	-
+changed	LineSocketError	enum enum LineSocketError	typealias typealias LineSocketError = LineSocketError
+absent	LineSocketError.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	LineSocketError.cannotListen(_:)	case case cannotListen(String)	-
+absent	LineSocketError.errorDescription	property var errorDescription: String? { get }	-
+absent	LineSocketError.failureReason	property var failureReason: String? { get }	-
+absent	LineSocketError.helpAnchor	property var helpAnchor: String? { get }	-
+absent	LineSocketError.localizedDescription	property var localizedDescription: String { get }	-
+absent	LineSocketError.pathTooLong(_:)	case case pathTooLong(String)	-
+absent	LineSocketError.recoverySuggestion	property var recoverySuggestion: String? { get }	-
+changed	LineSocketListener	class final class LineSocketListener	typealias typealias LineSocketListener = LineSocketListener
+absent	LineSocketListener.acceptLoop(_:)	method func acceptLoop(_ handle: @escaping @Sendable (LineSocket) -> Void)	-
+absent	LineSocketListener.close()	method func close()	-
+absent	LineSocketListener.init(path:)	init init(path: String) throws	-
+absent	LineSocketListener.path	property let path: String	-
+changed	LineSocketListening	protocol protocol LineSocketListening : Sendable	typealias typealias LineSocketListening = LineSocketListening
+absent	LineSocketListening.acceptLoop(_:)	method func acceptLoop(_ handle: @escaping @Sendable (LineSocket) -> Void)	-
+absent	LineSocketListening.close()	method func close()	-
+absent	LineSocketListening.path	property var path: String { get }	-
+changed	LipSync	enum enum LipSync	typealias typealias LipSync = LipSync
+absent	LipSync.mouth(level:peak:gate:)	method static func mouth(level: Float, peak: Float, gate: Float = 0.08) -> Double	-
+added	LiveAgentSession.sendAndAwaitTurn(_:timeout:)	-	method @MainActor func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome
+absent	LiveAgentSession.sendAndWait(_:timeout:)	method @MainActor func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool	-
+changed	LiveBodyCommand	enum enum LiveBodyCommand	typealias typealias LiveBodyCommand = LiveBodyCommand
+absent	LiveBodyCommand.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	LiveBodyCommand.describe	case case describe	-
+absent	LiveBodyCommand.expression(_:on:)	case case expression(String, on: Bool)	-
+absent	LiveBodyCommand.motion(_:seconds:)	case case motion(String, seconds: Double)	-
+absent	LiveBodyCommand.pose(_:)	case case pose(LivePose)	-
+absent	LiveBodyCommand.say(_:)	case case say(String)	-
+changed	LiveBodyConfig	struct struct LiveBodyConfig	typealias typealias LiveBodyConfig = LiveBodyConfig
+absent	LiveBodyConfig.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	LiveBodyConfig.arms	property var arms: [String]	-
+absent	LiveBodyConfig.displayName	property var displayName: String	-
+absent	LiveBodyConfig.english	property var english: Bool	-
+absent	LiveBodyConfig.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	LiveBodyConfig.init(member:displayName:port:token:plugin:mouthParameter:voiceIdentifier:speechRate:pitch:english:arms:)	init init(member: String, displayName: String, port: Int, token: String, plugin: String, mouthParameter: String, voiceIdentifier: String, speechRate: Double, pitch: Double, english: Bool, arms: [String] = [])	-
+absent	LiveBodyConfig.member	property var member: String	-
+absent	LiveBodyConfig.mouthParameter	property var mouthParameter: String	-
+absent	LiveBodyConfig.pitch	property var pitch: Double	-
+absent	LiveBodyConfig.plugin	property var plugin: String	-
+absent	LiveBodyConfig.port	property var port: Int	-
+absent	LiveBodyConfig.speechRate	property var speechRate: Double	-
+absent	LiveBodyConfig.token	property var token: String	-
+absent	LiveBodyConfig.voiceIdentifier	property var voiceIdentifier: String	-
+absent	LiveBodyHub.init(configs:)	init @MainActor init(configs: [MemberID : LiveBodyConfig]) throws	-
+added	LiveBodyHub.init(configs:makeListener:)	-	init @MainActor init(configs: [MemberID : LiveBodyConfig], makeListener: (String) throws -> any LineSocketListening = LocalListener.open) throws
+changed	LiveBodyMessage	struct struct LiveBodyMessage	typealias typealias LiveBodyMessage = LiveBodyMessage
+absent	LiveBodyMessage.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	LiveBodyMessage.Kind	enum enum Kind	-
+absent	LiveBodyMessage.Kind.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	LiveBodyMessage.Kind.config	case case config	-
+absent	LiveBodyMessage.Kind.encode(to:)	method func encode(to encoder: any Encoder) throws	-
+absent	LiveBodyMessage.Kind.floor	case case floor	-
+absent	LiveBodyMessage.Kind.hash(into:)	method func hash(into hasher: inout Hasher)	-
+absent	LiveBodyMessage.Kind.hashValue	property var hashValue: Int { get }	-
+absent	LiveBodyMessage.Kind.hello	case case hello	-
+absent	LiveBodyMessage.Kind.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	LiveBodyMessage.Kind.init(rawValue:)	init init?(rawValue: String)	-
+absent	LiveBodyMessage.Kind.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	LiveBodyMessage.Kind.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	LiveBodyMessage.Kind.speech	case case speech	-
+absent	LiveBodyMessage.Kind.status	case case status	-
+absent	LiveBodyMessage.Kind.token	case case token	-
+absent	LiveBodyMessage.config	property var config: LiveBodyConfig?	-
+absent	LiveBodyMessage.done	property var done: Bool?	-
+absent	LiveBodyMessage.encoded()	method func encoded() -> Data	-
+absent	LiveBodyMessage.granted	property var granted: Bool?	-
+absent	LiveBodyMessage.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	LiveBodyMessage.init(kind:member:secret:config:granted:text:done:token:)	init init(kind: LiveBodyMessage.Kind, member: String? = nil, secret: String? = nil, config: LiveBodyConfig? = nil, granted: Bool? = nil, text: String? = nil, done: Bool? = nil, token: String? = nil)	-
+absent	LiveBodyMessage.kind	property var kind: LiveBodyMessage.Kind	-
+absent	LiveBodyMessage.member	property var member: String?	-
+absent	LiveBodyMessage.parse(_:)	method static func parse(_ line: Data) -> LiveBodyMessage?	-
+absent	LiveBodyMessage.secret	property var secret: String?	-
+absent	LiveBodyMessage.text	property var text: String?	-
+absent	LiveBodyMessage.token	property var token: String?	-
+added	LiveBodyServices.bundledBody()	-	method static func bundledBody() -> URL?
+changed	LiveBodyTools	enum enum LiveBodyTools	typealias typealias LiveBodyTools = LiveBodyTools
+absent	LiveBodyTools.ToolError	enum enum ToolError	-
+absent	LiveBodyTools.ToolError.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	LiveBodyTools.ToolError.badArguments(_:)	case case badArguments(String)	-
+absent	LiveBodyTools.ToolError.localizedDescription	property var localizedDescription: String { get }	-
+absent	LiveBodyTools.ToolError.unknownTool(_:)	case case unknownTool(String)	-
+absent	LiveBodyTools.command(name:arguments:)	method static func command(name: String, arguments: [String : Any]) -> Result<LiveBodyCommand, LiveBodyTools.ToolError>	-
+absent	LiveBodyTools.defaultMotionSeconds	property static let defaultMotionSeconds: Double	-
+absent	LiveBodyTools.definitions(english:)	method static func definitions(english: Bool) -> [[String : Any]]	-
+absent	LiveBodyTools.expression(named:in:hotkeys:)	method static func expression(named name: String, in expressions: [VTSExpression], hotkeys: [VTSHotkey] = []) -> VTSExpression?	-
+absent	LiveBodyTools.hotkey(named:in:)	method static func hotkey(named name: String, in hotkeys: [VTSHotkey]) -> VTSHotkey?	-
+absent	LiveBodyTools.maxLine	property static let maxLine: Int	-
+absent	LiveBodyTools.motion(named:in:)	method static func motion(named name: String, in hotkeys: [VTSHotkey]) -> VTSHotkey?	-
+absent	LiveBodyTools.server	property static let server: String	-
+changed	LiveCharacterStage	struct struct LiveCharacterStage	typealias typealias LiveCharacterStage = LiveCharacterStage
+absent	LiveCharacterStage.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	LiveCharacterStage.agent	property var agent: MemberID	-
+absent	LiveCharacterStage.aiRig	property var aiRig: Bool	-
+absent	LiveCharacterStage.defaultPort(_:)	method static func defaultPort(_ agent: MemberID) -> Int	-
+absent	LiveCharacterStage.drivesAvatar	property var drivesAvatar: Bool	-
+absent	LiveCharacterStage.emotionHotkeys	property var emotionHotkeys: [String : String]	-
+absent	LiveCharacterStage.init(agent:voiceIdentifier:speechRate:pitch:drivesAvatar:vtsPort:vtsToken:vtsModelID:vtsModelName:aiRig:mouthParameter:emotionHotkeys:)	"init init(agent: MemberID, voiceIdentifier: String = """", speechRate: Double = 0.5, pitch: Double = 1.0, drivesAvatar: Bool = false, vtsPort: Int? = nil, vtsToken: String = """", vtsModelID: String = """", vtsModelName: String = """", aiRig: Bool = true, mouthParameter: String = ""MouthOpen"", emotionHotkeys: [String : String] = [:])"	-
+absent	LiveCharacterStage.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	LiveCharacterStage.mouthParameter	property var mouthParameter: String	-
+absent	LiveCharacterStage.pitch	property var pitch: Double	-
+absent	LiveCharacterStage.speechRate	property var speechRate: Double	-
+absent	LiveCharacterStage.voiceIdentifier	property var voiceIdentifier: String	-
+absent	LiveCharacterStage.vtsModelID	property var vtsModelID: String	-
+absent	LiveCharacterStage.vtsModelName	property var vtsModelName: String	-
+absent	LiveCharacterStage.vtsPort	property var vtsPort: Int	-
+absent	LiveCharacterStage.vtsToken	property var vtsToken: String	-
+changed	LiveCueParser	enum enum LiveCueParser	typealias typealias LiveCueParser = LiveCueParser
+absent	LiveCueParser.events(from:speaker:turnID:now:)	method static func events(from parsed: ParsedLiveReply, speaker: MemberID, turnID: UUID = UUID(), now: Date = .now) -> [LiveEvent]	-
+absent	LiveCueParser.maxSegmentCharacters	property static let maxSegmentCharacters: Int	-
+absent	LiveCueParser.maxSegments	property static let maxSegments: Int	-
+absent	LiveCueParser.parse(_:)	method static func parse(_ reply: String) -> ParsedLiveReply	-
+changed	LiveEmotion	enum enum LiveEmotion	typealias typealias LiveEmotion = LiveEmotion
+absent	LiveEmotion.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	LiveEmotion.angry	case case angry	-
+absent	LiveEmotion.encode(to:)	method func encode(to encoder: any Encoder) throws	-
+absent	LiveEmotion.excited	case case excited	-
+absent	LiveEmotion.happy	case case happy	-
+absent	LiveEmotion.hash(into:)	method func hash(into hasher: inout Hasher)	-
+absent	LiveEmotion.hashValue	property var hashValue: Int { get }	-
+absent	LiveEmotion.id	property var id: String { get }	-
+absent	LiveEmotion.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	LiveEmotion.init(rawValue:)	init init?(rawValue: String)	-
+absent	LiveEmotion.init(tag:)	init init?(tag: String)	-
+absent	LiveEmotion.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	LiveEmotion.neutral	case case neutral	-
+absent	LiveEmotion.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	LiveEmotion.sad	case case sad	-
+absent	LiveEmotion.shy	case case shy	-
+absent	LiveEmotion.surprised	case case surprised	-
+absent	LiveEmotion.thinking	case case thinking	-
+absent	LiveEmotion.zhTitle	property var zhTitle: String { get }	-
+changed	LiveEvent	struct struct LiveEvent	typealias typealias LiveEvent = LiveEvent
+absent	LiveEvent.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	LiveEvent.emotion	property var emotion: LiveEmotion	-
+absent	LiveEvent.id	property var id: UUID	-
+absent	LiveEvent.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	LiveEvent.init(id:turnID:sequence:speaker:utterance:emotion:pose:timestamp:)	init init(id: UUID = UUID(), turnID: UUID, sequence: Int, speaker: MemberID, utterance: String, emotion: LiveEmotion, pose: LivePose? = nil, timestamp: Date = .now)	-
+absent	LiveEvent.pose	property var pose: LivePose?	-
+absent	LiveEvent.sequence	property var sequence: Int	-
+absent	LiveEvent.speaker	property var speaker: MemberID	-
+absent	LiveEvent.timestamp	property var timestamp: Date	-
+absent	LiveEvent.turnID	property var turnID: UUID	-
+absent	LiveEvent.utterance	property var utterance: String	-
+changed	LiveHotkeyMatcher	enum enum LiveHotkeyMatcher	typealias typealias LiveHotkeyMatcher = LiveHotkeyMatcher
+absent	LiveHotkeyMatcher.match(_:)	method static func match(_ hotkeys: [VTSHotkey]) -> [String : String]	-
+changed	LivePose	struct struct LivePose	typealias typealias LivePose = LivePose
+absent	LivePose.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	LivePose.armL	property var armL: Double?	-
+absent	LivePose.armR	property var armR: Double?	-
+absent	LivePose.browAngle	property var browAngle: Double?	-
+absent	LivePose.brows	property var brows: Double?	-
+absent	LivePose.defaultDuration	property static let defaultDuration: Double	-
+absent	LivePose.duration	property var duration: Double	-
+absent	LivePose.elbowL	property var elbowL: Double?	-
+absent	LivePose.elbowR	property var elbowR: Double?	-
+absent	LivePose.eyes	property var eyes: Double?	-
+absent	LivePose.gazeX	property var gazeX: Double?	-
+absent	LivePose.gazeY	property var gazeY: Double?	-
+absent	LivePose.headX	property var headX: Double?	-
+absent	LivePose.headY	property var headY: Double?	-
+absent	LivePose.headZ	property var headZ: Double?	-
+absent	LivePose.init(arguments:)	init init?(arguments: String)	-
+absent	LivePose.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	LivePose.init(headX:headY:headZ:gazeX:gazeY:eyes:brows:smile:armL:armR:elbowL:elbowR:browAngle:duration:)	init init(headX: Double? = nil, headY: Double? = nil, headZ: Double? = nil, gazeX: Double? = nil, gazeY: Double? = nil, eyes: Double? = nil, brows: Double? = nil, smile: Double? = nil, armL: Double? = nil, armR: Double? = nil, elbowL: Double? = nil, elbowR: Double? = nil, browAngle: Double? = nil, duration: Double = LivePose.defaultDuration)	-
+absent	LivePose.isEmpty	property var isEmpty: Bool { get }	-
+absent	LivePose.preset(for:)	method static func preset(for emotion: LiveEmotion) -> LivePose	-
+absent	LivePose.smile	property var smile: Double?	-
+changed	LivePoseAnimator	struct struct LivePoseAnimator	typealias typealias LivePoseAnimator = LivePoseAnimator
+absent	LivePoseAnimator.ArmInputs	struct struct ArmInputs	-
+absent	LivePoseAnimator.ArmInputs.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	LivePoseAnimator.ArmInputs.all	property var all: [String] { get }	-
+absent	LivePoseAnimator.ArmInputs.armL	property var armL: String	-
+absent	LivePoseAnimator.ArmInputs.armR	property var armR: String	-
+absent	LivePoseAnimator.ArmInputs.elbowL	property var elbowL: String	-
+absent	LivePoseAnimator.ArmInputs.elbowR	property var elbowR: String	-
+absent	LivePoseAnimator.ArmInputs.init(member:)	init init(member: MemberID)	-
+absent	LivePoseAnimator.Input	enum enum Input	-
+absent	LivePoseAnimator.Input.brows	property static let brows: String	-
+absent	LivePoseAnimator.Input.eyeLeftX	property static let eyeLeftX: String	-
+absent	LivePoseAnimator.Input.eyeLeftY	property static let eyeLeftY: String	-
+absent	LivePoseAnimator.Input.eyeOpenLeft	property static let eyeOpenLeft: String	-
+absent	LivePoseAnimator.Input.eyeOpenRight	property static let eyeOpenRight: String	-
+absent	LivePoseAnimator.Input.eyeRightX	property static let eyeRightX: String	-
+absent	LivePoseAnimator.Input.eyeRightY	property static let eyeRightY: String	-
+absent	LivePoseAnimator.Input.headX	property static let headX: String	-
+absent	LivePoseAnimator.Input.headY	property static let headY: String	-
+absent	LivePoseAnimator.Input.headZ	property static let headZ: String	-
+absent	LivePoseAnimator.Input.smile	property static let smile: String	-
+absent	LivePoseAnimator.apply(_:at:)	method mutating func apply(_ pose: LivePose, at time: TimeInterval)	-
+absent	LivePoseAnimator.blinks	property var blinks: Bool	-
+absent	LivePoseAnimator.browAngleInput(member:)	method static func browAngleInput(member: MemberID) -> String	-
+absent	LivePoseAnimator.frame(at:mouthParameter:arms:browAngle:)	"method func frame(at time: TimeInterval, mouthParameter: String = ""MouthOpen"", arms: LivePoseAnimator.ArmInputs? = nil, browAngle: String? = nil) -> [(String, Double)]"	-
+absent	LivePoseAnimator.idle	property var idle: Bool	-
+absent	LivePoseAnimator.init(idle:blinks:)	init init(idle: Bool = true, blinks: Bool = false)	-
+absent	LivePoseAnimator.mouth	property var mouth: Double	-
+absent	LivePoseAnimator.relax(at:over:)	method mutating func relax(at time: TimeInterval, over seconds: Double = 1.0)	-
+absent	LivePoseAnimator.yieldingToMotion(_:arms:)	method static func yieldingToMotion(_ frame: [(String, Double)], arms: LivePoseAnimator.ArmInputs?) -> [(String, Double)]	-
+changed	LiveSpeechText	enum enum LiveSpeechText	typealias typealias LiveSpeechText = LiveSpeechText
+absent	LiveSpeechText.speakable(_:limit:)	method static func speakable(_ text: String, limit: Int = LiveCueParser.maxSegmentCharacters) -> String	-
+absent	LiveStageDirector.init(speech:)	init @MainActor convenience init(speech: (any SpeechPlaying)? = nil)	-
+added	LiveStageDirector.init(speech:launcher:makeClient:)	-	init @MainActor init(speech: any SpeechPlaying, launcher: VTubeStudioLauncher, makeClient: @escaping () -> VTubeStudioClient)
+absent	LocalStateStore.init(root:protector:)	init convenience init(root: URL? = nil, protector: (any StateProtector)? = nil) throws	-
+added	LocalStateStore.init(root:protector:exportCrypto:)	-	init convenience init(root: URL? = nil, protector: (any StateProtector)?, exportCrypto: (any PortableExportCryptography)?) throws
+absent	LoungeAction.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	LoungeAction.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	LoungePhase.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	LoungePhase.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	LoungeStyle.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	LoungeStyle.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+changed	MCPWire	enum enum MCPWire	typealias typealias MCPWire = MCPWire
+absent	MCPWire.encode(_:)	method static func encode(_ object: [String : Any]) -> Data	-
+absent	MCPWire.error(id:code:message:)	method static func error(id: Any, code: Int, message: String) -> Data	-
+absent	MCPWire.fallbackProtocolVersion	property static let fallbackProtocolVersion: String	-
+absent	MCPWire.initializeResult(requested:server:)	method static func initializeResult(requested: String?, server: String) -> [String : Any]	-
+absent	MCPWire.result(id:_:)	method static func result(id: Any, _ result: [String : Any]) -> Data	-
+absent	MCPWire.toolResult(_:isError:)	method static func toolResult(_ text: String, isError: Bool = false) -> [String : Any]	-
+changed	MemberID	struct struct MemberID	typealias typealias MemberID = MemberID
+absent	MemberID.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	MemberID.aliases	property var aliases: [String] { get }	-
+absent	MemberID.builtIn	property static let builtIn: [MemberID]	-
+absent	MemberID.builtInExecutor	property var builtInExecutor: Executor? { get }	-
+absent	MemberID.claude	property static let claude: MemberID	-
+absent	MemberID.codex	property static let codex: MemberID	-
+absent	MemberID.encode(to:)	method func encode(to encoder: any Encoder) throws	-
+absent	MemberID.handle	property var handle: String { get }	-
+absent	MemberID.hash(into:)	method func hash(into hasher: inout Hasher)	-
+absent	MemberID.hashValue	property var hashValue: Int { get }	-
+absent	MemberID.id	property var id: String { get }	-
+absent	MemberID.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	MemberID.init(rawValue:)	init init(rawValue: String)	-
+absent	MemberID.isBuiltIn	property var isBuiltIn: Bool { get }	-
+absent	MemberID.make()	method static func make() -> MemberID	-
+absent	MemberID.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	MemberID.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	MemberID.rawValue	property let rawValue: String	-
+changed	MemoryImport.candidates(for:source:home:)	method static func candidates(for agent: Executor, source: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> [MemoryCandidate]	method static func candidates(for agent: Executor, source: String, home: URL = CLIHost.homeDirectory) throws -> [MemoryCandidate]
+changed	MemoryImport.sources(for:home:)	method static func sources(for agent: Executor, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [MemoryImportSource]	method static func sources(for agent: Executor, home: URL = CLIHost.homeDirectory) -> [MemoryImportSource]
+absent	MemorySource.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	MemorySource.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	MessageRole.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	MessageRole.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	OBSClient.init()	init convenience init()	-
+changed	OBSLog	enum enum OBSLog	typealias typealias OBSLog = OBSLog
+absent	OBSLog.note(_:)	method static func note(_ message: String)	-
+absent	OBSOutputEvent.Output.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	OBSOutputEvent.Output.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	OBSOutputEvent.State.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	OBSOutputEvent.State.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	OBSSettings.Output.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	OBSSettings.Output.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+changed	OBSShowDirector.init(client:writeBackground:)	init @MainActor init(client: any OBSControlClient = OBSClient(), writeBackground: @escaping (Int, Int) throws -> String)	init @MainActor init(client: any OBSControlClient, writeBackground: @escaping (Int, Int) throws -> String)
+changed	OfficialCLIProbe.check(agent:settings:environment:home:timeout:)	method static func check(agent: Executor, settings: NativeSettings, environment: [String : String] = ProcessInfo.processInfo.environment, home: String = NSHomeDirectory(), timeout: TimeInterval = 8) -> OfficialCLIStatus	method static func check(agent: Executor, settings: NativeSettings, environment: [String : String] = CLIHost.environment, home: String = CLIHost.homePath, timeout: TimeInterval = 8) -> OfficialCLIStatus
+absent	OfficialCLIStatus.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	OfficialCLIStatus.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+added	OfficialCLIStatus.unsupportedPlatform	-	case case unsupportedPlatform
+changed	ParsedLiveReply	struct struct ParsedLiveReply	typealias typealias ParsedLiveReply = ParsedLiveReply
+absent	ParsedLiveReply.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	ParsedLiveReply.Segment	struct struct Segment	-
+absent	ParsedLiveReply.Segment.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	ParsedLiveReply.Segment.emotion	property var emotion: LiveEmotion	-
+absent	ParsedLiveReply.Segment.init(emotion:text:pose:)	init init(emotion: LiveEmotion, text: String, pose: LivePose? = nil)	-
+absent	ParsedLiveReply.Segment.pose	property var pose: LivePose?	-
+absent	ParsedLiveReply.Segment.text	property var text: String	-
+absent	ParsedLiveReply.cleanText	property var cleanText: String	-
+absent	ParsedLiveReply.segments	property var segments: [ParsedLiveReply.Segment]	-
+changed	PersonaFile.location(for:home:)	method static func location(for agent: Executor, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL	method static func location(for agent: Executor, home: URL = CLIHost.homeDirectory) -> URL
+changed	PersonaFile.read(for:home:)	method static func read(for agent: Executor, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> PersonaFile?	method static func read(for agent: Executor, home: URL = CLIHost.homeDirectory) -> PersonaFile?
+absent	PortableExportCodec.open(_:password:)	method static func open(_ data: Data, password: String) throws -> PortableExport	-
+added	PortableExportCodec.open(_:password:using:)	-	method static func open(_ data: Data, password: String, using crypto: any PortableExportCryptography) throws -> PortableExport
+absent	PortableExportCodec.seal(_:password:rounds:)	method static func seal(_ export: PortableExport, password: String, rounds: UInt32 = defaultRounds) throws -> Data	-
+added	PortableExportCodec.seal(_:password:rounds:using:)	-	method static func seal(_ export: PortableExport, password: String, rounds: UInt32 = defaultRounds, using crypto: any PortableExportCryptography) throws -> Data
+added	PortableExportCryptography	-	protocol protocol PortableExportCryptography : Sendable
+added	PortableExportCryptography.decrypt(_:password:salt:rounds:header:)	-	method func decrypt(_ ciphertext: Data, password: String, salt: Data, rounds: UInt32, header: Data) throws -> Data
+added	PortableExportCryptography.encrypt(_:password:salt:rounds:header:)	-	method func encrypt(_ plaintext: Data, password: String, salt: Data, rounds: UInt32, header: Data) throws -> Data
+added	PortableExportCryptography.randomBytes(_:)	-	method func randomBytes(_ count: Int) throws -> Data
+changed	PrivacyGuard.cliEnvironment(from:executable:home:)	method static func cliEnvironment(from source: [String : String], executable: URL, home: String = NSHomeDirectory()) -> [String : String]	method static func cliEnvironment(from source: [String : String], executable: URL, home: String = CLIHost.homePath) -> [String : String]
+changed	ProjectFlowServices.init(runner:workspace:quotaWaits:activity:post:report:progress:notify:moveToTrash:)	init init(runner: any CLITaskRunning, workspace: URL, quotaWaits: any FlowQuotaWaiting, activity: ActivityState, post: @escaping @MainActor (UUID, String, String) -> Bool = { _, _, _ in false }, report: @escaping @MainActor (ProjectReport?) -> Void = { _ in }, progress: @escaping @MainActor (ProjectProgress?) -> Void = { _ in }, notify: @escaping @MainActor (ProjectNotice) -> Void = { _ in }, moveToTrash: @escaping (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) })	init init(runner: any CLITaskRunning, workspace: URL, quotaWaits: any FlowQuotaWaiting, activity: ActivityState, post: @escaping @MainActor (UUID, String, String) -> Bool = { _, _, _ in false }, report: @escaping @MainActor (ProjectReport?) -> Void = { _ in }, progress: @escaping @MainActor (ProjectProgress?) -> Void = { _ in }, notify: @escaping @MainActor (ProjectNotice) -> Void = { _ in }, moveToTrash: @escaping (URL) throws -> Void = { _ = try SystemTrash().move($0) })
+absent	ProjectPhase.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	ProjectPhase.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+added	QuitConfirmation	-	enum enum QuitConfirmation
+added	QuitConfirmation.Reason	-	enum enum Reason
+added	QuitConfirmation.Reason.!=(_:_:)	-	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool
+added	QuitConfirmation.Reason.memoryOnly	-	case case memoryOnly
+added	QuitConfirmation.Reason.restoreQuestion	-	case case restoreQuestion
+added	QuitConfirmation.reason(storage:restoreQuestionPending:)	-	method static func reason(storage: StorageStatus, restoreQuestionPending: Bool) -> QuitConfirmation.Reason?
+absent	ReviewLevel.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	ReviewLevel.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	RoomDelivery.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	RoomDelivery.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	RoundtableKind.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	RoundtableKind.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	RoundtableStatus.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	RoundtableStatus.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	RoutinePeriod.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	RoutinePeriod.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+changed	SHA256Hashing	protocol protocol SHA256Hashing : Sendable	typealias typealias SHA256Hashing = SHA256Hashing
+absent	SHA256Hashing.hash(_:)	method func hash(_ data: Data) -> Data	-
+absent	SHA256Hashing.makeStream()	method func makeStream() -> any SHA256Stream	-
+changed	SHA256Stream	protocol protocol SHA256Stream : AnyObject	typealias typealias SHA256Stream = SHA256Stream
+absent	SHA256Stream.finalize()	method func finalize() -> Data	-
+absent	SHA256Stream.update(_:)	method func update(_ data: Data)	-
+absent	ScheduleAction.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	ScheduleAction.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	ScheduleKind.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	ScheduleKind.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	ScheduleRun.Outcome.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	ScheduleRun.Outcome.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+changed	ScopedFileAccess	protocol protocol ScopedFileAccess : Sendable	typealias typealias ScopedFileAccess = ScopedFileAccess
+absent	ScopedFileAccess.withAccess(to:_:)	method func withAccess<T>(to url: URL, _ body: () throws -> T) rethrows -> T	-
+absent	Speaker.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	Speaker.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	SpeechPlayer	class @MainActor final class SpeechPlayer	-
+absent	SpeechPlayer.init()	init @MainActor init()	-
+absent	SpeechPlayer.mouthFrameRate	property @MainActor static let mouthFrameRate: Double	-
+absent	SpeechPlayer.speak(_:character:language:onMouth:)	method @MainActor func speak(_ text: String, character: LiveCharacterStage, language: InterfaceLanguage, onMouth: @escaping (Double) async -> Void) async	-
+absent	SpeechPlayer.stop()	method @MainActor func stop()	-
+absent	SpeechPlayer.voices()	method @MainActor static func voices() -> [AVSpeechSynthesisVoice]	-
+changed	SpeechPlaying	protocol @MainActor protocol SpeechPlaying : AnyObject	typealias typealias SpeechPlaying = SpeechPlaying
+absent	SpeechPlaying.speak(_:character:language:onMouth:)	method @MainActor func speak(_ text: String, character: LiveCharacterStage, language: InterfaceLanguage, onMouth: @escaping (Double) async -> Void) async	-
+absent	SpeechPlaying.stop()	method @MainActor func stop()	-
+absent	Talkativeness.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	Talkativeness.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+absent	TeamProjectStep.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	TeamProjectStep.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+changed	VTSEnvelope	struct struct VTSEnvelope	typealias typealias VTSEnvelope = VTSEnvelope
+absent	VTSEnvelope.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	VTSEnvelope.apiName	property var apiName: String	-
+absent	VTSEnvelope.apiVersion	property var apiVersion: String	-
+absent	VTSEnvelope.data	property var data: JSONValue?	-
+absent	VTSEnvelope.init(from:)	init init(from decoder: any Decoder) throws	-
+absent	VTSEnvelope.init(requestID:messageType:data:)	init init(requestID: String, messageType: String, data: JSONValue? = nil)	-
+absent	VTSEnvelope.messageType	property var messageType: String	-
+absent	VTSEnvelope.requestID	property var requestID: String	-
+changed	VTSError	enum enum VTSError	typealias typealias VTSError = VTSError
+absent	VTSError.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	VTSError.api(code:message:)	case case api(code: Int, message: String)	-
+absent	VTSError.disconnected	case case disconnected	-
+absent	VTSError.errorDescription	property var errorDescription: String? { get }	-
+absent	VTSError.failureReason	property var failureReason: String? { get }	-
+absent	VTSError.helpAnchor	property var helpAnchor: String? { get }	-
+absent	VTSError.localizedDescription	property var localizedDescription: String { get }	-
+absent	VTSError.needsApproval	case case needsApproval	-
+absent	VTSError.notAuthenticated(_:)	case case notAuthenticated(String)	-
+absent	VTSError.recoverySuggestion	property var recoverySuggestion: String? { get }	-
+absent	VTSError.timedOut(_:)	case case timedOut(String)	-
+absent	VTSError.unexpectedResponse(_:)	case case unexpectedResponse(String)	-
+absent	VTSError.unknownHotkey(_:)	case case unknownHotkey(String)	-
+changed	VTSExpression	struct struct VTSExpression	typealias typealias VTSExpression = VTSExpression
+absent	VTSExpression.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	VTSExpression.active	property var active: Bool	-
+absent	VTSExpression.file	property var file: String	-
+absent	VTSExpression.init(name:file:active:)	init init(name: String, file: String, active: Bool)	-
+absent	VTSExpression.name	property var name: String	-
+changed	VTSHotkey	struct struct VTSHotkey	typealias typealias VTSHotkey = VTSHotkey
+absent	VTSHotkey.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	VTSHotkey.file	property var file: String	-
+absent	VTSHotkey.id	property var id: String	-
+absent	VTSHotkey.name	property var name: String	-
+absent	VTSHotkey.playsAnimation	property var playsAnimation: Bool { get }	-
+absent	VTSHotkey.toggles	property var toggles: Bool { get }	-
+absent	VTSHotkey.type	property var type: String	-
+changed	VTSModel	struct struct VTSModel	typealias typealias VTSModel = VTSModel
+absent	VTSModel.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	VTSModel.id	property var id: String	-
+absent	VTSModel.loaded	property var loaded: Bool	-
+absent	VTSModel.name	property var name: String	-
+changed	VTSProtocol	enum enum VTSProtocol	typealias typealias VTSProtocol = VTSProtocol
+absent	VTSProtocol.apiName	property static let apiName: String	-
+absent	VTSProtocol.apiVersion	property static let apiVersion: String	-
+absent	VTSProtocol.authenticate(id:token:plugin:)	method static func authenticate(id: String, token: String, plugin name: String) -> VTSEnvelope	-
+absent	VTSProtocol.availableModels(id:)	method static func availableModels(id: String) -> VTSEnvelope	-
+absent	VTSProtocol.createParameter(id:name:explanation:min:max:defaultValue:)	method static func createParameter(id: String, name: String, explanation: String, min: Double, max: Double, defaultValue: Double) -> VTSEnvelope	-
+absent	VTSProtocol.currentModel(id:)	method static func currentModel(id: String) -> VTSEnvelope	-
+absent	VTSProtocol.decode(_:)	method static func decode(_ text: String) throws -> VTSEnvelope	-
+absent	VTSProtocol.encode(_:)	method static func encode(_ envelope: VTSEnvelope) throws -> String	-
+absent	VTSProtocol.expressionActivation(id:file:active:fadeTime:)	method static func expressionActivation(id: String, file: String, active: Bool, fadeTime: Double = 0.3) -> VTSEnvelope	-
+absent	VTSProtocol.expressionState(id:)	method static func expressionState(id: String) -> VTSEnvelope	-
+absent	VTSProtocol.hotkeys(id:)	method static func hotkeys(id: String) -> VTSEnvelope	-
+absent	VTSProtocol.inject(id:parameters:)	method static func inject(id: String, parameters: [(String, Double)]) -> VTSEnvelope	-
+absent	VTSProtocol.loadModel(id:modelID:)	method static func loadModel(id: String, modelID: String) -> VTSEnvelope	-
+absent	VTSProtocol.parseExpressions(_:)	method static func parseExpressions(_ data: JSONValue) -> [VTSExpression]	-
+absent	VTSProtocol.parseHotkeys(_:)	method static func parseHotkeys(_ data: JSONValue) -> [VTSHotkey]	-
+absent	VTSProtocol.parseModels(_:)	method static func parseModels(_ data: JSONValue) -> [VTSModel]	-
+absent	VTSProtocol.payload(_:expecting:)	method static func payload(_ envelope: VTSEnvelope, expecting type: String) throws -> JSONValue	-
+absent	VTSProtocol.pluginDeveloper	property static let pluginDeveloper: String	-
+absent	VTSProtocol.pluginName(for:)	method static func pluginName(for member: MemberID) -> String	-
+absent	VTSProtocol.tokenRequest(id:plugin:)	method static func tokenRequest(id: String, plugin name: String) -> VTSEnvelope	-
+absent	VTSProtocol.trigger(id:hotkeyID:)	method static func trigger(id: String, hotkeyID: String) -> VTSEnvelope	-
+changed	VTSStreamDiagnostic	enum enum VTSStreamDiagnostic	typealias typealias VTSStreamDiagnostic = VTSStreamDiagnostic
+absent	VTSStreamDiagnostic.!=(_:_:)	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool	-
+absent	VTSStreamDiagnostic.api(code:message:)	case case api(code: Int, message: String)	-
+absent	VTSStreamDiagnostic.sendFailed(detail:)	case case sendFailed(detail: String)	-
+changed	VTSTransport	protocol protocol VTSTransport : AnyObject, Sendable	typealias typealias VTSTransport = VTSTransport
+absent	VTSTransport.close()	method func close()	-
+absent	VTSTransport.receive()	method func receive() async throws -> String	-
+absent	VTSTransport.send(_:)	method func send(_ text: String) async throws	-
+changed	VTubeStudioClient	class actor VTubeStudioClient	typealias typealias VTubeStudioClient = VTubeStudioClient
+absent	VTubeStudioClient.TransportFactory	typealias typealias TransportFactory = @Sendable (Int) -> any VTSTransport	-
+absent	VTubeStudioClient.assertIsolated(_:file:line:)	method @backDeployed(before: macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0) nonisolated func assertIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line)	-
+absent	VTubeStudioClient.assumeIsolated(_:file:line:)	method nonisolated func assumeIsolated<T>(_ operation: (isolated Self) throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T where T : Sendable	-
+absent	VTubeStudioClient.authenticated	property var authenticated: Bool { get }	-
+absent	VTubeStudioClient.availableModels()	method func availableModels() async throws -> [VTSModel]	-
+absent	VTubeStudioClient.connect(port:token:plugin:mayAsk:approvalTimeout:)	method func connect(port: Int, token: String, plugin: String, mayAsk: Bool = true, approvalTimeout: TimeInterval = 90) async throws -> (token: String, model: VTSModel)	-
+absent	VTubeStudioClient.createParameter(_:explanation:min:max:defaultValue:)	method func createParameter(_ name: String, explanation: String, min: Double, max: Double, defaultValue: Double) async throws	-
+absent	VTubeStudioClient.currentModel()	method func currentModel() async throws -> VTSModel	-
+absent	VTubeStudioClient.disconnect()	method func disconnect()	-
+absent	VTubeStudioClient.expressions()	method func expressions() async throws -> [VTSExpression]	-
+absent	VTubeStudioClient.hotkey(_:)	method func hotkey(_ id: String) -> VTSHotkey?	-
+absent	VTubeStudioClient.hotkeys()	method func hotkeys() async throws -> [VTSHotkey]	-
+absent	VTubeStudioClient.init()	init convenience init()	-
+absent	VTubeStudioClient.init(makeTransport:)	init init(makeTransport: @escaping VTubeStudioClient.TransportFactory)	-
+absent	VTubeStudioClient.inject(_:)	method func inject(_ parameters: [(String, Double)]) async	-
+absent	VTubeStudioClient.injectedFrames	property var injectedFrames: Int { get }	-
+absent	VTubeStudioClient.lastUnmatchedError	property var lastUnmatchedError: VTSStreamDiagnostic? { get }	-
+absent	VTubeStudioClient.loadModel(id:)	method func loadModel(id: String) async throws	-
+absent	VTubeStudioClient.preconditionIsolated(_:file:line:)	method @backDeployed(before: macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0) nonisolated func preconditionIsolated(_ message: @autoclosure () -> String = String(), file: StaticString = #fileID, line: UInt = #line)	-
+absent	VTubeStudioClient.setExpression(file:active:)	method func setExpression(file: String, active: Bool) async throws	-
+absent	VTubeStudioClient.setOnConnectionLost(_:)	method func setOnConnectionLost(_ handler: (@Sendable () -> Void)?)	-
+absent	VTubeStudioClient.trigger(hotkeyID:)	method func trigger(hotkeyID: String) async throws	-
+absent	VTubeStudioClient.withSerialExecutor(_:)	method nonisolated func withSerialExecutor<T, E>(_ operation: (any SerialExecutor) throws(E) -> T) throws(E) -> T where E : Error, T : ~Copyable | method nonisolated func withSerialExecutor<T, E>(_ operation: nonisolated(nonsending) (any SerialExecutor) async throws(E) -> T) async throws(E) -> T where E : Error, T : ~Copyable	-
+absent	VTubeStudioLauncher.bundleIdentifier	property static let bundleIdentifier: String	-
+absent	VTubeStudioLauncher.init(isListening:launch:sleep:)	init init(isListening: @escaping @Sendable (Int) async -> Bool = { Self.portIsOpen($0) }, launch: @escaping @Sendable (URL) throws -> Void = Self.openNewInstance, sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) })	-
+added	VTubeStudioLauncher.init(locate:isListening:launch:sleep:)	-	init init(locate: @escaping @Sendable () -> URL? = { nil }, isListening: @escaping @Sendable (Int) async -> Bool, launch: @escaping @Sendable (URL) throws -> Void, sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) })
+absent	VTubeStudioLauncher.installedApp(candidates:)	"method static func installedApp(candidates: [URL] = [ URL(fileURLWithPath: ""/Applications/VTubeStudio.app""), FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(""Applications/VTubeStudio.app""), ]) -> URL?"	-
+added	VTubeStudioLauncher.locate	-	property var locate: @Sendable () -> URL?
+absent	VTubeStudioLauncher.openNewInstance(_:)	method @Sendable static func openNewInstance(_ app: URL) throws	-
+absent	VTubeStudioLauncher.portIsOpen(_:)	method static func portIsOpen(_ port: Int) -> Bool	-
+changed	WebSocketVTSTransport	class final class WebSocketVTSTransport	typealias typealias WebSocketVTSTransport = WebSocketVTSTransport
+absent	WebSocketVTSTransport.close()	method func close()	-
+absent	WebSocketVTSTransport.init(port:)	init convenience init(port: Int)	-
+absent	WebSocketVTSTransport.init(url:)	init init(url: URL)	-
+absent	WebSocketVTSTransport.receive()	method func receive() async throws -> String	-
+absent	WebSocketVTSTransport.send(_:)	method func send(_ text: String) async throws	-
+added	WillChangeSubscription	-	class @MainActor final class WillChangeSubscription
+added	WillChangeSubscription.cancel()	-	method @MainActor func cancel()
+absent	WithholdReason.makeFromRawAttachmentValue(_:)	method static func makeFromRawAttachmentValue(_ repr: CVAttachmentRawValue) -> Self?	-
+absent	WithholdReason.rawAttachmentValueRepresentation	property var rawAttachmentValueRepresentation: CVAttachmentRawValue { get }	-
+changed	WorkspaceStaging.init(storage:maximumFiles:maximumBytes:releases:)	init init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024, releases: ReleasedFiles = .shared) throws	init convenience init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024, releases: ReleasedFiles = .shared) throws
+added	WorkstationHost	-	class @MainActor final class WorkstationHost
+added	WorkstationHost.activeRoom	-	property @MainActor var activeRoom: TeamRoom? { get }
+added	WorkstationHost.activeTopic(for:)	-	method @MainActor func activeTopic(for agent: MemberID) -> Conversation?
+added	WorkstationHost.addAttachments(_:to:)	-	method @MainActor func addAttachments(_ files: [URL], to agent: MemberID)
+added	WorkstationHost.addMember(template:executor:name:)	-	method @discardableResult @MainActor func addMember(template: MemberTemplate?, executor: Executor, name: String) -> MemberID?
+added	WorkstationHost.anythingRunning	-	property @MainActor var anythingRunning: Bool { get }
+added	WorkstationHost.archive	-	property @MainActor var archive: SavedState { get }
+added	WorkstationHost.attachments(for:)	-	method @MainActor func attachments(for agent: MemberID) -> [ChatAttachment]
+added	WorkstationHost.automation	-	property @MainActor var automation: AutomationEngine { get }
+added	WorkstationHost.backup()	-	method @MainActor func backup()
+added	WorkstationHost.busyAgents	-	property @MainActor var busyAgents: Set<MemberID> { get }
+added	WorkstationHost.canRestore	-	property @MainActor var canRestore: Bool { get }
+added	WorkstationHost.cancelRestore()	-	method @MainActor func cancelRestore()
+added	WorkstationHost.cliAccounts	-	property @MainActor let cliAccounts: OfficialCLIAccountChecks
+added	WorkstationHost.commands	-	property @MainActor let commands: CommandRoomHub
+added	WorkstationHost.confirmRestore()	-	method @MainActor func confirmRestore()
+added	WorkstationHost.createRoom(carryOver:)	-	method @discardableResult @MainActor func createRoom(carryOver: Bool = true) -> UUID?
+added	WorkstationHost.draft(for:)	-	method @MainActor func draft(for agent: MemberID) -> String
+added	WorkstationHost.draftChanged(_:)	-	method @MainActor func draftChanged(_ agent: MemberID)
+added	WorkstationHost.enabledMemberIDs	-	property @MainActor var enabledMemberIDs: [MemberID] { get }
+added	WorkstationHost.executor(of:)	-	method @MainActor func executor(of agent: MemberID) -> Executor
+added	WorkstationHost.init(store:services:composer:startsBackgroundWork:outlets:)	-	init @MainActor convenience init(store: LocalStateStore?, services: WorkstationServices, composer: (any DeskComposer)? = nil, startsBackgroundWork: Bool = true, outlets: WorkstationOutlets = WorkstationOutlets())
+added	WorkstationHost.initialLoadError	-	property @MainActor var initialLoadError: (any Error)? { get }
+added	WorkstationHost.isBusy(_:)	-	method @MainActor func isBusy(_ agent: MemberID) -> Bool
+added	WorkstationHost.isLoaded	-	property @MainActor var isLoaded: Bool { get set }
+added	WorkstationHost.legacyProjects	-	property @MainActor let legacyProjects: LegacyProjectEngine
+added	WorkstationHost.live	-	property @MainActor let live: LiveShowEngine
+added	WorkstationHost.lounge	-	property @MainActor var lounge: LoungeRoomEngine { get }
+added	WorkstationHost.member(_:)	-	method @MainActor func member(_ agent: MemberID) -> MemberCard?
+added	WorkstationHost.memberLife	-	property @MainActor let memberLife: MemberLifeEngine
+added	WorkstationHost.modelCatalogs	-	property @MainActor let modelCatalogs: ModelCatalogLoader
+added	WorkstationHost.newTopic(for:)	-	method @MainActor func newTopic(for agent: MemberID)
+added	WorkstationHost.observeWillChange(_:)	-	method @MainActor func observeWillChange(_ body: @escaping () -> Void) -> @MainActor () -> Void
+added	WorkstationHost.openTopic(_:)	-	method @MainActor func openTopic(_ id: UUID)
+added	WorkstationHost.outlets	-	property @MainActor let outlets: WorkstationOutlets
+added	WorkstationHost.preferences	-	property @MainActor var preferences: WorkstationSettings { get }
+added	WorkstationHost.projectFlow	-	property @MainActor var projectFlow: ProjectFlowCoordinator { get }
+added	WorkstationHost.quitReason	-	property @MainActor var quitReason: QuitConfirmation.Reason? { get }
+added	WorkstationHost.quotas	-	property @MainActor let quotas: AccountQuotas
+added	WorkstationHost.removeAttachment(_:from:)	-	method @MainActor func removeAttachment(_ id: UUID, from agent: MemberID)
+added	WorkstationHost.removeMember(_:)	-	method @MainActor func removeMember(_ agent: MemberID)
+added	WorkstationHost.restore(from:)	-	method @MainActor func restore(from source: StateRestorer.Source)
+added	WorkstationHost.roomRunning	-	property @MainActor var roomRunning: Bool { get }
+added	WorkstationHost.roundtable	-	property @MainActor let roundtable: RoundtableEngine
+added	WorkstationHost.selectRoom(_:)	-	method @MainActor func selectRoom(_ id: UUID)
+added	WorkstationHost.selectedRoomID	-	property @MainActor var selectedRoomID: UUID? { get }
+added	WorkstationHost.setDraft(_:for:)	-	method @MainActor func setDraft(_ text: String, for agent: MemberID)
+added	WorkstationHost.setExecutor(_:for:)	-	method @MainActor func setExecutor(_ executor: Executor, for agent: MemberID)
+added	WorkstationHost.stateRoot	-	property @MainActor var stateRoot: URL? { get }
+added	WorkstationHost.stopAll()	-	method @MainActor func stopAll()
+added	WorkstationHost.stopDesk(_:)	-	method @MainActor func stopDesk(_ agent: MemberID)
+added	WorkstationHost.storage	-	property @MainActor var storage: StorageStatus { get }
+added	WorkstationHost.submit(to:)	-	method @MainActor func submit(to agent: MemberID)
+added	WorkstationHost.unverifiedCopy	-	property @MainActor var unverifiedCopy: URL? { get }
+added	WorkstationHost.updateMember(_:)	-	method @MainActor func updateMember(_ card: MemberCard)
+added	WorkstationNotice	-	enum enum WorkstationNotice
+added	WorkstationNotice.!=(_:_:)	-	op static func != (lhs: borrowing Self, rhs: borrowing Self) -> Bool
+added	WorkstationNotice.commandRoom(_:)	-	case case commandRoom(CommandNotice)
+added	WorkstationNotice.desk(_:)	-	case case desk(DeskNotice)
+added	WorkstationNotice.memoryProposal(_:)	-	case case memoryProposal(MemoryProposalNotice)
+added	WorkstationNotice.project(_:)	-	case case project(ProjectNotice)
+added	WorkstationNotice.room(_:_:)	-	case case room(RoomNotice, String)
+added	WorkstationOutlets	-	struct struct WorkstationOutlets
+added	WorkstationOutlets.init(report:notify:)	-	init init(report: @escaping @MainActor (WorkstationReport) -> Void = { _ in }, notify: @escaping @MainActor (WorkstationNotice) -> Void = { _ in })
+added	WorkstationOutlets.notify	-	property var notify: @MainActor (WorkstationNotice) -> Void
+added	WorkstationOutlets.report	-	property var report: @MainActor (WorkstationReport) -> Void
+added	WorkstationReport	-	enum enum WorkstationReport
+added	WorkstationReport.backup(_:)	-	case case backup(BackupReport)
+added	WorkstationReport.desk(_:)	-	case case desk(DeskReport)
+added	WorkstationReport.legacyProject(_:)	-	case case legacyProject(LegacyProjectReport)
+added	WorkstationReport.live(_:)	-	case case live(LiveReport)
+added	WorkstationReport.loadFailed(_:)	-	case case loadFailed(any Error)
+added	WorkstationReport.member(_:)	-	case case member(MemberReport)
+added	WorkstationReport.project(_:)	-	case case project(ProjectReport?)
+added	WorkstationReport.projectProgress(_:)	-	case case projectProgress(ProjectProgress?)
+added	WorkstationReport.room(_:)	-	case case room(RoomReport)
+added	WorkstationReport.roomProgress(_:)	-	case case roomProgress(RoomProgress?)
+added	WorkstationReport.saveFailed(_:_:)	-	case case saveFailed(any Error, InterfaceLanguage)
+added	WorkstationServices	-	struct struct WorkstationServices
+added	WorkstationServices.accountProbe	-	property var accountProbe: OfficialCLIAccountChecks.Probe
+added	WorkstationServices.bodyExecutable	-	property var bodyExecutable: () -> URL?
+added	WorkstationServices.bodyServices	-	property var bodyServices: LiveBodyServices
+added	WorkstationServices.broadcast	-	property var broadcast: any LiveBroadcasting
+added	WorkstationServices.deskWorkspace	-	property var deskWorkspace: DeskWorkspace?
+added	WorkstationServices.draftScheduler	-	property var draftScheduler: (any DraftSaveScheduling)?
+added	WorkstationServices.fileAccess	-	property var fileAccess: (any ScopedFileAccess)?
+added	WorkstationServices.init(runner:quotaReader:stage:broadcast:bodyExecutable:bodyServices:deskWorkspace:draftScheduler:fileAccess:home:environment:now:)	-	init init(runner: any CLIRunning, quotaReader: any AccountQuotaReading = AccountQuotaReader(), stage: @escaping @MainActor () -> any LiveStagePerforming, broadcast: any LiveBroadcasting, bodyExecutable: @escaping () -> URL? = LiveBodyServices.bundledBody, bodyServices: LiveBodyServices = LiveBodyServices(), deskWorkspace: DeskWorkspace? = nil, draftScheduler: (any DraftSaveScheduling)? = nil, fileAccess: (any ScopedFileAccess)? = nil, home: URL = CLIHost.homeDirectory, environment: [String : String] = CLIHost.environment, now: @escaping @MainActor () -> Date = { .now })
+added	WorkstationServices.now	-	property var now: @MainActor () -> Date
+added	WorkstationServices.quotaReader	-	property var quotaReader: any AccountQuotaReading
+added	WorkstationServices.runner	-	property var runner: any CLIRunning
+added	WorkstationServices.stage	-	property var stage: @MainActor () -> any LiveStagePerforming
+added	WorkstationSettings	-	struct @MainActor struct WorkstationSettings
+added	WorkstationSettings.init(state:)	-	init @MainActor init(state: any SavedStateHolding)
+added	WorkstationSettings.setCheckForUpdates(_:)	-	method @MainActor func setCheckForUpdates(_ enabled: Bool)
+added	WorkstationSettings.setExecutablePath(_:for:)	-	method @MainActor func setExecutablePath(_ path: String, for executor: Executor)
+added	WorkstationSettings.setLanguage(_:)	-	method @MainActor func setLanguage(_ value: InterfaceLanguage)
+added	WorkstationSettings.setReleased(_:in:released:)	-	method @MainActor func setReleased(_ file: WithheldFile, in folder: String, released: Bool)
+added	WorkstationSettings.setUserName(_:)	-	method @MainActor func setUserName(_ value: String)
+added	WorkstationSettings.setWorkspacePath(_:)	-	method @MainActor func setWorkspacePath(_ path: String)
+changed	ZCode.appCandidates(home:)	method static func appCandidates(home: String = NSHomeDirectory()) -> [String]	method static func appCandidates(home: String = CLIHost.homePath) -> [String]
+changed	ZCode.hasUnreadableSignIn(home:)	method static func hasUnreadableSignIn(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool	method static func hasUnreadableSignIn(home: URL = CLIHost.homeDirectory) -> Bool
+changed	ZCode.isSignedIn(home:user:)	method static func isSignedIn(home: URL = FileManager.default.homeDirectoryForCurrentUser, user: String = NSUserName()) -> Bool	method static func isSignedIn(home: URL = CLIHost.homeDirectory, user: String = NSUserName()) -> Bool
+changed	ZCode.loadAuth(home:user:appVersion:)	method static func loadAuth(home: URL = FileManager.default.homeDirectoryForCurrentUser, user: String = NSUserName(), appVersion: String) -> ZCode.Auth?	method static func loadAuth(home: URL = CLIHost.homeDirectory, user: String = NSUserName(), appVersion: String) -> ZCode.Auth?
+changed	ZCode.modelChoices(home:)	method static func modelChoices(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [ModelChoice]	method static func modelChoices(home: URL = CLIHost.homeDirectory) -> [ModelChoice]
+changed	ZCode.nodeCandidates(home:)	method static func nodeCandidates(home: String = NSHomeDirectory()) -> [String]	method static func nodeCandidates(home: String = CLIHost.homePath) -> [String]
+changed	ZCode.runtime(app:home:nodeVersion:)	method static func runtime(app executable: URL, home: String = NSHomeDirectory(), nodeVersion: (URL) -> String? = installedNodeVersion) -> ZCode.Runtime	method static func runtime(app executable: URL, home: String = CLIHost.homePath, nodeVersion: (URL) -> String? = installedNodeVersion) -> ZCode.Runtime
