@@ -16,7 +16,8 @@ final class LaunchHomeProbe: XCTestCase {
         XCTAssertEqual(status, .authenticated)
         print("QA410 defaultHomeDistinct=true probe=\(status)")
         let chosen = try CommandPlan.resolveExecutable(agent: .claude, settings: settings)
-        guard chosen.path == URL(fileURLWithPath: home).appendingPathComponent(name).path else {
+        let expected = URL(fileURLWithPath: home).appendingPathComponent(name)
+        guard chosen.resolvingSymlinksInPath().path == expected.resolvingSymlinksInPath().path else {
             XCTFail("Unrelated executable selected")
             return
         }

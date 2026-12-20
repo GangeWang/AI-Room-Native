@@ -26,7 +26,7 @@ Codex 於 2026-12-20 以 [#410 初版 d228b7b](https://github.com/GangeWang/AI-R
 - Mac 額外用 [LaunchHomeProbe.swift](LaunchHomeProbe.swift) 在另一個測試程序驗證不傳任何 home 或 environment。初版仍缺少 CLIHost.resolvedHome。重跑 oldmac 三個案例時，在初版隔離副本放入新版 AccountProbeTests.swift，移除兩個直接呼叫此 helper 的斷言，以 `swift test -j 4 --filter "AccountProbeTests.testProbeAndExecutionResolveTheSameHome|AntigravityTests.testAttachmentsAreListedByPathAndTheirFolderJoinsTheWorkspace|AccountProbeTests.testCarriageReturnSeparatesAModelFromAnOversizedLine"` 確認查找失敗。另以 LaunchHomeProbe 單獨驗證程序預設值。初版探測為 authenticated，查找為 executableMissing。本版探測與執行找到同一支暫存替身，子程序確認 HOME 相同並退出 0。正式 App 和系統家目錄均未變更。
 - **SOLID 與相容性** 家目錄的優先序只維護一份，程序控制留在 AIROOMProcesses，輸出解析留在 AccountProbeOutput。沿用注入參數，未增加協定、改動 UI、存檔或 WorkbenchModel。這次 `resolveExecutable` 的 home 從 String 改成可選，省略和明確傳入預設目錄才能分開。相對於 main，探測入口及 WorkstationServices.init 的 home 也改為可選。以外部 SwiftPM 客戶端編譯舊呼叫形式與原函式型別。未驗舊二進位直接替換。
 
-複驗程序的 HOME 時，在乾淨副本將本目錄的 LaunchHomeProbe.swift 放入 macos/Tests/AIROOMCoreTests，從 macos 執行。僅使用新建的暫存目錄。
+複驗程序的 HOME 時，在乾淨副本將本目錄的 LaunchHomeProbe.swift 放入 macos/Tests/AIROOMCoreTests，從 macos 執行。僅使用新建的暫存目錄。macOS 可能把 `/private/var` 和 `/var` 表示成不同路徑。替身用 `-ef` 核對是否指向同一個目錄，測試也在解析兩端的符號連結後才比對檔案路徑。
 
 ```bash
 swift build --build-tests -j 3
@@ -35,7 +35,7 @@ qa_home="$(cd "$qa_home" && pwd -P)"
 stub="probe-$(uuidgen)"
 cat > "$qa_home/$stub" <<'STUB'
 #!/bin/sh
-if [ "$HOME" = "${0%/*}" ]; then
+if [ "$HOME" -ef "${0%/*}" ]; then
     echo '{"loggedIn":true}'
     exit 0
 fi
@@ -105,7 +105,7 @@ swift test --package-path Packages/AIROOMFiles -j 4
 swift test --package-path Packages/AIROOMCrypto -j 4
 ```
 
-Linux 共用套件在原生環境執行下列指令。
+Linux 共用套件在原生環境執行下列指令。第一次執行 Release 測試會編譯測試執行檔，只建置 AIROOMCore 不會產生這些檔案。
 
 ```bash
 python3 Scripts/check-core-graph.py
@@ -113,7 +113,7 @@ swift test -j 5
 swift test list --skip-build > list.log
 bash Scripts/check-replay-cases.sh list.log AIROOMCoreTests
 swift test --skip-build --filter AccountProbeTests
-swift test --skip-build -c release --filter "AntigravityTests|AccountProbeTests"
+swift test -j 5 -c release --filter "AntigravityTests|AccountProbeTests"
 swift build -j 5 -c release --target AIROOMCore
 ```
 
@@ -132,6 +132,16 @@ foreach ($suite in 'material','workspace','execution','media') {
 swift run --package-path Scripts/isolated-material MaterialLockCheck
 swift test --package-path Packages/AIROOMCrypto -j 5
 ```
+
+## 複審後照文件重跑
+
+Codex 於 2026-12-20 依 [Claude 複審](https://github.com/GangeWang/AI-Room-Native/pull/410#issuecomment-7888236519) 修正上述步驟。產品與正式測試沿用 `d4f25c1`，另開乾淨副本，直接抽取本頁的兩段 Bash 指令執行。以下補驗與前面的全量分開記錄。
+
+- macOS 27.3 arm64，Swift 6.4。使用預設 mktemp 目錄，經 pwd -P 取得 /private/var 路徑。修正後的檢查放入 `d228b7b` 時探測成功、實際查找如預期回 executableMissing。放入 `d4f25c1` 時 1/1 通過，輸出 probe=authenticated、identicalBinary=true、childExit=0。
+- 反向對照只改回 `d4f25c1` 的舊版重跑指令和 LaunchHomeProbe。相同產品程式在 /private/var 下重現 notLoggedIn 與 Unrelated executable selected。還原兩份修正後再跑，1/1 通過。
+- Linux x86_64，Swift 6.4.3。全新目錄無預先建置，從相依圖開始執行上面 Linux 的七條命令。Debug 全量 997 通過、9 跳過、零失敗，重播名稱檢查通過，帳號組 15/15。Release 首次建置與測試 30/30，再建置 AIROOMCore 成功。三組逐名對照 cases.tsv 的 verified-linux-tests、verified-linux-focus、verified/extra 均相符。共用輸入 349 項和 Package.resolved 雜湊一致。
+- 依下方方法另跑一次 LiveOBSRecordingCheck。OBS 33.0.3 本機錄影 5.269 秒，全片解碼成功，沒有推流。原場景、12 份設定檔、正式 App 存檔均核對還原，專用埠已關閉。
+- 另有直接讀檔時的家目錄邊界疑問，留給 [#411](https://github.com/GangeWang/AI-Room-Native/issues/411) 追蹤。這次只驗證執行檔查找，未擴大讀取帳號、人格或記憶資料的範圍。
 
 ## OBS 與未測範圍
 
