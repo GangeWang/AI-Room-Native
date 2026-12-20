@@ -1,0 +1,200 @@
+import Foundation
+#if os(macOS)
+import Darwin
+#elseif os(Linux)
+import Glibc
+#endif
+import XCTest
+@testable import AIROOMCore
+
+final class AccountProbeTests: XCTestCase {
+    private func scratch() throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("probe-\(UUID())", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        return root
+    }
+
+    private func fixture(in root: URL, name: String = "probe.COM", body: String) throws -> URL {
+        let executable = root.appendingPathComponent(name)
+        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        return executable
+    }
+
+    func testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource() throws {
+        let home = try scratch(), other = try scratch()
+        let executable = try fixture(in: home, body: "exit 1")
+        let settings = NativeSettings(deepseekPath: executable.path)
+        let folder = home.appendingPathComponent(".dsh", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appendingPathComponent(".credentials.yaml"))
+        #if os(Windows)
+        let variable = "USERPROFILE"
+        #else
+        let variable = "HOME"
+        #endif
+        func status(_ environmentHome: URL, _ explicit: URL) -> OfficialCLIStatus {
+            OfficialCLIProbe.check(agent: .deepseek, settings: settings,
+                                   environment: [variable: environmentHome.path], home: explicit.path)
+        }
+        XCTAssertEqual(status(other, home), .authenticated)
+        XCTAssertEqual(status(home, other), .notLoggedIn)
+        XCTAssertEqual(OfficialCLIProbe.check(agent: .deepseek, settings: settings,
+                                              environment: [variable: home.path]), .authenticated)
+        XCTAssertEqual(OfficialCLIProbe.check(agent: .deepseek, settings: settings,
+                                              environment: [variable: other.path]), .notLoggedIn)
+    }
+
+    func testOrdinaryCLIEnvironmentStillHonoursTheSourceHome() {
+        let executable = URL(fileURLWithPath: "/fixture/bin/command")
+        let env = PrivacyGuard.cliEnvironment(from: ["HOME": "/source", "UNRELATED": "ignored"],
+                                              executable: executable, home: "/fallback")
+        XCTAssertEqual(env["HOME"], "/source")
+        XCTAssertNil(env["UNRELATED"])
+        XCTAssertEqual(PrivacyGuard.cliEnvironment(from: [:], executable: executable, home: "/fallback")["HOME"], "/fallback")
+    }
+
+    func testStatusRetainsOnlyTheInterpreterPrefix() {
+        var report = AccountProbeOutput(agent: .codex)
+        report.append(Data("Not logged in\n".utf8))
+        for _ in 0..<64 { report.append(Data(repeating: 65, count: 8_192)) }
+        XCTAssertEqual(report.retainedBytes, 64_000)
+        XCTAssertEqual(report.status(exitCode: 0), .notLoggedIn)
+    }
+
+    func testModelParsingSpansChunksAndIgnoresOversizedLineTails() {
+        var report = AccountProbeOutput(agent: .antigravity)
+        report.append(Data(repeating: 65, count: 64_000))
+        XCTAssertEqual(report.retainedBytes, 64_000)
+        report.append(Data("B".utf8))
+        XCTAssertEqual(report.retainedBytes, 0)
+        report.append(Data("tail\tNot a separate model\r\n".utf8))
+        XCTAssertEqual(report.status(exitCode: 0), .notConfirmed)
+        for byte in "progress\r\nmodel-id\t模型".utf8 { report.append(Data([byte])) }
+        XCTAssertEqual(report.status(exitCode: 0), .authenticated)
+        report.append(Data("\n".utf8))
+        report.append(Data(repeating: 65, count: 100_000))
+        XCTAssertEqual(report.retainedBytes, 0)
+        XCTAssertEqual(report.status(exitCode: 0), .authenticated)
+    }
+
+    #if os(macOS) || os(Linux)
+    // Each executable reports success only when HOME points at its own directory.
+    private let homeCheck = #"""
+    if [ "$HOME" = "${0%/*}" ]; then
+        echo '{"loggedIn":true}'
+    else
+        echo '{"loggedIn":false}'
+    fi
+    """#
+
+    func testProbeChoosesOneHomeForLookupAndChild() throws {
+        let home = try scratch().resolvingSymlinksInPath(), other = try scratch()
+        let cli = try fixture(in: home, body: homeCheck)
+        let configured = NativeSettings(claudePath: cli.path)
+        XCTAssertEqual(OfficialCLIProbe.check(agent: .claude, settings: configured, home: home.path), .authenticated)
+        XCTAssertEqual(OfficialCLIProbe.check(agent: .claude, settings: configured,
+                                              environment: ["HOME": home.path]), .authenticated)
+        XCTAssertEqual(OfficialCLIProbe.check(agent: .claude, settings: configured,
+                                              environment: ["HOME": home.path], home: other.path), .notLoggedIn)
+        let relative = NativeSettings(claudePath: "~/probe.COM")
+        XCTAssertEqual(OfficialCLIProbe.check(agent: .claude, settings: relative, environment: ["HOME": other.path],
+                                              home: home.path), .authenticated)
+        XCTAssertEqual(OfficialCLIProbe.check(agent: .claude, settings: relative,
+                                              environment: ["HOME": home.path]), .authenticated)
+    }
+
+    @MainActor
+    func testWorkstationUsesTheInjectedHomeWithInheritedAndConflictingEnvironments() async throws {
+        let home = try scratch().resolvingSymlinksInPath(), other = try scratch()
+        let settings = NativeSettings(claudePath: try fixture(in: home, body: homeCheck).path)
+        let runner = FakeCLIRunner([:])
+        let inherited = WorkstationServices(runner: runner, stage: { SilentStage() },
+                                            broadcast: RecordingBroadcast(), home: home)
+        XCTAssertEqual(inherited.accountProbe(.claude, settings), .authenticated)
+        let environmentOnly = WorkstationServices(runner: runner, stage: { SilentStage() },
+                                                  broadcast: RecordingBroadcast(), environment: ["HOME": home.path])
+        XCTAssertEqual(environmentOnly.accountProbe(.claude, settings), .authenticated)
+        for source in [[:], ["HOME": home.path], ["HOME": other.path], ["HOME": ""]] {
+            let services = WorkstationServices(runner: runner, stage: { SilentStage() }, broadcast: RecordingBroadcast(),
+                                               home: home, environment: source)
+            XCTAssertEqual(services.accountProbe(.claude, settings), .authenticated)
+        }
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    private func models(_ data: Data, timeout: TimeInterval = 2) throws -> OfficialCLIStatus {
+        let root = try scratch()
+        let cli = try fixture(in: root, body: #"exec /bin/cat "$0.txt""#)
+        try data.write(to: cli.appendingPathExtension("txt"))
+        return OfficialCLIProbe.check(agent: .antigravity, settings: NativeSettings(antigravityPath: cli.path),
+                                      environment: [:], home: root.path, timeout: timeout)
+    }
+
+    func testShortAndLargeModelListsFinishBeforeTheDeadline() throws {
+        let row = "gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n"
+        let data = Data(String(repeating: row, count: 6_000).utf8)
+        XCTAssertEqual(data.count, 276_000)
+        XCTAssertEqual(try models(Data(row.utf8)), .authenticated)
+        XCTAssertEqual(try models(data), .authenticated)
+        XCTAssertEqual(try models(Data(row.utf8)), .authenticated)
+    }
+
+    func testModelAfterLongProgressAndUnterminatedFinalLine() throws {
+        let header = String(repeating: "Preparing models...\n", count: 18_000)
+        XCTAssertEqual(try models(Data((header + "model-1\t最後一行").utf8)), .authenticated)
+        XCTAssertEqual(try models(Data(header.utf8)), .notLoggedIn)
+        XCTAssertEqual(try models(Data()), .notLoggedIn)
+    }
+
+    func testEmptyStatusAndNonzeroExitRetainTheirMeanings() throws {
+        let home = try scratch()
+        let cli = try fixture(in: home, body: "exit 2")
+        let settings = NativeSettings(codexPath: cli.path)
+        XCTAssertEqual(OfficialCLIProbe.check(agent: .codex, settings: settings, environment: [:]), .notConfirmed)
+        _ = try fixture(in: home, body: "echo 'Not logged in'; exit 1")
+        XCTAssertEqual(OfficialCLIProbe.check(agent: .codex, settings: settings, environment: [:]), .notLoggedIn)
+    }
+
+    func testDeadlineAppliesToSilenceAndToExitAfterClosingOutput() throws {
+        for prefix in ["", "exec 1>&-\n", "printf 'model-1\\tReady\\n'\n"] {
+            let root = try scratch()
+            let cli = try fixture(in: root, body: prefix + "exec /bin/sleep 4")
+            let start = ContinuousClock.now
+            let status = OfficialCLIProbe.check(agent: .antigravity, settings: NativeSettings(antigravityPath: cli.path),
+                                                environment: [:], home: root.path, timeout: 0.25)
+            XCTAssertEqual(status, .timedOut)
+            XCTAssertLessThan(start.duration(to: .now), .seconds(3))
+        }
+    }
+
+    func testAnExitedParentDoesNotWaitForeverForAnotherWriter() throws {
+        let root = try scratch()
+        let cli = try fixture(in: root, body: "/bin/sleep 2 >&1 &\nexit 0")
+        let status = OfficialCLIProbe.check(agent: .claude, settings: NativeSettings(claudePath: cli.path),
+                                            environment: [:], home: root.path, timeout: 0.25)
+        XCTAssertEqual(status, .timedOut)
+    }
+
+    func testTimeoutReapsAChildThatIgnoresTermination() async throws {
+        let root = try scratch()
+        let cli = try fixture(in: root, body: #"""
+        trap '' TERM
+        echo $$ > "$0.pid"
+        exec /bin/sleep 10
+        """#)
+        let status = OfficialCLIProbe.check(agent: .codex, settings: NativeSettings(codexPath: cli.path),
+                                            environment: [:], home: root.path, timeout: 0.75)
+        XCTAssertEqual(status, .timedOut)
+        let raw = try String(contentsOf: cli.appendingPathExtension("pid"), encoding: .utf8)
+        let pid = try XCTUnwrap(Int32(raw.trimmingCharacters(in: .whitespacesAndNewlines)))
+        let limit = ContinuousClock.now + .seconds(5)
+        while kill(pid, 0) == 0 && ContinuousClock.now < limit {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let alive = kill(pid, 0) == 0
+        XCTAssertFalse(alive, "The synthetic command should have exited before its own ten-second sleep ended.")
+    }
+    #endif
+}

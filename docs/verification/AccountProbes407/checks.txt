@@ -1,0 +1,149 @@
+Base 9620a0719304d0722d1ed82951821c65a5cad66e
+Mac inputs 501, SHA-256 3999b4da1ea77696329c0fc834e8c44dd2a281af4869547fa441508e5e8fe931
+Linux and Windows identical shared inputs, SHA-256 e8bef7e0f3a28c8fcf6afbea21092669fd33174733114210b8a0733e47e655c0
+349/349 files each verified by readback after restoration
+Package.resolved SHA-256 2d0fcf807c6305052ea9e204ce0f696dfbf182f20114544c198b70e2930c4009
+Frozen A suite 1508 cases and 5 fixture hashes unchanged
+
+suite	passed	failed	skipped
+verified/mac	1419	0	17
+verified/headless	365	0	0
+verified/release	220	0	4
+verified/focus	12	0	0
+verified/AIROOMCrypto	3	0	0
+verified/AIROOMFiles	36	0	0
+verified/workspace	23	0	0
+verified/material	15	0	0
+verified/media	7	0	0
+verified/execution	8	0	0
+rev/start	51	0	0
+rev/restored	51	0	0
+obs/launch1	1	0	0
+red	3	5	0
+original-2	3	0	0
+original-8	3	0	0
+verified-linux-tests	994	0	9
+verified-linux-focus	12	0	0
+restored-linux-test	35	0	0
+unit-linux-files	36	0	0
+unit-linux-crypto	3	0	0
+unit-linux-execution	8	0	0
+unit-linux-workspace	23	0	0
+unit-linux-material	15	0	0
+unit-linux-media	7	0	0
+verified-windows-tests	842	75	76
+verified-windows-focus	4	0	0
+restored-windows-test	24	1	0
+unit-windows-files	36	0	0
+unit-windows-crypto	3	0	0
+unit-windows-execution	8	0	0
+unit-windows-workspace	23	0	0
+unit-windows-material	15	0	0
+unit-windows-media	7	0	0
+reconfirm-windows-test	4	0	0
+
+Exit codes
+unit-linux-crypto	0
+unit-linux-execution	0
+unit-linux-files	0
+unit-linux-material	0
+unit-linux-media	0
+unit-linux-workspace	0
+unit-windows-crypto	0
+unit-windows-execution	0
+unit-windows-files	0
+unit-windows-lock	0
+unit-windows-material	0
+unit-windows-media	0
+unit-windows-workspace	0
+verified/AIROOMCrypto	0
+verified/AIROOMFiles	0
+verified/cli-debug	0
+verified/cli-release	0
+verified/client-debug	0
+verified/client-release	0
+verified/execution	0
+verified/focus	0
+verified/graph	0
+verified/handshake	0
+verified/headless	0
+verified/mac	0
+verified/material	0
+verified/media	0
+verified/pin	0
+verified/release	0
+verified/workspace	0
+verified-linux-about	0
+verified-linux-focus	0
+verified-linux-gate	0
+verified-linux-graph	0
+verified-linux-list	0
+verified-linux-pin	0
+verified-linux-pinend	0
+verified-linux-release	0
+verified-linux-tests	0
+verified-windows-focus	0
+verified-windows-list	0
+verified-windows-pin	0
+verified-windows-pinend	0
+verified-windows-tests	1
+
+Original API shapes, source compile with SwiftPM consumer, exit 0
+@MainActor
+func previousCallShapes(_ runner: any CLIRunning, _ stage: @escaping @MainActor () -> any LiveStagePerforming,
+                        _ broadcast: any LiveBroadcasting, _ home: URL) {
+    let reference: (AIROOMCore.Executor, NativeSettings, [String: String], String, TimeInterval) -> OfficialCLIStatus
+        = OfficialCLIProbe.check
+    _ = reference
+    _ = WorkstationServices(runner: runner, stage: stage, broadcast: broadcast)
+    _ = WorkstationServices(runner: runner, stage: stage, broadcast: broadcast, home: home)
+    _ = WorkstationServices(runner: runner, stage: stage, broadcast: broadcast, environment: [:])
+    _ = OfficialCLIProbe.check(agent: .claude, settings: NativeSettings())
+    _ = OfficialCLIProbe.check(agent: .claude, settings: NativeSettings(), home: home.path)
+}
+
+Names removed from launch list (from headless log)
+AccountProbeTests/testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource 1 Missing workflow: AccountProbeTests/testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource restored=0
+AccountProbeTests/testModelParsingSpansChunksAndIgnoresOversizedLineTails 1 Missing workflow: AccountProbeTests/testModelParsingSpansChunksAndIgnoresOversizedLineTails restored=0
+
+Companion checks
+debug body OK describe_body,expression,motion,pose,say
+debug command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+debug worktree OK claim_files,commit
+release body OK describe_body,expression,motion,pose,say
+release command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+release worktree OK claim_files,commit
+
+Isolated OBS harness SHA-256 556d2c054f1ac54d269349d9dc8dbbd7c274e141fd1ad0454bf4e02b78a5c6c5
+Local MKV SHA-256 0ca1aea6543b2a86c75ead198841ceb02b91296297f4d401539e2c5a1e9206c6
+OBS_QA baselineVerified=true
+OBS_QA programChanged=true backgroundBytes=183689
+OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1
+OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=2 artifactExtension=mkv
+OBS_QA originalProfileAndCollectionRestored=true
+launch1 restored=true closed=true decoded=true duration=5.317000
+state=unchanged
+
+original-2
+QA306 models 1 46 authenticated
+QA306 models 6000 276000 authenticated
+QA306 models 1 46 authenticated
+QA306 explicit home none authenticated
+QA306 explicit home same authenticated
+QA306 explicit home different authenticated
+QA306 services empty authenticated
+QA306 services same authenticated
+QA306 services different authenticated
+QA306 services default authenticated
+
+original-8
+QA306 models 1 46 authenticated
+QA306 models 6000 276000 authenticated
+QA306 models 1 46 authenticated
+QA306 explicit home none authenticated
+QA306 explicit home same authenticated
+QA306 explicit home different authenticated
+QA306 services empty authenticated
+QA306 services same authenticated
+QA306 services different authenticated
+QA306 services default authenticated

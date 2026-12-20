@@ -18,7 +18,7 @@ cp -R Sources/{AIROOMCore,AIROOMIdentity,AIROOMStage,AIROOMProcesses,AIROOMTrans
 # The rest are the regular Core integration tests, including their local service doubles.
 # They must still compile and operate when the macOS executable is absent.
 for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostTests ModelCatalogLoaderTests \
-             FakeCLIRunner CLIPlatformTests \
+             FakeCLIRunner CLIPlatformTests AccountProbeTests \
              CorePortabilityTests GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests StreamOutputCompatibilityTests ChatDraftBookTests \
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
@@ -66,7 +66,9 @@ python3 "$graph" --replay "$stage"
 swift build --build-tests
 swift test list --skip-build > cases.txt
 bash "$replayCheck" cases.txt HeadlessReplayTests
-for name in CLIPlatformTests/testChildPathDoesNotInheritDiscoveryPathOrUnrelatedVariables \
+for name in AccountProbeTests/testExplicitHomeAndEnvironmentOnlyUseTheSameLocalSignInSource \
+            AccountProbeTests/testModelParsingSpansChunksAndIgnoresOversizedLineTails \
+            CLIPlatformTests/testChildPathDoesNotInheritDiscoveryPathOrUnrelatedVariables \
             CorePortabilityTests/testQuotaDistinguishesNumbersFromBothBooleanValues \
             CorePortabilityTests/testReaderAcceptsNumericZeroAndOneButNotBooleansOrFractions \
             CorePortabilityTests/testOwnerAndRoomNeverRunGitAtTheSameTime \

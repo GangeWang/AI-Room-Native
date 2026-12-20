@@ -62,6 +62,9 @@ enum CLIHost {
         homeDirectory(in: environment, fallback: FileManager.default.homeDirectoryForCurrentUser)
     }
 
+    @usableFromInline static var homePath: String { homeDirectory.path }
+    #endif
+
     static func homeDirectory(in source: [String: String], fallback: @autoclosure () -> URL) -> URL {
         #if os(Windows)
         let path = source["USERPROFILE"]
@@ -71,9 +74,6 @@ enum CLIHost {
         guard let path, (path as NSString).isAbsolutePath else { return fallback() }
         return URL(fileURLWithPath: path, isDirectory: true)
     }
-
-    @usableFromInline static var homePath: String { homeDirectory.path }
-    #endif
 }
 
 struct MacCLIPlatform: CLIExecutableLookup {
@@ -82,7 +82,9 @@ struct MacCLIPlatform: CLIExecutableLookup {
 
     func candidates(for agent: Executor, configured: String, environment: [String: String], home: String) -> [String] {
         if !configured.isEmpty {
-            let expanded = (configured as NSString).expandingTildeInPath
+            let expanded = configured.hasPrefix("~/")
+                ? (home as NSString).appendingPathComponent(String(configured.dropFirst(2)))
+                : (configured as NSString).expandingTildeInPath
             if agent == .codex && expanded.hasSuffix("/CodexCLI.app") {
                 return [expanded + "/Contents/MacOS/codex"]
             } else if agent == .zcode && expanded.hasSuffix(".app") {

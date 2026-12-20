@@ -70,7 +70,7 @@ public struct WorkstationServices {
                 bodyServices: LiveBodyServices = LiveBodyServices(),
                 deskWorkspace: DeskWorkspace? = nil, draftScheduler: (any DraftSaveScheduling)? = nil,
                 fileAccess: (any ScopedFileAccess)? = nil,
-                home: URL = CLIHost.homeDirectory,
+                home: URL? = nil,
                 environment: [String: String] = CLIHost.environment,
                 now: @escaping @MainActor () -> Date = { .now }) {
         self.runner = runner
@@ -82,9 +82,9 @@ public struct WorkstationServices {
         self.deskWorkspace = deskWorkspace
         self.draftScheduler = draftScheduler
         self.fileAccess = fileAccess
-        // The account check reads sign-in files under `home` and finds executables through `environment`.
+        // Preserve omission so the probe can use the supplied environment when no home was specified.
         accountProbe = { agent, settings in
-            OfficialCLIProbe.check(agent: agent, settings: settings, environment: environment, home: home.path)
+            OfficialCLIProbe.check(agent: agent, settings: settings, environment: environment, home: home?.path)
         }
         self.now = now
     }

@@ -58,6 +58,32 @@ package final class ChildProcess: @unchecked Sendable {
         try? (task.standardError as? Pipe)?.fileHandleForWriting.close()
     }
 
+    /// Drain stdout while the child runs. EOF and process exit are independent:
+    /// a child can close stdout early or leave a writer open in another process.
+    /// Both steps share one deadline. Nil indicates that it expired.
+    package func runReadingOutput(timeout: TimeInterval, receive: (Data) -> Void) throws -> Int32? {
+        let stdout = output()
+        defer { try? stdout.close() }
+        let finished = DispatchSemaphore(value: 0)
+        onExit { _ in finished.signal() }
+        let deadline = DispatchTime.now() + timeout
+        try run()
+        defer { stopInBackground() }
+
+        var stream = ProcessOutput(stdout: stdout)
+        while true {
+            let now = DispatchTime.now()
+            guard now < deadline else { return nil }
+            let remaining = deadline.uptimeNanoseconds - now.uptimeNanoseconds
+            let milliseconds = Int32(clamping: max(1, remaining / 1_000_000))
+            guard let data = try stream.next(milliseconds: milliseconds)?.output else { continue }
+            if data.isEmpty { break }
+            receive(data)
+        }
+        guard finished.wait(timeout: deadline) == .success else { return nil }
+        return terminationStatus
+    }
+
     package var isRunning: Bool { task.isRunning }
     package var terminationStatus: Int32 { task.terminationStatus }
     package func waitUntilExit() { task.waitUntilExit() }
@@ -114,10 +140,10 @@ package struct ProcessOutput {
     }
 
     private let stdout: FileHandle
-    private let stderr: FileHandle
+    private let stderr: FileHandle?
     private var stderrEnded = false
 
-    package init(stdout: FileHandle, stderr: FileHandle) {
+    package init(stdout: FileHandle, stderr: FileHandle? = nil) {
         self.stdout = stdout
         self.stderr = stderr
     }
@@ -127,14 +153,14 @@ package struct ProcessOutput {
         #if canImport(Darwin) || canImport(Glibc)
         var descriptors = [
             pollfd(fd: stdout.fileDescriptor, events: Int16(POLLIN | POLLHUP), revents: 0),
-            pollfd(fd: stderrEnded ? -1 : stderr.fileDescriptor, events: Int16(POLLIN | POLLHUP), revents: 0)
+            pollfd(fd: stderrEnded ? -1 : (stderr?.fileDescriptor ?? -1), events: Int16(POLLIN | POLLHUP), revents: 0)
         ]
         let ready = descriptors.withUnsafeMutableBufferPointer { poll($0.baseAddress, nfds_t($0.count), milliseconds) }
         if ready == 0 || (ready < 0 && errno == EINTR) { return nil }
         guard ready > 0 else { throw Failure.pollFailed }
         var event = Event()
         var bytes = [UInt8](repeating: 0, count: 8192)
-        if descriptors[1].revents != 0 && !stderrEnded {
+        if let stderr, descriptors[1].revents != 0 && !stderrEnded {
             let n = ChildProcess.readAvailable(stderr, into: &bytes)
             if n > 0 { event.errors = Data(bytes.prefix(n)) }
             else if n == 0 || errno != EINTR { stderrEnded = true }
