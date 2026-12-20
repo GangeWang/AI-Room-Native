@@ -1,0 +1,3 @@
+run	seconds	video	size	audio	starts	stops	streams	decoded	obs_config_hashes_matched	sha256
+1	11.484000	h264	1920x1080	aac	1	1	0	yes	11/12	09932ad807c4c16cc6cb17477e5d240ee6b038dd88dbe94b60de7814549516b9
+2	11.434000	h264	1920x1080	aac	1	1	0	yes	12/12	ba576b11ae08f54a8ec726e97c4d0037e91b96eb2b1c1f3e33105e176aec6666

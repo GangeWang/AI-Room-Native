@@ -1,0 +1,5 @@
+member	executor	core_token	core_reply	installed_token	installed_reply	after_relaunch
+Claude Code	Claude Code	QUARTZ-3071	exact	LIME3071	once	exact
+Codex	Codex	MINT-3072	exact	MINT3072	once	exact
+DeepSeek	DeepSeek Harness	PEAR-3073	exact	PEAR3073	once	exact
+Gemini	Antigravity	CEDAR-3074	exact	PLUM3074	once	trailing LF

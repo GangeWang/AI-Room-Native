@@ -1,0 +1,5 @@
+round	input	trigger	observation	outcome
+recovery-b	原輸入來源	XCUITest ⌘Q 一次	約 1 秒後檢查未見警告	警告斷言失敗，保留紀錄
+recovery-b	同一視窗	App 選單結束	顯示記憶體變更將遺失警告	Escape 取消，草稿仍在
+recovery-c	com.apple.inputmethod.TCIM.Zhuyin	XCUITest ⌘Q 一次	每次先等 0.25 秒，20 次取樣均未見警告	同一視窗續測，未證實實體鍵盤行為
+recovery-c	ASCII 鍵盤	XCUITest ⌘Q 一次	第 1 次取樣即有警告	Escape 取消，草稿仍在，已還原注音
