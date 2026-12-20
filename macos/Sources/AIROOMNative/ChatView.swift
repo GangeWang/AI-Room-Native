@@ -4,6 +4,8 @@ import AIROOMCore
 
 struct ChatView: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
+    @EnvironmentObject private var catalogStore: ServiceStore<ModelCatalogLoader>
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let agent: MemberID
@@ -45,7 +47,7 @@ struct ChatView: View {
     private var pendingAttachments: [ChatAttachment] { store.chatAttachments[agent] ?? [] }
     private var recoveryNotice: DeskWorkspace.RecoveryNotice? { topic.flatMap { store.deskRecoveryNotices[$0.id] } }
     private var canSend: Bool {
-        !composing && !busy && recoveryNotice == nil && model.storage == .saved
+        !composing && !busy && recoveryNotice == nil && archiveStore.storage == .saved
             && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
     }
 
@@ -166,7 +168,7 @@ struct ChatView: View {
                 .lineLimit(1).frame(maxWidth: 170)
         }
         .buttonStyle(.automatic)
-        .disabled(busy || model.storage != .saved)
+        .disabled(busy || archiveStore.storage != .saved)
         .help(folder.isEmpty ? t("成員的私人空間，改動直接保存", "The member's own space; edits are saved directly")
                              : t("成員在任務副本裡修改，原資料夾在你套用前不會變動：", "Edits happen in a task copy; the original stays untouched until you apply: ") + folder)
     }
@@ -286,7 +288,7 @@ struct ChatView: View {
                     store.undoDeskRound(agent, topicID: review.id, reviewedPaths: undoSelection)
                     undoReview = nil
                 }
-                .disabled(model.storage != .saved || undoSelection.isEmpty)
+                .disabled(archiveStore.storage != .saved || undoSelection.isEmpty)
             }
         }
         .padding(20)
@@ -399,7 +401,7 @@ struct ChatView: View {
         let target = store.inputTarget(for: agent)
         return DraftEditor(target: target, text: draft, protectsCommandReturn: true) { text, marked in
             // An input method can finish an edit after switching topics or restoring a backup.
-            guard target == store.inputTarget(for: agent), model.storage.canEdit else { return }
+            guard target == store.inputTarget(for: agent), archiveStore.storage.canEdit else { return }
             if composing != marked { composing = marked }
             guard !draft.utf8.elementsEqual(text.utf8) else { return }
             store.chatDrafts[agent] = text
@@ -410,13 +412,13 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(spacing: 9) {
-            deskStrip.disabled(model.storage != .saved)
+            deskStrip.disabled(archiveStore.storage != .saved)
             if let folder = topic?.workFolder, !folder.isEmpty {
                 WithheldFilesNotice(folder: folder).frame(maxWidth: .infinity, alignment: .leading)
             }
-            if !pendingAttachments.isEmpty { attachmentStrip(pendingAttachments, removable: model.storage == .saved) }
+            if !pendingAttachments.isEmpty { attachmentStrip(pendingAttachments, removable: archiveStore.storage == .saved) }
             draftEditor
-                .disabled(!model.storage.canEdit)
+                .disabled(!archiveStore.storage.canEdit)
                 .frame(minHeight: 72, maxHeight: 130)
                 .padding(8)
                 .studioCard(radius: 12)
@@ -424,7 +426,7 @@ struct ChatView: View {
                     .strokeBorder(dropTargeted ? agent.studioColor : .clear, lineWidth: 2))
             HStack(spacing: 10) {
                 Button { importing = true } label: { Image(systemName: "plus.circle") }
-                    .buttonStyle(.borderless).disabled(busy || model.storage != .saved)
+                    .buttonStyle(.borderless).disabled(busy || archiveStore.storage != .saved)
                     .help(Self.attachHelp(acceptsFiles: acceptsFiles, lang))
                 modelPickers
                 Spacer()
@@ -451,14 +453,14 @@ struct ChatView: View {
         .background(StudioTheme.secondary(scheme))
         .dropDestination(for: URL.self) { urls, _ in
             let files = urls.filter(\.isFileURL)
-            guard model.storage == .saved, !files.isEmpty, !busy else { return false }
+            guard archiveStore.storage == .saved, !files.isEmpty, !busy else { return false }
             store.addAttachments(files, to: agent)
             return true
         } isTargeted: { dropTargeted = $0 }
     }
 
     private var modelPickers: some View {
-        let choices = model.modelChoices(for: agent)
+        let choices = catalogStore.service.choices(for: archiveStore.executor(of: agent))
         let current = topic?.model ?? ""
         // An empty choice inherits the member card's default, then the CLI's.
         let card = store.card(agent)
@@ -469,8 +471,10 @@ struct ChatView: View {
         let efforts = selected?.efforts ?? (agent.executor == .claude ? ModelCatalog.claudeEfforts : [])
         let inheritedEffort = current.isEmpty ? card?.defaultEffort ?? "" : ""
         return HStack(spacing: 6) {
-            Picker(t("模型", "Model"), selection: Binding(get: { current },
-                                                          set: { store.setTopicModel(agent, model: $0, choices: model.modelChoices(for: agent)) })) {
+            Picker(t("模型", "Model"), selection: Binding(get: { current }, set: { value in
+                let latest = catalogStore.service.choices(for: archiveStore.executor(of: agent))
+                store.setTopicModel(agent, model: value, choices: latest)
+            })) {
                 if inherited.isEmpty {
                     Text(t("預設模型", "Default model")
                          + (choices.first(where: \.isDefault).map { "（\($0.title)）" } ?? "")).tag("")
@@ -482,7 +486,7 @@ struct ChatView: View {
             }
             .labelsHidden().frame(width: 190)
             Button { model.refreshModelCatalogs([agent.executor]) } label: {
-                if model.modelCatalogLoading.contains(agent.executor) { ProgressView().controlSize(.mini) }
+                if catalogStore.service.loading.contains(agent.executor) { ProgressView().controlSize(.mini) }
                 else { Image(systemName: "arrow.clockwise") }
             }
             .buttonStyle(.borderless)

@@ -19,9 +19,9 @@ struct StudioQuotaCompact: View {
 }
 
 struct StudioQuotaView: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     @ObservedObject var store: AccountQuotaStore
-    private var lang: InterfaceLanguage { model.archive.settings.language }
+    private var lang: InterfaceLanguage { archiveStore.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
     var body: some View {
@@ -37,7 +37,7 @@ struct StudioQuotaView: View {
                                 ExecutorLogo(executor: agent, size: 37)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(agent.rawValue).font(StudioType.sectionTitle)
-                                    let names = model.archive.members.filter { $0.executor == agent }.map(\.name)
+                                    let names = archiveStore.archive.members.filter { $0.executor == agent }.map(\.name)
                                     if !names.isEmpty {
                                         Text(t("成員：", "Members: ") + names.joined(separator: "、")).font(.caption).foregroundStyle(.secondary)
                                     }
@@ -58,9 +58,9 @@ struct StudioQuotaView: View {
                                 if store.refreshing.contains(agent) { ProgressView().controlSize(.small) }
                             }
                             VStack(alignment: .leading, spacing: 3) {
-                                Label(t("今天：", "Today: ") + model.callUsage(agent, day: LocalAutomation.dayKey(tick.date)).label(lang),
+                                Label(t("今天：", "Today: ") + archiveStore.callUsage(agent, day: LocalAutomation.dayKey(tick.date)).label(lang),
                                       systemImage: "arrow.up.arrow.down.circle").font(.caption)
-                                Text(t("近 60 天：", "Last 60 days: ") + model.callUsage(agent).label(lang))
+                                Text(t("近 60 天：", "Last 60 days: ") + archiveStore.callUsage(agent).label(lang))
                                     .font(.caption2).foregroundStyle(.secondary)
                             }
                             if let quota = store.samples[agent] {

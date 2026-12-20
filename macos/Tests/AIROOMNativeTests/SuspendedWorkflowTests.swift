@@ -42,15 +42,15 @@ final class SuspendedWorkflowTests: XCTestCase {
         let fixture = WorkbenchFixture(store: disk, runner: runner,
                                        quotaReader: FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
         let model = fixture.model
-        try await wait { model.stateLoaded }
-        XCTAssertEqual(model.storage, .saved)
+        try await wait { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         fixture.state.archive.rooms[0].lounge.phase = phase
         fixture.state.archive.rooms[0].lounge.meetingPending = [.claude]
         fixture.state.archive.rooms[0].lounge.handRaise = false
         try damaged.write(to: file)
         model.restore(from: backup)
-        XCTAssertNotNil(model.unverifiedSafetyCopy)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertNotNil(model.lifecycle.host.unverifiedCopy)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         return model
     }
 
@@ -59,10 +59,10 @@ final class SuspendedWorkflowTests: XCTestCase {
         let attachment = ChatAttachment(fileName: "a.txt", kind: .text, mediaType: "text/plain", byteCount: 1)
         model.desk.chatAttachments[.claude] = [attachment]
         model.desk.chatDrafts[.claude] = "Draft"
-        let original = model.archive
+        let original = model.archiveStore.archive
         model.desk.newTopic(for: .claude)
         model.desk.removeDraftAttachment(attachment.id, from: .claude)
-        XCTAssertTrue(model.archive == original)
+        XCTAssertTrue(model.archiveStore.archive == original)
         XCTAssertEqual(model.desk.chatAttachments[.claude], [attachment])
         model.cancelUnverifiedRestore()
         model.desk.removeDraftAttachment(attachment.id, from: .claude)
@@ -81,7 +81,7 @@ final class SuspendedWorkflowTests: XCTestCase {
         model.restore(from: backup.url)
         XCTAssertTrue(page.storageNotice?.contains("僅供查看") == true)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         XCTAssertNil(page.storageNotice)
     }
 
@@ -112,7 +112,7 @@ final class SuspendedWorkflowTests: XCTestCase {
 
     func testSettingsAndProjectEditsWaitForTheRestoreDecision() async throws {
         let model = try await suspended()
-        let original = model.archive
+        let original = model.archiveStore.archive
         let project = try XCTUnwrap(original.projectFlows.first)
         let task = try XCTUnwrap(original.projects.first)
         let reminder = try XCTUnwrap(original.schedules.first)
@@ -130,32 +130,32 @@ final class SuspendedWorkflowTests: XCTestCase {
             model.live.updateLiveStage { $0.speechEnabled.toggle() }
         }
         edit()
-        XCTAssertEqual(model.archive.projectFlows, original.projectFlows)
-        XCTAssertEqual(model.archive.projects, original.projects)
-        XCTAssertEqual(model.archive.dailyOpening, original.dailyOpening)
-        XCTAssertEqual(model.archive.schedulesPaused, original.schedulesPaused)
-        XCTAssertEqual(model.archive.schedules, original.schedules)
-        XCTAssertEqual(model.archive.autoChat, original.autoChat)
-        XCTAssertEqual(model.archive.rooms, original.rooms)
-        XCTAssertEqual(model.archive.liveShow, original.liveShow)
-        XCTAssertEqual(model.archive.liveStage, original.liveStage)
+        XCTAssertEqual(model.archiveStore.archive.projectFlows, original.projectFlows)
+        XCTAssertEqual(model.archiveStore.archive.projects, original.projects)
+        XCTAssertEqual(model.archiveStore.archive.dailyOpening, original.dailyOpening)
+        XCTAssertEqual(model.archiveStore.archive.schedulesPaused, original.schedulesPaused)
+        XCTAssertEqual(model.archiveStore.archive.schedules, original.schedules)
+        XCTAssertEqual(model.archiveStore.archive.autoChat, original.autoChat)
+        XCTAssertEqual(model.archiveStore.archive.rooms, original.rooms)
+        XCTAssertEqual(model.archiveStore.archive.liveShow, original.liveShow)
+        XCTAssertEqual(model.archiveStore.archive.liveStage, original.liveStage)
         model.automation.deleteSchedule(id: reminder.id)
-        XCTAssertEqual(model.archive.schedules, original.schedules)
+        XCTAssertEqual(model.archiveStore.archive.schedules, original.schedules)
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         edit()
         XCTAssertEqual(model.projectFlow.flows.first?.maxParallel, limit)
         XCTAssertEqual(model.projectFlow.flows.first?.paused, true)
         XCTAssertEqual(model.legacyProjects.projects.first?.task, "New")
-        XCTAssertNotEqual(model.archive.dailyOpening.enabled, original.dailyOpening.enabled)
-        XCTAssertNotEqual(model.archive.schedulesPaused, original.schedulesPaused)
-        XCTAssertNotEqual(model.archive.schedules.first?.enabled, reminder.enabled)
-        XCTAssertNotEqual(model.archive.autoChat.enabled, original.autoChat.enabled)
-        XCTAssertEqual(model.archive.rooms.first?.lounge.handRaise, true)
-        XCTAssertEqual(model.archive.liveShow.topic, "Edited")
-        XCTAssertNotEqual(model.archive.liveStage.speechEnabled, original.liveStage.speechEnabled)
+        XCTAssertNotEqual(model.archiveStore.archive.dailyOpening.enabled, original.dailyOpening.enabled)
+        XCTAssertNotEqual(model.archiveStore.archive.schedulesPaused, original.schedulesPaused)
+        XCTAssertNotEqual(model.archiveStore.archive.schedules.first?.enabled, reminder.enabled)
+        XCTAssertNotEqual(model.archiveStore.archive.autoChat.enabled, original.autoChat.enabled)
+        XCTAssertEqual(model.archiveStore.archive.rooms.first?.lounge.handRaise, true)
+        XCTAssertEqual(model.archiveStore.archive.liveShow.topic, "Edited")
+        XCTAssertNotEqual(model.archiveStore.archive.liveStage.speechEnabled, original.liveStage.speechEnabled)
         model.automation.deleteSchedule(id: reminder.id)
-        XCTAssertTrue(model.archive.schedules.isEmpty)
+        XCTAssertTrue(model.archiveStore.archive.schedules.isEmpty)
         XCTAssertTrue(runner.requests.isEmpty)
         XCTAssertEqual(try Data(contentsOf: file), damaged)
     }
@@ -165,13 +165,13 @@ final class SuspendedWorkflowTests: XCTestCase {
         let model = try await suspended(phase: phase)
         for status in [StorageStatus.unavailable, .memoryOnly] {
             if status == .memoryOnly { model.cancelUnverifiedRestore() }
-            XCTAssertEqual(model.storage, status)
-            let before = model.archive
+            XCTAssertEqual(model.archiveStore.storage, status)
+            let before = model.archiveStore.archive
             action(model)
-            XCTAssertFalse(model.anythingRunning, "Work started in \(status)", file: filePath, line: line)
-            try await wait { !model.anythingRunning }
+            XCTAssertFalse(model.activity.anythingRunning, "Work started in \(status)", file: filePath, line: line)
+            try await wait { !model.activity.anythingRunning }
             XCTAssertTrue(runner.requests.isEmpty, "Request sent in \(status)", file: filePath, line: line)
-            XCTAssertTrue(model.archive == before, "Changed archive in \(status)", file: filePath, line: line)
+            XCTAssertTrue(model.archiveStore.archive == before, "Changed archive in \(status)", file: filePath, line: line)
             XCTAssertEqual(try Data(contentsOf: file), damaged)
         }
     }
@@ -185,14 +185,14 @@ final class SuspendedWorkflowTests: XCTestCase {
     }
 
     func testRetryingRoundtablePreparationRequiresSavedStorage() async throws {
-        try await checkWork { $0.roundtable.prepareRoundtable($0.archive.roundtableTopics[0].id) }
+        try await checkWork { $0.roundtable.prepareRoundtable($0.archiveStore.archive.roundtableTopics[0].id) }
     }
 
     func testRoundtableRevealRequiresSavedStorage() async throws {
-        try await checkWork { $0.roundtable.revealRoundtable($0.archive.roundtableTopics[0].id) }
+        try await checkWork { $0.roundtable.revealRoundtable($0.archiveStore.archive.roundtableTopics[0].id) }
     }
 
     func testRoundtableFindingsRequireSavedStorage() async throws {
-        try await checkWork { $0.roundtable.recompileFindings($0.archive.roundtableTopics[0].id) }
+        try await checkWork { $0.roundtable.recompileFindings($0.archiveStore.archive.roundtableTopics[0].id) }
     }
 }

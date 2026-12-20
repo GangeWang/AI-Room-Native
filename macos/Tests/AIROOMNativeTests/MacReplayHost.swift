@@ -12,14 +12,14 @@ final class DeskReplayHost {
         model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner, draftScheduler: clock)
     }
 
-    var loaded: Bool { model.stateLoaded }
+    var loaded: Bool { model.lifecycle.host.isLoaded }
     var preferences: WorkstationSettings { model.preferences }
-    var status: StorageStatus { model.storage }
-    var pending: Bool { model.unverifiedSafetyCopy != nil }
+    var status: StorageStatus { model.archiveStore.storage }
+    var pending: Bool { model.lifecycle.host.unverifiedCopy != nil }
     var busy: Bool { model.desk.isBusy(.claude) }
-    var canRestore: Bool { model.canRestore }
+    var canRestore: Bool { model.lifecycle.host.canRestore }
     var quitReason: QuitConfirmation.Reason? { QuitConfirmation.reason(for: model) }
-    var member: MemberCard? { model.card(.claude) }
+    var member: MemberCard? { model.archiveStore.card(.claude) }
     var draft: String {
         get { model.desk.chatDrafts[.claude] ?? "" }
         set { model.desk.chatDrafts[.claude] = newValue }
@@ -34,7 +34,7 @@ final class DeskReplayHost {
     func stop() { model.desk.stop(agent: .claude) }
 
     func observeWillChange(_ body: @escaping () -> Void) -> () -> Void {
-        let subscription = model.objectWillChange.sink { body() }
+        let subscription = model.archiveStore.objectWillChange.sink { body() }
         return { subscription.cancel() }
     }
 }

@@ -33,8 +33,8 @@ final class EditorInteractionTests: XCTestCase {
         try disk.save(saved)
         let model = WorkbenchModel(store: disk, startsBackgroundWork: false, runner: runner,
                                    quotaReader: FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
-        try await wait { model.stateLoaded }
-        XCTAssertEqual(model.storage, .saved)
+        try await wait { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         return (model, disk)
     }
 
@@ -53,7 +53,7 @@ final class EditorInteractionTests: XCTestCase {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1190, height: 940),
                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view.environmentObject(model))
+        window.contentView = NSHostingView(rootView: view.workbenchEnvironment(model))
         window.contentView?.layoutSubtreeIfNeeded()
         return window
     }
@@ -180,7 +180,7 @@ final class EditorInteractionTests: XCTestCase {
         case .image:
             XCTAssertTrue(store.canGenerateImage)
             store.generateImage(request: input, references: [])
-            try await wait { !model.anythingRunning && self.runner.requests.count == 1 }
+            try await wait { !model.activity.anythingRunning && self.runner.requests.count == 1 }
         }
         try await wait { editor.string.isEmpty }
         XCTAssertTrue(window.firstResponder === editor)
@@ -251,20 +251,20 @@ final class EditorInteractionTests: XCTestCase {
         defer { window.close() }
         let first = try await focus(window, "persona-A")
         replace(first, with: input)
-        try await wait { model.card(.claude)?.persona == self.input }
+        try await wait { model.archiveStore.card(.claude)?.persona == self.input }
         XCTAssertTrue(try XCTUnwrap(first.undoManager).canUndo)
         switch action {
         case .change: model.focusedMember = .codex
         case .reset: model.resetMember(.claude)
         case .replace:
-            var card = try XCTUnwrap(model.card(.claude))
+            var card = try XCTUnwrap(model.archiveStore.card(.claude))
             card.persona = "B"
             model.updateMember(card)
         }
         let expected = action == .reset ? "" : "B"
         let current = try await focus(window, expected)
         try assertReset(current, expected)
-        XCTAssertEqual(model.card(action == .change ? .codex : .claude)?.persona, expected)
+        XCTAssertEqual(model.archiveStore.card(action == .change ? .codex : .claude)?.persona, expected)
     }
 
     func testMemberSwitchDropsOutOfRangeUndo() async throws { try await checkPersona(.change) }
@@ -302,7 +302,7 @@ final class EditorInteractionTests: XCTestCase {
         defer { window.close() }
         let first = try await focus(window, "persona-A")
         replace(first, with: input)
-        try await wait { model.card(.claude)?.persona == self.input }
+        try await wait { model.archiveStore.card(.claude)?.persona == self.input }
         model.focusedMember = .codex
         try await wait { model.focusedMember == nil }
         try await Task.sleep(for: .milliseconds(120))
@@ -413,14 +413,14 @@ final class EditorInteractionTests: XCTestCase {
         try await wait { store[draft: target] == "original" }
         try damaged.write(to: file)
         model.restore(from: backup)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         try await Task.sleep(for: .milliseconds(140))
         XCTAssertFalse(editor.isEditable)
         XCTAssertEqual(editor.string, "original")
         try await clickDiscuss(editor)
         XCTAssertEqual(store[draft: target], "original")
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         try await wait { editor.isEditable }
         XCTAssertTrue(window.makeFirstResponder(editor))
         replace(editor, with: "memory")
@@ -431,7 +431,7 @@ final class EditorInteractionTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), damaged)
         model.restore(from: backup)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         let fresh = try await focus(window, "")
         replace(fresh, with: "restored")
         try await Task.sleep(for: .milliseconds(100))
@@ -449,7 +449,7 @@ final class EditorInteractionTests: XCTestCase {
         let persona = try await focus(members, "persona-A")
         mark(task)
         mark(persona)
-        var card = try XCTUnwrap(model.card(.claude))
+        var card = try XCTUnwrap(model.archiveStore.card(.claude))
         card.motto = "unrelated change"
         model.updateMember(card)
         try await Task.sleep(for: .milliseconds(120))
@@ -677,7 +677,7 @@ final class EditorInteractionTests: XCTestCase {
     private func checkAnswerContinuation(_ draft: String) async throws {
         let (model, _) = try await fixture()
         let lounge = model.lounge
-        let name = try XCTUnwrap(model.card(.claude)?.name)
+        let name = try XCTUnwrap(model.archiveStore.card(.claude)?.name)
         lounge.roomDraft = draft
         let window = host(RoomView(store: lounge), model)
         defer { window.close() }
@@ -791,7 +791,7 @@ final class EditorInteractionTests: XCTestCase {
         let field = try await focus(window, "task-A")
         try damaged.write(to: file)
         model.restore(from: backup)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         try await Task.sleep(for: .milliseconds(140))
         XCTAssertFalse(field.isEditable)
         XCTAssertEqual(field.string, "task-A")
@@ -800,14 +800,14 @@ final class EditorInteractionTests: XCTestCase {
             return XCTFail("Task changed while storage was unavailable")
         }
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         let memory = try await focus(window, "task-A")
         replace(memory, with: "memory only")
         try await wait { model.legacyProjects.projects.first?.task == "memory only" }
         XCTAssertEqual(try Data(contentsOf: file), damaged)
         model.restore(from: backup)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         let restored = try await focus(window, "task-A")
         replace(restored, with: "saved task")
         try await wait { model.legacyProjects.projects.first?.task == "saved task" }

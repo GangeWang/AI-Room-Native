@@ -86,7 +86,7 @@ enum StudioI18n {
     }
 }
 
-/// Every member's card, for views that only know a MemberID; kept current by WorkbenchModel.
+/// Every member's card, for views that only know a MemberID; kept current by ArchiveStore.
 enum MemberDirectory {
     nonisolated(unsafe) static var cards: [MemberID: MemberCard] = [:]
     /// Names of removed members, by id, for their old lines.
@@ -276,7 +276,7 @@ extension ButtonStyle where Self == StudioSecondaryButtonStyle {
 /// Original artwork is a tall portrait. The face is NOT at the image centre;
 /// preserve its aspect ratio and align the original artwork's measured face anchor.
 struct StudioFaceArtwork: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     let agent: MemberID
     let size: CGFloat
     /// Supplied by the editor for live preview; otherwise read the saved card.
@@ -284,7 +284,7 @@ struct StudioFaceArtwork: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if let source = model.avatarSource(agent),
+            if let source = archiveStore.memberImages.avatarSource(agent),
                let crop = PortraitCropLayout.make(
                    diameter: Double(geometry.size.width),
                    sourceWidth: Double(source.image.size.width),
@@ -325,39 +325,6 @@ struct AvatarSource {
 
     func fitted(_ anchor: PortraitFaceAnchor) -> PortraitFaceAnchor {
         anchor.constrained(sourceWidth: Double(image.size.width), sourceHeight: Double(image.size.height), zoomRange: zoomRange)
-    }
-}
-
-extension WorkbenchModel {
-    /// Every member, in card order.
-    var memberIDs: [MemberID] { archive.members.map(\.agent) }
-
-    /// Members whose card shows on the home page and in the sidebar.
-    var visibleAgents: [MemberID] { archive.members.filter { !$0.cardHidden }.map(\.agent) }
-
-    /// The uploaded portrait, else the built-in art.
-    func portraitImage(_ agent: MemberID) -> NSImage? {
-        memberImage(card(agent)?.portrait) ?? agent.templateArt.flatMap(StudioAsset.image)
-    }
-
-    func avatarSource(_ agent: MemberID) -> AvatarSource? {
-        let card = card(agent)
-        if let image = memberImage(card?.avatar), image.size.width > 0, image.size.height > 0 {
-            // An uploaded avatar always covers the circle.
-            let cover = max(1, Double(image.size.width / image.size.height))
-            let fallback = PortraitFaceAnchor(x: 0.5, y: 0.5, zoom: cover)
-            return AvatarSource(image: image, anchor: card?.avatarImageCrop ?? fallback, defaultAnchor: fallback,
-                                zoomRange: cover...max(cover, 8), isUploadedAvatar: true)
-        }
-        if let image = memberImage(card?.portrait) {
-            let fallback = PortraitFaceAnchor(x: 0.5, y: 0.15, zoom: 3)
-            return AvatarSource(image: image, anchor: card?.avatarCrop ?? fallback, defaultAnchor: fallback,
-                                zoomRange: 1...8, isUploadedAvatar: false)
-        }
-        guard let image = agent.templateArt.flatMap(StudioAsset.image) else { return nil }
-        let face = card?.look?.face ?? MemberTemplate.initialFace
-        return AvatarSource(image: image, anchor: card?.avatarCrop ?? face, defaultAnchor: face,
-                            zoomRange: 2.5...7, isUploadedAvatar: false)
     }
 }
 
@@ -410,14 +377,14 @@ struct StudioAvatar: View {
 /// tokens don't fit, arrows page through them (a mouse wheel can't scroll sideways) and the
 /// cut-off edge fades out so it reads as "more this way".
 struct MemberPicker: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let candidates: [MemberID]
     @Binding var selection: Set<MemberID>
     @State private var row = MemberRowGeometry()
     private static let space = "MemberPicker.scroll"
     private var step: CGFloat { StudioMetrics.memberTokenWidth + StudioMetrics.memberTokenSpacing }
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -428,7 +395,7 @@ struct MemberPicker: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: StudioMetrics.memberTokenSpacing) {
                         ForEach(candidates) { agent in
-                            MemberToken(agent: agent, name: model.memberName(agent), executor: model.executor(of: agent),
+                            MemberToken(agent: agent, name: archiveStore.memberName(agent), executor: archiveStore.executor(of: agent),
                                         selected: selection.contains(agent)) {
                                 if selection.contains(agent) { selection.remove(agent) } else { selection.insert(agent) }
                             }

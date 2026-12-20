@@ -11,6 +11,13 @@ private enum SidebarItem: Hashable {
 
 struct ContentView: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
+    @EnvironmentObject private var activity: AgentActivity
+    @EnvironmentObject private var notices: WorkbenchStatus
+    @EnvironmentObject private var lifecycle: WorkstationStore
+    @EnvironmentObject private var quotaStore: AccountQuotaStore
+    @EnvironmentObject private var updateStore: ServiceStore<UpdateReminders>
+    private var attention = AttentionSource()
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("airoom.ui.appearance") private var appearance = "system"
@@ -21,11 +28,14 @@ struct ContentView: View {
     @State private var searchText = ""
     @FocusState private var searchFocused: Bool
     @State private var sidebarSelection: SidebarItem? = .route(.home)
-    private var lang: InterfaceLanguage { model.archive.settings.language }
+    private var lang: InterfaceLanguage { archiveStore.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
     var body: some View {
-        if model.stateLoaded { workbench } else { unlocking }
+        Group {
+            if lifecycle.host.isLoaded { workbench } else { unlocking }
+        }
+        .environment(\.locale, Locale(identifier: lang.rawValue))
     }
 
     /// Shown while the encrypted state is being decrypted (possibly waiting for Keychain).
@@ -51,7 +61,7 @@ struct ContentView: View {
             // whole window's content past its edges (reproduced; an HStack shell did not do it).
             GeometryReader { column in
             VStack(spacing: 0) {
-                if let release = model.availableUpdate {
+                if let release = updateStore.service.available {
                     UpdateBanner(release: release)
                     Divider()
                 }
@@ -71,7 +81,7 @@ struct ContentView: View {
                     case .projects: ProjectRoomView(store: model.projectFlow, legacyProjects: model.legacyProjects, initialProjectID: selectedProjectID)
                     case .commandRoom: CommandRoomView(store: model.commandRoom)
                     case .members: MembersView()
-                    case .quota: StudioQuotaView(store: model.quotas)
+                    case .quota: StudioQuotaView(store: quotaStore)
                     case .automation: AutomationView(store: model.automation)
                     case .live: LiveRoomView(store: model.live)
                     case .attention: StudioAttentionView(onOpen: openAttention)
@@ -101,10 +111,10 @@ struct ContentView: View {
             // instead of the system's near-white, which glared in light mode.
             .toolbarBackground(StudioTheme.background(scheme), for: .windowToolbar)
         }
-        .disabled(model.unverifiedSafetyCopy != nil)
-        .accessibilityHidden(model.unverifiedSafetyCopy != nil)
+        .disabled(lifecycle.host.unverifiedCopy != nil)
+        .accessibilityHidden(lifecycle.host.unverifiedCopy != nil)
         .overlay {
-            if let file = model.unverifiedSafetyCopy {
+            if let file = lifecycle.host.unverifiedCopy {
                 Color.black.opacity(0.32).ignoresSafeArea()
                 RestoreConfirmation(file: file, language: lang, cancel: model.cancelUnverifiedRestore,
                                     confirm: model.confirmUnverifiedRestore)
@@ -120,19 +130,18 @@ struct ContentView: View {
         .sheet(item: $memberSheet) { member in
             StudioMemberSheet(agent: member, onDesk: { route = .chat(member); memberSheet = nil },
                               onManage: { model.focusedMember = member; route = .members; memberSheet = nil })
-                .environmentObject(model)
                 .tint(StudioTheme.orange)
                 .buttonStyle(.studioSecondary)
                 .frame(minWidth: 420, idealWidth: 520, minHeight: 380)
         }
         .alert(t("工作台提醒", "Workbench Notice"), isPresented: Binding(
             // The restore prompt already explains the unverified copy.
-            get: { model.statusMessage != nil && model.unverifiedSafetyCopy == nil },
-            set: { if !$0 { model.statusMessage = nil } }
+            get: { notices.message != nil && lifecycle.host.unverifiedCopy == nil },
+            set: { if !$0 { notices.message = nil } }
         )) {
-            Button(t("確定", "OK")) { model.statusMessage = nil }
+            Button(t("確定", "OK")) { notices.message = nil }
         } message: {
-            Text(model.statusMessage ?? "")
+            Text(notices.message ?? "")
         }
     }
 
@@ -141,7 +150,7 @@ struct ContentView: View {
         List(selection: sidebarBinding) {
             Label(t("首頁", "Home"), systemImage: "house").tag(SidebarItem.route(.home))
             Section {
-                ForEach(model.visibleAgents) { agent in
+                ForEach(archiveStore.visibleAgents) { agent in
                     memberRow(agent).tag(SidebarItem.route(.chat(agent)))
                 }
             } header: {
@@ -156,7 +165,7 @@ struct ContentView: View {
                     .tag(SidebarItem.route(.attention))
                 Label(t("用量與額度", "Usage & Quotas"), systemImage: "chart.bar").tag(SidebarItem.route(.quota))
                 Label(t("直播間", "Live Room"), systemImage: "dot.radiowaves.left.and.right")
-                    .badge(model.liveActive ? Text("LIVE") : nil)
+                    .badge(activity.liveActive ? Text("LIVE") : nil)
                     .tag(SidebarItem.route(.live))
                 Label(t("排程與自動對話", "Schedules & Auto Chat"), systemImage: "calendar.badge.clock").tag(SidebarItem.route(.automation))
             }
@@ -165,12 +174,12 @@ struct ContentView: View {
                 Label(t("指揮室", "Command Rooms"), systemImage: "person.3.sequence")
                     .badge(model.commandRoom.pendingApprovalCount)
                     .tag(SidebarItem.route(.commandRoom))
-                ForEach(model.archive.projectFlows.prefix(8)) { project in
+                ForEach(archiveStore.archive.projectFlows.prefix(8)) { project in
                     HStack(spacing: 6) {
                         Label(project.title, systemImage: "doc.text").lineLimit(1)
                         Spacer(minLength: 0)
                         // The project is waiting for you (plan, next round or acceptance).
-                        if model.attentionItems.contains(where: { $0.target == .project(project.id) }) {
+                        if attention.snapshot.visible.contains(where: { $0.target == .project(project.id) }) {
                             Circle().fill(.tint).frame(width: 6, height: 6)
                                 .accessibilityLabel(t("待你處理", "Needs you"))
                         }
@@ -193,8 +202,8 @@ struct ContentView: View {
     }
 
     private func memberRow(_ agent: MemberID) -> some View {
-        let member = model.archive.members.first(where: { $0.agent == agent })
-        let busy = model.busyAgents.contains(agent)
+        let member = archiveStore.archive.members.first(where: { $0.agent == agent })
+        let busy = activity.busyAgents.contains(agent)
         return HStack(spacing: 8) {
             StudioAvatar(agent: agent, size: 28, running: busy, pulses: true)
             VStack(alignment: .leading, spacing: 1) {
@@ -208,7 +217,7 @@ struct ContentView: View {
                 }
             }
             Spacer(minLength: 0)
-            StudioQuotaCompact(quota: model.quotas.quota(of: agent))
+            StudioQuotaCompact(quota: quotaStore.quota(of: agent))
             Button { memberSheet = agent } label: {
                 Image(systemName: "person.text.rectangle")
             }
@@ -234,7 +243,7 @@ struct ContentView: View {
         }
     }
 
-    private var attentionCount: Int { model.attentionItems.count }
+    private var attentionCount: Int { attention.snapshot.visible.count }
 
     /// Sidebar rows are either a place or one project.
     private var sidebarBinding: Binding<SidebarItem?> {
@@ -255,7 +264,7 @@ struct ContentView: View {
             if model.live.liveRoom?.id == id { route = .live } else { model.lounge.selectRoom(id); route = .room }
         case .roundtable(let id): model.roundtable.selectedRoundtableID = id; route = .roundtable
         case .project(let id):
-            if model.archive.projectFlows.contains(where: { $0.id == id }) { model.projectFlow.selectedFlowID = id }
+            if archiveStore.archive.projectFlows.contains(where: { $0.id == id }) { model.projectFlow.selectedFlowID = id }
             selectedProjectID = id; route = .projects
         case .settings: route = .settings
         case .member(let agent): route = .chat(agent)
@@ -266,7 +275,7 @@ struct ContentView: View {
     /// The storage status is a glyph, not a control. Shield: saved and encrypted.
     /// Amber lock: changes last only until the app quits. Red lock: nothing can be saved.
     private var storageLock: (symbol: String, style: AnyShapeStyle, help: String, label: String) {
-        switch model.storage {
+        switch archiveStore.storage {
         case .saved:
             return ("lock.shield", AnyShapeStyle(.secondary),
                     t("本機資料已加密；機密檔案受保護", "Local data is encrypted; sensitive files are protected"),

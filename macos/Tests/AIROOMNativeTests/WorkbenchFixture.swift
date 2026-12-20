@@ -16,6 +16,7 @@ struct WorkbenchFixture {
         state = archive.state
         self.activity = activity.state
         model = WorkbenchModel(archiveStore: archive, activity: activity, status: status,
-                               startsBackgroundWork: false, runner: runner, quotaReader: quotaReader)
+                               obs: OBSController(client: TestOBS()), startsBackgroundWork: false,
+                               runner: runner, quotaReader: quotaReader)
     }
 }

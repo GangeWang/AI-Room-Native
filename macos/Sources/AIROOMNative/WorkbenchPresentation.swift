@@ -11,7 +11,6 @@ final class WorkbenchPresentation {
     weak var lounge: LoungeStore?
     weak var projects: ProjectFlowStore?
     weak var model: WorkbenchModel?
-    var subscription: WillChangeSubscription?
 
     init(_ archive: ArchiveStore, status: WorkbenchStatus,
          notify: @escaping @MainActor (String, String) -> Void) {

@@ -54,9 +54,10 @@ final class FakeBodyHub: LiveBodyLink {
 final class FakeBodySession: LiveAgentSession {
     let agent: MemberID
     let hub: FakeBodyHub
-    enum Behavior { case speak, failStart, timeout, notSent, failed, staySilent }
+    enum Behavior { case speak, failStart, timeout, notSent, failed, staySilent, waitForStop }
     struct StartupFailure: Error {}
     var behavior = Behavior.speak
+    private(set) var pending: CheckedContinuation<AgentTurnOutcome, Never>?
     private(set) var timeouts: [TimeInterval] = []
     private(set) var sent: [String] = []
     private(set) var stopped = false
@@ -76,6 +77,8 @@ final class FakeBodySession: LiveAgentSession {
         sent.append(text)
         timeouts.append(timeout)
         switch behavior {
+        case .waitForStop:
+            return await withCheckedContinuation { pending = $0 }
         case .timeout: return .completionUnconfirmed
         case .notSent: return .notSent
         case .failed: return .failed("Fixture failed")
@@ -86,7 +89,12 @@ final class FakeBodySession: LiveAgentSession {
         hub.onSpeech?(agent, "Body line from \(agent.rawValue)", false)
         return .completed
     }
-    func stop() { stopped = true }
+    func stop() {
+        stopped = true
+        let turn = pending
+        pending = nil
+        turn?.resume(returning: .completionUnconfirmed)
+    }
 }
 
 @MainActor
@@ -318,6 +326,11 @@ final class LiveShowEngineTests: XCTestCase {
             makeHub: { _ in hub }, makeSession: { _, _, _, _, _ in body },
             report: { [unowned self] in reports.append($0) }))
         engine.start()
+        if behavior == .waitForStop {
+            try await waitUntil { body.pending != nil }
+            XCTAssertEqual(hub.floor, .claude)
+            engine.stop()
+        }
         try await waitUntil { !active }
         XCTAssertEqual(broadcast.ends, 1)
         XCTAssertTrue(hub.stopped)
@@ -347,6 +360,15 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertEqual(body.timeouts, [TimeInterval(seconds)])
         XCTAssertEqual(engine.turns, 0)
         XCTAssertTrue(body.stopped)
+    }
+
+    func testStoppingDuringBodyTurnDoesNotReportTimeout() async throws {
+        let (engine, body, _) = try await runBody(.waitForStop)
+        XCTAssertTrue(body.stopped)
+        XCTAssertNil(body.pending)
+        XCTAssertEqual(body.timeouts, [240])
+        XCTAssertEqual(engine.turns, 0)
+        XCTAssertTrue(reports.isEmpty, "Stopping a pending turn must not report a timeout: \(reports)")
     }
 
     func testUnsentBodyTurnStopsWithTheSameDeadlineAsAnUnconfirmedTurn() async throws {

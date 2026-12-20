@@ -27,8 +27,8 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         let prompt = "Review the fixture."
         model.desk.chatDrafts[.claude] = prompt
         model.desk.submit(to: .claude)
-        XCTAssertTrue(model.busyAgents.contains(.claude))
-        XCTAssertFalse(model.canRestore)
+        XCTAssertTrue(model.activity.busyAgents.contains(.claude))
+        XCTAssertFalse(model.lifecycle.host.canRestore)
 
         try await waitFor { runner.requests.count == 1 }
         let request = try XCTUnwrap(runner.requests.first)
@@ -37,8 +37,8 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         XCTAssertEqual(request.access, .stagedWrite)
         runner.release(request.id)
 
-        try await waitFor { !model.busyAgents.contains(.claude) }
-        XCTAssertTrue(model.canRestore)
+        try await waitFor { !model.activity.busyAgents.contains(.claude) }
+        XCTAssertTrue(model.lifecycle.host.canRestore)
         let topic = try XCTUnwrap(model.desk.activeTopic(for: .claude))
         XCTAssertEqual(topic.messages.map(\.body), [prompt, reply.text])
         XCTAssertEqual(topic.messages.last?.modelUsed, reply.model)
@@ -61,9 +61,9 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         let request = try XCTUnwrap(runner.requests.first)
         model.desk.stop(agent: .claude)
         XCTAssertEqual(runner.cancellations, [request.id])
-        XCTAssertFalse((model.statusMessage ?? "").isEmpty)
+        XCTAssertFalse((model.status.message ?? "").isEmpty)
 
-        try await waitFor { !model.busyAgents.contains(.claude) }
+        try await waitFor { !model.activity.busyAgents.contains(.claude) }
         let messages = model.desk.messages(for: .claude)
         XCTAssertEqual(messages.map(\.role), [.user, .assistant])
         let reply = try XCTUnwrap(messages.last)
@@ -84,7 +84,7 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         model.desk.chatDrafts[.claude] = prompt
         model.desk.submit(to: .claude)
 
-        try await waitFor { !model.busyAgents.contains(.claude) }
+        try await waitFor { !model.activity.busyAgents.contains(.claude) }
         let request = try XCTUnwrap(runner.requests.first)
         XCTAssertEqual(request.options.session?.resumeID, "previous-session")
         let topic = try XCTUnwrap(model.desk.activeTopic(for: .claude))
@@ -109,8 +109,8 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         let prompt = "Discuss the fixture."
         model.lounge.roomDraft = prompt
         model.lounge.sendToRoom()
-        XCTAssertTrue(model.roomRunning)
-        try await waitFor { !model.roomRunning }
+        XCTAssertTrue(model.activity.roomRunning)
+        try await waitFor { !model.activity.roomRunning }
 
         let request = try XCTUnwrap(runner.requests.first)
         XCTAssertEqual(runner.requests.count, 1)
@@ -134,8 +134,8 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         let material = "Compare the fixture alternatives."
         model.roundtable.openRoundtable(title: "Fixture roundtable", kind: .proposals, material: material, attachments: [],
                              members: [.claude, .codex], lead: .claude, peerReview: false)
-        XCTAssertTrue(model.roundtableRunning)
-        try await waitFor { !model.roundtableRunning }
+        XCTAssertTrue(model.activity.roundtableRunning)
+        try await waitFor { !model.activity.roundtableRunning }
 
         XCTAssertEqual(runner.requests.count, 2)
         for request in runner.requests {
@@ -144,7 +144,7 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
             XCTAssertFalse(request.prompt.contains(first))
             XCTAssertFalse(request.prompt.contains(second))
         }
-        let topic = try XCTUnwrap(model.archive.roundtableTopics.first)
+        let topic = try XCTUnwrap(model.archiveStore.archive.roundtableTopics.first)
         XCTAssertEqual(topic.status, .prepared)
         XCTAssertEqual(topic.calls, 2)
         XCTAssertEqual(topic.submissions.first(where: { $0.agent == .claude })?.text, first)
@@ -173,8 +173,8 @@ final class WorkbenchCLIInjectionTests: XCTestCase {
         let store = try LocalStateStore(root: folder, protector: TestStateProtector())
         try store.save(state)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner, quotaReader: quotaReader)
-        try await waitFor { model.stateLoaded }
-        XCTAssertEqual(model.storage, .saved)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         return (model, store)
     }
 

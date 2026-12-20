@@ -18,10 +18,10 @@ final class ProjectStorageNoticeTests: XCTestCase {
         let backup = try disk.backup()
         let model = WorkbenchModel(store: disk, startsBackgroundWork: false, runner: FakeCLIRunner([:]))
         let deadline = ContinuousClock.now + .seconds(5)
-        while !model.stateLoaded, ContinuousClock.now < deadline {
+        while !model.lifecycle.host.isLoaded, ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertTrue(model.stateLoaded)
+        XCTAssertTrue(model.lifecycle.host.isLoaded)
         func verify(_ storage: StorageStatus, zh: String, en: String) throws {
             for status in [model.projectFlow.storage, model.legacyProjects.storage] {
                 XCTAssertEqual(status, storage)

@@ -23,7 +23,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
         XCTAssertTrue(runner.requests.isEmpty)
         fixture.activity.roomRunning = false
         model.automation.tick(now: due.addingTimeInterval(1))
-        try await waitFor { !model.roomRunning }
+        try await waitFor { !model.activity.roomRunning }
         model.automation.tick(now: due.addingTimeInterval(2))
         XCTAssertEqual(model.lounge.activeRoom?.id, first.id)
         XCTAssertTrue(model.lounge.roomEntries().isEmpty)
@@ -112,7 +112,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
         form.delete(item.id, from: store)
         XCTAssertEqual(form, draft)
         XCTAssertEqual(store.schedules, [item])
-        XCTAssertTrue(model.statusMessage?.contains("未儲存") == true)
+        XCTAssertTrue(model.status.message?.contains("未儲存") == true)
     }
 
     @MainActor
@@ -130,7 +130,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
             XCTAssertTrue(model.automation.scheduleRuns.isEmpty)
             hookRan = true
         }
-        try await waitFor { !model.roomRunning }
+        try await waitFor { !model.activity.roomRunning }
         model.automation.tick(now: now)
         XCTAssertTrue(hookRan)
         XCTAssertEqual(runner.requests.count, 1)
@@ -178,20 +178,20 @@ final class LoungeAutomationStoreTests: XCTestCase {
         // Nobody can answer: the composer keeps the draft and the schedule is not marked done.
         model.lounge.roomDraft = "Keep this draft"
         model.lounge.sendToRoom()
-        XCTAssertEqual(model.statusMessage, "請先啟用至少一位成員")
+        XCTAssertEqual(model.status.message, "請先啟用至少一位成員")
         XCTAssertEqual(model.lounge.roomDraft, "Keep this draft")
         model.automation.tick(now: now)
-        XCTAssertFalse(model.roomRunning)
+        XCTAssertFalse(model.activity.roomRunning)
         XCTAssertTrue(model.automation.scheduleRuns.isEmpty)
         XCTAssertEqual(model.automation.schedules.first?.enabled, true)
         XCTAssertTrue(model.lounge.roomEntries().isEmpty)
 
         // The member is back within the grace period: the schedule goes out once.
-        var member = try XCTUnwrap(model.archive.members.first { $0.agent == .claude })
+        var member = try XCTUnwrap(model.archiveStore.archive.members.first { $0.agent == .claude })
         member.enabled = true
         model.updateMember(member)
         model.automation.tick(now: now.addingTimeInterval(30))
-        try await waitFor { !model.roomRunning }
+        try await waitFor { !model.activity.roomRunning }
         model.automation.tick(now: now.addingTimeInterval(31))
         XCTAssertEqual(runner.requests.count, 1)
         let stored = try persistence.load()
@@ -248,7 +248,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
 
         let later = now.addingTimeInterval(901)
         model.automation.tick(now: later)
-        try await waitFor { runner.requests.count == 2 && !model.roomRunning }
+        try await waitFor { runner.requests.count == 2 && !model.activity.roomRunning }
         XCTAssertEqual(model.automation.autoChat.lastFiredAt, later)
         XCTAssertEqual(model.automation.autoChat.firedDays.values.reduce(0, +), 1)
         XCTAssertEqual(Set(runner.requests.map(\.agent)), Set([.claude, .codex]))
@@ -282,7 +282,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
 
         model.automation.tick(now: reset)
         XCTAssertEqual(model.automation.autoChat.lastFiredAt, reset)
-        try await waitFor { runner.requests.count == 2 && !model.roomRunning }
+        try await waitFor { runner.requests.count == 2 && !model.activity.roomRunning }
         XCTAssertEqual(runner.requests.count, 2)
         XCTAssertEqual(model.lounge.roomEntries().map(\.delivery), [.completed, .completed])
         XCTAssertEqual(try store.load().autoChat.firedDays.values.reduce(0, +), 1)
@@ -344,7 +344,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
         XCTAssertEqual(staged.attachment, reference.image.attachment)
         XCTAssertEqual(try Data(contentsOf: staged.file), bytes)
         runner.release(request.id)
-        try await waitFor { !model.roomRunning }
+        try await waitFor { !model.activity.roomRunning }
 
         let entries = try XCTUnwrap(try persistence.load().rooms.first?.entries)
         let entry = try XCTUnwrap(entries.last)
@@ -370,7 +370,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
         model.stopAll()
         model.stopAll()
         XCTAssertEqual(model.lounge.roomEntries().last?.delivery, .interrupted)
-        try await waitFor { !model.anythingRunning }
+        try await waitFor { !model.activity.anythingRunning }
 
         XCTAssertEqual(runner.cancellations, runner.requests.map(\.id))
         XCTAssertEqual(runner.requests.count, 1)
@@ -400,7 +400,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
         // never reached the runner, only the test's deferred release can unblock it.
         XCTAssertEqual(runner.cancellations, [id, id])
         guard runner.cancellations.count == 2 else { return }
-        try await waitFor { !model.anythingRunning }
+        try await waitFor { !model.activity.anythingRunning }
         XCTAssertEqual(runner.cancellations, [id, id])
         XCTAssertEqual(try store.load().rooms.first?.entries.filter { $0.delivery == .interrupted }.count, 1)
         XCTAssertTrue(model.lounge.canGenerateImage)
@@ -414,7 +414,7 @@ final class LoungeAutomationStoreTests: XCTestCase {
         model.lounge.generateImage(request: "Stop before launch", references: [])
         model.stopAll()
         model.stopAll()
-        try await waitFor { !model.anythingRunning }
+        try await waitFor { !model.activity.anythingRunning }
         XCTAssertTrue(runner.requests.isEmpty)
         XCTAssertTrue(runner.cancellations.isEmpty)
         XCTAssertEqual(try store.load().rooms.first?.entries.last?.delivery, .interrupted)
@@ -433,9 +433,9 @@ final class LoungeAutomationStoreTests: XCTestCase {
         let runner = FakeCLIRunner([:])
         let (model, store) = try await makeModel(state: saved, runner: runner)
         model.automation.tick(now: now)
-        model.statusMessage = "Another action"
+        model.status.message = "Another action"
         model.automation.tick(now: now.addingTimeInterval(15))
-        XCTAssertEqual(model.statusMessage, "Another action")
+        XCTAssertEqual(model.status.message, "Another action")
         XCTAssertTrue(runner.requests.isEmpty)
         XCTAssertEqual(model.automation.scheduleRuns.map(\.scheduleID), [missed.id])
         model.automation.tick(now: now.addingTimeInterval(LocalAutomation.grace + 1))
@@ -461,12 +461,12 @@ final class LoungeAutomationStoreTests: XCTestCase {
         saved.members[index].enabled = false
         let (model, _) = try await makeModel(state: saved, runner: FakeCLIRunner([:]))
         model.automation.tick(now: now)
-        XCTAssertTrue(model.statusMessage?.contains(daily.name) == true)
-        model.statusMessage = "Later status"
+        XCTAssertTrue(model.status.message?.contains(daily.name) == true)
+        model.status.message = "Later status"
         model.automation.tick(now: now.addingTimeInterval(15))
-        XCTAssertEqual(model.statusMessage, "Later status")
+        XCTAssertEqual(model.status.message, "Later status")
         model.automation.tick(now: tomorrow)
-        XCTAssertTrue(model.statusMessage?.contains(daily.name) == true)
+        XCTAssertTrue(model.status.message?.contains(daily.name) == true)
         XCTAssertTrue(model.automation.scheduleRuns.isEmpty)
         XCTAssertEqual(model.automation.schedules.first?.enabled, true)
     }
@@ -500,8 +500,8 @@ final class LoungeAutomationStoreTests: XCTestCase {
         try persistence.save(state)
         let fixture = WorkbenchFixture(store: persistence, runner: runner, quotaReader: quotaReader)
         let model = fixture.model
-        try await waitFor { model.stateLoaded }
-        XCTAssertEqual(model.storage, .saved)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         return (fixture, persistence)
     }
 

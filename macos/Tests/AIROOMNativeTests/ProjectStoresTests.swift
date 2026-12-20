@@ -19,12 +19,12 @@ final class ProjectStoresTests: XCTestCase {
             let (model, persistence, source) = try await makeModel(state: state, runner: FakeCLIRunner([:]))
             model.projectFlow.createFlow(title: "Current", folder: source.deletingLastPathComponent().path,
                                          members: [.claude, .codex], reviewLevel: .standard)
-            let before = DashboardProjects(model.archive)
+            let before = DashboardProjects(model.archiveStore.archive)
             XCTAssertEqual(before.count, records.count + 1)
             let flow = try XCTUnwrap(before.flows.first)
             model.projectFlow.deleteFlow(flow.id)
 
-            let after = DashboardProjects(model.archive)
+            let after = DashboardProjects(model.archiveStore.archive)
             XCTAssertEqual(after.count, records.count)
             XCTAssertTrue(after.flows.isEmpty)
             XCTAssertEqual(Array(after.legacy), records)
@@ -48,12 +48,12 @@ final class ProjectStoresTests: XCTestCase {
         try unreadable.write(to: file)
 
         model.restore(from: backup)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         XCTAssertFalse(project.canDeleteFlow)
         project.deleteFlow(flow.id)
         XCTAssertEqual(project.selectedFlowID, flow.id)
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         XCTAssertFalse(project.canDeleteFlow)
         project.deleteFlow(flow.id)
         XCTAssertEqual(project.selectedFlowID, flow.id)
@@ -111,8 +111,8 @@ final class ProjectStoresTests: XCTestCase {
 
         project.confirmPlan(flow.id, reviewLevel: .standard, note: "Keep the example small.")
         try await waitFor { runner.requests.count == 3 }
-        XCTAssertTrue(model.anythingRunning)
-        XCTAssertFalse(model.canRestore)
+        XCTAssertTrue(model.activity.anythingRunning)
+        XCTAssertFalse(model.lifecycle.host.canRestore)
         XCTAssertEqual(runner.requests[2].access, .stagedWrite)
         XCTAssertTrue(runner.requests[2].prompt.contains("Keep the example small."))
         let task = try XCTUnwrap(project.flows.first?.plan?.tasks.first)
@@ -123,7 +123,7 @@ final class ProjectStoresTests: XCTestCase {
         runner.release(runner.requests[2].id)
 
         try await waitFor { !project.flowRunning }
-        XCTAssertTrue(model.canRestore)
+        XCTAssertTrue(model.lifecycle.host.canRestore)
         XCTAssertEqual(project.flows.first?.step, .acceptance)
         XCTAssertEqual(project.flows.first?.plan?.tasks.first?.status, .done)
         XCTAssertEqual(runner.requests.last?.access, .readFiles)
@@ -168,7 +168,7 @@ final class ProjectStoresTests: XCTestCase {
         project[draft: target] = "Discuss the fixture."
         project.discussProject(target)
         try await waitFor { runner.requests.count == 2 }
-        XCTAssertFalse(model.canRestore)
+        XCTAssertFalse(model.lifecycle.host.canRestore)
         XCTAssertEqual(runner.requests.map(\.agent), [.claude, .codex])
         XCTAssertTrue(runner.requests.allSatisfy { $0.access == .readOnly })
         runner.release(runner.requests[1].id)
@@ -184,7 +184,7 @@ final class ProjectStoresTests: XCTestCase {
 
         project.approveWorkflowAndRun(id: id)
         try await waitFor { runner.requests.count == 4 }
-        XCTAssertFalse(model.canRestore)
+        XCTAssertFalse(model.lifecycle.host.canRestore)
         let write = try XCTUnwrap(runner.requests.last)
         XCTAssertEqual(write.access, .stagedWrite)
         let stage = try WorkspaceStaging(storage: persistence.root.appendingPathComponent("projects", isDirectory: true))
@@ -208,7 +208,7 @@ final class ProjectStoresTests: XCTestCase {
         XCTAssertEqual(try persistence.load().projects.first?.phase, .accepted)
         XCTAssertEqual(try persistence.load().teamWorkflows.first?.step, .completed)
         XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "Changed in an older project copy")
-        XCTAssertTrue(model.canRestore)
+        XCTAssertTrue(model.lifecycle.host.canRestore)
     }
 
     @MainActor
@@ -238,17 +238,17 @@ final class ProjectStoresTests: XCTestCase {
         project.chooseFlowLead(id, agent: .claude)
         try await waitFor { runner.requests.count == 1 }
         XCTAssertTrue(observedWork)
-        XCTAssertFalse(model.canRestore)
+        XCTAssertFalse(model.lifecycle.host.canRestore)
         model.stopAll()
         XCTAssertEqual(runner.cancellations, runner.requests.map(\.id))
         guard !runner.cancellations.isEmpty else { return }
-        try await waitFor { !model.anythingRunning }
+        try await waitFor { !model.activity.anythingRunning }
         XCTAssertEqual(runner.cancellations, runner.requests.map(\.id))
         let stopped = try XCTUnwrap(try persistence.load().projectFlows.first)
         XCTAssertTrue(stopped.paused)
         XCTAssertEqual(stopped.step, .leader)
         XCTAssertNil(stopped.plan)
-        XCTAssertTrue(model.canRestore)
+        XCTAssertTrue(model.lifecycle.host.canRestore)
         withExtendedLifetime(subscription) {}
     }
 
@@ -339,7 +339,7 @@ final class ProjectStoresTests: XCTestCase {
         let saved = SavedState(projects: [interrupted, untouched])
         let runner = FakeCLIRunner([:])
         let (model, persistence, _) = try await makeModel(runner: runner)
-        let current = model.archive
+        let current = model.archiveStore.archive
         try persistence.save(saved)
         let backup = try persistence.backup()
         try persistence.save(current)
@@ -369,8 +369,8 @@ final class ProjectStoresTests: XCTestCase {
         let broken = Data("Damaged test archive".utf8)
         try broken.write(to: store.root.appendingPathComponent("state.aesgcm"))
         model.restore(from: original)
-        XCTAssertNotNil(model.unverifiedSafetyCopy)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertNotNil(model.lifecycle.host.unverifiedCopy)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         return broken
     }
 
@@ -385,7 +385,7 @@ final class ProjectStoresTests: XCTestCase {
         let broken = try suspendForRestore(model, store)
         for status in [StorageStatus.unavailable, .memoryOnly] {
             if status == .memoryOnly { model.cancelUnverifiedRestore() }
-            XCTAssertEqual(model.storage, status)
+            XCTAssertEqual(model.archiveStore.storage, status)
             XCTAssertFalse(projects.canRunProjects)
             XCTAssertFalse(model.legacyProjects.canRunProjects)
             projects.chooseFlowLead(original.id, agent: .claude)
@@ -418,11 +418,11 @@ final class ProjectStoresTests: XCTestCase {
         let edited = Data("Pending round".utf8)
         try edited.write(to: copy)
         fixture.state.archive.projectFlows = [flow]
-        try store.save(model.archive)
+        try store.save(model.archiveStore.archive)
         let broken = try suspendForRestore(model, store)
         for status in [StorageStatus.unavailable, .memoryOnly] {
             if status == .memoryOnly { model.cancelUnverifiedRestore() }
-            XCTAssertEqual(model.storage, status)
+            XCTAssertEqual(model.archiveStore.storage, status)
             model.projectFlow.acceptRound(flow.id)
             XCTAssertFalse(model.projectFlow.flowRunning)
             try await waitFor { !model.projectFlow.flowRunning }
@@ -446,11 +446,11 @@ final class ProjectStoresTests: XCTestCase {
         let edited = Data("Pending legacy edit".utf8)
         try edited.write(to: copy)
         fixture.state.archive.projects = [project]
-        try store.save(model.archive)
+        try store.save(model.archiveStore.archive)
         let broken = try suspendForRestore(model, store)
         for status in [StorageStatus.unavailable, .memoryOnly] {
             if status == .memoryOnly { model.cancelUnverifiedRestore() }
-            XCTAssertEqual(model.storage, status)
+            XCTAssertEqual(model.archiveStore.storage, status)
             model.legacyProjects.reviewProjectWithClaude(id: project.id)
             XCTAssertFalse(model.legacyProjects.projectBusy)
             try await waitFor { !model.legacyProjects.projectBusy }
@@ -473,10 +473,10 @@ final class ProjectStoresTests: XCTestCase {
         let older = ProjectRecord(title: "Older", originalFolder: folder.path, phase: .reviewing)
         fixture.state.archive.projectFlows = [flow]
         fixture.state.archive.projects = [older]
-        try store.save(model.archive)
+        try store.save(model.archiveStore.archive)
         _ = try suspendForRestore(model, store)
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         let directories = [store.root.appendingPathComponent("flows/\(flow.id.uuidString)"),
                            store.root.appendingPathComponent("projects")]
         for directory in directories { XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path)) }
@@ -509,8 +509,8 @@ final class ProjectStoresTests: XCTestCase {
         try persistence.save(state)
         let fixture = WorkbenchFixture(store: persistence, runner: runner, quotaReader: quotaReader)
         let model = fixture.model
-        try await waitFor { model.stateLoaded }
-        XCTAssertEqual(model.storage, .saved)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         return (fixture, persistence, source)
     }
 

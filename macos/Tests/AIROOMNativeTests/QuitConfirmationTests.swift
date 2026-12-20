@@ -32,7 +32,7 @@ final class QuitConfirmationTests: XCTestCase {
         let broken = Data("unreadable fixture".utf8)
         try broken.write(to: file)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
         XCTAssertNil(QuitConfirmation.reason(for: model))
         model.restore(from: backup)
         XCTAssertEqual(QuitConfirmation.reason(for: model), .restoreQuestion)
@@ -41,10 +41,10 @@ final class QuitConfirmationTests: XCTestCase {
         XCTAssertEqual(QuitConfirmation.reason(for: model), .memoryOnly)
 
         model.restore(from: backup)
-        XCTAssertEqual(model.storage, .unavailable)
-        let copy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
+        let copy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
         XCTAssertEqual(QuitConfirmation.reason(for: model), .restoreQuestion)
-        XCTAssertEqual(model.unverifiedSafetyCopy, copy)
+        XCTAssertEqual(model.lifecycle.host.unverifiedCopy, copy)
         XCTAssertEqual(try Data(contentsOf: file), broken)
         XCTAssertEqual(try Data(contentsOf: copy), broken)
 
@@ -54,7 +54,7 @@ final class QuitConfirmationTests: XCTestCase {
 
         model.restore(from: backup)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         XCTAssertNil(QuitConfirmation.reason(for: model))
 
         // A second response to the same question must not restore again.

@@ -6,14 +6,15 @@ import AIROOMCore
 /// the owner (by content: the release ends when the file changes).
 struct WithheldFilesNotice: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     let folder: String
     @State private var files: [WithheldFile] = []
     @State private var failure: String?
     @State private var scanning = false
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     private var path: String { folder.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var kept: [WithheldFile] { files.filter { !model.archive.settings.isReleased($0) } }
+    private var kept: [WithheldFile] { files.filter { !archiveStore.archive.settings.isReleased($0) } }
 
     var body: some View {
         // A real container, never a Group: `.task` on a Group that holds only EmptyView
@@ -75,10 +76,10 @@ struct WithheldFilesNotice: View {
             Text(file.reason.title).foregroundStyle(.secondary)
             if file.reason.releasable {
                 Toggle(t("照樣給成員", "Give anyway"), isOn: Binding(
-                    get: { model.archive.settings.isReleased(file) },
+                    get: { archiveStore.archive.settings.isReleased(file) },
                     set: { model.preferences.setReleased(file, in: path, released: $0) }))
                 .toggleStyle(.checkbox).controlSize(.small)
-                .disabled(!model.storage.canEdit)
+                .disabled(!archiveStore.storage.canEdit)
             } else {
                 Image(systemName: "lock.fill").foregroundStyle(.secondary)
                     .help(t("這類檔案一律不給成員", "Never given to members"))

@@ -39,9 +39,9 @@ final class DeskInputTests: XCTestCase {
     @MainActor
     private func mount(_ fixture: Fixture, focus: Bool = true) async throws -> NSWindow {
         _ = NSApplication.shared
-        try await waitFor { fixture.model.stateLoaded }
+        try await waitFor { fixture.model.lifecycle.host.isLoaded }
         let view = ChatView(agent: .codex, store: fixture.desk, memberLife: fixture.model.memberLife)
-            .environmentObject(fixture.model)
+            .workbenchEnvironment(fixture.model)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 970, height: 710),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -198,7 +198,7 @@ final class DeskInputTests: XCTestCase {
         XCTAssertEqual(editor(in: second.contentView)?.string, "ｒｅｄ１１２２")
         try await waitFor { fixture.desk.activeTopic(for: .codex)?.draft == "ｒｅｄ１１２２" }
         let reopened = WorkbenchModel(store: fixture.persistence, startsBackgroundWork: false, runner: fixture.runner)
-        try await waitFor { reopened.stateLoaded }
+        try await waitFor { reopened.lifecycle.host.isLoaded }
         XCTAssertEqual(reopened.desk.chatDrafts[.codex], "ｒｅｄ１１２２")
         XCTAssertEqual(reopened.desk.chatDrafts[.claude], "unrelated")
         XCTAssertTrue(fixture.runner.requests.isEmpty)
@@ -209,8 +209,8 @@ final class DeskInputTests: XCTestCase {
         let fixture = try Fixture(unreadable: true)
         let window = try await mount(fixture, focus: false)
         defer { window.close() }
-        XCTAssertEqual(fixture.model.storage, .unavailable)
-        XCTAssertNil(fixture.model.unverifiedSafetyCopy)
+        XCTAssertEqual(fixture.model.archiveStore.storage, .unavailable)
+        XCTAssertNil(fixture.model.lifecycle.host.unverifiedCopy)
         let field = try XCTUnwrap(editor(in: window.contentView, includeDisabled: true))
         XCTAssertFalse(field.isEditable)
         XCTAssertNil(editor(in: window.contentView))
@@ -229,13 +229,13 @@ final class DeskInputTests: XCTestCase {
         try broken.write(to: main)
         let original = fixture.value
         fixture.model.restore(from: backup)
-        XCTAssertNotNil(fixture.model.unverifiedSafetyCopy)
+        XCTAssertNotNil(fixture.model.lifecycle.host.unverifiedCopy)
         mark("pending", in: view)
         XCTAssertEqual(fixture.value, original)
         view.unmarkText()
         try await waitFor { !view.isEditable && view.string == original }
         fixture.model.cancelUnverifiedRestore()
-        XCTAssertEqual(fixture.model.storage, .memoryOnly)
+        XCTAssertEqual(fixture.model.archiveStore.storage, .memoryOnly)
         try await waitFor { view.isEditable }
         mark("memory", in: view)
         view.unmarkText()
@@ -248,7 +248,7 @@ final class DeskInputTests: XCTestCase {
         fixture.model.restore(from: backup)
         try await waitFor { !view.isEditable }
         fixture.model.confirmUnverifiedRestore()
-        XCTAssertEqual(fixture.model.storage, .saved)
+        XCTAssertEqual(fixture.model.archiveStore.storage, .saved)
         try await waitFor { view.isEditable && view.string == original }
         XCTAssertTrue(fixture.runner.requests.isEmpty)
     }

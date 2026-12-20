@@ -1,0 +1,115 @@
+Base be05708a1d749421674f2b2a35d9ce283404227f
+Mac input manifest, 487 package files verified c2e8d88ed30f9d4af99922aa200f14860e4dc9d910157653c1e305a18a9ed890
+Shared manifest, 340 identical Linux + Windows inputs after restore b9c211e088b6da37d69547de4600cd90f01283ef3f3fd4078dd7f1189fe394e0
+Package.resolved 2d0fcf807c6305052ea9e204ce0f696dfbf182f20114544c198b70e2930c4009
+A baseline 06b37de, 1508 existing results and 5 fixture hashes unchanged
+base 1405 {'passed': 1388, 'skipped': 17}
+x4-start 15 {'passed': 15}
+x4-remove 1 {'failed': 1}
+x4-restore 15 {'passed': 15}
+focus2 241 {'passed': 241}
+servicecheck 28 {'passed': 28}
+gui/base 1 {'passed': 1}
+gui/pages1 1 {'passed': 1}
+gui/pages2 1 {'passed': 1}
+gui/pages3 1 {'passed': 1}
+verified/mac 1408 {'passed': 1391, 'skipped': 17}
+verified/headless 325 {'passed': 325}
+verified/release 243 {'passed': 243}
+obs/launch1 1 {'passed': 1}
+rev/start 47 {'passed': 47}
+rev/restored 47 {'passed': 47}
+checked-linux-tests 977 {'passed': 968, 'skipped': 9}
+negative-linux-x4 1 {'failed': 1}
+restored-linux-x4 15 {'passed': 15}
+checked-windows-host 45 {'passed': 45}
+negative-windows-x4 1 {'failed': 1}
+restored-windows-x4 15 {'passed': 15}
+Mac exit status 0 mac, headless, graph, release, cli-debug, cli-release, client-debug, client-release, handshake, pin
+Linux graph, test and release AIROOMCore passed. Windows test build and filter passed.
+debug
+Core state subscription client passed
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+airoom-command standalone debug passed
+airoom-body standalone debug passed
+release
+Core state subscription client passed
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+airoom-command standalone release passed
+airoom-body standalone release passed
+debug body OK describe_body,expression,motion,pose,say
+debug command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+debug worktree OK claim_files,commit
+release body OK describe_body,expression,motion,pose,say
+release command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+release worktree OK claim_files,commit
+X4 expected failure on Mac, Linux and Windows
+rev/X4 XCTAssertTrue failed - Stopping a pending turn must not report a timeout: [AIROOMCore.LiveReport.turnTimedOut(name: "Fixture 乙", seconds: 240)]
+negative-linux-x4 XCTAssertTrue failed - Stopping a pending turn must not report a timeout: [AIROOMCore.LiveReport.turnTimedOut(name: "Fixture 乙", seconds: 240)]
+negative-windows-x4 XCTAssertTrue failed - Stopping a pending turn must not report a timeout: [AIROOMCore.LiveReport.turnTimedOut(name: "Fixture 乙", seconds: 240)]
+OBS local recording SHA-256 ffcfac018be8e3c4925d592efd149aaafbb84a4bc2ce78a0d19e593a81f16f58
+OBS_QA baselineVerified=true
+OBS_QA programChanged=true backgroundBytes=183689
+OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1
+OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=1 artifactExtension=mkv
+OBS_QA originalProfileAndCollectionRestored=true
+launch1 restored=true closed=true decoded=true duration=5.205000
+H.264 1920x1080, AAC, full decode passed. No stream start. App state file hash unchanged.
+Mac UI 1090x720, snapshot pairs zhTW -> english. Byte counts, same hosting view.
+4B_QA 01-desk 117833 117263 mounted=true
+4B_QA 02-lounge 569874 570870 mounted=true
+4B_QA 03-roundtable 30788 29799 mounted=true
+4B_QA 04-schedule 95440 88229 mounted=true
+4B_QA 05-projects 32807 30428 mounted=true
+4B_QA 06-command 40203 42271 mounted=true
+4B_QA 07-live 606028 599189 mounted=true
+4B_QA 08-settings 116655 117191 mounted=true
+4B_QA 09-members 227703 226668 mounted=true
+4B_QA 10-quota 132317 130274 mounted=true
+4B_QA 11-attention 45797 40991 mounted=true
+4B_QA 12-updates 39664 38756 mounted=true
+4B_QA 13-menu 27201 25102 mounted=true
+4B_QA 14-root 524742 542617 mounted=true
+Baseline vs final. For different PNGs: width height differingPixelCount xMin yMin xMax yMax
+01-desk-en.png 1090 720 134 767 105 790 113
+01-desk-zh.png 1090 720 134 767 105 790 113
+02-lounge-en.png identical
+02-lounge-zh.png identical
+03-roundtable-en.png identical
+03-roundtable-zh.png identical
+04-schedule-en.png identical
+04-schedule-zh.png identical
+05-projects-en.png identical
+05-projects-zh.png identical
+06-command-en.png identical
+06-command-zh.png identical
+07-live-en.png identical
+07-live-zh.png identical
+08-settings-en.png identical
+08-settings-zh.png identical
+09-members-en.png identical
+09-members-zh.png identical
+10-quota-en.png identical
+10-quota-zh.png identical
+11-attention-en.png identical
+11-attention-zh.png identical
+12-updates-en.png identical
+12-updates-zh.png identical
+13-menu-en.png identical
+13-menu-idle.png identical
+13-menu-working.png identical
+13-menu-zh.png identical
+14-root-en.png identical
+14-root-working.png 1090 720 99 35 106 468 262
+14-root-zh.png identical
+15-settings-command.png identical

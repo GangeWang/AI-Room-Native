@@ -99,10 +99,10 @@ final class RoundtableStoreTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: state), broken)
         }
         model.restore(from: good)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         try checkBlocked()
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         try checkBlocked()
         model.restore(from: good)
         model.confirmUnverifiedRestore()
@@ -243,7 +243,7 @@ final class RoundtableStoreTests: XCTestCase {
             XCTAssertFalse(markers.values.contains(where: request.prompt.contains))
         }
 
-        let leadIndex = try XCTUnwrap(model.archive.members.firstIndex { $0.agent == .claude })
+        let leadIndex = try XCTUnwrap(model.archiveStore.archive.members.firstIndex { $0.agent == .claude })
         fixture.state.archive.members[leadIndex].persona = "Fixture review persona"
         fixture.state.archive.members[leadIndex].userTitle = "Fixture owner title"
         table.revealRoundtable(prepared.id)
@@ -311,7 +311,7 @@ final class RoundtableStoreTests: XCTestCase {
         table.adoptCandidate(topic.id, agent: .codex)
         XCTAssertEqual(table.topics.first?.adopted, .codex)
         table.handoffTopicToFlow(topic.id, flowID: project.id)
-        XCTAssertEqual(model.archive.projectFlows.first?.materials, [])
+        XCTAssertEqual(model.archiveStore.archive.projectFlows.first?.materials, [])
         table.concludeRoundtable(topic.id, by: .claude)
         try await waitFor { !table.roomRunning }
         let concluded = try XCTUnwrap(table.topics.first)
@@ -386,8 +386,8 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertEqual(permissions?.intValue, 0o700)
         XCTAssertEqual(codex.options.attachments.map(\.attachment), [pdf])
         XCTAssertEqual(codex.options.attachments.first?.file, staged.file)
-        XCTAssertTrue(model.anythingRunning)
-        XCTAssertFalse(model.canRestore)
+        XCTAssertTrue(model.activity.anythingRunning)
+        XCTAssertFalse(model.lifecycle.host.canRestore)
         let late = persistence.root.appendingPathComponent("late.txt")
         try Data("Picked while preparing".utf8).write(to: late)
         let blocked = model.roundtable.pickMaterial([late])
@@ -407,7 +407,7 @@ final class RoundtableStoreTests: XCTestCase {
         XCTAssertEqual(saved.completed, 0)
         XCTAssertEqual(saved.submissions.count, 2)
         XCTAssertFalse(FileManager.default.fileExists(atPath: scratch.path))
-        XCTAssertTrue(model.canRestore)
+        XCTAssertTrue(model.lifecycle.host.canRestore)
     }
 
     @MainActor
@@ -527,12 +527,12 @@ final class RoundtableStoreTests: XCTestCase {
         let files = table.pickMaterial([file]).files
         let attachment = try XCTUnwrap(files.first?.attachment)
         let inline = AttachmentPolicy.inline([(attachment, Data(body.utf8))])
-        let members = model.archive.members
+        let members = model.archiveStore.archive.members
         let team: [MemberID] = [.claude, .codex]
         var topic = RoundtableTopic(title: "Edge", kind: .review, material: "", members: team, lead: .claude)
         topic.material = "\n\n" + inline
         let overhead = members.filter { team.contains($0.agent) }.map {
-            RoundtableFlow.preparePrompt(topic, member: $0, ownerName: model.archive.settings.ownerName, team: members).count
+            RoundtableFlow.preparePrompt(topic, member: $0, ownerName: model.archiveStore.archive.settings.ownerName, team: members).count
         }
         XCTAssertEqual(Set(overhead).count, 2)
         let limit = 30_000 - (try XCTUnwrap(overhead.max()))
@@ -796,8 +796,8 @@ final class RoundtableStoreTests: XCTestCase {
         try persistence.save(state)
         let fixture = WorkbenchFixture(store: persistence, runner: runner)
         let model = fixture.model
-        try await waitFor { model.stateLoaded }
-        XCTAssertEqual(model.storage, .saved)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         return (fixture, persistence)
     }
 

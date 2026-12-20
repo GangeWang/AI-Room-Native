@@ -3,18 +3,34 @@ import AIROOMCore
 
 struct StudioDashboard: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
+    @EnvironmentObject private var activity: AgentActivity
+    @EnvironmentObject private var accountStore: ServiceStore<OfficialCLIAccountChecks>
+    private var attention = AttentionSource()
     @Environment(\.colorScheme) private var scheme
     let onChat: (MemberID) -> Void
     let onProject: () -> Void
     let onRoom: () -> Void
     let onMembers: () -> Void
     let onMemberCard: (MemberID) -> Void
-    var onSettings: () -> Void = {}
-    private var lang: InterfaceLanguage { model.archive.settings.language }
+    let onSettings: () -> Void
+
+    init(onChat: @escaping (MemberID) -> Void, onProject: @escaping () -> Void,
+         onRoom: @escaping () -> Void, onMembers: @escaping () -> Void,
+         onMemberCard: @escaping (MemberID) -> Void, onSettings: @escaping () -> Void = {}) {
+        self.onChat = onChat
+        self.onProject = onProject
+        self.onRoom = onRoom
+        self.onMembers = onMembers
+        self.onMemberCard = onMemberCard
+        self.onSettings = onSettings
+    }
+
+    private var lang: InterfaceLanguage { archiveStore.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
     var body: some View {
-        let projects = DashboardProjects(model.archive)
+        let projects = DashboardProjects(archiveStore.archive)
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 hero(projectCount: projects.count)
@@ -22,8 +38,8 @@ struct StudioDashboard: View {
                 // Wraps into rows on a narrow window instead of squeezing each card to a sliver.
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 172, maximum: 260), spacing: 15, alignment: .top)],
                           alignment: .leading, spacing: 15) {
-                    ForEach(model.visibleAgents) { agent in
-                        let card = model.archive.members.first(where: { $0.agent == agent })
+                    ForEach(archiveStore.visibleAgents) { agent in
+                        let card = archiveStore.archive.members.first(where: { $0.agent == agent })
                         StudioHoverReader { hovering in
                         VStack(alignment: .leading, spacing: 0) {
                             // Card face in relief: cut-out figure over its own pressed silhouette.
@@ -42,7 +58,7 @@ struct StudioDashboard: View {
                             }
                             VStack(alignment: .leading, spacing: 9) {
                                 HStack(spacing: 8) {
-                                    Circle().fill(model.busyAgents.contains(agent) ? StudioTheme.orange : StudioTheme.moss)
+                                    Circle().fill(activity.busyAgents.contains(agent) ? StudioTheme.orange : StudioTheme.moss)
                                         .frame(width: 8, height: 8)
                                     Text(card?.name ?? agent.shortName).font(.system(.title3, design: .rounded).weight(.semibold))
                                         .lineLimit(1).minimumScaleFactor(0.85)
@@ -62,7 +78,7 @@ struct StudioDashboard: View {
                                         .help(agent.executor.rawValue)
                                         .background(StudioTheme.subtleFill(scheme), in: Capsule())
                                 }
-                                Text(model.busyAgents.contains(agent)
+                                Text(activity.busyAgents.contains(agent)
                                      ? t("正在工作", "Working")
                                      : (card?.enabled == false ? t("尚未啟用", "Disabled") : t("準備就緒時可以接收訊息", "Available for new tasks")))
                                     .font(.caption).foregroundStyle(.secondary)
@@ -107,7 +123,7 @@ struct StudioDashboard: View {
     }
 
     private var greeting: String {
-        let name = model.archive.settings.userName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = archiveStore.archive.settings.userName.trimmingCharacters(in: .whitespacesAndNewlines)
         let hour = Calendar.current.component(.hour, from: Date())
         let word: String
         switch hour {
@@ -177,9 +193,9 @@ struct StudioDashboard: View {
     }
 
     @ViewBuilder private func statChips(projectCount: Int) -> some View {
-        statChip(value: model.visibleAgents.count, label: t("位成員", "members"), icon: "person.2.fill", tint: StudioTheme.plum)
-        statChip(value: model.busyAgents.count, label: t("正在工作", "working"), icon: "bolt.fill", tint: StudioTheme.orange)
-        statChip(value: model.attentionItems.count, label: t("待你處理", "need you"), icon: "checklist", tint: StudioTheme.rose)
+        statChip(value: archiveStore.visibleAgents.count, label: t("位成員", "members"), icon: "person.2.fill", tint: StudioTheme.plum)
+        statChip(value: activity.busyAgents.count, label: t("正在工作", "working"), icon: "bolt.fill", tint: StudioTheme.orange)
+        statChip(value: attention.snapshot.visible.count, label: t("待你處理", "need you"), icon: "checklist", tint: StudioTheme.rose)
         statChip(value: projectCount, label: t("個專案", projectCount == 1 ? "project" : "projects"),
                  icon: "folder.fill", tint: StudioTheme.sky)
     }
@@ -206,7 +222,7 @@ struct StudioDashboard: View {
                     StudioPanel {
                         VStack(alignment: .leading, spacing: 12) {
                             StudioSectionTitle(t("開工前檢查", "Preflight Checklist"), icon: "checklist")
-                            ForEach(model.memberIDs) { agent in preflightRow(agent) }
+                            ForEach(archiveStore.memberIDs) { agent in preflightRow(agent) }
                             StudioNotice(message: t("「去登入」會在終端機打開官方程式自己的登入流程；AIROOM 不接觸帳號密碼或 Token。", "\"Sign in\" opens the official CLI's own login in Terminal; AIROOM never handles passwords or tokens."))
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -252,17 +268,17 @@ struct StudioDashboard: View {
 }
 
 struct StudioMemberSheet: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
     let agent: MemberID
     let onDesk: () -> Void
     let onManage: () -> Void
     private func t(_ zh: String, _ en: String) -> String {
-        StudioI18n.t(zh, en, model.archive.settings.language)
+        StudioI18n.t(zh, en, archiveStore.archive.settings.language)
     }
     var body: some View {
-        let member = model.archive.members.first(where: { $0.agent == agent })
+        let member = archiveStore.archive.members.first(where: { $0.agent == agent })
         VStack(spacing: 0) {
             StudioReliefPortrait(agent: agent)
                 .frame(height: 230).clipped()
@@ -305,11 +321,11 @@ struct StudioMemberSheet: View {
 
 extension StudioDashboard {
     @ViewBuilder func preflightRow(_ agent: MemberID) -> some View {
-        let executor = model.executor(of: agent)
-        let status = model.officialCLIStatuses[executor]
+        let executor = archiveStore.executor(of: agent)
+        let status = accountStore.service.statuses[executor]
         HStack(spacing: 8) {
-            StudioAvatar(agent: agent, size: 27, running: model.busyAgents.contains(agent))
-            Text(model.memberName(agent)).font(.subheadline.weight(.medium))
+            StudioAvatar(agent: agent, size: 27, running: activity.busyAgents.contains(agent))
+            Text(archiveStore.memberName(agent)).font(.subheadline.weight(.medium))
             Spacer()
             switch status {
             case .authenticated:
@@ -339,9 +355,16 @@ extension StudioDashboard {
 
 struct StudioAttentionView: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
+    private var attention = AttentionSource()
     let onOpen: (AttentionItem.Target) -> Void
+
+    init(onOpen: @escaping (AttentionItem.Target) -> Void) {
+        self.onOpen = onOpen
+    }
+
     private func t(_ zh: String, _ en: String) -> String {
-        StudioI18n.t(zh, en, model.archive.settings.language)
+        StudioI18n.t(zh, en, archiveStore.archive.settings.language)
     }
     private func icon(_ kind: AttentionKind) -> String {
         switch kind {
@@ -354,7 +377,7 @@ struct StudioAttentionView: View {
         }
     }
     var body: some View {
-        let items = model.attentionItems
+        let items = attention.snapshot.visible
         GeometryReader { page in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -380,17 +403,17 @@ struct StudioAttentionView: View {
                             Button(t("忽略", "Ignore")) { model.ignoreAttention(item) }
                                 .help(t("只隱藏這則提醒，原本的工作和狀態都保留；內容有變化時會再出現。",
                                         "Only hides this reminder; the work stays as it is. It comes back if it changes."))
-                                .disabled(!model.storage.canEdit)
+                                .disabled(!archiveStore.storage.canEdit)
                             Button(t("前往", "Open")) { onOpen(item.target) }
                         }
                     }
                 }
-                if model.ignoredAttentionCount > 0 {
-                    Button(t("重新顯示已忽略的 \(model.ignoredAttentionCount) 則", "Show \(model.ignoredAttentionCount) ignored")) {
+                if attention.snapshot.ignoredCount > 0 {
+                    Button(t("重新顯示已忽略的 \(attention.snapshot.ignoredCount) 則", "Show \(attention.snapshot.ignoredCount) ignored")) {
                         model.showIgnoredAttention()
                     }
                     .buttonStyle(.borderless).font(.caption)
-                    .disabled(!model.storage.canEdit)
+                    .disabled(!archiveStore.storage.canEdit)
                 }
                 StudioNotice(message: t("這個頁面只負責帶你過去；不會自動回答、批准寫回或重送任何請求。", "This page only takes you there; it never answers, approves writeback or resends anything."))
             }
