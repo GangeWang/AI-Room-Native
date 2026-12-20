@@ -68,11 +68,13 @@ jobs:
       - name: Run the complete Linux package tests
         run: swift test
       - name: Replay the fixed desk baseline through the Core host
-        # The desk cases are regular Core tests. Fail unless Linux lists and passes all five.
+        # Require the individual names, including the two-start migration, in addition to the full run.
         run: |
           swift test list --skip-build > "$RUNNER_TEMP/cases.txt"
+          bash Scripts/check-replay-cases.sh "$RUNNER_TEMP/cases.txt" AIROOMCoreTests
           test "$(grep -c 'AIROOMCoreTests\.DeskReplayTests/' "$RUNNER_TEMP/cases.txt")" -eq 5
           swift test --skip-build --filter 'AIROOMCoreTests\.DeskReplayTests/'
+          swift test --skip-build --filter 'AIROOMCoreTests\.DeliveryReplayTests/'
       - name: Run the whole workstation through the Core host
         # The workstation cases are regular Core tests. Fail unless Linux lists and passes all twelve.
         run: |
