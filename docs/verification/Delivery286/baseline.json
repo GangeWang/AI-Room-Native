@@ -1,0 +1,135 @@
+{
+  "commit": "ed1b22c57fb657457efdcc8807f6df7fe2e617fe",
+  "macos_tree": "3144b284d5acc85bf13e859d17365ffcf8446bd7",
+  "sources_tree": "5022f4cb62c9d26e488d43169e2c6c23eefd8723",
+  "core_tree": "31b2f0a006cd5395a708b92656e0840ab8ffdc7e",
+  "tests_tree": "85a83990aa0d9c2b724682617936067be6f778a1",
+  "A": "06b37de4ff12bc829190e61c0458a0e7c4fa8fd2",
+  "4C": "18cd365b5c131d8e8f08e09a6d378c86b3361790",
+  "version": "0.6.0",
+  "fixtures_sha256": {
+    "macos/Tests/Fixtures/desk-replay.json": "73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8",
+    "macos/Tests/Fixtures/interface-279.json": "458bbe0b8dfc453676bd8722b5faab269b0c7b1868b0f38d1f9558d20d2e8afb",
+    "macos/Tests/AIROOMCoreTests/Fixtures/legacy-state-0.2.49.json": "0d7ee362fcbf99b9816ddfa17ffdcfa4aeaa074eb59625cf4b6737e51d869a49",
+    "macos/Tests/AIROOMCoreTests/Fixtures/state-0.4.0.json": "b1d6783e73e1a020bbab817c4d7a2a7a01f3a555dedaa93a7a33fc95f98b3a96",
+    "macos/Tests/AIROOMCoreTests/Fixtures/state-0.6.0.json": "74ea4d7fa8cf49bcc80da878cf4a7346bd41b5247ce1f3871f43e5915146e168"
+  },
+  "package_resolved": "2d0fcf807c6305052ea9e204ce0f696dfbf182f20114544c198b70e2930c4009",
+  "obs_recording_sha256": "3725bbc81194be3a37ca2d395a01e577f1327abfdb3d0341df9e31c72635a163",
+  "obs_probe": {
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1920,
+        "height": 1080
+      },
+      {
+        "codec_name": "aac"
+      }
+    ],
+    "format": {
+      "duration": "5.250000"
+    }
+  },
+  "distinct_names": 1865,
+  "results": {
+    "A/full": {
+      "passed": 1260,
+      "skipped": 17
+    },
+    "A/headless": {
+      "passed": 231
+    },
+    "4C/mac": {
+      "passed": 1401,
+      "skipped": 17
+    },
+    "4C/headless": {
+      "passed": 332
+    },
+    "4C/linux-tests": {
+      "passed": 976,
+      "skipped": 9
+    },
+    "4C/windows-tests": {
+      "passed": 831,
+      "failed": 76,
+      "skipped": 76
+    },
+    "mac": {
+      "passed": 1401,
+      "skipped": 17
+    },
+    "headless": {
+      "passed": 332
+    },
+    "release": {
+      "passed": 202,
+      "skipped": 4
+    },
+    "workspace": {
+      "passed": 23
+    },
+    "media": {
+      "passed": 7
+    },
+    "material": {
+      "passed": 15
+    },
+    "execution": {
+      "passed": 8
+    },
+    "AIROOMFiles": {
+      "passed": 36
+    },
+    "AIROOMCrypto": {
+      "passed": 3
+    },
+    "expanded": {
+      "passed": 353
+    },
+    "clean": {
+      "passed": 353
+    },
+    "obs/launch1": {
+      "passed": 1
+    },
+    "rev/start": {
+      "passed": 28
+    },
+    "rev/restored": {
+      "passed": 28
+    },
+    "verified-linux-tests": {
+      "passed": 976,
+      "skipped": 9
+    },
+    "verified-windows-tests": {
+      "passed": 832,
+      "failed": 75,
+      "skipped": 76
+    },
+    "verified-linux-focus": {
+      "passed": 28
+    },
+    "verified-windows-focus": {
+      "failed": 2,
+      "passed": 26
+    },
+    "extra-linux-tests": {
+      "passed": 28
+    },
+    "extra-windows-tests": {
+      "passed": 28
+    },
+    "extra-windows-antigravity": {
+      "passed": 1
+    },
+    "restored-linux-test": {
+      "passed": 28
+    },
+    "restored-windows-test": {
+      "passed": 28
+    }
+  }
+}

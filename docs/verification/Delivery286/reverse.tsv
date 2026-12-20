@@ -1,0 +1,8 @@
+ID	主機	隔離副本的單一改動	實際失敗的測試	失敗原因	命中數	還原後通過
+R1	macOS	desk-replay.json 第 16 點 cancels 由 1 改 0	AIROOMNativeTests.DeskReplayTests testRecordedDeskAndRecovery | AIROOMCoreTests.DeliveryReplayTests testRecordedDeskAndRecovery | AIROOMCoreTests.DeskReplayTests testRecordedDeskAndRecovery	三個入口都記到一次取消	3	3/3
+R2	macOS	desk-replay.json 第 10 點 storage 由 memoryOnly 改 saved	AIROOMNativeTests.DeskReplayTests testRecordedDeskAndRecovery | AIROOMCoreTests.DeliveryReplayTests testRecordedDeskAndRecovery | AIROOMCoreTests.DeskReplayTests testRecordedDeskAndRecovery	三個入口都保留記憶體模式	3	3/3
+R3	macOS	WorkstationHost.observeWillChange 以 _ = archive 代替 archive.cancel()	AIROOMCoreTests.DeliveryReplayTests testRecordedDeskAndRecovery	取消後又收到 new，第二個監聽者仍被保留	1	1/1
+R4	macOS	LocalState.readState 以 _ = legacyState 代替 try fm.removeItem(at: legacyState)	AIROOMCoreTests.DeliveryReplayTests testThreeLegacyFilesOnTwoColdStarts	轉存後 state.json 仍存在	1	1/1
+R5	macOS	WorkstationHost.canRestore 將 hasStore 設為 false	AIROOMCoreTests.DeliveryReplayTests testRecordedDeskAndRecovery	有存檔時不能還原，等待確認與 canRestore 均不符	1	1/1
+L1	Linux	desk-replay.json 第 16 點 cancels 由 1 改 0	AIROOMCoreTests.DeliveryReplayTests testRecordedDeskAndRecovery | AIROOMCoreTests.DeskReplayTests testRecordedDeskAndRecovery	兩個 Core 入口仍記到一次取消	2	28/28
+W1	Windows	desk-replay.json 第 16 點 cancels 由 1 改 0	AIROOMCoreTests.DeliveryReplayTests testRecordedDeskAndRecovery | AIROOMCoreTests.DeskReplayTests testRecordedDeskAndRecovery	兩個 Core 入口仍記到一次取消	2	28/28
