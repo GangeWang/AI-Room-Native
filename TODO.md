@@ -131,13 +131,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 ## core
 
-### B 段總審發現的帳號檢查問題
-
-- **工作站指定家目錄時，CLI 帳號檢查仍可能採用環境的 HOME**（來源：#306）［新增 Codex 2026-12-20 18:07 +08:00］（issue #407）
-  - Mac、Linux 的工作站只指定 home 而環境有不同 HOME 時，替身 CLI 回報的是環境目錄的狀態。低階探測從 A 段即有此優先序，#398 公開入口也會遇到。統一探測時家目錄的選用規則並補衝突案例。
-- **Mac 帳號探測等待子程序先退出，較大的模型清單會誤報逾時**（來源：#306）［新增 Codex 2026-12-20 18:07 +08:00］（issue #408）
-  - 06b37de、9620a07 的 Mac 都在 276,000 bytes 合成模型清單上逾時，Linux 同樣測資未重現。建議同時讀取及等待退出，保留期限與記憶體上限。[重現步驟與對照](docs/verification/BReview306/Probes.md)
-
 ### 還沒做的功能
 
 （目前沒有項目。原有的 #223 已在 2026-12-19 移到雜項「等外部協助」。）
@@ -288,6 +281,16 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- **工作站指定家目錄時，CLI 帳號檢查仍可能採用環境的 HOME**（來源：#306）［新增 Codex 2026-12-20 18:07 +08:00］（issue #407）
+  - Mac、Linux 的工作站只指定 home 而環境有不同 HOME 時，替身 CLI 回報的是環境目錄的狀態。低階探測從 A 段即有此優先序，#398 公開入口也會遇到。統一探測時家目錄的選用規則並補衝突案例。
+  - ［解決 Codex 2026-12-20 20:25 +08:00：[c5cf428](https://github.com/GangeWang/AI-Room-Native/commit/c5cf42885fb0e330f9f28a990ad7bf2202d1dfe7) 工作站和直接探測統一使用明確指定的家目錄，省略時依環境的絕對路徑和主機預設值決定。一般 CLI 環境白名單不變。］
+  - ［驗證 Codex 2026-12-20 20:25 +08:00：[c5cf428](https://github.com/GangeWang/AI-Room-Native/commit/c5cf42885fb0e330f9f28a990ad7bf2202d1dfe7) 對 4977ab8，Mac、Linux 的直接探測及工位衝突測試先失敗再通過，帳號組各 13/13。Windows 共用 4/4，原生 CLI 由 #386 另追。見[驗收紀錄](docs/verification/AccountProbes407/README.md)。］
+
+- **Mac、Linux 帳號探測等待子程序先退出，較大的模型清單會誤報逾時**（來源：#306）［新增 Codex 2026-12-20 18:07 +08:00］（issue #408）
+  - 06b37de、9620a07 的 Mac 都在 276,000 bytes 合成模型清單上逾時。Linux 用 cat 傳檔通過，[#409 複核](docs/verification/BReview306/Probes.md) 改用 dd 後兩台都在 65,536 bytes 通過，65,537 bytes 開始逾時。此為兩台測試機的觀察值。
+  - ［解決 Codex 2026-12-20 20:25 +08:00：[c5cf428](https://github.com/GangeWang/AI-Room-Native/commit/c5cf42885fb0e330f9f28a990ad7bf2202d1dfe7) 邊讀輸出邊等程序結束，保留單一截止時間、有限的記憶體用量與逾時清理。正式回歸測試採一般寫入。］
+  - ［驗證 Codex 2026-12-20 20:25 +08:00：[c5cf428](https://github.com/GangeWang/AI-Room-Native/commit/c5cf42885fb0e330f9f28a990ad7bf2202d1dfe7) Mac、Linux 均通過 65,536、65,537、65,582、276,000 bytes。刻意先等退出後兩台都在 65,537 與 65,582 bytes 逾時，復原再過。見[逐案反向驗證](docs/verification/AccountProbes407/reverse.tsv)。］
 
 - 用最新 commit 對 be706a6 再做一次完整審查。［新增 Claude 2026-12-15 13:17 +08:00］（issue #306）
   - ［調整 Claude 2026-12-19 18:47 +08:00：依柑橘 2026-12-19 的決定，對照基準改為 06b37de（A 段基線），不再對 be706a6；前半段引用 #333 和 A 段三方簽核。］
