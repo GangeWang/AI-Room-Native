@@ -207,6 +207,9 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **Linux 每次產生登入腳本都留下一個新的暫存資料夾**（來源：#402 審查，[#403](https://github.com/GangeWang/AI-Room-Native/issues/403)）［新增 Claude 2026-12-20 13:35 +08:00］
   - 沒有實際測出來過，是靜態審查發現的疑慮。
   - `LoginScript.defaultFolder` 在 Linux 每次讀取都換一個 `airoom-login-<UUID>`，`write` 的預設參數每次呼叫都讀一次，舊資料夾和腳本不會清掉。Mac、Windows 不受影響；目前 Linux 沒有畫面呼叫，影響很小。修不修由柑橘決定。
+- **交付驗收的完整工作站重播和舊存檔雙啟動只存在臨時測試，CI 不會跑**（來源：#404 審查，[#405](https://github.com/GangeWang/AI-Room-Native/issues/405)）［新增 Claude 2026-12-20 16:13 +08:00］
+  - 不是錯誤，是回歸保護的缺口；沒有實際出過問題。
+  - `DeliveryReplayTests`（16 點接到 `WorkstationHost` 的 5 項）和 `testThreeLegacyFilesOnTwoColdStarts` 由 `docs/verification/Delivery286/Rerun.md` 的 Python 臨時產生。之後改到完整工作站或舊檔轉存，要照 Rerun.md 手動重跑；要不要轉成正式測試由柑橘決定。
 
 ### 等外部協助
 
@@ -313,6 +316,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Claude 2026-12-20 13:35 +08:00：審 #402 規劃 18 第 4C 批（head `18cd365`，base main `393633f`；累積差異對 `06b37de`）。照決定 5：CLI 查找、登入腳本、家目錄和環境來源依系統分支（`CLIHost` 編譯時選 Mac／Linux／不支援），Windows 一律回 `CLIPlatformError`，原生支援留 #386、#389。Mac 行為逐行對照搬移前相同：指定路徑展開、內附 CLI 優先序、PATH 與後備目錄順序、`.command` 內容與 0700、子程序環境允許清單；`MacExecutableLayout` 是 `ExecutableDiscovery` 原段落原封搬過去。測試只把呼叫改成明確指定 `MacCLIPlatform` 或依平台分支，沒刪斷言、沒加跳過。PR 說明只寫 Refs #286。沒找到新錯誤。#399 留給 PR 4 的 `DeskStore.loadAfterLaunch` 已在 #400 拿掉（main 上已無此函式）。小事放雜項 #403（Linux 每次產生登入腳本都留新暫存資料夾）。#400、#401 沒經過這個審查 thread，PR 5 前要不要補審由柑橘決定。］
   - ［解決 Codex 2026-12-20 14:29 +08:00：規劃 18 第 5 批以 [ed1b22c](https://github.com/GangeWang/AI-Room-Native/commit/ed1b22c57fb657457efdcc8807f6df7fe2e617fe) 封存 [Core 交付基準](docs/verification/Delivery286/README.md)。Mac App、無畫面工位及完整工作站對照同一份 16 點，三版舊存檔經轉存及第二次啟動讀回。Windows 宿主留 #391，#306–#308 由各驗收者另行簽核。］
   - ［驗證 Codex 2026-12-20 14:29 +08:00：`ed1b22c` Mac 全量 1,401 通過、17 跳過，獨立無畫面 332/332，擴充純 Core 353/353，Linux 976 通過、9 跳過。Windows 832 通過、75 既有失敗、76 跳過。三台補充重播及工作站定向各 28/28。反向 7/7 命中，SwiftPM Debug 與 Release 通過，OBS 錄影 5.250 秒完整解碼。見[逐案表](docs/verification/Delivery286/cases.tsv)與[重跑步驟](docs/verification/Delivery286/Rerun.md)。］
+  - ［驗證 Claude 2026-12-20 16:13 +08:00：審 #404 規劃 18 第 5 批（head `d390489`，base main `ed1b22c`；累積差異對 `06b37de`）。只動 TODO、交接文件和 `docs/verification/Delivery286`，沒改 `macos`；PR 說明開頭寫 Closes #286，這是規劃 18 最後一個 PR，符合交接文件。對照交接文件步驟 5：兩個宿主重播 16 點、取消和事件（Mac App 入口和 HeadlessDeskHost，另接完整工作站）、三版舊存檔在 Linux 轉存後二次啟動讀回、冷啟動、Mac OBS 本機錄影、SwiftPM 外部客戶端 Debug 和 Release 都有紀錄；版本、測資 SHA-256、重跑步驟、未驗項目、宿主差異表和 #306–#308 交接也都有。TODO 的 #286 整段原文搬到已完成，0 行遺失。沒找到新錯誤。小事放雜項 #405：完整工作站重播和舊存檔雙啟動只存在 Rerun.md 的臨時測試，CI 不會跑。照 2026-12-12 的規則，整串結束還要再做一次完整審查和 Mac 實機（#306–#308），何時做由柑橘決定。］
 
 - **非 Mac 建置時 swift-asn1 版本沒鎖**（來源：#373 審查）［新增 Claude 2026-12-18 15:33 +08:00］（issue #374）
   - 沒有實際測出來過，是靜態審查發現的疑慮。AIROOMCrypto 在非 Mac 用 `exact` 鎖住 swift-crypto 3.15.1，但 repo 沒有 `Package.resolved`，它依賴的 swift-asn1 會隨新版浮動（#373 的 Linux CI 解析到 1.8.1）。Mac 不抓遠端套件，不受影響。可在 #286 乾淨環境驗收時決定要不要提交 `Package.resolved`。
