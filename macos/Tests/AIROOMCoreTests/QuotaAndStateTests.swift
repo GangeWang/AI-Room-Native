@@ -40,7 +40,8 @@ final class QuotaAndStateTests: XCTestCase {
         state.installCallObserver(whileAlive: owner, now: { day })
         let send = try XCTUnwrap(runner.observer)
         var previous: [Int] = []
-        state.onWillChange = { [weak state] in previous.append(state?.archive.calls.usage(.claude).total ?? -1) }
+        let subscription = state.observeWillChange { [weak state] in previous.append(state?.archive.calls.usage(.claude).total ?? -1) }
+        defer { subscription.cancel() }
         for (member, event) in [(MemberID.claude, CallEvent.attempt), (.claude, .delivered), (.claude, .completed),
                                 (.codex, .attempt), (.codex, .delivered), (.codex, .notReached),
                                 (.claude, .attempt), (.claude, .notSent), (.claude, .unknown)] {
@@ -94,7 +95,8 @@ final class QuotaAndStateTests: XCTestCase {
         let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
         var changes = 0
         var memberUpdates = 0
-        state.onWillChange = { changes += 1 }
+        let subscription = state.observeWillChange { changes += 1 }
+        defer { subscription.cancel() }
         state.onMembersChange = { _ in memberUpdates += 1 }
 
         state.archive.settings.userName = "Before loading"

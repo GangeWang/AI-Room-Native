@@ -1,0 +1,82 @@
+Base f67bf104f89334d98f8f270b7034cac1d4ccd649
+Final macos/ manifest (486 relative paths and SHA-256) ece6f384864bce65ce2e275050e1c551279164dd44cab8c8b4574fe9a5631216
+Linux and Windows shared inputs (340 files, identical) c823ed64dc8e0e82696ed7d8cf450893eab10dc3686ff624feff6f3694efd82a
+Package.resolved SHA-256 2d0fcf807c6305052ea9e204ce0f696dfbf182f20114544c198b70e2930c4009
+A baseline 06b37de — 1508 cases unchanged, 5 fixture hashes matched
+base 1402 {'passed': 1385, 'skipped': 17}
+focus 101 {'passed': 101}
+verified/mac 1405 {'passed': 1388, 'skipped': 17}
+verified/headless 324 {'passed': 324}
+verified/release 135 {'passed': 135}
+rev/start 135 {'passed': 135}
+rev/restored 135 {'passed': 135}
+obs/launch1 1 {'passed': 1}
+original-windows-host 42 {'passed': 38, 'failed': 4}
+checked-windows-host 44 {'passed': 38, 'failed': 6}
+checked-linux-tests 976 {'passed': 967, 'skipped': 9}
+path-check 14 {'passed': 14}
+revised-windows-host 44 {'passed': 44}
+final/mac 1405 {'passed': 1388, 'skipped': 17}
+final/headless 324 {'passed': 324}
+final/release 135 {'passed': 135}
+final/start 135 {'passed': 135}
+final/restored 135 {'passed': 135}
+revised-linux-tests 976 {'passed': 967, 'skipped': 9}
+final-windows-host 44 {'passed': 44}
+obs/launch2 1 {'passed': 1}
+Verified final exit status 0 for graph, mac, headless, release, pin, cli-debug, cli-release, client-debug, client-release, handshake
+Linux graph + test + release AIROOMCore and Windows build --build-tests + filter exited 0.
+First consumer debug and release failed at exerciseObservers (ActorIsolatedCall). Final runs below.
+debug
+Core state subscription client passed
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+airoom-command standalone debug passed
+airoom-body standalone debug passed
+release
+Core state subscription client passed
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+airoom-command standalone release passed
+airoom-body standalone release passed
+debug body OK describe_body,expression,motion,pose,say
+debug command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+debug worktree OK claim_files,commit
+release body OK describe_body,expression,motion,pose,say
+release command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+release worktree OK claim_files,commit
+OBS launch 1 SHA-256 0eb71e0d5a2fdaea531a87cbeed41ff64675076d5ca27b38d7b35b04403833b5
+OBS_QA baselineVerified=true
+OBS_QA programChanged=true backgroundBytes=183689
+OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1
+OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=2 artifactExtension=mkv
+OBS_QA originalProfileAndCollectionRestored=true
+launch1 restored=true closed=true decoded=true duration=5.250000
+1920x1080 H.264/AAC. No stream start. App state file unchanged after both trials.
+OBS launch 2 SHA-256 d2f4029d921cbcb8f8d847c0a69ab88a0d2db69b6cd7c52674e8ccbcb1b69af5
+OBS_QA baselineVerified=true
+OBS_QA programChanged=true backgroundBytes=183689
+OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1
+OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=2 artifactExtension=mkv
+OBS_QA originalProfileAndCollectionRestored=true
+launch2 restored=true closed=true decoded=true duration=5.184000
+1920x1080 H.264/AAC. No stream start. App state file unchanged after both trials.
+Mac first and final negative controls
+R01 AIROOMCoreTests.StateObservationTests testLegacyCallbackPrecedesSubscriptionsAndMemberUpdates failed
+R02 AIROOMCoreTests.StateObservationTests testCancellationAndRegistrationDuringDelivery failed
+R03 AIROOMCoreTests.StateObservationTests testDroppingTokenReleasesCallbackWithoutAnotherChange failed
+R04 AIROOMNativeTests.SharedStateBridgeTests testArchiveBridgeSurvivesReplacingAndClearingTheSingleCallback failed
+R05 AIROOMCoreTests.ActivityStateTests testEveryFlagCountsAsWorkAndAnnouncesTheChangeFirst failed
+R06 AIROOMCoreTests.LiveShowEngineTests testFailedBodyResponseEndsTheTurnWithoutTimingOut failed
+R07 AIROOMCoreTests.LiveShowEngineTests testUnsentBodyTurnStopsWithTheSameDeadlineAsAnUnconfirmedTurn failed
+R08 AIROOMCoreTests.LiveShowEngineTests testBodyTurnTimeoutMatchesTheSessionDeadlineAndSpeaker failed
+R09 AIROOMCoreTests.LiveShowEngineTests testBodyTurnTimeoutMatchesTheSessionDeadlineAndSpeaker failed
+R10 AIROOMNativeTests.DeskStoreTests testDeskFixtureLoadsSavedDraftsBeforeTheFirstEdit failed

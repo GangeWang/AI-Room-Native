@@ -54,7 +54,7 @@ final class FakeBodyHub: LiveBodyLink {
 final class FakeBodySession: LiveAgentSession {
     let agent: MemberID
     let hub: FakeBodyHub
-    enum Behavior { case speak, failStart, timeout, staySilent }
+    enum Behavior { case speak, failStart, timeout, notSent, failed, staySilent }
     struct StartupFailure: Error {}
     var behavior = Behavior.speak
     private(set) var timeouts: [TimeInterval] = []
@@ -72,14 +72,19 @@ final class FakeBodySession: LiveAgentSession {
         if behavior == .failStart { throw StartupFailure() }
     }
     func send(_ text: String) { sent.append(text) }
-    func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool {
+    func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome {
         sent.append(text)
         timeouts.append(timeout)
-        if behavior == .timeout { return false }
-        if behavior == .staySilent { return true }
+        switch behavior {
+        case .timeout: return .completionUnconfirmed
+        case .notSent: return .notSent
+        case .failed: return .failed("Fixture failed")
+        case .staySilent: return .completed
+        case .speak, .failStart: break
+        }
         hub.onStatus?(agent, "Speaking")
         hub.onSpeech?(agent, "Body line from \(agent.rawValue)", false)
-        return true
+        return .completed
     }
     func stop() { stopped = true }
 }
@@ -293,6 +298,7 @@ final class LiveShowEngineTests: XCTestCase {
         guard case .quotaExhausted(.claude)? = reports.first else { return XCTFail("Missing quota owner") }
     }
 
+    // Only the executable check uses this path. The fake session never launches a process.
     private func runBody(_ behavior: FakeBodySession.Behavior) async throws
         -> (LiveShowEngine, FakeBodySession, RecordingBroadcast) {
         let state = try SealedState(SavedState(
@@ -308,7 +314,7 @@ final class LiveShowEngineTests: XCTestCase {
         let engine = LiveShowEngine(state: state, services: LiveShowServices(
             runner: ScriptedRunner(), workspace: root, stage: { SilentStage() }, broadcast: broadcast,
             executor: { _ in .claude }, quotaExhausted: { _ in false },
-            activity: activity, bodyExecutable: { URL(fileURLWithPath: "/usr/bin/true") },
+            activity: activity, bodyExecutable: { URL(fileURLWithPath: CommandLine.arguments[0]) },
             makeHub: { _ in hub }, makeSession: { _, _, _, _, _ in body },
             report: { [unowned self] in reports.append($0) }))
         engine.start()
@@ -343,6 +349,26 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertTrue(body.stopped)
     }
 
+    func testUnsentBodyTurnStopsWithTheSameDeadlineAsAnUnconfirmedTurn() async throws {
+        let (engine, body, _) = try await runBody(.notSent)
+        guard case let .turnTimedOut(name, seconds)? = reports.first else { return XCTFail("Missing timeout") }
+        XCTAssertEqual(reports.count, 1)
+        XCTAssertEqual(name, "Fixture 乙")
+        XCTAssertEqual(seconds, 240)
+        XCTAssertEqual(body.timeouts, [240])
+        XCTAssertEqual(engine.turns, 0)
+        XCTAssertTrue(body.stopped)
+    }
+
+    func testFailedBodyResponseEndsTheTurnWithoutTimingOut() async throws {
+        let (engine, body, _) = try await runBody(.failed)
+        XCTAssertEqual(engine.turns, 2)
+        XCTAssertEqual(body.timeouts, [240, 240])
+        XCTAssertEqual(engine.bodyNotes[.claude], .silentTurn)
+        XCTAssertTrue(reports.isEmpty)
+        XCTAssertTrue(body.stopped)
+    }
+
     func testSilentBodyTurnStaysOffAirAndSessionNotesRemainDistinct() async throws {
         let (engine, body, _) = try await runBody(.staySilent)
         XCTAssertEqual(engine.turns, 2)
@@ -366,7 +392,7 @@ final class LiveShowEngineTests: XCTestCase {
         let engine = LiveShowEngine(state: state, services: LiveShowServices(
             runner: ScriptedRunner(), workspace: root, stage: { SilentStage() }, broadcast: broadcast,
             executor: { _ in .claude }, quotaExhausted: { _ in false },
-            activity: activity, bodyExecutable: { URL(fileURLWithPath: "/bin/sh") },
+            activity: activity, bodyExecutable: { URL(fileURLWithPath: CommandLine.arguments[0]) },
             makeHub: { _ in hub },
             makeSession: { agent, _, _, _, _ in
                 let session = FakeBodySession(agent: agent, hub: hub)

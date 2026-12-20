@@ -1,5 +1,5 @@
 // The body companion and the host share their actual wire and value types.
-// Keep the Core names for existing callers and persisted values.
+// These names form the public Core interface for stage and identity services.
 import AIROOMIdentity
 import AIROOMStage
 import AIROOMTransport

@@ -7,7 +7,7 @@ public protocol LiveAgentSession: AnyObject {
     var onNote: (@Sendable (String) -> Void)? { get set }
     func start() async throws
     func send(_ text: String)
-    func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool
+    func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome
     func stop()
 }
 

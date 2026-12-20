@@ -1,13 +1,13 @@
 /// Hold a subscription while observing. Dropping it or cancelling releases the callback.
 @MainActor
-package final class WillChangeSubscription {
+public final class WillChangeSubscription {
     fileprivate var body: (() -> Void)?
 
     fileprivate init(_ body: @escaping () -> Void) {
         self.body = body
     }
 
-    package func cancel() { body = nil }
+    public func cancel() { body = nil }
 }
 
 /// Announce the previous value synchronously, without requiring a desktop UI framework.
@@ -25,10 +25,9 @@ final class WillChangeObservers {
         return token
     }
 
-    func send(legacy: (() -> Void)?) {
+    func send() {
         // Registration during delivery starts next time. Cancellation takes effect immediately.
         let snapshot = entries
-        legacy?()
         for entry in snapshot { entry.token?.body?() }
     }
 }

@@ -46,13 +46,10 @@ public enum QuitConfirmation {
 /// to members or released files must reach at once.
 @MainActor
 public final class ArchiveState: SavedStateHolding {
-    /// Single callback retained for existing clients. Package observers register independently.
-    public var onWillChange: (() -> Void)?
-
     private let changes = WillChangeObservers()
 
     /// Retain the returned subscription to receive changes before archive or storage updates.
-    package func observeWillChange(_ body: @escaping () -> Void) -> WillChangeSubscription {
+    public func observeWillChange(_ body: @escaping () -> Void) -> WillChangeSubscription {
         changes.observe(body)
     }
 
@@ -60,7 +57,7 @@ public final class ArchiveState: SavedStateHolding {
     public var onMembersChange: ((SavedState) -> Void)?
 
     public var archive = SavedState() {
-        willSet { changes.send(legacy: onWillChange) }
+        willSet { changes.send() }
         didSet {
             if archive.members != oldValue.members { applyMembers() }
             if archive.settings.releasedFiles != oldValue.settings.releasedFiles {
@@ -71,12 +68,12 @@ public final class ArchiveState: SavedStateHolding {
     /// False until a state is loaded, and whenever writing must stop (an unreadable file, a restore).
     /// Becoming true ends memory-only editing.
     public var storageAvailable = false {
-        willSet { changes.send(legacy: onWillChange) }
+        willSet { changes.send() }
         didSet { if storageAvailable { memoryOnly = false } }
     }
     /// True after the owner cancels replacing an unreadable state: edits stay in memory and
     /// are never written, so the unreadable file and its copy stay as they are.
-    public var memoryOnly = false { willSet { changes.send(legacy: onWillChange) } }
+    public var memoryOnly = false { willSet { changes.send() } }
     /// Whether the archive may be changed in memory; writing still needs `storageAvailable`.
     public var canEdit: Bool { storage.canEdit }
     /// The two flags above as one value.

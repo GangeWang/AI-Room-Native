@@ -151,13 +151,13 @@ final class LiveStoreTests: XCTestCase {
             agentBodies: false, obs: OBSSettings(enabled: true, output: .record)))
         let live = fixture.live
         var stopped = false
-        fixture.archive.state.onWillChange = {
+        let observer = fixture.archive.state.observeWillChange {
             guard live.liveActive, !stopped else { return }
             stopped = true
             live.stopLiveShow()
         }
         defer {
-            fixture.archive.state.onWillChange = nil
+            observer.cancel()
             obs.showEnded()
         }
 
@@ -306,7 +306,7 @@ final class LiveStoreTests: XCTestCase {
         try await waitFor { live.liveBodyNotes[.claude] == "Stage 乙 的 agent 已結束：ended" }
         let waiter = try XCTUnwrap(session.turnWaiter)
         session.turnWaiter = nil
-        waiter.resume(returning: false)
+        waiter.resume(returning: .completionUnconfirmed)
         try await waitFor { !live.liveActive }
         XCTAssertEqual(fixture.status.message, "Stage 乙 這一輪沒有在 4 分鐘內結束，直播已停止。")
         XCTAssertTrue(live.liveSubtitle.isEmpty)
@@ -379,7 +379,7 @@ final class LiveStoreTests: XCTestCase {
         let holdStartup: Bool
         let onStart: () -> Void
         var startWaiter: CheckedContinuation<Void, Never>?
-        var turnWaiter: CheckedContinuation<Bool, Never>?
+        var turnWaiter: CheckedContinuation<AgentTurnOutcome, Never>?
         var waitingToStart: Bool { startWaiter != nil }
         var turnStarted = false
         var briefCount = 0
@@ -403,7 +403,7 @@ final class LiveStoreTests: XCTestCase {
 
         func send(_ text: String) { briefCount += 1 }
 
-        func sendAndWait(_ text: String, timeout: TimeInterval) async -> Bool {
+        func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome {
             turnStarted = true
             return await withCheckedContinuation { turnWaiter = $0 }
         }
@@ -412,7 +412,7 @@ final class LiveStoreTests: XCTestCase {
             stopped = true
             let waiter = turnWaiter
             turnWaiter = nil
-            waiter?.resume(returning: false)
+            waiter?.resume(returning: .completionUnconfirmed)
         }
     }
 

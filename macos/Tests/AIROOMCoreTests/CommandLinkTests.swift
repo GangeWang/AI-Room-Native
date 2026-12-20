@@ -250,10 +250,10 @@ final class AgentSessionReplyTests: XCTestCase {
         session.onReply = { box.add($0) }
         try await session.start()
         defer { session.stop() }
-        let first = await session.sendAndWait("goal", timeout: 10)
-        let second = await session.sendAndWait("[擁有者] 繼續", timeout: 10)
-        let third = await session.sendAndWait("[擁有者] 再試一次", timeout: 10)
-        XCTAssertTrue(first && second && third)
+        let first = await session.sendAndAwaitTurn("goal", timeout: 10)
+        let second = await session.sendAndAwaitTurn("[擁有者] 繼續", timeout: 10)
+        let third = await session.sendAndAwaitTurn("[擁有者] 再試一次", timeout: 10)
+        XCTAssertEqual([first, second, third], [.completed, .failed("Interrupted"), .completed])
         let failure = await session.sendAndAwaitTurn("Return a typed error", timeout: 10)
         XCTAssertEqual(failure, .failed("Interrupted"))
         XCTAssertEqual(box.texts, ["Turn 1 done", "Turn 3 done"])
@@ -290,10 +290,10 @@ final class AgentSessionReplyTests: XCTestCase {
         defer { session.stop() }
         let rejected = await session.sendAndAwaitTurn("First", timeout: 5)
         let failed = await session.sendAndAwaitTurn("Second", timeout: 5)
-        let legacyEnded = await session.sendAndWait("Third", timeout: 5)
+        let third = await session.sendAndAwaitTurn("Third", timeout: 5)
         XCTAssertEqual(rejected, .failed("Usage limit reached"))
         XCTAssertEqual(failed, .failed("Fixture failed"))
-        XCTAssertTrue(legacyEnded)
+        XCTAssertEqual(third, .failed("Fixture failed"))
     }
 
     func testTimedOutQueuedTextIsWithdrawnButSentTextMayHaveUsedACall() async throws {
@@ -467,8 +467,8 @@ final class AgentSessionReplyTests: XCTestCase {
                                    plan: CommandAgentPlan.commander(launch: launch, model: "", effort: ""))
         try await session.start()
         defer { session.stop() }
-        let finished = await session.sendAndWait("Fixture request", timeout: 5)
-        XCTAssertTrue(finished)
+        let finished = await session.sendAndAwaitTurn("Fixture request", timeout: 5)
+        XCTAssertEqual(finished, .completed)
     }
 
     /// Codex can start sub-agents, whose events share the stream. A
@@ -509,8 +509,8 @@ final class AgentSessionReplyTests: XCTestCase {
         session.onNote = { notes.add($0) }
         try await session.start()
         defer { session.stop() }
-        let ended = await session.sendAndWait("Go", timeout: 5)
-        XCTAssertTrue(ended)
+        let ended = await session.sendAndAwaitTurn("Go", timeout: 5)
+        XCTAssertEqual(ended, .completed)
         XCTAssertEqual(box.texts, ["Commander reply"], "The turn ended on the commander's own completion, with its own text.")
         XCTAssertTrue(notes.texts.contains { $0.contains("無法中斷") }, "A refused interrupt is reported: \(notes.texts)")
         XCTAssertFalse(notes.texts.contains { $0.contains("已中斷") }, "Nothing claims the sub-agent was stopped.")
@@ -558,7 +558,7 @@ final class AgentSessionReplyTests: XCTestCase {
         session.onNote = { notes.add($0) }
         try await session.start()
         defer { session.stop() }
-        _ = await session.sendAndWait("Go", timeout: 5)
+        _ = await session.sendAndAwaitTurn("Go", timeout: 5)
         try await Task.sleep(nanoseconds: settle)
         return notes.texts
     }
@@ -637,7 +637,7 @@ final class AgentSessionReplyTests: XCTestCase {
         session.onNote = { notes.add($0) }
         try await session.start()
         defer { session.stop() }
-        let parent = Task { await session.sendAndWait("Go", timeout: 8) }
+        let parent = Task { await session.sendAndAwaitTurn("Go", timeout: 8) }
         let deadline = ContinuousClock.now + .seconds(3)
         while !notes.texts.contains(where: { $0.contains("正在中斷") }), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
@@ -647,7 +647,7 @@ final class AgentSessionReplyTests: XCTestCase {
         XCTAssertFalse(notes.texts.contains { $0.contains("沒等到") })
         try Data().write(to: resume)
         let completed = await parent.value
-        XCTAssertTrue(completed)
+        XCTAssertEqual(completed, .completed)
         let ended = ContinuousClock.now + .seconds(2)
         while !notes.texts.contains(where: { $0.contains("已中斷") }), ContinuousClock.now < ended {
             try await Task.sleep(for: .milliseconds(10))
@@ -699,7 +699,7 @@ final class AgentSessionReplyTests: XCTestCase {
         defer { session.stop() }
         let big = String(repeating: "x", count: 300_000)
         for round in 0..<12 {
-            _ = await session.sendAndWait("\(round) " + big, timeout: 10)
+            _ = await session.sendAndAwaitTurn("\(round) " + big, timeout: 10)
         }
         try await Task.sleep(nanoseconds: 1_500_000_000)
         let bad = folder.appendingPathComponent("bad.log")
@@ -738,9 +738,9 @@ final class AgentSessionReplyTests: XCTestCase {
         session.onReply = { box.add($0) }
         try await session.start()
         defer { session.stop() }
-        let first = await session.sendAndWait("First", timeout: 5)
-        let second = await session.sendAndWait("Second", timeout: 5)
-        XCTAssertTrue(first && second)
+        let first = await session.sendAndAwaitTurn("First", timeout: 5)
+        let second = await session.sendAndAwaitTurn("Second", timeout: 5)
+        XCTAssertEqual([first, second], [.completed, .completed])
         XCTAssertEqual(box.texts, ["Reply 2"])
     }
 }

@@ -17,8 +17,8 @@ public final class HeadlessDeskHost {
     private final class Input: DeskComposer {
         private let changes: WillChangeObservers
         init(changes: WillChangeObservers) { self.changes = changes }
-        var chatDrafts: [MemberID: String] = [:] { willSet { changes.send(legacy: nil) } }
-        var chatAttachments: [MemberID: [ChatAttachment]] = [:] { willSet { changes.send(legacy: nil) } }
+        var chatDrafts: [MemberID: String] = [:] { willSet { changes.send() } }
+        var chatAttachments: [MemberID: [ChatAttachment]] = [:] { willSet { changes.send() } }
     }
 
     private let state: ArchiveState
@@ -58,7 +58,7 @@ public final class HeadlessDeskHost {
         session = DeskSession(state: state, composer: input, services: services,
                               scheduler: scheduler, fileAccess: fileAccess, reportBackup: { report(.backup($0)) })
         roster = MemberRoster(state: state, activity: activity, report: { report(.member($0)) })
-        session.backups.onChange = { [weak self] in self?.changes.send(legacy: nil) }
+        session.backups.onChange = { [weak self] in self?.changes.send() }
         state.loadInBackground { [weak self] result in
             guard let self else { return }
             LaunchSequence.prepare(result, state: state, reportLoadFailure: { error in
@@ -66,7 +66,7 @@ public final class HeadlessDeskHost {
                 report(.loadFailed(error))
             }, recoverCommands: { StateRecovery.recoverCommands(in: state) },
                loadDesk: self.session.editing.loadAfterLaunch)
-            self.changes.send(legacy: nil)
+            self.changes.send()
             self.isLoaded = true
         }
     }

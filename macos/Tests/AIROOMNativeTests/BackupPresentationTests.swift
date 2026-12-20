@@ -101,8 +101,10 @@ final class BackupPresentationTests: XCTestCase {
         backups.replace(from: .backup(source), using: host)
         XCTAssertNotNil(backups.unverifiedCopy)
         try FileManager.default.removeItem(at: source)
-        archive.state.onWillChange = { [weak archive] in
-            archive?.state.onWillChange = nil
+        var observer: WillChangeSubscription?
+        defer { observer?.cancel() }
+        observer = archive.state.observeWillChange { [weak archive] in
+            observer?.cancel()
             archive?.state.archive.settings.language = .zhTW
         }
         backups.confirm(using: host)

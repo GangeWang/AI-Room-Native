@@ -97,7 +97,7 @@ extension LoungeStore {
 extension DeskStore {
     static func make(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
                      runner: any CLIRunning, workspace: URL, deskWorkspace: DeskWorkspace? = nil,
-                     draftScheduler: (any DraftSaveScheduling)? = nil,
+                     draftScheduler: (any DraftSaveScheduling)? = nil, loadDrafts: Bool = false,
                      notify: @escaping @MainActor (String, String) -> Void = { _, _ in })
         -> (desk: DeskStore, backups: BackupCenter) {
         let ui = WorkbenchPresentation(archiveStore, status: status, notify: notify)
@@ -107,7 +107,9 @@ extension DeskStore {
                                                          notify: { ui.notify(.desk($0)) }),
                                   deskWorkspace: deskWorkspace, scheduler: draftScheduler,
                                   reportBackup: { ui.report(.backup($0)) })
-        return (DeskStore(archiveStore: archiveStore, activity: activity, session: session), session.backups)
+        let desk = DeskStore(archiveStore: archiveStore, activity: activity, session: session)
+        if loadDrafts { session.editing.loadAfterLaunch() }
+        return (desk, session.backups)
     }
 }
 

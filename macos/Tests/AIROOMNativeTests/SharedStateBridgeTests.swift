@@ -42,19 +42,19 @@ final class SharedStateBridgeTests: XCTestCase {
         var values: [StorageStatus] = []
         let sink = store.objectWillChange.sink { values.append(state.storage) }
         defer { sink.cancel() }
-        var legacy: [StorageStatus] = []
-        state.onWillChange = { [weak state] in
-            if let state { legacy.append(state.storage) }
+        var direct: [StorageStatus] = []
+        let observer = state.observeWillChange { [weak state] in
+            if let state { direct.append(state.storage) }
         }
         state.memoryOnly = true
         XCTAssertEqual(values, [.unavailable])
-        XCTAssertEqual(legacy, [.unavailable])
+        XCTAssertEqual(direct, [.unavailable])
         XCTAssertEqual(store.storage, .memoryOnly)
 
-        state.onWillChange = nil
+        observer.cancel()
         state.archive.settings.userName = "Tea"
         XCTAssertEqual(values, [.unavailable, .memoryOnly])
-        XCTAssertEqual(legacy, [.unavailable])
+        XCTAssertEqual(direct, [.unavailable])
         XCTAssertEqual(store.archive.settings.userName, "Tea")
     }
 
