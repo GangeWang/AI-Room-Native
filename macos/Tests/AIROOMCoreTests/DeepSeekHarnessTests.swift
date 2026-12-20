@@ -75,7 +75,7 @@ final class DeepSeekHarnessTests: XCTestCase {
         let old = try JSONDecoder().decode(NativeSettings.self, from: Data(#"{"claudePath":"/c","codexPath":"/x"}"#.utf8))
         XCTAssertEqual(old.deepseekPath, "")
         XCTAssertEqual(old.codexPath, "/x")
-        XCTAssertTrue(CommandPlan.bundledDeepSeekPaths(home: "/Users/me").contains(
+        XCTAssertTrue(MacExecutableLayout.bundledDeepSeekPaths(home: "/Users/me").contains(
             "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"))
     }
 

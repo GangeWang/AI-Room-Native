@@ -32,8 +32,8 @@ public enum ZCode {
     // MARK: Install
 
     /// The desktop app, in /Applications or ~/Applications.
-    public static func appCandidates(home: String = NSHomeDirectory()) -> [String] {
-        ExecutableDiscovery.zcodePaths(home: home)
+    public static func appCandidates(home: String = CLIHost.homePath) -> [String] {
+        CLIHost.macLayout?.zcodePaths(home: home) ?? []
     }
 
     /// `ZCode.app/Contents/MacOS/ZCode` → `ZCode.app/Contents/Resources/glm/zcode.cjs`.
@@ -51,11 +51,17 @@ public enum ZCode {
         public let isElectron: Bool
     }
 
-    public static func nodeCandidates(home: String = NSHomeDirectory()) -> [String] {
-        ExecutableDiscovery.nodePaths(home: home)
+    public static func nodeCandidates(home: String = CLIHost.homePath) -> [String] {
+        #if os(macOS)
+        MacExecutableLayout.nodePaths(home: home)
+        #elseif os(Linux)
+        LinuxCLIPlatform().searchPaths(for: "node", environment: CLIHost.environment, home: home)
+        #else
+        []
+        #endif
     }
 
-    public static func runtime(app executable: URL, home: String = NSHomeDirectory(),
+    public static func runtime(app executable: URL, home: String = CLIHost.homePath,
                                nodeVersion: (URL) -> String? = installedNodeVersion) -> Runtime {
         if let node = ExecutableDiscovery.firstNode(nodeCandidates(home: home), acceptable: {
             nodeVersion($0).flatMap(nodeMajor).map { $0 >= 22 } == true
@@ -77,7 +83,7 @@ public enum ZCode {
 
     /// The desktop build's version, which the plan gateway expects to see.
     public static func appVersion(for executable: URL) -> String {
-        ExecutableDiscovery.zcodeVersion(for: executable)
+        MacExecutableLayout.zcodeVersion(for: executable)
     }
 
     // MARK: Shared state
@@ -85,14 +91,14 @@ public enum ZCode {
     static func v2(_ home: URL) -> URL { home.appendingPathComponent(".zcode/v2", isDirectory: true) }
 
     /// Whether the desktop has signed in here. Opens the token to be sure, then drops it.
-    public static func isSignedIn(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+    public static func isSignedIn(home: URL = CLIHost.homeDirectory,
                                   user: String = NSUserName()) -> Bool {
         loadAuth(home: home, user: user, appVersion: "") != nil
     }
 
     /// The desktop has a saved sign-in, but in an encryption format AIROOM can't open
     /// (ZCode 4 keeps its key in the Keychain: `enc:v2:os:`). Reads the format prefix only.
-    public static func hasUnreadableSignIn(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
+    public static func hasUnreadableSignIn(home: URL = CLIHost.homeDirectory) -> Bool {
         guard let data = try? Data(contentsOf: v2(home).appendingPathComponent("credentials.json")),
               let record = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sealed = record["zcodejwttoken"] as? String else { return false }
@@ -105,7 +111,7 @@ public enum ZCode {
     }
 
     /// Nil when the desktop has never signed in, or its files can't be read.
-    public static func loadAuth(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+    public static func loadAuth(home: URL = CLIHost.homeDirectory,
                                 user: String = NSUserName(), appVersion: String) -> Auth? {
         let dir = v2(home)
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("credentials.json")),
@@ -123,7 +129,7 @@ public enum ZCode {
     }
 
     /// The models of the plan, read from the builtin provider config (no sign-in needed).
-    public static func modelChoices(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [ModelChoice] {
+    public static func modelChoices(home: URL = CLIHost.homeDirectory) -> [ModelChoice] {
         let ids = newestBuiltinFile(v2: v2(home)).flatMap { builtinModelIDs($0, provider: providerID) } ?? fallbackModelIDs
         return (ids.isEmpty ? fallbackModelIDs : ids).map { ModelChoice(id: $0, title: $0, efforts: efforts, isDefault: $0 == defaultModel) }
     }

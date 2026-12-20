@@ -1,0 +1,72 @@
+Base 393633f50c042c24ff3e05178f57bba07a6ec229
+Mac inputs, 494 files, manifest SHA-256 69448b283c8ceb208048c09d3545e2d087fa143c5e4bc4a4815278d6bf5e8809
+Shared Linux and Windows inputs, 345 files, manifest SHA-256 19bfb8753fba9e4416b1ee784f7b12116a935419c21906b67a54a688f7483013
+Package.resolved SHA-256 2d0fcf807c6305052ea9e204ce0f696dfbf182f20114544c198b70e2930c4009
+A baseline 06b37de: 1508 results, 5 fixtures unchanged
+base 1411 {'passed': 1394, 'skipped': 17}
+cfocus 108 {'passed': 103, 'failed': 1, 'skipped': 4}
+f1C 115 {'passed': 111, 'skipped': 4}
+verified/mac 1418 {'passed': 1401, 'skipped': 17}
+verified/headless 332 {'passed': 332}
+verified/release 194 {'passed': 190, 'skipped': 4}
+verified/AIROOMCrypto 3 {'passed': 3}
+verified/AIROOMFiles 36 {'passed': 36}
+verified/workspace 23 {'passed': 23}
+verified/material 15 {'passed': 15}
+verified/media 7 {'passed': 7}
+verified/execution 8 {'passed': 8}
+rev/start 56 {'passed': 56}
+rev/restored 56 {'passed': 56}
+obs/launch1 1 {'passed': 1}
+base-linux-tests 977 {'passed': 968, 'skipped': 9}
+trial-linux-tests 984 {'passed': 975, 'skipped': 9}
+verified-linux-tests 985 {'passed': 976, 'skipped': 9}
+base-windows-tests 977 {'passed': 824, 'failed': 77, 'skipped': 76}
+base2-windows-tests 977 {'passed': 824, 'failed': 77, 'skipped': 76}
+trial-windows-tests 983 {'passed': 832, 'failed': 75, 'skipped': 76}
+verified-windows-tests 983 {'passed': 831, 'failed': 76, 'skipped': 76}
+verified-windows-focus 44 {'passed': 44}
+negative-linux-test 1 {'failed': 1}
+negative-windows-test 1 {'failed': 1}
+restored-linux-test 46 {'passed': 46}
+restored-windows-test 44 {'passed': 44}
+Windows full-suite failures per issue {'#386': 66, '#395': 1, '#388': 6, '#389': 2, '#387': 1}
+First Mac focus: ArchitectureBudgetTests/testProcessAndSocketPrimitivesStayOutsideCore failed in DesktopApps.swift. Reused ExecutableDiscovery.isExecutable.
+Mac final ordinary batches and Linux graph, test and release AIROOMCore: exit 0
+All Windows full-suite runs: exit 1. Windows focused tests and both restored runs: exit 0.
+debug
+Core state subscription client passed
+Mac login preview client passed
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+airoom-command standalone debug passed
+airoom-body standalone debug passed
+release
+Core state subscription client passed
+Mac login preview client passed
+Core execution and stage client passed
+Core hash client passed
+Core file access client passed
+Core reversible trash client passed
+Apple storage client passed
+SwiftPM clients passed: 129 keys in 2 languages, product and separate target
+airoom-command standalone release passed
+airoom-body standalone release passed
+debug body OK describe_body,expression,motion,pose,say
+debug command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+debug worktree OK claim_files,commit
+release body OK describe_body,expression,motion,pose,say
+release command OK ask_owner,cancel,dispatch,list_members,report,task_status,wait
+release worktree OK claim_files,commit
+OBS local recording SHA-256 e39304c67a886df3e408115970cdaa4f9e549f2a772040c0c025e9813ce0343f
+OBS_QA baselineVerified=true
+OBS_QA programChanged=true backgroundBytes=183689
+OBS_QA stopInvocations=2 liveCancels=1 deskCancels=1
+OBS_QA version=33.0.3 stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=2 artifactExtension=mkv
+OBS_QA originalProfileAndCollectionRestored=true
+launch1 restored=true closed=true decoded=true duration=5.205000
+H.264 1920x1080, AAC, full decode passed. No streaming start. State file hash unchanged.

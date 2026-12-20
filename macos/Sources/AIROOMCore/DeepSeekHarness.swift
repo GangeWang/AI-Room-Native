@@ -42,7 +42,7 @@ public enum DeepSeekHarness {
 
     /// Whether DeepSeek Harness has saved credentials. Only the file's presence
     /// is checked; its contents are never read.
-    public static func hasSavedCredentials(home: String = NSHomeDirectory()) -> Bool {
+    public static func hasSavedCredentials(home: String = CLIHost.homePath) -> Bool {
         FileManager.default.fileExists(atPath: (home as NSString).appendingPathComponent(".dsh/.credentials.yaml"))
     }
 

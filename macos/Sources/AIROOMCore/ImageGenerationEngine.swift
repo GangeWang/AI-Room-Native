@@ -210,8 +210,8 @@ public final class ImageGenerationEngine: SavedStateBacked {
 
     private func saveGeneratedImages(_ payloads: [GeneratedImagePayload]) throws -> [RoomImage] {
         guard let persistence = state.persistence else { throw StateProtectionError.encryptionUnavailable }
-        let home = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
+        let home = CLIHost.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) }
+            ?? CLIHost.homeDirectory.appendingPathComponent(".codex")
         return try payloads.prefix(10).map { payload in
             let image = try GeneratedImages.bytes(of: payload, codexHome: home, read: services.readGenerated)
             let attachment = ChatAttachment(fileName: "AIROOM-圖片.\(image.fileExtension)", kind: .image,

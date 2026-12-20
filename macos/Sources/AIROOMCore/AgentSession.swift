@@ -86,7 +86,7 @@ public final class AgentSession: @unchecked Sendable {
     }
 
     private func launch(options: AgentSessionProcessOptions) throws {
-        var environment = PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary)
+        var environment = PrivacyGuard.cliEnvironment(from: CLIHost.environment, executable: binary)
         environment["MCP_TOOL_TIMEOUT"] = String(AgentSessionArguments.toolTimeoutSeconds * 1000)
         environment.merge(options.environment) { _, plannedValue in plannedValue }
         let process = ChildProcess(executable: binary, arguments: options.arguments, directory: cwd, environment: environment)

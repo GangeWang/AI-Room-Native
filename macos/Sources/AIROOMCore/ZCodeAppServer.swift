@@ -23,7 +23,7 @@ final class ZCodeAppServer {
     private var turnFailure: String?
     private var ended = false
     /// AIROOM_ZCODE_TRACE=1 prints each message's method and id to stderr (never contents).
-    private let tracing = ProcessInfo.processInfo.environment["AIROOM_ZCODE_TRACE"] == "1"
+    private let tracing = CLIHost.environment["AIROOM_ZCODE_TRACE"] == "1"
     /// Status words only: error messages and lifecycle states, never message contents.
     private static func traceDetail(_ message: [String: Any]) -> String {
         if let error = message["error"] as? [String: Any] { return "error: \(error["message"] ?? error)" }
@@ -50,7 +50,7 @@ final class ZCodeAppServer {
         // The desktop's own executable runs the CLI as Node only when told to.
         if runtime.isElectron { env["ELECTRON_RUN_AS_NODE"] = "1" } else { env.removeValue(forKey: "ELECTRON_RUN_AS_NODE") }
         env["ZCODE_BUILTIN_PROVIDER_CONFIG_FILE"] = auth.builtinFile.path
-        env["ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"] = (environment["HOME"] ?? NSHomeDirectory()) + "/.zcode/v2/provider_config.json"
+        env["ZCODE_PERSONAL_PROVIDER_CONFIG_FILE"] = (environment["HOME"] ?? CLIHost.homePath) + "/.zcode/v2/provider_config.json"
         env["ZCODE_APP_VERSION"] = auth.appVersion
         if !auth.deviceMid.isEmpty { env["ZCODE_TELEMETRY_DEVICE_MID"] = auth.deviceMid }
         process = ChildProcess(executable: runtime.executable, arguments: [script.path, "app-server"],

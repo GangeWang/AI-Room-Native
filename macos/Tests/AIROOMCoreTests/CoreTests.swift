@@ -63,7 +63,7 @@ final class CoreTests: XCTestCase {
     }
 
     func testDesktopCodexPathsIncludeUserChatGPTBundle() {
-        let paths = CommandPlan.bundledCodexPaths(home: "/Users/example")
+        let paths = MacExecutableLayout.bundledCodexPaths(home: "/Users/example")
         XCTAssertEqual(paths.first,
                        "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex")
         XCTAssertTrue(paths.contains(
@@ -72,6 +72,7 @@ final class CoreTests: XCTestCase {
             "/Users/example/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"))
     }
 
+    // These fixtures describe desktop bundles. Exercise the Mac layout explicitly even on Linux.
     func testClaudeDesktopBundledVersionSelectionAndExecution() throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: home) }
@@ -85,11 +86,11 @@ final class CoreTests: XCTestCase {
         // Do not treat other folders as versioned Claude Code installations.
         let unrelated = base.appendingPathComponent("malicious/claude.app/Contents/MacOS")
         try FileManager.default.createDirectory(at: unrelated, withIntermediateDirectories: true)
-        let matches = CommandPlan.bundledClaudePaths(home: home.path)
+        let matches = MacExecutableLayout.bundledClaudePaths(home: home.path)
         XCTAssertEqual(matches.count, 6)
         XCTAssertTrue(matches.first!.contains("2.1.247/claude.app/Contents/MacOS/claude"))
         let selected = try CommandPlan.resolveExecutable(agent: .claude,
-            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path)
+            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path, platform: MacCLIPlatform())
         XCTAssertEqual(selected.path, matches.first!)
     }
 
@@ -101,7 +102,7 @@ final class CoreTests: XCTestCase {
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: legacy)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: legacy.path)
         let selected = try CommandPlan.resolveExecutable(agent: .claude,
-            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path)
+            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path, platform: MacCLIPlatform())
         XCTAssertEqual(selected.path, legacy.path)
     }
 
@@ -114,7 +115,7 @@ final class CoreTests: XCTestCase {
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: executable)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
         XCTAssertEqual(try CommandPlan.resolveExecutable(agent: .claude,
-            settings: NativeSettings(claudePath: bundle.path)), executable)
+            settings: NativeSettings(claudePath: bundle.path), platform: MacCLIPlatform()), executable)
     }
 
     func testConfiguredCodexBundleFolderResolvesToExecutable() throws {
@@ -126,7 +127,7 @@ final class CoreTests: XCTestCase {
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: executable)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
         XCTAssertEqual(try CommandPlan.resolveExecutable(agent: .codex,
-               settings: NativeSettings(codexPath: bundle.path)), executable)
+               settings: NativeSettings(codexPath: bundle.path), platform: MacCLIPlatform()), executable)
     }
 
     func testAppServerUnresponsiveProcessTimesOut() async throws {
@@ -698,7 +699,7 @@ final class ClaudeDesktopLayoutTests: XCTestCase {
         }
         try Data().write(to: version.appendingPathComponent("5af865b9901c/.verified"))
         let selected = try CommandPlan.resolveExecutable(agent: .claude,
-            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path)
+            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path, platform: MacCLIPlatform())
         XCTAssertTrue(selected.path.hasSuffix("2.1.309/5af865b9901c/claude.app/Contents/MacOS/claude"))
     }
 

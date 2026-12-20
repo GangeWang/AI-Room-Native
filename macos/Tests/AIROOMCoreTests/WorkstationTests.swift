@@ -44,21 +44,42 @@ final class WorkstationTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-login-\(UUID())", isDirectory: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let executable = URL(fileURLWithPath: "/opt/claude")
+        #if os(Windows)
+        XCTAssertThrowsError(try LoginScript.write(agent: .claude, executable: executable, in: folder)) {
+            XCTAssertEqual($0 as? CLIPlatformError, .unsupportedLogin("Windows", .claude))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        #else
         let script = try LoginScript.write(agent: .claude, executable: executable, in: folder)
         XCTAssertEqual(script.deletingLastPathComponent().standardizedFileURL, folder.standardizedFileURL)
+        #if os(macOS)
         XCTAssertEqual(script.lastPathComponent, "\(Executor.claude.executableName)-login.command")
-        XCTAssertEqual(try String(contentsOf: script, encoding: .utf8), LoginScript.contents(agent: .claude, executable: executable))
+        #else
+        XCTAssertEqual(script.lastPathComponent, "\(Executor.claude.executableName)-login.sh")
+        #endif
+        #if os(macOS)
+        let contents = LoginScript.contents(agent: .claude, executable: executable)
+        #else
+        let contents = try LoginScript.contents(agent: .claude, executable: executable)
+        #endif
+        XCTAssertEqual(try String(contentsOf: script, encoding: .utf8), contents)
         func mode(_ url: URL) throws -> Int? { try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int }
         XCTAssertEqual(try mode(folder), 0o700)
         XCTAssertEqual(try mode(script), 0o700)
         // Writing again replaces the script instead of failing.
         XCTAssertEqual(try LoginScript.write(agent: .claude, executable: executable, in: folder), script)
+        #endif
     }
 
     func testLoginScriptQuotesThePathAndRunsOnlyTheLoginCommand() throws {
-        let script = LoginScript.contents(agent: .claude, executable: URL(fileURLWithPath: "/Apps/it's here/claude"))
+        #if os(Windows)
+        let platform: any CLILoginPlanning = MacCLIPlatform()
+        #else
+        let platform: any CLILoginPlanning = CLIHost.current
+        #endif
+        let script = try platform.login(agent: .claude, executable: URL(fileURLWithPath: "/Apps/it's here/claude")).contents
         XCTAssertTrue(script.contains(#"'/Apps/it'\''s here/claude' auth login"#))
-        XCTAssertTrue(LoginScript.contents(agent: .codex, executable: URL(fileURLWithPath: "/bin/codex")).contains("'/bin/codex' login"))
+        XCTAssertTrue(try platform.login(agent: .codex, executable: URL(fileURLWithPath: "/bin/codex")).contents.contains("'/bin/codex' login"))
         // The login window must not let the bundled Claude Code install a standalone copy.
         let lines = script.components(separatedBy: "\n")
         let export = try XCTUnwrap(lines.firstIndex(of: "export DISABLE_AUTOUPDATER=1"))

@@ -139,7 +139,7 @@ public final class CLIProcessRunner: CLIRunning {
             DispatchQueue.global(qos: .utility).async {
                 do {
                     let process = ChildProcess(executable: binary, arguments: ["models"], directory: FileManager.default.temporaryDirectory,
-                                               environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary))
+                                               environment: PrivacyGuard.cliEnvironment(from: CLIHost.environment, executable: binary))
                     let output = process.output()
                     try process.run()
                     let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
@@ -169,7 +169,7 @@ public final class CLIProcessRunner: CLIRunning {
         let arguments = ["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json",
                              "--tools", "", "--strict-mcp-config", "--mcp-config", #"{"mcpServers":{}}"#]
         let process = ChildProcess(executable: binary, arguments: arguments, directory: FileManager.default.temporaryDirectory,
-                                   environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary))
+                                   environment: PrivacyGuard.cliEnvironment(from: CLIHost.environment, executable: binary))
         let input = process.input(), output = process.output()
         try process.run()
         defer {

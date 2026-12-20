@@ -656,3 +656,11 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - I5、I6、I13、候選 I22。Mac 由 WorkstationStore 觀察 host 變更與還原資格所需的工作、OBS 狀態，仍由 WorkstationHost 判斷是否允許還原。設定、遮罩、指令和選單改讀各自需要的 Store。
 - I14。WorkbenchModel 的函式上限由 40 降到 30，實例 var 由 28 降到 2，@Published 維持 2。只保留導覽需要的 focusedMember 和 settingsRequest。
 - 候選 I24。骨架回合中途停止後，即使 session 回傳 completionUnconfirmed 也不能報逾時。X4 在三平台移除停止檢查時皆失敗，還原後皆通過。見 [4B 實測與逐案紀錄](docs/verification/WorkbenchStores286/README.md)。
+
+## #402 審查（Claude 2026-12-20 13:35 +08:00，head 18cd365）
+- 決定 5：CLI 查找、登入腳本、家目錄、環境來源依系統分支；CLIHost 編譯時選 Mac／Linux／不支援，Windows 一律回 CLIPlatformError（#386、#389）。
+- Mac 行為不變：MacCLIPlatform.candidates、cliEnvironment、Mac 登入 .command 和 0700 逐行對照搬移前相同；MacExecutableLayout 為 ExecutableDiscovery 原段落搬移。
+- I4：登入腳本寫檔路徑和權限在 Mac 不變，Linux 加每次一個 UUID 資料夾（暫存清不掉，雜項 #403），Windows 在建資料夾前拒絕。I12：子程序環境允許清單不變，PATH 改用所選平台的後備目錄。其他 I1–I24：沒有新錯誤引入。
+- 同步：repo 版 #401（4B）Codex 條目補進頻道版。
+- #399 留給 PR 4 的 DeskStore.loadAfterLaunch 已在 #400 拿掉。#400、#401 沒經過審查 thread。
+- 疊：TODO #286 Claude 驗證行、雜項 #403。

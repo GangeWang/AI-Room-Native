@@ -114,6 +114,7 @@ public enum NativeCLIError: Error, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .executableMissing(let name):
+            #if os(macOS)
             if name == "claude" {
                 return "找不到 Claude Code。請先在 Claude Desktop 開啟 Code 分頁安裝內附執行端，或在設定指定 claude 的完整執行檔路徑。"
             }
@@ -121,6 +122,9 @@ public enum NativeCLIError: Error, LocalizedError {
                 return "找不到 DeepSeek Harness。請安裝 DeepSeek Harness.app，或在設定指定 dsh 的完整路徑。"
             }
             return "找不到可執行的 \(name)。可使用 ChatGPT.app / Codex.app 內附的 codex-cli，或在設定指定完整執行檔路徑。"
+            #else
+            return "Executable \(name) not found. Check PATH or configure its full path."
+            #endif
         case .invalidWorkspace(let directory): return "工作資料夾不存在：\(directory)"
         case .invalidPrompt: return "請輸入內容（最多 30,000 字）。"
         case .cancelled: return "已停止"
@@ -150,52 +154,33 @@ public enum ExecutionAccess: Sendable {
 }
 
 public enum CommandPlan {
-    public static let fallbackPATH = ExecutableDiscovery.fallbackPATH
-    public static func bundledDeepSeekPaths(home: String = NSHomeDirectory()) -> [String] {
-        ExecutableDiscovery.bundledDeepSeekPaths(home: home)
+    public static let fallbackPATH = CLIHost.current.fallbackPATH
+
+    /// Explicit queries for the macOS installer layouts. Normal execution selects the host below.
+    public static func bundledDeepSeekPaths(home: String = CLIHost.homePath) -> [String] {
+        CLIHost.macLayout?.bundledDeepSeekPaths(home: home) ?? []
     }
 
-    public static func bundledCodexPaths(home: String = NSHomeDirectory()) -> [String] {
-        ExecutableDiscovery.bundledCodexPaths(home: home)
+    public static func bundledCodexPaths(home: String = CLIHost.homePath) -> [String] {
+        CLIHost.macLayout?.bundledCodexPaths(home: home) ?? []
     }
 
-    public static func bundledClaudePaths(home: String = NSHomeDirectory(), fileManager: FileManager = .default) -> [String] {
-        ExecutableDiscovery.bundledClaudePaths(home: home, fileManager: fileManager)
+    public static func bundledClaudePaths(home: String = CLIHost.homePath, fileManager: FileManager = .default) -> [String] {
+        CLIHost.macLayout?.bundledClaudePaths(home: home, fileManager: fileManager) ?? []
     }
 
     public static func resolveExecutable(agent: Executor, settings: NativeSettings,
-                                         environment: [String: String] = ProcessInfo.processInfo.environment,
-                                         home: String = NSHomeDirectory()) throws -> URL {
+                                         environment: [String: String] = CLIHost.environment,
+                                         home: String = CLIHost.homePath) throws -> URL {
+        try resolveExecutable(agent: agent, settings: settings, environment: environment, home: home,
+                              platform: CLIHost.current)
+    }
+
+    static func resolveExecutable(agent: Executor, settings: NativeSettings,
+                                  environment: [String: String] = CLIHost.environment, home: String = CLIHost.homePath,
+                                  platform: any CLIExecutableLookup) throws -> URL {
         let configured = settings.configuredPath(for: agent).trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidates: [String]
-        if !configured.isEmpty {
-            let expanded = (configured as NSString).expandingTildeInPath
-            // A Finder path to CodexCLI.app is a bundle directory, not executable.
-            // Resolve only this known official CLI bundle naming convention.
-            if agent == .codex && expanded.hasSuffix("/CodexCLI.app") {
-                candidates = [expanded + "/Contents/MacOS/codex"]
-            } else if agent == .zcode && expanded.hasSuffix(".app") {
-                candidates = [expanded + "/Contents/MacOS/ZCode"]
-            } else if agent == .claude && (expanded.hasSuffix("/claude.app") || expanded.hasSuffix("/ClaudeCode.app")) {
-                candidates = [expanded + "/Contents/MacOS/claude"]
-            } else {
-                candidates = [expanded]
-            }
-        } else {
-            let path = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
-            let homeDirs = ["\(home)/.local/bin", "\(home)/bin", "\(home)/.npm-global/bin", "\(home)/.bun/bin"]
-            let bundled: [String]
-            switch agent {
-            case .codex: bundled = bundledCodexPaths(home: home)
-            case .claude: bundled = bundledClaudePaths(home: home)
-            case .deepseek: bundled = bundledDeepSeekPaths(home: home)
-            case .antigravity: bundled = [] // installed on its own, in ~/.local/bin
-            case .zcode: bundled = ZCode.appCandidates(home: home)
-            }
-            candidates = bundled + (path + fallbackPATH + homeDirs).map {
-                ($0 as NSString).appendingPathComponent(agent.executableName)
-            }
-        }
+        let candidates = try platform.candidates(for: agent, configured: configured, environment: environment, home: home)
         if let binary = try ExecutableDiscovery.firstExecutable(candidates) { return binary }
         throw NativeCLIError.executableMissing(agent.executableName)
     }

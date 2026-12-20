@@ -221,7 +221,7 @@ public final class CodexAppServerRunner: Sendable {
         defer { if let scratch { try? FileManager.default.removeItem(at: scratch) } }
 
         let process = ChildProcess(executable: binary, arguments: ["app-server", "--listen", "stdio://"], directory: actualCWD,
-                                   environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary))
+                                   environment: PrivacyGuard.cliEnvironment(from: CLIHost.environment, executable: binary))
         let input = process.input(), output = process.output(), errors = process.errors()
         try cancellation.launch(process)
         defer {
@@ -354,7 +354,7 @@ public final class CodexAppServerRunner: Sendable {
     private func listModelsBlocking(binary: URL, timeout: TimeInterval) throws -> [ModelChoice] {
         let process = ChildProcess(executable: binary, arguments: ["app-server", "--listen", "stdio://"],
                                    directory: FileManager.default.temporaryDirectory,
-                                   environment: PrivacyGuard.cliEnvironment(from: ProcessInfo.processInfo.environment, executable: binary))
+                                   environment: PrivacyGuard.cliEnvironment(from: CLIHost.environment, executable: binary))
         let input = process.input(), output = process.output()
         try process.run()
         defer {
