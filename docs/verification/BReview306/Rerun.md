@@ -104,7 +104,11 @@ Linux 和 Windows 第一次以同一執行檔改第 16 點的預期取消次數�
 
 ## OBS 與未驗
 
-依 [#404 的本機錄影方法](../Delivery286/Rerun.md#obs) 在獨立候選加入 [LiveOBSRecordingCheck](../Media285/LiveOBSRecordingCheck.swift)，執行 `swift build --build-tests -j 3` 和 `AIROOM_LIVE_CLI=0 AIROOM_LIVE_VTS=0 swift test --skip-build --filter LiveOBSRecordingCheck`。確認 OBS 與 VTS 未執行、專用連接埠未使用。原本開啟的正式 AI Room 保留，由測試副本使用本機 4467、臨時密碼和 QA 設定。ffprobe 查影音軌後，用 `ffmpeg -v error -xerror -nostdin -i "$movie" -map 0 -f null -` 解碼。檢查原設定、場景集合與正式存檔雜湊。[摘要](checks.txt) 只保留無敏感資料的輸出和影片雜湊。
+**錄影前先確認連線範圍與日誌。** [Claude 的補充](https://github.com/GangeWang/AI-Room-Native/pull/409#issuecomment-7885456628) 及 Codex 後續實測都看到 OBS 33.0.3 使用 IPv4 參數時監聽 `*:4467`。AI Room 透過回環位址連線，OBS 仍可能接受其他介面的連入。請在可信或已隔離的測試網路進行。先確認連接埠空閒、WebSocket 驗證已開啟，使用專用 QA 設定和每次全新的臨時密碼。
+
+OBS 會把 `--websocket_password` 的啟動參數寫進本機日誌，執行期間的程序參數也可能可見。禁止帶入正式密碼。僅記錄驗證是否啟用與還原結果，分享前遮蔽敏感值，避免附原始日誌。驗收完結束本次開啟的 OBS，確認埠已關閉、原場景和設定已還原，捨棄這次的密碼。若已有錄影或推流，保留該實例。
+
+依 [#404 的本機錄影方法](../Delivery286/Rerun.md#obs) 在獨立候選加入 [LiveOBSRecordingCheck](../Media285/LiveOBSRecordingCheck.swift)，執行 `swift build --build-tests -j 3` 和 `AIROOM_LIVE_CLI=0 AIROOM_LIVE_VTS=0 swift test --skip-build --filter LiveOBSRecordingCheck`。確認 OBS 與 VTS 未執行、專用連接埠未使用。原本開啟的正式 AI Room 保留，由測試副本經回環位址連接 4467，使用臨時密碼和 QA 設定。ffprobe 查影音軌後，用 `ffmpeg -v error -xerror -nostdin -i "$movie" -map 0 -f null -` 解碼。檢查原設定、場景集合與正式存檔雜湊。[摘要](checks.txt) 只保留無敏感資料的輸出和影片雜湊。
 
 - Mac 17 個跳過為 Antigravity 4、指揮官 2、指揮室 1、工作樹沙箱 2、外部模型目錄 2、線上發行 1、雙 VTS 1、正式 ZCode 4。Release 定向跳過正式 ZCode 4 項。
 - Linux 9 個跳過為 Antigravity 4、工作樹沙箱 2、外部模型目錄 2、線上發行 1。Windows 另有 67 項以 /usr/bin/git 為條件，指揮室引擎 34、交付 17、工作樹 16。該機已裝 Git。

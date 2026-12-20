@@ -51,11 +51,14 @@ public enum OfficialCLIStatus: String, Equatable, Sendable {
 /// Keychain. A successful CLI check does not prove the desktop GUI is signed
 /// into the same account or that GUI threads are shared with AIROOM.
 public enum OfficialCLIProbe {
+    /// Lookup, local status and child processes share a home. The explicit argument wins,
+    /// followed by absolute HOME (USERPROFILE on Windows) and finally the system default.
     public static func check(
         agent: Executor, settings: NativeSettings,
         environment: [String: String] = CLIHost.environment,
-        home: String = CLIHost.homePath, timeout: TimeInterval = 8
+        home: String? = nil, timeout: TimeInterval = 8
     ) -> OfficialCLIStatus {
+        let home = CLIHost.resolvedHome(home, in: environment)
         let executable: URL
         do {
             executable = try CommandPlan.resolveExecutable(agent: agent, settings: settings, environment: environment, home: home)
@@ -69,20 +72,18 @@ public enum OfficialCLIProbe {
         } catch { return .missingExecutable }
         if agent == .deepseek || agent == .zcode { return fileStatus(agent, home: home) }
         let arguments = agent == .antigravity ? ["models"] : agent == .codex ? ["login", "status"] : ["auth", "status"]
-        let child = ChildProcess(executable: executable, arguments: arguments,
-                                 environment: PrivacyGuard.cliEnvironment(from: environment, executable: executable, home: home))
-        let output = child.output()
-        let finished = DispatchSemaphore(value: 0)
-        child.onExit { _ in finished.signal() }
-        do { try child.run() }
-        catch { return .notConfirmed }
-        if finished.wait(timeout: .now() + max(0.2, timeout)) == .timedOut {
-            if child.isRunning { child.terminate() }
-            return .timedOut
+        var probeEnvironment = PrivacyGuard.cliEnvironment(from: environment, executable: executable, home: home)
+        probeEnvironment["HOME"] = home
+        let child = ChildProcess(executable: executable, arguments: arguments, environment: probeEnvironment)
+        var report = AccountProbeOutput(agent: agent)
+        do {
+            guard let code = try child.runReadingOutput(timeout: max(0.2, timeout), receive: { report.append($0) }) else {
+                return .timedOut
+            }
+            return report.status(exitCode: code)
+        } catch {
+            return .notConfirmed
         }
-        let report = output.readDataToEndOfFile()
-        if agent == .antigravity { return Antigravity.status(modelsOutput: report) }
-        return interpret(exitCode: child.terminationStatus, output: report)
     }
 
     private static func fileStatus(_ agent: Executor, home: String) -> OfficialCLIStatus {
@@ -99,7 +100,7 @@ public enum OfficialCLIProbe {
     /// the child it launches; a standalone invocation of the same executable
     /// reports `"loggedIn": false` until `claude auth login` has been run once.
     public static func interpret(exitCode: Int32, output: Data) -> OfficialCLIStatus {
-        if let report = try? JSONSerialization.jsonObject(with: output.prefix(64_000)) as? [String: Any],
+        if let report = try? JSONSerialization.jsonObject(with: output.prefix(AccountProbeOutput.limit)) as? [String: Any],
            let loggedIn = report["loggedIn"] as? Bool {
             return loggedIn ? .authenticated : .notLoggedIn
         }

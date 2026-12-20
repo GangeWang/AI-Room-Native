@@ -68,6 +68,9 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 ### 沒測到的路徑
 
+- **macOS 隔離 HOME 時，核對 ZCode 登入與模型目錄、人格及記憶匯入的讀取範圍**（來源：[PR #410 複審](https://github.com/GangeWang/AI-Room-Native/pull/410#issuecomment-7888236519)）［新增 Codex 2026-12-20 22:18 +08:00］（issue #411）
+  - #407 已統一探測和執行檔查找。另有程式直接讀取預設家目錄，macOS 以不同 HOME 啟動時可能指向另一個目錄。此為靜態觀察，尚未證實有實際誤讀。用兩份隔離合成資料核對各入口，決定哪些應跟隨 HOME、哪些應限於明確選擇的目錄，保留一般啟動與明確指定路徑行為。
+
 - **#370 搬移鑰匙圈程式後，舊存檔仍讀得到同一把裝置金鑰**（來源：#370 審查）［新增 Claude 2026-12-18 11:14 +08:00］（issue #372）
   - CI 和 Codex 都用測試金鑰，沒讀過真的登入鑰匙圈。用 0.6.0 正式版建一份有附件的存檔，換新版開啟：存檔和附件讀得到、不跳新的授權、寫回仍是 `state.aesgcm`，再做一次密碼匯出匯入。可和 #307 一起走。
 
@@ -89,6 +92,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **Windows 接入共用 Core 前，補齊 CLI、Git 與本機通訊的原生測試和宿主能力**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #386）
   - Windows 11 原生 Swift 全量 70 個失敗案例歸在這組，包含 Unix 指令稿、程序與本機傳輸。另有 67 項固定找 /usr/bin/git 而跳過。實際已安裝 Git，需補宿主輸入、取消、限時和交付驗證。
   - ［驗證 Codex 2026-12-19 00:30 +08:00：`8633f9d`，Windows 11 Pro、NTFS、Swift 6.4.3，見[逐項結果](docs/verification/Core286/windows.tsv)及[重跑命令](docs/verification/Core286/README.md)。現有 .NET App 未測。］
+  - ［補充 Codex 2026-12-20 21:35 +08:00：開放 Windows 原生 CLI 前，先補 ProcessOutput.next 的原生讀取，避免啟動後才收到 featureUnsupported。須以原生替身驗證大量輸出、共用期限、關閉與回收，能力不足時在啟動前拒絕。[#386 驗收條件](https://github.com/GangeWang/AI-Room-Native/issues/386)］
 
 - **Windows 接入共用 Core 前，驗證桌面交接的磁碟機路徑**（來源：#286 規劃 17）［新增 Codex 2026-12-19 00:30 +08:00］（issue #387）
   - 現存磁碟機目錄交給 DesktopAppHandoff.newCodeSession 得到 invalidDirectory。需確認 Windows 交接能力和平台路徑規則，保留只傳所選資料夾的限制。
@@ -130,13 +134,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **直播的身體工具協議**：✅ Windows 已完成（2026-11-29）：`airoom-body.exe`（MCP stdio 陪伴程式，named pipe 連 AI Room 的發言權管理）＋ show-long agent session（claude stream-json／codex app-server）＋舞台頁開關。**未實機驗收**：真實 VTS 的連線（Start API＋按 Allow）、模型參數把 `AIROOM<成員>BrowAngle`／手臂輸入接到形變、整場直播跑起來——與 macOS #47 相同留給擁有者。（issue #211）
 
 ## core
-
-### B 段總審發現的帳號檢查問題
-
-- **工作站指定家目錄時，CLI 帳號檢查仍可能採用環境的 HOME**（來源：#306）［新增 Codex 2026-12-20 18:07 +08:00］（issue #407）
-  - Mac、Linux 的工作站只指定 home 而環境有不同 HOME 時，替身 CLI 回報的是環境目錄的狀態。低階探測從 A 段即有此優先序，#398 公開入口也會遇到。統一探測時家目錄的選用規則並補衝突案例。
-- **Mac 帳號探測等待子程序先退出，較大的模型清單會誤報逾時**（來源：#306）［新增 Codex 2026-12-20 18:07 +08:00］（issue #408）
-  - 06b37de、9620a07 的 Mac 都在 276,000 bytes 合成模型清單上逾時，Linux 同樣測資未重現。建議同時讀取及等待退出，保留期限與記憶體上限。[重現步驟與對照](docs/verification/BReview306/Probes.md)
 
 ### 還沒做的功能
 
@@ -207,10 +204,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **Windows ReFS 實機補測：附件交易與專案刪除的 128 位元檔案身分**（來源：#381 審查）［新增 Claude 2026-12-18 21:18 +08:00］（issue #382）
   - #377 已在 #381 改成完整比對 128 位元身分，實機只測過 NTFS，高位碰撞用合成識別碼驗證。柑橘決定 ReFS 太小眾，等有一定使用群體再補，不擋合併；補測項目見 issue #382。
   - ［調整 Claude 2026-12-18 22:06 +08:00：依柑橘指示，ReFS 相關內容從 #286 移到這裡，#286 不再追蹤 ReFS。移來的原文（Codex 2026-12-18 19:13 驗證行）：「#377 已實測 NTFS 目錄及實檔，尚無可用 ReFS 卷。交付前在 ReFS 補驗 WinSDK 身分、舊數字拒收、硬連結復原和程序鎖。」］
-- **Antigravity 使用者訊息的 JSON 鍵順序在非 Apple 平台不固定，測試偶爾失敗**（來源：#286 規劃 18 PR 1 實測）［新增 Claude 2026-12-19 20:33 +08:00］（issue #395）
-  - 實測過。`AntigravityTests.testAttachmentsAreListedByPathAndTheirFolderJoinsTheWorkspace` 第 81 行比對兩次 `Antigravity.userMessage(prompt: "hi")` 的位元組，同一份執行檔重跑 30 次，Windows 失敗 7 次、Linux 失敗 1 次（main 的 `macos` 樹 `6da3704`）。
-  - `userMessage` 用 `JSONSerialization` 編兩個鍵的字典、沒加 `.sortedKeys`，非 Apple 平台每個字典實例的鍵順序可能不同。Linux CI 是必要檢查，會偶爾無故變紅；正式送給 agy 的只差鍵順序，推論不影響功能。
-  - 修法二選一：測試改成解碼後比較，或 `userMessage` 加 `.sortedKeys`（會改 Mac 送出的位元組順序，當成修錯另開 PR）。`MemberDesk.userMessage` 寫法相同，順便找其他直接比較 JSON 位元組的測試。
 - **Linux 每次產生登入腳本都留下一個新的暫存資料夾**（來源：#402 審查，[#403](https://github.com/GangeWang/AI-Room-Native/issues/403)）［新增 Claude 2026-12-20 13:35 +08:00］
   - 沒有實際測出來過，是靜態審查發現的疑慮。
   - `LoginScript.defaultFolder` 在 Linux 每次讀取都換一個 `airoom-login-<UUID>`，`write` 的預設參數每次呼叫都讀一次，舊資料夾和腳本不會清掉。Mac、Windows 不受影響；目前 Linux 沒有畫面呼叫，影響很小。修不修由柑橘決定。
@@ -288,6 +281,25 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 ## 已完成
 
 2026-12-12 從上面移過來的，內容照原文。
+
+- **Antigravity 使用者訊息的 JSON 鍵順序在非 Apple 平台不固定，測試偶爾失敗**（來源：#286 規劃 18 PR 1 實測）［新增 Claude 2026-12-19 20:33 +08:00］（issue #395）
+  - 實測過。`AntigravityTests.testAttachmentsAreListedByPathAndTheirFolderJoinsTheWorkspace` 第 81 行比對兩次 `Antigravity.userMessage(prompt: "hi")` 的位元組，同一份執行檔重跑 30 次，Windows 失敗 7 次、Linux 失敗 1 次（main 的 `macos` 樹 `6da3704`）。
+  - `userMessage` 用 `JSONSerialization` 編兩個鍵的字典、沒加 `.sortedKeys`，非 Apple 平台每個字典實例的鍵順序可能不同。Linux CI 是必要檢查，會偶爾無故變紅；正式送給 agy 的只差鍵順序，推論不影響功能。
+  - 修法二選一：測試改成解碼後比較，或 `userMessage` 加 `.sortedKeys`（會改 Mac 送出的位元組順序，當成修錯另開 PR）。`MemberDesk.userMessage` 寫法相同，順便找其他直接比較 JSON 位元組的測試。
+  - ［解決 Codex 2026-12-20 21:35 +08:00：[3275761](https://github.com/GangeWang/AI-Room-Native/commit/3275761ff2f4cf21a80e9d351f04ab171e14fbb0) 省略附件、明確空陣列都解碼後比對完整預期物件，另驗單一結尾 LF。未改正式序列化。MemberDeskTests 已比對解碼欄位。］
+  - ［驗證 Codex 2026-12-20 21:35 +08:00：[3275761](https://github.com/GangeWang/AI-Room-Native/commit/3275761ff2f4cf21a80e9d351f04ab171e14fbb0) 每版每台各跑 30 次，舊版 Mac 也重現 1 次，Linux 1 次、Windows 17 次。修後三台共 90/90。改錯事件、內容、欄位及換行的反向驗證均被抓到。[逐次結果](docs/verification/AccountProbes407/repetitions.tsv)］
+
+- **工作站指定家目錄時，CLI 帳號檢查仍可能採用環境的 HOME**（來源：#306）［新增 Codex 2026-12-20 18:07 +08:00］（issue #407）
+  - Mac、Linux 的工作站只指定 home 而環境有不同 HOME 時，替身 CLI 回報的是環境目錄的狀態。低階探測從 A 段即有此優先序，#398 公開入口也會遇到。統一探測時家目錄的選用規則並補衝突案例。
+  - ［解決 Codex 2026-12-20 20:25 +08:00：[c5cf428](https://github.com/GangeWang/AI-Room-Native/commit/c5cf42885fb0e330f9f28a990ad7bf2202d1dfe7) 工作站和直接探測統一使用明確指定的家目錄，省略時依環境的絕對路徑和主機預設值決定。一般 CLI 環境白名單不變。］
+  - ［驗證 Codex 2026-12-20 20:25 +08:00：[c5cf428](https://github.com/GangeWang/AI-Room-Native/commit/c5cf42885fb0e330f9f28a990ad7bf2202d1dfe7) 對 4977ab8，Mac、Linux 的直接探測及工位衝突測試先失敗再通過，帳號組各 13/13。Windows 共用 4/4，原生 CLI 由 #386 另追。見[驗收紀錄](docs/verification/AccountProbes407/README.md)。］
+  - ［驗證 Codex 2026-12-20 21:35 +08:00：[3275761](https://github.com/GangeWang/AI-Room-Native/commit/3275761ff2f4cf21a80e9d351f04ab171e14fbb0) 修正 macOS 預設查找與探測家目錄的差異。用隔離 HOME 啟動測試程序，原版探測成功卻找不到程式，修後兩者選中同一支替身，退出碼 0。明確覆寫仍優先。］
+
+- **Mac、Linux 帳號探測等待子程序先退出，較大的模型清單會誤報逾時**（來源：#306）［新增 Codex 2026-12-20 18:07 +08:00］（issue #408）
+  - 06b37de、9620a07 的 Mac 都在 276,000 bytes 合成模型清單上逾時。Linux 用 cat 傳檔通過，[#409 複核](docs/verification/BReview306/Probes.md) 改用 dd 後兩台都在 65,536 bytes 通過，65,537 bytes 開始逾時。此為兩台測試機的觀察值。
+  - ［解決 Codex 2026-12-20 20:25 +08:00：[c5cf428](https://github.com/GangeWang/AI-Room-Native/commit/c5cf42885fb0e330f9f28a990ad7bf2202d1dfe7) 邊讀輸出邊等程序結束，保留單一截止時間、有限的記憶體用量與逾時清理。正式回歸測試採一般寫入。］
+  - ［驗證 Codex 2026-12-20 20:25 +08:00：[c5cf428](https://github.com/GangeWang/AI-Room-Native/commit/c5cf42885fb0e330f9f28a990ad7bf2202d1dfe7) Mac、Linux 均通過 65,536、65,537、65,582、276,000 bytes。刻意先等退出後兩台都在 65,537 與 65,582 bytes 逾時，復原再過。見[逐案反向驗證](docs/verification/AccountProbes407/reverse.tsv)。］
+  - ［驗證 Codex 2026-12-20 21:35 +08:00：[3275761](https://github.com/GangeWang/AI-Room-Native/commit/3275761ff2f4cf21a80e9d351f04ab171e14fbb0) 新增單獨 CR 後接 64,001 bytes 無 LF 的測試。Mac、Linux、Windows 刻意只認 LF 時都失敗，還原後通過。見[反向驗證](docs/verification/AccountProbes407/reverse.tsv)。］
 
 - 用最新 commit 對 be706a6 再做一次完整審查。［新增 Claude 2026-12-15 13:17 +08:00］（issue #306）
   - ［調整 Claude 2026-12-19 18:47 +08:00：依柑橘 2026-12-19 的決定，對照基準改為 06b37de（A 段基線），不再對 be706a6；前半段引用 #333 和 A 段三方簽核。］
