@@ -9,10 +9,12 @@ private enum StudioSettingsPage: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
+    @EnvironmentObject private var accountStore: ServiceStore<OfficialCLIAccountChecks>
     @Environment(\.colorScheme) private var scheme
     @State private var page: StudioSettingsPage = .members
     @AppStorage("airoom.ui.appearance") private var appearance = "system"
-    private var lang: InterfaceLanguage { model.archive.settings.language }
+    private var lang: InterfaceLanguage { archiveStore.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
     // TextField can echo its value on focus. Tab also focuses the next field.
@@ -25,12 +27,12 @@ struct SettingsView: View {
     }
 
     private func cliPath(for agent: Executor) -> Binding<String> {
-        Self.editedText(get: { model.archive.settings.configuredPath(for: agent) },
+        Self.editedText(get: { archiveStore.archive.settings.configuredPath(for: agent) },
                         set: { model.preferences.setExecutablePath($0, for: agent) })
     }
 
     static func userNameBinding(for model: WorkbenchModel) -> Binding<String> {
-        editedText(get: { model.archive.settings.userName },
+        editedText(get: { model.archiveStore.archive.settings.userName },
                    set: { model.preferences.setUserName($0) })
     }
 
@@ -48,15 +50,15 @@ struct SettingsView: View {
                             TextField(t("例如：老大、小明（留空則稱「使用者」）", "e.g. Alex (blank = \"the user\")"),
                                       text: Self.userNameBinding(for: model))
                             .textFieldStyle(.roundedBorder).frame(width: 265)
-                            .disabled(!model.storage.canEdit)
+                            .disabled(!archiveStore.storage.canEdit)
                         }
                         // A member card can set its own form of address.
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10, alignment: .leading)],
                                   alignment: .leading, spacing: 8) {
-                            ForEach(model.archive.members) { member in
+                            ForEach(archiveStore.archive.members) { member in
                                 HStack(spacing: 6) {
                                     StudioAvatar(agent: member.agent, size: 22)
-                                    Text("\(member.name)：「\(member.address(ownerName: model.archive.settings.ownerName))」").font(.caption)
+                                    Text("\(member.name)：「\(member.address(ownerName: archiveStore.archive.settings.ownerName))」").font(.caption)
                                         .lineLimit(1)
                                 }
                                 .padding(.leading, 3).padding(.trailing, 10).padding(.vertical, 3)
@@ -74,7 +76,7 @@ struct SettingsView: View {
                             .font(.subheadline.weight(.medium))
                         Spacer()
                         Picker(t("介面語言", "Language"), selection: Binding(
-                            get: { model.archive.settings.language },
+                            get: { archiveStore.archive.settings.language },
                             set: { model.preferences.setLanguage($0) }
                         )) {
                             ForEach(InterfaceLanguage.allCases) { language in
@@ -82,7 +84,7 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden().pickerStyle(.segmented).frame(width: 265)
-                        .disabled(!model.storage.canEdit)
+                        .disabled(!archiveStore.storage.canEdit)
                     }
                 }
                 Picker(t("設定頁面", "Settings Page"), selection: $page) {
@@ -127,14 +129,14 @@ struct SettingsView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            statusBadge(model.officialCLIStatuses[agent])
+                            statusBadge(accountStore.service.statuses[agent])
                         }
                         HStack {
                             TextField(t("自動尋找 \(agent.executableName)", "Automatically find \(agent.executableName)"), text: cliPath(for: agent))
                                 .textFieldStyle(.roundedBorder)
                             Button(t("選取…", "Browse…")) { chooseExecutable(for: agent) }
                         }
-                        .disabled(!model.storage.canEdit)
+                        .disabled(!archiveStore.storage.canEdit)
                         HStack(spacing: 11) {
                             Button { model.openVendorDesktop(executor: agent) } label: {
                                 Label(t("開啟官方桌面 App", "Open Official Desktop App"), systemImage: "arrow.up.forward.app")
@@ -142,10 +144,10 @@ struct SettingsView: View {
                             Button { model.checkVendorCLIAccount(for: agent) } label: {
                                 Label(t("檢查 CLI 登入", "Check CLI Login"), systemImage: "checkmark.shield")
                             }
-                            .disabled(model.officialCLIStatuses[agent] == .checking)
-                            if model.officialCLIStatuses[agent] == .checking { ProgressView().controlSize(.small) }
+                            .disabled(accountStore.service.statuses[agent] == .checking)
+                            if accountStore.service.statuses[agent] == .checking { ProgressView().controlSize(.small) }
                         }
-                        if let status = model.officialCLIStatuses[agent], status != .checking {
+                        if let status = accountStore.service.statuses[agent], status != .checking {
                             Label(cliLoginDescription(status, for: agent), systemImage: status == .authenticated ? "checkmark.circle" : "info.circle")
                                 .font(.caption).foregroundStyle(status == .authenticated ? Color.green : Color.secondary)
                         }
@@ -213,16 +215,16 @@ struct SettingsView: View {
                         .font(.headline)
                     HStack {
                         TextField(t("預設使用 App 私有工作資料夾", "Use private app workspace by default"), text: Self.editedText(
-                            get: { model.archive.settings.workspacePath },
+                            get: { archiveStore.archive.settings.workspacePath },
                             set: { model.preferences.setWorkspacePath($0) }
                         ))
                         .textFieldStyle(.roundedBorder)
                         Button(t("選取資料夾…", "Choose Folder…")) { chooseWorkspace() }
                     }
-                    .disabled(!model.storage.canEdit)
+                    .disabled(!archiveStore.storage.canEdit)
                     Text(t("任務使用過濾機密檔案的暫存副本；外部 CLI 仍可能讀取使用者有權存取的其他檔案。", "Tasks use a sanitized temporary copy, but external CLIs may still read other user-accessible files."))
                         .font(.caption).foregroundStyle(.secondary)
-                    WithheldFilesNotice(folder: model.archive.settings.workspacePath)
+                    WithheldFilesNotice(folder: archiveStore.archive.settings.workspacePath)
                 }
             }
             StudioPanel { BackupsPanel() }
@@ -282,6 +284,8 @@ struct SettingsView: View {
 /// Backups in the app's backup folder: look inside one before restoring it.
 private struct BackupsPanel: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
+    @EnvironmentObject private var lifecycle: WorkstationStore
     @State private var files: [BackupFile] = []
     /// The backup being previewed, with what it holds or why it can't be read.
     @State private var selected: URL?
@@ -289,7 +293,7 @@ private struct BackupsPanel: View {
     @State private var failure: String?
     @State private var confirmingRestore = false
     @State private var deleting: BackupFile?
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     private func reload() { files = model.backupFiles() }
 
@@ -314,9 +318,9 @@ private struct BackupsPanel: View {
             }
             HStack(spacing: 12) {
                 Button(t("立即備份", "Create Backup")) { model.backup(); reload() }
-                    .buttonStyle(.studioPrimary).disabled(!model.storage.canPersist)
+                    .buttonStyle(.studioPrimary).disabled(!archiveStore.storage.canPersist)
                 Button(t("從其他檔案恢復…", "Restore from a file…")) { chooseFile() }
-                    .disabled(!model.canRestore)
+                    .disabled(!lifecycle.host.canRestore)
             }
             Text(t("備份包含話題、茶歇室、圓桌、專案、人物卡與記憶，用 Keychain 金鑰加密，目前與這台 Mac 綁定。附件與圖片留在原處，不在備份檔裡；官方 CLI 的登入憑證不包含在內。",
                    "Backups hold topics, lounge, roundtables, projects, member cards and memories, encrypted with the Keychain key and bound to this Mac. Attachments and pictures stay where they are and aren't in the file; CLI sign-ins are never included."))
@@ -339,7 +343,7 @@ private struct BackupsPanel: View {
                     Spacer()
                     Button(t("預覽", "Preview")) { inspect(file.url) }
                     Button(role: .destructive) { deleting = file } label: { Image(systemName: "trash") }
-                        .disabled(!model.storage.canPersist)
+                        .disabled(!archiveStore.storage.canPersist)
                         .help(t("刪除這份備份", "Delete this backup"))
                 }
                 .padding(8)
@@ -350,7 +354,7 @@ private struct BackupsPanel: View {
             }
         }
         .onAppear(perform: reload)
-        .onChange(of: model.unverifiedSafetyCopy) { _, _ in reload() }
+        .onChange(of: lifecycle.host.unverifiedCopy) { _, _ in reload() }
         .confirmationDialog(t("恢復 \(selected.map(title) ?? "") 的備份？", "Restore the backup from \(selected.map(title) ?? "")?"),
                             isPresented: $confirmingRestore) {
             Button(t("先備份目前資料，再恢復", "Back up current data, then restore"), role: .destructive) {
@@ -366,13 +370,13 @@ private struct BackupsPanel: View {
         .confirmationDialog(t("刪除 \(deleting?.createdAt.formatted(date: .abbreviated, time: .shortened) ?? "") 的備份？", "Delete this backup?"),
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button(t("刪除備份", "Delete backup"), role: .destructive) {
-                guard model.storage.canPersist, let file = deleting else { return }
+                guard archiveStore.storage.canPersist, let file = deleting else { return }
                 model.deleteBackup(file.url)
                 if selected == file.url { selected = nil; summary = nil }
                 deleting = nil
                 reload()
             }
-            .disabled(!model.storage.canPersist)
+            .disabled(!archiveStore.storage.canPersist)
         } message: {
             Text(t("刪除後無法復原。目前的資料不受影響。", "This can't be undone. The current data is not affected."))
         }
@@ -393,8 +397,8 @@ private struct BackupsPanel: View {
                 }
                 .font(.caption)
                 Button(t("恢復這份備份…", "Restore this backup…")) { confirmingRestore = true }
-                    .disabled(!model.canRestore)
-                if !model.canRestore {
+                    .disabled(!lifecycle.host.canRestore)
+                if !lifecycle.host.canRestore {
                     Text(t("有成員正在工作時不能恢復；等工作結束或全部中止後再試。", "Can't restore while members are working; wait or stop everything first."))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
@@ -431,6 +435,9 @@ private struct BackupsPanel: View {
 /// instead of this Mac's Keychain key.
 private struct PortableExportPanel: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
+    @EnvironmentObject private var notices: WorkbenchStatus
+    @EnvironmentObject private var lifecycle: WorkstationStore
     private enum Step: Identifiable {
         case export(URL), unlock(URL)
         var id: String {
@@ -441,16 +448,16 @@ private struct PortableExportPanel: View {
     @State private var opened: PortableExport?
     @State private var openedName = ""
     @State private var confirmingImport = false
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(t("搬到另一台 Mac：密碼匯出", "Move to Another Mac: Password Export"), systemImage: "key.horizontal").font(.headline)
             HStack(spacing: 12) {
                 Button(t("匯出加密檔…", "Export…")) { chooseDestination() }
-                    .buttonStyle(.studioPrimary).disabled(!model.storage.canPersist)
+                    .buttonStyle(.studioPrimary).disabled(!archiveStore.storage.canPersist)
                 Button(t("從匯出檔匯入…", "Import…")) { chooseExport() }
-                    .disabled(!model.canRestore)
+                    .disabled(!lifecycle.host.canRestore)
             }
             Text(t("匯出檔包含話題、茶歇室、圓桌、專案、人物卡、記憶、附件與頭像，用你設定的密碼加密（PBKDF2 + AES-256-GCM），不依賴這台 Mac 的 Keychain，所以能在新的 Mac 匯入。官方 CLI 的登入憑證與 API 金鑰不包含在內，到新 Mac 要重新登入。",
                    "The export holds topics, lounge, roundtables, projects, member cards, memories, attachments and avatars, sealed with a password you choose (PBKDF2 + AES-256-GCM) instead of this Mac's Keychain key, so another Mac can import it. CLI sign-ins and API keys are never included; sign in again on the new Mac."))
@@ -461,14 +468,14 @@ private struct PortableExportPanel: View {
         .sheet(item: $step) { step in
             switch step {
             case .export(let url):
-                PasswordSheet(language: model.archive.settings.language, confirming: true,
+                PasswordSheet(language: archiveStore.archive.settings.language, confirming: true,
                               title: t("設定匯出密碼", "Set an Export Password"),
                               message: t("至少 \(PortableExportCodec.minimumPasswordLength) 個字。匯入時要輸入同一組密碼。", "At least \(PortableExportCodec.minimumPasswordLength) characters. You'll need it to import."),
                               action: t("匯出", "Export")) { password in
-                    model.exportPortable(to: url, password: password) ? nil : model.statusMessage
+                    model.exportPortable(to: url, password: password) ? nil : notices.message
                 }
             case .unlock(let url):
-                PasswordSheet(language: model.archive.settings.language, confirming: false,
+                PasswordSheet(language: archiveStore.archive.settings.language, confirming: false,
                               title: t("輸入匯出密碼", "Enter the Export Password"),
                               message: url.lastPathComponent,
                               action: t("解密並預覽", "Decrypt & Preview")) { password in
@@ -514,10 +521,10 @@ private struct PortableExportPanel: View {
                 .font(.caption2).foregroundStyle(.secondary)
             HStack {
                 Button(t("匯入這份資料…", "Import this data…")) { confirmingImport = true }
-                    .disabled(!model.canRestore)
+                    .disabled(!lifecycle.host.canRestore)
                 Button(t("取消", "Cancel")) { opened = nil }
             }
-            if !model.canRestore {
+            if !lifecycle.host.canRestore {
                 Text(t("有成員正在工作時不能匯入；等工作結束或全部中止後再試。", "Can't import while members are working; wait or stop everything first."))
                     .font(.caption2).foregroundStyle(.secondary)
             }

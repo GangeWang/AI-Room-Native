@@ -24,7 +24,7 @@ final class WorkbenchSettingsTests: XCTestCase {
         if broken { try damage.write(to: root.appendingPathComponent("state.aesgcm")) }
         let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: FakeCLIRunner([:]))
         let deadline = ContinuousClock.now + .seconds(5)
-        while !model.stateLoaded {
+        while !model.lifecycle.host.isLoaded {
             guard ContinuousClock.now < deadline else { throw CancellationError() }
             try await Task.sleep(for: .milliseconds(5))
         }
@@ -41,7 +41,7 @@ final class WorkbenchSettingsTests: XCTestCase {
             direct.userName = input
             XCTAssertEqual(direct.userName, expected)
             model.preferences.setUserName(input)
-            XCTAssertEqual(model.archive.settings.userName, expected)
+            XCTAssertEqual(model.archiveStore.archive.settings.userName, expected)
             XCTAssertEqual(try store.load().settings.userName, expected)
         }
     }
@@ -54,7 +54,7 @@ final class WorkbenchSettingsTests: XCTestCase {
         let field = SettingsView.userNameBinding(for: model)
         XCTAssertEqual(field.wrappedValue, oldName)
         field.wrappedValue = oldName
-        XCTAssertEqual(model.archive.settings.userName, oldName)
+        XCTAssertEqual(model.archiveStore.archive.settings.userName, oldName)
         XCTAssertEqual(try store.load().settings.userName, oldName)
         XCTAssertEqual(try Data(contentsOf: file), before)
 
@@ -79,51 +79,54 @@ final class WorkbenchSettingsTests: XCTestCase {
 
     func testLoadFailureRejectsSettingsEvenWithoutARestoreQuestion() async throws {
         let (model, store, _) = try await session(broken: true)
-        XCTAssertEqual(model.storage, .unavailable)
-        XCTAssertNil(model.unverifiedSafetyCopy)
-        let before = model.archive.settings
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
+        XCTAssertNil(model.lifecycle.host.unverifiedCopy)
+        let before = model.archiveStore.archive.settings
         model.preferences.setWorkspacePath("/fixture")
-        XCTAssertEqual(model.archive.settings, before)
+        XCTAssertEqual(model.archiveStore.archive.settings, before)
         XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), damage)
     }
 
     func testPendingRestoreFreezesSettingsAndRemindersUntilCancelled() async throws {
         let (model, store, source) = try await session()
-        let item = try XCTUnwrap(model.attentionItems.first)
+        func attention() -> Workstation.Attention {
+            AttentionSource.read(model.archiveStore, model.cliAccounts, model.projectFlow)
+        }
+        let item = try XCTUnwrap(attention().visible.first)
         model.ignoreAttention(item)
-        XCTAssertEqual(model.ignoredAttentionCount, 1)
+        XCTAssertEqual(attention().ignoredCount, 1)
         XCTAssertFalse(try store.load().attentionDismissals.isEmpty)
         let primary = store.root.appendingPathComponent("state.aesgcm")
         try damage.write(to: primary)
         model.restore(from: source)
-        XCTAssertEqual(model.storage, .unavailable)
-        let copy = try XCTUnwrap(model.unverifiedSafetyCopy)
-        let before = model.archive
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
+        let copy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
+        let before = model.archiveStore.archive
         model.preferences.setUserName("Pending")
         model.showIgnoredAttention()
-        XCTAssertEqual(model.ignoredAttentionCount, 1)
-        XCTAssertEqual(model.archive.settings, before.settings)
-        XCTAssertEqual(model.archive.attentionDismissals, before.attentionDismissals)
+        XCTAssertEqual(attention().ignoredCount, 1)
+        XCTAssertEqual(model.archiveStore.archive.settings, before.settings)
+        XCTAssertEqual(model.archiveStore.archive.attentionDismissals, before.attentionDismissals)
         XCTAssertEqual(try Data(contentsOf: primary), damage)
         XCTAssertEqual(try Data(contentsOf: copy), damage)
 
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
-        XCTAssertEqual(model.archive.settings.userName, "Tea")
-        XCTAssertEqual(model.ignoredAttentionCount, 1)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.archive.settings.userName, "Tea")
+        XCTAssertEqual(attention().ignoredCount, 1)
         model.preferences.setUserName("Session only")
         model.showIgnoredAttention()
-        XCTAssertEqual(model.archive.settings.userName, "Session only")
-        XCTAssertTrue(model.attentionItems.contains(item))
-        XCTAssertEqual(model.ignoredAttentionCount, 0)
+        XCTAssertEqual(model.archiveStore.archive.settings.userName, "Session only")
+        XCTAssertTrue(attention().visible.contains(item))
+        XCTAssertEqual(attention().ignoredCount, 0)
         XCTAssertEqual(try Data(contentsOf: primary), damage)
         XCTAssertEqual(try Data(contentsOf: copy), damage)
 
         model.restore(from: source)
         model.ignoreAttention(item)
-        XCTAssertTrue(model.attentionItems.contains(item))
+        XCTAssertTrue(attention().visible.contains(item))
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         XCTAssertEqual(try store.load().settings.userName, "Tea")
         let restored = try Data(contentsOf: primary)
         model.confirmUnverifiedRestore()

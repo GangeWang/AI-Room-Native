@@ -650,3 +650,9 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 茶歇室目前話題合成 LoungeSelection 一份；通知仍只在 startsBackgroundWork 時發。
 - 給 PR 4：DeskStore.loadAfterLaunch 已無呼叫端。
 - 疊：TODO #286 Claude 驗證行。
+
+### 2026-12-20 11:18 +08:00 規劃 18 第 4B 批（Codex，base #400 `be05708`）
+
+- I5、I6、I13、候選 I22。Mac 由 WorkstationStore 觀察 host 變更與還原資格所需的工作、OBS 狀態，仍由 WorkstationHost 判斷是否允許還原。設定、遮罩、指令和選單改讀各自需要的 Store。
+- I14。WorkbenchModel 的函式上限由 40 降到 30，實例 var 由 28 降到 2，@Published 維持 2。只保留導覽需要的 focusedMember 和 settingsRequest。
+- 候選 I24。骨架回合中途停止後，即使 session 回傳 completionUnconfirmed 也不能報逾時。X4 在三平台移除停止檢查時皆失敗，還原後皆通過。見 [4B 實測與逐案紀錄](docs/verification/WorkbenchStores286/README.md)。

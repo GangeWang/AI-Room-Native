@@ -18,7 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         confirmingQuit = true
         defer { confirmingQuit = false }
         sender.activate(ignoringOtherApps: true)
-        return QuitConfirmation.ask(reason, language: workbench.archive.settings.language) ? .terminateNow : .terminateCancel
+        return QuitConfirmation.ask(reason, language: workbench.archiveStore.archive.settings.language) ? .terminateNow : .terminateCancel
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -35,10 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// is what hands the open-window action to the delegate, which has no SwiftUI environment.
 private struct MenuBarIcon: View {
     let delegate: AppDelegate
-    let busy: Bool
+    @ObservedObject var activity: AgentActivity
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Image(systemName: busy ? "circle.hexagongrid.fill" : "circle.hexagongrid")
+        Image(systemName: activity.anythingRunning ? "circle.hexagongrid.fill" : "circle.hexagongrid")
             .onAppear { delegate.openWorkbench = { openWindow(id: "main") } }
     }
 }
@@ -60,8 +60,7 @@ struct AIROOMNativeApp: App {
         // Window menu or the Dock, and never splits state across two windows.
         Window("AI Room Native", id: "main") {
             ContentView()
-                .environmentObject(workbench)
-                .environment(\.locale, Locale(identifier: workbench.archive.settings.language.rawValue))
+                .workbenchEnvironment(workbench)
                 .frame(minWidth: 840, minHeight: 560)
                 .onAppear { delegate.workbench = workbench }
                 // Daily opening: the first activation of each day (once the state is unlocked).
@@ -72,56 +71,74 @@ struct AIROOMNativeApp: App {
         .defaultSize(width: 1180, height: 780)
         // Like upstream's tray icon: closing the window keeps AIROOM available here.
         MenuBarExtra {
-            StudioMenuBar().environmentObject(workbench)
+            StudioMenuBar().workbenchEnvironment(workbench)
         } label: {
-            MenuBarIcon(delegate: delegate, busy: workbench.anythingRunning)
+            MenuBarIcon(delegate: delegate, activity: workbench.activity)
                 .onAppear { delegate.workbench = workbench }
         }
         .commands {
-            // View › Show/Hide Sidebar (⌃⌘S), as in every Mac app with a sidebar.
-            SidebarCommands()
-            // AIROOM › Settings… (⌘,), where Mac users look for settings first.
-            CommandGroup(replacing: .appSettings) {
-                Button(StudioI18n.t("設定…", "Settings…", workbench.archive.settings.language)) {
-                    workbench.settingsRequest += 1
-                }
-                .keyboardShortcut(",", modifiers: .command)
+            WorkbenchCommands(workbench: workbench, archiveStore: workbench.archiveStore,
+                              activity: workbench.activity, updates: workbench.updates,
+                              lifecycle: workbench.lifecycle)
+        }
+    }
+}
+
+private struct WorkbenchCommands: Commands {
+    let workbench: WorkbenchModel
+    @ObservedObject var archiveStore: ArchiveStore
+    @ObservedObject var activity: AgentActivity
+    @ObservedObject var updates: ServiceStore<UpdateReminders>
+    @ObservedObject var lifecycle: WorkstationStore
+
+    var body: some Commands {
+        // View › Show/Hide Sidebar (⌃⌘S), as in every Mac app with a sidebar.
+        SidebarCommands()
+        // AIROOM › Settings… (⌘,), where Mac users look for settings first.
+        CommandGroup(replacing: .appSettings) {
+            Button(StudioI18n.t("設定…", "Settings…", archiveStore.archive.settings.language)) {
+                workbench.settingsRequest += 1
             }
-            CommandGroup(after: .appInfo) {
-                Button(StudioI18n.t("檢查更新…", "Check for Updates…", workbench.archive.settings.language)) {
-                    workbench.checkForUpdates(manual: true, announce: true)
-                }
-                .disabled(workbench.updateChecking)
+            .keyboardShortcut(",", modifiers: .command)
+        }
+        CommandGroup(after: .appInfo) {
+            Button(StudioI18n.t("檢查更新…", "Check for Updates…", archiveStore.archive.settings.language)) {
+                workbench.checkForUpdates(manual: true, announce: true)
             }
-            CommandGroup(replacing: .newItem) {
-                Button(LocalizedUI.text("開始新對話", language: workbench.archive.settings.language)) { workbench.desk.newTopic(for: .claude) }
-                    .keyboardShortcut("n", modifiers: .command)
-                    .disabled(workbench.unverifiedSafetyCopy != nil)
-            }
-            // The same 全部中止 as the menu bar icon, reachable while the window is in front.
-            CommandMenu(StudioI18n.t("工作", "Work", workbench.archive.settings.language)) {
-                Button(StudioI18n.t("全部中止", "Stop All", workbench.archive.settings.language)) { workbench.stopAll() }
-                    .keyboardShortcut(".", modifiers: [.command, .shift])
-                    .disabled(!workbench.anythingRunning)
-            }
+            .disabled(updates.service.checking)
+        }
+        CommandGroup(replacing: .newItem) {
+            Button(LocalizedUI.text("開始新對話", language: archiveStore.archive.settings.language)) { workbench.desk.newTopic(for: .claude) }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(lifecycle.host.unverifiedCopy != nil)
+        }
+        // The same 全部中止 as the menu bar icon, reachable while the window is in front.
+        CommandMenu(StudioI18n.t("工作", "Work", archiveStore.archive.settings.language)) {
+            Button(StudioI18n.t("全部中止", "Stop All", archiveStore.archive.settings.language)) { workbench.stopAll() }
+                .keyboardShortcut(".", modifiers: [.command, .shift])
+                .disabled(!activity.anythingRunning)
         }
     }
 }
 
 struct StudioMenuBar: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
+    @EnvironmentObject private var activity: AgentActivity
+    @EnvironmentObject private var updateStore: ServiceStore<UpdateReminders>
+    private var attention = AttentionSource()
     @Environment(\.openWindow) private var openWindow
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     var body: some View {
-        ForEach(model.memberIDs) { agent in
-            Text("\(model.memberName(agent))：" + (model.busyAgents.contains(agent) ? t("工作中", "Working") : t("空閒", "Idle")))
+        ForEach(archiveStore.memberIDs) { agent in
+            Text("\(archiveStore.memberName(agent))：" + (activity.busyAgents.contains(agent) ? t("工作中", "Working") : t("空閒", "Idle")))
         }
-        if model.roomRunning { Text(t("茶歇室討論中", "Lounge is talking")) }
-        if !model.attentionItems.isEmpty {
-            Text(t("\(model.attentionItems.count) 項待你處理", "\(model.attentionItems.count) items need you"))
+        if activity.roomRunning { Text(t("茶歇室討論中", "Lounge is talking")) }
+        if !attention.snapshot.visible.isEmpty {
+            Text(t("\(attention.snapshot.visible.count) 項待你處理", "\(attention.snapshot.visible.count) items need you"))
         }
-        if let release = model.availableUpdate {
+        if let release = updateStore.service.available {
             Button(t("有新版本 \(release.version)，前往下載", "Download version \(release.version)")) { model.openUpdatePage() }
         }
         Divider()
@@ -130,7 +147,7 @@ struct StudioMenuBar: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         Button(t("全部中止", "Stop All")) { model.stopAll() }
-            .disabled(!model.anythingRunning)
+            .disabled(!activity.anythingRunning)
         Divider()
         Button(t("結束 AIROOM", "Quit AIROOM")) { NSApp.terminate(nil) }
             .keyboardShortcut("q")

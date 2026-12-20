@@ -58,12 +58,12 @@ final class MemberLifeStoreTests: XCTestCase {
         let (model, persistence) = try await makeModel(state: state, runner: runner)
         let store = model.memberLife
         var restoreStates: [Bool] = []
-        let subscription = model.objectWillChange.sink { restoreStates.append(model.canRestore) }
+        let subscription = model.lifecycle.objectWillChange.sink { restoreStates.append(model.lifecycle.host.canRestore) }
 
         store.proposeMemories(topicID: topic.id)
         store.proposeMemories(topicID: topic.id)
         XCTAssertEqual(store.proposingMemory, [topic.id])
-        XCTAssertFalse(model.canRestore)
+        XCTAssertFalse(model.lifecycle.host.canRestore)
         try await waitFor { !runner.requests.isEmpty }
         XCTAssertEqual(runner.requests.count, 1)
         let request = try XCTUnwrap(runner.requests.first)
@@ -71,7 +71,7 @@ final class MemberLifeStoreTests: XCTestCase {
         XCTAssertTrue(request.prompt.contains("Fixture reply acknowledges the request."))
         runner.release(request.id)
         try await waitFor { store.proposingMemory.isEmpty }
-        XCTAssertTrue(model.canRestore)
+        XCTAssertTrue(model.lifecycle.host.canRestore)
         XCTAssertEqual(restoreStates.first, true)
         XCTAssertEqual(restoreStates.last, false)
         withExtendedLifetime(subscription) {}
@@ -109,7 +109,7 @@ final class MemberLifeStoreTests: XCTestCase {
         XCTAssertEqual(saved.quirks, ["Fixture habit"])
         XCTAssertEqual(saved.relations, [MemberRelation(agent: .codex, text: "Fixture teammate ")])
         XCTAssertEqual(saved.talkativeness, .chatty)
-        let profile = MemberPersona.profile(for: .claude, in: model.archive)
+        let profile = MemberPersona.profile(for: .claude, in: model.archiveStore.archive)
         XCTAssertTrue(profile.contains("Fixture coffee read notes"))
         XCTAssertTrue(profile.contains("Fixture habit"))
         XCTAssertTrue(profile.contains("Fixture teammate"))
@@ -133,13 +133,13 @@ final class MemberLifeStoreTests: XCTestCase {
 
         model.lounge.handleWindowOpened(now: today)
         model.lounge.handleWindowOpened(now: today)
-        try await waitFor { runner.requests.count == 1 && !model.roomRunning }
+        try await waitFor { runner.requests.count == 1 && !model.activity.roomRunning }
         XCTAssertEqual(runner.requests.first?.agent, .claude)
         XCTAssertTrue(runner.requests.first?.prompt.contains("Fixture daily cue") == true)
         XCTAssertTrue(model.lounge.roomEntries().contains { $0.body == "First fixture greeting" })
 
         model.lounge.handleWindowOpened(now: tomorrow)
-        try await waitFor { runner.requests.count == 2 && !model.roomRunning }
+        try await waitFor { runner.requests.count == 2 && !model.activity.roomRunning }
         let saved = try persistence.load()
         XCTAssertEqual(runner.requests.map(\.agent), [.claude, .codex])
         XCTAssertEqual(saved.dailyOpening.lastDay, LocalAutomation.dayKey(tomorrow))
@@ -154,8 +154,8 @@ final class MemberLifeStoreTests: XCTestCase {
         let persistence = try LocalStateStore(root: root, protector: TestStateProtector())
         try persistence.save(state)
         let model = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner)
-        try await waitFor { model.stateLoaded }
-        XCTAssertEqual(model.storage, .saved)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         return (model, persistence)
     }
 

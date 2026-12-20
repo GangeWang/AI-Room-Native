@@ -7,7 +7,7 @@ extension WorkbenchModel {
     /// Opens the vendor desktop application's official *new Code session* flow.
     /// AIROOM's conversation text, local encrypted state and credentials are
     /// intentionally never forwarded, and this does not claim session sync.
-    func openVendorDesktop(for member: MemberID) { openVendorDesktop(executor: executor(of: member)) }
+    func openVendorDesktop(for member: MemberID) { openVendorDesktop(executor: archiveStore.executor(of: member)) }
 
     func openVendorDesktop(executor agent: Executor) {
         // DeepSeek Harness has no new-session link: just bring its app forward.
@@ -16,7 +16,7 @@ extension WorkbenchModel {
                 .first { FileManager.default.fileExists(atPath: $0.path) }?
                 .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
                 .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            if let app { NSWorkspace.shared.open(app) } else { statusMessage = archive.settings.language == .english ? "DeepSeek Harness.app was not found." : "找不到 DeepSeek Harness.app。" }
+            if let app { NSWorkspace.shared.open(app) } else { status.message = archiveStore.archive.settings.language == .english ? "DeepSeek Harness.app was not found." : "找不到 DeepSeek Harness.app。" }
             return
         }
         // Antigravity and ZCode have no new-session link either.
@@ -24,29 +24,29 @@ extension WorkbenchModel {
             let name = agent == .zcode ? "ZCode" : "Antigravity"
             let app = URL(fileURLWithPath: "/Applications/\(name).app")
             if FileManager.default.fileExists(atPath: app.path) { NSWorkspace.shared.open(app) }
-            else { statusMessage = archive.settings.language == .english ? "\(name).app was not found." : "找不到 \(name).app。" }
+            else { status.message = archiveStore.archive.settings.language == .english ? "\(name).app was not found." : "找不到 \(name).app。" }
             return
         }
         do {
             let url = try DesktopAppHandoff.newCodeSession(
                 agent: agent,
-                selectedWorkspace: archive.settings.workspacePath
+                selectedWorkspace: archiveStore.archive.settings.workspacePath
             )
             guard NSWorkspace.shared.urlForApplication(toOpen: url) != nil else {
-                statusMessage = archive.settings.language == .english
+                status.message = archiveStore.archive.settings.language == .english
                     ? "The official \(agent == .codex ? "Codex" : "Claude") desktop app is not installed or its link handler is unavailable."
                     : "找不到 \(agent == .codex ? "Codex" : "Claude") 桌面 App，或其連結協定尚未註冊。"
                 return
             }
             if !NSWorkspace.shared.open(url) {
-                statusMessage = archive.settings.language == .english
+                status.message = archiveStore.archive.settings.language == .english
                     ? "Unable to open the official desktop app."
                     : "無法開啟官方桌面 App。"
             }
         } catch {
-            statusMessage = error.localizedDescription
+            status.message = error.localizedDescription
         }
     }
 
-    func checkVendorCLIAccount(for agent: Executor) { cliAccounts.check(agent, settings: archive.settings) }
+    func checkVendorCLIAccount(for agent: Executor) { cliAccounts.service.check(agent, settings: archiveStore.archive.settings) }
 }

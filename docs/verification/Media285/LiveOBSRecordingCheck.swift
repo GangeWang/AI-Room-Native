@@ -31,7 +31,7 @@ final class LiveOBSRecordingCheck: XCTestCase {
             liveStage: LiveStageSettings(agentBodies: false,
                 obs: OBSSettings(enabled: true, port: port, password: password, output: .record))))
         let model = WorkbenchModel(store: state, startsBackgroundWork: false, runner: runner)
-        try await waitFor("Workbench did not load the isolated fixture") { model.stateLoaded && model.storage == .saved }
+        try await waitFor("Workbench did not load the isolated fixture") { model.lifecycle.host.isLoaded && model.archiveStore.storage == .saved }
         let store = model.live
         let obs = store.obs
         let version = try await observer.connect(port: port, password: password)
@@ -155,7 +155,7 @@ final class LiveOBSRecordingCheck: XCTestCase {
             model.stopAll()
             model.stopAll()
             try await waitFor("AI Room did not confirm StopRecord") { !obs.showInProgress && obs.snapshot.outputStatus?.contains("已停止") == true }
-            try await waitFor("Workbench did not finish desk and live cleanup") { !model.anythingRunning }
+            try await waitFor("Workbench did not finish desk and live cleanup") { !model.activity.anythingRunning }
             XCTAssertEqual(Set(runner.cancellations), Set([pendingLive.id, pendingDesk.id]))
             XCTAssertEqual(runner.cancellations.count, 2)
             print("OBS_QA stopInvocations=2 liveCancels=\(runner.cancellations.filter { $0 == pendingLive.id }.count) deskCancels=\(runner.cancellations.filter { $0 == pendingDesk.id }.count)")
@@ -178,7 +178,7 @@ final class LiveOBSRecordingCheck: XCTestCase {
             XCTAssertGreaterThan(try artifact.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0, 0)
             print("OBS_QA version=\(version) stopAll=true deskCancelled=true captionReceived=true recordStarted=true recordStopped=true stopChecks=\(stopChecks) artifactExtension=\(ext)")
         } catch {
-            if model.anythingRunning { model.stopAll() }
+            if model.activity.anythingRunning { model.stopAll() }
             if obs.showInProgress {
                 try? await waitFor("cleanup") { !obs.showInProgress || obs.snapshot.stopActions != nil }
             }

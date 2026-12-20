@@ -146,7 +146,7 @@ enum PortraitMasks {
     }
 }
 
-extension WorkbenchModel {
+extension ArchiveStore {
     /// Identifies the picture `portraitImage` returns, for caching its cut-out.
     func portraitKey(_ agent: MemberID) -> String {
         if let upload = card(agent)?.portrait, memberImage(upload) != nil { return "upload:\(upload.id)" }
@@ -158,7 +158,7 @@ extension WorkbenchModel {
 /// pressed into it, and the cut-out figure standing in front with a soft rim light.
 /// Shows the plain portrait until the cut-out is ready.
 struct StudioReliefPortrait: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     @ObservedObject private var cutouts = PortraitCutouts.shared
     @Environment(\.colorScheme) private var scheme
     let agent: MemberID
@@ -169,8 +169,8 @@ struct StudioReliefPortrait: View {
 
     var body: some View {
         let color = agent.studioColor
-        let source = model.portraitImage(agent)
-        let cut = source.flatMap { cutouts.image(for: model.portraitKey(agent), source: $0, stateRoot: model.stateRoot) }
+        let source = archiveStore.portraitImage(agent)
+        let cut = source.flatMap { cutouts.image(for: archiveStore.portraitKey(agent), source: $0, stateRoot: archiveStore.persistence?.root) }
         ZStack {
             stock(color)
             if let cut {

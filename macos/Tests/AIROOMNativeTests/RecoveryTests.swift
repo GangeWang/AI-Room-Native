@@ -193,7 +193,7 @@ final class RecoveryTests: XCTestCase {
         try Data("malformed recovery record".utf8).write(to: journal)
 
         let model = WorkbenchModel(store: store, startsBackgroundWork: false, deskWorkspace: desk)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
         XCTAssertEqual(model.desk.activeTopic(for: .claude)?.canContinueSession, true)
         model.desk.refreshDesk(topic.id)
         let notice = try XCTUnwrap(model.desk.deskRecoveryNotices[topic.id])
@@ -347,7 +347,7 @@ final class RecoveryTests: XCTestCase {
         current.draft = "current state"
         try store.save(SavedState(conversations: [current]))
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
         model.desk.chatDrafts[.claude] = "pending text"
         model.desk.draftChanged(.claude)
         model.restore(from: backup)
@@ -374,7 +374,7 @@ final class RecoveryTests: XCTestCase {
         let backup = try store.backup()
         try store.save(SavedState())
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
 
         func check(_ rooms: [TeamRoom], file: StaticString = #filePath, line: UInt = #line) throws {
             let entries = try XCTUnwrap(rooms.first?.entries, file: file, line: line)
@@ -383,11 +383,11 @@ final class RecoveryTests: XCTestCase {
             XCTAssertEqual(entries[1].body, "Execution was interrupted; previous result was not confirmed.", file: file, line: line)
         }
         model.restore(from: backup)
-        try check(model.archive.rooms)
+        try check(model.archiveStore.archive.rooms)
         try check(store.load().rooms)
 
         model.importPortable(PortableExport(state: SavedState(rooms: [room()]), attachments: [:]))
-        try check(model.archive.rooms)
+        try check(model.archiveStore.archive.rooms)
         try check(store.load().rooms)
     }
 
@@ -406,8 +406,8 @@ final class RecoveryTests: XCTestCase {
         let other = Conversation(agent: .codex, draft: "other member")
         try store.save(SavedState(conversations: [prior, other]))
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
-        XCTAssertEqual(model.storage, .saved)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         model.desk.newTopic(for: .claude)
         let open = try XCTUnwrap(model.desk.activeTopic(for: .claude))
         XCTAssertNotEqual(open.id, prior.id)
@@ -422,18 +422,18 @@ final class RecoveryTests: XCTestCase {
         let damaged = Data("unreadable fixture".utf8)
         try damaged.write(to: primary)
         model.restore(from: source)
-        XCTAssertEqual(model.storage, .unavailable)
-        let rawCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
+        let rawCopy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         XCTAssertEqual(model.desk.chatDrafts[.claude], "pending after switch")
         XCTAssertEqual(try Data(contentsOf: primary), damaged)
 
         model.restore(from: source)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
-        XCTAssertNil(model.unverifiedSafetyCopy)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
+        XCTAssertNil(model.lifecycle.host.unverifiedCopy)
         XCTAssertEqual(try Data(contentsOf: rawCopy), damaged)
         XCTAssertEqual(model.desk.chatDrafts[.claude], restored.draft)
         XCTAssertEqual(try store.load().conversations.first?.id, restored.id)
@@ -472,10 +472,10 @@ final class RecoveryTests: XCTestCase {
         try Data("unreadable".utf8).write(to: folder.appendingPathComponent("state.aesgcm"))
         let fixture = WorkbenchFixture(store: store, runner: FakeCLIRunner([:]))
         let model = fixture.model
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
         model.restore(from: first)
-        XCTAssertEqual(model.storage, .unavailable)
-        return (fixture, store, try XCTUnwrap(model.unverifiedSafetyCopy), second)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
+        return (fixture, store, try XCTUnwrap(model.lifecycle.host.unverifiedCopy), second)
     }
 
     @MainActor
@@ -484,8 +484,8 @@ final class RecoveryTests: XCTestCase {
             let (model, store, _, second) = try await pendingRestore()
             model.cancelUnverifiedRestore()
             var entered = false
-            let observation = model.objectWillChange.sink {
-                guard !entered, model.unverifiedSafetyCopy != nil else { return }
+            let observation = model.lifecycle.objectWillChange.merge(with: model.archiveStore.objectWillChange).sink {
+                guard !entered, model.lifecycle.host.unverifiedCopy != nil else { return }
                 entered = true
                 if confirm { model.confirmUnverifiedRestore() }
                 else { model.cancelUnverifiedRestore() }
@@ -493,11 +493,11 @@ final class RecoveryTests: XCTestCase {
             model.restore(from: second)
             observation.cancel()
             XCTAssertTrue(entered)
-            XCTAssertEqual(model.storage, .unavailable)
-            XCTAssertNotNil(model.unverifiedSafetyCopy)
+            XCTAssertEqual(model.archiveStore.storage, .unavailable)
+            XCTAssertNotNil(model.lifecycle.host.unverifiedCopy)
             XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), Data("unreadable".utf8))
             model.confirmUnverifiedRestore()
-            XCTAssertNil(model.unverifiedSafetyCopy)
+            XCTAssertNil(model.lifecycle.host.unverifiedCopy)
             XCTAssertEqual(try store.load().settings.userName, "Backup B")
         }
     }
@@ -506,19 +506,19 @@ final class RecoveryTests: XCTestCase {
     func testMacConfirmationNotificationCannotReplaceTheRestoreSource() async throws {
         let (model, store, _, second) = try await pendingRestore()
         var entered = false
-        let observation = model.objectWillChange.sink {
+        let observation = model.lifecycle.objectWillChange.merge(with: model.archiveStore.objectWillChange).sink {
             // A notification before adoption could hide the nested restore when A
             // overwrites its result. Reenter once A is visible but confirm is on the stack.
-            guard !entered, model.unverifiedSafetyCopy == nil, model.storage == .saved,
-                  model.archive.settings.userName == "Backup A", model.canRestore else { return }
+            guard !entered, model.lifecycle.host.unverifiedCopy == nil, model.archiveStore.storage == .saved,
+                  model.archiveStore.archive.settings.userName == "Backup A", model.lifecycle.host.canRestore else { return }
             entered = true
             model.restore(from: second)
         }
         model.confirmUnverifiedRestore()
         observation.cancel()
         XCTAssertTrue(entered)
-        XCTAssertEqual(model.storage, .saved)
-        XCTAssertNil(model.unverifiedSafetyCopy)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
+        XCTAssertNil(model.lifecycle.host.unverifiedCopy)
         XCTAssertEqual(try store.load().settings.userName, "Backup A")
         model.restore(from: second)
         XCTAssertEqual(try store.load().settings.userName, "Backup B")
@@ -530,15 +530,15 @@ final class RecoveryTests: XCTestCase {
         let model = fixture.model
         let damaged = Data("unreadable".utf8)
         fixture.activity.roomRunning = true
-        XCTAssertFalse(model.canRestore)
+        XCTAssertFalse(model.lifecycle.host.canRestore)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.unverifiedSafetyCopy, copy)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(model.lifecycle.host.unverifiedCopy, copy)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), damaged)
         fixture.activity.roomRunning = false
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
-        XCTAssertNil(model.unverifiedSafetyCopy)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
+        XCTAssertNil(model.lifecycle.host.unverifiedCopy)
         XCTAssertEqual(try store.load().settings.userName, "Backup A")
         XCTAssertEqual(try Data(contentsOf: copy), damaged)
     }
@@ -548,11 +548,11 @@ final class RecoveryTests: XCTestCase {
         let (model, store, copy, second) = try await pendingRestore()
         let backups = Set(store.backups().map(\.url))
         model.restore(from: second)
-        XCTAssertEqual(model.unverifiedSafetyCopy, copy)
+        XCTAssertEqual(model.lifecycle.host.unverifiedCopy, copy)
         var incoming = SavedState()
         incoming.settings.userName = "Portable"
         model.importPortable(PortableExport(state: incoming, attachments: [:]))
-        XCTAssertEqual(model.unverifiedSafetyCopy, copy)
+        XCTAssertEqual(model.lifecycle.host.unverifiedCopy, copy)
         XCTAssertEqual(Set(store.backups().map(\.url)), backups)
         XCTAssertEqual(try Data(contentsOf: store.root.appendingPathComponent("state.aesgcm")), Data("unreadable".utf8))
         model.confirmUnverifiedRestore()
@@ -575,11 +575,11 @@ final class RecoveryTests: XCTestCase {
         let broken = Data("damaged fixture".utf8)
         try broken.write(to: state)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
-        XCTAssertEqual(model.storage, .unavailable)
-        XCTAssertTrue(model.canRestore)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
+        XCTAssertTrue(model.lifecycle.host.canRestore)
         model.restore(from: backup)
-        let rawCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        let rawCopy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
         XCTAssertEqual(try Data(contentsOf: state), broken)
         XCTAssertEqual(try Data(contentsOf: rawCopy), broken)
         model.cancelUnverifiedRestore()
@@ -587,7 +587,7 @@ final class RecoveryTests: XCTestCase {
 
         model.restore(from: backup)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         XCTAssertEqual(try store.load().settings.userName, saved.settings.userName)
     }
 
@@ -605,28 +605,28 @@ final class RecoveryTests: XCTestCase {
         let second = Data("second unreadable fixture".utf8)
         try first.write(to: file)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
 
         model.restore(from: backup)
-        let firstCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        let firstCopy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
         model.confirmUnverifiedRestore()
-        XCTAssertNil(model.unverifiedSafetyCopy)
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertNil(model.lifecycle.host.unverifiedCopy)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         XCTAssertEqual(try store.load().settings.userName, saved.settings.userName)
 
         try second.write(to: file)
         model.restore(from: backup)
-        let secondCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        let secondCopy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
         XCTAssertNotEqual(firstCopy, secondCopy)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         XCTAssertEqual(try Data(contentsOf: file), second)
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         model.restore(from: backup)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
-        XCTAssertNil(model.unverifiedSafetyCopy)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
+        XCTAssertNil(model.lifecycle.host.unverifiedCopy)
         XCTAssertEqual(try store.load().settings.userName, saved.settings.userName)
         XCTAssertEqual(try Data(contentsOf: firstCopy), first)
         XCTAssertEqual(try Data(contentsOf: secondCopy), second)
@@ -643,18 +643,18 @@ final class RecoveryTests: XCTestCase {
         let broken = Data("unreadable fixture".utf8)
         try broken.write(to: file)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
         model.restore(from: backup)
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         XCTAssertTrue(model.memberLife.addMemory(.claude, text: "memory-only fixture"))
         model.restore(from: backup)
-        let copy = try XCTUnwrap(model.unverifiedSafetyCopy)
-        XCTAssertEqual(model.storage, .unavailable)
+        let copy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         try FileManager.default.removeItem(at: backup)
         model.confirmUnverifiedRestore()
-        XCTAssertNil(model.unverifiedSafetyCopy)
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertNil(model.lifecycle.host.unverifiedCopy)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         XCTAssertTrue(model.memberLife.card(.claude)?.memories.contains { $0.text == "memory-only fixture" } == true)
         XCTAssertEqual(try Data(contentsOf: file), broken)
         XCTAssertEqual(try Data(contentsOf: copy), broken)
@@ -671,7 +671,7 @@ final class RecoveryTests: XCTestCase {
         XCTAssertEqual(Set(model.backupFiles().map(\.url)), before)
         XCTAssertFalse(model.exportPortable(to: output, password: "fixture-passphrase"))
         XCTAssertFalse(FileManager.default.fileExists(atPath: output.path))
-        XCTAssertNotNil(model.statusMessage)
+        XCTAssertNotNil(model.status.message)
         model.deleteBackup(backup)
         XCTAssertEqual(try Data(contentsOf: backup), original)
     }
@@ -685,11 +685,11 @@ final class RecoveryTests: XCTestCase {
         let backup = try store.backup()
         let picture = try writePixel(in: root)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         try assertWritesBlocked(model, store: store, backup: backup, picture: picture)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
 
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         XCTAssertNotNil(model.storeMemberImage(picture))
         XCTAssertEqual(store.attachmentIDs().count, 1)
         let before = model.backupFiles().count
@@ -714,20 +714,20 @@ final class RecoveryTests: XCTestCase {
         let damaged = Data("unreadable fixture".utf8)
         try damaged.write(to: state)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
         model.restore(from: source)
-        let copy = try XCTUnwrap(model.unverifiedSafetyCopy)
-        XCTAssertEqual(model.storage, .unavailable)
+        let copy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         try assertWritesBlocked(model, store: store, backup: copy, picture: picture)
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         try assertWritesBlocked(model, store: store, backup: copy, picture: picture)
         XCTAssertEqual(try Data(contentsOf: state), damaged)
         XCTAssertEqual(try Data(contentsOf: copy), damaged)
         _ = try model.previewBackup(source).get()
         model.restore(from: source)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
     }
 
     private func writePixel(in root: URL) throws -> URL {
@@ -748,26 +748,26 @@ final class RecoveryTests: XCTestCase {
         let broken = Data("damaged fixture".utf8)
         try broken.write(to: state)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.workspace.path))
 
-        var member = try XCTUnwrap(model.archive.members.first)
+        var member = try XCTUnwrap(model.archiveStore.archive.members.first)
         member.name = "Refused before the cancel"
         model.updateMember(member)
-        XCTAssertNotEqual(model.archive.members.first?.name, member.name)
+        XCTAssertNotEqual(model.archiveStore.archive.members.first?.name, member.name)
 
         model.restore(from: backup)
-        let rawCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        let rawCopy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.workspace.path))
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
-        let directory = try CommandPlan.workingDirectory(settings: model.archive.settings, fallback: store.workspace)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
+        let directory = try CommandPlan.workingDirectory(settings: model.archiveStore.archive.settings, fallback: store.workspace)
         XCTAssertEqual(directory.standardizedFileURL.path, store.workspace.standardizedFileURL.path)
         member.name = "Kept in memory"
         model.updateMember(member)
         model.memberLife.updateLife(member.agent) { $0.routine[RoutinePeriod.morning.rawValue] = "Fixture cue" }
-        XCTAssertEqual(model.archive.members.first?.name, "Kept in memory")
-        XCTAssertEqual(model.archive.members.first?.routine[RoutinePeriod.morning.rawValue], "Fixture cue")
+        XCTAssertEqual(model.archiveStore.archive.members.first?.name, "Kept in memory")
+        XCTAssertEqual(model.archiveStore.archive.members.first?.routine[RoutinePeriod.morning.rawValue], "Fixture cue")
         try await Task.sleep(for: .milliseconds(900))
         XCTAssertEqual(try Data(contentsOf: state), broken)
         XCTAssertEqual(try Data(contentsOf: rawCopy), broken)
@@ -775,7 +775,7 @@ final class RecoveryTests: XCTestCase {
         // A readable backup brings saving back.
         model.restore(from: backup)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         XCTAssertNoThrow(try store.load())
     }
 
@@ -790,20 +790,20 @@ final class RecoveryTests: XCTestCase {
         let broken = Data("damaged fixture".utf8)
         try broken.write(to: state)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.workspace.path))
 
         model.restore(from: backup)
-        XCTAssertNotNil(model.unverifiedSafetyCopy)
+        XCTAssertNotNil(model.lifecycle.host.unverifiedCopy)
         try FileManager.default.removeItem(at: backup)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
-        let directory = try CommandPlan.workingDirectory(settings: model.archive.settings, fallback: store.workspace)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
+        let directory = try CommandPlan.workingDirectory(settings: model.archiveStore.archive.settings, fallback: store.workspace)
         XCTAssertEqual(directory.standardizedFileURL.path, store.workspace.standardizedFileURL.path)
-        var member = try XCTUnwrap(model.archive.members.first)
+        var member = try XCTUnwrap(model.archiveStore.archive.members.first)
         member.name = "Kept in memory"
         model.updateMember(member)
-        XCTAssertEqual(model.archive.members.first?.name, "Kept in memory")
+        XCTAssertEqual(model.archiveStore.archive.members.first?.name, "Kept in memory")
         XCTAssertEqual(try Data(contentsOf: state), broken)
     }
 
@@ -818,33 +818,33 @@ final class RecoveryTests: XCTestCase {
         let broken = Data("damaged fixture".utf8)
         try broken.write(to: state)
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
-        var member = try XCTUnwrap(model.archive.members.first)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        var member = try XCTUnwrap(model.archiveStore.archive.members.first)
 
         // A cancel leaves edits in memory only.
         model.restore(from: backup)
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         member.name = "Kept in memory"
         model.updateMember(member)
-        XCTAssertEqual(model.archive.members.first?.name, "Kept in memory")
+        XCTAssertEqual(model.archiveStore.archive.members.first?.name, "Kept in memory")
 
         // Asked again: nothing changes until the owner answers, as with the first question.
         model.restore(from: backup)
-        XCTAssertNotNil(model.unverifiedSafetyCopy)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertNotNil(model.lifecycle.host.unverifiedCopy)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         XCTAssertFalse(model.members.state.canEdit)
         member.name = "Refused while the question is up"
         model.updateMember(member)
-        XCTAssertEqual(model.archive.members.first?.name, "Kept in memory")
+        XCTAssertEqual(model.archiveStore.archive.members.first?.name, "Kept in memory")
 
         // Cancelling again returns to the same memory-only edits; nothing was written.
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         XCTAssertTrue(model.members.state.canEdit)
         member.name = "Kept in memory again"
         model.updateMember(member)
-        XCTAssertEqual(model.archive.members.first?.name, "Kept in memory again")
+        XCTAssertEqual(model.archiveStore.archive.members.first?.name, "Kept in memory again")
         XCTAssertEqual(try Data(contentsOf: state), broken)
     }
 
@@ -861,51 +861,54 @@ final class RecoveryTests: XCTestCase {
         try broken.write(to: state)
         let fixture = WorkbenchFixture(store: store, runner: runner)
         let model = fixture.model
-        try await waitFor { model.stateLoaded }
-        let builtIn = model.archive.members.map(\.agent)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        let builtIn = model.archiveStore.archive.members.map(\.agent)
         // A reminder to ignore, and a topic with a reply to ask for memories from.
-        var member = try XCTUnwrap(model.archive.members.first)
+        var member = try XCTUnwrap(model.archiveStore.archive.members.first)
         member.memoryProposals = [MemoryEntry(text: "Fixture proposal", source: .proposed)]
         fixture.state.archive.members[0] = member
         fixture.state.archive.conversations = [
             Conversation(agent: member.agent, title: "Fixture topic",
                          messages: [ChatMessage(role: .assistant, body: "We talked.")])
         ]
-        let topicID = try XCTUnwrap(model.archive.conversations.first?.id)
-        let reminder = try XCTUnwrap(model.attentionItems.first)
+        let topicID = try XCTUnwrap(model.archiveStore.archive.conversations.first?.id)
+        func attention() -> Workstation.Attention {
+            AttentionSource.read(model.archiveStore, model.cliAccounts, model.projectFlow)
+        }
+        let reminder = try XCTUnwrap(attention().visible.first)
 
         // Nothing changes until the owner answers.
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         model.ignoreAttention(reminder)
-        XCTAssertEqual(model.attentionItems, [reminder])
+        XCTAssertEqual(attention().visible, [reminder])
 
         model.restore(from: backup)
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
 
         model.ignoreAttention(reminder)
-        XCTAssertTrue(model.attentionItems.isEmpty)
+        XCTAssertTrue(attention().visible.isEmpty)
         let added = try XCTUnwrap(model.addMember(template: nil, executor: .codex, name: "只在這次"))
-        XCTAssertEqual(model.archive.members.count, builtIn.count + 1)
+        XCTAssertEqual(model.archiveStore.archive.members.count, builtIn.count + 1)
         model.setExecutor(.claude, for: added)
-        XCTAssertEqual(model.executor(of: added), .claude)
-        var claude = try XCTUnwrap(model.card(member.agent))
+        XCTAssertEqual(model.archiveStore.executor(of: added), .claude)
+        var claude = try XCTUnwrap(model.archiveStore.card(member.agent))
         claude.name = "Renamed this session"
         model.updateMember(claude)
         model.resetMember(member.agent)
-        XCTAssertNotEqual(model.card(member.agent)?.name, "Renamed this session")
-        XCTAssertTrue(model.card(member.agent)?.memoryProposals.isEmpty == true, "a reset clears proposals too")
+        XCTAssertNotEqual(model.archiveStore.card(member.agent)?.name, "Renamed this session")
+        XCTAssertTrue(model.archiveStore.card(member.agent)?.memoryProposals.isEmpty == true, "a reset clears proposals too")
         model.memberLife.importMemories(added, [MemoryCandidate(text: "Imported this session", origin: "Fixture")])
-        XCTAssertEqual(model.card(added)?.memories.map(\.text), ["Imported this session"])
+        XCTAssertEqual(model.archiveStore.card(added)?.memories.map(\.text), ["Imported this session"])
         model.memberLife.proposeMemories(topicID: topicID)
         try await waitFor { model.memberLife.proposingMemory.isEmpty && !runner.requests.isEmpty }
-        XCTAssertEqual(model.card(member.agent)?.memoryProposals.map(\.text), ["Likes short replies"])
+        XCTAssertEqual(model.archiveStore.card(member.agent)?.memoryProposals.map(\.text), ["Likes short replies"])
         model.desk.chatDrafts[added] = "unsent"
         model.removeMember(added)
-        XCTAssertEqual(model.archive.members.map(\.agent), builtIn)
+        XCTAssertEqual(model.archiveStore.archive.members.map(\.agent), builtIn)
         XCTAssertNil(model.desk.chatDrafts[added], "anything kept for a removed member goes with them")
 
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         try await Task.sleep(for: .milliseconds(900))
         XCTAssertEqual(try Data(contentsOf: state), broken)
     }
@@ -920,31 +923,31 @@ final class RecoveryTests: XCTestCase {
         try store.save(SavedState(conversations: [topic]))
         let source = try store.backup()
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
-        XCTAssertEqual(model.storage, .saved)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         let damaged = Data("unreadable".utf8)
         try damaged.write(to: folder.appendingPathComponent("state.aesgcm"))
         model.desk.chatDrafts[.claude] = "original pending draft"
         model.desk.draftChanged(.claude)
         model.restore(from: source)
-        let originalCopy = try XCTUnwrap(model.unverifiedSafetyCopy)
+        let originalCopy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
         model.cancelUnverifiedRestore()
         let temporary = try XCTUnwrap(model.addMember(template: nil, executor: .codex, name: "Temporary"))
         model.desk.chatDrafts[.claude] = "temporary draft"
         model.desk.draftChanged(.claude)
         model.restore(from: source)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         model.cancelUnverifiedRestore()
         model.restore(from: source)
         try FileManager.default.removeItem(at: source)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
-        XCTAssertNotNil(model.card(temporary))
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
+        XCTAssertNotNil(model.archiveStore.card(temporary))
 
         // A retry can even change from a local backup to a portable import.
         model.importPortable(PortableExport(state: SavedState(), attachments: [:]))
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         XCTAssertEqual(try Data(contentsOf: originalCopy), damaged)
         let restored = try store.load()
         XCTAssertFalse(restored.members.contains { $0.agent == temporary })
@@ -967,16 +970,16 @@ final class RecoveryTests: XCTestCase {
         try store.save(SavedState(conversations: [Conversation(agent: .claude)]))
         let source = try store.backup()
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
         try Data("unreadable".utf8).write(to: folder.appendingPathComponent("state.aesgcm"))
         model.restore(from: source)
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         model.desk.chatDrafts[.claude] = "temporary only"
         model.desk.draftChanged(.claude)
         model.restore(from: source)
         model.confirmUnverifiedRestore()
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         XCTAssertFalse(store.backups().contains { $0.beforeRestore && !$0.unverified })
     }
 
@@ -988,7 +991,7 @@ final class RecoveryTests: XCTestCase {
         let store = try LocalStateStore(root: folder, protector: protector)
         try store.save(SavedState(conversations: [Conversation(agent: .claude), Conversation(agent: .codex)]))
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
         model.desk.chatDrafts[.claude] = "first desk"
         model.desk.draftChanged(.claude)
         model.desk.chatDrafts[.codex] = "second desk"
@@ -1134,7 +1137,7 @@ extension RecoveryTests {
         try store.save(old)
         let backup = try store.backup()
         let model = WorkbenchModel(store: store, startsBackgroundWork: false)
-        try await waitFor { model.stateLoaded }
+        try await waitFor { model.lifecycle.host.isLoaded }
         var latest = try store.load()
         latest.settings.userName = "newer on-disk setting"
         try store.save(latest)

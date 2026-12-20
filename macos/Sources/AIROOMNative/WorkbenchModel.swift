@@ -7,8 +7,8 @@ import AIROOMApplePDF
 
 @MainActor
 final class WorkbenchModel: ObservableObject {
-    let workstation: WorkstationHost
-    private let archiveStore: ArchiveStore
+    let lifecycle: WorkstationStore
+    let archiveStore: ArchiveStore
     let live: LiveStore
     let desk: DeskStore
     let quotas: AccountQuotaStore
@@ -22,58 +22,18 @@ final class WorkbenchModel: ObservableObject {
     let members: MemberRoster
     let preferences: WorkstationSettings
     let commandRoom: CommandRoomStore
-    private let status: WorkbenchStatus
-    private let activity: AgentActivity
-    private var sharedStateChanges: AnyCancellable?
-
-    var archive: SavedState { archiveStore.archive }
-    var storage: StorageStatus { archiveStore.storage }
-
-    func card(_ agent: MemberID) -> MemberCard? { archiveStore.card(agent) }
-
-    /// Members who can be asked to take part (their card is switched on).
-    var enabledMemberIDs: [MemberID] { archiveStore.enabledMemberIDs }
-
-    func executor(of agent: MemberID) -> Executor { archiveStore.executor(of: agent) }
-
-    var statusMessage: String? {
-        get { status.message }
-        set { status.message = newValue }
-    }
-    var busyAgents: Set<MemberID> { activity.busyAgents }
-    var roundtableRunning: Bool { activity.roundtableRunning }
-    var roomRunning: Bool { activity.roomRunning }
-    var liveActive: Bool { activity.liveActive }
+    let status: WorkbenchStatus
+    let activity: AgentActivity
 
     /// Export, preview and file management use the same backup center as the desk.
     private let backups: BackupCenter
-    /// The update reminder (see UpdateReminder.swift).
-    let updates: UpdateReminders
-    /// A newer release on GitHub the owner hasn't skipped.
-    var availableUpdate: ReleaseInfo? { updates.available }
-    var updateChecking: Bool { updates.checking }
-    /// The result of the last check the owner asked for.
-    var updateStatus: String? { updates.status?.text }
-    /// Whether each official CLI is installed and signed in.
-    let cliAccounts: OfficialCLIAccountChecks
-    var officialCLIStatuses: [Executor: OfficialCLIStatus] { cliAccounts.statuses }
-    /// Live model catalogs reported by each official CLI (refreshed on launch).
-    let modelCatalogs: ModelCatalogLoader
-    var modelCatalogLoading: Set<Executor> { modelCatalogs.loading }
+    let updates: ServiceStore<UpdateReminders>
+    let cliAccounts: ServiceStore<OfficialCLIAccountChecks>
+    let modelCatalogs: ServiceStore<ModelCatalogLoader>
     /// Member card to open on the members page (from a needs-attention item).
     @Published var focusedMember: MemberID?
     /// Bumped by Settings… (⌘,) in the app menu; the window then shows the settings page.
     @Published var settingsRequest = 0
-
-    private func t(_ key: String) -> String { status.text(key, language: archive.settings.language) }
-    private var persistence: LocalStateStore? { archiveStore.persistence }
-    /// Where this app keeps its data (Application Support/AIROOMNative), if storage is available.
-    var stateRoot: URL? { persistence?.root }
-    /// Decrypted member portraits and avatars, by attachment id.
-    fileprivate var memberImages: [UUID: NSImage] = [:]
-    /// False until the encrypted state has been decrypted (which may wait for
-    /// a Keychain approval). Nothing is written before then.
-    var stateLoaded: Bool { workstation.isLoaded }
 
     convenience init(store: LocalStateStore? = try? LocalStateStore(), startsBackgroundWork: Bool = true,
          deskWorkspace: DeskWorkspace? = nil, runner: any CLIRunning = CLIProcessRunner(),
@@ -81,12 +41,12 @@ final class WorkbenchModel: ObservableObject {
          draftScheduler: (any DraftSaveScheduling)? = nil) {
         let status = WorkbenchStatus()
         let archiveStore = ArchiveStore(persistence: store, runner: runner, status: status)
-        self.init(archiveStore: archiveStore, activity: AgentActivity(), status: status,
+        self.init(archiveStore: archiveStore, activity: AgentActivity(), status: status, obs: OBSController(),
                   startsBackgroundWork: startsBackgroundWork, runner: runner, deskWorkspace: deskWorkspace,
                   quotaReader: quotaReader, draftScheduler: draftScheduler)
     }
 
-    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
+    init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus, obs: OBSController,
          startsBackgroundWork: Bool, runner: any CLIRunning, deskWorkspace: DeskWorkspace? = nil,
          quotaReader: any AccountQuotaReading = AccountQuotaReader(),
          draftScheduler: (any DraftSaveScheduling)? = nil) {
@@ -95,7 +55,6 @@ final class WorkbenchModel: ObservableObject {
         self.archiveStore = archiveStore
         self.activity = activity
         let stageBox = StageBox()
-        let obs = OBSController()
         let ui = WorkbenchPresentation(archiveStore, status: status, notify: notify)
         let services = WorkstationServices(
             runner: runner, quotaReader: quotaReader,
@@ -105,7 +64,7 @@ final class WorkbenchModel: ObservableObject {
         let host = WorkstationHost(state: archiveStore.state, activity: activity.state, services: services,
                                    composer: archiveStore, startsBackgroundWork: startsBackgroundWork,
                                    outlets: ui.outlets)
-        workstation = host
+        lifecycle = WorkstationStore(host: host, activity: activity, obs: obs)
         let quotas = AccountQuotaStore(accounts: host.quotas)
         self.quotas = quotas
         live = LiveStore(archiveStore: archiveStore, activity: activity, engine: host.live, stageBox: stageBox, obs: obs)
@@ -123,35 +82,21 @@ final class WorkbenchModel: ObservableObject {
         commandRoom = CommandRoomStore(archiveStore: archiveStore, hub: host.commands)
         members = host.members
         preferences = host.preferences
-        modelCatalogs = host.modelCatalogs
-        cliAccounts = host.cliAccounts
-        updates = UpdateReminders(currentVersion: Self.bundleVersion,
-                                  language: { archiveStore.archive.settings.language },
-                                  report: { status.message = $0?.text })
+        modelCatalogs = ServiceStore(host.modelCatalogs, changes: \.onChange)
+        cliAccounts = ServiceStore(host.cliAccounts, changes: \.onChange)
+        let reminders = UpdateReminders(currentVersion: Self.bundleVersion,
+                                        language: { archiveStore.archive.settings.language },
+                                        report: { status.message = $0?.text })
+        updates = ServiceStore(reminders, changes: \.onChange)
         ui.model = self
         ui.lounge = lounge
         ui.projects = projectFlow
-        ui.subscription = host.observeLocalChanges { [weak self] in self?.objectWillChange.send() }
-        // Existing views still observe the workbench. Forward each child's
-        // will-change event synchronously while these property bridges exist.
-        sharedStateChanges = Publishers.Merge4(archiveStore.objectWillChange, activity.objectWillChange,
-                                               status.objectWillChange, quotas.objectWillChange)
-            .merge(with: projectFlow.$leadRulings.dropFirst().map { _ in () })
-            .sink { [weak self] _ in self?.objectWillChange.send() }
-        modelCatalogs.onChange = { [weak self] in self?.objectWillChange.send() }
-        cliAccounts.onChange = { [weak self] in self?.objectWillChange.send() }
-        updates.onChange = { [weak self] in self?.objectWillChange.send() }
     }
 
     /// The window was opened (or the app brought forward): the first time each day, one member greets.
     func windowOpened(now: Date = .now) {
         checkForUpdates(manual: false, now: now)
         lounge.handleWindowOpened(now: now)
-    }
-
-    /// AIROOM's own call count for everyone running on a program.
-    func callUsage(_ executor: Executor, day: String? = nil) -> CallUsage {
-        Workstation.usage(executor, day: day, in: archive)
     }
 
     // MARK: Files a work copy leaves out
@@ -164,20 +109,17 @@ final class WorkbenchModel: ObservableObject {
         }.value
     }
 
-    /// The CLI's live catalog; Claude falls back to its family aliases if the query failed.
-    func modelChoices(for agent: MemberID) -> [ModelChoice] { modelCatalogs.choices(for: executor(of: agent)) }
-
     /// New models appear without an app update: each CLI is asked again on
     /// launch and whenever the user picks "Refresh model list".
     func refreshModelCatalogs(_ agents: [Executor] = Executor.allCases) {
-        modelCatalogs.refresh(agents, settings: archive.settings)
+        modelCatalogs.service.refresh(agents, settings: archiveStore.archive.settings)
     }
 
     func updateMember(_ member: MemberCard) { members.updateMember(member) }
 
     /// Back to the card's starting point; see `MemberRoster.resetMember`.
     func resetMember(_ agent: MemberID) {
-        guard storage.canEdit, let member = card(agent) else { return }
+        guard archiveStore.canEdit, let member = archiveStore.card(agent) else { return }
         memberLife.willReplacePersona(member.id)
         members.resetMember(agent)
     }
@@ -198,77 +140,51 @@ final class WorkbenchModel: ObservableObject {
 
     /// Copies a picked picture into the encrypted store for a member's portrait or avatar.
     func storeMemberImage(_ url: URL) -> ChatAttachment? {
-        guard storage.canPersist, let persistence else { return nil }
+        guard archiveStore.storage.canPersist, let persistence = archiveStore.persistence else { return nil }
         switch AttachmentImporter(persistence: persistence)
             .importMemberImage(url, decodes: { NSImage(data: $0) != nil }) {
         case .success(let attachment): return attachment
-        case .failure(let failure): statusMessage = MemberPresentation.imageFailure(failure); return nil
+        case .failure(let failure): status.message = MemberPresentation.imageFailure(failure); return nil
         }
     }
 
-    /// A member's uploaded picture, decrypted once.
-    func memberImage(_ attachment: ChatAttachment?) -> NSImage? {
-        guard let attachment else { return nil }
-        if let cached = memberImages[attachment.id] { return cached }
-        guard let data = try? persistence?.loadAttachment(id: attachment.id), let image = NSImage(data: data) else { return nil }
-        memberImages[attachment.id] = image
-        return image
-    }
-
-    func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
-
     // MARK: Workstation: login, stop-all, attention
-    var attentionItems: [AttentionItem] {
-        Workstation.Attention(state: archive, cli: officialCLIStatuses, ruling: projectFlow.leadRulings).visible
-    }
-    /// Ignored reminders that would otherwise still show.
-    var ignoredAttentionCount: Int {
-        Workstation.Attention(state: archive, cli: officialCLIStatuses, ruling: projectFlow.leadRulings).ignoredCount
-    }
-
     /// Hides one reminder until its content changes; nothing it points to is answered or changed.
     func ignoreAttention(_ item: AttentionItem) {
-        Workstation.Attention.ignore(item, in: archiveStore.state, cli: officialCLIStatuses, ruling: projectFlow.leadRulings)
+        Workstation.Attention.ignore(item, in: archiveStore.state, cli: cliAccounts.service.statuses, ruling: projectFlow.leadRulings)
     }
 
     func showIgnoredAttention() {
         Workstation.Attention.showIgnored(in: archiveStore.state)
     }
 
-    var anythingRunning: Bool { activity.anythingRunning }
-
     /// 全部中止: stops every member's current work. Nothing is resent.
-    func stopAll() { workstation.stopAll() }
+    func stopAll() { lifecycle.host.stopAll() }
 
     /// Opens the official CLI's own login in Terminal; AIROOM never sees credentials.
     func openOfficialLogin(for agent: Executor) {
         // DeepSeek Harness keeps its API key in its own settings, not a terminal login.
         if agent == .deepseek || agent == .zcode { openVendorDesktop(executor: agent); return }
         do {
-            let binary = try CommandPlan.resolveExecutable(agent: agent, settings: archive.settings)
+            let binary = try CommandPlan.resolveExecutable(agent: agent, settings: archiveStore.archive.settings)
             NSWorkspace.shared.open(try LoginScript.write(agent: agent, executable: binary))
         } catch {
-            statusMessage = error.localizedDescription
+            status.message = error.localizedDescription
         }
     }
 
-    func backup() { workstation.backup() }
+    func backup() { lifecycle.host.backup() }
     func backupFiles() -> [BackupFile] { backups.backupFiles() }
     func previewBackup(_ file: URL) -> Result<BackupSummary, Error> { backups.previewBackup(file) }
     func deleteBackup(_ file: URL) { backups.deleteBackup(file) }
 
-    var canRestore: Bool { workstation.canRestore }
-
-    /// The unverified safety copy the owner is asked about before a restore goes on.
-    var unverifiedSafetyCopy: URL? { workstation.unverifiedCopy }
-
     func restore(from file: URL) {
-        workstation.restore(from: .backup(file))
+        lifecycle.host.restore(from: .backup(file))
     }
 
-    func confirmUnverifiedRestore() { workstation.confirmRestore() }
+    func confirmUnverifiedRestore() { lifecycle.host.confirmRestore() }
 
-    func cancelUnverifiedRestore() { workstation.cancelRestore() }
+    func cancelUnverifiedRestore() { lifecycle.host.cancelRestore() }
 
     func exportPortable(to file: URL, password: String) -> Bool {
         backups.exportPortable(to: file, password: password)
@@ -279,7 +195,7 @@ final class WorkbenchModel: ObservableObject {
     }
 
     func importPortable(_ export: PortableExport) {
-        workstation.restore(from: .portable(export))
+        lifecycle.host.restore(from: .portable(export))
     }
 }
 
@@ -294,7 +210,7 @@ struct WorkbenchRestoreHost {
         model.memberLife.reloadAfterRestore()
         model.roundtable.selectedRoundtableID = nil
         model.projectFlow.selectedFlowID = nil
-        model.memberImages.removeAll()
+        model.archiveStore.resetMemberImages()
         model.desk.resetEditor()
     }
 }

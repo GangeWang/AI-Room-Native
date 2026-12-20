@@ -26,8 +26,8 @@ final class WorkbenchStopAllTests: XCTestCase {
                                   liveStage: LiveStageSettings(agentBodies: false, obs: OBSSettings(enabled: false))))
         let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner,
                                    quotaReader: FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
-        try await waitFor { model.stateLoaded }
-        XCTAssertEqual(model.storage, .saved)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         return (model, store)
     }
 
@@ -70,7 +70,7 @@ final class WorkbenchStopAllTests: XCTestCase {
         defer { runner.requests.forEach { runner.release($0.id) } }
         let live = try await startRequest { model.live.startLiveShow() }
         let desk = try await startDesk(model)
-        XCTAssertTrue(model.liveActive)
+        XCTAssertTrue(model.activity.liveActive)
         XCTAssertTrue(model.desk.isBusy(.codex))
         XCTAssertTrue(runner.cancellations.isEmpty)
 
@@ -79,14 +79,14 @@ final class WorkbenchStopAllTests: XCTestCase {
         model.stopAll()
         XCTAssertEqual(runner.cancellations, [desk, live])
         guard runner.cancellations == [desk, live] else { return }
-        try await waitFor { !model.anythingRunning }
+        try await waitFor { !model.activity.anythingRunning }
         XCTAssertEqual(runner.requests.count, 2)
         XCTAssertEqual(runner.cancellations, [desk, live])
         XCTAssertEqual(model.desk.messages(for: .codex).last?.role, .assistant)
         XCTAssertNil(model.desk.activeTopic(for: .codex)?.sessionID)
         let room = try XCTUnwrap(try store.load().rooms.first(where: \.isLiveRoom))
         XCTAssertEqual(room.entries.filter { $0.delivery == .interrupted }.count, 1)
-        XCTAssertTrue(model.canRestore)
+        XCTAssertTrue(model.lifecycle.host.canRestore)
     }
 
     func testStopAllOrdersDeskRoomRoundtableLegacyAndPlan() async throws {
@@ -130,7 +130,7 @@ final class WorkbenchStopAllTests: XCTestCase {
             XCTFail("A stop target was missed or replaced.")
             return
         }
-        try await waitFor { !model.anythingRunning }
+        try await waitFor { !model.activity.anythingRunning }
         XCTAssertEqual(runner.requests.count, 6)
         XCTAssertEqual(runner.cancellations, cancelled)
         let saved = try store.load()
@@ -138,7 +138,7 @@ final class WorkbenchStopAllTests: XCTestCase {
         XCTAssertEqual(saved.roundtableTopics.first?.completed, 0)
         XCTAssertEqual(saved.teamWorkflows.first(where: { $0.id == id })?.discussion.last?.delivery, .failed)
         XCTAssertEqual(saved.projectFlows.first?.paused, true)
-        XCTAssertTrue(model.canRestore)
+        XCTAssertTrue(model.lifecycle.host.canRestore)
     }
 
     func testStopAllCancelsPlanThenLiveBeforeCommandRepositorySetup() async throws {
@@ -169,10 +169,10 @@ final class WorkbenchStopAllTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: plain.appendingPathComponent(".git").path))
         XCTAssertEqual(try store.load().commandRooms.rooms.first?.status, .paused)
         guard runner.cancellations == [plan, live] else { return }
-        try await waitFor { !model.anythingRunning }
+        try await waitFor { !model.activity.anythingRunning }
         XCTAssertEqual(runner.requests.count, 2)
         XCTAssertEqual(runner.cancellations, [plan, live])
-        XCTAssertTrue(model.canRestore)
+        XCTAssertTrue(model.lifecycle.host.canRestore)
     }
 
     func testIdleStopAllFlushesPendingCommandChangesImmediately() async throws {
@@ -181,7 +181,7 @@ final class WorkbenchStopAllTests: XCTestCase {
         let id = try XCTUnwrap(commands.create(title: "Idle", goal: "Wait", folder: root.path,
                                               commander: .claude, members: [], budgetLimit: 3))
         commands.setBudget(id, limit: 9)
-        XCTAssertFalse(model.anythingRunning)
+        XCTAssertFalse(model.activity.anythingRunning)
         XCTAssertEqual(commands.room(id)?.budget.limit, 9)
         // Stay on the main actor so the deferred save cannot satisfy the assertion.
         XCTAssertEqual(try store.load().commandRooms.rooms.first?.budget.limit, 3)

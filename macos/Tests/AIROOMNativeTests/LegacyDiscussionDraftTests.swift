@@ -25,8 +25,8 @@ final class LegacyDiscussionDraftTests: XCTestCase {
         try persistence.save(SavedState(projects: projects, teamWorkflows: workflows))
         let model = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner,
                                    quotaReader: FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
-        try await waitFor { model.stateLoaded }
-        XCTAssertEqual(model.storage, .saved)
+        try await waitFor { model.lifecycle.host.isLoaded }
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         return (model, persistence)
     }
 
@@ -102,7 +102,7 @@ final class LegacyDiscussionDraftTests: XCTestCase {
             parent.close()
         }
         parent.contentView = NSHostingView(rootView:
-            ProjectRoomView(store: model.projectFlow, legacyProjects: store).environmentObject(model))
+            ProjectRoomView(store: model.projectFlow, legacyProjects: store).workbenchEnvironment(model))
         parent.orderBack(nil)
         parent.contentView?.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(100))
@@ -158,7 +158,7 @@ final class LegacyDiscussionDraftTests: XCTestCase {
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        window.contentView = NSHostingView(rootView: ProjectsView(store: store).environmentObject(model))
+        window.contentView = NSHostingView(rootView: ProjectsView(store: store).workbenchEnvironment(model))
         let targetB = store.discussionTarget(for: b)
         let first = try await discussion(in: window, task: "task-A")
         let list = try XCTUnwrap(views(NSTableView.self, in: try XCTUnwrap(window.contentView)).first)
@@ -256,8 +256,8 @@ final class LegacyDiscussionDraftTests: XCTestCase {
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(saved), as: UTF8.self).contains("next message"))
         let reopened = WorkbenchModel(store: persistence, startsBackgroundWork: false, runner: runner,
                                       quotaReader: FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
-        try await waitFor { reopened.stateLoaded }
-        XCTAssertEqual(reopened.storage, .saved)
+        try await waitFor { reopened.lifecycle.host.isLoaded }
+        XCTAssertEqual(reopened.archiveStore.storage, .saved)
         let fresh = reopened.legacyProjects
         XCTAssertEqual(fresh[draft: fresh.discussionTarget(for: a)], "")
         XCTAssertEqual(fresh[draft: fresh.discussionTarget(for: b)], "")
@@ -319,13 +319,13 @@ final class LegacyDiscussionDraftTests: XCTestCase {
         store[draft: first] = "previous"
         try damaged.write(to: file)
         model.restore(from: backup)
-        XCTAssertNotNil(model.unverifiedSafetyCopy)
-        XCTAssertEqual(model.storage, .unavailable)
+        XCTAssertNotNil(model.lifecycle.host.unverifiedCopy)
+        XCTAssertEqual(model.archiveStore.storage, .unavailable)
         store[draft: first] = "blocked"
         store.discussProject(first)
         XCTAssertEqual(store[draft: first], "previous")
         model.cancelUnverifiedRestore()
-        XCTAssertEqual(model.storage, .memoryOnly)
+        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         store[draft: second] = "memory only"
         store.discussProject(second)
         XCTAssertEqual(store[draft: second], "memory only")

@@ -5,7 +5,7 @@ import AIROOMCore
 /// A local, non-destructive portrait editor. The source WebP remains unchanged;
 /// only normalized framing coordinates are written into the encrypted member card.
 struct AvatarCropEditor: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
@@ -26,7 +26,7 @@ struct AvatarCropEditor: View {
         _draft = State(initialValue: source.fitted(source.anchor))
     }
 
-    private var language: InterfaceLanguage { model.archive.settings.language }
+    private var language: InterfaceLanguage { archiveStore.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, language) }
     private var artwork: NSImage? { source.image }
 
@@ -145,7 +145,7 @@ struct AvatarCropEditor: View {
                     dismiss()
                 }
                 .buttonStyle(.studioPrimary)
-                .disabled(artwork == nil || !model.storage.canEdit)
+                .disabled(artwork == nil || !archiveStore.storage.canEdit)
             }
         }
         .padding(25)

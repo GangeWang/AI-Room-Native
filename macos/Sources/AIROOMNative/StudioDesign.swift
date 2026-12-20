@@ -86,7 +86,7 @@ enum StudioI18n {
     }
 }
 
-/// Every member's card, for views that only know a MemberID; kept current by WorkbenchModel.
+/// Every member's card, for views that only know a MemberID; kept current by ArchiveStore.
 enum MemberDirectory {
     nonisolated(unsafe) static var cards: [MemberID: MemberCard] = [:]
     /// Names of removed members, by id, for their old lines.
@@ -276,7 +276,7 @@ extension ButtonStyle where Self == StudioSecondaryButtonStyle {
 /// Original artwork is a tall portrait. The face is NOT at the image centre;
 /// preserve its aspect ratio and align the original artwork's measured face anchor.
 struct StudioFaceArtwork: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     let agent: MemberID
     let size: CGFloat
     /// Supplied by the editor for live preview; otherwise read the saved card.
@@ -284,7 +284,7 @@ struct StudioFaceArtwork: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if let source = model.avatarSource(agent),
+            if let source = archiveStore.avatarSource(agent),
                let crop = PortraitCropLayout.make(
                    diameter: Double(geometry.size.width),
                    sourceWidth: Double(source.image.size.width),
@@ -328,7 +328,7 @@ struct AvatarSource {
     }
 }
 
-extension WorkbenchModel {
+extension ArchiveStore {
     /// Every member, in card order.
     var memberIDs: [MemberID] { archive.members.map(\.agent) }
 
@@ -410,14 +410,14 @@ struct StudioAvatar: View {
 /// tokens don't fit, arrows page through them (a mouse wheel can't scroll sideways) and the
 /// cut-off edge fades out so it reads as "more this way".
 struct MemberPicker: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let candidates: [MemberID]
     @Binding var selection: Set<MemberID>
     @State private var row = MemberRowGeometry()
     private static let space = "MemberPicker.scroll"
     private var step: CGFloat { StudioMetrics.memberTokenWidth + StudioMetrics.memberTokenSpacing }
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -428,7 +428,7 @@ struct MemberPicker: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: StudioMetrics.memberTokenSpacing) {
                         ForEach(candidates) { agent in
-                            MemberToken(agent: agent, name: model.memberName(agent), executor: model.executor(of: agent),
+                            MemberToken(agent: agent, name: archiveStore.memberName(agent), executor: archiveStore.executor(of: agent),
                                         selected: selection.contains(agent)) {
                                 if selection.contains(agent) { selection.remove(agent) } else { selection.insert(agent) }
                             }

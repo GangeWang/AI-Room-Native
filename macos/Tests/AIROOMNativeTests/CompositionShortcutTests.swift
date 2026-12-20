@@ -37,7 +37,7 @@ final class CompositionShortcutTests: XCTestCase {
                                   liveStage: LiveStageSettings(agentBodies: false)))
         let model = WorkbenchModel(store: disk, startsBackgroundWork: false, runner: runner,
             quotaReader: FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
-        try await wait { model.stateLoaded }
+        try await wait { model.lifecycle.host.isLoaded }
         return model
     }
 
@@ -45,7 +45,7 @@ final class CompositionShortcutTests: XCTestCase {
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 850),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view.environmentObject(model))
+        window.contentView = NSHostingView(rootView: view.workbenchEnvironment(model))
         window.contentView?.layoutSubtreeIfNeeded()
         return window
     }

@@ -3,6 +3,9 @@ import AIROOMCore
 
 struct MembersView: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
+    @EnvironmentObject private var activity: AgentActivity
+    @EnvironmentObject private var notices: WorkbenchStatus
     @Environment(\.colorScheme) private var scheme
     @State private var selected: MemberID = .claude
     @State private var editingCrop = false
@@ -11,7 +14,7 @@ struct MembersView: View {
     @State private var confirmingReset = false
     @State private var confirmingRemove = false
     @State private var adding = false
-    private var lang: InterfaceLanguage { model.archive.settings.language }
+    private var lang: InterfaceLanguage { archiveStore.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
     /// The line under a member's settings: where a change goes now.
@@ -32,11 +35,11 @@ struct MembersView: View {
 
     private func memberBinding(_ member: MemberCard) -> Binding<MemberCard> {
         Binding(
-            get: { model.archive.members.first(where: { $0.id == member.id }) ?? member },
+            get: { archiveStore.archive.members.first(where: { $0.id == member.id }) ?? member },
             set: { model.updateMember($0) }
         )
     }
-    private var current: MemberCard? { model.archive.members.first(where: { $0.agent == selected }) }
+    private var current: MemberCard? { archiveStore.archive.members.first(where: { $0.agent == selected }) }
     private func takeFocus() {
         if let agent = model.focusedMember { selected = agent; model.focusedMember = nil }
     }
@@ -48,8 +51,8 @@ struct MembersView: View {
                     subtitle: t("人物形象與個性在這裡設定；登入資料由官方 CLI 管理。", "Customize each member's appearance and persona. Authentication remains with the official CLI."))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 260), spacing: 16, alignment: .top)],
                           alignment: .leading, spacing: 16) {
-                    ForEach(model.memberIDs) { agent in
-                        let name = model.archive.members.first(where: { $0.agent == agent })?.name ?? agent.shortName
+                    ForEach(archiveStore.memberIDs) { agent in
+                        let name = archiveStore.archive.members.first(where: { $0.agent == agent })?.name ?? agent.shortName
                         Button { selected = agent } label: {
                             StudioHoverReader { hovering in
                             VStack(alignment: .leading, spacing: 8) {
@@ -58,10 +61,10 @@ struct MembersView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                     .contentShape(Rectangle())
                                 Text(name).font(StudioType.sectionTitle)
-                                let hidden = model.card(agent)?.cardHidden == true
+                                let hidden = archiveStore.card(agent)?.cardHidden == true
                                 Text(agent.executor.rawValue + (hidden ? t(" · 人物卡已隱藏", " · Card hidden") : ""))
                                     .font(.caption).foregroundStyle(.secondary)
-                                if let motto = model.card(agent)?.motto, !motto.isEmpty {
+                                if let motto = archiveStore.card(agent)?.motto, !motto.isEmpty {
                                     Text("「\(motto)」").font(.caption).foregroundStyle(.secondary).lineLimit(2)
                                 }
                             }
@@ -88,7 +91,7 @@ struct MembersView: View {
                         .overlay(RoundedRectangle(cornerRadius: StudioMetrics.radiusPanel, style: .continuous).strokeBorder(StudioTheme.amber.opacity(0.45), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
                     }
                     .buttonStyle(.studioPressable)
-                    .disabled(!model.storage.canEdit)
+                    .disabled(!archiveStore.storage.canEdit)
                 }
                 if let member = current {
                     // The editor's switches, segments and links take the member's own colour.
@@ -107,7 +110,7 @@ struct MembersView: View {
                                     } label: {
                                         Label(t("調整頭像", "Adjust Avatar"), systemImage: "crop.rotate")
                                     }
-                                    .disabled(!model.storage.canEdit)
+                                    .disabled(!archiveStore.storage.canEdit)
                                     Toggle(t("隱藏人物卡", "Hide card"), isOn: memberBinding(member).cardHidden)
                                         .toggleStyle(.switch)
                                         .help(t("只是不顯示在首頁和側欄；成員照常參與聊天和工作。", "Only leaves the card off the home page and sidebar; the member still takes part."))
@@ -123,7 +126,7 @@ struct MembersView: View {
                                     }
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text(t("怎麼稱呼你", "What they call you")).font(.subheadline.weight(.semibold))
-                                        TextField(t("留空就叫你「\(model.archive.settings.ownerName)」", "Empty: \(model.archive.settings.ownerName)"),
+                                        TextField(t("留空就叫你「\(archiveStore.archive.settings.ownerName)」", "Empty: \(archiveStore.archive.settings.ownerName)"),
                                                   text: memberBinding(member).userTitle)
                                             .textFieldStyle(.roundedBorder)
                                     }
@@ -141,7 +144,7 @@ struct MembersView: View {
                                         Spacer()
                                         Button {
                                             if let file = PersonaFile.read(for: member.executor) { personaFile = file }
-                                            else { model.statusMessage = t("沒有找到 \(PersonaFile.location(for: member.executor).path)，或檔案是空的。",
+                                            else { notices.message = t("沒有找到 \(PersonaFile.location(for: member.executor).path)，或檔案是空的。",
                                                                            "\(PersonaFile.location(for: member.executor).path) was not found or is empty.") }
                                         } label: {
                                             Label(t("從 \(PersonaFile.location(for: member.executor).lastPathComponent) 匯入…", "Import from \(PersonaFile.location(for: member.executor).lastPathComponent)…"),
@@ -152,7 +155,7 @@ struct MembersView: View {
                                     StoredTextEditor(record: member.id,
                                                      generation: { model.memberLife.personaGeneration(for: member.id) },
                                                      text: memberBinding(member).persona)
-                                        .disabled(!model.storage.canEdit)
+                                        .disabled(!archiveStore.storage.canEdit)
                                         .frame(minHeight: 135)
                                         .font(.body).scrollContentBackground(.hidden)
                                         .padding(9)
@@ -164,7 +167,7 @@ struct MembersView: View {
                                             card.persona = persona
                                             model.updateMember(card)
                                         }
-                                        .disabled(!model.storage.canEdit)
+                                        .disabled(!archiveStore.storage.canEdit)
                                         .buttonStyle(.borderless).font(.caption)
                                     }
                                 }
@@ -182,15 +185,15 @@ struct MembersView: View {
                                     Button(role: .destructive) { confirmingReset = true } label: {
                                         Label(t("恢復預設資料", "Restore defaults"), systemImage: "arrow.counterclockwise")
                                     }
-                                    .disabled(!model.storage.canEdit)
+                                    .disabled(!archiveStore.storage.canEdit)
                                     if !member.agent.isBuiltIn {
                                         Button(role: .destructive) { confirmingRemove = true } label: {
                                             Label(t("刪除成員", "Remove member"), systemImage: "trash")
                                         }
-                                        .disabled(!model.storage.canEdit || model.busyAgents.contains(member.agent))
+                                        .disabled(!archiveStore.storage.canEdit || activity.busyAgents.contains(member.agent))
                                     }
                                     Spacer()
-                                    Text(Self.saveHint(model.storage, lang))
+                                    Text(Self.saveHint(archiveStore.storage, lang))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }
@@ -213,13 +216,12 @@ struct MembersView: View {
         }
         .sheet(item: $personaFile) { file in
             PersonaImportSheet(file: file) {
-                guard model.storage.canEdit, var updated = current else { return }
+                guard archiveStore.storage.canEdit, var updated = current else { return }
                 model.memberLife.willReplacePersona(updated.id)
                 updated.persona = file.text
                 model.updateMember(updated)
-                model.statusMessage = t("已匯入 \(file.path)。", "Imported \(file.path).")
+                notices.message = t("已匯入 \(file.path)。", "Imported \(file.path).")
             }
-            .environmentObject(model)
         }
         .confirmationDialog(t("把 \(current?.name ?? "") 恢復成預設資料？", "Restore \(current?.name ?? "") to defaults?"),
                             isPresented: $confirmingReset) {
@@ -233,7 +235,7 @@ struct MembersView: View {
             Button(t("刪除成員", "Remove member"), role: .destructive) {
                 let agent = selected
                 model.removeMember(agent)
-                if model.card(agent) == nil { selected = .claude }
+                if archiveStore.card(agent) == nil { selected = .claude }
             }
             Button(t("取消", "Cancel"), role: .cancel) {}
         } message: {
@@ -241,17 +243,16 @@ struct MembersView: View {
                    "The card and their desk topics are deleted for good. What they said in rooms, roundtables and projects stays."))
         }
         .sheet(isPresented: $adding) {
-            AddMemberSheet { agent in selected = agent }.environmentObject(model)
+            AddMemberSheet { agent in selected = agent }
         }
         .sheet(isPresented: $editingCrop) {
             if let member = current {
-                if let source = model.avatarSource(member.agent) {
+                if let source = archiveStore.avatarSource(member.agent) {
                     AvatarCropEditor(agent: member.agent, source: source) { newCrop in
-                        guard var updated = model.card(member.agent) else { return }
+                        guard var updated = archiveStore.card(member.agent) else { return }
                         if source.isUploadedAvatar { updated.avatarImageCrop = newCrop } else { updated.avatarCrop = newCrop }
                         model.updateMember(updated)
                     }
-                    .environmentObject(model)
                 }
             }
         }
@@ -262,11 +263,11 @@ struct MembersView: View {
 
 /// The member's color: a few swatches, any color, or back to the built-in one.
 private struct MemberColorPicker: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     let member: MemberCard
     @Binding var color: String
     private static let swatches = ["#d9692f", "#7b6fd6", "#3c66d9", "#2b8a98", "#a35bdb", "#c2456b", "#3f8a5c", "#b8862b", "#5e6b7a"]
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -295,17 +296,19 @@ private struct MemberColorPicker: View {
 /// Which model and effort this member uses when a topic or room doesn't choose.
 private struct MemberDefaultsPicker: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
+    @EnvironmentObject private var catalogStore: ServiceStore<ModelCatalogLoader>
     let member: MemberCard
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     private func save(_ change: (inout MemberCard) -> Void) {
-        guard var card = model.card(member.agent) else { return }
+        guard var card = archiveStore.card(member.agent) else { return }
         change(&card)
         model.updateMember(card)
     }
 
     var body: some View {
-        let choices = model.modelChoices(for: member.agent)
+        let choices = catalogStore.service.choices(for: archiveStore.executor(of: member.agent))
         let current = member.defaultModel
         let chosen = current.isEmpty ? choices.first(where: \.isDefault) : choices.first(where: { $0.id == current })
         let efforts = chosen?.efforts ?? (member.executor == .claude ? ModelCatalog.claudeEfforts : [])
@@ -325,7 +328,7 @@ private struct MemberDefaultsPicker: View {
                 }
                 .labelsHidden().frame(width: 230)
                 Button { model.refreshModelCatalogs([member.executor]) } label: {
-                    if model.modelCatalogLoading.contains(member.executor) { ProgressView().controlSize(.mini) }
+                    if catalogStore.service.loading.contains(member.executor) { ProgressView().controlSize(.mini) }
                     else { Image(systemName: "arrow.clockwise") }
                 }
                 .buttonStyle(.borderless)
@@ -347,6 +350,7 @@ private struct MemberDefaultsPicker: View {
 /// Uploaded portrait and avatar, the portrait's framing, and the avatar crop.
 private struct MemberArtworkEditor: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     @Environment(\.colorScheme) private var scheme
     let member: MemberCard
     @Binding var editingCrop: Bool
@@ -354,14 +358,14 @@ private struct MemberArtworkEditor: View {
     @State private var pickingAvatar = false
     /// The framing being dragged; saved when the slider is released.
     @State private var framing: (scale: Double, x: Double, y: Double)?
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     private var saved: (scale: Double, x: Double, y: Double) {
         (member.portraitScale ?? 1, member.portraitOffset?.x ?? 0, member.portraitOffset?.y ?? 0)
     }
 
     private func save(_ change: (inout MemberCard) -> Void) {
-        guard var card = model.card(member.agent) else { return }
+        guard var card = archiveStore.card(member.agent) else { return }
         change(&card)
         model.updateMember(card)
     }
@@ -400,7 +404,7 @@ private struct MemberArtworkEditor: View {
                         }
                         // Uploading a picture writes an encrypted attachment file; everything else
                         // here only changes the card, so it stays open while edits are in memory only.
-                        .disabled(!model.storage.canPersist)
+                        .disabled(!archiveStore.storage.canPersist)
                         if member.portrait != nil {
                             Button(t("用回原版立繪", "Use the original portrait")) {
                                 save { $0.portrait = nil; $0.portraitScale = nil; $0.portraitOffset = nil; $0.avatarCrop = nil }
@@ -412,12 +416,12 @@ private struct MemberArtworkEditor: View {
                         Button { pickingAvatar = true; picking = true } label: {
                             Label(member.avatar == nil ? t("上傳單獨頭像…", "Upload separate avatar…") : t("更換頭像…", "Replace avatar…"), systemImage: "person.crop.circle")
                         }
-                        .disabled(!model.storage.canPersist)
+                        .disabled(!archiveStore.storage.canPersist)
                         if member.avatar != nil {
                             Button(t("移除頭像", "Remove avatar")) { save { $0.avatar = nil; $0.avatarImageCrop = nil } }
                         }
                         Button { editingCrop = true } label: { Label(t("調整頭像…", "Adjust avatar…"), systemImage: "crop.rotate") }
-                            .disabled(model.avatarSource(member.agent) == nil)
+                            .disabled(archiveStore.avatarSource(member.agent) == nil)
                     }
                     slider(t("立繪大小", "Portrait size"), \.scale, range: MemberCard.portraitScaleRange) { "\(Int(($0 * 100).rounded()))%" }
                     slider(t("左右位置", "Horizontal"), \.x, range: -0.5...0.5) { String(format: "%+.0f%%", $0 * 100) }
@@ -432,7 +436,7 @@ private struct MemberArtworkEditor: View {
                    "Pictures are copied, encrypted, into AIROOM's folder; the originals stay untouched. PNG, JPG or WebP up to 8 MB. Without a separate avatar, the avatar is cut from the portrait."))
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .disabled(!model.storage.canEdit)
+        .disabled(!archiveStore.storage.canEdit)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.png, .jpeg, .webP]) { result in
             guard case .success(let url) = result, let stored = model.storeMemberImage(url) else { return }
             if pickingAvatar { save { $0.avatar = stored; $0.avatarImageCrop = nil } }
@@ -443,11 +447,11 @@ private struct MemberArtworkEditor: View {
 
 /// A CLI's instruction file is not always a persona: show it whole before it replaces anything.
 private struct PersonaImportSheet: View {
-    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     @Environment(\.dismiss) private var dismiss
     let file: PersonaFile
     let onImport: () -> Void
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -477,8 +481,10 @@ private struct PersonaImportSheet: View {
 /// Which program a member runs on. Changing it starts their CLI conversations afresh.
 struct MemberExecutorPicker: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
+    @EnvironmentObject private var activity: AgentActivity
     let member: MemberCard
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -487,7 +493,7 @@ struct MemberExecutorPicker: View {
                 ForEach(Executor.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 440)
-            .disabled(!model.storage.canEdit || model.busyAgents.contains(member.agent))
+            .disabled(!archiveStore.storage.canEdit || activity.busyAgents.contains(member.agent))
             Text(note).font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -505,13 +511,14 @@ struct MemberExecutorPicker: View {
 /// A new member: pick a look, a program and a name.
 struct AddMemberSheet: View {
     @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var archiveStore: ArchiveStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     let added: (MemberID) -> Void
     @State private var template: MemberTemplate? = MemberTemplate.named("deepseek")
     @State private var executor: Executor = MemberTemplate.named("deepseek")?.suggestedExecutor ?? .claude
     @State private var name = "DS"
-    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, model.archive.settings.language) }
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, archiveStore.archive.settings.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

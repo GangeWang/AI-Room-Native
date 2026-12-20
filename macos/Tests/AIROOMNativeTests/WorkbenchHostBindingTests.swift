@@ -16,26 +16,26 @@ final class WorkbenchHostBindingTests: XCTestCase {
         try store.save(SavedState(rooms: rooms))
         let model = WorkbenchModel(store: store, startsBackgroundWork: false, runner: runner)
         let deadline = ContinuousClock.now + .seconds(5)
-        while !model.stateLoaded {
+        while !model.lifecycle.host.isLoaded {
             guard ContinuousClock.now < deadline else { throw CancellationError() }
             try await Task.sleep(for: .milliseconds(5))
         }
-        XCTAssertEqual(model.storage, .saved)
+        XCTAssertEqual(model.archiveStore.storage, .saved)
         XCTAssertEqual(model.lounge.activeRoom?.id, rooms[1].id)
         return (model, store)
     }
 
     func testStoresUseHostInstancesAndTheLiveComposer() async throws {
         let (model, _) = try await loaded()
-        let host = model.workstation
+        let host = model.lifecycle.host
         XCTAssertTrue(host.isLoaded)
         XCTAssertTrue(host.live === model.live.session.engine)
         XCTAssertTrue(host.commands === model.commandRoom.hub)
         XCTAssertTrue(host.quotas === model.quotas.accounts)
         XCTAssertTrue(host.loungeSession === model.lounge.session)
         XCTAssertTrue(host.projectSession === model.projectFlow.session)
-        XCTAssertTrue(host.modelCatalogs === model.modelCatalogs)
-        XCTAssertTrue(host.cliAccounts === model.cliAccounts)
+        XCTAssertTrue(host.modelCatalogs === model.modelCatalogs.service)
+        XCTAssertTrue(host.cliAccounts === model.cliAccounts.service)
         model.desk.chatDrafts[.claude] = "unsaved"
         XCTAssertEqual(host.draft(for: .claude), "unsaved")
         host.setDraft("from host", for: .codex)
@@ -52,11 +52,11 @@ final class WorkbenchHostBindingTests: XCTestCase {
         let subscription = model.lounge.objectWillChange.sink { observed.append(model.lounge.activeRoom?.id) }
         model.lounge.selectRoom(last)
         XCTAssertEqual(observed.first ?? nil, first)
-        XCTAssertEqual(model.workstation.selectedRoomID, last)
+        XCTAssertEqual(model.lifecycle.host.selectedRoomID, last)
         model.automation.configureDailyOpening(enabled: true)
         XCTAssertEqual(try store.load().dailyOpening.roomID, last)
 
-        model.workstation.selectRoom(first)
+        model.lifecycle.host.selectRoom(first)
         XCTAssertEqual(model.lounge.activeRoom?.id, first)
         model.lounge.createRoom(carryOver: false)
         let new = try XCTUnwrap(model.lounge.activeRoom?.id)
@@ -90,20 +90,20 @@ final class WorkbenchHostBindingTests: XCTestCase {
                 XCTAssertNil(model.roundtable.selectedRoundtableID)
             }
         }
-        model.workstation.restore(from: .backup(backup))
+        model.lifecycle.host.restore(from: .backup(backup))
         XCTAssertTrue(seenDuringReload)
         XCTAssertEqual(model.lounge.draftGeneration, generation + 1)
         XCTAssertNil(model.lounge.roomTarget)
         XCTAssertNil(model.lounge.answeringQuestionID)
         XCTAssertEqual(model.desk.chatDrafts[.claude] ?? "", "")
         XCTAssertEqual(model.desk.inputTarget(for: .claude).generation, oldTarget.generation + 1)
-        XCTAssertEqual(model.workstation.selectedRoomID, original)
+        XCTAssertEqual(model.lifecycle.host.selectedRoomID, original)
         withExtendedLifetime(token) {}
     }
 
     func testPresentationOpensUpgradedProjectAndClearsBothProgressIndicators() async throws {
         let (model, _) = try await loaded()
-        let callbacks = model.workstation.outlets
+        let callbacks = model.lifecycle.host.outlets
         let id = UUID()
         callbacks.selectProject(id)
         XCTAssertEqual(model.projectFlow.selectedFlowID, id)
@@ -118,12 +118,12 @@ final class WorkbenchHostBindingTests: XCTestCase {
         for language in [InterfaceLanguage.zhTW, .english] {
             model.preferences.setLanguage(language)
             callbacks.report(.room(.rejected(.unreadableReference)))
-            XCTAssertEqual(model.statusMessage, RoomPresentation(language: language).text(.rejected(.unreadableReference)))
+            XCTAssertEqual(model.status.message, RoomPresentation(language: language).text(.rejected(.unreadableReference)))
             callbacks.report(.project(nil))
-            XCTAssertNil(model.statusMessage)
+            XCTAssertNil(model.status.message)
         }
         callbacks.report(.live(.missingBody))
-        XCTAssertEqual(model.statusMessage, LivePresentation.text(.missingBody))
+        XCTAssertEqual(model.status.message, LivePresentation.text(.missingBody))
     }
 
     func testReportsAndNotificationsKeepTheirOriginalDestinations() {
@@ -154,8 +154,8 @@ final class WorkbenchHostBindingTests: XCTestCase {
         do {
             let (model, _) = try await loaded(runner: runner)
             weakModel = model
-            weakHost = model.workstation
-            callbacks = model.workstation.outlets
+            weakHost = model.lifecycle.host
+            callbacks = model.lifecycle.host.outlets
         }
         await Task.yield()
         XCTAssertNil(weakModel)

@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import AIROOMCore
@@ -32,6 +33,26 @@ final class ArchiveStore: ObservableObject {
     func acceptLoadedState(_ loaded: SavedState) { state.acceptLoadedState(loaded) }
     func persist() { state.persist() }
     func saveArchive(_ saved: SavedState? = nil) throws { try state.saveArchive(saved) }
+
+    /// AIROOM's own call count for everyone running on a program.
+    func callUsage(_ executor: Executor, day: String? = nil) -> CallUsage {
+        Workstation.usage(executor, day: day, in: archive)
+    }
+
+    private var memberImages: [UUID: NSImage] = [:]
+
+    func resetMemberImages() { memberImages.removeAll() }
+
+    /// A member's uploaded picture, decrypted once.
+    func memberImage(_ attachment: ChatAttachment?) -> NSImage? {
+        guard let attachment else { return nil }
+        if let cached = memberImages[attachment.id] { return cached }
+        guard let data = try? persistence?.loadAttachment(id: attachment.id), let image = NSImage(data: data) else { return nil }
+        memberImages[attachment.id] = image
+        return image
+    }
+
+    func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }
 
     func card(_ agent: MemberID) -> MemberCard? { state.card(agent) }
     var enabledMemberIDs: [MemberID] { state.enabledMemberIDs }

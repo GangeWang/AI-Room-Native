@@ -9,11 +9,11 @@ final class SharedStateBridgeTests: XCTestCase {
         func readOnly<Root, Value>(_ path: KeyPath<Root, Value>, line: UInt = #line) {
             XCTAssertFalse(path is WritableKeyPath<Root, Value>, line: line)
         }
-        readOnly(\WorkbenchModel.archive)
+        readOnly(\WorkbenchModel.archiveStore.archive)
         readOnly(\ArchiveStore.archive)
-        readOnly(\WorkbenchModel.roomRunning)
-        readOnly(\WorkbenchModel.roundtableRunning)
-        readOnly(\WorkbenchModel.liveActive)
+        readOnly(\WorkbenchModel.activity.roomRunning)
+        readOnly(\WorkbenchModel.activity.roundtableRunning)
+        readOnly(\WorkbenchModel.activity.liveActive)
         readOnly(\AgentActivity.busyAgents)
         readOnly(\AgentActivity.roomRunning)
         readOnly(\AgentActivity.roundtableRunning)

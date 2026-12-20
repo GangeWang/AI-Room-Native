@@ -4,7 +4,7 @@ import AIROOMCore
 extension QuitConfirmation {
     @MainActor
     static func reason(for workbench: WorkbenchModel) -> Reason? {
-        workbench.workstation.quitReason
+        workbench.lifecycle.host.quitReason
     }
 
     @MainActor
