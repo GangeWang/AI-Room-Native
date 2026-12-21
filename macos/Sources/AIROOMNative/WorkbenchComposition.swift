@@ -6,19 +6,29 @@ import SwiftUI
 final class WorkbenchComposition {
     var changed: (() -> Void)?
     private var active: ObjectIdentifier?
-    var isActive: Bool { active != nil }
+    private var finishing = false
+    var isActive: Bool { active != nil || finishing }
 
     func update(_ owner: NSView, marked: Bool) {
         let id = ObjectIdentifier(owner)
         if marked {
             guard active != id else { return }
             active = id
+            // A new conversion can begin before the preceding event unwinds.
+            finishing = false
+            DispatchQueue.main.async { [weak self] in self?.changed?() }
         } else {
             guard active == id else { return }
             active = nil
+            // An unmark callback can precede the last text edit in the same event.
+            // Keep both the menu and the editor stable until AppKit finishes it.
+            finishing = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.finishing else { return }
+                self.finishing = false
+                self.changed?()
+            }
         }
-        // Field editors may resign while SwiftUI is dismantling a page.
-        DispatchQueue.main.async { [weak self] in self?.changed?() }
     }
 }
 

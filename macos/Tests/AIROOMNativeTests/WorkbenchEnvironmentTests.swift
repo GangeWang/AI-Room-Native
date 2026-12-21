@@ -152,8 +152,27 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         let expected = "北" + before.dropFirst()
         XCTAssertEqual(editor.string, expected)
         model.status.dismissNotice("Notice")
-        try await waitUntil { editor.isEditable }
+        try await waitUntil { editor.isEditable && window.firstResponder === editor }
         XCTAssertEqual(editor.string, expected)
+    }
+
+    func testNoticeWaitsForTheFinalEditOfTheUnmarkEvent() async throws {
+        let status = WorkbenchStatus()
+        let field = NSTextView()
+        let other = NSTextView()
+        status.composition.update(field, marked: true)
+        status.message = "First failure"
+        status.composition.update(field, marked: false)
+        XCTAssertNil(status.prompt(unverifiedCopy: nil))
+        let file = URL(fileURLWithPath: "/synthetic/restore")
+        XCTAssertEqual(status.prompt(unverifiedCopy: file), .restore(file))
+        status.composition.update(other, marked: true)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(status.prompt(unverifiedCopy: nil))
+        status.composition.update(other, marked: false)
+        status.message = "Second failure"
+        XCTAssertNil(status.prompt(unverifiedCopy: nil))
+        try await waitUntil { status.prompt(unverifiedCopy: nil) == .notice("Second failure") }
     }
 
     private func textView(in view: NSView?) -> NSTextView? {
@@ -243,6 +262,7 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         model.status.composition.update(editor, marked: true)
         try await check(true)
         model.status.composition.update(editor, marked: false)
+        try await waitUntil { !model.status.composition.isActive }
         try await check(false)
         model.status.dismissNotice("Notice")
         try await check(true)
