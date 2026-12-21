@@ -2,6 +2,14 @@
 
 **在 0.6.0（1024）重現四次退出受阻。1028 的四個相同操作都能正常退出。** 有只在記憶體的修改或還原決定時，先由原本的退出流程警告。核對 [退出結果](quit.tsv)、[重跑指南](Rerun.md) 及 [反向驗證](reverse.tsv)。
 
+## 1028 複審補記
+
+[Claude 複審 9a637a2](https://github.com/GangeWang/AI-Room-Native/pull/414#issuecomment-7898229832) 後，存檔失敗與焦點的後續修正見 [1031 驗收](../MacSave415/README.md)。下方保留當時實測和當時未知的事項。
+
+- 依 Claude 查到的 1028 CLI 紀錄，第一次回應沒有可見內容，CLI 自動要求繼續，隨後回傳 `ignore`。AI Room 如實顯示。首次空回應的成因未知。這項判斷只適用於下表的 1028 首輪。
+- 工作台提醒、還原待決均會停用「開始新對話」「設定」「檢查更新」。Claude 的人物卡及最小 SwiftUI 對照也能重現原生 sheet 攔住退出。本單只調整工作台，不改其他 sheet。
+- 1027 曾由測試框架自動拒絕的權限，仍無從辨認是哪個 App 或哪種服務。
+
 ## 版本與責任
 
 - Codex 在 2026-12-21（Asia/Taipei）用 macOS 27.3（26C62）arm64、Xcode 27.0、Swift 6.4 實測。起點為 [#412](https://github.com/GangeWang/AI-Room-Native/pull/412) 合併點 `decce7f`。原正式版是 `eae06e0`（1024），兩者的 macos 樹相同。驗收用 [5098669](https://github.com/GangeWang/AI-Room-Native/commit/50986696ec284efe3a1e952e7350af6328622683)（1027）和 [530efbb](https://github.com/GangeWang/AI-Room-Native/commit/530efbb5e4b27dc61ed2296408915f1ee8e0154c)（1028）。產品樹最終為 `bdbf4eee816c4e7dcd3381351c5609fb30648f80`。

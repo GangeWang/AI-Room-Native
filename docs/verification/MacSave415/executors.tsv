@@ -1,0 +1,5 @@
+member	shared_cli_input	cli_result	desk_input	first_1031	fresh_1031_reopen	fresh_1032_reopen	draft_after_reopen
+Claude Code	QUARTZ-3071	exact	LIME3071	additional text	LIME3071	LIME3071	empty
+Codex	MINT-3072	exact	MINT3072	not sent	MINT3072	MINT3072	empty
+DeepSeek	PEAR-3073	exact	PEAR3073	not sent	PEAR3073	PEAR3073	empty
+Gemini	CEDAR-3074	exact	PLUM3074	not sent	PLUM3074 + LF	PLUM3074 + LF	empty

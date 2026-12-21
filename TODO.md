@@ -56,9 +56,14 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 ［調整 Claude 2026-12-19 18:47 +08:00］依柑橘 2026-12-19 的決定（「按照A段新基線」），#306 的整串審查也改對 06b37de，上一行「#306 的整串審查仍對 be706a6」不再適用。06b37de 之前由 #333（be706a6..53696cb 完整審查）和 A 段三方簽核涵蓋，#306 報告前半段引用這兩份；be706a6 只在判斷「是不是這串造成的」時參考。
 
-規劃 17、18 見已完成的 #286 及[雙宿主交付紀錄](docs/verification/Delivery286/README.md)。B 段總審 #306 見[審查與交接](docs/verification/BReview306/README.md)。#307 見 [Mac 實機驗收](docs/verification/MacAcceptance307/README.md)與 [#413 退出補驗](docs/verification/MacQuit413/README.md)。#308 的逐條核對仍列於雜項。
+規劃 17、18 見已完成的 #286 及[雙宿主交付紀錄](docs/verification/Delivery286/README.md)。B 段總審 #306 見[審查與交接](docs/verification/BReview306/README.md)。#307 見 [Mac 實機驗收](docs/verification/MacAcceptance307/README.md)、[#413 退出補驗](docs/verification/MacQuit413/README.md)及 [#415 寫入失敗與組字](docs/verification/MacSave415/README.md)。#308 的逐條核對仍列於雜項。
 
 ## Mac 端
+
+### 實機驗收
+
+- **Mac 本機錄影後兩個 OBS 場景檔排序後仍有差異，需釐清變動欄位和來源**［新增 Codex 2026-12-21 10:30 +08:00］（issue #416）
+  - #414 驗收 1031 的首輪錄影後，12 個檔案中有兩個場景 JSON 排序後仍不同，另有 user.ini 異動。第二輪只差視窗位置與停駐面板。保留完整測前副本，對照 OBS 單獨啟閉、切換場景和 AI Room 控制錄影。找出變動欄位再判斷是否須修正。勿上傳使用者設定或日誌。
 
 ### 附件檢查
 
@@ -281,14 +286,20 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 2026-12-12 從上面移過來的，內容照原文。
 
+- **存檔寫入失敗後退出未警告，尚未寫回的修改會遺失**（來源：[Claude 複審](https://github.com/GangeWang/AI-Room-Native/pull/414#issuecomment-7898229832)）［新增 Codex 2026-12-21 09:14 +08:00］（issue #415）
+  - ［解決 Codex 2026-12-21 10:42 +08:00：[#414](https://github.com/GangeWang/AI-Room-Native/pull/414) 的 0568721 分開記錄寫入資格和主檔寫入失敗，兩個宿主在退出前處理待存草稿與附件，成功寫回或採用新存檔後才清除失敗狀態。］
+  - ［驗證 Codex 2026-12-21 10:49 +08:00：在 macOS 27.3 的 1032（0dbd4c5）實測隔離目錄寫入失敗、提醒開關時的四次退出取消、重試重開和明確放棄。Mac、Linux、Windows 五筆共用新案例均通過。見[實機與反向紀錄](docs/verification/MacSave415/README.md)。］
+
 - **Mac 工作台提醒顯示時，⌘Q 與選單結束無法進入正常退出流程**（來源：[Claude 複審](https://github.com/GangeWang/AI-Room-Native/pull/412#issuecomment-7890360580)）［新增 Codex 2026-12-21 00:37 +08:00］（issue #413）
   - ［解決 Codex 2026-12-21 01:14 +08:00：[5098669](https://github.com/GangeWang/AI-Room-Native/commit/50986696ec284efe3a1e952e7350af6328622683) 將資訊提醒移入工作台，保留還原優先權和原退出警告。[530efbb](https://github.com/GangeWang/AI-Room-Native/commit/530efbb5e4b27dc61ed2296408915f1ee8e0154c) 補上冷啟動時的 Esc 關閉。］
   - ［驗證 Codex 2026-12-21 01:14 +08:00：在 macOS 27.3 的安裝版 1024 重現，1028（530efbb）備份完成與停止寫入各用 ⌘Q 及選單退出皆通過。測過記憶體草稿、待確認還原、取消、覆蓋重開、四工位和兩次本機錄影。Claude Code 首次未照指定代碼回覆，獨立重跑通過。見[驗收與反向紀錄](docs/verification/MacQuit413/README.md)。］
+  - ［驗證 Codex 2026-12-21 10:49 +08:00：[#414](https://github.com/GangeWang/AI-Room-Native/pull/414) 複審後以 1d70662 修正焦點和選字保護，0dbd4c5 修正第二則提醒沿用舊快捷鍵。1032 正式路徑實測備份及停止寫入各用 ⌘Q、選單退出，4/4 通過。另驗[六組注音輸入](docs/verification/MacSave415/ime.tsv)及雙重取消後的草稿和備份。］
 
 - 在 Mac 實機再走一次完整流程：還原、取消、只在記憶體編輯、重試還原、確認、結束 App、直播、各執行器跑一輪。［新增 Claude 2026-12-15 13:17 +08:00］（issue #307）
   - ［驗證 Codex 2026-12-20 23:36 +08:00：在 macOS 27.3 的 eae06e0 正式安裝版 0.6.0（1024）完成[操作與測試紀錄](docs/verification/MacAcceptance307/README.md)。當時注音下 XCUITest 送一次 ⌘Q，20 次取樣未見警告。OBS 首輪設定摘要 11/12 相同，次輪使用新基準為 12/12。］
   - ［解決 Codex 2026-12-21 01:14 +08:00：[#412](https://github.com/GangeWang/AI-Room-Native/pull/412) 已合併。依[複審紀錄](https://github.com/GangeWang/AI-Room-Native/pull/412#issuecomment-7890360580)，柑橘實體按鍵在注音與 ABC 都出現警告。Claude 比對 OBS 場景 JSON，差異僅為鍵順序，排序後內容相同。另發現的提醒阻擋退出由 #413 處理。］
   - ［驗證 Codex 2026-12-21 01:14 +08:00：以 530efbb 安裝版 1028 重跑還原、退出、工位與本機 OBS。詳見[補驗及未測範圍](docs/verification/MacQuit413/README.md)。#308 另驗。］
+  - ［驗證 Codex 2026-12-21 10:52 +08:00：以 0dbd4c5 的 1032 正式路徑重跑[完整實機流程](docs/verification/MacSave415/README.md)，含還原、雙重取消、四工位重開及兩次 OBS 本機錄影。兩段均完整解碼，設定各 12/12 相同。已還原 1024 並核對正式存檔。1031 首輪場景差異由 #416 另追。］
 
 - **Antigravity 使用者訊息的 JSON 鍵順序在非 Apple 平台不固定，測試偶爾失敗**（來源：#286 規劃 18 PR 1 實測）［新增 Claude 2026-12-19 20:33 +08:00］（issue #395）
   - 實測過。`AntigravityTests.testAttachmentsAreListedByPathAndTheirFolderJoinsTheWorkspace` 第 81 行比對兩次 `Antigravity.userMessage(prompt: "hi")` 的位元組，同一份執行檔重跑 30 次，Windows 失敗 7 次、Linux 失敗 1 次（main 的 `macos` 樹 `6da3704`）。
