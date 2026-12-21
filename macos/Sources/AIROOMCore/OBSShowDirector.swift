@@ -97,8 +97,16 @@ public final class OBSShowDirector: LiveBroadcasting {
     /// Draws the scene's background picture for a canvas size and returns the file's path.
     private let writeBackground: (_ width: Int, _ height: Int) throws -> String
 
-    public init(client: any OBSControlClient,
-                writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
+    private let applicationAudioID: String?
+
+    public convenience init(client: any OBSControlClient,
+                            writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
+        self.init(client: client, applicationAudioID: nil, writeBackground: writeBackground)
+    }
+
+    package init(client: any OBSControlClient, applicationAudioID: String?,
+                 writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
+        self.applicationAudioID = applicationAudioID
         self.client = client
         self.writeBackground = writeBackground
     }
@@ -282,7 +290,9 @@ public final class OBSShowDirector: LiveBroadcasting {
         guard !stopRequested else { return }
         if !isConnected { await connect(settings) }
         guard !stopRequested else { return }
-        guard isConnected else { lastWarning = .notConnected; return }
+        guard isConnected, let id = connectionID else { lastWarning = .notConnected; return }
+        await refreshApplicationAudio(connection: id)
+        guard !stopRequested, connectionID == id else { return }
         await setText(OBSProtocol.topicInput, OBSProtocol.wrap(topic, columns: topicColumns))
         guard !stopRequested else { return }
         await setText(OBSProtocol.chatInput, "")
@@ -295,6 +305,35 @@ public final class OBSShowDirector: LiveBroadcasting {
         if settings.output.records { await startOutput(.record) }
         if settings.output.streams { await startOutput(.stream) }
         updateOutputStatus()
+    }
+
+    /// OBS caches running applications when the source loads. Asking for its
+    /// numeric capture modes rebuilds source properties without exporting the
+    /// list of running apps. An empty overlay then restarts the existing capture.
+    private func refreshApplicationAudio(connection id: UUID) async {
+        let name = OBSProtocol.audioInput
+        let input: [String: JSONValue] = ["inputName": .string(name)]
+        guard let app = applicationAudioID, !app.isEmpty,
+              let config = try? await client.request("GetInputSettings", input),
+              config["inputKind"]?.string == OBSProtocol.audioKind,
+              config["inputSettings"]?["type"]?.number == 1,
+              config["inputSettings"]?["application"]?.string == app else { return }
+        do {
+            guard !stopRequested, connectionID == id, try await !status(.record),
+                  !stopRequested, connectionID == id, try await !status(.stream),
+                  !stopRequested, connectionID == id else { return }
+            let modes = try await client.request("GetInputPropertiesListPropertyItems",
+                ["inputName": .string(name), "propertyName": .string("type")])
+            guard !stopRequested, connectionID == id else { return }
+            guard modes["propertyItems"]?.array?.contains(where: { $0["itemValue"]?.number == 1 }) == true else {
+                throw OBSError.unexpected(name)
+            }
+            try await client.request("SetInputSettings",
+                ["inputName": .string(name), "inputSettings": .object([:]), "overlay": .bool(true)])
+        } catch {
+            guard !stopRequested, connectionID == id else { return }
+            lastWarning = .inputUpdateFailed(name: name, cause: OBSFailure(error))
+        }
     }
 
     private func status(_ output: Output) async throws -> Bool {

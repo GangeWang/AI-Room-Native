@@ -10,7 +10,7 @@ final class AppleAttachmentInspectionTests: XCTestCase {
         let inspector = AppleAttachmentInspector()
         let png = try AttachmentFixtures.data("chart.png")
         XCTAssertEqual(inspector.imageMIMEType(png), "image/png")
-        // The undecodable 32-byte case remains a failing diagnostic in #384.
+        XCTAssertNil(inspector.imageMIMEType(Data(png.prefix(32))))
         XCTAssertNil(inspector.imageMIMEType(Data(png.prefix(8))))
         XCTAssertEqual(inspector.pdfState(try AttachmentFixtures.data("two-pages.pdf")), .readable)
         XCTAssertEqual(inspector.pdfState(try AttachmentFixtures.data("locked.pdf")), .locked)

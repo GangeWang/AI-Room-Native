@@ -65,6 +65,12 @@ enum CLIHost {
     @usableFromInline static var homePath: String { homeDirectory.path }
     #endif
 
+    /// Files belonging to a CLI profile follow the same absolute home as discovery.
+    /// Keep Foundation's account directory as the fallback, never as a second search path.
+    @usableFromInline static var profileHome: URL {
+        homeDirectory(in: environment, fallback: homeDirectory)
+    }
+
     /// Discovery and account checks must expand paths against the same home.
     static func resolvedHome(_ explicit: String?, in environment: [String: String]) -> String {
         explicit ?? homeDirectory(in: environment, fallback: homeDirectory).path

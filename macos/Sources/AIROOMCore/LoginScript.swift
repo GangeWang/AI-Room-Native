@@ -63,15 +63,15 @@ public enum LoginScript {
     }
     #endif
 
-    public static var defaultFolder: URL {
+    public static let defaultFolder: URL = {
         #if os(Linux)
-        // A system-wide temp directory may be shared by unrelated users.
+        // Reuse one process-private directory. A shared, predictable Linux path is unsafe.
         let name = "airoom-login-\(UUID().uuidString)"
         #else
         let name = "airoom-login"
         #endif
         return FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
-    }
+    }()
 
     public static func write(agent: Executor, executable: URL, in folder: URL = defaultFolder) throws -> URL {
         try write(agent: agent, executable: executable, in: folder, platform: CLIHost.current)
