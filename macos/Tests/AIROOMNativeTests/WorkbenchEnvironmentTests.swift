@@ -69,6 +69,28 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         try await checkNoticeDismissal(key: "\u{1b}", code: 53, message: String(repeating: "Cannot load.\n", count: 150))
     }
 
+    func testReplacementNoticeRespondsToReturnAndEscape() async throws {
+        for (key, code) in [("\r", UInt16(36)), ("\u{1b}", UInt16(53))] {
+            let model = try await loaded()
+            let window = mount(NoticeEditor().modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+            defer { window.close() }
+            let editor = try XCTUnwrap(textView(in: window.contentView))
+            XCTAssertTrue(window.makeFirstResponder(editor))
+            model.status.message = "First failure"
+            try await waitUntil { !editor.isEditable }
+            model.status.message = "Second failure"
+            try await Task.sleep(for: .milliseconds(120))
+            model.status.dismissNotice("First failure")
+            XCTAssertEqual(model.status.message, "Second failure")
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                       timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                       characters: key, charactersIgnoringModifiers: key,
+                                                       isARepeat: false, keyCode: code))
+            XCTAssertTrue(window.performKeyEquivalent(with: event))
+            try await waitUntil { model.status.message == nil && editor.isEditable }
+            XCTAssertEqual(editor.string, "draft414")
+        }
+    }
     func testNoticeReleasesFocusedDraftAndFirstReturnDismissesIt() async throws {
         let model = try await loaded()
         let window = mount(NoticeEditor().modifier(WorkbenchPrompts(language: .zhTW)), model: model)

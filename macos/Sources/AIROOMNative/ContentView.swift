@@ -392,7 +392,10 @@ struct WorkbenchPrompts: ViewModifier {
                         RestoreConfirmation(file: file, language: language, cancel: model.cancelUnverifiedRestore,
                                             confirm: model.confirmUnverifiedRestore)
                     case .notice(let message):
+                        // SwiftUI can reuse the first notice's shortcut handlers after a
+                        // second failure replaces the message. Bind keys to the visible one.
                         WorkbenchNotice(message: message, language: language) { notices.dismissNotice(message) }
+                            .id(message)
                     }
                 }
             }
