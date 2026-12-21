@@ -1,0 +1,17 @@
+case	mac	headless	linux	windows
+ChatDraftBookTests.testQuitFlushUsesCurrentAttachmentAndNeverWritesSuspendedDrafts	passed	passed	passed	passed
+WorkstationHostTests.testFailedSaveWarnsUntilARealRetrySucceeds	passed	passed	passed	passed
+WorkstationHostTests.testHeadlessQuitSeesFailureDuringFlushAndCanRetry	passed	passed	passed	passed
+WorkstationHostTests.testImmediateQuitDrainsBothComposersButReadingReasonDoesNotWrite	passed	passed	passed	passed
+WorkstationHostTests.testOnlyLiveWritesChangeTheFailureFlagAndRestoreTakesPrecedence	passed	passed	passed	passed
+WorkbenchEnvironmentTests.testClosingNoticeDoesNotTakeFocusFromAnotherControl	passed	-	-	-
+WorkbenchEnvironmentTests.testDeferredNoticeRecoversTheComposingEditorIfAppKitReleasedItFirst	passed	-	-	-
+WorkbenchEnvironmentTests.testDelegateFlushesDraftBeforeReturningTerminateNow	passed	-	-	-
+WorkbenchEnvironmentTests.testNoticeBlocksTheWorkbenchUntilDismissed	passed	-	-	-
+WorkbenchEnvironmentTests.testNoticeDoesNotForceAnInputMethodToCommit	passed	-	-	-
+WorkbenchEnvironmentTests.testNoticeReleasesFocusedDraftAndFirstReturnDismissesIt	passed	-	-	-
+WorkbenchEnvironmentTests.testNoticeWaitsForTheFinalEditOfTheUnmarkEvent	passed	-	-	-
+WorkbenchEnvironmentTests.testReplacementNoticeRespondsToReturnAndEscape	passed	-	-	-
+WorkbenchEnvironmentTests.testSaveFailureChangesTheStorageIndicatorUntilTheWriteSucceeds	passed	-	-	-
+WorkbenchEnvironmentTests.testSaveFailureQuitAlertNamesTheRiskAndDefaultsToCancel	passed	-	-	-
+WorkbenchEnvironmentTests.testUpdateCommandCannotRunBehindNoticeOrRestoreQuestion	passed	-	-	-

@@ -45,11 +45,20 @@ import Foundation
         guard state.storageAvailable else { return }
         dirty.insert(member)
         scheduler.replace(after: 800) { [weak self] in
-            guard let self, state.storageAvailable else { return }
-            for member in dirty { flush(member) }
-            dirty.removeAll()
-            state.persist()
+            guard let self, self.flushPending() else { return }
+            self.state.persist()
         }
+    }
+
+    /// Copy pending edits into the live archive. The caller chooses how to
+    /// write it and report failures, without touching a suspended restore.
+    package func flushPending() -> Bool {
+        guard state.storageAvailable, !dirty.isEmpty else { return false }
+        scheduler.cancel()
+        let members = dirty
+        dirty.removeAll()
+        for member in members { flush(member) }
+        return true
     }
 
     private func current(_ member: MemberID) -> Draft {

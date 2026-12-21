@@ -17,22 +17,13 @@ struct SettingsView: View {
     private var lang: InterfaceLanguage { archiveStore.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
-    // TextField can echo its value on focus. Tab also focuses the next field.
-    // Compare the current bytes so even a change in a path's Unicode representation is kept.
-    private static func editedText(get: @escaping () -> String, set: @escaping (String) -> Void) -> Binding<String> {
-        Binding(get: get, set: { value in
-            guard !value.utf8.elementsEqual(get().utf8) else { return }
-            set(value)
-        })
-    }
-
     private func cliPath(for agent: Executor) -> Binding<String> {
-        Self.editedText(get: { archiveStore.archive.settings.configuredPath(for: agent) },
+        Binding.editedText(get: { archiveStore.archive.settings.configuredPath(for: agent) },
                         set: { model.preferences.setExecutablePath($0, for: agent) })
     }
 
     static func userNameBinding(for model: WorkbenchModel) -> Binding<String> {
-        editedText(get: { model.archiveStore.archive.settings.userName },
+        Binding.editedText(get: { model.archiveStore.archive.settings.userName },
                    set: { model.preferences.setUserName($0) })
     }
 
@@ -216,7 +207,7 @@ struct SettingsView: View {
                     Label(t("預設唯讀工作目錄", "Default Read-only Workspace"), systemImage: "folder.badge.gearshape")
                         .font(.headline)
                     HStack {
-                        TextField(t("預設使用 App 私有工作資料夾", "Use private app workspace by default"), text: Self.editedText(
+                        TextField(t("預設使用 App 私有工作資料夾", "Use private app workspace by default"), text: Binding.editedText(
                             get: { archiveStore.archive.settings.workspacePath },
                             set: { model.preferences.setWorkspacePath($0) }
                         ))

@@ -37,7 +37,12 @@ public final class HeadlessDeskHost {
     public var unverifiedCopy: URL? { session.backups.unverifiedCopy }
     package var preferences: WorkstationSettings { WorkstationSettings(state: state) }
     package var quitReason: QuitConfirmation.Reason? {
-        QuitConfirmation.reason(storage: storage, restoreQuestionPending: unverifiedCopy != nil)
+        state.quitReason(restoreQuestionPending: unverifiedCopy != nil)
+    }
+
+    public func prepareToQuit() -> QuitConfirmation.Reason? {
+        if ready { state.saveBeforeQuit(session.editing.drafts) }
+        return quitReason
     }
 
     public init(store: LocalStateStore?, runner: any CLIRunning, activity: ActivityState? = nil,

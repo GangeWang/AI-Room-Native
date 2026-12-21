@@ -13,7 +13,6 @@ struct ContentView: View {
     @EnvironmentObject private var model: WorkbenchModel
     @EnvironmentObject private var archiveStore: ArchiveStore
     @EnvironmentObject private var activity: AgentActivity
-    @EnvironmentObject private var notices: WorkbenchStatus
     @EnvironmentObject private var lifecycle: WorkstationStore
     @EnvironmentObject private var quotaStore: AccountQuotaStore
     @EnvironmentObject private var updateStore: ServiceStore<UpdateReminders>
@@ -111,15 +110,7 @@ struct ContentView: View {
             // instead of the system's near-white, which glared in light mode.
             .toolbarBackground(StudioTheme.background(scheme), for: .windowToolbar)
         }
-        .disabled(lifecycle.host.unverifiedCopy != nil)
-        .accessibilityHidden(lifecycle.host.unverifiedCopy != nil)
-        .overlay {
-            if let file = lifecycle.host.unverifiedCopy {
-                Color.black.opacity(0.32).ignoresSafeArea()
-                RestoreConfirmation(file: file, language: lang, cancel: model.cancelUnverifiedRestore,
-                                    confirm: model.confirmUnverifiedRestore)
-            }
-        }
+        .modifier(WorkbenchPrompts(language: lang))
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         .onChange(of: route) { _, new in
             // Keep the sidebar in step when a page is opened from elsewhere (home, search, attention).
@@ -133,15 +124,6 @@ struct ContentView: View {
                 .tint(StudioTheme.orange)
                 .buttonStyle(.studioSecondary)
                 .frame(minWidth: 420, idealWidth: 520, minHeight: 380)
-        }
-        .alert(t("工作台提醒", "Workbench Notice"), isPresented: Binding(
-            // The restore prompt already explains the unverified copy.
-            get: { notices.message != nil && lifecycle.host.unverifiedCopy == nil },
-            set: { if !$0 { notices.message = nil } }
-        )) {
-            Button(t("確定", "OK")) { notices.message = nil }
-        } message: {
-            Text(notices.message ?? "")
         }
     }
 
@@ -274,8 +256,15 @@ struct ContentView: View {
 
     /// The storage status is a glyph, not a control. Shield: saved and encrypted.
     /// Amber lock: changes last only until the app quits. Red lock: nothing can be saved.
-    private var storageLock: (symbol: String, style: AnyShapeStyle, help: String, label: String) {
+    static func storageLock(for archiveStore: ArchiveStore, scheme: ColorScheme) -> (symbol: String, style: AnyShapeStyle, help: String, label: String) {
+        func t(_ zh: String, _ en: String) -> String {
+            StudioI18n.t(zh, en, archiveStore.archive.settings.language)
+        }
         switch archiveStore.storage {
+        case .saved where archiveStore.state.lastSaveFailed:
+            return ("exclamationmark.triangle.fill", AnyShapeStyle(Color.orange),
+                    t("上次儲存失敗，下次修改或結束時會重試", "The last save failed. Will retry on the next edit or when quitting."),
+                    t("有未儲存的修改", "Unsaved changes"))
         case .saved:
             return ("lock.shield", AnyShapeStyle(.secondary),
                     t("本機資料已加密；機密檔案受保護", "Local data is encrypted; sensitive files are protected"),
@@ -296,6 +285,7 @@ struct ContentView: View {
         // The status glyph sits outside the glass, so the only outlined shape at the
         // trailing edge is the search button it belongs to.
         ToolbarItem(placement: .primaryAction) {
+            let storageLock = Self.storageLock(for: archiveStore, scheme: scheme)
             Image(systemName: storageLock.symbol)
                 .foregroundStyle(storageLock.style)
                 .help(storageLock.help)
@@ -376,6 +366,42 @@ private extension ToolbarContent {
         } else {
             self
         }
+    }
+}
+
+struct WorkbenchPrompts: ViewModifier {
+    @State private var fieldSelection = NoticeFieldReader.Selection()
+    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var notices: WorkbenchStatus
+    @EnvironmentObject private var lifecycle: WorkstationStore
+    let language: InterfaceLanguage
+    func body(content: Content) -> some View {
+        let prompt = notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy)
+        return content
+            .environment(\.workbenchComposition, notices.composition)
+            .background(NoticeFieldReader(selection: fieldSelection).frame(width: 0, height: 0))
+            .onReceive(notices.$message) { fieldSelection.capture($0) }
+            .disabled(prompt != nil)
+            .accessibilityHidden(prompt != nil)
+            .overlay {
+                if let prompt {
+                    Color.black.opacity(0.32).ignoresSafeArea()
+                    switch prompt {
+                    case .restore(let file):
+                        RestoreConfirmation(file: file, language: language, cancel: model.cancelUnverifiedRestore,
+                                            confirm: model.confirmUnverifiedRestore)
+                    case .notice(let message):
+                        NoticeEditorFocus(fieldSelection: fieldSelection, deferredEditor: notices.deferredEditor) {
+                            notices.message == nil && lifecycle.host.unverifiedCopy == nil
+                        }
+                        .frame(width: 0, height: 0)
+                        // SwiftUI can reuse the first notice's shortcut handlers after a
+                        // second failure replaces the message. Bind keys to the visible one.
+                        WorkbenchNotice(message: message, language: language) { notices.dismissNotice(message) }
+                            .id(message)
+                    }
+                }
+            }
     }
 }
 

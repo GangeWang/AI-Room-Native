@@ -1,0 +1,6 @@
+member	core_code	core_check	installed_code	attempt	installed_answer	relaunch	draft_after	review_note
+Claude Code	QUARTZ-3071	exact	LIME3071	1	ignore	ignore	empty	Claude #414 (7898229832) observed no visible output, CLI continuation, then ignore. Cause of empty response unknown.
+Claude Code	QUARTZ-3071	exact	LIME3071	2	one matching reply	LIME3071	empty	-
+Codex	MINT-3072	exact	MINT3072	1	one matching reply	MINT3072	empty	-
+DeepSeek	PEAR-3073	exact	PEAR3073	1	one matching reply	PEAR3073	empty	-
+Gemini	CEDAR-3074	exact	PLUM3074	1	one matching reply	PLUM3074 + LF	empty	-

@@ -12,13 +12,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var confirmingQuit = false
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !confirmingQuit else { return .terminateCancel }
-        guard let workbench, let reason = QuitConfirmation.reason(for: workbench) else { return .terminateNow }
+        attemptToQuit(activate: { sender.activate(ignoringOtherApps: true) }, confirm: QuitConfirmation.ask)
+    }
 
+    func attemptToQuit(activate: () -> Void, confirm: (QuitConfirmation.Reason, InterfaceLanguage) -> Bool)
+        -> NSApplication.TerminateReply {
+        guard !confirmingQuit else { return .terminateCancel }
         confirmingQuit = true
         defer { confirmingQuit = false }
-        sender.activate(ignoringOtherApps: true)
-        return QuitConfirmation.ask(reason, language: workbench.archiveStore.archive.settings.language) ? .terminateNow : .terminateCancel
+        guard let workbench, workbench.lifecycle.host.prepareToQuit() != nil else { return .terminateNow }
+        activate()
+        // Activation may itself have completed a save. Recheck without writing twice.
+        guard let reason = workbench.lifecycle.host.quitReason else { return .terminateNow }
+        return confirm(reason, workbench.archiveStore.archive.settings.language) ? .terminateNow : .terminateCancel
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -79,39 +85,51 @@ struct AIROOMNativeApp: App {
         .commands {
             WorkbenchCommands(workbench: workbench, archiveStore: workbench.archiveStore,
                               activity: workbench.activity, updates: workbench.updates,
-                              lifecycle: workbench.lifecycle)
+                              lifecycle: workbench.lifecycle, notices: workbench.status)
         }
     }
 }
 
-private struct WorkbenchCommands: Commands {
+struct WorkbenchCommands: Commands {
     let workbench: WorkbenchModel
     @ObservedObject var archiveStore: ArchiveStore
     @ObservedObject var activity: AgentActivity
     @ObservedObject var updates: ServiceStore<UpdateReminders>
     @ObservedObject var lifecycle: WorkstationStore
+    @ObservedObject var notices: WorkbenchStatus
+
+    private var blocked: Bool {
+        notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy) != nil
+    }
+
+    var updateCommand: some View {
+        Button(StudioI18n.t("檢查更新…", "Check for Updates…", archiveStore.archive.settings.language)) {
+            workbench.checkForUpdates(manual: true, announce: true)
+        }
+        .disabled(blocked || updates.service.checking)
+    }
+
+    var newTopicCommand: some View {
+        Button(LocalizedUI.text("開始新對話", language: archiveStore.archive.settings.language)) { workbench.desk.newTopic(for: .claude) }
+            .keyboardShortcut("n", modifiers: .command)
+            .disabled(blocked)
+    }
+
+    var settingsCommand: some View {
+        Button(StudioI18n.t("設定…", "Settings…", archiveStore.archive.settings.language)) {
+            workbench.settingsRequest += 1
+        }
+        .keyboardShortcut(",", modifiers: .command)
+        .disabled(blocked)
+    }
 
     var body: some Commands {
         // View › Show/Hide Sidebar (⌃⌘S), as in every Mac app with a sidebar.
         SidebarCommands()
         // AIROOM › Settings… (⌘,), where Mac users look for settings first.
-        CommandGroup(replacing: .appSettings) {
-            Button(StudioI18n.t("設定…", "Settings…", archiveStore.archive.settings.language)) {
-                workbench.settingsRequest += 1
-            }
-            .keyboardShortcut(",", modifiers: .command)
-        }
-        CommandGroup(after: .appInfo) {
-            Button(StudioI18n.t("檢查更新…", "Check for Updates…", archiveStore.archive.settings.language)) {
-                workbench.checkForUpdates(manual: true, announce: true)
-            }
-            .disabled(updates.service.checking)
-        }
-        CommandGroup(replacing: .newItem) {
-            Button(LocalizedUI.text("開始新對話", language: archiveStore.archive.settings.language)) { workbench.desk.newTopic(for: .claude) }
-                .keyboardShortcut("n", modifiers: .command)
-                .disabled(lifecycle.host.unverifiedCopy != nil)
-        }
+        CommandGroup(replacing: .appSettings) { settingsCommand }
+        CommandGroup(after: .appInfo) { updateCommand }
+        CommandGroup(replacing: .newItem) { newTopicCommand }
         // The same 全部中止 as the menu bar icon, reachable while the window is in front.
         CommandMenu(StudioI18n.t("工作", "Work", archiveStore.archive.settings.language)) {
             Button(StudioI18n.t("全部中止", "Stop All", archiveStore.archive.settings.language)) { workbench.stopAll() }

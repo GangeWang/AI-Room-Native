@@ -1,0 +1,3 @@
+build	trial	duration_s	video	size	audio	sample_rate	channels	starts	stops	streams	settings	changed_sorted_json	decoded	sha256
+1036	1	11.498000	H.264	1920x1080	AAC	48000	2	1	1	0	9/12	2	yes	d49faa12297724feff68e7225fef6246a724713259585a61fea22d3b54413a1f
+1036	2	11.484000	H.264	1920x1080	AAC	48000	2	1	1	0	11/12	0	yes	fdd02be1273a1c214fcc26c2640f5306dee3129b2e3bfb34c5cc10399f880c8d

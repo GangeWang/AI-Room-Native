@@ -1,0 +1,18 @@
+platform	case_id	file	original	mutation	failed_test	restored_passes
+macOS	fail	Core/ArchiveState.swift	lastSaveFailed = true	lastSaveFailed = false	WorkstationHostTests.testFailedSaveWarnsUntilARealRetrySucceeds	35
+linux	fail	Core/ArchiveState.swift	lastSaveFailed = true	lastSaveFailed = false	WorkstationHostTests.testFailedSaveWarnsUntilARealRetrySucceeds	20
+windows	fail	Core/ArchiveState.swift	lastSaveFailed = true	lastSaveFailed = false	WorkstationHostTests.testFailedSaveWarnsUntilARealRetrySucceeds	20
+macOS	retry	Core/ArchiveState.swift	try persistence.save(archive)             lastSaveFailed = false	try persistence.save(archive)	WorkstationHostTests.testFailedSaveWarnsUntilARealRetrySucceeds	35
+macOS	pending	Core/WorkstationHost.swift	if ready { desk.editing.drafts.savePending() }	// skip flush	WorkstationHostTests.testImmediateQuitDrainsBothComposersButReadingReasonDoesNotWrite	35
+linux	pending	Core/WorkstationHost.swift	if ready { desk.editing.drafts.savePending() }	// skip flush	WorkstationHostTests.testImmediateQuitDrainsBothComposersButReadingReasonDoesNotWrite	20
+windows	pending	Core/WorkstationHost.swift	if ready { desk.editing.drafts.savePending() }	// skip flush	WorkstationHostTests.testImmediateQuitDrainsBothComposersButReadingReasonDoesNotWrite	20
+macOS	headless	Core/HeadlessDeskHost.swift	if ready { session.editing.drafts.savePending() }	// skip flush	WorkstationHostTests.testHeadlessQuitSeesFailureDuringFlushAndCanRetry	35
+macOS	priority	Native/WorkbenchStatus.swift	if let unverifiedCopy {	if let unverifiedCopy, message == nil {	WorkbenchEnvironmentTests.testRestoreTakesPriorityAndAnOlderDismissalCannotClearANewerNotice	35
+macOS	stale	Native/WorkbenchStatus.swift	if message == displayed { message = nil }	message = nil	WorkbenchEnvironmentTests.testRestoreTakesPriorityAndAnOlderDismissalCannotClearANewerNotice	35
+macOS	focus	Native/WorkbenchNotice.swift	window.makeFirstResponder(nil)	_ = window	WorkbenchEnvironmentTests.testNoticeReleasesFocusedDraftAndFirstReturnDismissesIt	35
+macOS	composition	Native/ContentView.swift	if composition.isActive, case .notice = prompt	if false, case .notice = prompt	WorkbenchEnvironmentTests.testNoticeDoesNotForceAnInputMethodToCommit	35
+macOS	background	Native/ContentView.swift	.disabled(prompt != nil)	.disabled(false)	WorkbenchEnvironmentTests.testNoticeBlocksTheWorkbenchUntilDismissed	35
+macOS	update	Native/AIROOMNativeApp.swift	.disabled(blocked || updates.service.checking)	.disabled(updates.service.checking)	WorkbenchEnvironmentTests.testUpdateCommandCannotRunBehindNoticeOrRestoreQuestion	35
+macOS	escape	Native/WorkbenchNotice.swift	.keyboardShortcut(.cancelAction)	".keyboardShortcut(""x"", modifiers: [.shift,.command,.option])"	WorkbenchEnvironmentTests.testEscapeClosesALongLaunchNoticeWithoutAnActiveEditor	35
+macOS	return	Native/WorkbenchNotice.swift	.keyboardShortcut(.defaultAction)	".keyboardShortcut(""x"", modifiers: [.shift,.command,.option])"	WorkbenchEnvironmentTests.testNoticeLivesInWorkbenchAndCanBeDismissedWithoutASheet	35
+macOS	replace	Native/ContentView.swift	.id(message)	(remove)	WorkbenchEnvironmentTests.testReplacementNoticeRespondsToReturnAndEscape	35

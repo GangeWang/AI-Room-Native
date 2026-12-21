@@ -121,19 +121,19 @@ struct MembersView: View {
                                 HStack(alignment: .top, spacing: 14) {
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text(t("顯示名稱", "Display Name")).font(.subheadline.weight(.semibold))
-                                        TextField(t("顯示名稱", "Display Name"), text: memberBinding(member).name)
+                                        TextField(t("顯示名稱", "Display Name"), text: memberBinding(member).name.ignoringTextEcho)
                                             .textFieldStyle(.roundedBorder)
                                     }
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text(t("怎麼稱呼你", "What they call you")).font(.subheadline.weight(.semibold))
                                         TextField(t("留空就叫你「\(archiveStore.archive.settings.ownerName)」", "Empty: \(archiveStore.archive.settings.ownerName)"),
-                                                  text: memberBinding(member).userTitle)
+                                                  text: memberBinding(member).userTitle.ignoringTextEcho)
                                             .textFieldStyle(.roundedBorder)
                                     }
                                 }
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(t("一句話介紹", "One-line intro")).font(.subheadline.weight(.semibold))
-                                    TextField(t("會顯示在團隊卡片上", "Shown on the team cards"), text: memberBinding(member).motto)
+                                    TextField(t("會顯示在團隊卡片上", "Shown on the team cards"), text: memberBinding(member).motto.ignoringTextEcho)
                                         .textFieldStyle(.roundedBorder)
                                 }
                                 MemberColorPicker(member: member, color: memberBinding(member).color)

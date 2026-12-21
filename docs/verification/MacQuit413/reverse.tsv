@@ -1,0 +1,5 @@
+id	file	change	failing_test	reason	restored
+escape	WorkbenchNotice.swift	把 .cancelAction 改成 ⌘⌥⇧Z	testEscapeClosesALongLaunchNoticeWithoutAnActiveEditor	Esc 沒被接收，長提醒仍在	10 passed
+return	WorkbenchNotice.swift	把 .defaultAction 改成 ⌘⌥⇧Z	testNoticeLivesInWorkbenchAndCanBeDismissedWithoutASheet	Return 沒被接收，提醒仍在	10 passed
+priority	WorkbenchStatus.swift	把 if let unverifiedCopy 改為同時要求 message == nil	testRestoreTakesPriorityAndAnOlderDismissalCannotClearANewerNotice	有訊息與未驗證副本時，意外選到 .notice 而非 .restore	10 passed
+stale	WorkbenchStatus.swift	將 dismissNotice 的相等檢查換成直接清空	testRestoreTakesPriorityAndAnOlderDismissalCannotClearANewerNotice	較早訊息的關閉回呼清掉了第二則訊息	10 passed

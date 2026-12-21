@@ -1,0 +1,45 @@
+commit	pr	paths_no_rename_detection	production_paths	subject
+258f461	#367	8	0	Merge pull request #367 from GangeWang/claude/a-baseline-0.6.0
+28efcdc	#368	1	0	Merge pull request #368 from GangeWang/claude/version-0.6.0
+165a2b7	#369	8	2	Merge pull request #369 from GangeWang/codex/core-cli-214
+dcd467f	#370	29	9	Merge pull request #370 from GangeWang/codex/core-storage-284
+b88eb4c	#373	21	5	Merge pull request #373 from GangeWang/codex/core-hash-284
+6ea99b6	#375	22	6	Merge pull request #375 from GangeWang/codex/core-files-284
+b169941	#376	19	4	Merge pull request #376 from GangeWang/codex/core-material-284
+ae564e6	#378	18	6	Merge pull request #378 from GangeWang/codex/core-workspace-284
+c8046f1	#379	28	12	Merge pull request #379 from GangeWang/codex/core-trash-284
+25b1a22	#381	13	4	Merge pull request #381 from GangeWang/codex/file-identity-377
+01d690a	#383	83	66	Merge pull request #383 from GangeWang/codex/execution-285
+ed1b400	#385	66	30	Merge pull request #385 from GangeWang/codex/media-285
+a1a7590	#390	34	4	Merge pull request #390 from GangeWang/codex/core-286
+2a90076	#392	1	0	Merge pull request #392 from GangeWang/claude/todo-issue-merge
+6203962	#394	3	0	Merge pull request #394 from GangeWang/claude/plan-286-step18
+40e51d7	#396	10	1	Merge pull request #396 from GangeWang/claude/core-286-lock
+e01ab26	#397	16	0	Merge pull request #397 from GangeWang/zcode/core-286-replay
+2569c36	#398	16	7	Merge pull request #398 from GangeWang/zcode/core-286-workstation
+f67bf10	#399	32	19	Merge pull request #399 from GangeWang/codex/core-286-app
+be05708	#400	31	13	Merge pull request #400 from GangeWang/codex/core-286-cleanup
+393633f	#401	56	20	Merge pull request #401 from GangeWang/codex/core-286-stores
+ed1b22c	#402	38	24	Merge pull request #402 from GangeWang/codex/core-286-platform
+7055e76	#404	11	0	Merge pull request #404 from GangeWang/codex/core-286-acceptance
+9620a07	#406	17	0	Merge pull request #406 from GangeWang/codex/core-replay-405
+4977ab8	#409	14	0	Merge pull request #409 from GangeWang/codex/core-review-306
+eae06e0	#410	22	6	Merge pull request #410 from GangeWang/codex/core-account-probes
+decce7f	#412	26	0	Merge pull request #412 from GangeWang/codex/mac-acceptance-307
+5098669	#414	5	4	修正 #413 工作台提醒攔住 Mac 結束指令，保留還原優先與退出警告
+530efbb	#414	2	1	讓 #413 的冷啟動提醒在沒有輸入焦點時也能按 Esc 關閉
+9a637a2	#414	15	0	補齊 #307 複審與 #413 安裝版驗收，移除 qa-home 死碼並提供三種重跑輸入
+0568721	#414	9	7	修正 #415 寫回失敗仍無警告退出，結束前保存待寫的工位草稿
+1d70662	#414	6	5	讓編輯中的工作台提醒接住第一次 Return，保留進行中的選字和停用保護
+0dbd4c5	#414	2	1	讓連續存檔失敗時的 Return 和 Esc 關閉目前那則提醒
+69c27d8	#414	14	0	補交 #414 的 1032 複驗、跨平台測試與反向驗證紀錄
+12885e9	#414	13	10	修正 #414 二審的退出重試、提醒焦點和 Linux 測試清單，補上五個介面缺口
+db6d60b	#414	2	1	等注音結束選字的按鍵處理完再解除提醒延後狀態
+cc61ca8	#414	5	4	在提醒延後前記住選字中的輸入框，處理 AppKit 先釋放焦點的次序
+dcfd3ef	#414	14	0	記錄 #414 二審後的三平台全量、37 組反向驗證和 1036 正式路徑實測
+e7edcb5	#414	6	3	修正 #414 退出前草稿寫入失敗的重複通知，補上 C3、C5、C6、C7、C9
+08f9b8c	#414	13	0	補齊 #414 第四輪複審資料、三平台反向和 #416 OBS 結論
+5d9f1dc	#414	4	2	修正 #414 工作台停用前的單行選取擷取，補 C6、N7 與兩個宿主的 N1
+be3f4f1	#414	7	6	修正 #414 焦點回到立即儲存欄位後反覆跳出提醒，保留下一次真實編輯
+75cf5de	#414	17	0	交付 #414 五審驗收，記錄 1041 的 76 次實機操作、64 組反向及 #416 結案依據
+d2412a6	#414	2	1	修正 #414 嘴型參數回到焦點時反覆儲存，補上兩個原生回歸測試

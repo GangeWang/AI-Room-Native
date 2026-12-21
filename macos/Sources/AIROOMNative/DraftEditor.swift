@@ -37,6 +37,7 @@ struct DraftEditor<Target: Equatable>: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let editor = scroll.documentView as? DraftTextView<Target> else { return }
         editor.edited = nil
+        editor.composition = context.environment.workbenchComposition
         if editor.isEditable != context.environment.isEnabled { editor.isEditable = context.environment.isEnabled }
         editor.display(text, for: target, caretAtEnd: caretAtEndOnReplacement)
         editor.edited = edited
@@ -45,6 +46,7 @@ struct DraftEditor<Target: Equatable>: NSViewRepresentable {
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: ()) {
         guard let editor = scroll.documentView as? DraftTextView<Target> else { return }
         editor.edited = nil
+        editor.composition?.update(editor, marked: false)
         editor.shortcut.detach(from: editor)
         editor.clearHistory()
     }
@@ -54,14 +56,22 @@ private final class DraftTextView<Target: Equatable>: NSTextView, CommandReturnI
     let shortcut = CompositionShortcut()
     var editingView: NSTextView? { self }
     var edited: ((String, Bool) -> Void)?
+    weak var composition: WorkbenchComposition?
 
     override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
+        composition?.update(self, marked: false)
         shortcut.reset()
         return true
     }
 
     private var target: Target?
+
+    override func unmarkText() {
+        super.unmarkText()
+        composition?.update(self, marked: hasMarkedText())
+    }
+
     private lazy var history: UndoManager = {
         let manager = UndoManager()
         // Undo can replace the text storage before the next didChangeText callback.
@@ -121,6 +131,7 @@ private final class DraftTextView<Target: Equatable>: NSTextView, CommandReturnI
 
     func publishInput() {
         guard isEditable else { return }
+        composition?.update(self, marked: hasMarkedText())
         edited?(string, hasMarkedText())
     }
 }

@@ -70,6 +70,32 @@ final class ChatDraftBookTests: XCTestCase {
         XCTAssertEqual(state.saves, 1)
     }
 
+    func testQuitFlushUsesCurrentAttachmentAndNeverWritesSuspendedDrafts() throws {
+        let store = try LocalStateStore(root: root, protector: BackupTestProtector())
+        let state = ArchiveState(persistence: store, runner: FakeCLIRunner([:]))
+        state.acceptLoadedState(SavedState(conversations: [Conversation(agent: .claude)]))
+        let clock = DraftTestClock()
+        let item = ChatAttachment(fileName: "last.txt", kind: .text, mediaType: "text/plain", byteCount: 3)
+        try store.storeAttachment(Data("abc".utf8), id: item.id)
+        let book = ChatDraftBook(state: state, scheduler: clock) { _ in ("new", [item]) }
+        book.changed(.claude)
+        state.saveBeforeQuit(book)
+        XCTAssertFalse(clock.hasPendingSave)
+        let saved = try store.load()
+        let topic = try XCTUnwrap(saved.conversations.first)
+        XCTAssertEqual(topic.draftAttachments, [item])
+        XCTAssertEqual(topic.draft, "new")
+        let blocked = InMemoryState(saved)
+        let frozen = ChatDraftBook(state: blocked, scheduler: clock) { _ in ("do not write", []) }
+        frozen.changed(.claude)
+        frozen.suspend(preserving: frozen.pendingBackupDrafts())
+        blocked.storageAvailable = false
+        blocked.memoryOnly = true
+        XCTAssertFalse(frozen.flushPending())
+        XCTAssertEqual(blocked.saves, 0)
+        XCTAssertEqual(blocked.archive, saved)
+    }
+
     func testSuspensionFreezesOnlyTheDirtyTopicForTheSafetyBackup() throws {
         let state = try fixture(), clock = DraftTestClock()
         let store = try XCTUnwrap(state.persistence)

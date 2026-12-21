@@ -76,10 +76,10 @@ jobs:
           swift test --skip-build --filter 'AIROOMCoreTests\.DeskReplayTests/'
           swift test --skip-build --filter 'AIROOMCoreTests\.DeliveryReplayTests/'
       - name: Run the whole workstation through the Core host
-        # The workstation cases are regular Core tests. Fail unless Linux lists and passes all twelve.
+        # Include the four save and quit cases in the workstation suite.
         run: |
           swift test list --skip-build > "$RUNNER_TEMP/cases.txt"
-          test "$(grep -c 'AIROOMCoreTests\.WorkstationHostTests/' "$RUNNER_TEMP/cases.txt")" -eq 12
+          test "$(grep -c 'AIROOMCoreTests\.WorkstationHostTests/' "$RUNNER_TEMP/cases.txt")" -eq 16
           swift test --skip-build --filter 'AIROOMCoreTests\.WorkstationHostTests/'
       - name: Keep the pinned Swift Crypto and swift-asn1 versions
         run: git diff --exit-code -- Package.resolved

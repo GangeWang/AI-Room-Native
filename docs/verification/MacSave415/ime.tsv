@@ -1,0 +1,7 @@
+run	zhuyin_key	directory_mode	marked_length	initial_lf	notice_after_key	dismiss_key	final_length	final_lf	unsaved	sends
+paddirect	keypad enter	0500	13	0	true	return	14	1	true	0
+padesc	keypad enter	0500	21	1	true	escape	22	2	true	0
+padok	keypad enter	0700	29	2	false	-	30	3	false	0
+escdirect	escape	0500	37	3	true	return	37	3	true	0
+mainkey	return	0500	44	3	true	return	44	3	true	0
+cmdkey	command-return	0500	51	3	true	return	51	3	true	0

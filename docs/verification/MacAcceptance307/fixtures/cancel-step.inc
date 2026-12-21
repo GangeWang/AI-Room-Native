@@ -25,7 +25,7 @@
             try saveUI("choice")
         }
 
-        if win.sheets.firstMatch.exists {
+        if win.sheets.firstMatch.exists || win.buttons["workbench.notice.dismiss"].exists {
             try accept("無法解密本機資料，已停止寫入","確定")
         }
         try previewAndPrepare()
