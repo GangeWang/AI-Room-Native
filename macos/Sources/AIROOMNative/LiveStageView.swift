@@ -330,8 +330,10 @@ struct LiveStageView: View {
                     }
                     HStack {
                         Text(t("嘴型參數", "Mouth parameter"))
-                        TextField("MouthOpen", text: Binding(get: { character.mouthParameter },
-                                  set: { value in store.updateStageCharacter(agent) { $0.mouthParameter = value } }))
+                        TextField("MouthOpen", text: Binding.editedText(
+                            get: { settings.character(agent).mouthParameter },
+                            set: { value in store.updateStageCharacter(agent) { $0.mouthParameter = value } }
+                        ))
                             .frame(width: 160).textFieldStyle(.roundedBorder)
                         Text(t("VTS 預設輸入參數為 MouthOpen", "VTS default input is MouthOpen")).font(.caption).foregroundStyle(.secondary)
                     }

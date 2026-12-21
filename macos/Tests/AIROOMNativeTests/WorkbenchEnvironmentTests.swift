@@ -219,6 +219,44 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         }
     }
 
+    func testReturningFocusDoesNotResaveTheMouthParameter() async throws {
+        let model = try await loaded()
+        model.live.updateStageCharacter(.claude) {
+            $0.drivesAvatar = true
+            $0.mouthParameter = "abcde"
+        }
+        try await checkPersistedField(LiveStageView(store: model.live), model: model) {
+            model.live.stageSettings.character(.claude).mouthParameter
+        }
+    }
+
+    func testFocusingTheMouthParameterDoesNotWriteOrReportFailure() async throws {
+        let model = try await loaded()
+        model.live.updateStageCharacter(.claude) { $0.drivesAvatar = true }
+        let window = mount(LiveStageView(store: model.live)
+            .modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        try await waitUntil { self.editableField(in: window.contentView, text: "MouthOpen") != nil }
+        let field = try XCTUnwrap(editableField(in: window.contentView, text: "MouthOpen"))
+        let file = try XCTUnwrap(model.archiveStore.persistence?.root).appendingPathComponent("state.aesgcm")
+        let original = try Data(contentsOf: file)
+        XCTAssertTrue(window.makeFirstResponder(field))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+
+        XCTAssertTrue(window.makeFirstResponder(field))
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertFalse(model.archiveStore.state.lastSaveFailed)
+        XCTAssertNil(model.status.message)
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        XCTAssertTrue(window.firstResponder === editor)
+        XCTAssertEqual(editor.string, "MouthOpen")
+    }
+
     func testFocusWithoutAnEditDoesNotSaveTheOBSPort() async throws {
         let model = try await loaded()
         model.live.updateLiveStage { $0.obs.port = 4455 }
