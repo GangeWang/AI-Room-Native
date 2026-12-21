@@ -69,6 +69,99 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         try await checkNoticeDismissal(key: "\u{1b}", code: 53, message: String(repeating: "Cannot load.\n", count: 150))
     }
 
+    func testNoticeReleasesFocusedDraftAndFirstReturnDismissesIt() async throws {
+        let model = try await loaded()
+        let window = mount(NoticeEditor().modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        let editor = try XCTUnwrap(textView(in: window.contentView))
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        XCTAssertTrue(window.firstResponder === editor)
+        model.status.message = "Write failed"
+        try await waitUntil { !editor.isEditable }
+        XCTAssertFalse(window.firstResponder === editor)
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                characters: "\r", charactersIgnoringModifiers: "\r",
+                                                isARepeat: false, keyCode: 36))
+        XCTAssertTrue(window.performKeyEquivalent(with: key))
+        try await waitUntil { model.status.message == nil && editor.isEditable }
+        XCTAssertEqual(editor.string, "draft414")
+    }
+
+    func testNoticeDoesNotForceAnInputMethodToCommit() async throws {
+        let model = try await loaded()
+        let chat = ChatView(agent: .claude, store: model.desk, memberLife: model.memberLife)
+        let window = mount(chat.modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        let editor = try XCTUnwrap(textView(in: window.contentView))
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        editor.setMarkedText("ㄅ", selectedRange: NSRange(location: 1, length: 0),
+                             replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertTrue(editor.hasMarkedText())
+        let before = editor.string
+        try await waitUntil { model.desk.chatDrafts[.claude] == before }
+        model.status.message = "Notice"
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertTrue(editor.isEditable)
+        XCTAssertTrue(editor.hasMarkedText())
+        editor.insertText("北", replacementRange: editor.markedRange())
+        try await waitUntil { !editor.isEditable }
+        let expected = "北" + before.dropFirst()
+        XCTAssertEqual(editor.string, expected)
+        model.status.dismissNotice("Notice")
+        try await waitUntil { editor.isEditable }
+        XCTAssertEqual(editor.string, expected)
+    }
+
+    private func textView(in view: NSView?) -> NSTextView? {
+        if let text = view as? NSTextView, !text.isFieldEditor { return text }
+        for child in view?.subviews ?? [] {
+            if let text = textView(in: child) { return text }
+        }
+        return nil
+    }
+
+    func testNoticeBlocksTheWorkbenchUntilDismissed() async throws {
+        let model = try await loaded()
+        var enabled: Bool?
+        let window = mount(EnabledReader { enabled = $0 }.modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        try await waitUntil { enabled == true }
+        model.status.message = "Notice"
+        try await waitUntil { enabled == false }
+        model.status.dismissNotice("Notice")
+        try await waitUntil { enabled == true }
+    }
+
+    func testUpdateCommandCannotRunBehindNoticeOrRestoreQuestion() async throws {
+        let model = try await loaded()
+        func check(_ expected: Bool) async throws {
+            let commands = WorkbenchCommands(workbench: model, archiveStore: model.archiveStore,
+                                             activity: model.activity, updates: model.updates,
+                                             lifecycle: model.lifecycle, notices: model.status)
+            var enabled: Bool?
+            let window = mount(commands.updateCommand.buttonStyle(EnabledButton { enabled = $0 }), model: model)
+            defer { window.close() }
+            try await waitUntil { enabled != nil }
+            XCTAssertEqual(enabled, expected)
+        }
+        try await check(true)
+        model.status.message = "Notice"
+        try await check(false)
+        model.status.dismissNotice("Notice")
+        try await check(true)
+        let store = try XCTUnwrap(model.archiveStore.persistence)
+        let backup = try store.backup()
+        try Data("damaged test fixture".utf8).write(to: store.root.appendingPathComponent("state.aesgcm"))
+        model.restore(from: backup)
+        XCTAssertNotNil(model.lifecycle.host.unverifiedCopy)
+        model.status.message = nil
+        try await check(false)
+        model.cancelUnverifiedRestore()
+        model.status.message = nil
+        try await check(true)
+    }
+
     private func checkNoticeDismissal(key: String, code: UInt16, message: String) async throws {
         let model = try await loaded()
         var appeared = false
@@ -133,6 +226,28 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         let face = MemberTemplate.initialFace
         let source = AvatarSource(image: image, anchor: face, defaultAnchor: face, zoomRange: 1...8, isUploadedAvatar: true)
         try await check(AvatarCropEditor(agent: .claude, source: source) { _ in })
+    }
+}
+
+private struct NoticeEditor: View {
+    @State private var draft = "draft414"
+    var body: some View {
+        DraftEditor(target: 1, text: draft, protectsCommandReturn: true) { value, _ in draft = value }
+    }
+}
+
+private struct EnabledReader: View {
+    @Environment(\.isEnabled) private var enabled
+    let report: (Bool) -> Void
+    var body: some View {
+        Color.clear.onChange(of: enabled, initial: true) { _, new in report(new) }
+    }
+}
+
+private struct EnabledButton: ButtonStyle {
+    let report: (Bool) -> Void
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background(EnabledReader(report: report))
     }
 }
 

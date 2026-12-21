@@ -13,7 +13,6 @@ struct ContentView: View {
     @EnvironmentObject private var model: WorkbenchModel
     @EnvironmentObject private var archiveStore: ArchiveStore
     @EnvironmentObject private var activity: AgentActivity
-    @EnvironmentObject private var notices: WorkbenchStatus
     @EnvironmentObject private var lifecycle: WorkstationStore
     @EnvironmentObject private var quotaStore: AccountQuotaStore
     @EnvironmentObject private var updateStore: ServiceStore<UpdateReminders>
@@ -52,8 +51,7 @@ struct ContentView: View {
     }
 
     private var workbench: some View {
-        let prompt = notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy)
-        return NavigationSplitView {
+        NavigationSplitView {
             sidebar
                 .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 340)
         } detail: {
@@ -112,20 +110,7 @@ struct ContentView: View {
             // instead of the system's near-white, which glared in light mode.
             .toolbarBackground(StudioTheme.background(scheme), for: .windowToolbar)
         }
-        .disabled(prompt != nil)
-        .accessibilityHidden(prompt != nil)
-        .overlay {
-            if let prompt {
-                Color.black.opacity(0.32).ignoresSafeArea()
-                switch prompt {
-                case .restore(let file):
-                    RestoreConfirmation(file: file, language: lang, cancel: model.cancelUnverifiedRestore,
-                                        confirm: model.confirmUnverifiedRestore)
-                case .notice(let message):
-                    WorkbenchNotice(message: message, language: lang) { notices.dismissNotice(message) }
-                }
-            }
-        }
+        .modifier(WorkbenchPrompts(language: lang))
         .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
         .onChange(of: route) { _, new in
             // Keep the sidebar in step when a page is opened from elsewhere (home, search, attention).
@@ -377,6 +362,40 @@ private extension ToolbarContent {
         } else {
             self
         }
+    }
+}
+
+struct WorkbenchPrompts: ViewModifier {
+    @EnvironmentObject private var model: WorkbenchModel
+    @EnvironmentObject private var notices: WorkbenchStatus
+    @EnvironmentObject private var lifecycle: WorkstationStore
+    let language: InterfaceLanguage
+    @StateObject private var composition = WorkbenchComposition()
+
+    private var visiblePrompt: WorkbenchPrompt? {
+        let prompt = notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy)
+        if composition.isActive, case .notice = prompt { return nil }
+        return prompt
+    }
+
+    func body(content: Content) -> some View {
+        let prompt = visiblePrompt
+        return content
+            .environment(\.workbenchComposition, composition)
+            .disabled(prompt != nil)
+            .accessibilityHidden(prompt != nil)
+            .overlay {
+                if let prompt {
+                    Color.black.opacity(0.32).ignoresSafeArea()
+                    switch prompt {
+                    case .restore(let file):
+                        RestoreConfirmation(file: file, language: language, cancel: model.cancelUnverifiedRestore,
+                                            confirm: model.confirmUnverifiedRestore)
+                    case .notice(let message):
+                        WorkbenchNotice(message: message, language: language) { notices.dismissNotice(message) }
+                    }
+                }
+            }
     }
 }
 

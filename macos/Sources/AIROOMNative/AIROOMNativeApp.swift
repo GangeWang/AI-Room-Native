@@ -83,7 +83,7 @@ struct AIROOMNativeApp: App {
     }
 }
 
-private struct WorkbenchCommands: Commands {
+struct WorkbenchCommands: Commands {
     let workbench: WorkbenchModel
     @ObservedObject var archiveStore: ArchiveStore
     @ObservedObject var activity: AgentActivity
@@ -91,8 +91,18 @@ private struct WorkbenchCommands: Commands {
     @ObservedObject var lifecycle: WorkstationStore
     @ObservedObject var notices: WorkbenchStatus
 
+    private var blocked: Bool {
+        notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy) != nil
+    }
+
+    var updateCommand: some View {
+        Button(StudioI18n.t("檢查更新…", "Check for Updates…", archiveStore.archive.settings.language)) {
+            workbench.checkForUpdates(manual: true, announce: true)
+        }
+        .disabled(blocked || updates.service.checking)
+    }
+
     var body: some Commands {
-        let blocked = notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy) != nil
         // View › Show/Hide Sidebar (⌃⌘S), as in every Mac app with a sidebar.
         SidebarCommands()
         // AIROOM › Settings… (⌘,), where Mac users look for settings first.
@@ -103,12 +113,7 @@ private struct WorkbenchCommands: Commands {
             .keyboardShortcut(",", modifiers: .command)
             .disabled(blocked)
         }
-        CommandGroup(after: .appInfo) {
-            Button(StudioI18n.t("檢查更新…", "Check for Updates…", archiveStore.archive.settings.language)) {
-                workbench.checkForUpdates(manual: true, announce: true)
-            }
-            .disabled(blocked || updates.service.checking)
-        }
+        CommandGroup(after: .appInfo) { updateCommand }
         CommandGroup(replacing: .newItem) {
             Button(LocalizedUI.text("開始新對話", language: archiveStore.archive.settings.language)) { workbench.desk.newTopic(for: .claude) }
                 .keyboardShortcut("n", modifiers: .command)

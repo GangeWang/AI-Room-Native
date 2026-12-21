@@ -22,6 +22,7 @@ struct LiveHostField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: Field, context: Context) {
+        field.composition = context.environment.workbenchComposition
         field.placeholderString = placeholder
         if field.isEnabled != context.environment.isEnabled { field.isEnabled = context.environment.isEnabled }
         field.edited = { value, marked in
@@ -36,6 +37,7 @@ struct LiveHostField: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ field: Field, coordinator: ()) {
+        field.composition?.update(field, marked: false)
         field.shortcut.detach(from: field)
         field.delegate = nil
         field.edited = nil
@@ -43,6 +45,7 @@ struct LiveHostField: NSViewRepresentable {
     }
 
     final class Field: NSTextField, NSTextFieldDelegate, CommandReturnInput {
+        weak var composition: WorkbenchComposition?
         let shortcut: CompositionShortcut
         var editingView: NSTextView? { currentEditor() as? NSTextView }
         var edited: ((String, Bool) -> Void)?
@@ -57,12 +60,14 @@ struct LiveHostField: NSViewRepresentable {
 
         func publishInput() {
             guard let editor = editingView else { return }
+            composition?.update(self, marked: editor.hasMarkedText())
             edited?(editor.string, editor.hasMarkedText())
         }
 
         func controlTextDidChange(_ notification: Notification) { publishInput() }
 
         func controlTextDidEndEditing(_ notification: Notification) {
+            composition?.update(self, marked: false)
             shortcut.reset()
             edited?(stringValue, false)
         }

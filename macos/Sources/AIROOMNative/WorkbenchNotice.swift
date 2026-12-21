@@ -1,7 +1,39 @@
 import SwiftUI
 import AIROOMCore
 
-/// Keep the notice inside the window. A native alert sheet can intercept Quit
+/// Disabling a text editor ends its marked text. Record the input event
+/// synchronously, before a save failure from the same edit can present UI.
+@MainActor
+final class WorkbenchComposition: ObservableObject {
+    private var active: ObjectIdentifier?
+    var isActive: Bool { active != nil }
+
+    func update(_ owner: NSView, marked: Bool) {
+        let id = ObjectIdentifier(owner)
+        if marked {
+            guard active != id else { return }
+            active = id
+        } else {
+            guard active == id else { return }
+            active = nil
+        }
+        // Field editors may resign while SwiftUI is dismantling a page.
+        DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
+    }
+}
+
+private enum WorkbenchCompositionKey: EnvironmentKey {
+    static let defaultValue: WorkbenchComposition? = nil
+}
+
+extension EnvironmentValues {
+    var workbenchComposition: WorkbenchComposition? {
+        get { self[WorkbenchCompositionKey.self] }
+        set { self[WorkbenchCompositionKey.self] = newValue }
+    }
+}
+
+/// Keep the notice inside the window. An attached sheet can intercept Quit
 /// before the app delegate gets a chance to protect unsaved work.
 struct WorkbenchNotice: View {
     let message: String
@@ -46,5 +78,22 @@ struct WorkbenchNotice: View {
         .padding(20)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
+        .background(ReleaseNoticeEditor())
     }
+}
+
+/// A disabled text view can still consume the first Return. Act only on the
+/// presenting window, and never force an input method to commit marked text.
+private struct ReleaseNoticeEditor: NSViewRepresentable {
+    final class Anchor: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window, let editor = window.firstResponder as? NSTextView,
+                  !editor.hasMarkedText() else { return }
+            window.makeFirstResponder(nil)
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {}
 }
