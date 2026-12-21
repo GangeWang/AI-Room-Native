@@ -276,7 +276,13 @@ public final class WorkstationHost: Sendable {
 
     /// Why ending this session needs the owner's confirmation.
     public var quitReason: QuitConfirmation.Reason? {
-        QuitConfirmation.reason(storage: storage, restoreQuestionPending: unverifiedCopy != nil)
+        state.quitReason(restoreQuestionPending: unverifiedCopy != nil)
+    }
+
+    /// Use for an actual quit request. Querying quitReason alone never writes.
+    public func prepareToQuit() -> QuitConfirmation.Reason? {
+        if ready { desk.editing.drafts.savePending() }
+        return quitReason
     }
 
     public func backup() { desk.backups.backup() }

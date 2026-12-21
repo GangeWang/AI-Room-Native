@@ -400,6 +400,99 @@ final class WorkstationHostTests: XCTestCase {
         XCTAssertTrue(host.canRestore)
     }
 
+    private final class WriteGate: StateProtector {
+        var refusesWrite = false
+        private let key = BackupTestProtector()
+        func seal(_ plaintext: Data) throws -> Data {
+            if refusesWrite { throw CocoaError(.fileWriteNoPermission) }
+            return try key.seal(plaintext)
+        }
+        func open(_ ciphertext: Data) throws -> Data { try key.open(ciphertext) }
+    }
+
+    func testFailedSaveWarnsUntilARealRetrySucceeds() async throws {
+        let gate = WriteGate(), clock = DraftTestClock()
+        let store = try LocalStateStore(root: stateRoot, protector: gate)
+        try store.save(SavedState(conversations: [Conversation(agent: .claude, draft: "on disk")]))
+        let host = try await launch(store, services: services(runner: runner, scheduler: clock))
+        gate.refusesWrite = true
+        host.setDraft("unsaved", for: .claude)
+        host.draftChanged(.claude)
+        clock.fire()
+        XCTAssertTrue(reports.contains { if case .saveFailed = $0 { return true }; return false })
+        XCTAssertEqual(host.storage, .saved, "the store must still accept retries")
+        XCTAssertEqual(host.quitReason, .saveFailed)
+        XCTAssertEqual(host.prepareToQuit(), .saveFailed)
+        XCTAssertEqual(host.draft(for: .claude), "unsaved")
+        XCTAssertEqual(try store.load().conversations.first?.draft, "on disk")
+        gate.refusesWrite = false
+        host.backup()
+        XCTAssertEqual(host.quitReason, .saveFailed, "copying the old file is not saving the edits")
+        host.setDraft("retried", for: .claude)
+        host.draftChanged(.claude)
+        clock.fire()
+        XCTAssertNil(host.quitReason)
+        XCTAssertEqual(try store.load().conversations.first?.draft, "retried")
+    }
+
+    func testImmediateQuitDrainsBothComposersButReadingReasonDoesNotWrite() async throws {
+        let clock = DraftTestClock()
+        let store = try store(SavedState(conversations: [Conversation(agent: .claude), Conversation(agent: .codex)]))
+        let host = try await launch(store, services: services(runner: runner, scheduler: clock))
+        for agent in [MemberID.claude, .codex] {
+            host.setDraft(agent.rawValue, for: agent)
+            host.draftChanged(agent)
+        }
+        XCTAssertNil(host.quitReason)
+        XCTAssertTrue(clock.hasPendingSave)
+        XCTAssertTrue(try store.load().conversations.allSatisfy { $0.draft.isEmpty })
+        XCTAssertNil(host.prepareToQuit())
+        XCTAssertFalse(clock.hasPendingSave)
+        XCTAssertEqual(try store.load().conversations.map(\.draft), [MemberID.claude.rawValue, MemberID.codex.rawValue])
+    }
+
+    func testOnlyLiveWritesChangeTheFailureFlagAndRestoreTakesPrecedence() throws {
+        let gate = WriteGate()
+        let store = try LocalStateStore(root: stateRoot, protector: gate)
+        let state = ArchiveState(persistence: store, runner: runner)
+        state.acceptLoadedState(SavedState())
+        let other = SavedState(settings: NativeSettings(userName: "candidate"))
+        gate.refusesWrite = true
+        XCTAssertThrowsError(try state.saveArchive(other))
+        XCTAssertFalse(state.lastSaveFailed)
+        XCTAssertThrowsError(try state.saveArchive())
+        XCTAssertTrue(state.lastSaveFailed)
+        gate.refusesWrite = false
+        try state.saveArchive(other)
+        XCTAssertTrue(state.lastSaveFailed)
+        state.storageAvailable = false
+        XCTAssertEqual(state.quitReason(restoreQuestionPending: true), .restoreQuestion)
+        state.memoryOnly = true
+        XCTAssertEqual(state.quitReason(restoreQuestionPending: false), .memoryOnly)
+        state.acceptLoadedState(try store.load())
+        XCTAssertFalse(state.lastSaveFailed)
+        XCTAssertNil(state.quitReason(restoreQuestionPending: false))
+    }
+
+    func testHeadlessQuitSeesFailureDuringFlushAndCanRetry() async throws {
+        let gate = WriteGate(), clock = DraftTestClock()
+        let store = try LocalStateStore(root: stateRoot, protector: gate)
+        try store.save(SavedState(conversations: [Conversation(agent: .claude, draft: "old")]))
+        let desk = HeadlessDeskHost(store: store, runner: runner, scheduler: clock)
+        try await wait { desk.isLoaded }
+        gate.refusesWrite = true
+        desk.setDraft("lost without guard", for: .claude)
+        desk.draftChanged(.claude)
+        XCTAssertEqual(desk.prepareToQuit(), .saveFailed)
+        XCTAssertFalse(clock.hasPendingSave)
+        XCTAssertEqual(try store.load().conversations.first?.draft, "old")
+        gate.refusesWrite = false
+        desk.setDraft("newest", for: .claude)
+        desk.draftChanged(.claude)
+        XCTAssertNil(desk.prepareToQuit())
+        XCTAssertEqual(try store.load().conversations.first?.draft, "newest")
+    }
+
     func testCancelledRestoreKeepsEditsInMemoryAndEndingThenNeedsConfirmation() async throws {
         let clock = DraftTestClock()
         let store = try LocalStateStore(root: stateRoot, protector: BackupTestProtector())
@@ -442,11 +535,14 @@ final class WorkstationHostTests: XCTestCase {
         host.setDraft("temporary", for: .codex)
         host.draftChanged(.codex)
         XCTAssertFalse(clock.hasPendingSave, "a memory-only draft never schedules a save")
+        XCTAssertEqual(host.prepareToQuit(), .memoryOnly)
         XCTAssertEqual(try Data(contentsOf: file), damaged)
 
         host.restore(from: .backup(second))
         XCTAssertNotNil(host.unverifiedCopy)
         XCTAssertEqual(host.quitReason, .restoreQuestion)
+        XCTAssertEqual(host.prepareToQuit(), .restoreQuestion)
+        XCTAssertEqual(try Data(contentsOf: file), damaged)
         host.confirmRestore()
         XCTAssertNil(host.unverifiedCopy)
         XCTAssertEqual(host.storage, .saved)

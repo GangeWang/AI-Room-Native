@@ -13,10 +13,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !confirmingQuit else { return .terminateCancel }
-        guard let workbench, let reason = QuitConfirmation.reason(for: workbench) else { return .terminateNow }
-
         confirmingQuit = true
         defer { confirmingQuit = false }
+        guard let workbench, let reason = workbench.lifecycle.host.prepareToQuit() else { return .terminateNow }
         sender.activate(ignoringOtherApps: true)
         return QuitConfirmation.ask(reason, language: workbench.archiveStore.archive.settings.language) ? .terminateNow : .terminateCancel
     }

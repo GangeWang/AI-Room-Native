@@ -13,6 +13,9 @@ extension QuitConfirmation {
         alert.alertStyle = .warning
         alert.messageText = StudioI18n.t("要結束 AIROOM 嗎？", "Quit AIROOM?", language)
         alert.informativeText = switch reason {
+        case .saveFailed:
+            StudioI18n.t("上次儲存失敗，現在結束會遺失尚未儲存的修改。",
+                         "The last save failed. If you quit now, your unsaved changes will be lost.", language)
         case .memoryOnly:
             StudioI18n.t("目前的修改只在記憶體中，結束後會遺失。",
                          "Your changes are only in memory and will be lost if you quit.", language)

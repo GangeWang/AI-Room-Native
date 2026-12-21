@@ -29,6 +29,8 @@ public enum StorageStatus: Equatable, Sendable {
 public enum QuitConfirmation {
     public enum Reason: Equatable, Sendable {
         case memoryOnly
+        /// Editing and further saves are allowed, but the last write failed.
+        case saveFailed
         /// A restore question pauses editing. Earlier in-memory edits can still be lost.
         case restoreQuestion
     }
@@ -82,6 +84,18 @@ public final class ArchiveState: SavedStateHolding {
         return memoryOnly ? .memoryOnly : .unavailable
     }
     public let persistence: LocalStateStore?
+    /// Independent of write eligibility. Only a successful write of the live
+    /// archive (or accepting a new archive) makes it safe to forget this failure.
+    public private(set) var lastSaveFailed = false {
+        willSet { if newValue != lastSaveFailed { changes.send() } }
+    }
+
+    package func quitReason(restoreQuestionPending: Bool) -> QuitConfirmation.Reason? {
+        if let reason = QuitConfirmation.reason(storage: storage, restoreQuestionPending: restoreQuestionPending) {
+            return reason
+        }
+        return lastSaveFailed ? .saveFailed : nil
+    }
     private let runner: any CLIRunning
     /// A write failure and the preference in effect when it happened.
     private let report: @MainActor (any Error, InterfaceLanguage) -> Void
@@ -122,6 +136,7 @@ public final class ArchiveState: SavedStateHolding {
 
     public func acceptLoadedState(_ loaded: SavedState) {
         archive = loaded
+        lastSaveFailed = false
         applyMembers()
         storageAvailable = true
     }
@@ -136,7 +151,19 @@ public final class ArchiveState: SavedStateHolding {
 
     public func saveArchive(_ state: SavedState? = nil) throws {
         guard storage.canPersist, let persistence else { throw CocoaError(.fileWriteNoPermission) }
-        try persistence.save(state ?? archive)
+        // A transaction can write a candidate before adopting it. A rejected
+        // candidate is not a failed save of the current edits.
+        if let state {
+            try persistence.save(state)
+            return
+        }
+        do {
+            try persistence.save(archive)
+            lastSaveFailed = false
+        } catch {
+            lastSaveFailed = true
+            throw error
+        }
     }
 
     public func card(_ agent: MemberID) -> MemberCard? { archive.members.first { $0.agent == agent } }

@@ -273,6 +273,10 @@ struct ContentView: View {
     /// Amber lock: changes last only until the app quits. Red lock: nothing can be saved.
     private var storageLock: (symbol: String, style: AnyShapeStyle, help: String, label: String) {
         switch archiveStore.storage {
+        case .saved where archiveStore.state.lastSaveFailed:
+            return ("exclamationmark.triangle.fill", AnyShapeStyle(Color.orange),
+                    t("上次儲存失敗，下次修改時會重試", "The last save failed. The next edit will retry."),
+                    t("有未儲存的修改", "Unsaved changes"))
         case .saved:
             return ("lock.shield", AnyShapeStyle(.secondary),
                     t("本機資料已加密；機密檔案受保護", "Local data is encrypted; sensitive files are protected"),
