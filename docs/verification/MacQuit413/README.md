@@ -4,7 +4,7 @@
 
 ## 1028 複審補記
 
-[Claude 複審 9a637a2](https://github.com/GangeWang/AI-Room-Native/pull/414#issuecomment-7898229832) 後，存檔失敗與焦點的後續修正見 [1031 驗收](../MacSave415/README.md)。下方保留當時實測和當時未知的事項。
+[Claude 複審 9a637a2](https://github.com/GangeWang/AI-Room-Native/pull/414#issuecomment-7898229832) 後，存檔失敗與焦點的後續修正見 [1032 驗收](../MacSave415/README.md)。下方保留當時實測和當時未知的事項。
 
 - 依 Claude 查到的 1028 CLI 紀錄，第一次回應沒有可見內容，CLI 自動要求繼續，隨後回傳 `ignore`。AI Room 如實顯示。首次空回應的成因未知。這項判斷只適用於下表的 1028 首輪。
 - 工作台提醒、還原待決均會停用「開始新對話」「設定」「檢查更新」。Claude 的人物卡及最小 SwiftUI 對照也能重現原生 sheet 攔住退出。本單只調整工作台，不改其他 sheet。
