@@ -49,13 +49,16 @@ import Foundation
 
     /// Drain the same pending edits on timer delivery or just before quitting.
     /// A suspended restore's snapshot must never be flushed into the main file.
-    package func savePending() {
-        guard state.storageAvailable, !dirty.isEmpty else { return }
+    /// Return whether a write was attempted, even if that write failed.
+    @discardableResult
+    package func savePending() -> Bool {
+        guard state.storageAvailable, !dirty.isEmpty else { return false }
         scheduler.cancel()
         let members = dirty
         dirty.removeAll()
         for member in members { flush(member) }
         state.persist()
+        return true
     }
 
     private func current(_ member: MemberID) -> Draft {

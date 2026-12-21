@@ -11,10 +11,16 @@ enum WorkbenchPrompt: Equatable {
 @MainActor
 final class WorkbenchStatus: ObservableObject {
     @Published var message: String?
+    let composition = WorkbenchComposition()
+
+    init() {
+        composition.changed = { [weak self] in self?.objectWillChange.send() }
+    }
 
     func prompt(unverifiedCopy: URL?) -> WorkbenchPrompt? {
         // A pending restore owns the decision, even if its report also set a message.
         if let unverifiedCopy { return .restore(unverifiedCopy) }
+        guard !composition.isActive else { return nil }
         return message.map(WorkbenchPrompt.notice)
     }
 

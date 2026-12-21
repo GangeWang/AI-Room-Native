@@ -12,7 +12,7 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("workbench-ui-\(UUID())")
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
         let disk = try LocalStateStore(root: root, protector: TestStateProtector())
-        try disk.save(SavedState(settings: NativeSettings(language: .zhTW)))
+        try disk.save(SavedState(settings: NativeSettings(language: .zhTW), conversations: [Conversation(agent: .claude)]))
         let model = WorkbenchModel(store: disk, startsBackgroundWork: false, runner: FakeCLIRunner([:]))
         try await waitUntil { model.lifecycle.host.isLoaded }
         XCTAssertEqual(model.archiveStore.storage, .saved)
@@ -87,7 +87,7 @@ final class WorkbenchEnvironmentTests: XCTestCase {
                                                        characters: key, charactersIgnoringModifiers: key,
                                                        isARepeat: false, keyCode: code))
             XCTAssertTrue(window.performKeyEquivalent(with: event))
-            try await waitUntil { model.status.message == nil && editor.isEditable }
+            try await waitUntil { model.status.message == nil && editor.isEditable && window.firstResponder === editor }
             XCTAssertEqual(editor.string, "draft414")
         }
     }
@@ -106,8 +106,29 @@ final class WorkbenchEnvironmentTests: XCTestCase {
                                                 characters: "\r", charactersIgnoringModifiers: "\r",
                                                 isARepeat: false, keyCode: 36))
         XCTAssertTrue(window.performKeyEquivalent(with: key))
-        try await waitUntil { model.status.message == nil && editor.isEditable }
+        try await waitUntil { model.status.message == nil && editor.isEditable && window.firstResponder === editor }
         XCTAssertEqual(editor.string, "draft414")
+    }
+
+    func testClosingNoticeDoesNotTakeFocusFromAnotherControl() async throws {
+        let model = try await loaded()
+        let window = mount(NoticeEditor().modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        let hosted = try XCTUnwrap(window.contentView)
+        let container = NSView(frame: hosted.frame)
+        window.contentView = container
+        container.addSubview(hosted)
+        let editor = try XCTUnwrap(textView(in: hosted))
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        model.status.message = "Write failed"
+        try await waitUntil { !editor.isEditable }
+        let other = NSTextView(frame: NSRect(x: 0, y: 0, width: 80, height: 20))
+        container.addSubview(other)
+        XCTAssertTrue(window.makeFirstResponder(other))
+        model.status.dismissNotice("Write failed")
+        try await waitUntil { editor.isEditable }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(window.firstResponder === other)
     }
 
     func testNoticeDoesNotForceAnInputMethodToCommit() async throws {
@@ -155,20 +176,73 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         try await waitUntil { enabled == true }
     }
 
+    func testDelegateFlushesDraftBeforeReturningTerminateNow() async throws {
+        let model = try await loaded()
+        let store = try XCTUnwrap(model.archiveStore.persistence)
+        let delegate = AppDelegate()
+        delegate.workbench = model
+        let host = model.lifecycle.host
+        host.setDraft("last keystroke", for: .claude)
+        host.draftChanged(.claude)
+        XCTAssertNotEqual(try store.load().conversations.first?.draft, "last keystroke")
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
+        XCTAssertEqual(try store.load().conversations.first?.draft, "last keystroke")
+    }
+
+    func testSaveFailureChangesTheStorageIndicatorUntilTheWriteSucceeds() async throws {
+        let model = try await loaded()
+        let archive = model.archiveStore
+        let dir = try XCTUnwrap(archive.persistence?.root)
+        let file = dir.appendingPathComponent("state.aesgcm")
+        let original = try Data(contentsOf: file)
+        // Use a directory in place of this fixture file. Does not depend on permissions.
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try archive.saveArchive())
+        let indicator = ContentView.storageLock(for: archive, scheme: .dark)
+        XCTAssertEqual(indicator.symbol, "exclamationmark.triangle.fill")
+        XCTAssertEqual(indicator.label, "有未儲存的修改")
+        try FileManager.default.removeItem(at: file)
+        try original.write(to: file)
+        try archive.saveArchive()
+        XCTAssertEqual(ContentView.storageLock(for: archive, scheme: .light).symbol, "lock.shield")
+    }
+
+    func testSaveFailureQuitAlertNamesTheRiskAndDefaultsToCancel() {
+        let zh = QuitConfirmation.alert(.saveFailed, language: .zhTW)
+        XCTAssertEqual(zh.informativeText, "上次儲存失敗，現在結束會遺失尚未儲存的修改。")
+        XCTAssertEqual(zh.buttons.map(\.title), ["取消", "結束"])
+        XCTAssertEqual(zh.buttons.first?.keyEquivalent, "\u{1b}")
+        XCTAssertEqual(zh.buttons.last?.hasDestructiveAction, true)
+        let en = QuitConfirmation.alert(.saveFailed, language: .english)
+        XCTAssertEqual(en.informativeText, "The last save failed. If you quit now, your unsaved changes will be lost.")
+        XCTAssertEqual(en.buttons.map(\.title), ["Cancel", "Quit"])
+    }
+
     func testUpdateCommandCannotRunBehindNoticeOrRestoreQuestion() async throws {
         let model = try await loaded()
         func check(_ expected: Bool) async throws {
             let commands = WorkbenchCommands(workbench: model, archiveStore: model.archiveStore,
                                              activity: model.activity, updates: model.updates,
                                              lifecycle: model.lifecycle, notices: model.status)
-            var enabled: Bool?
-            let window = mount(commands.updateCommand.buttonStyle(EnabledButton { enabled = $0 }), model: model)
-            defer { window.close() }
-            try await waitUntil { enabled != nil }
-            XCTAssertEqual(enabled, expected)
+            func checkButton<V: View>(_ view: V, _ name: String) async throws {
+                var enabled: Bool?
+                let window = mount(view.buttonStyle(EnabledButton { enabled = $0 }), model: model)
+                defer { window.close() }
+                try await waitUntil { enabled != nil }
+                XCTAssertEqual(enabled, expected, name)
+            }
+            try await checkButton(commands.updateCommand, "update")
+            try await checkButton(commands.settingsCommand, "settings")
+            try await checkButton(commands.newTopicCommand, "new topic")
         }
         try await check(true)
         model.status.message = "Notice"
+        try await check(false)
+        let editor = NSTextView()
+        model.status.composition.update(editor, marked: true)
+        try await check(true)
+        model.status.composition.update(editor, marked: false)
         try await check(false)
         model.status.dismissNotice("Notice")
         try await check(true)

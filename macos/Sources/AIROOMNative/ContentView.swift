@@ -256,11 +256,14 @@ struct ContentView: View {
 
     /// The storage status is a glyph, not a control. Shield: saved and encrypted.
     /// Amber lock: changes last only until the app quits. Red lock: nothing can be saved.
-    private var storageLock: (symbol: String, style: AnyShapeStyle, help: String, label: String) {
+    static func storageLock(for archiveStore: ArchiveStore, scheme: ColorScheme) -> (symbol: String, style: AnyShapeStyle, help: String, label: String) {
+        func t(_ zh: String, _ en: String) -> String {
+            StudioI18n.t(zh, en, archiveStore.archive.settings.language)
+        }
         switch archiveStore.storage {
         case .saved where archiveStore.state.lastSaveFailed:
             return ("exclamationmark.triangle.fill", AnyShapeStyle(Color.orange),
-                    t("上次儲存失敗，下次修改時會重試", "The last save failed. The next edit will retry."),
+                    t("上次儲存失敗，下次修改或結束時會重試", "The last save failed. Will retry on the next edit or when quitting."),
                     t("有未儲存的修改", "Unsaved changes"))
         case .saved:
             return ("lock.shield", AnyShapeStyle(.secondary),
@@ -282,6 +285,7 @@ struct ContentView: View {
         // The status glyph sits outside the glass, so the only outlined shape at the
         // trailing edge is the search button it belongs to.
         ToolbarItem(placement: .primaryAction) {
+            let storageLock = Self.storageLock(for: archiveStore, scheme: scheme)
             Image(systemName: storageLock.symbol)
                 .foregroundStyle(storageLock.style)
                 .help(storageLock.help)
@@ -370,18 +374,10 @@ struct WorkbenchPrompts: ViewModifier {
     @EnvironmentObject private var notices: WorkbenchStatus
     @EnvironmentObject private var lifecycle: WorkstationStore
     let language: InterfaceLanguage
-    @StateObject private var composition = WorkbenchComposition()
-
-    private var visiblePrompt: WorkbenchPrompt? {
-        let prompt = notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy)
-        if composition.isActive, case .notice = prompt { return nil }
-        return prompt
-    }
-
     func body(content: Content) -> some View {
-        let prompt = visiblePrompt
+        let prompt = notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy)
         return content
-            .environment(\.workbenchComposition, composition)
+            .environment(\.workbenchComposition, notices.composition)
             .disabled(prompt != nil)
             .accessibilityHidden(prompt != nil)
             .overlay {
@@ -392,6 +388,10 @@ struct WorkbenchPrompts: ViewModifier {
                         RestoreConfirmation(file: file, language: language, cancel: model.cancelUnverifiedRestore,
                                             confirm: model.confirmUnverifiedRestore)
                     case .notice(let message):
+                        NoticeEditorFocus {
+                            notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy) == nil
+                        }
+                        .frame(width: 0, height: 0)
                         // SwiftUI can reuse the first notice's shortcut handlers after a
                         // second failure replaces the message. Bind keys to the visible one.
                         WorkbenchNotice(message: message, language: language) { notices.dismissNotice(message) }

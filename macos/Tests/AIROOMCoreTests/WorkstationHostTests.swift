@@ -402,8 +402,10 @@ final class WorkstationHostTests: XCTestCase {
 
     private final class WriteGate: StateProtector {
         var refusesWrite = false
+        var attempts = 0
         private let key = BackupTestProtector()
         func seal(_ plaintext: Data) throws -> Data {
+            attempts += 1
             if refusesWrite { throw CocoaError(.fileWriteNoPermission) }
             return try key.seal(plaintext)
         }
@@ -421,13 +423,27 @@ final class WorkstationHostTests: XCTestCase {
         clock.fire()
         XCTAssertTrue(reports.contains { if case .saveFailed = $0 { return true }; return false })
         XCTAssertEqual(host.storage, .saved, "the store must still accept retries")
+        let attempts = gate.attempts
         XCTAssertEqual(host.quitReason, .saveFailed)
+        XCTAssertEqual(gate.attempts, attempts)
         XCTAssertEqual(host.prepareToQuit(), .saveFailed)
+        XCTAssertEqual(gate.attempts, attempts + 1)
         XCTAssertEqual(host.draft(for: .claude), "unsaved")
         XCTAssertEqual(try store.load().conversations.first?.draft, "on disk")
         gate.refusesWrite = false
         host.backup()
         XCTAssertEqual(host.quitReason, .saveFailed, "copying the old file is not saving the edits")
+        XCTAssertNil(host.prepareToQuit(), "retry without a new edit once the disk is writable")
+        XCTAssertEqual(try store.load().conversations.first?.draft, "unsaved")
+        let successful = gate.attempts
+        XCTAssertNil(host.prepareToQuit())
+        XCTAssertEqual(gate.attempts, successful)
+        gate.refusesWrite = true
+        host.setDraft("pending", for: .claude)
+        host.draftChanged(.claude)
+        XCTAssertEqual(host.prepareToQuit(), .saveFailed)
+        XCTAssertEqual(gate.attempts, successful + 1, "a failed drain must not be retried in the same request")
+        gate.refusesWrite = false
         host.setDraft("retried", for: .claude)
         host.draftChanged(.claude)
         clock.fire()
@@ -466,6 +482,11 @@ final class WorkstationHostTests: XCTestCase {
         try state.saveArchive(other)
         XCTAssertTrue(state.lastSaveFailed)
         state.storageAvailable = false
+        let blocked = gate.attempts
+        let drafts = ChatDraftBook(state: state) { _ in ("", []) }
+        state.saveBeforeQuit(drafts)
+        XCTAssertEqual(gate.attempts, blocked)
+        XCTAssertTrue(state.lastSaveFailed)
         XCTAssertEqual(state.quitReason(restoreQuestionPending: true), .restoreQuestion)
         state.memoryOnly = true
         XCTAssertEqual(state.quitReason(restoreQuestionPending: false), .memoryOnly)
@@ -487,6 +508,8 @@ final class WorkstationHostTests: XCTestCase {
         XCTAssertFalse(clock.hasPendingSave)
         XCTAssertEqual(try store.load().conversations.first?.draft, "old")
         gate.refusesWrite = false
+        XCTAssertNil(desk.prepareToQuit())
+        XCTAssertEqual(try store.load().conversations.first?.draft, "lost without guard")
         desk.setDraft("newest", for: .claude)
         desk.draftChanged(.claude)
         XCTAssertNil(desk.prepareToQuit())

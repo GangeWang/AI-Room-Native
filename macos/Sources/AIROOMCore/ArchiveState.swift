@@ -96,6 +96,16 @@ public final class ArchiveState: SavedStateHolding {
         }
         return lastSaveFailed ? .saveFailed : nil
     }
+
+    /// One write per quit request. A failed timer save already copied the draft
+    /// into the live archive, so retry it even without another keystroke.
+    package func saveBeforeQuit(_ drafts: ChatDraftBook) {
+        guard storageAvailable, !drafts.savePending(), lastSaveFailed else { return }
+        // saveArchive keeps the failure flag on error. The caller presents the
+        // quit warning instead of replacing a notice behind the confirmation.
+        try? saveArchive()
+    }
+
     private let runner: any CLIRunning
     /// A write failure and the preference in effect when it happened.
     private let report: @MainActor (any Error, InterfaceLanguage) -> Void

@@ -41,7 +41,7 @@ public final class HeadlessDeskHost {
     }
 
     public func prepareToQuit() -> QuitConfirmation.Reason? {
-        if ready { session.editing.drafts.savePending() }
+        if ready { state.saveBeforeQuit(session.editing.drafts) }
         return quitReason
     }
 

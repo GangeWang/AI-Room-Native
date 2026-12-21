@@ -281,7 +281,7 @@ public final class WorkstationHost: Sendable {
 
     /// Use for an actual quit request. Querying quitReason alone never writes.
     public func prepareToQuit() -> QuitConfirmation.Reason? {
-        if ready { desk.editing.drafts.savePending() }
+        if ready { state.saveBeforeQuit(desk.editing.drafts) }
         return quitReason
     }
 

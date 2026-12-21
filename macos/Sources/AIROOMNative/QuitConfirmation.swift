@@ -9,6 +9,11 @@ extension QuitConfirmation {
 
     @MainActor
     static func ask(_ reason: Reason, language: InterfaceLanguage) -> Bool {
+        alert(reason, language: language).runModal() == .alertSecondButtonReturn
+    }
+
+    @MainActor
+    static func alert(_ reason: Reason, language: InterfaceLanguage) -> NSAlert {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = StudioI18n.t("要結束 AIROOM 嗎？", "Quit AIROOM?", language)
@@ -28,6 +33,6 @@ extension QuitConfirmation {
         cancel.keyEquivalent = "\u{1b}"
         let quit = alert.addButton(withTitle: StudioI18n.t("結束", "Quit", language))
         quit.hasDestructiveAction = true
-        return alert.runModal() == .alertSecondButtonReturn
+        return alert
     }
 }
