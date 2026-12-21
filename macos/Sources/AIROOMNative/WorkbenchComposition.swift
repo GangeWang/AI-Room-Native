@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class WorkbenchComposition {
     var changed: (() -> Void)?
+    private(set) weak var editor: NSView?
     private var active: ObjectIdentifier?
     private var finishing = false
     var isActive: Bool { active != nil || finishing }
@@ -14,6 +15,7 @@ final class WorkbenchComposition {
         if marked {
             guard active != id else { return }
             active = id
+            editor = owner
             // A new conversion can begin before the preceding event unwinds.
             finishing = false
             DispatchQueue.main.async { [weak self] in self?.changed?() }
@@ -26,6 +28,7 @@ final class WorkbenchComposition {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.finishing else { return }
                 self.finishing = false
+                self.editor = nil
                 self.changed?()
             }
         }

@@ -52,6 +52,7 @@ struct WorkbenchNotice: View {
 /// Keep the saved responder outside the message-specific view. Replacing a
 /// notice must not restore focus between two reports or interrupt marked text.
 struct NoticeEditorFocus: NSViewRepresentable {
+    weak var deferredEditor: NSView?
     let mayRestore: @MainActor () -> Bool
 
     final class Anchor: NSView {
@@ -61,17 +62,22 @@ struct NoticeEditorFocus: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard let window, let editor = window.firstResponder as? NSTextView,
+            guard let window else { return }
+            owner = window
+            guard let editor = window.firstResponder as? NSTextView,
                   !editor.hasMarkedText() else { return }
             // A shared field editor may belong to another field after dismissal.
             source = editor.isFieldEditor ? editor.delegate as? NSTextField : editor
-            owner = window
             selection = editor.selectedRange()
             window.makeFirstResponder(nil)
         }
     }
 
-    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func makeNSView(context: Context) -> Anchor {
+        let anchor = Anchor()
+        anchor.source = deferredEditor
+        return anchor
+    }
     func updateNSView(_ view: Anchor, context: Context) {}
     func makeCoordinator() -> @MainActor () -> Bool { mayRestore }
 

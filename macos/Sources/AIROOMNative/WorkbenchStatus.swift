@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import AIROOMCore
@@ -10,7 +11,18 @@ enum WorkbenchPrompt: Equatable {
 
 @MainActor
 final class WorkbenchStatus: ObservableObject {
-    @Published var message: String?
+    // When an IME ends an edit before the overlay mounts, the window may
+    // already have lost its original responder. Keep only a weak reference.
+    private(set) weak var deferredEditor: NSView?
+    @Published var message: String? {
+        didSet {
+            if message == nil {
+                deferredEditor = nil
+            } else if let editor = composition.editor {
+                deferredEditor = editor
+            }
+        }
+    }
     let composition = WorkbenchComposition()
 
     init() {

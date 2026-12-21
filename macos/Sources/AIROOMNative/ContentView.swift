@@ -388,8 +388,8 @@ struct WorkbenchPrompts: ViewModifier {
                         RestoreConfirmation(file: file, language: language, cancel: model.cancelUnverifiedRestore,
                                             confirm: model.confirmUnverifiedRestore)
                     case .notice(let message):
-                        NoticeEditorFocus {
-                            notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy) == nil
+                        NoticeEditorFocus(deferredEditor: notices.deferredEditor) {
+                            notices.message == nil && lifecycle.host.unverifiedCopy == nil
                         }
                         .frame(width: 0, height: 0)
                         // SwiftUI can reuse the first notice's shortcut handlers after a

@@ -175,6 +175,33 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         try await waitUntil { status.prompt(unverifiedCopy: nil) == .notice("Second failure") }
     }
 
+    func testDeferredNoticeRecoversTheComposingEditorIfAppKitReleasedItFirst() async throws {
+        let model = try await loaded()
+        let window = mount(NoticeEditor().modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        let editor = try XCTUnwrap(textView(in: window.contentView))
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        editor.setMarkedText("ㄅ", selectedRange: NSRange(location: 1, length: 0),
+                             replacementRange: NSRange(location: 0, length: 0))
+        XCTAssertTrue(editor.hasMarkedText())
+        model.status.message = "Write failed while composing"
+        XCTAssertNil(model.status.prompt(unverifiedCopy: nil))
+        editor.insertText("北", replacementRange: editor.markedRange())
+        // The field can resign between the IME commit and the overlay mounting.
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        try await waitUntil { !editor.isEditable }
+        model.status.message = "Second failure"
+        try await Task.sleep(for: .milliseconds(80))
+        model.status.dismissNotice("Second failure")
+        try await waitUntil { window.firstResponder === editor && editor.isEditable }
+        let before = editor.string
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{7f}",
+            charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51))
+        window.sendEvent(key)
+        XCTAssertEqual(editor.string.count, before.count - 1)
+    }
+
     private func textView(in view: NSView?) -> NSTextView? {
         if let text = view as? NSTextView, !text.isFieldEditor { return text }
         for child in view?.subviews ?? [] {
