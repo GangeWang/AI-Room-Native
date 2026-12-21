@@ -56,20 +56,11 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 ［調整 Claude 2026-12-19 18:47 +08:00］依柑橘 2026-12-19 的決定（「按照A段新基線」），#306 的整串審查也改對 06b37de，上一行「#306 的整串審查仍對 be706a6」不再適用。06b37de 之前由 #333（be706a6..53696cb 完整審查）和 A 段三方簽核涵蓋，#306 報告前半段引用這兩份；be706a6 只在判斷「是不是這串造成的」時參考。
 
-規劃 17、18 見已完成的 #286 及[雙宿主交付紀錄](docs/verification/Delivery286/README.md)。B 段總審 #306 見[審查與交接](docs/verification/BReview306/README.md)。#307 見 [Mac 實機驗收](docs/verification/MacAcceptance307/README.md)、[#413 退出補驗](docs/verification/MacQuit413/README.md)及 [#415 寫入失敗與組字](docs/verification/MacSave415/README.md)。#308 的逐條核對仍列於雜項。
+規劃 17、18 見已完成的 #286 及[雙宿主交付紀錄](docs/verification/Delivery286/README.md)。B 段總審 #306 見[審查與交接](docs/verification/BReview306/README.md)。#307 見 [Mac 實機驗收](docs/verification/MacAcceptance307/README.md)、[#413 退出補驗](docs/verification/MacQuit413/README.md)及 [#415 寫入失敗與組字](docs/verification/MacSave415/README.md)。總驗收 #307、#308 均列於雜項，待[五項修正](docs/verification/BPreflightFive/README.md)合併後再驗。
 
 ## Mac 端
 
-### 附件檢查
-
-- **Mac 的 ZCode 附件檢查會放行無法解碼的截斷 PNG**［新增 Codex 2026-12-18 22:47 +08:00］（issue #384）
-  - 來源為 #285 規劃 16。先檢查影像能否解碼並限制處理大型圖片的成本。補上完整圖、損壞圖、空檔和副檔名不符的離線測試，確認錯誤會在送出前擋下。
-  - ［驗證 Codex 2026-12-18 22:47 +08:00：Mac 27.3 以[離線診斷](docs/verification/Media285/TruncatedImageCheck.swift)對照 `01d690a` 和 `41ba222`，chart.png 只留前 32 bytes 時兩版都無法解碼卻被接受，完整圖接受、前 8 bytes 拒絕。沒有呼叫 ZCode 帳號。］
-
 ### 沒測到的路徑
-
-- **macOS 隔離 HOME 時，核對 ZCode 登入與模型目錄、人格及記憶匯入的讀取範圍**（來源：[PR #410 複審](https://github.com/GangeWang/AI-Room-Native/pull/410#issuecomment-7888236519)）［新增 Codex 2026-12-20 22:18 +08:00］（issue #411）
-  - #407 已統一探測和執行檔查找。另有程式直接讀取預設家目錄，macOS 以不同 HOME 啟動時可能指向另一個目錄。此為靜態觀察，尚未證實有實際誤讀。用兩份隔離合成資料核對各入口，決定哪些應跟隨 HOME、哪些應限於明確選擇的目錄，保留一般啟動與明確指定路徑行為。
 
 - **#370 搬移鑰匙圈程式後，舊存檔仍讀得到同一把裝置金鑰**（來源：#370 審查）［新增 Claude 2026-12-18 11:14 +08:00］（issue #372）
   - CI 和 Codex 都用測試金鑰，沒讀過真的登入鑰匙圈。用 0.6.0 正式版建一份有附件的存檔，換新版開啟：存檔和附件讀得到、不跳新的授權、寫回仍是 `state.aesgcm`，再做一次密碼匯出匯入。可和 #307 一起走。
@@ -205,9 +196,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **Windows ReFS 實機補測：附件交易與專案刪除的 128 位元檔案身分**（來源：#381 審查）［新增 Claude 2026-12-18 21:18 +08:00］（issue #382）
   - #377 已在 #381 改成完整比對 128 位元身分，實機只測過 NTFS，高位碰撞用合成識別碼驗證。柑橘決定 ReFS 太小眾，等有一定使用群體再補，不擋合併；補測項目見 issue #382。
   - ［調整 Claude 2026-12-18 22:06 +08:00：依柑橘指示，ReFS 相關內容從 #286 移到這裡，#286 不再追蹤 ReFS。移來的原文（Codex 2026-12-18 19:13 驗證行）：「#377 已實測 NTFS 目錄及實檔，尚無可用 ReFS 卷。交付前在 ReFS 補驗 WinSDK 身分、舊數字拒收、硬連結復原和程序鎖。」］
-- **Linux 每次產生登入腳本都留下一個新的暫存資料夾**（來源：#402 審查，[#403](https://github.com/GangeWang/AI-Room-Native/issues/403)）［新增 Claude 2026-12-20 13:35 +08:00］
-  - 沒有實際測出來過，是靜態審查發現的疑慮。
-  - `LoginScript.defaultFolder` 在 Linux 每次讀取都換一個 `airoom-login-<UUID>`，`write` 的預設參數每次呼叫都讀一次，舊資料夾和腳本不會清掉。Mac、Windows 不受影響；目前 Linux 沒有畫面呼叫，影響很小。修不修由柑橘決定。
 
 ### 等外部協助
 
@@ -264,9 +252,21 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 [A 段驗收](docs/verification/MacASignoff/README.md)保留了 Windows 貢獻者接手前的基準。整串（含 B 段）結束時，用同一個最後版本再做一次。
 
+- 在 Mac 實機再走一次完整流程：還原、取消、只在記憶體編輯、重試還原、確認、結束 App、直播、各執行器跑一輪。［新增 Claude 2026-12-15 13:17 +08:00］（issue #307）
+  - ［驗證 Codex 2026-12-20 23:36 +08:00：在 macOS 27.3 的 eae06e0 正式安裝版 0.6.0（1024）完成[操作與測試紀錄](docs/verification/MacAcceptance307/README.md)。當時注音下 XCUITest 送一次 ⌘Q，20 次取樣未見警告。OBS 首輪設定摘要 11/12 相同，次輪使用新基準為 12/12。］
+  - ［解決 Codex 2026-12-21 01:14 +08:00：[#412](https://github.com/GangeWang/AI-Room-Native/pull/412) 已合併。依[複審紀錄](https://github.com/GangeWang/AI-Room-Native/pull/412#issuecomment-7890360580)，柑橘實體按鍵在注音與 ABC 都出現警告。Claude 比對 OBS 場景 JSON，差異僅為鍵順序，排序後內容相同。另發現的提醒阻擋退出由 #413 處理。］
+  - ［驗證 Codex 2026-12-21 01:14 +08:00：以 530efbb 安裝版 1028 重跑還原、退出、工位與本機 OBS。詳見[補驗及未測範圍](docs/verification/MacQuit413/README.md)。#308 另驗。］
+  - ［驗證 Codex 2026-12-21 10:52 +08:00：以 0dbd4c5 的 1032 正式路徑重跑[完整實機流程](docs/verification/MacSave415/README.md)，含還原、雙重取消、四工位重開及兩次 OBS 本機錄影。兩段均完整解碼，設定各 12/12 相同。已還原 1024 並核對正式存檔。1031 首輪場景差異由 #416 另追。］
+  - ［驗證 Codex 2026-12-21 13:09 +08:00：1036（cc61ca8）重跑[實機驗收與四工位](docs/verification/MacQuitRetry414/README.md)。55 次 XCUITest 成功。OBS 兩段解碼通過，設定差異由 #416 另追，還原後 12/12。收尾恢復 1024、簽章、41 檔與 ABC，正式加密主檔摘要未變。］
+  - ［驗證 Codex 2026-12-21 16:01 +08:00：正式路徑 1038（e7edcb5）完成[60 次實機自動化](docs/verification/MacQuitReview414/README.md)，含提前退出、重試、三種還原結果、注音、四工位與兩次本機錄影。OBS 原始摘要 9/12、11/12，差異逐欄符合 #416 的視窗與預覽狀態，還原後 12/12 一致。已還原原安裝版 1024，正式存檔摘要不變。］
+  - ［驗證 Codex 2026-12-21 18:03 +08:00：正式安裝路徑 1041（be3f4f1）[76 次 XCUITest](docs/verification/MacQuitFifth414/installed.tsv) 通過，含補測 16 次與重跑原有 60 次。核對還原與取消、注音、四工位及 CLI、兩次 OBS 錄影。已還原 1024、ABC 與測前設定。未測項目及範圍見[驗收報告](docs/verification/MacQuitFifth414/README.md)。］
+  - ［驗證 Codex 2026-12-21 21:27 +08:00：1043 重跑 76 次並補嘴型與跨版移轉，[87 次 XCUITest 通過](docs/verification/MacQuitSixth414/installed.tsv)，含舊版 941 一次。另列認證逾時一次與定位控制項失敗四次。四工位、注音、雙 VTS、OBS 兩輪及原版還原已核對。[預設跳過的 17 項](docs/verification/MacQuitSixth414/opt-in.tsv) 另跑 13 項通過，四項 ZCode 等可用服務。］
+  - ［調整 Codex 2026-12-22 00:33 +08:00：#414 合併後依擁有者決定後延。保留先前分項結果，待 #417、#418、#384、#411、#403 修正合併後以同一版重走完整實機流程。］
+
 - 再逐項核對一次[狀態不變量清單](invariants.md)（屆時的完整清單）。［新增 Claude 2026-12-15 13:17 +08:00］（issue #308）
   - ［調整 Codex 2026-12-15 13:44 +08:00］與 #237 共用同一份清單，B 段依最終版本核對。
   - ［驗證 Codex 2026-12-21 21:27 +08:00：按 d2412a6 [逐條核對 I1–I21 與候選 I22–I24](docs/verification/MacQuitSixth414/Invariants.md)。Mac 的 85 筆關聯均通過，Windows I17 有兩項 #386 既有失敗。供覆核，保留本項。］
+  - ［調整 Codex 2026-12-22 00:33 +08:00：與 #307 一起後延，待五項修正合併後依當時的完整清單核對並記錄各平台差異。］
 
 ### 長期已知問題：資料安全
 
@@ -280,6 +280,31 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - **還沒實跑**：真的推流到平台。Windows 版還沒有 OBS 接入。
 
 ## 已完成
+
+- **OBS 先載入 AI Room 專用音訊來源時，直播語音錄影可能全程無聲**［新增 Codex 2026-12-21 23:27 +08:00］（issue #417）
+  - ［解決 Codex 2026-12-22 00:33 +08:00：[4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c) Mac 傳入程式識別碼，僅在輸出未啟用且來源指定 AI Room 時刷新擷取，保留目標與音量。］
+  - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，macOS 27.3 安裝版 1046，OBS 33.0.3 先開兩次、後開一次。三段皆有字幕、非零音訊且完整解碼，未推流。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
+
+- **退出警告期間啟用工作台會再次儲存，取消後可能多一則提醒**［新增 Codex 2026-12-21 23:27 +08:00］（issue #418）
+  - ［解決 Codex 2026-12-22 00:33 +08:00：[4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c) 同一天重回工作台不重存每日開場，保留退出補存及跨日更新。］
+  - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，1046 測不可寫的合成資料夾，取消後沒有新提醒，保留原提醒。恢復可寫、退出重開讀回嘴型與工位草稿。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
+
+- **Mac 的 ZCode 附件檢查會放行無法解碼的截斷 PNG**［新增 Codex 2026-12-18 22:47 +08:00］（issue #384）
+  - 來源為 #285 規劃 16。先檢查影像能否解碼並限制處理大型圖片的成本。補上完整圖、損壞圖、空檔和副檔名不符的離線測試，確認錯誤會在送出前擋下。
+  - ［驗證 Codex 2026-12-18 22:47 +08:00：Mac 27.3 以[離線診斷](docs/verification/Media285/TruncatedImageCheck.swift)對照 `01d690a` 和 `41ba222`，chart.png 只留前 32 bytes 時兩版都無法解碼卻被接受，完整圖接受、前 8 bytes 拒絕。沒有呼叫 ZCode 帳號。］
+  - ［解決 Codex 2026-12-22 00:33 +08:00：[4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c) Apple 附件檢查先限制來源尺寸，再解碼首幀縮圖。］
+  - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，Mac 離線拒絕 0、8、32 位元組 PNG 及錯誤副檔名，完整 PNG、JPEG、GIF、WebP 通過。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
+
+- **macOS 隔離 HOME 時，核對 ZCode 登入與模型目錄、人格及記憶匯入的讀取範圍**（來源：[PR #410 複審](https://github.com/GangeWang/AI-Room-Native/pull/410#issuecomment-7888236519)）［新增 Codex 2026-12-20 22:18 +08:00］（issue #411）
+  - #407 已統一探測和執行檔查找。另有程式直接讀取預設家目錄，macOS 以不同 HOME 啟動時可能指向另一個目錄。此為靜態觀察，尚未證實有實際誤讀。用兩份隔離合成資料核對各入口，決定哪些應跟隨 HOME、哪些應限於明確選擇的目錄，保留一般啟動與明確指定路徑行為。
+  - ［解決 Codex 2026-12-22 00:33 +08:00：[4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c) 人格、記憶和 ZCode 預設跟隨有效的個人目錄，明確傳入的目錄優先。］
+  - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，Mac 指定家目錄空白和有資料各測一次。舊預設各有 8 項斷言失敗，套回修正均通過。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
+
+- **Linux 每次產生登入腳本都留下一個新的暫存資料夾**（來源：#402 審查，[#403](https://github.com/GangeWang/AI-Room-Native/issues/403)）［新增 Claude 2026-12-20 13:35 +08:00］（issue #403）
+  - 沒有實際測出來過，是靜態審查發現的疑慮。
+  - `LoginScript.defaultFolder` 在 Linux 每次讀取都換一個 `airoom-login-<UUID>`，`write` 的預設參數每次呼叫都讀一次，舊資料夾和腳本不會清掉。Mac、Windows 不受影響；目前 Linux 沒有畫面呼叫，影響很小。修不修由柑橘決定。
+  - ［解決 Codex 2026-12-22 00:33 +08:00：[4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c) Linux 每個行程重用一個隨機登入目錄。］
+  - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，Linux x86_64 原版連讀路徑不符。修後連寫兩次同一檔案，目錄、腳本權限均為 0700。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
 
 2026-12-12 從上面移過來的，內容照原文。
 
@@ -307,16 +332,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-21 15:49 +08:00：1038（e7edcb5）的新測試涵蓋啟用時存好後重新判斷、單行欄位選取範圍、還原待決不交回焦點與清除舊組字目標。另以實機驗[八組系統注音](docs/verification/MacQuitReview414/ime.tsv)，七次關閉提醒後未點滑鼠即可繼續編輯。］
   - ［驗證 Codex 2026-12-21 18:03 +08:00：更正 1038 的 C6 範圍為同層 AppKit 對照。1041（be3f4f1）在工作台內驗證中段選取、尾端游標與還原時不重存同值。實機「前往…」兩案與「直播主題」連續失敗、關閉後再編輯及重開均通過。見[四審後驗收](docs/verification/MacQuitFifth414/README.md)。］
   - ［驗證 Codex 2026-12-21 21:27 +08:00：五審發現嘴型欄聚焦會重存並反覆跳提醒。d2412a6 比對即時值，兩個原生案例由失敗轉通過。安裝版連續三次真實修改後分別用 Return、Esc、滑鼠關閉再編輯，重開讀回 MouthxyzOpen。見[五審後驗收](docs/verification/MacQuitSixth414/README.md)。］
-
-- 在 Mac 實機再走一次完整流程：還原、取消、只在記憶體編輯、重試還原、確認、結束 App、直播、各執行器跑一輪。［新增 Claude 2026-12-15 13:17 +08:00］（issue #307）
-  - ［驗證 Codex 2026-12-20 23:36 +08:00：在 macOS 27.3 的 eae06e0 正式安裝版 0.6.0（1024）完成[操作與測試紀錄](docs/verification/MacAcceptance307/README.md)。當時注音下 XCUITest 送一次 ⌘Q，20 次取樣未見警告。OBS 首輪設定摘要 11/12 相同，次輪使用新基準為 12/12。］
-  - ［解決 Codex 2026-12-21 01:14 +08:00：[#412](https://github.com/GangeWang/AI-Room-Native/pull/412) 已合併。依[複審紀錄](https://github.com/GangeWang/AI-Room-Native/pull/412#issuecomment-7890360580)，柑橘實體按鍵在注音與 ABC 都出現警告。Claude 比對 OBS 場景 JSON，差異僅為鍵順序，排序後內容相同。另發現的提醒阻擋退出由 #413 處理。］
-  - ［驗證 Codex 2026-12-21 01:14 +08:00：以 530efbb 安裝版 1028 重跑還原、退出、工位與本機 OBS。詳見[補驗及未測範圍](docs/verification/MacQuit413/README.md)。#308 另驗。］
-  - ［驗證 Codex 2026-12-21 10:52 +08:00：以 0dbd4c5 的 1032 正式路徑重跑[完整實機流程](docs/verification/MacSave415/README.md)，含還原、雙重取消、四工位重開及兩次 OBS 本機錄影。兩段均完整解碼，設定各 12/12 相同。已還原 1024 並核對正式存檔。1031 首輪場景差異由 #416 另追。］
-  - ［驗證 Codex 2026-12-21 13:09 +08:00：1036（cc61ca8）重跑[實機驗收與四工位](docs/verification/MacQuitRetry414/README.md)。55 次 XCUITest 成功。OBS 兩段解碼通過，設定差異由 #416 另追，還原後 12/12。收尾恢復 1024、簽章、41 檔與 ABC，正式加密主檔摘要未變。］
-  - ［驗證 Codex 2026-12-21 16:01 +08:00：正式路徑 1038（e7edcb5）完成[60 次實機自動化](docs/verification/MacQuitReview414/README.md)，含提前退出、重試、三種還原結果、注音、四工位與兩次本機錄影。OBS 原始摘要 9/12、11/12，差異逐欄符合 #416 的視窗與預覽狀態，還原後 12/12 一致。已還原原安裝版 1024，正式存檔摘要不變。］
-  - ［驗證 Codex 2026-12-21 18:03 +08:00：正式安裝路徑 1041（be3f4f1）[76 次 XCUITest](docs/verification/MacQuitFifth414/installed.tsv) 通過，含補測 16 次與重跑原有 60 次。核對還原與取消、注音、四工位及 CLI、兩次 OBS 錄影。已還原 1024、ABC 與測前設定。未測項目及範圍見[驗收報告](docs/verification/MacQuitFifth414/README.md)。］
-  - ［驗證 Codex 2026-12-21 21:27 +08:00：1043 重跑 76 次並補嘴型與跨版移轉，[87 次 XCUITest 通過](docs/verification/MacQuitSixth414/installed.tsv)，含舊版 941 一次。另列認證逾時一次與定位控制項失敗四次。四工位、注音、雙 VTS、OBS 兩輪及原版還原已核對。[預設跳過的 17 項](docs/verification/MacQuitSixth414/opt-in.tsv) 另跑 13 項通過，四項 ZCode 等可用服務。］
 
 - **Antigravity 使用者訊息的 JSON 鍵順序在非 Apple 平台不固定，測試偶爾失敗**（來源：#286 規劃 18 PR 1 實測）［新增 Claude 2026-12-19 20:33 +08:00］（issue #395）
   - 實測過。`AntigravityTests.testAttachmentsAreListedByPathAndTheirFolderJoinsTheWorkspace` 第 81 行比對兩次 `Antigravity.userMessage(prompt: "hi")` 的位元組，同一份執行檔重跑 30 次，Windows 失敗 7 次、Linux 失敗 1 次（main 的 `macos` 樹 `6da3704`）。
