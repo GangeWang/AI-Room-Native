@@ -62,7 +62,7 @@ struct LiveRoomView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 onAirBadge
-                TextField(t("直播主題", "Show topic"), text: Binding(
+                TextField(t("直播主題", "Show topic"), text: Binding.editedText(
                     get: { settings.topic },
                     set: { value in store.updateLiveConfig { $0.topic = String(value.prefix(2_000)) } }))
                     .textFieldStyle(.roundedBorder)

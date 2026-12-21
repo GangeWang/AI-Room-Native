@@ -125,9 +125,10 @@ struct LiveStageView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     Text(t("連接埠", "Port"))
-                    TextField("4455", value: Binding(get: { obsSettings.port },
-                                                     set: { value in store.updateLiveStage { $0.obs.port = value } }),
-                              format: .number.grouping(.never))
+                    TextField("4455", value: Binding.editedPort(
+                        get: { settings.obs.port },
+                        set: { value in store.updateLiveStage { $0.obs.port = value } }
+                    ), format: .number.grouping(.never))
                         .frame(width: 70).textFieldStyle(.roundedBorder)
                     SecureField(obsSettings.password.isEmpty ? t("WebSocket 密碼", "WebSocket password")
                                                                : t("已儲存（重新輸入可更換）", "Saved (type to replace)"),
@@ -212,9 +213,10 @@ struct LiveStageView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Text(t("VTS 連接埠", "VTS port"))
-                TextField("8001", value: Binding(get: { character.vtsPort },
-                                                 set: { value in store.updateStageCharacter(agent) { $0.vtsPort = value } }),
-                          format: .number.grouping(.never))
+                TextField("8001", value: Binding.editedPort(
+                    get: { settings.character(agent).vtsPort },
+                    set: { value in store.updateStageCharacter(agent) { $0.vtsPort = value } }
+                ), format: .number.grouping(.never))
                     .frame(width: 80).textFieldStyle(.roundedBorder)
                 Button(stage.isConnected(agent) ? t("重新連線", "Reconnect") : t("連線", "Connect")) { store.connectVTubeStudio(agent) }
                     .buttonStyle(.studioPrimary)

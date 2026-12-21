@@ -229,8 +229,8 @@ struct LifeEditor: View {
                 ForEach(RoutinePeriod.allCases) { period in
                     GridRow {
                         Text("\(period.title) \(period.hours.from):00–\(period.hours.to):00").font(.callout).foregroundStyle(.secondary)
-                        TextField(period.example, text: Binding(
-                            get: { member.routine[period.rawValue] ?? "" },
+                        TextField(period.example, text: Binding.editedText(
+                            get: { store.card(member.agent)?.routine[period.rawValue] ?? "" },
                             set: { value in store.updateLife(member.agent) { $0.routine[period.rawValue] = value } }))
                             .textFieldStyle(.roundedBorder)
                     }
@@ -266,8 +266,8 @@ struct LifeEditor: View {
                     ForEach(others) { other in
                         HStack {
                             Text(other.name).frame(width: 110, alignment: .leading)
-                            TextField(t("例如：老搭檔，常互相吐槽", "e.g. old partners who tease each other"), text: Binding(
-                                get: { member.relations.first { $0.agent == other.agent }?.text ?? "" },
+                            TextField(t("例如：老搭檔，常互相吐槽", "e.g. old partners who tease each other"), text: Binding.editedText(
+                                get: { store.card(member.agent)?.relations.first { $0.agent == other.agent }?.text ?? "" },
                                 set: { value in store.updateLife(member.agent) { card in
                                     card.relations.removeAll { $0.agent == other.agent }
                                     card.relations.append(MemberRelation(agent: other.agent, text: value))

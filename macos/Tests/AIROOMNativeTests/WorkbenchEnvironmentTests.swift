@@ -146,20 +146,12 @@ final class WorkbenchEnvironmentTests: XCTestCase {
     }
 
     private func checkWorkbenchField(selection: NSRange) async throws {
-        func findField(_ view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable { return field }
-            for child in view.subviews {
-                if let field = findField(child) { return field }
-            }
-            return nil
-        }
-
         let model = try await loaded()
         let text = "甲🍵乙"
         let window = mount(TextField("Topic", text: .constant(text))
             .modifier(WorkbenchPrompts(language: .zhTW)), model: model)
         defer { window.close() }
-        let field = try XCTUnwrap(findField(try XCTUnwrap(window.contentView)))
+        let field = try XCTUnwrap(editableField(in: window.contentView, text: text))
         XCTAssertTrue(window.makeFirstResponder(field))
         let initial = try XCTUnwrap(field.currentEditor() as? NSTextView)
         initial.setSelectedRange(selection)
@@ -167,11 +159,140 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         model.status.message = "Write failed"
         try await waitUntil { !field.isEnabled && field.currentEditor() == nil }
         model.status.dismissNotice("Write failed")
-        try await waitUntil { field.isEnabled && field.currentEditor() != nil }
+        try await waitUntil { model.status.message != nil || (field.isEnabled && field.currentEditor() != nil) }
         let restored = try XCTUnwrap(field.currentEditor() as? NSTextView)
         XCTAssertTrue(window.firstResponder === restored)
         XCTAssertEqual(restored.string, text)
         XCTAssertEqual(restored.selectedRange(), selection)
+    }
+
+    func testReturningFocusDoesNotResaveTheLiveTopic() async throws {
+        let model = try await loaded()
+        model.live.ensureLiveRoom()
+        model.live.updateLiveConfig { $0.topic = "abcde" }
+        try await checkPersistedField(LiveRoomView(store: model.live), model: model) {
+            model.live.configuration.topic
+        }
+    }
+
+    func testReturningFocusDoesNotResaveTheMemberFields() async throws {
+        for key in [\MemberCard.name, \.userTitle, \.motto] {
+            let model = try await loaded()
+            var member = try XCTUnwrap(model.archiveStore.card(.claude))
+            member[keyPath: key] = "abcde"
+            model.updateMember(member)
+            try await checkPersistedField(MembersView(), model: model) {
+                model.archiveStore.card(.claude)?[keyPath: key]
+            }
+        }
+    }
+
+    func testEditedTextKeepsChangesInUnicodeRepresentation() {
+        var text = "é"
+        var writes = 0
+        let binding = Binding.editedText(get: { text }, set: { text = $0; writes += 1 })
+        binding.wrappedValue = "é"
+        XCTAssertEqual(writes, 0)
+        binding.wrappedValue = "e\u{301}"
+        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(Array(text.utf8), [0x65, 0xcc, 0x81])
+        binding.wrappedValue = "e\u{301}"
+        XCTAssertEqual(writes, 1)
+    }
+
+    func testReturningFocusDoesNotResaveTheMemberRoutine() async throws {
+        let model = try await loaded()
+        let period = try XCTUnwrap(RoutinePeriod.allCases.first).rawValue
+        model.memberLife.updateLife(.claude) { $0.routine[period] = "abcde" }
+        try await checkPersistedField(LifeEditor(store: model.memberLife, agent: .claude), model: model) {
+            model.memberLife.card(.claude)?.routine[period]
+        }
+    }
+
+    func testReturningFocusDoesNotResaveTheMemberRelation() async throws {
+        let model = try await loaded()
+        model.memberLife.updateLife(.claude) {
+            $0.relations = [MemberRelation(agent: .codex, text: "abcde")]
+        }
+        try await checkPersistedField(LifeEditor(store: model.memberLife, agent: .claude), model: model) {
+            model.memberLife.card(.claude)?.relations.first { $0.agent == .codex }?.text
+        }
+    }
+
+    func testFocusWithoutAnEditDoesNotSaveTheOBSPort() async throws {
+        let model = try await loaded()
+        model.live.updateLiveStage { $0.obs.port = 4455 }
+        try await checkPort(model, port: 4455) { model.live.stageSettings.obs.port }
+    }
+
+    func testFocusWithoutAnEditDoesNotSaveTheVTSPort() async throws {
+        let model = try await loaded()
+        model.live.updateStageCharacter(.claude) {
+            $0.drivesAvatar = true
+            $0.vtsPort = 8123
+        }
+        try await checkPort(model, port: 8123) { model.live.stageSettings.character(.claude).vtsPort }
+    }
+
+    private func checkPort(_ model: WorkbenchModel, port: Int, value: () -> Int) async throws {
+        let window = mount(LiveStageView(store: model.live)
+            .modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        try await waitUntil { self.editableField(in: window.contentView, text: String(port)) != nil }
+        let field = try XCTUnwrap(editableField(in: window.contentView, text: String(port)))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let file = try XCTUnwrap(model.archiveStore.persistence?.root).appendingPathComponent("state.aesgcm")
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        model.status.message = "Notice"
+        try await waitUntil { !field.isEnabled && field.currentEditor() == nil }
+        XCTAssertEqual(model.status.message, "Notice")
+        model.status.dismissNotice("Notice")
+        try await waitUntil { model.status.message != nil || (field.isEnabled && field.currentEditor() != nil) }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(model.status.message)
+        XCTAssertFalse(model.archiveStore.state.lastSaveFailed)
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.insertText("4556", replacementRange: NSRange(location: 0, length: 4))
+        try await waitUntil { value() == 4556 && model.status.message != nil }
+    }
+
+    private func checkPersistedField<Page: View>(_ page: Page, model: WorkbenchModel,
+                                                 value: () -> String?) async throws {
+        let window = mount(page.modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        try await waitUntil { self.editableField(in: window.contentView, text: "abcde") != nil }
+        let field = try XCTUnwrap(editableField(in: window.contentView, text: "abcde"))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        let file = try XCTUnwrap(model.archiveStore.persistence?.root).appendingPathComponent("state.aesgcm")
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+
+        // Keep the store unwritable. An echoed value on focus or selection
+        // must not reopen the notice, but a second real edit must report again.
+        for (letter, result, caret) in [("x", "abxcde", 3), ("y", "abxycde", 4)] {
+            let current = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            current.insertText(letter, replacementRange: current.selectedRange())
+            try await waitUntil { model.status.message != nil && !field.isEnabled && field.currentEditor() == nil }
+            XCTAssertEqual(value(), result)
+            model.status.dismissNotice(try XCTUnwrap(model.status.message))
+            try await waitUntil { model.status.message != nil || (field.isEnabled && field.currentEditor() != nil) }
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertNil(model.status.message)
+            let restored = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            XCTAssertTrue(window.firstResponder === restored)
+            XCTAssertEqual(restored.selectedRange(), NSRange(location: caret, length: 0))
+        }
+    }
+
+    private func editableField(in view: NSView?, text: String) -> NSTextField? {
+        if let field = view as? NSTextField, field.isEditable, field.stringValue == text { return field }
+        for child in view?.subviews ?? [] {
+            if let field = editableField(in: child, text: text) { return field }
+        }
+        return nil
     }
 
     func testClosingNoticeReturnsTheFieldEditorSelection() async throws {
