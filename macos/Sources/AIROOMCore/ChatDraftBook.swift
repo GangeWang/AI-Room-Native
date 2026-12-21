@@ -44,20 +44,20 @@ import Foundation
     public func changed(_ member: MemberID) {
         guard state.storageAvailable else { return }
         dirty.insert(member)
-        scheduler.replace(after: 800) { [weak self] in self?.savePending() }
+        scheduler.replace(after: 800) { [weak self] in
+            guard let self, self.flushPending() else { return }
+            self.state.persist()
+        }
     }
 
-    /// Drain the same pending edits on timer delivery or just before quitting.
-    /// A suspended restore's snapshot must never be flushed into the main file.
-    /// Return whether a write was attempted, even if that write failed.
-    @discardableResult
-    package func savePending() -> Bool {
+    /// Copy pending edits into the live archive. The caller chooses how to
+    /// write it and report failures, without touching a suspended restore.
+    package func flushPending() -> Bool {
         guard state.storageAvailable, !dirty.isEmpty else { return false }
         scheduler.cancel()
         let members = dirty
         dirty.removeAll()
         for member in members { flush(member) }
-        state.persist()
         return true
     }
 

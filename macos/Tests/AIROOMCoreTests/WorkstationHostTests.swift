@@ -418,16 +418,19 @@ final class WorkstationHostTests: XCTestCase {
         try store.save(SavedState(conversations: [Conversation(agent: .claude, draft: "on disk")]))
         let host = try await launch(store, services: services(runner: runner, scheduler: clock))
         gate.refusesWrite = true
+        var failures: Int { reports.filter { if case .saveFailed = $0 { return true }; return false }.count }
+        let before = failures
         host.setDraft("unsaved", for: .claude)
         host.draftChanged(.claude)
         clock.fire()
-        XCTAssertTrue(reports.contains { if case .saveFailed = $0 { return true }; return false })
+        XCTAssertEqual(failures, before + 1, "an ordinary timer failure must be reported")
         XCTAssertEqual(host.storage, .saved, "the store must still accept retries")
         let attempts = gate.attempts
         XCTAssertEqual(host.quitReason, .saveFailed)
         XCTAssertEqual(gate.attempts, attempts)
         XCTAssertEqual(host.prepareToQuit(), .saveFailed)
         XCTAssertEqual(gate.attempts, attempts + 1)
+        XCTAssertEqual(failures, before + 1, "a quit retry must not post a second notice")
         XCTAssertEqual(host.draft(for: .claude), "unsaved")
         XCTAssertEqual(try store.load().conversations.first?.draft, "on disk")
         gate.refusesWrite = false
@@ -443,6 +446,13 @@ final class WorkstationHostTests: XCTestCase {
         host.draftChanged(.claude)
         XCTAssertEqual(host.prepareToQuit(), .saveFailed)
         XCTAssertEqual(gate.attempts, successful + 1, "a failed drain must not be retried in the same request")
+        XCTAssertEqual(failures, before + 1, "draining a new draft must only show the quit warning")
+        XCTAssertEqual(host.draft(for: .claude), "pending")
+        XCTAssertEqual(try store.load().conversations.first?.draft, "unsaved")
+        host.setDraft("after cancel", for: .claude)
+        host.draftChanged(.claude)
+        clock.fire()
+        XCTAssertEqual(failures, before + 2, "a later edit must still report a failed timer save")
         gate.refusesWrite = false
         host.setDraft("retried", for: .claude)
         host.draftChanged(.claude)
@@ -499,12 +509,18 @@ final class WorkstationHostTests: XCTestCase {
         let gate = WriteGate(), clock = DraftTestClock()
         let store = try LocalStateStore(root: stateRoot, protector: gate)
         try store.save(SavedState(conversations: [Conversation(agent: .claude, draft: "old")]))
-        let desk = HeadlessDeskHost(store: store, runner: runner, scheduler: clock)
+        var failures = 0
+        let desk = HeadlessDeskHost(store: store, runner: runner, scheduler: clock, report: {
+            if case .saveFailed = $0 { failures += 1 }
+        })
         try await wait { desk.isLoaded }
         gate.refusesWrite = true
         desk.setDraft("lost without guard", for: .claude)
         desk.draftChanged(.claude)
         XCTAssertEqual(desk.prepareToQuit(), .saveFailed)
+        XCTAssertEqual(failures, 0)
+        XCTAssertEqual(desk.prepareToQuit(), .saveFailed)
+        XCTAssertEqual(failures, 0)
         XCTAssertFalse(clock.hasPendingSave)
         XCTAssertEqual(try store.load().conversations.first?.draft, "old")
         gate.refusesWrite = false

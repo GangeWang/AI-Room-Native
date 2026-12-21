@@ -12,14 +12,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var confirmingQuit = false
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        attemptToQuit(activate: { sender.activate(ignoringOtherApps: true) }, confirm: QuitConfirmation.ask)
+    }
+
+    func attemptToQuit(activate: () -> Void, confirm: (QuitConfirmation.Reason, InterfaceLanguage) -> Bool)
+        -> NSApplication.TerminateReply {
         guard !confirmingQuit else { return .terminateCancel }
         confirmingQuit = true
         defer { confirmingQuit = false }
         guard let workbench, workbench.lifecycle.host.prepareToQuit() != nil else { return .terminateNow }
-        sender.activate(ignoringOtherApps: true)
+        activate()
         // Activation may itself have completed a save. Recheck without writing twice.
         guard let reason = workbench.lifecycle.host.quitReason else { return .terminateNow }
-        return QuitConfirmation.ask(reason, language: workbench.archiveStore.archive.settings.language) ? .terminateNow : .terminateCancel
+        return confirm(reason, workbench.archiveStore.archive.settings.language) ? .terminateNow : .terminateCancel
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

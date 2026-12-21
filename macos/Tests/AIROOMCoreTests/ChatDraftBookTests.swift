@@ -79,7 +79,7 @@ final class ChatDraftBookTests: XCTestCase {
         try store.storeAttachment(Data("abc".utf8), id: item.id)
         let book = ChatDraftBook(state: state, scheduler: clock) { _ in ("new", [item]) }
         book.changed(.claude)
-        book.savePending()
+        state.saveBeforeQuit(book)
         XCTAssertFalse(clock.hasPendingSave)
         let saved = try store.load()
         let topic = try XCTUnwrap(saved.conversations.first)
@@ -91,7 +91,7 @@ final class ChatDraftBookTests: XCTestCase {
         frozen.suspend(preserving: frozen.pendingBackupDrafts())
         blocked.storageAvailable = false
         blocked.memoryOnly = true
-        frozen.savePending()
+        XCTAssertFalse(frozen.flushPending())
         XCTAssertEqual(blocked.saves, 0)
         XCTAssertEqual(blocked.archive, saved)
     }

@@ -110,25 +110,99 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         XCTAssertEqual(editor.string, "draft414")
     }
 
-    func testClosingNoticeDoesNotTakeFocusFromAnotherControl() async throws {
-        let model = try await loaded()
-        let window = mount(NoticeEditor().modifier(WorkbenchPrompts(language: .zhTW)), model: model)
-        defer { window.close() }
+    // Use a sibling control so SwiftUI disabling the content cannot mask a
+    // stale focus callback attempting to reactivate an editable control.
+    private func addSibling(_ control: NSView, to window: NSWindow) throws {
         let hosted = try XCTUnwrap(window.contentView)
         let container = NSView(frame: hosted.frame)
         window.contentView = container
         container.addSubview(hosted)
-        let editor = try XCTUnwrap(textView(in: hosted))
+        container.addSubview(control)
+    }
+
+    func testClosingNoticeDoesNotTakeFocusFromAnotherControl() async throws {
+        let model = try await loaded()
+        let window = mount(NoticeEditor().modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        let editor = try XCTUnwrap(textView(in: window.contentView))
+        let other = NSTextView(frame: NSRect(x: 0, y: 0, width: 80, height: 20))
+        try addSibling(other, to: window)
         XCTAssertTrue(window.makeFirstResponder(editor))
         model.status.message = "Write failed"
         try await waitUntil { !editor.isEditable }
-        let other = NSTextView(frame: NSRect(x: 0, y: 0, width: 80, height: 20))
-        container.addSubview(other)
         XCTAssertTrue(window.makeFirstResponder(other))
         model.status.dismissNotice("Write failed")
         try await waitUntil { editor.isEditable }
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(window.firstResponder === other)
+    }
+
+    func testClosingNoticeReturnsTheFieldEditorSelection() async throws {
+        let model = try await loaded()
+        let window = mount(Color.clear.modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        let field = NSTextField(string: "甲🍵乙")
+        field.frame = NSRect(x: 10, y: 10, width: 200, height: 28)
+        try addSibling(field, to: window)
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let initial = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        XCTAssertTrue(initial.isFieldEditor)
+        let selection = (field.stringValue as NSString).range(of: "🍵")
+        initial.setSelectedRange(selection)
+        model.status.message = "Selection"
+        try await waitUntil { field.currentEditor() == nil }
+        model.status.dismissNotice("Selection")
+        try await waitUntil { field.currentEditor() != nil }
+        let restored = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        XCTAssertTrue(window.firstResponder === restored)
+        XCTAssertEqual(restored.selectedRange(), selection)
+        XCTAssertEqual(restored.string, "甲🍵乙")
+    }
+
+    func testRestoreReplacingNoticeDoesNotReturnFocusToTheEditor() async throws {
+        let model = try await loaded()
+        let store = try XCTUnwrap(model.archiveStore.persistence)
+        let backup = try store.backup()
+        try Data("unreadable fixture".utf8).write(to: store.root.appendingPathComponent("state.aesgcm"))
+        let window = mount(Color.clear.modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 160, height: 30))
+        try addSibling(editor, to: window)
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        model.status.message = "Before restore"
+        try await waitUntil { window.firstResponder !== editor }
+        model.restore(from: backup)
+        let copy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
+        model.status.message = nil
+        XCTAssertEqual(model.status.prompt(unverifiedCopy: copy), .restore(copy))
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertTrue(editor.isEditable)
+        XCTAssertFalse(window.firstResponder === editor)
+        XCTAssertEqual(try Data(contentsOf: copy), Data("unreadable fixture".utf8))
+    }
+
+    func testLaterNoticeDoesNotReuseAnEarlierCompositionTarget() async throws {
+        let model = try await loaded()
+        let window = mount(NoticeEditor().modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        let editor = try XCTUnwrap(textView(in: window.contentView))
+        let status = model.status
+        status.composition.update(editor, marked: true)
+        status.message = "During composition"
+        XCTAssertTrue(status.deferredEditor === editor)
+        status.composition.update(editor, marked: false)
+        try await waitUntil { !editor.isEditable }
+        status.dismissNotice("During composition")
+        try await waitUntil { window.firstResponder === editor && editor.isEditable }
+        XCTAssertNil(status.deferredEditor)
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        status.message = "Unrelated"
+        try await waitUntil { !editor.isEditable }
+        XCTAssertNil(status.deferredEditor)
+        status.dismissNotice("Unrelated")
+        try await waitUntil { editor.isEditable }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(window.firstResponder === editor)
     }
 
     func testNoticeDoesNotForceAnInputMethodToCommit() async throws {
@@ -233,6 +307,38 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         XCTAssertNotEqual(try store.load().conversations.first?.draft, "last keystroke")
         XCTAssertEqual(delegate.applicationShouldTerminate(NSApplication.shared), .terminateNow)
         XCTAssertEqual(try store.load().conversations.first?.draft, "last keystroke")
+    }
+
+    func testQuitRechecksTheSaveMadeDuringActivation() async throws {
+        let model = try await loaded()
+        let archive = model.archiveStore
+        let store = try XCTUnwrap(archive.persistence)
+        let file = store.root.appendingPathComponent("state.aesgcm")
+        let delegate = AppDelegate()
+        delegate.workbench = model
+        let host = model.lifecycle.host
+        host.setDraft("during activation", for: .claude)
+        host.draftChanged(.claude)
+        let previous = try Data(contentsOf: file)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        var activations = 0
+        let reply = delegate.attemptToQuit(activate: {
+            activations += 1
+            XCTAssertEqual(host.quitReason, .saveFailed)
+            do {
+                try FileManager.default.removeItem(at: file)
+                try previous.write(to: file)
+                try archive.saveArchive()
+            } catch { XCTFail("Cannot restore test archive: \(error)") }
+        }, confirm: { _, _ in
+            XCTFail("A successful activation save must not prompt")
+            return false
+        })
+        XCTAssertEqual(activations, 1)
+        XCTAssertEqual(reply, .terminateNow)
+        XCTAssertNil(host.quitReason)
+        XCTAssertEqual(try store.load().conversations.first?.draft, "during activation")
     }
 
     func testSaveFailureChangesTheStorageIndicatorUntilTheWriteSucceeds() async throws {
