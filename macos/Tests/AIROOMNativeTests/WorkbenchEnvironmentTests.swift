@@ -137,6 +137,43 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         XCTAssertTrue(window.firstResponder === other)
     }
 
+    func testClosingNoticeRestoresSelectionInsideDisabledWorkbench() async throws {
+        try await checkWorkbenchField(selection: NSRange(location: 1, length: 2))
+    }
+
+    func testClosingNoticeRestoresCaretAtEndOfWorkbenchField() async throws {
+        try await checkWorkbenchField(selection: NSRange(location: 4, length: 0))
+    }
+
+    private func checkWorkbenchField(selection: NSRange) async throws {
+        func findField(_ view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            for child in view.subviews {
+                if let field = findField(child) { return field }
+            }
+            return nil
+        }
+
+        let model = try await loaded()
+        let text = "甲🍵乙"
+        let window = mount(TextField("Topic", text: .constant(text))
+            .modifier(WorkbenchPrompts(language: .zhTW)), model: model)
+        defer { window.close() }
+        let field = try XCTUnwrap(findField(try XCTUnwrap(window.contentView)))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let initial = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        initial.setSelectedRange(selection)
+        XCTAssertEqual(initial.selectedRange(), selection)
+        model.status.message = "Write failed"
+        try await waitUntil { !field.isEnabled && field.currentEditor() == nil }
+        model.status.dismissNotice("Write failed")
+        try await waitUntil { field.isEnabled && field.currentEditor() != nil }
+        let restored = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        XCTAssertTrue(window.firstResponder === restored)
+        XCTAssertEqual(restored.string, text)
+        XCTAssertEqual(restored.selectedRange(), selection)
+    }
+
     func testClosingNoticeReturnsTheFieldEditorSelection() async throws {
         let model = try await loaded()
         let window = mount(Color.clear.modifier(WorkbenchPrompts(language: .zhTW)), model: model)

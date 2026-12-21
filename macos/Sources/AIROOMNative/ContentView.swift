@@ -370,6 +370,7 @@ private extension ToolbarContent {
 }
 
 struct WorkbenchPrompts: ViewModifier {
+    @State private var fieldSelection = NoticeFieldReader.Selection()
     @EnvironmentObject private var model: WorkbenchModel
     @EnvironmentObject private var notices: WorkbenchStatus
     @EnvironmentObject private var lifecycle: WorkstationStore
@@ -378,6 +379,8 @@ struct WorkbenchPrompts: ViewModifier {
         let prompt = notices.prompt(unverifiedCopy: lifecycle.host.unverifiedCopy)
         return content
             .environment(\.workbenchComposition, notices.composition)
+            .background(NoticeFieldReader(selection: fieldSelection).frame(width: 0, height: 0))
+            .onReceive(notices.$message) { fieldSelection.capture($0) }
             .disabled(prompt != nil)
             .accessibilityHidden(prompt != nil)
             .overlay {
@@ -388,7 +391,7 @@ struct WorkbenchPrompts: ViewModifier {
                         RestoreConfirmation(file: file, language: language, cancel: model.cancelUnverifiedRestore,
                                             confirm: model.confirmUnverifiedRestore)
                     case .notice(let message):
-                        NoticeEditorFocus(deferredEditor: notices.deferredEditor) {
+                        NoticeEditorFocus(fieldSelection: fieldSelection, deferredEditor: notices.deferredEditor) {
                             notices.message == nil && lifecycle.host.unverifiedCopy == nil
                         }
                         .frame(width: 0, height: 0)

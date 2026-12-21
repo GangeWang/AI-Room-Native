@@ -459,6 +459,23 @@ final class WorkstationHostTests: XCTestCase {
         clock.fire()
         XCTAssertNil(host.quitReason)
         XCTAssertEqual(try store.load().conversations.first?.draft, "retried")
+
+        // A failed save and a newer pending edit coexist. The retry must drain
+        // the edit even though lastSaveFailed alone already requires a write.
+        gate.refusesWrite = true
+        host.setDraft("seed", for: .claude)
+        host.draftChanged(.claude)
+        clock.fire()
+        XCTAssertEqual(host.quitReason, .saveFailed)
+        gate.refusesWrite = false
+        host.setDraft("seedk", for: .claude)
+        host.draftChanged(.claude)
+        XCTAssertTrue(clock.hasPendingSave)
+        let beforeRetry = gate.attempts
+        XCTAssertNil(host.prepareToQuit())
+        XCTAssertEqual(gate.attempts, beforeRetry + 1)
+        XCTAssertFalse(clock.hasPendingSave)
+        XCTAssertEqual(try store.load().conversations.first?.draft, "seedk")
     }
 
     func testImmediateQuitDrainsBothComposersButReadingReasonDoesNotWrite() async throws {
@@ -530,6 +547,23 @@ final class WorkstationHostTests: XCTestCase {
         desk.draftChanged(.claude)
         XCTAssertNil(desk.prepareToQuit())
         XCTAssertEqual(try store.load().conversations.first?.draft, "newest")
+
+        // A failed save and a newer pending edit coexist. The retry must drain
+        // the edit even though lastSaveFailed alone already requires a write.
+        gate.refusesWrite = true
+        desk.setDraft("seed", for: .claude)
+        desk.draftChanged(.claude)
+        clock.fire()
+        XCTAssertEqual(desk.quitReason, .saveFailed)
+        gate.refusesWrite = false
+        desk.setDraft("seedk", for: .claude)
+        desk.draftChanged(.claude)
+        XCTAssertTrue(clock.hasPendingSave)
+        let beforeRetry = gate.attempts
+        XCTAssertNil(desk.prepareToQuit())
+        XCTAssertEqual(gate.attempts, beforeRetry + 1)
+        XCTAssertFalse(clock.hasPendingSave)
+        XCTAssertEqual(try store.load().conversations.first?.draft, "seedk")
     }
 
     func testCancelledRestoreKeepsEditsInMemoryAndEndingThenNeedsConfirmation() async throws {

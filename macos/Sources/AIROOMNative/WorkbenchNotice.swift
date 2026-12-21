@@ -49,9 +49,41 @@ struct WorkbenchNotice: View {
     }
 }
 
+/// SwiftUI ends single-line editing when the workbench becomes disabled,
+/// before the notice overlay is attached. Observe only this workbench's window.
+struct NoticeFieldReader: NSViewRepresentable {
+    @MainActor
+    final class Selection {
+        weak var probe: NSView?
+        private(set) weak var field: NSTextField?
+        private(set) var range: NSRange?
+
+        func capture(_ message: String?) {
+            field = nil
+            range = nil
+            guard message != nil, let editor = probe?.window?.firstResponder as? NSTextView,
+                  editor.isFieldEditor, !editor.hasMarkedText(),
+                  let owner = editor.delegate as? NSTextField, owner.currentEditor() === editor else { return }
+            field = owner
+            range = editor.selectedRange()
+        }
+    }
+
+    let selection: Selection
+
+    func makeNSView(context: Context) -> NSView {
+        let probe = NSView()
+        selection.probe = probe
+        return probe
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
 /// Keep the saved responder outside the message-specific view. Replacing a
 /// notice must not restore focus between two reports or interrupt marked text.
 struct NoticeEditorFocus: NSViewRepresentable {
+    let fieldSelection: NoticeFieldReader.Selection
     weak var deferredEditor: NSView?
     let mayRestore: @MainActor () -> Bool
 
@@ -76,6 +108,10 @@ struct NoticeEditorFocus: NSViewRepresentable {
     func makeNSView(context: Context) -> Anchor {
         let anchor = Anchor()
         anchor.source = deferredEditor
+        if deferredEditor == nil {
+            anchor.source = fieldSelection.field
+            anchor.selection = fieldSelection.range
+        }
         return anchor
     }
     func updateNSView(_ view: Anchor, context: Context) {}
