@@ -286,12 +286,14 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-21 12:38 +08:00：依 [Claude 二審](https://github.com/GangeWang/AI-Room-Native/pull/414#issuecomment-7901324552)，將兩份測後場景副本的 `scaling_level` 僅在記憶體從 -2 換回 -11，兩份原始位元組及排序後 JSON 均與各自測前摘要相同。[比對結果](https://github.com/GangeWang/AI-Room-Native/issues/416#issuecomment-7901544355) 確認場景檔只有預覽縮放等級不同，觸發操作尚未重現，保留追蹤。］
   - ［驗證 Codex 2026-12-21 13:09 +08:00：[1036 兩輪比對](https://github.com/GangeWang/AI-Room-Native/issues/416#issuecomment-7902250717) 首輪重現反向的 -2 到 -11，兩份場景其餘位元組相同。兩輪均有 BasicWindow 的 DockState、geometry 變化。已保留副本並恢復本輪測前狀態，12/12 相同。尚未分離觸發因素，繼續追蹤。］
   - ［解決 Codex 2026-12-21 15:49 +08:00：依 [Claude 三審的四個未啟動 AI Room 對照](https://github.com/GangeWang/AI-Room-Native/pull/414#issuecomment-7904510905) 和 [#416 結論](https://github.com/GangeWang/AI-Room-Native/issues/416#issuecomment-7905073195)，單獨啟閉 OBS 即可重現已載入集合的預覽縮放與視窗配置變化。由 [#414](https://github.com/GangeWang/AI-Room-Native/pull/414) 記錄，驗收分列視窗狀態與其他設定，保留逐檔、逐欄核對及還原要求。沒有更動產品的場景控制。］
+  - ［驗證 Codex 2026-12-21 18:03 +08:00：從 1041 控制 OBS 33.0.3 [兩次本機錄影](docs/verification/MacQuitFifth414/recordings.tsv)，11.617、11.550 秒，完整解碼，未推流。原始設定 9/12、11/12 相同。逐欄核對預覽縮放與視窗狀態，還原後 12/12。隨 #414 合併結案。］
 
 - **存檔寫入失敗後退出未警告，尚未寫回的修改會遺失**（來源：[Claude 複審](https://github.com/GangeWang/AI-Room-Native/pull/414#issuecomment-7898229832)）［新增 Codex 2026-12-21 09:14 +08:00］（issue #415）
   - ［解決 Codex 2026-12-21 10:42 +08:00：[#414](https://github.com/GangeWang/AI-Room-Native/pull/414) 的 0568721 分開記錄寫入資格和主檔寫入失敗，兩個宿主在退出前處理待存草稿與附件，成功寫回或採用新存檔後才清除失敗狀態。］
   - ［驗證 Codex 2026-12-21 10:49 +08:00：在 macOS 27.3 的 1032（0dbd4c5）實測隔離目錄寫入失敗、提醒開關時的四次退出取消、重試重開和明確放棄。Mac、Linux、Windows 五筆共用新案例均通過。見[實機與反向紀錄](docs/verification/MacSave415/README.md)。］
   - ［驗證 Codex 2026-12-21 13:05 +08:00：[#414 二審後](docs/verification/MacQuitRetry414/README.md) 的 1036（cc61ca8）在 macOS 27.3 實測恢復寫入後不再編輯就 ⌘Q，重開讀到 seed3。持續失敗時取消退出保留草稿，明確放棄重開讀到 seed30。兩宿主共用一次寫入規則，Linux 12 個 workflow 執行步驟及三台的工作站測試均通過。］
   - ［驗證 Codex 2026-12-21 15:49 +08:00：以 e7edcb5 驗證新編輯後約 126 ms 送出 ⌘Q，取消退出及從選單重試取消均沒有額外提醒。再次編輯的定時寫入失敗仍會通知。恢復權限退出、重開確認最後草稿為 seed。見[本輪實驗](docs/verification/MacQuitReview414/README.md)。］
+  - ［驗證 Codex 2026-12-21 18:03 +08:00：以 be3f4f1 驗證 N1。上次存檔失敗後恢復可寫，輸入 k 隨即退出，重開讀回 seedk。兩個宿主在三平台[對調補存順序](docs/verification/MacQuitFifth414/reverse.tsv)都漏掉 k，還原都通過。］
 
 - **Mac 工作台提醒顯示時，⌘Q 與選單結束無法進入正常退出流程**（來源：[Claude 複審](https://github.com/GangeWang/AI-Room-Native/pull/412#issuecomment-7890360580)）［新增 Codex 2026-12-21 00:37 +08:00］（issue #413）
   - ［解決 Codex 2026-12-21 01:14 +08:00：[5098669](https://github.com/GangeWang/AI-Room-Native/commit/50986696ec284efe3a1e952e7350af6328622683) 將資訊提醒移入工作台，保留還原優先權和原退出警告。[530efbb](https://github.com/GangeWang/AI-Room-Native/commit/530efbb5e4b27dc61ed2296408915f1ee8e0154c) 補上冷啟動時的 Esc 關閉。］
@@ -299,6 +301,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-21 10:49 +08:00：[#414](https://github.com/GangeWang/AI-Room-Native/pull/414) 複審後以 1d70662 修正焦點和選字保護，0dbd4c5 修正第二則提醒沿用舊快捷鍵。1032 正式路徑實測備份及停止寫入各用 ⌘Q、選單退出，4/4 通過。另驗[六組注音輸入](docs/verification/MacSave415/ime.tsv)及雙重取消後的草稿和備份。］
   - ［驗證 Codex 2026-12-21 13:05 +08:00：1036（cc61ca8）重測四個提醒退出組合、選單、兩次取消與[八組系統注音](docs/verification/MacQuitRetry414/ime.tsv)。七次失敗提醒關閉後不點滑鼠直接按 Delete，逐一核對只少最後一字。另驗 [二審 Y1–Y5 和其他反向案例](docs/verification/MacQuitRetry414/reverse.tsv)。］
   - ［驗證 Codex 2026-12-21 15:49 +08:00：1038（e7edcb5）的新測試涵蓋啟用時存好後重新判斷、單行欄位選取範圍、還原待決不交回焦點與清除舊組字目標。另以實機驗[八組系統注音](docs/verification/MacQuitReview414/ime.tsv)，七次關閉提醒後未點滑鼠即可繼續編輯。］
+  - ［驗證 Codex 2026-12-21 18:03 +08:00：更正 1038 的 C6 範圍為同層 AppKit 對照。1041（be3f4f1）在工作台內驗證中段選取、尾端游標與還原時不重存同值。實機「前往…」兩案與「直播主題」連續失敗、關閉後再編輯及重開均通過。見[四審後驗收](docs/verification/MacQuitFifth414/README.md)。］
 
 - 在 Mac 實機再走一次完整流程：還原、取消、只在記憶體編輯、重試還原、確認、結束 App、直播、各執行器跑一輪。［新增 Claude 2026-12-15 13:17 +08:00］（issue #307）
   - ［驗證 Codex 2026-12-20 23:36 +08:00：在 macOS 27.3 的 eae06e0 正式安裝版 0.6.0（1024）完成[操作與測試紀錄](docs/verification/MacAcceptance307/README.md)。當時注音下 XCUITest 送一次 ⌘Q，20 次取樣未見警告。OBS 首輪設定摘要 11/12 相同，次輪使用新基準為 12/12。］
@@ -307,6 +310,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-21 10:52 +08:00：以 0dbd4c5 的 1032 正式路徑重跑[完整實機流程](docs/verification/MacSave415/README.md)，含還原、雙重取消、四工位重開及兩次 OBS 本機錄影。兩段均完整解碼，設定各 12/12 相同。已還原 1024 並核對正式存檔。1031 首輪場景差異由 #416 另追。］
   - ［驗證 Codex 2026-12-21 13:09 +08:00：1036（cc61ca8）重跑[實機驗收與四工位](docs/verification/MacQuitRetry414/README.md)。55 次 XCUITest 成功。OBS 兩段解碼通過，設定差異由 #416 另追，還原後 12/12。收尾恢復 1024、簽章、41 檔與 ABC，正式加密主檔摘要未變。］
   - ［驗證 Codex 2026-12-21 16:01 +08:00：正式路徑 1038（e7edcb5）完成[60 次實機自動化](docs/verification/MacQuitReview414/README.md)，含提前退出、重試、三種還原結果、注音、四工位與兩次本機錄影。OBS 原始摘要 9/12、11/12，差異逐欄符合 #416 的視窗與預覽狀態，還原後 12/12 一致。已還原原安裝版 1024，正式存檔摘要不變。］
+  - ［驗證 Codex 2026-12-21 18:03 +08:00：正式安裝路徑 1041（be3f4f1）[76 次 XCUITest](docs/verification/MacQuitFifth414/installed.tsv) 通過，含補測 16 次與重跑原有 60 次。核對還原與取消、注音、四工位及 CLI、兩次 OBS 錄影。已還原 1024、ABC 與測前設定。未測項目及範圍見[驗收報告](docs/verification/MacQuitFifth414/README.md)。］
 
 - **Antigravity 使用者訊息的 JSON 鍵順序在非 Apple 平台不固定，測試偶爾失敗**（來源：#286 規劃 18 PR 1 實測）［新增 Claude 2026-12-19 20:33 +08:00］（issue #395）
   - 實測過。`AntigravityTests.testAttachmentsAreListedByPathAndTheirFolderJoinsTheWorkspace` 第 81 行比對兩次 `Antigravity.userMessage(prompt: "hi")` 的位元組，同一份執行檔重跑 30 次，Windows 失敗 7 次、Linux 失敗 1 次（main 的 `macos` 樹 `6da3704`）。
