@@ -1,0 +1,93 @@
+XCUITest_step	build	result	input_restored	scope_or_stop_reason
+topic-prep-initial	1043	timeout	not started	系統認證等待 60 秒，未送鍵
+b-backup	1043	passed	yes	既有 76 次流程
+b-cancel	1043	passed	yes	既有 76 次流程
+b-committed	1043	passed	yes	既有 76 次流程
+b-escape	1043	passed	yes	既有 76 次流程
+b-finish	1043	passed	yes	既有 76 次流程
+b-key	1043	passed	yes	既有 76 次流程
+b-menu	1043	passed	yes	既有 76 次流程
+b-pending	1043	passed	yes	既有 76 次流程
+b-reopen	1043	passed	yes	既有 76 次流程
+c-cancel	1043	passed	yes	既有 76 次流程
+c-click	1043	passed	yes	既有 76 次流程
+c-committed	1043	passed	yes	既有 76 次流程
+c-end	1043	passed	yes	既有 76 次流程
+c-pending	1043	passed	yes	既有 76 次流程
+c-twice	1043	passed	yes	既有 76 次流程
+cmdkey	1043	passed	yes	既有 76 次流程
+confirm941	1043	passed	yes	舊檔跨版與密碼移轉
+end-again	1043	passed	yes	既有 76 次流程
+end-prep	1043	passed	yes	既有 76 次流程
+end-quit	1043	passed	yes	既有 76 次流程
+end	1043	passed	yes	既有 76 次流程
+escdirect	1043	passed	yes	既有 76 次流程
+exportpanel	1043	failed	yes	用摘要核對目的地未能通過
+fast-base	1043	passed	yes	既有 76 次流程
+fast-baseline	1043	passed	yes	既有 76 次流程
+fast-exit	1043	passed	yes	既有 76 次流程
+fast-quit	1043	passed	yes	既有 76 次流程
+fast-reopen	1043	passed	yes	既有 76 次流程
+final-load-key	1043	passed	yes	既有 76 次流程
+final-load-menu	1043	passed	yes	既有 76 次流程
+final-saved-key	1043	passed	yes	既有 76 次流程
+final-saved-menu	1043	passed	yes	既有 76 次流程
+fixed-base	1043	passed	yes	既有 76 次流程
+fixed-baseline	1043	passed	yes	既有 76 次流程
+fixed-key	1043	passed	yes	既有 76 次流程
+fixed-result	1043	passed	yes	既有 76 次流程
+four	1043	passed	yes	既有 76 次流程
+freshproof-base	1043	passed	yes	既有 76 次流程
+freshproof-baseline	1043	passed	yes	既有 76 次流程
+g-after	1043	passed	yes	既有 76 次流程
+g-again	1043	passed	yes	既有 76 次流程
+g-base	1043	passed	yes	既有 76 次流程
+g-baseline	1043	passed	yes	既有 76 次流程
+g-escape	1043	passed	yes	既有 76 次流程
+g-failure	1043	passed	yes	既有 76 次流程
+g-new	1043	passed	yes	既有 76 次流程
+g-open	1043	passed	yes	既有 76 次流程
+g-retry	1043	passed	yes	既有 76 次流程
+h-base	1043	passed	yes	既有 76 次流程
+h-baseline	1043	passed	yes	既有 76 次流程
+h-drop	1043	passed	yes	既有 76 次流程
+h-failure	1043	passed	yes	既有 76 次流程
+h-old	1043	passed	yes	既有 76 次流程
+key-resume	1043	passed	yes	既有 76 次流程
+legacy-create	941	passed	yes	舊檔跨版與密碼移轉
+legacy-edit	1043	passed	yes	舊檔跨版與密碼移轉
+legacy-export	1043	failed	yes	獨立儲存對話框被當作 sheet
+legacy-import	1043	failed	yes	預覽摘要截短檔名
+legacy-reopen	1043	passed	yes	舊檔跨版與密碼移轉
+legacy-verified	1043	passed	yes	舊檔跨版與密碼移轉
+mainkey	1043	passed	yes	既有 76 次流程
+mid-again	1043	passed	yes	既有 76 次流程
+mid-prep	1043	passed	yes	既有 76 次流程
+mid-quit	1043	passed	yes	既有 76 次流程
+mid	1043	passed	yes	既有 76 次流程
+mouth-exit	1043	passed	yes	嘴型欄位
+mouth-focus	1043	passed	yes	嘴型欄位
+mouth-keys	1043	passed	yes	嘴型欄位
+mouth-read	1043	passed	yes	嘴型欄位
+mouth-stage	1043	passed	yes	嘴型欄位
+n1-base	1043	passed	yes	既有 76 次流程
+n1-baseline	1043	passed	yes	既有 76 次流程
+n1-key	1043	passed	yes	既有 76 次流程
+n1-result	1043	passed	yes	既有 76 次流程
+padesc	1043	passed	yes	既有 76 次流程
+padfirst	1043	passed	yes	既有 76 次流程
+padok	1043	passed	yes	既有 76 次流程
+padreturn	1043	passed	yes	既有 76 次流程
+padsecond	1043	passed	yes	既有 76 次流程
+proof-end	1043	passed	yes	既有 76 次流程
+reread	1043	passed	yes	既有 76 次流程
+resume-import	1043	failed	unverified	第一次選到同名 Touch Bar 按鈕
+save941	1043	passed	yes	舊檔跨版與密碼移轉
+studio1	1043	passed	yes	既有 76 次流程
+studio2	1043	passed	yes	既有 76 次流程
+study-base	1043	passed	yes	既有 76 次流程
+study-baseline	1043	passed	yes	既有 76 次流程
+topic-again	1043	passed	yes	既有 76 次流程
+topic-prep	1043	passed	yes	既有 76 次流程
+topic-quit	1043	passed	yes	既有 76 次流程
+topic	1043	passed	yes	既有 76 次流程

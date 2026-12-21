@@ -1,0 +1,47 @@
+under_AIROOMNative	line	control	input	write_behavior
+AutomationView.swift	43	TextField	$form.title	表單或局部狀態
+AutomationView.swift	49	TextField	$form.text	表單或局部狀態
+ChatView.swift	87	TextField	$renameText	表單或局部狀態
+CommandRoomConversation.swift	142	TextField	$draft	表單或局部狀態
+CommandRoomConversation.swift	214	TextField	$limit	表單或局部狀態
+CommandRoomDeliverySheet.swift	142	TextField	$title	表單或局部狀態
+CommandRoomDetail.swift	185	TextField	$limit	表單或局部狀態
+CommandRoomView.swift	132	TextField	$folder	表單或局部狀態
+CommandRoomView.swift	138	TextField	$title	表單或局部狀態
+CommandRoomView.swift	154	TextField	$budget	表單或局部狀態
+ContentView.swift	297	TextField	$searchText	表單或局部狀態
+LiveRoomView.swift	65	TextField	settings.topic	即時寫入前比對 UTF-8
+LiveRoomView.swift	254	TextField	$store.liveAudienceName	暫存草稿
+LiveRoomView.swift	257	TextField	$store.liveAudienceDraft	暫存草稿
+LiveStageView.swift	128	TextField	OBS port	即時寫入前比對數值
+LiveStageView.swift	133	SecureField	$obsPassword	表單或局部狀態
+LiveStageView.swift	216	TextField	VTS port	即時寫入前比對數值
+LiveStageView.swift	295	TextField	scripts[agent]	表單或局部狀態
+LiveStageView.swift	333	TextField	settings.character(agent).mouthParameter	即時寫入前比對 UTF-8
+MemberLifeEditors.swift	69	TextField	$editText	表單或局部狀態
+MemberLifeEditors.swift	93	TextField	$draft	表單或局部狀態
+MemberLifeEditors.swift	232	TextField	"store.card(member.agent)?.routine[period.rawValue] ?? """""	即時寫入前比對 UTF-8
+MemberLifeEditors.swift	256	TextField	$quirkDraft	表單或局部狀態
+MemberLifeEditors.swift	269	TextField	"store.card(member.agent)?.relations.first { $0.agent == other.agent }?.text ?? """""	即時寫入前比對 UTF-8
+MembersView.swift	124	TextField	memberBinding(member).name	即時寫入前比對 UTF-8
+MembersView.swift	129	TextField	memberBinding(member).userTitle	即時寫入前比對 UTF-8
+MembersView.swift	136	TextField	memberBinding(member).motto	即時寫入前比對 UTF-8
+MembersView.swift	535	TextField	$name	表單或局部狀態
+ProjectRoomView.swift	248	TextField	$note	表單或局部狀態
+ProjectRoomView.swift	253	TextField	$opinion	表單或局部狀態
+ProjectRoomView.swift	270	TextField	$note	表單或局部狀態
+ProjectRoomView.swift	339	TextField	$opinion	表單或局部狀態
+ProjectRoomView.swift	495	TextField	$draft	表單或局部狀態
+ProjectRoomView.swift	617	TextField	questions[agent]	表單或局部狀態
+ProjectRoomView.swift	649	TextField	$folder	表單或局部狀態
+ProjectRoomView.swift	657	TextField	$title	表單或局部狀態
+ProjectsView.swift	24	TextField	$store.projectTitleDraft	暫存草稿
+ProjectsView.swift	26	TextField	$store.projectFolderDraft	暫存草稿
+RoundtableView.swift	360	TextField	$draft	表單或局部狀態
+RoundtableView.swift	505	TextField	$title	表單或局部狀態
+RoundtableView.swift	528	TextField	$folder	表單或局部狀態
+SettingsView.swift	41	TextField	Self.userNameBinding(for: model)	即時寫入前比對 UTF-8
+SettingsView.swift	126	TextField	cliPath(for: agent)	即時寫入前比對 UTF-8
+SettingsView.swift	210	TextField	archiveStore.archive.settings.workspacePath	即時寫入前比對 UTF-8
+SettingsView.swift	590	SecureField	$password	表單或局部狀態
+SettingsView.swift	592	SecureField	$again	表單或局部狀態

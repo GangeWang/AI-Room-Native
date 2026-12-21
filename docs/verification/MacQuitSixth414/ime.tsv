@@ -1,0 +1,9 @@
+run	zhuyin_key	directory_mode	marked_length	notice_after_key	dismiss	final_length	lf_delta	unsaved	length_after_delete_no_click	sends
+padok	keypad enter	0700	13	false	-	14	1	false	-	0
+padreturn	keypad enter	0500	21	true	Return	22	1	true	21	0
+padesc	keypad enter	0500	28	true	Esc	28	0	true	27	0
+mainkey	Return	0500	34	true	Return	34	0	true	33	0
+cmdkey	Cmd Return	0500	40	true	Return	40	0	true	39	0
+escdirect	Esc	0500	46	true	Return	46	0	true	45	0
+padfirst	keypad enter	0500	13	true	Return	13	0	true	12	0
+padsecond	keypad enter	0500	19	true	Return	20	1	true	19	0

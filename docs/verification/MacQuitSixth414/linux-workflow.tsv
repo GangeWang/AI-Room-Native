@@ -1,0 +1,13 @@
+step	workflow_action	result	xctest_pass	xctest_fail	xctest_skip
+1	Check the Linux package and test imports	passed	0	0	0
+2	Test portable hash and authenticated decryption on Linux	passed	3	0	0
+3	Test portable file access and replacement	passed	51	0	0
+4	Replay workspace copies and rollback	passed	23	0	0
+5	Exercise process, Git and local transport adapters	passed	8	0	0
+6	Replay stage control and page geometry without Apple SDKs	passed	7	0	0
+7	Compile AIROOMCore	passed	0	0	0
+8	Compile AIROOMCore for release	passed	0	0	0
+9	Run the complete Linux package tests	passed	1002	0	9
+10	Replay the fixed desk baseline through the Core host	passed	11	0	0
+11	Run the whole workstation through the Core host	passed	16	0	0
+12	Keep the pinned Swift Crypto and swift-asn1 versions	passed	0	0	0
