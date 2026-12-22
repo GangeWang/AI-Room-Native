@@ -284,6 +284,8 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **OBS 先載入 AI Room 專用音訊來源時，直播語音錄影可能全程無聲**［新增 Codex 2026-12-21 23:27 +08:00］（issue #417）
   - ［解決 Codex 2026-12-22 00:33 +08:00：[4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c) Mac 傳入程式識別碼，僅在輸出未啟用且來源指定 AI Room 時刷新擷取，保留目標與音量。］
   - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，macOS 27.3 安裝版 1046，OBS 33.0.3 先開兩次、後開一次。三段皆有字幕、非零音訊且完整解碼，未推流。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
+  - ［解決 Claude 2026-12-22 09:03 +08:00：[7aec2f2](https://github.com/GangeWang/AI-Room-Native/commit/7aec2f28cc9eccf69c6061918c41d7f68659a924) 補上使用者先手動錄影再開直播的情況。4c63d77 在錄影或推流中會略過刷新，因此整段無聲且沒有警告。改為照樣刷新。］
+  - ［驗證 Claude 2026-12-22 09:03 +08:00：7aec2f2，macOS 27.3 封裝版 1048，OBS 33.0.3。手動先錄，OBS 先開與 AI Room 先開各一次，都錄到聲音，錄影沒有中斷。錄影中連續刷新 150 次，OBS 沒有崩潰。推流中刷新只有自動測試。見[補修紀錄](docs/verification/BPreflightFive/README.md#驗收後補修)。］
 
 - **退出警告期間啟用工作台會再次儲存，取消後可能多一則提醒**［新增 Codex 2026-12-21 23:27 +08:00］（issue #418）
   - ［解決 Codex 2026-12-22 00:33 +08:00：[4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c) 同一天重回工作台不重存每日開場，保留退出補存及跨日更新。］
@@ -294,11 +296,15 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-18 22:47 +08:00：Mac 27.3 以[離線診斷](docs/verification/Media285/TruncatedImageCheck.swift)對照 `01d690a` 和 `41ba222`，chart.png 只留前 32 bytes 時兩版都無法解碼卻被接受，完整圖接受、前 8 bytes 拒絕。沒有呼叫 ZCode 帳號。］
   - ［解決 Codex 2026-12-22 00:33 +08:00：[4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c) Apple 附件檢查先限制來源尺寸，再解碼首幀縮圖。］
   - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，Mac 離線拒絕 0、8、32 位元組 PNG 及錯誤副檔名，完整 PNG、JPEG、GIF、WebP 通過。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
+  - ［解決 Claude 2026-12-22 09:03 +08:00：[7aec2f2](https://github.com/GangeWang/AI-Room-Native/commit/7aec2f28cc9eccf69c6061918c41d7f68659a924) 4c63d77 仍接受保留 10%、50%、90% 的 PNG 和截斷的 JPEG。改為沿檔案區塊走到結尾，缺一段就拒絕。損壞、尺寸過大和類型不符各有說明。］
+  - ［驗證 Claude 2026-12-22 09:03 +08:00：7aec2f2，Mac 離線測 PNG、JPEG（含 EXIF 縮圖）、單張和多張 GIF 的 10% 至 99% 截斷，全部拒絕。本機 3,998 張既有圖檔沒有誤擋。見[補修紀錄](docs/verification/BPreflightFive/README.md#驗收後補修)。］
 
 - **macOS 隔離 HOME 時，核對 ZCode 登入與模型目錄、人格及記憶匯入的讀取範圍**（來源：[PR #410 複審](https://github.com/GangeWang/AI-Room-Native/pull/410#issuecomment-7888236519)）［新增 Codex 2026-12-20 22:18 +08:00］（issue #411）
   - #407 已統一探測和執行檔查找。另有程式直接讀取預設家目錄，macOS 以不同 HOME 啟動時可能指向另一個目錄。此為靜態觀察，尚未證實有實際誤讀。用兩份隔離合成資料核對各入口，決定哪些應跟隨 HOME、哪些應限於明確選擇的目錄，保留一般啟動與明確指定路徑行為。
   - ［解決 Codex 2026-12-22 00:33 +08:00：[4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c) 人格、記憶和 ZCode 預設跟隨有效的個人目錄，明確傳入的目錄優先。］
   - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，Mac 指定家目錄空白和有資料各測一次。舊預設各有 8 項斷言失敗，套回修正均通過。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
+  - ［解決 Claude 2026-12-22 09:03 +08:00：[7aec2f2](https://github.com/GangeWang/AI-Room-Native/commit/7aec2f28cc9eccf69c6061918c41d7f68659a924) 生圖入口漏改，仍讀系統個人目錄或 CODEX_HOME，和 Codex 子程序拿到的 HOME 不同時會拒收圖片。改讀 HOME/.codex。］
+  - ［驗證 Claude 2026-12-22 09:03 +08:00：7aec2f2，Mac 與 Linux 以合成家目錄測生圖收件和省略參數的預設值，改回舊寫法都會失敗。未用真實帳號生圖。見[補修紀錄](docs/verification/BPreflightFive/README.md#驗收後補修)。］
 
 - **Linux 每次產生登入腳本都留下一個新的暫存資料夾**（來源：#402 審查，[#403](https://github.com/GangeWang/AI-Room-Native/issues/403)）［新增 Claude 2026-12-20 13:35 +08:00］（issue #403）
   - 沒有實際測出來過，是靜態審查發現的疑慮。
