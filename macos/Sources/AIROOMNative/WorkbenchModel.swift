@@ -42,12 +42,12 @@ final class WorkbenchModel: ObservableObject {
         let status = WorkbenchStatus()
         let archiveStore = ArchiveStore(persistence: store, runner: runner, status: status)
         self.init(archiveStore: archiveStore, activity: AgentActivity(), status: status, obs: OBSController(),
-                  startsBackgroundWork: startsBackgroundWork, runner: runner, deskWorkspace: deskWorkspace,
+                  startsBackgroundWork: startsBackgroundWork, deskWorkspace: deskWorkspace,
                   quotaReader: quotaReader, draftScheduler: draftScheduler)
     }
 
     init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus, obs: OBSController,
-         startsBackgroundWork: Bool, runner: any CLIRunning, deskWorkspace: DeskWorkspace? = nil,
+         startsBackgroundWork: Bool, deskWorkspace: DeskWorkspace? = nil,
          quotaReader: any AccountQuotaReading = AccountQuotaReader(),
          draftScheduler: (any DraftSaveScheduling)? = nil) {
         self.status = status
@@ -57,7 +57,7 @@ final class WorkbenchModel: ObservableObject {
         let stageBox = StageBox()
         let ui = WorkbenchPresentation(archiveStore, status: status, notify: notify)
         let services = WorkstationServices(
-            runner: runner, quotaReader: quotaReader,
+            runner: archiveStore.state.runner, quotaReader: quotaReader,
             stage: { stageBox.stage.director }, broadcast: obs.director,
             bodyExecutable: { Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("airoom-body") },
             deskWorkspace: deskWorkspace, draftScheduler: draftScheduler)
