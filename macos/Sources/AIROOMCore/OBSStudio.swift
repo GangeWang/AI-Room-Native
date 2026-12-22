@@ -9,6 +9,7 @@ public enum OBSError: Error, LocalizedError, Equatable {
     case authenticationFailed
     case requestFailed(String, String)
     case inputNotFound(String)
+    case sceneNotFound(String)
     case disconnected
     case timedOut(String)
 
@@ -16,6 +17,7 @@ public enum OBSError: Error, LocalizedError, Equatable {
         switch self {
         case .unexpected(let what): return "OBS 回了看不懂的訊息：\(what)"
         case .inputNotFound(let comment): return OBSError.requestFailed("GetInputSettings", comment).errorDescription
+        case .sceneNotFound(let comment): return OBSError.requestFailed("SetCurrentProgramScene", comment).errorDescription
         case .authenticationFailed: return "OBS WebSocket 密碼不對，或 OBS 沒有開啟 WebSocket 伺服器。"
         case .requestFailed(let type, let comment): return "OBS 拒絕了 \(type)：\(comment)"
         case .disconnected: return "和 OBS 的連線中斷了。"
@@ -473,6 +475,8 @@ public actor OBSClient {
                 // obs-websocket 5 ResourceNotFound. Comments may be localized.
                 if type == "GetInputSettings", status?["result"]?.bool == false, status?["code"]?.number == 600 {
                     waiter?.resume(throwing: OBSError.inputNotFound(reason))
+                } else if type == "SetCurrentProgramScene", status?["result"]?.bool == false, status?["code"]?.number == 600 {
+                    waiter?.resume(throwing: OBSError.sceneNotFound(reason))
                 } else {
                     waiter?.resume(throwing: OBSError.requestFailed(type, reason))
                 }

@@ -364,22 +364,43 @@ public final class OBSShowDirector: LiveBroadcasting {
             return canOpen(on: id)
         } catch OBSError.timedOut {
             // A late switch may have succeeded. Never infer that from output status.
-            return await confirmProgramScene(connection: id)
+            // An OBS that wakes up can answer the lookup before it finishes the queued switch.
+            return await confirmProgramScene(connection: id, allowSettling: true)
+        } catch OBSError.sceneNotFound {
+            if canOpen(on: id) { lastWarning = .missingScene(OBSProtocol.sceneName) }
+            return false
         } catch {
             if canOpen(on: id) { lastWarning = .sceneUnconfirmed(OBSProtocol.sceneName) }
             return false
         }
     }
 
-    private func confirmProgramScene(connection id: UUID) async -> Bool {
-        guard canOpen(on: id) else { return false }
-        let current = try? await client.request("GetCurrentProgramScene")
-        guard canOpen(on: id) else { return false }
-        guard current?["currentProgramSceneName"]?.string == OBSProtocol.sceneName else {
-            lastWarning = .sceneUnconfirmed(OBSProtocol.sceneName)
-            return false
+    /// Only a timed-out switch can leave a valid but stale program name.
+    /// Keep the normal first lookup. Five 180 ms pauses leave room for replies
+    /// inside a one-second grace period measured from the first stale answer.
+    private func confirmProgramScene(connection id: UUID, allowSettling: Bool = false) async -> Bool {
+        let clock = ContinuousClock()
+        var deadline: ContinuousClock.Instant?
+        for _ in 0...(allowSettling ? 5 : 0) {
+            var timeout: TimeInterval = 10
+            if let deadline {
+                guard clock.now.advanced(by: .milliseconds(180)) < deadline else { break }
+                do { try await Task.sleep(for: .milliseconds(180)) }
+                catch { return false }
+                let remaining = clock.now.duration(to: deadline)
+                guard remaining > .zero else { break }
+                timeout = remaining / .seconds(1)
+            }
+            guard canOpen(on: id) else { return false }
+            let reply = try? await client.request("GetCurrentProgramScene", [:], timeout: timeout)
+            guard canOpen(on: id) else { return false }
+            if let deadline, clock.now >= deadline { break }
+            guard let scene = reply?["currentProgramSceneName"]?.string, !scene.isEmpty else { break }
+            if scene == OBSProtocol.sceneName { return true }
+            if deadline == nil { deadline = clock.now.advanced(by: .seconds(1)) }
         }
-        return true
+        lastWarning = .sceneUnconfirmed(OBSProtocol.sceneName)
+        return false
     }
 
     /// OBS caches running applications when the source loads. Asking for its

@@ -134,6 +134,28 @@ final class OBSTests: XCTestCase {
         await client.disconnect()
     }
 
+    func testSceneNotFoundDependsOnBothRequestAndStatus() async throws {
+        let client = OBSClient(makeTransport: { _ in FakeOBS(password: "pw") })
+        _ = try await client.connect(port: 4455, password: "pw")
+        for (type, expected) in [("SetCurrentProgramScene", OBSError.sceneNotFound("fixture")),
+                                 ("GetCurrentProgramScene", .requestFailed("GetCurrentProgramScene", "fixture")),
+                                 ("GetInputSettings", .inputNotFound("fixture"))] {
+            do {
+                _ = try await client.request(type)
+                XCTFail("Expected resource not found")
+            } catch let error as OBSError {
+                XCTAssertEqual(error, expected)
+            }
+        }
+        do {
+            _ = try await client.request("SetCurrentProgramScene", ["sceneName": .string("invalid")])
+            XCTFail("Expected a different request failure")
+        } catch let error as OBSError {
+            XCTAssertEqual(error, .requestFailed("SetCurrentProgramScene", "fixture"))
+        }
+        await client.disconnect()
+    }
+
     func testAWrongPasswordIsReported() async {
         let client = OBSClient(makeTransport: { _ in FakeOBS(password: "right") })
         do {
@@ -224,6 +246,9 @@ private final class FakeOBS: VTSTransport, @unchecked Sendable {
             switch type {
             case "GetVersion":
                 push(#"{"op":7,"d":{"requestType":"GetVersion","requestId":"\#(id)","requestStatus":{"result":true,"code":100},"responseData":{"obsVersion":"33.0.3"}}}"#)
+            case "SetCurrentProgramScene", "GetCurrentProgramScene":
+                let code = d?["requestData"]?["sceneName"]?.string == "invalid" ? 400 : 600
+                push(#"{"op":7,"d":{"requestType":"\#(type)","requestId":"\#(id)","requestStatus":{"result":false,"code":\#(code),"comment":"fixture"}}}"#)
             case "GetInputSettings":
                 push(#"{"op":7,"d":{"requestType":"GetInputSettings","requestId":"\#(id)","requestStatus":{"result":false,"code":600,"comment":"fixture"}}}"#)
             case "GetSceneList":

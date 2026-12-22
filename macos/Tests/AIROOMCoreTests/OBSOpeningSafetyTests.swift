@@ -7,14 +7,15 @@ import XCTest
 @MainActor
 final class OBSOpeningSafetyTests: XCTestCase {
     private actor Wire: OBSControlClient {
-        enum Scene { case selected, timeout, rejected }
-        enum Program { case target, other, unknown, unavailable }
+        enum Scene { case selected, timeout, rejected, missing }
+        enum Program { case target, other, unknown, unavailable, slow, lateTarget }
         private let scene: Scene
         private let programs: [Program]
         private let audioTimeout: Bool
         private(set) var history: [String] = []
         private(set) var starts: [String] = []
         private(set) var queries = 0
+        private(set) var limits: [TimeInterval] = []
         private var lookups = 0
         private var connection = 0
 
@@ -71,12 +72,22 @@ final class OBSOpeningSafetyTests: XCTestCase {
                 case .selected: break
                 case .timeout: throw OBSError.timedOut(type)
                 case .rejected: throw OBSError.requestFailed(type, "denied")
+                case .missing: throw OBSError.sceneNotFound("fixture")
                 }
             case "GetCurrentProgramScene":
                 let program = programs[min(queries, programs.count - 1)]
+                limits.append(timeout)
                 queries += 1
                 switch program {
                 case .target: return .object(["currentProgramSceneName": .string(OBSProtocol.sceneName)])
+                case .lateTarget:
+                    // A reply can be scheduled after its deadline even if the transport succeeded.
+                    try await Task.sleep(for: .milliseconds(1050))
+                    return .object(["currentProgramSceneName": .string(OBSProtocol.sceneName)])
+                case .slow:
+                    try await Task.sleep(for: .seconds(min(timeout, 1.6)))
+                    guard timeout >= 1.6 else { throw OBSError.timedOut(type) }
+                    return .object(["currentProgramSceneName": .string(OBSProtocol.sceneName)])
                 case .other: return .object(["currentProgramSceneName": .string("Another scene")])
                 case .unavailable: throw OBSError.timedOut(type)
                 case .unknown: return .object(["currentPreviewSceneName": .string(OBSProtocol.sceneName)])
@@ -119,6 +130,137 @@ final class OBSOpeningSafetyTests: XCTestCase {
             XCTAssertEqual(director.lastWarning, .sceneUnconfirmed(OBSProtocol.sceneName))
             director.showEnded()
         }
+    }
+
+    func testStaleProgramRightAfterATimedOutSwitchIsCheckedAgain() async {
+        let wire = Wire(scene: .timeout, programs: [.other, .target])
+        let director = await open(wire)
+        let starts = await wire.starts
+        XCTAssertEqual(starts, ["Record-1", "Stream-1"])
+        XCTAssertNil(director.lastWarning)
+        director.showEnded()
+    }
+
+    func testAnUnansweredProgramLookupIsNotRepeated() async {
+        let wire = Wire(scene: .timeout, programs: [.unavailable, .target])
+        let director = await open(wire)
+        let queries = await wire.queries
+        XCTAssertEqual(queries, 1)
+        XCTAssertEqual(director.lastWarning, .sceneUnconfirmed(OBSProtocol.sceneName))
+        director.showEnded()
+    }
+
+    func testMissingSceneSaysToBuildItAndStartsNothing() async {
+        let wire = Wire(scene: .missing)
+        let director = await open(wire)
+        let starts = await wire.starts
+        XCTAssertTrue(starts.isEmpty)
+        XCTAssertEqual(director.lastWarning, .missingScene(OBSProtocol.sceneName))
+        director.showEnded()
+    }
+
+    func testStaleSceneEventuallyConfirmedDoesNotWeakenTheLastCheck() async {
+        let wire = Wire(scene: .timeout, programs: [.other, .target, .other, .target])
+        let director = await open(wire)
+        let starts = await wire.starts
+        let queries = await wire.queries
+        XCTAssertTrue(starts.isEmpty)
+        XCTAssertEqual(queries, 3)
+        XCTAssertEqual(director.lastWarning, .sceneUnconfirmed(OBSProtocol.sceneName))
+        director.showEnded()
+    }
+
+    func testTimeoutDuringRecheckDoesNotSpendAnotherTenSeconds() async {
+        let wire = Wire(scene: .timeout, programs: [.other, .unavailable, .target])
+        let director = await open(wire)
+        let limits = await wire.limits
+        let starts = await wire.starts
+        XCTAssertTrue(starts.isEmpty)
+        XCTAssertEqual(limits.count, 2)
+        XCTAssertEqual(limits.first, 10)
+        XCTAssertLessThanOrEqual(limits.last ?? 10, 1.0)
+        director.showEnded()
+    }
+
+    func testNoRecheckOfAnUnreadableProgram() async {
+        let wire = Wire(scene: .timeout, programs: [.unknown, .target])
+        let director = await open(wire)
+        let starts = await wire.starts
+        let queries = await wire.queries
+        XCTAssertTrue(starts.isEmpty)
+        XCTAssertEqual(queries, 1)
+        XCTAssertEqual(director.lastWarning, .sceneUnconfirmed(OBSProtocol.sceneName))
+        director.showEnded()
+    }
+
+    func testRecheckStopsBeforeAnotherLookupIfStoppedOrReconnected() async throws {
+        for stop in [true, false] {
+            let wire = Wire(scene: .timeout, programs: [.other, .target])
+            let director = begin(wire)
+            for _ in 0..<300 where await wire.queries == 0 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            if stop {
+                director.showEnded()
+            } else {
+                await director.disconnect()
+                await director.connect(OBSSettings(enabled: true, port: 4467))
+            }
+            await director.waitForOpening()
+            let starts = await wire.starts
+            let queries = await wire.queries
+            XCTAssertEqual(queries, 1)
+            XCTAssertTrue(starts.isEmpty)
+            XCTAssertNil(director.lastWarning)
+            director.showEnded()
+        }
+    }
+
+    func testStaleSceneCannotBeRetriedIndefinitely() async {
+        let wire = Wire(scene: .timeout, programs: [.other])
+        let director = await open(wire)
+        let starts = await wire.starts
+        let queries = await wire.queries
+        XCTAssertTrue(starts.isEmpty)
+        XCTAssertLessThanOrEqual(queries, 6)
+        XCTAssertGreaterThan(queries, 1)
+        XCTAssertEqual(director.lastWarning, .sceneUnconfirmed(OBSProtocol.sceneName))
+        director.showEnded()
+    }
+
+    func testDelayedSecondLookupOutlivesTheRetryWindow() async {
+        let wire = Wire(scene: .timeout, programs: [.other, .slow, .target])
+        let director = await open(wire)
+        let starts = await wire.starts
+        let limits = await wire.limits
+        XCTAssertEqual(limits.count, 2)
+        XCTAssertTrue(starts.isEmpty)
+        XCTAssertLessThan(limits.last ?? 10, 1)
+        XCTAssertEqual(director.lastWarning, .sceneUnconfirmed(OBSProtocol.sceneName))
+        director.showEnded()
+    }
+
+    func testCorrectAnswerAfterDeadlineIsNotTrusted() async {
+        let wire = Wire(scene: .timeout, programs: [.other, .lateTarget, .target])
+        let director = await open(wire)
+        let starts = await wire.starts
+        XCTAssertTrue(starts.isEmpty)
+        XCTAssertEqual(director.lastWarning, .sceneUnconfirmed(OBSProtocol.sceneName))
+        director.showEnded()
+    }
+
+    func testRepeatedStaleAnswersShareOneDeadline() async throws {
+        let wire = Wire(scene: .timeout, programs: [.other, .other, .target])
+        let director = await open(wire)
+        defer { director.showEnded() }
+        let limits = await wire.limits
+        let starts = await wire.starts
+        XCTAssertEqual(starts, ["Record-1", "Stream-1"])
+        let retries = limits.dropFirst().prefix(2)
+        let first = try XCTUnwrap(retries.first)
+        let second = try XCTUnwrap(retries.last)
+        XCTAssertLessThanOrEqual(first, 1)
+        XCTAssertLessThan(second, first - 0.15)
     }
 
     func testSceneRejectionDoesNotStartAnOutput() async {
