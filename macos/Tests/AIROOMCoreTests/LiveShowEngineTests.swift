@@ -450,7 +450,8 @@ final class LiveShowEngineTests: XCTestCase {
         engine.onChange = { changes += 1 }
 
         engine.start()
-        try await waitUntil { !active }
+        // Captions go out on their own tasks, so they may land just after the show ends.
+        try await waitUntil { !active && broadcast.captions.count == 2 }
 
         XCTAssertEqual(engine.turns, 2)
         XCTAssertEqual(engine.lastSpeaker, .codex)
