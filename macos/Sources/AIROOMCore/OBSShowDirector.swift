@@ -286,6 +286,18 @@ public final class OBSShowDirector: LiveBroadcasting {
         starting = Task { [weak self] in await self?.startShow(settings, topic: topic) }
     }
 
+    public func waitForOpening() async {
+        guard let starting else { return }
+        // A cancelled waiter must leave promptly without cancelling OBS Start.
+        // stopOutputs still needs its result to pair Start with the right Stop.
+        let (ready, completion) = AsyncStream<Void>.makeStream()
+        Task {
+            await starting.value
+            completion.finish()
+        }
+        for await _ in ready {}
+    }
+
     private func startShow(_ settings: OBSSettings, topic: String) async {
         guard !stopRequested else { return }
         if !isConnected { await connect(settings) }
@@ -294,9 +306,10 @@ public final class OBSShowDirector: LiveBroadcasting {
         await refreshApplicationAudio(connection: id)
         guard !stopRequested, connectionID == id else { return }
         await setText(OBSProtocol.topicInput, OBSProtocol.wrap(topic, columns: topicColumns))
-        guard !stopRequested else { return }
-        await setText(OBSProtocol.chatInput, "")
-        guard !stopRequested else { return }
+        guard !stopRequested, connectionID == id else { return }
+        // A host can still interject while the scene is being prepared.
+        await setText(OBSProtocol.chatInput, OBSProtocol.chat(chat, columns: chatColumns, maxLines: chatRows))
+        guard !stopRequested, connectionID == id else { return }
         do {
             try await client.request("SetCurrentProgramScene", ["sceneName": .string(OBSProtocol.sceneName)])
         } catch {
@@ -315,13 +328,13 @@ public final class OBSShowDirector: LiveBroadcasting {
     private func refreshApplicationAudio(connection id: UUID) async {
         let name = OBSProtocol.audioInput
         let input: [String: JSONValue] = ["inputName": .string(name)]
-        guard let app = applicationAudioID, !app.isEmpty,
-              let config = try? await client.request("GetInputSettings", input),
-              config["inputKind"]?.string == OBSProtocol.audioKind,
-              config["inputSettings"]?["type"]?.number == 1,
-              config["inputSettings"]?["application"]?.string == app else { return }
+        guard let app = applicationAudioID, !app.isEmpty else { return }
         do {
-            guard !stopRequested, connectionID == id else { return }
+            let config = try await client.request("GetInputSettings", input)
+            guard !stopRequested, connectionID == id,
+                  config["inputKind"]?.string == OBSProtocol.audioKind,
+                  config["inputSettings"]?["type"]?.number == 1,
+                  config["inputSettings"]?["application"]?.string == app else { return }
             let modes = try await client.request("GetInputPropertiesListPropertyItems",
                 ["inputName": .string(name), "propertyName": .string("type")])
             guard !stopRequested, connectionID == id else { return }
@@ -330,6 +343,9 @@ public final class OBSShowDirector: LiveBroadcasting {
             }
             try await client.request("SetInputSettings",
                 ["inputName": .string(name), "inputSettings": .object([:]), "overlay": .bool(true)])
+        } catch OBSError.inputNotFound {
+            // The scene need not include an application audio source.
+            return
         } catch {
             guard !stopRequested, connectionID == id else { return }
             lastWarning = .inputUpdateFailed(name: name, cause: OBSFailure(error))

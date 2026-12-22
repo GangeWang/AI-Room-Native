@@ -31,9 +31,16 @@ public protocol LiveBodyLink: AnyObject {
 public protocol LiveBroadcasting: AnyObject {
     var showInProgress: Bool { get }
     func showStarted(_ settings: OBSSettings, topic: String)
+    /// Wait for initial scene and output requests to settle before sending the first line.
+    func waitForOpening() async
     func showEnded()
     func caption(speaker: String, line: String) async
     func note(_ who: String, _ text: String) async
+}
+
+public extension LiveBroadcasting {
+    /// Synchronous hosts have no startup work left after showStarted returns.
+    func waitForOpening() async {}
 }
 
 /// Everything a live show uses from outside itself, passed in so tests can use stand-ins.
@@ -282,6 +289,11 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
             && hosts.allSatisfy { [.claude, .codex].contains(services.executor($0)) }
         task = Task { [weak self] in
             guard let self else { return }
+            await self.obs.waitForOpening()
+            guard !self.stopRequested, !Task.isCancelled else {
+                self.finish(roomID: showID)
+                return
+            }
             if bodies { await self.bodyLoop(roomID: showID, started: start, config: config) }
             else { await self.lineLoop(roomID: showID, started: start, config: config) }
         }

@@ -69,6 +69,27 @@ final class ImageInputTests: XCTestCase {
         _ = try prepare(try encoded("com.compuserve.gif").dropLast(), as: "chart.gif")
     }
 
+    func testAnimationCutAfterFrameControlIsNotJustMissingTheTrailer() throws {
+        let data = try encoded("com.compuserve.gif", frames: 3, [
+            kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.5]
+        ])
+        let controls = data.indices.filter {
+            $0 + 7 < data.count && data[$0] == 0x21 && data[$0 + 1] == 0xF9
+                && data[$0 + 2] == 4 && data[$0 + 7] == 0
+        }
+        XCTAssertEqual(controls.count, 3)
+        for start in controls.dropFirst() {
+            let cut = Data(data.prefix(start + 8))
+            for end in [Data(), Data([0x3B]), Data([0x21, 0xFE, 1, 65, 0, 0x3B])] {
+                XCTAssertThrowsError(try prepare(cut + end, as: "moving.gif")) {
+                    XCTAssertEqual($0 as? AttachmentError, .unreadableImage("moving.gif"))
+                }
+            }
+        }
+        _ = try prepare(data, as: "moving.gif")
+        _ = try prepare(data.dropLast(), as: "moving.gif")
+    }
+
     func testWalkingAContainerNeverReadsPastTheData() throws {
         let webp = try XCTUnwrap(Data(base64Encoded: "UklGRh4AAABXRUJQVlA4TBEAAAAvAQAAAA+w//Mf8x8VMqL/AQA="))
         let files = [("image/png", try AttachmentFixtures.data("chart.png")), ("image/jpeg", try encoded("public.jpeg")),

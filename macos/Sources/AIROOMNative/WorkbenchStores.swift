@@ -19,6 +19,8 @@ final class ServiceStore<Service: AnyObject>: ObservableObject {
 @MainActor
 final class WorkstationStore: ObservableObject {
     let host: WorkstationHost
+    // Bringing a quit alert forward is not a regular workbench activation.
+    var confirmingQuit = false
     private var local: WillChangeSubscription?
     private var availability: AnyCancellable?
 

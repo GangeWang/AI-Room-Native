@@ -53,6 +53,8 @@ enum OBSPresentation {
         case let .startRejected(output, reason): "OBS 沒有開始\(output.title)：\(reason)"
         case .verifyStopped(let outputs):
             "請到 OBS 確認" + outputs.map(\.title).sorted().joined(separator: "、") + "是否已停止。"
+        case let .inputUpdateFailed(name, cause) where name == OBSProtocol.audioInput:
+            "OBS 無法確認 AI Room 收音，錄影或直播可能沒有聲音。請檢查音訊來源。\(cause.displayText)"
         case let .inputUpdateFailed(name, cause): "OBS 更新「\(name)」失敗：\(cause.displayText)"
         }
     }

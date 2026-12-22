@@ -88,6 +88,18 @@ final class CLIPlatformTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
     }
 
+    func testEmptyOrRelativeHomeIsNotPassedToAChild() {
+        let tool = URL(fileURLWithPath: "/fixture/bin/codex")
+        let fallback = FileManager.default.temporaryDirectory.appendingPathComponent("fallback")
+        for value in ["", "relative", "../other", "~/override", "  "] {
+            let source = ["HOME": value, "CODEX_HOME": "/elsewhere"]
+            let child = PrivacyGuard.cliEnvironment(from: source, executable: tool, home: fallback.path)
+            XCTAssertEqual(child["HOME"], fallback.path)
+            XCTAssertEqual(CLIHost.homeDirectory(in: source, fallback: fallback), fallback)
+            XCTAssertNil(child["CODEX_HOME"])
+        }
+    }
+
     func testChildPathDoesNotInheritDiscoveryPathOrUnrelatedVariables() {
         let tool = URL(fileURLWithPath: "/fixture/bin/claude")
         let source = ["PATH": "/custom/discovery", "AIROOM_FIXTURE": "not-for-child", "LANG": "en_US.UTF-8"]

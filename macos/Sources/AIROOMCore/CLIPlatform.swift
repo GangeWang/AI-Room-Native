@@ -82,8 +82,18 @@ enum CLIHost {
         #else
         let path = source["HOME"]
         #endif
-        guard let path, (path as NSString).isAbsolutePath else { return fallback() }
+        guard let path = absoluteHome(path) else { return fallback() }
         return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    static func absoluteHome(_ path: String?) -> String? {
+        // HOME is a literal directory, not a shell expression such as ~/profile.
+        guard let path, !path.isEmpty, !path.hasPrefix("~") else { return nil }
+        #if os(Windows)
+        return path.hasPrefix("/") || (path as NSString).isAbsolutePath ? path : nil
+        #else
+        return path.hasPrefix("/") ? path : nil
+        #endif
     }
 }
 

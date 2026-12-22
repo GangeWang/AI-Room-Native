@@ -50,15 +50,24 @@ enum ImageContainer {
         func colorTable(_ flags: UInt8) -> Int { flags & 0x80 == 0 ? 0 : 3 << (Int(flags & 7) + 1) }
         guard bytes.count >= 13 else { return false }
         var at = 13 + colorTable(bytes[10]), hasPixels = false
+        // Graphic Control Extensions belong to the next image or plain text
+        // block. A preceding complete frame cannot satisfy a pending control.
+        var pendingControl = false
         while at < bytes.count {
             let isFrame = bytes[at] == 0x2C
             if isFrame {
                 guard at + 9 < bytes.count else { return false }
                 at += 11 + colorTable(bytes[at + 9]) // descriptor, colors, LZW code size
             } else if bytes[at] == 0x21 {
+                guard at + 1 < bytes.count else { return false }
+                switch bytes[at + 1] {
+                case 0xF9: pendingControl = true
+                case 0x01: pendingControl = false // plain text is a rendering block
+                default: break // comments and application data do not render
+                }
                 at += 2
             } else {
-                return hasPixels // trailer, or padding after the last frame
+                return hasPixels && !pendingControl // trailer, or padding after the last frame
             }
             // Sub-blocks end with a zero length.
             while true {
@@ -67,9 +76,12 @@ enum ImageContainer {
                 at += 1 + length
                 if length == 0 { break }
             }
-            if isFrame { hasPixels = true }
+            if isFrame {
+                hasPixels = true
+                pendingControl = false
+            }
         }
-        return at == bytes.count && hasPixels
+        return at == bytes.count && hasPixels && !pendingControl
     }
 
     private static func webp(_ bytes: UnsafeRawBufferPointer) -> Bool {
