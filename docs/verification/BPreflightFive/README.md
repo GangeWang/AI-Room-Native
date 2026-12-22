@@ -1,5 +1,7 @@
 # B 段總驗收前的五項修正
 
+最新結果見 [1050 複審修正與測試](Followup1050.md)。以下依序保留 1046 及 1048 當時的行為與實測。
+
 Codex 於 2026-12-21 至 12-22（台灣時間）執行。基底是 [#414 合併點 7883ff5](https://github.com/GangeWang/AI-Room-Native/commit/7883ff5d9625806b805743bc868ded4e4567e7dd)，受測程式為 [4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c)，`macos` 目錄的 Git tree 為 `f87ec3c924b186fef333fc4aeba02352419a6b16`。這份紀錄只涵蓋五項修正與回歸測試。#307 的整輪 Mac 實機流程和 #308 的不變量核對延到修正合併後，用同一個最終版本再做。#372 保留原有跨版紀錄，另待覆核。
 
 以下各節描述 4c63d77。#384、#417、#411 後來由 7aec2f2 補修，行為有變的地方以文末[驗收後補修](#驗收後補修)為準。

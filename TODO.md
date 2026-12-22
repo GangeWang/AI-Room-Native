@@ -286,10 +286,14 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，macOS 27.3 安裝版 1046，OBS 33.0.3 先開兩次、後開一次。三段皆有字幕、非零音訊且完整解碼，未推流。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
   - ［解決 Claude 2026-12-22 09:03 +08:00：[7aec2f2](https://github.com/GangeWang/AI-Room-Native/commit/7aec2f28cc9eccf69c6061918c41d7f68659a924) 補上使用者先手動錄影再開直播的情況。4c63d77 在錄影或推流中會略過刷新，因此整段無聲且沒有警告。改為照樣刷新。］
   - ［驗證 Claude 2026-12-22 09:03 +08:00：7aec2f2，macOS 27.3 封裝版 1048，OBS 33.0.3。手動先錄，OBS 先開與 AI Room 先開各一次，都錄到聲音，錄影沒有中斷。錄影中連續刷新 150 次，OBS 沒有崩潰。推流中刷新只有自動測試。見[補修紀錄](docs/verification/BPreflightFive/README.md#驗收後補修)。］
+  - ［解決 Codex 2026-12-22 11:32 +08:00：[95e8fb4](https://github.com/GangeWang/AI-Room-Native/commit/95e8fb4ab338fa6b214e78308e59a9465af24266) 一般對話和 AI 骨架等候 OBS 初始化，保留開場插話。來源設定逾時提示收音風險，找不到選用來源則略過。］
+  - ［驗證 Codex 2026-12-22 11:32 +08:00：95e8fb4，Mac 安裝版 1050，OBS 33.0.3 本機錄影三段有聲音和字幕。先開錄的兩次在退出後仍持續錄影，其中一次明確等到自然收播。見[1050 複審驗證](docs/verification/BPreflightFive/Followup1050.md)。］
 
 - **退出警告期間啟用工作台會再次儲存，取消後可能多一則提醒**［新增 Codex 2026-12-21 23:27 +08:00］（issue #418）
   - ［解決 Codex 2026-12-22 00:33 +08:00：[4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c) 同一天重回工作台不重存每日開場，保留退出補存及跨日更新。］
   - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，1046 測不可寫的合成資料夾，取消後沒有新提醒，保留原提醒。恢復可寫、退出重開讀回嘴型與工位草稿。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
+  - ［解決 Codex 2026-12-22 11:32 +08:00：[95e8fb4](https://github.com/GangeWang/AI-Room-Native/commit/95e8fb4ab338fa6b214e78308e59a9465af24266) 關閉確認期間的啟用回呼不處理每日開場，取消後保留原提醒。］
+  - ［驗證 Codex 2026-12-22 11:32 +08:00：95e8fb4，Mac 注入同日及隔日，確認取消未取代提醒，隔日正常啟用可存檔。見[1050 複審驗證](docs/verification/BPreflightFive/Followup1050.md)。］
 
 - **Mac 的 ZCode 附件檢查會放行無法解碼的截斷 PNG**［新增 Codex 2026-12-18 22:47 +08:00］（issue #384）
   - 來源為 #285 規劃 16。先檢查影像能否解碼並限制處理大型圖片的成本。補上完整圖、損壞圖、空檔和副檔名不符的離線測試，確認錯誤會在送出前擋下。
@@ -298,6 +302,8 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，Mac 離線拒絕 0、8、32 位元組 PNG 及錯誤副檔名，完整 PNG、JPEG、GIF、WebP 通過。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
   - ［解決 Claude 2026-12-22 09:03 +08:00：[7aec2f2](https://github.com/GangeWang/AI-Room-Native/commit/7aec2f28cc9eccf69c6061918c41d7f68659a924) 4c63d77 仍接受保留 10%、50%、90% 的 PNG 和截斷的 JPEG。改為沿檔案區塊走到結尾，缺一段就拒絕。損壞、尺寸過大和類型不符各有說明。］
   - ［驗證 Claude 2026-12-22 09:03 +08:00：7aec2f2，Mac 離線測 PNG、JPEG（含 EXIF 縮圖）、單張和多張 GIF 的 10% 至 99% 截斷，全部拒絕。本機 3,998 張既有圖檔沒有誤擋。見[補修紀錄](docs/verification/BPreflightFive/README.md#驗收後補修)。］
+  - ［解決 Codex 2026-12-22 11:32 +08:00：[95e8fb4](https://github.com/GangeWang/AI-Room-Native/commit/95e8fb4ab338fa6b214e78308e59a9465af24266) 記錄 GIF 的圖形控制擴充區塊是否仍在等待對應畫面，缺幀就拒絕。］
+  - ［驗證 Codex 2026-12-22 11:32 +08:00：95e8fb4，Mac 離線三幀 GIF 截在第二、三幀控制區塊後，兩處各三種結尾皆拒絕。完整圖只缺尾碼仍可用。見[1050 複審驗證](docs/verification/BPreflightFive/Followup1050.md)。］
 
 - **macOS 隔離 HOME 時，核對 ZCode 登入與模型目錄、人格及記憶匯入的讀取範圍**（來源：[PR #410 複審](https://github.com/GangeWang/AI-Room-Native/pull/410#issuecomment-7888236519)）［新增 Codex 2026-12-20 22:18 +08:00］（issue #411）
   - #407 已統一探測和執行檔查找。另有程式直接讀取預設家目錄，macOS 以不同 HOME 啟動時可能指向另一個目錄。此為靜態觀察，尚未證實有實際誤讀。用兩份隔離合成資料核對各入口，決定哪些應跟隨 HOME、哪些應限於明確選擇的目錄，保留一般啟動與明確指定路徑行為。
@@ -305,6 +311,8 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-22 00:33 +08:00：4c63d77，Mac 指定家目錄空白和有資料各測一次。舊預設各有 8 項斷言失敗，套回修正均通過。見[驗證紀錄](docs/verification/BPreflightFive/README.md)。］
   - ［解決 Claude 2026-12-22 09:03 +08:00：[7aec2f2](https://github.com/GangeWang/AI-Room-Native/commit/7aec2f28cc9eccf69c6061918c41d7f68659a924) 生圖入口漏改，仍讀系統個人目錄或 CODEX_HOME，和 Codex 子程序拿到的 HOME 不同時會拒收圖片。改讀 HOME/.codex。］
   - ［驗證 Claude 2026-12-22 09:03 +08:00：7aec2f2，Mac 與 Linux 以合成家目錄測生圖收件和省略參數的預設值，改回舊寫法都會失敗。未用真實帳號生圖。見[補修紀錄](docs/verification/BPreflightFive/README.md#驗收後補修)。］
+  - ［解決 Codex 2026-12-22 11:32 +08:00：[95e8fb4](https://github.com/GangeWang/AI-Room-Native/commit/95e8fb4ab338fa6b214e78308e59a9465af24266) 子程序 HOME 和設定目錄採用相同的絕對路徑檢查。］
+  - ［驗證 Codex 2026-12-22 11:32 +08:00：95e8fb4，Mac、Linux、Windows 驗證空白、相對路徑及未展開縮寫均退回指定目錄，既有絕對路徑測試通過。見[1050 複審驗證](docs/verification/BPreflightFive/Followup1050.md)。］
 
 - **Linux 每次產生登入腳本都留下一個新的暫存資料夾**（來源：#402 審查，[#403](https://github.com/GangeWang/AI-Room-Native/issues/403)）［新增 Claude 2026-12-20 13:35 +08:00］（issue #403）
   - 沒有實際測出來過，是靜態審查發現的疑慮。
