@@ -1,5 +1,7 @@
 # B 段總驗收前的三項修正
 
+**最新驗證請見 [1074 初審後修正與實測](Review1074.md)**。以下保留 1070 的觀察及其重跑步驟。
+
 Codex 於 2026-12-22（台灣時間）以 [#421 合併點 ef86440](https://github.com/GangeWang/AI-Room-Native/commit/ef86440aef10729e65fc89ea5e96075fe2893b17) 開始。受測提交 [51485a7](https://github.com/GangeWang/AI-Room-Native/commit/51485a7d82dc07339a63745fc537f0b872fe98e1)，以專案腳本封裝的 0.6.0（1070），`macos` tree 為 `cfbf56c2b2b5f8f6200c8927368e0d429227126e`。以下由 Codex 實測，GitHub CI 和 Claude 的獨立複審另計。本輪不結案 #307、#308 或 #372。
 
 ## 行為、自審與回歸

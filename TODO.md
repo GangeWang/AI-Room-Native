@@ -141,6 +141,15 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 ### 雜項（小事，不擋合併）
 
+- **待你處理頁的提醒標題和說明在英文介面仍顯示中文**（來源：[PR #422 審查](https://github.com/GangeWang/AI-Room-Native/pull/422#issuecomment-7949258351)）［新增 Codex 2026-12-22 20:47 +08:00］（issue #423）
+  - 檢查 `Workstation.swift` 的 `AttentionBuilder` 和 Needs Attention 畫面。提醒的標題、說明隨介面語言顯示，保留專案名、成員名、原始內容及忽略狀態。
+
+- **茶歇室與圓桌的暫停原因在英文介面仍顯示中文**（來源：[PR #422 審查](https://github.com/GangeWang/AI-Room-Native/pull/422#issuecomment-7949258351)）［新增 Codex 2026-12-22 20:47 +08:00］（issue #424）
+  - `LoungeRoomEngine` 會保存 `lounge.reason`，`RoomView` 和 `RoundtableView` 直接顯示。補齊已知系統原因的英文呈現，保留歷史存檔、使用者文字及第三方原始細節。
+
+- **英文介面的失敗與停止對話列仍有中文提示**（來源：[PR #422 審查](https://github.com/GangeWang/AI-Room-Native/pull/422#issuecomment-7949258351)）［新增 Codex 2026-12-22 20:47 +08:00］（issue #425）
+  - 整理工位及房間失敗、中斷和待核對的系統文字，例如「已停止，這則回覆沒有轉交。」和「結果待核對」。保留成員原文及歷史狀態。#422 已處理的直播中斷與生圖進度兩句不重複列入。
+
 - **ZCode 和 Codex 的附件檢查有部分重複**（來源：#176 審查）［新增 Claude 2026-12-13 09:39 +08:00］（issue #229）
   - `ZCodeTurnInput` 和 #175 的 `CodexTurnInput` 都各自檢查大小、讀檔和 PDF 能不能開，之後可以合成一份共用的檢查。屬於重構，和修 bug 分開。
 - **ZCode 續談認不出歷史時會一直報錯，不會改開新對話**（來源：#178 審查）［新增 Claude 2026-12-13 10:16 +08:00］（issue #230）
@@ -257,12 +266,14 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 狀態：**決定先不處理，之後再做。**
   - ［解決 Codex 2026-12-22 19:08 +08:00：[ed77c18](https://github.com/GangeWang/AI-Room-Native/commit/ed77c187d12449187773878f1e2403533eacf551) 依擁有者決定提前處理。保留未知執行器原名、停用成員並提示，明確改選才重設會話。7e2e91d 也阻擋誤查其他模型清單。舊版缺欄位仍相容，已發布舊程式不會回溯更新。］
   - ［驗證 Codex 2026-12-22 19:08 +08:00：1070（51485a7）以獨立人物卡確認未知原名經加密重開保留、⌘Return 未送出、手動改選仍停用。跨平台新案例通過，A1–A7 反向均先失敗再通過。見[逐案驗證](docs/verification/BPreflight224/README.md)。］
+  - ［驗證 Codex 2026-12-22 21:15 +08:00：1074（3c0a339）指揮室和專案混合等待各保留 2/2，補非字串容錯。既有專案遇到未知成員時顯示程式原名、呼叫數為 0。三平台新增共用測試皆通過。見[複審前實測](docs/verification/BPreflight224/Review1074.md)。］
 
 - **WorkbenchModel 指定 init 的 runner 可以和 archiveStore 的不同，用量會漏記**（來源：#339 審查）［新增 Claude 2026-12-16 11:59 +08:00］（issue #340）
   - 沒有實際測出來過，是靜態審查發現的疑慮。
   - 用量觀察器裝在 `archiveStore.state` 的 runner 上，引擎卻用指定 init 另外傳進來的 runner；兩個不同時「用量與額度」會漏記。目前正式程式的便利 init 和測試的 `WorkbenchFixture` 都傳同一個，所以現在碰不到。
   - ［解決 Codex 2026-12-22 19:08 +08:00：[88ed87b](https://github.com/GangeWang/AI-Room-Native/commit/88ed87b8b44a9fc2a4d0a2033695d8d83d47c4a6) 工作站共用既有狀態的 runner，Mac 指定初始化器不再另收一份，確保用量觀察和執行落在同一實例。］
   - ［驗證 Codex 2026-12-22 19:08 +08:00：51485a7 三平台以不同 runner 和未送出的合成工位請求核對。修前 total、notSent 皆為 0，修後各 1，B1 反向重現再還原通過。見[逐案驗證](docs/verification/BPreflight224/README.md)。］
+  - ［驗證 Codex 2026-12-22 21:15 +08:00：1074（3c0a339）從修正後 README 重跑 1070 的 B1，再用 1074 驗一次。接錯 runner 時 total、notSent 均為 0，還原後均為 1。見[複審前實測](docs/verification/BPreflight224/Review1074.md)。］
 
 - **茶歇室、圓桌和排程有幾則提示與通知在英文介面仍只有中文**（來源：#341 審查）［新增 Claude 2026-12-16 12:29 +08:00］（issue #342）
   - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就是這樣，#341 照原樣搬過去。
@@ -285,6 +296,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［補充 Claude 2026-12-19 15:28 +08:00：四張都是英文介面缺翻譯，只差區塊（茶歇室與排程、工位備份成員、直播 OBS VTS、專案流程），可分段補。專案流程那段注意 `ProjectStage.quotaLabel` 同時是存檔格式，顯示和存檔要分開改。］
   - ［解決 Codex 2026-12-22 19:08 +08:00：[16ce946](https://github.com/GangeWang/AI-Room-Native/commit/16ce9466b13e78425092f16c072dc4adb77dbcaa) 補房間與排程、工位與成員、備份、直播 OBS／VTS 及專案進度與通知的英文，含 #344、#347、#349。050d8f4、78e6b74、51485a7 補系統列、人物卡和觀眾名稱。保留舊格式與使用者原文。］
   - ［驗證 Codex 2026-12-22 19:08 +08:00：1070（51485a7）Mac 全量 1,541 通過、17 跳過。C1–C18 反向皆先失敗再通過。英文人物卡及雙語直播間的案例見紀錄，OBS 兩場均有字幕及語音、零推流。見[逐案驗證](docs/verification/BPreflight224/README.md)。］
+  - ［驗證 Codex 2026-12-22 21:15 +08:00：1074（3c0a339）安裝版從主持人欄按 Tab 經暱稱欄再送留言，只顯示一個 Viewer。補額度句點、直播中斷與生圖進度。中英 OBS 錄影皆通過，另外三項見雜項 #423、#424、#425。見[複審前實測](docs/verification/BPreflight224/Review1074.md)。］
 
 - **OBS 已連線卻不回應時，直播首句最多延遲約 50 秒**［新增 Claude 2026-12-22 13:15 +08:00］（issue #420）
   - 來源為 #419 複審。`95e8fb4` 讓首句等 OBS 初始化完成，但各請求的逾時會累加。
