@@ -15,13 +15,18 @@ extension RoomEntry {
 
     /// The log and model context keep their original text. Translate only the app's own
     /// markers and transient placeholders, never a participant's completed message.
-    func displayedBody(language: InterfaceLanguage) -> String {
+    func displayedBody(language: InterfaceLanguage, live: Bool = false) -> String {
         guard language == .english else { return body }
+        if live, speaker == .assistant, delivery == .interrupted, agent != nil,
+           body == "直播停止；本輪結果未轉交。" {
+            return "Show stopped. This turn was not passed on."
+        }
         if speaker == .assistant, delivery == .inProgress, agent != nil {
             switch body {
             case "正在想……": return "Thinking…"
             case "正在整理會議紀要……" where isMinutes: return "Preparing meeting notes…"
             case "準備發言……": return "Preparing to speak…"
+            case "正在畫圖……" where isImageRequest: return "Drawing…"
             default: return body
             }
         }

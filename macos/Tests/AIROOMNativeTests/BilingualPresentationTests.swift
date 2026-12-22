@@ -198,4 +198,37 @@ final class BilingualPresentationTests: XCTestCase {
         for value in Talkativeness.allCases { XCTAssertEqual(zh.talkativeness(value), value.title) }
         for source in MemorySource.allCases { XCTAssertEqual(zh.source(source), source.title) }
     }
+
+    func testQuotaSentenceSeparatesTheResetWithoutDoublingPunctuation() {
+        let en = ProjectPresentation(language: .english)
+        let zh = ProjectPresentation(language: .zhTW)
+        let task = "執行任務「X」"
+        XCTAssertEqual(en.stoppedAt(task) + "Expected back", "Stopped at: working on “X”. Expected back")
+        XCTAssertEqual(en.stoppedAt("第 2 輪執行中……"), "Stopped at: Running round 2… ")
+        XCTAssertEqual(en.stoppedAt("Already done."), "Stopped at: Already done. ")
+        XCTAssertEqual(zh.stoppedAt(task), "停在：執行任務「X」。")
+    }
+
+    func testLiveStopAndImageProgressAreLimitedToTheirOriginalContext() {
+        let note = "直播停止；本輪結果未轉交。"
+        var stopped = RoomEntry(speaker: .assistant, agent: .claude, displayName: "Tea", body: note, delivery: .interrupted)
+        XCTAssertEqual(stopped.displayedBody(language: .english, live: true), "Show stopped. This turn was not passed on.")
+        XCTAssertEqual(stopped.displayedBody(language: .zhTW, live: true), note)
+        XCTAssertEqual(stopped.displayedBody(language: .english), note)
+        XCTAssertEqual(stopped.body, note)
+        stopped.speaker = .user
+        XCTAssertEqual(stopped.displayedBody(language: .english, live: true), note)
+        stopped.speaker = .assistant
+        stopped.delivery = .completed
+        XCTAssertEqual(stopped.displayedBody(language: .english, live: true), note)
+        var drawing = RoomEntry(speaker: .assistant, agent: .codex, displayName: "Tea", body: "正在畫圖……",
+                                delivery: .inProgress, isImageRequest: true)
+        XCTAssertEqual(drawing.displayedBody(language: .english), "Drawing…")
+        XCTAssertEqual(drawing.displayedBody(language: .zhTW), drawing.body)
+        drawing.isImageRequest = false
+        XCTAssertEqual(drawing.displayedBody(language: .english), drawing.body)
+        drawing.isImageRequest = true
+        drawing.delivery = .completed
+        XCTAssertEqual(drawing.displayedBody(language: .english), drawing.body)
+    }
 }

@@ -197,7 +197,7 @@ struct LiveRoomView: View {
 
     @ViewBuilder private func row(_ entry: RoomEntry) -> some View {
         if entry.speaker == .system {
-            Text(entry.displayedBody(language: lang)).font(.caption).foregroundStyle(.secondary)
+            Text(entry.displayedBody(language: lang, live: true)).font(.caption).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12).padding(.vertical, 5)
                 .background(StudioTheme.surface(scheme).opacity(0.85), in: Capsule())
@@ -221,7 +221,7 @@ struct LiveRoomView: View {
                         Spacer()
                         Text(entry.createdAt, style: .time).font(.caption2).foregroundStyle(.secondary)
                     }
-                    RichText(entry.displayedBody(language: lang)).textSelection(.enabled)
+                    RichText(entry.displayedBody(language: lang, live: true)).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(12)

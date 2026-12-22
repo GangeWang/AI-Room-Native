@@ -121,6 +121,14 @@ struct ProjectPresentation: BilingualPresentation {
         return label
     }
 
+    /// The reset estimate follows this sentence in the quota banner.
+    func stoppedAt(_ stage: String) -> String {
+        guard language == .english else { return "停在：\(stage)。" }
+        let value = savedStage(stage).trimmingCharacters(in: .whitespacesAndNewlines)
+        let punctuated = value.last.map { ".!?…。！？".contains($0) } ?? false
+        return "Stopped at: \(value)" + (punctuated ? " " : ". ")
+    }
+
     func savedQuotaMessage(_ message: String) -> String {
         guard language == .english, message == "最新的官方額度顯示已用完，沒有派新任務給 TA。" else { return message }
         return "The latest quota check showed no quota left. No new tasks were assigned to this member."

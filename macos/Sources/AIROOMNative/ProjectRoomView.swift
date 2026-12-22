@@ -421,7 +421,7 @@ struct FlowQuotaBanner: View {
                   systemImage: wait.ready ? "checkmark.circle" : "hourglass")
                 .font(.subheadline.weight(.semibold))
             let presentation = ProjectPresentation(language: store.language)
-            Text(t("停在：\(wait.stage)。", "Stopped at: \(presentation.savedStage(wait.stage)) ")
+            Text(presentation.stoppedAt(wait.stage)
                  + (wait.resetAt.map { t("預計 \($0.formatted(date: .abbreviated, time: .shortened)) 恢復，到時會通知你。",
                                           "Expected back \($0.formatted(date: .abbreviated, time: .shortened)); you'll be notified.") }
                     ?? t("官方還沒給恢復時間，可以重新查詢額度。", "No reset time yet; you can check the quota again.")))

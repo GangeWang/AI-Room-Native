@@ -144,7 +144,7 @@ python3 - B1 "$scratch" <<'PY'
 import csv, json, pathlib, subprocess, sys
 key, folder = sys.argv[1:]
 root = pathlib.Path(folder)
-table = 'docs/verification/BPreflight224/reverse1068.tsv'
+table = 'docs/verification/BPreflight224/reverse1070.tsv'
 with open(table, encoding='utf-8') as f:
     row = next(x for x in csv.DictReader(f, delimiter='\t') if x['id'] == key)
 path = root / row['source']
