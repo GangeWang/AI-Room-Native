@@ -282,6 +282,8 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - 來源為 #419 複審。`95e8fb4` 讓首句等 OBS 初始化完成，但各請求的逾時會累加。
   - ［解決 Claude 2026-12-22 14:42 +08:00：[10b68ad](https://github.com/GangeWang/AI-Room-Native/commit/10b68ada3c73241c5f104e3803751fc0578f0322) 等候設 10 秒總上限，到時先開始並提醒，晚到的錄影仍會在收播時停止。[f22d760](https://github.com/GangeWang/AI-Room-Native/commit/f22d7608c883162f3b1a4160726aa995daee20dd) OBS 恢復回應後補刷一次音源，否則整段無聲。[bfd0bed](https://github.com/GangeWang/AI-Room-Native/commit/bfd0bed8fb5cdc9c98afea023eaf805886a74143) 直播頁也看得到 OBS 警告。］
   - ［驗證 Claude 2026-12-22 14:59 +08:00：`ac233e0`，三平台全量沒有變差。封裝版 1056 搭配 OBS 33.0.3，凍結 OBS 後第一句約 10.5 秒開始，修正前為 51.6 秒。恢復後的錄影有聲音並正常停止，未推流。見[驗證紀錄](docs/verification/LiveOpening420/README.md)。］
+  - ［解決 Codex 2026-12-22 16:09 +08:00：[16cdf21](https://github.com/GangeWang/AI-Room-Native/commit/16cdf21047d21a87ac3b0d56d5fdfffa3f5b88ce) 補強 #421 複審發現的場景確認、停止後補查、舊連線啟動輸出與跨場警告。切場逾時要回讀節目場景，錄影及推流各自啟動前再確認。］
+  - ［驗證 Codex 2026-12-22 16:09 +08:00：16cdf21 在三平台回歸，14 組反向皆先失敗再通過。1059 模擬切場逾時並回讀真實空白場景，未要求啟動輸出。兩次 OBS 本機錄影均有聲音與字幕，原有錄影在收播和退出後持續。未對外推流。見[驗證紀錄](docs/verification/LiveOpening420/Followup1059.md)。］
 
 - **直播開場時身體程式建立失敗，會留下一個空的暫存目錄**（來源：#345 審查）［新增 Claude 2026-12-16 13:59 +08:00］（issue #346）
   - 我沒有實際測；Codex 在 #345 的驗證裡原版和新版都重現過，我讀程式碼確認原因。be706a6 就是這樣。

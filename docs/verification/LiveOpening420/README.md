@@ -1,5 +1,7 @@
 # 直播開場等候上限與暫存資料夾（#420、#346）
 
+[1059 複審修正與實測](Followup1059.md)補充了場景確認、停止、重連與跨場警告。以下保留原版測試紀錄。
+
 Claude，2026-12-22，台灣時間。基底為 [60b3968](https://github.com/GangeWang/AI-Room-Native/commit/60b3968896d792862dd473a2ca6875725f0c04d2)，受測提交為 [ac233e0](https://github.com/GangeWang/AI-Room-Native/commit/ac233e02e80936003f3aeb9de6adb702deae2c16)，`macos` tree 為 `147af9ca3a55e27e41ad3df17203976f371de5ae`。以下由 Claude 執行，未經他人複驗。
 
 ## 修正
