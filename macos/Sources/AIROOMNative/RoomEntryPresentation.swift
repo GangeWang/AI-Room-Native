@@ -1,6 +1,18 @@
 import AIROOMCore
 
 extension RoomEntry {
+    /// Translate the role labels in a live room without changing the stored speaker.
+    func liveSpeaker(language: InterfaceLanguage) -> String {
+        guard language == .english, speaker == .user else { return displayName }
+        if displayName == LiveShowPolicy.hostLabel { return "Host" }
+        if displayName == "觀眾 · 觀眾" { return "Viewer" }
+        for (role, label) in [(LiveShowPolicy.hostLabel, "Host"), ("觀眾", "Viewer")] {
+            let prefix = role + " · "
+            if displayName.hasPrefix(prefix) { return "\(label) · \(displayName.dropFirst(prefix.count))" }
+        }
+        return displayName
+    }
+
     /// The log and model context keep their original text. Translate only the app's own
     /// markers and transient placeholders, never a participant's completed message.
     func displayedBody(language: InterfaceLanguage) -> String {

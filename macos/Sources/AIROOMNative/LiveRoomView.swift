@@ -211,7 +211,7 @@ struct LiveRoomView: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(entry.displayName).font(.subheadline.weight(.semibold))
+                        Text(entry.liveSpeaker(language: lang)).font(.subheadline.weight(.semibold))
                         if entry.delivery == .inProgress {
                             ProgressView().controlSize(.mini)
                         } else if entry.delivery == .failed || entry.delivery == .interrupted {

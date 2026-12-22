@@ -12,7 +12,12 @@ final class LiveStore: ObservableObject {
     private var sharedChanges: AnyCancellable?
 
     @Published var liveAudienceDraft = ""
-    @Published var liveAudienceName = "觀眾"
+    /// Only the untouched default follows the UI language. A typed alias is user content.
+    @Published private var editedAudienceName: String?
+    var liveAudienceName: String {
+        get { editedAudienceName ?? (language == .english ? "Viewer" : "觀眾") }
+        set { editedAudienceName = newValue }
+    }
     /// The host's cut-in line, typed in the live room (the lounge composer stays the lounge's).
     @Published var liveHostDraft = ""
     /// Initialize the audio engine only when the stage is first used.
@@ -74,7 +79,7 @@ final class LiveStore: ObservableObject {
     func updateLiveConfig(_ change: (inout LiveShowSettings) -> Void) { engine.updateConfig(change) }
 
     func enqueueLiveAudienceMessage() {
-        if engine.enqueueAudience(liveAudienceDraft, name: liveAudienceName) { liveAudienceDraft = "" }
+        if engine.enqueueAudience(liveAudienceDraft, name: editedAudienceName ?? "觀眾") { liveAudienceDraft = "" }
     }
 
     /// The room composer during a show: a host line the next co-host follows.

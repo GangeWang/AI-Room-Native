@@ -34,6 +34,35 @@ final class LiveOutputCompatibilityTests: XCTestCase {
         return (live, archive, status, disk)
     }
 
+    func testViewerDefaultFollowsLanguageButTypedNamesAndStoredRolesStayIntact() async throws {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "late")), waitsForRelease: true)])
+        let (live, archive, _, disk) = try makeStore(runner)
+        defer { live.stopLiveShow() }
+        XCTAssertEqual(live.liveAudienceName, "觀眾")
+        archive.state.archive.settings.language = .english
+        XCTAssertEqual(live.liveAudienceName, "Viewer")
+        live.startLiveShow()
+        try await waitFor { runner.requests.count == 1 }
+        live.liveAudienceDraft = "sample"
+        live.enqueueLiveAudienceMessage()
+        live.liveAudienceName = "小茶"
+        archive.state.archive.settings.language = .zhTW
+        XCTAssertEqual(live.liveAudienceName, "小茶")
+        live.liveAudienceDraft = "second"
+        live.enqueueLiveAudienceMessage()
+        live.stopLiveShow()
+        try await waitFor { !live.liveActive }
+        let room = try XCTUnwrap(try disk.load().rooms.first(where: \.isLiveRoom))
+        let entries = room.entries.filter { $0.speaker == .user }
+        XCTAssertEqual(entries.map(\.displayName), ["觀眾 · 觀眾", "觀眾 · 小茶"])
+        XCTAssertEqual(entries.map { $0.liveSpeaker(language: .english) }, ["Viewer", "Viewer · 小茶"])
+        XCTAssertEqual(entries.map { $0.liveSpeaker(language: .zhTW) }, entries.map(\.displayName))
+        let host = RoomEntry(speaker: .user, displayName: "主持人 · 茶", body: "fixture")
+        XCTAssertEqual(host.liveSpeaker(language: .english), "Host · 茶")
+        let member = RoomEntry(speaker: .assistant, displayName: "主持人 · 茶", body: "fixture")
+        XCTAssertEqual(member.liveSpeaker(language: .english), member.displayName)
+    }
+
     func testInvalidStartReasonsDoNotWriteAnOpeningEntry() throws {
         let runner = FakeCLIRunner([:])
         let (store, archive, status, _) = try makeStore(runner)
