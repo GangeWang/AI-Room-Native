@@ -49,7 +49,7 @@ final class LiveStore: ObservableObject {
     var liveLastSpeaker: MemberID? { engine.lastSpeaker }
     var liveStartedAt: Date? { engine.startedAt }
     /// Per member: the latest note from its body or agent session (stage panel).
-    var liveBodyNotes: [MemberID: String] { engine.bodyNotes.mapValues(LivePresentation.note) }
+    var liveBodyNotes: [MemberID: String] { engine.bodyNotes.mapValues(LivePresentation(language: language).note) }
 
     func card(_ agent: MemberID) -> MemberCard? { archiveStore.card(agent) }
     func memberName(_ agent: MemberID) -> String { archive.memberName(agent) }

@@ -153,9 +153,12 @@ final class WorkbenchHostBindingTests: XCTestCase {
         callbacks.selectProject(id)
         XCTAssertEqual(model.projectFlow.selectedFlowID, id)
         callbacks.report(.projectProgress(.stage(.planning(lead: "A"))))
-        XCTAssertEqual(model.projectFlow.flowActivity, ProjectPresentation.progress(.stage(.planning(lead: "A"))))
+        XCTAssertEqual(model.projectFlow.flowActivity, ProjectPresentation(language: .zhTW).progress(.stage(.planning(lead: "A"))))
         callbacks.report(.roomProgress(.compressingContext))
         XCTAssertEqual(model.lounge.loungeActivity, "正在壓縮上下文……")
+        model.preferences.setLanguage(.english)
+        XCTAssertEqual(model.lounge.loungeActivity, "Compressing context…")
+        XCTAssertEqual(model.projectFlow.flowActivity, "A is drafting the plan…")
         callbacks.report(.roomProgress(nil))
         callbacks.report(.projectProgress(nil))
         XCTAssertNil(model.lounge.loungeActivity)
@@ -168,7 +171,7 @@ final class WorkbenchHostBindingTests: XCTestCase {
             XCTAssertNil(model.status.message)
         }
         callbacks.report(.live(.missingBody))
-        XCTAssertEqual(model.status.message, LivePresentation.text(.missingBody))
+        XCTAssertEqual(model.status.message, "Could not find airoom-body. AI Room will control the avatar.")
     }
 
     func testReportsAndNotificationsKeepTheirOriginalDestinations() {
@@ -189,6 +192,14 @@ final class WorkbenchHostBindingTests: XCTestCase {
         callbacks.report(.room(.reminder(name: "Tea", text: "123")))
         XCTAssertEqual(status.message, "排程提醒 · Tea：123")
         XCTAssertEqual(bodies.count, 3)
+        archive.state.archive.settings.language = .english
+        callbacks.notify(.desk(.reply(member: "Tea", text: "原文 1")))
+        callbacks.notify(.room(.question(member: "A"), "原文 2"))
+        callbacks.notify(.project(.completed(project: "原文 3")))
+        XCTAssertEqual(Array(titles.suffix(3)), ["Tea replied", "A has a question", "Project complete"])
+        XCTAssertEqual(Array(bodies.suffix(3)), ["原文 1", "原文 2", "原文 3"])
+        callbacks.report(.room(.reminder(name: "Tea", text: "原文 4")))
+        XCTAssertEqual(status.message, "Reminder · Tea: 原文 4")
     }
 
     func testKeepingTheRunnerAndCallbacksDoesNotKeepTheWindowOrHostAlive() async throws {

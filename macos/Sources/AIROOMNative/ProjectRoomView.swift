@@ -420,12 +420,13 @@ struct FlowQuotaBanner: View {
             Label(wait.ready ? t("\(name) 的額度應該恢復了", "\(name)'s quota should be back") : t("\(name) 的額度用完了", "\(name) is out of quota"),
                   systemImage: wait.ready ? "checkmark.circle" : "hourglass")
                 .font(.subheadline.weight(.semibold))
-            Text(t("停在：\(wait.stage)。", "Stopped at: \(wait.stage). ")
+            let presentation = ProjectPresentation(language: store.language)
+            Text(t("停在：\(wait.stage)。", "Stopped at: \(presentation.savedStage(wait.stage)) ")
                  + (wait.resetAt.map { t("預計 \($0.formatted(date: .abbreviated, time: .shortened)) 恢復，到時會通知你。",
                                           "Expected back \($0.formatted(date: .abbreviated, time: .shortened)); you'll be notified.") }
                     ?? t("官方還沒給恢復時間，可以重新查詢額度。", "No reset time yet; you can check the quota again.")))
                 .font(.caption)
-            if !wait.message.isEmpty { Text(wait.message).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }
+            if !wait.message.isEmpty { Text(presentation.savedQuotaMessage(wait.message)).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }
             Text(t("不會自動重送。其他成員的任務照常進行。", "Nothing is re-sent by itself. Other members keep working."))
                 .font(.caption2).foregroundStyle(.secondary)
             HStack {

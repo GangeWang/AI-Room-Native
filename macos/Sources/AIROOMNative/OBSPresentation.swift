@@ -2,62 +2,81 @@ import AIROOMCore
 import Foundation
 
 extension OBSFailure {
-    var displayText: String {
+    func displayText(language: InterfaceLanguage) -> String {
         switch self {
-        case .client(let error): error.localizedDescription
-        case .other(let description): description
+        case .client(let error):
+            guard language == .english else { return error.localizedDescription }
+            switch error {
+            case .unexpected(let what): return "Unexpected OBS response: \(what)"
+            case .inputNotFound(let comment): return "OBS rejected GetInputSettings: \(comment)"
+            case .sceneNotFound(let comment): return "OBS rejected SetCurrentProgramScene: \(comment)"
+            case .authenticationFailed: return "Check the OBS WebSocket password and make sure the server is enabled."
+            case let .requestFailed(type, comment): return "OBS rejected \(type): \(comment)"
+            case .disconnected: return "Disconnected from OBS."
+            case .timedOut(let type): return "OBS did not respond to \(type)."
+            }
+        case .other(let description): return description
         }
     }
 }
 
-private extension OBSOutputEvent.Output {
-    var title: String {
-        switch self {
-        case .record: "錄影"
-        case .stream: "推流"
+struct OBSPresentation: BilingualPresentation {
+    let language: InterfaceLanguage
+
+    private func title(_ output: OBSOutputEvent.Output) -> String {
+        switch output {
+        case .record: pick("錄影", "recording")
+        case .stream: pick("推流", "streaming")
         }
     }
-}
 
-enum OBSPresentation {
-    static func scene(_ state: OBSSceneStatus) -> String {
+    private func names(_ outputs: Set<OBSOutputEvent.Output>) -> String {
+        outputs.map(title).sorted().joined(separator: pick("、", " and "))
+    }
+
+    func scene(_ state: OBSSceneStatus) -> String {
         switch state {
-        case .notConnected: return "請先連上 OBS。"
-        case .building: return "正在建立場景……"
-        case .ready(let scene): return "場景「\(scene)」已就緒。"
+        case .notConnected: return pick("請先連上 OBS。", "Connect to OBS first.")
+        case .building: return pick("正在建立場景……", "Building the scene…")
+        case .ready(let scene): return pick("場景「\(scene)」已就緒。", "Scene “\(scene)” is ready.")
         case .missingSources(let sources):
+            if language == .english {
+                let missing = sources.map { "\($0.host) (\($0.stream))" }.joined(separator: ", ")
+                return "Scene created. OBS will connect these NDI sources when available: \(missing). If the screen stays black, check NDI output in VTube Studio."
+            }
             let missing = sources.map { "\($0.host)（\($0.stream)）" }.joined(separator: "、")
             return "場景已建立。OBS 還沒看到這些 NDI 畫面，已先填好名稱，出現後會自動接上：\(missing)。若一直是黑的，請確認那個 VTube Studio 有開 NDI 輸出。"
-        case .failed(let cause): return "建立場景失敗：\(cause.displayText)"
+        case .failed(let cause): return pick("建立場景失敗：\(cause.displayText(language: language))", "Could not build the scene: \(cause.displayText(language: language))")
         }
     }
 
-    static func output(_ state: OBSOutputStatus) -> String {
+    func output(_ state: OBSOutputStatus) -> String {
         switch state {
-        case .awaitingStart: "OBS 輸出啟動待確認"
-        case .active(let outputs): outputs.map { $0.title + "中" }.sorted().joined(separator: "、")
-        case .stopping: "OBS 收播處理中……"
-        case .awaitingStop: "OBS 停止待確認"
-        case .disconnected: "OBS 連線中斷，輸出狀態待確認"
-        case .stopped(let outputs): "收播時已停止" + outputs.map(\.title).sorted().joined(separator: "、") + "。"
-        case .confirmed: "已確認 OBS 輸出狀態。"
+        case .awaitingStart: pick("OBS 輸出啟動待確認", "Waiting for OBS to confirm the start")
+        case .active(let outputs):
+            pick(outputs.map { title($0) + "中" }.sorted().joined(separator: "、"), "Active: \(names(outputs))")
+        case .stopping: pick("OBS 收播處理中……", "Stopping OBS outputs…")
+        case .awaitingStop: pick("OBS 停止待確認", "Waiting for OBS to confirm the stop")
+        case .disconnected: pick("OBS 連線中斷，輸出狀態待確認", "Disconnected from OBS. Check the output status.")
+        case .stopped(let outputs): pick("收播時已停止\(names(outputs))。", "Stopped at the end of the show: \(names(outputs)).")
+        case .confirmed: pick("已確認 OBS 輸出狀態。", "OBS output status confirmed.")
         }
     }
 
-    static func warning(_ value: OBSWarning) -> String {
+    func warning(_ value: OBSWarning) -> String {
         switch value {
-        case .notConnected: "OBS 沒連上，這場直播不會更新 OBS。"
-        case .openingDelayed: "OBS 沒有及時準備好，直播已先開始。錄影或推流可能漏掉開頭，也可能沒有聲音。"
-        case .missingScene(let name): "OBS 裡找不到場景「\(name)」。已略過新錄影或推流。請先按「建立／更新直播場景」。"
-        case .sceneUnconfirmed(let name): "無法確認 OBS 正在播出「\(name)」。已略過尚未開始的錄影或推流，請檢查節目場景。"
-        case let .statusUnavailable(output, cause): "無法確認 OBS 的\(output.title)狀態：\(cause.displayText)"
-        case .startPending(let output): "OBS 啟動\(output.title)的結果待確認。"
-        case let .startRejected(output, reason): "OBS 沒有開始\(output.title)：\(reason)"
+        case .notConnected: pick("OBS 沒連上，這場直播不會更新 OBS。", "OBS is disconnected. This show will not update OBS.")
+        case .openingDelayed: pick("OBS 沒有及時準備好，直播已先開始。錄影或推流可能漏掉開頭，也可能沒有聲音。", "The show started before OBS was ready. The recording or stream may miss the beginning or have no audio.")
+        case .missingScene(let name): pick("OBS 裡找不到場景「\(name)」。已略過新錄影或推流。請先按「建立／更新直播場景」。", "OBS could not find the scene “\(name)”. No new recording or stream was started. Click “Build or repair the scene” first.")
+        case .sceneUnconfirmed(let name): pick("無法確認 OBS 正在播出「\(name)」。已略過尚未開始的錄影或推流，請檢查節目場景。", "Could not confirm that “\(name)” is on air. No new recording or stream was started. Check the OBS program scene.")
+        case let .statusUnavailable(output, cause): pick("無法確認 OBS 的\(title(output))狀態：\(cause.displayText(language: language))", "Could not check OBS \(title(output)) status: \(cause.displayText(language: language))")
+        case .startPending(let output): pick("OBS 啟動\(title(output))的結果待確認。", "Waiting for OBS to confirm that \(title(output)) started.")
+        case let .startRejected(output, reason): pick("OBS 沒有開始\(title(output))：\(reason)", "OBS did not start \(title(output)): \(reason)")
         case .verifyStopped(let outputs):
-            "請到 OBS 確認" + outputs.map(\.title).sorted().joined(separator: "、") + "是否已停止。"
+            pick("請到 OBS 確認\(names(outputs))是否已停止。", "Check in OBS that \(names(outputs)) stopped.")
         case let .inputUpdateFailed(name, cause) where name == OBSProtocol.audioInput:
-            "OBS 無法確認 AI Room 收音，錄影或直播可能沒有聲音。請檢查音訊來源。\(cause.displayText)"
-        case let .inputUpdateFailed(name, cause): "OBS 更新「\(name)」失敗：\(cause.displayText)"
+            pick("OBS 無法確認 AI Room 收音，錄影或直播可能沒有聲音。請檢查音訊來源。\(cause.displayText(language: language))", "OBS could not verify AI Room audio. The recording or stream may have no sound. Check the audio source. \(cause.displayText(language: language))")
+        case let .inputUpdateFailed(name, cause): pick("OBS 更新「\(name)」失敗：\(cause.displayText(language: language))", "OBS could not update “\(name)”: \(cause.displayText(language: language))")
         }
     }
 }
@@ -65,7 +84,7 @@ enum OBSPresentation {
 /// Render from the single published snapshot. Reading the director again here
 /// could mix two different connection or output updates.
 extension OBSShowDirector.Snapshot {
-    var sceneStatus: String? { scene.map(OBSPresentation.scene) }
-    var outputStatus: String? { output.map(OBSPresentation.output) }
-    var lastWarning: String? { warning.map(OBSPresentation.warning) }
+    func sceneStatus(language: InterfaceLanguage) -> String? { scene.map(OBSPresentation(language: language).scene) }
+    func outputStatus(language: InterfaceLanguage) -> String? { output.map(OBSPresentation(language: language).output) }
+    func lastWarning(language: InterfaceLanguage) -> String? { warning.map(OBSPresentation(language: language).warning) }
 }

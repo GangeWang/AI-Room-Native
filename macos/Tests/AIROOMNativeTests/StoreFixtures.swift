@@ -123,7 +123,7 @@ extension LiveStore {
         let engine = LiveSession.show(state: archiveStore.state, activity: activity.state, quotas: quotas.accounts,
                                       runner: runner, workspace: workspace, stage: { box.stage.director },
                                       broadcast: obs.director, bodyExecutable: bodyExecutable, bodyServices: bodyServices,
-                                      quotaNow: quotaNow, report: { status.message = LivePresentation.text($0) })
+                                      quotaNow: quotaNow, report: { status.message = LivePresentation(language: archiveStore.archive.settings.language).text($0) })
         self.init(archiveStore: archiveStore, activity: activity, engine: engine, stageBox: box, obs: obs)
     }
 }

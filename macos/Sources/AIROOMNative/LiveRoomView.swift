@@ -13,7 +13,7 @@ struct LiveRoomView: View {
     @FocusState private var audienceFocus: AudienceField?
     @State private var obsShowInProgress = false
     @State private var obsStopActions: OBSController.StopActions?
-    @State private var obsWarning: String?
+    @State private var obsWarning: OBSWarning?
     private var lang: InterfaceLanguage { store.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
@@ -41,7 +41,7 @@ struct LiveRoomView: View {
         .onReceive(store.obs.$snapshot) { state in
             obsShowInProgress = state.showInProgress
             obsStopActions = state.stopActions
-            obsWarning = state.lastWarning
+            obsWarning = state.warning
         }
     }
 
@@ -93,7 +93,7 @@ struct LiveRoomView: View {
                 }
             }
             if let obsWarning {
-                Label(obsWarning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                Label(OBSPresentation(language: lang).warning(obsWarning), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
             }
             // Labels in one column, values in the next: the rows line up like a form.
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {

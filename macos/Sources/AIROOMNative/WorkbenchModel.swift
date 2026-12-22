@@ -145,7 +145,7 @@ final class WorkbenchModel: ObservableObject {
         switch AttachmentImporter(persistence: persistence)
             .importMemberImage(url, decodes: { NSImage(data: $0) != nil }) {
         case .success(let attachment): return attachment
-        case .failure(let failure): status.message = MemberPresentation.imageFailure(failure); return nil
+        case .failure(let failure): status.message = MemberPresentation(language: archiveStore.archive.settings.language).imageFailure(failure); return nil
         }
     }
 

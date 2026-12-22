@@ -2,7 +2,38 @@ import AIROOMCore
 import Foundation
 
 extension LiveStageIssue {
-    var displayText: String {
+    func displayText(language: InterfaceLanguage) -> String {
+        if language == .english {
+            switch self {
+            case .client(let error):
+                switch error {
+                case let .api(code, message): return "VTube Studio error \(code): \(message)"
+                case .notAuthenticated(let reason): return "VTube Studio did not authorize the plugin: \(reason)"
+                case .timedOut(let type): return "VTube Studio did not respond (\(type)). Open VTS and enable Start API in Settings."
+                case .disconnected: return "Not connected to VTube Studio."
+                case .unexpectedResponse(let type): return "Unexpected VTube Studio response: \(type)"
+                case .unknownHotkey(let id): return "The current model has no hotkey named \(id)."
+                case .needsApproval: return "VTube Studio authorization expired. Click Connect, then Allow in VTS."
+                }
+            case .launcher(let error):
+                switch error {
+                case .notInstalled: return "Native VTube Studio not found at /Applications/VTubeStudio.app."
+                case .launchFailed(let reason): return "Could not open VTube Studio: \(reason)"
+                case .portNeverOpened(let port):
+                    return "VTube Studio opened, but port \(port) did not respond. Enable Start API in VTS for both instances and click Open VTube Studio again."
+                }
+            case let .armParameter(name, reason): return "Could not create arm parameter \(name): \(reason)"
+            case .modelUnavailable: return "The selected model is missing in this VTube Studio instance. Keeping the current model."
+            case .modelBusy(let code):
+                return "VTube Studio error \(code): Cannot switch models. Close any dialogs or settings windows in VTS, then click Connect."
+            case .reconnectTimedOut: return "Could not reconnect to VTube Studio after about 5 minutes. Open VTS, then click Connect."
+            case .other(let detail): return detail
+            }
+        }
+        return renderChinese()
+    }
+
+    private func renderChinese() -> String {
         switch self {
         case .client(let error): error.localizedDescription
         case .launcher(let error): error.localizedDescription
@@ -17,10 +48,10 @@ extension LiveStageIssue {
 }
 
 extension LiveStageLaunch {
-    var displayText: String {
+    func displayText(language: InterfaceLanguage) -> String {
         switch self {
-        case .checking: "檢查 VTube Studio…"
-        case .opening(let port): "正在開啟 VTube Studio（連接埠 \(port)）…"
+        case .checking: language == .english ? "Checking VTube Studio…" : "檢查 VTube Studio…"
+        case .opening(let port): language == .english ? "Opening VTube Studio on port \(port)…" : "正在開啟 VTube Studio（連接埠 \(port)）…"
         }
     }
 }

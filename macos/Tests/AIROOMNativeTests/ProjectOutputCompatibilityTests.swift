@@ -85,20 +85,24 @@ final class ProjectOutputCompatibilityTests: XCTestCase {
     }
 
     func testPlanningShowsTheLeadThenClearsAndNotifiesOnce() async throws {
-        let f = try fixture()
-        let id = try f.create()
-        f.state.state.archive.settings.language = .english
-        f.project.chooseFlowLead(id, agent: .claude)
-        XCTAssertEqual(f.project.flowActivity, "\(f.project.memberName(.claude)) 正在寫方案……")
-        let deadline = ContinuousClock.now + .seconds(5)
-        while f.project.flowRunning && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertFalse(f.project.flowRunning)
-        XCTAssertNil(f.project.flowActivity)
-        XCTAssertEqual(f.alerts.titles, ["方案寫好了"])
-        XCTAssertEqual(f.alerts.bodies, ["Tea"])
-        XCTAssertEqual(f.runner.requests.map(\.agent), [.claude])
-        XCTAssertFalse(f.project.addFlowTask(id, member: .codex, goal: String(repeating: "茶", count: 4_001)))
-        XCTAssertEqual(f.status.message, "Enter a task of 1 to 4,000 characters.")
+        for language in [InterfaceLanguage.zhTW, .english] {
+            let f = try fixture()
+            let id = try f.create()
+            f.state.state.archive.settings.language = language
+            let english = language == .english
+            f.project.chooseFlowLead(id, agent: .claude)
+            XCTAssertEqual(f.project.flowActivity, english ? "\(f.project.memberName(.claude)) is drafting the plan…" : "\(f.project.memberName(.claude)) 正在寫方案……")
+            let deadline = ContinuousClock.now + .seconds(5)
+            while f.project.flowRunning && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertFalse(f.project.flowRunning)
+            XCTAssertNil(f.project.flowActivity)
+            XCTAssertEqual(f.alerts.titles, [english ? "Plan ready" : "方案寫好了"])
+            XCTAssertEqual(f.alerts.bodies, ["Tea"])
+            XCTAssertEqual(f.runner.requests.map(\.agent), [.claude])
+            XCTAssertFalse(f.project.addFlowTask(id, member: .codex, goal: String(repeating: "茶", count: 4_001)))
+            XCTAssertEqual(f.status.message, english ? "Enter a task of 1 to 4,000 characters."
+                                                     : "請輸入 1 至 4,000 字的任務內容。")
+        }
     }
 
     func testStoppingAnActivePlanClearsStatusAndProgressWithoutACompletionAlert() async throws {

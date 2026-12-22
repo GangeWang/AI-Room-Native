@@ -1,0 +1,160 @@
+import Foundation
+import XCTest
+@testable import AIROOMCore
+@testable import AIROOMNative
+
+/// Use ASCII fixtures when detecting untranslated templates. Member names, paths, model text
+/// and provider diagnostics may legitimately use another language and are checked separately.
+final class BilingualPresentationTests: XCTestCase {
+    private let failure = NSError(domain: "fixture", code: 1, userInfo: [NSLocalizedDescriptionKey: "offline"])
+
+    private func english(_ strings: [String], file: StaticString = #filePath, line: UInt = #line) {
+        for value in strings {
+            XCTAssertFalse(value.isEmpty, file: file, line: line)
+            XCTAssertNil(value.range(of: #"\p{sc=Han}"#, options: .regularExpression), value, file: file, line: line)
+        }
+    }
+
+    func testRoomAndScheduleIncludeTheOriginalTextAndPaths() {
+        let room = RoomPresentation(language: .english)
+        let reasons: [RoomRejection] = [.meetingInProgress, .invalidRoomMessage, .noEnabledMember,
+            .missingMaterial, .tooFewMembers, .missingFolder(path: "/tmp/ref"), .peerReviewTooLong,
+            .invalidDeliberationMessage]
+        english(reasons.map { room.text(.rejected($0)) })
+        let notices: [RoomNotice] = [.question(member: "A"), .waitingForOwner, .minutesReady,
+                                     .imageReady(member: "B"), .roundtableReady, .reminder(name: "lunch")]
+        english(notices.map(room.title))
+        XCTAssertEqual(room.text(.reminder(name: "小茶", text: "第一行\n第二行")), "Reminder · 小茶: 第一行\n第二行")
+        XCTAssertEqual(room.text(.rejected(.missingFolder(path: "/tmp/圖"))), "Folder not found: /tmp/圖")
+        XCTAssertEqual(room.text(.summaryFailed(failure)), "Could not finish the summary: offline")
+        XCTAssertEqual(room.text(.memberChatFailed(member: "B", cause: failure)), "B could not finish the chat message: offline")
+        XCTAssertEqual(room.progress(.compressingContext), "Compressing context…")
+        XCTAssertEqual(room.progress(.summarizingPreviousTopic), "Summarizing the previous topic…")
+    }
+
+    func testDeskBackupAndMemberActionsKeepParameters() {
+        let desk = DeskPresentation(language: .english)
+        english([desk.text(.unappliedChanges), desk.text(.revertedRound), desk.notification(.unfinished(member: "A")).title,
+                 desk.notification(.unfinished(member: "A")).body])
+        XCTAssertEqual(desk.text(.workspaceFailed(failure)), "Could not prepare the workspace: offline")
+        XCTAssertEqual(desk.text(.applied(count: 1)), "Applied 1 file to the original folder.")
+        XCTAssertEqual(desk.text(.applied(count: 3)), "Applied 3 files to the original folder.")
+        XCTAssertEqual(desk.text(.undoFailed(failure)), "Could not undo: offline")
+        XCTAssertEqual(desk.notification(.reply(member: "A", text: "原文")).body, "原文")
+        let backup = BackupPresentation(language: .english)
+        XCTAssertEqual(backup.text(.deleted), "Backup deleted.")
+        XCTAssertEqual(backup.text(.deleteFailed(failure)), "Could not delete the backup: offline")
+        let member = MemberPresentation(language: .english)
+        english([member.text(.busy(.codex)), member.text(.imported(count: 1, disabled: 0)),
+                 member.text(.nothingToPropose(member: "A")), member.text(.proposed(member: "A", count: 2)),
+                 member.imageFailure(.unsupportedImage)])
+        XCTAssertEqual(member.text(.proposalFailed(failure)), "Could not finish the memory proposal: offline")
+        XCTAssertEqual(member.imageFailure(.unreadableOrTooLarge(maxBytes: 8_388_608)), "Images must be 8 MB or smaller.")
+        let notice = member.notification(.init(member: "小茶", entries: ["茶", "書"]))
+        XCTAssertEqual(notice.title, "小茶 suggested new memories")
+        XCTAssertEqual(notice.body, "茶\n書")
+    }
+
+    func testUnknownMemberIsNamedInBothLanguages() throws {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(MemberCard(agent: .codex))) as? [String: Any])
+        object["executor"] = "Next 42"
+        let card = try JSONDecoder().decode(MemberCard.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertTrue(card.unavailableNotice(in: .english).contains("“Next 42”"))
+        XCTAssertTrue(card.unavailableNotice(in: .zhTW).contains("「Next 42」"))
+        XCTAssertTrue(card.unavailableNotice(in: .english).contains("paused"))
+    }
+
+    func testProjectStagesAndSavedQuotaTextStaySeparate() {
+        let en = ProjectPresentation(language: .english)
+        let zh = ProjectPresentation(language: .zhTW)
+        let stages: [ProjectStage] = [.planning(lead: "Ada"), .runningRound(7), .pauseRequested,
+                                      .reporting(lead: "Ada"), .summarizing(lead: "Ada"), .answering(member: "Pat")]
+        let original = ["Ada 正在寫方案……", "第 7 輪執行中……", "目前的任務做完後就暫停，不再派新任務。",
+                        "Ada 正在整理本輪報告……", "Ada 正在寫整段工作總結……", "Pat 正在回答……"]
+        for (stage, raw) in zip(stages, original) {
+            XCTAssertEqual(stage.quotaLabel, raw)
+            XCTAssertEqual(zh.progress(.stage(stage)), raw)
+            XCTAssertEqual(zh.savedStage(raw), raw)
+            english([en.progress(.stage(stage))])
+            XCTAssertEqual(en.savedStage(raw), en.progress(.stage(stage)))
+        }
+        XCTAssertEqual(en.savedStage("裁定「匯入」的複核異議"), "resolving a review dispute over “匯入”")
+        XCTAssertEqual(en.savedStage("custom 中文"), "custom 中文")
+        XCTAssertEqual(en.savedQuotaMessage("原始原因"), "原始原因")
+        english(["派新任務前", "專案工作", "執行任務「ABC」", "複核「ABC」"].map(en.savedStage))
+        english([en.savedQuotaMessage("最新的官方額度顯示已用完，沒有派新任務給 TA。")])
+    }
+
+    func testProjectProgressAndNotificationsKeepBothTasks() {
+        let en = ProjectPresentation(language: .english)
+        let tasks: [ProjectTaskActivity] = [.working(member: "Ada", task: "one"), .fixing(member: "Ada", task: "two"),
+            .reviewing(member: "Pat", task: "test"), .ruling(lead: "Pat", task: "check")]
+        let text = en.progress(.tasks(Dictionary(uniqueKeysWithValues: tasks.map { (UUID(), $0) })))
+        english([text, en.report(.unresolvedDisputes), en.report(.revisionRequired), en.report(.noTargetTask),
+                 en.legacy(.cannotSelectLead), en.legacy(.approvalRequired), en.legacy(.proposalUnconfirmed(failure))])
+        XCTAssertEqual(text.split(separator: "\n").count, 4)
+        XCTAssertTrue(text.contains("Ada is fixing “two”"))
+        let notices: [ProjectNotice] = [.planReady(project: "P"), .dispute(project: "P", task: "T"),
+            .awaitingAcceptance(project: "P", round: "R"), .completed(project: "P"),
+            .quotaExhausted(member: "Ada", project: "P"), .quotaRecovered(member: "Ada", project: "P")]
+        for notice in notices {
+            let result = en.notification(notice)
+            english([result.title, result.body])
+            XCTAssertTrue(result.body.contains("P"))
+        }
+        XCTAssertTrue(en.notification(.quotaRecovered(member: "A", project: "P")).body.contains("Continue"))
+    }
+
+    func testShowAndBodyKeepTimingAndOriginalContent() {
+        let live = LivePresentation(language: .english)
+        let reports: [LiveReport] = [.invalidAudienceMessage(messageLimit: 500, nameLimit: 40),
+            .invalidInterjection(limit: 8_000), .interjectionAccepted, .noHosts, .topicRequired,
+            .quotaExhausted(.codex), .replyFailed(.claude), .missingBody, .bodyUnavailable(failure),
+            .agentFailed(name: "Pat", cause: failure), .turnTimedOut(name: "A", seconds: 7)]
+        english(reports.map(live.text))
+        XCTAssertTrue(live.text(.invalidInterjection(limit: 8_000)).contains("8,000"))
+        XCTAssertEqual(live.text(.turnTimedOut(name: "小茶", seconds: 120)), "Show stopped. 小茶 did not finish the turn within 2 min.")
+        XCTAssertEqual(live.note(.received("原文")), "原文")
+        XCTAssertEqual(live.note(.agentExited(name: "Tea", reason: "錯誤")), "The agent for Tea exited: 錯誤")
+        XCTAssertEqual(live.note(.silentTurn), "No speech this turn.")
+    }
+
+    func testOBSFailuresAndWarningsRespectOutputAndOriginalDetail() {
+        let en = OBSPresentation(language: .english)
+        let scenes: [OBSSceneStatus] = [.notConnected, .building, .ready(scene: "Test"),
+            .missingSources([.init(host: "Tea", stream: "source")]), .failed(.client(.authenticationFailed))]
+        english(scenes.map(en.scene))
+        let states: [OBSOutputStatus] = [.awaitingStart, .active([.record, .stream]), .stopping, .awaitingStop,
+                                         .disconnected, .stopped([.record, .stream]), .confirmed]
+        english(states.map(en.output))
+        let warnings: [OBSWarning] = [.notConnected, .openingDelayed, .missingScene("Testing"), .sceneUnconfirmed("Testing"),
+            .statusUnavailable(.record, .client(.disconnected)), .startPending(.stream),
+            .startRejected(.record, reason: "test"), .verifyStopped([.stream, .record]),
+            .inputUpdateFailed(name: OBSProtocol.audioInput, cause: .client(.timedOut("Read"))),
+            .inputUpdateFailed(name: "Caption", cause: .client(.requestFailed("Set", "fail")))]
+        english(warnings.map(en.warning))
+        XCTAssertTrue(en.warning(.missingScene("茶")).contains("“茶”"))
+        XCTAssertTrue(en.warning(.missingScene("茶")).contains("Build or repair the scene"))
+        XCTAssertEqual(en.warning(.startRejected(.stream, reason: "測試")), "OBS did not start streaming: 測試")
+        XCTAssertEqual(en.output(.active([.record, .stream])), "Active: recording and streaming")
+        let errors: [OBSError] = [.unexpected("bytes"), .authenticationFailed, .inputNotFound("A"),
+            .sceneNotFound("Test"), .disconnected, .timedOut("Write"), .requestFailed("Type", "detail")]
+        english(errors.map { OBSFailure.client($0).displayText(language: .english) })
+        XCTAssertEqual(OBSFailure.client(.sceneNotFound("detail")).displayText(language: .english),
+                       "OBS rejected SetCurrentProgramScene: detail")
+    }
+
+    func testStageLaunchAndConnectionMessagesRetainParameters() {
+        let issues: [LiveStageIssue] = [.armParameter(name: "arm", reason: "failed"), .modelUnavailable,
+            .modelBusy(code: 154), .reconnectTimedOut, .client(.api(code: 99, message: "fail")),
+            .client(.notAuthenticated("reason")), .client(.timedOut("type")), .client(.disconnected),
+            .client(.unexpectedResponse("type")), .client(.unknownHotkey("action")), .client(.needsApproval),
+            .launcher(.notInstalled), .launcher(.launchFailed("reason")), .launcher(.portNeverOpened(8017))]
+        english(issues.map { $0.displayText(language: .english) })
+        XCTAssertTrue(LiveStageIssue.modelBusy(code: 154).displayText(language: .english).contains("154"))
+        XCTAssertTrue(LiveStageIssue.launcher(.portNeverOpened(8017)).displayText(language: .english).contains("8017"))
+        XCTAssertEqual(LiveStageLaunch.opening(port: 8017).displayText(language: .english), "Opening VTube Studio on port 8017…")
+        XCTAssertEqual(LiveStageLaunch.checking.displayText(language: .english), "Checking VTube Studio…")
+        XCTAssertEqual(LiveStageIssue.other("原文").displayText(language: .english), "原文")
+    }
+}

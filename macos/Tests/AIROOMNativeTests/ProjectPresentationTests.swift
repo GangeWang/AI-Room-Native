@@ -45,10 +45,16 @@ final class ProjectPresentationTests: XCTestCase {
         XCTAssertEqual(en.report(.invalidMessage(limit: 123)), "Enter a message of 1 to 123 characters.")
         XCTAssertEqual(zh.report(.invalidTask(limit: 1_234)), "請輸入 1 至 1,234 字的任務內容。")
         XCTAssertEqual(en.report(.invalidSupplement(limit: 12_345)), "Enter a task supplement of 1 to 12,345 characters.")
-        XCTAssertEqual(en.report(.missingFolder), "請選擇存在的專案資料夾。")
-        XCTAssertEqual(en.report(.tooFewMembers), "專案至少需要兩位已啟用的成員。")
-        XCTAssertEqual(en.report(.paused(detail: "offline")), "專案工作暫停: offline")
+        XCTAssertEqual(en.report(.missingFolder), "Choose an existing project folder.")
+        XCTAssertEqual(en.report(.tooFewMembers), "A project requires at least two enabled members.")
+        XCTAssertEqual(en.report(.paused(detail: "offline")), "Project paused: offline")
         XCTAssertEqual(en.report(.waitingForQuota(members: ["Tom", "Pat", "Tom"])),
+                       "Project paused. Wait for quota to reset for Pat, Tom, then click Continue.")
+        XCTAssertEqual(en.legacy(.proposalTooLong), "The requirements and approved plan are too long together. Shorten them and try again.")
+        XCTAssertEqual(zh.report(.missingFolder), "請選擇存在的專案資料夾。")
+        XCTAssertEqual(zh.report(.tooFewMembers), "專案至少需要兩位已啟用的成員。")
+        XCTAssertEqual(zh.report(.paused(detail: "offline")), "專案工作暫停: offline")
+        XCTAssertEqual(zh.report(.waitingForQuota(members: ["Tom", "Pat", "Tom"])),
                        "專案工作暫停：等 Pat、Tom 的額度恢復，再按「接著做」。")
         XCTAssertEqual(zh.report(.unresolvedDisputes), "請逐條裁定每一項異議。")
         XCTAssertEqual(zh.report(.revisionRequired), "請寫下要修改什麼。")
@@ -64,7 +70,7 @@ final class ProjectPresentationTests: XCTestCase {
         XCTAssertEqual(en.legacy(.taskRequired), "Enter a task first.")
         XCTAssertEqual(en.legacy(.codexRequired), "Only Codex supports writing in a working copy for now.")
         XCTAssertEqual(en.legacy(.stagingFailed(failure)), "Could not prepare working copy: disk full")
-        XCTAssertEqual(en.legacy(.proposalTooLong), "專案需求與核准方案合計過長，請縮短後重試。")
+        XCTAssertEqual(zh.legacy(.proposalTooLong), "專案需求與核准方案合計過長，請縮短後重試。")
         XCTAssertEqual(en.legacy(.noChanges), "Finish the task to generate changes first.")
         XCTAssertEqual(en.legacy(.reviewTooLong), "Changes are too large for automatic review.")
         XCTAssertEqual(zh.legacy(.applyFailed(failure)), "拒絕寫入，請檢查差異及衝突: disk full")
@@ -76,21 +82,21 @@ final class ProjectPresentationTests: XCTestCase {
             UUID(): .ruling(lead: "A", task: "D"), UUID(): .reviewing(member: "Tess", task: "C"),
             UUID(): .fixing(member: "Pat", task: "B"), UUID(): first, UUID(): first
         ]
-        XCTAssertEqual(ProjectPresentation.progress(.tasks(tasks)), """
+        XCTAssertEqual(zh.progress(.tasks(tasks)), """
         Amy 正在做「A」……
         Amy 正在做「A」……
         Pat 正在修正「B」……
         Tess 正在複核「C」……
         負責人 A 正在裁定「D」的複核異議……
         """)
-        XCTAssertEqual(ProjectPresentation.progress(.stage(.runningRound(2))), "第 2 輪執行中……")
-        XCTAssertEqual(ProjectPresentation.progress(.stage(.reporting(lead: "Tess"))), "Tess 正在整理本輪報告……")
-        XCTAssertEqual(ProjectPresentation.progress(.stage(.summarizing(lead: "Amy"))), "Amy 正在寫整段工作總結……")
-        XCTAssertEqual(ProjectPresentation.progress(.stage(.answering(member: "Pat"))), "Pat 正在回答……")
+        XCTAssertEqual(zh.progress(.stage(.runningRound(2))), "第 2 輪執行中……")
+        XCTAssertEqual(zh.progress(.stage(.reporting(lead: "Tess"))), "Tess 正在整理本輪報告……")
+        XCTAssertEqual(zh.progress(.stage(.summarizing(lead: "Amy"))), "Amy 正在寫整段工作總結……")
+        XCTAssertEqual(zh.progress(.stage(.answering(member: "Pat"))), "Pat 正在回答……")
     }
 
     func testRoundAndLegacyNotificationsKeepTheirDifferentBodies() {
-        let message = ProjectPresentation.notification
+        let message = ProjectPresentation(language: .zhTW).notification
         let dispute = message(.dispute(project: "Tea", task: "Review"))
         XCTAssertEqual(dispute.title, "有複核異議等你裁定")
         XCTAssertEqual(dispute.body, "Tea：Review")

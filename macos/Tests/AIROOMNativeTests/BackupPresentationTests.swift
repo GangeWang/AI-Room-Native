@@ -66,7 +66,9 @@ final class BackupPresentationTests: XCTestCase {
 
         backups.replace(from: .backup(source), using: host)
         let first = try XCTUnwrap(backups.unverifiedCopy)
-        XCTAssertEqual(status.message, "目前的存檔無法讀取，已保留未驗證的副本：\(first.path)")
+        XCTAssertEqual(status.message, "Could not read the current save. An unverified copy was kept at \(first.path)")
+        XCTAssertEqual(BackupPresentation(language: .zhTW).text(.needsConfirmation(copy: first)),
+                       "目前的存檔無法讀取，已保留未驗證的副本：\(first.path)")
         XCTAssertEqual(archive.storage, .unavailable)
         backups.cancel()
         XCTAssertEqual(status.message, "Cancelled. Changes from now on stay in this session and are not saved; the original data is kept in the backup \(first.lastPathComponent).")
