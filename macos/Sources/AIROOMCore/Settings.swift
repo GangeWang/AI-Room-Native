@@ -88,6 +88,7 @@ public struct NativeSettings: Codable, Equatable, Sendable {
         case .deepseek: return deepseekPath
         case .antigravity: return antigravityPath
         case .zcode: return zcodePath
+        case .unavailable: return ""
         }
     }
 
@@ -98,6 +99,7 @@ public struct NativeSettings: Codable, Equatable, Sendable {
         case .deepseek: deepseekPath = path
         case .antigravity: antigravityPath = path
         case .zcode: zcodePath = path
+        case .unavailable: break
         }
     }
 }
@@ -179,6 +181,7 @@ public enum CommandPlan {
     static func resolveExecutable(agent: Executor, settings: NativeSettings,
                                   environment: [String: String] = CLIHost.environment, home: String? = nil,
                                   platform: any CLIExecutableLookup) throws -> URL {
+        guard agent != .unavailable else { throw NativeCLIError.executableMissing(agent.rawValue) }
         let home = CLIHost.resolvedHome(home, in: environment)
         let configured = settings.configuredPath(for: agent).trimmingCharacters(in: .whitespacesAndNewlines)
         let candidates = try platform.candidates(for: agent, configured: configured, environment: environment, home: home)
@@ -192,6 +195,7 @@ public enum CommandPlan {
                                  options: CLIRunOptions = CLIRunOptions(), patch: String? = nil,
                                  shielded: String? = nil) -> [String] {
         switch agent {
+        case .unavailable: return []
         case .zcode:
             return ["app-server"] // ZCode runs through ZCodeAppServer, with zcode.cjs first
         case .antigravity:

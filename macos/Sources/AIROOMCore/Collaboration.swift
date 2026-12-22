@@ -7,12 +7,22 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
     /// Who this is. Built-in members keep "Claude Code" / "Codex"; added members get their own.
     public var agent: MemberID
     /// The program this member runs on.
-    public var executor: Executor
+    public var executor: Executor {
+        get { Executor(rawValue: executorName) ?? .unavailable }
+        set {
+            guard newValue != .unavailable else { return }
+            executorName = newValue.rawValue
+        }
+    }
+    /// Keep the original selection on disk even when this build cannot run it.
+    public private(set) var executorName: String
     /// The built-in look this card started from (MemberTemplate.id); nil shows the name's initial.
     public var template: String?
     public var name: String
     public var persona: String
-    public var enabled: Bool
+    public var enabled: Bool {
+        didSet { if enabled && executor == .unavailable { enabled = false } }
+    }
     /// Optional per-person face framing. Nil preserves the pinned original defaults.
     public var avatarCrop: PortraitFaceAnchor?
     /// Long-term memory sent with the persona (entries that are on).
@@ -54,11 +64,11 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
                 avatarCrop: PortraitFaceAnchor? = nil) {
         self.id = id
         self.agent = agent
-        self.executor = executor ?? agent.builtInExecutor ?? .claude
+        self.executorName = (executor ?? agent.builtInExecutor ?? .claude).rawValue
         self.template = template ?? MemberTemplate.builtIn(for: agent)?.id
         self.name = name ?? agent.rawValue
         self.persona = persona
-        self.enabled = enabled
+        self.enabled = enabled && executor != .unavailable
         self.avatarCrop = avatarCrop
         memories = []; memoryProposals = []; routine = [:]; quirks = []; relations = []; talkativeness = .normal
         userTitle = ""; motto = ""; color = ""; defaultModel = ""; defaultEffort = ""
@@ -66,7 +76,8 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, agent, executor, template, name, persona, enabled, avatarCrop, memories, memoryProposals, routine, quirks, relations, talkativeness
+        case id, agent, template, name, persona, enabled, avatarCrop, memories, memoryProposals, routine, quirks, relations, talkativeness
+        case executorName = "executor"
         case userTitle, motto, color, defaultModel, defaultEffort, portrait, portraitScale, portraitOffset, avatar, avatarImageCrop, cardHidden
     }
 
@@ -76,11 +87,13 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
         id = try values.decode(UUID.self, forKey: .id)
         agent = try values.decode(MemberID.self, forKey: .agent)
         // Cards saved before members and executors were separated: the id was the executor.
-        executor = (try? values.decodeIfPresent(Executor.self, forKey: .executor)) ?? agent.builtInExecutor ?? .claude
+        executorName = try values.decodeIfPresent(String.self, forKey: .executorName)
+            ?? (agent.builtInExecutor ?? .claude).rawValue
         template = (try? values.decodeIfPresent(String.self, forKey: .template)) ?? MemberTemplate.builtIn(for: agent)?.id
         name = try values.decode(String.self, forKey: .name)
         persona = try values.decode(String.self, forKey: .persona)
         enabled = try values.decode(Bool.self, forKey: .enabled)
+        if (Executor(rawValue: executorName) ?? .unavailable) == .unavailable { enabled = false }
         avatarCrop = try values.decodeIfPresent(PortraitFaceAnchor.self, forKey: .avatarCrop)
         memories = (try? values.decodeIfPresent([MemoryEntry].self, forKey: .memories)) ?? []
         memoryProposals = (try? values.decodeIfPresent([MemoryEntry].self, forKey: .memoryProposals)) ?? []
@@ -99,6 +112,17 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
         avatar = try? values.decodeIfPresent(ChatAttachment.self, forKey: .avatar)
         avatarImageCrop = try? values.decodeIfPresent(PortraitFaceAnchor.self, forKey: .avatarImageCrop)
         cardHidden = (try? values.decodeIfPresent(Bool.self, forKey: .cardHidden)) ?? false
+    }
+
+    /// Resetting a persona must not change backend identity, including a future one.
+    func resetCard() -> MemberCard {
+        var fresh = agent.isBuiltIn ? MemberCard(id: id, agent: agent, executor: executor, enabled: enabled)
+            : MemberCard.added(from: look, executor: executor)
+        fresh.id = id
+        fresh.agent = agent
+        fresh.executorName = executorName
+        fresh.enabled = enabled
+        return fresh
     }
 
     /// What this member calls the owner.

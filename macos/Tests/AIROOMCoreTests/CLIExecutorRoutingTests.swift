@@ -46,6 +46,22 @@ final class CLIExecutorRoutingTests: XCTestCase {
                                             fallbackWorkspace: root, access: access, options: options, onUpdate: { _ in })
     }
 
+    func testUnavailableMemberCannotUseAWorkerOverride() async throws {
+        let cli = CLIProcessRunner(executors: CLIExecutors(
+            codex: CodexAppServerRunner(renderer: UnexpectedPDFRenderer()),
+            zcode: ZCodeCLI(inspector: UnexpectedInspector()), resolve: { _, _ in
+                XCTFail("No program lookup for a paused member")
+                throw NativeCLIError.invalidPrompt
+            }))
+        cli.setDefaults(.claude, executor: .unavailable, model: "", effort: "")
+        do {
+            _ = try await request(cli, .codex)
+            XCTFail("The saved program must remain unavailable")
+        } catch NativeCLIError.executableMissing(let name) {
+            XCTAssertEqual(name, Executor.unavailable.rawValue)
+        }
+    }
+
     private func installFixture() throws {
         let binary = root.appendingPathComponent("fixture")
         try Data("#!/bin/sh\nexit 91\n".utf8).write(to: binary)

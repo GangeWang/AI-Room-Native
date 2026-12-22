@@ -122,6 +122,7 @@ struct MacCLIPlatform: CLIExecutableLookup {
         case .deepseek: bundled = MacExecutableLayout.bundledDeepSeekPaths(home: home)
         case .antigravity: bundled = []
         case .zcode: bundled = MacExecutableLayout.zcodePaths(home: home)
+        case .unavailable: return []
         }
         let path = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
         let homeDirs = ["\(home)/.local/bin", "\(home)/bin", "\(home)/.npm-global/bin", "\(home)/.bun/bin"]

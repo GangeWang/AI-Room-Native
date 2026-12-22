@@ -7,6 +7,10 @@ public enum Executor: String, Codable, CaseIterable, Identifiable, Hashable, Sen
     case deepseek = "DeepSeek Harness"
     case antigravity = "Antigravity"
     case zcode = "ZCode"
+    /// An unsupported saved selection. Never offered as a runnable program.
+    case unavailable = "Unavailable"
+
+    public static let allCases: [Executor] = [.claude, .codex, .deepseek, .antigravity, .zcode]
 
     public var id: String { rawValue }
     public var executableName: String {
@@ -16,6 +20,7 @@ public enum Executor: String, Codable, CaseIterable, Identifiable, Hashable, Sen
         case .deepseek: return "dsh"
         case .antigravity: return "agy"
         case .zcode: return "zcode"
+        case .unavailable: return ""
         }
     }
     /// Whether images and files can be sent; the others get text only.
@@ -27,6 +32,7 @@ public enum Executor: String, Codable, CaseIterable, Identifiable, Hashable, Sen
         case .deepseek: return "fish"
         case .antigravity: return "sparkles"
         case .zcode: return "bolt.horizontal"
+        case .unavailable: return "questionmark.square"
         }
     }
 }

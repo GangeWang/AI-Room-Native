@@ -120,7 +120,11 @@ public final class CLIProcessRunner: CLIRunning {
                          fallbackWorkspace: URL, access: ExecutionAccess, options: CLIRunOptions,
                          delivered: @escaping @Sendable () -> Void,
                          onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
-        let executor = options.workerSelection?.executor ?? executor(for: agent)
+        let program = executor(for: agent)
+        let executor = options.workerSelection?.executor ?? program
+        guard program != .unavailable, executor != .unavailable else {
+            throw NativeCLIError.executableMissing(Executor.unavailable.rawValue)
+        }
         let binary = try executors.resolve(executor, settings)
         let cwd = try CommandPlan.workingDirectory(settings: settings, fallback: fallbackWorkspace)
         let attempt = CLIAttempt(member: agent, binary: binary, cwd: cwd, prompt: prompt,

@@ -17,6 +17,8 @@ public final class MemberRoster: SavedStateBacked {
 
     public func updateMember(_ member: MemberCard) {
         guard state.canEdit, let idx = archive.members.firstIndex(where: { $0.id == member.id }) else { return }
+        // Program changes go through setExecutor, which also invalidates old sessions.
+        guard archive.members[idx].executorName == member.executorName else { return }
         archive.members[idx] = member.normalized()
         persist()
     }
@@ -25,18 +27,14 @@ public final class MemberRoster: SavedStateBacked {
     /// cleared; an added member gets its template's name, intro and color again. The program stays.
     public func resetMember(_ agent: MemberID) {
         guard state.canEdit, let index = archive.members.firstIndex(where: { $0.agent == agent }) else { return }
-        let old = archive.members[index]
-        var fresh = agent.isBuiltIn ? MemberCard(id: old.id, agent: agent, executor: old.executor, enabled: old.enabled)
-            : MemberCard.added(from: old.look, executor: old.executor)
-        fresh.id = old.id; fresh.agent = agent; fresh.enabled = old.enabled
-        archive.members[index] = fresh
+        archive.members[index] = archive.members[index].resetCard()
         persist()
     }
 
     /// Adds a member from a template (or blank) and returns their id.
     @discardableResult
     public func addMember(template: MemberTemplate?, executor: Executor, name: String) -> MemberID? {
-        guard state.canEdit else { return nil }
+        guard state.canEdit, executor != .unavailable else { return nil }
         var card = MemberCard.added(from: template, executor: executor)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { card.name = trimmed }

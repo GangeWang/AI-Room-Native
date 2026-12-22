@@ -49,7 +49,8 @@ public extension SavedState {
     /// belong to one program too, and the new one would reject them, so the
     /// member and every topic go back to the new program's own defaults.
     mutating func setExecutor(_ executor: Executor, for agent: MemberID) {
-        guard let index = members.firstIndex(where: { $0.agent == agent }), members[index].executor != executor else { return }
+        guard executor != .unavailable, let index = members.firstIndex(where: { $0.agent == agent }),
+              members[index].executor != executor else { return }
         members[index].executor = executor
         members[index].defaultModel = ""
         members[index].defaultEffort = ""

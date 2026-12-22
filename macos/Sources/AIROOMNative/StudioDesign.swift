@@ -135,6 +135,7 @@ extension Executor {
         case .deepseek: return "DeepSeek"
         case .antigravity: return "Antigravity"
         case .zcode: return "ZCode"
+        case .unavailable: return "—"
         }
     }
 }

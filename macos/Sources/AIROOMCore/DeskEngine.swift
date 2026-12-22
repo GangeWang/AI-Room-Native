@@ -167,6 +167,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         guard prompt.count <= limit else { services.report(.inputTooLong(limit: limit)); return false }
         // The member's executor may have changed since these files were added.
         let program = executor(of: agent)
+        guard program != .unavailable else { return false }
         let currentFiles = attachments.filter { $0.kind != .text }
         guard program.acceptsFiles || currentFiles.isEmpty else {
             services.report(.textOnly(program))

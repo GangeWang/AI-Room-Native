@@ -75,7 +75,7 @@ struct ZMarkShape: Shape {
     }
 }
 
-enum ModelMark { case claude, gpt, deepseek, gemini, glm }
+enum ModelMark { case claude, gpt, deepseek, gemini, glm, unavailable }
 
 /// A rounded tile with the model's mark, drawn natively so it stays sharp at any size.
 struct ModelLogoTile: View {
@@ -96,6 +96,7 @@ struct ModelLogoTile: View {
     private var background: LinearGradient {
         switch mark {
         case .claude: return LinearGradient(colors: [Color(red: 0.89, green: 0.53, blue: 0.40), Color(red: 0.78, green: 0.39, blue: 0.27)], startPoint: .top, endPoint: .bottom)
+        case .unavailable: return LinearGradient(colors: [.gray, .secondary], startPoint: .top, endPoint: .bottom)
         case .gpt: return LinearGradient(colors: [Color(red: 0.20, green: 0.20, blue: 0.22), Color(red: 0.06, green: 0.06, blue: 0.07)], startPoint: .top, endPoint: .bottom)
         case .deepseek: return LinearGradient(colors: [Color(red: 0.40, green: 0.52, blue: 1.0), Color(red: 0.25, green: 0.36, blue: 0.93)], startPoint: .top, endPoint: .bottom)
         case .gemini: return LinearGradient(colors: [Color(red: 0.13, green: 0.15, blue: 0.24), Color(red: 0.06, green: 0.07, blue: 0.13)], startPoint: .top, endPoint: .bottom)
@@ -106,13 +107,14 @@ struct ModelLogoTile: View {
     private var shadowTint: Color {
         switch mark {
         case .claude: return .orange
-        case .gpt, .gemini: return .black
+        case .gpt, .gemini, .unavailable: return .black
         case .deepseek, .glm: return .blue
         }
     }
 
     @ViewBuilder private var glyph: some View {
         switch mark {
+        case .unavailable: Image(systemName: "questionmark").foregroundStyle(.white)
         case .claude:
             ClaudeSparkShape().fill(Color(red: 0.99, green: 0.96, blue: 0.91))
         case .gpt:
@@ -190,6 +192,7 @@ extension Executor {
         case .deepseek: return .deepseek
         case .antigravity: return .gemini
         case .zcode: return .glm
+        case .unavailable: return .unavailable
         }
     }
 }

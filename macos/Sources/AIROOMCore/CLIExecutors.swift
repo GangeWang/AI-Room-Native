@@ -6,7 +6,7 @@ package struct CLIExecutors {
     let codex: CodexAppServerRunner
     let resolve: (Executor, NativeSettings) throws -> URL
     private enum Route { case appServer, staged(any StagedCLI) }
-    private let select: (Executor) -> Route
+    private let select: (Executor) throws -> Route
 
     package init(pdfRenderer: any PDFPageRendering, inspector: any AttachmentInspecting) {
         self.init(codex: CodexAppServerRunner(renderer: pdfRenderer), zcode: ZCodeCLI(inspector: inspector))
@@ -24,12 +24,13 @@ package struct CLIExecutors {
             case .antigravity: return .staged(AntigravityCLI(stream: stream))
             case .deepseek: return .staged(deepSeek)
             case .zcode: return .staged(zcode)
+            case .unavailable: throw NativeCLIError.executableMissing(executor.rawValue)
             }
         }
     }
 
     func run(_ executor: Executor, _ attempt: CLIAttempt) async throws -> CLIRunResult {
-        guard case .staged(let backend) = select(executor) else {
+        guard case .staged(let backend) = try select(executor) else {
             return try await codex.runDetailed(cancellation: attempt.cancellation, binary: attempt.binary,
                                                cwd: attempt.cwd, prompt: attempt.prompt, access: attempt.access,
                                                options: attempt.options, delivered: attempt.delivered, onUpdate: attempt.onUpdate)

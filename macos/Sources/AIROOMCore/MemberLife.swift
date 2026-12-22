@@ -343,10 +343,12 @@ public struct PersonaFile: Identifiable, Equatable, Sendable {
         case .deepseek: return home.appendingPathComponent(".dsh/AGENTS.md")
         case .antigravity: return home.appendingPathComponent(".gemini/GEMINI.md")
         case .zcode: return home.appendingPathComponent(".zcode/AGENTS.md")
+        case .unavailable: return home
         }
     }
 
     public static func read(for agent: Executor, home: URL = CLIHost.profileHome) -> PersonaFile? {
+        guard agent != .unavailable else { return nil }
         let url = location(for: agent, home: home)
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count <= 1_048_576 else { return nil }
         let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -398,7 +400,7 @@ public enum MemoryImport {
 
     public static func sources(for agent: Executor, home: URL = CLIHost.profileHome) -> [MemoryImportSource] {
         switch agent {
-        case .deepseek, .antigravity, .zcode:
+        case .deepseek, .antigravity, .zcode, .unavailable:
             return []
         case .codex:
             return FileManager.default.fileExists(atPath: codexSummary(home).path)

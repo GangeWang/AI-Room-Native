@@ -102,7 +102,7 @@ struct MembersView: View {
                                     StudioAvatar(agent: selected, size: 42)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(t("編輯人物卡", "Edit Member Card")).font(.headline)
-                                        Text(member.executor.rawValue).font(.caption).foregroundStyle(.secondary)
+                                        Text(member.executorName).lineLimit(1).font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
                                     Button {
@@ -116,6 +116,7 @@ struct MembersView: View {
                                         .help(t("只是不顯示在首頁和側欄；成員照常參與聊天和工作。", "Only leaves the card off the home page and sidebar; the member still takes part."))
                                     Toggle(t("啟用成員", "Enable Member"), isOn: memberBinding(member).enabled)
                                         .toggleStyle(.switch)
+                                        .disabled(member.executor == .unavailable)
                                 }
                                 Divider()
                                 HStack(alignment: .top, spacing: 14) {
@@ -142,15 +143,17 @@ struct MembersView: View {
                                     HStack {
                                         Text(t("人物性格與分工提示", "Persona & Role Instructions")).font(.subheadline.weight(.semibold))
                                         Spacer()
-                                        Button {
-                                            if let file = PersonaFile.read(for: member.executor) { personaFile = file }
-                                            else { notices.message = t("沒有找到 \(PersonaFile.location(for: member.executor).path)，或檔案是空的。",
-                                                                           "\(PersonaFile.location(for: member.executor).path) was not found or is empty.") }
-                                        } label: {
-                                            Label(t("從 \(PersonaFile.location(for: member.executor).lastPathComponent) 匯入…", "Import from \(PersonaFile.location(for: member.executor).lastPathComponent)…"),
-                                                  systemImage: "square.and.arrow.down")
+                                        if member.executor != .unavailable {
+                                            Button {
+                                                if let file = PersonaFile.read(for: member.executor) { personaFile = file }
+                                                else { notices.message = t("沒有找到 \(PersonaFile.location(for: member.executor).path)，或檔案是空的。",
+                                                                               "\(PersonaFile.location(for: member.executor).path) was not found or is empty.") }
+                                            } label: {
+                                                Label(t("從 \(PersonaFile.location(for: member.executor).lastPathComponent) 匯入…", "Import from \(PersonaFile.location(for: member.executor).lastPathComponent)…"),
+                                                      systemImage: "square.and.arrow.down")
+                                            }
+                                            .buttonStyle(.borderless).font(.caption)
                                         }
-                                        .buttonStyle(.borderless).font(.caption)
                                     }
                                     StoredTextEditor(record: member.id,
                                                      generation: { model.memberLife.personaGeneration(for: member.id) },
@@ -179,7 +182,7 @@ struct MembersView: View {
                                     }
                                     .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 280)
                                 }
-                                MemberDefaultsPicker(member: member)
+                                if member.executor != .unavailable { MemberDefaultsPicker(member: member) }
                                 Divider()
                                 HStack {
                                     Button(role: .destructive) { confirmingReset = true } label: {
@@ -489,7 +492,13 @@ struct MemberExecutorPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(t("使用的程式", "Runs on")).font(.subheadline.weight(.semibold))
+            if member.executor == .unavailable {
+                StudioNotice(message: member.unavailableNotice(in: archiveStore.archive.settings.language))
+            }
             Picker("", selection: Binding(get: { member.executor }, set: { model.setExecutor($0, for: member.agent) })) {
+                if member.executor == .unavailable {
+                    Text(t("不支援", "Unavailable")).tag(Executor.unavailable)
+                }
                 ForEach(Executor.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 440)
