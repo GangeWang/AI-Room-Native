@@ -49,6 +49,7 @@ enum OBSPresentation {
         case .notConnected: "OBS 沒連上，這場直播不會更新 OBS。"
         case .openingDelayed: "OBS 沒有及時準備好，直播已先開始。錄影或推流可能漏掉開頭，也可能沒有聲音。"
         case .missingScene(let name): "OBS 裡找不到場景「\(name)」，請先按「建立直播場景」。"
+        case .sceneUnconfirmed(let name): "無法確認 OBS 正在播出「\(name)」。已略過尚未開始的錄影或推流，請檢查節目場景。"
         case let .statusUnavailable(output, cause): "無法確認 OBS 的\(output.title)狀態：\(cause.displayText)"
         case .startPending(let output): "OBS 啟動\(output.title)的結果待確認。"
         case let .startRejected(output, reason): "OBS 沒有開始\(output.title)：\(reason)"

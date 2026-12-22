@@ -73,6 +73,9 @@ final class OBSAudioRefreshTests: XCTestCase {
                 }
             case "SetCurrentProgramScene" where sceneFails:
                 throw OBSError.timedOut(type)
+            case "GetCurrentProgramScene":
+                if sceneFails { throw OBSError.timedOut(type) }
+                return .object(["currentProgramSceneName": .string(OBSProtocol.sceneName)])
             case "GetStreamStatus", "GetRecordStatus":
                 return .object(["outputActive": .bool(active == type)])
             default: break
