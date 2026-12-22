@@ -22,7 +22,7 @@ struct UnexpectedPDFRenderer: PDFPageRendering {
 
 struct UnexpectedInspector: AttachmentInspecting {
     func pdfState(_ data: Data) -> PDFDocumentState { XCTFail("Unexpected PDF"); return .unreadable }
-    func imageMIMEType(_ data: Data) -> String? { XCTFail("Unexpected image"); return nil }
+    func imageState(_ data: Data) -> AttachedImageState { XCTFail("Unexpected image"); return .unreadable }
 }
 
 extension CLIProcessRunner {

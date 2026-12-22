@@ -4,11 +4,15 @@ package enum PDFDocumentState: Equatable, Sendable {
     case unreadable, locked, readable
 }
 
+package enum AttachedImageState: Equatable, Sendable {
+    case unreadable, tooManyPixels, readable(mimeType: String)
+}
+
 /// File type and PDF lock state are reported by the host decoder. The Core
 /// still decides which metadata, sizes and types a particular executor accepts.
 package protocol AttachmentInspecting: Sendable {
     func pdfState(_ data: Data) -> PDFDocumentState
-    func imageMIMEType(_ data: Data) -> String?
+    func imageState(_ data: Data) -> AttachedImageState
 }
 
 /// Fit the rotated crop box into 1800 pixels. Keep the scale in points

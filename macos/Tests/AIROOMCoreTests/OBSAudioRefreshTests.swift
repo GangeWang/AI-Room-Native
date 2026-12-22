@@ -24,7 +24,9 @@ final class OBSAudioRefreshTests: XCTestCase {
             self.hold = hold
         }
         func connect(port: Int, password: String, timeout: TimeInterval) async throws -> String { "33.0.3" }
-        func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) async {}
+        var onLost: (@Sendable () -> Void)?
+        func lose() { onLost?() }
+        func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) async { onLost = handler }
         func setOnOutputEvent(_ handler: (@Sendable (OBSOutputEvent) -> Void)?) async {}
         func disconnect() async {}
         func resume() { paused?.resume(); paused = nil }
@@ -93,15 +95,25 @@ final class OBSAudioRefreshTests: XCTestCase {
     }
 
     @MainActor
-    func testSkipsDesktopCustomAndAlreadyActiveOutputs() async throws {
-        for n in 0..<5 {
+    func testRefreshesWhenTheOwnerIsAlreadyRecordingOrStreaming() async throws {
+        for output in ["GetRecordStatus", "GetStreamStatus"] {
+            let client = Client()
+            await client.configure(active: output)
+            let director = try await run(client)
+            let calls = await client.calls
+            XCTAssertTrue(calls.contains("refresh"), output)
+            XCTAssertNil(director.lastWarning)
+        }
+    }
+
+    @MainActor
+    func testSkipsDesktopAndCustomSources() async throws {
+        for n in 0..<3 {
             let client = Client()
             switch n {
             case 0: await client.configure(mode: 0)
             case 1: await client.configure(kind: "other")
-            case 2: await client.configure(target: "unrelated")
-            case 3: await client.configure(active: "GetRecordStatus")
-            default: await client.configure(active: "GetStreamStatus")
+            default: await client.configure(target: "unrelated")
             }
             _ = try await run(client)
             let calls = await client.calls
@@ -120,6 +132,27 @@ final class OBSAudioRefreshTests: XCTestCase {
         XCTAssertTrue(calls.contains("GetInputPropertiesListPropertyItems"))
         XCTAssertFalse(calls.contains("refresh"))
         XCTAssertFalse(calls.contains("SetCurrentProgramScene"))
+    }
+
+    @MainActor
+    func testLosingTheConnectionDuringDiscoverySendsNothingMore() async throws {
+        let client = Client()
+        await client.configure(hold: true)
+        let director = OBSShowDirector(client: client, applicationAudioID: "dev.airoom.native", writeBackground: { _, _ in "" })
+        director.showStarted(OBSSettings(enabled: true), topic: "fixture")
+        for _ in 0..<300 {
+            if await client.paused != nil { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let before = await client.calls
+        await client.lose()
+        for _ in 0..<300 where director.isConnected { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(director.isConnected)
+        await client.resume()
+        try await Task.sleep(for: .milliseconds(50))
+        let after = await client.calls
+        XCTAssertEqual(after, before)
+        XCTAssertNil(director.lastWarning)
     }
 
     @MainActor

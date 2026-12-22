@@ -6,14 +6,14 @@ import XCTest
 final class AttachmentInspectionTests: XCTestCase {
     private struct Inspection: AttachmentInspecting {
         let document: PDFDocumentState
-        let mime: String?
+        let image: AttachedImageState
         func pdfState(_ data: Data) -> PDFDocumentState {
             XCTAssertEqual(data, Data("%PDF-synthetic".utf8))
             return document
         }
-        func imageMIMEType(_ data: Data) -> String? {
+        func imageState(_ data: Data) -> AttachedImageState {
             XCTAssertEqual(data, Data([1, 2, 3]))
-            return mime
+            return image
         }
     }
 
@@ -26,13 +26,13 @@ final class AttachmentInspectionTests: XCTestCase {
         let data = Data("%PDF-synthetic".utf8)
         let item = try file("input.pdf", data)
         for (state, error) in [(PDFDocumentState.unreadable, PDFInputError.unreadable), (.locked, .locked)] {
-            let inspector = Inspection(document: state, mime: nil)
+            let inspector = Inspection(document: state, image: .unreadable)
             XCTAssertThrowsError(try ZCodeTurnInput(attachments: [item], inspector: inspector,
                                                     check: {}, read: { _ in data })) {
                 XCTAssertEqual($0 as? PDFInputError, error)
             }
         }
-        let input = try ZCodeTurnInput(attachments: [item], inspector: Inspection(document: .readable, mime: nil),
+        let input = try ZCodeTurnInput(attachments: [item], inspector: Inspection(document: .readable, image: .unreadable),
                                        check: {}, read: { _ in data })
         let files = input.parameters(sessionID: "0", prompt: "qa")["attachments"] as? [[String: Any]]
         XCTAssertEqual(files?.first?["localPath"] as? String, item.file.path)
@@ -50,13 +50,19 @@ final class AttachmentInspectionTests: XCTestCase {
     func testHostMustConfirmImageTypeEvenWhenTheExtensionMatches() throws {
         let data = Data([1, 2, 3])
         let item = try file("input.png", data)
-        for mime in [nil, "image/jpeg"] {
-            XCTAssertThrowsError(try ZCodeTurnInput(attachments: [item], inspector: Inspection(document: .unreadable, mime: mime),
+        // Each reason reaches the owner: a damaged or oversized picture is not a wrong file type.
+        let states: [(AttachedImageState, AttachmentError)] = [
+            (.unreadable, .unreadableImage("input.png")), (.tooManyPixels, .tooManyPixels("input.png")),
+            (.readable(mimeType: "image/jpeg"), .unsupported("input.png"))]
+        for (state, error) in states {
+            XCTAssertThrowsError(try ZCodeTurnInput(attachments: [item], inspector: Inspection(document: .unreadable, image: state),
                                                     check: {}, read: { _ in data })) {
-                XCTAssertEqual($0 as? AttachmentError, .unsupported("input.png"))
+                XCTAssertEqual($0 as? AttachmentError, error)
             }
         }
-        let input = try ZCodeTurnInput(attachments: [item], inspector: Inspection(document: .unreadable, mime: "image/png"),
+        XCTAssertEqual(Set(states.map(\.1.localizedDescription)).count, 3)
+        XCTAssertTrue(AttachmentError.tooManyPixels("x").localizedDescription.contains("6400 萬"))
+        let input = try ZCodeTurnInput(attachments: [item], inspector: Inspection(document: .unreadable, image: .readable(mimeType: "image/png")),
                                        check: {}, read: { _ in data })
         let files = input.parameters(sessionID: "0", prompt: "qa")["attachments"] as? [[String: Any]]
         XCTAssertEqual(files?.first?["mimeType"] as? String, "image/png")

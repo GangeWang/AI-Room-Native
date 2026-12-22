@@ -52,4 +52,34 @@ final class ProfileHomeTests: XCTestCase {
         try write(selected, ".codex/AGENTS.md", "")
         XCTAssertNil(PersonaFile.read(for: .codex, home: home))
     }
+
+    #if !os(Windows)
+    /// Callers rely on the default argument, so test it with the process's own HOME.
+    func testOmittingTheHomeFollowsTheProcessEnvironment() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("profile-\(UUID())")
+        let original = ProcessInfo.processInfo.environment["HOME"]
+        defer {
+            if let original { setenv("HOME", original, 1) } else { unsetenv("HOME") }
+            try? FileManager.default.removeItem(at: root)
+        }
+        func write(_ path: String, _ text: String) throws {
+            let file = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file)
+        }
+        try write(".codex/AGENTS.md", "synthetic persona")
+        try write(".codex/memories/memory_summary.md", "# User Preferences\n- synthetic memory")
+        try write(".zcode/v2/credentials.json", #"{"zcodejwttoken":"enc:v2:os:fixture"}"#)
+        try write(".zcode/v2/runtime/provider/test/zcode-builtin.json",
+                  #"{"config":{"providerConfigRules":{"providerRules":[{"providerId":"\#(ZCode.providerID)","config":{"builtinModelIds":["synthetic-model"]}}]}}}"#)
+        setenv("HOME", root.path, 1)
+        XCTAssertEqual(PersonaFile.location(for: .codex).path, root.appendingPathComponent(".codex/AGENTS.md").path)
+        XCTAssertEqual(PersonaFile.read(for: .codex)?.text, "synthetic persona")
+        XCTAssertEqual(MemoryImport.sources(for: .codex).map(\.id), ["codex-summary"])
+        XCTAssertEqual(try MemoryImport.candidates(for: .codex, source: "codex-summary").first?.text, "synthetic memory")
+        XCTAssertTrue(ZCode.hasUnreadableSignIn())
+        XCTAssertFalse(ZCode.isSignedIn())
+        XCTAssertEqual(ZCode.modelChoices().first?.id, "synthetic-model")
+    }
+    #endif
 }

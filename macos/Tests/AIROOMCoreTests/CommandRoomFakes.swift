@@ -15,6 +15,7 @@ final class ScriptedRunner: CLITaskRunning, @unchecked Sendable {
     }
 
     var script: (Request) async throws -> String = { _ in "done" }
+    var images: [GeneratedImagePayload] = []
     private let lock = NSLock()
     private var recorded: [Request] = []
     private var cancelled: Set<UUID> = []
@@ -52,7 +53,7 @@ final class ScriptedRunner: CLITaskRunning, @unchecked Sendable {
                      access: ExecutionAccess, options: CLIRunOptions, onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
         let request = Request(id: id, agent: agent, prompt: prompt, settings: settings, access: access, options: options)
         lock.withLock { recorded.append(request) }
-        return CLIRunResult(text: try await script(request))
+        return CLIRunResult(text: try await script(request), images: images)
     }
 }
 

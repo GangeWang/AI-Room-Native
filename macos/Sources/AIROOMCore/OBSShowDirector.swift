@@ -310,6 +310,8 @@ public final class OBSShowDirector: LiveBroadcasting {
     /// OBS caches running applications when the source loads. Asking for its
     /// numeric capture modes rebuilds source properties without exporting the
     /// list of running apps. An empty overlay then restarts the existing capture.
+    /// Also done while the owner is already recording or streaming: the source only
+    /// carries AI Room's own sound, and nobody has spoken yet.
     private func refreshApplicationAudio(connection id: UUID) async {
         let name = OBSProtocol.audioInput
         let input: [String: JSONValue] = ["inputName": .string(name)]
@@ -319,9 +321,7 @@ public final class OBSShowDirector: LiveBroadcasting {
               config["inputSettings"]?["type"]?.number == 1,
               config["inputSettings"]?["application"]?.string == app else { return }
         do {
-            guard !stopRequested, connectionID == id, try await !status(.record),
-                  !stopRequested, connectionID == id, try await !status(.stream),
-                  !stopRequested, connectionID == id else { return }
+            guard !stopRequested, connectionID == id else { return }
             let modes = try await client.request("GetInputPropertiesListPropertyItems",
                 ["inputName": .string(name), "propertyName": .string("type")])
             guard !stopRequested, connectionID == id else { return }
