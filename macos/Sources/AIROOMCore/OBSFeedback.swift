@@ -39,6 +39,8 @@ public enum OBSOutputStatus: Equatable, Sendable {
 
 public enum OBSWarning: Equatable, Sendable {
     case notConnected
+    /// The show started speaking before OBS finished its opening requests.
+    case openingDelayed
     case missingScene(String)
     case statusUnavailable(OBSOutputEvent.Output, OBSFailure)
     case startPending(OBSOutputEvent.Output)

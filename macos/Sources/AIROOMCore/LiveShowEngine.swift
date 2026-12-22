@@ -32,6 +32,7 @@ public protocol LiveBroadcasting: AnyObject {
     var showInProgress: Bool { get }
     func showStarted(_ settings: OBSSettings, topic: String)
     /// Wait for initial scene and output requests to settle before sending the first line.
+    /// Must return within a bounded time: the show goes on without a broadcast that hangs.
     func waitForOpening() async
     func showEnded()
     func caption(speaker: String, line: String) async

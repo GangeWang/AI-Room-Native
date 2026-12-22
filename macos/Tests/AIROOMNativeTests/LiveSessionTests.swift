@@ -27,7 +27,8 @@ final class LiveSessionTests: XCTestCase {
         if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
     }
 
-    private func makeSession(client: TestOBS, runner: FakeCLIRunner, record: Bool)
+    private func makeSession(client: TestOBS, runner: FakeCLIRunner, record: Bool,
+                             openingLimit: Duration = .seconds(10))
         throws -> (LiveSession, OBSShowDirector, ArchiveState, AccountQuotas) {
         let store = try LocalStateStore(root: root, protector: TestStateProtector())
         let state = ArchiveState(persistence: store, runner: runner)
@@ -37,7 +38,8 @@ final class LiveSessionTests: XCTestCase {
             rooms: [TeamRoom(title: "Live", participants: [.claude], isLiveRoom: true)],
             liveShow: LiveShowSettings(topic: "Fixture", turnDelaySeconds: 0, maxTurns: 2), liveStage: settings))
         let quotas = AccountQuotas(state: state, reader: FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
-        let director = OBSShowDirector(client: client, writeBackground: { _, _ in "" })
+        let director = OBSShowDirector(client: client, applicationAudioID: nil, openingLimit: openingLimit,
+                                       writeBackground: { _, _ in "" })
         let stage = LiveStageDirector(speech: voice)
         let session = LiveSession(state: state, activity: activity, quotas: quotas, runner: runner, workspace: root,
                                   obs: director, stage: { [weak self] in
@@ -100,6 +102,56 @@ final class LiveSessionTests: XCTestCase {
         XCTAssertEqual(voice.stops, 1)
         XCTAssertEqual(runner.cancellations, runner.requests.map(\.id))
         XCTAssertEqual(session.engine.liveRoom?.entries.filter { $0.delivery == .interrupted }.count, 1)
+    }
+
+    /// OBS stops answering at `request`; the show speaks after the limit and OBS recovers later.
+    private func runThroughStuckOpening(_ request: String, stopsBeforeRecovery: Bool)
+        async throws -> (starts: Int, stops: Int, recording: Bool) {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "late")), waitsForRelease: true)])
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let client = TestOBS(pauseOn: request)
+        let (session, obs, _, _) = try makeSession(client: client, runner: runner, record: true,
+                                                   openingLimit: .milliseconds(100))
+        defer { session.engine.stop() }
+        session.engine.start()
+        try await waitFor { await client.received(request) }
+        XCTAssertTrue(runner.requests.isEmpty)
+        try await waitFor { !runner.requests.isEmpty }
+        XCTAssertEqual(obs.lastWarning, .openingDelayed)
+        if stopsBeforeRecovery {
+            session.engine.stop()
+            try await waitFor { !session.engine.isRunning }
+            XCTAssertTrue(obs.showInProgress)
+            await client.release(request)
+        } else {
+            await client.release(request)
+            try await waitFor { obs.outputStatus == .active([.record]) }
+            session.engine.stop()
+        }
+        try await waitFor { !session.engine.isRunning && !obs.showInProgress }
+        return (await client.receivedCount("StartRecord"), await client.receivedCount("StopRecord"),
+                await client.active(.record))
+    }
+
+    func testRecordingThatStartsAfterTheOpeningLimitIsStoppedWithTheShow() async throws {
+        let result = try await runThroughStuckOpening("SetCurrentProgramScene", stopsBeforeRecovery: false)
+        XCTAssertEqual(result.starts, 1)
+        XCTAssertEqual(result.stops, 1)
+        XCTAssertFalse(result.recording)
+    }
+
+    func testShowStoppedDuringAStuckOpeningNeverStartsRecording() async throws {
+        let result = try await runThroughStuckOpening("SetCurrentProgramScene", stopsBeforeRecovery: true)
+        XCTAssertEqual(result.starts, 0)
+        XCTAssertEqual(result.stops, 0)
+        XCTAssertFalse(result.recording)
+    }
+
+    func testRecordingRequestedBeforeTheStopButAcceptedLaterIsStillStopped() async throws {
+        let result = try await runThroughStuckOpening("StartRecord", stopsBeforeRecovery: true)
+        XCTAssertEqual(result.starts, 1)
+        XCTAssertEqual(result.stops, 1)
+        XCTAssertFalse(result.recording)
     }
 
     func testStopTargetsReadTheSameLiveActivityWithoutStores() throws {

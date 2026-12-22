@@ -98,15 +98,19 @@ public final class OBSShowDirector: LiveBroadcasting {
     private let writeBackground: (_ width: Int, _ height: Int) throws -> String
 
     private let applicationAudioID: String?
+    /// How long the first line may wait for OBS. Normally the opening takes a fraction of a
+    /// second; each request of an unresponsive OBS would otherwise add its own timeout.
+    private let openingLimit: Duration
 
     public convenience init(client: any OBSControlClient,
                             writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
         self.init(client: client, applicationAudioID: nil, writeBackground: writeBackground)
     }
 
-    package init(client: any OBSControlClient, applicationAudioID: String?,
+    package init(client: any OBSControlClient, applicationAudioID: String?, openingLimit: Duration = .seconds(10),
                  writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
         self.applicationAudioID = applicationAudioID
+        self.openingLimit = openingLimit
         self.client = client
         self.writeBackground = writeBackground
     }
@@ -288,14 +292,25 @@ public final class OBSShowDirector: LiveBroadcasting {
 
     public func waitForOpening() async {
         guard let starting else { return }
-        // A cancelled waiter must leave promptly without cancelling OBS Start.
-        // stopOutputs still needs its result to pair Start with the right Stop.
+        // A waiter that is cancelled or reaches the limit must leave promptly without
+        // cancelling OBS Start. stopOutputs still needs its result to pair Start with
+        // the right Stop.
         let (ready, completion) = AsyncStream<Void>.makeStream()
         Task {
             await starting.value
+            completion.yield()
             completion.finish()
         }
-        for await _ in ready {}
+        let limit = Task { [openingLimit] in
+            try? await Task.sleep(for: openingLimit)
+            completion.finish()
+        }
+        defer { limit.cancel() }
+        var opened = false
+        for await _ in ready { opened = true }
+        // A more specific warning from the opening itself says more than this one.
+        guard !opened, !Task.isCancelled, !stopRequested, lastWarning == nil else { return }
+        lastWarning = .openingDelayed
     }
 
     private func startShow(_ settings: OBSSettings, topic: String) async {
@@ -324,7 +339,7 @@ public final class OBSShowDirector: LiveBroadcasting {
     /// numeric capture modes rebuilds source properties without exporting the
     /// list of running apps. An empty overlay then restarts the existing capture.
     /// Also done while the owner is already recording or streaming: the source only
-    /// carries AI Room's own sound, and nobody has spoken yet.
+    /// carries AI Room's own sound, and the first line waits for this up to `openingLimit`.
     private func refreshApplicationAudio(connection id: UUID) async {
         let name = OBSProtocol.audioInput
         let input: [String: JSONValue] = ["inputName": .string(name)]
