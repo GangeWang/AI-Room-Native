@@ -157,4 +157,30 @@ final class BilingualPresentationTests: XCTestCase {
         XCTAssertEqual(LiveStageLaunch.checking.displayText(language: .english), "Checking VTube Studio…")
         XCTAssertEqual(LiveStageIssue.other("原文").displayText(language: .english), "原文")
     }
+
+    func testOnlyApplicationMarkersAndActivePlaceholdersAreTranslated() {
+        let original = "直播模式開始：主題。甲。逐輪人工可停止；關閉程式後不會自動續播。"
+        var entry = RoomEntry(speaker: .system, displayName: "AIROOM LIVE", body: original)
+        XCTAssertEqual(entry.displayedBody(language: .zhTW), original)
+        XCTAssertTrue(entry.displayedBody(language: .english).hasPrefix("Show started: 主題。甲."))
+        XCTAssertEqual(entry.body, original)
+        for role in [Speaker.user, .assistant] {
+            let message = RoomEntry(speaker: role, displayName: "AIROOM LIVE", body: original)
+            XCTAssertEqual(message.displayedBody(language: .english), original)
+        }
+        entry.body = "直播結束：已完成 3 輪。需要時可再次手動開始。"
+        XCTAssertEqual(entry.displayedBody(language: .english), "Show ended. Turns completed: 3. You can start another show manually.")
+        entry.body = "直播結束：已完成 三 輪。需要時可再次手動開始。"
+        XCTAssertEqual(entry.displayedBody(language: .english), entry.body)
+        let note = RoomEntry(speaker: .system, displayName: "AIROOM", body: "已帶入上一個話題的摘要，成員不用從頭了解。")
+        XCTAssertEqual(note.displayedBody(language: .english), "The previous topic summary is available to members.")
+        for (text, translated) in [("正在想……", "Thinking…"), ("正在整理會議紀要……", "Preparing meeting notes…"),
+                                   ("準備發言……", "Preparing to speak…")] {
+            var line = RoomEntry(speaker: .assistant, agent: .codex, displayName: "Tea", body: text,
+                                 delivery: .inProgress, isMinutes: text.contains("會議"))
+            XCTAssertEqual(line.displayedBody(language: .english), translated)
+            line.delivery = .completed
+            XCTAssertEqual(line.displayedBody(language: .english), text)
+        }
+    }
 }
