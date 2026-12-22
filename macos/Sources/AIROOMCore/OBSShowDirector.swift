@@ -83,6 +83,8 @@ public final class OBSShowDirector: LiveBroadcasting {
     private var starting: Task<Void, Never>?
     private var stopping: Task<Void, Never>?
     private var stopRequested = false
+    /// The first line stopped waiting before the opening was done.
+    private var openingOverran = false
     private var connectionID: UUID?
     private var eventReader: Task<Void, Never>?
     private var eventWriter: AsyncStream<ConnectionEvent>.Continuation?
@@ -280,6 +282,7 @@ public final class OBSShowDirector: LiveBroadcasting {
         showSettings = settings
         showInProgress = true
         stopRequested = false
+        openingOverran = false
         chat = []
         outputStatus = nil
         lastWarning = nil
@@ -308,9 +311,10 @@ public final class OBSShowDirector: LiveBroadcasting {
         defer { limit.cancel() }
         var opened = false
         for await _ in ready { opened = true }
+        guard !opened, !Task.isCancelled, !stopRequested else { return }
+        openingOverran = true
         // A more specific warning from the opening itself says more than this one.
-        guard !opened, !Task.isCancelled, !stopRequested, lastWarning == nil else { return }
-        lastWarning = .openingDelayed
+        if lastWarning == nil { lastWarning = .openingDelayed }
     }
 
     private func startShow(_ settings: OBSSettings, topic: String) async {
@@ -318,7 +322,7 @@ public final class OBSShowDirector: LiveBroadcasting {
         if !isConnected { await connect(settings) }
         guard !stopRequested else { return }
         guard isConnected, let id = connectionID else { lastWarning = .notConnected; return }
-        await refreshApplicationAudio(connection: id)
+        let audioAnswered = await refreshApplicationAudio(connection: id)
         guard !stopRequested, connectionID == id else { return }
         await setText(OBSProtocol.topicInput, OBSProtocol.wrap(topic, columns: topicColumns))
         guard !stopRequested, connectionID == id else { return }
@@ -327,6 +331,8 @@ public final class OBSShowDirector: LiveBroadcasting {
         guard !stopRequested, connectionID == id else { return }
         do {
             try await client.request("SetCurrentProgramScene", ["sceneName": .string(OBSProtocol.sceneName)])
+            // OBS answers again. Without another try the source would stay silent all show.
+            if !audioAnswered { await refreshApplicationAudio(connection: id) }
         } catch {
             lastWarning = .missingScene(OBSProtocol.sceneName)
         }
@@ -340,30 +346,36 @@ public final class OBSShowDirector: LiveBroadcasting {
     /// list of running apps. An empty overlay then restarts the existing capture.
     /// Also done while the owner is already recording or streaming: the source only
     /// carries AI Room's own sound, and the first line waits for this up to `openingLimit`.
-    private func refreshApplicationAudio(connection id: UUID) async {
+    /// Returns false when OBS did not answer in time, so trying again later may help.
+    @discardableResult
+    private func refreshApplicationAudio(connection id: UUID) async -> Bool {
         let name = OBSProtocol.audioInput
         let input: [String: JSONValue] = ["inputName": .string(name)]
-        guard let app = applicationAudioID, !app.isEmpty else { return }
+        guard let app = applicationAudioID, !app.isEmpty else { return true }
         do {
             let config = try await client.request("GetInputSettings", input)
             guard !stopRequested, connectionID == id,
                   config["inputKind"]?.string == OBSProtocol.audioKind,
                   config["inputSettings"]?["type"]?.number == 1,
-                  config["inputSettings"]?["application"]?.string == app else { return }
+                  config["inputSettings"]?["application"]?.string == app else { return true }
             let modes = try await client.request("GetInputPropertiesListPropertyItems",
                 ["inputName": .string(name), "propertyName": .string("type")])
-            guard !stopRequested, connectionID == id else { return }
+            guard !stopRequested, connectionID == id else { return true }
             guard modes["propertyItems"]?.array?.contains(where: { $0["itemValue"]?.number == 1 }) == true else {
                 throw OBSError.unexpected(name)
             }
             try await client.request("SetInputSettings",
                 ["inputName": .string(name), "inputSettings": .object([:]), "overlay": .bool(true)])
+            if case .inputUpdateFailed(name, _) = lastWarning { lastWarning = openingOverran ? .openingDelayed : nil }
+            return true
         } catch OBSError.inputNotFound {
             // The scene need not include an application audio source.
-            return
+            return true
         } catch {
-            guard !stopRequested, connectionID == id else { return }
+            guard !stopRequested, connectionID == id else { return true }
             lastWarning = .inputUpdateFailed(name: name, cause: OBSFailure(error))
+            if case OBSError.timedOut = error { return false }
+            return true
         }
     }
 
