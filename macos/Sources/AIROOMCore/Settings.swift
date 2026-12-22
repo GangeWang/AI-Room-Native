@@ -181,7 +181,7 @@ public enum CommandPlan {
     static func resolveExecutable(agent: Executor, settings: NativeSettings,
                                   environment: [String: String] = CLIHost.environment, home: String? = nil,
                                   platform: any CLIExecutableLookup) throws -> URL {
-        guard agent != .unavailable else { throw NativeCLIError.executableMissing(agent.rawValue) }
+        guard agent != .unavailable else { throw UnavailableProgramError(language: settings.language) }
         let home = CLIHost.resolvedHome(home, in: environment)
         let configured = settings.configuredPath(for: agent).trimmingCharacters(in: .whitespacesAndNewlines)
         let candidates = try platform.candidates(for: agent, configured: configured, environment: environment, home: home)

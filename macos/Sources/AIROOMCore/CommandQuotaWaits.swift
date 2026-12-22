@@ -20,6 +20,8 @@ public final class CommandQuotaWaits: SavedStateBacked {
 
     private func matchingWait(for member: MemberID) -> (index: Int, recovered: Bool)? {
         let executor = executor(of: member)
+        // Two unknown program names do not imply a shared account.
+        guard executor != .unavailable else { return nil }
         guard let index = archive.commandQuotaWaits.firstIndex(where: { self.executor(of: $0) == executor }) else { return nil }
         return (index, recovery.recovered(archive.commandQuotaWaits[index], checking: member))
     }
@@ -55,6 +57,7 @@ public final class CommandQuotaWaits: SavedStateBacked {
     }
 
     public func record(_ member: MemberID, executor: Executor, message: String) {
+        guard executor != .unavailable else { return }
         let reset = recovery.reset(for: executor, message: message)
         let wait = FlowQuotaWait(agent: member, stage: t("指揮室", "Command room"), resetAt: reset, message: message, executor: executor)
         archive.commandQuotaWaits.removeAll { self.executor(of: $0) == executor }

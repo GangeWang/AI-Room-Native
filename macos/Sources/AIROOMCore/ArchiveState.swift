@@ -5,7 +5,7 @@ import Foundation
 public enum MemberDefaults {
     public static func apply(_ state: SavedState, to runner: any CLIRunning) {
         for member in state.members {
-            runner.setDefaults(member.agent, executor: member.executor, model: member.defaultModel, effort: member.defaultEffort)
+            runner.setDefaults(member.agent, executorName: member.executorName, model: member.defaultModel, effort: member.defaultEffort)
         }
     }
 }

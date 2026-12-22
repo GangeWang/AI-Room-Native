@@ -57,8 +57,8 @@ final class CLIExecutorRoutingTests: XCTestCase {
         do {
             _ = try await request(cli, .codex)
             XCTFail("The saved program must remain unavailable")
-        } catch NativeCLIError.executableMissing(let name) {
-            XCTAssertEqual(name, Executor.unavailable.rawValue)
+        } catch let error as UnavailableProgramError {
+            XCTAssertFalse(error.localizedDescription.contains("codex-cli"))
         }
     }
 

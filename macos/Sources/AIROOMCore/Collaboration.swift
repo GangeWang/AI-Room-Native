@@ -8,14 +8,15 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
     public var agent: MemberID
     /// The program this member runs on.
     public var executor: Executor {
-        get { Executor(rawValue: executorName) ?? .unavailable }
+        get { savedProgram.executor }
         set {
             guard newValue != .unavailable else { return }
-            executorName = newValue.rawValue
+            savedProgram = SavedProgram(newValue)
         }
     }
     /// Keep the original selection on disk even when this build cannot run it.
-    public private(set) var executorName: String
+    private var savedProgram: SavedProgram
+    public var executorName: String { savedProgram.name ?? Executor.unavailable.rawValue }
     /// The built-in look this card started from (MemberTemplate.id); nil shows the name's initial.
     public var template: String?
     public var name: String
@@ -64,7 +65,7 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
                 avatarCrop: PortraitFaceAnchor? = nil) {
         self.id = id
         self.agent = agent
-        self.executorName = (executor ?? agent.builtInExecutor ?? .claude).rawValue
+        self.savedProgram = SavedProgram(executor ?? agent.builtInExecutor ?? .claude)
         self.template = template ?? MemberTemplate.builtIn(for: agent)?.id
         self.name = name ?? agent.rawValue
         self.persona = persona
@@ -77,7 +78,7 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, agent, template, name, persona, enabled, avatarCrop, memories, memoryProposals, routine, quirks, relations, talkativeness
-        case executorName = "executor"
+        case savedProgram = "executor"
         case userTitle, motto, color, defaultModel, defaultEffort, portrait, portraitScale, portraitOffset, avatar, avatarImageCrop, cardHidden
     }
 
@@ -87,13 +88,16 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
         id = try values.decode(UUID.self, forKey: .id)
         agent = try values.decode(MemberID.self, forKey: .agent)
         // Cards saved before members and executors were separated: the id was the executor.
-        executorName = try values.decodeIfPresent(String.self, forKey: .executorName)
-            ?? (agent.builtInExecutor ?? .claude).rawValue
+        // A missing key predates program selection. An explicit, unreadable value must
+        // never opt a member into a different account, even if the member is built in.
+        savedProgram = values.contains(.savedProgram)
+            ? try values.decode(SavedProgram.self, forKey: .savedProgram)
+            : SavedProgram(agent.builtInExecutor ?? .claude)
         template = (try? values.decodeIfPresent(String.self, forKey: .template)) ?? MemberTemplate.builtIn(for: agent)?.id
         name = try values.decode(String.self, forKey: .name)
         persona = try values.decode(String.self, forKey: .persona)
         enabled = try values.decode(Bool.self, forKey: .enabled)
-        if (Executor(rawValue: executorName) ?? .unavailable) == .unavailable { enabled = false }
+        if savedProgram.executor == .unavailable { enabled = false }
         avatarCrop = try values.decodeIfPresent(PortraitFaceAnchor.self, forKey: .avatarCrop)
         memories = (try? values.decodeIfPresent([MemoryEntry].self, forKey: .memories)) ?? []
         memoryProposals = (try? values.decodeIfPresent([MemoryEntry].self, forKey: .memoryProposals)) ?? []
@@ -120,7 +124,7 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
             : MemberCard.added(from: look, executor: executor)
         fresh.id = id
         fresh.agent = agent
-        fresh.executorName = executorName
+        fresh.savedProgram = savedProgram
         fresh.enabled = enabled
         return fresh
     }

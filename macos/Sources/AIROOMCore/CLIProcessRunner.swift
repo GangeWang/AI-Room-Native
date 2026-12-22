@@ -18,7 +18,8 @@ public final class CLIProcessRunner: CLIRunning {
     public var observer: (@Sendable (MemberID, CallEvent) -> Void)?
 
     /// Each member's program, default model and effort (used where a call doesn't choose).
-    private var memberDefaults: [MemberID: (executor: Executor, model: String, effort: String)] = [:]
+    private typealias Defaults = (executorName: String, model: String, effort: String)
+    private var memberDefaults: [MemberID: Defaults] = [:]
 
     /// A CLI that exits before reading its prompt closes the pipe; with SIGPIPE ignored
     /// that write fails with EPIPE instead of killing AIROOM.
@@ -29,17 +30,25 @@ public final class CLIProcessRunner: CLIRunning {
 
     public func setDefaults(_ agent: MemberID, executor: Executor? = nil, model: String, effort: String) {
         lock.lock()
-        memberDefaults[agent] = (executor ?? memberDefaults[agent]?.executor ?? agent.builtInExecutor ?? .claude, model, effort)
+        let name = executor?.rawValue ?? memberDefaults[agent]?.executorName ?? (agent.builtInExecutor ?? .claude).rawValue
+        memberDefaults[agent] = (name, model, effort)
         lock.unlock()
     }
 
-    private func defaults(for agent: MemberID) -> (executor: Executor, model: String, effort: String) {
+    public func setDefaults(_ agent: MemberID, executorName: String, model: String, effort: String) {
         lock.lock(); defer { lock.unlock() }
-        return memberDefaults[agent] ?? (agent.builtInExecutor ?? .claude, "", "")
+        memberDefaults[agent] = (executorName, model, effort)
+    }
+
+    private func defaults(for agent: MemberID) -> Defaults {
+        lock.lock(); defer { lock.unlock() }
+        return memberDefaults[agent] ?? ((agent.builtInExecutor ?? .claude).rawValue, "", "")
     }
 
     /// The program a member runs on.
-    public func executor(for agent: MemberID) -> Executor { defaults(for: agent).executor }
+    public func executor(for agent: MemberID) -> Executor {
+        Executor(rawValue: defaults(for: agent).executorName) ?? .unavailable
+    }
 
     /// The member's chosen model and effort ("" = the CLI's default).
     public func modelChoice(for agent: MemberID) -> (model: String, effort: String) {
@@ -59,8 +68,9 @@ public final class CLIProcessRunner: CLIRunning {
         return try await withTaskCancellationHandler {
             try cancellation.check()
             try Self.validate(prompt)
-            let member = options.workerSelection ?? defaults(for: agent)
-            var options = options.inheriting(model: member.model, effort: member.effort)
+            let member = defaults(for: agent)
+            var options = options.inheriting(model: options.workerSelection?.model ?? member.model,
+                                            effort: options.workerSelection?.effort ?? member.effort)
             do {
                 return try await runObserved(cancellation: cancellation, agent: agent, prompt: prompt, settings: settings,
                                              fallbackWorkspace: fallbackWorkspace, access: access, options: options, onUpdate: onUpdate)
@@ -120,11 +130,12 @@ public final class CLIProcessRunner: CLIRunning {
                          fallbackWorkspace: URL, access: ExecutionAccess, options: CLIRunOptions,
                          delivered: @escaping @Sendable () -> Void,
                          onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
-        let program = executor(for: agent)
-        let executor = options.workerSelection?.executor ?? program
-        guard program != .unavailable, executor != .unavailable else {
-            throw NativeCLIError.executableMissing(Executor.unavailable.rawValue)
+        let name = defaults(for: agent).executorName
+        guard let program = Executor(rawValue: name), program != .unavailable else {
+            throw UnavailableProgramError(name: name, language: settings.language)
         }
+        let executor = options.workerSelection?.executor ?? program
+        guard executor != .unavailable else { throw UnavailableProgramError(language: settings.language) }
         let binary = try executors.resolve(executor, settings)
         let cwd = try CommandPlan.workingDirectory(settings: settings, fallback: fallbackWorkspace)
         let attempt = CLIAttempt(member: agent, binary: binary, cwd: cwd, prompt: prompt,

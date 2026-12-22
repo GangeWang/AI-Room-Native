@@ -67,12 +67,3 @@ struct MemberPresentation: BilingualPresentation {
         }
     }
 }
-
-extension MemberCard {
-    func unavailableNotice(in language: InterfaceLanguage) -> String {
-        let name = String(executorName.prefix(80))
-        return language == .english
-            ? "This version cannot run “\(name)”. The member is paused. Update AI Room or choose another program on the member card, then enable the member."
-            : "此版本不支援「\(name)」，已暫停這位成員。請更新 AI Room 或到人物卡選擇其他程式，再啟用成員。"
-    }
-}
