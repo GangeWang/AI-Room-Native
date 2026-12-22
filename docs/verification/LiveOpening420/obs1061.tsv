@@ -1,0 +1,3 @@
+case	build	first	recording_started_by	exit	duration_s	video	audio	rate	channels	starts	stops	streams	peak_abs_s16	nonzero_s16	samples_s16	sha256
+1	1061	OBS	AI Room	3 turns	22.592000	h264 1920x1080	aac	48000	2	1	1	0	25532	862376	2164608	f696861a986fed03ec1f39663cbee658a6f826d64bb478c84ac9c239d2be1499
+2	1061	OBS	QA director after OBS pause	3 turns	48.469000	h264 1920x1080	aac	48000	2	1	1	0	25510	863052	4648832	c02dd0b62661501d59ae7614c3305d35707bf9b0a3b58e13bcc69cdce7846f6e
