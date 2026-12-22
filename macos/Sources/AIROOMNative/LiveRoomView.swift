@@ -256,7 +256,7 @@ struct LiveRoomView: View {
                         .disabled(hostComposing || store.liveHostDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 HStack(spacing: 8) {
-                    TextField(t("觀眾暱稱", "Viewer name"), text: $store.liveAudienceName)
+                    TextField(t("觀眾暱稱", "Viewer name"), text: $store.liveAudienceName.ignoringTextEcho)
                         .focused($audienceFocus, equals: .name)
                         .frame(width: 120)
                     TextField(t("觀眾留言，下一輪 AI 會看到", "Viewer comment for the next turn"), text: $store.liveAudienceDraft)
