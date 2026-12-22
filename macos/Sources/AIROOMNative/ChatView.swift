@@ -101,7 +101,7 @@ struct ChatView: View {
             StudioAvatar(agent: agent, size: 40, running: busy)
             VStack(alignment: .leading, spacing: 3) {
                 Text(memberName).font(.system(.title3, design: .rounded).weight(.bold))
-                Text(t("成員工位 · ", "Member Desk · ") + agent.executor.rawValue)
+                Text(t("成員工位 · ", "Member Desk · ") + (store.card(agent)?.executorName ?? agent.executor.rawValue))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -144,7 +144,7 @@ struct ChatView: View {
             Button { if let id = topic?.id { memberLife.proposeMemories(topicID: id) } } label: {
                 Label(t("請成員從這個話題提議記憶", "Ask for memory suggestions from this topic"), systemImage: "brain")
             }
-            .disabled(topic.map { memberLife.proposingMemory.contains($0.id) || !$0.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) } ?? true)
+            .disabled(agent.executor == .unavailable || topic.map { memberLife.proposingMemory.contains($0.id) || !$0.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) } ?? true)
         } label: {
             Label(topic?.title ?? TopicNaming.defaultTitle, systemImage: "text.bubble")
                 .lineLimit(1).frame(maxWidth: 220)
@@ -433,7 +433,7 @@ struct ChatView: View {
                 Button { importing = true } label: { Image(systemName: "plus.circle") }
                     .buttonStyle(.borderless).disabled(busy || archiveStore.storage != .saved)
                     .help(Self.attachHelp(acceptsFiles: acceptsFiles, lang))
-                modelPickers
+                if agent.executor != .unavailable { modelPickers }
                 Spacer()
                 Image(systemName: "lock.shield").foregroundStyle(.secondary)
                 Text((topic?.workFolder.isEmpty ?? true ? t("個人資料夾", "Personal folder") : t("任務副本", "Task copy"))

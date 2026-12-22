@@ -42,6 +42,18 @@ final class ModelCatalogLoaderTests: XCTestCase {
         XCTAssertTrue(loader.loading.isEmpty, "every CLI answered")
     }
 
+    func testUnavailableProgramDoesNotQueryAnotherCatalog() async {
+        let runner = CatalogRunner()
+        let loader = ModelCatalogLoader(runner: runner)
+        loader.refresh([.unavailable], settings: NativeSettings())
+        await settle(loader)
+        XCTAssertTrue(runner.asked.isEmpty)
+        XCTAssertTrue(loader.choices(for: .unavailable).isEmpty)
+        loader.refresh([.codex], settings: NativeSettings())
+        await settle(loader)
+        XCTAssertEqual(runner.asked, [.codex])
+    }
+
     func testEachCLIIsAskedOnceAndItsAnswerKept() async {
         let runner = CatalogRunner()
         runner.answers[.codex] = .success([gpt])

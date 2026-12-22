@@ -26,8 +26,10 @@ struct MemoryEditor: View {
                        "\(member.memories.filter { !$0.off }.count) on · \(activeCount)/\(MemberLife.activeLimit) chars"))
                     .font(.caption).foregroundStyle(activeCount > MemberLife.activeLimit * 9 / 10 ? .orange : .secondary)
                 Spacer()
-                Button { importing = true } label: {
-                    Label(t("從 \(member.executor.shortName) 匯入", "Import from \(member.executor.shortName)"), systemImage: "square.and.arrow.down")
+                if member.executor != .unavailable {
+                    Button { importing = true } label: {
+                        Label(t("從 \(member.executor.shortName) 匯入", "Import from \(member.executor.shortName)"), systemImage: "square.and.arrow.down")
+                    }
                 }
             }
             Text(t("啟用的記憶會隨人物設定一起送給這位成員（書桌、茶歇室、圓桌、專案）。關掉的條目保留但不送出。",
