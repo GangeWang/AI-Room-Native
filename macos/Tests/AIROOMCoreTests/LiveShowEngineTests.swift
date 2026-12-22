@@ -178,6 +178,30 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertEqual(entries().map(\.delivery), [.completed, .completed])
     }
 
+    func testFailingToOpenTheHubLeavesNoTemporaryFolder() async throws {
+        let temporary = root.appendingPathComponent("temporary", isDirectory: true)
+        func folders() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: temporary.path) }
+        let state = try SealedState(SavedState(
+            rooms: [TeamRoom(title: "Fixture live room", participants: [.claude], isLiveRoom: true)],
+            liveShow: LiveShowSettings(topic: "Fixture topic"), liveStage: LiveStageSettings(agentBodies: true)), root: root)
+        var created: [String] = []
+        let engine = LiveShowEngine(state: state, services: LiveShowServices(
+            runner: ScriptedRunner(), workspace: root, temporaryFolder: temporary, stage: { SilentStage() },
+            broadcast: RecordingBroadcast(), executor: { _ in .claude }, quotaExhausted: { _ in false }, activity: activity,
+            bodyExecutable: { URL(fileURLWithPath: CommandLine.arguments[0]) },
+            makeHub: { _ in
+                created = try folders()
+                throw NativeCLIError.processFailed("Hub failed.")
+            },
+            makeSession: { _, _, _, _, _ in throw NativeCLIError.processFailed("No session.") },
+            report: { [unowned self] in reports.append($0) }))
+        engine.start()
+        try await waitUntil { !active }
+        XCTAssertEqual(created.count, 1)
+        XCTAssertEqual(try folders(), [])
+        guard case .bodyUnavailable? = reports.last else { return XCTFail("Unexpected report") }
+    }
+
     func testCoHostsTakeTurnsUntilTheLimitAndTheShowCloses() async throws {
         let runner = ScriptedRunner()
         runner.script = { "Line from \($0.agent.rawValue)" }
@@ -426,7 +450,8 @@ final class LiveShowEngineTests: XCTestCase {
         engine.onChange = { changes += 1 }
 
         engine.start()
-        try await waitUntil { !active }
+        // Captions go out on their own tasks, so they may land just after the show ends.
+        try await waitUntil { !active && broadcast.captions.count == 2 }
 
         XCTAssertEqual(engine.turns, 2)
         XCTAssertEqual(engine.lastSpeaker, .codex)

@@ -98,6 +98,9 @@ actor TestOBS: OBSControlClient {
             calls.append(type)
         }
         guard alive else { throw OBSError.disconnected }
+        if type == "GetCurrentProgramScene" {
+            return .object(["currentProgramSceneName": .string(OBSProtocol.sceneName)])
+        }
         for output in OBSOutputEvent.Output.allCases {
             if type == "Get\(output.rawValue)Status" {
                 if failNextStatus {

@@ -55,7 +55,10 @@ final class OBSPresentationTests: XCTestCase {
         XCTAssertTrue(audio.contains("GetInputSettings"))
         XCTAssertEqual(OBSPresentation.warning(.inputUpdateFailed(name: "Example", cause: .client(.timedOut("write")))),
                        "OBS 更新「Example」失敗：OBS 沒有回應 write。")
-        XCTAssertEqual(OBSPresentation.warning(.missingScene("Example")), "OBS 裡找不到場景「Example」，請先按「建立直播場景」。")
+        XCTAssertEqual(OBSPresentation.warning(.openingDelayed), "OBS 沒有及時準備好，直播已先開始。錄影或推流可能漏掉開頭，也可能沒有聲音。")
+        XCTAssertEqual(OBSPresentation.warning(.sceneUnconfirmed("Example")),
+                       "無法確認 OBS 正在播出「Example」。已略過尚未開始的錄影或推流，請檢查節目場景。")
+        XCTAssertEqual(OBSPresentation.warning(.missingScene("Example")), "OBS 裡找不到場景「Example」。已略過新錄影或推流。請先按「建立／更新直播場景」。")
     }
 }
 
