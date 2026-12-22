@@ -48,6 +48,8 @@ public struct LiveShowServices {
     public var runner: any CLITaskRunning
     /// The working folder calls fall back to when the settings name none.
     public var workspace: URL
+    /// Where a body-driven show keeps its own short-lived folder.
+    public var temporaryFolder: URL
     /// The stage, asked for only when the show first needs it.
     public var stage: @MainActor () -> any LiveStagePerforming
     public var broadcast: any LiveBroadcasting
@@ -64,7 +66,9 @@ public struct LiveShowServices {
     /// A transient result for the host, independent of the transcript.
     public var report: @MainActor (LiveReport) -> Void
 
-    public init(runner: any CLITaskRunning, workspace: URL, stage: @escaping @MainActor () -> any LiveStagePerforming,
+    public init(runner: any CLITaskRunning, workspace: URL,
+                temporaryFolder: URL = FileManager.default.temporaryDirectory,
+                stage: @escaping @MainActor () -> any LiveStagePerforming,
                 broadcast: any LiveBroadcasting, executor: @escaping @MainActor (MemberID) -> Executor,
                 quotaExhausted: @escaping @MainActor (MemberID) -> Bool,
                 activity: ActivityState, bodyExecutable: @escaping () -> URL?,
@@ -73,6 +77,7 @@ public struct LiveShowServices {
                 report: @escaping @MainActor (LiveReport) -> Void = { _ in }) {
         self.runner = runner
         self.workspace = workspace
+        self.temporaryFolder = temporaryFolder
         self.stage = stage
         self.broadcast = broadcast
         self.executor = executor

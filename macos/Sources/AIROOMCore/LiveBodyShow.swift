@@ -60,7 +60,8 @@ final class LiveBodyShow: SavedStateBacked {
                 speechRate: character.speechRate, pitch: character.pitch, english: english,
                 arms: LivePoseAnimator.ArmInputs(member: agent).all)
         }
-        let cwd = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-live-\(UUID().uuidString)", isDirectory: true)
+        let cwd = services.temporaryFolder.appendingPathComponent("airoom-live-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cwd) }
         let hub: any LiveBodyLink
         do {
             try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
@@ -82,7 +83,6 @@ final class LiveBodyShow: SavedStateBacked {
             self.hub = nil
             bodyEntry = nil
             for agent in members { stage.takeBack(agent) }
-            try? FileManager.default.removeItem(at: cwd)
         }
 
         for agent in members {
