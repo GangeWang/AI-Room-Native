@@ -183,4 +183,19 @@ final class BilingualPresentationTests: XCTestCase {
             XCTAssertEqual(line.displayedBody(language: .english), text)
         }
     }
+
+    func testMemberLabelsAndExamplesFollowTheSelectedLanguage() {
+        let en = MemberPresentation(language: .english)
+        let zh = MemberPresentation(language: .zhTW)
+        XCTAssertEqual(Talkativeness.allCases.map(en.talkativeness), ["Quiet", "Normal", "Chatty"])
+        XCTAssertEqual(MemorySource.allCases.map(en.source), ["Manual", "Imported", "Member suggestion"])
+        XCTAssertEqual(RoutinePeriod.allCases.map { en.routine($0).title }, ["Morning", "Daytime", "Evening", "Night"])
+        english(RoutinePeriod.allCases.map { en.routine($0).example })
+        for period in RoutinePeriod.allCases {
+            XCTAssertEqual(zh.routine(period).title, period.title)
+            XCTAssertEqual(zh.routine(period).example, period.example)
+        }
+        for value in Talkativeness.allCases { XCTAssertEqual(zh.talkativeness(value), value.title) }
+        for source in MemorySource.allCases { XCTAssertEqual(zh.source(source), source.title) }
+    }
 }

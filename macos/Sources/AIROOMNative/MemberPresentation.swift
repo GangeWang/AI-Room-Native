@@ -4,6 +4,34 @@ import Foundation
 struct MemberPresentation: BilingualPresentation {
     let language: InterfaceLanguage
 
+    func talkativeness(_ value: Talkativeness) -> String {
+        guard language == .english else { return value.title }
+        switch value {
+        case .quiet: return "Quiet"
+        case .normal: return "Normal"
+        case .chatty: return "Chatty"
+        }
+    }
+
+    func source(_ value: MemorySource) -> String {
+        guard language == .english else { return value.title }
+        switch value {
+        case .manual: return "Manual"
+        case .imported: return "Imported"
+        case .proposed: return "Member suggestion"
+        }
+    }
+
+    func routine(_ period: RoutinePeriod) -> (title: String, example: String) {
+        guard language == .english else { return (period.title, period.example) }
+        switch period {
+        case .morning: return ("Morning", "Make tea and catch up on the news")
+        case .day: return ("Daytime", "Focus on work and take breaks to stretch")
+        case .evening: return ("Evening", "Organize today's notes")
+        case .night: return ("Night", "Go to bed or curl up with a book")
+        }
+    }
+
     func text(_ report: MemberReport) -> String {
         switch report {
         case .busy:

@@ -178,7 +178,9 @@ struct MembersView: View {
                                     Text(t("聊天時的發言傾向", "Speaking preference in chat")).font(.subheadline.weight(.semibold))
                                     Picker("", selection: Binding(get: { member.talkativeness },
                                                                   set: { value in model.memberLife.updateLife(member.agent) { $0.talkativeness = value } })) {
-                                        ForEach(Talkativeness.allCases) { Text($0.title).tag($0) }
+                                        ForEach(Talkativeness.allCases) {
+                                            Text(MemberPresentation(language: lang).talkativeness($0)).tag($0)
+                                        }
                                     }
                                     .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 280)
                                 }
