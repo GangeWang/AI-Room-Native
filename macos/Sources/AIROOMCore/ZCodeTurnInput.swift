@@ -35,9 +35,14 @@ struct ZCodeTurnInput {
                 case .readable: break
                 }
             } else {
-                guard AttachmentPolicy.images[item.file.pathExtension.lowercased()] == info.mediaType,
-                      inspector.imageMIMEType(data) == info.mediaType else {
+                guard AttachmentPolicy.images[item.file.pathExtension.lowercased()] == info.mediaType else {
                     throw AttachmentError.unsupported(info.fileName)
+                }
+                switch inspector.imageState(data) {
+                case .readable(let mimeType) where mimeType == info.mediaType: break
+                case .readable: throw AttachmentError.unsupported(info.fileName)
+                case .unreadable: throw AttachmentError.unreadableImage(info.fileName)
+                case .tooManyPixels: throw AttachmentError.tooManyPixels(info.fileName)
                 }
             }
         }

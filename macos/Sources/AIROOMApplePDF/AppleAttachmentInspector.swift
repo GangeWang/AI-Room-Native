@@ -16,10 +16,29 @@ package struct AppleAttachmentInspector: AttachmentInspecting {
         return document.numberOfPages > 0 ? .readable : .unreadable
     }
 
-    package func imageMIMEType(_ data: Data) -> String? {
+    package func imageState(_ data: Data) -> AttachedImageState {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetCount(source) > 0, CGImageSourceGetStatus(source) == .statusComplete,
-              let type = CGImageSourceGetType(source) else { return nil }
-        return UTType(type as String)?.preferredMIMEType
+              let type = CGImageSourceGetType(source),
+              let mime = UTType(type as String)?.preferredMIMEType,
+              let metadata = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = metadata[kCGImagePropertyPixelWidth] as? Int,
+              let height = metadata[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0, ImageContainer.isComplete(data, mimeType: mime) else { return .unreadable }
+        guard Self.acceptsDimensions(width, height) else { return .tooManyPixels }
+        // A whole container can still hold pixels nothing can decode. Decode
+        // from the first frame, never an embedded preview.
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 64,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) != nil,
+              CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else { return .unreadable }
+        return .readable(mimeType: mime)
+    }
+
+    static func acceptsDimensions(_ width: Int, _ height: Int) -> Bool {
+        width > 0 && height > 0 && width <= AttachmentPolicy.maxImagePixels / height
     }
 }

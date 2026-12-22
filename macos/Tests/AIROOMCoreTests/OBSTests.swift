@@ -122,6 +122,18 @@ final class OBSTests: XCTestCase {
         await client.disconnect()
     }
 
+    func testInputNotFoundUsesTheStatusCodeRatherThanTheServerComment() async throws {
+        let client = OBSClient(makeTransport: { _ in FakeOBS(password: "pw") })
+        _ = try await client.connect(port: 4455, password: "pw")
+        do {
+            try await client.request("GetInputSettings", ["inputName": .string(OBSProtocol.audioInput)])
+            XCTFail("Expected missing input")
+        } catch let error as OBSError {
+            XCTAssertEqual(error, .inputNotFound("fixture"))
+        }
+        await client.disconnect()
+    }
+
     func testAWrongPasswordIsReported() async {
         let client = OBSClient(makeTransport: { _ in FakeOBS(password: "right") })
         do {
@@ -212,6 +224,8 @@ private final class FakeOBS: VTSTransport, @unchecked Sendable {
             switch type {
             case "GetVersion":
                 push(#"{"op":7,"d":{"requestType":"GetVersion","requestId":"\#(id)","requestStatus":{"result":true,"code":100},"responseData":{"obsVersion":"33.0.3"}}}"#)
+            case "GetInputSettings":
+                push(#"{"op":7,"d":{"requestType":"GetInputSettings","requestId":"\#(id)","requestStatus":{"result":false,"code":600,"comment":"fixture"}}}"#)
             case "GetSceneList":
                 push(#"{"op":7,"d":{"requestType":"GetSceneList","requestId":"\#(id)","requestStatus":{"result":true,"code":100},"responseData":{"scenes":[{"sceneName":"Scene"}]}}}"#)
             case "StopStream":

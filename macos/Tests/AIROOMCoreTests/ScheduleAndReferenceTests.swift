@@ -73,6 +73,34 @@ final class ScheduleAndReferenceTests: XCTestCase {
         XCTAssertTrue(files.isEmpty)
     }
 
+    #if !os(Windows)
+    /// Codex is started with HOME but without CODEX_HOME, so its pictures are under HOME/.codex.
+    func testGeneratedPictureIsReadFromTheHomeGivenToCodex() async throws {
+        let home = root.appendingPathComponent("home")
+        let environment = ProcessInfo.processInfo.environment
+        setenv("HOME", home.path, 1)
+        setenv("CODEX_HOME", root.appendingPathComponent("elsewhere").path, 1)
+        defer {
+            for name in ["HOME", "CODEX_HOME"] {
+                if let value = environment[name] { setenv(name, value, 1) } else { unsetenv(name) }
+            }
+        }
+        let child = PrivacyGuard.cliEnvironment(from: CLIHost.environment, executable: URL(fileURLWithPath: "/fixture/codex"))
+        XCTAssertNil(child["CODEX_HOME"])
+        let saved = URL(fileURLWithPath: try XCTUnwrap(child["HOME"])).appendingPathComponent(".codex/generated_images/a.png")
+        try FileManager.default.createDirectory(at: saved.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try png.write(to: saved)
+        runner.images = [GeneratedImagePayload(itemID: "a", savedPath: saved.path)]
+        let state = try fixture()
+        let engine = images(state)
+        engine.generateImage(request: "fixture", references: [], in: try XCTUnwrap(state.archive.rooms.first)) {}
+        for _ in 0..<400 where activity.roomRunning { try await Task.sleep(for: .milliseconds(5)) }
+        let entry = try XCTUnwrap(state.archive.rooms.first?.entries.last)
+        XCTAssertEqual(entry.delivery, .completed)
+        XCTAssertEqual(engine.imageData(try XCTUnwrap(entry.images.first)), png)
+    }
+    #endif
+
     func testRemovingOrCancellingPickedReferencesLeavesOnlyPreexistingFiles() throws {
         let state = try fixture()
         let engine = images(state)

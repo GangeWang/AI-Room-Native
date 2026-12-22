@@ -504,7 +504,11 @@ public final class LoungeRoomEngine: SavedStateBacked {
     /// The window was opened (or the app brought forward): the first time each day, one member greets.
     public func windowOpened(now: Date) {
         guard storageAvailable else { return }
+        // Showing a quit warning can activate the app. A same-day activation has
+        // nothing to save and must not replace the notice behind that warning.
+        let previousDay = archive.dailyOpening.lastDay
         let due = archive.dailyOpening.opened(now: now)
+        guard archive.dailyOpening.lastDay != previousDay else { return }
         persist()
         guard due, !services.activity.liveActive, !running else { return }
         Task { await runDailyOpening(now: now) }

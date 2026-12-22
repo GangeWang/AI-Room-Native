@@ -336,7 +336,7 @@ public struct PersonaFile: Identifiable, Equatable, Sendable {
     public var truncated: Bool
 
     /// Codex keeps ~/.codex/AGENTS.md; Claude Code keeps ~/.claude/CLAUDE.md; DeepSeek Harness ~/.dsh/AGENTS.md; Antigravity ~/.gemini/GEMINI.md; ZCode ~/.zcode/AGENTS.md.
-    public static func location(for agent: Executor, home: URL = CLIHost.homeDirectory) -> URL {
+    public static func location(for agent: Executor, home: URL = CLIHost.profileHome) -> URL {
         switch agent {
         case .claude: return home.appendingPathComponent(".claude/CLAUDE.md")
         case .codex: return home.appendingPathComponent(".codex/AGENTS.md")
@@ -346,7 +346,7 @@ public struct PersonaFile: Identifiable, Equatable, Sendable {
         }
     }
 
-    public static func read(for agent: Executor, home: URL = CLIHost.homeDirectory) -> PersonaFile? {
+    public static func read(for agent: Executor, home: URL = CLIHost.profileHome) -> PersonaFile? {
         let url = location(for: agent, home: home)
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count <= 1_048_576 else { return nil }
         let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -396,7 +396,7 @@ public enum MemoryImport {
     /// "-Users-me-project" back to a readable path; only a label, never opened.
     static func projectLabel(_ name: String) -> String { name.replacingOccurrences(of: "-", with: "/") }
 
-    public static func sources(for agent: Executor, home: URL = CLIHost.homeDirectory) -> [MemoryImportSource] {
+    public static func sources(for agent: Executor, home: URL = CLIHost.profileHome) -> [MemoryImportSource] {
         switch agent {
         case .deepseek, .antigravity, .zcode:
             return []
@@ -414,7 +414,7 @@ public enum MemoryImport {
     }
 
     public static func candidates(for agent: Executor, source: String,
-                                  home: URL = CLIHost.homeDirectory) throws -> [MemoryCandidate] {
+                                  home: URL = CLIHost.profileHome) throws -> [MemoryCandidate] {
         if agent == .codex, source == "codex-summary" { return codexCandidates(try read(codexSummary(home))) }
         guard agent == .claude, source.hasPrefix("claude:") else { throw MemoryImportError.notFound }
         // Only a project listed in the projects folder: no separators or parent references.

@@ -95,6 +95,7 @@ final class WorkbenchModel: ObservableObject {
 
     /// The window was opened (or the app brought forward): the first time each day, one member greets.
     func windowOpened(now: Date = .now) {
+        guard !lifecycle.confirmingQuit else { return }
         checkForUpdates(manual: false, now: now)
         lounge.handleWindowOpened(now: now)
     }

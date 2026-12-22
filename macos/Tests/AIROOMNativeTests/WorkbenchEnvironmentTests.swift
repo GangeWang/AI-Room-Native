@@ -505,6 +505,74 @@ final class WorkbenchEnvironmentTests: XCTestCase {
         XCTAssertEqual(try store.load().conversations.first?.draft, "last keystroke")
     }
 
+    func testCancellingQuitDoesNotReportAnotherFailureOnActivation() async throws {
+        let model = try await loaded()
+        let root = try XCTUnwrap(model.archiveStore.persistence?.root)
+        let file = root.appendingPathComponent("state.aesgcm")
+        let delegate = AppDelegate()
+        delegate.workbench = model
+        let now = Date()
+        model.windowOpened(now: now)
+        let original = try Data(contentsOf: file)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try model.archiveStore.saveArchive())
+        for previous: String? in [nil, "previous notice"] {
+            model.status.message = previous
+            let reply = delegate.attemptToQuit(activate: {
+                model.windowOpened(now: now)
+            }, confirm: { reason, _ in
+                XCTAssertEqual(reason, .saveFailed)
+                return false
+            })
+            XCTAssertEqual(reply, .terminateCancel)
+            XCTAssertEqual(model.status.message, previous)
+            XCTAssertEqual(model.lifecycle.host.quitReason, .saveFailed)
+        }
+        try FileManager.default.removeItem(at: file)
+        try original.write(to: file)
+        model.status.message = nil
+        let tomorrow = now.addingTimeInterval(86400)
+        model.windowOpened(now: tomorrow)
+        XCTAssertNil(model.lifecycle.host.quitReason)
+        let stored = try XCTUnwrap(model.archiveStore.persistence).load()
+        XCTAssertEqual(stored.dailyOpening.lastDay, LocalAutomation.dayKey(tomorrow))
+    }
+
+    func testQuitActivationDoesNotConsumeTheNextDayOrReplaceANotice() async throws {
+        let model = try await loaded()
+        let disk = try XCTUnwrap(model.archiveStore.persistence)
+        let file = disk.root.appendingPathComponent("state.aesgcm")
+        let delegate = AppDelegate()
+        delegate.workbench = model
+        let now = Date()
+        let next = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+        model.windowOpened(now: now)
+        let original = try Data(contentsOf: file)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try model.archiveStore.saveArchive())
+        for prior: String? in ["previous notice", nil] {
+            model.status.message = prior
+            let reply = delegate.attemptToQuit(activate: {
+                model.windowOpened(now: next)
+            }, confirm: { reason, _ in
+                XCTAssertEqual(reason, .saveFailed)
+                model.windowOpened(now: next)
+                return false
+            })
+            XCTAssertEqual(reply, .terminateCancel)
+            XCTAssertEqual(model.status.message, prior)
+            XCTAssertEqual(model.lifecycle.host.quitReason, .saveFailed)
+            XCTAssertEqual(model.archiveStore.archive.dailyOpening.lastDay, LocalAutomation.dayKey(now))
+        }
+        try FileManager.default.removeItem(at: file)
+        try original.write(to: file)
+        model.windowOpened(now: next)
+        XCTAssertEqual(try disk.load().dailyOpening.lastDay, LocalAutomation.dayKey(next))
+        XCTAssertNil(model.lifecycle.host.quitReason)
+    }
+
     func testQuitRechecksTheSaveMadeDuringActivation() async throws {
         let model = try await loaded()
         let archive = model.archiveStore

@@ -91,14 +91,14 @@ public enum ZCode {
     static func v2(_ home: URL) -> URL { home.appendingPathComponent(".zcode/v2", isDirectory: true) }
 
     /// Whether the desktop has signed in here. Opens the token to be sure, then drops it.
-    public static func isSignedIn(home: URL = CLIHost.homeDirectory,
+    public static func isSignedIn(home: URL = CLIHost.profileHome,
                                   user: String = NSUserName()) -> Bool {
         loadAuth(home: home, user: user, appVersion: "") != nil
     }
 
     /// The desktop has a saved sign-in, but in an encryption format AIROOM can't open
     /// (ZCode 4 keeps its key in the Keychain: `enc:v2:os:`). Reads the format prefix only.
-    public static func hasUnreadableSignIn(home: URL = CLIHost.homeDirectory) -> Bool {
+    public static func hasUnreadableSignIn(home: URL = CLIHost.profileHome) -> Bool {
         guard let data = try? Data(contentsOf: v2(home).appendingPathComponent("credentials.json")),
               let record = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let sealed = record["zcodejwttoken"] as? String else { return false }
@@ -111,7 +111,7 @@ public enum ZCode {
     }
 
     /// Nil when the desktop has never signed in, or its files can't be read.
-    public static func loadAuth(home: URL = CLIHost.homeDirectory,
+    public static func loadAuth(home: URL = CLIHost.profileHome,
                                 user: String = NSUserName(), appVersion: String) -> Auth? {
         let dir = v2(home)
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("credentials.json")),
@@ -129,7 +129,7 @@ public enum ZCode {
     }
 
     /// The models of the plan, read from the builtin provider config (no sign-in needed).
-    public static func modelChoices(home: URL = CLIHost.homeDirectory) -> [ModelChoice] {
+    public static func modelChoices(home: URL = CLIHost.profileHome) -> [ModelChoice] {
         let ids = newestBuiltinFile(v2: v2(home)).flatMap { builtinModelIDs($0, provider: providerID) } ?? fallbackModelIDs
         return (ids.isEmpty ? fallbackModelIDs : ids).map { ModelChoice(id: $0, title: $0, efforts: efforts, isDefault: $0 == defaultModel) }
     }

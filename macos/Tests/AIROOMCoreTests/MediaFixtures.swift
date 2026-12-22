@@ -9,9 +9,9 @@ final class AppleAttachmentInspectionTests: XCTestCase {
     func testDecoderIdentifiesPNGAndDistinguishesLockedDocuments() throws {
         let inspector = AppleAttachmentInspector()
         let png = try AttachmentFixtures.data("chart.png")
-        XCTAssertEqual(inspector.imageMIMEType(png), "image/png")
-        // The undecodable 32-byte case remains a failing diagnostic in #384.
-        XCTAssertNil(inspector.imageMIMEType(Data(png.prefix(8))))
+        XCTAssertEqual(inspector.imageState(png), .readable(mimeType: "image/png"))
+        XCTAssertEqual(inspector.imageState(Data(png.prefix(32))), .unreadable)
+        XCTAssertEqual(inspector.imageState(Data(png.prefix(8))), .unreadable)
         XCTAssertEqual(inspector.pdfState(try AttachmentFixtures.data("two-pages.pdf")), .readable)
         XCTAssertEqual(inspector.pdfState(try AttachmentFixtures.data("locked.pdf")), .locked)
         XCTAssertEqual(inspector.pdfState(Data("%PDF-broken".utf8)), .unreadable)
@@ -26,8 +26,8 @@ struct FixtureInspector: AttachmentInspecting {
         return .unreadable
     }
 
-    func imageMIMEType(_ data: Data) -> String? {
-        data == (try? AttachmentFixtures.data("chart.png")) ? "image/png" : nil
+    func imageState(_ data: Data) -> AttachedImageState {
+        data == (try? AttachmentFixtures.data("chart.png")) ? .readable(mimeType: "image/png") : .unreadable
     }
 }
 #endif

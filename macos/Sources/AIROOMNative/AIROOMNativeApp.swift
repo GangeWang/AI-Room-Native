@@ -9,7 +9,6 @@ import AIROOMPresentation
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var openWorkbench: (() -> Void)?
     weak var workbench: WorkbenchModel?
-    private var confirmingQuit = false
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         attemptToQuit(activate: { sender.activate(ignoringOtherApps: true) }, confirm: QuitConfirmation.ask)
@@ -17,10 +16,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func attemptToQuit(activate: () -> Void, confirm: (QuitConfirmation.Reason, InterfaceLanguage) -> Bool)
         -> NSApplication.TerminateReply {
-        guard !confirmingQuit else { return .terminateCancel }
-        confirmingQuit = true
-        defer { confirmingQuit = false }
-        guard let workbench, workbench.lifecycle.host.prepareToQuit() != nil else { return .terminateNow }
+        guard let workbench else { return .terminateNow }
+        let lifecycle = workbench.lifecycle
+        guard !lifecycle.confirmingQuit else { return .terminateCancel }
+        lifecycle.confirmingQuit = true
+        defer { lifecycle.confirmingQuit = false }
+        guard lifecycle.host.prepareToQuit() != nil else { return .terminateNow }
         activate()
         // Activation may itself have completed a save. Recheck without writing twice.
         guard let reason = workbench.lifecycle.host.quitReason else { return .terminateNow }

@@ -20,11 +20,15 @@ public struct ChatAttachment: Identifiable, Codable, Equatable, Sendable {
 
 public enum AttachmentError: Error, LocalizedError, Equatable {
     case unsupported(String), tooLarge(String), tooMany, filesNotSupported(String), unsupportedTextOnly(String)
+    case unreadableImage(String), tooManyPixels(String)
     public var errorDescription: String? {
         switch self {
         case .unsupported(let name): return "不支援的檔案類型：\(name)（可附圖片、PDF 或文字檔）"
         case .unsupportedTextOnly(let name): return "不支援的檔案類型：\(name)（這位成員只收文字檔）"
         case .tooLarge(let name): return "檔案太大：\(name)"
+        case .unreadableImage(let name): return "無法讀取圖片：\(name)。檔案可能不完整或已損壞，請重新附上。"
+        case .tooManyPixels(let name):
+            return "圖片尺寸太大：\(name)（最多 \(AttachmentPolicy.maxImagePixels / 10_000) 萬像素）。請縮小後重新附上。"
         case .tooMany: return "每則訊息最多 \(AttachmentPolicy.maxPerMessage) 個附件。"
         case .filesNotSupported(let name): return "這位成員的程式目前只收文字，無法讀取圖片或 PDF：\(name)。請改附文字檔，或交給 Claude、Codex、Gemini 或 GLM。"
         }
@@ -34,6 +38,8 @@ public enum AttachmentError: Error, LocalizedError, Equatable {
 public enum AttachmentPolicy {
     public static let maxPerMessage = 8
     public static let maxImageBytes = 10 * 1024 * 1024
+    /// Some decoders allocate the whole bitmap even for a thumbnail.
+    package static let maxImagePixels = 64_000_000
     public static let maxPDFBytes = 20 * 1024 * 1024
     public static let maxTextBytes = 512 * 1024
     /// Text attachments are inlined into the prompt; keep within the CLI budget.

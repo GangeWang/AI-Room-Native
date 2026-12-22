@@ -49,6 +49,10 @@ final class OBSPresentationTests: XCTestCase {
         XCTAssertEqual(OBSPresentation.warning(.startPending(.record)), "OBS 啟動錄影的結果待確認。")
         XCTAssertEqual(OBSPresentation.warning(.startPending(.stream)), "OBS 啟動推流的結果待確認。")
         XCTAssertEqual(OBSPresentation.warning(.statusUnavailable(.record, .other("busy"))), "無法確認 OBS 的錄影狀態：busy")
+        let audio = OBSPresentation.warning(.inputUpdateFailed(name: OBSProtocol.audioInput,
+                                                                cause: .client(.timedOut("GetInputSettings"))))
+        XCTAssertTrue(audio.contains("可能沒有聲音"))
+        XCTAssertTrue(audio.contains("GetInputSettings"))
         XCTAssertEqual(OBSPresentation.warning(.inputUpdateFailed(name: "Example", cause: .client(.timedOut("write")))),
                        "OBS 更新「Example」失敗：OBS 沒有回應 write。")
         XCTAssertEqual(OBSPresentation.warning(.missingScene("Example")), "OBS 裡找不到場景「Example」，請先按「建立直播場景」。")

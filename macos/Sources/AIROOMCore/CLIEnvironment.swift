@@ -8,7 +8,7 @@ extension PrivacyGuard {
     ) -> [String: String] {
         let allowed = ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM", "NO_COLOR"]
         var env = source.filter { allowed.contains($0.key) }
-        env["HOME"] = source["HOME"] ?? home
+        env["HOME"] = CLIHost.absoluteHome(source["HOME"]) ?? home
         env["PATH"] = ([executable.deletingLastPathComponent().path] + CommandPlan.fallbackPATH).joined(separator: CLIHost.current.pathSeparator)
         env["AIROOM_CLAUDE_DEBUG"] = "0" // Native app never enables upstream debug capture.
         // Claude Code run outside the Claude app self-updates by installing a standalone

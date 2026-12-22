@@ -14,7 +14,9 @@ final class OBSController: ObservableObject {
     var showInProgress: Bool { snapshot.showInProgress }
 
     init(client: any OBSControlClient = OBSClient()) {
-        director = OBSShowDirector(client: client, writeBackground: { try OBSBackground.write(width: $0, height: $1) })
+        director = OBSShowDirector(client: client, applicationAudioID: Bundle.main.bundleIdentifier) {
+            try OBSBackground.write(width: $0, height: $1)
+        }
         snapshot = director.snapshot
         director.onChange = { [weak self] in
             guard let self else { return }
