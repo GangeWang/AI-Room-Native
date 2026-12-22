@@ -187,9 +187,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
       - 沒有實際測出來過，是靜態審查發現的疑慮。be706a6 就是這樣，#348 照原樣搬過去；和 #342、#344、#347 同類、範圍不同。
       - 選資料夾、成員不足、暫停、等額度、裁定異議、舊專案方案相關提示，各階段與各任務進度，以及方案、異議、驗收、完成、額度兩則通知都沒有英文。補英文改 `ProjectPresentation.swift`；`ProjectStage.quotaLabel` 也是存檔格式，要先把顯示和存檔分開。
   - ［補充 Claude 2026-12-19 15:28 +08:00：四張都是英文介面缺翻譯，只差區塊（茶歇室與排程、工位備份成員、直播 OBS VTS、專案流程），可分段補。專案流程那段注意 `ProjectStage.quotaLabel` 同時是存檔格式，顯示和存檔要分開改。］
-- **直播開場時身體程式建立失敗，會留下一個空的暫存目錄**（來源：#345 審查）［新增 Claude 2026-12-16 13:59 +08:00］（issue #346）
-  - 我沒有實際測；Codex 在 #345 的驗證裡原版和新版都重現過，我讀程式碼確認原因。be706a6 就是這樣。
-  - `LiveBodyShow.run` 先建 `airoom-live-*` 目錄再呼叫 `makeHub`，makeHub 拋錯就 return，清理的 `defer` 還沒註冊。目錄是空的，影響小。
 - **直播語音換 TTS 引擎：Mac 內建語音聽感不合格**（來源：#359 D）［新增 Claude 2026-12-17 21:04 +08:00］（issue #363）
   - GangeWang 在 #359 聽過 Mac 內建語音，沒有一個滿意，確定要換引擎。候選有 Edge TTS 或其他引擎，還沒決定。
   - 換引擎時，嘴型、中途停止、舊存檔都要照原本的行為保留。
@@ -280,6 +277,17 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - **還沒實跑**：真的推流到平台。Windows 版還沒有 OBS 接入。
 
 ## 已完成
+
+- **OBS 已連線卻不回應時，直播首句最多延遲約 50 秒**［新增 Claude 2026-12-22 13:15 +08:00］（issue #420）
+  - 來源為 #419 複審。`95e8fb4` 讓首句等 OBS 初始化完成，但各請求的逾時會累加。
+  - ［解決 Claude 2026-12-22 14:42 +08:00：[10b68ad](https://github.com/GangeWang/AI-Room-Native/commit/10b68ada3c73241c5f104e3803751fc0578f0322) 等候設 10 秒總上限，到時先開始並提醒，晚到的錄影仍會在收播時停止。[f22d760](https://github.com/GangeWang/AI-Room-Native/commit/f22d7608c883162f3b1a4160726aa995daee20dd) OBS 恢復回應後補刷一次音源，否則整段無聲。[bfd0bed](https://github.com/GangeWang/AI-Room-Native/commit/bfd0bed8fb5cdc9c98afea023eaf805886a74143) 直播頁也看得到 OBS 警告。］
+  - ［驗證 Claude 2026-12-22 14:59 +08:00：`ac233e0`，三平台全量沒有變差。封裝版 1056 搭配 OBS 33.0.3，凍結 OBS 後第一句約 10.5 秒開始，修正前為 51.6 秒。恢復後的錄影有聲音並正常停止，未推流。見[驗證紀錄](docs/verification/LiveOpening420/README.md)。］
+
+- **直播開場時身體程式建立失敗，會留下一個空的暫存目錄**（來源：#345 審查）［新增 Claude 2026-12-16 13:59 +08:00］（issue #346）
+  - 我沒有實際測；Codex 在 #345 的驗證裡原版和新版都重現過，我讀程式碼確認原因。be706a6 就是這樣。
+  - `LiveBodyShow.run` 先建 `airoom-live-*` 目錄再呼叫 `makeHub`，makeHub 拋錯就 return，清理的 `defer` 還沒註冊。目錄是空的，影響小。
+  - ［解決 Claude 2026-12-22 14:42 +08:00：[ae9a3ef](https://github.com/GangeWang/AI-Room-Native/commit/ae9a3ef27f7c8c9c966cb21ee3cd6cda56fd1f98) 決定路徑後立刻登記清理，Hub 建立失敗也會移除資料夾。暫存位置改由 `LiveShowServices` 傳入。］
+  - ［驗證 Claude 2026-12-22 14:59 +08:00：`ac233e0`，自動測試在修正前失敗、修正後通過，還原舊寫法會再失敗。沒有在安裝版製造 Hub 失敗。見[驗證紀錄](docs/verification/LiveOpening420/README.md)。］
 
 - **OBS 先載入 AI Room 專用音訊來源時，直播語音錄影可能全程無聲**［新增 Codex 2026-12-21 23:27 +08:00］（issue #417）
   - ［解決 Codex 2026-12-22 00:33 +08:00：[4c63d77](https://github.com/GangeWang/AI-Room-Native/commit/4c63d77a29b65f99d401f54d2b84069947fa6b0c) Mac 傳入程式識別碼，僅在輸出未啟用且來源指定 AI Room 時刷新擷取，保留目標與音量。］
