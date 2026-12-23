@@ -158,6 +158,20 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertEqual(state.archive.rooms.map(\.title), ["直播間"])
     }
 
+    func testAShowCannotStartWhileNothingCanBeSavedEvenWhenItsRoomExists() throws {
+        let runner = ScriptedRunner(), broadcast = RecordingBroadcast()
+        var started = 0
+        broadcast.onStart = { started += 1 }
+        let (engine, state) = try makeEngine(runner: runner, broadcast: broadcast, stage: SilentStage())
+        let original = state.archive
+        state.storageAvailable = false
+        engine.start()
+        XCTAssertFalse(engine.isRunning)
+        XCTAssertEqual(started, 0)
+        XCTAssertTrue(state.archive == original)
+        XCTAssertTrue(reports.isEmpty)
+    }
+
     func testLiveProgressStartsFreshForEverySpeakerAndClosesEachEntry() async throws {
         let runner = PausedStreamRunner()
         defer { runner.finish() }
