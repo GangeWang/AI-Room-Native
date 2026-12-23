@@ -78,7 +78,21 @@ public struct FlowQuotaWait: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var agent: MemberID
     /// The command room's executor when the quota failure occurred.
-    public var executor: Executor?
+    public var executor: Executor? {
+        get { savedProgram?.executor }
+        set {
+            guard newValue != .unavailable || savedProgram?.executor != .unavailable else { return }
+            savedProgram = newValue.map(SavedProgram.init)
+        }
+    }
+    /// nil is a legacy wait tied to the member. A future program has a distinct,
+    /// non-runnable identity and must not follow a later program change.
+    private var savedProgram: SavedProgram?
+    public var executorName: String? { savedProgram?.name }
+    private enum CodingKeys: String, CodingKey {
+        case id, agent, stage, since, resetAt, ready, message
+        case savedProgram = "executor"
+    }
     /// What was being done (e.g. 執行任務「…」).
     public var stage: String
     public var since: Date
@@ -89,7 +103,7 @@ public struct FlowQuotaWait: Codable, Equatable, Identifiable, Sendable {
     public var message: String
     public init(id: UUID = UUID(), agent: MemberID, stage: String, since: Date = .now, resetAt: Date? = nil,
                 message: String, executor: Executor? = nil) {
-        self.id = id; self.agent = agent; self.executor = executor; self.stage = String(stage.prefix(200)); self.since = since
+        self.id = id; self.agent = agent; self.savedProgram = executor.map(SavedProgram.init); self.stage = String(stage.prefix(200)); self.since = since
         self.resetAt = resetAt; ready = false
         // The `|<unix seconds>` reset hint is read into resetAt; it isn't for reading.
         self.message = String(message.replacingOccurrences(of: #"\|\d{9,}"#, with: "", options: .regularExpression).prefix(600))

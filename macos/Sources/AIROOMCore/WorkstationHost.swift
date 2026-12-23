@@ -71,7 +71,7 @@ public final class WorkstationHost: Sendable {
         self.services = services
         self.startsBackgroundWork = startsBackgroundWork
         self.outlets = outlets
-        let runner = services.runner
+        let runner = state.runner
         let root = state.persistence?.root ?? FileManager.default.temporaryDirectory
         let workspace = LocalStateStore.workspace(in: root)
         let quotas = AccountQuotas(state: state, reader: services.quotaReader)

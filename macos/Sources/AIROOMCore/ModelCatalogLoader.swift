@@ -29,13 +29,18 @@ public final class ModelCatalogLoader {
     /// Asks each CLI again, skipping those already being asked.
     public func refresh(_ agents: [Executor] = Executor.allCases, settings: NativeSettings) {
         // DeepSeek's two models are fixed by DeepSeek Harness's official route.
-        for agent in agents where agent != .deepseek && agent != .zcode && !loading.contains(agent) {
+        for agent in agents where !loading.contains(agent) {
+            let query: @MainActor () async throws -> [ModelChoice]
+            switch agent {
+            case .claude: query = { [runner] in try await runner.claudeModels(settings: settings) }
+            case .codex: query = { [runner] in try await runner.codexModels(settings: settings) }
+            case .antigravity: query = { [runner] in try await runner.antigravityModels(settings: settings) }
+            case .deepseek, .zcode, .unavailable: continue
+            }
             loading.insert(agent)
             Task {
                 do {
-                    let models = agent == .claude ? try await runner.claudeModels(settings: settings)
-                        : agent == .antigravity ? try await runner.antigravityModels(settings: settings)
-                        : try await runner.codexModels(settings: settings)
+                    let models = try await query()
                     if !models.isEmpty { catalogs[agent] = models }
                 } catch {
                     // Keep the previous list; the picker still offers the CLI default.

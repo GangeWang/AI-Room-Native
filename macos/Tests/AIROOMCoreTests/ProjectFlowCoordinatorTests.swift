@@ -570,6 +570,31 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
                                   .tasks([second: task]), .stage(.pauseRequested), nil])
     }
 
+    func testAnExistingProjectCannotDispatchAnUnsupportedLead() async throws {
+        let source = try makeSource()
+        let state = try SealedState(SavedState(), root: root.appendingPathComponent("state", isDirectory: true))
+        let runner = ScriptedRunner()
+        let quotas = RecordingQuotaWaits()
+        let flows = makeCoordinator(state, runner: runner, quotas: quotas)
+        let id = try XCTUnwrap(flows.create(title: "Old", folder: source.path, members: [.claude, .codex], reviewLevel: .standard))
+        // A supported member belonged to this project before a newer app changed the program.
+        let index = try XCTUnwrap(state.archive.members.firstIndex { $0.agent == .codex })
+        let data = try JSONEncoder().encode(state.archive.members[index])
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object["executor"] = "Future Model 23"
+        state.archive.members[index] = try JSONDecoder().decode(MemberCard.self, from: JSONSerialization.data(withJSONObject: object))
+        state.archive.settings.language = .english
+        flows.chooseLead(id, agent: .codex)
+        try await waitUntil { !running }
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertTrue(quotas.waits.isEmpty)
+        XCTAssertEqual(state.archive.projectFlows.first?.calls, 0)
+        guard case .paused(let detail)? = reports.last ?? nil else { return XCTFail("Expected an unsupported lead report") }
+        XCTAssertTrue(detail.contains("Future Model 23"))
+        XCTAssertTrue(detail.contains("paused"))
+        XCTAssertFalse(detail.contains("codex-cli"))
+    }
+
     func testAQuotaFailureRecordsAWaitAndPausesTheProject() async throws {
         let source = try makeSource()
         let state = try SealedState(SavedState(), root: root.appendingPathComponent("state", isDirectory: true))

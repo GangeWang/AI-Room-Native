@@ -34,7 +34,9 @@ final class WorkbenchPresentation {
     func report(_ event: WorkstationReport) {
         switch event {
         case .loadFailed(let error):
-            status.message = "無法解密本機資料，已停止寫入：\(error.localizedDescription) / Keychain unlock failed"
+            status.message = language == .english
+                ? "Could not decrypt local data. Saving stopped: \(error.localizedDescription)"
+                : "無法解密本機資料，已停止寫入：\(error.localizedDescription) / Keychain unlock failed"
         case .saveFailed(let error, let language):
             status.message = BackupPresentation(language: language).saveFailure(error)
         case .desk(let value):
@@ -46,7 +48,7 @@ final class WorkbenchPresentation {
         case .room(let value):
             status.message = RoomPresentation(language: language).text(value)
         case .roomProgress(let value):
-            lounge?.loungeActivity = value.map(RoomPresentation(language: language).progress)
+            lounge?.progress = value
         case .project(let value):
             status.message = value.map(ProjectPresentation(language: language).report)
         case .projectProgress(let value):
@@ -54,17 +56,17 @@ final class WorkbenchPresentation {
         case .legacyProject(let value):
             status.message = ProjectPresentation(language: language).legacy(value)
         case .live(let value):
-            status.message = LivePresentation.text(value)
+            status.message = LivePresentation(language: language).text(value)
         }
     }
 
     func notify(_ event: WorkstationNotice) {
         let message: (title: String, body: String)
         switch event {
-        case .desk(let value): message = DeskPresentation.notification(value)
+        case .desk(let value): message = DeskPresentation(language: language).notification(value)
         case .room(let value, let text): message = (RoomPresentation(language: language).title(value), text)
-        case .project(let value): message = ProjectPresentation.notification(value)
-        case .memoryProposal(let value): message = MemberPresentation.notification(value)
+        case .project(let value): message = ProjectPresentation(language: language).notification(value)
+        case .memoryProposal(let value): message = MemberPresentation(language: language).notification(value)
         case .commandRoom(let value): message = value.message
         }
         post(message.title, message.body)

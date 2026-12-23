@@ -34,6 +34,35 @@ final class LiveOutputCompatibilityTests: XCTestCase {
         return (live, archive, status, disk)
     }
 
+    func testViewerDefaultFollowsLanguageButTypedNamesAndStoredRolesStayIntact() async throws {
+        let runner = FakeCLIRunner([.claude: .init(result: .success(CLIRunResult(text: "late")), waitsForRelease: true)])
+        let (live, archive, _, disk) = try makeStore(runner)
+        defer { live.stopLiveShow() }
+        XCTAssertEqual(live.liveAudienceName, "觀眾")
+        archive.state.archive.settings.language = .english
+        XCTAssertEqual(live.liveAudienceName, "Viewer")
+        live.startLiveShow()
+        try await waitFor { runner.requests.count == 1 }
+        live.liveAudienceDraft = "sample"
+        live.enqueueLiveAudienceMessage()
+        live.liveAudienceName = "小茶"
+        archive.state.archive.settings.language = .zhTW
+        XCTAssertEqual(live.liveAudienceName, "小茶")
+        live.liveAudienceDraft = "second"
+        live.enqueueLiveAudienceMessage()
+        live.stopLiveShow()
+        try await waitFor { !live.liveActive }
+        let room = try XCTUnwrap(try disk.load().rooms.first(where: \.isLiveRoom))
+        let entries = room.entries.filter { $0.speaker == .user }
+        XCTAssertEqual(entries.map(\.displayName), ["觀眾 · 觀眾", "觀眾 · 小茶"])
+        XCTAssertEqual(entries.map { $0.liveSpeaker(language: .english) }, ["Viewer", "Viewer · 小茶"])
+        XCTAssertEqual(entries.map { $0.liveSpeaker(language: .zhTW) }, entries.map(\.displayName))
+        let host = RoomEntry(speaker: .user, displayName: "主持人 · 茶", body: "fixture")
+        XCTAssertEqual(host.liveSpeaker(language: .english), "Host · 茶")
+        let member = RoomEntry(speaker: .assistant, displayName: "主持人 · 茶", body: "fixture")
+        XCTAssertEqual(member.liveSpeaker(language: .english), member.displayName)
+    }
+
     func testInvalidStartReasonsDoNotWriteAnOpeningEntry() throws {
         let runner = FakeCLIRunner([:])
         let (store, archive, status, _) = try makeStore(runner)
@@ -43,6 +72,9 @@ final class LiveOutputCompatibilityTests: XCTestCase {
         store.setLiveParticipant(.claude, included: true)
         archive.state.archive.settings.language = .english
         store.updateLiveConfig { $0.topic = "  " }
+        store.startLiveShow()
+        XCTAssertEqual(status.message, "Set a show topic first.")
+        archive.state.archive.settings.language = .zhTW
         store.startLiveShow()
         XCTAssertEqual(status.message, "請先設定直播主題。")
         XCTAssertFalse(store.liveActive)
@@ -129,17 +161,17 @@ final class LiveOutputCompatibilityTests: XCTestCase {
         let obs = OBSController(client: client)
         defer { obs.showEnded() }
         obs.showStarted(OBSSettings(enabled: true, output: .streamAndRecord), topic: "Test")
-        try await waitFor { obs.snapshot.lastWarning == "OBS 啟動推流的結果待確認。" }
-        XCTAssertEqual(obs.snapshot.outputStatus, "OBS 輸出啟動待確認")
+        try await waitFor { obs.snapshot.lastWarning(language: .zhTW) == "OBS 啟動推流的結果待確認。" }
+        XCTAssertEqual(obs.snapshot.outputStatus(language: .zhTW), "OBS 輸出啟動待確認")
         await client.replyToStart(.record, .accepted)
-        try await waitFor { obs.snapshot.outputStatus == "錄影中" }
-        XCTAssertEqual(obs.snapshot.lastWarning, "OBS 啟動推流的結果待確認。")
+        try await waitFor { obs.snapshot.outputStatus(language: .zhTW) == "錄影中" }
+        XCTAssertEqual(obs.snapshot.lastWarning(language: .zhTW), "OBS 啟動推流的結果待確認。")
         await client.replyToStart(.stream, .accepted)
-        try await waitFor { obs.snapshot.outputStatus == "推流中、錄影中" }
-        XCTAssertNil(obs.snapshot.lastWarning)
+        try await waitFor { obs.snapshot.outputStatus(language: .zhTW) == "推流中、錄影中" }
+        XCTAssertNil(obs.snapshot.lastWarning(language: .zhTW))
         obs.showEnded()
         try await waitFor { !obs.showInProgress }
-        XCTAssertEqual(obs.snapshot.outputStatus, "收播時已停止推流、錄影。")
+        XCTAssertEqual(obs.snapshot.outputStatus(language: .zhTW), "收播時已停止推流、錄影。")
         XCTAssertNil(obs.snapshot.stopActions)
         for request in ["StartRecord", "StartStream", "StopRecord", "StopStream"] {
             let count = await client.receivedCount(request)
@@ -152,12 +184,12 @@ final class LiveOutputCompatibilityTests: XCTestCase {
         let obs = OBSController(client: client)
         defer { obs.showEnded() }
         await obs.buildScene(hosts: [], topic: "Fixture")
-        XCTAssertEqual(obs.snapshot.sceneStatus, "請先連上 OBS。")
+        XCTAssertEqual(obs.snapshot.sceneStatus(language: .zhTW), "請先連上 OBS。")
         obs.showStarted(OBSSettings(enabled: true, output: .record), topic: "Fixture")
-        try await waitFor { obs.snapshot.lastWarning == "OBS 啟動錄影的結果待確認。" }
+        try await waitFor { obs.snapshot.lastWarning(language: .zhTW) == "OBS 啟動錄影的結果待確認。" }
         await client.replyToStart(.record, .rejected("Fixture reason"))
-        try await waitFor { obs.snapshot.outputStatus == nil }
-        XCTAssertEqual(obs.snapshot.lastWarning, "OBS 沒有開始錄影：Fixture reason")
+        try await waitFor { obs.snapshot.outputStatus(language: .zhTW) == nil }
+        XCTAssertEqual(obs.snapshot.lastWarning(language: .zhTW), "OBS 沒有開始錄影：Fixture reason")
         obs.showEnded()
         try await waitFor { !obs.showInProgress }
         let count = await client.receivedCount("StopRecord")

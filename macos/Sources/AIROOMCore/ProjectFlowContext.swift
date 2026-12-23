@@ -90,6 +90,11 @@ final class ProjectFlowContext: ProjectFlowRecords {
     func call(_ id: UUID, agent: MemberID, prompt: String, folder: String,
               access: ExecutionAccess, stage: String = "") async throws -> String {
         if cancelled { throw NativeCLIError.processFailed("已停止") }
+        // A saved project may predate the change of program. Refuse before reserving
+        // work or counting a call, and never treat a program name as a quota failure.
+        if let card = archive.members.first(where: { $0.agent == agent }), card.executor == .unavailable {
+            throw UnavailableProgramError(name: card.executorName, language: archive.settings.language)
+        }
         let runID = UUID()
         services.runner.reserve(runID)
         runIDs.insert(runID)

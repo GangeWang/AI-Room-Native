@@ -13,6 +13,7 @@ public struct CLIEventAccumulator {
         case .antigravity: parser = AntigravityEvents()
         case .codex: parser = CodexJSONLEvents()
         case .zcode: parser = ZCodeJSONLEvents()
+        case .unavailable: parser = UnavailableEvents()
         }
     }
 
@@ -78,6 +79,11 @@ private extension CLIEventParser {
     func result(resumeID: String?, requestedModel: String, language: InterfaceLanguage) throws -> CLIRunResult {
         try output.answer()
     }
+}
+
+private struct UnavailableEvents: CLIEventParser {
+    let output = CLIOutput(agent: .unavailable)
+    mutating func consume(_ value: [String: Any]) -> String? { nil }
 }
 
 private struct ClaudeEvents: CLIEventParser {

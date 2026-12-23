@@ -1,43 +1,49 @@
 import AIROOMCore
 import Foundation
 
-enum LivePresentation {
-    static func text(_ report: LiveReport) -> String {
+struct LivePresentation: BilingualPresentation {
+    let language: InterfaceLanguage
+
+    func text(_ report: LiveReport) -> String {
         switch report {
         case let .invalidAudienceMessage(messageLimit, nameLimit):
-            return "觀眾訊息限 1–\(messageLimit) 字，暱稱限 \(nameLimit) 字。"
+            return pick("觀眾訊息限 1–\(messageLimit) 字，暱稱限 \(nameLimit) 字。", "Audience messages must have 1–\(messageLimit) characters. Nicknames can have up to \(nameLimit).")
         case .invalidInterjection(let limit):
             let count = limit.formatted(.number.locale(Locale(identifier: "en_US")))
-            return "直播中的插話限 1–\(count) 字。"
+            return pick("直播中的插話限 1–\(count) 字。", "Host messages must have 1–\(count) characters.")
         case .inputRejected(let error):
             return error.localizedDescription
         case .interjectionAccepted:
-            return "已插話，下一位發言的 AI 會先處理。"
+            return pick("已插話，下一位發言的 AI 會先處理。", "The next speaker will address your message first.")
         case .noHosts:
-            return "直播模式需要至少一位已啟用、在場的 AI 成員。"
+            return pick("直播模式需要至少一位已啟用、在場的 AI 成員。", "At least one enabled AI member must be present to start the show.")
         case .topicRequired:
-            return "請先設定直播主題。"
+            return pick("請先設定直播主題。", "Set a show topic first.")
         case .quotaExhausted(let speaker):
-            return "\(speaker.rawValue) 的官方額度已用盡，直播已暫停。"
+            return pick("\(speaker.rawValue) 的官方額度已用盡，直播已暫停。", "Show paused. \(speaker.rawValue) ran out of quota.")
         case .replyFailed(let speaker):
-            return "直播已停止，因為 \(speaker.rawValue) 的回覆沒有成功完成。請檢查帳號及連線。"
+            return pick("直播已停止，因為 \(speaker.rawValue) 的回覆沒有成功完成。請檢查帳號及連線。", "Show stopped because \(speaker.rawValue) did not finish replying. Check the account and connection.")
         case .missingBody:
-            return "找不到身體程式（airoom-body），改用 AI Room 代演。"
+            return pick("找不到身體程式（airoom-body），改用 AI Room 代演。", "Could not find airoom-body. AI Room will control the avatar.")
         case .bodyUnavailable(let error):
-            return "直播無法開始：" + error.localizedDescription
+            return pick("直播無法開始：", "Could not start the show: ") + error.localizedDescription
         case let .agentFailed(name, error):
-            return "\(name) 的 agent 無法啟動：" + error.localizedDescription
+            return pick("\(name) 的 agent 無法啟動：", "Could not start the agent for \(name): ") + error.localizedDescription
         case let .turnTimedOut(name, seconds):
+            if language == .english {
+                let duration = seconds.isMultiple(of: 60) ? "\(seconds / 60) min" : "\(seconds) s"
+                return "Show stopped. \(name) did not finish the turn within \(duration)."
+            }
             let duration = seconds.isMultiple(of: 60) ? "\(seconds / 60) 分鐘" : "\(seconds) 秒"
             return "\(name) 這一輪沒有在 \(duration)內結束，直播已停止。"
         }
     }
 
-    static func note(_ value: LiveBodyNote) -> String {
+    func note(_ value: LiveBodyNote) -> String {
         switch value {
         case .received(let detail): detail
-        case let .agentExited(name, reason): "\(name) 的 agent 已結束：\(reason)"
-        case .silentTurn: "這一輪沒有開口。"
+        case let .agentExited(name, reason): pick("\(name) 的 agent 已結束：\(reason)", "The agent for \(name) exited: \(reason)")
+        case .silentTurn: pick("這一輪沒有開口。", "No speech this turn.")
         }
     }
 }

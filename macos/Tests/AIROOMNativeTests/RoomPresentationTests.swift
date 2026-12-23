@@ -140,7 +140,8 @@ final class RoomPresentationTests: XCTestCase {
         XCTAssertEqual(zh.title(.minutesReady), "會議紀要已整理")
         XCTAssertEqual(zh.progress(.compressingContext), "正在壓縮上下文……")
         XCTAssertEqual(zh.progress(.summarizingPreviousTopic), "正在整理上一個話題的摘要……")
-        XCTAssertEqual(en.text(.rejected(.noEnabledMember)), "請先啟用至少一位成員")
+        XCTAssertEqual(en.text(.rejected(.noEnabledMember)), "Enable at least one agent first.")
+        XCTAssertEqual(zh.text(.rejected(.noEnabledMember)), "請先啟用至少一位成員")
         XCTAssertEqual(en.text(.rejected(.invalidDeliberationMessage)), "Enter a message of 1 to 8,000 characters.")
     }
 }

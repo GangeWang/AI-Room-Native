@@ -2,12 +2,8 @@ import AIROOMCore
 import AIROOMPresentation
 import Foundation
 
-struct BackupPresentation {
+struct BackupPresentation: BilingualPresentation {
     let language: InterfaceLanguage
-
-    private func pick(_ zh: String, _ en: String) -> String {
-        language == .english ? en : zh
-    }
 
     func saveFailure(_ error: any Error) -> String {
         let summary = LocalizedUI.text("無法儲存本機對話紀錄", language: language)
@@ -26,7 +22,8 @@ struct BackupPresentation {
             return result + pick("排程與成員閒聊已暫停，需要時到「排程與直播」重新打開。",
                                  " Schedules and member chat are paused; turn them back on in Schedules & Live when needed.")
         case .needsConfirmation(let copy):
-            return LocalBackupError.unverifiedSafetyBackup(copy).localizedDescription
+            return pick(LocalBackupError.unverifiedSafetyBackup(copy).localizedDescription,
+                        "Could not read the current save. An unverified copy was kept at \(copy.path)")
         case let .restoreFailed(error, previousLanguage):
             let summary = previousLanguage == .english ? "Could not replace current data" : "無法替換目前資料"
             return summary + " · " + error.localizedDescription
@@ -35,9 +32,9 @@ struct BackupPresentation {
         case .backupFailed(let error):
             return "\(pick("備份失敗", "Backup failed")): \(error.localizedDescription)"
         case .deleted:
-            return "備份已刪除。"
+            return pick("備份已刪除。", "Backup deleted.")
         case .deleteFailed(let error):
-            return "刪除失敗: \(error.localizedDescription)"
+            return pick("刪除失敗: \(error.localizedDescription)", "Could not delete the backup: \(error.localizedDescription)")
         case .exportUnavailable:
             return pick("目前無法儲存，未匯出檔案。", "Saving is unavailable. No file was exported.")
         case .exported(let file):

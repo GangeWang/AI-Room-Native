@@ -3,12 +3,8 @@ import AIROOMPresentation
 import Foundation
 
 /// Only transient feedback passes through here. Engine-generated session notes stay in Core.
-struct DeskPresentation {
+struct DeskPresentation: BilingualPresentation {
     let language: InterfaceLanguage
-
-    private func pick(_ zh: String, _ en: String) -> String {
-        language == .english ? en : zh
-    }
 
     func text(_ report: DeskReport) -> String {
         switch report {
@@ -34,7 +30,7 @@ struct DeskPresentation {
         case .attachmentFailed(let error), .failure(let error):
             return error.localizedDescription
         case .workspaceFailed(let error):
-            return "無法準備工作資料夾: \(error.localizedDescription)"
+            return pick("無法準備工作資料夾: \(error.localizedDescription)", "Could not prepare the workspace: \(error.localizedDescription)")
         case .stopRequested(let member):
             return pick("已要求停止 \(member). 尚未確認的工作結果不會自動重送。",
                         "Stop requested for \(member). Unconfirmed work will not be retried automatically.")
@@ -55,18 +51,19 @@ struct DeskPresentation {
             }
             return lines.joined(separator: "\n")
         case .unappliedChanges:
-            return "工作副本還有未套用的變更，請先「應用到原資料夾」或「丟棄工作副本」。"
+            return pick("工作副本還有未套用的變更，請先「應用到原資料夾」或「丟棄工作副本」。", "The working copy has unapplied changes. Apply them to the original folder or discard the working copy first.")
         case .applied(let count):
-            return "已應用到原資料夾: \(count) 個檔案"
+            return pick("已應用到原資料夾: \(count) 個檔案",
+                        count == 1 ? "Applied 1 file to the original folder." : "Applied \(count) files to the original folder.")
         case .applyFailed(let error):
             let reason = LocalizedUI.text("拒絕寫入，請檢查差異及衝突", language: language)
             return "\(reason): \(error.localizedDescription)"
         case .revertedSelection(let count):
             return pick("已撤銷選取的 \(count) 個檔案。", "Reverted \(count) selected files.")
         case .revertedRound:
-            return "已恢復到這一輪開始前的樣子。"
+            return pick("已恢復到這一輪開始前的樣子。", "Restored the state from before this turn.")
         case .undoFailed(let error):
-            return "無法撤銷: \(error.localizedDescription)"
+            return pick("無法撤銷: \(error.localizedDescription)", "Could not undo: \(error.localizedDescription)")
         }
     }
 
@@ -84,10 +81,10 @@ struct DeskPresentation {
         }
     }
 
-    static func notification(_ notice: DeskNotice) -> (title: String, body: String) {
+    func notification(_ notice: DeskNotice) -> (title: String, body: String) {
         switch notice {
-        case let .reply(member, text): ("\(member) 回覆了", text)
-        case .unfinished(let member): ("\(member) 的回覆未完成", "結果待核對，沒有自動重送。")
+        case let .reply(member, text): (pick("\(member) 回覆了", "\(member) replied"), text)
+        case .unfinished(let member): (pick("\(member) 的回覆未完成", "\(member) did not finish replying"), pick("結果待核對，沒有自動重送。", "Check the result. The message was not sent again automatically."))
         }
     }
 }

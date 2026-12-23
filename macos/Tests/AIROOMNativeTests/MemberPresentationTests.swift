@@ -44,9 +44,11 @@ final class MemberPresentationTests: XCTestCase {
         XCTAssertEqual(en.text(.proposalBlocked), "The memory proposal was not written: storage is unavailable. Restore saving and try again.")
         XCTAssertEqual(zh.text(.proposalBlocked), "記憶提議沒有寫入：存檔目前無法使用，請先恢復存檔再試一次。")
         XCTAssertEqual(zh.text(.busy(.codex)), "這位成員正在工作，請先停止。")
-        XCTAssertEqual(en.text(.imported(count: 3, disabled: 1)), "已匯入；其中 1 條超過啟用上限，先關閉保存，精簡後可再打開。")
+        XCTAssertEqual(en.text(.imported(count: 3, disabled: 1)),
+                       "Import complete. Disabled entries over the active limit: 1. Shorten them before enabling them again.")
+        XCTAssertEqual(zh.text(.imported(count: 3, disabled: 1)), "已匯入；其中 1 條超過啟用上限，先關閉保存，精簡後可再打開。")
         XCTAssertEqual(zh.text(.imported(count: 2, disabled: 0)), "已匯入 2 條記憶。")
-        XCTAssertEqual(MemberPresentation.imageFailure(.unreadableOrTooLarge(maxBytes: 8 * 1_048_576)), "圖片需在 8 MB 以內。")
-        XCTAssertEqual(MemberPresentation.imageFailure(.unsupportedImage), "只支援 PNG、JPG 或 WebP 圖片。")
+        XCTAssertEqual(MemberPresentation(language: .zhTW).imageFailure(.unreadableOrTooLarge(maxBytes: 8 * 1_048_576)), "圖片需在 8 MB 以內。")
+        XCTAssertEqual(MemberPresentation(language: .zhTW).imageFailure(.unsupportedImage), "只支援 PNG、JPG 或 WebP 圖片。")
     }
 }

@@ -26,8 +26,10 @@ struct MemoryEditor: View {
                        "\(member.memories.filter { !$0.off }.count) on · \(activeCount)/\(MemberLife.activeLimit) chars"))
                     .font(.caption).foregroundStyle(activeCount > MemberLife.activeLimit * 9 / 10 ? .orange : .secondary)
                 Spacer()
-                Button { importing = true } label: {
-                    Label(t("從 \(member.executor.shortName) 匯入", "Import from \(member.executor.shortName)"), systemImage: "square.and.arrow.down")
+                if member.executor != .unavailable {
+                    Button { importing = true } label: {
+                        Label(t("從 \(member.executor.shortName) 匯入", "Import from \(member.executor.shortName)"), systemImage: "square.and.arrow.down")
+                    }
                 }
             }
             Text(t("啟用的記憶會隨人物設定一起送給這位成員（書桌、茶歇室、圓桌、專案）。關掉的條目保留但不送出。",
@@ -76,7 +78,7 @@ struct MemoryEditor: View {
                         } else {
                             Text(entry.text).foregroundStyle(entry.off ? .secondary : .primary).textSelection(.enabled)
                         }
-                        Text([entry.source.title, entry.origin].filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text([MemberPresentation(language: lang).source(entry.source), entry.origin].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -218,7 +220,7 @@ struct LifeEditor: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(t("日常生活", "Daily life")).font(.headline)
                 Spacer()
-                let period = RoutinePeriod.at(.now)
+                let period = MemberPresentation(language: lang).routine(RoutinePeriod.at(.now))
                 Text(t("現在（\(period.title)）：", "Now (\(period.title)): ") + (MemberLife.status(member) ?? t("沒有設定", "not set")))
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -227,9 +229,10 @@ struct LifeEditor: View {
                 .font(.caption).foregroundStyle(.secondary)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                 ForEach(RoutinePeriod.allCases) { period in
+                    let labels = MemberPresentation(language: lang).routine(period)
                     GridRow {
-                        Text("\(period.title) \(period.hours.from):00–\(period.hours.to):00").font(.callout).foregroundStyle(.secondary)
-                        TextField(period.example, text: Binding.editedText(
+                        Text("\(labels.title) \(period.hours.from):00–\(period.hours.to):00").font(.callout).foregroundStyle(.secondary)
+                        TextField(labels.example, text: Binding.editedText(
                             get: { store.card(member.agent)?.routine[period.rawValue] ?? "" },
                             set: { value in store.updateLife(member.agent) { $0.routine[period.rawValue] = value } }))
                             .textFieldStyle(.roundedBorder)

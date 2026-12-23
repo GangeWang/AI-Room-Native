@@ -15,11 +15,12 @@ final class ProjectFlowStore: ObservableObject {
 
     @Published var selectedFlowID: UUID?
     /// What the project room is doing right now, shown inline.
-    @Published private(set) var flowActivity: String?
+    @Published private var progress: ProjectProgress?
+    var flowActivity: String? { progress.map(ProjectPresentation(language: language).progress) }
     /// Disputed tasks the lead is ruling on right now (task → lead); the owner's card waits.
     @Published private(set) var leadRulings: [UUID: MemberID] = [:]
 
-    func showProgress(_ value: ProjectProgress?) { flowActivity = value.map(ProjectPresentation.progress) }
+    func showProgress(_ value: ProjectProgress?) { progress = value }
 
     init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
          session: ProjectSession, quotas: AccountQuotaStore, lounge: LoungeSession) {

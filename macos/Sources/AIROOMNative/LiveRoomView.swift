@@ -13,7 +13,7 @@ struct LiveRoomView: View {
     @FocusState private var audienceFocus: AudienceField?
     @State private var obsShowInProgress = false
     @State private var obsStopActions: OBSController.StopActions?
-    @State private var obsWarning: String?
+    @State private var obsWarning: OBSWarning?
     private var lang: InterfaceLanguage { store.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
 
@@ -41,7 +41,7 @@ struct LiveRoomView: View {
         .onReceive(store.obs.$snapshot) { state in
             obsShowInProgress = state.showInProgress
             obsStopActions = state.stopActions
-            obsWarning = state.lastWarning
+            obsWarning = state.warning
         }
     }
 
@@ -93,7 +93,7 @@ struct LiveRoomView: View {
                 }
             }
             if let obsWarning {
-                Label(obsWarning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                Label(OBSPresentation(language: lang).warning(obsWarning), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
             }
             // Labels in one column, values in the next: the rows line up like a form.
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
@@ -197,7 +197,7 @@ struct LiveRoomView: View {
 
     @ViewBuilder private func row(_ entry: RoomEntry) -> some View {
         if entry.speaker == .system {
-            Text(entry.body).font(.caption).foregroundStyle(.secondary)
+            Text(entry.displayedBody(language: lang, live: true)).font(.caption).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12).padding(.vertical, 5)
                 .background(StudioTheme.surface(scheme).opacity(0.85), in: Capsule())
@@ -211,7 +211,7 @@ struct LiveRoomView: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(entry.displayName).font(.subheadline.weight(.semibold))
+                        Text(entry.liveSpeaker(language: lang)).font(.subheadline.weight(.semibold))
                         if entry.delivery == .inProgress {
                             ProgressView().controlSize(.mini)
                         } else if entry.delivery == .failed || entry.delivery == .interrupted {
@@ -221,7 +221,7 @@ struct LiveRoomView: View {
                         Spacer()
                         Text(entry.createdAt, style: .time).font(.caption2).foregroundStyle(.secondary)
                     }
-                    RichText(entry.body).textSelection(.enabled)
+                    RichText(entry.displayedBody(language: lang, live: true)).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(12)
@@ -256,7 +256,7 @@ struct LiveRoomView: View {
                         .disabled(hostComposing || store.liveHostDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 HStack(spacing: 8) {
-                    TextField(t("觀眾暱稱", "Viewer name"), text: $store.liveAudienceName)
+                    TextField(t("觀眾暱稱", "Viewer name"), text: $store.liveAudienceName.ignoringTextEcho)
                         .focused($audienceFocus, equals: .name)
                         .frame(width: 120)
                     TextField(t("觀眾留言，下一輪 AI 會看到", "Viewer comment for the next turn"), text: $store.liveAudienceDraft)

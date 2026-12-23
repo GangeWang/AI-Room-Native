@@ -20,7 +20,8 @@ final class LoungeStore: ObservableObject {
     /// Pending lounge question the human is answering with the next message.
     @Published var answeringQuestionID: UUID?
     /// Inline lounge progress (summaries etc.), shown without a modal alert.
-    @Published var loungeActivity: String?
+    @Published var progress: RoomProgress?
+    var loungeActivity: String? { progress.map(RoomPresentation(language: language).progress) }
 
     init(archiveStore: ArchiveStore, activity: AgentActivity, status: WorkbenchStatus,
          session: LoungeSession, selection: LoungeSelection) {

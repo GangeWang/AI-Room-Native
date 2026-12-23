@@ -158,6 +158,60 @@ final class CompositionShortcutTests: XCTestCase {
         XCTAssertTrue(runner.requests[0].prompt.contains(confirmed))
     }
 
+    func testViewerNameTabEchoKeepsTheDefaultUntilTheOwnerTypes() async throws {
+        let model = try await fixture()
+        model.preferences.setLanguage(.english)
+        let live = model.live
+        live.liveHostDraft = draft
+        live.liveAudienceDraft = "first comment"
+        live.startLiveShow()
+        defer { live.stopLiveShow() }
+        try await wait { !self.runner.requests.isEmpty }
+        let window = mount(LiveRoomView(store: live), model: model)
+        defer { window.close() }
+        _ = try await focusHost(window)
+
+        func inputField(_ value: String) -> NSTextField? {
+            window.contentView?.layoutSubtreeIfNeeded()
+            return all(NSTextField.self, in: window.contentView).first { $0.isEditable && $0.stringValue == value }
+        }
+        let name = try XCTUnwrap(inputField("Viewer"))
+        let message = try XCTUnwrap(inputField("first comment"))
+        // Follow the window's real Tab chain without sending events to other windows.
+        let host = try XCTUnwrap(inputField(draft))
+        window.recalculateKeyViewLoop()
+        window.selectKeyView(following: host)
+        try await wait { name.currentEditor() != nil }
+        XCTAssertTrue(window.firstResponder === name.currentEditor())
+        // Give SwiftUI time to propagate a focus echo while the editor is active.
+        try await Task.sleep(for: .milliseconds(100))
+        window.selectKeyView(following: name)
+        try await wait { message.currentEditor() != nil }
+        XCTAssertNil(name.currentEditor())
+        live.enqueueLiveAudienceMessage()
+        let store = try XCTUnwrap(model.archiveStore.persistence)
+        let saved = try XCTUnwrap(try store.load().rooms.first(where: \.isLiveRoom))
+        let first = try XCTUnwrap(saved.entries.first { $0.speaker == .user })
+        XCTAssertEqual(first.displayName, "觀眾 · 觀眾")
+        XCTAssertEqual(first.liveSpeaker(language: .english), "Viewer")
+        XCTAssertEqual(first.body, "first comment")
+        model.preferences.setLanguage(.zhTW)
+        XCTAssertEqual(live.liveAudienceName, "觀眾")
+        model.preferences.setLanguage(.english)
+
+        name.selectText(nil)
+        let editor = try XCTUnwrap(name.currentEditor() as? NSTextView)
+        editor.insertText("New name", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        try await wait { live.liveAudienceName == "New name" }
+        window.selectKeyView(following: name)
+        model.preferences.setLanguage(.zhTW)
+        XCTAssertEqual(live.liveAudienceName, "New name")
+        live.liveAudienceDraft = "second comment"
+        live.enqueueLiveAudienceMessage()
+        let reopened = try XCTUnwrap(try store.load().rooms.first(where: \.isLiveRoom))
+        XCTAssertEqual(reopened.entries.filter { $0.speaker == .user }.map(\.displayName), ["觀眾 · 觀眾", "觀眾 · New name"])
+    }
+
     func testLiveHostReservesTheFirstShortcutAcrossAnIMECommit() async throws {
         let model = try await fixture()
         let live = model.live

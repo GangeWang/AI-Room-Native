@@ -108,7 +108,7 @@ struct RoomView: View {
                                 Group {
                                 let entry = item.entry
                                 if entry.speaker == .system {
-                                    Text(entry.body).font(.caption).foregroundStyle(.secondary)
+                                    Text(entry.displayedBody(language: lang)).font(.caption).foregroundStyle(.secondary)
                                         .multilineTextAlignment(.center)
                                         .padding(.horizontal, 12).padding(.vertical, 5)
                                         .background(StudioTheme.surface(scheme).opacity(0.85), in: Capsule())
@@ -147,7 +147,7 @@ struct RoomView: View {
                                             Text(entry.createdAt, style: .time)
                                                 .font(.caption2).foregroundStyle(.secondary)
                                         }
-                                        RichText(entry.body)
+                                        RichText(entry.displayedBody(language: lang))
                                             .textSelection(.enabled)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                         if !entry.images.isEmpty {

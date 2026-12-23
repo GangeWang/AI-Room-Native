@@ -98,12 +98,12 @@ struct LiveStageView: View {
                         Label(t("開啟 VTube Studio", "Open VTube Studio"), systemImage: "play.rectangle")
                     }
                     .disabled(!store.storageAvailable || !settings.vtsEnabled || stage.launchStatus != nil || store.avatarMembers.isEmpty)
-                    if let status = stage.launchStatus {
+                    if let status = stage.launchStatus?.displayText(language: store.language) {
                         ProgressView().controlSize(.small)
                         Text(status).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                if let warning = stage.lastWarning {
+                if let warning = stage.lastWarning?.displayText(language: store.language) {
                     Label(warning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                 }
             }
@@ -157,7 +157,7 @@ struct LiveStageView: View {
                         Label(t("建立／更新直播場景", "Build or repair the scene"), systemImage: "rectangle.3.group")
                     }
                     .disabled(!store.storageAvailable || !obs.isConnected)
-                    if let status = obs.snapshot.sceneStatus {
+                    if let status = obs.snapshot.sceneStatus(language: store.language) {
                         Text(status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 }
@@ -178,7 +178,7 @@ struct LiveStageView: View {
                            isOn: Binding(get: { obsSettings.notes },
                                          set: { value in store.updateLiveStage { $0.obs.notes = value } }))
                 }
-                if let status = obs.snapshot.outputStatus {
+                if let status = obs.snapshot.outputStatus(language: store.language) {
                     Label(status, systemImage: "record.circle").font(.caption).foregroundStyle(.secondary)
                 }
                 if let actions = obs.snapshot.stopActions {
@@ -189,7 +189,7 @@ struct LiveStageView: View {
                         Button(t("我已在 OBS 確認", "I checked in OBS")) { obs.confirmOutputsStopped() }
                     }
                 }
-                if let warning = obs.snapshot.lastWarning {
+                if let warning = obs.snapshot.lastWarning(language: store.language) {
                     Label(warning, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                 }
             }
@@ -205,7 +205,7 @@ struct LiveStageView: View {
             Label(t("已連上 OBS \(version)", "Connected to OBS \(version)"), systemImage: "checkmark.circle")
                 .font(.caption).foregroundStyle(.green)
         case .failed(let message):
-            Label(message.displayText, systemImage: "xmark.octagon").font(.caption).foregroundStyle(.red)
+            Label(message.displayText(language: store.language), systemImage: "xmark.octagon").font(.caption).foregroundStyle(.red)
         }
     }
 
@@ -272,7 +272,7 @@ struct LiveStageView: View {
                   + " · \(stage.hotkeys(agent).count) " + t("個熱鍵", "hotkeys"),
                   systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
         case .failed(let message):
-            Label(message.displayText, systemImage: "xmark.octagon").font(.caption).foregroundStyle(.red)
+            Label(message.displayText(language: store.language), systemImage: "xmark.octagon").font(.caption).foregroundStyle(.red)
         }
     }
 

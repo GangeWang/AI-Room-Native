@@ -13,6 +13,7 @@ extension MacCLIPlatform: CLILoginPlanning {
         case .codex: command = "\(quoted) login"
         case .antigravity: command = quoted // agy asks for sign-in on its first interactive run
         case .deepseek: command = "open -a 'DeepSeek Harness'; echo '請在 DeepSeek Harness 的設定裡填好 API 金鑰。'"
+        case .unavailable: return LoginFile(name: "", contents: "")
         case .zcode: command = "open -a 'ZCode'; echo '請在 ZCode 桌面版登入 Z.AI。'"
         }
         let contents = """
@@ -37,7 +38,7 @@ extension LinuxCLIPlatform: CLILoginPlanning {
         case .claude: command = "\(quoted) auth login"
         case .codex: command = "\(quoted) login"
         case .antigravity: command = quoted
-        case .deepseek, .zcode:
+        case .deepseek, .zcode, .unavailable:
             throw CLIPlatformError.unsupportedLogin("Linux", agent)
         }
         let contents = """
@@ -78,6 +79,7 @@ public enum LoginScript {
     }
 
     static func write(agent: Executor, executable: URL, in folder: URL, platform: any CLILoginPlanning) throws -> URL {
+        guard agent != .unavailable else { throw NativeCLIError.executableMissing(agent.rawValue) }
         let file = try platform.login(agent: agent, executable: executable)
         let manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true,

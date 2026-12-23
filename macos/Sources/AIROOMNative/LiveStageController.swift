@@ -16,9 +16,9 @@ final class LiveStageController: ObservableObject {
     var models: [MemberID: [VTSModel]] { director.models }
     var speaking: MemberID? { director.speaking }
     var subtitle: String { director.subtitle }
-    var lastWarning: String? { director.lastWarning?.displayText }
+    var lastWarning: LiveStageIssue? { director.lastWarning }
     /// Set while "Open VTube Studio" is starting instances.
-    var launchStatus: String? { director.launchStatus?.displayText }
+    var launchStatus: LiveStageLaunch? { director.launchStatus }
     func rigStatus(_ agent: MemberID, language: InterfaceLanguage) -> String? {
         director.rigStatus[agent]?.displayText(language: language)
     }

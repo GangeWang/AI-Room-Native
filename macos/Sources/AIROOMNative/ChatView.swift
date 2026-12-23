@@ -37,6 +37,7 @@ struct ChatView: View {
         case .deepseek: return t("打開 DeepSeek Harness", "Open DeepSeek Harness")
         case .antigravity: return t("打開 Antigravity", "Open Antigravity")
         case .zcode: return t("打開 ZCode", "Open ZCode")
+        case .unavailable: return t("執行器不支援", "Unsupported program")
         }
     }
     private var memberName: String { store.card(agent)?.name ?? agent.shortName }
@@ -47,13 +48,16 @@ struct ChatView: View {
     private var pendingAttachments: [ChatAttachment] { store.chatAttachments[agent] ?? [] }
     private var recoveryNotice: DeskWorkspace.RecoveryNotice? { topic.flatMap { store.deskRecoveryNotices[$0.id] } }
     private var canSend: Bool {
-        !composing && !busy && recoveryNotice == nil && archiveStore.storage == .saved
+        agent.executor != .unavailable && !composing && !busy && recoveryNotice == nil && archiveStore.storage == .saved
             && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pendingAttachments.isEmpty)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
+            if let member = store.card(agent), member.executor == .unavailable {
+                StudioNotice(message: member.unavailableNotice(in: lang))
+            }
             Rectangle().fill(StudioTheme.hairline(scheme)).frame(height: 1)
             transcript
             Rectangle().fill(StudioTheme.hairline(scheme)).frame(height: 1)
@@ -97,7 +101,7 @@ struct ChatView: View {
             StudioAvatar(agent: agent, size: 40, running: busy)
             VStack(alignment: .leading, spacing: 3) {
                 Text(memberName).font(.system(.title3, design: .rounded).weight(.bold))
-                Text(t("成員工位 · ", "Member Desk · ") + agent.executor.rawValue)
+                Text(t("成員工位 · ", "Member Desk · ") + (store.card(agent)?.executorName ?? agent.executor.rawValue))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -108,6 +112,7 @@ struct ChatView: View {
                 Label(vendorButtonTitle, systemImage: "arrow.up.forward.app").lineLimit(1)
             }
             .fixedSize()
+            .disabled(agent.executor == .unavailable)
             .help(t("僅開啟官方桌面 App；不傳送 AIROOM 對話、Token 或工作紀錄。若設定了工作目錄，將交由 App 自行確認存取。", "Opens the official desktop app only. Does not copy AIROOM conversations or credentials. An explicitly configured workspace may be offered to the app."))
             Button { store.newTopic(for: agent) } label: { Label(t("開新話題", "New Topic"), systemImage: "plus.bubble") }
                 .fixedSize()
@@ -139,7 +144,7 @@ struct ChatView: View {
             Button { if let id = topic?.id { memberLife.proposeMemories(topicID: id) } } label: {
                 Label(t("請成員從這個話題提議記憶", "Ask for memory suggestions from this topic"), systemImage: "brain")
             }
-            .disabled(topic.map { memberLife.proposingMemory.contains($0.id) || !$0.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) } ?? true)
+            .disabled(agent.executor == .unavailable || topic.map { memberLife.proposingMemory.contains($0.id) || !$0.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) } ?? true)
         } label: {
             Label(topic?.title ?? TopicNaming.defaultTitle, systemImage: "text.bubble")
                 .lineLimit(1).frame(maxWidth: 220)
@@ -428,7 +433,7 @@ struct ChatView: View {
                 Button { importing = true } label: { Image(systemName: "plus.circle") }
                     .buttonStyle(.borderless).disabled(busy || archiveStore.storage != .saved)
                     .help(Self.attachHelp(acceptsFiles: acceptsFiles, lang))
-                modelPickers
+                if agent.executor != .unavailable { modelPickers }
                 Spacer()
                 Image(systemName: "lock.shield").foregroundStyle(.secondary)
                 Text((topic?.workFolder.isEmpty ?? true ? t("個人資料夾", "Personal folder") : t("任務副本", "Task copy"))
