@@ -194,13 +194,8 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         // questions about them still work (each run is a fresh CLI request).
         // Continuing the CLI conversation: earlier images are already in it.
         let resumeID = !needsNewCopy && topic.canContinueSession ? topic.sessionID : nil
-        // ZCode receives only the current selection. Do not send earlier files
-        // on a fresh thread, including after a change of executor. Codex
-        // may reuse earlier images, but never automatically retries a PDF.
-        let reuseFiles = program.acceptsFiles && resumeID == nil && program != .zcode
-        let recent = reuseFiles ? history.filter { $0.role == .user }.suffix(2).flatMap(\.attachments).filter {
-            $0.kind != .text && !(program == .codex && $0.kind == .pdf)
-        } : []
+        let recent = resumeID != nil ? [] : history.filter { $0.role == .user }.suffix(2).flatMap(\.attachments)
+            .filter { program.resendsEarlierFile(ofKind: $0.kind) }
         let files = Array((recent + currentFiles).reduce(into: [ChatAttachment]()) { list, item in
             if !list.contains(where: { $0.id == item.id }) { list.append(item) }
         }.suffix(AttachmentPolicy.maxPerMessage))
@@ -484,5 +479,19 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     private func reportDiscard(_ result: DeskWorkspace.DiscardResult, after recovery: DeskRecoveryResult? = nil) {
         guard !result.trashedSnapshots.isEmpty || !result.remainingSnapshots.isEmpty else { return }
         services.report(.snapshots(after: recovery, result: result))
+    }
+}
+
+extension Executor {
+    /// Whether a file from an earlier message goes along when the topic starts a fresh CLI conversation.
+    func resendsEarlierFile(ofKind kind: AttachmentKind) -> Bool {
+        switch self {
+        case .claude, .antigravity: return kind != .text
+        // Earlier images may be reused, but a PDF is never retried automatically.
+        case .codex: return kind != .text && kind != .pdf
+        // Only the current selection, also after a change of executor.
+        case .zcode: return false
+        case .deepseek, .unavailable: return false
+        }
     }
 }

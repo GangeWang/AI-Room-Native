@@ -101,19 +101,24 @@ struct MacCLIPlatform: CLIExecutableLookup {
     let fallbackPATH = MacExecutableLayout.fallbackPATH
     let pathSeparator = ":"
 
+    /// The owner may choose the app itself; the program to run is inside it.
+    private func program(of agent: Executor, insideApp path: String) -> String? {
+        let apps: [String], name: String
+        switch agent {
+        case .codex: (apps, name) = (["/CodexCLI.app"], "codex")
+        case .zcode: (apps, name) = ([".app"], "ZCode")
+        case .claude: (apps, name) = (["/claude.app", "/ClaudeCode.app"], "claude")
+        case .deepseek, .antigravity, .unavailable: return nil
+        }
+        return apps.contains(where: path.hasSuffix) ? path + "/Contents/MacOS/" + name : nil
+    }
+
     func candidates(for agent: Executor, configured: String, environment: [String: String], home: String) -> [String] {
         if !configured.isEmpty {
             let expanded = configured.hasPrefix("~/")
                 ? (home as NSString).appendingPathComponent(String(configured.dropFirst(2)))
                 : (configured as NSString).expandingTildeInPath
-            if agent == .codex && expanded.hasSuffix("/CodexCLI.app") {
-                return [expanded + "/Contents/MacOS/codex"]
-            } else if agent == .zcode && expanded.hasSuffix(".app") {
-                return [expanded + "/Contents/MacOS/ZCode"]
-            } else if agent == .claude && (expanded.hasSuffix("/claude.app") || expanded.hasSuffix("/ClaudeCode.app")) {
-                return [expanded + "/Contents/MacOS/claude"]
-            }
-            return [expanded]
+            return [program(of: agent, insideApp: expanded) ?? expanded]
         }
         let bundled: [String]
         switch agent {

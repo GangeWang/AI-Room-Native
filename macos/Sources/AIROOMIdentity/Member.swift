@@ -24,7 +24,19 @@ public enum Executor: String, Codable, CaseIterable, Identifiable, Hashable, Sen
         }
     }
     /// Whether images and files can be sent; the others get text only.
-    public var acceptsFiles: Bool { self == .claude || self == .codex || self == .antigravity || self == .zcode }
+    public var acceptsFiles: Bool {
+        switch self {
+        case .claude, .codex, .antigravity, .zcode: return true
+        case .deepseek, .unavailable: return false
+        }
+    }
+    /// Whether signing in happens in the program's own desktop app instead of a terminal login.
+    public var signsInInDesktopApp: Bool {
+        switch self {
+        case .deepseek, .zcode: return true // DeepSeek Harness keeps its API key in its own settings.
+        case .claude, .codex, .antigravity, .unavailable: return false
+        }
+    }
     public var symbol: String {
         switch self {
         case .claude: return "brain.head.profile"

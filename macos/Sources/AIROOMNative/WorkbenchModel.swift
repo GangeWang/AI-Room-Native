@@ -164,8 +164,7 @@ final class WorkbenchModel: ObservableObject {
 
     /// Opens the official CLI's own login in Terminal; AIROOM never sees credentials.
     func openOfficialLogin(for agent: Executor) {
-        // DeepSeek Harness keeps its API key in its own settings, not a terminal login.
-        if agent == .deepseek || agent == .zcode { openVendorDesktop(executor: agent); return }
+        if agent.signsInInDesktopApp { openVendorDesktop(executor: agent); return }
         do {
             let binary = try CommandPlan.resolveExecutable(agent: agent, settings: archiveStore.archive.settings)
             NSWorkspace.shared.open(try LoginScript.write(agent: agent, executable: binary, language: archiveStore.archive.settings.language))

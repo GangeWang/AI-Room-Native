@@ -417,8 +417,14 @@ public enum MemoryImport {
 
     public static func candidates(for agent: Executor, source: String,
                                   home: URL = CLIHost.profileHome) throws -> [MemoryCandidate] {
-        if agent == .codex, source == "codex-summary" { return codexCandidates(try read(codexSummary(home))) }
-        guard agent == .claude, source.hasPrefix("claude:") else { throw MemoryImportError.notFound }
+        switch agent {
+        case .codex where source == "codex-summary": return codexCandidates(try read(codexSummary(home)))
+        case .claude where source.hasPrefix("claude:"): return try claudeProjectCandidates(source, home: home)
+        case .claude, .codex, .deepseek, .antigravity, .zcode, .unavailable: throw MemoryImportError.notFound
+        }
+    }
+
+    private static func claudeProjectCandidates(_ source: String, home: URL) throws -> [MemoryCandidate] {
         // Only a project listed in the projects folder: no separators or parent references.
         let name = String(source.dropFirst("claude:".count))
         let root = claudeProjects(home)
