@@ -24,7 +24,6 @@ final class CommandRoomStore: ObservableObject {
     var rooms: [CommandRoom] { hub.rooms }
     func room(_ id: UUID) -> CommandRoom? { hub.room(id) }
     func isOpen(_ id: UUID) -> Bool { hub.isOpen(id) }
-    var anyRunning: Bool { hub.anyRunning }
     func hasWorkToStop(_ id: UUID) -> Bool { hub.hasWorkToStop(id) }
     var pendingApprovalCount: Int { hub.pendingApprovalCount }
 
@@ -59,9 +58,6 @@ final class CommandRoomStore: ObservableObject {
     }
     func stop(_ id: UUID) { hub.stop(id) }
     func end(_ id: UUID) { hub.end(id) }
-    func stopAll() { hub.stopAll() }
-    func recoverAfterLaunch(now: Date = .now) { hub.recoverAfterLaunch(now: now) }
-    func reloadAfterRestore(now: Date = .now) { hub.reloadAfterRestore(now: now) }
 
     // MARK: The end
 
@@ -73,7 +69,6 @@ final class CommandRoomStore: ObservableObject {
                  body: String) async -> CommandDeliverySubmission {
         await hub.deliver(id, approved: approved, push: push, openPullRequest: openPullRequest, title: title, body: body)
     }
-    func projectMembers(_ id: UUID) -> [MemberID] { hub.projectMembers(id) }
     func canUpgrade(_ id: UUID) -> Bool { hub.canUpgrade(id) }
     func upgradeToProject(_ id: UUID) async { await hub.upgradeToProject(id) }
 }

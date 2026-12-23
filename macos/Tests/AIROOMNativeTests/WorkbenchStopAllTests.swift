@@ -165,7 +165,7 @@ final class WorkbenchStopAllTests: XCTestCase {
         XCTAssertTrue(pending.isCancelled)
         if !pending.isCancelled { pending.cancel() } // Keep a broken stop path from running git init.
         await pending.value
-        XCTAssertFalse(commands.anyRunning)
+        XCTAssertFalse(commands.hub.anyRunning)
         XCTAssertFalse(FileManager.default.fileExists(atPath: plain.appendingPathComponent(".git").path))
         XCTAssertEqual(try store.load().commandRooms.rooms.first?.status, .paused)
         guard runner.cancellations == [plan, live] else { return }

@@ -223,9 +223,9 @@ final class RecoveryTests: XCTestCase {
     func testEndingWhileCheckingStatusDoesNotStartRecording() async throws {
         let client = TestOBS(pauseOn: "GetRecordStatus")
         let controller = OBSController(client: client)
-        controller.showStarted(.init(enabled: true, output: .record), topic: "test")
+        controller.director.showStarted(.init(enabled: true, output: .record), topic: "test")
         try await waitFor { await client.received("GetRecordStatus") }
-        controller.showEnded()
+        controller.director.showEnded()
         await client.release("GetRecordStatus")
         try await waitFor { !controller.showInProgress }
         let started = await client.received("StartRecord")
@@ -236,11 +236,11 @@ final class RecoveryTests: XCTestCase {
     func testEndingWaitsForStartReplyAndKeepsFailedStopRetryable() async throws {
         let client = TestOBS(pauseOn: "StartRecord", stopFails: true)
         let controller = OBSController(client: client)
-        controller.showStarted(.init(enabled: true, output: .record), topic: "test")
+        controller.director.showStarted(.init(enabled: true, output: .record), topic: "test")
         try await waitFor { await client.received("StartRecord") }
-        controller.showEnded()
+        controller.director.showEnded()
         await client.release("StartRecord")
-        try await waitFor { controller.canRetryStop }
+        try await waitFor { controller.director.canRetryStop }
         XCTAssertTrue(controller.showInProgress)
         controller.retryStop()
         try await waitFor { !controller.showInProgress }
@@ -252,9 +252,9 @@ final class RecoveryTests: XCTestCase {
     func testEndingLeavesExistingRecordingAlone() async throws {
         let client = TestOBS(recording: true)
         let controller = OBSController(client: client)
-        controller.showStarted(.init(enabled: true, output: .record), topic: "test")
+        controller.director.showStarted(.init(enabled: true, output: .record), topic: "test")
         try await waitFor { await client.received("GetRecordStatus") }
-        controller.showEnded()
+        controller.director.showEnded()
         try await waitFor { !controller.showInProgress }
         let recording = await client.recording
         let stopped = await client.received("StopRecord")
@@ -267,24 +267,24 @@ final class RecoveryTests: XCTestCase {
         let client = TestOBS()
         let controller = OBSController(client: client)
         let settings = OBSSettings(enabled: true, output: .record)
-        controller.showStarted(settings, topic: "first")
+        controller.director.showStarted(settings, topic: "first")
         try await waitFor { controller.snapshot.outputStatus(language: .zhTW) == "錄影中" }
         await client.quit()
-        controller.showEnded()
+        controller.director.showEnded()
         try await waitFor { controller.snapshot.stopActions == .confirm }
-        XCTAssertFalse(controller.canRetryStop)
+        XCTAssertFalse(controller.director.canRetryStop)
         XCTAssertTrue(controller.showInProgress)
 
         controller.confirmOutputsStopped()
         XCTAssertFalse(controller.showInProgress)
-        XCTAssertFalse(controller.canRetryStop)
+        XCTAssertFalse(controller.director.canRetryStop)
 
         let statuses = await client.receivedCount("GetRecordStatus")
         let stops = await client.receivedCount("StopRecord")
         await client.reopen(recording: true)
-        controller.showStarted(settings, topic: "second")
+        controller.director.showStarted(settings, topic: "second")
         try await waitFor { await client.receivedCount("GetRecordStatus") > statuses }
-        controller.showEnded()
+        controller.director.showEnded()
         try await waitFor { !controller.showInProgress }
         let laterStops = await client.receivedCount("StopRecord")
         let recording = await client.recording
@@ -296,11 +296,11 @@ final class RecoveryTests: XCTestCase {
     func testLateStartResponseIsReconciledAndRecordingStops() async throws {
         let client = TestOBS(lateStart: true)
         let controller = OBSController(client: client)
-        controller.showStarted(.init(enabled: true, output: .record), topic: "late")
+        controller.director.showStarted(.init(enabled: true, output: .record), topic: "late")
         try await waitFor { controller.snapshot.lastWarning(language: .zhTW) != nil }
         await client.replyToStart(.record, .accepted)
         try await waitFor { controller.snapshot.outputStatus(language: .zhTW) == "錄影中" }
-        controller.showEnded()
+        controller.director.showEnded()
         try await waitFor { !controller.showInProgress }
         let recording = await client.recording
         let stopped = await client.received("StopRecord")
@@ -312,10 +312,10 @@ final class RecoveryTests: XCTestCase {
     func testUnconfirmedStartIsRecheckedAtShowEnd() async throws {
         let client = TestOBS(lateStart: true, statusUnavailableAfterStart: true)
         let controller = OBSController(client: client)
-        controller.showStarted(.init(enabled: true, output: .record), topic: "unknown")
+        controller.director.showStarted(.init(enabled: true, output: .record), topic: "unknown")
         try await waitFor { controller.snapshot.lastWarning(language: .zhTW) != nil }
         await client.replyToStart(.record, .accepted)
-        controller.showEnded()
+        controller.director.showEnded()
         try await waitFor { !controller.showInProgress }
         let recording = await client.recording
         let stopped = await client.received("StopRecord")
@@ -1023,9 +1023,9 @@ final class RecoveryTests: XCTestCase {
     private func checkDelayedStart(output: OBSOutputEvent.Output, timeout: Bool) async throws {
         let client = TestOBS(lateStart: timeout, delayedActivation: true)
         let controller = OBSController(client: client)
-        controller.showStarted(.init(enabled: true, output: output == .record ? .record : .stream), topic: "delayed")
+        controller.director.showStarted(.init(enabled: true, output: output == .record ? .record : .stream), topic: "delayed")
         try await waitFor { await client.received("Start\(output.rawValue)") }
-        controller.showEnded()
+        controller.director.showEnded()
         try await waitFor { controller.snapshot.stopActions == .confirm }
         XCTAssertEqual(controller.snapshot.outputStatus(language: .zhTW), "OBS 停止待確認")
         let before = await client.receivedCount("Stop\(output.rawValue)")
@@ -1046,15 +1046,15 @@ final class RecoveryTests: XCTestCase {
         for output in OBSOutputEvent.Output.allCases {
             let client = TestOBS()
             let controller = OBSController(client: client)
-            controller.showStarted(.init(enabled: true, output: output == .record ? .record : .stream), topic: "previous")
+            controller.director.showStarted(.init(enabled: true, output: output == .record ? .record : .stream), topic: "previous")
             try await waitFor { controller.snapshot.outputStatus(language: .zhTW) == (output == .record ? "錄影中" : "推流中") }
             await client.quit()
-            controller.showEnded()
+            controller.director.showEnded()
             try await waitFor { controller.snapshot.stopActions == .confirm }
             await client.reopen(recording: false)
             await client.setActive(output, true)
             controller.retryStop()
-            XCTAssertFalse(controller.canRetryStop)
+            XCTAssertFalse(controller.director.canRetryStop)
             let active = await client.active(output)
             let stops = await client.receivedCount("Stop\(output.rawValue)")
             XCTAssertTrue(active)
@@ -1067,15 +1067,15 @@ final class RecoveryTests: XCTestCase {
     func testDroppingOnlyTheConnectionLeavesRecordingRunningAndShowsConfirmation() async throws {
         let client = TestOBS()
         let controller = OBSController(client: client)
-        controller.showStarted(.init(enabled: true, output: .record), topic: "socket drop")
+        controller.director.showStarted(.init(enabled: true, output: .record), topic: "socket drop")
         try await waitFor { controller.snapshot.outputStatus(language: .zhTW) == "錄影中" }
 
         await client.dropConnection()
         try await waitFor { !controller.isConnected }
         XCTAssertEqual(controller.snapshot.outputStatus(language: .zhTW), "OBS 連線中斷，輸出狀態待確認")
-        controller.showEnded()
+        controller.director.showEnded()
         try await waitFor { controller.snapshot.stopActions == .confirm }
-        XCTAssertFalse(controller.canRetryStop)
+        XCTAssertFalse(controller.director.canRetryStop)
         controller.retryStop()
         let sent = await client.received("StopRecord")
         let recording = await client.recording
@@ -1092,12 +1092,12 @@ final class RecoveryTests: XCTestCase {
     func testManualRestartOnTheSameConnectionIsNotStopped() async throws {
         let client = TestOBS()
         let controller = OBSController(client: client)
-        controller.showStarted(.init(enabled: true, output: .record), topic: "replacement")
+        controller.director.showStarted(.init(enabled: true, output: .record), topic: "replacement")
         try await waitFor { controller.snapshot.outputStatus(language: .zhTW) == "錄影中" }
         await client.setActive(.record, false)
         await client.setActive(.record, true)
         try await waitFor { controller.snapshot.outputStatus(language: .zhTW) == nil }
-        controller.showEnded()
+        controller.director.showEnded()
         try await waitFor { !controller.showInProgress }
         let stops = await client.receivedCount("StopRecord")
         let active = await client.recording
@@ -1112,9 +1112,9 @@ extension RecoveryTests {
     func testTimedOutStartDoesNotClaimAManualRecording() async throws {
         let client = TestOBS(lateStart: true, delayedActivation: true)
         let controller = OBSController(client: client)
-        controller.showStarted(.init(enabled: true, output: .record), topic: "ownership")
+        controller.director.showStarted(.init(enabled: true, output: .record), topic: "ownership")
         try await waitFor { controller.snapshot.lastWarning(language: .zhTW) != nil }
-        controller.showEnded()
+        controller.director.showEnded()
         try await waitFor { controller.snapshot.stopActions == .confirm }
         await client.setActive(.record, true)
         controller.retryStop()

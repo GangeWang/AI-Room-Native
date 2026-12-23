@@ -158,7 +158,7 @@ final class LiveStoreTests: XCTestCase {
         }
         defer {
             observer.cancel()
-            obs.showEnded()
+            obs.director.showEnded()
         }
 
         live.startLiveShow()
