@@ -688,3 +688,9 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - I12：`LiveStageSetup.launchVTubeStudio` 和 `LiveShowEngine.start` 的守門原本沒有測試看著，已補強一個案例、新增一個案例。產品程式沒有改。
 - 三平台逐案結果、33 處反向驗證和按鈕對照見[最終核對](docs/verification/BFinal307/Invariants308.md)。
 - 疊：TODO #307、#308、#372 Claude 驗證行。
+
+## #427 B 段獨立複驗（Codex 2026-12-24 00:19 +08:00，產品 e84350c，測試 138ed49）
+
+- I4 在停寫時分別檢查靜默的 persist 和必須回報拒絕的 saveArchive。另用仍可正常讀取的資料排除解碼失敗，並驗證完成還原後入口重新可用。
+- I9 同時觀察已排程的工作和實際落盤結果。只查主檔不變會漏掉第一道取消，因為計時器回呼另有檢查。
+- [複驗紀錄](docs/verification/BFinal307/Codex.md)列出 24 條、[81 筆案例](docs/verification/BFinal307/codex/invariants.tsv)、Windows 部分驗證和操作例外。六項新增測試未改變產品程式。

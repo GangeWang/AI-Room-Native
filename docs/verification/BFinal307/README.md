@@ -1,5 +1,7 @@
 # B 段最終驗收（#307、#308、#372）
 
+[Codex 的獨立複驗與簽名](Codex.md)包含 #307、#308、#372，另記錄正式加入的 I4、I9 六個案例、測試環境差異及實機操作例外。下方為 Claude 的首輪結果。
+
 Claude 於 2026-12-23（Asia/Taipei）執行。受測版本是 0.6.0（1080），提交 [e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9)。它的產品原始碼和 [#426](https://github.com/GangeWang/AI-Room-Native/pull/426) 完全相同，只多兩處 #308 補的測試。之後的提交只加文件。
 
 | 項目 | 結果 |

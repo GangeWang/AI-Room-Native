@@ -1,5 +1,7 @@
 # B 段最後一次逐條核對狀態不變量（#308）
 
+[Codex 後續追加驗證](Codex.md)補上 I9 第一層取消、I4 停寫與錯誤通知，原 75 筆加上六個正式案例後為 [81 筆](codex/invariants.tsv)。下方保留首輪數字。
+
 Claude 於 2026-12-23（Asia/Taipei）核對 [e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9)。清單以同一提交的[根目錄 invariants.md](../../../invariants.md) 為準，包含 I1–I21 和尚未正式加入的 I22–I24。結果是 24 條都成立，沒有找到產品錯誤。補了兩個原本沒有測試看著的情況。
 
 ## 做法
