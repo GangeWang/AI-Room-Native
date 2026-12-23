@@ -123,6 +123,28 @@ final class QuotaAndStateTests: XCTestCase {
         XCTAssertEqual(try persistence.load().settings.userName, "Fixture owner")
     }
 
+    func testSuspendedBestEffortSaveDoesNotRaiseAnErrorOrTouchTheFile() throws {
+        let store = try LocalStateStore(root: root, protector: BackupTestProtector())
+        var reports = 0
+        let state = ArchiveState(persistence: store, runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()),
+                                 report: { _, _ in reports += 1 })
+        state.acceptLoadedState(SavedState())
+        try state.saveArchive()
+        let file = root.appendingPathComponent("state.aesgcm")
+        let before = try Data(contentsOf: file)
+
+        state.storageAvailable = false
+        for memoryOnly in [false, true] {
+            state.memoryOnly = memoryOnly
+            state.archive.settings.userName = "Unsaved"
+            // persist() is a no-op while suspended. Explicit writes must still tell the caller they failed.
+            state.persist()
+            XCTAssertEqual(reports, 0)
+            XCTAssertThrowsError(try state.saveArchive())
+            XCTAssertEqual(try Data(contentsOf: file), before)
+        }
+    }
+
     func testMemoryOnlyEditingNeverWritesAndEndsWhenSavingReturns() throws {
         let persistence = try LocalStateStore(root: root, protector: BackupTestProtector())
         let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
