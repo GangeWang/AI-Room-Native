@@ -23,6 +23,13 @@ final class LiveStageSetupTests: XCTestCase {
                                obs: OBSShowDirector(client: MediaTestHost.obs(), writeBackground: { _, _ in "" }))
     }
 
+    override func tearDown() async throws {
+        // An unexpected connection fails on its own task. Left running, it would be blamed on the next test.
+        for _ in 0..<1_000 where state.archive.members.contains(where: { director.connection($0.agent) == .connecting }) {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+    }
+
     func testPendingRestoreDoesNotTouchTheStageAndMemoryOnlyDoesNotRunIt() async throws {
         let obs = OBSShowDirector(client: MediaTestHost.obs(), writeBackground: { _, _ in "" })
         let local = LiveStageSetup(state: state, activity: activity,
