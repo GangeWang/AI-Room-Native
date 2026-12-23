@@ -66,12 +66,14 @@ package enum ProjectDismissalError: Error {
 
 /// Runs project flows: discussion, the lead's plan, rounds of tasks in their own copies,
 /// the owner's acceptance and the closing summary. Each task's work, review and disputes
-/// are `FlowTaskRunner`'s; the CLI calls and progress line are `ProjectFlowContext`'s.
+/// are `FlowTaskRunner`'s; the CLI calls and progress line are `ProjectFlowContext`'s;
+/// deleting a project and recovering a half-deleted one are `ProjectRemoval`'s.
 @MainActor
 public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     let state: any SavedStateHolding
     private let context: ProjectFlowContext
     private let tasks: FlowTaskRunner
+    private let removal: ProjectRemoval
     /// A round to pick up again once the current flow job ends (a ruling arrived meanwhile).
     private var pendingRun: UUID?
 
@@ -86,6 +88,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         self.state = state
         context = ProjectFlowContext(state: state, services: services)
         tasks = FlowTaskRunner(context: context)
+        removal = ProjectRemoval(state: state, report: services.report, moveToTrash: services.moveToTrash)
     }
 
     private var services: ProjectFlowServices { context.services }
@@ -525,70 +528,26 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         }
     }
 
-    private var writableStore: LocalStateStore? { state.storageAvailable ? state.persistence : nil }
-    public var canDelete: Bool { !running && writableStore != nil }
+    // MARK: Deleting
 
-    public func interruptedProjects() throws -> [InterruptedProject] {
-        try writableStore?.projectJournal.pending(in: archive) ?? []
-    }
+    public var canDelete: Bool { !running && removal.isAvailable }
+
+    public func interruptedProjects() throws -> [InterruptedProject] { try removal.interrupted() }
 
     public func dismissInterruptedProject(_ item: InterruptedProject) throws {
         guard !running else { throw ProjectDismissalError.projectRunning }
-        guard let store = writableStore else { throw CocoaError(.fileWriteNoPermission) }
-        try store.projectJournal.dismiss(item, in: archive)
+        try removal.dismiss(item)
     }
 
     public func restoreInterruptedProject(_ id: UUID) throws {
-        guard !running, let store = writableStore else { throw CocoaError(.fileWriteNoPermission) }
-        let updated = try store.projectJournal.restoring(id, into: archive)
-        try store.save(updated)
-        archive = updated
-        try? store.projectJournal.clear(id)
+        guard !running else { throw CocoaError(.fileWriteNoPermission) }
+        try removal.restore(id)
     }
 
-    /// Save the proposed removal before moving any unaccepted work. The usual
-    /// persist() can skip a write and does not tell us whether it succeeded.
     @discardableResult
     public func delete(_ id: UUID) -> Bool {
-        guard !running, let index = flowIndex(id) else { return false }
-        guard let store = writableStore else {
-            services.report(.storageUnavailable)
-            return false
-        }
-        let journal = store.projectJournal
-        let copies = journal.copies(id)
-        let hasCopies: Bool
-        let flow = archive.projectFlows[index]
-        do { hasCopies = try journal.begin(flow, room: archive.rooms.first { $0.id == flow.roomID }) }
-        catch {
-            services.report(.locatingCopiesFailed(error))
-            return false
-        }
-        var updated = archive
-        let removed = updated.projectFlows.remove(at: index)
-        if let roomID = removed.roomID { updated.rooms.removeAll { $0.id == roomID } }
-        do { try store.save(updated) }
-        catch {
-            if hasCopies { try? journal.clear(id) }
-            services.report(.savingDeletionFailed(error))
-            return false
-        }
-        do {
-            if hasCopies { try services.moveToTrash(journal.verifiedCopies(id)) }
-        } catch let moveError {
-            // The in-memory archive still holds the project and its room.
-            do { try store.save(archive) }
-            catch {
-                services.report(.restoringDeletionFailed(copies: copies, cause: error))
-                return false
-            }
-            try? journal.clear(id)
-            services.report(.movingCopiesFailed(moveError))
-            return false
-        }
-        archive = updated
-        if hasCopies { try? journal.clear(id) }
-        return true
+        guard !running else { return false }
+        return removal.delete(id)
     }
 
     // MARK: Plumbing
