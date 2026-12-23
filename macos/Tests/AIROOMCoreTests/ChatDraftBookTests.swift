@@ -29,6 +29,22 @@ final class ChatDraftBookTests: XCTestCase {
         return try SealedState(archive, root: root)
     }
 
+    func testFirstRecoveryPauseCancelsAnAlreadyScheduledSave() {
+        let state = InMemoryState(SavedState(conversations: [Conversation(agent: .claude, draft: "saved")]))
+        let clock = DraftTestClock()
+        let book = ChatDraftBook(state: state, scheduler: clock) { _ in ("unsaved", []) }
+
+        book.changed(.claude)
+        XCTAssertTrue(clock.hasPendingSave)
+        // Observe cancellation itself. A later callback also checks storage and can mask a missed cancel.
+        book.suspend(preserving: book.pendingBackupDrafts())
+        XCTAssertFalse(clock.hasPendingSave, "An active draft timer must be cancelled before the restore question")
+
+        state.storageAvailable = false
+        clock.fire()
+        XCTAssertEqual(state.archive.conversations.first?.draft, "saved")
+    }
+
     func testSuspendedComposerCannotStartOrFinishASaveOrOverwriteAFrozenDraft() throws {
         let state = InMemoryState(SavedState(conversations: [Conversation(agent: .claude, draft: "old")]))
         let clock = DraftTestClock()

@@ -1,0 +1,7 @@
+batch	case	build	first	recording_started_by	exit	duration_s	video	audio	rate	channels	starts	stops	streams	peak_abs_s16	nonzero_s16	samples_s16	sha256
+initial	1	1080	OBS	AI Room	UI stopped, 2 completed	8.617000	h264 1920x1080	aac	48000	2	1	1	0	25515	312098	821120	feee3b61b79df368403c8f5ba8d2cb836fae12ec0c9663e1a07ae72c89577512
+initial	2	1080	OBS	AI Room	UI stopped, 2 completed	8.490000	h264 1920x1080	aac	48000	2	1	1	0	25516	309786	810880	dee0e9c7bb18fccd257ded774f91ecaafa66cc22da8fece844bf4bd8af02432f
+focused	1	1080	OBS	AI Room	UI stopped, 2 completed	9.514000	h264 1920x1080	aac	48000	2	1	1	0	25492	428512	909184	aa511ff58aec832be85d61e6c06c0e506dc55f90d7348404533f97088d102911
+focused	2	1080	OBS	AI Room	natural end, 3 completed	22.656000	h264 1920x1080	aac	48000	2	1	1	0	25491	858526	2170752	b7c842707be5b9f00e153b4a6cc414acbe393dc9845e1ae92879f25b32b01407
+formal	1	1080	OBS	AI Room	UI stopped, 2 completed	11.750000	h264 1920x1080	aac	48000	2	1	1	0	25509	585506	1122176	c9a0890063cc457fd990f904c139a10534bd13e9be2968a5678eda3ddc935824
+formal	2	1080	OBS	AI Room	natural end, 3 completed	22.656000	h264 1920x1080	aac	48000	2	1	1	0	25515	861310	2170752	6f11c3f9b8b6495d2c13ad792a227a8be17abb4ad9aea6d750e3df90b4c669d8

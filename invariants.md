@@ -680,3 +680,17 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 只動測試、腳本、CI、文件，原始碼沒改；兩份 DeskReplayTests 仍逐位元組相同，斷言沒刪、多一個 16 檢查點斷言。
 - I7／I8／I9 的重播保護從 HeadlessDeskHost 擴到 WorkstationHost；存檔轉存（I2、I4）多一條舊檔雙啟動回歸。其他 I1–I24：沒有新錯誤引入。
 - 疊：TODO #405（已完成段）Claude 驗證行。
+
+## #308 B 段最終核對（Claude 2026-12-23 22:24 +08:00，head e84350c）
+- 按函式名稱重讀現行程式，I1–I21 和候選 I22–I24 都成立。原稿行號多半已過時，這次沒有逐一改寫。
+- I4：原稿列的四個只靠畫面擋的例外（storeMemberImage、backup、exportPortable、deleteBackup）現在都在函式裡檢查能否存檔。
+- I5、I10：安裝版 1080 比對三種儲存狀態。等待確認時只剩取消和繼續覆蓋可用，只在記憶體時會寫檔的入口都停用。新增指揮室可以打開填寫視窗，實際按下建立時由 CommandRoomHub 擋下並說明原因。
+- I12：`LiveStageSetup.launchVTubeStudio` 和 `LiveShowEngine.start` 的守門原本沒有測試看著，已補強一個案例、新增一個案例。產品程式沒有改。
+- 三平台逐案結果、33 處反向驗證和按鈕對照見[最終核對](docs/verification/BFinal307/Invariants308.md)。
+- 疊：TODO #307、#308、#372 Claude 驗證行。
+
+## #427 B 段獨立複驗（Codex 2026-12-24 00:19 +08:00，產品 e84350c，測試 138ed49）
+
+- I4 在停寫時分別檢查靜默的 persist 和必須回報拒絕的 saveArchive。另用仍可正常讀取的資料排除解碼失敗，並驗證完成還原後入口重新可用。
+- I9 同時觀察已排程的工作和實際落盤結果。只查主檔不變會漏掉第一道取消，因為計時器回呼另有檢查。
+- [複驗紀錄](docs/verification/BFinal307/Codex.md)列出 24 條、[81 筆案例](docs/verification/BFinal307/codex/invariants.tsv)、Windows 部分驗證和操作例外。六項新增測試未改變產品程式。

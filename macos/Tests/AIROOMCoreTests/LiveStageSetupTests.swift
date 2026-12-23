@@ -114,9 +114,15 @@ final class LiveStageSetupTests: XCTestCase {
     }
 
     func testNothingConnectsOrLaunchesWhileTheStateCannotBeSaved() {
+        // Launching must be possible otherwise, so only the storage state holds it back.
+        state.archive.liveStage.vtsEnabled = true
+        XCTAssertTrue(setup.avatarMembers.contains(.claude))
         state.storageAvailable = false
-        setup.connectVTubeStudio(.claude)
-        setup.launchVTubeStudio()
+        for memory in [false, true] {
+            state.memoryOnly = memory
+            setup.connectVTubeStudio(.claude)
+            setup.launchVTubeStudio()
+        }
         XCTAssertEqual(stagesMade, 0)
         XCTAssertEqual(director.connection(.claude), .off)
     }

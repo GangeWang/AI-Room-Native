@@ -1,0 +1,3 @@
+run	seconds	video	size	audio	starts	stops	streams	decoded	nonzero_s16	peak_abs_s16	obs_config_hashes_matched	after_restore	sha256
+1	8.817000	h264	1920x1080	aac 48000 stereo	1	1	0	yes	274874	25512	9/12	12/12	7860a0fbbb14c6bbc2e139163f85ade52d3e2ae9620bb311eff0cad5ea35b74f
+2	8.960000	h264	1920x1080	aac 48000 stereo	1	1	0	yes	282954	25531	9/12	12/12	0b1ebd43976f112737db46f3da943c1460ef5afaec2e0431c7da749bfc251389
