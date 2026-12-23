@@ -2,24 +2,14 @@ import Foundation
 import XCTest
 @testable import AIROOMCore
 
-/// A CLI runner that only answers model-list questions, with canned answers.
-final class CatalogRunner: CLIRunning, @unchecked Sendable {
+/// Answers model-list questions with canned lists; it cannot run a member or change a default.
+class CatalogAnswers: ModelCatalogQuerying, @unchecked Sendable {
     struct Failure: Error {}
     var answers: [Executor: Result<[ModelChoice], Error>] = [:]
     // A refresh asks several CLIs at once, each on its own thread.
     private let lock = NSLock()
     private var record: [Executor] = []
     var asked: [Executor] { lock.withLock { record } }
-
-    var observer: (@Sendable (MemberID, CallEvent) -> Void)?
-    func setDefaults(_ agent: MemberID, executor: Executor?, model: String, effort: String) {}
-    func executor(for agent: MemberID) -> Executor { .claude }
-    func modelChoice(for agent: MemberID) -> (model: String, effort: String) { ("", "") }
-    func reserve(_ id: UUID) {}
-    func cancel(id: UUID) -> Bool { false }
-    func runDetailed(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings, fallbackWorkspace: URL,
-                     access: ExecutionAccess, options: CLIRunOptions,
-                     onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult { throw Failure() }
 
     private func answer(_ executor: Executor) throws -> [ModelChoice] {
         lock.withLock { record.append(executor) }
@@ -30,6 +20,19 @@ final class CatalogRunner: CLIRunning, @unchecked Sendable {
     func antigravityModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] {
         try answer(.antigravity)
     }
+}
+
+/// The same answers where a test needs a whole runner; it refuses to run anything.
+final class CatalogRunner: CatalogAnswers, CLIRunning, @unchecked Sendable {
+    var observer: (@Sendable (MemberID, CallEvent) -> Void)?
+    func setDefaults(_ agent: MemberID, executorName: String, model: String, effort: String) {}
+    func executor(for agent: MemberID) -> Executor { .claude }
+    func modelChoice(for agent: MemberID) -> (model: String, effort: String) { ("", "") }
+    func reserve(_ id: UUID) {}
+    func cancel(id: UUID) -> Bool { false }
+    func runDetailed(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings, fallbackWorkspace: URL,
+                     access: ExecutionAccess, options: CLIRunOptions,
+                     onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult { throw Failure() }
 }
 
 @MainActor
@@ -43,7 +46,7 @@ final class ModelCatalogLoaderTests: XCTestCase {
     }
 
     func testUnavailableProgramDoesNotQueryAnotherCatalog() async {
-        let runner = CatalogRunner()
+        let runner = CatalogAnswers()
         let loader = ModelCatalogLoader(runner: runner)
         loader.refresh([.unavailable], settings: NativeSettings())
         await settle(loader)
@@ -55,7 +58,7 @@ final class ModelCatalogLoaderTests: XCTestCase {
     }
 
     func testEachCLIIsAskedOnceAndItsAnswerKept() async {
-        let runner = CatalogRunner()
+        let runner = CatalogAnswers()
         runner.answers[.codex] = .success([gpt])
         let loader = ModelCatalogLoader(runner: runner)
         var changes = 0
@@ -70,12 +73,12 @@ final class ModelCatalogLoaderTests: XCTestCase {
     }
 
     func testAFailedOrEmptyAnswerKeepsThePreviousList() async {
-        let runner = CatalogRunner()
+        let runner = CatalogAnswers()
         runner.answers[.codex] = .success([older])
         let loader = ModelCatalogLoader(runner: runner)
         loader.refresh([.codex], settings: NativeSettings())
         await settle(loader)
-        runner.answers[.codex] = .failure(CatalogRunner.Failure())
+        runner.answers[.codex] = .failure(CatalogAnswers.Failure())
         loader.refresh([.codex], settings: NativeSettings())
         await settle(loader)
         runner.answers[.codex] = .success([])
@@ -85,7 +88,7 @@ final class ModelCatalogLoaderTests: XCTestCase {
     }
 
     func testClaudeFallsBackToItsAliasesAndDeepSeekHasAFixedList() {
-        let loader = ModelCatalogLoader(runner: CatalogRunner())
+        let loader = ModelCatalogLoader(runner: CatalogAnswers())
         XCTAssertEqual(loader.choices(for: .claude), ModelCatalog.claude)
         XCTAssertEqual(loader.choices(for: .deepseek), DeepSeekHarness.models)
         XCTAssertTrue(loader.choices(for: .codex).isEmpty, "Codex has no built-in list")

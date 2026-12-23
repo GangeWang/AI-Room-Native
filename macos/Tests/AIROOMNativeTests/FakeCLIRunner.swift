@@ -51,11 +51,8 @@ final class FakeCLIRunner: CLIRunning {
         set { lock.withLock { cancellationObserver = newValue } }
     }
 
-    func setDefaults(_ agent: MemberID, executor: Executor?, model: String, effort: String) {
-        lock.withLock {
-            let program = executor ?? defaults[agent]?.executor ?? agent.builtInExecutor ?? .claude
-            defaults[agent] = (program, model, effort)
-        }
+    func setDefaults(_ agent: MemberID, executorName: String, model: String, effort: String) {
+        lock.withLock { defaults[agent] = (Executor(rawValue: executorName) ?? .unavailable, model, effort) }
     }
 
     func executor(for agent: MemberID) -> Executor {

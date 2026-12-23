@@ -5,7 +5,7 @@ import Foundation
 /// each CLI is asked again on launch and whenever the owner picks "Refresh model list".
 @MainActor
 public final class ModelCatalogLoader {
-    private let runner: any CLIRunning
+    private let runner: any ModelCatalogQuerying
 
     /// Called before `catalogs` or `loading` changes.
     public var onChange: (() -> Void)?
@@ -14,7 +14,7 @@ public final class ModelCatalogLoader {
     /// CLIs being asked right now.
     public private(set) var loading: Set<Executor> = [] { willSet { onChange?() } }
 
-    public init(runner: any CLIRunning) {
+    public init(runner: any ModelCatalogQuerying) {
         self.runner = runner
     }
 

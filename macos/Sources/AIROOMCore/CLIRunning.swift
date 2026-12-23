@@ -11,16 +11,19 @@ public protocol CLITaskRunning: AnyObject {
                      onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult
 }
 
-public protocol CLIRunning: CLITaskRunning {
-    var observer: (@Sendable (MemberID, CallEvent) -> Void)? { get set }
-
-    func setDefaults(_ agent: MemberID, executor: Executor?, model: String, effort: String)
-    /// Hosts that display an unsupported choice need its saved name, not just the marker.
-    func setDefaults(_ agent: MemberID, executorName: String, model: String, effort: String)
-    func executor(for agent: MemberID) -> Executor
+/// What the model pickers ask the official CLIs. Asking runs no member and changes no default.
+public protocol ModelCatalogQuerying: AnyObject {
     func claudeModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice]
     func codexModels(settings: NativeSettings) async throws -> [ModelChoice]
     func antigravityModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice]
+}
+
+public protocol CLIRunning: CLITaskRunning, ModelCatalogQuerying {
+    var observer: (@Sendable (MemberID, CallEvent) -> Void)? { get set }
+
+    /// Takes the saved name: an unsupported choice is shown by its name, not just the marker.
+    func setDefaults(_ agent: MemberID, executorName: String, model: String, effort: String)
+    func executor(for agent: MemberID) -> Executor
 }
 
 public extension CLITaskRunning {
@@ -33,11 +36,7 @@ public extension CLITaskRunning {
     }
 }
 
-public extension CLIRunning {
-    func setDefaults(_ agent: MemberID, executorName: String, model: String, effort: String) {
-        setDefaults(agent, executor: Executor(rawValue: executorName) ?? .unavailable, model: model, effort: effort)
-    }
-
+public extension ModelCatalogQuerying {
     func claudeModels(settings: NativeSettings) async throws -> [ModelChoice] {
         try await claudeModels(settings: settings, timeout: 10)
     }
