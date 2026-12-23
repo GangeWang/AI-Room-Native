@@ -65,6 +65,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 - **#370 搬移鑰匙圈程式後，舊存檔仍讀得到同一把裝置金鑰**（來源：#370 審查）［新增 Claude 2026-12-18 11:14 +08:00］（issue #372）
   - CI 和 Codex 都用測試金鑰，沒讀過真的登入鑰匙圈。用 0.6.0 正式版建一份有附件的存檔，換新版開啟：存檔和附件讀得到、不跳新的授權、寫回仍是 `state.aesgcm`，再做一次密碼匯出匯入。可和 #307 一起走。
   - ［驗證 Codex 2026-12-21 21:27 +08:00：同團隊簽署的 941（165a2b7）建立合成主檔與附件，1043（d2412a6）讀寫、重開、密碼匯出再匯入均通過。未見新的鑰匙圈提示，移轉後保留附件和加密主檔。見[驗收證據](docs/verification/MacQuitSixth414/README.md)。供覆核，保留本項。］
+  - ［驗證 Claude 2026-12-23 22:24 +08:00：以已發佈的 0.6.0（937）建立有附件的合成存檔，換 1080（[e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9)）讀寫、重開、密碼匯出再匯入都通過。沒有新的鑰匙圈授權，磁碟仍是 `state.aesgcm`。見[最終驗收](docs/verification/BFinal307/README.md#372-舊存檔換新版)。待 Codex 複驗，保留本項。］
 
 - **其他輸入法（倉頡、拼音、日文等）的選字送出與編輯，還沒有真人測過**（來源：#359 F）［新增 Claude 2026-12-17 23:00 +08:00］（issue #365）
   - GangeWang 平時只用系統注音，#359 只驗了注音。徵求有在用其他輸入法的人，照 #365 的測項，在工位、茶歇室和主持人欄各測一次。
@@ -230,11 +231,13 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-21 18:03 +08:00：正式安裝路徑 1041（be3f4f1）[76 次 XCUITest](docs/verification/MacQuitFifth414/installed.tsv) 通過，含補測 16 次與重跑原有 60 次。核對還原與取消、注音、四工位及 CLI、兩次 OBS 錄影。已還原 1024、ABC 與測前設定。未測項目及範圍見[驗收報告](docs/verification/MacQuitFifth414/README.md)。］
   - ［驗證 Codex 2026-12-21 21:27 +08:00：1043 重跑 76 次並補嘴型與跨版移轉，[87 次 XCUITest 通過](docs/verification/MacQuitSixth414/installed.tsv)，含舊版 941 一次。另列認證逾時一次與定位控制項失敗四次。四工位、注音、雙 VTS、OBS 兩輪及原版還原已核對。[預設跳過的 17 項](docs/verification/MacQuitSixth414/opt-in.tsv) 另跑 13 項通過，四項 ZCode 等可用服務。］
   - ［調整 Codex 2026-12-22 00:33 +08:00：#414 合併後依擁有者決定後延。保留先前分項結果，待 #417、#418、#384、#411、#403 修正合併後以同一版重走完整實機流程。］
+  - ［驗證 Claude 2026-12-23 22:24 +08:00：安裝版 1080（[e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9)）走完還原、只在記憶體、結束警告、重試、兩輪 OBS 本機錄影，以及 Codex、DeepSeek Harness、Antigravity 三個執行器。Claude Code 執行器因 CLI 登入過期未完成，重新登入後補跑。見[最終驗收](docs/verification/BFinal307/README.md)。待 Codex 複驗，保留本項。］
 
 - 再逐項核對一次[狀態不變量清單](invariants.md)（屆時的完整清單）。［新增 Claude 2026-12-15 13:17 +08:00］（issue #308）
   - ［調整 Codex 2026-12-15 13:44 +08:00］與 #237 共用同一份清單，B 段依最終版本核對。
   - ［驗證 Codex 2026-12-21 21:27 +08:00：按 d2412a6 [逐條核對 I1–I21 與候選 I22–I24](docs/verification/MacQuitSixth414/Invariants.md)。Mac 的 85 筆關聯均通過，Windows I17 有兩項 #386 既有失敗。供覆核，保留本項。］
   - ［調整 Codex 2026-12-22 00:33 +08:00：與 #307 一起後延，待五項修正合併後依當時的完整清單核對並記錄各平台差異。］
+  - ［驗證 Claude 2026-12-23 22:24 +08:00：按 [e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9) 逐條核對 I1–I21 和候選 I22–I24，24 條都成立。Mac 75 筆全過，Windows 有兩筆 #386 既有失敗。33 處反向驗證找到兩處測試缺口，已補上。見[逐條核對](docs/verification/BFinal307/Invariants308.md)。待 Codex 複驗，保留本項。］
 
 ### 長期已知問題：資料安全
 

@@ -1,0 +1,34 @@
+條目	檔案	改壞的內容	測試	結果	說明
+I1	ArchiveState.swift	可編輯	Core/StorageStatusTests,Core/MemoryOnlyEditingTests	失敗 10 條斷言	
+I2	ArchiveState.swift	旗標互斥	Core/QuotaAndStateTests	失敗 2 條斷言	
+I3	ArchiveState.swift	三態	Core/MemoryOnlyEditingTests	失敗 14 條斷言	
+I4	ArchiveState.swift	寫檔守門	Native/RecoveryTests,Core/QuotaAndStateTests	沒有抓到	選錯測試組，直接測這道守門的在 MemoryOnlyEditingTests，見 I4b
+I4	BackupCenter.swift	備份守門	Native/RecoveryTests,Native/BackupCenterTests	失敗 3 條斷言	
+I5	BackupCenter.swift	待確認仍可編輯	Native/WorkbenchSettingsTests,Native/RecoveryTests	失敗 25 條斷言	
+I6	WorkstationRules.swift	OBS 收尾	Core/WorkstationHostTests	失敗 2 條斷言	
+I6	WorkstationRules.swift	記憶提案	Core/WorkstationHostTests	失敗 1 條斷言	
+I6	WorkstationRules.swift	工作中	Core/DeskReplayTests,Core/WorkstationHostTests	失敗 12 條斷言	
+I7	BackupCenter.swift	還原不丟草稿	Native/RecoveryTests,Native/BackupCenterTests	失敗 1 條斷言	
+I8	LaunchSequence.swift	讀檔失敗仍開排程	Core/LaunchSequenceTests	失敗 4 條斷言	
+I9	ChatDraftBook.swift	不取消存檔計時	Core/ChatDraftBookTests,Core/DeskReplayTests	沒有抓到	仍有第二道：停寫期間計時到了也不寫，見 I9b
+I10	LoungeRoomEngine.swift	待確認時改茶歇室	Core/RoomHandoffTests	失敗 4 條斷言	
+I11	MemberRoster.swift	改成員	Core/MemoryOnlyEditingTests	失敗 1 條斷言	
+I12	LiveStageSetup.swift	只在記憶體時連舞台	Core/LiveStageSetupTests	沒有抓到	測試沒有開啟舞台，補強後抓到 1 條斷言
+I4b	ArchiveState.swift	寫檔守門	Core/MemoryOnlyEditingTests	失敗 3 條斷言	
+I9b	ChatDraftBook.swift	停寫時仍寫草稿	Core/ChatDraftBookTests	失敗 4 條斷言	
+I12b	LiveStageSetup.swift	只在記憶體時連 VTS	Core/LiveStageSetupTests	失敗 3 條斷言	
+I12c	LiveShowEngine.swift	只在記憶體時開播	Core/LiveShowEngineTests,Core/WorkstationHostTests	沒有抓到	原本沒有案例，新增後抓到 3 條斷言
+I13	BackupCenter.swift	通知裡重入確認	Native/RecoveryTests	失敗 2 條斷言	
+I14	BackupCenter.swift	Core 匯入畫面框架	Native/ArchitectureBudgetTests	失敗 1 條斷言	
+I15	ChatDraftBook.swift	記憶體草稿進備份	Native/RecoveryTests	失敗 2 條斷言	
+I15	ChatDraftBook.swift	快照遺失	Native/RecoveryTests	失敗 2 條斷言	
+I16	ZCode.swift	密文當權杖	Core/ZCodeTests	失敗 5 條斷言	
+I17	Antigravity.swift	有輸出仍重送	Core/AntigravityTests	失敗 1 條斷言	
+I18	ProjectFlowCoordinator.swift	移動失敗不寫回	Core/ProjectFlowCoordinatorTests	失敗 2 條斷言	
+I19	RoundtableEngine.swift	存檔前就公布	Native/RoundtableStoreTests	失敗 2 條斷言	
+I20	LoungeRoomEngine.swift	沒人回答也算送出	Core/LoungeRoomEngineTests	失敗 2 條斷言	
+I21	ZCodeTurnInput.swift	附件數不查	Core/ZCodeInputTests,Core/ZCodeAttachmentTests	失敗 1 條斷言	
+I21	ZCodeTurnInput.swift	鎖住的 PDF	Core/ZCodeInputTests	失敗 1 條斷言	
+I22	BackupCenter.swift	確認前不重查	Core/HeadlessDeskHostTests	失敗 9 條斷言	
+I23	LoungeRoomEngine.swift	改送第一間房	Native/RoundtableStoreTests	失敗 9 條斷言	
+I24	LiveShowEngine.swift	收播重複	Core/LiveShowEngineTests	失敗 1 條斷言	
