@@ -1,5 +1,30 @@
 import Foundation
 
+/// What setting up needs from the stage outside a show; performing is `LiveStagePerforming`.
+@MainActor
+public protocol LiveStageRehearsing: AnyObject {
+    func hotkeys(_ agent: MemberID) -> [VTSHotkey]
+    func isConnected(_ agent: MemberID) -> Bool
+    func isBusy(_ agent: MemberID) -> Bool
+    func connect(_ agent: MemberID, port: Int, token: String, modelID: String, aiRig: Bool,
+                 mouthParameter: String, onNewToken: @escaping (String) -> Void)
+    func disconnect(_ agent: MemberID)
+    func useModel(_ agent: MemberID, modelID: String)
+    func setRig(_ agent: MemberID, on: Bool, mouthParameter: String)
+    func launchVTubeStudio(ports: [Int], then: @escaping () -> Void)
+    func rehearse(_ agent: MemberID, name: String, stage: LiveStageSettings, language: InterfaceLanguage, script: String)
+}
+
+extension LiveStageDirector: LiveStageRehearsing {}
+
+/// Puts AI Room's scene into the broadcast program before a show.
+@MainActor
+public protocol LiveSceneBuilding: AnyObject {
+    func buildScene(hosts: [(name: String, vtsPort: Int?)], topic: String) async
+}
+
+extension OBSShowDirector: LiveSceneBuilding {}
+
 /// Setting up the live stage outside a show: the OBS scene's hosts, each member's
 /// VTube Studio link (its token is saved when VTS issues one), the emotion hotkeys,
 /// the AI rig, the model, and a rehearsal line. Settings are saved as they change.
@@ -8,11 +33,11 @@ public final class LiveStageSetup: SavedStateBacked {
     let state: any SavedStateHolding
     private let activity: ActivityState
     /// Made on first use: building it starts the audio engine.
-    private let stage: () -> LiveStageDirector
-    private let obs: OBSShowDirector
+    private let stage: () -> any LiveStageRehearsing
+    private let obs: any LiveSceneBuilding
 
-    public init(state: any SavedStateHolding, activity: ActivityState, stage: @escaping () -> LiveStageDirector,
-                obs: OBSShowDirector) {
+    public init(state: any SavedStateHolding, activity: ActivityState, stage: @escaping () -> any LiveStageRehearsing,
+                obs: any LiveSceneBuilding) {
         self.state = state
         self.activity = activity
         self.stage = stage

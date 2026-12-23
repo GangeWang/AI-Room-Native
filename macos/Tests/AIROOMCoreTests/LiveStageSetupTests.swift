@@ -141,4 +141,114 @@ final class LiveStageSetupTests: XCTestCase {
         let name = state.archive.memberName(.claude)
         XCTAssertTrue(shown.contains { $0.contains("I'm \(name)!") }, "\(shown)")
     }
+
+    // MARK: What reaches the stage and the scene
+
+    private final class RecordingStage: LiveStageRehearsing {
+        var keys: [VTSHotkey] = []
+        var connected: Set<MemberID> = []
+        var busy: Set<MemberID> = []
+        private(set) var calls: [String] = []
+        private(set) var newToken: [MemberID: (String) -> Void] = [:]
+        private(set) var launched: (() -> Void)?
+
+        func hotkeys(_ agent: MemberID) -> [VTSHotkey] { keys }
+        func isConnected(_ agent: MemberID) -> Bool { connected.contains(agent) }
+        func isBusy(_ agent: MemberID) -> Bool { busy.contains(agent) }
+        func connect(_ agent: MemberID, port: Int, token: String, modelID: String, aiRig: Bool,
+                     mouthParameter: String, onNewToken: @escaping (String) -> Void) {
+            calls.append("connect \(agent.handle) \(port) \(token) \(modelID) \(aiRig) \(mouthParameter)")
+            newToken[agent] = onNewToken
+        }
+        func disconnect(_ agent: MemberID) { calls.append("disconnect \(agent.handle)") }
+        func useModel(_ agent: MemberID, modelID: String) { calls.append("model \(agent.handle) \(modelID)") }
+        func setRig(_ agent: MemberID, on: Bool, mouthParameter: String) { calls.append("rig \(agent.handle) \(on) \(mouthParameter)") }
+        func launchVTubeStudio(ports: [Int], then: @escaping () -> Void) {
+            calls.append("launch \(ports)")
+            launched = then
+        }
+        func rehearse(_ agent: MemberID, name: String, stage: LiveStageSettings, language: InterfaceLanguage, script: String) {
+            calls.append("rehearse \(name) \(language.rawValue) \(script)")
+        }
+    }
+
+    private final class RecordingScene: LiveSceneBuilding {
+        private(set) var built: [String] = []
+        func buildScene(hosts: [(name: String, vtsPort: Int?)], topic: String) async {
+            built.append(hosts.map { "\($0.name):\($0.vtsPort.map(String.init) ?? "voice")" }.joined(separator: ",") + "|" + topic)
+        }
+    }
+
+    private func recorded() -> (setup: LiveStageSetup, stage: RecordingStage, scene: RecordingScene) {
+        let stage = RecordingStage(), scene = RecordingScene()
+        return (LiveStageSetup(state: state, activity: activity, stage: { stage }, obs: scene), stage, scene)
+    }
+
+    func testConnectingSendsTheSavedSettingsAndKeepsTheIssuedToken() {
+        let (setup, stage, _) = recorded()
+        setup.updateStageCharacter(.claude) {
+            $0.vtsPort = 8011; $0.vtsToken = "old"; $0.vtsModelID = "m1"; $0.aiRig = true; $0.mouthParameter = "Mouth"
+        }
+        setup.connectVTubeStudio(.claude)
+        XCTAssertEqual(stage.calls, ["connect claude 8011 old m1 true Mouth"])
+        let saves = state.saves
+        stage.newToken[.claude]?("fixture-issued")
+        XCTAssertEqual(state.archive.liveStage.character(.claude).vtsToken, "fixture-issued")
+        XCTAssertEqual(state.saves, saves + 1)
+    }
+
+    func testOpeningVTubeStudioThenConnectsOnlyTheMembersStillWaiting() {
+        let (setup, stage, _) = recorded()
+        state.archive.liveStage.vtsEnabled = true
+        for (agent, port) in [(MemberID.claude, 8012), (.codex, 8011)] {
+            setup.updateStageCharacter(agent) { $0.drivesAvatar = true; $0.vtsPort = port }
+        }
+        let members = setup.avatarMembers
+        XCTAssertEqual(Set(members), [.claude, .codex])
+        setup.launchVTubeStudio()
+        XCTAssertEqual(stage.calls, ["launch \(members.map { state.archive.liveStage.character($0).vtsPort })"])
+        stage.connected = [.claude]
+        stage.launched?()
+        XCTAssertEqual(stage.calls.count, 2)
+        XCTAssertTrue(stage.calls[1].hasPrefix("connect codex 8011"))
+        stage.busy = [.codex]
+        stage.launched?()
+        XCTAssertEqual(stage.calls.count, 2, "one already connecting is left alone")
+    }
+
+    func testHotkeyNamesFillTheEmotionsAndNothingIsSavedWithoutAMatch() {
+        let (setup, stage, _) = recorded()
+        stage.keys = [VTSHotkey(id: "k0", name: "zzz", type: "ToggleExpression")]
+        let before = state.saves
+        XCTAssertEqual(setup.autoMapStageEmotions(.claude), 0)
+        XCTAssertEqual(state.saves, before)
+        stage.keys = [VTSHotkey(id: "k1", name: "Happy", type: "ToggleExpression")]
+        XCTAssertEqual(setup.autoMapStageEmotions(.claude), LiveHotkeyMatcher.match(stage.keys).count)
+        XCTAssertTrue(state.archive.liveStage.character(.claude).emotionHotkeys.values.contains("k1"))
+    }
+
+    func testRigModelAndSignOutReachTheStageWithTheSavedValues() {
+        let (setup, stage, _) = recorded()
+        setup.updateStageCharacter(.claude) { $0.mouthParameter = "Mouth" }
+        setup.setStageRig(.claude, true)
+        setup.chooseStageModel(.claude, VTSModel(loaded: false, name: "One", id: "m1"))
+        setup.chooseStageModel(.claude, nil)
+        setup.forgetVTubeStudioToken(.claude)
+        setup.rehearseStage(.claude, script: "line")
+        XCTAssertEqual(stage.calls, ["rig claude true Mouth", "model claude m1", "model claude ", "disconnect claude",
+                                     "rehearse \(state.archive.memberName(.claude)) en line"])
+        XCTAssertTrue(state.archive.liveStage.character(.claude).aiRig)
+    }
+
+    func testTheSceneGetsEnabledHostsAndPortsOnlyForDrivenAvatars() async throws {
+        let (setup, _, scene) = recorded()
+        state.archive.liveStage.vtsEnabled = true
+        state.archive.liveShow.topic = "Tea"
+        setup.updateStageCharacter(.claude) { $0.drivesAvatar = true; $0.vtsPort = 8012 }
+        setup.updateStageCharacter(.codex) { $0.drivesAvatar = false }
+        let names = [MemberID.claude, .codex].map(state.archive.memberName)
+        setup.buildOBSScene(participants: [.claude, .codex])
+        for _ in 0..<200 where scene.built.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(scene.built, ["\(names[0]):8012,\(names[1]):voice|Tea"])
+    }
 }
