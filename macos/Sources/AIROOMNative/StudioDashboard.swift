@@ -394,12 +394,13 @@ struct StudioAttentionView: View {
                     Spacer(minLength: 24)
                 }
                 ForEach(items) { item in
+                    let words = AttentionPresentation(language: archiveStore.archive.settings.language).text(item.reason)
                     StudioPanel {
                         HStack(spacing: 14) {
                             Image(systemName: icon(item.kind)).font(.title2).foregroundStyle(StudioTheme.orange)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(item.title).font(.headline)
-                                Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                                Text(words.title).font(.headline)
+                                Text(words.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                             }
                             Spacer()
                             Button(t("忽略", "Ignore")) { model.ignoreAttention(item) }

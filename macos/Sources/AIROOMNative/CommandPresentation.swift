@@ -1,7 +1,7 @@
 import AIROOMCore
 import Foundation
 
-extension CommandNotice {
+extension CommandNotice: BilingualPresentation {
     var message: (title: String, body: String) {
         let english = language == .english
         switch kind {
@@ -10,7 +10,7 @@ extension CommandNotice {
         case .commanderStopped(let room):
             return (english ? "The commander stopped" : "指揮官停下來了", room)
         case .resumeFailed(let detail):
-            return (english ? "The commander could not continue" : "指揮官無法繼續", detail)
+            return (english ? "The commander could not continue" : "指揮官無法繼續", failure(detail))
         case .budgetExhausted(let room):
             return (english ? "The command room's budget is used up" : "指揮室預算用完了", room)
         case .question(let question):
@@ -31,7 +31,7 @@ extension CommandNotice {
     }
 }
 
-extension CommandRoomIssue {
+extension CommandRoomIssue: BilingualPresentation {
     var displayText: String {
         let english = language == .english
         switch kind {
@@ -46,8 +46,8 @@ extension CommandRoomIssue {
             return english ? "The room or its members changed during the upgrade. Review it again."
                            : "升級期間指揮室或成員有變更，請重新確認。"
         case .upgradeStopped: return english ? "The upgrade was stopped." : "升級已中止。"
-        case .upgradeFailed(let detail): return (english ? "No project was created." : "沒有建立專案。") + " " + detail
-        case .operationFailed(let detail): return detail
+        case .upgradeFailed(let detail): return (english ? "No project was created." : "沒有建立專案。") + " " + failure(detail)
+        case .operationFailed(let detail): return failure(detail)
         }
     }
 }

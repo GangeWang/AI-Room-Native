@@ -23,14 +23,14 @@ public enum AttachmentError: Error, LocalizedError, Equatable {
     case unreadableImage(String), tooManyPixels(String)
     public var errorDescription: String? {
         switch self {
-        case .unsupported(let name): return "不支援的檔案類型：\(name)（可附圖片、PDF 或文字檔）"
-        case .unsupportedTextOnly(let name): return "不支援的檔案類型：\(name)（這位成員只收文字檔）"
-        case .tooLarge(let name): return "檔案太大：\(name)"
-        case .unreadableImage(let name): return "無法讀取圖片：\(name)。檔案可能不完整或已損壞，請重新附上。"
+        case .unsupported(let name): return FailureNote.fileUnsupported.text(name)
+        case .unsupportedTextOnly(let name): return FailureNote.fileNotText.text(name)
+        case .tooLarge(let name): return FailureNote.fileTooLarge.text(name)
+        case .unreadableImage(let name): return FailureNote.imageUnreadable.text(name)
         case .tooManyPixels(let name):
-            return "圖片尺寸太大：\(name)（最多 \(AttachmentPolicy.maxImagePixels / 10_000) 萬像素）。請縮小後重新附上。"
-        case .tooMany: return "每則訊息最多 \(AttachmentPolicy.maxPerMessage) 個附件。"
-        case .filesNotSupported(let name): return "這位成員的程式目前只收文字，無法讀取圖片或 PDF：\(name)。請改附文字檔，或交給 Claude、Codex、Gemini 或 GLM。"
+            return FailureNote.imageTooManyPixels.text(name, "\(AttachmentPolicy.maxImagePixels / 10_000)")
+        case .tooMany: return FailureNote.tooManyFiles.text("\(AttachmentPolicy.maxPerMessage)")
+        case .filesNotSupported(let name): return FailureNote.filesNotAccepted.text(name)
         }
     }
 }
@@ -101,7 +101,7 @@ public enum AttachmentPolicy {
 }
 
 public enum TopicNaming {
-    public static let defaultTitle = "新話題"
+    public static let defaultTitle = AppName.newTopic.rawValue
     /// First 20 characters of the opening message, minus leading @mentions.
     public static func title(from message: String) -> String {
         var text = message.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -189,7 +189,7 @@ public struct SessionPlan: Sendable, Equatable {
 
 /// The earlier conversation is gone, and the model was not reached: safe to start over.
 public struct SessionUnavailable: Error, LocalizedError {
-    public var errorDescription: String? { "先前的 CLI 對話已無法延續" }
+    public var errorDescription: String? { FailureNote.conversationLost.text() }
 }
 
 public struct CLIRunOptions: Sendable {

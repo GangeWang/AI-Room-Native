@@ -9,7 +9,7 @@ struct ZCodeReplyLine {
     private static func isWhitespace(_ byte: UInt8) -> Bool {
         byte == 0x20 || byte == 0x09 || byte == 0x0a || byte == 0x0d
     }
-    private static let tooLarge = NativeCLIError.processFailed("ZCode 回傳的單筆訊息過大，請改用新話題或分批附檔。")
+    private static let tooLarge = NativeCLIError.processFailed(FailureNote.zcodeReplyTooLarge.text())
 
     private enum State { case outside, key, colon, value, header, text, image }
     private static let jsonLimit = 16 * 1024 * 1024

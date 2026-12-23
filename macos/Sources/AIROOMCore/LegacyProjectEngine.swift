@@ -67,7 +67,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
         do { try PrivacyGuard.validatePrompt(request) }
         catch { services.report(.failure(error)); return false }
         archive.teamWorkflows[index].discussion.append(RoomEntry(speaker: .user,
-            displayName: "使用者", body: request))
+            displayName: AppName.projectOwner.text(), body: request))
         projectBusy = true
         persist()
         let settings = archive.settings
@@ -95,7 +95,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
                     if let idx = archive.teamWorkflows.firstIndex(where: { $0.id == id }) {
                         archive.teamWorkflows[idx].discussion.append(RoomEntry(speaker: .assistant,
                             agent: member, displayName: member.rawValue,
-                            body: "未完成：\(error.localizedDescription)", delivery: .failed))
+                            body: SystemNote.projectReplyFailed.text(error.localizedDescription), delivery: .failed))
                         persist()
                     }
                     break

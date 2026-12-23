@@ -163,7 +163,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         if let index = archive.rooms.firstIndex(where: \.isLiveRoom) { return index }
         guard state.storageAvailable else { return nil }
         let hosts = archive.members.filter(\.enabled).map(\.agent)
-        archive.rooms.append(TeamRoom(title: "直播間", participants: hosts, isLiveRoom: true))
+        archive.rooms.append(TeamRoom(title: AppName.liveRoom.text(), participants: hosts, isLiveRoom: true))
         persist()
         return archive.rooms.count - 1
     }
@@ -179,7 +179,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     public func enqueueScheduledMessage(roomID: UUID, text: String) -> Bool {
         guard state.storageAvailable, archive.liveShow.roomID == roomID,
               let index = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return false }
-        archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: "定時主持", body: text))
+        archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: AppName.scheduledHost.text(), body: text))
         return true
     }
 
@@ -213,7 +213,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         }
         do { try PrivacyGuard.validatePrompt(text) }
         catch { services.report(.inputRejected(error)); return false }
-        let viewer = "觀眾 · \(label.isEmpty ? "匿名" : label)"
+        let viewer = "觀眾 · \(label.isEmpty ? AppName.anonymousViewer.text() : label)"
         archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: viewer, body: text))
         archive.rooms[index].updatedAt = .now
         bodyShow.broadcast(LiveBodyPrompt.audience(viewer, text))
@@ -278,7 +278,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         startedAt = .now
         active = true
         archive.rooms[roomIndex].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM LIVE",
-            body: "直播模式開始：\(config.topic)。逐輪人工可停止；關閉程式後不會自動續播。"))
+            body: SystemNote.showStarted.text(config.topic)))
         persist()
         if !stopRequested {
             obs.showStarted(archive.liveStage.obs, topic: config.topic)
@@ -342,7 +342,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         let runID = UUID(), entryID = UUID()
         archive.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant,
             agent: speaker, displayName: archive.members.first(where: { $0.agent == speaker })?.name ?? speaker.rawValue,
-            body: "準備發言……", delivery: .inProgress))
+            body: SystemNote.preparingToSpeak.text(), delivery: .inProgress))
         persist()
         let performs = archive.liveStage.performs
         let hosts = Set(archive.rooms[index].participants.filter { agent in
@@ -398,7 +398,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 // Generated ahead but never spoken: stop it and keep it out of the transcript.
                 ahead.reply.cancel()
                 cancelRun(ahead.runID)
-                finishReply(roomID: roomID, entryID: ahead.entryID, text: "直播停止；本輪結果未轉交。", delivery: .interrupted)
+                finishReply(roomID: roomID, entryID: ahead.entryID, text: SystemNote.showStopped.text(), delivery: .interrupted)
             }
             finish(roomID: roomID)
         }
@@ -429,7 +429,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 // Stop requested during a network reply: cannot promote it into
                 // the next model's context even if the process returned successfully.
                 if stopRequested || Task.isCancelled {
-                    finishReply(roomID: roomID, entryID: entryID, text: "直播停止；本輪結果未轉交。", delivery: .interrupted)
+                    finishReply(roomID: roomID, entryID: entryID, text: SystemNote.showStopped.text(), delivery: .interrupted)
                     break
                 }
                 // Emotion cues are stage directions: the shared transcript (and
@@ -459,7 +459,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 }
             } catch {
                 runIDs.remove(turn.runID)
-                finishReply(roomID: roomID, entryID: entryID, text: "直播回覆未確認：\(error.localizedDescription)",
+                finishReply(roomID: roomID, entryID: entryID, text: SystemNote.showReplyUnconfirmed.text(error.localizedDescription),
                             delivery: stopRequested ? .interrupted : .failed)
                 if !stopRequested {
                     services.report(.replyFailed(speaker))
@@ -508,7 +508,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         startedAt = nil
         if let index = archive.rooms.firstIndex(where: { $0.id == roomID }) {
             archive.rooms[index].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM LIVE",
-                body: "直播結束：已完成 \(turns) 輪。需要時可再次手動開始。"))
+                body: SystemNote.showEnded.text("\(turns)")))
             archive.rooms[index].updatedAt = .now
         }
         persist()

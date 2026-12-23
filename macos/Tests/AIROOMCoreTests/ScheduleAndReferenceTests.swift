@@ -91,12 +91,14 @@ final class ScheduleAndReferenceTests: XCTestCase {
         try FileManager.default.createDirectory(at: saved.deletingLastPathComponent(), withIntermediateDirectories: true)
         try png.write(to: saved)
         runner.images = [GeneratedImagePayload(itemID: "a", savedPath: saved.path)]
+        runner.script = { _ in "" }
         let state = try fixture()
         let engine = images(state)
         engine.generateImage(request: "fixture", references: [], in: try XCTUnwrap(state.archive.rooms.first)) {}
         for _ in 0..<400 where activity.roomRunning { try await Task.sleep(for: .milliseconds(5)) }
         let entry = try XCTUnwrap(state.archive.rooms.first?.entries.last)
         XCTAssertEqual(entry.delivery, .completed)
+        XCTAssertEqual(entry.body, "畫好了。", "the member drew without a word")
         XCTAssertEqual(engine.imageData(try XCTUnwrap(entry.images.first)), png)
     }
     #endif

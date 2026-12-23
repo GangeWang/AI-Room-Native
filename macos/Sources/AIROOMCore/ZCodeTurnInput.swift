@@ -19,11 +19,11 @@ struct ZCodeTurnInput {
             guard info.byteCount <= limit else { throw AttachmentError.tooLarge(info.fileName) }
             let data: Data
             do { data = try read(item.file) }
-            catch { throw NativeCLIError.processFailed("ZCode 無法讀取附件，請重新附上：\(info.fileName)") }
+            catch { throw NativeCLIError.processFailed(FailureNote.zcodeAttachmentUnreadable.text(info.fileName)) }
             try check()
             guard data.count <= limit else { throw AttachmentError.tooLarge(info.fileName) }
             guard data.count == info.byteCount, !data.isEmpty else {
-                throw NativeCLIError.processFailed("ZCode 附件內容不完整，請重新附上：\(info.fileName)")
+                throw NativeCLIError.processFailed(FailureNote.zcodeAttachmentIncomplete.text(info.fileName))
             }
             if info.kind == .pdf {
                 guard info.mediaType == "application/pdf", data.starts(with: Data("%PDF-".utf8)) else {
@@ -78,11 +78,11 @@ struct ZCodeTurnInput {
             }
             let metadata = part?["metadata"] as? [String: Any]
             if metadata?["errorCode"] as? String != nil || metadata?["storageKind"] as? String == "metadata_only" {
-                throw NativeCLIError.processFailed("ZCode 無法讀取附件：\(file.attachment.fileName)。本輪未自動重送。")
+                throw NativeCLIError.processFailed(FailureNote.zcodeAttachmentFailed.text(file.attachment.fileName))
             }
             if part == nil {
                 guard !completed else {
-                    throw NativeCLIError.processFailed("無法確認 ZCode 收到附件：\(file.attachment.fileName)。本輪未自動重送。")
+                    throw NativeCLIError.processFailed(FailureNote.zcodeAttachmentUnconfirmed.text(file.attachment.fileName))
                 }
                 pending = true
             }

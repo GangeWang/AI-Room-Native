@@ -49,5 +49,5 @@ struct ZCodeResumeBoundary {
         ((info["time"] as? [String: Any])?["created"] as? NSNumber)?.int64Value
     }
 
-    private static let unverifiable = NativeCLIError.processFailed("無法辨識 ZCode 續談的訊息，請確認原對話後再試。")
+    private static let unverifiable = NativeCLIError.processFailed(FailureNote.zcodeUnverifiable.text())
 }

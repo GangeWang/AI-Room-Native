@@ -2,7 +2,7 @@ import SwiftUI
 import AIROOMCore
 
 /// The words and colours the command room's screens use for its saved states.
-struct CommandRoomLabels {
+struct CommandRoomLabels: BilingualPresentation {
     let language: InterfaceLanguage
     let name: (MemberID) -> String
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, language) }
@@ -46,6 +46,22 @@ struct CommandRoomLabels {
         case .waitingQuota, .interrupted: return StudioTheme.warning
         case .done: return StudioTheme.moss
         case .failed: return .red
+        }
+    }
+
+    /// A task that did not finish holds the reason instead of the member's report.
+    func result(_ task: CommandTask) -> String { task.status == .done ? task.result : failure(task.result) }
+
+    /// Log lines are written in the interface language, except for the error a program reported.
+    func body(_ entry: CommandEntry, task: CommandTask? = nil) -> String {
+        switch entry.kind {
+        case .taskResult:
+            guard let task, !task.result.isEmpty, let error = entry.body.range(of: task.result, options: .backwards) else { return entry.body }
+            return entry.body.replacingCharacters(in: error, with: result(task))
+        case .system:
+            guard let mark = entry.body.range(of: " · ") else { return entry.body }
+            return entry.body[..<mark.upperBound] + failure(String(entry.body[mark.upperBound...]))
+        case .owner, .commander, .dispatch, .approval: return entry.body
         }
     }
 

@@ -12,7 +12,7 @@ struct LivePresentation: BilingualPresentation {
             let count = limit.formatted(.number.locale(Locale(identifier: "en_US")))
             return pick("直播中的插話限 1–\(count) 字。", "Host messages must have 1–\(count) characters.")
         case .inputRejected(let error):
-            return error.localizedDescription
+            return failure(error)
         case .interjectionAccepted:
             return pick("已插話，下一位發言的 AI 會先處理。", "The next speaker will address your message first.")
         case .noHosts:
@@ -26,9 +26,9 @@ struct LivePresentation: BilingualPresentation {
         case .missingBody:
             return pick("找不到身體程式（airoom-body），改用 AI Room 代演。", "Could not find airoom-body. AI Room will control the avatar.")
         case .bodyUnavailable(let error):
-            return pick("直播無法開始：", "Could not start the show: ") + error.localizedDescription
+            return pick("直播無法開始：", "Could not start the show: ") + failure(error)
         case let .agentFailed(name, error):
-            return pick("\(name) 的 agent 無法啟動：", "Could not start the agent for \(name): ") + error.localizedDescription
+            return pick("\(name) 的 agent 無法啟動：", "Could not start the agent for \(name): ") + failure(error)
         case let .turnTimedOut(name, seconds):
             if language == .english {
                 let duration = seconds.isMultiple(of: 60) ? "\(seconds / 60) min" : "\(seconds) s"

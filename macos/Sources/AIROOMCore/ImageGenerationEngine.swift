@@ -81,7 +81,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
         }
         guard firstStop else { return }
         archive.finishRoomReply(roomID: pending.room, entryID: pending.entry,
-                                     text: "已停止，這則回覆沒有轉交。", delivery: .interrupted)
+                                     text: SystemNote.replyStopped.text(), delivery: .interrupted)
         persist()
     }
 
@@ -146,7 +146,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
         next.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: archiveText(.owner), body: request,
                                                    isImageRequest: true, images: images))
         next.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant, agent: member.agent, displayName: member.name,
-                                                   body: "正在畫圖……", delivery: .inProgress, isImageRequest: true))
+                                                   body: SystemNote.drawing.text(), delivery: .inProgress, isImageRequest: true))
         next.rooms[index].updatedAt = .now
         if next.rooms[index].entries.count == 2 { next.rooms[index].title = TopicNaming.title(from: request) }
         if !picks.isEmpty {
@@ -191,7 +191,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
                 let images = try saveGeneratedImages(result.images)
                 let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 archive.finishRoomReply(roomID: roomID, entryID: entryID,
-                                             text: text.isEmpty ? "畫好了。" : String(text.prefix(4_000)), delivery: .completed)
+                                             text: text.isEmpty ? SystemNote.imageDone.text() : String(text.prefix(4_000)), delivery: .completed)
                 if let room = archive.rooms.firstIndex(where: { $0.id == roomID }),
                    let entry = archive.rooms[room].entries.firstIndex(where: { $0.id == entryID }) {
                     archive.rooms[room].entries[entry].images = images
@@ -202,7 +202,7 @@ public final class ImageGenerationEngine: SavedStateBacked {
             } catch {
                 guard !cancelled else { return }
                 archive.finishRoomReply(roomID: roomID, entryID: entryID,
-                                             text: "圖片沒有完成，沒有自動重送：" + error.localizedDescription, delivery: .failed)
+                                             text: SystemNote.imageUnfinished.text(error.localizedDescription), delivery: .failed)
             }
         }
         return true

@@ -112,7 +112,7 @@ private struct ProjectDetailView: View {
             }
         }
         .studioCard(radius: StudioMetrics.radiusControl)
-        Button(t("請 Claude 和 Codex 討論需求")) {
+        Button(StudioI18n.t("請 Claude 和 Codex 討論需求", "Ask Claude and Codex to discuss it", store.language)) {
             guard input == discussionInput, composing != input else { return }
             store.discussProject(target)
         }
@@ -131,14 +131,7 @@ private struct ProjectDetailView: View {
     }
     private var changes: [FileChange] { (try? store.projectChanges(id: project.id)) ?? [] }
     private func stepTitle(_ step: TeamProjectStep) -> String {
-        switch step {
-        case .discussion: return t("討論")
-        case .leader: return t("負責人")
-        case .proposal: return t("方案")
-        case .execution: return t("執行")
-        case .review: return t("驗收")
-        case .completed: return t("完成")
-        }
+        ProjectLabels(language: store.language).legacyStep(step)
     }
     var body: some View {
         ScrollView {
@@ -153,48 +146,48 @@ private struct ProjectDetailView: View {
                                     .background(step == workflow.step ? Color.orange.opacity(0.22) : Color.secondary.opacity(0.08), in: Capsule())
                             }
                         }
-                        Text("目前階段：" + stepTitle(workflow.step)).font(.headline)
+                        Text(StudioI18n.t("目前階段：", "Current step: ", store.language) + stepTitle(workflow.step)).font(.headline)
                         if workflow.step == .discussion {
                             discussionEditor
                             ForEach(workflow.discussion.suffix(12)) { entry in
                                 VStack(alignment: .leading, spacing: 6) {
-                                    Text(entry.displayName).font(.subheadline.weight(.semibold))
-                                    Text(entry.body).font(.body).textSelection(.enabled)
+                                    Text(entry.displayedSpeaker(language: store.language)).font(.subheadline.weight(.semibold))
+                                    Text(entry.displayedBody(language: store.language)).font(.body).textSelection(.enabled)
                                 }
                                 .padding(12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .studioCard()
                             }
                             HStack {
-                                Text(t("討論足夠後選負責人："))
+                                Text(StudioI18n.t("討論足夠後選負責人：", "When the discussion is done, choose a lead:", store.language))
                                 ForEach(workflow.participants) { agent in
                                     Button(agent.shortName) { store.chooseWorkflowLeader(id: project.id, agent: agent) }
                                         .disabled(!store.canRunProjects || store.projectBusy)
                                 }
                             }
                         } else if workflow.step == .leader {
-                            Text("負責人：" + (workflow.leader?.shortName ?? "未選擇"))
-                            Button(t("由負責人擬定可驗收方案")) { store.generateWorkflowProposal(id: project.id) }
+                            Text(StudioI18n.t("負責人：", "Lead: ", store.language) + (workflow.leader?.shortName ?? StudioI18n.t("未選擇", "not chosen", store.language)))
+                            Button(StudioI18n.t("由負責人擬定可驗收方案", "Ask the lead for a plan", store.language)) { store.generateWorkflowProposal(id: project.id) }
                                 .buttonStyle(.studioPrimary).disabled(!store.canRunProjects || store.projectBusy)
                         } else if workflow.step == .proposal {
-                            Text(t("工作方案（請確認後才允許執行）")).font(.headline)
+                            Text(StudioI18n.t("工作方案（請確認後才允許執行）", "Plan (nothing runs until you approve it)", store.language)).font(.headline)
                             Text(workflow.proposal).textSelection(.enabled)
-                            Button(t("核准方案並在副本執行")) { store.approveWorkflowAndRun(id: project.id) }
+                            Button(StudioI18n.t("核准方案並在副本執行", "Approve and run in a copy", store.language)) { store.approveWorkflowAndRun(id: project.id) }
                                 .buttonStyle(.studioPrimary).disabled(!store.canRunProjects || store.projectBusy)
-                            if workflow.reviewRejected { Text(t("上一輪被駁回，請重新檢查方案。"))
+                            if workflow.reviewRejected { Text(StudioI18n.t("上一輪被駁回，請重新檢查方案。", "The last round was rejected. Check the plan again.", store.language))
                                 .foregroundStyle(.orange).font(.caption) }
                         } else if workflow.step == .execution {
-                            Text(t("已核准方案；Codex 在獨立副本執行中。"))
+                            Text(StudioI18n.t("已核准方案；Codex 在獨立副本執行中。", "Plan approved. Codex is working in a separate copy.", store.language))
                                 .font(.caption).foregroundStyle(.secondary)
                             if project.phase == .failed {
-                                Button(t("重新在副本執行本輪任務")) { store.startProject(id: project.id) }
+                                Button(StudioI18n.t("重新在副本執行本輪任務", "Run this round again in a copy", store.language)) { store.startProject(id: project.id) }
                                     .disabled(!store.canRunProjects || store.projectBusy)
                             }
                         } else if workflow.step == .review {
-                            Text(t("執行完畢；必須逐檔檢查，由你決定驗收或駁回。"))
+                            Text(StudioI18n.t("執行完畢；必須逐檔檢查，由你決定驗收或駁回。", "The run is finished. Check each file, then accept or reject it.", store.language))
                                 .font(.caption).foregroundStyle(.secondary)
                         } else {
-                            Label(t("專案已驗收完成"), systemImage: "checkmark.seal")
+                            Label(StudioI18n.t("專案已驗收完成", "The project is accepted", store.language), systemImage: "checkmark.seal")
                                 .foregroundStyle(.green)
                         }
                     }
@@ -234,12 +227,12 @@ private struct ProjectDetailView: View {
                 if !project.report.isEmpty {
                     Divider()
                     Text(t("執行報告")).font(.headline)
-                    Text(project.report).textSelection(.enabled)
+                    Text(ProjectPresentation(language: store.language).legacyReport(project)).textSelection(.enabled)
                 }
                 if let review = project.reviewNotes, !review.isEmpty {
                     Divider()
                     Text(t("審查意見")).font(.headline)
-                    Text(review).textSelection(.enabled)
+                    Text(ProjectPresentation(language: store.language).legacyReview(review)).textSelection(.enabled)
                 }
                 if store.projectBusy && project.phase == .reviewing {
                     Button(t("中止"), role: .destructive) { store.stopProject() }
@@ -300,12 +293,12 @@ private struct FilePreviewView: View {
             HStack {
                 VStack(alignment: .leading) {
                     Text(t("修改前")).bold()
-                    ScrollView { Text(pair?.before ?? t("無法讀取")).font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                    ScrollView { Text(pair.map { ProjectPresentation(language: store.language).preview($0.before) } ?? t("無法讀取")).font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                 }.frame(maxWidth: .infinity)
                 Divider()
                 VStack(alignment: .leading) {
                     Text(t("修改後")).bold()
-                    ScrollView { Text(pair?.after ?? t("無法讀取")).font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                    ScrollView { Text(pair.map { ProjectPresentation(language: store.language).preview($0.after) } ?? t("無法讀取")).font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                 }.frame(maxWidth: .infinity)
             }
         }.padding()

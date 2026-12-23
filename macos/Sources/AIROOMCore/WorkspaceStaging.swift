@@ -11,13 +11,13 @@ public enum WorkspaceError: Error, LocalizedError {
     case invalidPhase
     public var errorDescription: String? {
         switch self {
-        case .unsafeFile(let name): return "不允許符號連結、特殊檔案或不安全路徑：\(name)"
-        case .exceedsLimit(let name): return "專案超出安全複製限制：\(name)"
-        case .missing(let name): return "找不到工作區：\(name)"
-        case .conflict(let files): return "原資料夾已有異動，未寫入：\(files.joined(separator: ", "))"
-        case .recoveryRequired(let journal): return "工作區有未完成的復原紀錄：\(journal)"
-        case .interruptedUndoRequiresReview: return "請先選擇要撤銷的檔案。"
-        case .invalidPhase: return "目前狀態不允許此操作"
+        case .unsafeFile(let name): return FailureNote.copyUnsafeFile.text(name)
+        case .exceedsLimit(let name): return FailureNote.copyTooLarge.text(name)
+        case .missing(let name): return FailureNote.copyMissing.text(name)
+        case .conflict(let files): return FailureNote.originalChanged.text(files.joined(separator: ", "))
+        case .recoveryRequired(let journal): return FailureNote.recoveryPending.text(journal)
+        case .interruptedUndoRequiresReview: return FailureNote.undoNeedsSelection.text()
+        case .invalidPhase: return FailureNote.wrongPhase.text()
         }
     }
 }
@@ -169,12 +169,12 @@ public final class WorkspaceStaging {
     public func prepare(id: UUID, source: URL, checkCancellation: () throws -> Void = {}) throws -> URL {
         let folder = source.standardizedFileURL
         if copies.overlaps(folder, storage) {
-            throw WorkspaceError.unsafeFile("專案與工作副本存放位置不能互相包含")
+            throw WorkspaceError.unsafeFile(FailureNote.copyInsideProject.text())
         }
         try requireDirectory(folder)
         let approved = try inventory(folder, ignoreSensitive: true, checkCancellation: checkCancellation)
         let stage = stageDirectory(id)
-        if copies.exists(stage) { throw WorkspaceError.unsafeFile("已有同一工作區，拒絕覆寫") }
+        if copies.exists(stage) { throw WorkspaceError.unsafeFile(FailureNote.copyExists.text()) }
         try copies.create(stage, privateRoot: true)
         do {
             let baseline = baselineDirectory(id), work = workingDirectory(id)
@@ -217,9 +217,9 @@ public final class WorkspaceStaging {
         func read(_ root: URL) -> String {
             let url = root.appendingPathComponent(path)
             // A missing side means the file was added (no "before") or deleted (no "after").
-            guard copies.exists(url) else { return "（這一側沒有這個檔案：新增或已刪除）" }
+            guard copies.exists(url) else { return FailureNote.previewMissing.text() }
             guard let data = try? copies.read(url), data.count <= limit, !data.contains(0),
-                  let text = String(data: data, encoding: .utf8) else { return "（二進位或內容過長，不顯示）" }
+                  let text = String(data: data, encoding: .utf8) else { return FailureNote.previewHidden.text() }
             return PrivacyGuard.redact(text)
         }
         return (read(baselineDirectory(id)), read(workingDirectory(id)))

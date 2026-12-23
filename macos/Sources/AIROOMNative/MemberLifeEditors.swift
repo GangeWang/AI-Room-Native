@@ -43,7 +43,7 @@ struct MemoryEditor: View {
                         HStack(alignment: .top, spacing: 10) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(proposal.text).textSelection(.enabled)
-                                if !proposal.origin.isEmpty { Text(proposal.origin).font(.caption2).foregroundStyle(.secondary) }
+                                if !proposal.origin.isEmpty { Text(NamePresentation(language: lang).memoryOrigin(proposal.origin)).font(.caption2).foregroundStyle(.secondary) }
                             }
                             Spacer()
                             Button(t("保留", "Keep")) { store.resolveProposal(member.agent, id: proposal.id, keep: true) }
@@ -78,7 +78,7 @@ struct MemoryEditor: View {
                         } else {
                             Text(entry.text).foregroundStyle(entry.off ? .secondary : .primary).textSelection(.enabled)
                         }
-                        Text([MemberPresentation(language: lang).source(entry.source), entry.origin].filter { !$0.isEmpty }.joined(separator: " · "))
+                        Text([MemberPresentation(language: lang).source(entry.source), NamePresentation(language: lang).memoryOrigin(entry.origin)].filter { !$0.isEmpty }.joined(separator: " · "))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -140,7 +140,7 @@ struct MemoryImportSheet: View {
                             Button { source = item.id } label: {
                                 HStack {
                                     Image(systemName: source == item.id ? "largecircle.fill.circle" : "circle")
-                                    Text(item.label).lineLimit(1).truncationMode(.middle)
+                                    Text(NamePresentation(language: lang).memoryOrigin(item.label)).lineLimit(1).truncationMode(.middle)
                                     Spacer()
                                     Text(t("\(item.count) 條", "\(item.count)")).font(.caption).foregroundStyle(.secondary)
                                 }
@@ -169,7 +169,7 @@ struct MemoryImportSheet: View {
                                                  set: { if $0 { picked.insert(index) } else { picked.remove(index) } })) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.text).lineLimit(6)
-                                    Text(item.origin).font(.caption2).foregroundStyle(.secondary)
+                                    Text(NamePresentation(language: lang).memoryOrigin(item.origin)).font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
                             .toggleStyle(.checkbox)

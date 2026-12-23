@@ -5,10 +5,10 @@ package enum PDFInputError: Error, LocalizedError, Equatable {
 
     package var errorDescription: String? {
         switch self {
-        case .unreadable: return "PDF 無法開啟或繪製頁面，請檢查檔案後再試。"
-        case .locked: return "PDF 已上鎖，請先解鎖再附上。"
-        case .tooManyPages: return "Codex 每輪最多處理 \(CodexTurnInput.pageLimit) 頁 PDF，請分批附上。"
-        case .tooLarge: return "PDF 或轉換後的頁面過大，請分割或壓縮後再試。"
+        case .unreadable: return FailureNote.pdfUnreadable.text()
+        case .locked: return FailureNote.pdfLocked.text()
+        case .tooManyPages: return FailureNote.pdfTooManyPages.text("\(CodexTurnInput.pageLimit)")
+        case .tooLarge: return FailureNote.pdfTooLarge.text()
         }
     }
 }

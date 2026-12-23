@@ -89,7 +89,7 @@ struct ChatView: View {
         }
         .alert(t("重新命名話題", "Rename topic"), isPresented: $renaming) {
             TextField(t("話題名稱", "Topic name"), text: $renameText)
-            Button(t("儲存", "Save")) { if let id = topic?.id { store.renameTopic(id, title: renameText) } }
+            Button(t("儲存", "Save")) { if let id = topic?.id { store.renameTopic(id, title: NamePresentation(language: lang).savedTopic(renameText)) } }
             Button(t("取消", "Cancel"), role: .cancel) {}
         }
     }
@@ -131,14 +131,14 @@ struct ChatView: View {
             Section(t("話題（舊話題已歸檔，可隨時翻回）", "Topics (archived topics can be reopened)")) {
                 ForEach(store.topics(for: agent)) { item in
                     Button { store.openTopic(item.id) } label: {
-                        Label("\(item.title) · \(item.updatedAt.formatted(date: .abbreviated, time: .shortened))",
+                        Label("\(NamePresentation(language: lang).topic(item.title)) · \(item.updatedAt.formatted(date: .abbreviated, time: .shortened))",
                               systemImage: item.archived ? "archivebox" : "checkmark.circle.fill")
                     }
                     .disabled(!item.archived)
                 }
             }
             Divider()
-            Button { renameText = topic?.title ?? ""; renaming = true } label: {
+            Button { renameText = topic.map { NamePresentation(language: lang).topic($0.title) } ?? ""; renaming = true } label: {
                 Label(t("重新命名目前話題…", "Rename current topic…"), systemImage: "pencil")
             }
             Button { if let id = topic?.id { memberLife.proposeMemories(topicID: id) } } label: {
@@ -146,7 +146,7 @@ struct ChatView: View {
             }
             .disabled(agent.executor == .unavailable || topic.map { memberLife.proposingMemory.contains($0.id) || !$0.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) } ?? true)
         } label: {
-            Label(topic?.title ?? TopicNaming.defaultTitle, systemImage: "text.bubble")
+            Label(NamePresentation(language: lang).topic(topic?.title ?? TopicNaming.defaultTitle), systemImage: "text.bubble")
                 .lineLimit(1).frame(maxWidth: 220)
         }
         .buttonStyle(.automatic)
@@ -371,7 +371,7 @@ struct ChatView: View {
                 }
                 if !message.attachments.isEmpty { attachmentStrip(message.attachments, removable: false) }
                 if !message.body.isEmpty {
-                    RichText(message.body)
+                    RichText(message.displayedBody(language: lang))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

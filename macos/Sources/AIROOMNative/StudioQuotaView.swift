@@ -5,6 +5,7 @@ import AIROOMCore
 /// guesses a limit from token consumption, and never turns failure into 0%.
 struct StudioQuotaCompact: View {
     let quota: AccountQuota?
+    let language: InterfaceLanguage
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { tick in
             if let quota, quota.isFresh(at: tick.date), quota.status == .ready,
@@ -12,7 +13,8 @@ struct StudioQuotaCompact: View {
                 Text("\(Int(limiting.remainingPercent.rounded()))%")
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(limiting.remainingPercent <= 20 ? Color.orange : Color.secondary)
-                    .help("\(limiting.label) · \(Int(limiting.remainingPercent.rounded()))% remaining")
+                    .help("\(QuotaPresentation(language: language).label(limiting)) · "
+                          + StudioI18n.t("剩餘 \(Int(limiting.remainingPercent.rounded()))%", "\(Int(limiting.remainingPercent.rounded()))% remaining", language))
             }
         }
     }
@@ -74,7 +76,7 @@ struct StudioQuotaView: View {
                                     ForEach(quota.windows) { window in
                                         VStack(alignment: .leading, spacing: 7) {
                                             HStack {
-                                                Text(window.label).font(.subheadline.weight(.semibold))
+                                                Text(QuotaPresentation(language: lang).label(window)).font(.subheadline.weight(.semibold))
                                                 Spacer()
                                                 Text(String(format: "%.1f%%", window.remainingPercent) + " " + t("剩餘", "remaining"))
                                                     .font(.subheadline.monospacedDigit())

@@ -262,7 +262,8 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                 : TopicNaming.title(from: prompt)
         }
         archive.conversations[index].messages.append(ChatMessage(role: .user, body: prompt, attachments: attachments))
-        archive.conversations[index].messages.append(ChatMessage(id: replyID, role: .assistant, body: archiveText(.deskRunning)))
+        archive.conversations[index].messages.append(ChatMessage(id: replyID, role: .assistant, body: archiveText(.deskRunning),
+                                                                   delivery: .inProgress))
         archive.conversations[index].updatedAt = .now
         archive.conversations[index].draft = ""
         archive.conversations[index].draftAttachments = []
@@ -294,14 +295,14 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                     }
                 }
                 guard activeRuns[agent] == .running(runID) else { throw NativeCLIError.cancelled }
-                updateReply(agent: agent, topicID: topicID, replyID: replyID, text: result.text)
+                updateReply(agent: agent, topicID: topicID, replyID: replyID, text: result.text, delivery: .completed)
                 setReplyModel(agent: agent, topicID: topicID, replyID: replyID,
                               model: result.model ?? (options.model.isEmpty ? nil : options.model))
                 updateTopicSession(topicID, sessionID: result.sessionID, through: replyID, profile: fingerprint)
                 services.notify(.reply(member: archive.memberName(agent), text: result.text))
             } catch {
                 updateReply(agent: agent, topicID: topicID, replyID: replyID,
-                            text: "\(archiveText(.deskFailed)): \(error.localizedDescription)")
+                            text: "\(archiveText(.deskFailed)): \(error.localizedDescription)", delivery: .failed)
                 // An unconfirmed exchange may or may not be in the CLI conversation: start fresh next time.
                 updateTopicSession(topicID, sessionID: nil, through: nil)
                 services.notify(.unfinished(member: archive.memberName(agent)))
@@ -330,10 +331,11 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         }
     }
 
-    private func updateReply(agent: MemberID, topicID: UUID, replyID: UUID, text: String) {
+    private func updateReply(agent: MemberID, topicID: UUID, replyID: UUID, text: String, delivery: RoomDelivery = .inProgress) {
         guard let index = index(of: agent), archive.conversations[index].id == topicID,
               let replyIndex = archive.conversations[index].messages.firstIndex(where: { $0.id == replyID }) else { return }
         archive.conversations[index].messages[replyIndex].body = text
+        archive.conversations[index].messages[replyIndex].delivery = delivery
         archive.conversations[index].updatedAt = .now
     }
 
@@ -455,7 +457,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
                 services.report(.revertedSelection(count: reviewedPaths.count))
             } else {
                 if let last = archive.conversations[index].messages.lastIndex(where: { $0.role == .assistant }) {
-                    archive.conversations[index].messages[last].body += "\n\n— 已撤銷這一輪的檔案變更 —"
+                    archive.conversations[index].messages[last].body += "\n\n" + SystemNote.changesUndone.text()
                 }
                 // The CLI conversation still remembers those edits; tell it before the next message.
                 archive.conversations[index].sessionNotes.append("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）")

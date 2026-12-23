@@ -119,7 +119,7 @@ final class CodexSessionWire: AgentSessionWire, @unchecked Sendable {
             } else if id == 2 {
                 guard let result = frame["result"] as? [String: Any],
                       let thread = (result["thread"] as? [String: Any])?["id"] as? String else {
-                    session.finished("Codex 未回傳工作階段")
+                    session.finished(FailureNote.codexNoSession.text())
                     session.stop()
                     return
                 }

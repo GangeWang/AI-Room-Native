@@ -1,0 +1,36 @@
+import Foundation
+
+/// A sentence the app saves into a record, with `%@` where a name or an error goes.
+/// The writer and the reader share one template, so a host can recognize the sentence and show
+/// it in another language while the saved text, and what models read, stays the same.
+package protocol NoteTemplate: RawRepresentable, CaseIterable, Sendable where RawValue == String {}
+
+package extension NoteTemplate {
+    /// The sentence to save. Details are inserted as they are, never read as a format.
+    func text(_ details: String...) -> String {
+        let parts = rawValue.components(separatedBy: "%@")
+        assert(details.count == parts.count - 1, "\(self) takes \(parts.count - 1) details")
+        return zip(parts, details + [""]).map { $0 + $1 }.joined()
+    }
+
+    /// The details when `text` is this whole sentence, or nil for any other text.
+    func details(in text: String) -> [String]? {
+        let parts = rawValue.components(separatedBy: "%@")
+        guard let first = parts.first, let last = parts.last, parts.count > 1 else { return text == rawValue ? [] : nil }
+        guard text.hasPrefix(first) else { return nil }
+        var rest = text.dropFirst(first.count), found: [String] = []
+        for part in parts.dropFirst().dropLast() {
+            guard let range = rest.range(of: part) else { return nil }
+            found.append(String(rest[..<range.lowerBound]))
+            rest = rest[range.upperBound...]
+        }
+        guard rest.hasSuffix(last) else { return nil }
+        return found + [String(rest.dropLast(last.count))]
+    }
+
+    /// The first of `notes` that `text` was written from.
+    static func read<S: Sequence>(_ text: String, among notes: S) -> (note: Self, details: [String])? where S.Element == Self {
+        for note in notes { if let details = note.details(in: text) { return (note, details) } }
+        return nil
+    }
+}

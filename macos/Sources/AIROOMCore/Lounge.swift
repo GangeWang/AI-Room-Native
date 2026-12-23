@@ -225,7 +225,7 @@ public enum LoungeEngine {
             if !state.passed.contains(speaker) { state.passed.append(speaker) }
             if present.allSatisfy(state.passed.contains) {
                 state.phase = .idle
-                return .ended("大家都沒有要補充的，這段聊天自然停下了。")
+                return .ended(SystemNote.everyonePassed.text())
             }
             return .silent
         case .react:
@@ -235,7 +235,7 @@ public enum LoungeEngine {
             if !state.accepted.contains(speaker) { state.accepted.append(speaker) }
             if present.allSatisfy({ state.accepted.contains($0) || $0 == state.proposalFrom }) {
                 state.phase = .idle
-                return .ended("大家都同意先聊到這裡，本次討論已自然結束。")
+                return .ended(SystemNote.everyoneAgreed.text())
             }
             return .silent
         case .reject:
@@ -251,7 +251,7 @@ public enum LoungeEngine {
                 state.accepted = []
             } else if state.calls >= proposeAfter {
                 state.phase = .idle
-                return .ended("本次討論已自然結束。")
+                return .ended(SystemNote.discussionEnded.text())
             }
             state.passed.removeAll { $0 == speaker }
             return .show(reply.body)

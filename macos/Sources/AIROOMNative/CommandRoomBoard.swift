@@ -98,7 +98,7 @@ struct CommandTaskCard: View {
             }
             if expanded, !task.result.isEmpty {
                 Divider()
-                RichText(task.result, font: .caption).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                RichText(labels.result(task), font: .caption).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             if !task.result.isEmpty || task.instruction.count > 140 {
                 Button(expanded ? t("收起", "Less") : t("看完整內容", "More"), action: onToggle)

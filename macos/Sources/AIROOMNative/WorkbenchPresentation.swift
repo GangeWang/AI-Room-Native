@@ -64,7 +64,9 @@ final class WorkbenchPresentation {
         let message: (title: String, body: String)
         switch event {
         case .desk(let value): message = DeskPresentation(language: language).notification(value)
-        case .room(let value, let text): message = (RoomPresentation(language: language).title(value), text)
+        case .room(let value, let text):
+            let room = RoomPresentation(language: language)
+            message = (room.title(value), room.body(value, text))
         case .project(let value): message = ProjectPresentation(language: language).notification(value)
         case .memoryProposal(let value): message = MemberPresentation(language: language).notification(value)
         case .commandRoom(let value): message = value.message

@@ -51,6 +51,23 @@ final class DeskEngineTests: XCTestCase {
         XCTAssertTrue(condition(), "Timed out waiting.", file: file, line: line)
     }
 
+    func testUndoingATurnIsNotedUnderTheReply() async throws {
+        var topic = Conversation(agent: .claude)
+        topic.draft = "Write a file"
+        let state = try SealedState(SavedState(conversations: [topic]), root: root)
+        let runner = ScriptedRunner()
+        runner.script = { request in
+            try Data("tea".utf8).write(to: URL(fileURLWithPath: request.settings.workspacePath).appendingPathComponent("tea.txt"))
+            return "FIXTURE-REPLY"
+        }
+        let engine = try makeEngine(state, runner: runner)
+        XCTAssertTrue(engine.submit("Write a file", attachments: [], to: .claude))
+        try await waitUntil { state.archive.conversations.first?.messages.last?.body == "FIXTURE-REPLY" && engine.undoable.contains(topic.id) }
+        engine.undoRound(.claude, topicID: topic.id)
+        XCTAssertEqual(state.archive.conversations.first?.messages.last?.body, "FIXTURE-REPLY\n\n— 已撤銷這一輪的檔案變更 —")
+        XCTAssertFalse(engine.undoable.contains(topic.id))
+    }
+
     func testSubmitRunsARoundInThePersonalFolderAndKeepsTheSession() async throws {
         var topic = Conversation(agent: .claude)
         topic.draft = "Fixture draft"
@@ -70,6 +87,7 @@ final class DeskEngineTests: XCTestCase {
 
         let done = try XCTUnwrap(state.archive.conversations.first)
         XCTAssertEqual(done.messages.map(\.body), ["Fixture question", "FIXTURE-REPLY"])
+        XCTAssertEqual(done.messages.map(\.delivery), [nil, .completed])
         XCTAssertEqual(done.title, TopicNaming.title(from: "Fixture question"))
         let request = try XCTUnwrap(runner.requests.first)
         XCTAssertEqual(runner.requests.count, 1)
@@ -140,6 +158,7 @@ final class DeskEngineTests: XCTestCase {
         let failed = try XCTUnwrap(state.archive.conversations.first)
         let expected = state.archive.settings.language == .english ? "Failed / Outcome Unknown" : "執行失敗／結果尚待確認"
         XCTAssertTrue(failed.messages.last?.body.hasPrefix(expected) == true)
+        XCTAssertEqual(failed.messages.map(\.delivery), [nil, .failed])
         XCTAssertNil(failed.sessionID)
     }
 

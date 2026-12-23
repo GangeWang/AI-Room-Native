@@ -80,13 +80,13 @@ final class ZCodeAppServer {
         let (id, signal) = try send(method, params)
         if signal.wait(timeout: .now() + timeout) == .timedOut {
             lock.lock(); waiters.removeValue(forKey: id); lock.unlock()
-            throw Failure(message: "ZCode 沒有在 \(Int(timeout)) 秒內回應 \(method)")
+            throw Failure(message: FailureNote.zcodeNoReply.text("\(Int(timeout))", method))
         }
         lock.lock(); let reply = replies.removeValue(forKey: id); lock.unlock()
         switch reply {
         case .success(let value): return value
         case .failure(let error): throw error
-        case nil: throw Failure(message: failure ?? "ZCode 結束了，沒有回應 \(method)")
+        case nil: throw Failure(message: failure ?? FailureNote.zcodeEndedDuring.text(method))
         }
     }
 
@@ -110,7 +110,7 @@ final class ZCodeAppServer {
         let signal = DispatchSemaphore(value: 0)
         lock.lock()
         if ended {
-            let failure = Failure(message: turnFailure ?? "ZCode 已結束")
+            let failure = Failure(message: turnFailure ?? FailureNote.zcodeEnded.text())
             lock.unlock()
             throw failure
         }
@@ -166,7 +166,7 @@ final class ZCodeAppServer {
         if method == nil, let id = (message["id"] as? NSNumber)?.intValue {
             let reply: Result<[String: Any], Error>
             if let error = message["error"] as? [String: Any] {
-                reply = .failure(Failure(message: PrivacyGuard.redact(error["message"] as? String ?? "ZCode 回報錯誤")))
+                reply = .failure(Failure(message: PrivacyGuard.redact(error["message"] as? String ?? FailureNote.zcodeError.text())))
             } else {
                 reply = .success(message["result"] as? [String: Any] ?? [:])
             }
@@ -182,7 +182,7 @@ final class ZCodeAppServer {
         if let id = message["id"] {
             answer(id: id, method: method, params: params)
         } else if method == "state.updated", params["reason"] as? String == "prompt_failed" {
-            lock.lock(); turnFailure = turnFailure ?? "ZCode 這一輪的模型請求失敗（prompt_failed）"; lock.unlock()
+            lock.lock(); turnFailure = turnFailure ?? FailureNote.zcodeModelFailed.text(); lock.unlock()
         }
     }
 
@@ -241,7 +241,7 @@ extension ZCode {
                 Thread.sleep(forTimeInterval: 0.1)
                 found = server.sessionFromServer
             }
-            guard let found else { throw ZCodeAppServer.Failure(message: "ZCode 沒有回傳工作階段 ID") }
+            guard let found else { throw ZCodeAppServer.Failure(message: FailureNote.zcodeNoSession.text()) }
             session = found
         }
 
@@ -276,9 +276,9 @@ extension ZCode {
         while !finished {
             try cancellation.check()
             Thread.sleep(forTimeInterval: 0.9)
-            if let failure = server.failure { throw NativeCLIError.processFailed("ZCode 執行失敗：\(failure)") }
-            guard server.underlyingProcess.isRunning else { throw NativeCLIError.processFailed("ZCode 在回覆前就結束了") }
-            guard Date() < deadline else { throw NativeCLIError.processFailed("ZCode 超過一小時沒有完成") }
+            if let failure = server.failure { throw NativeCLIError.processFailed(FailureNote.programFailedBecause.text("ZCode", failure)) }
+            guard server.underlyingProcess.isRunning else { throw NativeCLIError.processFailed(FailureNote.zcodeEndedBeforeReply.text()) }
+            guard Date() < deadline else { throw NativeCLIError.processFailed(FailureNote.zcodeTimedOut.text()) }
             guard let snapshot = try? readMessages() else { continue }
             try cancellation.check()
             guard let current = try scope.current(in: snapshot) else { continue }

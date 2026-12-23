@@ -145,8 +145,8 @@ struct ZCodeCLI: StagedCLI {
         let binary = attempt.binary
         guard let auth = loadAuth(binary) else {
             throw NativeCLIError.processFailed(unreadable()
-                ? "ZCode 的登入改用新的加密格式（ZCode 4 起金鑰放在鑰匙圈），AIROOM 目前讀不了，ZCode 成員暫時不能用。"
-                : "ZCode 尚未登入：請先在 ZCode 桌面版登入 Z.AI。")
+                ? FailureNote.zcodeSignInUnsupported.text()
+                : FailureNote.zcodeSignedOut.text())
         }
         return try turn(attempt, actualCWD, auth)
     }

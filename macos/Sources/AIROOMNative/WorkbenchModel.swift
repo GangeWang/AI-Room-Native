@@ -170,7 +170,7 @@ final class WorkbenchModel: ObservableObject {
             let binary = try CommandPlan.resolveExecutable(agent: agent, settings: archiveStore.archive.settings)
             NSWorkspace.shared.open(try LoginScript.write(agent: agent, executable: binary))
         } catch {
-            status.message = error.localizedDescription
+            status.message = MemberPresentation(language: archiveStore.archive.settings.language).failure(error)
         }
     }
 

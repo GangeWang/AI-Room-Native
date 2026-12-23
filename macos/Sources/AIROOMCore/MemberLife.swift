@@ -404,13 +404,13 @@ public enum MemoryImport {
             return []
         case .codex:
             return FileManager.default.fileExists(atPath: codexSummary(home).path)
-                ? [MemoryImportSource(id: "codex-summary", label: "Codex 記憶摘要：使用者畫像與偏好", count: 1)] : []
+                ? [MemoryImportSource(id: "codex-summary", label: AppName.codexMemorySummary.text(), count: 1)] : []
         case .claude:
             let root = claudeProjects(home)
             let names = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).sorted()
             return names.compactMap { name in
                 let files = claudeMemoryFiles(root.appendingPathComponent(name))
-                return files.isEmpty ? nil : MemoryImportSource(id: "claude:\(name)", label: "Claude 專案記憶：\(projectLabel(name))", count: files.count)
+                return files.isEmpty ? nil : MemoryImportSource(id: "claude:\(name)", label: AppName.claudeProjectMemory.text(projectLabel(name)), count: files.count)
             }
         }
     }
@@ -463,7 +463,7 @@ public enum MemoryImport {
                 ? section.body.joined(separator: "\n").components(separatedBy: "\n\n")
                     .map { MemberLife.clean($0, max: .max) }.filter { !$0.isEmpty }
                 : bullets
-            result += items.map { MemoryCandidate(text: cap($0), origin: String("Codex 記憶 · \(label)".prefix(80))) }
+            result += items.map { MemoryCandidate(text: cap($0), origin: String(AppName.codexMemory.text(label).prefix(80))) }
         }
         return result
     }
@@ -482,7 +482,7 @@ public enum MemoryImport {
         }
         let fact = body.replacingOccurrences(of: #"\[\[([^\]]+)\]\]"#, with: "$1", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return fact.isEmpty ? nil : MemoryCandidate(text: cap(fact), origin: String("Claude 記憶 · \(name)".prefix(80)))
+        return fact.isEmpty ? nil : MemoryCandidate(text: cap(fact), origin: String(AppName.claudeMemory.text(name).prefix(80)))
     }
 }
 

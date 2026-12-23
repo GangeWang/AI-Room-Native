@@ -118,24 +118,24 @@ public enum NativeCLIError: Error, LocalizedError {
         case .executableMissing(let name):
             #if os(macOS)
             if name == "claude" {
-                return "找不到 Claude Code。請先在 Claude Desktop 開啟 Code 分頁安裝內附執行端，或在設定指定 claude 的完整執行檔路徑。"
+                return FailureNote.claudeMissing.text()
             }
             if name == "dsh" {
-                return "找不到 DeepSeek Harness。請安裝 DeepSeek Harness.app，或在設定指定 dsh 的完整路徑。"
+                return FailureNote.deepSeekMissing.text()
             }
-            return "找不到可執行的 \(name)。可使用 ChatGPT.app / Codex.app 內附的 codex-cli，或在設定指定完整執行檔路徑。"
+            return FailureNote.programMissing.text(name)
             #else
             return "Executable \(name) not found. Check PATH or configure its full path."
             #endif
-        case .invalidWorkspace(let directory): return "工作資料夾不存在：\(directory)"
-        case .invalidPrompt: return "請輸入內容（最多 30,000 字）。"
-        case .cancelled: return "已停止"
+        case .invalidWorkspace(let directory): return FailureNote.workFolderMissing.text(directory)
+        case .invalidPrompt: return FailureNote.invalidPrompt.text()
+        case .cancelled: return FailureNote.stopped.text()
         case .processFailed(let message): return message
         case .geminiNoResponse(let language):
             return language == .english
                 ? "Gemini returned no text. AI Room cannot approve requests during a turn. If a file is needed, attach it or select its workspace. An empty reply will not trigger a retry."
-                : "Gemini 沒有回傳文字。AI Room 無法在執行中核准操作。若需要讀檔，請附上檔案或選擇所在的工作資料夾。空回覆不會觸發自動重送。"
-        case .noResponse(let name): return "\(name) 未輸出可辨識的回覆，沒有自動重送請求。"
+                : FailureNote.geminiSilent.text()
+        case .noResponse(let name): return FailureNote.unreadableReply.text(name)
         }
     }
 }

@@ -7,9 +7,9 @@ public enum PrivacyError: Error, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .sensitivePrompt: return "偵測到疑似 API Key、Token 或私鑰。請先移除機密資訊再送出。 / Possible credential detected in prompt."
-        case .blockedPath(let name): return "禁止存取機密檔案：\(name) / Sensitive path blocked"
-        case .unsafeExecutable(let name): return "執行檔來源無法驗證，拒絕執行：\(name)"
+        case .sensitivePrompt: return FailureNote.secretInPrompt.text()
+        case .blockedPath(let name): return FailureNote.privatePath.text(name)
+        case .unsafeExecutable(let name): return FailureNote.programUntrusted.text(name)
         }
     }
 }

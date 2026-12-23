@@ -103,7 +103,7 @@ public struct CodexServerWire {
             else {
                 let error = turn["error"] as? [String: Any]
                 failure = error?["codexErrorInfo"] as? String == "usageLimitExceeded"
-                    ? (error?["message"] as? String).map { "Codex 額度已用完：\($0)" } ?? ImageGenerationError.quota.localizedDescription
+                    ? (error?["message"] as? String).map { FailureNote.codexQuota.text($0) } ?? ImageGenerationError.quota.localizedDescription
                     : error?["message"] as? String ?? "Codex turn ended: \(status)"
             }
             stage = .finished
@@ -143,10 +143,10 @@ public final class CodexAppServerRunner: Sendable {
     /// Why a turn should be given up now, if it should.
     static func timeout(now: TimeInterval, started: TimeInterval, lastHeard: TimeInterval, idle: TimeInterval) -> String? {
         if now - lastHeard >= max(1, idle) {
-            return "Codex App Server 已經 \(Int(max(1, idle) / 60)) 分鐘沒有任何動靜；這一輪沒有確認完成，不會自動重送"
+            return FailureNote.codexIdle.text("\(Int(max(1, idle) / 60))")
         }
         if now - started >= turnLimit {
-            return "Codex App Server 這一輪已經跑了 \(Int(turnLimit / 60)) 分鐘仍未結束；這一輪沒有確認完成，不會自動重送"
+            return FailureNote.codexTooLong.text("\(Int(turnLimit / 60))")
         }
         return nil
     }

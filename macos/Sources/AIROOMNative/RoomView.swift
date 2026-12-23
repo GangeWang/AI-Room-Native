@@ -27,7 +27,7 @@ struct RoomView: View {
                                 Button {
                                     store.selectRoom(room.id)
                                 } label: {
-                                    Label(room.title, systemImage: room.id == store.activeRoom?.id ? "checkmark.circle.fill" : "text.bubble")
+                                    Label(NamePresentation(language: lang).room(room.title), systemImage: room.id == store.activeRoom?.id ? "checkmark.circle.fill" : "text.bubble")
                                 }
                             }
                             Divider()
@@ -35,7 +35,7 @@ struct RoomView: View {
                                 store.createRoom()
                             } label: { Label(t("新對話室", "New room"), systemImage: "plus") }
                         } label: {
-                            Label(store.activeRoom?.title ?? t("討論室", "Discussion"), systemImage: "rectangle.stack")
+                            Label(store.activeRoom.map { NamePresentation(language: lang).room($0.title) } ?? t("討論室", "Discussion"), systemImage: "rectangle.stack")
                         }
                         .buttonStyle(.automatic)
                         .fixedSize()
@@ -131,7 +131,7 @@ struct RoomView: View {
                                     }
                                     VStack(alignment: .leading, spacing: 7) {
                                         HStack {
-                                            Text(entry.displayName).font(.subheadline.weight(.semibold))
+                                            Text(entry.displayedSpeaker(language: lang)).font(.subheadline.weight(.semibold))
                                             if entry.isMinutes {
                                                 Label(t("會議紀要", "Minutes"), systemImage: "doc.text")
                                                     .font(.caption2.weight(.semibold)).foregroundStyle(StudioTheme.amber)
@@ -340,7 +340,9 @@ struct RoomView: View {
             HStack(spacing: 10) {
                 Label(phaseLabel(lounge.phase), systemImage: "bubble.left.and.bubble.right")
                     .font(.caption.weight(.semibold)).foregroundStyle(StudioTheme.warning)
-                if let reason = lounge.reason { Text(reason).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                if let reason = lounge.reason {
+                    Text(SystemNotePresentation(language: lang).waitingReason(reason)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
                 Spacer()
                 if lounge.phase == .paused && !store.roomRunning {
                     Button(t("繼續聊", "Continue")) { store.continueLounge() }.controlSize(.small)
@@ -391,7 +393,7 @@ struct RoomView: View {
                         StudioAvatar(agent: agent, size: 20)
                         Text(String(repeating: "✋", count: vote.want) + (vote.want == 0 ? t("沒有補充", "No addition") : ""))
                             .font(.caption)
-                        Text(vote.why).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(vote.want == 0 ? RoomPresentation(language: lang).failure(vote.why) : vote.why).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
                         if lounge.phase == .awaitingHost && vote.want > 0 && !lounge.supplemented.contains(agent) {
                             Button(t("請他補充", "Let them add")) { store.pickHand(agent) }.controlSize(.small)
@@ -411,7 +413,7 @@ struct RoomView: View {
     private func exportRoom() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.init(filenameExtension: "md")!]
-        panel.nameFieldStringValue = "\(store.activeRoom?.title ?? "AIROOM").md"
+        panel.nameFieldStringValue = "\(store.activeRoom.map { NamePresentation(language: lang).room($0.title) } ?? "AIROOM").md"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try store.roomMarkdown().write(to: url, atomically: true, encoding: .utf8) }
         catch { store.statusMessage = error.localizedDescription }

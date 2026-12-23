@@ -151,6 +151,10 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertTrue(engine.enqueueScheduledMessage(roomID: room.id, text: "Now"))
         XCTAssertEqual(state.archive.rooms[0].participants, [.codex])
         XCTAssertEqual(state.archive.rooms[0].entries.map(\.body), ["Now"])
+        XCTAssertEqual(state.archive.rooms[0].entries.map(\.displayName), ["定時主持"])
+        state.archive.rooms = []
+        XCTAssertNotNil(engine.ensureLiveRoom())
+        XCTAssertEqual(state.archive.rooms.map(\.title), ["直播間"])
     }
 
     func testLiveProgressStartsFreshForEverySpeakerAndClosesEachEntry() async throws {

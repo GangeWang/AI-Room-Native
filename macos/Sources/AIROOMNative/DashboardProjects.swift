@@ -18,14 +18,6 @@ struct DashboardProjects {
         if flow.step == .executing && flow.paused {
             return language == .english ? "Paused" : "已暫停"
         }
-        guard language == .english else { return flow.step.title }
-        switch flow.step {
-        case .discussion: return "Discussion"
-        case .leader: return "Choose lead"
-        case .plan: return "Plan"
-        case .executing: return "Running"
-        case .acceptance: return "Awaiting review"
-        case .completed: return "Completed"
-        }
+        return ProjectLabels(language: language).step(flow.step)
     }
 }

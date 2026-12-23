@@ -89,7 +89,7 @@ final class ProjectFlowContext: ProjectFlowRecords {
     /// read modes work on a filtered temporary copy of it.
     func call(_ id: UUID, agent: MemberID, prompt: String, folder: String,
               access: ExecutionAccess, stage: String = "") async throws -> String {
-        if cancelled { throw NativeCLIError.processFailed("已停止") }
+        if cancelled { throw NativeCLIError.processFailed(FailureNote.stopped.text()) }
         // A saved project may predate the change of program. Refuse before reserving
         // work or counting a call, and never treat a program name as a quota failure.
         if let card = archive.members.first(where: { $0.agent == agent }), card.executor == .unavailable {

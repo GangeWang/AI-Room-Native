@@ -1,0 +1,120 @@
+import AIROOMCore
+import Foundation
+
+extension BilingualPresentation {
+    /// The app's own wording of a failure, in the interface language. A program's or a server's
+    /// own message is never translated.
+    func failure(_ saved: String) -> String {
+        language == .english ? FailurePresentation.english(saved) : saved
+    }
+
+    func failure(_ error: Error) -> String { failure(error.localizedDescription) }
+}
+
+private enum FailurePresentation {
+    /// "X 執行失敗" also fits a sentence a server may send. Take it only for a program the app runs.
+    private static let programs = Set(Executor.allCases.map(\.rawValue) + ["Claude", "DeepSeek Harness", "Codex App Server"])
+
+    static func english(_ saved: String) -> String {
+        guard let match = FailureNote.read(saved, among: FailureNote.allCases) else { return saved }
+        return english(match.note, match.details) ?? saved
+    }
+
+    /// Usually the file's path, which stays as it is even when it reads like one of the app's sentences.
+    private static func copyDetail(_ detail: String) -> String {
+        [FailureNote.copyInsideProject, .copyExists].contains { $0.rawValue == detail } ? english(detail) : detail
+    }
+
+    private static func english(_ note: FailureNote, _ d: [String]) -> String? {
+        switch note {
+        case .programExited, .programFailedBecause, .programFailed, .turnIncomplete, .unreadableReply:
+            guard programs.contains(d[0]) else { return nil }
+        default: break
+        }
+        return switch note {
+        case .stopped: "Stopped"
+        case .noAnswer: "No reply"
+        case .claudeMissing: "Couldn't find Claude Code. Open the Code tab in Claude Desktop once to install it, or set the full path to claude in Settings."
+        case .deepSeekMissing: "Couldn't find DeepSeek Harness. Install DeepSeek Harness.app, or set the full path to dsh in Settings."
+        case .programMissing: "Couldn't find \(d[0]). Use the codex-cli bundled with ChatGPT.app or Codex.app, or set the full path in Settings."
+        case .programUnknown: UnavailableProgramError(language: .english).message
+        case .programUnsupported: UnavailableProgramError(name: d[0], language: .english).message
+        case .workFolderMissing: "The working folder does not exist: \(d[0])"
+        case .invalidPrompt: "Enter a message (up to 30,000 characters)."
+        case .unreadableReply: "\(d[0]) returned no readable reply. The request was not sent again."
+        case .conversationLost: "The earlier CLI conversation can't be continued."
+        case .lineTooLong: "The CLI sent a line that was too long, so the run was stopped."
+        case .programExited: "\(d[0]) failed (exit \(d[1])): \(english(d[2]))"
+        case .programFailedBecause: "\(d[0]) failed: \(english(d[1]))"
+        case .programFailed: "\(d[0]) failed"
+        case .turnIncomplete: "\(d[0]) did not complete this turn (\(d[1] == "未知狀態" ? "unknown status" : d[1]))"
+
+        case .geminiSilent: NativeCLIError.geminiNoResponse(.english).localizedDescription
+        case .codexQuota: "Codex ran out of quota: \(d[0])"
+        case .codexIdle: "Codex App Server has been silent for \(d[0]) min. This turn was not confirmed and will not be sent again automatically."
+        case .codexTooLong: "This Codex App Server turn has run for \(d[0]) min without finishing. It was not confirmed and will not be sent again automatically."
+        case .codexNoSession: "Codex returned no session."
+
+        case .zcodeSignInUnsupported: "ZCode now encrypts its sign-in in a new format (from ZCode 4 the key is in the Keychain). AIROOM can't read it yet, so ZCode members are unavailable."
+        case .zcodeSignedOut: "ZCode is not signed in. Sign in to Z.AI in the ZCode desktop app first."
+        case .zcodeNoReply: "ZCode did not answer \(d[1]) within \(d[0]) s"
+        case .zcodeEndedDuring: "ZCode ended without answering \(d[0])"
+        case .zcodeEnded: "ZCode has ended"
+        case .zcodeError: "ZCode reported an error"
+        case .zcodeModelFailed: "The model request in this ZCode turn failed (prompt_failed)"
+        case .zcodeNoSession: "ZCode returned no session ID"
+        case .zcodeEndedBeforeReply: "ZCode ended before replying"
+        case .zcodeTimedOut: "ZCode did not finish within an hour"
+        case .zcodeReplyTooLarge: "A message from ZCode was too large. Start a new topic or attach fewer files at a time."
+        case .zcodeUnverifiable: "Couldn't match the continued ZCode message. Check the original conversation, then try again."
+        case .zcodeAttachmentUnreadable: "ZCode can't read this attachment. Attach it again: \(d[0])"
+        case .zcodeAttachmentIncomplete: "This ZCode attachment is incomplete. Attach it again: \(d[0])"
+        case .zcodeAttachmentFailed: "ZCode can't read the attachment \(d[0]). This turn was not sent again."
+        case .zcodeAttachmentUnconfirmed: "Couldn't confirm that ZCode received \(d[0]). This turn was not sent again."
+
+        case .fileUnsupported: "Unsupported file type: \(d[0]) (attach images, PDF or text files)"
+        case .fileNotText: "Unsupported file type: \(d[0]) (this member accepts text files only)"
+        case .fileTooLarge: "The file is too large: \(d[0])"
+        case .imageUnreadable: "Can't read the image \(d[0]). It may be incomplete or damaged. Attach it again."
+        case .imageTooManyPixels: "The image is too large: \(d[0]) (up to \(Int(d[1]).map { "\($0 / 100)" } ?? d[1]) megapixels). Make it smaller and attach it again."
+        case .tooManyFiles: "Each message can have up to \(d[0]) attachments."
+        case .filesNotAccepted: "This member's program accepts text only and can't read images or PDF: \(d[0]). Attach a text file, or ask Claude, Codex, Gemini or GLM."
+        case .pdfUnreadable: "The PDF can't be opened or drawn. Check the file and try again."
+        case .pdfLocked: "The PDF is locked. Unlock it before attaching it."
+        case .pdfTooManyPages: "Codex can process up to \(d[0]) PDF pages per turn. Attach them in parts."
+        case .pdfTooLarge: "The PDF or its rendered pages are too large. Split or compress it and try again."
+
+        case .imageQuota: "Codex ran out of image quota. Try again after it resets."
+        case .imageFailedBecause: "Codex did not finish the image: \(english(d[0]))"
+        case .imageFailed: "Codex did not finish the image."
+        case .imageEmpty: "Codex returned no image."
+        case .imageTooLarge: "The generated image is over 20 MB and was not saved."
+        case .imageMalformed: "The generated image is incomplete and was not saved."
+        case .imageTypeUnsupported: "The returned file is not a PNG, JPG or WebP image and was not saved."
+        case .imageOutsideStore: "Codex reported an image outside its own folder. It was not read."
+
+        case .copyUnsafeFile: "Symbolic links, special files and unsafe paths are not allowed: \(copyDetail(d[0]))"
+        case .copyInsideProject: "The project and its work copies cannot contain each other"
+        case .copyExists: "This workspace already exists and was not overwritten"
+        case .copyTooLarge: "The project is over the safe copy limit: \(d[0])"
+        case .copyMissing: "Couldn't find the workspace: \(d[0])"
+        case .originalChanged: "The original folder has changed. Nothing was written: \(d[0])"
+        case .recoveryPending: "The workspace has an unfinished recovery record: \(d[0])"
+        case .undoNeedsSelection: "Select the files to revert first."
+        case .wrongPhase: "This is not available in the current state."
+        case .previewMissing: "(No file on this side: it was added or deleted)"
+        case .previewHidden: "(Binary or too long to show)"
+        case .secretInPrompt: "Possible API key, token or private key found. Remove it before sending."
+        case .privatePath: "Access to a private file was blocked: \(d[0])"
+        case .programUntrusted: "The program's origin can't be verified, so it was not run: \(d[0])"
+
+        case .planUnreadable: "The lead's plan is not readable JSON. Ask for a new one."
+        case .planEmpty: "The plan has no rounds or tasks."
+        case .planUnknownMember: "The plan assigns a task to someone who is not in this project: \(d[0])"
+        case .planUnknownRound: "A task points to a round that does not exist: \(d[0])"
+        case .planTooLarge: "The plan is too large (up to 20 rounds and 60 tasks). Ask for a shorter one."
+        case .taskConflict:
+            "Another task in this round changed the same file (\(d[0].replacingOccurrences(of: "、", with: ", "))), so this one was not merged. Click Continue to redo it on the latest copy."
+        }
+    }
+}

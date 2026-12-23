@@ -263,7 +263,12 @@ final class CollaborationTests: XCTestCase {
         try FileManager.default.removeItem(at: work.appendingPathComponent("remove.txt"))
         let changes = try staged.changes(id: id)
         XCTAssertEqual(changes.count, 3)
+        XCTAssertThrowsError(try staged.prepare(id: id, source: source)) {
+            XCTAssertEqual($0.localizedDescription, "不允許符號連結、特殊檔案或不安全路徑：已有同一工作區，拒絕覆寫")
+        }
         XCTAssertEqual(try staged.preview(id: id, file: "one.txt").before, "before")
+        XCTAssertEqual(try staged.preview(id: id, file: "new.txt").before, "（這一側沒有這個檔案：新增或已刪除）")
+        XCTAssertEqual(try staged.preview(id: id, file: "one.txt", limit: 1).after, "（二進位或內容過長，不顯示）")
         XCTAssertEqual(try String(contentsOf: source.appendingPathComponent("one.txt"), encoding: .utf8), "before")
         _ = try staged.apply(id: id, original: source)
         XCTAssertEqual(try String(contentsOf: source.appendingPathComponent("one.txt"), encoding: .utf8), "after")

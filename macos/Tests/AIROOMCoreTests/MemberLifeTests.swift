@@ -217,6 +217,7 @@ final class MemberLifeTests: XCTestCase {
         let home = try fakeHome()
         defer { try? FileManager.default.removeItem(at: home) }
         XCTAssertEqual(MemoryImport.sources(for: .codex, home: home).map(\.id), ["codex-summary"])
+        XCTAssertEqual(MemoryImport.sources(for: .codex, home: home).map(\.label), ["Codex 記憶摘要：使用者畫像與偏好"])
         let codex = try MemoryImport.candidates(for: .codex, source: "codex-summary", home: home)
         XCTAssertEqual(codex.map(\.text), ["Prefers Traditional Chinese", "Builds a macOS app", "喜歡簡短回覆， 先給結論。", "不喜歡反覆重啟。"])
         XCTAssertEqual(codex.first?.origin, "Codex 記憶 · User Profile")

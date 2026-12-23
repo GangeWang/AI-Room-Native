@@ -256,7 +256,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
             prompt: RoundtableFlow.findingsPrompt(topic, lead: lead, names: names, persona: MemberPersona.workPersona(for: lead.agent, in: archive)), files: [])
         guard let current = topicIndex(id) else { return }
         archive.roundtableTopics[current].findings = result.succeeded ? result.text : ""
-        archive.roundtableTopics[current].findingsError = result.succeeded ? nil : (result.error ?? "沒有回覆")
+        archive.roundtableTopics[current].findingsError = result.succeeded ? nil : (result.error ?? FailureNote.noAnswer.text())
         // Keep the deliberation room's briefing in step with the list.
         if let roomID = archive.roundtableTopics[current].roomID,
            let room = archive.rooms.firstIndex(where: { $0.id == roomID }) {
@@ -281,7 +281,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
         let topic = archive.roundtableTopics[index]
         var discussion = LoungeState(style: .meeting)
         discussion.handRaise = true
-        let room = TeamRoom(title: "圓桌：\(topic.title)", participants: topic.members, lounge: discussion,
+        let room = TeamRoom(title: AppName.roundtableRoom.text(topic.title), participants: topic.members, lounge: discussion,
                             roundtableID: topic.id, briefing: RoundtableFlow.briefing(topic, names: names),
                             readFolder: topic.folder)
         archive.rooms.append(room)
@@ -375,7 +375,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
             guard !cancelQueue else { throw CancellationError() }
             return RoundtableSubmission(agent: agent, text: result.text)
         } catch {
-            return RoundtableSubmission(agent: agent, error: cancelQueue ? "已停止" : error.localizedDescription)
+            return RoundtableSubmission(agent: agent, error: cancelQueue ? FailureNote.stopped.text() : error.localizedDescription)
         }
     }
 }

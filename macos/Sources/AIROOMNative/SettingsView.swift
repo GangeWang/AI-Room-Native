@@ -49,7 +49,7 @@ struct SettingsView: View {
                             ForEach(archiveStore.archive.members) { member in
                                 HStack(spacing: 6) {
                                     StudioAvatar(agent: member.agent, size: 22)
-                                    Text("\(member.name)：「\(member.address(ownerName: archiveStore.archive.settings.ownerName))」").font(.caption)
+                                    Text(t("\(member.name)：「\(member.address(ownerName: archiveStore.archive.settings.ownerName))」", "\(member.name): “\(member.address(ownerName: archiveStore.archive.settings.ownerName))”")).font(.caption)
                                         .lineLimit(1)
                                 }
                                 .padding(.leading, 3).padding(.trailing, 10).padding(.vertical, 3)

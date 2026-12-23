@@ -79,7 +79,7 @@ final class MemberLifeStoreTests: XCTestCase {
         let card = try XCTUnwrap(try persistence.load().members.first { $0.agent == .claude })
         XCTAssertEqual(card.memories.map(\.text), ["Already saved"])
         XCTAssertEqual(card.memoryProposals.map(\.text), ["Already waiting", "Keep updates short", "Use compact examples"])
-        XCTAssertTrue(card.memoryProposals[1].origin.contains("Fixture preferences"))
+        XCTAssertEqual(card.memoryProposals[1].origin, "\(card.name) · 話題「Fixture preferences」")
         store.resolveProposal(.claude, id: card.memoryProposals[1].id, keep: true)
         store.resolveProposal(.claude, id: card.memoryProposals[2].id, keep: false)
         let resolved = try XCTUnwrap(try persistence.load().members.first { $0.agent == .claude })

@@ -272,7 +272,9 @@ public struct TeamRoom: Identifiable, Codable, Equatable, Sendable {
     /// The AI live show's own room (the 直播間), kept apart from the lounge topics.
     public var isLiveRoom: Bool
 
-    public init(id: UUID = UUID(), title: String = "茶歇室", entries: [RoomEntry] = [], participants: [MemberID] = MemberID.builtIn,
+    public static let defaultTitle = AppName.lounge.rawValue
+
+    public init(id: UUID = UUID(), title: String = Self.defaultTitle, entries: [RoomEntry] = [], participants: [MemberID] = MemberID.builtIn,
                 updatedAt: Date = .now, lounge: LoungeState = LoungeState(), summary: String = "",
                 summaryThroughEntryID: UUID? = nil, carriedSummary: String = "",
                 roundtableID: UUID? = nil, briefing: String = "", projectID: UUID? = nil, readFolder: String = "",

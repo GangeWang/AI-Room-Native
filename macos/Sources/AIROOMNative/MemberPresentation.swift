@@ -37,7 +37,7 @@ struct MemberPresentation: BilingualPresentation {
         case .busy:
             return pick("這位成員正在工作，請先停止。", "This member is busy. Stop their work first.")
         case .failure(let error):
-            return error.localizedDescription
+            return failure(error)
         case let .imported(count, disabled):
             return disabled > 0
                 ? pick("已匯入；其中 \(disabled) 條超過啟用上限，先關閉保存，精簡後可再打開。", "Import complete. Disabled entries over the active limit: \(disabled). Shorten them before enabling them again.")
@@ -51,7 +51,7 @@ struct MemberPresentation: BilingualPresentation {
         case let .proposed(member, count):
             return pick("\(member) 提議了 \(count) 條記憶，到「成員」頁確認。", "\(member) suggested new memories (\(count)). Review them in Members.")
         case .proposalFailed(let error):
-            return pick("記憶提議沒有完成：\(error.localizedDescription)", "Could not finish the memory proposal: \(error.localizedDescription)")
+            return pick("記憶提議沒有完成：\(error.localizedDescription)", "Could not finish the memory proposal: \(failure(error))")
         }
     }
 

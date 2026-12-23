@@ -3,7 +3,7 @@ import XCTest
 
 final class AttentionDismissTests: XCTestCase {
     private func item(_ id: String, _ title: String) -> AttentionItem {
-        AttentionItem(id: id, kind: .decision, title: title, detail: "d", target: .settings)
+        AttentionItem(id: id, reason: .handRaised(room: title), target: .settings)
     }
 
     func testIgnoredItemsStayHiddenUntilTheyChange() {

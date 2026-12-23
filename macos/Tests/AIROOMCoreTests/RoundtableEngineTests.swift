@@ -130,6 +130,7 @@ final class RoundtableEngineTests: XCTestCase {
         XCTAssertEqual(runner.requests.last?.agent, .codex)
         let roomID = try XCTUnwrap(topic.roomID)
         XCTAssertEqual(state.archive.rooms.first { $0.id == roomID }?.roundtableID, id)
+        XCTAssertEqual(state.archive.rooms.first { $0.id == roomID }?.title, "圓桌：Fixture")
         XCTAssertEqual(deliberation.posts.map(\.roomID), [roomID])
 
         XCTAssertTrue(engine.sendToDeliberation(id, text: "  Owner follow-up.  "))
