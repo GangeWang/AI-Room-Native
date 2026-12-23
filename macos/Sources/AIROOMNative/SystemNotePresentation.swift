@@ -8,8 +8,15 @@ struct SystemNotePresentation: BilingualPresentation {
     /// Pass only the sentences the app can have written in that place. A member's reply with
     /// the same words is not one of them and stays as it is.
     func text<S: Sequence>(_ saved: String, among notes: S) -> String where S.Element == SystemNote {
-        guard language == .english, let match = SystemNote.read(saved, among: notes) else { return saved }
-        return english(match.note, match.details) ?? saved
+        guard let match = SystemNote.read(saved, among: notes) else { return saved }
+        guard language == .zhTW else { return english(match.note, match.details) ?? saved }
+        if match.note == .scheduleSent { return match.note.text(match.details.map(NamePresentation(language: language).room)) }
+        // The sentence is Chinese already. The reason inside it may not be.
+        let reasons: [SystemNote: Int] = [.replyUnconfirmed: 0, .showReplyUnconfirmed: 0, .imageUnfinished: 0, .projectReplyFailed: 0, .leadUnfinished: 1]
+        guard let reason = reasons[match.note] else { return saved }
+        var details = match.details
+        details[reason] = failure(details[reason])
+        return match.note.text(details)
     }
 
     /// Why a discussion waits. Shared by the lounge, a roundtable's deliberation and notifications.

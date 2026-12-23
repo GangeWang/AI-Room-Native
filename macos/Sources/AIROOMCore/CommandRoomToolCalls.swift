@@ -162,7 +162,7 @@ final class CommandRoomToolCalls {
             return error(t("這些檔案有別的任務持有，一個都沒申請到：", "Other tasks hold these files, so nothing was claimed: ")
                          + "\n" + lines.joined(separator: "\n"))
         case .invalid(let bad)?:
-            return error(t("這些路徑不能申請：", "These paths cannot be claimed: ") + replies.list(bad))
+            return error(CommandLogText.pathsRefused.text(replies.list(bad), english: english))
         case nil:
             return taskEnded()
         }

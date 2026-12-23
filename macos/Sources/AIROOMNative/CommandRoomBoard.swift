@@ -91,7 +91,7 @@ struct CommandTaskCard: View {
                 // A flag and words, not colour alone.
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text(t("沒申請就改了：", "Changed without a claim: ") + task.unclaimedChanges.joined(separator: "、"))
+                    Text(t("沒申請就改了：", "Changed without a claim: ") + task.unclaimedChanges.joined(separator: t("、", ", ")))
                         .lineLimit(expanded ? nil : 2).textSelection(.enabled)
                 }
                 .font(.caption2)

@@ -24,20 +24,20 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .noCommits(let path): return "「\(path)」是 git repo，但還沒有任何 commit，無法開分支。請先提交一次。"
-        case .outsideWorktree(let path): return "「\(path)」不在這間指揮室的 WIP 區裡。"
-        case .nothingToCommit(let path): return "「\(path)」沒有可以提交的改動。"
-        case .uncommittedChanges(let paths): return "WIP 區還有沒提交的改動：\(paths.joined(separator: "、"))"
+        case .noCommits(let path): return CommandFailureNote.noCommits.text(path)
+        case .outsideWorktree(let path): return CommandFailureNote.outsideWorktree.text(path)
+        case .nothingToCommit(let path): return CommandFailureNote.nothingToCommit.text(path)
+        case .uncommittedChanges(let paths): return CommandFailureNote.uncommittedChanges.text(paths.joined(separator: "、"))
         case .ignoredFiles(let paths): return CommandRoomReplies.ignoredWorktreeNotice(paths, english: false)
-        case .worktreeLinkChanged(let path): return "「\(path)」的 .git 指標被改過，已停止在這裡執行 git。"
+        case .worktreeLinkChanged(let path): return CommandFailureNote.worktreeLinkChanged.text(path)
         case .headMoved(let expected, let actual):
-            return "房間分支被 AI Room 以外的操作移動了（應為 \(expected.prefix(8))，實際是 \(actual.prefix(8))），已停止提交。"
-        case .branchExists(let branch): return "你的 repo 已經有「\(branch)」這個分支，沒有覆蓋。"
-        case .notRepositoryRoot(let path): return "「\(path)」不是 repo 的最上層資料夾，指揮室要從 repo 的最上層開。"
-        case .invalidWithheldPath(let path): return "無法排除無效的敏感檔路徑「\(path)」，已停止建立初始提交。"
-        case .withheldPathStaged: return "Git 暫存區內有應排除的敏感檔，已停止建立初始提交。"
-        case .temporaryCodexWorkspace(let path): return "Codex 工作者不能使用暫存資料夾內的指揮室路徑「\(path)」。"
-        case .gitFailed(let message): return "git 失敗：\(message)"
+            return CommandFailureNote.headMoved.text(String(expected.prefix(8)), String(actual.prefix(8)))
+        case .branchExists(let branch): return CommandFailureNote.branchExists.text(branch)
+        case .notRepositoryRoot(let path): return CommandFailureNote.notRepositoryRoot.text(path)
+        case .invalidWithheldPath(let path): return CommandFailureNote.invalidWithheldPath.text(path)
+        case .withheldPathStaged: return CommandFailureNote.withheldPathStaged.text()
+        case .temporaryCodexWorkspace(let path): return CommandFailureNote.temporaryCodexWorkspace.text(path)
+        case .gitFailed(let message): return CommandFailureNote.gitFailed.text(message)
         }
     }
 }

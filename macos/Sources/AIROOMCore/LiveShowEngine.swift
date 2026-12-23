@@ -213,12 +213,13 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         }
         do { try PrivacyGuard.validatePrompt(text) }
         catch { services.report(.inputRejected(error)); return false }
-        let viewer = "觀眾 · \(label.isEmpty ? AppName.anonymousViewer.text() : label)"
+        let viewer = "\(LiveSpeakerLabel.viewer) · \(label.isEmpty ? AppName.anonymousViewer.text() : label)"
         archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: viewer, body: text))
         archive.rooms[index].updatedAt = .now
         bodyShow.broadcast(LiveBodyPrompt.audience(viewer, text))
         // On screen a nameless viewer is just "觀眾", not "觀眾 · 觀眾".
-        let onScreen = label.isEmpty || label == "觀眾" ? "觀眾" : viewer
+        let onScreen = LiveSpeakerLabel.onScreen(label.isEmpty || label == LiveSpeakerLabel.viewer ? LiveSpeakerLabel.viewer : viewer,
+                                                 in: archive.settings.language)
         let obs = obs
         Task { await obs.note(onScreen, text) }
         persist()
@@ -246,8 +247,8 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         archive.rooms[index].updatedAt = .now
         hostCutIns += 1
         bodyShow.broadcast(LiveBodyPrompt.host(host, text))
-        let obs = obs
-        Task { await obs.note(host, text) }
+        let obs = obs, onScreen = LiveSpeakerLabel.onScreen(host, in: archive.settings.language)
+        Task { await obs.note(onScreen, text) }
         persist()
         services.report(.interjectionAccepted)
         return true

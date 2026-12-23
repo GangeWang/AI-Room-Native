@@ -4,34 +4,53 @@ import Foundation
 extension BilingualPresentation {
     /// The app's own wording of a failure, in the interface language. A program's or a server's
     /// own message is never translated.
-    func failure(_ saved: String) -> String {
-        language == .english ? FailurePresentation.english(saved) : saved
-    }
+    func failure(_ saved: String) -> String { FailurePresentation(language: language).text(saved) }
 
-    func failure(_ error: Error) -> String { failure(error.localizedDescription) }
+    func failure(_ error: any Error) -> String { ErrorPresentation(language: language).text(error) }
 }
 
-private enum FailurePresentation {
+/// Recognizes a saved failure by its sentence. Most were saved in Chinese; RuntimeNote's in English.
+private struct FailurePresentation: BilingualPresentation {
+    let language: InterfaceLanguage
+
     /// "X 執行失敗" also fits a sentence a server may send. Take it only for a program the app runs.
     private static let programs = Set(Executor.allCases.map(\.rawValue) + ["Claude", "DeepSeek Harness", "Codex App Server"])
 
-    static func english(_ saved: String) -> String {
-        guard let match = FailureNote.read(saved, among: FailureNote.allCases) else { return saved }
-        return english(match.note, match.details) ?? saved
+    func text(_ saved: String) -> String {
+        if let match = FailureNote.read(saved, among: FailureNote.allCases), let text = run(match.note, match.details) { return text }
+        if let match = CommandFailureNote.read(saved, among: CommandFailureNote.allCases) {
+            return pick(saved, CommandFailurePresentation.english(match.note, match.details))
+        }
+        if let text = AgentNotePresentation(language: language).text(saved, among: AgentNote.startFailures) { return text }
+        guard language == .zhTW, let match = RuntimeNote.read(saved, among: RuntimeNote.allCases) else { return saved }
+        return RuntimeNotePresentation.chinese(match.note, match.details) ?? saved
+    }
+
+    private func run(_ note: FailureNote, _ d: [String]) -> String? {
+        switch note {
+        case .programExited, .programFailedBecause, .programFailed, .turnIncomplete, .unreadableReply:
+            guard Self.programs.contains(d[0]) else { return nil }
+        default: break
+        }
+        guard language == .zhTW else { return english(note, d) }
+        // These two were saved in both languages at once.
+        if [.secretInPrompt, .privatePath].contains(note), let english = note.text(d).range(of: " / ", options: .backwards) {
+            return String(note.text(d)[..<english.lowerBound])
+        }
+        // The sentence is Chinese already. The reason inside it may not be.
+        guard let reason = [FailureNote.programExited: 2, .programFailedBecause: 1, .imageFailedBecause: 0][note] else { return note.text(d) }
+        var details = d
+        details[reason] = text(d[reason])
+        return note.text(details)
     }
 
     /// Usually the file's path, which stays as it is even when it reads like one of the app's sentences.
-    private static func copyDetail(_ detail: String) -> String {
-        [FailureNote.copyInsideProject, .copyExists].contains { $0.rawValue == detail } ? english(detail) : detail
+    private func copyDetail(_ detail: String) -> String {
+        [FailureNote.copyInsideProject, .copyExists].contains { $0.rawValue == detail } ? text(detail) : detail
     }
 
-    private static func english(_ note: FailureNote, _ d: [String]) -> String? {
+    private func english(_ note: FailureNote, _ d: [String]) -> String {
         switch note {
-        case .programExited, .programFailedBecause, .programFailed, .turnIncomplete, .unreadableReply:
-            guard programs.contains(d[0]) else { return nil }
-        default: break
-        }
-        return switch note {
         case .stopped: "Stopped"
         case .noAnswer: "No reply"
         case .claudeMissing: "Couldn't find Claude Code. Open the Code tab in Claude Desktop once to install it, or set the full path to claude in Settings."
@@ -44,8 +63,8 @@ private enum FailurePresentation {
         case .unreadableReply: "\(d[0]) returned no readable reply. The request was not sent again."
         case .conversationLost: "The earlier CLI conversation can't be continued."
         case .lineTooLong: "The CLI sent a line that was too long, so the run was stopped."
-        case .programExited: "\(d[0]) failed (exit \(d[1])): \(english(d[2]))"
-        case .programFailedBecause: "\(d[0]) failed: \(english(d[1]))"
+        case .programExited: "\(d[0]) failed (exit \(d[1])): \(text(d[2]))"
+        case .programFailedBecause: "\(d[0]) failed: \(text(d[1]))"
         case .programFailed: "\(d[0]) failed"
         case .turnIncomplete: "\(d[0]) did not complete this turn (\(d[1] == "未知狀態" ? "unknown status" : d[1]))"
 
@@ -85,7 +104,7 @@ private enum FailurePresentation {
         case .pdfTooLarge: "The PDF or its rendered pages are too large. Split or compress it and try again."
 
         case .imageQuota: "Codex ran out of image quota. Try again after it resets."
-        case .imageFailedBecause: "Codex did not finish the image: \(english(d[0]))"
+        case .imageFailedBecause: "Codex did not finish the image: \(text(d[0]))"
         case .imageFailed: "Codex did not finish the image."
         case .imageEmpty: "Codex returned no image."
         case .imageTooLarge: "The generated image is over 20 MB and was not saved."

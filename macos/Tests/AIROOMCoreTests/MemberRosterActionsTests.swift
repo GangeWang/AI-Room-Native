@@ -25,6 +25,33 @@ final class MemberRosterActionsTests: XCTestCase {
         XCTAssertEqual(state.saves, 1)
     }
 
+    func testATemplateIntroducesItselfInTheInterfaceLanguage() throws {
+        let gemini = try XCTUnwrap(MemberTemplate.named("gemini"))
+        for language in [InterfaceLanguage.zhTW, .english] {
+            state.archive.settings.language = language
+            let agent = try XCTUnwrap(roster.addMember(template: gemini, executor: .codex, name: "Gem"))
+            func card() throws -> MemberCard { try XCTUnwrap(state.archive.members.first { $0.agent == agent }) }
+            XCTAssertEqual(try card().motto, gemini.motto(in: language))
+            XCTAssertEqual(try card().persona, gemini.suggestedPersona(in: language))
+            let index = try XCTUnwrap(state.archive.members.firstIndex { $0.agent == agent })
+            state.archive.members[index].motto = "edited"
+            state.archive.members[index].persona = "edited"
+            roster.resetMember(agent)
+            XCTAssertEqual(try card().motto, gemini.motto(in: language))
+            XCTAssertEqual(try card().persona, gemini.suggestedPersona(in: language))
+        }
+    }
+
+    func testAMemberWithoutATemplateIsNamedInTheInterfaceLanguageAfterAReset() throws {
+        for (language, name) in [(InterfaceLanguage.zhTW, "新成員"), (.english, "New member")] {
+            state.archive.settings.language = language
+            let agent = try XCTUnwrap(roster.addMember(template: nil, executor: .codex, name: "Tea"))
+            XCTAssertEqual(state.archive.members.first { $0.agent == agent }?.name, "Tea")
+            roster.resetMember(agent)
+            XCTAssertEqual(state.archive.members.first { $0.agent == agent }?.name, name)
+        }
+    }
+
     func testNothingChangesWhileTheStateCannotBeSaved() {
         state.storageAvailable = false
         let before = state.archive.members

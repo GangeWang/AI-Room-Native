@@ -19,19 +19,19 @@ struct RoomPresentation: BilingualPresentation {
         case .failure(let error):
             return failure(error)
         case .scheduleSaveFailed(let error):
-            return "\(pick("排程未儲存", "Schedule not saved")) · \(error.localizedDescription)"
+            return "\(pick("排程未儲存", "Schedule not saved")) · \(failure(error))"
         case .imageSaveFailed(let error):
-            return "\(shared("無法儲存本機對話紀錄")) · \(error.localizedDescription)"
+            return "\(shared("無法儲存本機對話紀錄")) · \(failure(error))"
         case .imageCleanupFailed(let remaining):
             return "\(shared("無法清除本次新增的附件")) · \(remaining.joined(separator: ", "))"
         case let .roundtableSaveFailed(error, remaining):
-            let problem = "\(shared("無法儲存本機對話紀錄")): \(error.localizedDescription)"
+            let problem = "\(shared("無法儲存本機對話紀錄")): \(failure(error))"
             guard !remaining.isEmpty else { return problem }
             return "\(problem)\n\(shared("無法清除本次新增的附件")): \(remaining.joined(separator: ", "))"
         case .summaryFailed(let error):
-            return pick("摘要沒有完成: \(error.localizedDescription)", "Could not finish the summary: \(failure(error))")
+            return pick("摘要沒有完成: \(failure(error))", "Could not finish the summary: \(failure(error))")
         case let .memberChatFailed(member, cause):
-            return pick("\(member) 的日常發言沒有完成：\(cause.localizedDescription)", "\(member) could not finish the chat message: \(failure(cause))")
+            return pick("\(member) 的日常發言沒有完成：\(failure(cause))", "\(member) could not finish the chat message: \(failure(cause))")
         }
     }
 

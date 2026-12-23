@@ -81,6 +81,7 @@ final class LaunchSequenceTests: XCTestCase {
         XCTAssertTrue(steps.workspaceAtDesk)
         XCTAssertEqual(steps.state.storage, .saved)
         XCTAssertEqual(try steps.store.load().rooms.first?.entries.first?.delivery, .interrupted)
+        XCTAssertEqual(try steps.store.load().rooms.first?.entries.first?.body.hasPrefix("Interrupted by app restart"), true)
     }
 
     func testUnreadableArchiveBlocksWritesBeforeRecoveryButKeepsAccountDiscovery() throws {

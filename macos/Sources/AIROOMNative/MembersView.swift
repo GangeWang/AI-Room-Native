@@ -65,7 +65,7 @@ struct MembersView: View {
                                 Text(agent.executor.rawValue + (hidden ? t(" · 人物卡已隱藏", " · Card hidden") : ""))
                                     .font(.caption).foregroundStyle(.secondary)
                                 if let motto = archiveStore.card(agent)?.motto, !motto.isEmpty {
-                                    Text("「\(motto)」").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                    Text(NamePresentation(language: archiveStore.archive.settings.language).quoted(motto: motto)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                                 }
                             }
                             .padding(12)
@@ -134,7 +134,9 @@ struct MembersView: View {
                                 }
                                 VStack(alignment: .leading, spacing: 6) {
                                     Text(t("一句話介紹", "One-line intro")).font(.subheadline.weight(.semibold))
-                                    TextField(t("會顯示在團隊卡片上", "Shown on the team cards"), text: memberBinding(member).motto.ignoringTextEcho)
+                                    TextField(t("會顯示在團隊卡片上", "Shown on the team cards"), text: .editedText(
+                                        get: { NamePresentation(language: archiveStore.archive.settings.language).motto(member.motto) },
+                                        set: { memberBinding(member).motto.wrappedValue = $0 }))
                                         .textFieldStyle(.roundedBorder)
                                 }
                                 MemberColorPicker(member: member, color: memberBinding(member).color)
@@ -166,7 +168,7 @@ struct MembersView: View {
                                     if member.persona.isEmpty, member.look?.suggestedPersona != nil {
                                         Button(t("填入範本人設", "Use template persona")) {
                                             guard var card = current, card.id == member.id, card.persona.isEmpty,
-                                                  let persona = card.look?.suggestedPersona else { return }
+                                                  let persona = card.look?.suggestedPersona(in: archiveStore.archive.settings.language) else { return }
                                             card.persona = persona
                                             model.updateMember(card)
                                         }

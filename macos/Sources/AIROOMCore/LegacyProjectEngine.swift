@@ -46,7 +46,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
         // Preserve staged files for inspection, but never replay an uncertain write.
         for index in archive.projects.indices where archive.projects[index].phase == .executing {
             archive.projects[index].phase = .failed
-            archive.projects[index].report = "\(reason); outcome unknown. Inspect the working copy before retrying."
+            archive.projects[index].report = RuntimeNote.projectInterrupted.text(reason)
         }
     }
 

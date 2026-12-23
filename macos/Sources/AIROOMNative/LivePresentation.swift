@@ -41,8 +41,8 @@ struct LivePresentation: BilingualPresentation {
 
     func note(_ value: LiveBodyNote) -> String {
         switch value {
-        case .received(let detail): detail
-        case let .agentExited(name, reason): pick("\(name) 的 agent 已結束：\(reason)", "The agent for \(name) exited: \(reason)")
+        case .received(let detail): agentNote(detail)
+        case let .agentExited(name, reason): pick("\(name) 的 agent 已結束：\(agentNote(reason))", "The agent for \(name) exited: \(agentNote(reason))")
         case .silentTurn: pick("這一輪沒有開口。", "No speech this turn.")
         }
     }

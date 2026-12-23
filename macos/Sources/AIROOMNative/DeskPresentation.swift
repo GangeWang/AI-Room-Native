@@ -30,7 +30,7 @@ struct DeskPresentation: BilingualPresentation {
         case .attachmentFailed(let error), .failure(let error):
             return failure(error)
         case .workspaceFailed(let error):
-            return pick("無法準備工作資料夾: \(error.localizedDescription)", "Could not prepare the workspace: \(failure(error))")
+            return pick("無法準備工作資料夾: \(failure(error))", "Could not prepare the workspace: \(failure(error))")
         case .stopRequested(let member):
             return pick("已要求停止 \(member). 尚未確認的工作結果不會自動重送。",
                         "Stop requested for \(member). Unconfirmed work will not be retried automatically.")
@@ -63,7 +63,7 @@ struct DeskPresentation: BilingualPresentation {
         case .revertedRound:
             return pick("已恢復到這一輪開始前的樣子。", "Restored the state from before this turn.")
         case .undoFailed(let error):
-            return pick("無法撤銷: \(error.localizedDescription)", "Could not undo: \(failure(error))")
+            return pick("無法撤銷: \(failure(error))", "Could not undo: \(failure(error))")
         }
     }
 

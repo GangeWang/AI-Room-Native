@@ -212,9 +212,10 @@ public final class ImageGenerationEngine: SavedStateBacked {
         guard let persistence = state.persistence else { throw StateProtectionError.encryptionUnavailable }
         // Where the Codex we start writes: it gets HOME and never CODEX_HOME (cliEnvironment).
         let home = CLIHost.profileHome.appendingPathComponent(".codex")
+        let name = archive.settings.language == .english ? "AIROOM-image" : "AIROOM-圖片"
         return try payloads.prefix(10).map { payload in
             let image = try GeneratedImages.bytes(of: payload, codexHome: home, read: services.readGenerated)
-            let attachment = ChatAttachment(fileName: "AIROOM-圖片.\(image.fileExtension)", kind: .image,
+            let attachment = ChatAttachment(fileName: "\(name).\(image.fileExtension)", kind: .image,
                                             mediaType: image.mediaType, byteCount: image.data.count)
             try persistence.storeAttachment(image.data, id: attachment.id)
             return RoomImage(attachment: attachment, revisedPrompt: payload.revisedPrompt)

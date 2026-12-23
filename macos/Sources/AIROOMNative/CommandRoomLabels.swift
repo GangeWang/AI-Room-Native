@@ -50,18 +50,15 @@ struct CommandRoomLabels: BilingualPresentation {
     }
 
     /// A task that did not finish holds the reason instead of the member's report.
-    func result(_ task: CommandTask) -> String { task.status == .done ? task.result : failure(task.result) }
+    func result(_ task: CommandTask) -> String { CommandLogPresentation(language: language).result(task.result, of: task) }
 
-    /// Log lines are written in the interface language, except for the error a program reported.
+    /// The app's own lines follow the interface. What the owner, the commander or a member wrote stays.
     func body(_ entry: CommandEntry, task: CommandTask? = nil) -> String {
+        let log = CommandLogPresentation(language: language)
         switch entry.kind {
-        case .taskResult:
-            guard let task, !task.result.isEmpty, let error = entry.body.range(of: task.result, options: .backwards) else { return entry.body }
-            return entry.body.replacingCharacters(in: error, with: result(task))
-        case .system:
-            guard let mark = entry.body.range(of: " · ") else { return entry.body }
-            return entry.body[..<mark.upperBound] + failure(String(entry.body[mark.upperBound...]))
-        case .owner, .commander, .dispatch, .approval: return entry.body
+        case .system, .approval: return log.text(entry.body)
+        case .taskResult: return task.map { log.report(entry.body, of: $0) } ?? entry.body
+        case .owner, .commander, .dispatch: return entry.body
         }
     }
 

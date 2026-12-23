@@ -11,7 +11,7 @@ public enum CommandRoomStatus: String, Codable, Sendable {
     case preparing, running, paused, finished, stopped
 }
 
-public enum CommandTaskStatus: String, Codable, Sendable {
+public enum CommandTaskStatus: String, Codable, CaseIterable, Sendable {
     case queued, running, waitingQuota, done, failed, cancelled
     /// Was running when the app quit; never re-sent by itself.
     case interrupted

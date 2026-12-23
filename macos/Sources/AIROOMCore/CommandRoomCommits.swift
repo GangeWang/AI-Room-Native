@@ -90,11 +90,12 @@ final class CommandRoomCommits {
 
     private var english: Bool { services.settings().language == .english }
     private func t(_ zh: String, _ en: String) -> String { english ? en : zh }
+    private func line(_ text: CommandLogText, _ details: String...) -> String { text.text(details, english: english) }
     private var replies: CommandRoomReplies { CommandRoomReplies(english: english, name: services.memberName) }
     private func error(_ text: String) -> CommandToolReply { CommandToolReply(text, isError: true) }
 
     private func stoppedCommit() -> CommandToolReply {
-        error(t("這次提交已中止。", "This commit was stopped."))
+        error(line(.commitStopped))
     }
 
     private func failed(_ cause: Error) -> CommandToolReply {
@@ -105,7 +106,7 @@ final class CommandRoomCommits {
     private func expire(_ approval: CommandApproval, path: String, readRoom: () -> CommandRoom) -> CommandToolReply {
         emit(.decidedApproval(approval.id, .expired, at: services.now()))
         if let task = approval.taskID { releaseIfIdle(path, task: task, room: readRoom()) }
-        let text = t("「\(path)」的核准已失效。請重新送出目前的改動。", "Approval for \(path) expired. Submit the current change again.")
+        let text = line(.approvalExpired, path)
         emit(.log(.approval, text, taskID: approval.taskID))
         emit(.deliver(text))
         return error(text)
@@ -171,7 +172,7 @@ final class CommandRoomCommits {
             let approval = CommandApproval(action: prepared.action, reason: reason, taskID: taskID, requestedAt: services.now(),
                                            message: String(summary.prefix(CommandTools.maxText)), snapshot: prepared.snapshot)
             emit(.requestedApproval(approval))
-            emit(.log(.approval, t("要提交「\(selected)」需要你核准：\(replies.reason(reason))。", "Committing \(selected) needs your approval: \(replies.reason(reason))."),
+            emit(.log(.approval, line(.needsApproval, selected, replies.reason(reason)),
                       author: readRoom().tasks.first { $0.id == taskID }?.member, taskID: taskID))
             emit(.notice(CommandNotice(kind: .approvalRequired(path: selected), language: services.settings().language)))
             return CommandToolReply(t("這個提交要等擁有者核准。在那之前不要再改這個檔案。",
@@ -190,7 +191,7 @@ final class CommandRoomCommits {
             let made = try await services.worktree.commit(prepared, message: message, in: workspace)
             emit(.committed(made, task: taskID))
             releaseFile(path, for: taskID)
-            return CommandToolReply(t("已提交「\(path)」（\(made.prefix(8))），已釋放檔案鎖。", "Committed \(path) (\(made.prefix(8))) and released its lock."))
+            return CommandToolReply(line(.committed, path, String(made.prefix(8))))
         } catch { return failed(error) }
     }
 }

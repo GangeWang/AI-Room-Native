@@ -16,27 +16,46 @@ struct NamePresentation: BilingualPresentation {
         text(title, among: [.lounge, .liveRoom, .discussionRoom, .roundtableRoom, .projectRoom])
     }
 
+    func commandRoom(_ title: String) -> String { text(title, among: [.commandRoom]) }
+
     func round(_ title: String) -> String { text(title, among: [.round]) }
     func task(_ title: String) -> String { text(title, among: [.revisionTask, .task]) }
     func speaker(_ name: String) -> String { text(name, among: [.projectOwner, .scheduler, .scheduledHost]) }
+
+    /// The introduction a template came with. One the owner wrote stays as it is.
+    func motto(_ saved: String) -> String { MemberTemplate.introduced(by: saved)?.motto(in: language) ?? saved }
+    func quoted(motto saved: String) -> String { pick("「\(motto(saved))」", "“\(motto(saved))”") }
 
     func memoryOrigin(_ saved: String) -> String {
         text(saved, among: [.topicMemory, .codexMemory, .claudeMemory, .codexMemorySummary, .claudeProjectMemory])
     }
 
     private func text(_ saved: String, among names: [AppName]) -> String {
-        guard language == .english, let match = AppName.read(saved, among: names) else { return saved }
+        guard language == .english else { return chinese(saved, among: names) }
+        guard let match = AppName.read(saved, among: names) else { return saved }
         return english(match.note, match.details) ?? saved
     }
 
+    private func chinese(_ saved: String, among names: [AppName]) -> String {
+        for name in names {
+            if let details = name.englishDetails(in: saved), isTheApps(name, details) { return name.text(details) }
+        }
+        return saved
+    }
+
+    /// "第 三 輪" or "任務 A" is a title someone wrote; the app only numbers them.
+    private func isTheApps(_ name: AppName, _ d: [String]) -> Bool {
+        ![.round, .task, .discussionRoom].contains(name) || Int(d[0]) != nil
+    }
+
     private func english(_ name: AppName, _ d: [String]) -> String? {
-        // "第 三 輪" or "任務 A" is a title someone wrote; the app only numbers them.
-        if [.round, .task, .discussionRoom].contains(name), Int(d[0]) == nil { return nil }
+        guard isTheApps(name, d) else { return nil }
         return switch name {
         case .newTopic: "New topic"
         case .lounge: "Lounge"
         case .liveRoom: "Live room"
-        case .discussionRoom: "Discussion \(d[0])"
+        case .discussionRoom: name.text(d[0], in: .english)
+        case .commandRoom: name.text(in: .english)
         case .roundtableRoom: "Roundtable: \(d[0])"
         case .projectRoom: "Project: \(d[0])"
         case .revisionTask: "Changes from your review"

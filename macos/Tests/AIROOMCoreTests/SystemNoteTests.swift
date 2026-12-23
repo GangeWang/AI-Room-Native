@@ -32,6 +32,9 @@ final class SystemNoteTests: XCTestCase {
     func testEveryTemplateReadsBackExactlyWhatItWrote() {
         checkRoundTrip(SystemNote.self)
         checkRoundTrip(FailureNote.self)
+        checkRoundTrip(CommandFailureNote.self)
+        checkRoundTrip(AgentNote.self)
+        checkRoundTrip(RuntimeNote.self)
     }
 
     func testTextThatOnlyResemblesANoteIsNotRecognized() {

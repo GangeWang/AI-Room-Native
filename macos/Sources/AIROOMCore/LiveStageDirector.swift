@@ -224,7 +224,7 @@ public final class LiveStageDirector: LiveStagePerforming {
         let explain = ["AI Room：左上臂", "AI Room：右上臂", "AI Room：左手肘", "AI Room：右手肘"]
         for (name, text) in zip(names.all, explain) {
             do { try await client.createParameter(name, explanation: text, min: -1, max: 1, defaultValue: 0) }
-            catch { lastWarning = .armParameter(name: name, reason: error.localizedDescription) }
+            catch { lastWarning = .armParameter(name: name, cause: LiveStageIssue(error)) }
         }
     }
 

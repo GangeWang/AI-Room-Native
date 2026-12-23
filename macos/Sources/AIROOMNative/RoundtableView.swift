@@ -81,7 +81,7 @@ struct RoundtableView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(old.question).font(.caption.weight(.semibold)).lineLimit(2)
                     ForEach(old.results) { result in
-                        Text("\(result.agent.shortName)：\(result.text)").font(.caption2).foregroundStyle(.secondary).lineLimit(3)
+                        Text(result.agent.shortName + t("：", ": ") + result.text).font(.caption2).foregroundStyle(.secondary).lineLimit(3)
                     }
                 }
                 .padding(.vertical, 4)
@@ -585,7 +585,7 @@ struct NewRoundtableSheet: View {
                 pickedFiles += selection.files
                 problem = Self.pickProblem(selection.problems)
             case .failure(let error):
-                problem = error.localizedDescription
+                problem = RoomPresentation(language: store.language).failure(error)
             }
         }
     }

@@ -44,7 +44,7 @@ extension WorkbenchModel {
                     : "無法開啟官方桌面 App。"
             }
         } catch {
-            status.message = error.localizedDescription
+            status.message = MemberPresentation(language: archiveStore.archive.settings.language).failure(error)
         }
     }
 

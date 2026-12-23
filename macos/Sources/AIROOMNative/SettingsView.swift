@@ -294,7 +294,7 @@ private struct BackupsPanel: View {
         selected = url
         switch model.previewBackup(url) {
         case .success(let value): summary = value; failure = nil
-        case .failure(let error): summary = nil; failure = error.localizedDescription
+        case .failure(let error): summary = nil; failure = BackupPresentation(language: archiveStore.archive.settings.language).failure(error)
         }
     }
 
@@ -532,15 +532,7 @@ private struct PortableExportPanel: View {
     }
 
     private func describe(_ error: Error) -> String {
-        switch error as? PortableExportError {
-        case .wrongPasswordOrDamaged: return t("密碼不對，或檔案已損壞、被改過。目前的資料沒有任何改變。", "Wrong password, or the file is damaged or was altered. Nothing was changed.")
-        case .notAnExport: return t("這不是 AIROOM 的匯出檔。", "This file is not an AIROOM export.")
-        case .unsupportedVersion: return t("這個匯出檔來自較新的 AIROOM，請先更新。", "This export comes from a newer AIROOM. Update first.")
-        case .tooLarge: return t("匯出檔太大，無法開啟。", "The export is too large to open.")
-        case .passwordTooShort(let n): return t("密碼至少要 \(n) 個字。", "The password needs at least \(n) characters.")
-        case .cryptoUnavailable: return t("這台電腦無法使用密碼加密。", "Password encryption isn't available here.")
-        case nil: return error.localizedDescription
-        }
+        BackupPresentation(language: archiveStore.archive.settings.language).failure(error)
     }
 
     private func chooseDestination() {

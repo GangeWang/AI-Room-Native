@@ -100,6 +100,12 @@ final class ScheduleAndReferenceTests: XCTestCase {
         XCTAssertEqual(entry.delivery, .completed)
         XCTAssertEqual(entry.body, "畫好了。", "the member drew without a word")
         XCTAssertEqual(engine.imageData(try XCTUnwrap(entry.images.first)), png)
+        XCTAssertEqual(entry.images.first?.attachment.fileName, "AIROOM-圖片.png")
+
+        state.archive.settings.language = .english
+        engine.generateImage(request: "fixture", references: [], in: try XCTUnwrap(state.archive.rooms.first)) {}
+        for _ in 0..<400 where activity.roomRunning { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(state.archive.rooms.first?.entries.last?.images.first?.attachment.fileName, "AIROOM-image.png")
     }
     #endif
 

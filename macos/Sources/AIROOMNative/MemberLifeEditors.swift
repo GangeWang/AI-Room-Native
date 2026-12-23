@@ -197,7 +197,7 @@ struct MemoryImportSheet: View {
             do {
                 candidates = try MemoryImport.candidates(for: agent.executor, source: id)
                 if candidates.isEmpty { error = t("這個來源沒有可匯入的條目。", "Nothing to import from this source.") }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = MemberPresentation(language: store.language).failure(error) }
         }
     }
 }

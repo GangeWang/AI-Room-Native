@@ -71,7 +71,7 @@ struct CommandRoomView: View {
         let pending = room.pendingApprovals.count
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                Text(room.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(NamePresentation(language: store.language).commandRoom(room.title)).font(.subheadline.weight(.semibold)).lineLimit(1)
                 Spacer(minLength: 0)
                 if pending > 0 {
                     // A count, and a word for VoiceOver: never colour alone.

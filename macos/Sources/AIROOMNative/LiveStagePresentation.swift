@@ -8,7 +8,8 @@ extension LiveStageIssue {
             case .client(let error):
                 switch error {
                 case let .api(code, message): return "VTube Studio error \(code): \(message)"
-                case .notAuthenticated(let reason): return "VTube Studio did not authorize the plugin: \(reason)"
+                case .notAuthenticated(let reason):
+                    return "VTube Studio did not authorize the plugin: \(reason == VTSError.declined ? "it was declined, or the token is not valid" : reason)"
                 case .timedOut(let type): return "VTube Studio did not respond (\(type)). Open VTS and enable Start API in Settings."
                 case .disconnected: return "Not connected to VTube Studio."
                 case .unexpectedResponse(let type): return "Unexpected VTube Studio response: \(type)"
@@ -22,12 +23,12 @@ extension LiveStageIssue {
                 case .portNeverOpened(let port):
                     return "VTube Studio opened, but port \(port) did not respond. Enable Start API in VTS for both instances and click Open VTube Studio again."
                 }
-            case let .armParameter(name, reason): return "Could not create arm parameter \(name): \(reason)"
+            case let .armParameter(name, cause): return "Could not create arm parameter \(name): \(cause.displayText(language: language))"
             case .modelUnavailable: return "The selected model is missing in this VTube Studio instance. Keeping the current model."
             case .modelBusy(let code):
                 return "VTube Studio error \(code): Cannot switch models. Close any dialogs or settings windows in VTS, then click Connect."
             case .reconnectTimedOut: return "Could not reconnect to VTube Studio after about 5 minutes. Open VTS, then click Connect."
-            case .other(let detail): return detail
+            case .other(let detail): return LivePresentation(language: language).failure(detail)
             }
         }
         return renderChinese()
@@ -37,12 +38,12 @@ extension LiveStageIssue {
         switch self {
         case .client(let error): error.localizedDescription
         case .launcher(let error): error.localizedDescription
-        case let .armParameter(name, reason): "建立手臂參數 \(name) 失敗：\(reason)"
+        case let .armParameter(name, cause): "建立手臂參數 \(name) 失敗：\(cause.displayText(language: .zhTW))"
         case .modelUnavailable: "這個 VTube Studio 裡找不到指定的模型，先沿用目前開著的模型。"
         case .modelBusy(let code):
             VTSError.api(code: code, message: "VTube Studio 目前不能換模型，通常是 VTS 視窗裡有對話框或設定視窗開著（例如 Auto-Setup 詢問）。關掉後再按「連線」。").localizedDescription
         case .reconnectTimedOut: "VTube Studio 斷線，自動重連約 5 分鐘仍連不上。開好 VTS 後請按「連線」。"
-        case .other(let detail): detail
+        case .other(let detail): LivePresentation(language: .zhTW).failure(detail)
         }
     }
 }

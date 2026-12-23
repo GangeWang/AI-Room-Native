@@ -4,15 +4,7 @@ extension RoomEntry {
     /// Translate the role labels in a live room without changing the stored speaker.
     func liveSpeaker(language: InterfaceLanguage) -> String {
         guard language == .english, speaker == .user else { return displayName }
-        if displayName == LiveShowPolicy.hostLabel { return "Host" }
-        if displayName == "觀眾 · 觀眾" { return "Viewer" }
-        for (role, label) in [(LiveShowPolicy.hostLabel, "Host"), ("觀眾", "Viewer")] {
-            let prefix = role + " · "
-            guard displayName.hasPrefix(prefix) else { continue }
-            let name = String(displayName.dropFirst(prefix.count))
-            return "\(label) · \(name == AppName.anonymousViewer.rawValue ? "Anonymous" : name)"
-        }
-        return NamePresentation(language: language).speaker(displayName)
+        return LiveSpeakerLabel.english(displayName) ?? NamePresentation(language: language).speaker(displayName)
     }
 
     /// The default names the app gives the owner and a schedule. A chosen name stays as it is.
@@ -25,7 +17,10 @@ extension RoomEntry {
     /// The log and model context keep their original text. Translate only the app's own
     /// markers and transient placeholders, never a participant's completed message.
     func displayedBody(language: InterfaceLanguage, live: Bool = false) -> String {
-        SystemNotePresentation(language: language).text(body, among: appNotes(live: live))
+        let notes = SystemNotePresentation(language: language)
+        // A reply that was cut off by a restart or a restore holds this sentence alone.
+        if speaker == .assistant, delivery == .interrupted, RuntimeNote.replyInterrupted.details(in: body) != nil { return notes.failure(body) }
+        return notes.text(body, among: appNotes(live: live))
     }
 
     /// What the app can have written in an entry of this kind.

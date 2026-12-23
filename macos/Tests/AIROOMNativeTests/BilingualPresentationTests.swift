@@ -145,7 +145,7 @@ final class BilingualPresentationTests: XCTestCase {
     }
 
     func testStageLaunchAndConnectionMessagesRetainParameters() {
-        let issues: [LiveStageIssue] = [.armParameter(name: "arm", reason: "failed"), .modelUnavailable,
+        let issues: [LiveStageIssue] = [.armParameter(name: "arm", cause: .other("failed")), .modelUnavailable,
             .modelBusy(code: 154), .reconnectTimedOut, .client(.api(code: 99, message: "fail")),
             .client(.notAuthenticated("reason")), .client(.timedOut("type")), .client(.disconnected),
             .client(.unexpectedResponse("type")), .client(.unknownHotkey("action")), .client(.needsApproval),

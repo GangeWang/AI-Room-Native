@@ -123,7 +123,7 @@ public final class CommandRoomHub {
     public func create(title: String, goal: String, folder: String, commander: MemberID, members: [MemberID], budgetLimit: Int) -> UUID? {
         guard checkStorage() else { return nil }
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let room = CommandRoom(title: title.isEmpty ? t("指揮室", "Command room") : title, goal: goal, folder: folder,
+        let room = CommandRoom(title: title.isEmpty ? AppName.commandRoom.text(in: archive.settings.language) : title, goal: goal, folder: folder,
                                commander: commander, members: members, budget: CommandBudget(limit: budgetLimit))
         archive.commandRooms.rooms.append(room)
         guard checkpoint() else {

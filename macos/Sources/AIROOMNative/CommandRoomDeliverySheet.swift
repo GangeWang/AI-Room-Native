@@ -208,10 +208,10 @@ struct CommandRoomDeliverySheet: View {
             plan = found
             push = found.remote != nil
             openPullRequest = found.remote != nil && found.canOpenPullRequest
-            title = room.title
+            title = NamePresentation(language: store.language).commandRoom(room.title)
             description = store.pullRequestBody(room.id, plan: found)
         case .failure(let error):
-            loadError = error.localizedDescription
+            loadError = CommandRoomLabels(language: store.language, name: store.memberName).failure(error)
         }
     }
 
@@ -261,7 +261,7 @@ struct CommandDeliveryBanner: View {
             }
             .font(.caption).foregroundStyle(.secondary)
             ForEach(outcome.problems, id: \.self) { problem in
-                Label(problem, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                Label(CommandLogPresentation(language: language).text(problem), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -416,7 +416,7 @@ struct RoomView: View {
         panel.nameFieldStringValue = "\(store.activeRoom.map { NamePresentation(language: lang).room($0.title) } ?? "AIROOM").md"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try store.roomMarkdown().write(to: url, atomically: true, encoding: .utf8) }
-        catch { store.statusMessage = error.localizedDescription }
+        catch { store.statusMessage = RoomPresentation(language: lang).failure(error) }
     }
 }
 

@@ -52,6 +52,20 @@ final class LoungeRoomEngineTests: XCTestCase {
         XCTAssertEqual(entries.map(\.body), ["茶歇室", "茶歇室"])
     }
 
+    func testAMeetingReplyWithNothingToAddIsSavedInTheInterfaceLanguage() async throws {
+        for (language, saved) in [(InterfaceLanguage.zhTW, "（沒有補充）"), (.english, "(Nothing to add)")] {
+            let meeting = TeamRoom(title: "Meeting", participants: [.claude], lounge: LoungeState(style: .meeting))
+            let state = InMemoryState(SavedState(members: MemberCard.defaults, rooms: [meeting]))
+            state.archive.settings.language = language
+            let runner = ScriptedRunner()
+            runner.script = { _ in #"{"action":"pass"}"# }
+            let engine = makeEngine(state, runner: runner)
+            XCTAssertTrue(engine.send("Opening", to: meeting.id, target: nil, answering: nil))
+            try await waitUntil { !running }
+            XCTAssertEqual(try room(state, meeting.id).entries.filter { $0.speaker == .assistant }.map(\.body), [saved])
+        }
+    }
+
     func testChatRunsUntilEveryonePassesAndRefusesAnEmptyMessage() async throws {
         let chat = TeamRoom(title: "Chat", participants: [.claude, .codex], lounge: LoungeState(style: .chat))
         let state = InMemoryState(SavedState(members: MemberCard.defaults, rooms: [chat]))

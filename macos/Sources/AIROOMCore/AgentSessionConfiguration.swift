@@ -119,13 +119,13 @@ public enum AgentSessionError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .serverListTimedOut(let seconds):
-            return "Codex 在 \(seconds) 秒內沒有列出它的 MCP 伺服器，已停止啟動。可以在終端機執行 `codex mcp list` 看是哪裡卡住。"
+            return AgentNote.serverListTimedOut.text("\(seconds)")
         case .serverListFailed:
-            return "Codex 無法列出 MCP 伺服器，已停止啟動。通常是 ~/.codex/config.toml 裡有 MCP 設定讀不了；請在終端機執行 `codex mcp list` 看錯誤訊息。"
+            return AgentNote.serverListFailed.text()
         case .serverListInvalid:
-            return "Codex 回傳的 MCP 伺服器清單格式不符，已停止啟動。請在終端機執行 `codex mcp list --json` 確認輸出，或更新 Codex。"
+            return AgentNote.serverListInvalid.text()
         case .alreadyStarted:
-            return "這個代理工作階段已經啟動。"
+            return AgentNote.alreadyStarted.text()
         }
     }
 }

@@ -5,8 +5,8 @@ struct AttentionPresentation: BilingualPresentation {
     let language: InterfaceLanguage
 
     func text(_ reason: AttentionReason) -> (title: String, detail: String) {
-        guard language == .english else { return reason.chinese }
         let names = NamePresentation(language: language)
+        guard language == .english else { return named(reason, names).chinese }
         let list = { (members: [String]) in members.joined(separator: ", ") }
         switch reason {
         case .signInUnsupported(let members):
@@ -42,6 +42,15 @@ struct AttentionPresentation: BilingualPresentation {
             return ("“\(project)” has an unfinished task", "Check the reason, then continue. Nothing was sent again.")
         case .changesToReview(let project): return (project, "Changes are ready for your review")
         case .runFailed(let project): return (project, "The run failed. Check the result.")
+        }
+    }
+    /// A room named in an English interface. Its ignored reminders are still found under the saved name.
+    private func named(_ reason: AttentionReason, _ names: NamePresentation) -> AttentionReason {
+        switch reason {
+        case let .question(member, room, text): .question(member: member, room: names.room(room), text: text)
+        case .handRaised(let room): .handRaised(room: names.room(room))
+        case let .replyUnconfirmed(member, room): .replyUnconfirmed(member: member, room: names.room(room))
+        default: reason
         }
     }
 }

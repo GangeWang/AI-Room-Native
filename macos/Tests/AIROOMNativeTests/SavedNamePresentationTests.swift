@@ -30,9 +30,35 @@ final class SavedNamePresentationTests: XCTestCase {
         XCTAssertEqual(en.topic("茶歇室"), "茶歇室", "a room's name says nothing about a topic")
     }
 
+    func testRoomsNamedInAnEnglishInterfaceAreShownInChinese() {
+        XCTAssertEqual(AppName.discussionRoom.text("3", in: .english), "Discussion 3")
+        XCTAssertEqual(AppName.discussionRoom.text("3", in: .zhTW), "討論室 3")
+        XCTAssertEqual(zh.room("Discussion 3"), "討論室 3")
+        XCTAssertEqual(en.room("Discussion 3"), "Discussion 3")
+        XCTAssertEqual(zh.room("Discussion of tea"), "Discussion of tea", "someone wrote it")
+        XCTAssertEqual(AppName.commandRoom.text(in: .english), "Command room")
+        XCTAssertEqual(AppName.commandRoom.text(in: .zhTW), "指揮室")
+        XCTAssertEqual(zh.commandRoom("Command room"), "指揮室")
+        XCTAssertEqual(en.commandRoom("指揮室"), "Command room")
+        XCTAssertEqual(en.commandRoom("茶歇室"), "茶歇室")
+        XCTAssertEqual(zh.room("Lounge"), "Lounge", "the app saves this one in Chinese")
+        for reason in [AttentionReason.question(member: "A", room: "Discussion 3", text: "Discussion 3"), .handRaised(room: "Discussion 3"),
+                       .replyUnconfirmed(member: "A", room: "Discussion 3")] {
+            XCTAssertTrue(AttentionPresentation(language: .zhTW).text(reason).title.contains("「討論室 3」"))
+            XCTAssertTrue(AttentionPresentation(language: .english).text(reason).title.contains("“Discussion 3”"))
+        }
+        XCTAssertEqual(AttentionPresentation(language: .zhTW).text(.question(member: "A", room: "Discussion 3", text: "Discussion 3")).detail,
+                       "Discussion 3", "the member's question")
+        XCTAssertEqual(SystemNotePresentation(language: .zhTW).scheduleOutcome(SystemNote.scheduleSent.text("Discussion 3")), "已送到「討論室 3」。")
+        for kind in [CommandNotice.Kind.commanderStopped(room: "指揮室"), .budgetExhausted(room: "指揮室"), .reportedDone(room: "指揮室")] {
+            XCTAssertEqual(CommandNotice(kind: kind, language: .english).message.body, "Command room")
+            XCTAssertEqual(CommandNotice(kind: kind, language: .zhTW).message.body, "指揮室")
+        }
+    }
+
     /// The compiler asks for the English of a new name, not for a screen that uses it.
     func testEveryAppNameIsShownInEnglishSomewhere() {
-        let screens = [en.topic, en.room, en.round, en.task, en.speaker, en.memoryOrigin]
+        let screens = [en.topic, en.room, en.commandRoom, en.round, en.task, en.speaker, en.memoryOrigin]
         for name in AppName.allCases where name != .anonymousViewer {
             let saved = name.rawValue.replacingOccurrences(of: "%@", with: "1")
             let shown = screens.map { $0(saved) }.filter { $0 != saved }

@@ -68,7 +68,7 @@ public final class LoungeRoomEngine: SavedStateBacked {
         guard storageAvailable, !running else { return nil }
         let previous = previous.flatMap(index(of:)).map { archive.rooms[$0] }
         let count = archive.rooms.count + 1
-        let title = archive.settings.language == .english ? "Discussion \(count)" : AppName.discussionRoom.text("\(count)")
+        let title = AppName.discussionRoom.text("\(count)", in: archive.settings.language)
         var room = TeamRoom(title: title, participants: previous?.participants ?? archive.members.filter(\.enabled).map(\.agent),
                             lounge: LoungeState(style: previous?.lounge.style ?? .chat))
         room.lounge.handRaise = previous?.lounge.handRaise ?? true
@@ -215,9 +215,10 @@ public final class LoungeRoomEngine: SavedStateBacked {
                 }
                 let reply = LoungeEngine.parseReply(text)
                 let questionsBefore = archive.rooms[current].lounge.pendingQuestions.count
-                let names = MemberPersona.names(in: archive)
+                let names = MemberPersona.names(in: archive), language = archive.settings.language
                 let outcome = LoungeEngine.apply(reply, from: speaker, present: present,
-                                                 state: &archive.rooms[current].lounge, entryID: entryID, names: names)
+                                                 state: &archive.rooms[current].lounge, entryID: entryID, names: names,
+                                                 language: language)
                 if archive.rooms[current].lounge.pendingQuestions.count > questionsBefore {
                     services.notify(.question(member: member.name), reply.body)
                 }

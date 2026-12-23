@@ -24,6 +24,32 @@ final class RoomPresentationTests: XCTestCase {
         return (lounge, archive, status, disk)
     }
 
+    func testAnExportedRoomReadsLikeThePageAndLeavesTheSaveAlone() throws {
+        let (lounge, archive, _, _) = try fixture()
+        var state = archive.archive
+        state.rooms[0].title = "討論室 2"
+        state.rooms[0].entries = [
+            RoomEntry(speaker: .user, displayName: "你", body: "你已停止討論。"),
+            RoomEntry(speaker: .assistant, agent: .codex, displayName: "小茶", body: "已停止，這則回覆沒有轉交。", delivery: .interrupted),
+            RoomEntry(speaker: .system, displayName: "AIROOM", body: "本次討論已自然結束。")]
+        archive.acceptLoadedState(state)
+        let saved = archive.archive
+        let chinese = lounge.roomMarkdown()
+        XCTAssertTrue(chinese.hasPrefix("# 討論室 2\n\n_匯出於 "), chinese)
+        XCTAssertTrue(chinese.contains("已停止，這則回覆沒有轉交。"))
+
+        state.settings.language = .english
+        archive.acceptLoadedState(state)
+        let english = lounge.roomMarkdown()
+        XCTAssertTrue(english.hasPrefix("# Discussion 2\n\n_Exported "), english)
+        XCTAssertTrue(english.contains("**You** ("))
+        XCTAssertTrue(english.contains("\n你已停止討論。\n"), "the owner's own words")
+        XCTAssertTrue(english.contains("**小茶** (not finished) ("))
+        XCTAssertTrue(english.contains("Stopped. This reply was not passed on."), english)
+        XCTAssertTrue(english.contains("*— The discussion has ended. —*"), english)
+        XCTAssertEqual(archive.archive.rooms, saved.rooms)
+    }
+
     func testReferenceErrorsUseCurrentLanguageAfterRestoreWithoutWriting() throws {
         let (lounge, archive, status, disk) = try fixture()
         let original = try disk.load()

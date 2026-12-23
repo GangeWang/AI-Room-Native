@@ -13,9 +13,9 @@ public enum StateProtectionError: Error, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .keychain(let code): return "Keychain error: \(code). State was not written as plaintext."
-        case .invalidCiphertext: return "Encrypted state cannot be decoded or authenticated."
-        case .encryptionUnavailable: return "Device encryption is unavailable. State was not written as plaintext."
+        case .keychain(let code): return RuntimeNote.keychainFailed.text("\(code)")
+        case .invalidCiphertext: return RuntimeNote.stateUnreadable.text()
+        case .encryptionUnavailable: return RuntimeNote.encryptionUnavailable.text()
         }
     }
 }

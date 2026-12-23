@@ -26,6 +26,12 @@ public enum OBSError: Error, LocalizedError, Equatable {
     }
 }
 
+/// AI Room's own reasons for refusing an OBS request before sending it, in place of OBS's comment.
+package enum OBSLocalReason: String, CaseIterable, Sendable {
+    case outputChanged = "OBS 輸出已變更。"
+    case outputActive = "OBS 輸出已啟用。"
+}
+
 public enum OBSProtocol {
     public static let rpcVersion = 1
 
@@ -399,12 +405,12 @@ public actor OBSClient {
                           start: (OBSOutputEvent.Output, @Sendable (OBSStartReply) -> Void)?) async {
         guard transport === link else { waiter.resume(throwing: OBSError.disconnected); return }
         if let (kind, lifecycle) = output, outputLifecycles[kind] != lifecycle {
-            waiter.resume(throwing: OBSError.requestFailed("Stop\(kind.rawValue)", "OBS 輸出已變更。"))
+            waiter.resume(throwing: OBSError.requestFailed("Stop\(kind.rawValue)", OBSLocalReason.outputChanged.rawValue))
             return
         }
         if let (kind, receive) = start {
             if outputLifecycles[kind] != nil {
-                let reason = "OBS 輸出已啟用。"
+                let reason = OBSLocalReason.outputActive.rawValue
                 receive(.rejected(reason))
                 waiter.resume(throwing: OBSError.requestFailed("Start\(kind.rawValue)", reason))
                 return

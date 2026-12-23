@@ -33,6 +33,7 @@ struct ProjectPresentation: BilingualPresentation {
     func legacyReport(_ project: ProjectRecord) -> String {
         guard project.phase == .executing || project.phase == .failed else { return project.report }
         if ArchiveText.taskRunning.matches(project.report) { return ArchiveText.taskRunning.text(in: language) }
+        if RuntimeNote.projectInterrupted.details(in: project.report) != nil { return failure(project.report) }
         guard let detail = ArchiveText.taskInterrupted.detail(in: project.report) else { return project.report }
         for saved in [InterfaceLanguage.zhTW, .english] {
             let end = ". " + ArchiveText.inspectCopy.text(in: saved)
@@ -97,7 +98,7 @@ struct ProjectPresentation: BilingualPresentation {
         switch result {
         case .failure(let error): failure(error)
         case .cannotSelectLead: pick("目前階段無法選擇負責人。", "You cannot select a lead at this stage.")
-        case .proposalUnconfirmed(let error): pick("方案尚未確認：\(error.localizedDescription)", "Plan not confirmed: \(failure(error))")
+        case .proposalUnconfirmed(let error): pick("方案尚未確認：\(failure(error))", "Plan not confirmed: \(failure(error))")
         case .approvalRequired: pick("必須先由負責人產生方案並經使用者確認。", "The lead must create a plan and you must approve it first.")
         case .invalidProject: text("請輸入專案名稱並選取存在的專案資料夾")
         case .taskRequired: text("請先填寫工作需求")

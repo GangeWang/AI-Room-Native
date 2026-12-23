@@ -74,7 +74,7 @@ struct CommandRoomConversation: View {
                   title: "\(entry.author.map(store.memberName) ?? "?") · \(task.map { labels.status($0.status) } ?? "")",
                   body: labels.body(entry, task: task), lineLimit: nil)
         case .approval:
-            event(icon: "checkmark.shield", tint: StudioTheme.orange, title: nil, body: entry.body)
+            event(icon: "checkmark.shield", tint: StudioTheme.orange, title: nil, body: labels.body(entry))
         case .system:
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "info.circle").frame(width: 26)

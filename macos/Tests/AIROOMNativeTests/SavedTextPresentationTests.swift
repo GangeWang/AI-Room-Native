@@ -47,7 +47,9 @@ final class SavedTextPresentationTests: XCTestCase {
             english(shown)
             XCTAssertNotEqual(shown, saved)
             if note.rawValue.contains("%@") { XCTAssertTrue(shown.contains("Codex"), shown) }
-            XCTAssertEqual(zh.failure(saved), saved)
+            // Two sentences are saved in both languages at once. The Chinese interface shows its half.
+            let both = [FailureNote.secretInPrompt, .privatePath].contains(note)
+            XCTAssertEqual(zh.failure(saved), both ? saved.components(separatedBy: " / ")[0] : saved)
         }
     }
 
@@ -186,7 +188,8 @@ final class SavedTextPresentationTests: XCTestCase {
         let entry = CommandEntry(kind: .taskResult, body: body, at: Date())
         XCTAssertEqual(labels.result(task), "Stopped")
         XCTAssertTrue(labels.body(entry, task: task).hasSuffix("Result: Stopped"), labels.body(entry, task: task))
-        XCTAssertEqual(CommandRoomLabels(language: .zhTW) { _ in "Ada" }.body(entry, task: task), body)
+        XCTAssertEqual(CommandRoomLabels(language: .zhTW) { _ in "Ada" }.body(entry, task: task),
+                       CommandRoomReplies(english: false) { _ in "Ada" }.detail(task))
         task.status = .done
         XCTAssertEqual(labels.result(task), "已停止", "a member's report")
         XCTAssertEqual(labels.body(entry, task: task), body)
@@ -203,7 +206,9 @@ final class SavedTextPresentationTests: XCTestCase {
     func testBlockedInputAndMissingProgramsAreExplained() {
         english(LivePresentation(language: .english).text(.inputRejected(PrivacyError.sensitivePrompt)))
         english(ProjectPresentation(language: .english).failure(WorkspaceError.exceedsLimit("a")))
-        XCTAssertEqual(LivePresentation(language: .zhTW).text(.inputRejected(PrivacyError.sensitivePrompt)), PrivacyError.sensitivePrompt.localizedDescription)
+        XCTAssertEqual(LivePresentation(language: .zhTW).text(.inputRejected(PrivacyError.sensitivePrompt)),
+                       "偵測到疑似 API Key、Token 或私鑰。請先移除機密資訊再送出。")
+        XCTAssertEqual(LivePresentation(language: .zhTW).failure(PrivacyError.blockedPath("a / b")), "禁止存取機密檔案：a / b")
     }
 
     func testProjectLabelsCoverEveryStepStateAndLevel() {

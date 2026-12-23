@@ -24,9 +24,9 @@ public enum CommandRoomError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .notRepository(let path): return "「\(path)」不是 git repo。請先讓 AI Room 初始化它，再開指揮室。"
-        case .commanderUnsupported(let name): return "\(name) 的執行程式不能當指揮官。指揮官目前只能是 Claude Code 或 Codex 成員。"
-        case .toolsMissing: return "找不到指揮室的工具程式 airoom-command，請重新安裝 AI Room。"
+        case .notRepository(let path): return CommandFailureNote.notRepository.text(path)
+        case .commanderUnsupported(let name): return CommandFailureNote.commanderUnsupported.text(name)
+        case .toolsMissing: return CommandFailureNote.toolsMissing.text()
         }
     }
 }

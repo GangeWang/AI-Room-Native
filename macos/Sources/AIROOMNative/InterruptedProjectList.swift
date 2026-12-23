@@ -27,7 +27,7 @@ struct InterruptedProjectList: View {
                                 refresh()
                             } catch {
                                 refresh()
-                                problem = error.localizedDescription
+                                problem = ProjectPresentation(language: store.language).failure(error)
                             }
                         }.disabled(!store.canDeleteFlow)
                     } else {
@@ -70,7 +70,7 @@ struct InterruptedProjectList: View {
                     if (error as? CocoaError)?.code == .fileReadUnknown {
                         problem = t("紀錄或副本狀態已改變，請重新檢查。", "The record or copies changed. Check again.")
                     } else {
-                        problem = t("無法移除紀錄。", "Could not discard the record.") + " " + error.localizedDescription
+                        problem = t("無法移除紀錄。", "Could not discard the record.") + " " + ProjectPresentation(language: store.language).failure(error)
                     }
                 }
             }.disabled(!store.canDeleteFlow)
@@ -86,6 +86,6 @@ struct InterruptedProjectList: View {
         do {
             projects = try store.interruptedProjects()
             if clearProblem { problem = nil }
-        } catch { projects = []; problem = error.localizedDescription }
+        } catch { projects = []; problem = ProjectPresentation(language: store.language).failure(error) }
     }
 }

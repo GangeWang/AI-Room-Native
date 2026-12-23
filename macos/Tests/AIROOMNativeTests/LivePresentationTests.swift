@@ -105,6 +105,6 @@ final class LiveStagePresentationTests: XCTestCase {
         XCTAssertEqual(LiveStageIssue(missing).displayText(language: .zhTW), missing.localizedDescription)
         XCTAssertEqual(LiveStageLaunch.checking.displayText(language: .zhTW), "檢查 VTube Studio…")
         XCTAssertEqual(LiveStageLaunch.opening(port: 8017).displayText(language: .zhTW), "正在開啟 VTube Studio（連接埠 8017）…")
-        XCTAssertEqual(LiveStageIssue.armParameter(name: "fixture", reason: "busy").displayText(language: .zhTW), "建立手臂參數 fixture 失敗：busy")
+        XCTAssertEqual(LiveStageIssue.armParameter(name: "fixture", cause: .other("busy")).displayText(language: .zhTW), "建立手臂參數 fixture 失敗：busy")
     }
 }

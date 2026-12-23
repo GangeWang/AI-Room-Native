@@ -81,10 +81,10 @@ public enum CommandDeliveryError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .nothingToDeliver: return "這間指揮室的分支上還沒有任何 commit，沒有東西可以交回。"
-        case .notStarted: return "這間指揮室還沒開始，沒有分支可以交回。"
-        case .planChanged: return "交回內容已有變更，請重新查看後再確認。"
-        case .busy: return "這間指揮室正在準備交回，請稍候。"
+        case .nothingToDeliver: return CommandFailureNote.nothingToDeliver.text()
+        case .notStarted: return CommandFailureNote.notStarted.text()
+        case .planChanged: return CommandFailureNote.planChanged.text()
+        case .busy: return CommandFailureNote.busy.text()
         }
     }
 }
@@ -182,7 +182,6 @@ public actor CommandRoomDelivery {
                         title: String, body: String, retire: Bool = true,
                         english: Bool = false, moveAside: (@Sendable (URL) throws -> Void)? = nil,
                         now: Date = .now) async throws -> CommandDeliveryOutcome {
-        func t(_ zh: String, _ en: String) -> String { english ? en : zh }
         try Task.checkCancellation()
         let plan = try await plan(for: room, workspace: workspace)
         try Task.checkCancellation()
@@ -192,7 +191,7 @@ public actor CommandRoomDelivery {
         var outcome = CommandDeliveryOutcome(branch: plan.branch, head: plan.head, at: now,
                                              pushRequested: push, pullRequestRequested: push && openPullRequest)
         func stopped() -> CommandDeliveryOutcome {
-            outcome.problems.append(t("交回已中止，WIP 區保留在原處。", "Delivery was stopped. The worktree stays in place."))
+            outcome.problems.append(CommandLogText.deliveryStopped.text(english: english))
             return outcome
         }
         if push, try pushDestinations(in: repository) != plan.pushDestinations { throw CommandDeliveryError.planChanged }
@@ -214,7 +213,7 @@ public actor CommandRoomDelivery {
         if Task.isCancelled { return stopped() }
         if push {
             if plan.remote == nil {
-                outcome.problems.append(t("這個 repo 沒有 origin，分支只留在本機。", "The repository has no origin; the branch stays local."))
+                outcome.problems.append(CommandLogText.noOrigin.text(english: english))
             } else {
                 do {
                     // A configuration change after the local hand-back must not be reported as a push.
@@ -227,10 +226,10 @@ public actor CommandRoomDelivery {
                     do {
                         try check(["branch", "--set-upstream-to=origin/\(plan.branch)", plan.branch], in: repository)
                     } catch {
-                        outcome.problems.append(t("已推送，但無法設定追蹤分支：", "Pushed, but could not set the upstream: ") + error.localizedDescription)
+                        outcome.problems.append(CommandLogText.upstreamFailed.text(error.localizedDescription, english: english))
                     }
                 } catch {
-                    outcome.problems.append(t("推送失敗：", "The push failed: ") + error.localizedDescription)
+                    outcome.problems.append(CommandLogText.pushFailed.text(error.localizedDescription, english: english))
                 }
             }
         }
@@ -242,24 +241,24 @@ public actor CommandRoomDelivery {
                         outcome.pullRequestURL = try pullRequests.open(branch: plan.branch, title: title, body: body,
                                                                       repository: Self.gitHubRepository(remote), in: repository)
                     } catch {
-                        outcome.problems.append(t("開 PR 失敗：", "Opening the pull request failed: ") + error.localizedDescription)
+                        outcome.problems.append(CommandLogText.pullRequestFailed.text(error.localizedDescription, english: english))
                     }
                 } else {
-                    outcome.problems.append(t("找不到 gh，請用比較連結自己開 PR。", "gh was not found; open the pull request from the compare link."))
+                    outcome.problems.append(CommandLogText.noGitHubTool.text(english: english))
                 }
             }
         }
         if Task.isCancelled { return stopped() }
         if retire {
             if !plan.uncommitted.isEmpty {
-                outcome.problems.append(t("WIP 區還有沒提交的改動（\(plan.uncommitted.joined(separator: "、"))），所以保留在原處。",
-                                          "The worktree has uncommitted changes (\(plan.uncommitted.joined(separator: ", "))), so it stays where it is."))
+                let paths = plan.uncommitted.joined(separator: english ? ", " : "、")
+                outcome.problems.append(CommandLogText.keptWithChanges.text(paths, english: english))
             }
             if !plan.ignored.isEmpty {
                 outcome.problems.append(CommandRoomReplies.ignoredWorktreeNotice(plan.ignored, english: english))
             }
             if push && !outcome.pushed {
-                outcome.problems.append(t("WIP 區保留在原處，可以再次交回來重試推送。", "The worktree stays in place so delivery can retry the push."))
+                outcome.problems.append(CommandLogText.keptForRetry.text(english: english))
             } else if plan.uncommitted.isEmpty, plan.ignored.isEmpty {
                 do {
                     try await worktree.retireWorkspace(workspace, expectedHead: plan.head, moveAside: moveAside)
@@ -269,7 +268,7 @@ public actor CommandRoomDelivery {
                 } catch CommandWorktreeError.ignoredFiles(let paths) {
                     outcome.problems.append(CommandRoomReplies.ignoredWorktreeNotice(paths, english: english))
                 } catch {
-                    outcome.problems.append(t("WIP 區沒有移到垃圾桶：", "The worktree was not moved to the Trash: ") + error.localizedDescription)
+                    outcome.problems.append(CommandLogText.retireFailed.text(error.localizedDescription, english: english))
                 }
             }
         }

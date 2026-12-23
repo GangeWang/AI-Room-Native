@@ -60,7 +60,7 @@ struct LiveStageView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 let notes = store.liveBodyNotes
                 ForEach(store.enabledMemberIDs.filter { notes[$0] != nil }) { agent in
-                    Text("\(store.memberName(agent))：\(notes[agent] ?? "")")
+                    Text(store.memberName(agent) + t("：", ": ") + (notes[agent] ?? ""))
                         .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }

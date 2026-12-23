@@ -53,7 +53,7 @@ struct CommandRoomDetail: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
-                Text(room.title).font(StudioType.sectionTitle).lineLimit(1)
+                Text(NamePresentation(language: store.language).commandRoom(room.title)).font(StudioType.sectionTitle).lineLimit(1)
                 StudioStatusBadge(text: labels.status(room), tint: labels.tint(room.status))
                 Spacer(minLength: 12)
                 controls

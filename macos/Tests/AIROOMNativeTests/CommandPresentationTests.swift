@@ -13,7 +13,6 @@ final class CommandPresentationTests: XCTestCase {
             (.budgetExhausted(room: "Tea"), "指揮室預算用完了", "The command room's budget is used up", "Tea"),
             (.question("Tea?"), "指揮官有問題要問你", "The commander has a question", "Tea?"),
             (.reportedDone(room: "Tea"), "指揮室回報完成", "The command room reports done", "Tea"),
-            (.paused(error), "指揮室暫停了", "The command room paused", error.localizedDescription),
         ]
         for (kind, chinese, english, body) in cases {
             for language in [InterfaceLanguage.zhTW, .english] {
@@ -22,6 +21,12 @@ final class CommandPresentationTests: XCTestCase {
                 XCTAssertEqual(message.body, body)
             }
         }
+        let paused = CommandNotice.Kind.paused(error)
+        XCTAssertEqual(CommandNotice(kind: paused, language: .zhTW).message.title, "指揮室暫停了")
+        XCTAssertEqual(CommandNotice(kind: paused, language: .zhTW).message.body, error.localizedDescription)
+        XCTAssertEqual(CommandNotice(kind: paused, language: .english).message.title, "The command room paused")
+        XCTAssertEqual(CommandNotice(kind: paused, language: .english).message.body,
+                       "“Tea” is a git repository with no commits yet, so no branch can be created. Commit once first.")
     }
 
     func testUnclaimedFileOrderAndHandBackURLFallback() {
@@ -48,8 +53,10 @@ final class CommandPresentationTests: XCTestCase {
         XCTAssertEqual(text(.saveFailed(detail: "full")), "The command room could not be saved. full")
         XCTAssertEqual(text(.deliveryStopped), "Delivery was stopped.")
         XCTAssertEqual(text(.deliveryStopped, .zhTW), "交回已中止。")
-        XCTAssertEqual(text(.delivery(.busy)), "這間指揮室正在準備交回，請稍候。")
-        XCTAssertEqual(text(.delivery(.notStarted)), "這間指揮室還沒開始，沒有分支可以交回。")
+        XCTAssertEqual(text(.delivery(.busy), .zhTW), "這間指揮室正在準備交回，請稍候。")
+        XCTAssertEqual(text(.delivery(.notStarted), .zhTW), "這間指揮室還沒開始，沒有分支可以交回。")
+        XCTAssertEqual(text(.delivery(.busy)), "This command room is preparing to hand back its branch. Please wait.")
+        XCTAssertEqual(text(.delivery(.notStarted)), "This command room has not started. There is no branch to hand back.")
         XCTAssertEqual(text(.upgradeRefused), "No project was created.")
         XCTAssertEqual(text(.upgradeChanged), "The room or its members changed during the upgrade. Review it again.")
         XCTAssertEqual(text(.upgradeStopped), "The upgrade was stopped.")

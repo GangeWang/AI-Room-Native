@@ -1,5 +1,5 @@
 /// Names the app gives until the owner picks one, and where it says a memory came from.
-/// Saved in Chinese; a host shows them in its interface language.
+/// A host shows them in its interface language.
 package enum AppName: String, NoteTemplate {
     // Topics and rooms. A more exact name comes first.
     case newTopic = "新話題"
@@ -8,6 +8,7 @@ package enum AppName: String, NoteTemplate {
     case discussionRoom = "討論室 %@"
     case roundtableRoom = "圓桌：%@"
     case projectRoom = "專案：%@"
+    case commandRoom = "指揮室"
 
     // Rounds and tasks of a project plan.
     case revisionTask = "依驗收意見修正"
@@ -26,4 +27,23 @@ package enum AppName: String, NoteTemplate {
     case claudeMemory = "Claude 記憶 · %@"
     case codexMemorySummary = "Codex 記憶摘要：使用者畫像與偏好"
     case claudeProjectMemory = "Claude 專案記憶：%@"
+}
+
+package extension AppName {
+    /// These are saved in the interface language of that moment. The other names are saved in Chinese only.
+    private var english: SentenceTemplate? {
+        switch self {
+        case .discussionRoom: SentenceTemplate("Discussion %@")
+        case .commandRoom: SentenceTemplate("Command room")
+        default: nil
+        }
+    }
+
+    /// The name to save where the interface language decides.
+    func text(_ details: String..., in language: InterfaceLanguage) -> String {
+        (language == .english ? english?.text(details) : nil) ?? text(details)
+    }
+
+    /// The details when `saved` is this name as an English interface saved it.
+    func englishDetails(in saved: String) -> [String]? { english?.details(in: saved) }
 }

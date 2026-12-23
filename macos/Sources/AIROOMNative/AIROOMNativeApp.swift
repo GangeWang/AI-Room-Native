@@ -151,7 +151,7 @@ struct StudioMenuBar: View {
 
     var body: some View {
         ForEach(archiveStore.memberIDs) { agent in
-            Text("\(archiveStore.memberName(agent))：" + (activity.busyAgents.contains(agent) ? t("工作中", "Working") : t("空閒", "Idle")))
+            Text(archiveStore.memberName(agent) + t("：", ": ") + (activity.busyAgents.contains(agent) ? t("工作中", "Working") : t("空閒", "Idle")))
         }
         if activity.roomRunning { Text(t("茶歇室討論中", "Lounge is talking")) }
         if !attention.snapshot.visible.isEmpty {

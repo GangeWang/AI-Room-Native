@@ -1,6 +1,17 @@
 import AIROOMCore
 import Foundation
 
+private extension InterfaceLanguage {
+    /// OBS's own comment stays as it is; AI Room's reason for not sending the request follows the interface.
+    func obsReason(_ saved: String) -> String {
+        guard self == .english, let reason = OBSLocalReason(rawValue: saved) else { return saved }
+        return switch reason {
+        case .outputChanged: "The OBS output has changed."
+        case .outputActive: "The OBS output is already active."
+        }
+    }
+}
+
 extension OBSFailure {
     func displayText(language: InterfaceLanguage) -> String {
         switch self {
@@ -11,11 +22,11 @@ extension OBSFailure {
             case .inputNotFound(let comment): return "OBS rejected GetInputSettings: \(comment)"
             case .sceneNotFound(let comment): return "OBS rejected SetCurrentProgramScene: \(comment)"
             case .authenticationFailed: return "Check the OBS WebSocket password and make sure the server is enabled."
-            case let .requestFailed(type, comment): return "OBS rejected \(type): \(comment)"
+            case let .requestFailed(type, comment): return "OBS rejected \(type): \(language.obsReason(comment))"
             case .disconnected: return "Disconnected from OBS."
             case .timedOut(let type): return "OBS did not respond to \(type)."
             }
-        case .other(let description): return description
+        case .other(let description): return OBSPresentation(language: language).failure(description)
         }
     }
 }
@@ -71,7 +82,7 @@ struct OBSPresentation: BilingualPresentation {
         case .sceneUnconfirmed(let name): pick("無法確認 OBS 正在播出「\(name)」。已略過尚未開始的錄影或推流，請檢查節目場景。", "Could not confirm that “\(name)” is on air. No new recording or stream was started. Check the OBS program scene.")
         case let .statusUnavailable(output, cause): pick("無法確認 OBS 的\(title(output))狀態：\(cause.displayText(language: language))", "Could not check OBS \(title(output)) status: \(cause.displayText(language: language))")
         case .startPending(let output): pick("OBS 啟動\(title(output))的結果待確認。", "Waiting for OBS to confirm that \(title(output)) started.")
-        case let .startRejected(output, reason): pick("OBS 沒有開始\(title(output))：\(reason)", "OBS did not start \(title(output)): \(reason)")
+        case let .startRejected(output, reason): pick("OBS 沒有開始\(title(output))：\(reason)", "OBS did not start \(title(output)): \(language.obsReason(reason))")
         case .verifyStopped(let outputs):
             pick("請到 OBS 確認\(names(outputs))是否已停止。", "Check in OBS that \(names(outputs)) stopped.")
         case let .inputUpdateFailed(name, cause) where name == OBSProtocol.audioInput:
