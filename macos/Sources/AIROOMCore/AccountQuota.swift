@@ -87,65 +87,6 @@ public enum QuotaProjection {
     }
 }
 
-/// A small, read-only protocol state machine. It explicitly verifies Claude's
-/// built-in /usage command before sending it, and refuses tool requests.
-public struct QuotaWire {
-    public let agent: Executor
-    public private(set) var windows: [QuotaWindow] = []
-    public private(set) var finished = false
-    public private(set) var failed = false
-    public private(set) var sentQuery = false
-    public let requestID: String
-
-    public init(agent: Executor, requestID: String = UUID().uuidString) {
-        self.agent = agent
-        self.requestID = requestID
-    }
-
-    public mutating func receive(_ line: String) -> [[String: Any]] {
-        guard let data = line.data(using: .utf8),
-              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
-        if agent == .codex {
-            if let id = value["id"] as? Int, id == 2 {
-                if value["error"] != nil { failed = true }
-                else { windows = QuotaProjection.codex(value["result"]); finished = true }
-            }
-            if value["method"] != nil && value["id"] != nil {
-                return [["id": value["id"]!, "error": ["code": -32601, "message": "Read-only usage query"]]]
-            }
-            return []
-        }
-        let kind = value["type"] as? String
-        if kind == "control_response", let response = value["response"] as? [String: Any],
-           response["request_id"] as? String == requestID && !sentQuery {
-            let supported = (response["response"] as? [String: Any])?["commands"] as? [[String: Any]] ?? []
-            guard response["subtype"] as? String == "success",
-                  supported.contains(where: { $0["name"] as? String == "usage" && $0["builtin"] as? Bool == true }) else {
-                failed = true; return []
-            }
-            sentQuery = true
-            return [["type": "user", "uuid": UUID().uuidString, "parent_tool_use_id": NSNull(), "session_id": "",
-                     "message": ["role": "user", "content": "/usage"]]]
-        }
-        if kind == "control_request" {
-            failed = true
-            return [["type": "control_response", "response": ["subtype": "error", "request_id": value["request_id"] ?? "", "error": "Usage query does not permit tools"]]]
-        }
-        if sentQuery && kind == "assistant" {
-            let message = value["message"] as? [String: Any] ?? [:]
-            let content = message["content"] as? [[String: Any]] ?? []
-            if content.contains(where: { $0["type"] as? String == "tool_use" }) { failed = true; return [] }
-            if let report = value["usage_report"] { windows = QuotaProjection.claude(report) }
-        }
-        if sentQuery && kind == "result" {
-            let ok = value["subtype"] as? String == "success" && value["is_error"] as? Bool != true &&
-                value["local_command"] as? String == "usage" && (value["num_turns"] as? Int) == 0
-            if ok { finished = true } else { failed = true }
-        }
-        return []
-    }
-}
-
 public protocol AccountQuotaReading {
     func query(agent: Executor, settings: NativeSettings, timeout: TimeInterval) async -> AccountQuota
 }
@@ -169,15 +110,20 @@ public final class AccountQuotaReader: AccountQuotaReading, Sendable {
         }
     }
 
+    /// Every program states here whether it reports a quota, and how it is asked.
+    private static func wire(for agent: Executor) -> (any QuotaWire)? {
+        switch agent {
+        case .codex: return CodexQuotaWire()
+        case .claude: return ClaudeQuotaWire()
+        // DeepSeek's API is pay-as-you-go, and agy and ZCode have no quota report: nothing to ask about.
+        case .deepseek, .antigravity, .zcode, .unavailable: return nil
+        }
+    }
+
     private func queryBlocking(agent: Executor, settings: NativeSettings, timeout: TimeInterval) throws -> [QuotaWindow] {
-        // DeepSeek's API is pay-as-you-go, and agy has no quota report: nothing to ask about.
-        guard agent == .claude || agent == .codex else { return [] }
+        guard var wire = Self.wire(for: agent) else { return [] }
         let binary = try CommandPlan.resolveExecutable(agent: agent, settings: settings)
-        let arguments = agent == .codex ? ["app-server", "--listen", "stdio://"] : [
-            "--restricted", "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json",
-            "--no-session-persistence", "--tools", "", "--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}"
-        ]
-        let task = ChildProcess(executable: binary, arguments: arguments, directory: FileManager.default.temporaryDirectory,
+        let task = ChildProcess(executable: binary, arguments: wire.arguments, directory: FileManager.default.temporaryDirectory,
                                 environment: PrivacyGuard.cliEnvironment(from: CLIHost.environment, executable: binary))
         let stdin = task.input(), stdout = task.output(), stderr = task.errors()
         try task.run()
@@ -190,14 +136,9 @@ public final class AccountQuotaReader: AccountQuotaReading, Sendable {
             data.append(0x0a)
             try stdin.write(contentsOf: data)
         }
-        var wire = QuotaWire(agent: agent)
-        if agent == .codex {
-            try send(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "airoom_native", "title": "AI Room Native", "version": "0.3.0"]]])
-        } else {
-            try send(["type": "control_request", "request_id": wire.requestID, "request": ["subtype": "initialize"]])
-        }
+        for message in wire.opening { try send(message) }
         var stream = ProcessOutput(stdout: stdout, stderr: stderr)
-        var buffer = Data(), initialized = false
+        var buffer = Data()
         let deadline = ProcessInfo.processInfo.systemUptime + max(1, timeout)
         while ProcessInfo.processInfo.systemUptime < deadline {
             guard let bytes = try stream.next(milliseconds: 200)?.output else { continue }
@@ -207,16 +148,6 @@ public final class AccountQuotaReader: AccountQuotaReading, Sendable {
             while let end = buffer.firstIndex(of: 0x0a) {
                 let line = String(decoding: buffer[..<end], as: UTF8.self)
                 buffer.removeSubrange(...end)
-                if agent == .codex, !initialized,
-                   let data = line.data(using: .utf8),
-                   let packet = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   packet["id"] as? Int == 1 {
-                    guard packet["error"] == nil else { return [] }
-                    initialized = true
-                    try send(["method": "initialized"])
-                    try send(["id": 2, "method": "account/rateLimits/read", "params": [:]])
-                    continue
-                }
                 for response in wire.receive(line) { try send(response) }
                 if wire.failed { return [] }
                 if wire.finished { return wire.windows }
