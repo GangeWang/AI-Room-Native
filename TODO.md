@@ -232,6 +232,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-21 21:27 +08:00：1043 重跑 76 次並補嘴型與跨版移轉，[87 次 XCUITest 通過](docs/verification/MacQuitSixth414/installed.tsv)，含舊版 941 一次。另列認證逾時一次與定位控制項失敗四次。四工位、注音、雙 VTS、OBS 兩輪及原版還原已核對。[預設跳過的 17 項](docs/verification/MacQuitSixth414/opt-in.tsv) 另跑 13 項通過，四項 ZCode 等可用服務。］
   - ［調整 Codex 2026-12-22 00:33 +08:00：#414 合併後依擁有者決定後延。保留先前分項結果，待 #417、#418、#384、#411、#403 修正合併後以同一版重走完整實機流程。］
   - ［驗證 Claude 2026-12-23 22:24 +08:00：安裝版 1080（[e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9)）走完還原、只在記憶體、結束警告、重試、兩輪 OBS 本機錄影，以及 Codex、DeepSeek Harness、Antigravity 三個執行器。Claude Code 執行器因 CLI 登入過期未完成，重新登入後補跑。見[最終驗收](docs/verification/BFinal307/README.md)。待 Codex 複驗，保留本項。］
+  - ［驗證 Claude 2026-12-23 22:45 +08:00：CLI 重新登入後，以同一個 1080 補跑 Claude Code 執行器。直接呼叫和安裝版工位都回覆完全相同的代碼，重開後仍是一則、草稿空白。見[執行器結果](docs/verification/BFinal307/executors.tsv)。］
 
 - 再逐項核對一次[狀態不變量清單](invariants.md)（屆時的完整清單）。［新增 Claude 2026-12-15 13:17 +08:00］（issue #308）
   - ［調整 Codex 2026-12-15 13:44 +08:00］與 #237 共用同一份清單，B 段依最終版本核對。

@@ -4,7 +4,7 @@ Claude 於 2026-12-23（Asia/Taipei）執行。受測版本是 0.6.0（1080）�
 
 | 項目 | 結果 |
 | --- | --- |
-| #307 實機流程 | 還原、結束警告、直播和三個執行器通過。**Claude Code 執行器未完成**，因為這台 Mac 的 CLI 登入過期 |
+| #307 實機流程 | 還原、結束警告、直播和四個執行器通過 |
 | #308 狀態不變量 | 24 條都成立，補了兩處測試缺口。見[逐條核對](Invariants308.md) |
 | #372 舊存檔 | 用已發佈的 0.6.0（937）建立存檔，換 1080 讀寫、匯出、匯入都通過 |
 
@@ -37,8 +37,8 @@ Claude 於 2026-12-23（Asia/Taipei）執行。受測版本是 0.6.0（1080）�
 
 [四個執行器](executors.tsv)分別用測試直接呼叫，再從安裝版工位各送一句指定代碼。
 
-- Codex、DeepSeek Harness 和 Antigravity 都回覆完全相同的代碼。工位各一則回覆，重開後仍是一則，草稿空白。
-- **Claude Code 未完成**。獨立的 `claude` CLI 回報 `OAuth session expired and could not be refreshed`，`claude auth status` 顯示未登入。工位有顯示這個原因，沒有當成成功。重新登入後要補跑。
+- Claude Code、Codex、DeepSeek Harness 和 Antigravity 都回覆完全相同的代碼。工位各一則回覆，重開後仍是一則，草稿空白。
+- Claude Code 第一次失敗，因為這台 Mac 的 `claude` CLI 登入過期。工位顯示了 `OAuth session expired and could not be refreshed`，沒有當成成功。重新登入後，用新的合成存檔補跑通過。
 - ZCode 只跑離線測試，目前沒有可用的訂閱。
 
 ## #307 直播與錄影
@@ -65,7 +65,6 @@ Claude 於 2026-12-23（Asia/Taipei）執行。受測版本是 0.6.0（1080）�
 
 ## 沒有驗到
 
-- Claude Code 執行器，等重新登入後補跑。
 - ZCode 真實服務。
 - VTube Studio、雙模型演出和公開推流。
 - 另一台 Mac 的匯入。這次用同一台 Mac 的兩個隔離家目錄，兩邊的裝置金鑰相同。
