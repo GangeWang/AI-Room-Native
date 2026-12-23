@@ -29,8 +29,9 @@ public final class LiveStageSetup: SavedStateBacked {
             let character = stageSettings.character(agent)
             return (memberName(agent), stageSettings.vtsEnabled && character.drivesAvatar ? character.vtsPort : nil)
         }
-        let topic = archive.liveShow.topic
-        let obs = obs
+        // Shown on air until a show sets its topic.
+        let fallback = archive.settings.language == .english ? "AI Room Live" : "AI Room 直播"
+        let obs = obs, topic = archive.liveShow.topic.isEmpty ? fallback : archive.liveShow.topic
         Task { await obs.buildScene(hosts: entries, topic: topic) }
     }
 

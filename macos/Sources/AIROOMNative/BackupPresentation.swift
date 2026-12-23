@@ -7,7 +7,7 @@ struct BackupPresentation: BilingualPresentation {
 
     func saveFailure(_ error: any Error) -> String {
         let summary = LocalizedUI.text("無法儲存本機對話紀錄", language: language)
-        return "\(summary): \(error.localizedDescription)"
+        return "\(summary): \(failure(error))"
     }
 
     func text(_ report: BackupReport) -> String {
@@ -22,25 +22,24 @@ struct BackupPresentation: BilingualPresentation {
             return result + pick("排程與成員閒聊已暫停，需要時到「排程與直播」重新打開。",
                                  " Schedules and member chat are paused; turn them back on in Schedules & Live when needed.")
         case .needsConfirmation(let copy):
-            return pick(LocalBackupError.unverifiedSafetyBackup(copy).localizedDescription,
-                        "Could not read the current save. An unverified copy was kept at \(copy.path)")
+            return failure(LocalBackupError.unverifiedSafetyBackup(copy))
         case let .restoreFailed(error, previousLanguage):
             let summary = previousLanguage == .english ? "Could not replace current data" : "無法替換目前資料"
-            return summary + " · " + error.localizedDescription
+            return summary + " · " + failure(error)
         case .backedUp(let file):
             return "\(pick("備份完成", "Backup saved")): \(file.path)"
         case .backupFailed(let error):
-            return "\(pick("備份失敗", "Backup failed")): \(error.localizedDescription)"
+            return "\(pick("備份失敗", "Backup failed")): \(failure(error))"
         case .deleted:
             return pick("備份已刪除。", "Backup deleted.")
         case .deleteFailed(let error):
-            return pick("刪除失敗: \(error.localizedDescription)", "Could not delete the backup: \(error.localizedDescription)")
+            return pick("刪除失敗: \(failure(error))", "Could not delete the backup: \(failure(error))")
         case .exportUnavailable:
             return pick("目前無法儲存，未匯出檔案。", "Saving is unavailable. No file was exported.")
         case .exported(let file):
             return "\(pick("匯出完成", "Export saved")): \(file.path)"
         case .exportFailed(let error):
-            return "\(pick("匯出失敗", "Export failed")): \(error.localizedDescription)"
+            return "\(pick("匯出失敗", "Export failed")): \(failure(error))"
         }
     }
 

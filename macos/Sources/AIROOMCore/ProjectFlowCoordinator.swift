@@ -129,7 +129,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                                folder: path, members: chosen, reviewLevel: reviewLevel)
         var lounge = LoungeState(style: .meeting)
         lounge.handRaise = false
-        let room = TeamRoom(title: "專案：\(flow.title)", participants: chosen, lounge: lounge,
+        let room = TeamRoom(title: AppName.projectRoom.text(flow.title), participants: chosen, lounge: lounge,
                             projectID: flow.id, readFolder: path)
         flow.roomID = room.id
         return ProjectFlowDraft(flow: flow, room: room)
@@ -438,7 +438,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             let mine = plan.tasks(in: round).filter { $0.member == member }
             let files = mine.contains { $0.files.isEmpty } ? [] : mine.flatMap(\.files)
             plan.tasks.append(FlowTask(key: "\(round.key)-fix\(plan.tasks.count + n)", roundKey: round.key,
-                                       title: "依驗收意見修正", member: member, goal: text,
+                                       title: AppName.revisionTask.text(), member: member, goal: text,
                                        criteria: ["驗收意見中提到的問題都已處理"], files: files))
         }
         archive.projectFlows[index].plan = plan

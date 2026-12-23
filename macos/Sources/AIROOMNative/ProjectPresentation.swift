@@ -16,6 +16,41 @@ struct ProjectPresentation: BilingualPresentation {
         return (String(text[..<newline]), detail.isEmpty ? nil : String(detail))
     }
 
+    /// Why a task stopped: an unreadable review, or a failure in the app's own words.
+    private func outcome(_ saved: String) -> String {
+        ArchiveText.reviewFailed.matches(saved) ? ArchiveText.reviewFailed.text(in: language) : failure(saved)
+    }
+
+    /// The first line of a failed task, for compact rows.
+    func taskFailureSummary(_ task: FlowTask) -> String { outcome(Self.taskFailure(task).summary) }
+
+    /// One side of a file comparison. Only the app's own placeholder is translated, never a file.
+    func preview(_ side: String) -> String {
+        [FailureNote.previewMissing, .previewHidden].contains { $0.rawValue == side } ? failure(side) : side
+    }
+
+    /// The report and review notes of an older project hold the app's words until a run finishes.
+    func legacyReport(_ project: ProjectRecord) -> String {
+        guard project.phase == .executing || project.phase == .failed else { return project.report }
+        if ArchiveText.taskRunning.matches(project.report) { return ArchiveText.taskRunning.text(in: language) }
+        if RuntimeNote.projectInterrupted.details(in: project.report) != nil { return failure(project.report) }
+        guard let detail = ArchiveText.taskInterrupted.detail(in: project.report) else { return project.report }
+        for saved in [InterfaceLanguage.zhTW, .english] {
+            let end = ". " + ArchiveText.inspectCopy.text(in: saved)
+            guard detail.hasSuffix(end) else { continue }
+            return "\(ArchiveText.taskInterrupted.text(in: language)): \(failure(String(detail.dropLast(end.count)))). "
+                + ArchiveText.inspectCopy.text(in: language)
+        }
+        return project.report
+    }
+
+    func legacyReview(_ notes: String) -> String {
+        if ArchiveText.reviewRunning.matches(notes) { return ArchiveText.reviewRunning.text(in: language) }
+        guard let error = ArchiveText.reviewFailed.detail(in: notes) else { return notes }
+        return "\(ArchiveText.reviewFailed.text(in: language)): \(failure(error))"
+    }
+
+    private var names: NamePresentation { NamePresentation(language: language) }
     private func text(_ key: String) -> String { LocalizedUI.text(key, language: language) }
 
     private func count(_ value: Int) -> String {
@@ -29,7 +64,7 @@ struct ProjectPresentation: BilingualPresentation {
         case .invalidMessage(let limit):
             return language == .english ? "Enter a message of 1 to \(count(limit)) characters."
                                         : "訊息需介於 1 至 \(count(limit)) 字。"
-        case .paused(let detail): return pick("專案工作暫停: \(detail)", "Project paused: \(detail)")
+        case .paused(let detail): return pick("專案工作暫停: \(detail)", "Project paused: \(outcome(detail))")
         case .waitingForQuota(let members):
             if language == .english {
                 let names = members.sorted().joined(separator: ", ")
@@ -38,7 +73,7 @@ struct ProjectPresentation: BilingualPresentation {
             return "專案工作暫停：等 \(members.sorted().joined(separator: "、")) 的額度恢復，再按「接著做」。"
         case .unresolvedDisputes: return pick("請逐條裁定每一項異議。", "Resolve each dispute individually.")
         case .applyFailed(let error):
-            return "\(text("拒絕寫入，請檢查差異及衝突")): \(error.localizedDescription)"
+            return "\(text("拒絕寫入，請檢查差異及衝突")): \(failure(error))"
         case .revisionRequired: return pick("請寫下要修改什麼。", "Describe the changes you want.")
         case .invalidTask(let limit):
             return language == .english ? "Enter a task of 1 to \(count(limit)) characters."
@@ -49,30 +84,30 @@ struct ProjectPresentation: BilingualPresentation {
         case .noTargetTask: return pick("這位成員目前沒有進行中或待開始的任務。", "This member has no active or pending tasks.")
         case .storageUnavailable: return text("目前無法儲存，已保留專案和副本。")
         case .locatingCopiesFailed(let error):
-            return "\(text("無法確認專案副本的位置，已保留專案")): \(error.localizedDescription)"
+            return "\(text("無法確認專案副本的位置，已保留專案")): \(failure(error))"
         case .savingDeletionFailed(let error):
-            return "\(text("無法儲存專案變更，已保留副本")): \(error.localizedDescription)"
+            return "\(text("無法儲存專案變更，已保留副本")): \(failure(error))"
         case let .restoringDeletionFailed(copies, error):
-            return "\(text("專案紀錄未能寫回磁碟，請勿結束 App。副本位置")): \(copies.path) · \(error.localizedDescription)"
+            return "\(text("專案紀錄未能寫回磁碟，請勿結束 App。副本位置")): \(copies.path) · \(failure(error))"
         case .movingCopiesFailed(let error):
-            return "\(text("專案副本沒有移到垃圾桶，專案保留")): \(error.localizedDescription)"
+            return "\(text("專案副本沒有移到垃圾桶，專案保留")): \(failure(error))"
         }
     }
 
     func legacy(_ result: LegacyProjectReport) -> String {
         switch result {
-        case .failure(let error): error.localizedDescription
+        case .failure(let error): failure(error)
         case .cannotSelectLead: pick("目前階段無法選擇負責人。", "You cannot select a lead at this stage.")
-        case .proposalUnconfirmed(let error): pick("方案尚未確認：\(error.localizedDescription)", "Plan not confirmed: \(error.localizedDescription)")
+        case .proposalUnconfirmed(let error): pick("方案尚未確認：\(failure(error))", "Plan not confirmed: \(failure(error))")
         case .approvalRequired: pick("必須先由負責人產生方案並經使用者確認。", "The lead must create a plan and you must approve it first.")
         case .invalidProject: text("請輸入專案名稱並選取存在的專案資料夾")
         case .taskRequired: text("請先填寫工作需求")
         case .codexRequired: text("目前只有 Codex 支援工作副本寫入")
-        case .stagingFailed(let error): "\(text("無法建立安全工作副本")): \(error.localizedDescription)"
+        case .stagingFailed(let error): "\(text("無法建立安全工作副本")): \(failure(error))"
         case .proposalTooLong: pick("專案需求與核准方案合計過長，請縮短後重試。", "The requirements and approved plan are too long together. Shorten them and try again.")
         case .noChanges: text("請先完成任務以產生差異")
         case .reviewTooLong: text("變更內容過長，無法自動審查")
-        case .applyFailed(let error): "\(text("拒絕寫入，請檢查差異及衝突")): \(error.localizedDescription)"
+        case .applyFailed(let error): "\(text("拒絕寫入，請檢查差異及衝突")): \(failure(error))"
         }
     }
 
@@ -115,9 +150,9 @@ struct ProjectPresentation: BilingualPresentation {
         if let name = argument("", " 正在整理本輪報告……") { return stageText(.reporting(lead: name)) }
         if let name = argument("", " 正在寫整段工作總結……") { return stageText(.summarizing(lead: name)) }
         if let name = argument("", " 正在回答……") { return stageText(.answering(member: name)) }
-        if let title = argument("執行任務「", "」") { return "working on “\(title)”" }
-        if let title = argument("複核「", "」") { return "reviewing “\(title)”" }
-        if let title = argument("裁定「", "」的複核異議") { return "resolving a review dispute over “\(title)”" }
+        if let title = argument("執行任務「", "」") { return "working on “\(names.task(title))”" }
+        if let title = argument("複核「", "」") { return "reviewing “\(names.task(title))”" }
+        if let title = argument("裁定「", "」的複核異議") { return "resolving a review dispute over “\(names.task(title))”" }
         return label
     }
 
@@ -136,18 +171,18 @@ struct ProjectPresentation: BilingualPresentation {
 
     private func activity(_ task: ProjectTaskActivity) -> String {
         switch task {
-        case let .working(member, title): pick("\(member) 正在做「\(title)」……", "\(member) is working on “\(title)”…")
-        case let .fixing(member, title): pick("\(member) 正在修正「\(title)」……", "\(member) is fixing “\(title)”…")
-        case let .reviewing(member, title): pick("\(member) 正在複核「\(title)」……", "\(member) is reviewing “\(title)”…")
-        case let .ruling(lead, title): pick("負責人 \(lead) 正在裁定「\(title)」的複核異議……", "Lead \(lead) is resolving a review dispute over “\(title)”…")
+        case let .working(member, title): pick("\(member) 正在做「\(title)」……", "\(member) is working on “\(names.task(title))”…")
+        case let .fixing(member, title): pick("\(member) 正在修正「\(title)」……", "\(member) is fixing “\(names.task(title))”…")
+        case let .reviewing(member, title): pick("\(member) 正在複核「\(title)」……", "\(member) is reviewing “\(names.task(title))”…")
+        case let .ruling(lead, title): pick("負責人 \(lead) 正在裁定「\(title)」的複核異議……", "Lead \(lead) is resolving a review dispute over “\(names.task(title))”…")
         }
     }
 
     func notification(_ notice: ProjectNotice) -> (title: String, body: String) {
         switch notice {
         case .planReady(let project): (pick("方案寫好了", "Plan ready"), project)
-        case let .dispute(project, task): (pick("有複核異議等你裁定", "A review dispute needs your decision"), pick("\(project)：\(task)", "\(project): \(task)"))
-        case let .awaitingAcceptance(project, round): (pick("專案等你驗收", "Ready for your acceptance review"), round.map { pick("\(project)：\($0)", "\(project): \($0)") } ?? project)
+        case let .dispute(project, task): (pick("有複核異議等你裁定", "A review dispute needs your decision"), pick("\(project)：\(task)", "\(project): \(names.task(task))"))
+        case let .awaitingAcceptance(project, round): (pick("專案等你驗收", "Ready for your acceptance review"), round.map { pick("\(project)：\($0)", "\(project): \(names.round($0))") } ?? project)
         case .completed(let project): (pick("專案完成", "Project complete"), project)
         case let .quotaExhausted(member, project):
             (pick("\(member) 的額度用完了", "\(member) ran out of quota"), pick("專案「\(project)」：TA 的工作先等著，不會自動重送。", "“\(project)” is waiting on this member. Their work will not be resubmitted automatically."))

@@ -24,7 +24,7 @@ protocol CLIExecutableLookup: Sendable {
 }
 
 protocol CLILoginPlanning: Sendable {
-    func login(agent: Executor, executable: URL) throws -> LoginFile
+    func login(agent: Executor, executable: URL, language: InterfaceLanguage) throws -> LoginFile
 }
 
 struct LoginFile {
@@ -165,7 +165,7 @@ struct UnsupportedCLIPlatform: CLIExecutableLookup, CLILoginPlanning {
         throw CLIPlatformError.unsupportedDiscovery(system)
     }
 
-    func login(agent: Executor, executable: URL) throws -> LoginFile {
+    func login(agent: Executor, executable: URL, language: InterfaceLanguage) throws -> LoginFile {
         throw CLIPlatformError.unsupportedLogin(system, agent)
     }
 }

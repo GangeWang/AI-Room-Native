@@ -155,6 +155,32 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
                                  .completed(project: "Fixture project")])
     }
 
+    func testReturningARoundRecordsTheOpinionAndAddsAFixTask() async throws {
+        let source = try makeSource()
+        let state = try SealedState(SavedState(), root: root.appendingPathComponent("state", isDirectory: true))
+        let runner = ScriptedRunner()
+        let leadReads = Counter()
+        runner.script = { [plan] request in
+            request.access == .readFiles && request.agent == .claude && leadReads.next() == 1 ? plan : "FIXTURE-REPORT"
+        }
+        let flows = makeCoordinator(state, runner: runner, quotas: RecordingQuotaWaits())
+        let id = try XCTUnwrap(flows.create(title: "Fixture project", folder: source.path, members: [.claude, .codex], reviewLevel: .fast))
+        flows.chooseLead(id, agent: .claude)
+        try await waitUntil { !running }
+        flows.confirmPlan(id, reviewLevel: .fast)
+        try await waitUntil { !running && state.archive.projectFlows.first?.step == .acceptance }
+
+        flows.returnRound(id, opinion: "Add the tea list")
+        let room = try XCTUnwrap(state.archive.rooms.first { $0.projectID == id })
+        XCTAssertEqual(room.title, "專案：Fixture project")
+        XCTAssertEqual(room.entries.last?.body, "【驗收 · Fixture round】駁回：Add the tea list")
+        let fix = try XCTUnwrap(state.archive.projectFlows.first?.plan?.tasks.last)
+        XCTAssertEqual(fix.title, "依驗收意見修正")
+        XCTAssertEqual(fix.member, .codex)
+        XCTAssertEqual(fix.goal, "Add the tea list")
+        try await waitUntil { !running && state.archive.projectFlows.first?.step == .acceptance }
+    }
+
     func testCreatingNeedsAFolderAndTwoEnabledMembers() throws {
         let source = try makeSource()
         let state = try SealedState(SavedState(), root: root.appendingPathComponent("state", isDirectory: true))

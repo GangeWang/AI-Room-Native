@@ -145,7 +145,7 @@ struct AutomationView: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(run.outcome == .done ? .green : run.outcome == .skipped ? .secondary : .orange)
                                 Text(run.name).font(.caption)
-                                Text(run.reason).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                Text(SystemNotePresentation(language: english ? .english : .zhTW).scheduleOutcome(run.reason)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             }
                         }
                     }

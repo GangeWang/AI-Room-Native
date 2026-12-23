@@ -18,27 +18,27 @@ struct SavedProgram: Codable, Equatable, Sendable {
 
 /// The same explanation is used by a member card, a project and a direct CLI call.
 /// A malformed saved value is never interpolated into an error message.
-struct UnavailableProgramError: LocalizedError, Equatable, Sendable {
+package struct UnavailableProgramError: LocalizedError, Equatable, Sendable {
     let name: String?
     let language: InterfaceLanguage
 
-    init(name: String? = nil, language: InterfaceLanguage) {
+    package init(name: String? = nil, language: InterfaceLanguage) {
         self.name = name
         self.language = language
     }
 
-    var errorDescription: String? { message }
+    package var errorDescription: String? { message }
 
-    var message: String {
+    package var message: String {
         guard let name, !name.isEmpty, name != Executor.unavailable.rawValue else {
             return language == .english
                 ? "This member is paused because the saved program is not supported. Update AI Room or choose another program on the member card, then enable the member."
-                : "此版本不支援存檔中的程式，已暫停這位成員。請更新 AI Room 或到人物卡選擇其他程式，再啟用成員。"
+                : FailureNote.programUnknown.text()
         }
         let display = String(name.prefix(80))
         return language == .english
             ? "This version cannot run “\(display)”. The member is paused. Update AI Room or choose another program on the member card, then enable the member."
-            : "此版本不支援「\(display)」，已暫停這位成員。請更新 AI Room 或到人物卡選擇其他程式，再啟用成員。"
+            : FailureNote.programUnsupported.text(display)
     }
 }
 

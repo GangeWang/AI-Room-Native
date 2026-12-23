@@ -55,13 +55,13 @@ public enum ImageGenerationError: Error, LocalizedError, Equatable {
     case quota, failed(String?), empty, tooLarge, malformed, unsupportedType, outsideStore
     public var errorDescription: String? {
         switch self {
-        case .quota: return "Codex 的圖片生成額度已用完，請等額度恢復後再試。"
-        case .failed(let detail): return "Codex 沒有完成圖片生成" + (detail.map { "：\($0)" } ?? "。")
-        case .empty: return "Codex 沒有回傳圖片內容。"
-        case .tooLarge: return "生成的圖片超過 20 MB，沒有保存。"
-        case .malformed: return "生成圖片的內容格式不完整，沒有保存。"
-        case .unsupportedType: return "回傳的不是 PNG、JPG 或 WebP 圖片，沒有保存。"
-        case .outsideStore: return "Codex 回報的圖片不在它自己的資料夾裡，沒有讀取。"
+        case .quota: return FailureNote.imageQuota.text()
+        case .failed(let detail): return detail.map { FailureNote.imageFailedBecause.text($0) } ?? FailureNote.imageFailed.text()
+        case .empty: return FailureNote.imageEmpty.text()
+        case .tooLarge: return FailureNote.imageTooLarge.text()
+        case .malformed: return FailureNote.imageMalformed.text()
+        case .unsupportedType: return FailureNote.imageTypeUnsupported.text()
+        case .outsideStore: return FailureNote.imageOutsideStore.text()
         }
     }
 }

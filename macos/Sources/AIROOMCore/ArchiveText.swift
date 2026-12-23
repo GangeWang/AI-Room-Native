@@ -1,6 +1,6 @@
 /// Words already written into transcripts and project history. Keep existing
 /// archives and model input stable even when a host changes its interface.
-enum ArchiveText: String, Sendable {
+package enum ArchiveText: String, Sendable {
     case owner = "你"
     case deskRunning = "執行中……若中斷，請自行確認是否已完成。"
     case deskFailed = "執行失敗／結果尚待確認"
@@ -9,8 +9,12 @@ enum ArchiveText: String, Sendable {
     case inspectCopy = "請檢查工作副本，不要直接套用。"
     case reviewRunning = "審查中……"
     case reviewFailed = "審查失敗／結果不明"
+    case scheduleExpired = "已超過排程寬限時間，這次跳過，不會補發。"
+    case scheduleBusy = "房間忙碌，寬限時間內未能送出，這次跳過。"
+    case scheduleRefused = "房間未在寬限時間內接收訊息，這次跳過。"
+    case scheduleLiveRefused = "直播房間未在寬限時間內接收訊息，這次跳過。"
 
-    func text(in language: InterfaceLanguage) -> String {
+    package func text(in language: InterfaceLanguage) -> String {
         switch language {
         case .zhTW: return rawValue
         case .english: return english
@@ -27,7 +31,20 @@ enum ArchiveText: String, Sendable {
         case .inspectCopy: "Inspect the working copy before applying changes."
         case .reviewRunning: "Reviewing…"
         case .reviewFailed: "Review failed / outcome unknown"
+        case .scheduleExpired: "The grace period expired. This run was skipped."
+        case .scheduleBusy: "The room was busy. The delivery window expired."
+        case .scheduleRefused: "The room did not accept the message before the deadline."
+        case .scheduleLiveRefused: "The live room did not accept the message before the deadline."
         }
+    }
+
+    /// These words were saved in the interface language of that moment. Recognize either one.
+    package func matches(_ saved: String) -> Bool { saved == rawValue || saved == english }
+
+    /// The error saved after these words, or nil when `saved` does not start with them.
+    package func detail(in saved: String) -> String? {
+        for start in [rawValue + ": ", english + ": "] where saved.hasPrefix(start) { return String(saved.dropFirst(start.count)) }
+        return nil
     }
 }
 

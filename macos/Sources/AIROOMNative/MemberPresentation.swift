@@ -37,7 +37,7 @@ struct MemberPresentation: BilingualPresentation {
         case .busy:
             return pick("這位成員正在工作，請先停止。", "This member is busy. Stop their work first.")
         case .failure(let error):
-            return error.localizedDescription
+            return failure(error)
         case let .imported(count, disabled):
             return disabled > 0
                 ? pick("已匯入；其中 \(disabled) 條超過啟用上限，先關閉保存，精簡後可再打開。", "Import complete. Disabled entries over the active limit: \(disabled). Shorten them before enabling them again.")
@@ -51,7 +51,7 @@ struct MemberPresentation: BilingualPresentation {
         case let .proposed(member, count):
             return pick("\(member) 提議了 \(count) 條記憶，到「成員」頁確認。", "\(member) suggested new memories (\(count)). Review them in Members.")
         case .proposalFailed(let error):
-            return pick("記憶提議沒有完成：\(error.localizedDescription)", "Could not finish the memory proposal: \(error.localizedDescription)")
+            return pick("記憶提議沒有完成：\(failure(error))", "Could not finish the memory proposal: \(failure(error))")
         }
     }
 
@@ -59,11 +59,11 @@ struct MemberPresentation: BilingualPresentation {
         (pick("\(notice.member) 提議了新的記憶", "\(notice.member) suggested new memories"), notice.entries.joined(separator: "\n"))
     }
 
-    func imageFailure(_ failure: AttachmentImportFailure) -> String {
-        switch failure {
+    func imageFailure(_ problem: AttachmentImportFailure) -> String {
+        switch problem {
         case .unreadableOrTooLarge(let limit): pick("圖片需在 \(limit / 1_048_576) MB 以內。", "Images must be \(limit / 1_048_576) MB or smaller.")
         case .unsupportedImage: pick("只支援 PNG、JPG 或 WebP 圖片。", "Only PNG, JPG and WebP images are supported.")
-        case .storage(let error): error.localizedDescription
+        case .storage(let error): failure(error)
         }
     }
 }

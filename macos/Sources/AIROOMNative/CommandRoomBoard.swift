@@ -91,14 +91,14 @@ struct CommandTaskCard: View {
                 // A flag and words, not colour alone.
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    Text(t("沒申請就改了：", "Changed without a claim: ") + task.unclaimedChanges.joined(separator: "、"))
+                    Text(t("沒申請就改了：", "Changed without a claim: ") + task.unclaimedChanges.joined(separator: t("、", ", ")))
                         .lineLimit(expanded ? nil : 2).textSelection(.enabled)
                 }
                 .font(.caption2)
             }
             if expanded, !task.result.isEmpty {
                 Divider()
-                RichText(task.result, font: .caption).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                RichText(labels.result(task), font: .caption).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             if !task.result.isEmpty || task.instruction.count > 140 {
                 Button(expanded ? t("收起", "Less") : t("看完整內容", "More"), action: onToggle)

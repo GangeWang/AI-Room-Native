@@ -1,0 +1,121 @@
+/// The app's own lines in a command room's log. They are saved in the interface language of that
+/// moment, so a host can meet either one and show it in the language of now.
+package enum CommandLogText: CaseIterable, Sendable {
+    // Starting, pausing and stopping.
+    case movedToRepositoryRoot, worktreeReady, paused, stoppedAll
+    case turnFailed, turnNotSent, turnUnconfirmed, conversationEnded, cannotContinue, gitChanged
+    case taskCancelled, goalReached, upgraded
+
+    // What waits for the owner, and what the owner decided.
+    case needsApproval, approvalExpired, committed, commitStopped, commitRejected
+    case ownerContinued, stillOutOfBudget, budgetUsedUp, keepsBranch
+
+    // Handing the branch back: one entry, one line for each step.
+    case delivered, pushed, pullRequest, compare, retired
+    case noOrigin, noGitHubTool, deliveryStopped, keptWithChanges, keptForRetry
+    case upstreamFailed, pushFailed, pullRequestFailed, retireFailed, ignoredFiles
+
+    // Why a task did not run. Saved as its result.
+    case pathsRefused, quotaUntil, quotaUnknown, quotaSampleEmpty
+
+    // A task's report, after its first line.
+    case result, commits, unclaimed, uncommitted
+
+    private var words: (zh: String, english: String) {
+        switch self {
+        case .movedToRepositoryRoot:
+            ("指揮室要從 repo 的最上層開，已改用「%@」。", "A command room works from the top of the repository, so it uses %@.")
+        case .worktreeReady:
+            ("WIP 區已建立：%@，分支 %@。你 checkout 裡還沒提交的改動不會帶進來。",
+             "The worktree is ready at %@, on the branch %@. Uncommitted changes in your checkout are not included.")
+        case .paused:
+            ("已暫停：不會開始新任務，也不會送訊息給指揮官。執行中的任務會繼續。",
+             "Paused: no new task starts and the commander gets no messages. Running tasks go on.")
+        case .stoppedAll:
+            ("已全部中止。WIP 區裡還沒提交的改動都保留著。按「繼續」會開新的指揮官對話。",
+             "Everything was stopped. Uncommitted changes stay in the worktree. Continue starts a new commander conversation.")
+        case .turnFailed:
+            ("指揮官這一輪失敗，本輪預算保留：%@ 房間已暫停。按「繼續」會開新的對話。",
+             "The commander turn failed. This call still counts: %@ The room is paused. Continue starts a new conversation.")
+        case .turnNotSent:
+            ("訊息未送出，已退回本輪預算。 房間已暫停。按「繼續」會開新的對話。",
+             "The message was not sent. This call was refunded. The room is paused. Continue starts a new conversation.")
+        case .turnUnconfirmed:
+            ("無法確認指揮官是否完成這一輪，本輪預算保留。 房間已暫停。按「繼續」會開新的對話。",
+             "The commander's turn did not finish in time or was interrupted. This call still counts. The room is paused. Continue starts a new conversation.")
+        case .conversationEnded:
+            ("指揮官的對話結束了（%@）。按「繼續」會開新的對話。", "The commander's conversation ended (%@). Continue starts a new one.")
+        case .cannotContinue: ("指揮官無法繼續 · %@", "The commander could not continue · %@")
+        case .gitChanged:
+            ("偵測到 AI Room 以外的 git 操作，已暫停房間：%@", "Git was changed outside AI Room, so the room is paused: %@")
+        case .taskCancelled: ("任務已中止。", "The task was cancelled.")
+        case .upgraded:
+            ("已升級成專案「%@」，專案資料夾就是這間指揮室的 WIP 區。這間指揮室保留為紀錄。",
+             "Upgraded to the project %@, whose folder is this room's worktree. This room stays as a record.")
+        case .goalReached:
+            ("指揮官回報目標完成，等你看過分支再決定。", "The commander reports the goal reached; the branch waits for your review.")
+
+        case .needsApproval: ("要提交「%@」需要你核准：%@。", "Committing %@ needs your approval: %@.")
+        case .approvalExpired: ("「%@」的核准已失效。請重新送出目前的改動。", "Approval for %@ expired. Submit the current change again.")
+        case .committed: ("已提交「%@」（%@），已釋放檔案鎖。", "Committed %@ (%@) and released its lock.")
+        case .commitStopped: ("這次提交已中止。", "This commit was stopped.")
+        case .commitRejected: ("擁有者拒絕提交 %@，改動留在 WIP 區。", "The owner rejected committing %@; the change stays in the worktree.")
+        case .ownerContinued: ("擁有者讓房間繼續。", "The owner let the room continue.")
+        case .stillOutOfBudget: ("預算用完，房間維持暫停。", "The budget is used up; the room stays paused.")
+        case .budgetUsedUp:
+            ("預算用完了（已用 %@／%@ 次），房間暫停。要繼續請先調高預算再核准。",
+             "The budget is used up (%@ of %@ calls); the room is paused. Raise the budget, then approve to continue.")
+        case .keepsBranch: ("擁有者先不交回分支。", "The owner is not handing the branch back for now.")
+
+        case .delivered: ("分支 %@ 已交回你的 repo（%@）。", "The branch %@ is in your repository (%@).")
+        case .pushed: ("已推送到 origin。", "Pushed to origin.")
+        case .pullRequest: ("PR：%@", "Pull request: %@")
+        case .compare: ("開 PR 的連結：%@", "Open a pull request: %@")
+        case .retired: ("WIP 區和房間的 git 資料已移到垃圾桶。", "The worktree and the room's git data are in the Trash.")
+        case .noOrigin: ("這個 repo 沒有 origin，分支只留在本機。", "The repository has no origin; the branch stays local.")
+        case .noGitHubTool: ("找不到 gh，請用比較連結自己開 PR。", "gh was not found; open the pull request from the compare link.")
+        case .deliveryStopped: ("交回已中止，WIP 區保留在原處。", "Delivery was stopped. The worktree stays in place.")
+        case .keptWithChanges:
+            ("WIP 區還有沒提交的改動（%@），所以保留在原處。", "The worktree has uncommitted changes (%@), so it stays where it is.")
+        case .keptForRetry: ("WIP 區保留在原處，可以再次交回來重試推送。", "The worktree stays in place so delivery can retry the push.")
+        case .upstreamFailed: ("已推送，但無法設定追蹤分支：%@", "Pushed, but could not set the upstream: %@")
+        case .pushFailed: ("推送失敗：%@", "The push failed: %@")
+        case .pullRequestFailed: ("開 PR 失敗：%@", "Opening the pull request failed: %@")
+        case .retireFailed: ("WIP 區沒有移到垃圾桶：%@", "The worktree was not moved to the Trash: %@")
+        case .ignoredFiles:
+            (CommandFailureNote.ignoredFiles.rawValue, "The worktree stays in place. Git ignores %@ local entries.%@")
+
+        case .pathsRefused: ("這些路徑不能申請：%@", "These paths cannot be claimed: %@")
+        case .quotaUntil: ("額度用完了，預計 %@ 恢復。", "Out of quota until about %@.")
+        case .quotaUnknown: ("額度用完了，還不知道何時恢復。", "Out of quota; the reset time is not known yet.")
+        case .quotaSampleEmpty: ("最新的官方額度顯示已經用完。", "The latest official quota sample shows none left.")
+
+        case .result: ("結果：%@", "Result: %@")
+        case .commits: ("已提交：%@", "Commits: %@")
+        case .unclaimed: ("沒申請就改的檔案（沒有提交）：%@", "Changed without a claim (not committed): %@")
+        case .uncommitted: ("申請了但沒提交的改動（留在 WIP 區）：%@", "Claimed but not committed (left in the worktree): %@")
+        }
+    }
+
+    package static let whyNotRun: Set<CommandLogText> = [.pathsRefused, .quotaUntil, .quotaUnknown, .quotaSampleEmpty]
+
+    package var detailCount: Int { SentenceTemplate(words.zh).detailCount }
+
+    package func text(_ details: String..., english: Bool) -> String { text(details, english: english) }
+
+    package func text(_ details: [String], english: Bool) -> String {
+        SentenceTemplate(english ? words.english : words.zh).text(details)
+    }
+
+    /// The details when `saved` is this whole line in either language.
+    package func details(in saved: String) -> (values: [String], english: Bool)? {
+        SentenceTemplate(words.zh).details(in: saved).map { ($0, false) }
+            ?? SentenceTemplate(words.english).details(in: saved).map { ($0, true) }
+    }
+
+    /// The line `saved` was written from, its details, and the language it was saved in.
+    package static func read(_ saved: String) -> (line: CommandLogText, details: [String], english: Bool)? {
+        for line in allCases { if let found = line.details(in: saved) { return (line, found.values, found.english) } }
+        return nil
+    }
+}

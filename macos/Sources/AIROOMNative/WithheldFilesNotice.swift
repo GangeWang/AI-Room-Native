@@ -65,6 +65,15 @@ struct WithheldFilesNotice: View {
         .padding(.top, 4)
     }
 
+    private func reason(_ value: WithholdReason) -> String {
+        switch value {
+        case .sensitivePath: return t(value.title, "Sensitive name or folder")
+        case .secretContent: return t(value.title, "Looks like a key or password")
+        case .tooLargeToScan: return t(value.title, "Too large to check")
+        case .toolFolder: return t(value.title, "Dependencies or tool folder")
+        }
+    }
+
     private func row(_ file: WithheldFile) -> some View {
         HStack(spacing: 8) {
             Image(systemName: file.isDirectory ? "folder" : "doc")
@@ -73,7 +82,7 @@ struct WithheldFilesNotice: View {
                 .font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
                 .help(file.path)
             Spacer(minLength: 8)
-            Text(file.reason.title).foregroundStyle(.secondary)
+            Text(reason(file.reason)).foregroundStyle(.secondary)
             if file.reason.releasable {
                 Toggle(t("照樣給成員", "Give anyway"), isOn: Binding(
                     get: { archiveStore.archive.settings.isReleased(file) },
@@ -101,7 +110,8 @@ struct WithheldFilesNotice: View {
         scanning = false
         switch result {
         case .success(let found): files = found; failure = nil
-        case .failure(let error): files = []; failure = t("無法檢查這個資料夾：", "Can't check this folder: ") + error.localizedDescription
+        case .failure(let error): files = []; failure = t("無法檢查這個資料夾：", "Can't check this folder: ")
+                + ProjectPresentation(language: archiveStore.archive.settings.language).failure(error)
         }
     }
 }

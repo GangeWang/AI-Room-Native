@@ -93,7 +93,7 @@ public final class AgentSession: @unchecked Sendable {
         let input = try AgentSessionInput(process.input())
         let output = process.output()
         process.onExit { [weak self] status in
-            self?.finished("exited (\(status))")
+            self?.finished(AgentNote.exited.text("\(status)"))
         }
         try lock.withLock {
             guard !stopped else { throw CancellationError() }
@@ -237,7 +237,8 @@ public final class AgentSession: @unchecked Sendable {
                 sent?()
             case .failure(let error):
                 guard let self, !(error.underlying is CancellationError) else { return }
-                self.finished("write failed: \(error.underlying.localizedDescription)", unsentTurn: error.bytesWritten == 0 ? turn : [])
+                self.finished(AgentNote.writeFailed.text(error.underlying.localizedDescription),
+                              unsentTurn: error.bytesWritten == 0 ? turn : [])
                 self.stop()
             }
         }

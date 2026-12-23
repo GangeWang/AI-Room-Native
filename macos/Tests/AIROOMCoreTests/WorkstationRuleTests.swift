@@ -31,8 +31,8 @@ final class WorkstationRuleTests: XCTestCase {
 
     func testRulingDisputesDoNotCountAsIgnoredOrBecomeDismissed() {
         let id = UUID()
-        let pending = AttentionItem(id: "flow-dispute-\(id)", kind: .decision, title: "lead", detail: "", target: .project(id))
-        let ignored = AttentionItem(id: "other", kind: .question, title: "other", detail: "", target: .settings)
+        let pending = AttentionItem(id: "flow-dispute-\(id)", reason: .reviewDisputed(project: "lead", task: "t"), target: .project(id))
+        let ignored = AttentionItem(id: "other", reason: .question(member: "other", room: "r", text: ""), target: .settings)
         let attention = Workstation.Attention(items: [pending, ignored], dismissed: [ignored.id: ignored.fingerprint],
                                              ruling: [id: .claude])
         XCTAssertTrue(attention.visible.isEmpty)

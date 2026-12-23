@@ -99,7 +99,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
             try workspace.mergeTask(taskID, round: round.id)
         } catch WorkspaceError.conflict(let files) {
             // Another task in this round changed the same file. 繼續 redoes this one on the latest copy.
-            let message = "和同一輪另一項任務改到同一個檔案（\(files.prefix(5).joined(separator: "、"))），沒有合併。按「繼續」會在最新的副本上重做這項任務。"
+            let message = FailureNote.taskConflict.text(files.prefix(5).joined(separator: "、"))
             updateTask(id, taskID) { $0.status = .failed; $0.failedAt = nil; $0.error = message }
             throw NativeCLIError.processFailed(message)
         }
@@ -118,7 +118,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
             }
         }
         if quotaWaits.unavailableMembers(id).contains(lead) {
-            handBack("負責人 \(memberName(lead)) 的額度用完了，沒有裁定。"); return false
+            handBack(SystemNote.leadOutOfQuota.text(memberName(lead))); return false
         }
         leadRulings[taskID] = lead
         defer { leadRulings[taskID] = nil }
@@ -131,20 +131,20 @@ final class FlowTaskRunner: ProjectFlowRecords {
                                                             persona: MemberPersona.workPersona(for: lead, in: archive)),
                 folder: folder.path, access: .readFiles, stage: "裁定「\(current.title)」的複核異議")
         } catch {
-            handBack("負責人 \(memberName(lead)) 沒有完成裁定：\(error.localizedDescription)"); return false
+            handBack(SystemNote.leadUnfinished.text(memberName(lead), error.localizedDescription)); return false
         }
         // The owner may have ruled meanwhile; the lead's answer then no longer applies.
         guard let latest = task(id, taskID), latest.status == .disputed, latest.disputes == current.disputes else { return false }
         guard let rulings = ProjectFlowEngine.parseAdjudication(reply, disputes: current.disputes) else {
-            handBack("負責人 \(memberName(lead)) 的裁定讀不出來，請你裁定。"); return false
+            handBack(SystemNote.leadUnreadable.text(memberName(lead))); return false
         }
         if rulings.contains(where: { $0.verdict == nil }) {
             // Upstream hands the whole set to the owner when any one is unsure; the lead's view stays as a note.
             updateTask(id, taskID) { task in
                 for d in task.disputes.indices {
                     guard let r = rulings.first(where: { $0.findingID == task.disputes[d].findingID }) else { continue }
-                    let view = r.verdict == .author ? "傾向支持作者" : r.verdict == .review ? "傾向維持複核" : "無法確定"
-                    task.disputes[d].leadNote = "\(memberName(lead))（負責人）\(view)：\(r.reason)"
+                    let view = r.verdict == .author ? SystemNote.leadForAuthor : r.verdict == .review ? .leadForReview : .leadUnsure
+                    task.disputes[d].leadNote = view.text(memberName(lead), r.reason)
                 }
             }
             return false

@@ -72,13 +72,13 @@ struct CommandRoomConversation: View {
             event(icon: task?.status == .done ? "checkmark.circle" : "exclamationmark.circle",
                   tint: task.map { labels.tint($0.status) } ?? StudioTheme.slate,
                   title: "\(entry.author.map(store.memberName) ?? "?") · \(task.map { labels.status($0.status) } ?? "")",
-                  body: entry.body, lineLimit: nil)
+                  body: labels.body(entry, task: task), lineLimit: nil)
         case .approval:
-            event(icon: "checkmark.shield", tint: StudioTheme.orange, title: nil, body: entry.body)
+            event(icon: "checkmark.shield", tint: StudioTheme.orange, title: nil, body: labels.body(entry))
         case .system:
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "info.circle").frame(width: 26)
-                Text(entry.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Text(labels.body(entry)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             .font(.caption).foregroundStyle(.secondary)
         }

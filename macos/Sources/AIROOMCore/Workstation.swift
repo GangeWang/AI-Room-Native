@@ -72,19 +72,28 @@ public enum AttentionKind: String, Sendable { case question, decision, unknown, 
 public struct AttentionItem: Identifiable, Equatable, Sendable {
     public enum Target: Equatable, Sendable { case room(UUID), roundtable(UUID), project(UUID), settings, member(MemberID), memberCard(MemberID) }
     public var id: String
-    public var kind: AttentionKind
-    public var title: String
-    public var detail: String
+    public var reason: AttentionReason
     public var target: Target
 
-    /// The version shown now. An ignored item comes back once this changes.
-    public var fingerprint: String { "\(kind.rawValue)|\(title)|\(detail)" }
+    public init(id: String, reason: AttentionReason, target: Target) {
+        self.id = id; self.reason = reason; self.target = target
+    }
+
+    public var kind: AttentionKind { reason.kind }
+
+    /// The version shown now. An ignored item comes back once this changes; switching the
+    /// interface language does not change it.
+    public var fingerprint: String { "\(kind.rawValue)|\(reason.chinese.title)|\(reason.chinese.detail)" }
+
+    func isDismissed(as saved: String?) -> Bool {
+        saved != nil && (saved == fingerprint || saved == reason.olderFingerprint)
+    }
 }
 
 public enum AttentionBuilder {
     /// Items not ignored in their current version.
     public static func visible(_ items: [AttentionItem], dismissed: [String: String]) -> [AttentionItem] {
-        items.filter { dismissed[$0.id] != $0.fingerprint }
+        items.filter { !$0.isDismissed(as: dismissed[$0.id]) }
     }
 
     /// Ignoring only hides the reminder; the work it points to is unchanged. Records of
@@ -99,87 +108,64 @@ public enum AttentionBuilder {
     public static func items(state: SavedState, cli: [Executor: OfficialCLIStatus]) -> [AttentionItem] {
         var items: [AttentionItem] = []
         let name = { (agent: MemberID) in state.members.first(where: { $0.agent == agent })?.name ?? agent.rawValue }
+        let add = { (id: String, reason: AttentionReason, target: AttentionItem.Target) in
+            items.append(AttentionItem(id: id, reason: reason, target: target))
+        }
         // One reminder per program, naming every enabled member who runs on it.
         for executor in Executor.allCases {
             let names = state.members.filter { $0.executor == executor && $0.enabled }.map(\.name)
             guard !names.isEmpty else { continue }
-            let who = names.joined(separator: "、")
             switch cli[executor] {
-            case .unreadableSignIn:
-                let english = state.settings.language == .english
-                items.append(AttentionItem(id: "login-\(executor.rawValue)", kind: .login,
-                    title: english ? "\(who) · Unsupported sign-in format" : "\(who) 的登入格式不支援",
-                    detail: english ? "AIROOM can't read the saved ZCode sign-in. Use the official ZCode app for now."
-                                    : "AIROOM 目前無法讀取 ZCode 儲存的登入格式，請先在 ZCode 官方 App 使用。",
-                    target: .settings))
-            case .notLoggedIn:
-                items.append(AttentionItem(id: "login-\(executor.rawValue)", kind: .login, title: "\(who) 需要登入",
-                    detail: "官方 CLI 尚未登入，成員暫時無法回覆。", target: .settings))
-            case .missingExecutable:
-                items.append(AttentionItem(id: "missing-\(executor.rawValue)", kind: .missing, title: "\(who) 缺少程式",
-                    detail: "找不到官方 CLI，請在設定指定路徑或安裝。", target: .settings))
+            case .unreadableSignIn: add("login-\(executor.rawValue)", .signInUnsupported(members: names), .settings)
+            case .notLoggedIn: add("login-\(executor.rawValue)", .signInNeeded(members: names), .settings)
+            case .missingExecutable: add("missing-\(executor.rawValue)", .programMissing(members: names), .settings)
             default: break
             }
         }
-        for member in state.members where !member.memoryProposals.isEmpty {
-            items.append(AttentionItem(id: "memory-\(member.agent.rawValue)", kind: .decision,
-                title: "\(member.name) 提議了 \(member.memoryProposals.count) 條記憶",
-                detail: member.memoryProposals.first?.text ?? "", target: .memberCard(member.agent)))
+        for member in state.members {
+            guard let first = member.memoryProposals.first else { continue }
+            add("memory-\(member.agent.rawValue)",
+                .memoryProposed(member: member.name, count: member.memoryProposals.count, first: first.text), .memberCard(member.agent))
         }
         for room in state.rooms {
             let target: AttentionItem.Target = room.roundtableID.map { .roundtable($0) }
                 ?? room.projectID.map { .project($0) } ?? .room(room.id)
             for question in room.lounge.pendingQuestions {
-                items.append(AttentionItem(id: "q-\(question.id)", kind: .question, title: "\(name(question.from)) 在「\(room.title)」問你",
-                    detail: String(question.text.prefix(140)), target: target))
+                add("q-\(question.id)", .question(member: name(question.from), room: room.title, text: String(question.text.prefix(140))), target)
             }
-            if room.lounge.phase == .awaitingHost {
-                items.append(AttentionItem(id: "pick-\(room.id)", kind: .decision, title: "「\(room.title)」有人舉手",
-                    detail: "請點名誰補充，或讓大家等你說話。", target: target))
-            }
+            if room.lounge.phase == .awaitingHost { add("pick-\(room.id)", .handRaised(room: room.title), target) }
             // Only the latest member reply counts: an older failure was already seen.
-            if let last = room.entries.last(where: { $0.speaker == .assistant }),
-               last.delivery == .failed {
-                items.append(AttentionItem(id: "unknown-\(last.id)", kind: .unknown, title: "「\(room.title)」有結果待核對",
-                    detail: "\(last.displayName) 的回覆沒有確認完成，沒有自動重送。", target: target))
+            if let last = room.entries.last(where: { $0.speaker == .assistant }), last.delivery == .failed {
+                add("unknown-\(last.id)", .replyUnconfirmed(member: last.displayName, room: room.title), target)
             }
         }
         for topic in state.roundtableTopics {
             if topic.status == .prepared {
-                items.append(AttentionItem(id: "rt-reveal-\(topic.id)", kind: .decision, title: "圓桌「\(topic.title)」準備完成",
-                    detail: "大家都交了，可以公開並開始審議。", target: .roundtable(topic.id)))
+                add("rt-reveal-\(topic.id)", .roundtablePrepared(topic: topic.title), .roundtable(topic.id))
             } else if topic.status == .conclusion {
-                items.append(AttentionItem(id: "rt-confirm-\(topic.id)", kind: .acceptance, title: "圓桌「\(topic.title)」等你確認結論",
-                    detail: "會議紀要已整理，請確認結論。", target: .roundtable(topic.id)))
+                add("rt-confirm-\(topic.id)", .conclusionReady(topic: topic.title), .roundtable(topic.id))
             }
         }
         for flow in state.projectFlows {
             let target = AttentionItem.Target.project(flow.id)
             if flow.step == .plan {
-                items.append(AttentionItem(id: "flow-plan-\(flow.id)", kind: .decision, title: "專案「\(flow.title)」的方案等你確認",
-                    detail: "看過方案後按「確認方案，開工」，或要求修改。", target: target))
+                add("flow-plan-\(flow.id)", .planReady(project: flow.title), target)
             } else if let round = flow.activeRound, round.status == .awaitingAcceptance {
-                items.append(AttentionItem(id: "flow-accept-\(round.id)", kind: .acceptance, title: "專案「\(flow.title)」：\(round.title) 等你驗收",
-                    detail: "查看成品和改動，選擇通過或駁回。", target: target))
+                add("flow-accept-\(round.id)", .roundFinished(project: flow.title, round: round.title), target)
             } else if flow.step == .executing, let round = flow.activeRound, round.status == .pending {
-                items.append(AttentionItem(id: "flow-next-\(round.id)", kind: .decision, title: "專案「\(flow.title)」：下一輪等你開始",
-                    detail: "按原計劃開始，或要求修改方案。", target: target))
+                add("flow-next-\(round.id)", .nextRound(project: flow.title), target)
             } else if let task = flow.plan?.tasks.first(where: { $0.status == .disputed }) {
-                items.append(AttentionItem(id: "flow-dispute-\(task.id)", kind: .decision, title: "專案「\(flow.title)」：「\(task.title)」的複核異議等你裁定",
-                    detail: "逐條選擇支持作者或維持複核。", target: target))
+                add("flow-dispute-\(task.id)", .reviewDisputed(project: flow.title, task: task.title), target)
             } else if let wait = flow.quotaWaits.first {
-                items.append(AttentionItem(id: "flow-quota-\(wait.id)-\(wait.ready)", kind: .decision,
-                    title: wait.ready ? "專案「\(flow.title)」：\(wait.agent.rawValue) 的額度應該恢復了" : "專案「\(flow.title)」：\(wait.agent.rawValue) 的額度用完了",
-                    detail: wait.ready ? "按「接著做」繼續，不會自動重送。" : "可以等恢復、換人接手，其他成員的任務照常進行。", target: target))
+                add("flow-quota-\(wait.id)-\(wait.ready)", wait.ready ? .quotaRecovered(project: flow.title, member: wait.agent.rawValue)
+                    : .quotaExhausted(project: flow.title, member: wait.agent.rawValue), target)
             } else if flow.paused, flow.plan?.tasks.contains(where: { $0.status == .failed }) == true {
-                items.append(AttentionItem(id: "flow-failed-\(flow.id)", kind: .unknown, title: "專案「\(flow.title)」有任務沒有完成",
-                    detail: "檢查原因後可以繼續，沒有自動重送。", target: target))
+                add("flow-failed-\(flow.id)", .taskUnfinished(project: flow.title), target)
             }
         }
         for project in state.projects where project.phase == .reviewing || project.phase == .failed {
-            items.append(AttentionItem(id: "project-\(project.id)", kind: project.phase == .reviewing ? .acceptance : .unknown,
-                title: project.title, detail: project.phase == .reviewing ? "變更待驗收" : "執行失敗，請檢查結果",
-                target: .project(project.id)))
+            add("project-\(project.id)", project.phase == .reviewing ? .changesToReview(project: project.title)
+                : .runFailed(project: project.title), .project(project.id))
         }
         return items
     }

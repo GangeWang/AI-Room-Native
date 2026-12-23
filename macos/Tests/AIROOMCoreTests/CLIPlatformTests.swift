@@ -39,9 +39,9 @@ final class CLIPlatformTests: XCTestCase {
             "/usr/bin/codex", "/bin/codex", "/opt/local/bin/codex", "/Users/fixture/.local/bin/codex",
             "/Users/fixture/bin/codex", "/Users/fixture/.npm-global/bin/codex", "/Users/fixture/.bun/bin/codex"])
         let cli = URL(fileURLWithPath: "/opt/fixture")
-        let deepSeek = platform.login(agent: .deepseek, executable: cli)
+        let deepSeek = platform.login(agent: .deepseek, executable: cli, language: .zhTW)
         XCTAssertTrue(deepSeek.contents.contains("open -a 'DeepSeek Harness'"))
-        XCTAssertTrue(platform.login(agent: .zcode, executable: cli).contents.contains("open -a 'ZCode'"))
+        XCTAssertTrue(platform.login(agent: .zcode, executable: cli, language: .zhTW).contents.contains("open -a 'ZCode'"))
         #if os(macOS)
         XCTAssertEqual(CommandPlan.fallbackPATH, platform.fallbackPATH)
         XCTAssertEqual(CommandPlan.bundledCodexPaths(home: "/Users/fixture"), Array(paths.dropLast(10)))
@@ -53,7 +53,7 @@ final class CLIPlatformTests: XCTestCase {
         XCTAssertEqual(CLIHost.homeDirectory, FileManager.default.homeDirectoryForCurrentUser)
         for agent in Executor.allCases {
             XCTAssertEqual(LoginScript.contents(agent: agent, executable: cli),
-                           platform.login(agent: agent, executable: cli).contents)
+                           platform.login(agent: agent, executable: cli, language: .zhTW).contents)
         }
         #else
         XCTAssertTrue(CommandPlan.bundledClaudePaths().isEmpty)

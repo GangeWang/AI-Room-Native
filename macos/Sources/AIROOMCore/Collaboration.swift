@@ -119,9 +119,9 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
     }
 
     /// Resetting a persona must not change backend identity, including a future one.
-    func resetCard() -> MemberCard {
+    func resetCard(language: InterfaceLanguage = .zhTW) -> MemberCard {
         var fresh = agent.isBuiltIn ? MemberCard(id: id, agent: agent, executor: executor, enabled: enabled)
-            : MemberCard.added(from: look, executor: executor)
+            : MemberCard.added(from: look, executor: executor, language: language)
         fresh.id = id
         fresh.agent = agent
         fresh.savedProgram = savedProgram
@@ -160,11 +160,12 @@ public struct MemberCard: Identifiable, Codable, Equatable, Sendable {
     public static var defaults: [MemberCard] { MemberID.builtIn.map { MemberCard(agent: $0) } }
 
     /// A new member from a template (or blank), with its own id.
-    public static func added(from template: MemberTemplate?, executor: Executor) -> MemberCard {
+    public static func added(from template: MemberTemplate?, executor: Executor, language: InterfaceLanguage = .zhTW) -> MemberCard {
+        let blank = language == .english ? "New member" : "新成員"
         var card = MemberCard(agent: .make(), executor: executor, template: template?.id,
-                              name: template?.name ?? "新成員", persona: template?.suggestedPersona ?? "")
+                              name: template?.name ?? blank, persona: template?.suggestedPersona(in: language) ?? "")
         if template == nil { card.template = nil }
-        card.motto = template?.motto ?? ""
+        card.motto = template?.motto(in: language) ?? ""
         card.color = template?.color ?? ""
         return card
     }
@@ -272,7 +273,9 @@ public struct TeamRoom: Identifiable, Codable, Equatable, Sendable {
     /// The AI live show's own room (the 直播間), kept apart from the lounge topics.
     public var isLiveRoom: Bool
 
-    public init(id: UUID = UUID(), title: String = "茶歇室", entries: [RoomEntry] = [], participants: [MemberID] = MemberID.builtIn,
+    public static let defaultTitle = AppName.lounge.rawValue
+
+    public init(id: UUID = UUID(), title: String = Self.defaultTitle, entries: [RoomEntry] = [], participants: [MemberID] = MemberID.builtIn,
                 updatedAt: Date = .now, lounge: LoungeState = LoungeState(), summary: String = "",
                 summaryThroughEntryID: UUID? = nil, carriedSummary: String = "",
                 roundtableID: UUID? = nil, briefing: String = "", projectID: UUID? = nil, readFolder: String = "",
@@ -323,7 +326,7 @@ public struct TeamRoom: Identifiable, Codable, Equatable, Sendable {
             for entryIndex in rooms[roomIndex].entries.indices
                 where rooms[roomIndex].entries[entryIndex].delivery == .inProgress {
                 rooms[roomIndex].entries[entryIndex].delivery = .interrupted
-                rooms[roomIndex].entries[entryIndex].body = "\(reason); previous result was not confirmed."
+                rooms[roomIndex].entries[entryIndex].body = RuntimeNote.replyInterrupted.text(reason)
             }
         }
     }

@@ -199,7 +199,7 @@ struct ContentView: View {
                 }
             }
             Spacer(minLength: 0)
-            StudioQuotaCompact(quota: quotaStore.quota(of: agent))
+            StudioQuotaCompact(quota: quotaStore.quota(of: agent), language: lang)
             Button { memberSheet = agent } label: {
                 Image(systemName: "person.text.rectangle")
             }

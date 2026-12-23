@@ -455,8 +455,8 @@ public enum RoundtableFlow {
 
     public static func deliberationOpening(_ topic: RoundtableTopic) -> String {
         topic.kind.hasCandidates
-            ? "請大家審議：對照各版本和問題清單，說明你認為哪一份最好、為什麼，以及採用前還要修正什麼。"
-            : "請大家審議問題清單：哪些問題最重要、哪些可以接受，以及建議的處理順序。"
+            ? SystemNote.compareVersions.text()
+            : SystemNote.weighFindings.text()
     }
 
     /// Text handed to a project: the confirmed conclusion plus the adopted version.

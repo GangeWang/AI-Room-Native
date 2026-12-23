@@ -96,8 +96,9 @@ final class ZCodeTests: XCTestCase {
         state.setExecutor(.zcode, for: .claude)
         let item = try XCTUnwrap(AttentionBuilder.items(state: state, cli: [.zcode: result]).first)
         XCTAssertEqual(item.target, .settings)
-        XCTAssertTrue(item.detail.contains("格式"))
-        XCTAssertFalse(item.title.contains("需要登入"))
+        XCTAssertEqual(item.reason, .signInUnsupported(members: [state.members[0].name]))
+        XCTAssertTrue(item.reason.chinese.detail.contains("格式"))
+        XCTAssertFalse(item.reason.chinese.title.contains("需要登入"))
     }
 
     func testInvalidV1AndUnknownFormatsNeverPassThroughAsPlainText() throws {

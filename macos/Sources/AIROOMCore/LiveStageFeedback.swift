@@ -3,7 +3,7 @@ import Foundation
 public enum LiveStageIssue: Error, Equatable, Sendable {
     case client(VTSError)
     case launcher(VTubeStudioLauncher.Failure)
-    case armParameter(name: String, reason: String)
+    indirect case armParameter(name: String, cause: LiveStageIssue)
     case modelUnavailable
     case modelBusy(code: Int)
     case reconnectTimedOut

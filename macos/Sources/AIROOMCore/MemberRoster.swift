@@ -27,7 +27,7 @@ public final class MemberRoster: SavedStateBacked {
     /// cleared; an added member gets its template's name, intro and color again. The program stays.
     public func resetMember(_ agent: MemberID) {
         guard state.canEdit, let index = archive.members.firstIndex(where: { $0.agent == agent }) else { return }
-        archive.members[index] = archive.members[index].resetCard()
+        archive.members[index] = archive.members[index].resetCard(language: archive.settings.language)
         persist()
     }
 
@@ -35,7 +35,7 @@ public final class MemberRoster: SavedStateBacked {
     @discardableResult
     public func addMember(template: MemberTemplate?, executor: Executor, name: String) -> MemberID? {
         guard state.canEdit, executor != .unavailable else { return nil }
-        var card = MemberCard.added(from: template, executor: executor)
+        var card = MemberCard.added(from: template, executor: executor, language: archive.settings.language)
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { card.name = trimmed }
         archive.addMember(card)

@@ -35,7 +35,7 @@ public enum StateRecovery {
         state.dailyOpening.enabled = false
         for index in state.schedules.indices { state.schedules[index].enabled = false }
         if let room = missingRoom(in: state.rooms) { state.rooms = [room] }
-        interruptUnfinishedWork(in: &state, reason: "Execution was interrupted")
+        interruptUnfinishedWork(in: &state, reason: RuntimeNote.executionInterrupted.text())
         return paused
     }
 }

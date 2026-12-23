@@ -11,18 +11,21 @@ public struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     public var attachments: [ChatAttachment]
     /// The model the CLI actually reported for this reply.
     public var modelUsed: String?
+    /// How the reply ended. Nil in archives saved before it was recorded, and for the owner's messages.
+    public var delivery: RoomDelivery?
 
     public init(id: UUID = UUID(), role: MessageRole, body: String, createdAt: Date = .now,
-                attachments: [ChatAttachment] = [], modelUsed: String? = nil) {
+                attachments: [ChatAttachment] = [], modelUsed: String? = nil, delivery: RoomDelivery? = nil) {
         self.id = id
         self.role = role
         self.body = body
         self.createdAt = createdAt
         self.attachments = attachments
         self.modelUsed = modelUsed
+        self.delivery = delivery
     }
 
-    private enum CodingKeys: String, CodingKey { case id, role, body, createdAt, attachments, modelUsed }
+    private enum CodingKeys: String, CodingKey { case id, role, body, createdAt, attachments, modelUsed, delivery }
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
         id = try box.decode(UUID.self, forKey: .id)
@@ -31,6 +34,8 @@ public struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
         createdAt = try box.decode(Date.self, forKey: .createdAt)
         attachments = try box.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
         modelUsed = try box.decodeIfPresent(String.self, forKey: .modelUsed)
+        // Only the interface reads this; an unknown value must not cost the owner the message.
+        delivery = (try? box.decodeIfPresent(RoomDelivery.self, forKey: .delivery)) ?? nil
     }
 }
 

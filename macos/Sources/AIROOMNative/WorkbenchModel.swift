@@ -168,9 +168,9 @@ final class WorkbenchModel: ObservableObject {
         if agent == .deepseek || agent == .zcode { openVendorDesktop(executor: agent); return }
         do {
             let binary = try CommandPlan.resolveExecutable(agent: agent, settings: archiveStore.archive.settings)
-            NSWorkspace.shared.open(try LoginScript.write(agent: agent, executable: binary))
+            NSWorkspace.shared.open(try LoginScript.write(agent: agent, executable: binary, language: archiveStore.archive.settings.language))
         } catch {
-            status.message = error.localizedDescription
+            status.message = MemberPresentation(language: archiveStore.archive.settings.language).failure(error)
         }
     }
 

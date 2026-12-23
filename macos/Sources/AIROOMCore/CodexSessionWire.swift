@@ -103,9 +103,9 @@ final class CodexSessionWire: AgentSessionWire, @unchecked Sendable {
             if let error = frame["error"] as? [String: Any] {
                 guard id == 1 || id == 2 || isTurnStart else { return }
                 let reason = String(describing: error["message"] ?? error)
-                session.reportNote("codex error: \(reason)")
+                session.reportNote(AgentNote.codexError.text(reason))
                 if id == 1 || id == 2 {
-                    session.finished(id == 1 ? "initialize failed" : "thread/start failed")
+                    session.finished((id == 1 ? AgentNote.initializeFailed : .threadFailed).text())
                     session.stop()
                 } else {
                     _ = takeReply(on: session)
@@ -119,7 +119,7 @@ final class CodexSessionWire: AgentSessionWire, @unchecked Sendable {
             } else if id == 2 {
                 guard let result = frame["result"] as? [String: Any],
                       let thread = (result["thread"] as? [String: Any])?["id"] as? String else {
-                    session.finished("Codex 未回傳工作階段")
+                    session.finished(FailureNote.codexNoSession.text())
                     session.stop()
                     return
                 }
@@ -157,8 +157,8 @@ final class CodexSessionWire: AgentSessionWire, @unchecked Sendable {
             let turn = (frame["params"] as? [String: Any])?["turn"] as? [String: Any]
             if turn?["status"] as? String == "completed", !reply.isEmpty { session.reportReply(reply) }
             if turn?["status"] as? String == "failed" {
-                let reason = (turn?["error"] as? [String: Any])?["message"] as? String ?? "Codex turn failed"
-                session.reportNote("codex error: \(reason)")
+                let reason = (turn?["error"] as? [String: Any])?["message"] as? String ?? AgentNote.codexTurnFailed.text()
+                session.reportNote(AgentNote.codexError.text(reason))
                 session.turnEnded(.failed(reason))
             } else {
                 session.turnEnded()
@@ -166,7 +166,7 @@ final class CodexSessionWire: AgentSessionWire, @unchecked Sendable {
         case "mcpServer/startupStatus/updated":
             if let params = frame["params"] as? [String: Any], params["name"] as? String == plan.server,
                params["status"] as? String == "failed" {
-                session.reportNote("\(plan.server) tool failed to start")
+                session.reportNote(AgentNote.toolFailed.text(plan.server))
             }
         default: break
         }
@@ -190,7 +190,7 @@ final class CodexSessionWire: AgentSessionWire, @unchecked Sendable {
             let id = nextID; nextID += 1
             interruptRequests[id] = turn
             subAgentStops[turn] = SubAgentStop(requestID: id)
-            session.enqueueNote("Codex 開了子代理，AI Room 正在中斷它。")
+            session.enqueueNote(AgentNote.subAgentStarted.text())
             return id
         }
         guard let id else { return }
@@ -217,7 +217,7 @@ final class CodexSessionWire: AgentSessionWire, @unchecked Sendable {
                       stop.requestID == id, stop.phase == .awaitingEnd else { return }
                 self.subAgentStops[turn]?.phase = .uncertain
                 self.interruptRequests.removeValue(forKey: id)
-                session.enqueueNote("AI Room 在 \(Int(timeout.rounded())) 秒內沒等到 Codex 的子代理停下，它可能還在執行並用掉額度。")
+                session.enqueueNote(AgentNote.subAgentSilent.text("\(Int(timeout.rounded()))"))
             }
         }
     }
@@ -227,7 +227,7 @@ final class CodexSessionWire: AgentSessionWire, @unchecked Sendable {
             guard let turn = interruptRequests.removeValue(forKey: id) else { return false }
             if let error, subAgentStops[turn]?.requestID == id {
                 subAgentStops[turn]?.phase = .uncertain
-                session.enqueueNote("AI Room 無法中斷 Codex 的子代理（\(error["message"] ?? "未知錯誤")），它可能還在執行並用掉額度。")
+                session.enqueueNote(AgentNote.subAgentUnstoppable.text("\(error["message"] ?? "未知錯誤")"))
             }
             return true
         }
@@ -237,8 +237,8 @@ final class CodexSessionWire: AgentSessionWire, @unchecked Sendable {
         session.withStateLock { _ in
             guard let stop = subAgentStops.removeValue(forKey: turn) else { return }
             interruptRequests.removeValue(forKey: stop.requestID)
-            session.enqueueNote(status == "interrupted" ? "已中斷 Codex 開的子代理。"
-                                               : "Codex 的子代理在中斷生效前就結束了（\(status)）。")
+            session.enqueueNote(status == "interrupted" ? AgentNote.subAgentStopped.text()
+                                               : AgentNote.subAgentFinished.text(status))
         }
     }
 

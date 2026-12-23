@@ -1,5 +1,10 @@
 import Foundation
 
+/// How a quota window is named. The vendor's own limit name may stand before it.
+package enum QuotaLabel: String, NoteTemplate {
+    case fiveHours = "5 小時", weekly = "每週", weeklyModel = "每週 %@", minutes = "%@ 分鐘", model = "模型"
+}
+
 /// Account subscription limits reported by the official executables, not inferred from token usage.
 /// A missing or expired sample MUST NOT be presented as zero quota.
 public struct QuotaWindow: Equatable, Sendable, Identifiable {
@@ -53,7 +58,8 @@ public enum QuotaProjection {
                 let item = dictionary(row[key])
                 guard let used = validPercent(item["usedPercent"]) else { continue }
                 let minutes = (item["windowDurationMins"] as? NSNumber)?.intValue
-                let duration = minutes == 300 ? "5 小時" : minutes == 10080 ? "每週" : minutes.map { "\($0) 分鐘" } ?? key
+                let duration = minutes == 300 ? QuotaLabel.fiveHours.text() : minutes == 10080 ? QuotaLabel.weekly.text()
+                    : minutes.map { QuotaLabel.minutes.text("\($0)") } ?? key
                 let name = (row["limitName"] as? String).flatMap { $0.count <= 80 ? $0 : nil }
                 let title = rows.count > 1 ? "\(name ?? identifier) · \(duration)" : duration
                 output.append(QuotaWindow(id: "\(identifier):\(key)", label: title, usedPercent: used,
@@ -72,7 +78,8 @@ public enum QuotaProjection {
                   ["session", "weekly_all", "weekly_scoped"].contains(kind),
                   let used = validPercent(row["percent"]) else { return nil }
             let scopedName = dictionary(dictionary(row["scope"])["model"])["display_name"] as? String
-            let name = kind == "session" ? "5 小時" : kind == "weekly_all" ? "每週" : "每週 \(String((scopedName ?? "模型").prefix(60)))"
+            let name = kind == "session" ? QuotaLabel.fiveHours.text() : kind == "weekly_all" ? QuotaLabel.weekly.text()
+                : QuotaLabel.weeklyModel.text(String((scopedName ?? QuotaLabel.model.text()).prefix(60)))
             let iso = row["resets_at"] as? String
             let reset = iso.flatMap { ISO8601DateFormatter().date(from: $0) }
             return QuotaWindow(id: kind + ":" + (kind == "weekly_scoped" ? (scopedName ?? "") : ""), label: name, usedPercent: used, resetsAt: reset)

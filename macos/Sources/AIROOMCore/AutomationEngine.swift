@@ -73,18 +73,14 @@ public final class AutomationEngine: SavedStateBacked {
     }
 
     private func missedReason(_ item: ScheduledActivity) -> String {
-        let english = archive.settings.language == .english
         guard let delay = delays[item.id], item.action == .roomMessage, item.kind != .daily,
               delay.due == (item.kind == .once ? item.onceAt : item.nextAt) else {
-            return english ? "The grace period expired. This run was skipped." : "已超過排程寬限時間，這次跳過，不會補發。"
+            return archiveText(.scheduleExpired)
         }
         switch delay.reason {
-        case .busy:
-            return english ? "The room was busy. The delivery window expired." : "房間忙碌，寬限時間內未能送出，這次跳過。"
-        case .refused:
-            return english ? "The room did not accept the message before the deadline." : "房間未在寬限時間內接收訊息，這次跳過。"
-        case .live:
-            return english ? "The live room did not accept the message before the deadline." : "直播房間未在寬限時間內接收訊息，這次跳過。"
+        case .busy: return archiveText(.scheduleBusy)
+        case .refused: return archiveText(.scheduleRefused)
+        case .live: return archiveText(.scheduleLiveRefused)
         }
     }
 
@@ -226,12 +222,12 @@ public final class AutomationEngine: SavedStateBacked {
                 continue
             }
             if archive.schedulesPaused {
-                finishSchedule(idx, .skipped, "排程已全部暫停，這次跳過。", now: now)
+                finishSchedule(idx, .skipped, SystemNote.schedulesPaused.text(), now: now)
                 continue
             }
             if item.action == .roomMessage {
                 guard let roomID = item.roomID, let room = archive.rooms.first(where: { $0.id == roomID }) else {
-                    finishSchedule(idx, .failed, "找不到原本的聊天室，沒有送出。", now: now)
+                    finishSchedule(idx, .failed, SystemNote.scheduleRoomMissing.text(), now: now)
                     continue
                 }
                 // A busy room, or one that turns the message away (no member to answer), keeps the
@@ -242,13 +238,13 @@ public final class AutomationEngine: SavedStateBacked {
                     // prompt; it does not spawn a competing CLI process.
                     guard services.enqueueLive(roomID, item.text) else { waiting(item, at: now, because: .live); continue }
                 } else {
-                    guard services.post(roomID, item.text, item.target, "定時任務") else { waiting(item, at: now, because: .refused); continue }
+                    guard services.post(roomID, item.text, item.target, AppName.scheduler.text()) else { waiting(item, at: now, because: .refused); continue }
                 }
-                finishSchedule(idx, .done, "已送到「\(room.title)」。", now: now)
+                finishSchedule(idx, .done, SystemNote.scheduleSent.text(room.title), now: now)
             } else {
                 services.report(.reminder(name: item.name, text: item.text))
                 services.notify(.reminder(name: item.name), item.text)
-                finishSchedule(idx, .done, "已提醒。", now: now)
+                finishSchedule(idx, .done, SystemNote.scheduleReminded.text(), now: now)
             }
         }
         // Occasional idle chat is distinct from the manually started, long-lived

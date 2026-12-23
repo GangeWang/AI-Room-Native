@@ -230,7 +230,7 @@ public final class OBSShowDirector: LiveBroadcasting {
             try await ensure(OBSProtocol.audioInput, kind: OBSProtocol.audioKind,
                              settings: ["type": .number(0)], placement: nil, overwrite: false)
             try await ensure(OBSProtocol.topicInput, kind: OBSProtocol.textKind,
-                             settings: OBSProtocol.textSettings(OBSProtocol.wrap(topic.isEmpty ? "AI Room 直播" : topic, columns: topicColumns),
+                             settings: OBSProtocol.textSettings(OBSProtocol.wrap(topic, columns: topicColumns),
                                                                 size: Int((38 * height / 1080).rounded()),
                                                                 wrapWidth: width * OBSProtocol.stageFraction * 0.85),
                              placement: OBSProtocol.topicPlacement(width: width, height: height), overwrite: true)

@@ -1,3 +1,4 @@
+import AIROOMIdentity
 import Foundation
 
 // MARK: Lounge (茶歇室) discussion engine, after upstream AIROOM's room discussion.
@@ -199,7 +200,8 @@ public enum LoungeEngine {
 
     /// Applies one member's reply to the state and says what to show.
     public static func apply(_ reply: LoungeReply, from speaker: MemberID, present: [MemberID],
-                             state: inout LoungeState, entryID: UUID, names: [MemberID: String] = [:]) -> Outcome {
+                             state: inout LoungeState, entryID: UUID, names: [MemberID: String] = [:],
+                             language: InterfaceLanguage = .zhTW) -> Outcome {
         state.lastSpoke[speaker.rawValue] = state.calls
         state.calls += 1
         state.priority.removeAll { $0 == speaker }
@@ -213,7 +215,8 @@ public enum LoungeEngine {
 
         if state.style == .meeting {
             state.meetingPending.removeAll { $0 == speaker }
-            let body = reply.body.isEmpty ? "（沒有補充）" : reply.body
+            let nothing = language == .english ? "(Nothing to add)" : "（沒有補充）"
+            let body = reply.body.isEmpty ? nothing : reply.body
             if reply.action == .askUser && reply.questions.isEmpty {
                 state.questions.append(LoungeQuestion(from: speaker, text: body, entryID: entryID))
             }
@@ -225,7 +228,7 @@ public enum LoungeEngine {
             if !state.passed.contains(speaker) { state.passed.append(speaker) }
             if present.allSatisfy(state.passed.contains) {
                 state.phase = .idle
-                return .ended("大家都沒有要補充的，這段聊天自然停下了。")
+                return .ended(SystemNote.everyonePassed.text())
             }
             return .silent
         case .react:
@@ -235,7 +238,7 @@ public enum LoungeEngine {
             if !state.accepted.contains(speaker) { state.accepted.append(speaker) }
             if present.allSatisfy({ state.accepted.contains($0) || $0 == state.proposalFrom }) {
                 state.phase = .idle
-                return .ended("大家都同意先聊到這裡，本次討論已自然結束。")
+                return .ended(SystemNote.everyoneAgreed.text())
             }
             return .silent
         case .reject:
@@ -251,7 +254,7 @@ public enum LoungeEngine {
                 state.accepted = []
             } else if state.calls >= proposeAfter {
                 state.phase = .idle
-                return .ended("本次討論已自然結束。")
+                return .ended(SystemNote.discussionEnded.text())
             }
             state.passed.removeAll { $0 == speaker }
             return .show(reply.body)
@@ -491,19 +494,20 @@ public enum LoungeEngine {
 
     // MARK: Export
 
-    public static func markdown(room: TeamRoom, exportedAt: Date = .now) -> String {
+    public static func markdown(room: TeamRoom, exportedAt: Date = .now, language: InterfaceLanguage = .zhTW) -> String {
+        func t(_ zh: String, _ en: String) -> String { language == .english ? en : zh }
         let stamp = ISO8601DateFormatter()
-        var lines = ["# \(room.title)", "", "_匯出於 \(stamp.string(from: exportedAt))_", ""]
-        if !room.carriedSummary.isEmpty { lines += ["> 延續自上一個話題的摘要：", "> " + room.carriedSummary.replacingOccurrences(of: "\n", with: "\n> "), ""] }
+        var lines = ["# \(room.title)", "", "_\(t("匯出於", "Exported")) \(stamp.string(from: exportedAt))_", ""]
+        if !room.carriedSummary.isEmpty { lines += [t("> 延續自上一個話題的摘要：", "> Summary carried over from the previous topic:"), "> " + room.carriedSummary.replacingOccurrences(of: "\n", with: "\n> "), ""] }
         for entry in room.entries {
             let time = entry.createdAt.formatted(date: .omitted, time: .shortened)
             switch entry.speaker {
             case .system: lines += ["*— \(entry.body) —*", ""]
-            case .user: lines += ["**\(entry.displayName)**（\(time)）", "", entry.body, ""]
+            case .user: lines += ["**\(entry.displayName)**\(t("（\(time)）", " (\(time))"))", "", entry.body, ""]
             case .assistant:
-                if entry.isReaction { lines += ["_\(entry.displayName) 回應了 \(entry.body)_", ""]; continue }
-                let tag = entry.isMinutes ? "（會議紀要）" : entry.delivery == .completed ? "" : "（未完成）"
-                lines += ["**\(entry.displayName)**\(tag)（\(time)）", "", entry.body, ""]
+                if entry.isReaction { lines += ["_\(entry.displayName) \(t("回應了", "reacted")) \(entry.body)_", ""]; continue }
+                let tag = entry.isMinutes ? t("（會議紀要）", " (meeting notes)") : entry.delivery == .completed ? "" : t("（未完成）", " (not finished)")
+                lines += ["**\(entry.displayName)**\(tag)\(t("（\(time)）", " (\(time))"))", "", entry.body, ""]
             }
         }
         return lines.joined(separator: "\n")

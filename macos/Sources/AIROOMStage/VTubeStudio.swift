@@ -99,6 +99,9 @@ public enum VTSError: Error, LocalizedError, Equatable {
     /// The stored token no longer works and asking again was not allowed.
     case needsApproval
 
+    /// The reason given when VTube Studio names none.
+    public static let declined = "使用者拒絕或 Token 無效"
+
     public var errorDescription: String? {
         switch self {
         case .api(let code, let message): return "VTube Studio 錯誤 \(code)：\(message)"
@@ -291,7 +294,7 @@ public actor VTubeStudioClient {
             }
             granted = issued
             guard try await authenticate(with: granted, plugin: plugin) else {
-                throw VTSError.notAuthenticated("使用者拒絕或 Token 無效")
+                throw VTSError.notAuthenticated(VTSError.declined)
             }
         }
         return (granted, try await currentModel())

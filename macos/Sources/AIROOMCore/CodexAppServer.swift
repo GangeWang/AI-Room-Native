@@ -65,7 +65,7 @@ public struct CodexServerWire {
                 model = result["model"] as? String
                 guard let thread = result["thread"] as? [String: Any],
                       let value = thread["id"] as? String, !value.isEmpty else {
-                    failure = "Codex App Server did not return a thread ID"
+                    failure = RuntimeNote.codexNoThread.text()
                     return nil
                 }
                 threadID = value
@@ -80,7 +80,7 @@ public struct CodexServerWire {
         if method == "item/agentMessage/delta", let delta = params["delta"] as? String {
             reply += delta
             // Bound untrusted model output that might otherwise exhaust RAM.
-            if reply.utf8.count > 1_000_000 { failure = "Codex output exceeds 1 MB" }
+            if reply.utf8.count > 1_000_000 { failure = RuntimeNote.codexReplyTooLarge.text() }
             return reply
         }
         if method == "item/completed", let item = params["item"] as? [String: Any],
@@ -103,8 +103,8 @@ public struct CodexServerWire {
             else {
                 let error = turn["error"] as? [String: Any]
                 failure = error?["codexErrorInfo"] as? String == "usageLimitExceeded"
-                    ? (error?["message"] as? String).map { "Codex 額度已用完：\($0)" } ?? ImageGenerationError.quota.localizedDescription
-                    : error?["message"] as? String ?? "Codex turn ended: \(status)"
+                    ? (error?["message"] as? String).map { FailureNote.codexQuota.text($0) } ?? ImageGenerationError.quota.localizedDescription
+                    : error?["message"] as? String ?? RuntimeNote.codexTurnEnded.text(status)
             }
             stage = .finished
             return nil
@@ -143,10 +143,10 @@ public final class CodexAppServerRunner: Sendable {
     /// Why a turn should be given up now, if it should.
     static func timeout(now: TimeInterval, started: TimeInterval, lastHeard: TimeInterval, idle: TimeInterval) -> String? {
         if now - lastHeard >= max(1, idle) {
-            return "Codex App Server 已經 \(Int(max(1, idle) / 60)) 分鐘沒有任何動靜；這一輪沒有確認完成，不會自動重送"
+            return FailureNote.codexIdle.text("\(Int(max(1, idle) / 60))")
         }
         if now - started >= turnLimit {
-            return "Codex App Server 這一輪已經跑了 \(Int(turnLimit / 60)) 分鐘仍未結束；這一輪沒有確認完成，不會自動重送"
+            return FailureNote.codexTooLong.text("\(Int(turnLimit / 60))")
         }
         return nil
     }
@@ -256,9 +256,9 @@ public final class CodexAppServerRunner: Sendable {
                 guard let next = try stream.next(milliseconds: 250) else { continue }
                 event = next
             } catch ProcessOutput.Failure.pollFailed {
-                throw NativeCLIError.processFailed("Codex App Server pipe polling failed")
+                throw NativeCLIError.processFailed(RuntimeNote.codexPollingFailed.text())
             } catch ProcessOutput.Failure.readFailed {
-                throw NativeCLIError.processFailed("Codex App Server stdout read failed")
+                throw NativeCLIError.processFailed(RuntimeNote.codexReadFailed.text())
             }
             lastHeard = ProcessInfo.processInfo.systemUptime
             stderrData.append(event.errors.prefix(32_768 - stderrData.count))
@@ -267,7 +267,7 @@ public final class CodexAppServerRunner: Sendable {
             buffer.append(chunk)
             // An image item carries the picture inline (base64), so allow for a 20 MB image.
             if buffer.count > (options.imageGeneration ? 32 * 1_048_576 : 4_194_304) {
-                throw NativeCLIError.processFailed("Codex App Server event exceeds \(options.imageGeneration ? 32 : 4) MB")
+                throw NativeCLIError.processFailed(RuntimeNote.codexEventTooLarge.text(options.imageGeneration ? "32" : "4"))
             }
             while let boundary = buffer.firstIndex(of: 0x0a) {
                 let line = String(decoding: buffer[..<boundary], as: UTF8.self)
@@ -338,7 +338,7 @@ public final class CodexAppServerRunner: Sendable {
             }
         }
         let stderr = PrivacyGuard.redact(String(decoding: stderrData, as: UTF8.self))
-        throw NativeCLIError.processFailed("Codex App Server ended without a confirmed turn. \(String(stderr.prefix(900)))")
+        throw NativeCLIError.processFailed(RuntimeNote.codexUnconfirmed.text(String(stderr.prefix(900))))
     }
 
     /// Reads the official model catalog (`model/list`) for the topic picker.
@@ -412,7 +412,7 @@ final class LineCollector: @unchecked Sendable {
     func waitForResponse(id: Int, timeout: TimeInterval) throws -> [String: Any] {
         let frame = try waitFor(timeout: timeout) { $0["id"] as? Int == id }
         if let error = frame["error"] as? [String: Any] {
-            throw NativeCLIError.processFailed("Codex App Server: \(error["message"] as? String ?? "error")")
+            throw NativeCLIError.processFailed(RuntimeNote.codexServerError.text(error["message"] as? String ?? "error"))
         }
         return frame["result"] as? [String: Any] ?? [:]
     }
@@ -423,8 +423,8 @@ final class LineCollector: @unchecked Sendable {
         defer { condition.unlock() }
         while true {
             if let index = frames.firstIndex(where: matches) { return frames.remove(at: index) }
-            if closed { throw NativeCLIError.processFailed("CLI exited before answering") }
-            guard condition.wait(until: deadline) else { throw NativeCLIError.processFailed("CLI timed out") }
+            if closed { throw NativeCLIError.processFailed(RuntimeNote.programExited.text()) }
+            guard condition.wait(until: deadline) else { throw NativeCLIError.processFailed(RuntimeNote.programTimedOut.text()) }
         }
     }
 }

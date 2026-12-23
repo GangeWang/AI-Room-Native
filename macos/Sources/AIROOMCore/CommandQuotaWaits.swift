@@ -12,7 +12,9 @@ public final class CommandQuotaWaits: SavedStateBacked {
         self.notify = notify
     }
 
-    private func t(_ zh: String, _ en: String) -> String { archive.settings.language == .english ? en : zh }
+    private func line(_ text: CommandLogText, _ details: String...) -> String {
+        text.text(details, english: archive.settings.language == .english)
+    }
 
     private func executor(of wait: FlowQuotaWait) -> Executor {
         wait.executor ?? executor(of: wait.agent)
@@ -47,19 +49,18 @@ public final class CommandQuotaWaits: SavedStateBacked {
     private func blockingReason(for member: MemberID, wait: (index: Int, recovered: Bool)?) -> String? {
         if let wait, !wait.recovered {
             if let reset = archive.commandQuotaWaits[wait.index].resetAt {
-                return t("額度用完了，預計 \(reset.formatted(date: .omitted, time: .shortened)) 恢復。",
-                         "Out of quota until about \(reset.formatted(date: .omitted, time: .shortened)).")
+                return line(.quotaUntil, reset.formatted(date: .omitted, time: .shortened))
             }
-            return t("額度用完了，還不知道何時恢復。", "Out of quota; the reset time is not known yet.")
+            return line(.quotaUnknown)
         }
         guard recovery.blocks(member) else { return nil }
-        return t("最新的官方額度顯示已經用完。", "The latest official quota sample shows none left.")
+        return line(.quotaSampleEmpty)
     }
 
     public func record(_ member: MemberID, executor: Executor, message: String) {
         guard executor != .unavailable else { return }
         let reset = recovery.reset(for: executor, message: message)
-        let wait = FlowQuotaWait(agent: member, stage: t("指揮室", "Command room"), resetAt: reset, message: message, executor: executor)
+        let wait = FlowQuotaWait(agent: member, stage: AppName.commandRoom.text(in: archive.settings.language), resetAt: reset, message: message, executor: executor)
         archive.commandQuotaWaits.removeAll { self.executor(of: $0) == executor }
         archive.commandQuotaWaits.append(wait)
         state.persist()

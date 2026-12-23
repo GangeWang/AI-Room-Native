@@ -112,7 +112,7 @@ public final class MemberLifeEngine: SavedStateBacked {
                 let known = Set((archive.members[index].memories + archive.members[index].memoryProposals).map(\.text))
                 let fresh = MemberLife.parseProposals(text).filter { !known.contains($0) }
                 guard !fresh.isEmpty else { services.report(.nothingToPropose(member: member.name)); return }
-                let origin = "\(member.name) · 話題「\(topic.title)」"
+                let origin = AppName.topicMemory.text(member.name, topic.title)
                 archive.members[index].memoryProposals += fresh.map { MemoryEntry(text: $0, source: .proposed, origin: origin) }
                 persist()
                 services.report(.proposed(member: member.name, count: fresh.count))

@@ -509,7 +509,7 @@ private struct MemberToken: View {
         }
         .buttonStyle(.studioPressable)
         .animation(StudioMotion.easeOut(0.18), value: selected)
-        .help("\(name)（\(executor.rawValue)）")
+        .help("\(name) · \(executor.rawValue)")
         // Labelled on the button itself: wrapping it in `.accessibilityElement(children: .ignore)`
         // left an element whose AXPress did nothing (VoiceOver couldn't toggle it).
         .accessibilityLabel(name)

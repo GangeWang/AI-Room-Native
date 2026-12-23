@@ -41,7 +41,6 @@ final class CommandTaskRuns {
     var isActive: Bool { !runs.isEmpty }
 
     private var english: Bool { services.settings().language == .english }
-    private func t(_ zh: String, _ en: String) -> String { english ? en : zh }
     private var replies: CommandRoomReplies { CommandRoomReplies(english: english, name: services.memberName) }
 
     private func workspace(in context: Context) -> RoomWorkspace? {
@@ -105,7 +104,7 @@ final class CommandTaskRuns {
                 case .granted?: break
                 case .busy?, nil: continue // waits until those files are free
                 case .invalid(let bad)?:
-                    settle(task.id, status: .failed, result: t("這些路徑不能申請：", "These paths cannot be claimed: ") + replies.list(bad), context: context)
+                    settle(task.id, status: .failed, result: CommandLogText.pathsRefused.text(replies.list(bad), english: english), context: context)
                     continue
                 }
             }

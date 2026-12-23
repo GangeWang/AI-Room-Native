@@ -87,7 +87,7 @@ final class RoundtableStore: ObservableObject {
     func pickMaterial(_ urls: [URL], existingCount: Int = 0) -> (files: [PickedMaterial], problems: [String]) {
         guard canOpenTopic, let persistence else { return ([], urls.isEmpty ? [] : [Self.pickBlocked(language)]) }
         let result = AttachmentImporter(persistence: persistence).pickMaterial(urls, existingCount: existingCount)
-        return (result.files, result.problems.map(\.localizedDescription))
+        return (result.files, result.problems.map(RoomPresentation(language: language).failure))
     }
 
     static func pickBlocked(_ language: InterfaceLanguage) -> String {

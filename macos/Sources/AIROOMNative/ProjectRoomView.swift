@@ -41,7 +41,7 @@ struct ProjectRoomView: View {
                             Button { store.selectedFlowID = flow.id } label: {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(flow.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                    Text("\(flow.step.title) · \((flow.folder as NSString).lastPathComponent)")
+                                    Text("\(ProjectLabels(language: store.language).step(flow.step)) · \((flow.folder as NSString).lastPathComponent)")
                                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(8)
@@ -111,6 +111,7 @@ struct FlowDetailView: View {
     @State private var level: ReviewLevel = .standard
     @State private var preview: (path: String, before: String, after: String)?
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
+    private var names: NamePresentation { NamePresentation(language: store.language) }
     private var busy: Bool { store.flowRunning || store.roomRunning }
 
     var body: some View {
@@ -141,8 +142,8 @@ struct FlowDetailView: View {
                 VStack(alignment: .leading) {
                     HStack { Text(preview.path).font(.headline.monospaced()); Spacer(); Button(t("關閉", "Close")) { self.preview = nil } }
                     HStack(alignment: .top) {
-                        ScrollView { Text(preview.before).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                        ScrollView { Text(preview.after).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                        ScrollView { Text(ProjectPresentation(language: store.language).preview(preview.before)).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                        ScrollView { Text(ProjectPresentation(language: store.language).preview(preview.after)).font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                     }
                 }.padding(16).frame(minWidth: 820, minHeight: 520)
             }
@@ -172,7 +173,7 @@ struct FlowDetailView: View {
             HStack(spacing: 6) {
                 ForEach(Array(FlowStep.allCases.enumerated()), id: \.offset) { index, step in
                     let reached = FlowStep.allCases.firstIndex(of: flow.step)! >= index
-                    Text("\(index + 1) \(step.title)").font(.caption)
+                    Text("\(index + 1) \(ProjectLabels(language: store.language).step(step))").font(.caption)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(step == flow.step ? StudioTheme.amber.opacity(0.35)
                                     : reached ? StudioTheme.amber.opacity(0.14) : .secondary.opacity(0.1), in: Capsule())
@@ -220,16 +221,16 @@ struct FlowDetailView: View {
     @ViewBuilder private var planCard: some View {
         if let plan = flow.plan {
             Text(t("方案（第 \(plan.version) 版，負責人：\(flow.lead.map(store.memberName) ?? "")）", "Plan v\(plan.version)")).font(.headline)
-            RichText("**目標**：\(plan.objective)\n**範圍**：\(plan.scope)", font: .callout)
+            RichText(t("**目標**：\(plan.objective)\n**範圍**：\(plan.scope)", "**Goal**: \(plan.objective)\n**Scope**: \(plan.scope)"), font: .callout)
             if !plan.deliverables.isEmpty { Text(t("交付：", "Deliverables: ") + plan.deliverables.joined(separator: "；")).font(.callout) }
             if !plan.acceptance.isEmpty { Text(t("怎樣算完成：", "Done when: ") + plan.acceptance.joined(separator: "；")).font(.callout) }
             ForEach(plan.rounds) { round in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("\(round.title)：\(round.goal)").font(.subheadline.weight(.semibold))
+                    Text("\(names.round(round.title))\(t("：", ": "))\(round.goal)").font(.subheadline.weight(.semibold))
                     ForEach(plan.tasks(in: round)) { task in
                         HStack(spacing: 6) {
                             StudioAvatar(agent: task.member, size: 18)
-                            Text(task.title).font(.caption.weight(.semibold))
+                            Text(names.task(task.title)).font(.caption.weight(.semibold))
                             Text(task.goal).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                             if !task.files.isEmpty {
                                 Text(task.files.joined(separator: "、")).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(1)
@@ -240,9 +241,9 @@ struct FlowDetailView: View {
             }
             Divider()
             Picker(t("複核程度", "Review level"), selection: $level) {
-                ForEach(ReviewLevel.allCases) { Text($0.title).tag($0) }
+                ForEach(ReviewLevel.allCases) { Text(ProjectLabels(language: store.language).review($0).title).tag($0) }
             }.pickerStyle(.segmented).frame(maxWidth: 420)
-            Text(level.detail).font(.caption).foregroundStyle(.secondary)
+            Text(ProjectLabels(language: store.language).review(level).detail).font(.caption).foregroundStyle(.secondary)
             parallelControl
             HStack {
                 TextField(t("給第一輪的附言（可留空）", "Note for the first round (optional)"), text: $note).textFieldStyle(.roundedBorder)
@@ -260,7 +261,7 @@ struct FlowDetailView: View {
     @ViewBuilder private var executingCard: some View {
         if let round = flow.activeRound {
             let tasks = flow.plan?.tasks(in: round) ?? []
-            Text(t("第 \(flow.currentRound + 1) 輪：\(round.title)", "Round \(flow.currentRound + 1): \(round.title)")).font(.headline)
+            Text(t("第 \(flow.currentRound + 1) 輪：\(round.title)", "Round \(flow.currentRound + 1): \(names.round(round.title))")).font(.headline)
             Text(round.goal).font(.callout).foregroundStyle(.secondary)
             if round.status == .pending && !store.flowRunning {
                 Text(t("下一步：開始這一輪前，確認按原計劃開始還是要求修改方案。附言會交給這一輪的成員，並在檢查時核對。",
@@ -283,17 +284,17 @@ struct FlowDetailView: View {
                 ForEach(flow.quotaWaits) { wait in FlowQuotaBanner(store: store, flow: flow, wait: wait) }
                 ForEach(tasks.filter { $0.status == .disputed }) { task in
                     if let lead = store.leadRulings[task.id] {
-                        Label(t("「\(task.title)」的複核異議由負責人 \(store.memberName(lead)) 裁定中……", "\(store.memberName(lead)) is ruling on \(task.title)"),
+                        Label(t("「\(task.title)」的複核異議由負責人 \(store.memberName(lead)) 裁定中……", "\(store.memberName(lead)) is ruling on \(names.task(task.title))"),
                               systemImage: "scale.3d").font(.caption)
                     } else {
                         DisputeRulingCard(store: store, flow: flow, task: task)
                     }
                 }
                 if let failed = tasks.first(where: { $0.status == .failed }) {
-                    let failure = ProjectPresentation.taskFailure(failed)
-                    Label(t("「\(failed.title)」沒有完成：\(failure.summary)", "\(failed.title) failed: \(failure.summary)"), systemImage: "exclamationmark.triangle")
+                    let summary = ProjectPresentation(language: store.language).taskFailureSummary(failed)
+                    Label(t("「\(failed.title)」沒有完成：\(summary)", "\(names.task(failed.title)) failed: \(summary)"), systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.orange)
-                    if let detail = failure.detail {
+                    if let detail = ProjectPresentation.taskFailure(failed).detail {
                         FlowReviewDetails(text: detail, language: store.language).id(failed.id)
                     }
                     Button(t("繼續（重新派這一輪未完成的任務）", "Continue (re-dispatch unfinished tasks)")) { store.resumeFlow(flow.id) }
@@ -353,11 +354,12 @@ struct DisputeRulingCard: View {
     let task: FlowTask
     @State private var verdicts: [String: FlowVerdict] = [:]
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
+    private var names: NamePresentation { NamePresentation(language: store.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(t("「\(task.title)」：\(store.memberName(task.member)) 對複核意見有異議，等你裁定",
-                    "\(task.title): \(store.memberName(task.member)) disputes the review"), systemImage: "scale.3d")
+                    "\(names.task(task.title)): \(store.memberName(task.member)) disputes the review"), systemImage: "scale.3d")
                 .font(.subheadline.weight(.semibold))
             Text(t("支持作者：這條不用改，並返還一次退回次數（每項任務最多 \(ProjectFlowEngine.maxWaivers) 次，已用 \(task.waivers) 次）。維持複核：作者必須修正，不能再提異議。",
                    "Side with the author: no change needed, one return refunded (at most \(ProjectFlowEngine.maxWaivers) per task). Uphold: the author must fix it."))
@@ -365,11 +367,11 @@ struct DisputeRulingCard: View {
             ForEach(task.disputes, id: \.findingID) { dispute in
                 if let finding = task.openFindings.first(where: { $0.id == dispute.findingID }) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(task.reviewer.map(store.memberName) ?? t("複核者", "Reviewer"))：\(finding.location.isEmpty ? "" : finding.location + "：")\(finding.request)")
+                        Text("\(task.reviewer.map(store.memberName) ?? t("複核者", "Reviewer"))\(t("：", ": "))\(finding.location.isEmpty ? "" : finding.location + t("：", ": "))\(finding.request)")
                             .font(.callout)
                         Text(t("作者異議：", "Author: ") + dispute.reason).font(.callout).foregroundStyle(.secondary)
                         if let note = dispute.leadNote {
-                            Text(note).font(.caption).foregroundStyle(StudioTheme.orange)
+                            Text(SystemNotePresentation(language: store.language).leadNote(note)).font(.caption).foregroundStyle(StudioTheme.orange)
                         }
                         Picker("", selection: Binding(get: { verdicts[dispute.findingID] }, set: { verdicts[dispute.findingID] = $0 })) {
                             Text(t("支持作者", "Author")).tag(Optional(FlowVerdict.author))
@@ -470,10 +472,10 @@ struct FlowRoom: View {
                         else { Image(systemName: "person.crop.circle.fill").font(.title3).foregroundStyle(StudioTheme.warning) }
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
-                                Text(entry.displayName).font(.caption.weight(.semibold))
+                                Text(entry.displayedSpeaker(language: store.language)).font(.caption.weight(.semibold))
                                 if entry.delivery == .inProgress { ProgressView().controlSize(.mini) }
                             }
-                            RichText(entry.body, font: .callout).textSelection(.enabled)
+                            RichText(ProjectCardPresentation(language: store.language).text(entry.displayedBody(language: store.language)), font: .callout).textSelection(.enabled)
                         }
                     }
                 }
@@ -542,6 +544,7 @@ struct FlowBoard: View {
     @ObservedObject var store: ProjectFlowStore
     let flow: ProjectFlow
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
+    private var names: NamePresentation { NamePresentation(language: store.language) }
 
     var body: some View {
         let tasks = flow.plan?.tasks ?? []
@@ -553,7 +556,7 @@ struct FlowBoard: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 StudioAvatar(agent: task.member, size: 18)
-                                Text(task.title).font(.caption.weight(.semibold)).lineLimit(2)
+                                Text(names.task(task.title)).font(.caption.weight(.semibold)).lineLimit(2)
                             }
                             Text(statusTitle(task)).font(.caption2).foregroundStyle(task.status == .failed ? .orange : .secondary)
                             if task.status == .failed, let detail = ProjectPresentation.taskFailure(task).detail {
@@ -577,13 +580,13 @@ struct FlowBoard: View {
     }
 
     private func statusTitle(_ task: FlowTask) -> String {
+        let label = ProjectLabels(language: store.language).status(task.status)
         switch task.status {
-        case .pending: return t("待開始", "To do")
-        case .running: return t("執行中", "Running")
-        case .reviewing: return t("複核中", "Reviewing") + (task.reviewer.map { "（\(store.memberName($0))）" } ?? "")
+        case .pending, .running: return label
+        case .reviewing: return label + (task.reviewer.map { "（\(store.memberName($0))）" } ?? "")
         case .fixing: return t("依複核修正（第 \(task.returns) 次退回）", "Fixing (return \(task.returns))")
-        case .done: return t("完成", "Done") + (task.changes.isEmpty ? "" : t(" · 改了 \(task.changes.count) 個檔案", " · \(task.changes.count) files"))
-        case .failed: return t("沒有完成：", "Failed: ") + ProjectPresentation.taskFailure(task).summary
+        case .done: return label + (task.changes.isEmpty ? "" : t(" · 改了 \(task.changes.count) 個檔案", " · \(task.changes.count) files"))
+        case .failed: return t("沒有完成：", "Failed: ") + ProjectPresentation(language: store.language).taskFailureSummary(task)
         case .disputed: return store.leadRulings[task.id] != nil
             ? t("對複核有異議，負責人裁定中", "Disputed, the lead is ruling")
             : t("對複核有異議，等你裁定", "Disputed, waiting for your ruling")
@@ -599,6 +602,7 @@ struct FlowReports: View {
     @State private var questions: [MemberID: String] = [:]
     @State private var answers: [MemberID: String] = [:]
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
+    private var names: NamePresentation { NamePresentation(language: store.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -609,7 +613,7 @@ struct FlowReports: View {
                         let mine = (flow.plan?.tasks ?? []).filter { $0.member == agent }
                         if mine.isEmpty { Text(t("還沒有分到任務。", "No tasks yet.")).font(.caption).foregroundStyle(.secondary) }
                         ForEach(mine) { task in
-                            DisclosureGroup("\(task.title) · \(task.status.rawValue)") {
+                            DisclosureGroup("\(names.task(task.title)) · \(ProjectLabels(language: store.language).status(task.status))") {
                                 RichText(task.summary.isEmpty ? t("（還沒有匯報）", "(no report yet)") : task.summary, font: .callout)
                                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                             }.font(.caption)
@@ -661,9 +665,9 @@ struct NewFlowSheet: View {
                 MemberPicker(candidates: store.enabledMemberIDs, selection: $members)
             }
             Picker(t("複核程度", "Review level"), selection: $level) {
-                ForEach(ReviewLevel.allCases) { Text($0.title).tag($0) }
+                ForEach(ReviewLevel.allCases) { Text(ProjectLabels(language: store.language).review($0).title).tag($0) }
             }.pickerStyle(.segmented)
-            Text(level.detail).font(.caption).foregroundStyle(.secondary)
+            Text(ProjectLabels(language: store.language).review(level).detail).font(.caption).foregroundStyle(.secondary)
             Text(t("成員可以只讀查看這個資料夾；所有修改都在副本進行，你驗收通過才寫回。", "Members may read this folder; all edits happen in copies and are written back only when you accept."))
                 .font(.caption).foregroundStyle(.secondary)
             HStack {

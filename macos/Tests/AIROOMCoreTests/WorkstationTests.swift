@@ -77,9 +77,9 @@ final class WorkstationTests: XCTestCase {
         #else
         let platform: any CLILoginPlanning = CLIHost.current
         #endif
-        let script = try platform.login(agent: .claude, executable: URL(fileURLWithPath: "/Apps/it's here/claude")).contents
+        let script = try platform.login(agent: .claude, executable: URL(fileURLWithPath: "/Apps/it's here/claude"), language: .zhTW).contents
         XCTAssertTrue(script.contains(#"'/Apps/it'\''s here/claude' auth login"#))
-        XCTAssertTrue(try platform.login(agent: .codex, executable: URL(fileURLWithPath: "/bin/codex")).contents.contains("'/bin/codex' login"))
+        XCTAssertTrue(try platform.login(agent: .codex, executable: URL(fileURLWithPath: "/bin/codex"), language: .zhTW).contents.contains("'/bin/codex' login"))
         // The login window must not let the bundled Claude Code install a standalone copy.
         let lines = script.components(separatedBy: "\n")
         let export = try XCTUnwrap(lines.firstIndex(of: "export DISABLE_AUTOUPDATER=1"))

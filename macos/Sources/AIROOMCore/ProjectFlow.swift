@@ -223,11 +223,11 @@ public enum FlowPlanError: Error, LocalizedError, Equatable {
     case unreadable, empty, unknownMember(String), unknownRound(String), tooLarge
     public var errorDescription: String? {
         switch self {
-        case .unreadable: return "負責人的方案不是可讀的 JSON 格式，請要求重寫。"
-        case .empty: return "方案沒有任何輪次或任務。"
-        case .unknownMember(let name): return "方案把任務交給了不在場的成員：\(name)"
-        case .unknownRound(let key): return "任務指向不存在的輪次：\(key)"
-        case .tooLarge: return "方案過大（最多 20 輪、60 項任務），請要求精簡。"
+        case .unreadable: return FailureNote.planUnreadable.text()
+        case .empty: return FailureNote.planEmpty.text()
+        case .unknownMember(let name): return FailureNote.planUnknownMember.text(name)
+        case .unknownRound(let key): return FailureNote.planUnknownRound.text(key)
+        case .tooLarge: return FailureNote.planTooLarge.text()
         }
     }
 }
@@ -248,7 +248,7 @@ public enum ProjectFlowEngine {
         let strings = { (key: String) in ((object[key] as? [Any]) ?? []).compactMap { $0 as? String }.map { String($0.prefix(400)) } }
         let rounds = ((object["rounds"] as? [[String: Any]]) ?? []).enumerated().map { index, item in
             FlowRound(key: (item["key"] as? String) ?? "r\(index + 1)",
-                      title: (item["title"] as? String) ?? "第 \(index + 1) 輪", goal: (item["goal"] as? String) ?? "")
+                      title: (item["title"] as? String) ?? AppName.round.text("\(index + 1)"), goal: (item["goal"] as? String) ?? "")
         }
         var tasks: [FlowTask] = []
         for (index, item) in ((object["tasks"] as? [[String: Any]]) ?? []).enumerated() {
@@ -259,7 +259,7 @@ public enum ProjectFlowEngine {
             guard rounds.contains(where: { $0.key == roundKey }) else { throw FlowPlanError.unknownRound(roundKey) }
             let known = Set(tasks.map(\.key))
             tasks.append(FlowTask(key: (item["key"] as? String) ?? "t\(index + 1)", roundKey: roundKey,
-                                  title: (item["title"] as? String) ?? "任務 \(index + 1)", member: member,
+                                  title: (item["title"] as? String) ?? AppName.task.text("\(index + 1)"), member: member,
                                   goal: (item["goal"] as? String) ?? "",
                                   criteria: ((item["criteria"] as? [Any]) ?? []).compactMap { $0 as? String },
                                   dependencies: ((item["dependencies"] as? [Any]) ?? []).compactMap { $0 as? String }.filter(known.contains),

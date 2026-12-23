@@ -31,9 +31,9 @@ public final class LiveBodyHub: LiveBodyLink {
         do {
             listener = try makeListener(path)
         } catch LineSocketError.pathTooLong {
-            throw NativeCLIError.processFailed("socket path too long")
+            throw NativeCLIError.processFailed(RuntimeNote.bodySocketPathTooLong.text())
         } catch {
-            throw NativeCLIError.processFailed("cannot listen on the body socket")
+            throw NativeCLIError.processFailed(RuntimeNote.bodySocketUnavailable.text())
         }
         let hub = WeakHub(self)
         listener.acceptLoop { socket in

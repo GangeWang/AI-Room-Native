@@ -51,7 +51,7 @@ struct RoundtableView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(topic.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                                 HStack(spacing: 6) {
-                                    Text(topic.kind.title).font(.caption2)
+                                    Text(RoomPresentation(language: lang).roundtable(topic.kind).title).font(.caption2)
                                     Text("·").font(.caption2)
                                     Text(statusTitle(topic.status)).font(.caption2)
                                 }.foregroundStyle(.secondary)
@@ -81,7 +81,7 @@ struct RoundtableView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(old.question).font(.caption.weight(.semibold)).lineLimit(2)
                     ForEach(old.results) { result in
-                        Text("\(result.agent.shortName)：\(result.text)").font(.caption2).foregroundStyle(.secondary).lineLimit(3)
+                        Text(result.agent.shortName + t("：", ": ") + result.text).font(.caption2).foregroundStyle(.secondary).lineLimit(3)
                     }
                 }
                 .padding(.vertical, 4)
@@ -148,7 +148,7 @@ struct RoundtableTopicView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("ROUNDTABLE · \(topic.kind.title)").font(.caption.weight(.bold)).tracking(1.4).foregroundStyle(StudioTheme.warning)
+            Text("ROUNDTABLE · \(RoomPresentation(language: lang).roundtable(topic.kind).title)").font(.caption.weight(.bold)).tracking(1.4).foregroundStyle(StudioTheme.warning)
             Text(topic.title).font(.title2.bold())
             HStack(spacing: 6) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
@@ -245,7 +245,7 @@ struct RoundtableTopicView: View {
                                     Label(t("已採用", "Adopted"), systemImage: "checkmark.seal.fill").font(.caption).foregroundStyle(.green)
                                 }
                             }
-                            RichText(submission.succeeded ? submission.text : t("沒有完成：", "Not completed: ") + (submission.error ?? ""), font: .callout)
+                            RichText(submission.succeeded ? submission.text : t("沒有完成：", "Not completed: ") + RoomPresentation(language: lang).failure(submission.error ?? ""), font: .callout)
                                 .textSelection(.enabled)
                         }
                         .padding(.vertical, 6)
@@ -256,7 +256,7 @@ struct RoundtableTopicView: View {
                         ForEach(topic.peerReviews) { review in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(store.memberName(review.agent)).font(.subheadline.weight(.semibold))
-                                RichText(review.succeeded ? review.text : (review.error ?? ""), font: .callout).textSelection(.enabled)
+                                RichText(review.succeeded ? review.text : RoomPresentation(language: lang).failure(review.error ?? ""), font: .callout).textSelection(.enabled)
                             }.padding(.vertical, 6)
                         }
                     }
@@ -264,7 +264,7 @@ struct RoundtableTopicView: View {
                 DisclosureGroup(t("問題清單（\(topic.findingCount) 個）", "Issue list (\(topic.findingCount))")) {
                     if let error = topic.findingsError {
                         HStack {
-                            Label(t("問題清單沒有整理完成：", "Issue list failed: ") + error, systemImage: "exclamationmark.triangle")
+                            Label(t("問題清單沒有整理完成：", "Issue list failed: ") + RoomPresentation(language: lang).failure(error), systemImage: "exclamationmark.triangle")
                                 .font(.callout).foregroundStyle(.orange)
                             Spacer()
                             Button(t("重新整理問題清單", "Compile again")) { store.recompileFindings(topic.id) }
@@ -328,18 +328,18 @@ struct RoundtableTopicView: View {
                         else { Image(systemName: "person.crop.circle.fill").font(.title3).foregroundStyle(StudioTheme.warning) }
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
-                                Text(entry.displayName).font(.caption.weight(.semibold))
+                                Text(entry.displayedSpeaker(language: lang)).font(.caption.weight(.semibold))
                                 if entry.isMinutes { Label(t("會議紀要", "Minutes"), systemImage: "doc.text").font(.caption2).foregroundStyle(StudioTheme.amber) }
                                 if entry.delivery == .inProgress { ProgressView().controlSize(.mini) }
                             }
-                            RichText(entry.isReaction ? t("回應了 ", "reacted ") + entry.body : entry.body, font: .callout)
+                            RichText(entry.isReaction ? t("回應了 ", "reacted ") + entry.body : entry.displayedBody(language: lang), font: .callout)
                                 .textSelection(.enabled)
                         }
                     }
                 }
                 if room.lounge.phase == .paused && !store.roomRunning {
                     HStack {
-                        Label(room.lounge.reason ?? t("審議已暫停", "Paused"), systemImage: "pause.circle")
+                        Label(room.lounge.reason.map(SystemNotePresentation(language: lang).waitingReason) ?? t("審議已暫停", "Paused"), systemImage: "pause.circle")
                             .font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Button(t("繼續", "Continue")) { store.resumeDeliberation(in: room.id) }.controlSize(.small)
@@ -499,9 +499,9 @@ struct NewRoundtableSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(t("開新議題", "New roundtable topic")).font(.title3.bold())
             Picker("", selection: $kind) {
-                ForEach(RoundtableKind.allCases) { Text($0.title).tag($0) }
+                ForEach(RoundtableKind.allCases) { Text(RoomPresentation(language: store.language).roundtable($0).title).tag($0) }
             }.pickerStyle(.segmented).labelsHidden()
-            Text(kind.detail).font(.caption).foregroundStyle(.secondary)
+            Text(RoomPresentation(language: store.language).roundtable(kind).detail).font(.caption).foregroundStyle(.secondary)
             TextField(t("議題名稱（可留空，自動取材料開頭）", "Title (optional)"), text: $title).textFieldStyle(.roundedBorder)
             TextEditor(text: $material).font(.body).frame(minHeight: 160)
                 .overlay(alignment: .topLeading) {
@@ -585,7 +585,7 @@ struct NewRoundtableSheet: View {
                 pickedFiles += selection.files
                 problem = Self.pickProblem(selection.problems)
             case .failure(let error):
-                problem = error.localizedDescription
+                problem = RoomPresentation(language: store.language).failure(error)
             }
         }
     }

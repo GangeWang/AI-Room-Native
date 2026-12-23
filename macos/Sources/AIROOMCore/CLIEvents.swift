@@ -124,7 +124,8 @@ private struct ClaudeEvents: CLIEventParser {
             if value["is_error"] as? Bool == true {
                 output.endedBeforeModel = (value["num_turns"] as? Int) == 0 && (value["duration_api_ms"] as? Int) == 0
                 let reason = (value["result"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-                output.failure = reason ?? (value["subtype"] as? String).map { "Claude 執行失敗：\($0)" } ?? "Claude 執行失敗"
+                output.failure = reason ?? (value["subtype"] as? String).map { FailureNote.programFailedBecause.text("Claude", $0) }
+                    ?? FailureNote.programFailed.text("Claude")
                 return nil
             }
             if let result = value["result"] as? String, !result.isEmpty {
@@ -163,12 +164,12 @@ private struct DeepSeekEvents: CLIEventParser {
         case "final":
             if let final = value["text"] as? String, !final.isEmpty { output.text = final; return output.text }
         case "error":
-            output.failure = (value["message"] as? String) ?? "DeepSeek Harness 執行失敗"
+            output.failure = (value["message"] as? String) ?? FailureNote.programFailed.text("DeepSeek Harness")
         case "status":
             if value["phase"] as? String == "turn_end",
                let reason = value["reason"] as? [String: Any], let kind = reason["kind"] as? String, kind != "completed" {
                 let message = (reason["error"] as? [String: Any])?["message"] as? String
-                output.failure = message ?? "DeepSeek Harness 沒有完成這一輪（\(kind)）"
+                output.failure = message ?? FailureNote.turnIncomplete.text("DeepSeek Harness", kind)
             }
         default: break
         }
@@ -219,7 +220,7 @@ private struct AntigravityEvents: CLIEventParser {
                 output.endedBeforeModel = result["status"] as? String == "ERROR"
                     && (result["num_turns"] as? Int) == 0 && tokens == 0
                     && (result["response"] as? String ?? "").isEmpty
-                output.failure = (result["error"] as? String) ?? "Antigravity 沒有完成這一輪（\(result["status"] as? String ?? "未知狀態")）"
+                output.failure = (result["error"] as? String) ?? FailureNote.turnIncomplete.text("Antigravity", result["status"] as? String ?? "未知狀態")
                 return nil
             }
             if let final = result["response"] as? String, !final.isEmpty { output.text = final; return output.text }
@@ -245,7 +246,7 @@ private struct CodexJSONLEvents: CLIEventParser {
         }
         if type == "error" || type == "turn.failed" {
             let source = (value["error"] as? [String: Any])?["message"] as? String
-            output.failure = source ?? (value["message"] as? String) ?? "Codex 執行失敗"
+            output.failure = source ?? (value["message"] as? String) ?? FailureNote.programFailed.text("Codex")
         }
         return nil
     }

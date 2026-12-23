@@ -52,6 +52,36 @@ final class LiveStageSetupTests: XCTestCase {
         XCTAssertNotNil(obs.sceneStatus, "The disconnected OBS director should receive the saved case")
     }
 
+    /// Remembers the text the scene was built with.
+    private actor SceneWire: OBSControlClient {
+        private(set) var topic: String?
+        func connect(port: Int, password: String, timeout: TimeInterval) async throws -> String { "fixture" }
+        func disconnect() async {}
+        func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) async {}
+        func setOnOutputEvent(_ handler: (@Sendable (OBSOutputEvent) -> Void)?) async {}
+        func request(_ type: String, _ data: [String: JSONValue], timeout: TimeInterval) async throws -> JSONValue {
+            if data["inputName"] == .string(OBSProtocol.topicInput), let text = data["inputSettings"]?["text"]?.string { topic = text }
+            return .object([:])
+        }
+        func startOutput(_ output: OBSOutputEvent.Output, timeout: TimeInterval,
+                         onReply: @escaping @Sendable (OBSStartReply) -> Void) async throws { XCTFail("No show") }
+        func stopOutput(_ output: OBSOutputEvent.Output, lifecycle: UUID, timeout: TimeInterval) async throws { XCTFail("No show") }
+    }
+
+    func testTheSceneShowsATopicInTheInterfaceLanguageUntilOneIsSet() async throws {
+        for (language, topic, onAir) in [(InterfaceLanguage.zhTW, "", "AI Room 直播"), (.english, "", "AI Room Live"), (.english, "茶", "茶")] {
+            let wire = SceneWire()
+            let obs = OBSShowDirector(client: wire, writeBackground: { _, _ in "" })
+            await obs.connect(OBSSettings(enabled: true))
+            state.archive.settings.language = language
+            state.archive.liveShow.topic = topic
+            LiveStageSetup(state: state, activity: activity, stage: { [unowned self] in director }, obs: obs).buildOBSScene(participants: [])
+            var shown: String?
+            for _ in 0..<200 where shown == nil { try await Task.sleep(for: .milliseconds(5)); shown = await wire.topic }
+            XCTAssertEqual(shown, onAir)
+        }
+    }
+
     func testCharacterChangesAreSavedUnlessASliderIsStillMoving() {
         setup.updateStageCharacter(.claude, persist: false) { $0.vtsPort = 8005 }
         XCTAssertEqual(state.saves, 0)

@@ -13,11 +13,11 @@ package final class AgentSessionInput: @unchecked Sendable {
         package let bytesWritten: Int
     }
 
-    private enum WriteError: LocalizedError {
+    package enum WriteError: LocalizedError {
         case timedOut
         case pipe(Int32)
 
-        var errorDescription: String? {
+        package var errorDescription: String? {
             switch self {
             case .timedOut: return "Agent stdin did not accept the message before the write deadline."
             case .pipe(let code): return "Agent stdin: \(String(cString: strerror(code)))."

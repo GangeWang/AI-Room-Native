@@ -85,6 +85,7 @@ final class WorkspaceReplayTests: XCTestCase {
         }
         XCTAssertThrowsError(try stage.prepare(id: id, source: root)) {
             guard case WorkspaceError.unsafeFile = $0 else { return XCTFail("overlap not rejected") }
+            XCTAssertEqual($0.localizedDescription, "不允許符號連結、特殊檔案或不安全路徑：專案與工作副本存放位置不能互相包含")
         }
         XCTAssertFalse(fm.fileExists(atPath: stage.stageDirectory(id).path))
     }

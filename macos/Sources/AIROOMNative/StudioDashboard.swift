@@ -83,7 +83,7 @@ struct StudioDashboard: View {
                                      : (card?.enabled == false ? t("尚未啟用", "Disabled") : t("準備就緒時可以接收訊息", "Available for new tasks")))
                                     .font(.caption).foregroundStyle(.secondary)
                                 if let motto = card?.motto, !motto.isEmpty {
-                                    Text("「\(motto)」").font(.caption).italic().foregroundStyle(.secondary).lineLimit(2)
+                                    Text(NamePresentation(language: archiveStore.archive.settings.language).quoted(motto: motto)).font(.caption).italic().foregroundStyle(.secondary).lineLimit(2)
                                 }
                                 HStack {
                                     Button(t("人物卡", "Profile")) { onMemberCard(agent) }
@@ -394,12 +394,13 @@ struct StudioAttentionView: View {
                     Spacer(minLength: 24)
                 }
                 ForEach(items) { item in
+                    let words = AttentionPresentation(language: archiveStore.archive.settings.language).text(item.reason)
                     StudioPanel {
                         HStack(spacing: 14) {
                             Image(systemName: icon(item.kind)).font(.title2).foregroundStyle(StudioTheme.orange)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(item.title).font(.headline)
-                                Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                                Text(words.title).font(.headline)
+                                Text(words.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                             }
                             Spacer()
                             Button(t("忽略", "Ignore")) { model.ignoreAttention(item) }

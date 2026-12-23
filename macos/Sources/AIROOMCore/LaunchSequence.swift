@@ -48,7 +48,7 @@
 
         if let room = StateRecovery.missingRoom(in: state.archive.rooms) { state.archive.rooms = [room] }
         selectInitialRoom()
-        StateRecovery.interruptUnfinishedWork(in: &state.archive, reason: "Interrupted by app restart")
+        StateRecovery.interruptUnfinishedWork(in: &state.archive, reason: RuntimeNote.appRestarted.text())
         recoverCommands()
         if state.storageAvailable { state.persistence?.prepareWorkspace() }
         loadDesk()

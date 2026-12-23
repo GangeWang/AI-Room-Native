@@ -28,9 +28,9 @@ struct DeskPresentation: BilingualPresentation {
                 "Earlier text files leave too little room for these attachments: \(names). Your draft remains unsent. Shorten earlier text files or remove some attachments."
             )
         case .attachmentFailed(let error), .failure(let error):
-            return error.localizedDescription
+            return failure(error)
         case .workspaceFailed(let error):
-            return pick("無法準備工作資料夾: \(error.localizedDescription)", "Could not prepare the workspace: \(error.localizedDescription)")
+            return pick("無法準備工作資料夾: \(failure(error))", "Could not prepare the workspace: \(failure(error))")
         case .stopRequested(let member):
             return pick("已要求停止 \(member). 尚未確認的工作結果不會自動重送。",
                         "Stop requested for \(member). Unconfirmed work will not be retried automatically.")
@@ -57,13 +57,13 @@ struct DeskPresentation: BilingualPresentation {
                         count == 1 ? "Applied 1 file to the original folder." : "Applied \(count) files to the original folder.")
         case .applyFailed(let error):
             let reason = LocalizedUI.text("拒絕寫入，請檢查差異及衝突", language: language)
-            return "\(reason): \(error.localizedDescription)"
+            return "\(reason): \(failure(error))"
         case .revertedSelection(let count):
             return pick("已撤銷選取的 \(count) 個檔案。", "Reverted \(count) selected files.")
         case .revertedRound:
             return pick("已恢復到這一輪開始前的樣子。", "Restored the state from before this turn.")
         case .undoFailed(let error):
-            return pick("無法撤銷: \(error.localizedDescription)", "Could not undo: \(error.localizedDescription)")
+            return pick("無法撤銷: \(failure(error))", "Could not undo: \(failure(error))")
         }
     }
 

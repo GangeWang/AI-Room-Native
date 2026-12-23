@@ -35,8 +35,8 @@ final class WorkbenchPresentation {
         switch event {
         case .loadFailed(let error):
             status.message = language == .english
-                ? "Could not decrypt local data. Saving stopped: \(error.localizedDescription)"
-                : "無法解密本機資料，已停止寫入：\(error.localizedDescription) / Keychain unlock failed"
+                ? "Could not decrypt local data. Saving stopped: \(BackupPresentation(language: language).failure(error))"
+                : "無法解密本機資料，已停止寫入：\(BackupPresentation(language: language).failure(error))"
         case .saveFailed(let error, let language):
             status.message = BackupPresentation(language: language).saveFailure(error)
         case .desk(let value):
@@ -64,7 +64,9 @@ final class WorkbenchPresentation {
         let message: (title: String, body: String)
         switch event {
         case .desk(let value): message = DeskPresentation(language: language).notification(value)
-        case .room(let value, let text): message = (RoomPresentation(language: language).title(value), text)
+        case .room(let value, let text):
+            let room = RoomPresentation(language: language)
+            message = (room.title(value), room.body(value, text))
         case .project(let value): message = ProjectPresentation(language: language).notification(value)
         case .memoryProposal(let value): message = MemberPresentation(language: language).notification(value)
         case .commandRoom(let value): message = value.message

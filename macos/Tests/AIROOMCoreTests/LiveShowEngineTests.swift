@@ -21,6 +21,7 @@ final class RecordingBroadcast: LiveBroadcasting {
     private(set) var showInProgress = false
     private(set) var captions: [String] = []
     private(set) var notes: [String] = []
+    private(set) var speakers: [String] = []
     var onStart: (() -> Void)?
     private(set) var ends = 0
     func showStarted(_ settings: OBSSettings, topic: String) {
@@ -32,7 +33,7 @@ final class RecordingBroadcast: LiveBroadcasting {
         showInProgress = false
     }
     func caption(speaker: String, line: String) async { captions.append(line) }
-    func note(_ who: String, _ text: String) async { notes.append(text) }
+    func note(_ who: String, _ text: String) async { speakers.append(who); notes.append(text) }
 }
 
 /// A hub that only remembers who holds the floor.
@@ -151,6 +152,10 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertTrue(engine.enqueueScheduledMessage(roomID: room.id, text: "Now"))
         XCTAssertEqual(state.archive.rooms[0].participants, [.codex])
         XCTAssertEqual(state.archive.rooms[0].entries.map(\.body), ["Now"])
+        XCTAssertEqual(state.archive.rooms[0].entries.map(\.displayName), ["定時主持"])
+        state.archive.rooms = []
+        XCTAssertNotNil(engine.ensureLiveRoom())
+        XCTAssertEqual(state.archive.rooms.map(\.title), ["直播間"])
     }
 
     func testLiveProgressStartsFreshForEverySpeakerAndClosesEachEntry() async throws {
@@ -225,6 +230,30 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertEqual(room.entries.filter { $0.speaker == .assistant }.map(\.delivery), [.completed, .completed])
         XCTAssertTrue(room.entries.last?.body.contains("直播結束") == true)
         XCTAssertEqual(state.archive.liveShow.roomID, room.id)
+    }
+
+    func testRolesOnAirFollowTheInterfaceWhileTheRoomKeepsItsOwn() async throws {
+        for (language, onAir) in [(InterfaceLanguage.zhTW, ["觀眾", "觀眾 · Bo", "主持人 · 柑橘"]), (.english, ["Viewer", "Viewer · Bo", "Host · 柑橘"])] {
+            let runner = ScriptedRunner()
+            runner.script = { [unowned runner] request in await runner.untilCancelled(request.id); throw CancellationError() }
+            let broadcast = RecordingBroadcast()
+            let (engine, state) = try makeEngine(runner: runner, broadcast: broadcast, stage: SilentStage())
+            state.archive.settings.language = language
+            state.archive.settings.userName = "柑橘"
+            engine.start()
+            try await waitUntil { !runner.requests.isEmpty }
+            XCTAssertTrue(engine.enqueueAudience("a", name: ""))
+            try await waitUntil { broadcast.speakers.count == 1 }
+            XCTAssertTrue(engine.enqueueAudience("b", name: "Bo"))
+            try await waitUntil { broadcast.speakers.count == 2 }
+            XCTAssertTrue(engine.interject("c"))
+            try await waitUntil { broadcast.speakers.count == 3 }
+            engine.stop()
+            try await waitUntil { !active }
+            XCTAssertEqual(broadcast.speakers, onAir)
+            let room = try XCTUnwrap(state.archive.rooms.first(where: \.isLiveRoom))
+            XCTAssertEqual(room.entries.filter { $0.speaker == .user }.map(\.displayName), ["觀眾 · 匿名", "觀眾 · Bo", "主持人 · 柑橘"])
+        }
     }
 
     func testViewerAndHostLinesNeedARunningShowAndStayWithinLimits() async throws {

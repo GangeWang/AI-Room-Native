@@ -13,6 +13,7 @@ public struct CommandRoomReplies {
     }
 
     func t(_ zh: String, _ en: String) -> String { english ? en : zh }
+    private func line(_ text: CommandLogText, _ details: String...) -> String { text.text(details, english: english) }
 
     public static func shortID(_ id: UUID) -> String { String(id.uuidString.prefix(8)).lowercased() }
 
@@ -37,20 +38,17 @@ public struct CommandRoomReplies {
 
     /// Used in the delivery preview and the saved result. The plan retains all entries for comparison.
     public static func ignoredWorktreeNotice(_ paths: [String], english: Bool) -> String {
-        let heading = english
-            ? "The worktree stays in place. Git ignores \(paths.count) local entries."
-            : "Git 忽略了 \(paths.count) 筆本機項目，WIP 區會保留在原處。"
-        let listed = paths.prefix(8)
-        let remainder = paths.count > listed.count ? ["…"] : []
-        return ([heading] + listed + remainder).joined(separator: "\n")
+        let shown = paths.prefix(8)
+        let listed = (shown + (paths.count > shown.count ? ["…"] : [])).map { "\n" + $0 }.joined()
+        return CommandLogText.ignoredFiles.text("\(paths.count)", listed, english: english)
     }
 
     func delivery(_ outcome: CommandDeliveryOutcome) -> String {
-        var lines = [t("分支 \(outcome.branch) 已交回你的 repo（\(outcome.head.prefix(8))）。", "The branch \(outcome.branch) is in your repository (\(outcome.head.prefix(8))).")]
-        if outcome.pushed { lines.append(t("已推送到 origin。", "Pushed to origin.")) }
-        if let url = outcome.pullRequestURL { lines.append(t("PR：", "Pull request: ") + url) }
-        else if let url = outcome.compareURL { lines.append(t("開 PR 的連結：", "Open a pull request: ") + url) }
-        if outcome.retired { lines.append(t("WIP 區和房間的 git 資料已移到垃圾桶。", "The worktree and the room's git data are in the Trash.")) }
+        var lines = [line(.delivered, outcome.branch, String(outcome.head.prefix(8)))]
+        if outcome.pushed { lines.append(line(.pushed)) }
+        if let url = outcome.pullRequestURL { lines.append(line(.pullRequest, url)) }
+        else if let url = outcome.compareURL { lines.append(line(.compare, url)) }
+        if outcome.retired { lines.append(line(.retired)) }
         return (lines + outcome.problems).joined(separator: "\n")
     }
 
@@ -59,19 +57,24 @@ public struct CommandRoomReplies {
         "\(task.id.uuidString.lowercased()) · \(name(task.member)) · \(status(task.status))"
     }
 
+    /// A result as a report holds it.
+    package static func shown(_ result: String) -> String {
+        String(result.trimmingCharacters(in: .whitespacesAndNewlines).prefix(3_000))
+    }
+
     /// Everything about one task the commander may need.
     public func detail(_ task: CommandTask, uncommitted: [String] = []) -> String {
         var lines = [line(task)]
-        let result = task.result.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !result.isEmpty { lines.append(t("結果：", "Result: ") + String(result.prefix(3_000))) }
+        let result = Self.shown(task.result)
+        if !result.isEmpty { lines.append(line(.result, result)) }
         if !task.commits.isEmpty {
-            lines.append(t("已提交：", "Commits: ") + list(task.commits.map { String($0.prefix(8)) }))
+            lines.append(line(.commits, list(task.commits.map { String($0.prefix(8)) })))
         }
         if !task.unclaimedChanges.isEmpty {
-            lines.append(t("沒申請就改的檔案（沒有提交）：", "Changed without a claim (not committed): ") + list(task.unclaimedChanges))
+            lines.append(line(.unclaimed, list(task.unclaimedChanges)))
         }
         if !uncommitted.isEmpty {
-            lines.append(t("申請了但沒提交的改動（留在 WIP 區）：", "Claimed but not committed (left in the worktree): ") + list(uncommitted))
+            lines.append(line(.uncommitted, list(uncommitted)))
         }
         return lines.joined(separator: "\n")
     }

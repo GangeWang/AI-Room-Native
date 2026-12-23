@@ -165,7 +165,17 @@ final class LoungeStore: ObservableObject {
         answeringQuestionID = nil
     }
 
-    func roomMarkdown() -> String { activeRoom.map { LoungeEngine.markdown(room: $0) } ?? "" }
+    /// The exported file reads like the page: the app's own names and lines follow the interface.
+    func roomMarkdown() -> String {
+        guard var room = activeRoom else { return "" }
+        room.title = NamePresentation(language: language).room(room.title)
+        for index in room.entries.indices {
+            let entry = room.entries[index]
+            room.entries[index].displayName = entry.displayedSpeaker(language: language)
+            room.entries[index].body = entry.displayedBody(language: language)
+        }
+        return LoungeEngine.markdown(room: room, language: language)
+    }
 
     func stopRoom() { session.stop() }
 

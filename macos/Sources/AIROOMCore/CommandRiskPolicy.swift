@@ -16,7 +16,7 @@ public enum CommandAction: Codable, Equatable, Sendable {
     case openPullRequest(branch: String)
 }
 
-public enum CommandRiskReason: String, Codable, Sendable {
+public enum CommandRiskReason: String, Codable, CaseIterable, Sendable {
     case deletesFile, largeRemoval, sensitivePath, remote, outsideWorktree, budgetExhausted
 }
 

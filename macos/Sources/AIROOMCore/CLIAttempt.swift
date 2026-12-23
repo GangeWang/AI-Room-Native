@@ -54,7 +54,7 @@ struct CLIAttempt {
                     onUpdate(PrivacyGuard.redact(text))
                 }
                 if oversized {
-                    throw NativeCLIError.processFailed("CLI 輸出單行過長，已停止執行")
+                    throw NativeCLIError.processFailed(FailureNote.lineTooLong.text())
                 }
             }
         } catch {
@@ -68,7 +68,8 @@ struct CLIAttempt {
                 throw SessionUnavailable()
             }
             let message = parser.failure ?? stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
-            throw NativeCLIError.processFailed("\(agent.rawValue) 執行失敗（exit \(exit.status)）：\(String(PrivacyGuard.redact(message).prefix(2_000)))")
+            throw NativeCLIError.processFailed(
+                FailureNote.programExited.text(agent.rawValue, "\(exit.status)", String(PrivacyGuard.redact(message).prefix(2_000))))
         }
         return try parser.result(resumeID: options.session?.resumeID, requestedModel: options.model, language: language)
     }
