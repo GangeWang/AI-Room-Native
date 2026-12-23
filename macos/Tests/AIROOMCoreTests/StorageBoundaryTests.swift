@@ -34,6 +34,30 @@ final class StorageBoundaryTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: stateFile.path))
     }
 
+    func testABackupMadeBeforeTheFirstLoadHoldsTheUnencryptedState() throws {
+        let store = try LocalStateStore(root: root, protector: BackupTestProtector(), exportCrypto: nil)
+        var old = SavedState()
+        old.settings.userName = "Fixture owner"
+        try JSONEncoder().encode(old).write(to: legacy)
+        let backup = try store.backup()
+        XCTAssertEqual(try store.preview(backup).ownerName, "Fixture owner")
+        XCTAssertEqual(try store.load().settings.userName, "Fixture owner")
+        XCTAssertFalse(fm.fileExists(atPath: legacy.path), "moved into the encrypted file")
+    }
+
+    func testAStateFileOfAnotherFormatIsRefusedAndLeftAsItIs() throws {
+        let store = try LocalStateStore(root: root, protector: BackupTestProtector(), exportCrypto: nil)
+        try store.save(SavedState())
+        var bytes = try Data(contentsOf: stateFile)
+        XCTAssertEqual(bytes.prefix(8), Data("AIROOM1\n".utf8))
+        bytes[6] = UInt8(ascii: "2")
+        try bytes.write(to: stateFile)
+        XCTAssertThrowsError(try store.load()) {
+            guard case StateProtectionError.invalidCiphertext = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertEqual(try Data(contentsOf: stateFile), bytes)
+    }
+
     func testUnavailableDeviceKeyCannotReplaceStateAttachmentOrBackup() throws {
         let good = try LocalStateStore(root: root, protector: BackupTestProtector(), exportCrypto: nil)
         let id = UUID()

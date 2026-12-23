@@ -464,6 +464,27 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertEqual(store.room(id)?.entries.map(\.body), ["After restore"])
     }
 
+    func testWorkStillRunningCannotWriteOverARestoredRoom() async throws {
+        let commander = Commander()
+        commander.holdTurns = true
+        let store = makeStore(commander: commander)
+        let repository = try await makeRepository()
+        let id = try XCTUnwrap(store.create(title: "Notes", goal: "Original", folder: repository.path, commander: .claude,
+                              members: [.claude], budgetLimit: 0))
+        var restored = archive.archive
+        restored.commandRooms.rooms[0].goal = "Restored"
+        await store.start(id)
+        try await auditUntil { commander.hasHeldTurn }
+        archive.state.archive = restored
+        store.hub.reloadAfterRestore()
+        XCTAssertTrue(commander.stopped)
+        let room = try XCTUnwrap(store.room(id))
+        XCTAssertEqual(room.goal, "Restored")
+        commander.completeHeldTurn(.completionUnconfirmed)
+        try await Task.sleep(for: .milliseconds(50)) // The old engine winds down.
+        XCTAssertEqual(store.room(id), room)
+    }
+
     func testUpgradingMakesAProjectOnTheWorktreeAndEndsTheRoom() async throws {
         let repository = try await makeRepository(outsideTemporary: true)
         var selected: UUID?
@@ -491,6 +512,8 @@ final class CommandRoomStoreTests: XCTestCase {
         let refused = await store.deliver(id, approved: plan, push: false, openPullRequest: false, title: "x", body: "")
         guard case .failed = refused else { return XCTFail("The project's worktree cannot be delivered.") }
         XCTAssertNil(store.room(id)?.delivery)
+        store.send(id, "A note after it became a project")
+        XCTAssertEqual(store.room(id)?.project, project.id, "the room's earlier engine is gone and cannot undo the link")
     }
 
     func testStopAllCancelsAnUpgradeBeforeSavingIt() async throws {
@@ -570,6 +593,19 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertFalse(store.canUpgrade(id), "a project needs two members")
         await store.upgradeToProject(id)
         XCTAssertNil(store.room(id)?.project)
+    }
+
+    func testARoomWhoseWorktreePointsElsewhereIsNotMadeAProject() async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        let store = makeStore(prepareProject: projectDraft, selectProject: { _ in XCTFail("No project was made") })
+        let id = try await pausedRoomWithACommit(in: repository)
+        let branch = try XCTUnwrap(store.room(id)?.branch)
+        let link = RoomWorkspace.workFolder(in: repository, branch: branch).appendingPathComponent(".git")
+        try Data("gitdir: \(repository.path)/.git\n".utf8).write(to: link)
+        await store.upgradeToProject(id)
+        XCTAssertNotNil(store.lastError)
+        XCTAssertNil(store.room(id)?.project)
+        XCTAssertTrue(archive.archive.projectFlows.isEmpty)
     }
 
     func testAnUpgradeTheProjectsRefuseLeavesTheRoomAsItWas() async throws {

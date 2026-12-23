@@ -250,5 +250,11 @@ final class LiveStageSetupTests: XCTestCase {
         setup.buildOBSScene(participants: [.claude, .codex])
         for _ in 0..<200 where scene.built.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(scene.built, ["\(names[0]):8012,\(names[1]):voice|Tea"])
+
+        let codex = try XCTUnwrap(state.archive.members.firstIndex { $0.agent == .codex })
+        state.archive.members[codex].enabled = false
+        setup.buildOBSScene(participants: [.claude, .codex])
+        for _ in 0..<200 where scene.built.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(scene.built.last, "\(names[0]):8012|Tea", "a disabled member has no place in the scene")
     }
 }
