@@ -17,13 +17,21 @@ public enum DesktopAppHandoff {
         }
     }
 
+    /// The documented "new session" link and the name of its folder field, for the apps that have one.
+    private static func sessionLink(_ agent: Executor) -> (url: String, folderKey: String)? {
+        switch agent {
+        case .claude: return ("claude://code/new", "folder")
+        case .codex: return ("codex://threads/new", "path")
+        case .deepseek, .antigravity, .zcode, .unavailable: return nil
+        }
+    }
+
     /// No prompt, transcript, API key, session token, or account identifier is
     /// ever added to these URLs. Workspace handoff only happens after the user
     /// explicitly chooses a folder and presses the corresponding button.
     public static func newCodeSession(agent: Executor, selectedWorkspace: String = "") throws -> URL {
-        guard agent == .claude || agent == .codex else { throw LinkError.noSessionLink(agent.rawValue) }
-        let destination = agent == .codex ? "codex://threads/new" : "claude://code/new"
-        guard var components = URLComponents(string: destination) else {
+        guard let link = sessionLink(agent) else { throw LinkError.noSessionLink(agent.rawValue) }
+        guard var components = URLComponents(string: link.url) else {
             preconditionFailure("Invalid hardcoded official application URL")
         }
         let workspace = selectedWorkspace.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -35,7 +43,7 @@ public enum DesktopAppHandoff {
             guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &directory), directory.boolValue else {
                 throw LinkError.invalidDirectory(workspace)
             }
-            components.queryItems = [URLQueryItem(name: agent == .codex ? "path" : "folder", value: resolved.path)]
+            components.queryItems = [URLQueryItem(name: link.folderKey, value: resolved.path)]
         }
         guard let url = components.url else { preconditionFailure("Invalid desktop app URL encoding") }
         return url
@@ -58,6 +66,7 @@ public enum OfficialCLIProbe {
         environment: [String: String] = CLIHost.environment,
         home: String? = nil, timeout: TimeInterval = 8
     ) -> OfficialCLIStatus {
+        guard let probe = SignInProbe(agent) else { return .missingExecutable }
         let home = CLIHost.resolvedHome(home, in: environment)
         let executable: URL
         do {
@@ -66,16 +75,20 @@ public enum OfficialCLIProbe {
             // Local file-based checks need no CLI launch. Preserve these for an explicitly
             // supplied installation, without ever running an unsupported executable.
             let path = settings.configuredPath(for: agent).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard agent == .zcode || agent == .deepseek, !path.isEmpty,
+            guard case .savedSignIn(let status) = probe, !path.isEmpty,
                   ExecutableDiscovery.isExecutable(URL(fileURLWithPath: path)) else { return .unsupportedPlatform }
-            return fileStatus(agent, home: home)
+            return status(home)
         } catch { return .missingExecutable }
-        if agent == .deepseek || agent == .zcode { return fileStatus(agent, home: home) }
-        let arguments = agent == .antigravity ? ["models"] : agent == .codex ? ["login", "status"] : ["auth", "status"]
+        let arguments: [String]
+        var report: AccountProbeOutput
+        switch probe {
+        case .savedSignIn(let status): return status(home)
+        case .status(let command): arguments = command; report = AccountProbeOutput(listsModels: false)
+        case .modelList(let command): arguments = command; report = AccountProbeOutput(listsModels: true)
+        }
         var probeEnvironment = PrivacyGuard.cliEnvironment(from: environment, executable: executable, home: home)
         probeEnvironment["HOME"] = home
         let child = ChildProcess(executable: executable, arguments: arguments, environment: probeEnvironment)
-        var report = AccountProbeOutput(agent: agent)
         do {
             guard let code = try child.runReadingOutput(timeout: max(0.2, timeout), receive: { report.append($0) }) else {
                 return .timedOut
@@ -84,16 +97,6 @@ public enum OfficialCLIProbe {
         } catch {
             return .notConfirmed
         }
-    }
-
-    private static func fileStatus(_ agent: Executor, home: String) -> OfficialCLIStatus {
-        // DSH has no status command: its key is saved by the DeepSeek Harness app.
-        // Only the credential file's presence is checked, never its contents.
-        if agent == .deepseek { return DeepSeekHarness.hasSavedCredentials(home: home) ? .authenticated : .notLoggedIn }
-        // Keep both checks on the same injected home and off the settings view's render path.
-        let directory = URL(fileURLWithPath: home, isDirectory: true)
-        if ZCode.isSignedIn(home: directory) { return .authenticated }
-        return ZCode.hasUnreadableSignIn(home: directory) ? .unreadableSignIn : .notLoggedIn
     }
 
     /// Claude Desktop authenticates its own Code tab by passing credentials to

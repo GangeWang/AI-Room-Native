@@ -293,7 +293,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         let start = Date()
         let hosts = room.participants.filter(enabled.contains)
         let bodies = archive.liveStage.agentBodies && !hosts.isEmpty
-            && hosts.allSatisfy { [.claude, .codex].contains(services.executor($0)) }
+            && hosts.allSatisfy { AgentSession.Kind(services.executor($0)) != nil }
         task = Task { [weak self] in
             guard let self else { return }
             await self.obs.waitForOpening()

@@ -10,7 +10,7 @@ struct AccountProbeOutput {
     private var discardedLine = false
     private var foundModel = false
 
-    init(agent: Executor) { isModelList = agent == .antigravity }
+    init(listsModels: Bool) { isModelList = listsModels }
 
     var retainedBytes: Int { buffer.count }
 

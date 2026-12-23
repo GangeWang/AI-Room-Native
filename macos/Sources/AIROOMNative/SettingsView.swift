@@ -16,6 +16,7 @@ struct SettingsView: View {
     @AppStorage("airoom.ui.appearance") private var appearance = "system"
     private var lang: InterfaceLanguage { archiveStore.archive.settings.language }
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, lang) }
+    private var programs: ExecutorPresentation { ExecutorPresentation(language: lang) }
 
     private func cliPath(for agent: Executor) -> Binding<String> {
         Binding.editedText(get: { archiveStore.archive.settings.configuredPath(for: agent) },
@@ -108,15 +109,7 @@ struct SettingsView: View {
                             ExecutorLogo(executor: agent, size: 40)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(agent.rawValue).font(StudioType.sectionTitle)
-                                Text(agent == .codex
-                                     ? t("官方 App Server（自動使用 ChatGPT App 內附 Codex）", "Official App Server (uses bundled ChatGPT Codex)")
-                                     : agent == .deepseek
-                                     ? t("自動使用 DeepSeek Harness.app 內附的 dsh（headless）", "Uses the dsh bundled with DeepSeek Harness.app (headless)")
-                                     : agent == .antigravity
-                                     ? t("Google 官方 Antigravity CLI（agy，headless）", "Google's official Antigravity CLI (agy, headless)")
-                                     : agent == .zcode
-                                     ? t("使用 ZCode 桌面版內附的 app-server（GLM）", "Uses the app-server inside the ZCode desktop app (GLM)")
-                                     : t("自動使用 Claude Desktop 內附 Claude Code", "Auto-detect Claude Code bundled with Claude Desktop"))
+                                Text(programs.connection(agent))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -139,18 +132,10 @@ struct SettingsView: View {
                             if accountStore.service.statuses[agent] == .checking { ProgressView().controlSize(.small) }
                         }
                         if let status = accountStore.service.statuses[agent], status != .checking {
-                            Label(cliLoginDescription(status, for: agent), systemImage: status == .authenticated ? "checkmark.circle" : "info.circle")
+                            Label(programs.signIn(status, agent), systemImage: status == .authenticated ? "checkmark.circle" : "info.circle")
                                 .font(.caption).foregroundStyle(status == .authenticated ? Color.green : Color.secondary)
                         }
-                        Text(agent == .deepseek
-                             ? t("DeepSeek 留空會使用 DeepSeek Harness.app 內附的 dsh。API 金鑰請在 DeepSeek Harness 的設定裡填寫；AIROOM 不讀取也不保存金鑰，只檢查 DeepSeek Harness 是否已存過金鑰。", "Leave empty to use the dsh inside DeepSeek Harness.app. Set the API key in DeepSeek Harness; AIROOM never reads or stores it and only checks that one is saved.")
-                             : agent == .zcode
-                             ? t("留空會使用 /Applications/ZCode.app。請先在 ZCode 桌面版登入；執行時 AIROOM 會在記憶體裡解開桌面版存的登入權杖，只交給 ZCode 自己的程式，不儲存也不顯示。成員一律不能執行終端機指令。", "Leave empty to use /Applications/ZCode.app. Sign in in the ZCode app first; for each run AIROOM opens the app's saved sign-in in memory and hands it only to ZCode's own process, never storing or showing it. Members can never run terminal commands.")
-                             : agent == .antigravity
-                             ? t("留空會找 ~/.local/bin/agy。agy 要另外安裝，和 Antigravity App 共用登入；AIROOM 不讀取登入資料。登入檢查是看它能不能列出模型。", "Leave empty to use ~/.local/bin/agy. agy is installed separately and shares its sign-in with the Antigravity app; AIROOM never reads it. The login check asks agy to list models.")
-                             : agent == .codex
-                             ? t("Codex 留空會先找 ChatGPT.app 內附的 codex-cli，再找 Codex.app 或 PATH。使用 App Server JSON-RPC；不會讀取 Token，也不會自動匯入桌面對話。", "Leave Codex path empty to prefer bundled ChatGPT.app codex-cli, then Codex.app or PATH. Uses App Server JSON-RPC; no token scraping or desktop transcript import.")
-                             : t("Claude 路徑留空會先找 Claude Desktop Code 分頁安裝的最新 Claude Code，再找 PATH。檢查 CLI 登入不會讀取 Token，也不代表桌面 App 對話已同步。", "Leave the Claude path empty to use the latest Claude Code installed by Claude Desktop’s Code tab, falling back to PATH. Login checks never read tokens or sync desktop conversations."))
+                        Text(programs.setupNote(agent))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -169,34 +154,6 @@ struct SettingsView: View {
         case .checking: StudioStatusBadge(text: t("檢查中", "Checking"), tint: StudioTheme.slate)
         case .notConfirmed, .timedOut: StudioStatusBadge(text: t("未確認", "Unconfirmed"), tint: StudioTheme.slate)
         case nil: EmptyView()
-        }
-    }
-
-    private func cliLoginDescription(_ result: OfficialCLIStatus, for agent: Executor) -> String {
-        if agent == .deepseek {
-            switch result {
-            case .authenticated: return t("DeepSeek Harness 已存好 API 金鑰（AIROOM 不讀取金鑰內容）", "DeepSeek Harness has a saved API key (AIROOM never reads it)")
-            case .notLoggedIn: return t("DeepSeek Harness 還沒有存 API 金鑰：請打開 DeepSeek Harness，在設定的模型頁填好。", "DeepSeek Harness has no saved API key: open it and set one on its Models page.")
-            default: break
-            }
-        }
-        if agent == .zcode, result == .notLoggedIn {
-            return t("ZCode 尚未登入：請打開 ZCode 桌面版登入 Z.AI。", "ZCode is not signed in: open the ZCode app and sign in to Z.AI.")
-        }
-        if agent == .antigravity, result == .notLoggedIn {
-            return t("agy 尚未登入：請在 Antigravity App 登入，或在終端機執行一次 agy。", "agy is not signed in: sign in in the Antigravity app, or run agy once in Terminal.")
-        }
-        switch result {
-        case .authenticated: return t("官方 CLI 已登入（不代表桌面 App 的對話可讀取）", "Official CLI signed in (desktop conversations are not imported)")
-        case .unreadableSignIn:
-            return t("AIROOM 目前無法讀取 ZCode 儲存的登入格式。請先在 ZCode 官方 App 使用。",
-                     "AIROOM can't read the saved ZCode sign-in format. Use the official ZCode app for now.")
-        case .notLoggedIn: return t("官方 CLI 尚未登入：Claude Desktop 的登入不會分享給其他 App。請在終端機執行一次 claude auth login（Codex 為 codex login）。", "Official CLI is not signed in: Claude Desktop does not share its sign-in with other apps. Run `claude auth login` (or `codex login`) once in Terminal.")
-        case .notConfirmed: return t("CLI 登入尚未確認；請在終端機使用官方登入流程", "CLI sign-in not confirmed; sign in using the official terminal flow")
-        case .unsupportedPlatform: return t("此平台尚未支援 CLI 登入檢查", "CLI sign-in checks are unavailable on this platform")
-        case .missingExecutable: return t("找不到 CLI；桌面 App 仍可獨立使用", "CLI not found; the desktop app can still work separately")
-        case .timedOut: return t("CLI 登入檢查逾時，未變更任何登入資料", "CLI login check timed out; no credentials were changed")
-        case .checking: return t("檢查中…", "Checking…")
         }
     }
 

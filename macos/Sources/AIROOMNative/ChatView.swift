@@ -472,8 +472,7 @@ struct ChatView: View {
         let inherited = card?.defaultModel ?? ""
         let effective = current.isEmpty ? inherited : current
         // Efforts follow the chosen model (or the CLI default); some models report none.
-        let selected = effective.isEmpty ? choices.first(where: \.isDefault) : choices.first(where: { $0.id == effective })
-        let efforts = selected?.efforts ?? (agent.executor == .claude ? ModelCatalog.claudeEfforts : [])
+        let efforts = catalogStore.service.efforts(of: effective, for: archiveStore.executor(of: agent))
         let inheritedEffort = current.isEmpty ? card?.defaultEffort ?? "" : ""
         return HStack(spacing: 6) {
             Picker(t("模型", "Model"), selection: Binding(get: { current }, set: { value in

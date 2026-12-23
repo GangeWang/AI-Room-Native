@@ -118,17 +118,7 @@ struct MemoryImportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(t("匯入 \(agent.executor.shortName) 的記憶", "Import \(agent.executor.shortName) memories")).font(.title3.weight(.semibold))
-            Text(agent.executor == .codex
-                 ? t("只讀取 ~/.codex/memories/memory_summary.md 中關於你的段落（使用者畫像、偏好）。",
-                     "Only the sections about you in ~/.codex/memories/memory_summary.md are read.")
-                 : agent.executor == .deepseek
-                 ? t("DeepSeek Harness 沒有可以匯入的記憶檔。", "DeepSeek Harness has no memory files to import.")
-                 : agent.executor == .antigravity
-                 ? t("Antigravity 沒有可以匯入的記憶檔。", "Antigravity has no memory files to import.")
-                 : agent.executor == .zcode
-                 ? t("ZCode 沒有可以匯入的記憶檔。", "ZCode has no memory files to import.")
-                 : t("只讀取 ~/.claude/projects/*/memory/ 裡的記憶檔，不讀登入資料或對話紀錄。",
-                     "Only memory files in ~/.claude/projects/*/memory/ are read — never credentials or transcripts."))
+            Text(ExecutorPresentation(language: lang).memoryImport(agent.executor))
                 .font(.caption).foregroundStyle(.secondary)
             if sources.isEmpty {
                 Text(t("這台 Mac 上沒有找到可以匯入的記憶。", "No importable memory was found on this Mac.")).foregroundStyle(.secondary)

@@ -87,6 +87,20 @@ final class ModelCatalogLoaderTests: XCTestCase {
         XCTAssertEqual(loader.choices(for: .codex), [older])
     }
 
+    func testEffortsFollowTheChosenModelThenTheDefaultThenWhatIsKnownOfTheProgram() async {
+        let runner = CatalogAnswers()
+        runner.answers[.codex] = .success([gpt, older])
+        let loader = ModelCatalogLoader(runner: runner)
+        loader.refresh([.codex], settings: NativeSettings())
+        await settle(loader)
+        XCTAssertEqual(loader.efforts(of: "", for: .codex), ["high"], "an empty id is the CLI's default model")
+        XCTAssertEqual(loader.efforts(of: "gpt-old", for: .codex), [], "this model reports none")
+        XCTAssertEqual(loader.efforts(of: "gone", for: .codex), [])
+        XCTAssertEqual(loader.efforts(of: "haiku", for: .claude), ["low", "medium", "high"])
+        XCTAssertEqual(loader.efforts(of: "a-later-model", for: .claude), ModelCatalog.claudeEfforts)
+        XCTAssertEqual(loader.efforts(of: "", for: .unavailable), [])
+    }
+
     func testClaudeFallsBackToItsAliasesAndDeepSeekHasAFixedList() {
         let loader = ModelCatalogLoader(runner: CatalogAnswers())
         XCTAssertEqual(loader.choices(for: .claude), ModelCatalog.claude)

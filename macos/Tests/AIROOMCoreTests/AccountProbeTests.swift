@@ -56,7 +56,7 @@ final class AccountProbeTests: XCTestCase {
     }
 
     func testStatusRetainsOnlyTheInterpreterPrefix() {
-        var report = AccountProbeOutput(agent: .codex)
+        var report = AccountProbeOutput(listsModels: false)
         report.append(Data("Not logged in\n".utf8))
         for _ in 0..<64 { report.append(Data(repeating: 65, count: 8_192)) }
         XCTAssertEqual(report.retainedBytes, 64_000)
@@ -64,7 +64,7 @@ final class AccountProbeTests: XCTestCase {
     }
 
     func testCarriageReturnSeparatesAModelFromAnOversizedLine() {
-        var report = AccountProbeOutput(agent: .antigravity)
+        var report = AccountProbeOutput(listsModels: true)
         report.append(Data("model-id\t模型".utf8))
         report.append(Data([0x0D]))
         report.append(Data(repeating: 65, count: 64_001))
@@ -72,7 +72,7 @@ final class AccountProbeTests: XCTestCase {
     }
 
     func testModelParsingSpansChunksAndIgnoresOversizedLineTails() {
-        var report = AccountProbeOutput(agent: .antigravity)
+        var report = AccountProbeOutput(listsModels: true)
         report.append(Data(repeating: 65, count: 64_000))
         XCTAssertEqual(report.retainedBytes, 64_000)
         report.append(Data("B".utf8))

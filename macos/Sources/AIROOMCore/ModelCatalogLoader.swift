@@ -21,9 +21,24 @@ public final class ModelCatalogLoader {
     /// The CLI's live catalog; Claude falls back to its family aliases if the query failed.
     public func choices(for executor: Executor) -> [ModelChoice] {
         let live = catalogs[executor] ?? []
-        if executor == .deepseek { return DeepSeekHarness.models }
-        if executor == .zcode { return ZCode.modelChoices() }
-        return live.isEmpty && executor == .claude ? ModelCatalog.claude : live
+        switch executor {
+        case .claude: return live.isEmpty ? ModelCatalog.claude : live
+        case .codex, .antigravity, .unavailable: return live
+        case .deepseek: return DeepSeekHarness.models
+        case .zcode: return ZCode.modelChoices()
+        }
+    }
+
+    /// The efforts a saved model offers; an empty id is the CLI's own default. Some models
+    /// report none. Claude Code's are known even when its list does not name the model.
+    public func efforts(of model: String, for executor: Executor) -> [String] {
+        let choices = choices(for: executor)
+        let chosen = model.isEmpty ? choices.first(where: \.isDefault) : choices.first { $0.id == model }
+        if let chosen { return chosen.efforts }
+        switch executor {
+        case .claude: return ModelCatalog.claudeEfforts
+        case .codex, .deepseek, .antigravity, .zcode, .unavailable: return []
+        }
     }
 
     /// Asks each CLI again, skipping those already being asked.

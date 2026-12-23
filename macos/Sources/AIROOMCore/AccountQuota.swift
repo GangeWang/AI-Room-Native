@@ -110,6 +110,9 @@ public final class AccountQuotaReader: AccountQuotaReading, Sendable {
         }
     }
 
+    /// Whether the program's official executable can be asked about a quota at all.
+    public static func reports(_ agent: Executor) -> Bool { wire(for: agent) != nil }
+
     /// Every program states here whether it reports a quota, and how it is asked.
     private static func wire(for agent: Executor) -> (any QuotaWire)? {
         switch agent {

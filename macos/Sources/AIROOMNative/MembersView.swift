@@ -317,8 +317,7 @@ private struct MemberDefaultsPicker: View {
     var body: some View {
         let choices = catalogStore.service.choices(for: archiveStore.executor(of: member.agent))
         let current = member.defaultModel
-        let chosen = current.isEmpty ? choices.first(where: \.isDefault) : choices.first(where: { $0.id == current })
-        let efforts = chosen?.efforts ?? (member.executor == .claude ? ModelCatalog.claudeEfforts : [])
+        let efforts = catalogStore.service.efforts(of: current, for: archiveStore.executor(of: member.agent))
         VStack(alignment: .leading, spacing: 6) {
             Text(t("這位成員預設的模型與思考程度", "This member's default model and effort")).font(.subheadline.weight(.semibold))
             HStack(spacing: 8) {
