@@ -23,11 +23,13 @@ final class RecordingBroadcast: LiveBroadcasting {
     private(set) var notes: [String] = []
     private(set) var speakers: [String] = []
     var onStart: (() -> Void)?
+    var onOpening: (() -> Void)?
     private(set) var ends = 0
     func showStarted(_ settings: OBSSettings, topic: String) {
         onStart?()
         showInProgress = true
     }
+    func waitForOpening() async { onOpening?() }
     func showEnded() {
         ends += 1
         showInProgress = false
@@ -468,6 +470,53 @@ final class LiveShowEngineTests: XCTestCase {
         body.onExit?("Finished")
         try await waitUntil { engine.bodyNotes[.claude] == .agentExited(name: "Fixture 乙", reason: "Finished") }
         XCTAssertTrue(engine.subtitle.isEmpty)
+    }
+
+    /// The member page still allows switching programs while OBS is opening the show.
+    private func runSwitching(from first: Executor, to second: Executor) async throws -> (bodies: Int, lines: Int) {
+        var program = first, bodies = 0
+        let runner = ScriptedRunner(), broadcast = RecordingBroadcast(), hub = FakeBodyHub()
+        broadcast.onOpening = { program = second }
+        let state = try SealedState(SavedState(
+            rooms: [TeamRoom(title: "Fixture live room", participants: [.claude], isLiveRoom: true)],
+            liveShow: LiveShowSettings(topic: "Fixture topic", turnDelaySeconds: 0, maxTurns: 2),
+            liveStage: LiveStageSettings(agentBodies: true)), root: root)
+        let engine = LiveShowEngine(state: state, services: LiveShowServices(
+            runner: runner, workspace: root, stage: { SilentStage() }, broadcast: broadcast,
+            executor: { _ in program }, quotaExhausted: { _ in false },
+            activity: activity, bodyExecutable: { URL(fileURLWithPath: CommandLine.arguments[0]) },
+            makeHub: { _ in hub },
+            makeSession: { agent, _, _, _, _ in
+                bodies += 1
+                return FakeBodySession(agent: agent, hub: hub)
+            },
+            report: { [unowned self] in reports.append($0) }))
+        engine.start()
+        try await waitUntil { !active }
+        XCTAssertEqual(engine.turns, 2)
+        XCTAssertTrue(reports.isEmpty, "\(reports)")
+        return (bodies, runner.requests.count)
+    }
+
+    func testAHostSwitchedDuringTheOpeningIsPlayedByTheProgramItNowRunsOn() async throws {
+        let away = try await runSwitching(from: .claude, to: .deepseek)
+        XCTAssertEqual(away.bodies, 0, "DeepSeek cannot stay running with a body")
+        XCTAssertGreaterThan(away.lines, 0)
+        let back = try await runSwitching(from: .deepseek, to: .codex)
+        XCTAssertEqual(back.bodies, 1)
+        XCTAssertEqual(back.lines, 0)
+    }
+
+    func testOnlyProgramsThatStayRunningGetABodySession() throws {
+        // A program that can be found is still refused.
+        let settings = NativeSettings(deepseekPath: CommandLine.arguments[0])
+        let launch = MCPServerLaunch(command: "/fixture/airoom-body", arguments: [], environment: [:])
+        for executor in [Executor.deepseek, .antigravity, .zcode, .unavailable] {
+            XCTAssertThrowsError(try LiveBodyServices.agentSession(executor: executor, cwd: root, launch: launch,
+                                                                   model: "", effort: "", settings: settings)) {
+                XCTAssertEqual($0.localizedDescription, FailureNote.bodyUnsupported.text(executor.rawValue))
+            }
+        }
     }
 
     func testBodiesTakeTheFloorInTurnAndHearEachOther() async throws {

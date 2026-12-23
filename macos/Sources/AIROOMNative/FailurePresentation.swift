@@ -58,6 +58,7 @@ private struct FailurePresentation: BilingualPresentation {
         case .programMissing: "Couldn't find \(d[0]). Use the codex-cli bundled with ChatGPT.app or Codex.app, or set the full path in Settings."
         case .programUnknown: UnavailableProgramError(language: .english).message
         case .programUnsupported: UnavailableProgramError(name: d[0], language: .english).message
+        case .bodyUnsupported: "\(d[0]) can't control a body in a live show. Only Claude Code and Codex can."
         case .workFolderMissing: "The working folder does not exist: \(d[0])"
         case .invalidPrompt: "Enter a message (up to 30,000 characters)."
         case .unreadableReply: "\(d[0]) returned no readable reply. The request was not sent again."

@@ -291,9 +291,6 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         }
         let showID = room.id
         let start = Date()
-        let hosts = room.participants.filter(enabled.contains)
-        let bodies = archive.liveStage.agentBodies && !hosts.isEmpty
-            && hosts.allSatisfy { AgentSession.Kind(services.executor($0)) != nil }
         task = Task { [weak self] in
             guard let self else { return }
             await self.obs.waitForOpening()
@@ -301,7 +298,8 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 self.finish(roomID: showID)
                 return
             }
-            if bodies { await self.bodyLoop(roomID: showID, started: start, config: config) }
+            // Decided after the opening: a host's program can still be switched while OBS starts.
+            if self.hostsDriveBodies(roomID: showID) { await self.bodyLoop(roomID: showID, started: start, config: config) }
             else { await self.lineLoop(roomID: showID, started: start, config: config) }
         }
     }
@@ -481,6 +479,15 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     }
 
     // MARK: Body-driven show
+
+    /// Bodies need programs that stay running for the whole show. One host without such a program
+    /// leaves everyone's lines to AI Room.
+    private func hostsDriveBodies(roomID: UUID) -> Bool {
+        let enabled = Set(archive.members.filter(\.enabled).map(\.agent))
+        let present = archive.rooms.first { $0.id == roomID }?.participants.filter(enabled.contains) ?? []
+        return archive.liveStage.agentBodies && !present.isEmpty
+            && present.allSatisfy { AgentSession.Kind(services.executor($0)) != nil }
+    }
 
     /// Every member's own agent drives its body (`LiveBodyShow`); without the body helper
     /// program AI Room plays the lines instead.

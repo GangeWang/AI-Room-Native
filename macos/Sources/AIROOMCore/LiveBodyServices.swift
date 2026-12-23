@@ -19,8 +19,11 @@ public struct LiveBodyServices {
     @MainActor
     public static func agentSession(executor: Executor, cwd: URL, launch: MCPServerLaunch, model: String, effort: String,
                                     settings: NativeSettings) throws -> any LiveAgentSession {
+        guard let kind = AgentSession.Kind(executor) else {
+            throw NativeCLIError.processFailed(FailureNote.bodyUnsupported.text(executor.rawValue))
+        }
         let binary = try CommandPlan.resolveExecutable(agent: executor, settings: settings)
-        return AgentSession(kind: AgentSession.Kind(executor) ?? .claude, binary: binary, cwd: cwd,
+        return AgentSession(kind: kind, binary: binary, cwd: cwd,
                             plan: LiveAgentPlan.session(body: launch, model: model, effort: effort), model: model, effort: effort)
     }
 
