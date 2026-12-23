@@ -136,7 +136,7 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 已知風險：agy 改錯誤文字時，真的遺失的會話會變成每次都報錯，不會自動重建（推論）
 
 **I18 刪除專案：先存好「已移除」的紀錄，才移副本；移不走就把紀錄寫回（#165 起）**
-- 在哪裡：`ProjectFlowCoordinator.delete`（557274a 的 :515-550）
+- 在哪裡：`ProjectRemoval.delete`，由 `ProjectFlowCoordinator.delete` 確認沒有專案在跑後呼叫（原稿是 557274a 的 `ProjectFlowCoordinator.delete` :515-550）
 - 前提：`canDelete` = 沒在跑專案流程且 `storageAvailable`（只在記憶體、待確認時都不能刪）；畫面的選單和確認按鈕都用它，`delete` 內部再查一次
 - 順序：查副本在不在（只有「確定不存在」才跳過移動，查不到就停）→ 存檔（移除專案和它的會議室）→ 移到垃圾桶 → 成功才改記憶體
 - 移動失敗：把記憶體裡原本的紀錄寫回磁碟；寫回也失敗就保留記憶體、報副本位置並提醒不要結束 App
@@ -694,3 +694,16 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - I4 在停寫時分別檢查靜默的 persist 和必須回報拒絕的 saveArchive。另用仍可正常讀取的資料排除解碼失敗，並驗證完成還原後入口重新可用。
 - I9 同時觀察已排程的工作和實際落盤結果。只查主檔不變會漏掉第一道取消，因為計時器回呼另有檢查。
 - [複驗紀錄](docs/verification/BFinal307/Codex.md)列出 24 條、[81 筆案例](docs/verification/BFinal307/codex/invariants.tsv)、Windows 部分驗證和操作例外。六項新增測試未改變產品程式。
+
+## SOLID 重構（Claude 2026-12-24 00:24 +08:00，分支 claude/solid-debt，基底 cbe28df）
+- 12 個提交只拆分職責、收窄介面和集中執行器差異，行為與存檔格式不變。每個提交的理由和取捨寫在提交說明裡。
+- 搬了位置的條目：
+  - I18：`ProjectRemoval`。
+  - 存檔與備份（I4）：寫檔步驟在 `SealedFiles`，備份在 `StateBackups`，附件在 `AttachmentVault`，入口仍是 `LocalStateStore`。
+  - 指揮室：房間紀錄在 `CommandRoomRecords`，引擎在 `CommandRoomEngines`，交付與升級在 `CommandRoomHandover`，入口仍是 `CommandRoomHub`。
+  - 茶歇室：進行中的狀態與停止在 `LoungeRoomContext`，紀錄與摘要在 `LoungeRecordKeeper`，每日問候與閒聊在 `LoungeDailyLife`，入口仍是 `LoungeRoomEngine`。
+  - OBS：輸出擁有權在 `OBSOutputLedger`，確認節目場景在 `OBSProgramScene`，入口仍是 `OBSShowDirector`。
+- 反向驗證 51 處：34 處原有測試抓到，14 處沒有測試看著，已補測試並重跑抓到。其餘 3 處後面還有同樣的檢查，拿掉一道結果不變。
+- 接上 #427 的 Codex 補測後重跑三平台，和 [Codex 的逐名清單](docs/verification/BFinal307/codex/cases.tsv)比對，沒有少掉的案例，結果都相同。Mac 1,649 過、17 略過，Linux 1,125 過、9 略過，Windows 968 過、76 略過，75 個失敗是 #386–#389 的同一批。
+- Codex 的 33 組與 10 組反向改動套到重構後的程式，43 組都有測試失敗。40 組失敗的案例和它的清單相同，2 組多抓到它後來新增的案例。I12b 的第二個失敗換了案例，因為替身的錯誤會記到下一個執行的測試，只跑原本 7 個案例時結果相同。
+- 其他 I1–I24：沒有新錯誤引入。
