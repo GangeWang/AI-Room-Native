@@ -141,15 +141,6 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 ### 雜項（小事，不擋合併）
 
-- **待你處理頁的提醒標題和說明在英文介面仍顯示中文**（來源：[PR #422 審查](https://github.com/GangeWang/AI-Room-Native/pull/422#issuecomment-7949258351)）［新增 Codex 2026-12-22 20:47 +08:00］（issue #423）
-  - 檢查 `Workstation.swift` 的 `AttentionBuilder` 和 Needs Attention 畫面。提醒的標題、說明隨介面語言顯示，保留專案名、成員名、原始內容及忽略狀態。
-
-- **茶歇室與圓桌的暫停原因在英文介面仍顯示中文**（來源：[PR #422 審查](https://github.com/GangeWang/AI-Room-Native/pull/422#issuecomment-7949258351)）［新增 Codex 2026-12-22 20:47 +08:00］（issue #424）
-  - `LoungeRoomEngine` 會保存 `lounge.reason`，`RoomView` 和 `RoundtableView` 直接顯示。補齊已知系統原因的英文呈現，保留歷史存檔、使用者文字及第三方原始細節。
-
-- **英文介面的失敗與停止對話列仍有中文提示**（來源：[PR #422 審查](https://github.com/GangeWang/AI-Room-Native/pull/422#issuecomment-7949258351)）［新增 Codex 2026-12-22 20:47 +08:00］（issue #425）
-  - 整理工位及房間失敗、中斷和待核對的系統文字，例如「已停止，這則回覆沒有轉交。」和「結果待核對」。保留成員原文及歷史狀態。#422 已處理的直播中斷與生圖進度兩句不重複列入。
-
 - **ZCode 和 Codex 的附件檢查有部分重複**（來源：#176 審查）［新增 Claude 2026-12-13 09:39 +08:00］（issue #229）
   - `ZCodeTurnInput` 和 #175 的 `CodexTurnInput` 都各自檢查大小、讀檔和 PDF 能不能開，之後可以合成一份共用的檢查。屬於重構，和修 bug 分開。
 - **ZCode 續談認不出歷史時會一直報錯，不會改開新對話**（來源：#178 審查）［新增 Claude 2026-12-13 10:16 +08:00］（issue #230）
@@ -257,6 +248,19 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - **還沒實跑**：真的推流到平台。Windows 版還沒有 OBS 接入。
 
 ## 已完成
+
+- **待你處理頁的提醒標題和說明在英文介面仍顯示中文**（來源：[PR #422 審查](https://github.com/GangeWang/AI-Room-Native/pull/422#issuecomment-7949258351)）［新增 Codex 2026-12-22 20:47 +08:00］（issue #423）
+  - 檢查 `Workstation.swift` 的 `AttentionBuilder` 和 Needs Attention 畫面。提醒的標題、說明隨介面語言顯示，保留專案名、成員名、原始內容及忽略狀態。
+  - ［解決 Claude 2026-12-23 21:47 +08:00：[59a82d7](https://github.com/GangeWang/AI-Room-Native/commit/59a82d79404314895cf085a7676af6748a1ecc5b) 提醒改帶原因和名稱（`AttentionReason`），標題和說明由 `AttentionPresentation` 依介面語言產生。忽略紀錄仍以原本的中文內容比對，切換語言或升級後不會跳回來，v0.6.0 以英文存過的那一則也認得。導覽目標和存檔格式不變。］
+
+- **茶歇室與圓桌的暫停原因在英文介面仍顯示中文**（來源：[PR #422 審查](https://github.com/GangeWang/AI-Room-Native/pull/422#issuecomment-7949258351)）［新增 Codex 2026-12-22 20:47 +08:00］（issue #424）
+  - `LoungeRoomEngine` 會保存 `lounge.reason`，`RoomView` 和 `RoundtableView` 直接顯示。補齊已知系統原因的英文呈現，保留歷史存檔、使用者文字及第三方原始細節。
+  - ［解決 Claude 2026-12-23 21:47 +08:00：[59a82d7](https://github.com/GangeWang/AI-Room-Native/commit/59a82d79404314895cf085a7676af6748a1ecc5b) 暫停原因的原句集中在 `SystemNote`，畫面、圓桌和通知共用同一份英文。存檔維持原句，使用者與成員的文字、第三方細節不翻譯。］
+
+- **英文介面的失敗與停止對話列仍有中文提示**（來源：[PR #422 審查](https://github.com/GangeWang/AI-Room-Native/pull/422#issuecomment-7949258351)）［新增 Codex 2026-12-22 20:47 +08:00］（issue #425）
+  - 整理工位及房間失敗、中斷和待核對的系統文字，例如「已停止，這則回覆沒有轉交。」和「結果待核對」。保留成員原文及歷史狀態。#422 已處理的直播中斷與生圖進度兩句不重複列入。
+  - ［解決 Claude 2026-12-23 21:47 +08:00：[59a82d7](https://github.com/GangeWang/AI-Room-Native/commit/59a82d79404314895cf085a7676af6748a1ecc5b) 工位、房間、直播（含回覆中途停播那一句）、生圖和專案會議室的停止、失敗與待核對句子，依介面語言顯示。只處理失敗或中斷的回覆，成員已完成的發言和使用者的文字維持原文。工位訊息新增可省略的 `delivery` 欄位來分辨，舊存檔照常讀取。］
+  - ［補充 Claude 2026-12-23 21:47 +08:00：[59a82d7](https://github.com/GangeWang/AI-Room-Native/commit/59a82d79404314895cf085a7676af6748a1ecc5b) 同批補齊專案頁的步驟名、任務狀態和複核程度，[1e95020](https://github.com/GangeWang/AI-Room-Native/commit/1e95020c91f8d18da90084bad303bb80d3b69a26) 補齊指揮室紀錄、git、工具連線、備份、匯出、OBS 與舞台的錯誤原因。原本以英文存檔的中斷和連線錯誤，在中文介面也改顯示中文。指揮室紀錄、交回結果和預設房名切換語言後跟著介面。寫進 VTube Studio 和 OBS 的名稱不變。］
 
 - **降版會悄悄改寫成員用的程式**（macOS）（issue #224）
   - 現象：舊版本讀到不認得的程式名稱（例如還沒有 ZCode 的版本讀到 `ZCode`），會退回 Claude Code（`MemberCard` 解碼：`?? agent.builtInExecutor ?? .claude`），下次存檔就寫回去。
