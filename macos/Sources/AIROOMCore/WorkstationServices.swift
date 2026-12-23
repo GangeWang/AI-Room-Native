@@ -43,12 +43,12 @@ public struct WorkstationOutlets {
     }
 }
 
-/// Everything a workstation uses from outside the core. The runner, the live stage and the
-/// broadcast are the client's to name: the production runner needs the Apple adapters, and
-/// building the real stage or OBS director starts audio or opens a connection (the Mac app
-/// passes its own, tests pass stand-ins). Each of the rest has the production default.
+/// What a workstation uses from outside the core besides the runner, which belongs to the
+/// saved state: it takes the members' defaults from there and reports each call back to it.
+/// The live stage and the broadcast are the client's to name: building the real stage or OBS
+/// director starts audio or opens a connection (the Mac app passes its own, tests pass
+/// stand-ins). Each of the rest has the production default.
 public struct WorkstationServices {
-    public var runner: any CLIRunning
     public var quotaReader: any AccountQuotaReading
     /// The stage, asked for only when a show first needs it.
     public var stage: @MainActor () -> any LiveStagePerforming
@@ -64,7 +64,7 @@ public struct WorkstationServices {
     /// The clock for launch, restore and quota decisions. Schedules tick on their own.
     public var now: @MainActor () -> Date
 
-    public init(runner: any CLIRunning, quotaReader: any AccountQuotaReading = AccountQuotaReader(),
+    public init(quotaReader: any AccountQuotaReading = AccountQuotaReader(),
                 stage: @escaping @MainActor () -> any LiveStagePerforming, broadcast: any LiveBroadcasting,
                 bodyExecutable: @escaping () -> URL? = LiveBodyServices.bundledBody,
                 bodyServices: LiveBodyServices = LiveBodyServices(),
@@ -73,7 +73,6 @@ public struct WorkstationServices {
                 home: URL? = nil,
                 environment: [String: String] = CLIHost.environment,
                 now: @escaping @MainActor () -> Date = { .now }) {
-        self.runner = runner
         self.quotaReader = quotaReader
         self.stage = stage
         self.broadcast = broadcast

@@ -16,8 +16,7 @@ final class WorkstationUsageTests: XCTestCase {
                 throw NativeCLIError.executableMissing("fixture")
             }))
         let state = ArchiveState(persistence: store, runner: selected)
-        let other = CatalogRunner()
-        let services = WorkstationServices(runner: other, quotaReader: CountingQuotaReader(),
+        let services = WorkstationServices(quotaReader: CountingQuotaReader(),
                                            stage: { SilentStage() }, broadcast: RecordingBroadcast())
         let host = WorkstationHost(state: state, activity: ActivityState(), services: services,
                                    composer: nil, startsBackgroundWork: false, outlets: WorkstationOutlets())
@@ -25,7 +24,6 @@ final class WorkstationUsageTests: XCTestCase {
         XCTAssertTrue(host.isLoaded)
         host.installCallObserver()
         XCTAssertNotNil(selected.observer)
-        XCTAssertNil(other.observer)
         host.submit(to: .codex)
         for _ in 0..<500 where host.isBusy(.codex) { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertFalse(host.isBusy(.codex))

@@ -57,7 +57,7 @@ final class WorkbenchModel: ObservableObject {
         let stageBox = StageBox()
         let ui = WorkbenchPresentation(archiveStore, status: status, notify: notify)
         let services = WorkstationServices(
-            runner: archiveStore.state.runner, quotaReader: quotaReader,
+            quotaReader: quotaReader,
             stage: { stageBox.stage.director }, broadcast: obs.director,
             bodyExecutable: { Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("airoom-body") },
             deskWorkspace: deskWorkspace, draftScheduler: draftScheduler)

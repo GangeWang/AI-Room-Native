@@ -139,14 +139,14 @@ final class AccountProbeTests: XCTestCase {
         let home = try scratch().resolvingSymlinksInPath(), other = try scratch()
         let settings = NativeSettings(claudePath: try fixture(in: home, body: homeCheck).path)
         let runner = FakeCLIRunner([:])
-        let inherited = WorkstationServices(runner: runner, stage: { SilentStage() },
+        let inherited = WorkstationServices(stage: { SilentStage() },
                                             broadcast: RecordingBroadcast(), home: home)
         XCTAssertEqual(inherited.accountProbe(.claude, settings), .authenticated)
-        let environmentOnly = WorkstationServices(runner: runner, stage: { SilentStage() },
+        let environmentOnly = WorkstationServices(stage: { SilentStage() },
                                                   broadcast: RecordingBroadcast(), environment: ["HOME": home.path])
         XCTAssertEqual(environmentOnly.accountProbe(.claude, settings), .authenticated)
         for source in [[:], ["HOME": home.path], ["HOME": other.path], ["HOME": ""]] {
-            let services = WorkstationServices(runner: runner, stage: { SilentStage() }, broadcast: RecordingBroadcast(),
+            let services = WorkstationServices(stage: { SilentStage() }, broadcast: RecordingBroadcast(),
                                                home: home, environment: source)
             XCTAssertEqual(services.accountProbe(.claude, settings), .authenticated)
         }

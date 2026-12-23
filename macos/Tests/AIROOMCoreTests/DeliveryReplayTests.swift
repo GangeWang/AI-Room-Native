@@ -9,10 +9,10 @@ final class DeliveryReplayTests: XCTestCase {
     private static func workstation(store: LocalStateStore, runner: FakeCLIRunner,
                                     clock: (any DraftSaveScheduling)? = nil) -> WorkstationHost {
         let services = WorkstationServices(
-            runner: runner, quotaReader: CountingQuotaReader(), stage: { SilentStage() },
+            quotaReader: CountingQuotaReader(), stage: { SilentStage() },
             broadcast: RecordingBroadcast(), draftScheduler: clock,
             home: store.root.appendingPathComponent("isolated-home"), environment: [:])
-        return WorkstationHost(store: store, services: services, startsBackgroundWork: false)
+        return WorkstationHost(store: store, runner: runner, services: services, startsBackgroundWork: false)
     }
 
     private var scenarios: DeskReplayScenarios {

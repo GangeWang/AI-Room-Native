@@ -55,15 +55,16 @@ public final class WorkstationHost: Sendable {
 
     /// `composer` keeps the desk's drafts somewhere the host already publishes them
     /// (the Mac app's archive store); without one the workstation keeps them itself.
-    public convenience init(store: LocalStateStore?, services: WorkstationServices, composer: (any DeskComposer)? = nil,
+    public convenience init(store: LocalStateStore?, runner: any CLIRunning, services: WorkstationServices, composer: (any DeskComposer)? = nil,
                             startsBackgroundWork: Bool = true, outlets: WorkstationOutlets = WorkstationOutlets()) {
-        let state = ArchiveState(persistence: store, runner: services.runner,
+        let state = ArchiveState(persistence: store, runner: runner,
                                  report: { error, language in outlets.report(.saveFailed(error, language)) })
         self.init(state: state, activity: ActivityState(), services: services, composer: composer,
                   startsBackgroundWork: startsBackgroundWork, outlets: outlets)
     }
 
     /// A host with observable wrappers supplies their exact state and composer before loading.
+    /// Every room runs members through that state's runner.
     package init(state: ArchiveState, activity: ActivityState, services: WorkstationServices,
                  composer: (any DeskComposer)?, startsBackgroundWork: Bool, outlets: WorkstationOutlets) {
         self.state = state
