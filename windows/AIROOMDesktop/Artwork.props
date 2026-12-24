@@ -1,0 +1,8 @@
+<Project>
+  <!-- The CC BY-NC-SA artwork is committed once, beside the macOS app; both platforms bundle the same files. -->
+  <PropertyGroup><AiroomArtwork>$(MSBuildThisFileDirectory)..\..\macos\Sources\AIROOMNative\Resources\</AiroomArtwork></PropertyGroup>
+  <ItemGroup>
+    <Content Include="$(AiroomArtwork)*.webp;$(AiroomArtwork)*.jpg;$(AiroomArtwork)*-mask.png;$(AiroomArtwork)airoom.png;$(AiroomArtwork)ARTWORK_NOTICE.txt"
+             Link="Assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

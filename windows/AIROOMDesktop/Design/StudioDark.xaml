@@ -1,0 +1,256 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Lamplight. Depth comes from a brighter face and a hairline, never from shadow. -->
+    <Color x:Key="StudioBackgroundColor">#181513</Color>
+    <Color x:Key="StudioSidebarColor">#1F1B17</Color>
+    <Color x:Key="StudioSurfaceColor">#25201D</Color>
+    <Color x:Key="StudioElevatedColor">#2E2824</Color>
+    <Color x:Key="StudioSecondaryColor">#2A2420</Color>
+    <Color x:Key="StudioWellColor">#1D1916</Color>
+    <Color x:Key="StudioFieldColor">#1D1916</Color>
+    <Color x:Key="StudioUserBubbleColor">#533E28</Color>
+    <Color x:Key="StudioBorderColor">#413932</Color>
+    <Color x:Key="StudioHairlineColor">#3A332C</Color>
+    <Color x:Key="StudioInkColor">#F2EBE0</Color>
+    <Color x:Key="StudioMutedColor">#B0AAA2</Color>
+    <Color x:Key="StudioDisabledColor">#807A73</Color>
+    <Color x:Key="StudioElevatedHoverColor">#38322D</Color>
+    <Color x:Key="StudioElevatedPressedColor">#26211D</Color>
+    <Color x:Key="StudioNoticeFillColor">#14E69E4C</Color>
+    <Color x:Key="StudioNoticeBorderColor">#38E69E4C</Color>
+    <Color x:Key="StudioAmberColor">#E69E4C</Color>
+    <Color x:Key="StudioOrangeColor">#E06E30</Color>
+    <Color x:Key="StudioVioletColor">#7D70DB</Color>
+    <Color x:Key="StudioMossColor">#459463</Color>
+    <Color x:Key="StudioWarningColor">#B57829</Color>
+    <Color x:Key="StudioDangerColor">#D13B3B</Color>
+    <Color x:Key="StudioSkyColor">#4585DB</Color>
+    <Color x:Key="StudioTealColor">#2E9499</Color>
+    <Color x:Key="StudioRoseColor">#DB5C80</Color>
+    <Color x:Key="StudioPlumColor">#9E61BD</Color>
+    <Color x:Key="StudioSlateColor">#787580</Color>
+
+    <SolidColorBrush x:Key="StudioBackgroundBrush" Color="{StaticResource StudioBackgroundColor}" />
+    <SolidColorBrush x:Key="StudioSidebarBrush" Color="{StaticResource StudioSidebarColor}" />
+    <SolidColorBrush x:Key="StudioSurfaceBrush" Color="{StaticResource StudioSurfaceColor}" />
+    <SolidColorBrush x:Key="StudioElevatedBrush" Color="{StaticResource StudioElevatedColor}" />
+    <SolidColorBrush x:Key="StudioSecondaryBrush" Color="{StaticResource StudioSecondaryColor}" />
+    <SolidColorBrush x:Key="StudioWellBrush" Color="{StaticResource StudioWellColor}" />
+    <SolidColorBrush x:Key="StudioFieldBrush" Color="{StaticResource StudioFieldColor}" />
+    <SolidColorBrush x:Key="StudioUserBubbleBrush" Color="{StaticResource StudioUserBubbleColor}" />
+    <SolidColorBrush x:Key="StudioBorderBrush" Color="{StaticResource StudioBorderColor}" />
+    <SolidColorBrush x:Key="StudioHairlineBrush" Color="{StaticResource StudioHairlineColor}" />
+    <SolidColorBrush x:Key="StudioInkBrush" Color="{StaticResource StudioInkColor}" />
+    <SolidColorBrush x:Key="StudioMutedBrush" Color="{StaticResource StudioMutedColor}" />
+    <SolidColorBrush x:Key="StudioDisabledBrush" Color="{StaticResource StudioDisabledColor}" />
+    <SolidColorBrush x:Key="StudioElevatedHoverBrush" Color="{StaticResource StudioElevatedHoverColor}" />
+    <SolidColorBrush x:Key="StudioElevatedPressedBrush" Color="{StaticResource StudioElevatedPressedColor}" />
+    <SolidColorBrush x:Key="StudioNoticeFillBrush" Color="{StaticResource StudioNoticeFillColor}" />
+    <SolidColorBrush x:Key="StudioNoticeBorderBrush" Color="{StaticResource StudioNoticeBorderColor}" />
+    <SolidColorBrush x:Key="StudioAmberBrush" Color="{StaticResource StudioAmberColor}" />
+    <SolidColorBrush x:Key="StudioOrangeBrush" Color="{StaticResource StudioOrangeColor}" />
+    <SolidColorBrush x:Key="StudioVioletBrush" Color="{StaticResource StudioVioletColor}" />
+    <SolidColorBrush x:Key="StudioMossBrush" Color="{StaticResource StudioMossColor}" />
+    <SolidColorBrush x:Key="StudioWarningBrush" Color="{StaticResource StudioWarningColor}" />
+    <SolidColorBrush x:Key="StudioDangerBrush" Color="{StaticResource StudioDangerColor}" />
+    <SolidColorBrush x:Key="StudioSkyBrush" Color="{StaticResource StudioSkyColor}" />
+    <SolidColorBrush x:Key="StudioTealBrush" Color="{StaticResource StudioTealColor}" />
+    <SolidColorBrush x:Key="StudioRoseBrush" Color="{StaticResource StudioRoseColor}" />
+    <SolidColorBrush x:Key="StudioPlumBrush" Color="{StaticResource StudioPlumColor}" />
+    <SolidColorBrush x:Key="StudioSlateBrush" Color="{StaticResource StudioSlateColor}" />
+    <SolidColorBrush x:Key="StudioAmberTextBrush" Color="#E69E4C" />
+    <SolidColorBrush x:Key="StudioOrangeTextBrush" Color="#E58551" />
+    <SolidColorBrush x:Key="StudioVioletTextBrush" Color="#9C93E4" />
+    <SolidColorBrush x:Key="StudioMossTextBrush" Color="#53AF76" />
+    <SolidColorBrush x:Key="StudioWarningTextBrush" Color="#D2903A" />
+    <SolidColorBrush x:Key="StudioDangerTextBrush" Color="#E17D7D" />
+    <x:Double x:Key="StudioToneFillOpacity">0.12</x:Double>
+    <x:Double x:Key="StudioToneEdgeOpacity">0.3</x:Double>
+    <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="{StaticResource StudioBackgroundColor}" />
+    <SolidColorBrush x:Key="DefaultTextForegroundThemeBrush" Color="{StaticResource StudioInkColor}" />
+
+    <!-- The filled action. White on the brand orange is only 3.3:1, so fills use a deeper shade. -->
+    <SolidColorBrush x:Key="StudioAccentFillBrush" Color="#C4551F" />
+    <SolidColorBrush x:Key="StudioAccentFillHoverBrush" Color="#B94C1B" />
+    <SolidColorBrush x:Key="StudioAccentFillPressedBrush" Color="#A84316" />
+    <SolidColorBrush x:Key="StudioAccentFillDisabledBrush" Color="#66C4551F" />
+    <SolidColorBrush x:Key="StudioOnAmberBrush" Color="#332921" />
+    <SolidColorBrush x:Key="StudioOnAccentBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="StudioOnAccentDisabledBrush" Color="#B3FFFFFF" />
+    <SolidColorBrush x:Key="StudioClearBrush" Color="Transparent" />
+
+    <!-- What WinUI's own templates read. In generic.xaml most of these keys are aliases
+         (ButtonBackground stands for ControlFillColorDefaultBrush); replacing the shared
+         brush does not reach them, so every state is set here. Keep this part the same in
+         StudioLight and StudioDark. High contrast leaves these keys to the system. -->
+    <!-- Buttons -->
+    <StaticResource x:Key="ButtonBackground" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="StudioElevatedHoverBrush" />
+    <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="StudioElevatedPressedBrush" />
+    <StaticResource x:Key="ButtonBackgroundDisabled" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="ButtonForeground" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="ButtonForegroundDisabled" ResourceKey="StudioDisabledBrush" />
+    <StaticResource x:Key="ButtonBorderBrush" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="ButtonBorderBrushPointerOver" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="ButtonBorderBrushPressed" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="ButtonBorderBrushDisabled" ResourceKey="StudioHairlineBrush" />
+
+    <!-- The filled action -->
+    <StaticResource x:Key="AccentButtonBackground" ResourceKey="StudioAccentFillBrush" />
+    <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="StudioAccentFillHoverBrush" />
+    <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="StudioAccentFillPressedBrush" />
+    <StaticResource x:Key="AccentButtonBackgroundDisabled" ResourceKey="StudioAccentFillDisabledBrush" />
+    <StaticResource x:Key="AccentButtonForeground" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="AccentButtonForegroundPointerOver" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="AccentButtonForegroundPressed" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="AccentButtonForegroundDisabled" ResourceKey="StudioOnAccentDisabledBrush" />
+    <StaticResource x:Key="AccentButtonBorderBrush" ResourceKey="StudioClearBrush" />
+    <StaticResource x:Key="AccentButtonBorderBrushPointerOver" ResourceKey="StudioClearBrush" />
+    <StaticResource x:Key="AccentButtonBorderBrushPressed" ResourceKey="StudioClearBrush" />
+    <StaticResource x:Key="AccentButtonBorderBrushDisabled" ResourceKey="StudioClearBrush" />
+
+    <!-- Drop-down lists -->
+    <StaticResource x:Key="ComboBoxBackground" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="ComboBoxBackgroundPointerOver" ResourceKey="StudioElevatedHoverBrush" />
+    <StaticResource x:Key="ComboBoxBackgroundPressed" ResourceKey="StudioElevatedPressedBrush" />
+    <StaticResource x:Key="ComboBoxBackgroundDisabled" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="ComboBoxForeground" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="ComboBoxForegroundPointerOver" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="ComboBoxForegroundPressed" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="ComboBoxForegroundDisabled" ResourceKey="StudioDisabledBrush" />
+    <StaticResource x:Key="ComboBoxBorderBrush" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="ComboBoxBorderBrushPointerOver" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="ComboBoxBorderBrushPressed" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="ComboBoxBorderBrushDisabled" ResourceKey="StudioHairlineBrush" />
+    <StaticResource x:Key="ComboBoxDropDownBackground" ResourceKey="StudioSurfaceBrush" />
+    <StaticResource x:Key="ComboBoxDropDownBorderBrush" ResourceKey="StudioBorderBrush" />
+
+    <!-- Text fields: brighter than the card, with a stronger bottom line, and an orange frame while typing -->
+    <StaticResource x:Key="TextControlBackground" ResourceKey="StudioFieldBrush" />
+    <StaticResource x:Key="TextControlBackgroundPointerOver" ResourceKey="StudioFieldBrush" />
+    <StaticResource x:Key="TextControlBackgroundFocused" ResourceKey="StudioFieldBrush" />
+    <StaticResource x:Key="TextControlBackgroundDisabled" ResourceKey="StudioWellBrush" />
+    <StaticResource x:Key="TextControlForeground" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="TextControlForegroundPointerOver" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="TextControlForegroundFocused" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="TextControlForegroundDisabled" ResourceKey="StudioDisabledBrush" />
+    <LinearGradientBrush x:Key="TextControlBorderBrush" MappingMode="Absolute" StartPoint="0,0" EndPoint="0,2">
+        <LinearGradientBrush.RelativeTransform>
+            <ScaleTransform ScaleY="-1" CenterY="0.5" />
+        </LinearGradientBrush.RelativeTransform>
+        <GradientStop Offset="0.5" Color="{StaticResource StudioMutedColor}" />
+        <GradientStop Offset="1" Color="{StaticResource StudioBorderColor}" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="TextControlBorderBrushPointerOver" MappingMode="Absolute" StartPoint="0,0" EndPoint="0,2">
+        <LinearGradientBrush.RelativeTransform>
+            <ScaleTransform ScaleY="-1" CenterY="0.5" />
+        </LinearGradientBrush.RelativeTransform>
+        <GradientStop Offset="0.5" Color="{StaticResource StudioMutedColor}" />
+        <GradientStop Offset="1" Color="{StaticResource StudioBorderColor}" />
+    </LinearGradientBrush>
+    <StaticResource x:Key="TextControlBorderBrushFocused" ResourceKey="StudioAccentFillBrush" />
+    <StaticResource x:Key="TextControlBorderBrushDisabled" ResourceKey="StudioHairlineBrush" />
+    <StaticResource x:Key="TextControlPlaceholderForeground" ResourceKey="StudioMutedBrush" />
+    <StaticResource x:Key="TextControlPlaceholderForegroundPointerOver" ResourceKey="StudioMutedBrush" />
+    <StaticResource x:Key="TextControlPlaceholderForegroundFocused" ResourceKey="StudioMutedBrush" />
+    <StaticResource x:Key="TextControlPlaceholderForegroundDisabled" ResourceKey="StudioDisabledBrush" />
+
+    <!-- Expanders -->
+    <StaticResource x:Key="ExpanderHeaderBackground" ResourceKey="StudioSurfaceBrush" />
+    <StaticResource x:Key="ExpanderHeaderBorderBrush" ResourceKey="StudioHairlineBrush" />
+    <StaticResource x:Key="ExpanderHeaderBorderPointerOverBrush" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="ExpanderHeaderBorderPressedBrush" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="ExpanderHeaderDisabledBorderBrush" ResourceKey="StudioHairlineBrush" />
+    <StaticResource x:Key="ExpanderHeaderForeground" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="ExpanderHeaderForegroundPointerOver" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="ExpanderHeaderForegroundPressed" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="ExpanderHeaderDisabledForeground" ResourceKey="StudioDisabledBrush" />
+    <StaticResource x:Key="ExpanderContentBackground" ResourceKey="StudioSurfaceBrush" />
+    <StaticResource x:Key="ExpanderContentBorderBrush" ResourceKey="StudioHairlineBrush" />
+
+    <!-- Check boxes -->
+    <StaticResource x:Key="CheckBoxCheckBackgroundFillChecked" ResourceKey="StudioAccentFillBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeChecked" ResourceKey="StudioAccentFillBrush" />
+    <StaticResource x:Key="CheckBoxCheckGlyphForegroundChecked" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" ResourceKey="StudioAccentFillHoverBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" ResourceKey="StudioAccentFillHoverBrush" />
+    <StaticResource x:Key="CheckBoxCheckGlyphForegroundCheckedPointerOver" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundFillCheckedPressed" ResourceKey="StudioAccentFillPressedBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeCheckedPressed" ResourceKey="StudioAccentFillPressedBrush" />
+    <StaticResource x:Key="CheckBoxCheckGlyphForegroundCheckedPressed" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundFillCheckedDisabled" ResourceKey="StudioAccentFillDisabledBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeCheckedDisabled" ResourceKey="StudioAccentFillDisabledBrush" />
+    <StaticResource x:Key="CheckBoxCheckGlyphForegroundCheckedDisabled" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundFillIndeterminate" ResourceKey="StudioAccentFillBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeIndeterminate" ResourceKey="StudioAccentFillBrush" />
+    <StaticResource x:Key="CheckBoxCheckGlyphForegroundIndeterminate" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundFillIndeterminatePointerOver" ResourceKey="StudioAccentFillHoverBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeIndeterminatePointerOver" ResourceKey="StudioAccentFillHoverBrush" />
+    <StaticResource x:Key="CheckBoxCheckGlyphForegroundIndeterminatePointerOver" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundFillIndeterminatePressed" ResourceKey="StudioAccentFillPressedBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeIndeterminatePressed" ResourceKey="StudioAccentFillPressedBrush" />
+    <StaticResource x:Key="CheckBoxCheckGlyphForegroundIndeterminatePressed" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundFillIndeterminateDisabled" ResourceKey="StudioAccentFillDisabledBrush" />
+    <StaticResource x:Key="CheckBoxCheckBackgroundStrokeIndeterminateDisabled" ResourceKey="StudioAccentFillDisabledBrush" />
+    <StaticResource x:Key="CheckBoxCheckGlyphForegroundIndeterminateDisabled" ResourceKey="StudioOnAccentBrush" />
+
+    <!-- Switches -->
+    <StaticResource x:Key="ToggleSwitchFillOn" ResourceKey="StudioAccentFillBrush" />
+    <StaticResource x:Key="ToggleSwitchStrokeOn" ResourceKey="StudioAccentFillBrush" />
+    <StaticResource x:Key="ToggleSwitchKnobFillOn" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="ToggleSwitchFillOnPointerOver" ResourceKey="StudioAccentFillHoverBrush" />
+    <StaticResource x:Key="ToggleSwitchStrokeOnPointerOver" ResourceKey="StudioAccentFillHoverBrush" />
+    <StaticResource x:Key="ToggleSwitchKnobFillOnPointerOver" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="StudioAccentFillPressedBrush" />
+    <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="StudioAccentFillPressedBrush" />
+    <StaticResource x:Key="ToggleSwitchKnobFillOnPressed" ResourceKey="StudioOnAccentBrush" />
+    <StaticResource x:Key="ToggleSwitchFillOnDisabled" ResourceKey="StudioAccentFillDisabledBrush" />
+    <StaticResource x:Key="ToggleSwitchStrokeOnDisabled" ResourceKey="StudioAccentFillDisabledBrush" />
+    <StaticResource x:Key="ToggleSwitchKnobFillOnDisabled" ResourceKey="StudioOnAccentBrush" />
+
+    <!-- Sliders and progress -->
+    <StaticResource x:Key="SliderTrackValueFill" ResourceKey="StudioAccentFillBrush" />
+    <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="StudioAccentFillHoverBrush" />
+    <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="StudioAccentFillPressedBrush" />
+    <StaticResource x:Key="SliderTrackValueFillDisabled" ResourceKey="StudioAccentFillDisabledBrush" />
+    <StaticResource x:Key="SliderThumbBackground" ResourceKey="StudioAccentFillBrush" />
+    <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="StudioAccentFillHoverBrush" />
+    <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="StudioAccentFillPressedBrush" />
+    <StaticResource x:Key="SliderThumbBackgroundDisabled" ResourceKey="StudioAccentFillDisabledBrush" />
+    <StaticResource x:Key="ProgressBarForeground" ResourceKey="StudioOrangeBrush" />
+    <StaticResource x:Key="ProgressRingForegroundThemeBrush" ResourceKey="StudioOrangeBrush" />
+
+    <!-- The window frame. The pane itself stays on Mica; only its flyout form needs a face. -->
+    <StaticResource x:Key="NavigationViewContentBackground" ResourceKey="StudioBackgroundBrush" />
+    <StaticResource x:Key="NavigationViewContentGridBorderBrush" ResourceKey="StudioHairlineBrush" />
+    <StaticResource x:Key="NavigationViewDefaultPaneBackground" ResourceKey="StudioSidebarBrush" />
+    <StaticResource x:Key="NavigationViewItemForeground" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="NavigationViewItemForegroundPointerOver" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="NavigationViewItemForegroundPressed" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="NavigationViewItemForegroundSelected" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="NavigationViewItemForegroundSelectedPointerOver" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="NavigationViewItemForegroundSelectedPressed" ResourceKey="StudioInkBrush" />
+
+    <!-- The status banner -->
+    <StaticResource x:Key="InfoBarWarningSeverityBackgroundBrush" ResourceKey="StudioNoticeFillBrush" />
+
+    <!-- Dialogs, menus and tips -->
+    <StaticResource x:Key="ContentDialogBackground" ResourceKey="StudioBackgroundBrush" />
+    <StaticResource x:Key="ContentDialogTopOverlay" ResourceKey="StudioSurfaceBrush" />
+    <StaticResource x:Key="ContentDialogForeground" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="ContentDialogBorderBrush" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="ContentDialogSeparatorBorderBrush" ResourceKey="StudioHairlineBrush" />
+    <StaticResource x:Key="FlyoutPresenterBackground" ResourceKey="StudioSurfaceBrush" />
+    <StaticResource x:Key="FlyoutBorderThemeBrush" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="MenuFlyoutPresenterBackground" ResourceKey="StudioSurfaceBrush" />
+    <StaticResource x:Key="MenuFlyoutPresenterBorderBrush" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="AutoSuggestBoxSuggestionsListBackground" ResourceKey="StudioSurfaceBrush" />
+    <StaticResource x:Key="AutoSuggestBoxSuggestionsListBorderBrush" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="ToolTipBackground" ResourceKey="StudioSurfaceBrush" />
+    <StaticResource x:Key="ToolTipBackgroundBrush" ResourceKey="StudioSurfaceBrush" />
+    <StaticResource x:Key="ToolTipBorderBrush" ResourceKey="StudioBorderBrush" />
+</ResourceDictionary>

@@ -17,6 +17,8 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
     private IHostProcess? process;
     private HostConnection? connection;
 
+    /// <summary>Runs once per start, after the greeting and before the folder is opened, on a background thread.</summary>
+    public Func<HostConnection, Task>? Prepare { get; init; }
     public HostState State { get; private set; } = HostState.Starting;
     /// <summary>Why <see cref="State"/> is <see cref="HostState.Failed"/>.</summary>
     public HostException? Failure { get; private set; }
@@ -37,6 +39,7 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
             connection = connected = new HostConnection(started.Input, started.Output, line => post(() => Take(line, started)));
             _ = connected.Ended.ContinueWith(_ => post(() => Lost(started)), TaskScheduler.Default);
             var version = await connected.Hello.ConfigureAwait(false);
+            if (Prepare is { } prepare) await prepare(connected).ConfigureAwait(false);
             await connected.Call("start", new { protocol = HostWire.Version, root = root.Replace('\\', '/') }).ConfigureAwait(false);
             post(() =>
             {

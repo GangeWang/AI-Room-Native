@@ -2,6 +2,7 @@ import AIROOMCore
 import AIROOMCrypto
 @testable import AIROOMWindowsStorage
 import Foundation
+import WinSDK
 import XCTest
 
 /// The samples were written by the .NET core of three versions with every field filled in. No real data.
@@ -16,7 +17,11 @@ import XCTest
     private let topic = "11111111-2222-3333-4444-555555555555", project = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
     override func setUp() async throws { base = fm.temporaryDirectory.appendingPathComponent("airoom-old-\(UUID())", isDirectory: true) }
-    override func tearDown() async throws { try fm.removeItem(at: base) }
+    override func tearDown() async throws {
+        try fm.removeItem(at: base)
+        // Half-done moves go to the real Recycle Bin. Take out exactly those of this test.
+        try RecycleBin.takeOut(from: base)
+    }
 
     private func put(_ content: Data, _ file: URL) throws {
         try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -99,6 +104,36 @@ import XCTest
         XCTAssertFalse(OldWindowsData.isUnfinished(in: root))
         XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("desk/members/claude/home/half.md").path))
         XCTAssertNoThrow(try store().load())
+    }
+
+    /// Nothing may be missing afterwards without the owner being told: a second move is not possible.
+    func testAnAttachmentThatCannotBeReadStopsTheMove() throws {
+        try write("main")
+        let file = data.appendingPathComponent("attachments/\(topic).aesgcm")
+        let handle = file.path.replacingOccurrences(of: "/", with: "\\").withCString(encodedAs: UTF16.self) { CreateFileW($0, DWORD(GENERIC_READ), 0, nil, DWORD(OPEN_EXISTING), 0, nil) }
+        XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .unreadable("attachments")) }
+        CloseHandle(handle)
+        try fm.removeItem(at: file)
+        let report = try old.bring(into: root)
+        XCTAssertEqual([report.attachments, report.unreadableAttachments, report.missingAttachments], [0, 1, 1])
+    }
+
+    /// The leftovers of a finished move, then a saved state that disappears: the rest is the owner's work.
+    func testLaterWorkIsNeverTakenForAHalfDoneMove() throws {
+        try write("main")
+        _ = try old.bring(into: root)
+        let aside = root.appendingPathComponent(".from-old-app"), state = root.appendingPathComponent("state.aesgcm")
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: root.path).filter { $0.hasPrefix(".moved") || $0.hasPrefix(".from") }, [])
+        try put(Data(), aside.appendingPathComponent("rest"))
+        OldWindowsData.tidy(root)
+        XCTAssertFalse(fm.fileExists(atPath: aside.path))
+        try put(Data(), aside.appendingPathComponent("rest"))
+        _ = try store().backup()
+        try fm.removeItem(at: state)
+        XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
+        XCTAssertThrowsError(try OldWindowsData.abandon(in: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
+        XCTAssertNoThrow(try DeviceKeyProtector(root: root))
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("desk/members/claude/home/筆記.md").path))
     }
 
     func testDamagedOrMissingDataChangesNothing() throws {

@@ -7,6 +7,8 @@ struct OldAppState {
     let state: SavedState
     /// What the core has no place for, as paths without list positions.
     let notCarried: [String]
+    /// Every attachment something in the state refers to.
+    let attachments: Set<UUID>
 
     /// Fields the .NET app wrote as text and the core keeps as seconds since 2001.
     private static let dates: Set = ["at", "createdAt", "lastFiredAt", "nextAt", "onceAt", "resetAt", "since", "updatedAt"]
@@ -38,9 +40,17 @@ struct OldAppState {
                 throw OldWindowsDataError.incomplete("\(section).\(inner)")
             }
         }
+        attachments = Self.attachments(in: root)
         var lost: Set<String> = []
         Self.compare(root, kept, at: "", into: &lost)
         notCarried = lost.subtracting(Self.derived).sorted()
+    }
+
+    private static func attachments(in value: Any) -> Set<UUID> {
+        if let list = value as? [Any] { return list.reduce(into: []) { $0.formUnion(attachments(in: $1)) } }
+        guard let object = value as? [String: Any] else { return [] }
+        if object["fileName"] is String, object["byteCount"] != nil, let id = (object["id"] as? String).flatMap(UUID.init(uuidString:)) { return [id] }
+        return object.values.reduce(into: []) { $0.formUnion(attachments(in: $1)) }
     }
 
     private static func count(_ name: String, in value: Any?) -> Int {

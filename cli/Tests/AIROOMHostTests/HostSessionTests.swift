@@ -6,60 +6,8 @@ import XCTest
 
 @MainActor
 final class HostSessionTests: XCTestCase {
-    /// The client's end: every line the host wrote, as plain JSON.
-    private final class Client: @unchecked Sendable {
-        private let lock = NSCondition()
-        private var received: [[String: Any]] = []
-        private var isReading = true, isGone = false
-
-        func take(_ data: Data) throws {
-            try lock.withLock {
-                while !isReading && !isGone { lock.wait() }
-                if isGone { throw CocoaError(.fileWriteUnknown) }
-                received.append(try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:])
-            }
-        }
-        var lines: [[String: Any]] { lock.withLock { received } }
-        func forget() { lock.withLock { received = [] } }
-        func read(_ reads: Bool) { lock.withLock { isReading = reads; lock.broadcast() } }
-        func leave() { lock.withLock { isGone = true; lock.broadcast() } }
-        func views(_ name: String) -> [[String: Any]] { lines.filter { $0["view"] as? String == name } }
-        func answer(_ id: Int) -> [String: Any]? { lines.first { $0["id"] as? Int == id } }
-    }
-
-    private final class Runner: CLIRunning {
-        var observer: (@Sendable (MemberID, CallEvent) -> Void)?
-        func setDefaults(_ agent: MemberID, executorName: String, model: String, effort: String) {}
-        func executor(for agent: MemberID) -> Executor { .claude }
-        func modelChoice(for agent: MemberID) -> (model: String, effort: String) { ("", "") }
-        func reserve(_ id: UUID) {}
-        func cancel(id: UUID) -> Bool { false }
-        func runDetailed(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings, fallbackWorkspace: URL, access: ExecutionAccess,
-                         options: CLIRunOptions, onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult { throw CancellationError() }
-        func claudeModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] { [] }
-        func codexModels(settings: NativeSettings) async throws -> [ModelChoice] { [] }
-        func antigravityModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] { [] }
-    }
-    @MainActor private final class Quiet: LiveStagePerforming, LiveBroadcasting {
-        let showInProgress = false
-        func drivesRig(_ agent: MemberID) -> Bool { false }
-        func handOver(_ agent: MemberID) {}
-        func takeBack(_ agent: MemberID) {}
-        func stop() {}
-        func perform(_ events: [LiveEvent], stage: LiveStageSettings, language: InterfaceLanguage) async {}
-        func resetAvatars() async {}
-        func showStarted(_ settings: OBSSettings, topic: String) {}
-        func showEnded() {}
-        func caption(speaker: String, line: String) async {}
-        func note(_ who: String, _ text: String) async {}
-    }
-    private struct Plain: StateProtector {
-        func seal(_ plaintext: Data) throws -> Data { plaintext }
-        func open(_ ciphertext: Data) throws -> Data { ciphertext }
-    }
-
     private var root: URL!
-    private var client: Client!
+    private var client: HostClientDouble!
     private var session: HostSession!
     private var launches = 0
 
@@ -73,16 +21,14 @@ final class HostSessionTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func store() throws -> LocalStateStore { try LocalStateStore(root: root, protector: Plain(), exportCrypto: nil) }
+    private func store() throws -> LocalStateStore { try HostBench.store(root) }
 
     private func connect() {
-        let client = Client()
+        let client = HostClientDouble()
         self.client = client
         session = HostSession(output: HostOutput { try client.take($0) }, version: "test") { [self] _, outlets in
             launches += 1
-            var services = WorkstationServices(stage: { Quiet() }, broadcast: Quiet(), home: root, environment: [:])
-            services.accountProbe = { _, _ in .notLoggedIn }
-            return WorkstationHost(store: try store(), runner: Runner(), services: services, startsBackgroundWork: false, outlets: outlets)
+            return try HostBench.workstation(root, outlets: outlets)
         }
     }
 

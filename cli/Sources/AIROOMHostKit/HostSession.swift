@@ -19,7 +19,7 @@ package final class HostSession {
     package let preparations = HostCommands()
     private let views: HostViews
     private var host: WorkstationHost?
-    private var stopWatching: (@MainActor () -> Void)?
+    private var watch: HostWatch?
 
     package init(output: HostOutput, version: String, launch: @escaping Launch) {
         self.output = output
@@ -60,11 +60,18 @@ package final class HostSession {
         guard host == nil else { throw HostError("alreadyStarted") }
         let host = try launch(request, WorkstationOutlets())
         self.host = host
-        stopWatching = host.observeWillChange { [weak self] in self?.views.changed() }
-        for page in [ShellPage(host: host), DeskPage(host: host)] as [any HostPage] { page.add(to: views, commands) }
+        watch = HostWatch(host) { [weak self] in self?.views.changed() }
+        for page in Self.pages(host) { page.add(to: views, commands) }
         struct View: Decodable { let view: String, key: String }
         commands.on("open") { [views] (with: View) in try views.open(with.view, key: with.key) }
         commands.on("close") { [views] (with: View) in views.close(with.view, key: with.key) }
+    }
+
+    /// Every page a client can open.
+    private static func pages(_ host: WorkstationHost) -> [any HostPage] {
+        [ShellPage(host: host), AttentionPage(host: host), HomePage(host: host), QuotasPage(host: host), SettingsPage(host: host),
+         MembersPage(host: host), DeskPage(host: host), LoungePage(host: host), SchedulesPage(host: host), RoundtablePage(host: host),
+         ProjectsPage(host: host), CommandRoomsPage(host: host), LivePage(host: host)]
     }
 
     private func carryOut(_ call: HostWire.Call, _ line: Data) throws {

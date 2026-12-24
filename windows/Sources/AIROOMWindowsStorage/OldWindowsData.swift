@@ -20,7 +20,8 @@ public enum OldWindowsDataError: Error, Equatable {
 public struct OldWindowsData: Sendable {
     public struct Report: Codable, Equatable, Sendable {
         public var topics = 0, messages = 0, members = 0, memories = 0, rooms = 0, roundtables = 0, projects = 0, schedules = 0
-        public var attachments = 0, unreadableAttachments = 0
+        /// `unreadable`: there, but not in a form that opens. `missing`: mentioned, but not in the old folder.
+        public var attachments = 0, unreadableAttachments = 0, missingAttachments = 0
         public var memberFolders = 0, deskCopies = 0, projectCopies = 0
         /// They stay with the old app: its backups open only there.
         public var backupsLeftBehind = 0
@@ -51,6 +52,30 @@ public struct OldWindowsData: Sendable {
         ["state.aesgcm", "state.json"].map(data.appendingPathComponent).first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
+    /// Whether a folder holds nothing but what a move puts there.
+    private static func holdsOnlyAMove(_ root: URL) throws -> Bool {
+        let known = Set(pieces + [staging, ".airoom-host.lock", ".airoom-material.lock"])
+        return try FileManager.default.contentsOfDirectory(atPath: root.path).allSatisfy(known.contains)
+    }
+
+    /// Takes away what a move that was cut off left, so the folder is new again. It goes to the
+    /// Recycle Bin: should it be the owner's work after all, it can come back.
+    public static func abandon(in root: URL) throws {
+        guard isUnfinished(in: root), try holdsOnlyAMove(root) else { throw OldWindowsDataError.destinationInUse }
+        for piece in pieces + [staging] {
+            let item = root.appendingPathComponent(piece)
+            if FileManager.default.fileExists(atPath: item.path) { try SystemTrash().move(item) }
+        }
+    }
+
+    /// Clears what is left beside data that is in place. Call it before the folder is used: later,
+    /// without its saved state, the folder would look like one that was never filled.
+    public static func tidy(_ root: URL) {
+        let aside = root.appendingPathComponent(staging)
+        guard FileManager.default.fileExists(atPath: aside.path), !isUnfinished(in: root) else { return }
+        _ = try? SystemTrash().move(aside)
+    }
+
     /// Whether a move into this folder was cut off. Bring the data again before the folder is used.
     public static func isUnfinished(in root: URL) -> Bool {
         let files = FileManager.default
@@ -64,13 +89,7 @@ public struct OldWindowsData: Sendable {
         let aside = root.appendingPathComponent(Self.staging, isDirectory: true), state = root.appendingPathComponent("state.aesgcm")
         guard !files.fileExists(atPath: state.path) else { throw OldWindowsDataError.destinationInUse }
         try files.createDirectory(at: root, withIntermediateDirectories: true)
-        if files.fileExists(atPath: aside.path) {
-            // Only an earlier attempt can have put these here: it began with none of them.
-            for piece in Self.pieces + [Self.staging] {
-                let item = root.appendingPathComponent(piece)
-                if files.fileExists(atPath: item.path) { try copies.remove(item) }
-            }
-        }
+        if files.fileExists(atPath: aside.path) { try Self.abandon(in: root) }
         guard try files.contentsOfDirectory(atPath: root.path).allSatisfy({ !Self.pieces.contains($0) }) else { throw OldWindowsDataError.destinationInUse }
 
         step(.state)
@@ -84,9 +103,14 @@ public struct OldWindowsData: Sendable {
         let store = try LocalStateStore(root: aside, protector: DeviceKeyProtector(root: aside), exportCrypto: nil)
 
         step(.attachments)
-        for (id, file) in attachments() {
+        let stored = try attachments()
+        report.missingAttachments = old.attachments.subtracting(stored.map(\.0)).count
+        for (id, file) in stored {
+            // A file another program holds would be lost for good: only what is read counts as damaged.
+            let bytes: Data
+            do { bytes = try Data(contentsOf: file) } catch { throw OldWindowsDataError.unreadable("attachments") }
             // One that the old app could not open either must not keep the rest from moving.
-            guard let content = try? Self.open(Data(contentsOf: file), key) else { report.unreadableAttachments += 1; continue }
+            guard let content = try? Self.open(bytes, key) else { report.unreadableAttachments += 1; continue }
             try store.storeAttachment(content, id: id)
             guard try store.loadAttachment(id: id) == content else { throw OldWindowsDataError.incomplete("attachments") }
             report.attachments += 1
@@ -114,7 +138,9 @@ public struct OldWindowsData: Sendable {
             try copies.move(aside.appendingPathComponent(piece), to: root.appendingPathComponent(piece))
         }
         try FilePublication.publish(aside.appendingPathComponent("state.aesgcm"), to: state)
-        try? copies.remove(aside)
+        // Under another name it can never be taken for a move that was cut off.
+        let rest = root.appendingPathComponent(".moved-\(UUID())", isDirectory: true)
+        if (try? copies.move(aside, to: rest)) != nil { try? copies.remove(rest) }
         return report
     }
 
@@ -134,9 +160,13 @@ public struct OldWindowsData: Sendable {
         return content
     }
 
-    private func attachments() -> [(UUID, URL)] {
-        let folder = data.appendingPathComponent("attachments", isDirectory: true)
-        return ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).compactMap { file in
+    private func attachments() throws -> [(UUID, URL)] {
+        let folder = data.appendingPathComponent("attachments", isDirectory: true), files = FileManager.default
+        guard files.fileExists(atPath: folder.path) else { return [] }
+        let found: [URL]
+        do { found = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) }
+        catch { throw OldWindowsDataError.unreadable("attachments") }
+        return found.compactMap { file in
             file.pathExtension == "aesgcm" ? UUID(uuidString: file.deletingPathExtension().lastPathComponent).map { ($0, file) } : nil
         }
     }

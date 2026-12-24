@@ -1,0 +1,131 @@
+{
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 4,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "items" : {
+          "order" : [
+            "login-Claude Code",
+            "login-Codex",
+            "memory-Codex",
+            "q-D99DECCB-345A-464C-926C-708D669ED391"
+          ],
+          "put" : {
+            "login-Claude Code" : {
+              "detail" : "官方 CLI 尚未登入，成員暫時無法回覆。",
+              "id" : "login-Claude Code",
+              "kind" : "login",
+              "target" : "settings",
+              "targetID" : "",
+              "title" : "Claude Code 需要登入"
+            },
+            "login-Codex" : {
+              "detail" : "官方 CLI 尚未登入，成員暫時無法回覆。",
+              "id" : "login-Codex",
+              "kind" : "login",
+              "target" : "settings",
+              "targetID" : "",
+              "title" : "Codex 需要登入"
+            },
+            "memory-Codex" : {
+              "detail" : "喜歡先看到結論",
+              "id" : "memory-Codex",
+              "kind" : "decision",
+              "target" : "memberCard",
+              "targetID" : "Codex",
+              "title" : "Codex 提議了 1 條記憶"
+            },
+            "q-D99DECCB-345A-464C-926C-708D669ED391" : {
+              "detail" : "首頁的主按鈕要用橘色還是墨綠色？",
+              "id" : "q-D99DECCB-345A-464C-926C-708D669ED391",
+              "kind" : "question",
+              "target" : "room",
+              "targetID" : "905B1E17-4C43-4823-8448-6A2D48C70B02",
+              "title" : "Claude Code 在「茶歇室」問你"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "canIgnore" : true,
+        "ignored" : 0
+      },
+      "view" : "attention"
+    }
+  ],
+  "route" : "attention"
+}

@@ -1,0 +1,61 @@
+<Window
+    x:Class="AIROOM.Desktop.Shell.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- The frame is Windows' own: title bar, Mica and NavigationView. The studio look
+         belongs to the content area. -->
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="Root">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="F11" Invoked="OnFullScreenKey" />
+            <KeyboardAccelerator Key="K" Modifiers="Control" Invoked="OnQuickNavigationKey" />
+        </Grid.KeyboardAccelerators>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <TitleBar x:Name="AppTitleBar" Title="AI Room" IsTabStop="False" IsPaneToggleButtonVisible="True"
+                  PaneToggleRequested="OnPaneToggleRequested">
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="ms-appx:///Assets/airoom.png" />
+            </TitleBar.IconSource>
+            <AutoSuggestBox x:Name="QuickNavigationBox" Width="320" VerticalAlignment="Center" QueryIcon="Find" />
+            <TitleBar.RightHeader>
+                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <FontIcon x:Name="StorageIcon" FontSize="14" Width="32" Foreground="{ThemeResource StudioMutedBrush}" />
+                    <Button x:Name="MoreButton" Style="{StaticResource StudioIconButton}">
+                        <FontIcon Glyph="&#xE712;" FontSize="16" />
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight" Opening="OnMoreOpening">
+                                <MenuFlyoutItem x:Name="FullScreenCommand" Click="OnToggleFullScreen" KeyboardAcceleratorTextOverride="F11">
+                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE740;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem x:Name="HelpCommand" Click="OnOpenHelp">
+                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE897;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                </StackPanel>
+            </TitleBar.RightHeader>
+        </TitleBar>
+
+        <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Auto" OpenPaneLength="248"
+                        IsBackButtonVisible="Collapsed" IsPaneToggleButtonVisible="False" IsSettingsVisible="False">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <InfoBar x:Name="Banner" IsOpen="False" IsClosable="True" Severity="Warning" />
+                <Frame x:Name="ContentFrame" Grid.Row="1" />
+            </Grid>
+        </NavigationView>
+        <ContentPresenter x:Name="StartHolder" Grid.Row="1" />
+    </Grid>
+</Window>

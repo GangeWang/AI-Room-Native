@@ -24,6 +24,7 @@ let session = HostSession(output: output, version: version) { request, outlets i
         let lock = try folder ?? DataFolderLock(root: root)
         // Opening now would show an empty workstation while the data still waits in the old folder.
         guard !OldWindowsData.isUnfinished(in: root) else { throw HostError("moveUnfinished") }
+        OldWindowsData.tidy(root)
         let store = try LocalStateStore(root: root, protector: DeviceKeyProtector(root: root), exportCrypto: WindowsExportCryptography())
         folder = lock
         return WindowsWorkstation.make(store: store, outlets: outlets)

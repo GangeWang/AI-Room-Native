@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Draws the app's own window to PNG files, without opening one and without a host. What it
+       shows comes from Samples/*.json, written by the host's tests (AIROOM_SAMPLES). It shares
+       every file of AIROOMDesktop except the start of the program. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>AIROOM.Desktop</RootNamespace>
+    <Platforms>x64;ARM64</Platforms>
+    <Platform Condition="'$(Platform)' == '' or '$(Platform)' == 'AnyCPU'">x64</Platform>
+    <RuntimeIdentifier Condition="'$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <DefaultLanguage>zh-Hant</DefaultLanguage>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.5" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.6901" />
+    <ProjectReference Include="..\AIROOMClient\AIROOMClient.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup><App>..\AIROOMDesktop\</App></PropertyGroup>
+  <Import Project="..\AIROOMDesktop\Artwork.props" />
+  <ItemGroup>
+    <Page Include="$(App)**\*.xaml" Exclude="$(App)bin\**;$(App)obj\**;$(App)App.xaml" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(App)**\*.cs" Exclude="$(App)bin\**;$(App)obj\**;$(App)App.xaml.cs;$(App)Program.cs" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <Content Include="$(App)Assets\airoom.ico" Link="Assets\airoom.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

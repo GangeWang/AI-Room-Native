@@ -1,0 +1,50 @@
+using System.IO.Pipelines;
+using System.Text.Json;
+using AIROOM.Client;
+
+namespace AIROOM.Pictures;
+
+/// <summary>A picture's content: the page and the lines the host's test recorded for it.</summary>
+internal sealed record Sample(string Name, string Route, string Key, IReadOnlyList<JsonElement> Lines)
+{
+    public static Sample Read(string file)
+    {
+        var json = JsonDocument.Parse(File.ReadAllText(file)).RootElement;
+        return new(Path.GetFileNameWithoutExtension(file), json.GetProperty("route").GetString()!, json.GetProperty("key").GetString()!,
+            [.. json.GetProperty("lines").EnumerateArray()]);
+    }
+}
+
+/// <summary>Plays the host: opens the recorded pages and says yes to everything else.</summary>
+internal sealed class SampleHost : IHostProcess
+{
+    readonly Pipe toHost = new(), toClient = new();
+    public Stream Input => toHost.Writer.AsStream();
+    public Stream Output { get; }
+
+    public SampleHost(Sample sample)
+    {
+        Output = toClient.Reader.AsStream();
+        _ = Task.Run(async () =>
+        {
+            using var calls = new StreamReader(toHost.Reader.AsStream());
+            await using var lines = new StreamWriter(toClient.Writer.AsStream()) { AutoFlush = true, NewLine = "\n" };
+            await lines.WriteLineAsync($$$"""{"hello":{"protocol":{{{HostWire.Version}}},"version":"sample"}}""");
+            while (await calls.ReadLineAsync() is { } line)
+            {
+                var call = JsonDocument.Parse(line).RootElement;
+                var (id, name) = (call.GetProperty("id").GetInt32(), call.GetProperty("call").GetString());
+                var answer = name == "oldApp.look" ? """{"found":false,"isUnfinished":false,"isNew":false}""" : "{}";
+                await lines.WriteLineAsync($$$"""{"id":{{{id}}},"ok":{{{answer}}}}""");
+                if (name != "open") continue;
+                var with = call.GetProperty("with");
+                foreach (var recorded in sample.Lines)
+                    if (recorded.GetProperty("view").GetString() == with.GetProperty("view").GetString() && recorded.GetProperty("key").GetString() == with.GetProperty("key").GetString())
+                        await lines.WriteLineAsync(JsonSerializer.Serialize(recorded));
+            }
+        });
+    }
+
+    public void Kill() { }
+    public void Dispose() { }
+}
