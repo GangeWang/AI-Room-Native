@@ -1,0 +1,35 @@
+--- a/macos/Tests/AIROOMNativeTests/LiveStartButtonTests.swift
++++ b/macos/Tests/AIROOMNativeTests/LiveStartButtonTests.swift
+@@ -63,6 +63,7 @@
+         let primary = root.appendingPathComponent("state.aesgcm")
+         try Data("UNREADABLE".utf8).write(to: primary)
+         model.restore(from: backup)
++        try await assertWaiting(model, hosts: hosts, primary: primary)
+         model.cancelUnverifiedRestore()
+         XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
+         XCTAssertEqual(model.live.liveRoom?.participants, hosts)
+@@ -74,9 +75,24 @@
+         XCTAssertTrue(runner.requests.isEmpty)
+ 
+         model.restore(from: backup)
++        try await assertWaiting(model, hosts: hosts, primary: primary)
+         model.confirmUnverifiedRestore()
+         XCTAssertEqual(model.archiveStore.storage, .saved)
+         let whenRestored = try await startButtonEnabled(model)
+         XCTAssertTrue(whenRestored)
+     }
++
++    // Mount the live page alone so an outer confirmation overlay cannot mask an enabled button.
++    private func assertWaiting(_ model: WorkbenchModel, hosts: [MemberID], primary: URL,
++                               file: StaticString = #filePath, line: UInt = #line) async throws {
++        XCTAssertEqual(model.archiveStore.storage, .unavailable, file: file, line: line)
++        let copy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy, file: file, line: line)
++        XCTAssertEqual(model.live.liveRoom?.participants, hosts, file: file, line: line)
++        XCTAssertEqual(model.live.configuration.topic, "Topic", file: file, line: line)
++        let enabled = try await startButtonEnabled(model)
++        XCTAssertFalse(enabled, "Start enabled while waiting for overwrite", file: file, line: line)
++        XCTAssertEqual(model.lifecycle.host.unverifiedCopy, copy, file: file, line: line)
++        XCTAssertEqual(try Data(contentsOf: primary), Data("UNREADABLE".utf8), file: file, line: line)
++        XCTAssertEqual(try Data(contentsOf: copy), Data("UNREADABLE".utf8), file: file, line: line)
++    }
+ }
