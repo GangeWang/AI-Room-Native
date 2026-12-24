@@ -79,6 +79,11 @@ Core 用 `InterfaceLanguage.archiveText(for:)` 提供既有紀錄的雙語用語
 
 `test-swiftpm-consumers.sh` 會用新的寫法，從套件外組裝並載入一個工作站。
 
+[#429](https://github.com/GangeWang/AI-Room-Native/pull/429) 的公開介面變動如下，存檔格式同樣沒有改。
+
+- **要改才能編譯**：`LiveReport` 多了 `agentExited(name:reason:)` 和 `nobodyCanSpeak(name:reason:)`，`LiveBodyNote` 多了 `turnFailed(reason:)`。用 `switch` 逐一列出所有分支、又沒有 `default` 的呼叫端要補上。
+- **不改也能編譯**：`LiveAgentSession` 多了 `exitReason`，預設是 `nil`。沒有實作時，程式自己結束仍會報成沒有在時間內說完。要分辨兩者，請在喚醒等待中的回合之前記下原因，由 `stop()` 結束的不用填。
+
 ## 在 Mac、Linux 與 Windows 驗證共用加密運算
 
 在 `macos` 目錄下，三個平台的原生 Swift 工具鏈都可執行下列命令。

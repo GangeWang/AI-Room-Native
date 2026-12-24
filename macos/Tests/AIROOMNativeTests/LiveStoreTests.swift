@@ -374,7 +374,6 @@ final class LiveStoreTests: XCTestCase {
 
     @MainActor
     private final class BodySession: LiveAgentSession {
-        let exitReason: String? = nil
         var onExit: (@Sendable (String) -> Void)?
         var onNote: (@Sendable (String) -> Void)?
         let holdStartup: Bool

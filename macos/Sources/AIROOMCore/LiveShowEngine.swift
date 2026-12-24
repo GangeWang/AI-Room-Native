@@ -13,6 +13,11 @@ public protocol LiveAgentSession: AnyObject {
     func stop()
 }
 
+public extension LiveAgentSession {
+    /// A session that does not say so is reported as not finishing its turn in time.
+    var exitReason: String? { nil }
+}
+
 extension AgentSession: LiveAgentSession {}
 
 /// AI Room's end of the bodies' socket: it hands out the floor and relays what bodies say.
