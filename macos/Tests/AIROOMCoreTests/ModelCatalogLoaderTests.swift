@@ -93,12 +93,32 @@ final class ModelCatalogLoaderTests: XCTestCase {
         let loader = ModelCatalogLoader(runner: runner)
         loader.refresh([.codex], settings: NativeSettings())
         await settle(loader)
-        XCTAssertEqual(loader.efforts(of: "", for: .codex), ["high"], "an empty id is the CLI's default model")
-        XCTAssertEqual(loader.efforts(of: "gpt-old", for: .codex), [], "this model reports none")
-        XCTAssertEqual(loader.efforts(of: "gone", for: .codex), [])
-        XCTAssertEqual(loader.efforts(of: "haiku", for: .claude), ["low", "medium", "high"])
-        XCTAssertEqual(loader.efforts(of: "a-later-model", for: .claude), ModelCatalog.claudeEfforts)
-        XCTAssertEqual(loader.efforts(of: "", for: .unavailable), [])
+        XCTAssertEqual(loader.options(for: .codex, model: "").efforts, ["high"], "an empty id is the CLI's default model")
+        XCTAssertEqual(loader.options(for: .codex, model: "gpt-old").efforts, [], "this model reports none")
+        XCTAssertEqual(loader.options(for: .codex, model: "gone").efforts, [])
+        XCTAssertEqual(loader.options(for: .claude, model: "haiku").efforts, ["low", "medium", "high"])
+        XCTAssertEqual(loader.options(for: .claude, model: "a-later-model").efforts, ModelCatalog.claudeEfforts)
+        XCTAssertEqual(loader.options(for: .unavailable, model: "").efforts, [])
+    }
+
+    /// ZCode's list is read from its files each time: a picker needs the list and the efforts together.
+    func testAPickerReadsZCodesListOnceAndLaterSelectionsReadItAgain() {
+        var reads = 0
+        let first = ModelChoice(id: "glm-a", title: "GLM A", efforts: ["low"], isDefault: true)
+        let second = ModelChoice(id: "glm-b", title: "GLM B", efforts: ["high", "max"])
+        let loader = ModelCatalogLoader(runner: CatalogAnswers(), zcodeModels: {
+            reads += 1
+            return reads < 3 ? [first, second] : [second]
+        })
+        let options = loader.options(for: .zcode, model: "glm-b")
+        XCTAssertEqual(options.choices, [first, second])
+        XCTAssertEqual(options.efforts, ["high", "max"])
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(loader.options(for: .zcode, model: "").efforts, ["low"], "the desktop's default model")
+        XCTAssertEqual(reads, 2)
+        XCTAssertEqual(loader.choices(for: .zcode), [second], "a new file on disk is seen without a refresh")
+        _ = loader.options(for: .claude, model: "opus")
+        XCTAssertEqual(reads, 3, "other programs never touch ZCode's files")
     }
 
     func testClaudeFallsBackToItsAliasesAndDeepSeekHasAFixedList() {
