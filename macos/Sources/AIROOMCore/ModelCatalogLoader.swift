@@ -6,6 +6,8 @@ import Foundation
 @MainActor
 public final class ModelCatalogLoader {
     private let runner: any ModelCatalogQuerying
+    /// Reads the desktop's files on every call, so a caller should ask once per use.
+    private let zcodeModels: () -> [ModelChoice]
 
     /// Called before `catalogs` or `loading` changes.
     public var onChange: (() -> Void)?
@@ -14,8 +16,10 @@ public final class ModelCatalogLoader {
     /// CLIs being asked right now.
     public private(set) var loading: Set<Executor> = [] { willSet { onChange?() } }
 
-    public init(runner: any ModelCatalogQuerying) {
+    public init(runner: any ModelCatalogQuerying,
+                zcodeModels: @escaping () -> [ModelChoice] = { ZCode.modelChoices() }) {
         self.runner = runner
+        self.zcodeModels = zcodeModels
     }
 
     /// The CLI's live catalog; Claude falls back to its family aliases if the query failed.
@@ -25,19 +29,20 @@ public final class ModelCatalogLoader {
         case .claude: return live.isEmpty ? ModelCatalog.claude : live
         case .codex, .antigravity, .unavailable: return live
         case .deepseek: return DeepSeekHarness.models
-        case .zcode: return ZCode.modelChoices()
+        case .zcode: return zcodeModels()
         }
     }
 
-    /// The efforts a saved model offers; an empty id is the CLI's own default. Some models
-    /// report none. Claude Code's are known even when its list does not name the model.
-    public func efforts(of model: String, for executor: Executor) -> [String] {
+    /// What a picker shows for a saved model: the CLI's list, and the efforts that model offers,
+    /// both from one reading. An empty id is the CLI's own default. Some models report no
+    /// efforts; Claude Code's are known even when its list does not name the model.
+    public func options(for executor: Executor, model: String) -> (choices: [ModelChoice], efforts: [String]) {
         let choices = choices(for: executor)
         let chosen = model.isEmpty ? choices.first(where: \.isDefault) : choices.first { $0.id == model }
-        if let chosen { return chosen.efforts }
+        if let chosen { return (choices, chosen.efforts) }
         switch executor {
-        case .claude: return ModelCatalog.claudeEfforts
-        case .codex, .deepseek, .antigravity, .zcode, .unavailable: return []
+        case .claude: return (choices, ModelCatalog.claudeEfforts)
+        case .codex, .deepseek, .antigravity, .zcode, .unavailable: return (choices, [])
         }
     }
 

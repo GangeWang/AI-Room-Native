@@ -465,14 +465,13 @@ struct ChatView: View {
     }
 
     private var modelPickers: some View {
-        let choices = catalogStore.service.choices(for: archiveStore.executor(of: agent))
         let current = topic?.model ?? ""
         // An empty choice inherits the member card's default, then the CLI's.
         let card = store.card(agent)
         let inherited = card?.defaultModel ?? ""
         let effective = current.isEmpty ? inherited : current
         // Efforts follow the chosen model (or the CLI default); some models report none.
-        let efforts = catalogStore.service.efforts(of: effective, for: archiveStore.executor(of: agent))
+        let (choices, efforts) = catalogStore.service.options(for: archiveStore.executor(of: agent), model: effective)
         let inheritedEffort = current.isEmpty ? card?.defaultEffort ?? "" : ""
         return HStack(spacing: 6) {
             Picker(t("模型", "Model"), selection: Binding(get: { current }, set: { value in
