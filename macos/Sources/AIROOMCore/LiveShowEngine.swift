@@ -390,19 +390,6 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         return LiveShowPolicy.nextSpeaker(participants: hosts, last: last)
     }
 
-    /// Who AI Room writes the next line for. Each line runs on the program the member's card names by then.
-    private func nextLineSpeaker(roomID: UUID, started: Date, config: LiveShowSettings, last: MemberID?) -> MemberID? {
-        guard let speaker = nextSpeaker(among: archive.enabledParticipants(of: roomID), started: started,
-                                        config: config, last: last) else { return nil }
-        // A confirmed fresh 100% sample is an actual rate limit. Unknown quota
-        // is NOT interpreted as 0%; bounded manual live sessions may continue.
-        if services.quotaExhausted(speaker) {
-            services.report(.quotaExhausted(speaker))
-            return nil
-        }
-        return speaker
-    }
-
     private func lineLoop(roomID: UUID, started: Date, config: LiveShowSettings) async {
         var ahead: Turn?
         defer {
@@ -416,22 +403,29 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         }
         let settings = archive.settings
         while let index = archive.rooms.firstIndex(where: { $0.id == roomID }) {
-            let turn: Turn
             if let prepared = ahead, prepared.cutIns != hostCutIns {
                 // The host cut in after this line was started: it never saw the
-                // instruction. Drop it and rewrite so the very next line answers.
+                // instruction. Drop it, and choose again below so the very next line answers.
                 ahead = nil
                 prepared.reply.cancel()
                 cancelRun(prepared.runID)
                 runIDs.remove(prepared.runID)
                 archive.rooms[index].entries.removeAll { $0.id == prepared.entryID }
-                turn = beginTurn(roomID: roomID, index: index, speaker: prepared.speaker, config: config, settings: settings)
-            } else if let prepared = ahead {
+            }
+            let turn: Turn
+            if let prepared = ahead {
                 turn = prepared
                 ahead = nil
             } else {
-                guard let speaker = nextLineSpeaker(roomID: roomID, started: started, config: config,
-                                                    last: lastSpeaker) else { break }
+                // Members can be switched on or off, or moved to another program, until their line is written.
+                guard let speaker = nextSpeaker(among: archive.enabledParticipants(of: roomID), started: started,
+                                                config: config, last: lastSpeaker) else { break }
+                // A confirmed fresh 100% sample is an actual rate limit. Unknown quota
+                // is NOT interpreted as 0%; bounded manual live sessions may continue.
+                if services.quotaExhausted(speaker) {
+                    services.report(.quotaExhausted(speaker))
+                    break
+                }
                 turn = beginTurn(roomID: roomID, index: index, speaker: speaker, config: config, settings: settings)
             }
             let speaker = turn.speaker, entryID = turn.entryID
@@ -459,10 +453,12 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 if performs {
                     // The next co-host writes its line while this one is spoken, so
                     // the gap after the voice is only the delay, not a whole model
-                    // run. Skipped on summary turns, which use their own run.
+                    // run. Skipped on summary turns, which use their own run, and for a used-up
+                    // account: it may recover by its turn, and only then does it end the show.
                     let summaryDue = turns % 12 == 0
                     if !summaryDue, let current = archive.rooms.firstIndex(where: { $0.id == roomID }),
-                       let next = nextLineSpeaker(roomID: roomID, started: started, config: config, last: speaker) {
+                       let next = nextSpeaker(among: archive.enabledParticipants(of: roomID), started: started,
+                                              config: config, last: speaker), !services.quotaExhausted(next) {
                         ahead = beginTurn(roomID: roomID, index: current, speaker: next, config: config, settings: settings)
                     }
                     // Waits for the voice to finish so co-hosts never overlap.
@@ -537,7 +533,9 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     }
 
     private func summarizeHistory(roomID: UUID, settings: NativeSettings) async {
-        guard !stopRequested, let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
+        let writer = MemberID.codex
+        guard !stopRequested, !services.quotaExhausted(writer),
+              let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
               let last = archive.rooms[index].entries.last(where: { $0.delivery == .completed && $0.speaker == .assistant }) else { return }
         let digestInput = RoomPromptBuilder.snapshot(room: archive.rooms[index],
             maxEntries: 16, maxCharacters: 7_000, language: settings.language).transcript
@@ -546,7 +544,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         runner.reserve(id)
         runIDs.insert(id)
         do {
-            let answer = try await runner.runDetailed(id: id, agent: .codex, prompt: prompt, settings: settings,
+            let answer = try await runner.runDetailed(id: id, agent: writer, prompt: prompt, settings: settings,
                                                       fallbackWorkspace: services.workspace, access: .readOnly,
                                                       options: CLIRunOptions(), onUpdate: { _ in }).text
             if !stopRequested && !Task.isCancelled {
