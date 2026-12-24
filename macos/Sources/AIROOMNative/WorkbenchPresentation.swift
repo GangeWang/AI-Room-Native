@@ -56,7 +56,7 @@ final class WorkbenchPresentation {
         case .legacyProject(let value):
             status.message = ProjectPresentation(language: language).legacy(value)
         case .live(let value):
-            status.message = LivePresentation(language: language).text(value)
+            status.message = LivePresentation(language: language, name: archive.archive.memberName).text(value)
         }
     }
 

@@ -3,6 +3,8 @@ import Foundation
 
 struct LivePresentation: BilingualPresentation {
     let language: InterfaceLanguage
+    /// What a member is called. An added member's own ID means nothing to the owner.
+    var name: (MemberID) -> String = { $0.rawValue }
 
     func text(_ report: LiveReport) -> String {
         switch report {
@@ -20,9 +22,9 @@ struct LivePresentation: BilingualPresentation {
         case .topicRequired:
             return pick("請先設定直播主題。", "Set a show topic first.")
         case .quotaExhausted(let speaker):
-            return pick("\(speaker.rawValue) 的官方額度已用盡，直播已暫停。", "Show paused. \(speaker.rawValue) ran out of quota.")
+            return pick("\(name(speaker)) 的官方額度已用盡，直播已暫停。", "Show paused. \(name(speaker)) ran out of quota.")
         case .replyFailed(let speaker):
-            return pick("直播已停止，因為 \(speaker.rawValue) 的回覆沒有成功完成。請檢查帳號及連線。", "Show stopped because \(speaker.rawValue) did not finish replying. Check the account and connection.")
+            return pick("直播已停止，因為 \(name(speaker)) 的回覆沒有成功完成。請檢查帳號及連線。", "Show stopped because \(name(speaker)) did not finish replying. Check the account and connection.")
         case .missingBody:
             return pick("找不到身體程式（airoom-body），改用 AI Room 代演。", "Could not find airoom-body. AI Room will control the avatar.")
         case .bodyUnavailable(let error):

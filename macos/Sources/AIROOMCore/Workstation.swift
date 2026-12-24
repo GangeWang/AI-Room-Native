@@ -157,8 +157,8 @@ public enum AttentionBuilder {
             } else if let task = flow.plan?.tasks.first(where: { $0.status == .disputed }) {
                 add("flow-dispute-\(task.id)", .reviewDisputed(project: flow.title, task: task.title), target)
             } else if let wait = flow.quotaWaits.first {
-                add("flow-quota-\(wait.id)-\(wait.ready)", wait.ready ? .quotaRecovered(project: flow.title, member: wait.agent.rawValue)
-                    : .quotaExhausted(project: flow.title, member: wait.agent.rawValue), target)
+                add("flow-quota-\(wait.id)-\(wait.ready)", wait.ready ? .quotaRecovered(project: flow.title, member: name(wait.agent))
+                    : .quotaExhausted(project: flow.title, member: name(wait.agent)), target)
             } else if flow.paused, flow.plan?.tasks.contains(where: { $0.status == .failed }) == true {
                 add("flow-failed-\(flow.id)", .taskUnfinished(project: flow.title), target)
             }
