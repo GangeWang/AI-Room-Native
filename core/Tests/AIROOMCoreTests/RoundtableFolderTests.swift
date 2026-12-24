@@ -66,8 +66,9 @@ final class RoundtableFolderTests: XCTestCase {
 
     func testScratchAccessPerExecutor() {
         XCTAssertTrue(ExecutionAccess.scratch.writes)
+        // Mac and Linux; CommandWorkerRunTests covers Claude Code on Windows, which has no sandbox.
         XCTAssertFalse(ExecutionAccess.readFiles.writes)
-        let claudeArgs = CommandPlan.arguments(for: .claude, access: .scratch, shielded: "/Users/x/My Repo/")
+        let claudeArgs = CommandPlan.arguments(for: .claude, access: .scratch, shielded: "/Users/x/My Repo/", rules: .posix)
         let tools = claudeArgs[claudeArgs.firstIndex(of: "--tools")! + 1]
         XCTAssertEqual(tools, "Bash,Read,Edit,Write,Glob,Grep")
         XCTAssertFalse(tools.contains("Web"))
@@ -79,18 +80,18 @@ final class RoundtableFolderTests: XCTestCase {
         XCTAssertEqual((settings["permissions"] as? [String: [String]])?["deny"],
                        ["Read(//Users/x/My Repo)", "Read(//Users/x/My Repo/**)"])
         // Reading runs are shielded too, without a sandbox (they have no shell).
-        let reading = CommandPlan.arguments(for: .claude, access: .readFiles, shielded: "/p")
+        let reading = CommandPlan.arguments(for: .claude, access: .readFiles, shielded: "/p", rules: .posix)
         XCTAssertEqual(reading.last, #"{"permissions":{"deny":["Read(//p)","Read(//p/**)"]}}"#)
         // Glob characters: escaped for the tools, and no shell (the sandbox can't hide such a path).
-        let odd = CommandPlan.arguments(for: .claude, access: .scratch, shielded: "/Users/x/odd[1]{x}")
+        let odd = CommandPlan.arguments(for: .claude, access: .scratch, shielded: "/Users/x/odd[1]{x}", rules: .posix)
         XCTAssertEqual(odd[odd.firstIndex(of: "--tools")! + 1], "Read,Edit,Write,Glob,Grep")
         let oddSettings = try! JSONSerialization.jsonObject(with: Data(odd[odd.firstIndex(of: "--settings")! + 1].utf8)) as! [String: Any]
         XCTAssertEqual((oddSettings["permissions"] as? [String: [String]])?["deny"]?.first, #"Read(//Users/x/odd\[1\]\{x\})"#)
         // Writing runs edit the folder they're given, and tool-less runs need no settings.
-        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .stagedWrite, shielded: "/p").contains("--settings"))
-        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .readOnly, shielded: "/p").contains("--settings"))
+        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .stagedWrite, shielded: "/p", rules: .posix).contains("--settings"))
+        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .readOnly, shielded: "/p", rules: .posix).contains("--settings"))
         // Writing runs without the scratch flag keep no shell.
-        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .stagedWrite).contains { $0.contains("Bash") })
+        XCTAssertFalse(CommandPlan.arguments(for: .claude, access: .stagedWrite, rules: .posix).contains { $0.contains("Bash") })
         XCTAssertTrue(CommandPlan.arguments(for: .codex, access: .scratch).contains("workspace-write"))
         XCTAssertEqual(DeepSeekHarness.permissionMode(.scratch), "workspace-write")
         XCTAssertEqual(ZCode.mode(for: .scratch), "build")

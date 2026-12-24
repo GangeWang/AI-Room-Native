@@ -32,8 +32,11 @@ struct CLIAttempt {
 
     func submit(_ agent: Executor, in directory: URL, input: Data, environment: [String: String],
                 patch: URL? = nil, stream: CLIStream) throws -> CLIRunResult {
-        let args = CommandPlan.arguments(for: agent, access: access, options: options, patch: patch?.path,
-                                         shielded: access.editsInPlace ? nil : cwd.path)
+        let shielded = access.editsInPlace ? nil : cwd.path
+        if let path = CommandPlan.unshieldablePath(for: agent, access: access, options: options, shielded: shielded) {
+            throw NativeCLIError.invalidWorkspace(path)
+        }
+        let args = CommandPlan.arguments(for: agent, access: access, options: options, patch: patch?.path, shielded: shielded)
         let command = PromptProcess(executable: binary, arguments: args, directory: directory,
                                     environment: environment, input: input)
         var parser = CLIEventAccumulator(agent: agent)

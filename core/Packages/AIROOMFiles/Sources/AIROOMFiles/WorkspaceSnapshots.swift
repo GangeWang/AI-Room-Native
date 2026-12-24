@@ -52,11 +52,21 @@ public struct WorkspaceSnapshots {
         return files
     }
 
+    /// Foundation calls a Windows directory junction an ordinary folder.
+    private func isLink(_ url: URL, _ values: URLResourceValues) throws -> Bool {
+        #if os(Windows)
+        return try TransactionFiles(manager: manager).entry(at: url)?.kind == .other
+        #else
+        return values.isSymbolicLink == true
+        #endif
+    }
+
     public func sameTree(_ a: URL, _ b: URL) throws -> Bool {
         let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey]
         let left = try a.resourceValues(forKeys: keys), right = try b.resourceValues(forKeys: keys)
-        if left.isSymbolicLink == true || right.isSymbolicLink == true {
-            guard left.isSymbolicLink == true, right.isSymbolicLink == true else { return false }
+        let leftIsLink = try isLink(a, left), rightIsLink = try isLink(b, right)
+        if leftIsLink || rightIsLink {
+            guard leftIsLink, rightIsLink else { return false }
             return try manager.destinationOfSymbolicLink(atPath: a.path) == manager.destinationOfSymbolicLink(atPath: b.path)
         }
         if left.isRegularFile == true && right.isRegularFile == true {

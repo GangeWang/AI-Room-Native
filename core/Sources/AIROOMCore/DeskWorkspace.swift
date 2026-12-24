@@ -41,6 +41,8 @@ public final class DeskWorkspace {
     }
 
     public func personalFolder(_ agent: MemberID) throws -> URL {
+        // An imported member id must not lead elsewhere through a Windows separator or device.
+        guard PathRules.current == .posix || PathRules.windows.isPlainName(agent.handle) else { throw WorkspaceError.unsafeFile(agent.handle) }
         let folder = root.appendingPathComponent("members/\(agent.handle)/home", isDirectory: true)
         try copies.create(folder)
         return folder
@@ -119,11 +121,10 @@ public final class DeskWorkspace {
             incompleteStage = stage
         }
         if !original.isEmpty {
-            let source = URL(fileURLWithPath: original).resolvingSymlinksInPath().path
+            let source = URL(fileURLWithPath: original).resolvingSymlinksInPath()
             for folder in [directory, incompleteStage].compactMap({ $0 }) {
-                let path = folder.resolvingSymlinksInPath().path
-                guard source != path, !source.hasPrefix(path + "/"), !path.hasPrefix(source + "/") else {
-                    throw WorkspaceError.unsafeFile(source)
+                guard !copies.overlaps(source, folder.resolvingSymlinksInPath()) else {
+                    throw WorkspaceError.unsafeFile(source.path)
                 }
             }
         }

@@ -622,4 +622,31 @@ extension DeskWorkspaceTests {
         XCTAssertTrue(desk.hasCopy(topic: topic))
         XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
     }
+
+    #if os(Windows)
+    /// A project on a drive that was unplugged must not keep its topic locked.
+    func testManualRecoveryFinishesWhileTheProjectsDriveIsGone() throws {
+        let (topic, _, _, _, transaction) = try interruptedWriteBack()
+        let letter = try XCTUnwrap("QRSTUVWXYZ".first { !fm.fileExists(atPath: "\($0):/") })
+        let unavailable = "\(letter):/offline-project"
+        let notice = try XCTUnwrap(desk.recoveryNotice(topic: topic, agent: .claude, original: unavailable))
+        let report = try desk.finishManualRecovery(topic: topic, agent: .claude, original: unavailable, notice: notice)
+        XCTAssertEqual(report.trashedSnapshots.first?.lastPathComponent, transaction.lastPathComponent)
+        XCTAssertThrowsError(try desk.staging.prepare(id: UUID(), source: URL(fileURLWithPath: unavailable, isDirectory: true))) {
+            guard case .missing? = $0 as? WorkspaceError else { return XCTFail("The owner must read that the folder is missing: \($0)") }
+        }
+    }
+
+    /// The recovery folders are thrown away, so the project must not be one of them under another name.
+    func testManualRecoveryRefusesAProjectThatIsItsOwnRecoveryFolder() throws {
+        let (topic, _, _, journal, _) = try interruptedWriteBack()
+        let alias = base.appendingPathComponent("alias")
+        try WindowsFileFixture.junction(at: alias, to: journal.deletingLastPathComponent())
+        for project in [alias.path, journal.deletingLastPathComponent().path.uppercased()] {
+            guard let notice = desk.recoveryNotice(topic: topic, agent: .claude, original: project) else { return XCTFail(project) }
+            XCTAssertThrowsError(try desk.finishManualRecovery(topic: topic, agent: .claude, original: project, notice: notice), project)
+            XCTAssertTrue(fm.fileExists(atPath: journal.path))
+        }
+    }
+    #endif
 }

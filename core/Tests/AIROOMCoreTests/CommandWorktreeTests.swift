@@ -249,7 +249,11 @@ final class CommandWorktreeTests: XCTestCase {
             catch { XCTAssertEqual(error as? CommandWorktreeError, .worktreeLinkChanged(room.work.path), tamper) }
         }
         try FileManager.default.removeItem(at: dotGit)
+        #if os(Windows)
+        try WindowsFileFixture.junction(at: dotGit, to: room.gitDirectory)
+        #else
         try FileManager.default.createSymbolicLink(atPath: dotGit.path, withDestinationPath: room.gitDirectory.path)
+        #endif
         do { _ = try await worktree.changes(in: room); XCTFail("symlink") }
         catch { XCTAssertEqual(error as? CommandWorktreeError, .worktreeLinkChanged(room.work.path)) }
         XCTAssertTrue(git.calls.isEmpty, "No git command ran in a work area with an edited pointer.")

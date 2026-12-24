@@ -1,22 +1,22 @@
+import AIROOMFiles
 import Foundation
 
 /// A path inside a command room's worktree, as members and the app name it.
 public enum WorktreePath {
-    /// Relative, without `.`/`..` steps, outside `.git`; nil when it would leave
-    /// the worktree or is not a file path at all. Lexical only: a symlink inside
-    /// the worktree can still point outside it, so whoever touches the file
-    /// checks `staysInside` as well.
-    public static func normalize(_ raw: String) -> String? {
+    /// Relative with `/` between names, without `.`/`..` steps, outside `.git`;
+    /// nil when it would leave the worktree or is not a file path at all. On
+    /// Windows that includes drives, streams, devices and names Windows would
+    /// rewrite. Lexical only: a link inside the worktree can still point outside
+    /// it, so whoever touches the file checks `staysInside` as well.
+    public static func normalize(_ raw: String, rules: PathRules = .current) -> String? {
         // Spaces belong to file names; only a stray line break is dropped.
         let trimmed = raw.trimmingCharacters(in: .newlines)
-        guard !trimmed.trimmingCharacters(in: .whitespaces).isEmpty, !trimmed.hasPrefix("/"), !trimmed.hasPrefix("~"),
-              !trimmed.hasSuffix("/"), !trimmed.contains("\0"), !trimmed.contains("\n") else { return nil }
+        guard !trimmed.trimmingCharacters(in: .whitespaces).isEmpty, !rules.startsWithSeparator(trimmed), !trimmed.hasPrefix("~"),
+              !rules.endsWithSeparator(trimmed), !trimmed.contains("\0"), !trimmed.contains("\n") else { return nil }
         var parts: [String] = []
-        for part in trimmed.split(separator: "/", omittingEmptySubsequences: true) {
-            if part == "." { continue }
-            // APFS ignores case, so `.GIT` is the same entry as `.git`.
-            if part == ".." || part.lowercased() == ".git" { return nil }
-            parts.append(String(part))
+        for part in rules.names(in: trimmed) where part != "." {
+            guard rules.isPlainName(part), !rules.isGitFolder(part) else { return nil }
+            parts.append(part)
         }
         return parts.isEmpty ? nil : parts.joined(separator: "/")
     }
@@ -31,15 +31,20 @@ public enum WorktreePath {
     /// A worktree-relative path to the same file for both locking and committing.
     public static func resolveInside(_ path: String, root: URL, files: FileManager = .default) -> String? {
         guard let normalized = normalize(path), let base = resolve(root.path, hops: 0, files: files) else { return nil }
-        let prefix = base == "/" ? base : base + "/"
-        guard let target = resolve(prefix + normalized, hops: 0, files: files),
-              target.hasPrefix(prefix) else { return nil }
-        let relative = String(target.dropFirst(prefix.count))
+        guard let target = resolve(PathRules.current.join(base, normalized), hops: 0, files: files),
+              let relative = PathRules.current.relative(target, to: base) else { return nil }
         return normalize(relative) == relative ? relative : nil
     }
 
-    /// Follows symlinks one component at a time; nil after too many hops (a loop).
+    /// Where a path lands after following links; nil after too many hops (a loop).
+    ///
+    /// Windows follows the links itself, without `files`: the text of a link can
+    /// name a volume or a device, and one file can have a long and a short name.
+    /// nil there also means that Windows cannot tell, as with a dangling link.
     static func resolve(_ path: String, hops: Int, files: FileManager = .default) -> String? {
+        #if os(Windows)
+        return WindowsLandingPath.of(path)
+        #else
         guard hops < 32 else { return nil }
         let parts = path.split(separator: "/").map(String.init)
         var resolved = "/"
@@ -55,6 +60,7 @@ public enum WorktreePath {
             resolved = next
         }
         return resolved
+        #endif
     }
 
     /// Normalize Unicode and fold case conservatively across APFS volumes.

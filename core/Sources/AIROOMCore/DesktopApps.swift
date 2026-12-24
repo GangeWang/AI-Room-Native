@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 /// Official, documented desktop deep links. These are *handoffs*, not an SDK and
@@ -37,13 +38,22 @@ public enum DesktopAppHandoff {
         let workspace = selectedWorkspace.trimmingCharacters(in: .whitespacesAndNewlines)
         if !workspace.isEmpty {
             let expanded = (workspace as NSString).expandingTildeInPath
-            guard expanded.hasPrefix("/"), !expanded.contains("\0") else { throw LinkError.invalidDirectory(workspace) }
-            let resolved = URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL.resolvingSymlinksInPath()
-            var directory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &directory), directory.boolValue else {
+            guard PathRules.current.isAbsolute(expanded), !expanded.contains("\0") else { throw LinkError.invalidDirectory(workspace) }
+            #if os(Windows)
+            // A folder on a drive, in the spelling Windows programs expect. Not a
+            // network share, unless the owner gave it a drive letter.
+            guard !PathRules.windows.startsWithSeparator(expanded), let landing = WindowsLandingPath.of(expanded) else {
                 throw LinkError.invalidDirectory(workspace)
             }
-            components.queryItems = [URLQueryItem(name: link.folderKey, value: resolved.path)]
+            let folder = PathRules.windows.native(PathRules.windows.startsWithSeparator(landing) ? expanded : landing)
+            #else
+            let folder = URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL.resolvingSymlinksInPath().path
+            #endif
+            var directory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: folder, isDirectory: &directory), directory.boolValue else {
+                throw LinkError.invalidDirectory(workspace)
+            }
+            components.queryItems = [URLQueryItem(name: link.folderKey, value: folder)]
         }
         guard let url = components.url else { preconditionFailure("Invalid desktop app URL encoding") }
         return url

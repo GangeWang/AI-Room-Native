@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 
 public enum PrivacyError: Error, LocalizedError {
@@ -114,7 +115,11 @@ public enum PrivacyGuard {
         return toolFolders.contains(last) ? .toolFolder : .sensitivePath
     }
 
-    public static func blocked(relativePath: String) -> Bool {
+    /// On Windows a name the system would rewrite, or a short name of `.git`, may
+    /// open something else than it says, so it is blocked as well.
+    public static func blocked(relativePath: String, rules: PathRules = .current) -> Bool {
+        if rules == .windows,
+           rules.names(in: relativePath).contains(where: { !rules.isPlainName($0) || rules.isGitFolder($0) }) { return true }
         let normalized = relativePath.replacingOccurrences(of: "\\", with: "/").lowercased()
         let components = normalized.split(separator: "/").map(String.init)
         guard !components.isEmpty else { return false }

@@ -75,6 +75,9 @@ public struct RoomWorkspace: Equatable, Sendable {
 
     public init?(room: CommandRoom, dataFolder: URL) {
         guard !room.branch.isEmpty else { return nil }
+        // Our own branch names are plain; one from an edited save may not be.
+        if PathRules.current == .windows, let name = room.branch.split(separator: "/").last,
+           !PathRules.windows.isPlainName(String(name)) { return nil }
         let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
         self.init(work: Self.workFolder(in: repository, branch: room.branch),
                   gitDirectory: dataFolder.appendingPathComponent("\(room.id.uuidString).git", isDirectory: true))
@@ -138,7 +141,9 @@ public actor CommandWorktree {
     }
 
     private func validateCodexWorkerLocations(_ locations: [URL]) throws {
-        let temp = ["/tmp", files.temporaryDirectory.path].compactMap {
+        // Codex opens `/tmp` to every worker, and on Windows both TEMP and TMP instead.
+        let shared = PathRules.current == .posix ? ["/tmp"] : ["TEMP", "TMP"].compactMap { CLIHost.environment[$0] }
+        let temp = (shared + [files.temporaryDirectory.path]).compactMap {
             WorktreePath.resolve($0, hops: 0, files: files).map(WorktreePath.lockKey)
         }
         for location in locations {
@@ -146,7 +151,7 @@ public actor CommandWorktree {
                 throw CommandWorktreeError.outsideWorktree(location.path)
             }
             let key = WorktreePath.lockKey(path)
-            if temp.contains(where: { key == $0 || key.hasPrefix($0 == "/" ? "/" : $0 + "/") }) {
+            if temp.contains(where: { key == $0 || PathRules.current.relative(key, to: $0) != nil }) {
                 throw CommandWorktreeError.temporaryCodexWorkspace(location.path)
             }
         }
@@ -230,7 +235,9 @@ public actor CommandWorktree {
         let actual = try head(of: workspace)
         guard actual == expectedHead else { throw CommandWorktreeError.headMoved(expected: expectedHead, actual: actual) }
         let paths = try changes(in: workspace).map(\.path)
-        let selected = paths.contains(requested) ? requested : resolved
+        // Git for Windows looks inside junctions, so it can list one file twice.
+        // Only the place it lands is locked and may be committed.
+        let selected = PathRules.current == .posix && paths.contains(requested) ? requested : resolved
         guard paths.contains(selected) else { throw CommandWorktreeError.nothingToCommit(selected) }
 
         let index = workspace.gitDirectory.appendingPathComponent("airoom-index-\(UUID())")
@@ -305,7 +312,7 @@ public actor CommandWorktree {
         let changed = try changes(in: workspace)
         // Git can track a changed symlink itself. Otherwise an alias refers to
         // the changed file at the path that the lock table also uses.
-        let normalized = changed.contains { $0.path == requested } ? requested : resolved
+        let normalized = PathRules.current == .posix && changed.contains { $0.path == requested } ? requested : resolved
         guard changed.contains(where: { $0.path == normalized }) else {
             throw CommandWorktreeError.nothingToCommit(normalized)
         }
@@ -371,9 +378,10 @@ public actor CommandWorktree {
             throw CommandWorktreeError.worktreeLinkChanged(workspace.work.path)
         }
         let pointer = text.dropFirst("gitdir: ".count).trimmingCharacters(in: .whitespacesAndNewlines)
-        let target = pointer.hasPrefix("/") ? pointer : workspace.work.appendingPathComponent(pointer).path
-        guard let resolved = WorktreePath.resolve(target, hops: 0),
-              let expected = WorktreePath.resolve(workspace.gitDirectory.path, hops: 0), resolved == expected else {
+        let target = PathRules.current.isAbsolute(pointer) ? pointer : workspace.work.appendingPathComponent(pointer).path
+        guard let expected = WorktreePath.resolve(workspace.gitDirectory.path, hops: 0),
+              [workspace.gitDirectory.path, expected].contains(where: { PathRules.current.haveSameRoot(target, $0) }),
+              let resolved = WorktreePath.resolve(target, hops: 0), resolved == expected else {
             throw CommandWorktreeError.worktreeLinkChanged(workspace.work.path)
         }
     }

@@ -3,7 +3,8 @@ import Foundation
 import WinSDK
 
 /// Pin directory handles without FILE_SHARE_DELETE while using their paths.
-/// Reject reparse points instead of silently following them into another tree.
+/// Reject reparse points instead of silently following them into another tree,
+/// and short names, which would let `GIT~1` pass for something other than `.git`.
 public final class WorkspaceRoot {
     private let root: URL
     private let directories: [Handle]
@@ -67,6 +68,7 @@ public final class WorkspaceRoot {
         var parent = root
         var pins = directories
         for part in parts.dropLast() {
+            guard WindowsLandingPath.isOwnName(part, in: parent) else { throw WorkspaceFileError.unsafeFile(path) }
             parent.appendPathComponent(part, isDirectory: true)
             if let handle = try Self.open(parent, directory: true) { pins.append(handle); continue }
             guard create else { return nil }
@@ -75,7 +77,8 @@ public final class WorkspaceRoot {
             pins.append(handle)
         }
         return try withExtendedLifetime(pins) {
-            try action(parent.appendingPathComponent(parts[parts.count - 1], isDirectory: false))
+            guard WindowsLandingPath.isOwnName(parts[parts.count - 1], in: parent) else { throw WorkspaceFileError.unsafeFile(path) }
+            return try action(parent.appendingPathComponent(parts[parts.count - 1], isDirectory: false))
         }
     }
 

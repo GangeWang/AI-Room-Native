@@ -4,6 +4,28 @@ import XCTest
 
 final class FileLockTableTests: XCTestCase {
     private let a = UUID(), b = UUID()
+    #if os(Windows)
+    private let virtualRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("airoom-lock-\(UUID())/root", isDirectory: true)
+
+    override func setUpWithError() throws {
+        try FileManager.default.createDirectory(at: virtualRoot, withIntermediateDirectories: true)
+    }
+    override func tearDownWithError() throws { try FileManager.default.removeItem(at: virtualRoot.deletingLastPathComponent()) }
+
+    /// A link can appear between two claims. Windows follows links itself, so these are real junctions.
+    private final class LinkedFiles: FileManager {
+        func link(_ path: String, to destination: String) {
+            let link = URL(fileURLWithPath: path), folder = link.deletingLastPathComponent()
+            // "/etc" stands for a folder outside the worktree.
+            let target = destination.hasPrefix("/") ? folder.deletingLastPathComponent().appendingPathComponent("outside")
+                : folder.appendingPathComponent(destination)
+            XCTAssertNoThrow(try createDirectory(at: target, withIntermediateDirectories: true))
+            try? removeItem(at: link)
+            XCTAssertNoThrow(try WindowsFileFixture.junction(at: link, to: target))
+        }
+    }
+    #else
     private let virtualRoot = URL(fileURLWithPath: "/airoom-lock-fixture", isDirectory: true)
 
     /// Symlinks that exist only in the test, so a link can appear between two claims.
@@ -16,6 +38,18 @@ final class FileLockTableTests: XCTestCase {
             guard let destination = links[path] else { throw CocoaError(.fileReadNoSuchFile) }
             return destination
         }
+    }
+    #endif
+
+    /// A link to a folder; on Windows a junction, which any account may make.
+    private func link(_ url: URL, to destination: String) throws {
+        #if os(Windows)
+        let relative = !URL(fileURLWithPath: destination).path.elementsEqual(destination)
+        try WindowsFileFixture.junction(at: url, to: relative ? url.deletingLastPathComponent().appendingPathComponent(destination)
+                                        : URL(fileURLWithPath: destination))
+        #else
+        try FileManager.default.createSymbolicLink(atPath: url.path, withDestinationPath: destination)
+        #endif
     }
 
     func testALinkMadeAfterAClaimCannotOpenASecondLockOnTheSameFile() {
@@ -73,7 +107,9 @@ final class FileLockTableTests: XCTestCase {
         XCTAssertEqual(WorktreePath.normalize("notes.md"), "notes.md")
         XCTAssertEqual(WorktreePath.normalize("./docs//guide.md\n"), "docs/guide.md")
         XCTAssertEqual(WorktreePath.normalize("src/./a.swift"), "src/a.swift")
-        XCTAssertEqual(WorktreePath.normalize(" a.txt "), " a.txt ", "Spaces can be part of a file name.")
+        XCTAssertEqual(WorktreePath.normalize(" a.txt"), " a.txt", "Spaces can be part of a file name.")
+        XCTAssertEqual(WorktreePath.normalize(" a.txt ", rules: .posix), " a.txt ")
+        XCTAssertNil(WorktreePath.normalize(" a.txt ", rules: .windows), "Windows would open \" a.txt\".")
         for outside in ["", "  ", "/etc/passwd", "~/x", "../x", "a/../../x", "a/..", ".git/config", "a/.git/HEAD",
                         ".GIT/config", "a/.Git/HEAD", ".gIt", ".", "a\0b", "src/", "a\nb"] {
             XCTAssertNil(WorktreePath.normalize(outside), outside)
@@ -87,11 +123,10 @@ final class FileLockTableTests: XCTestCase {
         try fm.createDirectory(at: root.appendingPathComponent("src"), withIntermediateDirectories: true)
         try fm.createDirectory(at: outside, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: sandbox) }
-        try fm.createSymbolicLink(atPath: root.appendingPathComponent("out").path, withDestinationPath: outside.path)
-        try fm.createSymbolicLink(atPath: root.appendingPathComponent("up").path, withDestinationPath: "../outside")
-        try fm.createSymbolicLink(atPath: root.appendingPathComponent("dangling").path,
-                                 withDestinationPath: outside.appendingPathComponent("not-yet").path)
-        try fm.createSymbolicLink(atPath: root.appendingPathComponent("docs").path, withDestinationPath: "src")
+        try link(root.appendingPathComponent("out"), to: outside.path)
+        try link(root.appendingPathComponent("up"), to: "../outside")
+        try link(root.appendingPathComponent("dangling"), to: outside.appendingPathComponent("not-yet").path)
+        try link(root.appendingPathComponent("docs"), to: "src")
 
         XCTAssertTrue(WorktreePath.staysInside("src/new.swift", root: root))
         XCTAssertTrue(WorktreePath.staysInside("docs/new.md", root: root), "A link to a folder inside is fine.")
@@ -111,8 +146,8 @@ final class FileLockTableTests: XCTestCase {
         let root = fm.temporaryDirectory.appendingPathComponent("loop-\(UUID().uuidString)")
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
-        try fm.createSymbolicLink(atPath: root.appendingPathComponent("a").path, withDestinationPath: "b")
-        try fm.createSymbolicLink(atPath: root.appendingPathComponent("b").path, withDestinationPath: "a")
+        try link(root.appendingPathComponent("a"), to: "b")
+        try link(root.appendingPathComponent("b"), to: "a")
         XCTAssertFalse(WorktreePath.staysInside("a/x", root: root))
     }
 
