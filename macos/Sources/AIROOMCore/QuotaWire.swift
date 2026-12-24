@@ -30,17 +30,20 @@ struct CodexQuotaWire: QuotaWire {
 
     mutating func receive(_ line: String) -> [[String: Any]] {
         guard let value = packet(line) else { return [] }
+        // Codex numbers its requests separately from ours: look at what a line is before its id.
+        if value["method"] != nil {
+            guard let id = value["id"] else { return [] }
+            return [["id": id, "error": ["code": -32601, "message": "Read-only usage query"]]]
+        }
         if !initialized, value["id"] as? Int == 1 {
             guard value["error"] == nil else { failed = true; return [] }
             initialized = true
             return [["method": "initialized"], ["id": 2, "method": "account/rateLimits/read", "params": [String: Any]()]]
         }
-        if let id = value["id"] as? Int, id == 2 {
+        // The query goes out with the handshake's reply, so an earlier answer belongs to nothing we asked.
+        if initialized, value["id"] as? Int == 2 {
             if value["error"] != nil { failed = true }
             else { windows = QuotaProjection.codex(value["result"]); finished = true }
-        }
-        if value["method"] != nil && value["id"] != nil {
-            return [["id": value["id"]!, "error": ["code": -32601, "message": "Read-only usage query"]]]
         }
         return []
     }

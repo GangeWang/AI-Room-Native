@@ -595,6 +595,7 @@ final class QuotaTests: XCTestCase {
     }
     func testCodexProtocolExtractsRateLimitResponse() {
         var wire = CodexQuotaWire()
+        _ = wire.receive(#"{"id":1,"result":{}}"#)
         let line = #"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":80,"windowDurationMins":300}}}}"#
         XCTAssertTrue(wire.receive(line).isEmpty)
         XCTAssertTrue(wire.finished)
@@ -612,6 +613,36 @@ final class QuotaTests: XCTestCase {
         var broken = CodexQuotaWire()
         XCTAssertTrue(broken.receive(#"{"id":1,"error":{"code":1}}"#).isEmpty)
         XCTAssertTrue(broken.failed)
+    }
+    /// Codex numbers its own requests separately, so one may carry the same id as our query.
+    func testCodexRequestWithOurQueryIDIsRefusedAndNotTakenForTheAnswer() {
+        var wire = CodexQuotaWire()
+        _ = wire.receive(#"{"id":1,"result":{}}"#)
+        let refused = wire.receive(#"{"id":2,"method":"item/tool/call","params":{}}"#)
+        XCTAssertEqual(refused.first?["id"] as? Int, 2)
+        XCTAssertEqual((refused.first?["error"] as? [String: Any])?["code"] as? Int, -32601)
+        XCTAssertFalse(wire.finished || wire.failed)
+        XCTAssertTrue(wire.receive(#"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":80,"windowDurationMins":300}}}}"#).isEmpty)
+        XCTAssertTrue(wire.finished)
+        XCTAssertEqual(wire.windows.map(\.usedPercent), [80])
+    }
+    func testCodexRequestWithTheHandshakeIDDoesNotCountAsTheHandshake() {
+        var wire = CodexQuotaWire()
+        let refused = wire.receive(#"{"id":1,"method":"item/tool/call","params":{}}"#)
+        XCTAssertEqual(refused.count, 1, "only the refusal: the query waits for the real handshake")
+        XCTAssertEqual((refused.first?["error"] as? [String: Any])?["code"] as? Int, -32601)
+        XCTAssertEqual(wire.receive(#"{"id":1,"result":{}}"#).count, 2)
+    }
+    func testCodexAnswerBeforeTheQueryWasSentIsIgnored() {
+        for early in [#"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":300}}}}"#,
+                      #"{"id":2,"error":{"code":1}}"#] {
+            var wire = CodexQuotaWire()
+            XCTAssertTrue(wire.receive(early).isEmpty)
+            XCTAssertFalse(wire.finished || wire.failed, "nothing was asked yet")
+            _ = wire.receive(#"{"id":1,"result":{}}"#)
+            _ = wire.receive(#"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":80,"windowDurationMins":300}}}}"#)
+            XCTAssertEqual(wire.windows.map(\.usedPercent), [80])
+        }
     }
     func testClaudeUsageRequiresBuiltinVerification() {
         var wire = ClaudeQuotaWire(requestID: "check")
