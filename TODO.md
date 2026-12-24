@@ -60,6 +60,8 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 ［調整 Claude 2026-12-24 19:25 +08:00］最後版本的總驗收 #307、#308 和 #372 已由 Claude、Codex 各自完成，見[最後版本驗收](docs/verification/BFinalSignoff/README.md)。B 段到此結束。Windows 接入共用 Core 另排，見 #391。
 
+［調整 Claude 2026-12-24 19:54 +08:00］之後的 PR 改以 [B 段基線](docs/verification/BBaseline/README.md)對照：累積差異和既有問題看 c055fb8，測試程式和測資看 c34ab3e，逐名結果看該頁的清單，接替 06b37de。換核時共用 Core 在 Windows 的起點也看這一份。
+
 ## Mac 端
 
 ### 沒測到的路徑
