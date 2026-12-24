@@ -60,7 +60,9 @@ final class FakeBodySession: LiveAgentSession {
     enum Behavior { case speak, failStart, timeout, notSent, failed, outOfQuota, noBody, staySilent, waitForStop, exit, exitBeforeTurn }
     struct StartupFailure: Error {}
     var behavior = Behavior.speak
+    var onStart: (() -> Void)?
     var onTurn: (() -> Void)?
+    private(set) var starts = 0
     private(set) var pending: CheckedContinuation<AgentTurnOutcome, Never>?
     private(set) var timeouts: [TimeInterval] = []
     private(set) var sent: [String] = []
@@ -75,6 +77,8 @@ final class FakeBodySession: LiveAgentSession {
     }
 
     func start() async throws {
+        starts += 1
+        onStart?()
         if behavior == .failStart { throw StartupFailure() }
     }
     func send(_ text: String) { sent.append(text) }
@@ -659,6 +663,65 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertEqual(leftAlone, [.claude, .codex, .claude], "The host left alone gets a second try")
         guard case .nobodyCanSpeak? = reports.first else { return XCTFail("\(reports)") }
         XCTAssertEqual(reports.count, 1)
+    }
+
+    /// Hosts start one after another, and the member page can switch the next one meanwhile.
+    func testEveryHostKeepsTheProgramTheShowOpenedWith() async throws {
+        let hub = FakeBodyHub(), broadcast = RecordingBroadcast(), runner = ScriptedRunner()
+        let state = try SealedState(SavedState(
+            rooms: [TeamRoom(title: "Fixture live room", participants: [.codex, .claude], isLiveRoom: true)],
+            liveShow: LiveShowSettings(topic: "Fixture topic", turnDelaySeconds: 0, maxTurns: 2),
+            liveStage: LiveStageSettings(agentBodies: true)), root: root)
+        var recordings = 0, made: [Executor] = []
+        broadcast.onStart = { recordings += 1 }
+        let engine = LiveShowEngine(state: state, services: LiveShowServices(
+            runner: runner, workspace: root, stage: { SilentStage() }, broadcast: broadcast,
+            executor: { state.archive.executor(of: $0) }, quotaExhausted: { _ in false },
+            activity: activity, bodyExecutable: { URL(fileURLWithPath: CommandLine.arguments[0]) },
+            makeHub: { _ in hub },
+            makeSession: { agent, _, _, _, _ in
+                made.append(state.archive.executor(of: agent))
+                let session = FakeBodySession(agent: agent, hub: hub)
+                session.onStart = { if agent == .codex { state.archive.setExecutor(.deepseek, for: .claude) } }
+                return session
+            },
+            report: { [unowned self] in reports.append($0) }))
+        engine.start()
+        try await waitUntil { !active }
+        XCTAssertEqual(state.archive.executor(of: .claude), .deepseek)
+        XCTAssertEqual(made, [.codex, .claude])
+        XCTAssertEqual(engine.turns, 2)
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(recordings, 1)
+        XCTAssertEqual(broadcast.ends, 1)
+        XCTAssertTrue(reports.isEmpty, "\(reports)")
+    }
+
+    func testNoHostStartsWhenAnotherCannotTakePart() async throws {
+        let hub = FakeBodyHub(), broadcast = RecordingBroadcast()
+        let first = FakeBodySession(agent: .codex, hub: hub)
+        let state = try SealedState(SavedState(
+            rooms: [TeamRoom(title: "Fixture live room", participants: [.codex, .claude], isLiveRoom: true)],
+            liveShow: LiveShowSettings(topic: "Fixture topic", turnDelaySeconds: 0, maxTurns: 2),
+            liveStage: LiveStageSettings(agentBodies: true)), root: root)
+        let engine = LiveShowEngine(state: state, services: LiveShowServices(
+            runner: ScriptedRunner(), workspace: root, stage: { SilentStage() }, broadcast: broadcast,
+            executor: { _ in .claude }, quotaExhausted: { _ in false },
+            activity: activity, bodyExecutable: { URL(fileURLWithPath: CommandLine.arguments[0]) },
+            makeHub: { _ in hub },
+            makeSession: { agent, _, _, _, _ in
+                if agent == .claude { throw FakeBodySession.StartupFailure() }
+                return first
+            },
+            report: { [unowned self] in reports.append($0) }))
+        engine.start()
+        try await waitUntil { !active }
+        guard case .agentFailed? = reports.first else { return XCTFail("\(reports)") }
+        XCTAssertEqual(reports.count, 1)
+        XCTAssertEqual(first.starts, 0)
+        XCTAssertTrue(first.stopped)
+        XCTAssertEqual(engine.turns, 0)
+        XCTAssertEqual(broadcast.ends, 1)
     }
 
     func testOnlyProgramsThatStayRunningGetABodySession() throws {

@@ -78,18 +78,26 @@ final class LiveBodyShow: SavedStateBacked {
         hub.onToken = { [weak self] member, token in self?.saveToken(member, token) }
         hub.onStatus = { [weak self] member, text in self?.notes[member] = .received(text) }
         for agent in members { stage.handOver(agent) }
+        var lineup: [(agent: MemberID, session: any LiveAgentSession)] = []
         defer {
             hub.stop()
-            for session in sessions.values { session.stop() }
+            for host in lineup { host.session.stop() }
             sessions = [:]
             self.hub = nil
             bodyEntry = nil
             for agent in members { stage.takeBack(agent) }
         }
 
+        // A session keeps the program and model it was made with. Make them all before waiting for the first
+        // to start: the member page stays usable, and a host switched meanwhile would end the show.
         for agent in members {
+            do { lineup.append((agent, try services.makeSession(agent, body, hub, cwd, settings))) } catch {
+                services.report(.agentFailed(name: memberName(agent), cause: error))
+                return
+            }
+        }
+        for (agent, session) in lineup {
             do {
-                let session = try services.makeSession(agent, body, hub, cwd, settings)
                 let name = memberName(agent)
                 session.onExit = { [weak self] reason in
                     Task { @MainActor in self?.notes[agent] = .agentExited(name: name, reason: reason) }
@@ -101,7 +109,7 @@ final class LiveBodyShow: SavedStateBacked {
                     }
                 }
                 try await session.start()
-                guard !cues.stopped(), !Task.isCancelled else { session.stop(); return }
+                guard !cues.stopped(), !Task.isCancelled else { return }
                 sessions[agent] = session
             } catch is CancellationError {
                 return
