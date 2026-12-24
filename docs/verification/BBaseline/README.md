@@ -9,12 +9,14 @@
 | | 產品基線 | 測試基線 |
 |---|---|---|
 | 提交 | [c055fb8](https://github.com/GangeWang/AI-Room-Native/commit/c055fb8bf62307b2d6b4e38e6193e2274a0f0f4a)（#430 合併點） | [c34ab3e](https://github.com/GangeWang/AI-Room-Native/commit/c34ab3e9a3cc8b868297973721269eb9f4279199)（#431） |
-| 用來比對 | 產品碼的累積差異、既有問題 | 逐名測試結果、測資雜湊 |
+| 用來比對 | 產品碼的累積差異、既有問題 | 測試程式、測資雜湊 |
 | `macos` 樹 | `64c1540280bf19db5ecf3b9a69e347fa7ac5dd37` | `8a3e0adaf408baba937b4ecfa09f031786432ba4` |
 | `macos/Sources` 樹 | `8ea4be5f2314fbadf1d0543278c2855e5a6b1ec4` | 相同 |
 | `macos/Sources/AIROOMCore` 樹 | `7d1746096062a40f173b14b637e73a3aedad6d8e` | 相同 |
 
-測試基線比產品基線多了 0.7.0 存檔樣本和 5 個測試，產品碼完全相同。**要重跑清單或讀第六份測資，請取出 c34ab3e**，c055fb8 裡沒有這些檔案。
+測試基線比產品基線多了 0.7.0 存檔樣本和 5 個測試，產品碼完全相同。**要重跑測試或讀第六份測資，請取出 c34ab3e**，c055fb8 裡沒有這些檔案。
+
+**逐名清單例外，請用目前這份 [cases.tsv](cases.tsv)**（SHA-256 `d9726f50c5765eff61d9a936edb772f426f53b424824d9259633a9f45e428fce`）。c34ab3e 裡的舊清單把一個 Windows 專屬案例的模組寫錯，結果和總數沒有受影響。
 
 - 版本：兩個提交的 `VERSION` 都還是 0.6.0。預定以 0.7.0 發行，由下一個 PR 只改 `VERSION`，`macos/Sources` 樹應該維持不變。
 - 執行環境：macOS 27.3（26C62）arm64、Xcode 27.0（27A266a）、Swift 6.4；Linux 和 Windows 都是 x86_64、Swift 6.4.3，Windows 使用 NTFS。
@@ -28,7 +30,7 @@ git rev-parse <提交>:macos/Sources
 ## 怎麼用
 
 - 之後每個 PR 都拿 `c055fb8..head` 的累積差異對照[不變量清單](../../../invariants.md)（I1–I24）。
-- 測試結果對照 c34ab3e 的[逐名清單](cases.tsv)：名稱不可消失，結果不可退步。
+- 測試結果對照[逐名清單](cases.tsv)：名稱不可消失，結果不可退步。
 - 審查找到既有問題時寫「c055fb8 就有」。要分辨是不是 B 段造成的，再往回對 06b37de。
 - **Windows 換核**：共用 Core 在 Windows 的起點是下面的 76 筆失敗和 76 筆略過，逐案列在 `windows` 欄。換核的每一階段應該讓這兩個數字變小，不能新增。
 - 06b37de 起的舊紀錄保留原樣。
@@ -37,7 +39,7 @@ git rev-parse <提交>:macos/Sources
 
 ### 測試名單
 
-[逐名清單](cases.tsv)共 1,722 個名稱，四個批次都在 c34ab3e 執行：
+[逐名清單](cases.tsv)共 1,722 個名稱，四個批次都在 c34ab3e 執行。完整名稱取自各平台的 `swift test list --skip-build`，類別和方法之間的斜線換成點；無畫面批次的測試檔由腳本從 `AIROOMCoreTests` 複製，所以列在同一個模組。更新清單時也請照這個方式，不要從簡稱推測模組。
 
 | 批次 | 通過 | 失敗 | 略過 |
 |---|---:|---:|---:|

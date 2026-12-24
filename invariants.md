@@ -11,7 +11,7 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - #309 核對房間操作的目標。指定 ID 失效時不可改送目前選取的房間，只有省略 ID 才用目前選取。見[驗證紀錄](docs/verification/RoomTarget.md)。
 - ［同步 Claude 2026-12-15 14:04 +08:00］依使用者決定，本檔和審查用清單一直保持同步，每次審查兩份一起更新。這次補上 #305、#310 的紀錄與兩條不變量候選（I22、I23，尚未正式加入）。
 - ［調整 Claude 2026-12-18 00:25 +08:00］B 段起改以 [A 段基線](docs/verification/ABaseline/README.md)的 06b37de 比對累積差異，下方原稿的 be706a6 只留給 #306 的整串審查。I1–I21 和候選 I22–I24 已在 924（e5eda54）逐名核對；924 到 06b37de 只改了 #366 的三個 App 檔，清單沒有任何條目引用它們。
-- ［調整 Claude 2026-12-24 19:54 +08:00］B 段結束後改以 [B 段基線](docs/verification/BBaseline/README.md)的 c055fb8 比對累積差異，測試結果和測資則對照 c34ab3e。I1–I24 已在 #430 由 Claude 和 Codex 各自核對；候選 I25 還沒加入。舊紀錄裡的 06b37de 保留原樣。
+- ［調整 Claude 2026-12-24 19:54 +08:00］B 段結束後改以 [B 段基線](docs/verification/BBaseline/README.md)的 c055fb8 比對累積差異，測試程式和測資取自 c34ab3e，逐名結果看該頁的清單。I1–I24 已在 #430 由 Claude 和 Codex 各自核對；候選 I25 還沒加入。舊紀錄裡的 06b37de 保留原樣。
 
 - ［補充 Codex 2026-12-21 10:42 +08:00］[#414 寫入失敗與提醒](docs/verification/MacSave415/README.md) 核對 I1–I5、I9、I10、I15 時，注意 `.saved` 表示可以嘗試寫入，最近一次主檔寫入失敗由 `ArchiveState.lastSaveFailed` 另記。退出前兩個宿主呼叫 `prepareToQuit()`，單讀 `quitReason` 不寫入。還原待決和只在記憶體仍沿用原限制。這是現行入口補充，#308 全清單另驗。
 

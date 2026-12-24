@@ -401,7 +401,6 @@ AIROOMCoreTests.DeskWorkspaceTests.testWorkspaceModeChecksAreLimitedToKnownMacFi
 AIROOMCoreTests.DeskWorkspaceTests.testWriteBackAddsFilesAndUndoRestoresDeletedFiles	passed	passed	-	passed	passed	-
 AIROOMCoreTests.DeskWorkspaceTests.testWriteBackRollsBackEvenIfCommittingTheBaselineFails	passed	passed	-	passed	passed	-
 AIROOMCoreTests.DeskWorkspaceTests.testWritingRoundsGetFileToolsOnly	passed	passed	-	passed	passed	-
-AIROOMCoreTests.ExecutionAdapterTests.testMissingUnixAdaptersFailBeforeLaunchingOrConnecting	-	-	-	-	passed	-
 AIROOMCoreTests.FileLockTableTests.testALinkMadeAfterAClaimCannotOpenASecondLockOnTheSameFile	passed	passed	-	passed	passed	-
 AIROOMCoreTests.FileLockTableTests.testATaskMayClaimWhatItAlreadyHolds	passed	passed	-	passed	passed	-
 AIROOMCoreTests.FileLockTableTests.testCaseAndUnicodeSpellingsShareOneLock	passed	passed	-	passed	passed	-
@@ -1257,6 +1256,7 @@ AIROOMExecutionTests.ExecutionAdapterTests.testCommandBridgeRejectsUnknownMethod
 AIROOMExecutionTests.ExecutionAdapterTests.testGitAdapterAndNativeSocketRoundTrip	-	passed	-	passed	-	-
 AIROOMExecutionTests.ExecutionAdapterTests.testGitContractForwardsInputAndPreservesTimeout	-	passed	-	passed	passed	-
 AIROOMExecutionTests.ExecutionAdapterTests.testInjectedChannelReturnsFailureWithoutReplaying	-	passed	-	passed	passed	-
+AIROOMExecutionTests.ExecutionAdapterTests.testMissingUnixAdaptersFailBeforeLaunchingOrConnecting	-	-	-	-	passed	-
 AIROOMExecutionTests.ExecutionAdapterTests.testNativeChildReceivesStdinOnceAndReturnsKnownBlob	-	passed	-	passed	passed	-
 AIROOMExecutionTests.ExecutionAdapterTests.testRemovedWorkspaceNeverDeliversOrDetaches	-	passed	-	passed	passed	-
 AIROOMExecutionTests.ExecutionAdapterTests.testSuppressedInputIsNeverReportedDelivered	-	passed	-	passed	passed	-
