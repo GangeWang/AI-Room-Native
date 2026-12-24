@@ -16,8 +16,12 @@ public final class ModelCatalogLoader {
     /// CLIs being asked right now.
     public private(set) var loading: Set<Executor> = [] { willSet { onChange?() } }
 
-    public init(runner: any ModelCatalogQuerying,
-                zcodeModels: @escaping () -> [ModelChoice] = { ZCode.modelChoices() }) {
+    public convenience init(runner: any ModelCatalogQuerying) {
+        self.init(runner: runner, zcodeModels: { ZCode.modelChoices() })
+    }
+
+    /// Tests supply ZCode's list instead of reading this computer's files.
+    package init(runner: any ModelCatalogQuerying, zcodeModels: @escaping () -> [ModelChoice]) {
         self.runner = runner
         self.zcodeModels = zcodeModels
     }

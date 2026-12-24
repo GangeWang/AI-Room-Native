@@ -47,6 +47,16 @@ import SeparatePresentation
 }
 let macHost: @MainActor () -> Void = macStage
 _ = macHost
+
+// Earlier spellings that take an initializer as a function, and the stage named in full.
+@MainActor func earlierSpellings(state: any SavedStateHolding, activity: ActivityState) {
+    let makeCatalogs: @MainActor (any CLIRunning) -> ModelCatalogLoader = ModelCatalogLoader.init(runner:)
+    _ = makeCatalogs
+    _ = LiveStageSetup(state: state, activity: activity, stage: { LiveStageDirector() },
+                       obs: OBSShowDirector(writeBackground: { _, _ in "fixture" }))
+}
+let earlier: @MainActor (any SavedStateHolding, ActivityState) -> Void = earlierSpellings
+_ = earlier
 print("Mac stage API compiled")
 
 // Subscriptions must work from a separate package, without @testable or UI bridges.

@@ -68,13 +68,14 @@ Core 用 `InterfaceLanguage.archiveText(for:)` 提供既有紀錄的雙語用語
 
 ## 升級 AIROOMCore 的呼叫端
 
-[#428](https://github.com/GangeWang/AI-Room-Native/pull/428) 收窄了三處公開介面，用到的外部程式升級後要改寫才能編譯。存檔格式沒有改。
+[#428](https://github.com/GangeWang/AI-Room-Native/pull/428) 改了四處公開介面。目前確認下列寫法升級後要改寫才能編譯，存檔格式沒有改。
 
 | 原本的寫法 | 改成 | 不再提供的能力 |
 | --- | --- | --- |
 | `WorkstationServices(runner: r, stage: …, broadcast: …)`<br>`WorkstationHost(store: s, services: services)` | `WorkstationServices(stage: …, broadcast: …)`<br>`WorkstationHost(store: s, runner: r, services: services)` | 不能再從 `WorkstationServices` 讀取或替換 `runner`，請由宿主自己保留。全部房間只用交給 `WorkstationHost` 的那一個。 |
 | `runner.setDefaults(id, executor: .codex, …)` | `runner.setDefaults(id, executorName: Executor.codex.rawValue, …)` | 自行實作 `CLIRunning` 的型別要實作 `executorName:` 版。它收到存檔裡的原名，認不得時可自行轉成 `.unavailable`。直接使用 `CLIProcessRunner` 的呼叫端仍可用 `executor:`。 |
 | `QuotaWire(agent: .codex)` 與 `receive(_:)` | `AccountQuotaReader().query(agent:settings:timeout:)` | 不再公開官方 CLI 額度查詢的封包與交握。已經拿到額度內容的呼叫端仍可用 `QuotaProjection.codex(_:)`、`QuotaProjection.claude(_:)` 轉成額度視窗。 |
+| `LiveStageSetup(…, stage: { .init(…) }, obs: .init(…))` | `LiveStageSetup(…, stage: { LiveStageDirector(…) }, obs: OBSShowDirector(…))` | 這兩個參數改收協定，不能再省略型別名。傳入現成的物件、閉包，或把 `LiveStageSetup.init` 當成函式使用，都不用改。 |
 
 `test-swiftpm-consumers.sh` 會用新的寫法，從套件外組裝並載入一個工作站。
 
