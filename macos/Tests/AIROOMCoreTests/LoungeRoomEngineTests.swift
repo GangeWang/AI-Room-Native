@@ -130,8 +130,64 @@ final class LoungeRoomEngineTests: XCTestCase {
         XCTAssertEqual(progress, [.compressingContext, nil, .summarizingPreviousTopic, nil])
         XCTAssertEqual(reports.count, 1)
         XCTAssertEqual(try self.room(state, room.id).summary, "FIXTURE-SUMMARY")
+        XCTAssertEqual(try self.room(state, room.id).summaryThroughEntryID, room.entries[0].id)
         XCTAssertEqual(try self.room(state, next).entries.first?.body, "已帶入上一個話題的摘要，成員不用從頭了解。")
         XCTAssertEqual(runner.requests.count, 2)
+    }
+
+    func testASummaryThatArrivesAfterStopIsNotSaved() async throws {
+        var tea = TeamRoom(title: "Tea", participants: [.claude])
+        tea.entries = [RoomEntry(speaker: .user, displayName: "Owner", body: "First")]
+        let state = InMemoryState(SavedState(members: MemberCard.defaults, rooms: [tea]))
+        let runner = ScriptedRunner()
+        runner.script = { [unowned runner] request in
+            await runner.untilCancelled(request.id)
+            return "FIXTURE-LATE-SUMMARY"
+        }
+        let engine = makeEngine(state, runner: runner)
+        engine.compress(tea.id)
+        try await waitUntil { runner.requests.count == 1 }
+        engine.stop()
+        try await waitUntil { !running }
+        XCTAssertEqual(state.archive.rooms, [tea])
+        XCTAssertEqual(progress, [.compressingContext, nil])
+    }
+
+    /// The day still counts as opened, and the member whose turn it was keeps it for tomorrow.
+    func testNobodyGreetsWhileTheRoomIsBusy() async throws {
+        let chat = TeamRoom(title: "Chat", participants: [.claude, .codex], lounge: LoungeState(style: .chat))
+        let state = InMemoryState(SavedState(members: MemberCard.defaults, rooms: [chat],
+                                             dailyOpening: DailyOpeningSettings(enabled: true, roomID: chat.id)))
+        let runner = ScriptedRunner()
+        let engine = makeEngine(state, runner: runner)
+        let now = Date()
+        running = true
+        engine.windowOpened(now: now)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(state.archive.dailyOpening.lastDay, LocalAutomation.dayKey(now))
+        XCTAssertNil(state.archive.dailyOpening.lastAgent)
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+
+    /// Speaking while a member is on a line of its own is answered as soon as that line ends.
+    func testAMessageDuringADailyLineIsAnsweredRightAfterIt() async throws {
+        for greeting in [true, false] {
+            let chat = TeamRoom(title: "Chat", participants: [.claude, .codex], lounge: LoungeState(style: .chat))
+            let state = InMemoryState(SavedState(members: MemberCard.defaults, rooms: [chat],
+                                                 dailyOpening: DailyOpeningSettings(enabled: true, roomID: chat.id)))
+            let runner = ScriptedRunner()
+            let engine = makeEngine(state, runner: runner)
+            var sent: [Bool] = []
+            runner.script = { @MainActor _ in
+                if sent.isEmpty { sent.append(engine.send("Fixture question", to: chat.id, target: nil, answering: nil)) }
+                return #"{"action":"pass"}"#
+            }
+            if greeting { engine.windowOpened(now: .now) } else { await engine.runMemberChat(roomID: chat.id) }
+            try await waitUntil { sent == [true] && !running && state.archive.rooms[0].lounge.phase != .talking }
+            let own = greeting ? 1 : 2
+            let answer = try XCTUnwrap(runner.requests.dropFirst(own).first, "the members were asked about the message")
+            XCTAssertTrue(answer.prompt.contains("Fixture question"))
+        }
     }
 
     func testStopSettlesTheThinkingBubbleAndPausesTheRoom() async throws {
@@ -166,6 +222,7 @@ final class LoungeRoomEngineTests: XCTestCase {
         let engine = makeEngine(state, runner: runner)
 
         engine.writeMinutes(by: .codex, in: meeting.id)
+        engine.writeMinutes(by: .claude, in: meeting.id) // One at a time: ignored.
         XCTAssertEqual(try room(state, meeting.id).lounge.phase, .summarizing)
         try await waitUntil { !running }
         let done = try room(state, meeting.id)

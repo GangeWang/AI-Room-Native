@@ -25,18 +25,10 @@ final class OBSController: ObservableObject {
         }
     }
 
-    var canRetryStop: Bool { director.canRetryStop }
     var isConnected: Bool { director.isConnected }
 
     func connect(_ settings: OBSSettings) async { await director.connect(settings) }
     func disconnect() async { await director.disconnect() }
-    func buildScene(hosts: [(name: String, vtsPort: Int?)], topic: String) async {
-        await director.buildScene(hosts: hosts, topic: topic)
-    }
-    func showStarted(_ settings: OBSSettings, topic: String) { director.showStarted(settings, topic: topic) }
-    func caption(speaker: String, line: String) async { await director.caption(speaker: speaker, line: line) }
-    func note(_ who: String, _ text: String) async { await director.note(who, text) }
-    func showEnded() { director.showEnded() }
     func retryStop() { director.retryStop() }
     func confirmOutputsStopped() { director.confirmOutputsStopped() }
 }

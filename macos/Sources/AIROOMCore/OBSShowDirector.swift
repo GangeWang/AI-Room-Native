@@ -21,9 +21,10 @@ public extension OBSControlClient {
     }
 }
 
-/// AI Room's side of OBS: builds (or repairs) its own scene, keeps the topic
-/// and notes up to date during a show, and starts/stops recording or streaming when the
-/// user asked for that. It only touches the scene and inputs named "AI Room …".
+/// AI Room's side of OBS: holds the connection, runs a show from its opening to the last
+/// confirmed stop, and says how it stands. The scene is `OBSSceneBuilder`'s, the texts are
+/// `OBSTextPanels`', and which outputs are this show's to stop is `OBSOutputLedger`'s to know.
+/// It only touches the scene and inputs named "AI Room …".
 @MainActor
 public final class OBSShowDirector: LiveBroadcasting {
     public enum Connection: Equatable, Sendable {
@@ -60,25 +61,13 @@ public final class OBSShowDirector: LiveBroadcasting {
 
     private typealias Output = OBSOutputEvent.Output
 
-    private enum OutputPhase {
-        case requested, starting, awaitingStartReply, active, stopRequested, stopping, retryable, needsConfirmation
-    }
-
-    private struct StartAttempt {
-        let id = UUID()
-        var accepted = false
-    }
-
     private enum ConnectionEvent: Sendable {
         case output(OBSOutputEvent)
         case startReply(Output, UUID, OBSStartReply)
         case lost
     }
 
-    private var outputs: [Output: OutputPhase] = [:]
-    private var lifecycles: [Output: UUID] = [:]
-    private var startAttempts: [Output: StartAttempt] = [:]
-    private var confirmedStops: Set<Output> = []
+    private var outputs = OBSOutputLedger()
     private var showSettings: OBSSettings?
     private var starting: Task<Void, Never>?
     private var stopping: Task<Void, Never>?
@@ -90,18 +79,12 @@ public final class OBSShowDirector: LiveBroadcasting {
     private var connectionID: UUID?
     private var eventReader: Task<Void, Never>?
     private var eventWriter: AsyncStream<ConnectionEvent>.Continuation?
-    /// The chat panel: every spoken line, host cut-in and audience comment of this show.
-    private var chat: [String] = []
-    /// Full-width cells per chat line, from the canvas the scene was built for.
-    private var topicColumns = 26.0
-    private var chatRows = OBSProtocol.chatRows(height: 1080, fontSize: 26)
-    private var chatColumns = OBSProtocol.columns(wrapWidth: OBSProtocol.chatWrapWidth(width: 1920, height: 1080), fontSize: 26)
     private var settings = OBSSettings()
     private let client: any OBSControlClient
-    /// Draws the scene's background picture for a canvas size and returns the file's path.
-    private let writeBackground: (_ width: Int, _ height: Int) throws -> String
-
-    private let applicationAudioID: String?
+    private let panels: OBSTextPanels
+    private let scene: OBSSceneBuilder
+    private let audio: OBSApplicationAudio
+    private let program: OBSProgramScene
     /// How long the first line may wait for OBS. Normally the opening takes a fraction of a
     /// second; each request of an unresponsive OBS would otherwise add its own timeout.
     private let openingLimit: Duration
@@ -113,10 +96,12 @@ public final class OBSShowDirector: LiveBroadcasting {
 
     package init(client: any OBSControlClient, applicationAudioID: String?, openingLimit: Duration = .seconds(10),
                  writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
-        self.applicationAudioID = applicationAudioID
         self.openingLimit = openingLimit
         self.client = client
-        self.writeBackground = writeBackground
+        panels = OBSTextPanels()
+        scene = OBSSceneBuilder(client: client, panels: panels, writeBackground: writeBackground)
+        audio = OBSApplicationAudio(client: client, applicationID: applicationAudioID)
+        program = OBSProgramScene(client: client)
     }
     deinit { eventReader?.cancel() }
 
@@ -173,10 +158,7 @@ public final class OBSShowDirector: LiveBroadcasting {
         eventReader = nil
         eventWriter?.finish()
         eventWriter = nil
-        // The public OBS API cannot identify an output acquired across a broken connection.
-        for output in outputs.keys { outputs[output] = .needsConfirmation }
-        lifecycles.removeAll()
-        startAttempts.removeAll()
+        outputs.loseConnection()
         updateOutputStatus()
     }
 
@@ -186,97 +168,11 @@ public final class OBSShowDirector: LiveBroadcasting {
         guard isConnected else { sceneStatus = .notConnected; return }
         sceneStatus = .building
         do {
-            let video = try await client.request("GetVideoSettings")
-            let width = video["baseWidth"]?.number ?? 1920, height = video["baseHeight"]?.number ?? 1080
-            topicColumns = OBSProtocol.columns(wrapWidth: width * OBSProtocol.stageFraction * 0.85, fontSize: (38 * height / 1080).rounded())
-            let scenes = try await client.request("GetSceneList")["scenes"]?.array ?? []
-            if !scenes.contains(where: { $0["sceneName"]?.string == OBSProtocol.sceneName }) {
-                try await client.request("CreateScene", ["sceneName": .string(OBSProtocol.sceneName)])
-            }
-            var missing: [OBSSceneStatus.MissingSource] = []
-            for old in OBSProtocol.retiredInputs where (try? await client.request("GetInputSettings", ["inputName": .string(old)])) != nil {
-                _ = try? await client.request("RemoveInput", ["inputName": .string(old)])
-            }
-            let file = try writeBackground(Int(width), Int(height))
-            let background = try await ensure(OBSProtocol.backgroundInput, kind: OBSProtocol.imageKind,
-                                              settings: ["file": .string(file)], placement: nil, overwrite: true)
-            if let background {
-                // Always the bottom layer, under the hosts and the text.
-                try await client.request("SetSceneItemIndex", ["sceneName": .string(OBSProtocol.sceneName),
-                                                               "sceneItemId": .number(background), "sceneItemIndex": .number(0)])
-            }
-            for (index, host) in hosts.enumerated() {
-                let input = OBSProtocol.hostInput(host.name)
-                var ndi: [String: JSONValue] = [:]
-                try await ensure(input, kind: OBSProtocol.ndiKind, settings: [:],
-                                 placement: OBSProtocol.hostPlacement(index: index, count: hosts.count, width: width, height: height),
-                                 overwrite: false)
-                if let port = host.vtsPort {
-                    let wanted = OBSProtocol.vtsNDIName(port: port)
-                    let items = try await client.request("GetInputPropertiesListPropertyItems",
-                                                         ["inputName": .string(input),
-                                                          "propertyName": .string(OBSProtocol.ndiSourceSetting)])
-                    let names = (items["propertyItems"]?.array ?? []).compactMap { $0["itemValue"]?.string ?? $0["itemName"]?.string }
-                    // Not listed yet (DistroAV may not have seen it): name it anyway, it connects when it appears.
-                    let listed = OBSProtocol.ndiSource(for: wanted, among: names)
-                    let source = listed ?? OBSProtocol.localNDIName(stream: wanted, hostName: ProcessInfo.processInfo.hostName)
-                    if listed == nil { missing.append(.init(host: host.name, stream: wanted)) }
-                    ndi[OBSProtocol.ndiSourceSetting] = .string(source)
-                    ndi[OBSProtocol.ndiSyncSetting] = .number(OBSProtocol.ndiSyncNetwork)
-                    try await client.request("SetInputSettings", ["inputName": .string(input), "inputSettings": .object(ndi)])
-                }
-            }
-            // Audio only: no placement. Kept as it is if the user already tuned it.
-            try await ensure(OBSProtocol.audioInput, kind: OBSProtocol.audioKind,
-                             settings: ["type": .number(0)], placement: nil, overwrite: false)
-            try await ensure(OBSProtocol.topicInput, kind: OBSProtocol.textKind,
-                             settings: OBSProtocol.textSettings(OBSProtocol.wrap(topic, columns: topicColumns),
-                                                                size: Int((38 * height / 1080).rounded()),
-                                                                wrapWidth: width * OBSProtocol.stageFraction * 0.85),
-                             placement: OBSProtocol.topicPlacement(width: width, height: height), overwrite: true)
-            let chatSize = (26 * height / 1080).rounded()
-            chatColumns = OBSProtocol.columns(wrapWidth: OBSProtocol.chatWrapWidth(width: width, height: height), fontSize: chatSize)
-            chatRows = OBSProtocol.chatRows(height: height, fontSize: chatSize)
-            try await ensure(OBSProtocol.chatInput, kind: OBSProtocol.textKind,
-                             settings: OBSProtocol.textSettings(OBSProtocol.chat(chat, columns: chatColumns, maxLines: chatRows), size: Int(chatSize),
-                                                                wrapWidth: OBSProtocol.chatWrapWidth(width: width, height: height),
-                                                                outlined: false, color: 0xFFE6EEF5),
-                             placement: OBSProtocol.chatPlacement(width: width, height: height), overwrite: true)
+            let missing = try await scene.build(hosts: hosts, topic: topic)
             sceneStatus = missing.isEmpty ? .ready(scene: OBSProtocol.sceneName) : .missingSources(missing)
         } catch {
             sceneStatus = .failed(OBSFailure(error))
         }
-    }
-
-    /// Creates an input in AI Room's scene if needed; puts it back in place.
-    /// `overwrite` rewrites its settings (text styling); otherwise only a new input gets them.
-    @discardableResult
-    private func ensure(_ name: String, kind: String, settings: [String: JSONValue],
-                        placement: OBSProtocol.Placement?, overwrite: Bool) async throws -> Double? {
-        let exists = (try? await client.request("GetInputSettings", ["inputName": .string(name)])) != nil
-        var itemID: Double?
-        if exists {
-            if overwrite, !settings.isEmpty {
-                try await client.request("SetInputSettings", ["inputName": .string(name), "inputSettings": .object(settings)])
-            }
-            itemID = (try? await client.request("GetSceneItemId", ["sceneName": .string(OBSProtocol.sceneName),
-                                                                      "sourceName": .string(name)]))?["sceneItemId"]?.number
-            if itemID == nil {
-                itemID = try await client.request("CreateSceneItem", ["sceneName": .string(OBSProtocol.sceneName),
-                                                                       "sourceName": .string(name)])["sceneItemId"]?.number
-            }
-        } else {
-            itemID = try await client.request("CreateInput", ["sceneName": .string(OBSProtocol.sceneName),
-                                                               "inputName": .string(name), "inputKind": .string(kind),
-                                                               "inputSettings": .object(settings),
-                                                               "sceneItemEnabled": .bool(true)])["sceneItemId"]?.number
-        }
-        if let itemID, let placement {
-            try await client.request("SetSceneItemTransform", ["sceneName": .string(OBSProtocol.sceneName),
-                                                               "sceneItemId": .number(itemID),
-                                                               "sceneItemTransform": OBSProtocol.transform(placement)])
-        }
-        return itemID
     }
 
     // MARK: During a show
@@ -293,11 +189,8 @@ public final class OBSShowDirector: LiveBroadcasting {
         showSettings = settings
         stopRequested = false
         openingOverran = false
-        chat = []
-        outputs.removeAll()
-        lifecycles.removeAll()
-        startAttempts.removeAll()
-        confirmedStops.removeAll()
+        panels.clearChat()
+        outputs = OBSOutputLedger()
         let existing = connectionID
         starting = Task { [weak self] in
             await self?.startShow(settings, topic: topic, existing: existing)
@@ -342,12 +235,12 @@ public final class OBSShowDirector: LiveBroadcasting {
         guard connectionID == id else { return }
         let audioAnswered = await refreshApplicationAudio(connection: id)
         guard canOpen(on: id) else { return }
-        await setText(OBSProtocol.topicInput, OBSProtocol.wrap(topic, columns: topicColumns))
+        await setText(OBSProtocol.topicInput, panels.topicText(topic))
         guard canOpen(on: id) else { return }
         // A host can still interject while the scene is being prepared.
-        await setText(OBSProtocol.chatInput, OBSProtocol.chat(chat, columns: chatColumns, maxLines: chatRows))
+        await setText(OBSProtocol.chatInput, panels.chatText)
         guard canOpen(on: id) else { return }
-        guard await selectProgramScene(connection: id) else { return }
+        guard isOnAir(await program.select(while: { canOpen(on: id) })) else { return }
         // The scene switch or its readback proves OBS is responding again.
         if !audioAnswered { await refreshApplicationAudio(connection: id) }
         await startOutputs(settings.output, connection: id)
@@ -358,84 +251,27 @@ public final class OBSShowDirector: LiveBroadcasting {
         !stopRequested && isConnected && connectionID == id
     }
 
-    private func selectProgramScene(connection id: UUID) async -> Bool {
-        do {
-            try await client.request("SetCurrentProgramScene", ["sceneName": .string(OBSProtocol.sceneName)])
-            return canOpen(on: id)
-        } catch OBSError.timedOut {
-            // A late switch may have succeeded. Never infer that from output status.
-            // An OBS that wakes up can answer the lookup before it finishes the queued switch.
-            return await confirmProgramScene(connection: id, allowSettling: true)
-        } catch OBSError.sceneNotFound {
-            if canOpen(on: id) { lastWarning = .missingScene(OBSProtocol.sceneName) }
-            return false
-        } catch {
-            if canOpen(on: id) { lastWarning = .sceneUnconfirmed(OBSProtocol.sceneName) }
-            return false
+    private func isOnAir(_ outcome: OBSProgramScene.Outcome) -> Bool {
+        switch outcome {
+        case .onAir: return true
+        case .abandoned: break
+        case .missing: lastWarning = .missingScene(OBSProtocol.sceneName)
+        case .unconfirmed: lastWarning = .sceneUnconfirmed(OBSProtocol.sceneName)
         }
-    }
-
-    /// Only a timed-out switch can leave a valid but stale program name.
-    /// Keep the normal first lookup. Five 180 ms pauses leave room for replies
-    /// inside a one-second grace period measured from the first stale answer.
-    private func confirmProgramScene(connection id: UUID, allowSettling: Bool = false) async -> Bool {
-        let clock = ContinuousClock()
-        var deadline: ContinuousClock.Instant?
-        for _ in 0...(allowSettling ? 5 : 0) {
-            var timeout: TimeInterval = 10
-            if let deadline {
-                guard clock.now.advanced(by: .milliseconds(180)) < deadline else { break }
-                do { try await Task.sleep(for: .milliseconds(180)) }
-                catch { return false }
-                let remaining = clock.now.duration(to: deadline)
-                guard remaining > .zero else { break }
-                timeout = remaining / .seconds(1)
-            }
-            guard canOpen(on: id) else { return false }
-            let reply = try? await client.request("GetCurrentProgramScene", [:], timeout: timeout)
-            guard canOpen(on: id) else { return false }
-            if let deadline, clock.now >= deadline { break }
-            guard let scene = reply?["currentProgramSceneName"]?.string, !scene.isEmpty else { break }
-            if scene == OBSProtocol.sceneName { return true }
-            if deadline == nil { deadline = clock.now.advanced(by: .seconds(1)) }
-        }
-        lastWarning = .sceneUnconfirmed(OBSProtocol.sceneName)
         return false
     }
 
-    /// OBS caches running applications when the source loads. Asking for its
-    /// numeric capture modes rebuilds source properties without exporting the
-    /// list of running apps. An empty overlay then restarts the existing capture.
-    /// Also done while the owner is already recording or streaming: the source only
-    /// carries AI Room's own sound, and the first line waits for this up to `openingLimit`.
-    /// Returns false when OBS did not answer in time, so trying again later may help.
+    /// The first line waits for this up to `openingLimit`. Returns false when OBS did not
+    /// answer in time, so trying again later may help.
     @discardableResult
     private func refreshApplicationAudio(connection id: UUID) async -> Bool {
         let name = OBSProtocol.audioInput
-        let input: [String: JSONValue] = ["inputName": .string(name)]
-        guard canOpen(on: id), let app = applicationAudioID, !app.isEmpty else { return true }
-        do {
-            let config = try await client.request("GetInputSettings", input)
-            guard canOpen(on: id),
-                  config["inputKind"]?.string == OBSProtocol.audioKind,
-                  config["inputSettings"]?["type"]?.number == 1,
-                  config["inputSettings"]?["application"]?.string == app else { return true }
-            let modes = try await client.request("GetInputPropertiesListPropertyItems",
-                ["inputName": .string(name), "propertyName": .string("type")])
-            guard canOpen(on: id) else { return true }
-            guard modes["propertyItems"]?.array?.contains(where: { $0["itemValue"]?.number == 1 }) == true else {
-                throw OBSError.unexpected(name)
-            }
-            try await client.request("SetInputSettings",
-                ["inputName": .string(name), "inputSettings": .object([:]), "overlay": .bool(true)])
-            guard canOpen(on: id) else { return true }
+        switch await audio.refresh(while: { canOpen(on: id) }) {
+        case .untouched: return true
+        case .refreshed:
             if case .inputUpdateFailed(name, _) = lastWarning { lastWarning = openingOverran ? .openingDelayed : nil }
             return true
-        } catch OBSError.inputNotFound {
-            // The scene need not include an application audio source.
-            return true
-        } catch {
-            guard canOpen(on: id) else { return true }
+        case .failed(let error):
             lastWarning = .inputUpdateFailed(name: name, cause: OBSFailure(error))
             if case OBSError.timedOut = error { return false }
             return true
@@ -462,89 +298,50 @@ public final class OBSShowDirector: LiveBroadcasting {
             }
             // The operator can change scenes while audio, status or the other
             // output is pending. Confirm the live program, never the preview.
-            guard await confirmProgramScene(connection: id) else { return }
+            guard isOnAir(await program.confirm(while: { canOpen(on: id) })) else { return }
             await startOutput(output, connection: id)
         }
     }
 
     private func startOutput(_ output: Output, connection id: UUID) async {
         guard canOpen(on: id), let eventWriter else { return }
-        let attempt = StartAttempt()
-        startAttempts[output] = attempt
-        outputs[output] = .requested
+        let attempt = outputs.request(output)
         updateOutputStatus()
         // Until Start has actually been sent, a stop needs no matching Stop.
         guard canOpen(on: id) else {
-            startAttempts.removeValue(forKey: output)
-            outputs.removeValue(forKey: output)
+            outputs.withdraw(output)
             return
         }
         do {
             try await client.startOutput(output, timeout: 10) { reply in
-                eventWriter.yield(.startReply(output, attempt.id, reply))
+                eventWriter.yield(.startReply(output, attempt, reply))
             }
         } catch {
-            if connectionID == id, startAttempts[output]?.accepted == false {
+            if connectionID == id, outputs.awaitsReply(output) {
                 lastWarning = .startPending(output)
             }
         }
     }
 
     private func receiveStartReply(_ output: Output, attempt: UUID, _ reply: OBSStartReply) {
-        guard startAttempts[output]?.id == attempt else { return }
+        guard outputs.isCurrent(attempt, for: output) else { return }
         switch reply {
         case .accepted:
-            startAttempts[output]?.accepted = true
+            outputs.accept(output)
             if lastWarning == .startPending(output) { lastWarning = nil }
-            if outputs[output] == .awaitingStartReply {
-                outputs[output] = .active
-                if stopRequested { stopOutputs() }
-            }
+            if outputs.activateAfterReply(output), stopRequested { stopOutputs() }
         case .rejected(let reason):
-            outputs.removeValue(forKey: output)
-            lifecycles.removeValue(forKey: output)
-            startAttempts.removeValue(forKey: output)
+            outputs.forget(output)
             lastWarning = .startRejected(output, reason: reason)
         }
         updateOutputStatus()
     }
 
     private func receive(_ event: OBSOutputEvent) {
-        let output = event.output
-        guard let phase = outputs[output], phase != .needsConfirmation else { return }
-        if phase != .requested, lifecycles[output] != event.lifecycle {
-            outputs[output] = .needsConfirmation
-            lifecycles.removeValue(forKey: output)
-            updateOutputStatus()
-            return
-        }
-        switch (phase, event.state) {
-        case (.requested, .starting):
-            guard let lifecycle = event.lifecycle else { return }
-            lifecycles[output] = lifecycle
-            outputs[output] = .starting
-        case (.starting, .started):
-            let accepted = startAttempts[output]?.accepted == true
-            outputs[output] = accepted ? .active : .awaitingStartReply
-            if accepted, stopRequested { stopOutputs() }
-        case (.requested, .started):
-            // With no STARTING event, this might be a manual output that appeared after our request.
-            outputs[output] = .needsConfirmation
-        case (.awaitingStartReply, .stopping), (.awaitingStartReply, .stopped):
-            outputs[output] = .needsConfirmation
-        case (.starting, .stopping) where startAttempts[output]?.accepted != true,
-             (.starting, .stopped) where startAttempts[output]?.accepted != true:
-            outputs[output] = .needsConfirmation
-        case (.starting, .stopping), (.active, .stopping), (.retryable, .stopping), (.stopRequested, .stopping):
-            outputs[output] = .stopping
-        case (.starting, .stopped), (.active, .stopped), (.retryable, .stopped),
-             (.stopRequested, .stopped), (.stopping, .stopped):
-            outputs.removeValue(forKey: output)
-            lifecycles.removeValue(forKey: output)
-            startAttempts.removeValue(forKey: output)
-            if stopRequested { confirmedStops.insert(output) }
-        default:
-            return
+        switch outputs.record(event, stopRequested: stopRequested) {
+        case .ignored: return
+        case .changed: break
+        case .running: if stopRequested { stopOutputs() }
         }
         updateOutputStatus()
     }
@@ -562,11 +359,8 @@ public final class OBSShowDirector: LiveBroadcasting {
 
     private func addChat(_ who: String, _ text: String) async {
         guard settings.notes else { return }
-        let line = OBSProtocol.chatLine(speaker: who, line: text)
-        guard !line.isEmpty else { return }
-        chat.append(line)
-        chat = Array(chat.suffix(40))
-        await setText(OBSProtocol.chatInput, OBSProtocol.chat(chat, columns: chatColumns, maxLines: chatRows))
+        guard panels.addChat(who, text) else { return }
+        await setText(OBSProtocol.chatInput, panels.chatText)
     }
 
     /// Record the stop request immediately and keep listening on the same connection for late starts.
@@ -583,10 +377,7 @@ public final class OBSShowDirector: LiveBroadcasting {
 
     public func confirmOutputsStopped() {
         guard stopActions != nil else { return }
-        outputs.removeAll()
-        lifecycles.removeAll()
-        startAttempts.removeAll()
-        confirmedStops.removeAll()
+        outputs = OBSOutputLedger()
         finishShow()
         outputStatus = .confirmed
         lastWarning = nil
@@ -600,42 +391,33 @@ public final class OBSShowDirector: LiveBroadcasting {
             guard let self else { return }
             self.starting = nil
             for output in Output.allCases {
-                let phase = self.outputs[output]
-                if phase == .active || (retry && phase == .retryable) {
-                    await self.stopOutput(output)
-                }
+                if self.outputs.canStop(output, retrying: retry) { await self.stopOutput(output) }
             }
             self.stopping = nil
             // An event for another output may have arrived while awaiting the preceding Stop.
-            if self.outputs.values.contains(.active) { self.stopOutputs() }
+            if !self.outputs.active.isEmpty { self.stopOutputs() }
             self.updateOutputStatus()
         }
         updateOutputStatus()
     }
 
     private func stopOutput(_ output: Output) async {
-        guard let id = connectionID, isConnected, let lifecycle = lifecycles[output] else { return }
+        guard let id = connectionID, isConnected, let lifecycle = outputs.lifecycle(of: output) else { return }
         do {
             let active: Bool
             do { active = try await status(output) }
             catch OBSError.timedOut {
-                guard connectionID == id, outputs[output] == .active || outputs[output] == .retryable else { return }
+                guard connectionID == id, outputs.canStop(output, retrying: true) else { return }
                 active = try await status(output)
             }
-            guard connectionID == id, lifecycles[output] == lifecycle,
-                  outputs[output] == .active || outputs[output] == .retryable else { return }
-            guard active else {
-                // An inactive status can describe a transition. Wait for the ordered STOPPED event.
-                outputs[output] = .stopping
-                return
-            }
-            outputs[output] = .stopRequested
+            guard connectionID == id, outputs.lifecycle(of: output) == lifecycle,
+                  outputs.canStop(output, retrying: true) else { return }
+            guard active else { outputs.awaitStopped(output); return }
+            outputs.requestStop(output)
             try await client.stopOutput(output, lifecycle: lifecycle, timeout: 30)
-            if connectionID == id, outputs[output] == .stopRequested { outputs[output] = .stopping }
+            if connectionID == id { outputs.acceptStop(output) }
         } catch {
-            guard connectionID == id, let phase = outputs[output],
-                  [.active, .stopRequested, .retryable].contains(phase) else { return }
-            outputs[output] = .retryable
+            if connectionID == id { outputs.failStop(output) }
         }
     }
 
@@ -646,11 +428,11 @@ public final class OBSShowDirector: LiveBroadcasting {
                 stopActions = nil
                 outputStatus = .stopping
             } else if !outputs.isEmpty {
-                stopActions = isConnected && outputs.values.contains(.retryable) ? .retryOrConfirm : .confirm
+                stopActions = isConnected && outputs.hasRetryable ? .retryOrConfirm : .confirm
                 outputStatus = connectionID == nil ? .disconnected : .awaitingStop
-                lastWarning = .verifyStopped(Set(outputs.keys))
+                lastWarning = .verifyStopped(outputs.open)
             } else {
-                let stopped = confirmedStops
+                let stopped = outputs.confirmedStops
                 outputStatus = stopped.isEmpty ? nil : .stopped(stopped)
                 if !stopped.isEmpty { lastWarning = nil }
                 finishShow()
@@ -660,7 +442,7 @@ public final class OBSShowDirector: LiveBroadcasting {
         } else if connectionID == nil {
             outputStatus = .disconnected
         } else {
-            let active = Set(outputs.filter { $0.value == .active }.keys)
+            let active = outputs.active
             outputStatus = active.isEmpty ? .awaitingStart : .active(active)
         }
     }

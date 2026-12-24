@@ -18,11 +18,10 @@
 
 ## 注入的服務
 
-[WorkstationServices](../../macos/Sources/AIROOMCore/WorkstationServices.swift) 集中外部服務，每項都有正式預設值，只有三項必填：
+[WorkstationServices](../../macos/Sources/AIROOMCore/WorkstationServices.swift) 集中外部服務，每項都有正式預設值，只有 `stage` 和 `broadcast` 必填。執行器不在裡面，由 `WorkstationHost.init(store:runner:services:…)` 直接收，全部房間共用那一個：
 
 | 服務 | 預設 | 說明 |
 | --- | --- | --- |
-| `runner` | **必填** | 正式的 `CLIProcessRunner()` 由 Apple 的 PDF／圖像轉接器組裝，Core 不匯入它們 |
 | `stage`、`broadcast` | **必填** | 直播的舞台和 OBS。建真正的會啟動音訊或連 OBS，所以由呼叫端指定；Mac App 傳導播，測試傳 `SilentStage`、`RecordingBroadcast` |
 | `quotaReader` | `AccountQuotaReader()` | 額度讀取 |
 | `bodyExecutable`、`bodyServices` | `LiveBodyServices.bundledBody()`、`LiveBodyServices()` | 直播身體程式：主程式旁的 `airoom-body`，沒安裝就是 nil。Core 不直接讀 `Bundle.main`，和 `CommandRoomHub.bundledTool()` 同一個做法 |
@@ -38,8 +37,8 @@
 
 ## 接入順序
 
-1. 準備 `WorkstationServices`，至少給 `runner`、`stage`、`broadcast`。要隔離測試就再給 `home`、`environment` 和假的 `accountProbe`。
-2. 在主執行者上為每個工作區保留一個 `WorkstationHost`，傳入 `LocalStateStore`。初始化只發出一次背景讀檔。等 `isLoaded` 後再檢查 `initialLoadError` 和 `storage`。
+1. 準備執行器，以及至少給了 `stage`、`broadcast` 的 `WorkstationServices`。正式的 `CLIProcessRunner()` 由 Apple 的 PDF／圖像轉接器組裝，Core 不匯入它們。要隔離測試就再給 `home`、`environment` 和假的 `accountProbe`。
+2. 在主執行者上為每個工作區保留一個 `WorkstationHost`，傳入 `LocalStateStore`、執行器和服務。初始化只發出一次背景讀檔。等 `isLoaded` 後再檢查 `initialLoadError` 和 `storage`。
 3. 用 `observeWillChange` 接收變更前通知，保留回傳的解除閉包。回呼內能讀到舊值。
 4. 用 `newTopic(for:)`、`createRoom(carryOver:)`、`projectFlow.create(…)`、`roundtable.open(…)`、`commands.create(…)` 開題，用 `submit(to:)`、`lounge.send(…)`、`live.start()` 送出。停下用 `stopDesk(_:)` 或各 engine 的 `stop()`；全部中止用 `stopAll()`。
 5. 先看 `canRestore`，呼叫 `restore(from:)` 時會再檢查。若產生 `unverifiedCopy`，由使用者選擇 `confirmRestore()` 或 `cancelRestore()`。結束前看 `quitReason`：`.memoryOnly` 表示修改只在記憶體，`.restoreQuestion` 表示還原還在等決定。

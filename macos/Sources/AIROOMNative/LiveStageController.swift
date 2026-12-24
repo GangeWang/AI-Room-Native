@@ -11,11 +11,9 @@ final class LiveStageController: ObservableObject {
 
     init() { director.onChange = { [weak self] in self?.objectWillChange.send() } }
 
-    var connections: [MemberID: Connection] { director.connections }
     var hotkeys: [MemberID: [VTSHotkey]] { director.hotkeys }
     var models: [MemberID: [VTSModel]] { director.models }
     var speaking: MemberID? { director.speaking }
-    var subtitle: String { director.subtitle }
     var lastWarning: LiveStageIssue? { director.lastWarning }
     /// Set while "Open VTube Studio" is starting instances.
     var launchStatus: LiveStageLaunch? { director.launchStatus }
@@ -29,21 +27,6 @@ final class LiveStageController: ObservableObject {
     func isConnected(_ agent: MemberID) -> Bool { director.isConnected(agent) }
     func isBusy(_ agent: MemberID) -> Bool { director.isBusy(agent) }
 
-    func connect(_ agent: MemberID, port: Int, token: String, modelID: String, aiRig: Bool,
-                 mouthParameter: String, onNewToken: @escaping (String) -> Void) {
-        director.connect(agent, port: port, token: token, modelID: modelID, aiRig: aiRig,
-                         mouthParameter: mouthParameter, onNewToken: onNewToken)
-    }
     func disconnect(_ agent: MemberID) { director.disconnect(agent) }
-    func useModel(_ agent: MemberID, modelID: String) { director.useModel(agent, modelID: modelID) }
-    func setRig(_ agent: MemberID, on: Bool, mouthParameter: String) {
-        director.setRig(agent, on: on, mouthParameter: mouthParameter)
-    }
     func refreshHotkeys(_ agent: MemberID) async { await director.refreshHotkeys(agent) }
-    func refreshModels(_ agent: MemberID) async { await director.refreshModels(agent) }
-    func launchVTubeStudio(ports: [Int], then: @escaping () -> Void) { director.launchVTubeStudio(ports: ports, then: then) }
-    func rehearse(_ agent: MemberID, name: String, stage: LiveStageSettings, language: InterfaceLanguage,
-                  script: String = "") {
-        director.rehearse(agent, name: name, stage: stage, language: language, script: script)
-    }
 }

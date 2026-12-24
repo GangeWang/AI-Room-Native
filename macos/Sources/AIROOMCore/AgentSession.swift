@@ -12,7 +12,18 @@ public enum AgentTurnOutcome: Equatable, Sendable {
 /// it what happens; one message is in flight at a time and whatever arrives
 /// meanwhile is delivered together when that turn ends. Codex runs read-only.
 public final class AgentSession: @unchecked Sendable {
-    public enum Kind: Sendable { case claude, codex }
+    public enum Kind: Sendable {
+        case claude, codex
+
+        /// Nil for programs AI Room cannot keep running and feed tools to.
+        init?(_ executor: Executor) {
+            switch executor {
+            case .claude: self = .claude
+            case .codex: self = .codex
+            case .deepseek, .antigravity, .zcode, .unavailable: return nil
+            }
+        }
+    }
 
     public let kind: Kind
     private let binary: URL

@@ -594,21 +594,34 @@ final class QuotaTests: XCTestCase {
         XCTAssertFalse(quota.isFresh(at: quota.checkedAt.addingTimeInterval(16 * 60)))
     }
     func testCodexProtocolExtractsRateLimitResponse() {
-        var wire = QuotaWire(agent: .codex)
+        var wire = CodexQuotaWire()
         let line = #"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":80,"windowDurationMins":300}}}}"#
         XCTAssertTrue(wire.receive(line).isEmpty)
         XCTAssertTrue(wire.finished)
         XCTAssertEqual(wire.windows.first?.remainingPercent, 20)
     }
+    func testCodexReadsLimitsOnlyAfterTheHandshakeAndRefusesRequests() {
+        var wire = CodexQuotaWire()
+        XCTAssertEqual(wire.opening.compactMap { $0["method"] as? String }, ["initialize"])
+        XCTAssertEqual(wire.receive(#"{"id":1,"result":{}}"#).compactMap { $0["method"] as? String },
+                       ["initialized", "account/rateLimits/read"])
+        XCTAssertTrue(wire.receive(#"{"id":1,"result":{}}"#).isEmpty, "the handshake happens once")
+        let refused = wire.receive(#"{"id":7,"method":"item/tool/call","params":{}}"#)
+        XCTAssertEqual((refused.first?["error"] as? [String: Any])?["code"] as? Int, -32601)
+        XCTAssertFalse(wire.finished || wire.failed)
+        var broken = CodexQuotaWire()
+        XCTAssertTrue(broken.receive(#"{"id":1,"error":{"code":1}}"#).isEmpty)
+        XCTAssertTrue(broken.failed)
+    }
     func testClaudeUsageRequiresBuiltinVerification() {
-        var wire = QuotaWire(agent: .claude, requestID: "check")
+        var wire = ClaudeQuotaWire(requestID: "check")
         let invalid = #"{"type":"control_response","response":{"request_id":"check","subtype":"success","response":{"commands":[{"name":"usage","builtin":false}]}}}"#
         XCTAssertTrue(wire.receive(invalid).isEmpty)
         XCTAssertTrue(wire.failed)
         XCTAssertFalse(wire.sentQuery)
     }
     func testClaudeUsageNativeReport() {
-        var wire = QuotaWire(agent: .claude, requestID: "check")
+        var wire = ClaudeQuotaWire(requestID: "check")
         let ready = #"{"type":"control_response","response":{"request_id":"check","subtype":"success","response":{"commands":[{"name":"usage","builtin":true}]}}}"#
         let commands = wire.receive(ready)
         XCTAssertEqual((commands.first?["message"] as? [String: Any])?["content"] as? String, "/usage")
@@ -621,11 +634,11 @@ final class QuotaTests: XCTestCase {
         XCTAssertEqual(wire.windows[1].remainingPercent, 45)
     }
     func testClaudeRejectsToolRequestsAndNonUsageResult() {
-        var wire = QuotaWire(agent: .claude, requestID: "check")
+        var wire = ClaudeQuotaWire(requestID: "check")
         let denied = wire.receive(#"{"type":"control_request","request_id":"extra","request":{"subtype":"doSomething"}}"#)
         XCTAssertTrue(wire.failed)
         XCTAssertEqual((denied.first?["response"] as? [String: Any])?["subtype"] as? String, "error")
-        var second = QuotaWire(agent: .claude, requestID: "check")
+        var second = ClaudeQuotaWire(requestID: "check")
         _ = second.receive(#"{"type":"control_response","response":{"request_id":"check","subtype":"success","response":{"commands":[{"name":"usage","builtin":true}]}}}"#)
         _ = second.receive(#"{"type":"result","subtype":"success","local_command":"other","num_turns":0}"#)
         XCTAssertFalse(second.finished)

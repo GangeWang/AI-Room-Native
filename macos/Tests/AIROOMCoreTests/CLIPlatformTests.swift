@@ -63,6 +63,30 @@ final class CLIPlatformTests: XCTestCase {
         #endif
     }
 
+    func testAConfiguredMacAppResolvesToItsOwnProgramOnly() {
+        let platform = MacCLIPlatform()
+        let expected: [(Executor, String, String)] = [
+            (.codex, "/x/CodexCLI.app", "/x/CodexCLI.app/Contents/MacOS/codex"), (.codex, "/x/Other.app", "/x/Other.app"),
+            (.claude, "/x/claude.app", "/x/claude.app/Contents/MacOS/claude"),
+            (.claude, "/x/ClaudeCode.app", "/x/ClaudeCode.app/Contents/MacOS/claude"), (.claude, "/x/Other.app", "/x/Other.app"),
+            (.zcode, "/x/Renamed.app", "/x/Renamed.app/Contents/MacOS/ZCode"), (.zcode, "/x/zcode", "/x/zcode"),
+            (.deepseek, "/x/claude.app", "/x/claude.app"), (.antigravity, "/x/claude.app", "/x/claude.app")]
+        for (program, configured, path) in expected {
+            XCTAssertEqual(platform.candidates(for: program, configured: configured, environment: [:], home: "/h"), [path], configured)
+        }
+    }
+
+    func testWhatEachProgramDoesDifferentlyWithFilesAndSignIn() {
+        let resent = Dictionary(uniqueKeysWithValues: (Executor.allCases + [.unavailable]).map { program in
+            (program, [AttachmentKind.image, .pdf, .text].filter(program.resendsEarlierFile))
+        })
+        XCTAssertEqual(resent, [.claude: [.image, .pdf], .antigravity: [.image, .pdf], .codex: [.image],
+                                .zcode: [], .deepseek: [], .unavailable: []])
+        XCTAssertEqual(Executor.allCases.filter(\.signsInInDesktopApp), [.deepseek, .zcode])
+        XCTAssertFalse(Executor.unavailable.signsInInDesktopApp)
+        XCTAssertFalse(Executor.unavailable.acceptsFiles)
+    }
+
     func testLinuxLookupKeepsOnlyAbsolutePathComponentsAndUsesTheGivenHome() {
         let platform = LinuxCLIPlatform()
         let env = ["PATH": ":relative:.:/first::/second"]

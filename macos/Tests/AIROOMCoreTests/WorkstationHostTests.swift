@@ -61,10 +61,10 @@ final class WorkstationHostTests: XCTestCase {
         return store
     }
 
-    private func services(runner: any CLIRunning, stage: @escaping @MainActor () -> any LiveStagePerforming = { SilentStage() },
+    private func services(stage: @escaping @MainActor () -> any LiveStagePerforming = { SilentStage() },
                           broadcast: (any LiveBroadcasting)? = nil, scheduler: (any DraftSaveScheduling)? = nil,
                           now: @escaping @MainActor () -> Date = { .now }) -> WorkstationServices {
-        var services = WorkstationServices(runner: runner, quotaReader: CountingQuotaReader(), stage: stage,
+        var services = WorkstationServices(quotaReader: CountingQuotaReader(), stage: stage,
                                            broadcast: broadcast ?? RecordingBroadcast(), draftScheduler: scheduler,
                                            home: root.appendingPathComponent("home", isDirectory: true), environment: [:], now: now)
         services.accountProbe = { [probe] executor, _ in
@@ -74,9 +74,9 @@ final class WorkstationHostTests: XCTestCase {
         return services
     }
 
-    private func launch(_ store: LocalStateStore?, services: WorkstationServices,
+    private func launch(_ store: LocalStateStore?, runner: any CLIRunning, services: WorkstationServices,
                         startsBackgroundWork: Bool = false) async throws -> WorkstationHost {
-        let host = WorkstationHost(store: store, services: services, startsBackgroundWork: startsBackgroundWork,
+        let host = WorkstationHost(store: store, runner: runner, services: services, startsBackgroundWork: startsBackgroundWork,
                                    outlets: WorkstationOutlets(report: { self.reports.append($0) },
                                                                notify: { self.notices.append($0) }))
         try await wait { host.isLoaded }
@@ -127,7 +127,7 @@ final class WorkstationHostTests: XCTestCase {
         let saved = interruptedState()
         let room = try XCTUnwrap(saved.rooms.first)
         let store = try store(saved)
-        let host = try await launch(store, services: services(runner: runner, now: { now }))
+        let host = try await launch(store, runner: runner, services: services(now: { now }))
 
         XCTAssertNil(host.initialLoadError)
         XCTAssertEqual(host.storage, .saved)
@@ -155,7 +155,7 @@ final class WorkstationHostTests: XCTestCase {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let store = try store(interruptedState())
         let runner = CatalogRunner()
-        let host = try await launch(store, services: services(runner: runner, now: { now }), startsBackgroundWork: true)
+        let host = try await launch(store, runner: runner, services: services(now: { now }), startsBackgroundWork: true)
         try await wait { self.probe.asked.count == Executor.allCases.count }
         try await wait {
             host.cliAccounts.statuses.count == Executor.allCases.count && host.modelCatalogs.loading.isEmpty
@@ -193,7 +193,7 @@ final class WorkstationHostTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: zcode.path)
         var settings = NativeSettings()
         settings.setPath(zcode.path, for: .zcode)
-        let services = WorkstationServices(runner: runner, stage: { SilentStage() }, broadcast: RecordingBroadcast(),
+        let services = WorkstationServices(stage: { SilentStage() }, broadcast: RecordingBroadcast(),
                                            home: home, environment: ["PATH": ""])
         // Nothing signed in under this home, whatever the owner's own home says.
         XCTAssertEqual(services.accountProbe(.zcode, settings), .notLoggedIn)
@@ -209,7 +209,7 @@ final class WorkstationHostTests: XCTestCase {
     func testStoppingOneRoomEndsOnlyItsOwnRequest() async throws {
         let room = meeting(participants: [.codex])
         let store = try store(SavedState(rooms: [room]))
-        let host = try await launch(store, services: services(runner: runner))
+        let host = try await launch(store, runner: runner, services: services())
         defer { runner.requests.forEach { runner.release($0.id) } }
         let desk = try await startRequest {
             host.newTopic(for: .claude)
@@ -241,7 +241,7 @@ final class WorkstationHostTests: XCTestCase {
     func testStopAllEndsEveryRoomOnceAndNothingIsResent() async throws {
         let lounge = meeting()
         let store = try store(SavedState(rooms: [lounge]))
-        let host = try await launch(store, services: services(runner: runner))
+        let host = try await launch(store, runner: runner, services: services())
         defer { runner.requests.forEach { runner.release($0.id) } }
         let folders = ["plan", "legacy"].map { root.appendingPathComponent($0, isDirectory: true) }
         for folder in folders { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
@@ -291,7 +291,7 @@ final class WorkstationHostTests: XCTestCase {
     /// own flush can put the deferred change on disk.
     func testStopAllOnAnIdleWorkstationFlushesPendingCommandChangesAtOnce() async throws {
         let store = try store(SavedState(rooms: [meeting()]))
-        let host = try await launch(store, services: services(runner: runner))
+        let host = try await launch(store, runner: runner, services: services())
         let command = try XCTUnwrap(host.commands.create(title: "Idle", goal: "Wait", folder: root.path,
                                                          commander: .claude, members: [], budgetLimit: 3))
         host.commands.setBudget(command, limit: 9)
@@ -308,7 +308,7 @@ final class WorkstationHostTests: XCTestCase {
     func testLiveShowRunsOnTheGivenStageAndBroadcastAndStopAllEndsIt() async throws {
         let store = try store(SavedState(rooms: [liveRoom], liveShow: showSettings.liveShow, liveStage: showSettings.liveStage))
         let stage = SilentStage(), broadcast = RecordingBroadcast()
-        let host = try await launch(store, services: services(runner: runner, stage: { stage }, broadcast: broadcast))
+        let host = try await launch(store, runner: runner, services: services(stage: { stage }, broadcast: broadcast))
         defer { runner.requests.forEach { runner.release($0.id) } }
         let show = try await startRequest { host.live.start() }
         try await wait { broadcast.showInProgress }
@@ -331,7 +331,7 @@ final class WorkstationHostTests: XCTestCase {
     func testRestoreWaitsForIdleWorkThenReloadsEveryRoom() async throws {
         let lounge = meeting()
         let store = try store(SavedState(conversations: [Conversation(agent: .codex, draft: "original")], rooms: [lounge]))
-        let host = try await launch(store, services: services(runner: runner))
+        let host = try await launch(store, runner: runner, services: services())
         defer { runner.requests.forEach { runner.release($0.id) } }
         host.backup()
         guard case .backup(.backedUp(let backup))? = reports.last else { return XCTFail("Expected the backup location") }
@@ -371,7 +371,7 @@ final class WorkstationHostTests: XCTestCase {
         let lounge = meeting()
         let store = try store(SavedState(rooms: [lounge]))
         let backup = try store.backup()
-        let host = try await launch(store, services: services(runner: runner, broadcast: gate))
+        let host = try await launch(store, runner: runner, services: services(broadcast: gate))
         XCTAssertFalse(host.anythingRunning)
         XCTAssertFalse(host.canRestore)
         host.restore(from: .backup(backup))
@@ -386,7 +386,7 @@ final class WorkstationHostTests: XCTestCase {
     func testARestoreWaitsWhileAMemberIsProposingMemories() async throws {
         let topic = Conversation(agent: .codex, messages: [ChatMessage(role: .assistant, body: "An earlier answer")])
         let store = try store(SavedState(conversations: [topic]))
-        let host = try await launch(store, services: services(runner: runner))
+        let host = try await launch(store, runner: runner, services: services())
         defer { runner.requests.forEach { runner.release($0.id) } }
         XCTAssertTrue(host.canRestore)
         let proposal = try await startRequest { host.memberLife.proposeMemories(topicID: topic.id) }
@@ -416,7 +416,7 @@ final class WorkstationHostTests: XCTestCase {
         let gate = WriteGate(), clock = DraftTestClock()
         let store = try LocalStateStore(root: stateRoot, protector: gate)
         try store.save(SavedState(conversations: [Conversation(agent: .claude, draft: "on disk")]))
-        let host = try await launch(store, services: services(runner: runner, scheduler: clock))
+        let host = try await launch(store, runner: runner, services: services(scheduler: clock))
         gate.refusesWrite = true
         var failures: Int { reports.filter { if case .saveFailed = $0 { return true }; return false }.count }
         let before = failures
@@ -481,7 +481,7 @@ final class WorkstationHostTests: XCTestCase {
     func testImmediateQuitDrainsBothComposersButReadingReasonDoesNotWrite() async throws {
         let clock = DraftTestClock()
         let store = try store(SavedState(conversations: [Conversation(agent: .claude), Conversation(agent: .codex)]))
-        let host = try await launch(store, services: services(runner: runner, scheduler: clock))
+        let host = try await launch(store, runner: runner, services: services(scheduler: clock))
         for agent in [MemberID.claude, .codex] {
             host.setDraft(agent.rawValue, for: agent)
             host.draftChanged(agent)
@@ -579,7 +579,7 @@ final class WorkstationHostTests: XCTestCase {
         let file = stateRoot.appendingPathComponent("state.aesgcm")
         let damaged = Data("unreadable-398".utf8)
         try damaged.write(to: file)
-        let host = try await launch(store, services: services(runner: runner, scheduler: clock))
+        let host = try await launch(store, runner: runner, services: services(scheduler: clock))
         XCTAssertNotNil(host.initialLoadError)
         XCTAssertEqual(host.storage, .unavailable)
         XCTAssertTrue(host.canRestore, "a failed load still allows a restore")
@@ -631,7 +631,7 @@ final class WorkstationHostTests: XCTestCase {
     func testObserversMembersTopicsAndSettingsGoThroughTheHost() async throws {
         let old = Conversation(agent: .codex, messages: [ChatMessage(role: .user, body: "earlier")])
         let store = try store(SavedState(conversations: [old], rooms: [meeting()]))
-        let host = try await launch(store, services: services(runner: runner))
+        let host = try await launch(store, runner: runner, services: services())
         var drafts: [String] = []
         let stopObserving = host.observeWillChange { drafts.append(host.draft(for: .codex)) }
         host.setDraft("new", for: .codex)

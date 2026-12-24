@@ -56,7 +56,7 @@ final class AccountProbeTests: XCTestCase {
     }
 
     func testStatusRetainsOnlyTheInterpreterPrefix() {
-        var report = AccountProbeOutput(agent: .codex)
+        var report = AccountProbeOutput(listsModels: false)
         report.append(Data("Not logged in\n".utf8))
         for _ in 0..<64 { report.append(Data(repeating: 65, count: 8_192)) }
         XCTAssertEqual(report.retainedBytes, 64_000)
@@ -64,7 +64,7 @@ final class AccountProbeTests: XCTestCase {
     }
 
     func testCarriageReturnSeparatesAModelFromAnOversizedLine() {
-        var report = AccountProbeOutput(agent: .antigravity)
+        var report = AccountProbeOutput(listsModels: true)
         report.append(Data("model-id\t模型".utf8))
         report.append(Data([0x0D]))
         report.append(Data(repeating: 65, count: 64_001))
@@ -72,7 +72,7 @@ final class AccountProbeTests: XCTestCase {
     }
 
     func testModelParsingSpansChunksAndIgnoresOversizedLineTails() {
-        var report = AccountProbeOutput(agent: .antigravity)
+        var report = AccountProbeOutput(listsModels: true)
         report.append(Data(repeating: 65, count: 64_000))
         XCTAssertEqual(report.retainedBytes, 64_000)
         report.append(Data("B".utf8))
@@ -139,14 +139,14 @@ final class AccountProbeTests: XCTestCase {
         let home = try scratch().resolvingSymlinksInPath(), other = try scratch()
         let settings = NativeSettings(claudePath: try fixture(in: home, body: homeCheck).path)
         let runner = FakeCLIRunner([:])
-        let inherited = WorkstationServices(runner: runner, stage: { SilentStage() },
+        let inherited = WorkstationServices(stage: { SilentStage() },
                                             broadcast: RecordingBroadcast(), home: home)
         XCTAssertEqual(inherited.accountProbe(.claude, settings), .authenticated)
-        let environmentOnly = WorkstationServices(runner: runner, stage: { SilentStage() },
+        let environmentOnly = WorkstationServices(stage: { SilentStage() },
                                                   broadcast: RecordingBroadcast(), environment: ["HOME": home.path])
         XCTAssertEqual(environmentOnly.accountProbe(.claude, settings), .authenticated)
         for source in [[:], ["HOME": home.path], ["HOME": other.path], ["HOME": ""]] {
-            let services = WorkstationServices(runner: runner, stage: { SilentStage() }, broadcast: RecordingBroadcast(),
+            let services = WorkstationServices(stage: { SilentStage() }, broadcast: RecordingBroadcast(),
                                                home: home, environment: source)
             XCTAssertEqual(services.accountProbe(.claude, settings), .authenticated)
         }

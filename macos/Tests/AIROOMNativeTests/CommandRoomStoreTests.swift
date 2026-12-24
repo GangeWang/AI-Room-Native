@@ -148,7 +148,7 @@ final class CommandRoomStoreTests: XCTestCase {
                       CommandTask(member: .codex, instruction: "done", status: .done)]
         let ended = CommandRoom(title: "Ended", goal: "g", folder: "/nowhere", commander: .claude, members: [], status: .stopped)
         archive.state.archive.commandRooms.rooms = [room, ended]
-        makeStore().recoverAfterLaunch()
+        makeStore().hub.recoverAfterLaunch()
         let saved = try persistence.load().commandRooms.rooms
         XCTAssertEqual(saved.count, 2, "the recovery is saved")
         guard saved.count == 2 else { return }
@@ -173,16 +173,16 @@ final class CommandRoomStoreTests: XCTestCase {
         let commander = try XCTUnwrap(commanders.last)
         for _ in 0..<100 where commander.sent.isEmpty { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(commander.sent.first?.contains("Polish the readme") == true)
-        XCTAssertTrue(store.anyRunning)
+        XCTAssertTrue(store.hub.anyRunning)
         XCTAssertTrue(activity.anythingRunning, "a running room counts as work in progress (menu bar, Stop All)")
         store.pause(id)
-        XCTAssertTrue(store.anyRunning, "a paused room still has its commander's CLI open")
+        XCTAssertTrue(store.hub.anyRunning, "a paused room still has its commander's CLI open")
         XCTAssertTrue(activity.commandRoomRunning, "so Stop All stays available")
         XCTAssertTrue(store.hasWorkToStop(id))
 
-        store.stopAll()
+        store.hub.stopAll()
         XCTAssertTrue(commander.stopped)
-        XCTAssertFalse(store.anyRunning)
+        XCTAssertFalse(store.hub.anyRunning)
         XCTAssertFalse(activity.commandRoomRunning)
         XCTAssertFalse(store.hasWorkToStop(id), "after Stop there is nothing left to stop")
         XCTAssertEqual(try persistence.load().commandRooms.rooms.first?.status, .paused, "Stop All is saved at once")
@@ -255,7 +255,7 @@ final class CommandRoomStoreTests: XCTestCase {
         }
 
         await store.decide(id, approval: approval.id, approve: true, budgetLimit: 23)
-        defer { store.stopAll() }
+        defer { store.hub.stopAll() }
         XCTAssertNil(store.lastError)
         XCTAssertEqual(store.room(id)?.budget.limit, 23)
         XCTAssertEqual(store.room(id)?.approvals.first?.decision, .approved)
@@ -323,7 +323,7 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertEqual(tracked.split(separator: "\n").map(String.init), ["notes.md"], "the secret never entered history")
         XCTAssertEqual(try GitProcessRunner().run(["status", "--porcelain"], in: plain, input: nil).output, "",
                        "the owner's files show no change: the secret is excluded, not added to .gitignore")
-        store.stopAll()
+        store.hub.stopAll()
     }
 
     func testHandingTheBranchBackPushesEndsTheRoomAndRetiresTheWorktree() async throws {
@@ -353,7 +353,7 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertEqual(try git(["rev-parse", room.branch], in: origin), plan.head, "origin has the branch")
         XCTAssertEqual(try git(["rev-parse", "--abbrev-ref", "HEAD"], in: repository), "main", "the owner's checkout did not move")
         XCTAssertTrue(moved.urls.contains(RoomWorkspace.workFolder(in: repository, branch: room.branch)), "the WIP area went aside")
-        XCTAssertFalse(store.anyRunning)
+        XCTAssertFalse(store.hub.anyRunning)
         XCTAssertFalse(activity.commandRoomRunning)
         XCTAssertFalse(store.canDeliver(id), "a finished delivery is not repeated")
         XCTAssertFalse(store.canUpgrade(id), "the WIP area is gone")
@@ -458,10 +458,31 @@ final class CommandRoomStoreTests: XCTestCase {
         store.stop(id)
         store.send(id, "Only in the current room")
         archive.state.archive = restored
-        store.reloadAfterRestore()
+        store.hub.reloadAfterRestore()
         store.send(id, "After restore")
         XCTAssertEqual(store.room(id)?.goal, "Restored")
         XCTAssertEqual(store.room(id)?.entries.map(\.body), ["After restore"])
+    }
+
+    func testWorkStillRunningCannotWriteOverARestoredRoom() async throws {
+        let commander = Commander()
+        commander.holdTurns = true
+        let store = makeStore(commander: commander)
+        let repository = try await makeRepository()
+        let id = try XCTUnwrap(store.create(title: "Notes", goal: "Original", folder: repository.path, commander: .claude,
+                              members: [.claude], budgetLimit: 0))
+        var restored = archive.archive
+        restored.commandRooms.rooms[0].goal = "Restored"
+        await store.start(id)
+        try await auditUntil { commander.hasHeldTurn }
+        archive.state.archive = restored
+        store.hub.reloadAfterRestore()
+        XCTAssertTrue(commander.stopped)
+        let room = try XCTUnwrap(store.room(id))
+        XCTAssertEqual(room.goal, "Restored")
+        commander.completeHeldTurn(.completionUnconfirmed)
+        try await Task.sleep(for: .milliseconds(50)) // The old engine winds down.
+        XCTAssertEqual(store.room(id), room)
     }
 
     func testUpgradingMakesAProjectOnTheWorktreeAndEndsTheRoom() async throws {
@@ -485,16 +506,18 @@ final class CommandRoomStoreTests: XCTestCase {
         XCTAssertEqual(saved.commandRooms.rooms.first?.status, .stopped)
         XCTAssertEqual(saved.rooms.first(where: { $0.id == project.roomID })?.projectID, project.id)
         XCTAssertEqual(room.status, .stopped)
-        XCTAssertFalse(store.anyRunning)
+        XCTAssertFalse(store.hub.anyRunning)
         XCTAssertFalse(store.canDeliver(id), "the WIP area is the project's folder now")
         XCTAssertFalse(store.canUpgrade(id))
         let refused = await store.deliver(id, approved: plan, push: false, openPullRequest: false, title: "x", body: "")
         guard case .failed = refused else { return XCTFail("The project's worktree cannot be delivered.") }
         XCTAssertNil(store.room(id)?.delivery)
+        store.send(id, "A note after it became a project")
+        XCTAssertEqual(store.room(id)?.project, project.id, "the room's earlier engine is gone and cannot undo the link")
     }
 
     func testStopAllCancelsAnUpgradeBeforeSavingIt() async throws {
-        try await assertUpgradeCanBeStopped { store, _ in store.stopAll() }
+        try await assertUpgradeCanBeStopped { store, _ in store.hub.stopAll() }
     }
 
     func testRoomStopCancelsAnUpgradeBeforeSavingIt() async throws {
@@ -509,13 +532,13 @@ final class CommandRoomStoreTests: XCTestCase {
         let store = makeStore(prepareProject: projectDraft, selectProject: { selected = $0 }, commander: commander)
         let id = try await pausedRoomWithACommit(in: repository)
         let original = try XCTUnwrap(store.room(id))
-        defer { commander.completeHeldTurn(.completionUnconfirmed); store.stopAll() }
+        defer { commander.completeHeldTurn(.completionUnconfirmed); store.hub.stopAll() }
         await store.start(id)
         try await auditUntil { commander.hasHeldTurn }
 
         let upgrading = Task { await store.upgradeToProject(id) }
         try await auditUntil { commander.stopped }
-        XCTAssertTrue(store.anyRunning)
+        XCTAssertTrue(store.hub.anyRunning)
         XCTAssertTrue(store.hasWorkToStop(id))
         XCTAssertFalse(store.canUpgrade(id))
         stop(store, id)
@@ -529,7 +552,7 @@ final class CommandRoomStoreTests: XCTestCase {
         let saved = try persistence.load()
         XCTAssertTrue(saved.projectFlows.isEmpty)
         XCTAssertEqual(saved.commandRooms.rooms.first?.status, .paused)
-        XCTAssertFalse(store.anyRunning)
+        XCTAssertFalse(store.hub.anyRunning)
         XCTAssertTrue(store.canUpgrade(id))
 
         await store.upgradeToProject(id)
@@ -566,10 +589,23 @@ final class CommandRoomStoreTests: XCTestCase {
         let repository = try await makeRepository(outsideTemporary: true)
         let store = makeStore(prepareProject: { _, _, _ in XCTFail("no project for one member"); return nil })
         let id = try await pausedRoomWithACommit(in: repository, members: [.claude])
-        XCTAssertEqual(store.projectMembers(id), [.claude], "the commander working alone")
+        XCTAssertEqual(store.hub.projectMembers(id), [.claude], "the commander working alone")
         XCTAssertFalse(store.canUpgrade(id), "a project needs two members")
         await store.upgradeToProject(id)
         XCTAssertNil(store.room(id)?.project)
+    }
+
+    func testARoomWhoseWorktreePointsElsewhereIsNotMadeAProject() async throws {
+        let repository = try await makeRepository(outsideTemporary: true)
+        let store = makeStore(prepareProject: projectDraft, selectProject: { _ in XCTFail("No project was made") })
+        let id = try await pausedRoomWithACommit(in: repository)
+        let branch = try XCTUnwrap(store.room(id)?.branch)
+        let link = RoomWorkspace.workFolder(in: repository, branch: branch).appendingPathComponent(".git")
+        try Data("gitdir: \(repository.path)/.git\n".utf8).write(to: link)
+        await store.upgradeToProject(id)
+        XCTAssertNotNil(store.lastError)
+        XCTAssertNil(store.room(id)?.project)
+        XCTAssertTrue(archive.archive.projectFlows.isEmpty)
     }
 
     func testAnUpgradeTheProjectsRefuseLeavesTheRoomAsItWas() async throws {
@@ -638,7 +674,7 @@ final class CommandRoomStoreTests: XCTestCase {
         commander.holdTurns = true
         let store = makeStore(commander: commander)
         let id = try await pausedRoomWithACommit(in: repository)
-        defer { commander.completeHeldTurn(.completionUnconfirmed); store.stopAll() }
+        defer { commander.completeHeldTurn(.completionUnconfirmed); store.hub.stopAll() }
         await store.start(id)
         try await auditUntil { commander.hasHeldTurn }
 
@@ -670,7 +706,7 @@ final class CommandRoomStoreTests: XCTestCase {
     }
 
     func testStopAllCancelsDeliveryBeforeCreatingABranch() async throws {
-        try await assertDeliveryStopsBeforeCreatingABranch { store, _ in store.stopAll() }
+        try await assertDeliveryStopsBeforeCreatingABranch { store, _ in store.hub.stopAll() }
     }
 
     func testRoomStopCancelsDeliveryBeforeCreatingABranch() async throws {
@@ -697,7 +733,7 @@ final class CommandRoomStoreTests: XCTestCase {
         let delivery = Task { await store.deliver(id, approved: plan, push: true, openPullRequest: false, title: "", body: "") }
         defer { gate.proceed.signal() }
         try await auditUntil { gate.isWaiting }
-        XCTAssertTrue(store.anyRunning)
+        XCTAssertTrue(store.hub.anyRunning)
         let absent = try GitProcessRunner().run(["show-ref", "--verify", "--quiet", "refs/heads/" + plan.branch],
                                                 in: origin, input: nil)
         XCTAssertFalse(absent.succeeded)

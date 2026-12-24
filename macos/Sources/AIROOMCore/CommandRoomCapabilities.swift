@@ -6,16 +6,10 @@ public struct CommandRoomCapabilities: Sendable {
     public var canCommand: Bool { commanderKind != nil }
 
     public init(executor: Executor) {
+        commanderKind = AgentSession.Kind(executor)
         switch executor {
-        case .claude:
-            commanderKind = .claude
-            loadsWorkerTools = true
-        case .codex:
-            commanderKind = .codex
-            loadsWorkerTools = true
-        default:
-            commanderKind = nil
-            loadsWorkerTools = false
+        case .claude, .codex: loadsWorkerTools = true
+        case .deepseek, .antigravity, .zcode, .unavailable: loadsWorkerTools = false
         }
     }
 }

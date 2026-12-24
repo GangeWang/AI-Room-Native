@@ -53,4 +53,28 @@ final class CommandRoomHubTests: XCTestCase {
         XCTAssertFalse(activity.commandRoomRunning)
         XCTAssertFalse(rooms.canDeliver(id), "nothing to hand back before any work")
     }
+
+    func testABranchIsHandedBackOnlyWhileThatIsStillUnfinished() throws {
+        let state = ArchiveState(persistence: try LocalStateStore(root: root, protector: BackupTestProtector()),
+                                 runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
+        var room = CommandRoom(title: "Room", goal: "g", folder: root.path, branch: "command-room/a", commander: .claude, members: [.codex])
+        room.head = "abc"
+        var saved = SavedState()
+        saved.commandRooms.rooms = [room]
+        state.acceptLoadedState(saved)
+        let rooms = hub(state)
+        func canDeliver(_ change: (inout CommandRoom) -> Void) -> Bool {
+            state.archive.commandRooms.rooms = [room]
+            change(&state.archive.commandRooms.rooms[0])
+            return rooms.canDeliver(room.id)
+        }
+        XCTAssertTrue(canDeliver { _ in })
+        XCTAssertTrue(canDeliver { $0.delivery = CommandDeliveryOutcome(branch: room.branch, head: "abc") }, "handed back locally only")
+        XCTAssertFalse(canDeliver { $0.delivery = CommandDeliveryOutcome(branch: room.branch, head: "abc", pushed: true) },
+                       "already pushed, even though its area was kept")
+        XCTAssertFalse(canDeliver { $0.delivery = CommandDeliveryOutcome(branch: room.branch, head: "abc", retired: true) })
+        XCTAssertFalse(canDeliver { $0.project = UUID() }, "its folder is the project's now")
+        XCTAssertFalse(canDeliver { $0.branch = "" })
+        XCTAssertFalse(canDeliver { $0.head = nil })
+    }
 }

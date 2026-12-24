@@ -123,10 +123,10 @@ final class WorkbenchSharedStateTests: XCTestCase {
         fixture.activity.liveActive = false
         XCTAssertEqual(observed, [true, false])
         observed.removeAll()
-        obs.showStarted(.init(enabled: true, output: .record), topic: "4B")
+        obs.director.showStarted(.init(enabled: true, output: .record), topic: "4B")
         XCTAssertFalse(store.host.canRestore)
         XCTAssertEqual(observed, [false])
-        obs.showEnded()
+        obs.director.showEnded()
         try await waitFor { !obs.showInProgress }
         XCTAssertTrue(store.host.canRestore)
         XCTAssertEqual(observed, [false, true])

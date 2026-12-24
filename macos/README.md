@@ -66,6 +66,19 @@ Core 用 `InterfaceLanguage.archiveText(for:)` 提供既有紀錄的雙語用語
 
 在 `macos` 目錄執行 `bash Scripts/test-swiftpm-consumers.sh` 或 `bash Scripts/test-swiftpm-consumers.sh release`。測試以獨立的外部程式驗證已匯出的產品，也把呈現端原始碼複製到消費端的獨立目標，確認只使用 Core 的公開介面就能取得一致的結果。
 
+## 升級 AIROOMCore 的呼叫端
+
+[#428](https://github.com/GangeWang/AI-Room-Native/pull/428) 改了四處公開介面。目前確認下列寫法升級後要改寫才能編譯，存檔格式沒有改。
+
+| 原本的寫法 | 改成 | 不再提供的能力 |
+| --- | --- | --- |
+| `WorkstationServices(runner: r, stage: …, broadcast: …)`<br>`WorkstationHost(store: s, services: services)` | `WorkstationServices(stage: …, broadcast: …)`<br>`WorkstationHost(store: s, runner: r, services: services)` | 不能再從 `WorkstationServices` 讀取或替換 `runner`，請由宿主自己保留。全部房間只用交給 `WorkstationHost` 的那一個。 |
+| `runner.setDefaults(id, executor: .codex, …)` | `runner.setDefaults(id, executorName: Executor.codex.rawValue, …)` | 自行實作 `CLIRunning` 的型別要實作 `executorName:` 版。它收到存檔裡的原名，認不得時可自行轉成 `.unavailable`。直接使用 `CLIProcessRunner` 的呼叫端仍可用 `executor:`。 |
+| `QuotaWire(agent: .codex)` 與 `receive(_:)` | `AccountQuotaReader().query(agent:settings:timeout:)` | 不再公開官方 CLI 額度查詢的封包與交握。已經拿到額度內容的呼叫端仍可用 `QuotaProjection.codex(_:)`、`QuotaProjection.claude(_:)` 轉成額度視窗。 |
+| `LiveStageSetup(…, stage: { .init(…) }, obs: .init(…))` | `LiveStageSetup(…, stage: { LiveStageDirector(…) }, obs: OBSShowDirector(…))` | 這兩個參數改收協定，不能再省略型別名。傳入現成的物件、閉包，或把 `LiveStageSetup.init` 當成函式使用，都不用改。 |
+
+`test-swiftpm-consumers.sh` 會用新的寫法，從套件外組裝並載入一個工作站。
+
 ## 在 Mac、Linux 與 Windows 驗證共用加密運算
 
 在 `macos` 目錄下，三個平台的原生 Swift 工具鏈都可執行下列命令。
@@ -96,7 +109,7 @@ swift build --target AIROOMFiles
 
 在 `macos` 目錄執行 `swift test --filter DeskReplayTests` 可重播 Mac 工位與還原基準，會跑到兩個宿主：`AIROOMNativeTests` 走 Mac 的 `MacReplayHost`，`AIROOMCoreTests` 走 Core 的 `CoreReplayHost`。Linux 的整套 `swift test` 沒有 App 目標，只跑後者。再執行 `bash Scripts/test-headless.sh`，就能在只含 Core 和測試替身的獨立套件中對照同一份資料，並檢查測試執行檔沒有直接連結 UI 框架。兩者都不需登入模型帳號。詳見[檢查點、反向驗證與操作盤點](../docs/verification/DeskReplay.md)。
 
-沒有視窗的呼叫端從 [`WorkstationHost`](Sources/AIROOMCore/WorkstationHost.swift) 進入：它組好存檔、工作狀態和每個房間，自己跑啟動序列、還原和全部中止；外部服務（執行器、存檔、舞台和 OBS、時鐘、家目錄、環境變數）都由 `WorkstationServices` 注入。`swift test --filter WorkstationHostTests` 只用公開介面從啟動跑到結束，三個平台都會跑。只需要工位的呼叫端可以繼續用範圍較小的 `HeadlessDeskHost`。詳見 [WorkstationHost.md](../docs/verification/WorkstationHost.md)。
+沒有視窗的呼叫端從 [`WorkstationHost`](Sources/AIROOMCore/WorkstationHost.swift) 進入：它組好存檔、工作狀態和每個房間，自己跑啟動序列、還原和全部中止；存檔和執行器直接交給它，其餘外部服務（舞台和 OBS、時鐘、家目錄、環境變數）由 `WorkstationServices` 注入。`swift test --filter WorkstationHostTests` 只用公開介面從啟動跑到結束，三個平台都會跑。只需要工位的呼叫端可以繼續用範圍較小的 `HeadlessDeskHost`。詳見 [WorkstationHost.md](../docs/verification/WorkstationHost.md)。
 
 桌面 App 和需要實際建立 `CLIProcessRunner()`、`CodexAppServerRunner()` 的測試，在 `import AIROOMCore` 之外也要 `import AIROOMApplePDF`，並在 SwiftPM 目標加入同名依賴。這個模組負責注入 Apple 的 PDF 繪製器。兩個命令列工具只依賴核心。建置後可用 `otool -L .build/debug/airoom-body .build/debug/airoom-command` 確認兩者都沒有連結 PDFKit。
 

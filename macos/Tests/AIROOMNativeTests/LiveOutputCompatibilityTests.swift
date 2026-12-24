@@ -159,8 +159,8 @@ final class LiveOutputCompatibilityTests: XCTestCase {
         // TestOBS is a local actor and has no connection to OBS or a streaming service.
         let client = TestOBS(lateStart: true)
         let obs = OBSController(client: client)
-        defer { obs.showEnded() }
-        obs.showStarted(OBSSettings(enabled: true, output: .streamAndRecord), topic: "Test")
+        defer { obs.director.showEnded() }
+        obs.director.showStarted(OBSSettings(enabled: true, output: .streamAndRecord), topic: "Test")
         try await waitFor { obs.snapshot.lastWarning(language: .zhTW) == "OBS 啟動推流的結果待確認。" }
         XCTAssertEqual(obs.snapshot.outputStatus(language: .zhTW), "OBS 輸出啟動待確認")
         await client.replyToStart(.record, .accepted)
@@ -169,7 +169,7 @@ final class LiveOutputCompatibilityTests: XCTestCase {
         await client.replyToStart(.stream, .accepted)
         try await waitFor { obs.snapshot.outputStatus(language: .zhTW) == "推流中、錄影中" }
         XCTAssertNil(obs.snapshot.lastWarning(language: .zhTW))
-        obs.showEnded()
+        obs.director.showEnded()
         try await waitFor { !obs.showInProgress }
         XCTAssertEqual(obs.snapshot.outputStatus(language: .zhTW), "收播時已停止推流、錄影。")
         XCTAssertNil(obs.snapshot.stopActions)
@@ -182,15 +182,15 @@ final class LiveOutputCompatibilityTests: XCTestCase {
     func testDisconnectedSceneAndLateStartRejectionKeepTheReason() async throws {
         let client = TestOBS(lateStart: true)
         let obs = OBSController(client: client)
-        defer { obs.showEnded() }
-        await obs.buildScene(hosts: [], topic: "Fixture")
+        defer { obs.director.showEnded() }
+        await obs.director.buildScene(hosts: [], topic: "Fixture")
         XCTAssertEqual(obs.snapshot.sceneStatus(language: .zhTW), "請先連上 OBS。")
-        obs.showStarted(OBSSettings(enabled: true, output: .record), topic: "Fixture")
+        obs.director.showStarted(OBSSettings(enabled: true, output: .record), topic: "Fixture")
         try await waitFor { obs.snapshot.lastWarning(language: .zhTW) == "OBS 啟動錄影的結果待確認。" }
         await client.replyToStart(.record, .rejected("Fixture reason"))
         try await waitFor { obs.snapshot.outputStatus(language: .zhTW) == nil }
         XCTAssertEqual(obs.snapshot.lastWarning(language: .zhTW), "OBS 沒有開始錄影：Fixture reason")
-        obs.showEnded()
+        obs.director.showEnded()
         try await waitFor { !obs.showInProgress }
         let count = await client.receivedCount("StopRecord")
         XCTAssertEqual(count, 0)
