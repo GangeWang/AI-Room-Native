@@ -165,6 +165,20 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 續談（#178 起）：送出前先讀一次歷史記下既有使用者訊息（優先用訊息 ID，否則用建立時間，時間要嚴格晚於歷史）；只有本輪使用者訊息之後的紀錄才拿來串流、判斷完成和核對附件，完成後直接用已核對的回覆。歷史認不出時送出前就報錯，不另開對話。
 - 讀回傳時只略過 `"url":"data:image/<png|jpeg|gif|webp>;base64,` 的內容（#184 起斜線寫成 `\/` 也算）；一般 JSON 仍限 16 MiB，單張略過上限 20 MiB，超過就結束這一輪並報錯。
 
+**I22 確認覆蓋前要重新確認可以還原；忙碌時不能用掉待確認的那一份（#305 起，2026-12-24 正式加入）**
+- 在哪裡：`BackupCenter.confirm` 先看 `host.canRestore`，成立才 `takePendingConfirmation`；`replace` 開頭同樣檢查。Mac 和無畫面宿主都走 `BackupCenter`，`canRestore` 都由 `Workstation.canRestore` 判斷
+- 忙碌包括工作進行中、OBS 收尾中、記憶提案中。這時按確認沒有作用，問題留著，安靜下來後可以再按
+- 防重入：`isRestoring` 期間不接受第二次確認、取消或還原
+
+**I23 指定了房間就只對那個房間動作；ID 失效時不可改送目前選取的房間（#310 起，2026-12-24 正式加入）**
+- 在哪裡：`LoungeStore.roomID(_:)` 只在沒有指定 ID 時用目前選取；指定的 ID 交給 `LoungeRoomEngine`，找不到就不做事
+- 誰會傳 ID：圓桌的續談、選人和會議記錄，圖片的 `submitImage`，排程的 `AutomationServices.post`
+
+**I24 停止只重送給還沒接受取消的工作；開播和收播一對一（#312 起，2026-12-24 正式加入）**
+- 取消：工位（`DeskEngine`）、直播（`LiveShowEngine.cancelRun`）和圖片（`ImageGenerationEngine`）在執行器接受取消後才算停止，沒接受的下次再送
+- 開播：`showStarted` 返回後才設 `broadcastNeedsEnd`，`endBroadcastIfNeeded` 清掉它再呼叫一次 `showEnded`。開播前已停止就不開播，開播途中停止只收播一次
+- 全部停止：`Workstation.stopAll` 依序停止六種工作，前一個停完才看下一個是否還在跑，指揮室另外收尾
+
 ## 異動紀錄
 - #159（6318b6b）：I5 加上 memoryOnly=false
 - #160（85611ad）：新增 I3、I10；I11 的 importMemories/proposeMemories 與 MemberRoster 四個函式改成 canEdit；ignoreAttention 改成 canEdit；立繪面板拆分經柑橘決定保留
