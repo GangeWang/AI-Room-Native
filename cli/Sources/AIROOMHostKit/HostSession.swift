@@ -1,0 +1,100 @@
+import AIROOMCore
+import Foundation
+
+/// What the client asks for first. Nothing is opened before the versions agree.
+package struct HostStart: Decodable, Sendable {
+    package let `protocol`: Int
+    /// The data folder. There is no default, so nothing is ever opened by accident.
+    package let root: String
+}
+
+/// One client's connection to one workstation, from the greeting to the last save.
+@MainActor
+package final class HostSession {
+    package typealias Launch = (HostStart, WorkstationOutlets) throws -> WorkstationHost
+    private let output: HostOutput
+    private let launch: Launch
+    private let commands = HostCommands()
+    private let views: HostViews
+    private var host: WorkstationHost?
+    private var stopWatching: (@MainActor () -> Void)?
+
+    package init(output: HostOutput, version: String, launch: @escaping Launch) {
+        self.output = output
+        self.launch = launch
+        views = HostViews(output: output)
+        output.send(HelloLine(hello: .init(version: version)))
+    }
+
+    /// False when the session is over and the program may end.
+    package func receive(_ line: Data) -> Bool {
+        guard let call = try? HostWire.decode(HostWire.Call.self, from: line) else {
+            output.send(ErrorLine(id: nil, error: .badCall))
+            return true
+        }
+        do {
+            switch call.call {
+            case "start": try start(HostWire.decode(HostWire.With<HostStart>.self, from: line).with); reply(call.id, Nothing())
+            case "quit":
+                struct Quit: Decodable { let force: Bool }
+                struct Answer: Encodable { let reason: String? }
+                let force = try HostWire.decode(HostWire.With<Quit>.self, from: line).with.force
+                let reason = host?.prepareToQuit()
+                let ends = force || reason == nil
+                reply(call.id, Answer(reason: ends ? nil : reason.map(Self.name)))
+                if ends { host = nil }
+                return !ends
+            default: try carryOut(call, line)
+            }
+        } catch { fail(call.id, error) }
+        return true
+    }
+
+    /// The client is gone without a word: keep what was typed.
+    package func clientLeft() { _ = host?.prepareToQuit(); host = nil }
+
+    private func start(_ request: HostStart) throws {
+        guard request.protocol == HostWire.version else { throw HostError("protocol", "\(HostWire.version)") }
+        guard host == nil else { throw HostError("alreadyStarted") }
+        let host = try launch(request, WorkstationOutlets())
+        self.host = host
+        stopWatching = host.observeWillChange { [weak self] in self?.views.changed() }
+        for page in [ShellPage(host: host), DeskPage(host: host)] as [any HostPage] { page.add(to: views, commands) }
+        struct View: Decodable { let view: String, key: String }
+        commands.on("open") { [views] (with: View) in try views.open(with.view, key: with.key) }
+        commands.on("close") { [views] (with: View) in views.close(with.view, key: with.key) }
+    }
+
+    private func carryOut(_ call: HostWire.Call, _ line: Data) throws {
+        guard host != nil else { throw HostError.notStarted }
+        switch commands.handler(for: call.call) {
+        case nil: throw HostError("unknownCall", call.call)
+        case .now(let body): reply(call.id, try body(line))
+        case .later(let body):
+            Task {
+                do { reply(call.id, try await body(line)) } catch { fail(call.id, error) }
+            }
+        }
+    }
+
+    private func reply(_ id: Int, _ value: any Encodable) { output.send(ReplyLine(id: id, ok: WireValue(value))) }
+
+    private func fail(_ id: Int, _ error: any Error) {
+        let known = error as? HostError ?? (error is DecodingError ? .badCall : HostError("failed", error.localizedDescription))
+        output.send(ErrorLine(id: id, error: known))
+    }
+
+    private static func name(_ reason: QuitConfirmation.Reason) -> String {
+        switch reason {
+        case .memoryOnly: "memoryOnly"
+        case .saveFailed: "saveFailed"
+        case .restoreQuestion: "restoreQuestion"
+        }
+    }
+}
+
+/// One page of the client: what it shows and what it can ask for.
+@MainActor
+protocol HostPage {
+    func add(to views: HostViews, _ commands: HostCommands)
+}

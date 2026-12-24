@@ -4,7 +4,8 @@ import PackageDescription
 // The shared target uses portable packages for hashing and selected file operations.
 // Only Mac hosts opt in to system speech, image inspection, PDF and studio startup.
 // The host's presentation strings depend on the domain types. Core builds alone.
-// One package for every host: shared targets live in core/, those of one system in macos/ and windows/.
+// One package for every host: shared targets live in core/, those of one system in macos/ and windows/,
+// and the core as a program of its own in cli/.
 
 // Windows starts Git through the same process code as the CLIs. Not a `.when` condition:
 // SwiftPM on Mac and Linux then leaves AIROOMProcesses out of the tests that link both.
@@ -40,13 +41,19 @@ var products: [Product] = [
 #if os(Windows)
 // Tests describe a CLI as a shell script. Windows starts it through this program.
 targets.append(.executableTarget(name: "TestProgramLauncher", path: "core/Tests/TestProgramLauncher"))
-products.append(.library(name: "AIROOMWindowsStorage", targets: ["AIROOMWindowsStorage"]))
+products += [
+    .library(name: "AIROOMWindowsStorage", targets: ["AIROOMWindowsStorage"]),
+    .executable(name: "airoom-host", targets: ["airoom-host"])
+]
 targets += [
     .target(name: "AIROOMWindowsStorage", dependencies: ["AIROOMCore", .product(name: "AIROOMCrypto", package: "AIROOMCrypto")],
             path: "windows/Sources/AIROOMWindowsStorage",
             linkerSettings: [.linkedLibrary("crypt32"), .linkedLibrary("bcrypt")]),
     .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
-                path: "windows/Tests/AIROOMWindowsTests")
+                path: "windows/Tests/AIROOMWindowsTests"),
+    .target(name: "AIROOMHostKit", dependencies: ["AIROOMCore", "AIROOMIdentity"], path: "cli/Sources/AIROOMHostKit"),
+    .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage"], path: "cli/Sources/airoom-host"),
+    .testTarget(name: "AIROOMHostTests", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMIdentity"], path: "cli/Tests/AIROOMHostTests")
 ]
 #endif
 // Existing interface-language and roundtable tests also exercise the host catalog.
