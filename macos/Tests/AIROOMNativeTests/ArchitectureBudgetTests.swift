@@ -9,24 +9,25 @@ final class ArchitectureBudgetTests: XCTestCase {
     private static let workbenchPropertyLimit = 2
     private static let instanceProperties = #"(?m)^ {4}(?:(?!(?:class|static)\b)@?\w+(?:\([^\r\n)]*\))?[ \t]+)*var[ \t]+"#
 
-    private var macOS: URL {
+    private var root: URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // AIROOMNativeTests
             .deletingLastPathComponent() // Tests
             .deletingLastPathComponent() // macos
+            .deletingLastPathComponent() // repository
     }
 
-    private var sources: URL { macOS.appendingPathComponent("Sources", isDirectory: true) }
+    private var coreSources: URL { root.appendingPathComponent("core/Sources", isDirectory: true) }
 
     private func moduleFiles(_ subdirectory: String) throws -> [URL] {
-        try ["", "Packages/AIROOMCrypto", "Packages/AIROOMFiles"].flatMap { path in
-            try swiftFiles(in: macOS.appendingPathComponent(path).appendingPathComponent(subdirectory))
+        try ["macos", "core", "core/Packages/AIROOMCrypto", "core/Packages/AIROOMFiles"].flatMap { path in
+            try swiftFiles(in: root.appendingPathComponent(path).appendingPathComponent(subdirectory))
         }
     }
 
     func testSourceFilesStayWithinLineBudgets() throws {
         for file in try moduleFiles("Sources") {
-            let relativePath = String(file.path.dropFirst(macOS.path.count + 1))
+            let relativePath = String(file.path.dropFirst(root.path.count + 1))
             let lineCount = try sourceLines(in: file).count
             let limit = Self.defaultLineLimit
             XCTAssertLessThanOrEqual(lineCount, limit, "\(relativePath) has \(lineCount) lines (limit: \(limit)).")
@@ -44,10 +45,9 @@ final class ArchitectureBudgetTests: XCTestCase {
     /// exist in AIROOMNativeTests and in AIROOMCoreTests. A difference would let one host quietly
     /// test something else.
     func testSharedDeskReplayFilesAreIdenticalInBothTestTargets() throws {
-        let tests = macOS.appendingPathComponent("Tests", isDirectory: true)
         for name in ["DeskReplayTests.swift", "FakeCLIRunner.swift"] {
-            let native = try Data(contentsOf: tests.appendingPathComponent("AIROOMNativeTests/\(name)"))
-            let core = try Data(contentsOf: tests.appendingPathComponent("AIROOMCoreTests/\(name)"))
+            let native = try Data(contentsOf: root.appendingPathComponent("macos/Tests/AIROOMNativeTests/\(name)"))
+            let core = try Data(contentsOf: root.appendingPathComponent("core/Tests/AIROOMCoreTests/\(name)"))
             if native == core { continue }
             // Keep empty lines, or the reported line number would not match the file.
             let nativeLines = native.split(separator: 0x0A, omittingEmptySubsequences: false)
@@ -67,7 +67,7 @@ final class ArchitectureBudgetTests: XCTestCase {
     }
 
     private func assertCoreExcludes(_ modules: String) throws {
-        let core = sources.appendingPathComponent("AIROOMCore", isDirectory: true)
+        let core = coreSources.appendingPathComponent("AIROOMCore", isDirectory: true)
         let forbiddenImport = try NSRegularExpression(
             pattern: #"^[ \t]*(?:@\w+[ \t]+)*(?:(?:public|package|internal|fileprivate|private)[ \t]+)?import[ \t]+(?:(?:typealias|struct|class|enum|protocol|let|var|func)[ \t]+)?(?:\#(modules))\b"#
         )
@@ -113,13 +113,13 @@ final class ArchitectureBudgetTests: XCTestCase {
 
     func testProcessAndSocketPrimitivesStayOutsideCore() throws {
         try assertCoreExcludes("Darwin|Glibc|WinSDK")
-        let runner = try String(contentsOf: sources.appendingPathComponent("AIROOMCore/CLIProcessRunner.swift"),
+        let runner = try String(contentsOf: coreSources.appendingPathComponent("AIROOMCore/CLIProcessRunner.swift"),
                                 encoding: .utf8)
         for pattern in ["agent ==", "executor ==", "switch agent", "switch executor"] {
             XCTAssertFalse(runner.contains(pattern), "Executor routing belongs to the injected executor set")
         }
         let forbidden = try NSRegularExpression(pattern: #"\b(Process|Pipe|socket|kill|poll|fcntl|posix_spawn|isExecutableFile)\s*\(|Bundle\.main\.executableURL"#)
-        for file in try swiftFiles(in: sources.appendingPathComponent("AIROOMCore")) {
+        for file in try swiftFiles(in: coreSources.appendingPathComponent("AIROOMCore")) {
             for line in try sourceLines(in: file) {
                 let text = String(line).trimmingCharacters(in: .whitespaces)
                 if text.hasPrefix("//") { continue }
@@ -130,7 +130,7 @@ final class ArchitectureBudgetTests: XCTestCase {
     }
 
     func testWorkbenchMembersMatchBaseline() throws {
-        let native = sources.appendingPathComponent("AIROOMNative", isDirectory: true)
+        let native = root.appendingPathComponent("macos/Sources/AIROOMNative", isDirectory: true)
         // Match top-level WorkbenchModel declarations and extensions. Count
         // declarations indented four spaces inside each section, as in the
         // project's formatting. Local functions and nested types are excluded.

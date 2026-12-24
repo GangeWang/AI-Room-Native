@@ -18,6 +18,7 @@ def dump(path):
 
 def check(root, replay=False):
     package = describe(root)
+    packages = root / "Packages" if replay else root / "core" / "Packages"
     targets = {target["name"]: target for target in package["targets"]}
     products = {product["name"]: product["targets"] for product in package["products"]}
     apple = sys.platform == "darwin" and not replay
@@ -43,7 +44,7 @@ def check(root, replay=False):
     for name in libraries:
         if name in targets:
             raise SystemExit(f"Expected package product {name}")
-        leaf = describe(root / "Packages" / name)
+        leaf = describe(packages / name)
         product = next(p for p in leaf["products"] if p["name"] == name)
         backing = next(t for t in leaf["targets"] if t["name"] == name)
         # Every host declares the Linux shim; its platform condition is not in the description.
@@ -55,7 +56,7 @@ def check(root, replay=False):
             raise SystemExit(f"Unexpected product under {name}")
         if local:
             # The target platform, not the host running SwiftPM, decides when the shim links.
-            manifest = next(t for t in dump(root / "Packages" / name)["targets"] if t["name"] == name)
+            manifest = next(t for t in dump(packages / name)["targets"] if t["name"] == name)
             if manifest["dependencies"] != [{"target": ["CFileBirth", {"platformNames": ["linux"]}]}]:
                 raise SystemExit(f"{name} must link CFileBirth only on Linux")
         for child in local:
@@ -92,7 +93,7 @@ def check(root, replay=False):
 
 if __name__ == "__main__":
     if len(sys.argv) == 1:
-        check(Path(__file__).resolve().parents[1])
+        check(Path(__file__).resolve().parents[2])
     elif len(sys.argv) == 3 and sys.argv[1] == "--replay":
         check(Path(sys.argv[2]), replay=True)
     else:

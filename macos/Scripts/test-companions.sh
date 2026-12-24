@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 stage="$(mktemp -d "${TMPDIR:-/tmp}/airoom-companions.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 mkdir "$stage/Sources"
-cp -R Sources/{AIROOMTransport,AIROOMIdentity,AIROOMStage,AIROOMCommandWire,AIROOMCommand,AIROOMBody} "$stage/Sources/"
+cp -R ../core/Sources/{AIROOMTransport,AIROOMIdentity,AIROOMStage,AIROOMCommandWire} Sources/{AIROOMCommand,AIROOMBody} "$stage/Sources/"
 cd "$stage"
 cat > Package.swift <<'SWIFT'
 // swift-tools-version: 5.10

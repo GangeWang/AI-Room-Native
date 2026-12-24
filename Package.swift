@@ -4,21 +4,22 @@ import PackageDescription
 // The shared target uses portable packages for hashing and selected file operations.
 // Only Mac hosts opt in to system speech, image inspection, PDF and studio startup.
 // The host's presentation strings depend on the domain types. Core builds alone.
+// One package for every host: shared targets live in core/, Mac-only ones in macos/.
 var targets: [Target] = [
-    .target(name: "AIROOMIdentity"),
-    .target(name: "AIROOMStage", dependencies: ["AIROOMIdentity", "AIROOMTransport"]),
-    .target(name: "AIROOMTransport"),
-    .target(name: "AIROOMCommandWire", dependencies: ["AIROOMTransport"]),
-    .target(name: "AIROOMProcesses"),
-    .target(name: "AIROOMGit"),
-    .testTarget(name: "AIROOMExecutionTests", dependencies: ["AIROOMGit", "AIROOMProcesses", "AIROOMTransport", "AIROOMCommandWire"]),
+    .target(name: "AIROOMIdentity", path: "core/Sources/AIROOMIdentity"),
+    .target(name: "AIROOMStage", dependencies: ["AIROOMIdentity", "AIROOMTransport"], path: "core/Sources/AIROOMStage"),
+    .target(name: "AIROOMTransport", path: "core/Sources/AIROOMTransport"),
+    .target(name: "AIROOMCommandWire", dependencies: ["AIROOMTransport"], path: "core/Sources/AIROOMCommandWire"),
+    .target(name: "AIROOMProcesses", path: "core/Sources/AIROOMProcesses"),
+    .target(name: "AIROOMGit", path: "core/Sources/AIROOMGit"),
+    .testTarget(name: "AIROOMExecutionTests", dependencies: ["AIROOMGit", "AIROOMProcesses", "AIROOMTransport", "AIROOMCommandWire"], path: "core/Tests/AIROOMExecutionTests"),
     .target(name: "AIROOMCore", dependencies: [
         "AIROOMIdentity", "AIROOMStage",
         "AIROOMProcesses", "AIROOMGit", "AIROOMTransport", "AIROOMCommandWire",
         .product(name: "AIROOMCrypto", package: "AIROOMCrypto"),
         .product(name: "AIROOMFiles", package: "AIROOMFiles")
-    ]),
-    .target(name: "AIROOMPresentation", dependencies: ["AIROOMCore"])
+    ], path: "core/Sources/AIROOMCore"),
+    .target(name: "AIROOMPresentation", dependencies: ["AIROOMCore"], path: "core/Sources/AIROOMPresentation")
 ]
 var products: [Product] = [
     .library(name: "AIROOMCore", targets: ["AIROOMCore"]),
@@ -44,27 +45,27 @@ products += [
     .executable(name: "airoom-command", targets: ["AIROOMCommand"])
 ]
 targets += [
-    .target(name: "AIROOMSpeech", dependencies: ["AIROOMStage", "AIROOMIdentity"]),
-    .target(name: "AIROOMAppleStage", dependencies: ["AIROOMCore", "AIROOMStage", "AIROOMSpeech", "AIROOMTransport", "AIROOMProcesses"]),
-    .target(name: "AIROOMAppleStorage", dependencies: ["AIROOMCore"]),
-    .target(name: "AIROOMApplePDF", dependencies: ["AIROOMCore"]),
-    .executableTarget(name: "AIROOMNative", dependencies: ["AIROOMCore", "AIROOMAppleStage", "AIROOMIdentity", "AIROOMPresentation", "AIROOMApplePDF", "AIROOMAppleStorage"], resources: [.process("Resources")]),
+    .target(name: "AIROOMSpeech", dependencies: ["AIROOMStage", "AIROOMIdentity"], path: "macos/Sources/AIROOMSpeech"),
+    .target(name: "AIROOMAppleStage", dependencies: ["AIROOMCore", "AIROOMStage", "AIROOMSpeech", "AIROOMTransport", "AIROOMProcesses"], path: "macos/Sources/AIROOMAppleStage"),
+    .target(name: "AIROOMAppleStorage", dependencies: ["AIROOMCore"], path: "macos/Sources/AIROOMAppleStorage"),
+    .target(name: "AIROOMApplePDF", dependencies: ["AIROOMCore"], path: "macos/Sources/AIROOMApplePDF"),
+    .executableTarget(name: "AIROOMNative", dependencies: ["AIROOMCore", "AIROOMAppleStage", "AIROOMIdentity", "AIROOMPresentation", "AIROOMApplePDF", "AIROOMAppleStorage"], path: "macos/Sources/AIROOMNative", resources: [.process("Resources")]),
     // A member's body during a live show: the MCP server its own agent CLI runs.
-    .executableTarget(name: "AIROOMBody", dependencies: ["AIROOMIdentity", "AIROOMStage", "AIROOMSpeech", "AIROOMTransport"]),
+    .executableTarget(name: "AIROOMBody", dependencies: ["AIROOMIdentity", "AIROOMStage", "AIROOMSpeech", "AIROOMTransport"], path: "macos/Sources/AIROOMBody"),
     // A command room's tools: the MCP server a commander's or worker's agent CLI runs.
-    .executableTarget(name: "AIROOMCommand", dependencies: ["AIROOMCommandWire"]),
-    .testTarget(name: "AIROOMNativeTests", dependencies: ["AIROOMNative", "AIROOMAppleStage", "AIROOMCore", "AIROOMPresentation", "AIROOMAppleStorage"])
+    .executableTarget(name: "AIROOMCommand", dependencies: ["AIROOMCommandWire"], path: "macos/Sources/AIROOMCommand"),
+    .testTarget(name: "AIROOMNativeTests", dependencies: ["AIROOMNative", "AIROOMAppleStage", "AIROOMCore", "AIROOMPresentation", "AIROOMAppleStorage"], path: "macos/Tests/AIROOMNativeTests")
 ]
 #endif
 
 // Tests open the checked-in samples relative to #filePath. Do not bundle them with the app.
-targets.append(.testTarget(name: "AIROOMCoreTests", dependencies: coreTestDependencies,
+targets.append(.testTarget(name: "AIROOMCoreTests", dependencies: coreTestDependencies, path: "core/Tests/AIROOMCoreTests",
                            exclude: ["Fixtures"]))
 
 let package = Package(
     name: "AIROOMNative",
     platforms: [.macOS(.v14)],
     products: products,
-    dependencies: [.package(path: "Packages/AIROOMCrypto"), .package(path: "Packages/AIROOMFiles")],
+    dependencies: [.package(path: "core/Packages/AIROOMCrypto"), .package(path: "core/Packages/AIROOMFiles")],
     targets: targets
 )

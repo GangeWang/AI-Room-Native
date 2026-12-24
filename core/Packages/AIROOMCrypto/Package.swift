@@ -2,7 +2,7 @@
 import PackageDescription
 
 // Mac builds use CryptoKit and never compile Swift Crypto. Other hosts use the same
-// primitives through it; macos/Package.resolved pins it and swift-asn1 for them.
+// primitives through it; the root Package.resolved pins it and swift-asn1 for them.
 var packages: [Package.Dependency] = []
 var libraries: [Target.Dependency] = []
 #if !os(macOS)

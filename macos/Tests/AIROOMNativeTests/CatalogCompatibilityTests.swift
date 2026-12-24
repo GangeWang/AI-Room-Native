@@ -8,8 +8,8 @@ import AIROOMPresentation
 /// The same input and expected strings run on both sides of the target move.
 final class CatalogCompatibilityTests: XCTestCase {
     func testAllCatalogEntriesKeepTheirChineseAndEnglishText() throws {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Fixtures/interface-279.json")
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("core/Tests/Fixtures/interface-279.json")
         let expected = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
         XCTAssertEqual(expected.count, 129)
         for (key, english) in expected {

@@ -18,40 +18,37 @@ jobs:
   test:
     runs-on: macos-26
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: macos
     steps:
       - uses: actions/checkout@v4
       - name: Show toolchain
         run: swift --version
       - name: Check production and test dependencies and build Core alone
         run: |
-          python3 Scripts/check-core-graph.py
+          python3 core/Scripts/check-core-graph.py
           swift build --target AIROOMCore
       - name: Test the portable crypto package with the system backend
-        run: swift test --package-path Packages/AIROOMCrypto
+        run: swift test --package-path core/Packages/AIROOMCrypto
       - name: Test portable file access and replacement
-        run: swift test --package-path Packages/AIROOMFiles
+        run: swift test --package-path core/Packages/AIROOMFiles
       - name: Check attachment recovery and cross-process locking
-        run: bash Scripts/test-material.sh
+        run: bash core/Scripts/test-material.sh
       - name: Replay workspace copies and rollback
-        run: bash Scripts/test-workspace.sh
+        run: bash core/Scripts/test-workspace.sh
       - name: Check stage and page geometry without platform adapters
-        run: bash Scripts/test-media.sh
+        run: bash core/Scripts/test-media.sh
       - name: Build both companions without the app, PDF or speech
-        run: bash Scripts/test-companions.sh
+        run: bash macos/Scripts/test-companions.sh
       - name: Build
         run: swift build --build-tests
       - name: Check discovery of desk, workstation and legacy startup replays
         run: |
           swift test list --skip-build > "$RUNNER_TEMP/cases.txt"
-          bash Scripts/check-replay-cases.sh "$RUNNER_TEMP/cases.txt" AIROOMCoreTests
+          bash core/Scripts/check-replay-cases.sh "$RUNNER_TEMP/cases.txt" AIROOMCoreTests
       - name: Test
         run: swift test --skip-build
       - name: Replay desk and recovery without the app or Apple PDF target
-        run: bash Scripts/test-headless.sh
+        run: bash core/Scripts/test-headless.sh
       - name: Check SwiftPM clients across package boundaries
-        run: bash Scripts/test-swiftpm-consumers.sh
+        run: bash core/Scripts/test-swiftpm-consumers.sh
       - name: Leave the pinned dependency versions untouched
         run: git diff --exit-code -- Package.resolved

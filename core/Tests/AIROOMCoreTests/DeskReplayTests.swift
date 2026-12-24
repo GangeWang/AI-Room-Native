@@ -206,8 +206,8 @@ struct DeskReplayScenarios {
     }
 
     func checkRecordedDeskAndRecovery() async throws {
-        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Fixtures/desk-replay.json")
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("core/Tests/Fixtures/desk-replay.json")
         let expected = try JSONDecoder().decode([Checkpoint].self, from: Data(contentsOf: fixture))
         var observed: [Checkpoint] = []
         for scenario in ["normal", "recovery", "cancel"] {
