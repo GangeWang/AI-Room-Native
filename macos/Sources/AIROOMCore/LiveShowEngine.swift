@@ -123,8 +123,8 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     private lazy var bodyShow: LiveBodyShow = {
         let show = LiveBodyShow(state: state, services: services, cues: LiveBodyShow.Cues(
             stopped: { [weak self] in self?.stopRequested ?? true },
-            nextSpeaker: { [weak self] index, started, config, last in
-                self?.nextSpeaker(index: index, started: started, config: config, last: last)
+            nextSpeaker: { [weak self] index, started, config, last, hosts in
+                self?.nextSpeaker(index: index, started: started, config: config, last: last, among: hosts)
             },
             spoke: { [weak self] member, line in
                 guard let self else { return }
@@ -374,10 +374,11 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         archive.finishRoomReply(roomID: roomID, entryID: entryID, text: text, delivery: delivery)
     }
 
-    /// Who speaks after `last`, if the show may go on; nil ends the show.
-    private func nextSpeaker(index: Int, started: Date, config: LiveShowSettings, last: MemberID?) -> MemberID? {
+    /// Who speaks after `last`, if the show may go on; nil ends the show. `hosts` limits the choice.
+    private func nextSpeaker(index: Int, started: Date, config: LiveShowSettings, last: MemberID?,
+                             among hosts: Set<MemberID>? = nil) -> MemberID? {
         let eligible = archive.rooms[index].participants.filter { agent in
-            archive.members.contains(where: { $0.agent == agent && $0.enabled })
+            hosts?.contains(agent) != false && archive.members.contains(where: { $0.agent == agent && $0.enabled })
         }
         guard LiveShowPolicy.shouldContinue(turns: turns, started: started, now: .now,
                                              config: config, hasAgents: !eligible.isEmpty,

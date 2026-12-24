@@ -563,6 +563,31 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertEqual(back.lines, 0)
     }
 
+    /// The member page stays usable during a show, and nobody can be given a body halfway through.
+    func testAHostEnabledDuringABodyShowWaitsForTheNextOne() async throws {
+        let hub = FakeBodyHub(), broadcast = RecordingBroadcast()
+        var saved = SavedState(
+            rooms: [TeamRoom(title: "Fixture live room", participants: [.claude, .codex], isLiveRoom: true)],
+            liveShow: LiveShowSettings(topic: "Fixture topic", turnDelaySeconds: 0, maxTurns: 3),
+            liveStage: LiveStageSettings(agentBodies: true))
+        let late = try XCTUnwrap(saved.members.firstIndex { $0.agent == .codex })
+        saved.members[late].enabled = false
+        let state = try SealedState(saved, root: root)
+        let engine = LiveShowEngine(state: state, services: LiveShowServices(
+            runner: ScriptedRunner(), workspace: root, stage: { SilentStage() }, broadcast: broadcast,
+            executor: { _ in .claude },
+            quotaExhausted: { _ in state.archive.members[late].enabled = true; return false },
+            activity: activity, bodyExecutable: { URL(fileURLWithPath: CommandLine.arguments[0]) },
+            makeHub: { _ in hub }, makeSession: { agent, _, _, _, _ in FakeBodySession(agent: agent, hub: hub) },
+            report: { [unowned self] in reports.append($0) }))
+        engine.start()
+        try await waitUntil { !active }
+        XCTAssertTrue(state.archive.members[late].enabled)
+        XCTAssertEqual(engine.turns, 3)
+        XCTAssertEqual(engine.lastSpeaker, .claude)
+        XCTAssertTrue(reports.isEmpty, "\(reports)")
+    }
+
     func testOnlyProgramsThatStayRunningGetABodySession() throws {
         // A program that can be found is still refused.
         let settings = NativeSettings(deepseekPath: CommandLine.arguments[0])

@@ -9,7 +9,9 @@ final class LiveBodyShow: SavedStateBacked {
     /// spoken line or a finished turn changes on screen.
     struct Cues {
         var stopped: @MainActor () -> Bool
-        var nextSpeaker: @MainActor (_ index: Int, _ started: Date, _ config: LiveShowSettings, _ last: MemberID?) -> MemberID?
+        /// Only `hosts` can take a turn: a member switched on during the show has no body yet.
+        var nextSpeaker: @MainActor (_ index: Int, _ started: Date, _ config: LiveShowSettings, _ last: MemberID?,
+                                     _ hosts: Set<MemberID>) -> MemberID?
         /// A line was spoken: subtitle and caption.
         var spoke: @MainActor (_ member: MemberID, _ line: String) -> Void
         /// The floor holder's turn ended.
@@ -124,7 +126,7 @@ final class LiveBodyShow: SavedStateBacked {
         var last: MemberID?
         showLoop: while !cues.stopped() && !Task.isCancelled {
             guard let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
-                  let speaker = cues.nextSpeaker(index, started, config, last),
+                  let speaker = cues.nextSpeaker(index, started, config, last, Set(sessions.keys)),
                   let session = sessions[speaker] else { break }
             bodyEntry = nil
             hub.setFloor(speaker)
