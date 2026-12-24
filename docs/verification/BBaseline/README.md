@@ -1,22 +1,25 @@
 # B 段基線（換核與之後的對照用）
 
-**本基線接替 [06b37de](../ABaseline/README.md)。** 06b37de（#366 合併點，2026-12-17）是 B 段（獨立交付 Core）開工前的起點。B 段在 #430 合併後結束，之後的 PR 改以這裡為準。
+**本基線接替 [06b37de](../ABaseline/README.md)。** 06b37de（#366 合併點，2026-12-18）是 B 段（獨立交付 Core）開工前的起點。B 段在 #430 合併後結束，之後的 PR 改以這裡為準。
 
 ## 固定點
 
-| 項目 | 值 |
-|---|---|
-| 提交 | [c055fb8](https://github.com/GangeWang/AI-Room-Native/commit/c055fb8bf62307b2d6b4e38e6193e2274a0f0f4a)（#430 合併點） |
-| `macos` 樹 | `64c1540280bf19db5ecf3b9a69e347fa7ac5dd37` |
-| `macos/Sources` 樹 | `8ea4be5f2314fbadf1d0543278c2855e5a6b1ec4` |
-| `macos/Sources/AIROOMCore` 樹 | `7d1746096062a40f173b14b637e73a3aedad6d8e` |
-| 發行版本 | macOS 0.7.0（`VERSION` 由下一個 PR 修改） |
-| Mac | macOS 27.3（26C62）arm64、Xcode 27.0（27A266a）、Swift 6.4 |
-| Linux、Windows | x86_64、Swift 6.4.3，Windows 使用 NTFS |
+這裡有兩個提交，用途不同：
 
-同樣的數字也整理在 [baseline.json](baseline.json)，方便程式比對。
+| | 產品基線 | 測試基線 |
+|---|---|---|
+| 提交 | [c055fb8](https://github.com/GangeWang/AI-Room-Native/commit/c055fb8bf62307b2d6b4e38e6193e2274a0f0f4a)（#430 合併點） | [c34ab3e](https://github.com/GangeWang/AI-Room-Native/commit/c34ab3e9a3cc8b868297973721269eb9f4279199)（#431） |
+| 用來比對 | 產品碼的累積差異、既有問題 | 逐名測試結果、測資雜湊 |
+| `macos` 樹 | `64c1540280bf19db5ecf3b9a69e347fa7ac5dd37` | `8a3e0adaf408baba937b4ecfa09f031786432ba4` |
+| `macos/Sources` 樹 | `8ea4be5f2314fbadf1d0543278c2855e5a6b1ec4` | 相同 |
+| `macos/Sources/AIROOMCore` 樹 | `7d1746096062a40f173b14b637e73a3aedad6d8e` | 相同 |
 
-本 PR 只加測試、測資和文件，`macos/Sources` 樹不變。0.7.0 的發行提交只改 `VERSION`，也應得到同一個 `macos/Sources` 樹。核對方式：
+測試基線比產品基線多了 0.7.0 存檔樣本和 5 個測試，產品碼完全相同。**要重跑清單或讀第六份測資，請取出 c34ab3e**，c055fb8 裡沒有這些檔案。
+
+- 版本：兩個提交的 `VERSION` 都還是 0.6.0。預定以 0.7.0 發行，由下一個 PR 只改 `VERSION`，`macos/Sources` 樹應該維持不變。
+- 執行環境：macOS 27.3（26C62）arm64、Xcode 27.0（27A266a）、Swift 6.4；Linux 和 Windows 都是 x86_64、Swift 6.4.3，Windows 使用 NTFS。
+
+同樣的數字也整理在 [baseline.json](baseline.json)，方便程式比對。核對方式：
 
 ```bash
 git rev-parse <提交>:macos/Sources
@@ -24,7 +27,8 @@ git rev-parse <提交>:macos/Sources
 
 ## 怎麼用
 
-- 之後每個 PR 都拿 `c055fb8..head` 的累積差異對照[不變量清單](../../../invariants.md)（I1–I24），測試結果對照本頁的[逐名清單](cases.tsv)：名稱不可消失，結果不可退步。
+- 之後每個 PR 都拿 `c055fb8..head` 的累積差異對照[不變量清單](../../../invariants.md)（I1–I24）。
+- 測試結果對照 c34ab3e 的[逐名清單](cases.tsv)：名稱不可消失，結果不可退步。
 - 審查找到既有問題時寫「c055fb8 就有」。要分辨是不是 B 段造成的，再往回對 06b37de。
 - **Windows 換核**：共用 Core 在 Windows 的起點是下面的 76 筆失敗和 76 筆略過，逐案列在 `windows` 欄。換核的每一階段應該讓這兩個數字變小，不能新增。
 - 06b37de 起的舊紀錄保留原樣。
@@ -33,7 +37,7 @@ git rev-parse <提交>:macos/Sources
 
 ### 測試名單
 
-[逐名清單](cases.tsv)共 1,722 個名稱，在本 PR 的工作樹執行：
+[逐名清單](cases.tsv)共 1,722 個名稱，四個批次都在 c34ab3e 執行：
 
 | 批次 | 通過 | 失敗 | 略過 |
 |---|---:|---:|---:|
@@ -71,9 +75,9 @@ git rev-parse <提交>:macos/Sources
 
 這些欄位多半寫成「讀不懂就當成空的」，樣本裡沒有內容時，欄位壞掉也不會有測試失敗。自動對話、每日開場和新增的排程都設成關閉，避免拿樣本開 App 時送出請求。
 
-[SavedStateCompatibilityTests](../../../macos/Tests/AIROOMCoreTests/SavedStateCompatibilityTests.swift) 讀回重點欄位，並把重新編碼的 JSON 和原檔逐值比對。[DeliveryReplayTests](../../../macos/Tests/AIROOMCoreTests/DeliveryReplayTests.swift) 讓無畫面宿主從明文搬移到加密主檔，再冷開一次。
+[SavedStateCompatibilityTests](../../../macos/Tests/AIROOMCoreTests/SavedStateCompatibilityTests.swift) 讀回重點欄位，並把重新編碼的 JSON 和原檔逐值比對。[DeliveryReplayTests](../../../macos/Tests/AIROOMCoreTests/DeliveryReplayTests.swift) 用無畫面宿主和測試替身 `ReplayProtector`：第一次啟動把 `state.json` 搬移到 `state.aesgcm`，確認舊檔移除；第二次冷啟動再核對指定欄位。替身只在明文前加兩個識別位元組，**不能證明正式加密或鑰匙圈相容**，那部分見 [#372 的實機紀錄](../BFinalSignoff/README.md#372-舊存檔換新版)。
 
-**反向驗證**。每次只改一處 Core，跑上面兩組共 15 個案例，改完還原：
+**反向驗證**。每次只改一處 Core，跑上面兩組共 15 個案例，改完還原（在 9725ca4 執行，之後測試只改了排程的取值寫法）：
 
 | 改動 | 0.7.0 樣本 | 0.2.49、0.4.0、0.6.0 樣本 |
 |---|---|---|
@@ -83,7 +87,7 @@ git rev-parse <提交>:macos/Sources
 | 存檔時把不認得的程式改寫掉 | 1 項失敗 | 全過，抓不到 |
 | 不讀回覆的結束狀態 | 2 項失敗 | 全過，抓不到 |
 
-還原後 15 項全過，`macos/Sources` 沒有差異。
+還原後 15 項全過，`macos/Sources` 沒有差異。另外把樣本的排程縮成 2、1、0 筆，都只有負責的那一項失敗，其他 14 項照常跑完。
 
 ### 架構數字
 

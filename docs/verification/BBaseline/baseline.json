@@ -4,7 +4,10 @@
   "macos_tree": "64c1540280bf19db5ecf3b9a69e347fa7ac5dd37",
   "sources_tree": "8ea4be5f2314fbadf1d0543278c2855e5a6b1ec4",
   "core_tree": "7d1746096062a40f173b14b637e73a3aedad6d8e",
-  "version": "0.7.0",
+  "test_commit": "c34ab3e9a3cc8b868297973721269eb9f4279199",
+  "test_macos_tree": "8a3e0adaf408baba937b4ecfa09f031786432ba4",
+  "version": "0.6.0",
+  "planned_release": "0.7.0",
   "hosts": {
     "mac": "macOS 27.3 (26C62) arm64, Xcode 27.0 (27A266a), Swift 6.4",
     "linux": "x86_64, Swift 6.4.3",
