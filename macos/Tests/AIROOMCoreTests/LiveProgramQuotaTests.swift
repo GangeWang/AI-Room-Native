@@ -213,6 +213,86 @@ final class LiveProgramQuotaTests: XCTestCase {
         }
     }
 
+    func testAHostCatchesUpEachTimeItsAccountRecovers() async throws {
+        let show = try await Show(second: .codex, used: [.claude: 10, .codex: 100])
+        show.quiet = [.claude]
+        func reading(_ percent: Double) async {
+            show.readings.use(percent, of: .codex)
+            await show.read(.codex)
+        }
+        show.duringTurn = {
+            guard $0 == 1 else { return }
+            XCTAssertTrue(show.engine.interject("Fixture A"))
+            XCTAssertEqual(show.received[.codex], [])
+            await reading(20)
+            XCTAssertTrue(show.engine.interject("Fixture B"))
+            XCTAssertEqual(show.received[.codex]?.count, 3, "Briefing, A and B")
+            await reading(100)
+            XCTAssertTrue(show.engine.enqueueAudience("Fixture C", name: ""))
+            XCTAssertEqual(show.received[.codex]?.count, 3)
+            await reading(30)
+        }
+        try await show.run()
+        let sent = try XCTUnwrap(show.received[.codex])
+        XCTAssertEqual(sent.map { text in ["A", "B", "C"].filter { text.contains("Fixture \($0)") } }, [[], ["A"], ["B"], ["C"], []])
+        XCTAssertEqual(sent.last, LiveBodyPrompt.yourTurn(english: false))
+        XCTAssertNil(show.usedUp)
+    }
+
+    func testAHeldMessageWaitsForTheProgramTheSessionRunsOn() async throws {
+        let show = try await Show(second: .codex, used: [.claude: 10, .codex: 100])
+        show.duringTurn = {
+            guard $0 == 1 else { return }
+            show.switchSecond(to: .claude)
+            XCTAssertTrue(show.engine.interject("Fixture cut-in"))
+            XCTAssertEqual(show.received[.codex], [], "Its session still runs on Codex")
+            show.readings.use(10, of: .codex)
+            await show.read(.codex)
+        }
+        try await show.run()
+        XCTAssertEqual(show.received[.codex]?.map { $0.contains("Fixture cut-in") }, [false, true, false, false])
+        XCTAssertNil(show.usedUp)
+    }
+
+    /// Messages a used-up host never heard end with their show. The next one only knows them from the room's history.
+    func testTheNextShowIsNotSentWhatTheLastOneHeldBack() async throws {
+        for stopsByHand in [false, true] {
+            let show = try await Show(second: .codex, used: [.claude: 10, .codex: 100])
+            show.duringTurn = {
+                guard $0 == 1 else { return }
+                XCTAssertTrue(show.engine.interject("Fixture cut-in"))
+                if stopsByHand { show.engine.stop() }
+            }
+            try await show.run()
+            XCTAssertEqual(show.received[.codex], [])
+            show.duringTurn = nil
+            show.readings.use(10, of: .codex)
+            await show.read(.codex)
+            try await show.run()
+            XCTAssertEqual(show.received[.codex]?.map { $0.contains("Fixture cut-in") }, [true, false, false], "By hand: \(stopsByHand)")
+            XCTAssertEqual(show.speakers, [.claude, .codex])
+            XCTAssertNil(show.usedUp)
+        }
+    }
+
+    func testTheNextShowIsNotSentWhatArrivedDuringTheLastTurn() async throws {
+        let show = try await Show(second: .codex, used: [.claude: 10, .codex: 10])
+        show.duringTurn = {
+            guard $0 == 2 else { return }
+            show.readings.use(100, of: .claude)
+            await show.read(.claude)
+            XCTAssertTrue(show.engine.enqueueAudience("Fixture question", name: ""))
+        }
+        try await show.run()
+        XCTAssertEqual(show.speakers, [.claude, .codex])
+        XCTAssertEqual(show.received[.claude]?.contains { $0.contains("Fixture question") }, false)
+        show.duringTurn = nil
+        show.readings.use(10, of: .claude)
+        await show.read(.claude)
+        try await show.run()
+        XCTAssertEqual(show.received[.claude]?.map { $0.contains("Fixture question") }, [true, false, false])
+    }
+
     /// Lines AI Room writes run on the program the member's card names by then, so that one is asked.
     func testAWrittenLineIsJudgedByTheProgramTheMemberNamesNow() async throws {
         for (program, other) in [(Executor.claude, Executor.codex), (.codex, .claude)] {
