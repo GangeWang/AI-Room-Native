@@ -207,8 +207,12 @@ final class SavedStateCompatibilityTests: XCTestCase {
         XCTAssertEqual(task.reviewer, claude)
 
         XCTAssertEqual(state.schedules.map(\.kind), [.interval, .daily, .once])
-        XCTAssertEqual(state.schedules[1].weekdays, [2])
-        XCTAssertNotNil(state.schedules[2].onceAt)
+        // A failed assertion does not stop the test: a subscript past the end would
+        // take the whole test process down instead of reporting a missing schedule.
+        let daily = try XCTUnwrap(state.schedules.dropFirst().first)
+        let once = try XCTUnwrap(state.schedules.dropFirst(2).first)
+        XCTAssertEqual(daily.weekdays, [2])
+        XCTAssertNotNil(once.onceAt)
         XCTAssertEqual(state.settings.releasedFiles.map(\.path), ["secret.txt"])
         XCTAssertEqual(state.calls.days[writer.rawValue]?["2026-05-09"]?.delivered, 4)
         XCTAssertEqual(state.attentionDismissals, ["fixture-reminder": "version-1"])
