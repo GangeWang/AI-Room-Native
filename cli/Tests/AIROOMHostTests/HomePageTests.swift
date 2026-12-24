@@ -110,7 +110,12 @@ final class HomePageTests: SampleTestCase {
         #if os(Windows)
         let program = "C:/Windows/System32/where.exe"
         #else
-        let program = "/usr/bin/true"
+        // Not one of the system's: a Mac has those as arm64e, which is refused for a CLI.
+        let script = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-program-\(UUID())")
+        try Data("#!/bin/sh\n".utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        addTeardownBlock { try? FileManager.default.removeItem(at: script) }
+        let program = script.path
         #endif
         let (_, commands, _) = try await page { $0.settings.claudePath = program }
         let path = try XCTUnwrap(try call(commands, "home.signIn", Executor.claude.rawValue) as? String)

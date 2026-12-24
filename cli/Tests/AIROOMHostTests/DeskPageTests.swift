@@ -62,8 +62,9 @@ final class DeskPageTests: XCTestCase {
         bench.runner.acceptsStop = true
         let answer = try await bench.desk("stop")
         XCTAssertNotNil(answer["notice"] as? String)
-        try await bench.wait("stopped") { bench.value("isBusy") as? Bool == false }
-        XCTAssertEqual(bench.list("messages")[1]["state"] as? String, "failed")
+        // Not only "not busy": that is also what the page said before the round began.
+        try await bench.wait("stopped") { bench.value("isBusy") as? Bool == false && bench.list("messages").count == 2 }
+        XCTAssertEqual(bench.list("messages").last?["state"] as? String, "failed")
     }
 
     func testNothingIsSentThatTheMemberCannotTake() async throws {
