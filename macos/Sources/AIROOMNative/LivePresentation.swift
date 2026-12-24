@@ -29,6 +29,8 @@ struct LivePresentation: BilingualPresentation {
             return pick("直播無法開始：", "Could not start the show: ") + failure(error)
         case let .agentFailed(name, error):
             return pick("\(name) 的 agent 無法啟動：", "Could not start the agent for \(name): ") + failure(error)
+        case let .agentExited(name, reason):
+            return pick("直播已停止，因為 \(name) 的 agent 中斷了：", "Show stopped because the agent for \(name) quit: ") + agentNote(reason)
         case let .turnTimedOut(name, seconds):
             if language == .english {
                 let duration = seconds.isMultiple(of: 60) ? "\(seconds / 60) min" : "\(seconds) s"

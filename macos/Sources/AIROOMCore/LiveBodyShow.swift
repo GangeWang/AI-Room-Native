@@ -132,7 +132,12 @@ final class LiveBodyShow: SavedStateBacked {
                 // Both terminal responses release the floor and finish this turn.
                 break
             case .notSent, .completionUnconfirmed:
-                services.report(.turnTimedOut(name: memberName(speaker), seconds: turnTimeoutSeconds))
+                // A program that quit did not take too long, and the owner has to look somewhere else.
+                if let reason = session.exitReason {
+                    services.report(.agentExited(name: memberName(speaker), reason: reason))
+                } else {
+                    services.report(.turnTimedOut(name: memberName(speaker), seconds: turnTimeoutSeconds))
+                }
                 break showLoop
             }
             if bodyEntry == nil { notes[speaker] = .silentTurn }

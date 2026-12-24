@@ -3,6 +3,8 @@ import Foundation
 /// A member's own agent kept running for a whole body-driven show.
 @MainActor
 public protocol LiveAgentSession: AnyObject {
+    /// Why the program ended by itself; nil while it runs or after `stop()`. Set before a waiting turn is released.
+    var exitReason: String? { get }
     var onExit: (@Sendable (String) -> Void)? { get set }
     var onNote: (@Sendable (String) -> Void)? { get set }
     func start() async throws

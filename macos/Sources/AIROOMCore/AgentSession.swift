@@ -35,6 +35,7 @@ public final class AgentSession: @unchecked Sendable {
     private var ready = false
     private var busy = false
     private var stopped = false
+    private var endedBy: String?
     private var pending: [(id: UUID, text: String)] = []
     private var inFlight: [UUID] = []
     private struct TurnWaiter {
@@ -48,6 +49,10 @@ public final class AgentSession: @unchecked Sendable {
     }
     private var waiters: [UUID: TurnWaiter] = [:]
     private let callbacks = DispatchQueue(label: "AIROOM agent session callbacks")
+
+    /// Why the program ended by itself; nil while it runs or after `stop()`. Recorded together with the stopped
+    /// state, so a turn that could not finish because of the exit always finds it.
+    public var exitReason: String? { lock.withLock { endedBy } }
 
     /// Callbacks from the session arrive in submission order.
     public var onExit: (@Sendable (String) -> Void)?
@@ -234,6 +239,7 @@ public final class AgentSession: @unchecked Sendable {
     func finished(_ reason: String, unsentTurn: [UUID] = []) {
         lock.lock()
         let wasStopped = stopped
+        if !wasStopped { endedBy = reason }
         let all = stopDelivery(unsentTurn: unsentTurn)
         lock.unlock()
         if !wasStopped { callbacks.sync { onExit?(reason) } }

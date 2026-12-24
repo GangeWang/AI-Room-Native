@@ -57,13 +57,14 @@ final class FakeBodyHub: LiveBodyLink {
 final class FakeBodySession: LiveAgentSession {
     let agent: MemberID
     let hub: FakeBodyHub
-    enum Behavior { case speak, failStart, timeout, notSent, failed, staySilent, waitForStop }
+    enum Behavior { case speak, failStart, timeout, notSent, failed, staySilent, waitForStop, exit, exitBeforeTurn }
     struct StartupFailure: Error {}
     var behavior = Behavior.speak
     private(set) var pending: CheckedContinuation<AgentTurnOutcome, Never>?
     private(set) var timeouts: [TimeInterval] = []
     private(set) var sent: [String] = []
     private(set) var stopped = false
+    private(set) var exitReason: String?
     var onExit: (@Sendable (String) -> Void)?
     var onNote: (@Sendable (String) -> Void)?
 
@@ -84,6 +85,9 @@ final class FakeBodySession: LiveAgentSession {
             return await withCheckedContinuation { pending = $0 }
         case .timeout: return .completionUnconfirmed
         case .notSent: return .notSent
+        case .exit, .exitBeforeTurn:
+            exitReason = AgentNote.exited.text("3")
+            return behavior == .exit ? .completionUnconfirmed : .notSent
         case .failed: return .failed("Fixture failed")
         case .staySilent: return .completed
         case .speak, .failStart: break
@@ -449,6 +453,19 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertEqual(body.timeouts, [240])
         XCTAssertEqual(engine.turns, 0)
         XCTAssertTrue(body.stopped)
+    }
+
+    func testAProgramThatQuitIsNotReportedAsTakingTooLong() async throws {
+        for behavior in [FakeBodySession.Behavior.exit, .exitBeforeTurn] {
+            reports = []
+            let (engine, body, _) = try await runBody(behavior)
+            guard case let .agentExited(name, reason)? = reports.first else { return XCTFail("\(behavior): \(reports)") }
+            XCTAssertEqual(reports.count, 1)
+            XCTAssertEqual(name, "Fixture 乙")
+            XCTAssertEqual(reason, "exited (3)")
+            XCTAssertEqual(engine.turns, 0)
+            XCTAssertTrue(body.stopped)
+        }
     }
 
     func testFailedBodyResponseEndsTheTurnWithoutTimingOut() async throws {

@@ -11,6 +11,7 @@ public enum LiveReport: Sendable {
     case missingBody
     case bodyUnavailable(any Error)
     case agentFailed(name: String, cause: any Error)
+    case agentExited(name: String, reason: String)
     case turnTimedOut(name: String, seconds: Int)
 }
 
