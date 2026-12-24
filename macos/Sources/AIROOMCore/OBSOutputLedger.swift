@@ -31,6 +31,8 @@ struct OBSOutputLedger {
     var open: Set<Output> { Set(phases.keys) }
     var active: Set<Output> { Set(phases.filter { $0.value == .active }.keys) }
     var hasRetryable: Bool { phases.values.contains(.retryable) }
+    /// OBS is stopping everything this show asked for and only STOPPED is missing.
+    var onlyAwaitsStopped: Bool { !phases.isEmpty && phases.values.allSatisfy { $0 == .stopping } }
 
     /// The public OBS API cannot identify an output acquired across a broken connection.
     mutating func loseConnection() {
