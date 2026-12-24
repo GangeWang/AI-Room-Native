@@ -176,7 +176,10 @@ final class CLIPlatformTests: XCTestCase {
         let odd = URL(fileURLWithPath: "C:/it's 100% & (mine)/claude.exe")
         let file = try platform.login(agent: .claude, executable: odd, language: .zhTW)
         XCTAssertEqual(file.name, "claude-login.cmd")
-        XCTAssertTrue(file.contents.contains("\"C:\\it's 100%% & (mine)\\claude.exe\" auth login\r\n"), file.contents)
+        // Mac and Linux take the path for a relative one and put the current folder before it.
+        let written = odd.path.replacingOccurrences(of: "/", with: "\\").replacingOccurrences(of: "%", with: "%%")
+        XCTAssertTrue(written.hasSuffix("C:\\it's 100%% & (mine)\\claude.exe"), written)
+        XCTAssertTrue(file.contents.contains("\"\(written)\" auth login\r\n"), file.contents)
         XCTAssertFalse(file.contents.replacingOccurrences(of: "\r\n", with: "").contains("\n"))
         let lines = file.contents.components(separatedBy: "\r\n")
         XCTAssertLessThan(try XCTUnwrap(lines.firstIndex(of: "set DISABLE_AUTOUPDATER=1")), try XCTUnwrap(lines.firstIndex { $0.hasSuffix(" auth login") }))

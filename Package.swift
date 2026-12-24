@@ -5,15 +5,22 @@ import PackageDescription
 // Only Mac hosts opt in to system speech, image inspection, PDF and studio startup.
 // The host's presentation strings depend on the domain types. Core builds alone.
 // One package for every host: shared targets live in core/, Mac-only ones in macos/.
+
+// Windows starts Git through the same process code as the CLIs. Not a `.when` condition:
+// SwiftPM on Mac and Linux then leaves AIROOMProcesses out of the tests that link both.
+#if os(Windows)
+let gitDependencies: [Target.Dependency] = ["AIROOMProcesses"]
+#else
+let gitDependencies: [Target.Dependency] = []
+#endif
+
 var targets: [Target] = [
     .target(name: "AIROOMIdentity", path: "core/Sources/AIROOMIdentity"),
     .target(name: "AIROOMStage", dependencies: ["AIROOMIdentity", "AIROOMTransport"], path: "core/Sources/AIROOMStage"),
     .target(name: "AIROOMTransport", path: "core/Sources/AIROOMTransport"),
     .target(name: "AIROOMCommandWire", dependencies: ["AIROOMTransport"], path: "core/Sources/AIROOMCommandWire"),
     .target(name: "AIROOMProcesses", path: "core/Sources/AIROOMProcesses"),
-    // Windows starts Git through the same process code as the CLIs.
-    .target(name: "AIROOMGit", dependencies: [.target(name: "AIROOMProcesses", condition: .when(platforms: [.windows]))],
-            path: "core/Sources/AIROOMGit"),
+    .target(name: "AIROOMGit", dependencies: gitDependencies, path: "core/Sources/AIROOMGit"),
     .testTarget(name: "AIROOMExecutionTests", dependencies: ["AIROOMGit", "AIROOMProcesses", "AIROOMTransport", "AIROOMCommandWire"], path: "core/Tests/AIROOMExecutionTests"),
     .target(name: "AIROOMCore", dependencies: [
         "AIROOMIdentity", "AIROOMStage",
