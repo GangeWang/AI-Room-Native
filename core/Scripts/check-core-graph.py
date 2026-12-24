@@ -41,24 +41,29 @@ def check(root, replay=False):
     # Crypto and Files are the only package products reachable from Core.
     # No local target may masquerade as one of those external products.
     libraries = {"AIROOMCrypto", "AIROOMFiles"}
+    # C sources that compile to nothing outside the one system they are linked on.
+    shims = {"CFileBirth": "linux", "CWindowsTrash": "windows"}
     for name in libraries:
         if name in targets:
             raise SystemExit(f"Expected package product {name}")
         leaf = describe(packages / name)
         product = next(p for p in leaf["products"] if p["name"] == name)
         backing = next(t for t in leaf["targets"] if t["name"] == name)
-        # Every host declares the Linux shim; its platform condition is not in the description.
-        local = {"CFileBirth"} if name == "AIROOMFiles" else set()
+        # Every host declares both shims; their platform conditions are not in the description.
+        local = shims if name == "AIROOMFiles" else {}
         external = {"Crypto"} if name == "AIROOMCrypto" and sys.platform != "darwin" else set()
-        if product["targets"] != [name] or set(backing.get("target_dependencies", [])) != local:
+        if product["targets"] != [name] or set(backing.get("target_dependencies", [])) != set(local):
             raise SystemExit(f"Unexpected target under {name}")
         if set(backing.get("product_dependencies", [])) != external:
             raise SystemExit(f"Unexpected product under {name}")
         if local:
-            # The target platform, not the host running SwiftPM, decides when the shim links.
+            # The target platform, not the host running SwiftPM, decides when a shim links.
             manifest = next(t for t in dump(packages / name)["targets"] if t["name"] == name)
-            if manifest["dependencies"] != [{"target": ["CFileBirth", {"platformNames": ["linux"]}]}]:
-                raise SystemExit(f"{name} must link CFileBirth only on Linux")
+            for child, platform in local.items():
+                if {"target": [child, {"platformNames": [platform]}]} not in manifest["dependencies"]:
+                    raise SystemExit(f"{name} must link {child} only on {platform}")
+            if len(manifest["dependencies"]) != len(local):
+                raise SystemExit(f"Unexpected dependency under {name}")
         for child in local:
             shim = next(t for t in leaf["targets"] if t["name"] == child)
             if shim.get("target_dependencies") or shim.get("product_dependencies"):

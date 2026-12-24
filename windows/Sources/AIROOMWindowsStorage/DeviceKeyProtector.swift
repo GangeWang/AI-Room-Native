@@ -11,6 +11,9 @@ public enum DeviceKeyError: Error, Equatable {
     /// Windows does not give the key back: another account or another computer
     /// wrote it, or the account's password was reset from outside.
     case locked(UInt32)
+    /// The two files hold different keys and neither can be shown to be the right
+    /// one. Both stay as they are.
+    case conflicting(URL)
 }
 
 /// Seals what one data folder keeps with AES-256-GCM. The key belongs to the
@@ -24,21 +27,31 @@ public struct DeviceKeyProtector: StateProtector {
     public init(root: URL) throws {
         let files = FileManager.default
         let file = root.appendingPathComponent(Self.fileName), spare = root.appendingPathComponent(Self.spareName)
-        var failure: UInt32?
-        for candidate in [file, spare] where files.fileExists(atPath: candidate.path) {
+        var failure: UInt32?, found: [(key: Data, wrapped: Data)] = [], unusable: [URL] = []
+        for candidate in [file, spare] {
+            guard files.fileExists(atPath: candidate.path) else { unusable.append(candidate); continue }
             let wrapped = try Data(contentsOf: candidate)
-            do {
-                key = try Self.unwrap(wrapped)
-                // One damaged small file must not cost every conversation.
-                for copy in [file, spare] where copy != candidate && (try? Data(contentsOf: copy)) != wrapped {
-                    try? Self.save(wrapped, to: copy)
-                }
-                return
-            } catch DeviceKeyError.locked(let code) { failure = failure ?? code }
+            do { found.append((try Self.unwrap(wrapped), wrapped)) }
+            catch DeviceKeyError.locked(let code) { failure = failure ?? code; unusable.append(candidate) }
+        }
+        if let first = found.first, found.allSatisfy({ $0.key == first.key }) {
+            key = first.key
+            // One damaged small file must not cost every conversation.
+            for lost in unusable { try? Self.save(first.wrapped, to: lost) }
+            return
+        }
+        if !found.isEmpty {
+            // Someone brought in one file of another folder. Only the saved work can tell which
+            // key is its own, and the other file may be the only copy of a key that matters.
+            let fitting = found.filter { LocalStateStore.savedStateOpens(in: root, with: DeviceKeyProtector(key: $0.key)) == true }
+            guard fitting.count == 1 else { throw DeviceKeyError.conflicting(file) }
+            key = fitting[0].key
+            return
         }
         if let failure { throw DeviceKeyError.locked(failure) }
         let others = try files.fileExists(atPath: root.path) ? files.contentsOfDirectory(atPath: root.path) : []
-        if others.contains(where: { ["state.aesgcm", "attachments", "backups"].contains($0) }) { throw DeviceKeyError.missing(file) }
+        let sealed = ["state.aesgcm", "attachments", "backups"], underway = [".pending-project-", ".material-"]
+        if others.contains(where: { name in sealed.contains(name) || underway.contains(where: name.hasPrefix) }) { throw DeviceKeyError.missing(file) }
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         let fresh = try SystemRandom.bytes(32), wrapped = try Self.wrap(fresh)
         // Nothing may be sealed with a key that Windows does not give back.
@@ -47,6 +60,8 @@ public struct DeviceKeyProtector: StateProtector {
         try Self.save(wrapped, to: file)
         key = fresh
     }
+
+    private init(key: Data) { self.key = key }
 
     public func seal(_ plaintext: Data) throws -> Data { try AuthenticatedCipher.sealCombined(plaintext, key: key) }
     public func open(_ ciphertext: Data) throws -> Data { try AuthenticatedCipher.openCombined(ciphertext, key: key) }

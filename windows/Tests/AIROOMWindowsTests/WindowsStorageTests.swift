@@ -61,11 +61,43 @@ final class WindowsStorageTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: key.path))
         XCTAssertEqual(try Data(contentsOf: state), bytes)
         // Attachments and backups are sealed with it as well.
-        for name in ["backups", "attachments"] {
+        for name in ["backups", "attachments", ".pending-project-x", ".material-x"] {
             try fm.removeItem(at: root)
             try fm.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
             XCTAssertThrowsError(try DeviceKeyProtector(root: root), name)
         }
+    }
+
+    /// One of the two files came from another folder, on either side.
+    func testAKeyFromAnotherFolderReplacesNothing() throws {
+        let other = fm.temporaryDirectory.appendingPathComponent("airoom-storage-\(UUID())", isDirectory: true)
+        defer { try? fm.removeItem(at: other) }
+        _ = try DeviceKeyProtector(root: other)
+        let foreign = try Data(contentsOf: other.appendingPathComponent(DeviceKeyProtector.fileName))
+        let saved = SavedState()
+        try store().save(saved)
+        let own = try Data(contentsOf: key)
+        for (replaced, kept) in [(key, spare), (spare, key)] {
+            try foreign.write(to: replaced)
+            XCTAssertEqual(try store().load(), saved)
+            XCTAssertEqual(try Data(contentsOf: replaced), foreign)
+            XCTAssertEqual(try Data(contentsOf: kept), own)
+            try own.write(to: replaced)
+        }
+        // Without saved work there is nothing to tell them apart by.
+        try foreign.write(to: key)
+        try fm.removeItem(at: state)
+        XCTAssertThrowsError(try DeviceKeyProtector(root: root)) { XCTAssertEqual($0 as? DeviceKeyError, .conflicting(self.key)) }
+        XCTAssertEqual(try Data(contentsOf: spare), own)
+    }
+
+    /// Written by the Mac app's own export code, with made-up content.
+    func testAnExportFromAMacOpens() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/mac-sample.airoomexport")
+        let export = try PortableExportCodec.open(Data(contentsOf: file), password: "cafe\u{301} 樣本密碼 42", using: WindowsExportCryptography())
+        XCTAssertEqual(export.state.settings.userName, "合成使用者")
+        XCTAssertEqual(export.state.conversations.map(\.title), ["樣本話題"])
+        XCTAssertEqual(Array(export.attachments.values), [Data("附件內容".utf8)])
     }
 
     func testEveryFolderHasItsOwnKey() throws {

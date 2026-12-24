@@ -50,7 +50,7 @@ targets += [
             path: "windows/Sources/AIROOMWindowsStorage",
             linkerSettings: [.linkedLibrary("crypt32"), .linkedLibrary("bcrypt")]),
     .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
-                path: "windows/Tests/AIROOMWindowsTests"),
+                path: "windows/Tests/AIROOMWindowsTests", exclude: ["Fixtures"]),
     .target(name: "AIROOMHostKit", dependencies: ["AIROOMCore", "AIROOMIdentity"], path: "cli/Sources/AIROOMHostKit"),
     .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage"], path: "cli/Sources/airoom-host"),
     .testTarget(name: "AIROOMHostTests", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMIdentity"], path: "cli/Tests/AIROOMHostTests")

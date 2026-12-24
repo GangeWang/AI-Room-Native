@@ -125,6 +125,12 @@ public final class LocalStateStore {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: self.root.path)
     }
 
+    /// Whether this protector opens the saved state in a folder. Nil when there is none.
+    package static func savedStateOpens(in root: URL, with protector: any StateProtector) -> Bool? {
+        guard let data = try? Data(contentsOf: root.appendingPathComponent("state.aesgcm")) else { return nil }
+        return (try? SealedFiles(protector: protector, publish: { _, _ in }, setPermissions: { _ in }).open(data)) != nil
+    }
+
     public func load() throws -> SavedState {
         let transaction = MaterialTransaction(root: root)
         return try transaction.locked {

@@ -27,6 +27,7 @@ let session = HostSession(output: output, version: version) { request, outlets i
         return WindowsWorkstation.make(store: store, outlets: outlets)
     } catch DataFolderError.inUse { throw HostError("folderInUse")
     } catch DeviceKeyError.missing { throw HostError("keyMissing")
+    } catch DeviceKeyError.conflicting { throw HostError("keyConflict")
     } catch DeviceKeyError.locked(let code) { throw HostError("keyLocked", "\(code)") }
 }
 
