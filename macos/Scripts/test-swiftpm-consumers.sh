@@ -140,6 +140,74 @@ precondition(!FileManager.default.fileExists(atPath: root.appendingPathComponent
 precondition(!FileManager.default.fileExists(atPath: root.appendingPathComponent("state.aesgcm").path))
 print("Apple storage client passed")
 
+// A separate host assembles the whole workstation with its own runner, stage and broadcast.
+// The runner is given to the host, which tells it each member's saved program by name.
+final class ClientRunner: CLIRunning, @unchecked Sendable {
+    private let lock = NSLock()
+    private var names: [MemberID: String] = [:]
+    var programs: [MemberID: String] { lock.withLock { names } }
+    var observer: (@Sendable (MemberID, CallEvent) -> Void)?
+    func setDefaults(_ agent: MemberID, executorName: String, model: String, effort: String) {
+        lock.withLock { names[agent] = executorName }
+    }
+    func executor(for agent: MemberID) -> Executor { .unavailable }
+    func modelChoice(for agent: MemberID) -> (model: String, effort: String) { ("", "") }
+    func claudeModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] { [] }
+    func codexModels(settings: NativeSettings) async throws -> [ModelChoice] { [] }
+    func antigravityModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] { [] }
+    func reserve(_ id: UUID) {}
+    func cancel(id: UUID) -> Bool { false }
+    func runDetailed(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings, fallbackWorkspace: URL,
+                     access: ExecutionAccess, options: CLIRunOptions,
+                     onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult { throw CancellationError() }
+}
+@MainActor final class ClientStage: LiveStagePerforming {
+    func drivesRig(_ agent: MemberID) -> Bool { false }
+    func handOver(_ agent: MemberID) {}
+    func takeBack(_ agent: MemberID) {}
+    func stop() {}
+    func perform(_ events: [LiveEvent], stage: LiveStageSettings, language: InterfaceLanguage) async {}
+    func resetAvatars() async {}
+}
+@MainActor final class ClientBroadcast: LiveBroadcasting {
+    let showInProgress = false
+    func showStarted(_ settings: OBSSettings, topic: String) {}
+    func showEnded() {}
+    func caption(speaker: String, line: String) async {}
+    func note(_ who: String, _ text: String) async {}
+}
+struct OpenDevice: StateProtector {
+    func seal(_ plaintext: Data) throws -> Data { plaintext }
+    func open(_ ciphertext: Data) throws -> Data { ciphertext }
+}
+@MainActor func exerciseWorkstation(in folder: URL) async throws {
+    // A later version saved a program this one does not know.
+    var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SavedState())) as! [String: Any]
+    var members = fields["members"] as! [[String: Any]]
+    let changed = members.firstIndex { $0["agent"] as? String == MemberID.codex.rawValue }!
+    members[changed]["executor"] = "Future Program"
+    fields["members"] = members
+    let later = try JSONDecoder().decode(SavedState.self, from: JSONSerialization.data(withJSONObject: fields))
+    let store = try LocalStateStore(root: folder, protector: OpenDevice())
+    try store.save(later)
+
+    let runner = ClientRunner()
+    let services = WorkstationServices(stage: { ClientStage() }, broadcast: ClientBroadcast())
+    let host = WorkstationHost(store: store, runner: runner, services: services, startsBackgroundWork: false)
+    for _ in 0..<1_000 where !host.isLoaded { try await Task.sleep(nanoseconds: 5_000_000) }
+    precondition(host.isLoaded && host.initialLoadError == nil && host.storage == .saved)
+    precondition(runner.programs[.codex] == "Future Program" && runner.programs[.claude] == Executor.claude.rawValue)
+    let picker = host.modelCatalogs.options(for: .claude, model: "haiku")
+    precondition(picker.choices == ModelCatalog.claude && picker.efforts == ["low", "medium", "high"])
+    precondition(host.quitReason == nil)
+}
+try await exerciseWorkstation(in: root.appendingPathComponent("workstation", isDirectory: true))
+// Reading a quota goes through the reader; a host never handles the CLIs' own packets.
+let quotas: any AccountQuotaReading = AccountQuotaReader()
+_ = quotas
+precondition(AccountQuotaReader.reports(.codex) && !AccountQuotaReader.reports(.deepseek))
+print("Core workstation client passed")
+
 let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
 let catalog = try JSONDecoder().decode([String: String].self, from: data)
 precondition(catalog.count == 129)
