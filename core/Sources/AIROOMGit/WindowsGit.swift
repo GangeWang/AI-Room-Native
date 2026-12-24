@@ -39,7 +39,7 @@ enum WindowsGit {
         }
         defer {
             // The pipes end with the job, so neither side waits for long.
-            child.terminate()
+            child.endJob()
             drained.wait()
             writer.wait()
         }

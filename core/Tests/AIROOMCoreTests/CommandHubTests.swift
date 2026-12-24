@@ -106,23 +106,11 @@ final class CommandHubTests: XCTestCase {
             if case .wait = call { try? await Task.sleep(nanoseconds: 800_000_000) }
             return CommandToolReply("handled \(call)")
         }
-        #if os(Windows)
-        return try CommandHub(makeListener: { _ in listener }, handler: handler)
-        #else
         return try CommandHub(handler: handler)
-        #endif
     }
 
-    #if os(Windows)
-    private let listener = HandOverListener()
-    #endif
-
     private func peer(_ hub: CommandHub) throws -> Peer {
-        #if os(Windows)
-        return Peer(socket: try listener.connect())
-        #else
-        return try XCTUnwrap(Peer(path: hub.path))
-        #endif
+        try XCTUnwrap(Peer(path: hub.path))
     }
 
     func testAConnectionBecomesACallerOnlyWithItsOwnSecretAndToolSet() throws {
@@ -226,12 +214,10 @@ final class CommandHubTests: XCTestCase {
     func testStoppingRemovesTheSocket() throws {
         let hub = try hub(CallLog())
         #if os(Windows)
-        XCTAssertFalse(listener.closed)
+        // A named pipe has no file. WindowsLinePipeTests checks who may connect.
+        let client = try XCTUnwrap(LineSocket.connect(to: hub.path))
+        client.close()
         hub.stop()
-        XCTAssertTrue(listener.closed)
-        XCTAssertThrowsError(try CommandHub { _, _ in CommandToolReply("unused") }) { error in
-            guard case LineSocketError.cannotListen = error else { return XCTFail("\(error)") }
-        }
         #else
         XCTAssertTrue(FileManager.default.fileExists(atPath: hub.path))
         let attributes = try FileManager.default.attributesOfItem(atPath: hub.path)
@@ -266,7 +252,7 @@ final class CommandHubTests: XCTestCase {
 }
 
 #if os(Windows)
-/// Exercise the real hub without assuming the host has a Unix listener.
+/// Two connected ends in memory, in place of a socket pair.
 private final class Inbox: @unchecked Sendable {
     private let condition = NSCondition()
     private var queue: [Data] = []

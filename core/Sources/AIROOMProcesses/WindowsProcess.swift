@@ -40,6 +40,7 @@ final class WindowsProcess: @unchecked Sendable {
     private var job: HANDLE?
     private var wait: HANDLE?
     private var status: Int32?
+    private var isStopping = false
     private(set) var identifier: DWORD = 0
 
     /// Closing the job ends everything still in it.
@@ -55,6 +56,18 @@ final class WindowsProcess: @unchecked Sendable {
     /// Ends the child and its descendants at once, also those it left behind.
     func terminate(_ code: UINT = 15) {
         lock.withLock { if let job { TerminateJobObject(job, code) } }
+    }
+
+    /// Asks the child to finish, as SIGTERM would, and ends it after `grace`.
+    /// What it leaves behind ends with it. At once when it cannot be asked.
+    func requestStop(grace: TimeInterval = 2) {
+        guard lock.withLock({ () -> Bool in
+            guard process != nil, status == nil, !isStopping else { return false }
+            isStopping = true
+            return true
+        }) else { return }
+        guard ConsoleInterrupt.send(to: identifier) else { return terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + grace) { [self] in if isRunning { terminate() } }
     }
 
     func start(_ launch: Launch, streams: Streams, onExit: (@Sendable (Int32) -> Void)?) throws {
@@ -118,7 +131,10 @@ final class WindowsProcess: @unchecked Sendable {
     }
 
     private func finish(_ code: Int32) {
-        lock.withLock { status = code }
+        lock.withLock {
+            status = code
+            if isStopping, let job { TerminateJobObject(job, 15) }
+        }
         exited.leave()
     }
 

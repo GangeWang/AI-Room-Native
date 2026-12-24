@@ -102,6 +102,56 @@ final class WindowsProcessTests: XCTestCase {
         }
     }
 
+    /// A stop is a request first, as SIGTERM is: the child can finish its files.
+    func testAStopLetsTheChildFinishItsWork() throws {
+        let marker = folder.appendingPathComponent("airoom-\(UUID().uuidString).txt")
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let child = powershell("try { [Console]::Out.Write('ready'); [Console]::Out.Flush(); Start-Sleep 30 } finally { [IO.File]::WriteAllText('\(marker.path)', 'saved') }")
+        let output = child.output()
+        try child.run()
+        var bytes = [UInt8](repeating: 0, count: 64)
+        XCTAssertGreaterThan(ChildProcess.readAvailable(output, into: &bytes), 0)
+        let started = Date()
+        child.terminate()
+        child.waitUntilExit()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.8, "It went by itself, not when its time was up.")
+        XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8), "saved")
+    }
+
+    func testAChildThatDoesNotListenIsEndedAfterTwoSeconds() throws {
+        let shell = URL(fileURLWithPath: (ProcessInfo.processInfo.environment["ProgramFiles"] ?? "C:/Program Files") + "/Git/usr/bin/sh.exe")
+        let child = ChildProcess(executable: shell, arguments: ["-c", "trap '' INT; echo ready; while :; do /usr/bin/sleep 0.05; done"])
+        let output = child.output()
+        try child.run()
+        var bytes = [UInt8](repeating: 0, count: 64)
+        XCTAssertGreaterThan(ChildProcess.readAvailable(output, into: &bytes), 0)
+        let started = Date()
+        child.terminate()
+        child.terminate()
+        XCTAssertEqual(output.readDataToEndOfFile(), Data())
+        child.waitUntilExit()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 4)
+    }
+
+    /// The signal reaches everyone at the console, this process included.
+    func testStoppingManyChildrenAtOnceLeavesTheAppRunning() throws {
+        let children = try (0..<12).map { _ in
+            let child = powershell("Start-Sleep 30")
+            try child.run()
+            return child
+        }
+        Sleep(600)
+        DispatchQueue.concurrentPerform(iterations: children.count) { children[$0].terminate() }
+        for child in children { child.waitUntilExit(); XCTAssertFalse(child.isRunning) }
+        // A child started afterwards still hears it.
+        let late = powershell("Start-Sleep 30"), started = Date()
+        try late.run()
+        Sleep(600)
+        late.terminate()
+        late.waitUntilExit()
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+    }
+
     func testWhatAnEndedChildLeftBehindCanStillBeStopped() throws {
         let child = powershell("$p = Start-Process -PassThru -WindowStyle Hidden ping -ArgumentList '-n 30 127.0.0.1'; [Console]::Out.Write($p.Id)")
         let output = child.output()
@@ -111,7 +161,7 @@ final class WindowsProcessTests: XCTestCase {
         let grandchild = try XCTUnwrap(DWORD(String(decoding: bytes.prefix(max(0, count)), as: UTF8.self)))
         child.waitUntilExit()
         XCTAssertTrue(Self.isAlive(grandchild))
-        child.terminate()
+        child.endJob()
         let deadline = Date(timeIntervalSinceNow: 2)
         while Self.isAlive(grandchild), Date() < deadline { Sleep(10) }
         XCTAssertFalse(Self.isAlive(grandchild))

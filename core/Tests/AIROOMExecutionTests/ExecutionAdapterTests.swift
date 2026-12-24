@@ -167,10 +167,9 @@ final class ExecutionAdapterTests: XCTestCase {
                        "ce013625030ba8dba906f756967f9e9ca394464a")
     }
 
-    func testMissingUnixAdaptersFailBeforeLaunchingOrConnecting() {
+    func testMissingUnixAdaptersFailBeforeLaunchingOrConnecting() { // named before Windows had its own
         let missing = directory.appendingPathComponent("no-such-git-\(UUID().uuidString).exe")
         XCTAssertThrowsError(try GitProcessRunner(executable: missing).run(["status"], in: directory, input: nil))
-        XCTAssertThrowsError(try LocalListener.open("missing"))
         XCTAssertNil(LineSocket.connect(to: "missing"))
     }
     #endif

@@ -129,7 +129,14 @@ package final class ChildProcess: @unchecked Sendable {
     package var isRunning: Bool { task.isRunning }
     package var terminationStatus: Int32 { task.terminationStatus }
     package func waitUntilExit() { task.waitUntilExit() }
+    #if os(Windows)
+    /// The child may finish its files; it and what it started end within two seconds.
+    package func terminate() { task.requestStop() }
+    /// Ends the child and everything it started, also what it left behind.
+    package func endJob() { task.terminate() }
+    #else
     package func terminate() { task.terminate() }
+    #endif
 
     #if os(Windows)
     /// Asks the child to clean up and leave, as Ctrl+C would. False when it could not be asked.
