@@ -7,7 +7,7 @@ namespace AIROOM.Desktop.Controls;
 /// <summary>Wraps controls at their natural widths, respecting the space offered by their parent.</summary>
 public sealed class StudioWrapPanel : Panel
 {
-    public double Spacing { get; init; } = 8;
+    public double Spacing { get; set; } = 8;
 
     protected override Size MeasureOverride(Size availableSize) => Layout(availableSize.Width, false);
     protected override Size ArrangeOverride(Size finalSize)

@@ -1,0 +1,200 @@
+{
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "quota" : 13.5,
+              "quotaWindow" : "每週",
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "quota" : 88,
+              "quotaWindow" : "5 小時",
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "programs" : {
+          "order" : [
+            "Claude Code",
+            "Codex",
+            "DeepSeek Harness",
+            "Antigravity",
+            "ZCode"
+          ],
+          "put" : {
+            "Antigravity" : {
+              "canRefresh" : false,
+              "checkedAt" : 1798141177.8724327,
+              "id" : "Antigravity",
+              "isRefreshing" : false,
+              "members" : [
+
+              ],
+              "recent" : "累計嘗試 0 次 · 已發出 0 次 · 已完成 0 次",
+              "source" : "agy 不提供額度查詢；請到 Antigravity App 查看",
+              "state" : "stale",
+              "today" : "累計嘗試 0 次 · 已發出 0 次 · 已完成 0 次",
+              "windows" : [
+
+              ]
+            },
+            "Claude Code" : {
+              "canRefresh" : true,
+              "checkedAt" : 1798144777.8724194,
+              "id" : "Claude Code",
+              "isRefreshing" : false,
+              "members" : [
+                "Claude Code"
+              ],
+              "recent" : "累計嘗試 0 次 · 已發出 0 次 · 已完成 0 次",
+              "source" : "Claude Code · \/usage",
+              "state" : "ready",
+              "today" : "累計嘗試 0 次 · 已發出 0 次 · 已完成 0 次",
+              "windows" : [
+                {
+                  "id" : "codex:primary",
+                  "label" : "5 小時",
+                  "remaining" : 62,
+                  "resetsAt" : 1798167600,
+                  "used" : 38
+                },
+                {
+                  "id" : "codex:primary",
+                  "label" : "每週",
+                  "remaining" : 13.5,
+                  "resetsAt" : 1798360400,
+                  "used" : 86.5
+                }
+              ]
+            },
+            "Codex" : {
+              "canRefresh" : true,
+              "checkedAt" : 1798144777.8724194,
+              "id" : "Codex",
+              "isRefreshing" : false,
+              "members" : [
+                "Codex"
+              ],
+              "recent" : "累計嘗試 0 次 · 已發出 0 次 · 已完成 0 次",
+              "source" : "Codex App Server · account\/rateLimits\/read",
+              "state" : "ready",
+              "today" : "累計嘗試 0 次 · 已發出 0 次 · 已完成 0 次",
+              "windows" : [
+                {
+                  "id" : "codex:primary",
+                  "label" : "5 小時",
+                  "remaining" : 88,
+                  "used" : 12
+                }
+              ]
+            },
+            "DeepSeek Harness" : {
+              "canRefresh" : false,
+              "checkedAt" : 1798144777.8724327,
+              "id" : "DeepSeek Harness",
+              "isRefreshing" : false,
+              "members" : [
+
+              ],
+              "recent" : "累計嘗試 0 次 · 已發出 0 次 · 已完成 0 次",
+              "source" : "DeepSeek API 按用量計費，沒有 5 小時或每週額度",
+              "state" : "noData",
+              "today" : "累計嘗試 0 次 · 已發出 0 次 · 已完成 0 次",
+              "windows" : [
+
+              ]
+            },
+            "ZCode" : {
+              "canRefresh" : false,
+              "id" : "ZCode",
+              "isRefreshing" : true,
+              "members" : [
+
+              ],
+              "recent" : "累計嘗試 0 次 · 已發出 0 次 · 已完成 0 次",
+              "source" : "ZCode 的額度請到 ZCode 桌面版查看",
+              "state" : "never",
+              "today" : "累計嘗試 0 次 · 已發出 0 次 · 已完成 0 次",
+              "windows" : [
+
+              ]
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "canRefreshAll" : true
+      },
+      "view" : "quotas"
+    }
+  ],
+  "route" : "quotas"
+}

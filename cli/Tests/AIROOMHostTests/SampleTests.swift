@@ -27,6 +27,7 @@ class SampleTestCase: XCTestCase {
     /// Returns the first full content of the view, after `prepare` has run on the open workstation.
     @discardableResult
     func sample(_ name: String, route: String, key: String = "", state: SavedState? = nil, ready: Bool = true,
+                quotaReader: (any AccountQuotaReading)? = nil,
                 prepare: (WorkstationHost) async throws -> Void = { _ in }) async throws -> [String: Any] {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-sample-\(UUID())", isDirectory: true)
         roots.append(root)
@@ -34,7 +35,7 @@ class SampleTestCase: XCTestCase {
         let client = HostClientDouble(), output = HostOutput { try client.take($0) }
         var host: WorkstationHost!
         let session = HostSession(output: output, version: "sample") { _, outlets in
-            host = try HostBench.workstation(root, outlets: outlets, probe: { _, _ in ready ? .authenticated : .notLoggedIn })
+            host = try HostBench.workstation(root, outlets: outlets, probe: { _, _ in ready ? .authenticated : .notLoggedIn }, quotaReader: quotaReader)
             return host
         }
         func call(_ id: Int, _ name: String, _ with: [String: Any]) throws {

@@ -62,9 +62,11 @@ enum HostBench {
     static func store(_ root: URL) throws -> LocalStateStore { try LocalStateStore(root: root, protector: PlainProtector(), exportCrypto: nil) }
 
     static func workstation(_ root: URL, outlets: WorkstationOutlets = WorkstationOutlets(),
-                            probe: @escaping OfficialCLIAccountChecks.Probe = { _, _ in .notLoggedIn }) throws -> WorkstationHost {
+                            probe: @escaping OfficialCLIAccountChecks.Probe = { _, _ in .notLoggedIn },
+                            quotaReader: (any AccountQuotaReading)? = nil) throws -> WorkstationHost {
         var services = WorkstationServices(stage: { QuietStage() }, broadcast: QuietStage(), home: root, environment: [:])
         services.accountProbe = probe
+        if let quotaReader { services.quotaReader = quotaReader }
         return WorkstationHost(store: try store(root), runner: IdleRunner(), services: services, startsBackgroundWork: false, outlets: outlets)
     }
 }

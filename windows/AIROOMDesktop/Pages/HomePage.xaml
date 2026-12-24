@@ -4,5 +4,110 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:AIROOM.Desktop.Pages"
     xmlns:controls="using:AIROOM.Desktop.Controls">
-    <controls:StudioEmptyState x:Name="Empty" Glyph="&#xE90F;" />
+
+    <local:HostPage.Resources>
+        <Style x:Key="Chip" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource StudioElevatedBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource StudioBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="17" />
+            <Setter Property="Padding" Value="12,5,14,5" />
+        </Style>
+    </local:HostPage.Resources>
+
+    <ScrollViewer>
+        <controls:CenteredContent ContentWidth="1100" Margin="28">
+            <StackPanel Spacing="24">
+                <Border x:Name="Hero" Style="{StaticResource StudioPanel}" Padding="0">
+                    <Grid>
+                        <controls:StudioBackdrop x:Name="Backdrop" />
+                        <StackPanel Padding="28" Spacing="12">
+                            <TextBlock x:Name="Greeting" Style="{StaticResource StudioSectionTitle}" Foreground="{ThemeResource StudioMutedBrush}" />
+                            <TextBlock x:Name="Welcome" Style="{StaticResource StudioHeroTitle}" AutomationProperties.HeadingLevel="Level1" />
+                            <TextBlock x:Name="Pitch" Style="{StaticResource StudioSubtitle}" MaxWidth="560" HorizontalAlignment="Left" />
+                            <controls:StudioWrapPanel Spacing="10" Margin="0,4,0,0">
+                                <Button x:Name="ProjectsButton" Style="{StaticResource StudioPrimaryButton}" Click="OnProjects">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE8F4;" FontSize="16" />
+                                        <TextBlock x:Name="ProjectsText" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="LoungeButton" Style="{StaticResource StudioButton}" Click="OnLounge">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xEC32;" FontSize="16" />
+                                        <TextBlock x:Name="LoungeText" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="MembersButton" Style="{StaticResource StudioButton}" Click="OnMembers">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE779;" FontSize="16" />
+                                        <TextBlock x:Name="MembersText" />
+                                    </StackPanel>
+                                </Button>
+                            </controls:StudioWrapPanel>
+                            <controls:StudioWrapPanel Spacing="10" Margin="0,8,0,0">
+                                <Border Style="{StaticResource Chip}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE716;" FontSize="14" Foreground="{ThemeResource StudioPlumBrush}" />
+                                        <TextBlock x:Name="MemberCount" Style="{StaticResource StudioSectionTitle}" />
+                                        <TextBlock x:Name="MemberLabel" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Chip}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE945;" FontSize="14" Foreground="{ThemeResource StudioOrangeBrush}" />
+                                        <TextBlock x:Name="WorkingCount" Style="{StaticResource StudioSectionTitle}" />
+                                        <TextBlock x:Name="WorkingLabel" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Chip}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE9D5;" FontSize="14" Foreground="{ThemeResource StudioRoseBrush}" />
+                                        <TextBlock x:Name="AttentionCount" Style="{StaticResource StudioSectionTitle}" />
+                                        <TextBlock x:Name="AttentionLabel" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Style="{StaticResource Chip}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE8B7;" FontSize="14" Foreground="{ThemeResource StudioSkyBrush}" />
+                                        <TextBlock x:Name="ProjectCount" Style="{StaticResource StudioSectionTitle}" />
+                                        <TextBlock x:Name="ProjectLabel" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                            </controls:StudioWrapPanel>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <controls:StudioWrapPanel x:Name="Cards" Spacing="16" />
+
+                <Grid x:Name="Panels" ColumnSpacing="16" RowSpacing="16" SizeChanged="OnPanelsSized">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition x:Name="SecondColumn" Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Border Style="{StaticResource StudioPanel}" VerticalAlignment="Top">
+                        <StackPanel Spacing="12">
+                            <controls:StudioSectionHeader x:Name="PreflightHeader" Glyph="&#xE9D5;" />
+                            <StackPanel x:Name="Checks" Spacing="10" />
+                            <controls:StudioNotice x:Name="SignInNotice" />
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="ProjectPanel" Grid.Column="1" Style="{StaticResource StudioPanel}" VerticalAlignment="Top">
+                        <StackPanel Spacing="12">
+                            <controls:StudioSectionHeader x:Name="ProjectHeader" Glyph="&#xE81E;" />
+                            <TextBlock x:Name="NoProjects" Style="{StaticResource StudioSubtitle}" />
+                            <StackPanel x:Name="ProjectRows" Spacing="6" />
+                            <Button x:Name="AllProjectsButton" Style="{StaticResource StudioButton}" Click="OnProjects" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <TextBlock x:Name="Footnote" Style="{StaticResource StudioCaption}" />
+            </StackPanel>
+        </controls:CenteredContent>
+    </ScrollViewer>
 </local:HostPage>

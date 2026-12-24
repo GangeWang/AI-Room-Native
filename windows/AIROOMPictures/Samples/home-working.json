@@ -1,0 +1,210 @@
+{
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : true,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000003"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000002" : {
+              "id" : "00000000-0000-4000-8000-000000000002",
+              "needsYou" : true,
+              "title" : "茶館官網改版"
+            },
+            "00000000-0000-4000-8000-000000000003" : {
+              "id" : "00000000-0000-4000-8000-000000000003",
+              "needsYou" : false,
+              "title" : "菜單整理"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 2,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : true,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "cards" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : true,
+              "isEnabled" : true,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "motto" : "「先弄懂你要什麼，再動手。」"
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "isEnabled" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              }
+            }
+          }
+        },
+        "checks" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : true,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "program" : "Claude Code",
+              "state" : "ready"
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "program" : "Codex",
+              "state" : "ready"
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000003",
+            "00000000-0000-4000-8000-000000000004"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000002" : {
+              "canOpen" : true,
+              "folder" : "C:\/Projects\/tea-shop-site",
+              "id" : "00000000-0000-4000-8000-000000000002",
+              "status" : "方案",
+              "title" : "茶館官網改版",
+              "tone" : "orange"
+            },
+            "00000000-0000-4000-8000-000000000003" : {
+              "canOpen" : true,
+              "folder" : "C:\/Projects\/menu-2026\/drafts\/seasonal\/winter",
+              "id" : "00000000-0000-4000-8000-000000000003",
+              "status" : "完成",
+              "title" : "菜單整理",
+              "tone" : "moss"
+            },
+            "00000000-0000-4000-8000-000000000004" : {
+              "canOpen" : false,
+              "folder" : "C:\/Projects\/export",
+              "id" : "00000000-0000-4000-8000-000000000004",
+              "status" : "待驗收",
+              "title" : "舊版的匯出工具",
+              "tone" : "orange"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "attentionCount" : 2,
+        "memberCount" : 2,
+        "ownerName" : "柑橘",
+        "projectCount" : 3,
+        "workingCount" : 1
+      },
+      "view" : "home"
+    }
+  ],
+  "route" : "home"
+}

@@ -4,5 +4,18 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:AIROOM.Desktop.Pages"
     xmlns:controls="using:AIROOM.Desktop.Controls">
-    <controls:StudioEmptyState x:Name="Empty" Glyph="&#xE90F;" />
+
+    <ScrollViewer>
+        <controls:CenteredContent ContentWidth="{StaticResource StudioContentWidth}" Margin="28">
+            <StackPanel Spacing="16">
+                <controls:StudioPageHeader x:Name="Header">
+                    <controls:StudioPageHeader.Actions>
+                        <Button x:Name="RefreshAllButton" Style="{StaticResource StudioPrimaryButton}" Click="OnRefreshAll" />
+                    </controls:StudioPageHeader.Actions>
+                </controls:StudioPageHeader>
+                <StackPanel x:Name="Programs" Spacing="16" />
+                <controls:StudioNotice x:Name="Privacy" Glyph="&#xE72E;" />
+            </StackPanel>
+        </controls:CenteredContent>
+    </ScrollViewer>
 </local:HostPage>

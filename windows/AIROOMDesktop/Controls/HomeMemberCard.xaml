@@ -1,0 +1,54 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Controls.HomeMemberCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Width="196">
+    <Border x:Name="Frame" Style="{StaticResource StudioPanel}" Padding="0">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Button x:Name="Face" Style="{StaticResource StudioQuietButton}" Padding="0" MinHeight="0" MinWidth="0" BorderThickness="0"
+                    CornerRadius="15,15,0,0" UseSystemFocusVisuals="True" Click="OnProfile" />
+            <Border Grid.Row="1" Height="1" Background="{ThemeResource StudioHairlineBrush}" />
+            <Grid Grid.Row="2" Padding="16,14,16,16" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Ellipse x:Name="Dot" Width="8" Height="8" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock x:Name="NameText" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource StudioSectionTitle}"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    <Border x:Name="Chip" Grid.Column="2" VerticalAlignment="Center" CornerRadius="10" Padding="4,2"
+                            Background="{ThemeResource StudioWellBrush}">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <local:StudioProgramMark x:Name="Mark" xmlns:local="using:AIROOM.Desktop.Controls" />
+                            <TextBlock x:Name="ProgramText" Style="{StaticResource StudioCaption}" TextWrapping="NoWrap" Margin="0,0,2,0" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <TextBlock x:Name="StatusText" Grid.Row="1" Style="{StaticResource StudioCaption}" />
+                <TextBlock x:Name="MottoText" Grid.Row="2" Style="{StaticResource StudioCaption}" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <Grid Grid.Row="3" Margin="0,2,0,0">
+                    <Button x:Name="ProfileButton" Style="{StaticResource StudioSmallButton}" HorizontalAlignment="Left" Click="OnProfile" />
+                    <Button x:Name="DeskButton" Style="{StaticResource StudioSmallButton}" HorizontalAlignment="Right" Click="OnDesk">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <FontIcon Glyph="&#xE72A;" FontSize="12" />
+                            <TextBlock x:Name="DeskText" FontSize="12" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>
