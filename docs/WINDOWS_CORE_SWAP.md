@@ -163,7 +163,11 @@ A 的其他數字：
 
 **怎麼看到畫面【實測】**：`RenderTargetBitmap` 在視窗從不顯示的情況下可以存出 PNG，控制項和字型都正常，不會打擾桌面。限制：拍不到 Mica 和標題列。這次的對話在工作階段 1；從 SSH 進來的工作階段 0 沒測。外框階段需要真的開視窗截圖，動手前先問柑橘。
 
-**字型【實測】**：100% 縮放下，中文在 SemiBold（600）的筆畫濃度和 Regular 相同（1.01 倍），英文是 1.32 倍，所以標題中英文不一樣重，中文偏細而不是變粗體。Noto Sans TC 的 600 正常（1.34 倍），但不是每台 Windows 都有。
+**字型【實測】**：正黑體只有 Light、Regular、Bold。指定 SemiBold 時，Windows 把 Regular 橫向加粗，100% 縮放的小字直筆黑、橫筆灰，看起來像明體。所以標題一律用 Bold，英文配 Segoe UI Semibold，粗細才接近，不必附字型。
+
+**卡片圓角【實測】**：main 的 `StudioPanel` 把 `Double` 指定給 `CornerRadius`，不會報錯也不會生效，卡片一直是直角。
+
+U1–U3 在分支 `claude/windows-ui-quality`，工作樹 `E:\airoom-ui`。
 
 ### 換核（等 #430 合併）
 
