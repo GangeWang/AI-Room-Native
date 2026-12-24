@@ -49,6 +49,9 @@ final class LiveProgramQuotaTests: XCTestCase {
         private let root: URL
         private(set) var programs: [Executor] = []
         private(set) var speakers: [MemberID] = []
+        /// Everything each host's agent was sent, in order.
+        var received: [MemberID: [String]] { sessions.mapValues(\.sent) }
+        private var sessions: [MemberID: FakeBodySession] = [:]
         var reports: [LiveReport] = []
         var whileStarting: (() -> Void)?
         var duringTurn: ((_ turn: Int) async -> Void)?
@@ -74,6 +77,7 @@ final class LiveProgramQuotaTests: XCTestCase {
             let services = LiveBodyServices(makeHub: { _ in hub }, makeSession: { program, _, launch, _, _, _ in
                 let member = MemberID(rawValue: launch.arguments[1]), session = FakeBodySession(agent: member, hub: hub)
                 show?.programs.append(program)
+                show?.sessions[member] = session
                 session.onStart = { if member == .claude { show?.whileStarting?() } }
                 session.onTurn = {
                     show?.speakers.append(member)
@@ -173,6 +177,33 @@ final class LiveProgramQuotaTests: XCTestCase {
         try await show.run()
         XCTAssertEqual(show.speakers, [.claude, .codex])
         XCTAssertNil(show.usedUp)
+    }
+
+    /// The briefing, what others say and an interjection are requests too.
+    func testAHostWithNoRoomIsSentNothingUntilItsAccountRecovers() async throws {
+        func show(used: Double, recovers: Bool) async throws -> Show {
+            let show = try await Show(second: .codex, used: [.claude: 10, .codex: used])
+            show.duringTurn = {
+                guard $0 == 1 else { return }
+                XCTAssertTrue(show.engine.interject("Fixture cut-in"))
+                XCTAssertTrue(show.engine.enqueueAudience("Fixture question", name: ""))
+                XCTAssertEqual(show.received[.codex]?.isEmpty, used == 100)
+                if recovers { show.clock = .now.addingTimeInterval(61) }
+            }
+            try await show.run()
+            return show
+        }
+        let usedUp = try await show(used: 100, recovers: false)
+        XCTAssertEqual(usedUp.received[.codex], [])
+        XCTAssertEqual(usedUp.usedUp, .codex)
+        XCTAssertEqual(usedUp.speakers, [.claude])
+
+        // Once there is room again it hears all of it, in order, just as a host that never ran out.
+        let recovered = try await show(used: 100, recovers: true), control = try await show(used: 10, recovers: false)
+        XCTAssertEqual(recovered.received, control.received)
+        XCTAssertEqual(control.received[.codex]?.count, 5, "Briefing, two messages, the first host's line and its turn")
+        XCTAssertNil(recovered.usedUp)
+        XCTAssertEqual(recovered.speakers, [.claude, .codex])
     }
 
     /// Lines AI Room writes run on the program the member's card names by then, so that one is asked.

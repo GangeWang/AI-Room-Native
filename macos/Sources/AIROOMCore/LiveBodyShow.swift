@@ -29,6 +29,8 @@ final class LiveBodyShow: SavedStateBacked {
     private var sessions: [MemberID: any LiveAgentSession] = [:]
     /// The program each session was made with. It stays the same for the show, whatever the member page says later.
     private var programs: [MemberID: Executor] = [:]
+    /// What a host has not heard yet because its account was used up: every message is a request to its agent.
+    private var unheard: [MemberID: [String]] = [:]
     private var hub: (any LiveBodyLink)?
     /// The room entry collecting the current floor holder's spoken lines.
     private var bodyEntry: (member: MemberID, entryID: UUID)?
@@ -86,6 +88,7 @@ final class LiveBodyShow: SavedStateBacked {
             for host in lineup { host.session.stop() }
             sessions = [:]
             programs = [:]
+            unheard = [:]
             self.hub = nil
             bodyEntry = nil
             for agent in members { stage.takeBack(agent) }
@@ -126,7 +129,7 @@ final class LiveBodyShow: SavedStateBacked {
         let transcript = RoomPromptBuilder.snapshot(room: archive.rooms[firstIndex], maxCharacters: 18_000,
                                                     language: settings.language).transcript
         for agent in members {
-            sessions[agent]?.send(LiveBodyPrompt.brief(
+            tell(agent, LiveBodyPrompt.brief(
                 name: memberName(agent), topic: config.topic,
                 others: members.filter { $0 != agent }.map(memberName), transcript: transcript,
                 summary: archive.liveShow.summary, english: english))
@@ -141,6 +144,7 @@ final class LiveBodyShow: SavedStateBacked {
                 services.report(.quotaExhausted(speaker))
                 break
             }
+            catchUp(speaker)
             bodyEntry = nil
             hub.setFloor(speaker)
             let outcome = await session.sendAndAwaitTurn(
@@ -207,7 +211,17 @@ final class LiveBodyShow: SavedStateBacked {
 
     /// Tells every agent in the show what just happened in the room.
     func broadcast(_ text: String, except: MemberID? = nil) {
-        for (agent, session) in sessions where agent != except { session.send(text) }
+        for agent in sessions.keys where agent != except { tell(agent, text) }
+    }
+
+    /// Sends `text` to a host's agent, or keeps it until its account has room again.
+    private func tell(_ member: MemberID, _ text: String) {
+        unheard[member, default: []].append(text)
+        if !quotaExhausted(member) { catchUp(member) }
+    }
+
+    private func catchUp(_ member: MemberID) {
+        for text in unheard.removeValue(forKey: member) ?? [] { sessions[member]?.send(text) }
     }
 
     /// A body connected to VTube Studio and was given a token to keep.
