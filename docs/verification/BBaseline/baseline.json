@@ -1,0 +1,56 @@
+{
+  "replaces": "06b37de4ff12bc829190e61c0458a0e7c4fa8fd2",
+  "commit": "c055fb8bf62307b2d6b4e38e6193e2274a0f0f4a",
+  "macos_tree": "64c1540280bf19db5ecf3b9a69e347fa7ac5dd37",
+  "sources_tree": "8ea4be5f2314fbadf1d0543278c2855e5a6b1ec4",
+  "core_tree": "7d1746096062a40f173b14b637e73a3aedad6d8e",
+  "version": "0.7.0",
+  "hosts": {
+    "mac": "macOS 27.3 (26C62) arm64, Xcode 27.0 (27A266a), Swift 6.4",
+    "linux": "x86_64, Swift 6.4.3",
+    "windows": "x86_64 NTFS, Swift 6.4.3"
+  },
+  "batches": {
+    "mac": {
+      "passed": 1701,
+      "failed": 0,
+      "skipped": 17
+    },
+    "headless": {
+      "passed": 418,
+      "failed": 0,
+      "skipped": 0
+    },
+    "linux": {
+      "passed": 1175,
+      "failed": 0,
+      "skipped": 9
+    },
+    "windows": {
+      "passed": 1017,
+      "failed": 76,
+      "skipped": 76
+    }
+  },
+  "windows_failures_by_issue": {
+    "386": 67,
+    "387": 1,
+    "388": 6,
+    "389": 2
+  },
+  "distinct_names": 1722,
+  "names_from_a_segment": 1277,
+  "workbench_model": {
+    "functions": 30,
+    "instance_vars": 2,
+    "published": 2
+  },
+  "fixtures_sha256": {
+    "macos/Tests/Fixtures/desk-replay.json": "73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8",
+    "macos/Tests/Fixtures/interface-279.json": "458bbe0b8dfc453676bd8722b5faab269b0c7b1868b0f38d1f9558d20d2e8afb",
+    "macos/Tests/AIROOMCoreTests/Fixtures/legacy-state-0.2.49.json": "0d7ee362fcbf99b9816ddfa17ffdcfa4aeaa074eb59625cf4b6737e51d869a49",
+    "macos/Tests/AIROOMCoreTests/Fixtures/state-0.4.0.json": "b1d6783e73e1a020bbab817c4d7a2a7a01f3a555dedaa93a7a33fc95f98b3a96",
+    "macos/Tests/AIROOMCoreTests/Fixtures/state-0.6.0.json": "74ea4d7fa8cf49bcc80da878cf4a7346bd41b5247ce1f3871f43e5915146e168",
+    "macos/Tests/AIROOMCoreTests/Fixtures/state-0.7.0.json": "74e7b0178df8d2f59accc285928dd8648f0d8c00db69314317a78c161e65c930"
+  }
+}
