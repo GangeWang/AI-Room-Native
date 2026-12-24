@@ -24,6 +24,11 @@ public partial class App : Application
         var station = new Workstation(() => new HostProcess(installation.HostExecutable, Installation.HostEnvironment), installation.DataFolder, action => queue.TryEnqueue(() => action()));
         window = new MainWindow(station, new Preferences(installation.PreferencesFile));
         window.Activate();
+        // Starting it again hides that it stopped; the log must not.
+        station.Host.StateChanged += () =>
+        {
+            if (station.Host.State is Client.HostState.Restarting or Client.HostState.Failed) Log.Write($"host {station.Host.State} {station.Host.Failure?.Message}");
+        };
         station.Host.Start();
     }
 

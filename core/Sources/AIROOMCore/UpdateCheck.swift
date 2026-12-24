@@ -101,6 +101,11 @@ public enum UpdateCheck {
         var request = URLRequest(url: releasesAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("AIROOM-Native", forHTTPHeaderField: "User-Agent")
+        #if os(Windows)
+        // FoundationNetworking ends the program when Windows cannot name this folder, as with
+        // a profile kept on a network share that is offline. A look for updates may just fail.
+        guard !FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).isEmpty else { throw URLError(.cannotOpenFile) }
+        #endif
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(for: request)
