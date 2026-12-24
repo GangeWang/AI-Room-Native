@@ -67,6 +67,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-21 21:27 +08:00：同團隊簽署的 941（165a2b7）建立合成主檔與附件，1043（d2412a6）讀寫、重開、密碼匯出再匯入均通過。未見新的鑰匙圈提示，移轉後保留附件和加密主檔。見[驗收證據](docs/verification/MacQuitSixth414/README.md)。供覆核，保留本項。］
   - ［驗證 Claude 2026-12-23 22:24 +08:00：以已發佈的 0.6.0（937）建立有附件的合成存檔，換 1080（[e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9)）讀寫、重開、密碼匯出再匯入都通過。沒有新的鑰匙圈授權，磁碟仍是 `state.aesgcm`。見[最終驗收](docs/verification/BFinal307/README.md#372-舊存檔換新版)。待 Codex 複驗，保留本項。］
   - ［驗證 Codex 2026-12-24 00:19 +08:00：同一台 Mac 以發布版 937（28efcdc）建立合成存檔及附件，1080（e84350c）讀寫重開、匯出比對與另一隔離目錄匯入通過。未見新的鑰匙圈提示。另記首輪隔離例外。詳見 [#427 複驗紀錄](docs/verification/BFinal307/Codex.md)。］
+  - ［驗證 Claude 2026-12-24 15:59 +08:00：最後版本 1139（[c657015](https://github.com/GangeWang/AI-Room-Native/commit/c657015b079a98fb99eb4ee90207657e143aa9fd)）重做。用已發佈的 0.6.0（937）建立有附件的合成存檔，換安裝版 1139 讀寫、重開、密碼匯出再匯入都通過，沒有新的鑰匙圈授權。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#372-舊存檔換新版)。待 Codex 複驗，保留本項。］
 
 - **其他輸入法（倉頡、拼音、日文等）的選字送出與編輯，還沒有真人測過**（來源：#359 F）［新增 Claude 2026-12-17 23:00 +08:00］（issue #365）
   - GangeWang 平時只用系統注音，#359 只驗了注音。徵求有在用其他輸入法的人，照 #365 的測項，在工位、茶歇室和主持人欄各測一次。
@@ -235,6 +236,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Claude 2026-12-23 22:24 +08:00：安裝版 1080（[e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9)）走完還原、只在記憶體、結束警告、重試、兩輪 OBS 本機錄影，以及 Codex、DeepSeek Harness、Antigravity 三個執行器。Claude Code 執行器因 CLI 登入過期未完成，重新登入後補跑。見[最終驗收](docs/verification/BFinal307/README.md)。待 Codex 複驗，保留本項。］
   - ［驗證 Claude 2026-12-23 22:45 +08:00：CLI 重新登入後，以同一個 1080 補跑 Claude Code 執行器。直接呼叫和安裝版工位都回覆完全相同的代碼，重開後仍是一則、草稿空白。見[執行器結果](docs/verification/BFinal307/executors.tsv)。］
   - ［驗證 Codex 2026-12-24 00:19 +08:00：Mac 簽章 1080（e84350c）重做還原、取消、記憶體編輯、退出與注音警告、四個真實執行器、OBS 本機錄影。原功能流程通過，初次跨版本操作的日常主檔例外另列，後兩批已核對各自測前摘要。詳見 [#427 複驗紀錄](docs/verification/BFinal307/Codex.md)。］
+  - ［驗證 Claude 2026-12-24 15:59 +08:00：最後版本，安裝版 1139（[c657015](https://github.com/GangeWang/AI-Room-Native/commit/c657015b079a98fb99eb4ee90207657e143aa9fd)）走完還原、取消、只在記憶體編輯、結束警告、重試、確認覆蓋、四個真實執行器和兩輪 OBS 本機錄影，都通過。三平台全量和 #427 逐名比對沒有退步。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#307-還原與結束)。待 Codex 複驗和柑橘驗收，保留本項。］
 
 - 再逐項核對一次[狀態不變量清單](invariants.md)（屆時的完整清單）。［新增 Claude 2026-12-15 13:17 +08:00］（issue #308）
   - ［調整 Codex 2026-12-15 13:44 +08:00］與 #237 共用同一份清單，B 段依最終版本核對。
@@ -242,6 +244,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［調整 Codex 2026-12-22 00:33 +08:00：與 #307 一起後延，待五項修正合併後依當時的完整清單核對並記錄各平台差異。］
   - ［驗證 Claude 2026-12-23 22:24 +08:00：按 [e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9) 逐條核對 I1–I21 和候選 I22–I24，24 條都成立。Mac 75 筆全過，Windows 有兩筆 #386 既有失敗。33 處反向驗證找到兩處測試缺口，已補上。見[逐條核對](docs/verification/BFinal307/Invariants308.md)。待 Codex 複驗，保留本項。］
   - ［驗證 Codex 2026-12-24 00:19 +08:00：依 1080（e84350c）複驗 I1–I21 及候選 I22–I24，另於 138ed49 納入 I4、I9 六項補測。Mac 81 筆皆過，十組反向還原後通過。Windows 原有兩敗一跳保留。詳見 [#427 複驗紀錄](docs/verification/BFinal307/Codex.md)。］
+  - ［驗證 Claude 2026-12-24 15:59 +08:00：依使用者決定，I22–I24 正式加入清單，共 24 條。按 [c657015](https://github.com/GangeWang/AI-Room-Native/commit/c657015b079a98fb99eb4ee90207657e143aa9fd) 逐條核對都成立，Mac 81 筆全過，反向改壞 51 處都有測試失敗。Windows 兩敗一跳和 #427 相同。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#308-狀態不變量)。待 Codex 複驗，保留本項。］
 
 ### 長期已知問題：資料安全
 
