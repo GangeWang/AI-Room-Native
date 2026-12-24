@@ -49,4 +49,16 @@ final class CryptoTests: XCTestCase {
         XCTAssertThrowsError(try AuthenticatedCipher.open(ciphertext, nonce: nonce, tag: changed(tag), key: key))
         XCTAssertThrowsError(try AuthenticatedCipher.open(ciphertext, nonce: nonce, tag: tag, key: changed(key)))
     }
+
+    func testCombinedMessagesNeedTheirKeyAndHeader() throws {
+        let key = Data(repeating: 7, count: 32), text = Data("內容".utf8), header = Data("header".utf8)
+        let box = try AuthenticatedCipher.sealCombined(text, key: key, authenticating: header)
+        XCTAssertEqual(box.count, 12 + text.count + 16)
+        XCTAssertNotEqual(box, try AuthenticatedCipher.sealCombined(text, key: key, authenticating: header))
+        XCTAssertEqual(try AuthenticatedCipher.openCombined(box, key: key, authenticating: header), text)
+        XCTAssertThrowsError(try AuthenticatedCipher.openCombined(box, key: key))
+        XCTAssertThrowsError(try AuthenticatedCipher.openCombined(box, key: Data(repeating: 8, count: 32), authenticating: header))
+        XCTAssertThrowsError(try AuthenticatedCipher.openCombined(box.dropLast(), key: key, authenticating: header))
+        XCTAssertThrowsError(try AuthenticatedCipher.openCombined(Data(), key: key, authenticating: header))
+    }
 }

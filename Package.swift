@@ -4,7 +4,7 @@ import PackageDescription
 // The shared target uses portable packages for hashing and selected file operations.
 // Only Mac hosts opt in to system speech, image inspection, PDF and studio startup.
 // The host's presentation strings depend on the domain types. Core builds alone.
-// One package for every host: shared targets live in core/, Mac-only ones in macos/.
+// One package for every host: shared targets live in core/, those of one system in macos/ and windows/.
 
 // Windows starts Git through the same process code as the CLIs. Not a `.when` condition:
 // SwiftPM on Mac and Linux then leaves AIROOMProcesses out of the tests that link both.
@@ -40,6 +40,14 @@ var products: [Product] = [
 #if os(Windows)
 // Tests describe a CLI as a shell script. Windows starts it through this program.
 targets.append(.executableTarget(name: "TestProgramLauncher", path: "core/Tests/TestProgramLauncher"))
+products.append(.library(name: "AIROOMWindowsStorage", targets: ["AIROOMWindowsStorage"]))
+targets += [
+    .target(name: "AIROOMWindowsStorage", dependencies: ["AIROOMCore", .product(name: "AIROOMCrypto", package: "AIROOMCrypto")],
+            path: "windows/Sources/AIROOMWindowsStorage",
+            linkerSettings: [.linkedLibrary("crypt32"), .linkedLibrary("bcrypt")]),
+    .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
+                path: "windows/Tests/AIROOMWindowsTests")
+]
 #endif
 // Existing interface-language and roundtable tests also exercise the host catalog.
 var coreTestDependencies: [Target.Dependency] = [
@@ -50,7 +58,7 @@ var coreTestDependencies: [Target.Dependency] = [
 ]
 
 #if os(Windows)
-coreTestDependencies.append("TestProgramLauncher")
+coreTestDependencies += ["TestProgramLauncher", "AIROOMWindowsStorage"]
 #endif
 
 #if os(macOS)

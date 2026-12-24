@@ -58,4 +58,14 @@ final class PathRulesTests: XCTestCase {
         XCTAssertEqual(PathRules.windows.native("C:/a/b"), "C:\\a\\b")
         XCTAssertEqual(PathRules.posix.native("/a\\b"), "/a\\b")
     }
+
+    func testSameIsAboutSpellingOnly() {
+        XCTAssertTrue(PathRules.windows.isSame(#"C:\Work\報告"#, "c:/work/報告"))
+        XCTAssertTrue(PathRules.windows.isSame("//Server/share/a", #"\\server\Share\A"#))
+        XCTAssertFalse(PathRules.windows.isSame("C:/work", "D:/work"))
+        XCTAssertFalse(PathRules.windows.isSame("C:/work", "C:/work/a"))
+        XCTAssertFalse(PathRules.windows.isSame("C:/caf\u{E9}", "C:/cafe\u{301}"), "NTFS keeps these apart.")
+        XCTAssertFalse(PathRules.posix.isSame("/work", "/Work"))
+        XCTAssertTrue(PathRules.posix.isSame("/work", "/work"))
+    }
 }

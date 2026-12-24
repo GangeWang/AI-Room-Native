@@ -72,6 +72,15 @@ public enum PathRules: Sendable {
         return self == .posix || first.lowercased() == second.lowercased()
     }
 
+    /// Whether two absolute paths are the same but for spelling: on Windows the
+    /// case of letters and the kind of separator.
+    public func isSame(_ first: String, _ second: String) -> Bool {
+        guard self == .windows, let a = rooted(first), let b = rooted(second) else { return first == second }
+        return ([a.root] + a.names).map { $0.lowercased() }.elementsEqual(([b.root] + b.names).map { $0.lowercased() }) {
+            $0.utf8.elementsEqual($1.utf8)
+        }
+    }
+
     public func join(_ folder: String, _ path: String) -> String {
         endsWithSeparator(folder) ? folder + path : folder + "/" + path
     }

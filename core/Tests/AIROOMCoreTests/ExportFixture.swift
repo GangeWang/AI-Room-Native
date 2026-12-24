@@ -3,11 +3,24 @@ import AIROOMCore
 #if canImport(AIROOMAppleStorage)
 import AIROOMAppleStorage
 let fixtureExportCrypto: any PortableExportCryptography = AppleExportCryptography()
+#elseif canImport(AIROOMWindowsStorage)
+import AIROOMWindowsStorage
+let fixtureExportCrypto: any PortableExportCryptography = WindowsExportCryptography()
+
+/// `AIROOMAppleStorage` adds the same two for the Mac.
+extension PortableExportCodec {
+    static func seal(_ export: PortableExport, password: String, rounds: UInt32 = defaultRounds) throws -> Data {
+        try seal(export, password: password, rounds: rounds, using: fixtureExportCrypto)
+    }
+    static func open(_ data: Data, password: String) throws -> PortableExport {
+        try open(data, password: password, using: fixtureExportCrypto)
+    }
+}
 #else
 let fixtureExportCrypto: any PortableExportCryptography = FixtureExportCrypto()
 #endif
 
-/// For Core-only workflow tests. The Mac tests above use real password encryption.
+/// For Core-only workflow tests. The Mac and Windows tests use real password encryption.
 struct FixtureExportCrypto: PortableExportCryptography {
     var saltLength = 16
     func randomBytes(_ count: Int) throws -> Data { Data(repeating: 42, count: saltLength) }
