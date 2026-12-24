@@ -110,11 +110,15 @@ final class BilingualPresentationTests: XCTestCase {
         let reports: [LiveReport] = [.invalidAudienceMessage(messageLimit: 500, nameLimit: 40),
             .invalidInterjection(limit: 8_000), .interjectionAccepted, .noHosts, .topicRequired,
             .quotaExhausted(.codex), .replyFailed(.claude), .missingBody, .bodyUnavailable(failure),
-            .agentFailed(name: "Pat", cause: failure), .agentExited(name: "Pat", reason: "exited (3)"), .turnTimedOut(name: "A", seconds: 7)]
+            .agentFailed(name: "Pat", cause: failure), .agentExited(name: "Pat", reason: "exited (3)"),
+            .nobodyCanSpeak(name: "Pat", reason: "Not logged in"), .turnTimedOut(name: "A", seconds: 7)]
         english(reports.map(live.text))
         XCTAssertTrue(live.text(.invalidInterjection(limit: 8_000)).contains("8,000"))
         XCTAssertEqual(live.text(.agentExited(name: "小茶", reason: "exited (3)")), "Show stopped because the agent for 小茶 quit: exited (3)")
         XCTAssertEqual(live.text(.turnTimedOut(name: "小茶", seconds: 120)), "Show stopped. 小茶 did not finish the turn within 2 min.")
+        XCTAssertEqual(live.text(.nobodyCanSpeak(name: "小茶", reason: "Not logged in")),
+                       "Show stopped because no one could speak for several turns. 小茶: Not logged in")
+        XCTAssertEqual(live.note(.turnFailed(reason: "Not logged in")), "This turn failed: Not logged in")
         XCTAssertEqual(live.note(.received("原文")), "原文")
         XCTAssertEqual(live.note(.agentExited(name: "Tea", reason: "錯誤")), "The agent for Tea exited: 錯誤")
         XCTAssertEqual(live.note(.silentTurn), "No speech this turn.")

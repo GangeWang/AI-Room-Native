@@ -38,6 +38,8 @@ struct LivePresentation: BilingualPresentation {
             }
             let duration = seconds.isMultiple(of: 60) ? "\(seconds / 60) 分鐘" : "\(seconds) 秒"
             return "\(name) 這一輪沒有在 \(duration)內結束，直播已停止。"
+        case let .nobodyCanSpeak(name, reason):
+            return pick("直播已停止，因為連續幾輪都沒有人能開口。\(name)：", "Show stopped because no one could speak for several turns. \(name): ") + agentNote(reason)
         }
     }
 
@@ -45,6 +47,7 @@ struct LivePresentation: BilingualPresentation {
         switch value {
         case .received(let detail): agentNote(detail)
         case let .agentExited(name, reason): pick("\(name) 的 agent 已結束：\(agentNote(reason))", "The agent for \(name) exited: \(agentNote(reason))")
+        case .turnFailed(let reason): pick("這一輪沒有完成：", "This turn failed: ") + agentNote(reason)
         case .silentTurn: pick("這一輪沒有開口。", "No speech this turn.")
         }
     }

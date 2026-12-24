@@ -57,7 +57,7 @@ final class FakeBodyHub: LiveBodyLink {
 final class FakeBodySession: LiveAgentSession {
     let agent: MemberID
     let hub: FakeBodyHub
-    enum Behavior { case speak, failStart, timeout, notSent, failed, staySilent, waitForStop, exit, exitBeforeTurn }
+    enum Behavior { case speak, failStart, timeout, notSent, failed, outOfQuota, noBody, staySilent, waitForStop, exit, exitBeforeTurn }
     struct StartupFailure: Error {}
     var behavior = Behavior.speak
     private(set) var pending: CheckedContinuation<AgentTurnOutcome, Never>?
@@ -89,6 +89,12 @@ final class FakeBodySession: LiveAgentSession {
             exitReason = AgentNote.exited.text("3")
             return behavior == .exit ? .completionUnconfirmed : .notSent
         case .failed: return .failed("Fixture failed")
+        case .outOfQuota: return .failed("You've hit your usage limit|1900000000")
+        case .noBody:
+            // Claude Code repeats this before every reply, then finishes the turn normally.
+            onNote?(AgentNote.toolNotConnected.text("airoom-body", "failed"))
+            await Task.yield()
+            return .completed
         case .staySilent: return .completed
         case .speak, .failStart: break
         }
@@ -380,11 +386,11 @@ final class LiveShowEngineTests: XCTestCase {
     }
 
     // Only the executable check uses this path. The fake session never launches a process.
-    private func runBody(_ behavior: FakeBodySession.Behavior) async throws
+    private func runBody(_ behavior: FakeBodySession.Behavior, maxTurns: Int = 2) async throws
         -> (LiveShowEngine, FakeBodySession, RecordingBroadcast) {
         let state = try SealedState(SavedState(
             rooms: [TeamRoom(title: "Fixture", participants: [.claude], isLiveRoom: true)],
-            liveShow: LiveShowSettings(topic: "Fixture topic", turnDelaySeconds: 0, maxTurns: 2),
+            liveShow: LiveShowSettings(topic: "Fixture topic", turnDelaySeconds: 0, maxTurns: maxTurns),
             liveStage: LiveStageSettings(agentBodies: true)), root: root)
         let index = try XCTUnwrap(state.archive.members.firstIndex { $0.agent == .claude })
         state.archive.members[index].name = "Fixture 乙"
@@ -472,9 +478,42 @@ final class LiveShowEngineTests: XCTestCase {
         let (engine, body, _) = try await runBody(.failed)
         XCTAssertEqual(engine.turns, 2)
         XCTAssertEqual(body.timeouts, [240, 240])
-        XCTAssertEqual(engine.bodyNotes[.claude], .silentTurn)
-        XCTAssertTrue(reports.isEmpty)
+        XCTAssertEqual(engine.bodyNotes[.claude], .turnFailed(reason: "Fixture failed"))
+        XCTAssertFalse(reports.contains { if case .turnTimedOut = $0 { true } else { false } }, "\(reports)")
         XCTAssertTrue(body.stopped)
+    }
+
+    func testAShowNobodyCanSpeakInStopsAndSaysWhy() async throws {
+        let noBody = AgentNote.toolNotConnected.text("airoom-body", "failed")
+        for (behavior, cause, note) in [(FakeBodySession.Behavior.failed, "Fixture failed", LiveBodyNote.turnFailed(reason: "Fixture failed")),
+                                        (.noBody, noBody, .received(noBody))] {
+            reports = []
+            let (engine, body, _) = try await runBody(behavior, maxTurns: 80)
+            guard case let .nobodyCanSpeak(name, reason)? = reports.first else { XCTFail("\(behavior): \(reports)"); continue }
+            XCTAssertEqual(reports.count, 1)
+            XCTAssertEqual(name, "Fixture 乙")
+            XCTAssertEqual(reason, cause)
+            XCTAssertEqual(engine.turns, 2, "One lost turn is not enough to end a show")
+            XCTAssertEqual(engine.bodyNotes[.claude], note)
+            XCTAssertTrue(body.stopped)
+        }
+    }
+
+    func testAnAgentOutOfQuotaEndsTheShowAtOnce() async throws {
+        let (engine, body, _) = try await runBody(.outOfQuota, maxTurns: 80)
+        guard case .quotaExhausted(.claude)? = reports.first else { return XCTFail("\(reports)") }
+        XCTAssertEqual(reports.count, 1)
+        XCTAssertEqual(body.timeouts.count, 1)
+        XCTAssertEqual(engine.turns, 0)
+        XCTAssertEqual(engine.bodyNotes[.claude], .turnFailed(reason: "You've hit your usage limit|1900000000"))
+        XCTAssertTrue(body.stopped)
+    }
+
+    func testChoosingToStayQuietNeverEndsTheShow() async throws {
+        let (engine, _, _) = try await runBody(.staySilent, maxTurns: 6)
+        XCTAssertEqual(engine.turns, 6)
+        XCTAssertEqual(engine.bodyNotes[.claude], .silentTurn)
+        XCTAssertTrue(reports.isEmpty, "\(reports)")
     }
 
     func testSilentBodyTurnStaysOffAirAndSessionNotesRemainDistinct() async throws {

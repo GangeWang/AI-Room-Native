@@ -30,6 +30,7 @@ final class LiveBodyShow: SavedStateBacked {
     private var hub: (any LiveBodyLink)?
     /// The room entry collecting the current floor holder's spoken lines.
     private var bodyEntry: (member: MemberID, entryID: UUID)?
+    private var silence = LiveSilence(hosts: 0)
 
     init(state: any SavedStateHolding, services: LiveShowServices, cues: Cues) {
         self.state = state
@@ -72,6 +73,7 @@ final class LiveBodyShow: SavedStateBacked {
         }
         self.hub = hub
         notes = [:]
+        silence = LiveSilence(hosts: members.count)
         hub.onSpeech = { [weak self] member, text, done in self?.spoke(roomID: roomID, member: member, text: text, done: done) }
         hub.onToken = { [weak self] member, token in self?.saveToken(member, token) }
         hub.onStatus = { [weak self] member, text in self?.notes[member] = .received(text) }
@@ -93,7 +95,10 @@ final class LiveBodyShow: SavedStateBacked {
                     Task { @MainActor in self?.notes[agent] = .agentExited(name: name, reason: reason) }
                 }
                 session.onNote = { [weak self] text in
-                    Task { @MainActor in self?.notes[agent] = .received(text) }
+                    Task { @MainActor in
+                        self?.silence.noted(text, by: agent)
+                        self?.notes[agent] = .received(text)
+                    }
                 }
                 try await session.start()
                 guard !cues.stopped(), !Task.isCancelled else { session.stop(); return }
@@ -127,10 +132,17 @@ final class LiveBodyShow: SavedStateBacked {
                 LiveBodyPrompt.yourTurn(english: english), timeout: TimeInterval(turnTimeoutSeconds))
             hub.setFloor(nil)
             if cues.stopped() || Task.isCancelled { break }
+            var failure: String?
             switch outcome {
-            case .completed, .failed:
-                // Both terminal responses release the floor and finish this turn.
-                break
+            case .completed: break
+            case .failed(let reason):
+                // The next host may still be fine, except that a used-up account ends the show as in `nextSpeaker`.
+                failure = reason
+                notes[speaker] = .turnFailed(reason: reason)
+                if QuotaSignal.isQuotaFailure(reason) {
+                    services.report(.quotaExhausted(speaker))
+                    break showLoop
+                }
             case .notSent, .completionUnconfirmed:
                 // A program that quit did not take too long, and the owner has to look somewhere else.
                 if let reason = session.exitReason {
@@ -140,11 +152,17 @@ final class LiveBodyShow: SavedStateBacked {
                 }
                 break showLoop
             }
-            if bodyEntry == nil { notes[speaker] = .silentTurn }
+            let spoke = bodyEntry != nil
+            let cause = silence.turnEnded(by: speaker, spoke: spoke, failure: failure)
+            if failure == nil, !spoke { notes[speaker] = cause.map(LiveBodyNote.received) ?? .silentTurn }
             bodyEntry = nil
             last = speaker
             cues.turnEnded(speaker)
             persist()
+            if let cause, silence.nobodyCanSpeak {
+                services.report(.nobodyCanSpeak(name: memberName(speaker), reason: cause))
+                break
+            }
             if config.turnDelaySeconds > 0 {
                 do { try await Task.sleep(nanoseconds: UInt64(config.turnDelaySeconds) * 1_000_000_000) }
                 catch { break }

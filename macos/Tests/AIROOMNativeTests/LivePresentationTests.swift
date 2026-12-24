@@ -23,6 +23,9 @@ final class LivePresentationTests: XCTestCase {
                        "Fixture 乙 的 agent 無法啟動：first\nsecond")
         XCTAssertEqual(LivePresentation(language: .zhTW).text(.agentExited(name: "Fixture 乙", reason: "exited (3)")),
                        "直播已停止，因為 Fixture 乙 的 agent 中斷了：程式已結束（3）")
+        XCTAssertEqual(LivePresentation(language: .zhTW).text(.nobodyCanSpeak(name: "Fixture 乙", reason: "airoom-body tool not connected: failed")),
+                       "直播已停止，因為連續幾輪都沒有人能開口。Fixture 乙：airoom-body 工具沒有連上：failed")
+        XCTAssertEqual(LivePresentation(language: .zhTW).note(.turnFailed(reason: "Claude turn failed")), "這一輪沒有完成：Claude 沒有完成這一輪")
         XCTAssertEqual(LivePresentation(language: .zhTW).note(.received("A\nB")), "A\nB")
         XCTAssertEqual(LivePresentation(language: .zhTW).note(.agentExited(name: "Alias", reason: "done")), "Alias 的 agent 已結束：done")
         XCTAssertEqual(LivePresentation(language: .zhTW).note(.silentTurn), "這一輪沒有開口。")
