@@ -1,0 +1,5 @@
+member	executor	core_prompt_code	core_responded	gui_prompt_code	gui_responded	after_reopen
+Claude Code	Claude Code	LARK-4311	LARK-4311	LARK4321	LARK4321	1 reply, empty draft
+Codex	Codex	MOSS-4312	MOSS-4312	MOSS4322	MOSS4322	1 reply, empty draft
+DeepSeek	DeepSeek Harness	LEAF-4313	LEAF-4313	LEAF4323	LEAF4323	1 reply, empty draft
+Gemini	Antigravity	WOOD-4314	WOOD-4314	WOOD4324	WOOD4324	1 reply, empty draft

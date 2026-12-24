@@ -1,0 +1,13 @@
+variation	test_state	has_room	hosts	topic	start_enabled	effect
+installed	saved	yes	2	QA307	yes	observed, no click
+installed	after failed initial load and cancel	no	0	QA307	no	tried selecting two, both remained off, no call
+renderer	memoryOnly	no	0	QA307	no	no change
+renderer	memoryOnly	yes	2	QA307	yes	engine rejected
+actual guard	before	yes	2	QA307	yes	observed
+actual guard	waiting	yes	2	QA307	no	observed
+actual guard	cancelled	yes	2	QA307	yes	engine rejected
+actual guard	restored	yes	2	QA307	yes	observed
+additional UI guard	before	yes	2	QA307	yes	observed
+additional UI guard	waiting	yes	2	QA307	no	observed
+additional UI guard	cancelled	yes	2	QA307	no	engine rejected
+additional UI guard	restored	yes	2	QA307	yes	observed

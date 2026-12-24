@@ -1,0 +1,96 @@
+--- a/macos/Sources/AIROOMNative/LiveRoomView.swift
++++ b/macos/Sources/AIROOMNative/LiveRoomView.swift
+@@ -74,7 +74,7 @@
+                         .buttonStyle(.studioPrimary)
+                 } else {
+                     Button { store.startLiveShow() } label: {
+-                        Label(t("開始直播", "Go Live"), systemImage: "play.fill")
++                        Label(t("開始直播", "Go Live"), systemImage: "play.fill").background(Codex430ButtonProbe())
+                     }
+                     .buttonStyle(.studioPrimary)
+                     .disabled(obsShowInProgress || store.roomRunning || settings.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+@@ -293,3 +293,13 @@
+         store.interjectLive()
+     }
+ }
++
++@MainActor
++struct Codex430ButtonProbe: View {
++    @Environment(\.isEnabled) var enabled
++    static var readings = [Bool]()
++    var body: some View {
++        let _ = Self.readings.append(enabled)
++        Color.clear.frame(width: 1, height: 1)
++    }
++}
+--- a/macos/Tests/AIROOMNativeTests/LiveStoreTests.swift
++++ b/macos/Tests/AIROOMNativeTests/LiveStoreTests.swift
+@@ -1,10 +1,67 @@
++import SwiftUI
+ import Combine
+ import Foundation
+ import XCTest
+ @testable import AIROOMCore
+ @testable import AIROOMNative
+
+-final class LiveStoreTests: XCTestCase {
++final class LiveStoreTests: XCTestCase {    @MainActor
++    func testIndependentLiveButton430() async throws {
++        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
++        defer { try? FileManager.default.removeItem(at: folder) }
++        let storage = try LocalStateStore(root: folder, protector: TestStateProtector())
++        let hosts: [MemberID] = [.claude, .codex]
++        let room = TeamRoom(title: "QA430", participants: hosts, isLiveRoom: true)
++        try storage.save(SavedState(rooms: [room], liveShow: LiveShowSettings(topic: "QA307", turnDelaySeconds: 0, maxTurns: 2),
++                                    liveStage: LiveStageSettings(agentBodies: false)))
++        let source = try storage.backup()
++        let runner = FakeCLIRunner([:])
++        let model = WorkbenchModel(store: storage, startsBackgroundWork: false, runner: runner)
++        for _ in 0..<500 where !model.lifecycle.host.isLoaded { try await Task.sleep(nanoseconds: 10_000_000) }
++        XCTAssertTrue(model.lifecycle.host.isLoaded)
++        let live = model.live
++        func inspect(_ stage: String) {
++            Codex430ButtonProbe.readings.removeAll()
++            let hasPrompt = model.status.prompt(unverifiedCopy: model.lifecycle.host.unverifiedCopy) != nil
++            let view = LiveRoomView(store: live).environmentObject(model.archiveStore)
++                .disabled(hasPrompt).frame(width: 1100, height: 650)
++            XCTAssertNotNil(ImageRenderer(content: view).nsImage)
++            let values = Set(Codex430ButtonProbe.readings)
++            XCTAssertEqual(values.count, 1)
++            XCTAssertEqual(live.liveRoom?.participants, hosts)
++            XCTAssertEqual(live.configuration.topic,"QA307")
++            print("PROBE430 \(stage) store=\(model.archiveStore.storage) prompt=\(hasPrompt) hosts=2 topic=QA307 enabled=\(values)")
++        }
++        XCTAssertEqual(model.archiveStore.storage, .saved)
++        inspect("before")
++        let primary = folder.appendingPathComponent("state.aesgcm")
++        let damaged = Data("SYNTHETIC-UNREADABLE-279".utf8)
++        try damaged.write(to: primary)
++        model.restore(from: source)
++        XCTAssertEqual(model.archiveStore.storage, .unavailable)
++        let copy = try XCTUnwrap(model.lifecycle.host.unverifiedCopy)
++        inspect("waiting")
++        model.cancelUnverifiedRestore()
++        XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
++        model.status.message = nil
++        XCTAssertNil(model.status.prompt(unverifiedCopy: model.lifecycle.host.unverifiedCopy))
++        inspect("cancelled")
++        let original = model.archiveStore.archive
++        live.startLiveShow()
++        XCTAssertFalse(live.liveActive)
++        XCTAssertTrue(model.archiveStore.archive == original)
++        XCTAssertTrue(runner.requests.isEmpty)
++        XCTAssertEqual(try Data(contentsOf: primary), damaged)
++        XCTAssertEqual(try Data(contentsOf: copy), damaged)
++        print("PROBE430 start rejected, archive equal, primary and copy still 24 bytes, no CLI")
++        model.restore(from: source)
++        XCTAssertEqual(model.archiveStore.storage, .unavailable)
++        model.confirmUnverifiedRestore()
++        XCTAssertEqual(model.archiveStore.storage, .saved)
++        model.status.message = nil
++        inspect("restored")
++    }
++
+     @MainActor func testOBSControllerPublishesWholeDirectorSnapshots() async throws {
+         let client = TestOBS()
+         let obs = OBSController(client: client)
