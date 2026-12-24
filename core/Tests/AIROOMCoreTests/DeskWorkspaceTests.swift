@@ -225,6 +225,19 @@ final class DeskWorkspaceTests: XCTestCase {
 extension DeskWorkspaceTests {
     func testUndoAfterApplyKeepsTheOriginalsPermissions() throws {
         let topic = UUID()
+        #if os(Windows)
+        // Windows has access rules instead of a mode, and they stay with the owner's
+        // file. WindowsFileTreeTests checks them together with its date and attributes.
+        let owned = original.appendingPathComponent("a.txt"), rules = "D:P(A;;FA;;;WD)"
+        try WindowsFileFixture.setRules(rules, on: owned)
+        try desk.beginRound(topic: topic, agent: .claude, original: original.path)
+        try write("v2", to: desk.staging.workingDirectory(topic).appendingPathComponent("a.txt"))
+        try desk.apply(topic: topic, original: original.path)
+        XCTAssertEqual(try WindowsFileFixture.rules(of: owned), rules)
+        try desk.undoRound(topic: topic, agent: .claude, original: original.path)
+        XCTAssertEqual(try WindowsFileFixture.rules(of: owned), rules)
+        XCTAssertEqual(read(owned), "v1")
+        #else
         let script = original.appendingPathComponent("a.txt")
         try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: script.path)
         try desk.beginRound(topic: topic, agent: .claude, original: original.path)
@@ -236,18 +249,29 @@ extension DeskWorkspaceTests {
         try desk.undoRound(topic: topic, agent: .claude, original: original.path)
         XCTAssertEqual(try fm.attributesOfItem(atPath: script.path)[.posixPermissions] as? Int, 0o755)
         XCTAssertEqual(read(script), "v1")
+        #endif
     }
 
+    /// An undo must not take back a permission the owner changed in the meantime.
     func testUndoRejectsPermissionsChangedSinceWriting() throws {
         let topic = UUID()
         let file = original.appendingPathComponent("a.txt")
         try desk.beginRound(topic: topic, agent: .claude, original: original.path)
         try write("written", to: desk.staging.workingDirectory(topic).appendingPathComponent("a.txt"))
         try desk.apply(topic: topic, original: original.path)
+        #if os(Windows)
+        // There an undo leaves the rules alone, so it need not be refused to keep them.
+        let changed = "D:P(A;;FA;;;SY)(A;;FA;;;WD)"
+        try WindowsFileFixture.setRules(changed, on: file)
+        try desk.undoRound(topic: topic, agent: .claude, original: original.path)
+        XCTAssertEqual(read(file), "v1")
+        XCTAssertEqual(try WindowsFileFixture.rules(of: file), changed)
+        #else
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
         XCTAssertThrowsError(try desk.undoRound(topic: topic, agent: .claude, original: original.path))
         XCTAssertEqual(read(file), "written")
         XCTAssertEqual(try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o700)
+        #endif
     }
 
     func testInterruptedPersonalRoundCanBeUndoneWithoutRetainingAFullCopy() throws {

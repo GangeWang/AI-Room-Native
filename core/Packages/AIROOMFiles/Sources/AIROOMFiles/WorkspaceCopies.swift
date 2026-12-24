@@ -77,13 +77,23 @@ public struct WorkspaceCopies {
     }
 
     public func size(of file: URL) throws -> Int {
-        try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        #if os(Windows)
+        // Foundation's resource values stop at 260 characters.
+        return try manager.attributesOfItem(atPath: file.path)[.size] as? Int ?? 0
+        #else
+        return try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        #endif
     }
 
     public func read(_ file: URL) throws -> Data { try Data(contentsOf: file) }
+    #if os(Windows)
+    public func copy(_ source: URL, to destination: URL) throws { try WindowsTree.copy(source, to: destination) }
+    public func remove(_ item: URL) throws { try WindowsTree.remove(item) }
+    #else
     public func copy(_ source: URL, to destination: URL) throws { try manager.copyItem(at: source, to: destination) }
-    public func move(_ source: URL, to destination: URL) throws { try manager.moveItem(at: source, to: destination) }
     public func remove(_ item: URL) throws { try manager.removeItem(at: item) }
+    #endif
+    public func move(_ source: URL, to destination: URL) throws { try manager.moveItem(at: source, to: destination) }
 }
 
 /// Failures with workflow meaning. The host supplies localized messages.

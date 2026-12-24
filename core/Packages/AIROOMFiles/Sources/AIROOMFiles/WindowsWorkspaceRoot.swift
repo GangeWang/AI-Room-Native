@@ -29,11 +29,16 @@ public final class WorkspaceRoot {
         }
     }
 
-    private static func failure(_ code: DWORD) -> NSError { NSError(domain: "Win32", code: Int(code)) }
+    private static func failure(_ code: DWORD) -> NSError { WindowsFileCalls.failure(code) }
+
+    private static func native(_ url: URL) throws -> String {
+        let path = try filePath(url)
+        guard let native = WindowsLandingPath.extended(path) else { throw WorkspaceFileError.unsafeFile(path) }
+        return native
+    }
 
     private static func open(_ url: URL, directory: Bool = false) throws -> Handle? {
-        let path = try filePath(url)
-        return try path.withCString(encodedAs: UTF16.self) { name in
+        return try native(url).withCString(encodedAs: UTF16.self) { name in
             let flags = DWORD(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
             // FILE_READ_ATTRIBUTES alone does not participate in rename exclusion.
             let access = directory ? DWORD(FILE_LIST_DIRECTORY) | DWORD(FILE_READ_ATTRIBUTES) : DWORD(GENERIC_READ)
@@ -48,9 +53,9 @@ public final class WorkspaceRoot {
             var value = BY_HANDLE_FILE_INFORMATION()
             guard GetFileInformationByHandle(handle.value, &value) else { throw failure(GetLastError()) }
             let attributes = value.dwFileAttributes
-            guard attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE) == 0,
+            guard attributes & DWORD(FILE_ATTRIBUTE_DEVICE) == 0, try !WindowsFileCalls.isLink(handle.value, attributes: attributes),
                   (attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0) == directory,
-                  GetFileType(handle.value) == FILE_TYPE_DISK else { throw WorkspaceFileError.unsafeFile(path) }
+                  GetFileType(handle.value) == FILE_TYPE_DISK else { throw WorkspaceFileError.unsafeFile(url.path) }
             return handle
         }
     }
@@ -160,13 +165,12 @@ public final class WorkspaceRoot {
     }
 
     private static func create(_ url: URL, _ body: (Handle) throws -> Void) throws {
-        let path = try filePath(url)
-        try path.withCString(encodedAs: UTF16.self) { name in
+        try native(url).withCString(encodedAs: UTF16.self) { name in
             let raw = CreateFileW(name, DWORD(GENERIC_WRITE), 0, nil, DWORD(CREATE_NEW), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
             guard raw != INVALID_HANDLE_VALUE, let raw else {
                 let code = GetLastError()
                 if code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS {
-                    throw WorkspaceFileError.recoveryRequired(path)
+                    throw WorkspaceFileError.recoveryRequired(url.path)
                 }
                 throw failure(code)
             }
@@ -225,6 +229,41 @@ public final class WorkspaceRoot {
         try withParent(path, create: false) { try Self.matches($0, expected) } ?? (expected == nil)
     }
 
+    private static func install(_ prepared: URL, as file: URL, _ path: String) throws {
+        try native(prepared).withCString(encodedAs: UTF16.self) { from in
+            try native(file).withCString(encodedAs: UTF16.self) { to in
+                guard MoveFileExW(from, to, 0) else {
+                    let code = GetLastError()
+                    if code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS { throw WorkspaceFileError.conflict([path]) }
+                    throw failure(code)
+                }
+            }
+        }
+    }
+
+    /// Only the content changes. The file keeps the owner's access rules, its
+    /// attributes and its creation date, so accepting or undoing a change never
+    /// alters who may open it, and there is nothing of that kind to compare.
+    private static func exchange(_ file: URL, for prepared: URL) throws {
+        // Without a second name Windows could lose the old file when it fails halfway.
+        let retained = file.deletingLastPathComponent().appendingPathComponent(".airoom-\(UUID())")
+        try native(file).withCString(encodedAs: UTF16.self) { old in
+            try native(prepared).withCString(encodedAs: UTF16.self) { new in
+                try native(retained).withCString(encodedAs: UTF16.self) { kept in
+                    guard ReplaceFileW(old, new, kept, 0, nil, nil) else {
+                        let code = GetLastError()
+                        // The one failure that leaves the old file under its second name.
+                        if code == ERROR_UNABLE_TO_MOVE_REPLACEMENT_2, !MoveFileExW(kept, old, 0) {
+                            throw WorkspaceFileError.recoveryRequired(retained.path)
+                        }
+                        throw failure(code)
+                    }
+                    DeleteFileW(kept)
+                }
+            }
+        }
+    }
+
     public func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool) throws {
         let found = try withParent(path, create: replacement != nil) { file in
             if let replacement {
@@ -232,18 +271,7 @@ public final class WorkspaceRoot {
                 try Self.copy(Self.required(replacement), to: temporary)
                 defer { try? FileManager.default.removeItem(at: temporary) }
                 guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
-                let flags = expected == nil ? DWORD(0) : DWORD(MOVEFILE_REPLACE_EXISTING)
-                try temporary.path.withCString(encodedAs: UTF16.self) { from in
-                    try file.path.withCString(encodedAs: UTF16.self) { to in
-                        guard MoveFileExW(from, to, flags) else {
-                            let code = GetLastError()
-                            if code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS {
-                                throw WorkspaceFileError.conflict([path])
-                            }
-                            throw Self.failure(code)
-                        }
-                    }
-                }
+                if expected == nil { try Self.install(temporary, as: file, path) } else { try Self.exchange(file, for: temporary) }
             } else {
                 guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
                 if expected != nil { try TransactionFiles().unlinkIfPresent(file) }

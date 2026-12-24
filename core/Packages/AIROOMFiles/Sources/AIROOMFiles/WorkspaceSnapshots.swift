@@ -30,6 +30,27 @@ public struct WorkspaceSnapshots {
 
     /// Undo manages regular files only. A link or special file at a target
     /// is refused by WorkspaceRoot when the edit is checked.
+    #if os(Windows)
+    public func files(in folder: URL) throws -> [String: URL] {
+        // Foundation's enumerator walks into a junction, and round one that leads back.
+        let entries = TransactionFiles(manager: manager)
+        var files: [String: URL] = [:]
+        func add(_ directory: URL, _ prefix: String) throws {
+            for name in try manager.contentsOfDirectory(atPath: directory.path) {
+                let url = directory.appendingPathComponent(name)
+                switch try entries.entry(at: url)?.kind {
+                case .regular: files[prefix + name] = url
+                case .directory: try add(url, prefix + name + "/")
+                case .other: break
+                case nil: throw WorkspaceFileError.missing(url.path)
+                }
+            }
+        }
+        guard try isPlainDirectory(folder) else { throw WorkspaceFileError.missing(folder.path) }
+        try add(folder, "")
+        return files
+    }
+    #else
     public func files(in folder: URL) throws -> [String: URL] {
         let directory = folder.resolvingSymlinksInPath()
         var failure: Error?
@@ -51,30 +72,38 @@ public struct WorkspaceSnapshots {
         if let failure { throw failure }
         return files
     }
+    #endif
 
-    /// Foundation calls a Windows directory junction an ordinary folder.
-    private func isLink(_ url: URL, _ values: URLResourceValues) throws -> Bool {
+    private enum Shape { case link, file, folder, other }
+
+    private func shape(of url: URL) throws -> Shape {
         #if os(Windows)
-        return try TransactionFiles(manager: manager).entry(at: url)?.kind == .other
+        // Foundation calls a directory junction an ordinary folder.
+        switch try TransactionFiles(manager: manager).entry(at: url)?.kind {
+        case .other: return .link
+        case .regular: return .file
+        case .directory: return .folder
+        case nil: throw WorkspaceFileError.missing(url.path)
+        }
         #else
-        return values.isSymbolicLink == true
+        let values = try url.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey])
+        if values.isSymbolicLink == true { return .link }
+        if values.isRegularFile == true { return .file }
+        return values.isDirectory == true ? .folder : .other
         #endif
     }
 
     public func sameTree(_ a: URL, _ b: URL) throws -> Bool {
-        let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey]
-        let left = try a.resourceValues(forKeys: keys), right = try b.resourceValues(forKeys: keys)
-        let leftIsLink = try isLink(a, left), rightIsLink = try isLink(b, right)
-        if leftIsLink || rightIsLink {
-            guard leftIsLink, rightIsLink else { return false }
+        switch (try shape(of: a), try shape(of: b)) {
+        case (.link, .link):
             return try manager.destinationOfSymbolicLink(atPath: a.path) == manager.destinationOfSymbolicLink(atPath: b.path)
-        }
-        if left.isRegularFile == true && right.isRegularFile == true {
+        case (.file, .file):
             return try WorkspaceRoot.equal(a, b, checkPermissions: true)
+        case (.folder, .folder):
+            let names = try manager.contentsOfDirectory(atPath: a.path).sorted()
+            guard try names == manager.contentsOfDirectory(atPath: b.path).sorted() else { return false }
+            return try names.allSatisfy { try sameTree(a.appendingPathComponent($0), b.appendingPathComponent($0)) }
+        default: return false
         }
-        guard left.isDirectory == true, right.isDirectory == true else { return false }
-        let names = try manager.contentsOfDirectory(atPath: a.path).sorted()
-        guard try names == manager.contentsOfDirectory(atPath: b.path).sorted() else { return false }
-        return try names.allSatisfy { try sameTree(a.appendingPathComponent($0), b.appendingPathComponent($0)) }
     }
 }

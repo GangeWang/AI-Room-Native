@@ -34,6 +34,12 @@ public enum WindowsLandingPath {
         return below(landing, found)
     }
 
+    /// The spelling for Win32 calls that may meet a path longer than 260 characters.
+    static func extended(_ path: String) -> String? {
+        guard let full = fullPath(path), let (root, names) = PathRules.windows.rooted(full) else { return nil }
+        return extended(root, names[...])
+    }
+
     /// Whether the entry is really called `name`, apart from case. A second,
     /// short name for it is not. True when there is no such entry.
     static func isOwnName(_ name: String, in folder: URL) -> Bool {
@@ -71,7 +77,7 @@ public enum WindowsLandingPath {
     private static func extended(_ root: String, _ names: ArraySlice<String>) -> String {
         let share = PathRules.windows.startsWithSeparator(root)
         let start = share ? "UNC/" + root.dropFirst(2) : root
-        return "\\\\?\\" + PathRules.windows.names(in: start).joined(separator: "\\") + "\\" + names.joined(separator: "\\")
+        return (["\\\\?"] + PathRules.windows.names(in: start) + (names.isEmpty ? [""] : names)).joined(separator: "\\")
     }
 
     private static func open(_ path: String, flags: DWORD) -> (handle: HANDLE?, code: DWORD) {

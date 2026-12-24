@@ -16,8 +16,11 @@ public enum FilePublication {
         let source = try filePath(source), target = try filePath(target)
         #if os(Windows)
         // MoveFileExW does not copy across volumes unless MOVEFILE_COPY_ALLOWED is set.
-        try source.withCString(encodedAs: UTF16.self) { from in
-            try target.withCString(encodedAs: UTF16.self) { to in
+        guard let from = WindowsLandingPath.extended(source), let to = WindowsLandingPath.extended(target) else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
+        try from.withCString(encodedAs: UTF16.self) { from in
+            try to.withCString(encodedAs: UTF16.self) { to in
                 guard MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING)) else {
                     throw NSError(domain: "Win32", code: Int(GetLastError()))
                 }
