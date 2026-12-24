@@ -75,3 +75,11 @@ public extension SavedState {
         members.first { $0.agent == agent }?.executor ?? agent.builtInExecutor ?? .claude
     }
 }
+
+extension SavedState {
+    /// The room's participants who are switched on, in seat order; none when the room is gone.
+    func enabledParticipants(of roomID: UUID) -> [MemberID] {
+        let enabled = Set(members.filter(\.enabled).map(\.agent))
+        return rooms.first { $0.id == roomID }?.participants.filter(enabled.contains) ?? []
+    }
+}

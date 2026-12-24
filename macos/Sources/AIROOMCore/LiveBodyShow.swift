@@ -9,9 +9,7 @@ final class LiveBodyShow: SavedStateBacked {
     /// spoken line or a finished turn changes on screen.
     struct Cues {
         var stopped: @MainActor () -> Bool
-        /// Only `hosts` can take a turn: a member switched on during the show has no body yet.
-        var nextSpeaker: @MainActor (_ index: Int, _ started: Date, _ config: LiveShowSettings, _ last: MemberID?,
-                                     _ hosts: Set<MemberID>) -> MemberID?
+        var nextSpeaker: @MainActor (_ hosts: [MemberID], _ started: Date, _ config: LiveShowSettings, _ last: MemberID?) -> MemberID?
         /// A line was spoken: subtitle and caption.
         var spoke: @MainActor (_ member: MemberID, _ line: String) -> Void
         /// The floor holder's turn ended.
@@ -32,7 +30,7 @@ final class LiveBodyShow: SavedStateBacked {
     private var hub: (any LiveBodyLink)?
     /// The room entry collecting the current floor holder's spoken lines.
     private var bodyEntry: (member: MemberID, entryID: UUID)?
-    private var silence = LiveSilence(hosts: 0)
+    private var silence = LiveSilence()
 
     init(state: any SavedStateHolding, services: LiveShowServices, cues: Cues) {
         self.state = state
@@ -75,7 +73,7 @@ final class LiveBodyShow: SavedStateBacked {
         }
         self.hub = hub
         notes = [:]
-        silence = LiveSilence(hosts: members.count)
+        silence = LiveSilence()
         hub.onSpeech = { [weak self] member, text, done in self?.spoke(roomID: roomID, member: member, text: text, done: done) }
         hub.onToken = { [weak self] member, token in self?.saveToken(member, token) }
         hub.onStatus = { [weak self] member, text in self?.notes[member] = .received(text) }
@@ -125,8 +123,7 @@ final class LiveBodyShow: SavedStateBacked {
         let turnTimeoutSeconds = 240
         var last: MemberID?
         showLoop: while !cues.stopped() && !Task.isCancelled {
-            guard let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
-                  let speaker = cues.nextSpeaker(index, started, config, last, Set(sessions.keys)),
+            guard let speaker = cues.nextSpeaker(hosts(in: roomID), started, config, last),
                   let session = sessions[speaker] else { break }
             bodyEntry = nil
             hub.setFloor(speaker)
@@ -161,7 +158,7 @@ final class LiveBodyShow: SavedStateBacked {
             last = speaker
             cues.turnEnded(speaker)
             persist()
-            if let cause, silence.nobodyCanSpeak {
+            if let cause, silence.nobodyCanSpeak(among: Set(hosts(in: roomID))) {
                 services.report(.nobodyCanSpeak(name: memberName(speaker), reason: cause))
                 break
             }
@@ -170,6 +167,12 @@ final class LiveBodyShow: SavedStateBacked {
                 catch { break }
             }
         }
+    }
+
+    /// Who can take a turn now: still in the room and switched on, and in the show since it opened.
+    /// A member switched on later has no body yet.
+    private func hosts(in roomID: UUID) -> [MemberID] {
+        archive.enabledParticipants(of: roomID).filter { sessions[$0] != nil }
     }
 
     /// Stops the hub and every agent session; `run` cleans up when its turn returns.

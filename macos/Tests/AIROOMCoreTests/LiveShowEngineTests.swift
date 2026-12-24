@@ -60,6 +60,7 @@ final class FakeBodySession: LiveAgentSession {
     enum Behavior { case speak, failStart, timeout, notSent, failed, outOfQuota, noBody, staySilent, waitForStop, exit, exitBeforeTurn }
     struct StartupFailure: Error {}
     var behavior = Behavior.speak
+    var onTurn: (() -> Void)?
     private(set) var pending: CheckedContinuation<AgentTurnOutcome, Never>?
     private(set) var timeouts: [TimeInterval] = []
     private(set) var sent: [String] = []
@@ -80,6 +81,7 @@ final class FakeBodySession: LiveAgentSession {
     func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome {
         sent.append(text)
         timeouts.append(timeout)
+        onTurn?()
         switch behavior {
         case .waitForStop:
             return await withCheckedContinuation { pending = $0 }
@@ -586,6 +588,77 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertEqual(engine.turns, 3)
         XCTAssertEqual(engine.lastSpeaker, .claude)
         XCTAssertTrue(reports.isEmpty, "\(reports)")
+    }
+
+    /// Three hosts; only the ones in `speaking` can be heard. `edit` runs as each turn begins and may switch
+    /// members on or off, as the member page allows during a show.
+    private func runThree(speaking: Set<MemberID>, maxTurns: Int = 6,
+                          edit: @escaping (_ turn: Int, _ enable: (MemberID, Bool) -> Void) -> Void = { _, _ in })
+        async throws -> [MemberID] {
+        reports = []
+        let hosts: [MemberID] = [.claude, .codex, MemberID(rawValue: "third")]
+        var saved = SavedState(
+            rooms: [TeamRoom(title: "Fixture live room", participants: hosts, isLiveRoom: true)],
+            liveShow: LiveShowSettings(topic: "Fixture topic", turnDelaySeconds: 0, maxTurns: maxTurns),
+            liveStage: LiveStageSettings(agentBodies: true))
+        saved.members.append(MemberCard(agent: hosts[2], executor: .claude, name: "Third"))
+        let state = try SealedState(saved, root: root), hub = FakeBodyHub()
+        var spoke: [MemberID] = []
+        let engine = LiveShowEngine(state: state, services: LiveShowServices(
+            runner: ScriptedRunner(), workspace: root, stage: { SilentStage() }, broadcast: RecordingBroadcast(),
+            executor: { _ in .claude }, quotaExhausted: { _ in false },
+            activity: activity, bodyExecutable: { URL(fileURLWithPath: CommandLine.arguments[0]) },
+            makeHub: { _ in hub },
+            makeSession: { agent, _, _, _, _ in
+                let session = FakeBodySession(agent: agent, hub: hub)
+                session.behavior = speaking.contains(agent) ? .speak : .failed
+                session.onTurn = {
+                    spoke.append(agent)
+                    edit(spoke.count) { member, on in
+                        for index in state.archive.members.indices where state.archive.members[index].agent == member {
+                            state.archive.members[index].enabled = on
+                        }
+                    }
+                }
+                return session
+            },
+            report: { [unowned self] in reports.append($0) }))
+        engine.start()
+        try await waitUntil { !active }
+        XCTAssertEqual(engine.turns, spoke.count)
+        return spoke
+    }
+
+    /// Switching off the last speaker starts the rotation over, so the first host can lose two turns
+    /// before the third gets any.
+    func testAShowGoesOnWhileAnyHostCanStillSpeak() async throws {
+        let third = MemberID(rawValue: "third")
+        let steady = try await runThree(speaking: [third])
+        XCTAssertEqual(steady, [.claude, .codex, third, .claude, .codex, third])
+        XCTAssertTrue(reports.isEmpty, "\(reports)")
+        let switchedOff = try await runThree(speaking: [third]) { turn, enable in
+            if turn == 2 { enable(.codex, false) }
+        }
+        XCTAssertEqual(switchedOff, [.claude, .codex, .claude, third, .claude, third])
+        XCTAssertTrue(reports.isEmpty, "\(reports)")
+        let switchedBack = try await runThree(speaking: [third]) { turn, enable in
+            if turn == 2 || turn == 3 { enable(.codex, turn == 3) }
+        }
+        XCTAssertEqual(switchedBack, [.claude, .codex, .claude, .codex, third, .claude])
+        XCTAssertTrue(reports.isEmpty, "\(reports)")
+    }
+
+    func testAShowEndsOnceEveryHostLeftHasLostATurn() async throws {
+        let everyone = try await runThree(speaking: [], maxTurns: 80)
+        XCTAssertEqual(everyone, [.claude, .codex, MemberID(rawValue: "third")])
+        guard case .nobodyCanSpeak(name: "Third", reason: _)? = reports.first else { return XCTFail("\(reports)") }
+        XCTAssertEqual(reports.count, 1)
+        let leftAlone = try await runThree(speaking: [], maxTurns: 80) { turn, enable in
+            if turn == 2 { for other in [.codex, MemberID(rawValue: "third")] { enable(other, false) } }
+        }
+        XCTAssertEqual(leftAlone, [.claude, .codex, .claude], "The host left alone gets a second try")
+        guard case .nobodyCanSpeak? = reports.first else { return XCTFail("\(reports)") }
+        XCTAssertEqual(reports.count, 1)
     }
 
     func testOnlyProgramsThatStayRunningGetABodySession() throws {

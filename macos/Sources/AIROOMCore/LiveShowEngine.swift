@@ -128,8 +128,8 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     private lazy var bodyShow: LiveBodyShow = {
         let show = LiveBodyShow(state: state, services: services, cues: LiveBodyShow.Cues(
             stopped: { [weak self] in self?.stopRequested ?? true },
-            nextSpeaker: { [weak self] index, started, config, last, hosts in
-                self?.nextSpeaker(index: index, started: started, config: config, last: last, among: hosts)
+            nextSpeaker: { [weak self] hosts, started, config, last in
+                self?.nextSpeaker(among: hosts, started: started, config: config, last: last)
             },
             spoke: { [weak self] member, line in
                 guard let self else { return }
@@ -379,16 +379,12 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         archive.finishRoomReply(roomID: roomID, entryID: entryID, text: text, delivery: delivery)
     }
 
-    /// Who speaks after `last`, if the show may go on; nil ends the show. `hosts` limits the choice.
-    private func nextSpeaker(index: Int, started: Date, config: LiveShowSettings, last: MemberID?,
-                             among hosts: Set<MemberID>? = nil) -> MemberID? {
-        let eligible = archive.rooms[index].participants.filter { agent in
-            hosts?.contains(agent) != false && archive.members.contains(where: { $0.agent == agent && $0.enabled })
-        }
+    /// Who of `hosts` speaks after `last`, if the show may go on; nil ends the show.
+    private func nextSpeaker(among hosts: [MemberID], started: Date, config: LiveShowSettings, last: MemberID?) -> MemberID? {
         guard LiveShowPolicy.shouldContinue(turns: turns, started: started, now: .now,
-                                             config: config, hasAgents: !eligible.isEmpty,
+                                             config: config, hasAgents: !hosts.isEmpty,
                                              userStopped: stopRequested || Task.isCancelled),
-              let speaker = LiveShowPolicy.nextSpeaker(participants: eligible, last: last) else { return nil }
+              let speaker = LiveShowPolicy.nextSpeaker(participants: hosts, last: last) else { return nil }
         // A confirmed fresh 100% sample is an actual rate limit. Unknown quota
         // is NOT interpreted as 0%; bounded manual live sessions may continue.
         if services.quotaExhausted(speaker) {
@@ -425,7 +421,8 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 turn = prepared
                 ahead = nil
             } else {
-                guard let speaker = nextSpeaker(index: index, started: started, config: config, last: lastSpeaker) else { break }
+                guard let speaker = nextSpeaker(among: archive.enabledParticipants(of: roomID), started: started,
+                                                config: config, last: lastSpeaker) else { break }
                 turn = beginTurn(roomID: roomID, index: index, speaker: speaker, config: config, settings: settings)
             }
             let speaker = turn.speaker, entryID = turn.entryID
@@ -456,7 +453,8 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                     // run. Skipped on summary turns, which use their own run.
                     let summaryDue = turns % 12 == 0
                     if !summaryDue, let current = archive.rooms.firstIndex(where: { $0.id == roomID }),
-                       let next = nextSpeaker(index: current, started: started, config: config, last: speaker) {
+                       let next = nextSpeaker(among: archive.enabledParticipants(of: roomID), started: started,
+                                              config: config, last: speaker) {
                         ahead = beginTurn(roomID: roomID, index: current, speaker: next, config: config, settings: settings)
                     }
                     // Waits for the voice to finish so co-hosts never overlap.
