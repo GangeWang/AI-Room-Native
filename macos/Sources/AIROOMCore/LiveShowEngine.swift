@@ -64,6 +64,9 @@ public struct LiveShowServices {
     public var executor: @MainActor (MemberID) -> Executor
     /// A fresh reading says this member's official quota is used up.
     public var quotaExhausted: @MainActor (MemberID) -> Bool
+    /// The same for one program. A body session stays on the program it was made with, while the member's
+    /// card can name another one during the show. Without it, `quotaExhausted` answers for the member.
+    var programQuotaExhausted: (@MainActor (Executor) -> Bool)?
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
     /// The body helper program, if it is installed.
@@ -383,8 +386,14 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     private func nextSpeaker(among hosts: [MemberID], started: Date, config: LiveShowSettings, last: MemberID?) -> MemberID? {
         guard LiveShowPolicy.shouldContinue(turns: turns, started: started, now: .now,
                                              config: config, hasAgents: !hosts.isEmpty,
-                                             userStopped: stopRequested || Task.isCancelled),
-              let speaker = LiveShowPolicy.nextSpeaker(participants: hosts, last: last) else { return nil }
+                                             userStopped: stopRequested || Task.isCancelled) else { return nil }
+        return LiveShowPolicy.nextSpeaker(participants: hosts, last: last)
+    }
+
+    /// Who AI Room writes the next line for. Each line runs on the program the member's card names by then.
+    private func nextLineSpeaker(roomID: UUID, started: Date, config: LiveShowSettings, last: MemberID?) -> MemberID? {
+        guard let speaker = nextSpeaker(among: archive.enabledParticipants(of: roomID), started: started,
+                                        config: config, last: last) else { return nil }
         // A confirmed fresh 100% sample is an actual rate limit. Unknown quota
         // is NOT interpreted as 0%; bounded manual live sessions may continue.
         if services.quotaExhausted(speaker) {
@@ -421,8 +430,8 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 turn = prepared
                 ahead = nil
             } else {
-                guard let speaker = nextSpeaker(among: archive.enabledParticipants(of: roomID), started: started,
-                                                config: config, last: lastSpeaker) else { break }
+                guard let speaker = nextLineSpeaker(roomID: roomID, started: started, config: config,
+                                                    last: lastSpeaker) else { break }
                 turn = beginTurn(roomID: roomID, index: index, speaker: speaker, config: config, settings: settings)
             }
             let speaker = turn.speaker, entryID = turn.entryID
@@ -453,8 +462,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                     // run. Skipped on summary turns, which use their own run.
                     let summaryDue = turns % 12 == 0
                     if !summaryDue, let current = archive.rooms.firstIndex(where: { $0.id == roomID }),
-                       let next = nextSpeaker(among: archive.enabledParticipants(of: roomID), started: started,
-                                              config: config, last: speaker) {
+                       let next = nextLineSpeaker(roomID: roomID, started: started, config: config, last: speaker) {
                         ahead = beginTurn(roomID: roomID, index: current, speaker: next, config: config, settings: settings)
                     }
                     // Waits for the voice to finish so co-hosts never overlap.

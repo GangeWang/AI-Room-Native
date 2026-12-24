@@ -84,6 +84,7 @@ Core 用 `InterfaceLanguage.archiveText(for:)` 提供既有紀錄的雙語用語
 - **要改才能編譯**：`LiveReport` 多了 `agentExited(name:reason:)` 和 `nobodyCanSpeak(name:reason:)`，`LiveBodyNote` 多了 `turnFailed(reason:)`。用 `switch` 逐一列出所有分支、又沒有 `default` 的呼叫端要補上。
 - **不改也能編譯**：`LiveAgentSession` 多了 `exitReason`，預設是 `nil`。沒有實作時，程式自己結束仍會報成沒有在時間內說完。要分辨兩者，請在喚醒等待中的回合之前記下原因，由 `stop()` 結束的不用填。
 - **呼叫時機改變**：`LiveShowServices.makeSession` 會先替每位主持人各呼叫一次，再逐一呼叫 `start()`。請在 `start()` 才啟動程式，並允許沒有啟動過的工作階段收到 `stop()`。
+- **自行組裝 `LiveShowServices` 時**：額度仍由 `quotaExhausted` 依成員回答。直播中若允許成員換程式，請回答他本場工作階段使用的程式，而不是剛換上的那個。使用 `WorkstationHost` 的宿主不用處理。
 
 ## 在 Mac、Linux 與 Windows 驗證共用加密運算
 

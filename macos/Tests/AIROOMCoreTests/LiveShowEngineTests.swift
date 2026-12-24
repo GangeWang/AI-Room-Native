@@ -61,7 +61,7 @@ final class FakeBodySession: LiveAgentSession {
     struct StartupFailure: Error {}
     var behavior = Behavior.speak
     var onStart: (() -> Void)?
-    var onTurn: (() -> Void)?
+    var onTurn: (() async -> Void)?
     private(set) var starts = 0
     private(set) var pending: CheckedContinuation<AgentTurnOutcome, Never>?
     private(set) var timeouts: [TimeInterval] = []
@@ -85,7 +85,7 @@ final class FakeBodySession: LiveAgentSession {
     func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome {
         sent.append(text)
         timeouts.append(timeout)
-        onTurn?()
+        await onTurn?()
         switch behavior {
         case .waitForStop:
             return await withCheckedContinuation { pending = $0 }

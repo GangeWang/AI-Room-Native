@@ -27,6 +27,8 @@ final class LiveBodyShow: SavedStateBacked {
 
     /// Each member's show-long agent session and the hub that tells their bodies who holds the floor.
     private var sessions: [MemberID: any LiveAgentSession] = [:]
+    /// The program each session was made with. It stays the same for the show, whatever the member page says later.
+    private var programs: [MemberID: Executor] = [:]
     private var hub: (any LiveBodyLink)?
     /// The room entry collecting the current floor holder's spoken lines.
     private var bodyEntry: (member: MemberID, entryID: UUID)?
@@ -83,6 +85,7 @@ final class LiveBodyShow: SavedStateBacked {
             hub.stop()
             for host in lineup { host.session.stop() }
             sessions = [:]
+            programs = [:]
             self.hub = nil
             bodyEntry = nil
             for agent in members { stage.takeBack(agent) }
@@ -91,6 +94,7 @@ final class LiveBodyShow: SavedStateBacked {
         // A session keeps the program and model it was made with. Make them all before waiting for the first
         // to start: the member page stays usable, and a host switched meanwhile would end the show.
         for agent in members {
+            programs[agent] = services.executor(agent)
             do { lineup.append((agent, try services.makeSession(agent, body, hub, cwd, settings))) } catch {
                 services.report(.agentFailed(name: memberName(agent), cause: error))
                 return
@@ -133,6 +137,10 @@ final class LiveBodyShow: SavedStateBacked {
         showLoop: while !cues.stopped() && !Task.isCancelled {
             guard let speaker = cues.nextSpeaker(hosts(in: roomID), started, config, last),
                   let session = sessions[speaker] else { break }
+            if quotaExhausted(speaker) {
+                services.report(.quotaExhausted(speaker))
+                break
+            }
             bodyEntry = nil
             hub.setFloor(speaker)
             let outcome = await session.sendAndAwaitTurn(
@@ -143,7 +151,7 @@ final class LiveBodyShow: SavedStateBacked {
             switch outcome {
             case .completed: break
             case .failed(let reason):
-                // The next host may still be fine, except that a used-up account ends the show as in `nextSpeaker`.
+                // The next host may still be fine, except that a used-up account ends the show as it does above.
                 failure = reason
                 notes[speaker] = .turnFailed(reason: reason)
                 if QuotaSignal.isQuotaFailure(reason) {
@@ -181,6 +189,14 @@ final class LiveBodyShow: SavedStateBacked {
     /// A member switched on later has no body yet.
     private func hosts(in roomID: UUID) -> [MemberID] {
         archive.enabledParticipants(of: roomID).filter { sessions[$0] != nil }
+    }
+
+    /// The latest reading of the account `member`'s session really uses.
+    private func quotaExhausted(_ member: MemberID) -> Bool {
+        guard let program = programs[member], let exhausted = services.programQuotaExhausted else {
+            return services.quotaExhausted(member)
+        }
+        return exhausted(program)
     }
 
     /// Stops the hub and every agent session; `run` cleans up when its turn returns.
