@@ -1,0 +1,244 @@
+{
+  "key" : "storage",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "storage",
+      "lists" : {
+        "addresses" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "address" : "柑橘",
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              }
+            },
+            "Codex" : {
+              "address" : "老闆",
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              }
+            }
+          }
+        },
+        "backups" : {
+          "order" : [
+            "AIROOM-backup-2026-12-24T06-19-02Z-00000000-0000-4000-8000-000000000002.airoombackup",
+            "AIROOM-backup-2026-12-23T01-30-00Z-00000000-0000-4000-8000-000000000001-before-restore.airoombackup"
+          ],
+          "put" : {
+            "AIROOM-backup-2026-12-23T01-30-00Z-00000000-0000-4000-8000-000000000001-before-restore.airoombackup" : {
+              "bytes" : 48210,
+              "createdAt" : 1797989400000,
+              "id" : "AIROOM-backup-2026-12-23T01-30-00Z-00000000-0000-4000-8000-000000000001-before-restore.airoombackup",
+              "isBeforeRestore" : true,
+              "isUnverified" : false
+            },
+            "AIROOM-backup-2026-12-24T06-19-02Z-00000000-0000-4000-8000-000000000002.airoombackup" : {
+              "bytes" : 48210,
+              "createdAt" : 1798093142000,
+              "id" : "AIROOM-backup-2026-12-24T06-19-02Z-00000000-0000-4000-8000-000000000002.airoombackup",
+              "isBeforeRestore" : false,
+              "isUnverified" : false
+            }
+          }
+        },
+        "programs" : {
+          "order" : [
+            "Claude Code",
+            "Codex",
+            "DeepSeek Harness",
+            "Antigravity",
+            "ZCode"
+          ],
+          "put" : {
+            "Antigravity" : {
+              "command" : "agy",
+              "connection" : "使用 Google 的 Antigravity CLI（agy）",
+              "isSupported" : true,
+              "name" : "Antigravity",
+              "note" : "留空會找 WinGet 安裝的 agy，再找 PATH。檢查登入是看它能不能列出模型。",
+              "opensDesktopApp" : false,
+              "path" : ""
+            },
+            "Claude Code" : {
+              "command" : "claude",
+              "connection" : "使用 Claude 桌面版或另外安裝的 Claude Code",
+              "isSupported" : true,
+              "name" : "Claude Code",
+              "note" : "留空會先找 Claude 桌面版的 Claude Code，再找 PATH。檢查登入不會讀取 Token。",
+              "opensDesktopApp" : true,
+              "path" : ""
+            },
+            "Codex" : {
+              "command" : "codex",
+              "connection" : "使用 ChatGPT 桌面版或另外安裝的 Codex",
+              "isSupported" : true,
+              "name" : "Codex",
+              "note" : "留空會先找 ChatGPT 桌面版的 Codex，再找 PATH。檢查登入不會讀取 Token。",
+              "opensDesktopApp" : true,
+              "path" : ""
+            },
+            "DeepSeek Harness" : {
+              "command" : "dsh",
+              "connection" : "",
+              "isSupported" : false,
+              "name" : "DeepSeek Harness",
+              "note" : "",
+              "opensDesktopApp" : false,
+              "path" : ""
+            },
+            "ZCode" : {
+              "command" : "zcode",
+              "connection" : "",
+              "isSupported" : false,
+              "name" : "ZCode",
+              "note" : "",
+              "opensDesktopApp" : false,
+              "path" : ""
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "canEdit" : true,
+        "canPersist" : true,
+        "canRestore" : true,
+        "checksDaily" : true,
+        "exportExtension" : "airoomexport",
+        "import" : null,
+        "isCheckingUpdates" : false,
+        "language" : "zh-Hant",
+        "minimumPassword" : 8,
+        "ownerName" : "柑橘",
+        "preview" : {
+          "createdAt" : 1798093142000,
+          "holds" : {
+            "deskMessages" : 3,
+            "deskTopics" : 2,
+            "loungeMessages" : 0,
+            "loungeTopics" : 1,
+            "memberNames" : [
+              "Claude Code",
+              "Codex"
+            ],
+            "memories" : 2,
+            "ownerName" : "柑橘",
+            "projects" : 0,
+            "roundtables" : 0,
+            "schedules" : 0
+          },
+          "id" : "AIROOM-backup-2026-12-24T06-19-02Z-00000000-0000-4000-8000-000000000002.airoombackup",
+          "name" : "AIROOM-backup-2026-12-24T06-19-02Z-00000000-0000-4000-8000-000000000002.airoombackup"
+        },
+        "question" : null,
+        "release" : null,
+        "updateWords" : null,
+        "version" : "0.7.0",
+        "workspace" : ""
+      },
+      "view" : "settings"
+    }
+  ],
+  "route" : "settings"
+}

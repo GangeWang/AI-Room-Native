@@ -3,6 +3,47 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:AIROOM.Desktop.Pages"
-    xmlns:controls="using:AIROOM.Desktop.Controls">
-    <controls:StudioEmptyState x:Name="Empty" Glyph="&#xE90F;" />
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    xmlns:settings="using:AIROOM.Desktop.Pages.Settings">
+
+    <ScrollViewer>
+        <controls:CenteredContent ContentWidth="{StaticResource StudioContentWidth}" Margin="28">
+            <StackPanel Spacing="16">
+                <controls:StudioPageHeader x:Name="Header" />
+                <settings:RestoreQuestionCard x:Name="Question" Visibility="Collapsed" />
+                <Border Style="{StaticResource StudioPanel}">
+                    <StackPanel Spacing="10">
+                        <controls:StudioSectionHeader x:Name="NameHeader" Glyph="&#xE779;">
+                            <controls:StudioSectionHeader.Actions>
+                                <TextBox x:Name="NameBox" Width="300" />
+                            </controls:StudioSectionHeader.Actions>
+                        </controls:StudioSectionHeader>
+                        <controls:StudioWrapPanel x:Name="Addresses" />
+                        <TextBlock x:Name="NameNote" Style="{StaticResource StudioCaption}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StudioPanel}">
+                    <controls:StudioSectionHeader x:Name="LanguageHeader" Glyph="&#xE774;">
+                        <controls:StudioSectionHeader.Actions>
+                            <ComboBox x:Name="LanguageBox" Width="160" SelectionChanged="OnLanguageChosen" />
+                        </controls:StudioSectionHeader.Actions>
+                    </controls:StudioSectionHeader>
+                </Border>
+                <SelectorBar x:Name="Tabs" Margin="-12,0,0,-8" SelectionChanged="OnTabChosen">
+                    <SelectorBarItem x:Name="ConnectionsItem">
+                        <SelectorBarItem.Icon><FontIcon Glyph="&#xE71B;" /></SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="StorageItem">
+                        <SelectorBarItem.Icon><FontIcon Glyph="&#xEDA2;" /></SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                    <SelectorBarItem x:Name="WorkbenchItem">
+                        <SelectorBarItem.Icon><FontIcon Glyph="&#xE946;" /></SelectorBarItem.Icon>
+                    </SelectorBarItem>
+                </SelectorBar>
+                <settings:ConnectionsTab x:Name="Connections" />
+                <settings:StorageTab x:Name="Storage" />
+                <settings:WorkbenchTab x:Name="Workbench" />
+            </StackPanel>
+        </controls:CenteredContent>
+    </ScrollViewer>
 </local:HostPage>

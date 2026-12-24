@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace AIROOM.Desktop.Backend;
@@ -14,6 +15,12 @@ internal static class Dialogs
         try
         {
             dialog.XamlRoot = root;
+            // WinUI writes a title in SemiBold, which smears Chinese.
+            if (dialog.Title is string title)
+            {
+                dialog.Title = new TextBlock { Text = title, Style = (Style)Application.Current.Resources["StudioDialogTitle"] };
+                AutomationProperties.SetName(dialog, title);
+            }
             if (root.Content is FrameworkElement content) dialog.RequestedTheme = content.ActualTheme;
             return await dialog.ShowAsync();
         }

@@ -1,7 +1,8 @@
 <Window
     x:Class="AIROOM.Desktop.Shell.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:shell="using:AIROOM.Desktop.Shell">
 
     <!-- The frame is Windows' own: title bar, Mica and NavigationView. The studio look
          belongs to the content area. -->
@@ -52,7 +53,10 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <InfoBar x:Name="Banner" IsOpen="False" IsClosable="True" Severity="Warning" />
+                <StackPanel>
+                    <shell:UpdateBanner x:Name="NewVersion" />
+                    <InfoBar x:Name="Banner" IsOpen="False" IsClosable="True" Severity="Warning" />
+                </StackPanel>
                 <Frame x:Name="ContentFrame" Grid.Row="1" />
             </Grid>
         </NavigationView>

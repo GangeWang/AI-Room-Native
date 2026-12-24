@@ -16,6 +16,8 @@ public sealed class Workstation
     /// <summary>What every page needs: members, projects, language and counts.</summary>
     public HostView Shell { get; }
     public ArtStore Art { get; }
+    /// <summary>Where everything is kept.</summary>
+    public string Folder => root;
     public bool IsOpen => Host.State == HostState.Ready && Shell.Value<bool>("isLoaded");
 
     /// <summary>Something the owner asked for did not happen, in words.</summary>

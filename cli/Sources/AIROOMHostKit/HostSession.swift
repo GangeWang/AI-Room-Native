@@ -13,7 +13,9 @@ package struct HostStart: Decodable, Sendable {
 package final class HostSession {
     package typealias Launch = (HostStart, WorkstationOutlets) throws -> WorkstationHost
     private let output: HostOutput
+    private let version: String
     private let launch: Launch
+    private let reports = HostReports()
     private let commands = HostCommands()
     /// Calls the client can make before `start`, such as bringing data from an older app.
     package let preparations = HostCommands()
@@ -23,6 +25,7 @@ package final class HostSession {
 
     package init(output: HostOutput, version: String, launch: @escaping Launch) {
         self.output = output
+        self.version = version
         self.launch = launch
         views = HostViews(output: output)
         output.send(HelloLine(hello: .init(version: version)))
@@ -58,18 +61,19 @@ package final class HostSession {
     private func start(_ request: HostStart) throws {
         guard request.protocol == HostWire.version else { throw HostError("protocol", "\(HostWire.version)") }
         guard host == nil else { throw HostError("alreadyStarted") }
-        let host = try launch(request, WorkstationOutlets())
+        let host = try launch(request, reports.outlets)
         self.host = host
         watch = HostWatch(host) { [weak self] in self?.views.changed() }
-        for page in Self.pages(host) { page.add(to: views, commands) }
+        for page in pages(host) { page.add(to: views, commands) }
         struct View: Decodable { let view: String, key: String }
         commands.on("open") { [views] (with: View) in try views.open(with.view, key: with.key) }
         commands.on("close") { [views] (with: View) in views.close(with.view, key: with.key) }
     }
 
     /// Every page a client can open.
-    private static func pages(_ host: WorkstationHost) -> [any HostPage] {
-        [ShellPage(host: host), AttentionPage(host: host), HomePage(host: host), QuotasPage(host: host), SettingsPage(host: host),
+    private func pages(_ host: WorkstationHost) -> [any HostPage] {
+        [ShellPage(host: host), AttentionPage(host: host), HomePage(host: host), QuotasPage(host: host),
+         SettingsPage(host: host, reports: reports, version: version),
          MembersPage(host: host), DeskPage(host: host), LoungePage(host: host), SchedulesPage(host: host), RoundtablePage(host: host),
          ProjectsPage(host: host), CommandRoomsPage(host: host), LivePage(host: host)]
     }

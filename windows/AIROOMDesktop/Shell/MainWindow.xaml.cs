@@ -75,6 +75,8 @@ public sealed partial class MainWindow : Window
         Root.RequestedTheme = preferences.ElementTheme;
         station.Refused += Warn;
         station.Shell.Changed += _ => Update();
+        NewVersion.Follow(station);
+        _ = new RestoreQuestion(this, Root, station);
         Name();
     }
 
@@ -97,6 +99,7 @@ public sealed partial class MainWindow : Window
             // Pages write their words when they open.
             wasEnglish = english;
             Name();
+            NewVersion.Update();
             if (shown is { } place) Show(place);
         }
         ShowStorage(station.Shell.Value<string>("storage"));
@@ -128,8 +131,14 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Something did not work. Stays until the owner closes it or the next one comes.</summary>
-    public void Warn(string words)
+    public void Warn(string words) => Say(words, InfoBarSeverity.Warning);
+
+    /// <summary>Something the owner asked for is done, and there is more to say than the page shows.</summary>
+    public void Tell(string words) => Say(words, InfoBarSeverity.Success);
+
+    void Say(string words, InfoBarSeverity severity)
     {
+        Banner.Severity = severity;
         Banner.Title = words;
         Banner.IsOpen = true;
     }

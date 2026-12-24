@@ -12,6 +12,10 @@ internal sealed class Installation
     public string HostExecutable { get; } = Environment.GetEnvironmentVariable("AIROOM_HOST_EXE") is { Length: > 0 } chosen
         ? chosen : Path.Combine(AppContext.BaseDirectory, "host", "airoom-host.exe");
 
+    /// <summary>So that the host knows which version it belongs to, and can tell when there is a newer one.</summary>
+    public static IReadOnlyDictionary<string, string?> HostEnvironment { get; } =
+        new Dictionary<string, string?> { ["AIROOM_VERSION"] = typeof(Installation).Assembly.GetName().Version?.ToString(3) };
+
     public Installation(string[] args)
     {
         var at = Array.IndexOf(args, "--data");
