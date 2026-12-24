@@ -1,6 +1,6 @@
 # 無畫面工位的啟動、還原與跨呼叫端驗證
 
-[HeadlessDeskHost](../../macos/Sources/AIROOMCore/HeadlessDeskHost.swift) 是 AIROOMCore 對外的工位入口。Mac App 與無畫面端共用 [LaunchSequence](../../macos/Sources/AIROOMCore/LaunchSequence.swift) 的載入與復原順序、[StateRecovery](../../macos/Sources/AIROOMCore/StateRecovery.swift) 的指揮室中斷規則，以及 [DeskSession](DeskSession.md) 內的草稿和還原前備份。測試只提供[單一成員的轉接器](../../macos/Tests/AIROOMCoreTests/CoreReplayHost.swift)、執行器替身、合成存檔及時鐘。
+[HeadlessDeskHost](../../core/Sources/AIROOMCore/HeadlessDeskHost.swift) 是 AIROOMCore 對外的工位入口。Mac App 與無畫面端共用 [LaunchSequence](../../core/Sources/AIROOMCore/LaunchSequence.swift) 的載入與復原順序、[StateRecovery](../../core/Sources/AIROOMCore/StateRecovery.swift) 的指揮室中斷規則，以及 [DeskSession](DeskSession.md) 內的草稿和還原前備份。測試只提供[單一成員的轉接器](../../core/Tests/AIROOMCoreTests/CoreReplayHost.swift)、執行器替身、合成存檔及時鐘。
 
 ## 接入順序
 
@@ -16,7 +16,7 @@
 | `.unavailable` | 尚未完成載入、讀檔失敗或正等待還原確認。損壞檔案保持原始位元組。沒有儲存位置時也無法還原 |
 | `.memoryOnly` | 取消未驗證還原後，修改留在本次工作階段。不能對損壞檔寫入或送出工位請求 |
 
-Windows 貢獻者可先用[固定 16 點資料](../../macos/Tests/Fixtures/desk-replay.json)和[共用案例](../../macos/Tests/AIROOMCoreTests/DeskReplayTests.swift)比對狀態、送出、重複拒絕、停止及還原。不要以錯誤訊息文字判斷是否可操作。後續 #282、#283 接上跨房間及直播流程，#235、#236、#237 做同版 Mac 全量驗收，再由 #279 規劃 12 驗收所有主要流程。共用 Core 的非 Apple 平台建置與 Windows 換核另行處理。
+Windows 貢獻者可先用[固定 16 點資料](../../core/Tests/Fixtures/desk-replay.json)和[共用案例](../../core/Tests/AIROOMCoreTests/DeskReplayTests.swift)比對狀態、送出、重複拒絕、停止及還原。不要以錯誤訊息文字判斷是否可操作。後續 #282、#283 接上跨房間及直播流程，#235、#236、#237 做同版 Mac 全量驗收，再由 #279 規劃 12 驗收所有主要流程。共用 Core 的非 Apple 平台建置與 Windows 換核另行處理。
 
 ［調整 ZCode 2026-12-19 21:12 +08:00：#286 規劃 18 PR 2 起，共用案例和 `FakeCLIRunner` 在 `AIROOMCoreTests` 也有一份逐位元組相同的檔案，`CoreReplayHost` 搬進 `AIROOMCoreTests`。Core 宿主的 16 點重播因此是 `AIROOMCoreTests.DeskReplayTests` 的正式測試，Linux 的整套 `swift test` 和 Linux CI 都會跑；Mac 的 `AIROOMNativeTests.DeskReplayTests` 照舊走 `MacReplayHost`，名稱不變。兩份檔案由 `ArchitectureBudgetTests` 比對，不同就失敗。`test-headless.sh` 改從 `AIROOMCoreTests` 複製，用途剩 Mac 的連結檢查。］
 
@@ -44,7 +44,7 @@ bash Scripts/test-headless.sh
 
 ### 新增案例
 
-[Core 測試](../../macos/Tests/AIROOMCoreTests/HeadlessDeskHostTests.swift)的實際結果如下。
+[Core 測試](../../core/Tests/AIROOMCoreTests/HeadlessDeskHostTests.swift)的實際結果如下。
 
 | 案例 | 合成輸入與預期，均通過 |
 | --- | --- |
@@ -83,7 +83,7 @@ bash Scripts/test-headless.sh
 
 兩端的 `testRecordedDeskAndRecovery` 都在第 5 點回報 calls 實際為 1、預期為 2，其餘四案通過。還原後各 5 項通過。原始 JSON 的 SHA-256 仍為 `73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8`。
 
-再從同一版本的乾淨副本一次修改 [HeadlessDeskHost.swift](../../macos/Sources/AIROOMCore/HeadlessDeskHost.swift) 一處。A 至 E 用 `swift test -j 4 --filter HeadlessDeskHostTests` 或單一測試名稱。F 用 `bash Scripts/test-headless.sh`。每次還原來源後才進行下一項。
+再從同一版本的乾淨副本一次修改 [HeadlessDeskHost.swift](../../core/Sources/AIROOMCore/HeadlessDeskHost.swift) 一處。A 至 E 用 `swift test -j 4 --filter HeadlessDeskHostTests` 或單一測試名稱。F 用 `bash Scripts/test-headless.sh`。每次還原來源後才進行下一項。
 
 | 刻意改動 | 命中的失敗斷言 |
 | --- | --- |

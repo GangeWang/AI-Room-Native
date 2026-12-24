@@ -44,7 +44,7 @@ AIROOM_LIVE_CLI=0 AIROOM_LIVE_VTS=0 swift test --package-path macos
 
 - 前次驗收工具透過 `OBSClient` 呼叫 `SetCurrentSceneCollection`，單次設定 45 秒。當天 18:31:12 切到測試設定檔，18:31:16 清除舊場景資料，約 45 秒後客戶端回報未收到回應。清場查詢收到 OBS 尚未就緒的回覆。
 - 當時取樣顯示 OBS 主執行緒停在 `obs_load_sources` → `image-source` → `avpriv_open` → `open`。結束該測試程序時，18:33:31 的 OBS 紀錄顯示合成背景圖開檔被中斷，隨後才記錄切換集合完成。沒有錄影啟動事件。能定位到圖片開檔阻塞，無法判定當時系統為何讓開檔等待。
-- [正式開播流程](../../macos/Sources/AIROOMCore/OBSShowDirector.swift) 使用 `SetCurrentProgramScene`，預設等待 10 秒。[OBSClient](../../macos/Sources/AIROOMCore/OBSStudio.swift) 逾時會釋放等待中的請求。這次沒有證據支持延長正式開播的等待時間。
+- [正式開播流程](../../core/Sources/AIROOMCore/OBSShowDirector.swift) 使用 `SetCurrentProgramScene`，預設等待 10 秒。[OBSClient](../../core/Sources/AIROOMCore/OBSStudio.swift) 逾時會釋放等待中的請求。這次沒有證據支持延長正式開播的等待時間。
 
 ### 五次冷啟動
 

@@ -4,10 +4,10 @@ Codex 於 2026-12-20 在 #401 合併點 `393633f50c042c24ff3e05178f57bba07a6ec22
 
 ## 介面及行為
 
-- [CLIPlatform.swift](../../../macos/Sources/AIROOMCore/CLIPlatform.swift) 由編譯目標選擇實作。CLIHost 集中程序環境與家目錄來源。查找使用 CLIExecutableLookup，登入內容使用 CLILoginPlanning，可個別注入。沿用既有的 runner、帳號檢查與工作站注入入口。
-- [MacExecutableLayout.swift](../../../macos/Sources/AIROOMProcesses/MacExecutableLayout.swift) 保留 Mac 安裝位置、Claude 版本排序和已驗證的安裝目錄優先規則。實際執行檔檢查繼續交給 [ExecutableDiscovery](../../../macos/Sources/AIROOMProcesses/ExecutableDiscovery.swift)，包含排除資料夾、解析符號連結及 Mac 架構檢查。
-- [CLIEnvironment.swift](../../../macos/Sources/AIROOMCore/CLIEnvironment.swift) 保留原本的允許清單。選程式時參考主機 PATH，子程序只用所選程式所在目錄及平台預設路徑，保留停用自動更新的設定。工作區的獨立測試組裝不再需要假的 CommandPlan。
-- [LoginScript.swift](../../../macos/Sources/AIROOMCore/LoginScript.swift) 在建立目錄之前判定可否提供登入指令。Mac 的 `contents` 保留原本無須 try 的預覽語法，已用 SwiftPM 外部客戶端編譯確認。非 Mac 呼叫 `contents` 需要 `try`，可捕捉 `CLIPlatformError`。各平台的 `write` 都可拋出錯誤。若外部客戶端窮舉 `OfficialCLIStatus`，需處理新增的 `.unsupportedPlatform`。
+- [CLIPlatform.swift](../../../core/Sources/AIROOMCore/CLIPlatform.swift) 由編譯目標選擇實作。CLIHost 集中程序環境與家目錄來源。查找使用 CLIExecutableLookup，登入內容使用 CLILoginPlanning，可個別注入。沿用既有的 runner、帳號檢查與工作站注入入口。
+- [MacExecutableLayout.swift](../../../core/Sources/AIROOMProcesses/MacExecutableLayout.swift) 保留 Mac 安裝位置、Claude 版本排序和已驗證的安裝目錄優先規則。實際執行檔檢查繼續交給 [ExecutableDiscovery](../../../core/Sources/AIROOMProcesses/ExecutableDiscovery.swift)，包含排除資料夾、解析符號連結及 Mac 架構檢查。
+- [CLIEnvironment.swift](../../../core/Sources/AIROOMCore/CLIEnvironment.swift) 保留原本的允許清單。選程式時參考主機 PATH，子程序只用所選程式所在目錄及平台預設路徑，保留停用自動更新的設定。工作區的獨立測試組裝不再需要假的 CommandPlan。
+- [LoginScript.swift](../../../core/Sources/AIROOMCore/LoginScript.swift) 在建立目錄之前判定可否提供登入指令。Mac 的 `contents` 保留原本無須 try 的預覽語法，已用 SwiftPM 外部客戶端編譯確認。非 Mac 呼叫 `contents` 需要 `try`，可捕捉 `CLIPlatformError`。各平台的 `write` 都可拋出錯誤。若外部客戶端窮舉 `OfficialCLIStatus`，需處理新增的 `.unsupportedPlatform`。
 
 | 平台 | 查找與環境 | 登入 |
 |---|---|---|
@@ -68,7 +68,7 @@ swift test --skip-build --filter "CLIPlatformTests|WorkstationTests|WorkstationH
 
 ### 登入腳本與反向驗證
 
-[CLIPlatformTests](../../../macos/Tests/AIROOMCoreTests/CLIPlatformTests.swift) 在 macOS 和 Linux 以名稱含空格和單引號的本機替身實際跑生成的腳本。輸出應依序為 Claude 的 `1|auth login`、Codex 的 `1|login`、Antigravity 的 `1|`，並且各只出現一次，程序結束碼為 0。1 代表停用自動更新的設定已傳到子程序。另測完整指定路徑、無效指定不得回退、目錄不可當執行檔、PATH 順序，以及 Linux 在同時存在合成 Mac bundle 時仍選取 Linux CLI。舊 Mac 安裝目錄測試在不同主機明確指定 Mac 規則，保留既有路徑斷言。
+[CLIPlatformTests](../../../core/Tests/AIROOMCoreTests/CLIPlatformTests.swift) 在 macOS 和 Linux 以名稱含空格和單引號的本機替身實際跑生成的腳本。輸出應依序為 Claude 的 `1|auth login`、Codex 的 `1|login`、Antigravity 的 `1|`，並且各只出現一次，程序結束碼為 0。1 代表停用自動更新的設定已傳到子程序。另測完整指定路徑、無效指定不得回退、目錄不可當執行檔、PATH 順序，以及 Linux 在同時存在合成 Mac bundle 時仍選取 Linux CLI。舊 Mac 安裝目錄測試在不同主機明確指定 Mac 規則，保留既有路徑斷言。
 
 [reverse.tsv](reverse.tsv) 每列記錄原文、暫改、篩選名稱、觸發原因和還原結果。M01–M12 在 Mac 同一份隔離副本逐項進行，每次只套一列，反斜線 n 表示換行。執行 `swift test -j 4 --filter '類別/方法'`，確認指定 XCTest 真正失敗，立即還原後才做下一列。12/12 命中。前後各 56/56 通過，篩選式如下。
 

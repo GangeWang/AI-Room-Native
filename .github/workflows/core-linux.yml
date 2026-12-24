@@ -2,10 +2,10 @@ name: Linux Core
 
 on:
   pull_request:
-    paths: ['macos/**', '.github/workflows/core-linux.yml']
+    paths: ['core/**', 'macos/**', 'Package.swift', 'Package.resolved', '.github/workflows/core-linux.yml']
   push:
     branches: [main]
-    paths: ['macos/**', '.github/workflows/core-linux.yml']
+    paths: ['core/**', 'macos/**', 'Package.swift', 'Package.resolved', '.github/workflows/core-linux.yml']
 
 permissions:
   contents: read
@@ -18,16 +18,13 @@ jobs:
   core:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: macos
     steps:
       - uses: actions/checkout@v4
       - run: swift --version
       - name: Check the Linux package and test imports
         shell: bash
         run: |
-          python3 Scripts/check-core-graph.py
+          python3 core/Scripts/check-core-graph.py
           swift package describe --type json > "$RUNNER_TEMP/package.json"
           jq -e '
             any(.targets[]; .name == "AIROOMCore" and
@@ -37,7 +34,7 @@ jobs:
             (all(.. | strings; . != "AIROOMApplePDF" and . != "AIROOMAppleStorage" and . != "AIROOMAppleStage" and . != "AIROOMSpeech"))
           ' "$RUNNER_TEMP/package.json"
           shopt -s globstar nullglob dotglob
-          tests=(Tests/AIROOMCoreTests/**/*.swift)
+          tests=(core/Tests/AIROOMCoreTests/**/*.swift)
           (( ${#tests[@]} > 0 ))
           swiftc -frontend -emit-imported-modules "${tests[@]}" > "$RUNNER_TEMP/imports"
           cat "$RUNNER_TEMP/imports"
@@ -48,19 +45,19 @@ jobs:
           fi
       - name: Test portable hash and authenticated decryption on Linux
         run: |
-          swift test --package-path Packages/AIROOMCrypto
+          swift test --package-path core/Packages/AIROOMCrypto
           swift build --target AIROOMCrypto
       - name: Test portable file access and replacement
         run: |
-          swift test --package-path Packages/AIROOMFiles
+          swift test --package-path core/Packages/AIROOMFiles
           swift build --target AIROOMFiles
-          bash Scripts/test-material.sh
+          bash core/Scripts/test-material.sh
       - name: Replay workspace copies and rollback
-        run: bash Scripts/test-workspace.sh
+        run: bash core/Scripts/test-workspace.sh
       - name: Exercise process, Git and local transport adapters
-        run: bash Scripts/test-execution.sh
+        run: bash core/Scripts/test-execution.sh
       - name: Replay stage control and page geometry without Apple SDKs
-        run: bash Scripts/test-media.sh
+        run: bash core/Scripts/test-media.sh
       - name: Compile AIROOMCore
         run: swift build --target AIROOMCore
       - name: Compile AIROOMCore for release
@@ -71,7 +68,7 @@ jobs:
         # Require the individual names, including the two-start migration, in addition to the full run.
         run: |
           swift test list --skip-build > "$RUNNER_TEMP/cases.txt"
-          bash Scripts/check-replay-cases.sh "$RUNNER_TEMP/cases.txt" AIROOMCoreTests
+          bash core/Scripts/check-replay-cases.sh "$RUNNER_TEMP/cases.txt" AIROOMCoreTests
           test "$(grep -c 'AIROOMCoreTests\.DeskReplayTests/' "$RUNNER_TEMP/cases.txt")" -eq 5
           swift test --skip-build --filter 'AIROOMCoreTests\.DeskReplayTests/'
           swift test --skip-build --filter 'AIROOMCoreTests\.DeliveryReplayTests/'

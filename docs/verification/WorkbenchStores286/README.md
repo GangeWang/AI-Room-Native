@@ -17,7 +17,7 @@ Codex 於 2026-12-20 驗證，基準為 #400 合併點 `be05708a1d749421674f2b2a
 
 ## X4 和反向驗證
 
-[LiveShowEngineTests](../../../macos/Tests/AIROOMCoreTests/LiveShowEngineTests.swift) 新增 `testStoppingDuringBodyTurnDoesNotReportTimeout`。單人骨架場次選用「Fixture 乙」。讓測試 session 暫停在回合中，等拿到發言權後呼叫 `engine.stop()`。session 以 `.completionUnconfirmed` 恢復。核對發言權歸還、只有一個 240 秒等待、零已完成回合、沒有字幕和助理發言、沒有逾時回報、session 和 hub 關閉且直播只收尾一次。測試無須真的等待 240 秒。
+[LiveShowEngineTests](../../../core/Tests/AIROOMCoreTests/LiveShowEngineTests.swift) 新增 `testStoppingDuringBodyTurnDoesNotReportTimeout`。單人骨架場次選用「Fixture 乙」。讓測試 session 暫停在回合中，等拿到發言權後呼叫 `engine.stop()`。session 以 `.completionUnconfirmed` 恢復。核對發言權歸還、只有一個 240 秒等待、零已完成回合、沒有字幕和助理發言、沒有逾時回報、session 和 hub 關閉且直播只收尾一次。測試無須真的等待 240 秒。
 
 在隔離副本只拿掉 `LiveBodyShow` 交還發言權和 switch 之間的停止檢查，保留迴圈開頭的檢查。Mac、Linux 和 Windows 都由新案例抓到 `turnTimedOut(name: "Fixture 乙", seconds: 240)`。恢復後三平台各 15/15 項 LiveShowEngineTests 通過。這驗證了 Claude 提醒的測試缺口。正式程式原有的停止檢查持續保留。
 

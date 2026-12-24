@@ -9,7 +9,7 @@ swift test --package-path macos
 
 ## 順序與寫入條件
 
-對照 `c3ea17e` 的 `WorkbenchModel.finishLoading` 和 `d1957b6` 的 [LaunchSequence](../../macos/Sources/AIROOMCore/LaunchSequence.swift)。[四個案例](../../macos/Tests/AIROOMCoreTests/LaunchSequenceTests.swift) 用替身記下 App 呼叫，並透過暫存目錄檢查工作區與存檔。
+對照 `c3ea17e` 的 `WorkbenchModel.finishLoading` 和 `d1957b6` 的 [LaunchSequence](../../core/Sources/AIROOMCore/LaunchSequence.swift)。[四個案例](../../core/Tests/AIROOMCoreTests/LaunchSequenceTests.swift) 用替身記下 App 呼叫，並透過暫存目錄檢查工作區與存檔。
 
 | 情況 | 預期結果 |
 |---|---|

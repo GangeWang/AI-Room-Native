@@ -10,7 +10,7 @@
 - [反向驗證](mutations.tsv)列出候選版的變更位置、移除與插入的內容、對應失敗、原因與還原結果。[不變量逐項表](invariants.md)把 I1–I21 對到測試及反向案例。I22–I24 是另驗的候選條目。
 - [累積差異清單](paths.tsv)用 `git diff --numstat be706a6 c3c6396 -- macos` 取得。每列為一個路徑的增減行數。
 - [獨立重跑用 Swift 程式](fixtures.md)包含圓桌、專案頁、語音、四個合成短答。它們沒有寫入正式 App。
-- [固定基準的來源和輸入說明](../DeskReplay.md)、[測資](../../../macos/Tests/Fixtures/desk-replay.json)與[獨立執行腳本](../../../macos/Scripts/test-headless.sh)可供接手者使用。這輪只驗證 Mac 上移除 App 目標後的行為。Linux 與 Windows 建置仍在 B 段。
+- [固定基準的來源和輸入說明](../DeskReplay.md)、[測資](../../../core/Tests/Fixtures/desk-replay.json)與[獨立執行腳本](../../../core/Scripts/test-headless.sh)可供接手者使用。這輪只驗證 Mac 上移除 App 目標後的行為。Linux 與 Windows 建置仍在 B 段。
 
 | 批次 | 通過 | 跳過 | 失敗 | 核對結果 |
 |---|---:|---:|---:|---|

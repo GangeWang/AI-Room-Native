@@ -29,8 +29,8 @@
 
 ### 各自對照固定預期
 
-- [03 凍結輸入及預期](../../../macos/Tests/Fixtures/desk-replay.json) SHA-256 為 `73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8`。Mac 與無畫面端各自核對正常 6、還原 6、取消 4 筆。逐項包括接受或拒絕、狀態、呼叫、取消、草稿、對話及落盤值。沒有從待測結果覆寫預期。
-- [獨立驗證腳本](../../../macos/Scripts/test-headless.sh) 建立只含 Core 與替身的測試套件。231 項全過，涵蓋工作流程、拒絕、復原、取消和外部命令。直接連結檢查排除 SwiftUI、AppKit、Combine、PDFKit。16 筆凍結資料涵蓋工位、還原和取消，其他情境由分項測試覆蓋。
+- [03 凍結輸入及預期](../../../core/Tests/Fixtures/desk-replay.json) SHA-256 為 `73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8`。Mac 與無畫面端各自核對正常 6、還原 6、取消 4 筆。逐項包括接受或拒絕、狀態、呼叫、取消、草稿、對話及落盤值。沒有從待測結果覆寫預期。
+- [獨立驗證腳本](../../../core/Scripts/test-headless.sh) 建立只含 Core 與替身的測試套件。231 項全過，涵蓋工作流程、拒絕、復原、取消和外部命令。直接連結檢查排除 SwiftUI、AppKit、Combine、PDFKit。16 筆凍結資料涵蓋工位、還原和取消，其他情境由分項測試覆蓋。
 - **反向實測**。在署名版 `f8e73c2` 的隔離副本將第 5 筆 `normal / busy-reject` 的 `calls` 預期由 1 改為 2。Mac 共 5 項及無畫面端 231 項各只有 `testRecordedDeskAndRecovery` 失敗，兩端都回報實際 1、預期 2。還原後 5/5 與 231/231，403 檔雜湊相同。另核對合併後 `e5eda54` 的整個 `macos` Git 樹相同，並在合併版各重跑完整正向驗證。
 - [#358 事件監看反向驗證](../Composition356/Mouse.md)已在同一份 `macos` 來源樹做 29 組。左右鍵漏接可分開檢出，逐組復原各 21/21。以下數量沒有把前一輪實驗重複計入。
 

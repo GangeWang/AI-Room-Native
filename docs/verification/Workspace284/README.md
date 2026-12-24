@@ -2,7 +2,7 @@
 
 Codex 於 2026-12-18 從 #376 合併點 `b16994116581acf3eb3b805980250f5172e88651` 驗證 0.6.0 候選。執行 `git rev-parse HEAD:macos` 可核對原始碼樹 `ca9465c8d193a8c5302f9709f5af335a499400cf`。本頁列本輪實際執行項目。GitHub Actions 與他人驗收另計。
 
-[逐名測試](cases.tsv) · [25 項反向驗證](reverse.tsv) · [建置診斷](builds.txt) · [獨立重播腳本](../../../macos/Scripts/test-workspace.sh)
+[逐名測試](cases.tsv) · [25 項反向驗證](reverse.tsv) · [建置診斷](builds.txt) · [獨立重播腳本](../../../core/Scripts/test-workspace.sh)
 
 ## 三平台結果
 
@@ -18,12 +18,12 @@ Windows 少一項是 POSIX 模式位元案例，只在 Mac、Linux 編入。Wind
 
 ## 實際案例
 
-[工作區重播的 13 項測試](../../../macos/Tests/AIROOMCoreTests/WorkspaceReplayTests.swift)直接使用 WorkspaceStaging、WorkspaceDirectory、FileLockTable、PrivacyGuard 和 AIROOMFiles。獨立套件用 AIROOMCrypto 正式 SHA-256 實作組裝摘要，CLI 環境和提示詞入口若意外被呼叫就會失敗。它不會啟動模型或讀取正式資料。
+[工作區重播的 13 項測試](../../../core/Tests/AIROOMCoreTests/WorkspaceReplayTests.swift)直接使用 WorkspaceStaging、WorkspaceDirectory、FileLockTable、PrivacyGuard 和 AIROOMFiles。獨立套件用 AIROOMCrypto 正式 SHA-256 實作組裝摘要，CLI 環境和提示詞入口若意外被呼叫就會失敗。它不會啟動模型或讀取正式資料。
 
 - 副本、隱私與限額。使用含中文與空格的資料夾，驗證 baseline、work 與來源互相獨立。`.env`、`.build` 未複製，普通 `build` 保留。合成的測試內容第一次排除，依摘要放行後可複製，改動位元組後再度排除。驗證複製首檔後取消、超過三位元組上限、來源與儲存位置互相包含、同名被排除檔案不能遭寫回。
 - 衝突、快照與回復。一起修改 a、刪除 b、新增 nested/added。提交回呼內確認三項都已套用，讓回呼拋錯，核對三項與原始基準均還原。重試成功後不再有差異。另驗較晚路徑有衝突時不動較早路徑、回復前出現新的外部修改時保留新內容及紀錄、快照完成後來源再改動時仍使用已保存的版本、依反序回復兩筆並再次確認無事可做。
 - 目錄和工具讀取。父層為符號連結時拒絕讀取、寫回及建立副本。Mac、Linux 將原目錄改名，在舊路徑重建同名目錄，讀取仍取得原內容。Windows 要求持有期間無法改名。以 `a🍵尾` 測 UTF-8 分頁位移，核對目錄游標的位元組順序、過濾 .git 及拒絕上一層路徑。回復紀錄獨佔建立，紀錄存在時不能丟棄副本。
-- [獨立檔案套件](../../../macos/Packages/AIROOMFiles/Tests/AIROOMFilesTests/WorkspaceFilesTests.swift)新增路徑、最後一個位元組與長度不同的 131,073 位元組檔、同名換檔與改名身分、連結和特殊項目、獨佔安裝與衝突後清理、讀取位移及 POSIX 權限保留。原有 17 項也一併重跑。
+- [獨立檔案套件](../../../core/Packages/AIROOMFiles/Tests/AIROOMFilesTests/WorkspaceFilesTests.swift)新增路徑、最後一個位元組與長度不同的 131,073 位元組檔、同名換檔與改名身分、連結和特殊項目、獨佔安裝與衝突後清理、讀取位移及 POSIX 權限保留。原有 17 項也一併重跑。
 
 ## 重跑方式
 
@@ -103,7 +103,7 @@ ffmpeg -v error -xerror -nostdin -i recording.mkv -map 0 -f null -
 
 ## 結構自審與交接
 
-- SRP 與 DIP。原先 WorkspaceDirectory 在同一個類別決定交易順序並直接操作 POSIX 描述符。現在 [Core](../../../macos/Sources/AIROOMCore/WorkspaceDirectory.swift)保留衝突分類、分頁、交易與復原順序，[工作副本](../../../macos/Sources/AIROOMCore/WorkspaceStaging.swift)保留隱私、上限、取消和快照交換策略。檔案操作交給可注入的 WorkspaceCopies 和按平台編譯的 WorkspaceRoot。取捨是仍依賴本機套件的具體型別，未引入通用 FileManager 協定。
+- SRP 與 DIP。原先 WorkspaceDirectory 在同一個類別決定交易順序並直接操作 POSIX 描述符。現在 [Core](../../../core/Sources/AIROOMCore/WorkspaceDirectory.swift)保留衝突分類、分頁、交易與復原順序，[工作副本](../../../core/Sources/AIROOMCore/WorkspaceStaging.swift)保留隱私、上限、取消和快照交換策略。檔案操作交給可注入的 WorkspaceCopies 和按平台編譯的 WorkspaceRoot。取捨是仍依賴本機套件的具體型別，未引入通用 FileManager 協定。
 - 對照 #376 及 A 段 `06b37de`。Mac、Linux 保留相對於開啟目錄的操作、拒絕連結、寫前重新比對及獨佔安裝。Windows 用目錄控制代碼防止改名，拒絕重解析點，工作區復原比對使用磁碟編號與完整 FILE_ID_INFO。DeskRecovery 只改記憶體中的檔案身分，保留內容摘要、存檔和原本的復原紀錄格式。#377 是附件交易的另一套身分格式，未修改。
 - 核對 I4、I12 的儲存與工作守門、I14 預算、I18 專案刪除與 I19 附件提交。未動 UI、工作啟動權限、刪除或附件交易。其他不變量以累積差異及既有測試核對，完整複驗留 #308。
 - 使用工作副本不會限制外部工具的系統權限。未驗證所有競爭時序或所有掛載方式。#284 後續仍有垃圾桶、專案刪除及復原回執，#371 分開追蹤。#286 仍待非 Mac 整體 Core 建置及驗收。

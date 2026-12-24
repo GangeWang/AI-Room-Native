@@ -103,8 +103,8 @@
 **macOS**：需要 Xcode 與 Swift 工具鏈。
 
 ```zsh
+swift test                     # 單元測試（在倉庫根目錄執行）
 cd macos
-swift test                     # 單元測試
 ./Scripts/package-app.sh       # 產生 dist/AI Room Native.app（會先下載並驗證原版圖片素材）
 ./Scripts/install-app.sh --open  # 安裝到「應用程式」並開啟（舊版會移到垃圾桶）
 ./Scripts/make-dmg.sh          # 另外產生可拖曳安裝的 DMG
@@ -126,11 +126,12 @@ powershell -File Scripts\build.ps1 -Publish # 另外發布 win-x64 自含版到 
 
 目錄結構：
 
-- `macos/`：macOS 原生版（Swift 套件）。
-  - `macos/Sources/AIROOMCore`：不依賴介面的核心邏輯（流程、提示詞、加密存檔、CLI 執行），有完整單元測試。
+- `Package.swift`：核心和 Mac App 共用的 Swift 套件設定。
+- `core/`：不依賴介面的共用核心（流程、提示詞、加密存檔、CLI 執行）和它的測試，說明見 [core/README.md](core/README.md)。
+- `macos/`：macOS 原生版。
   - `macos/Sources/AIROOMNative`：SwiftUI 介面與 App 狀態。
 - `windows/`：Windows 原生版（WinUI 3 + .NET），說明見 [windows/README.md](windows/README.md)。
-  - `windows/AIROOMCore`：與 macOS `AIROOMCore` 逐檔對譯的核心邏輯（C#），同一套單元測試案例。
+  - `windows/AIROOMCore`：與共用核心 `core/Sources/AIROOMCore` 逐檔對譯的核心邏輯（C#），同一套單元測試案例。
   - `windows/AIROOMApp`：WinUI 3 介面與 App 狀態。
 - `docs/`：兩個平台共用的文件：和原版的功能對照、送給模型的提示詞、直播舞台設定、發版規則。待處理事項在根目錄的 [TODO.md](TODO.md)。
 
@@ -143,10 +144,10 @@ powershell -File Scripts\build.ps1 -Publish # 另外發布 win-x64 自含版到 
 | 想找的程式 | macOS | Windows |
 | --- | --- | --- |
 | App 入口與畫面 | `AIROOMNativeApp` 啟動 SwiftUI／AppKit 介面，`WorkbenchModel` 組裝各功能的 Store，例如 `DeskStore`、`RoundtableStore`、`ProjectFlowStore`、`LiveStore`。[App 原始碼](macos/Sources/AIROOMNative) | `App.xaml`、`MainWindow.xaml` 與各功能頁面，`ViewModels/WorkbenchModel*.cs` 管理 WinUI 3 畫面狀態。[App 原始碼](windows/AIROOMApp) |
-| 核心流程與 CLI | `AIROOMCore` 提供房間流程、存檔、`CLIProcessRunner` 與常駐會話 `AgentSession`。圓桌由 `RoundtableEngine`、茶歇室與會議室由 `LoungeRoomEngine`、成員工位由 `DeskEngine`、專案由 `ProjectFlowCoordinator`、直播由 `LiveShowEngine` 執行（OBS 與 VTube Studio 由核心的 `OBSShowDirector` 和 `LiveStageDirector` 控制），成員記憶、排程、茶歇室生圖與舊版專案也各由核心引擎執行，帳號額度、額度等待與存檔讀寫（`ArchiveState`）同樣在核心，透過 `SavedStateHolding` 讀寫存檔；各功能互斥用的忙碌旗標由核心的 `ActivityState` 統一持有；App 的 Store 只負責畫面狀態。[Swift 核心](macos/Sources/AIROOMCore) | `AIROOMCore` 提供對應的流程、存檔、`CliProcessRunner` 與直播會話 `LiveAgentSession`。[C# 核心](windows/AIROOMCore) |
+| 核心流程與 CLI | `AIROOMCore` 提供房間流程、存檔、`CLIProcessRunner` 與常駐會話 `AgentSession`。圓桌由 `RoundtableEngine`、茶歇室與會議室由 `LoungeRoomEngine`、成員工位由 `DeskEngine`、專案由 `ProjectFlowCoordinator`、直播由 `LiveShowEngine` 執行（OBS 與 VTube Studio 由核心的 `OBSShowDirector` 和 `LiveStageDirector` 控制），成員記憶、排程、茶歇室生圖與舊版專案也各由核心引擎執行，帳號額度、額度等待與存檔讀寫（`ArchiveState`）同樣在核心，透過 `SavedStateHolding` 讀寫存檔；各功能互斥用的忙碌旗標由核心的 `ActivityState` 統一持有；App 的 Store 只負責畫面狀態。[Swift 核心](core/Sources/AIROOMCore) | `AIROOMCore` 提供對應的流程、存檔、`CliProcessRunner` 與直播會話 `LiveAgentSession`。[C# 核心](windows/AIROOMCore) |
 | 指揮室 | `CommandRoomStore` 管理畫面狀態與存檔，`CommandRoomEngine` 管理任務與核准，`CommandWorktree` 和 `CommandRoomDelivery` 處理 Git 副本與交回。CLI 執行 `airoom-command` 將 MCP 呼叫轉給 App。[工具程式](macos/Sources/AIROOMCommand) | — |
 | 直播舞台 | 內建 TTS、原生 VTube Studio 與 OBS WebSocket。`airoom-body` 提供相容成員的語音和動作工具。[舞台設定](docs/LIVE_STAGE.md) | Windows TTS、Steam 版 VTube Studio，另有 `airoom-body.exe` 提供直播工具。[Windows 舞台差異](windows/README.md#和-macos-版的差別) |
-| 測試 | `AIROOMCoreTests` 驗證核心與舊存檔相容性，`AIROOMNativeTests` 驗證各功能的 Store、相依注入與架構限制。[測試目錄](macos/Tests) | `AIROOMCore.Tests` 驗證核心流程與平台整合介面。[測試專案](windows/AIROOMCore.Tests) |
+| 測試 | `AIROOMCoreTests` 驗證核心與舊存檔相容性，`AIROOMNativeTests` 驗證各功能的 Store、相依注入與架構限制。[核心測試](core/Tests) · [App 測試](macos/Tests) | `AIROOMCore.Tests` 驗證核心流程與平台整合介面。[測試專案](windows/AIROOMCore.Tests) |
 
 目前指揮室、DeepSeek Harness、App 內的 OBS 控制由 macOS 提供。Windows 仍可使用四個原有房間及 VTube Studio 舞台。[Windows 使用說明](windows/README.md)
 
@@ -157,7 +158,7 @@ powershell -File Scripts\build.ps1 -Publish # 另外發布 win-x64 自含版到 
 macOS
 
 ```zsh
-swift test --package-path macos
+swift test
 ```
 
 Windows

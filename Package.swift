@@ -1,0 +1,71 @@
+// swift-tools-version: 5.10
+import PackageDescription
+
+// The shared target uses portable packages for hashing and selected file operations.
+// Only Mac hosts opt in to system speech, image inspection, PDF and studio startup.
+// The host's presentation strings depend on the domain types. Core builds alone.
+// One package for every host: shared targets live in core/, Mac-only ones in macos/.
+var targets: [Target] = [
+    .target(name: "AIROOMIdentity", path: "core/Sources/AIROOMIdentity"),
+    .target(name: "AIROOMStage", dependencies: ["AIROOMIdentity", "AIROOMTransport"], path: "core/Sources/AIROOMStage"),
+    .target(name: "AIROOMTransport", path: "core/Sources/AIROOMTransport"),
+    .target(name: "AIROOMCommandWire", dependencies: ["AIROOMTransport"], path: "core/Sources/AIROOMCommandWire"),
+    .target(name: "AIROOMProcesses", path: "core/Sources/AIROOMProcesses"),
+    .target(name: "AIROOMGit", path: "core/Sources/AIROOMGit"),
+    .testTarget(name: "AIROOMExecutionTests", dependencies: ["AIROOMGit", "AIROOMProcesses", "AIROOMTransport", "AIROOMCommandWire"], path: "core/Tests/AIROOMExecutionTests"),
+    .target(name: "AIROOMCore", dependencies: [
+        "AIROOMIdentity", "AIROOMStage",
+        "AIROOMProcesses", "AIROOMGit", "AIROOMTransport", "AIROOMCommandWire",
+        .product(name: "AIROOMCrypto", package: "AIROOMCrypto"),
+        .product(name: "AIROOMFiles", package: "AIROOMFiles")
+    ], path: "core/Sources/AIROOMCore"),
+    .target(name: "AIROOMPresentation", dependencies: ["AIROOMCore"], path: "core/Sources/AIROOMPresentation")
+]
+var products: [Product] = [
+    .library(name: "AIROOMCore", targets: ["AIROOMCore"]),
+    .library(name: "AIROOMPresentation", targets: ["AIROOMPresentation"])
+]
+// Existing interface-language and roundtable tests also exercise the host catalog.
+var coreTestDependencies: [Target.Dependency] = [
+    "AIROOMCore", "AIROOMPresentation", "AIROOMProcesses",
+    // The command hub replay injects in-memory connections on Windows.
+    .target(name: "AIROOMTransport", condition: .when(platforms: [.windows])),
+    .product(name: "AIROOMFiles", package: "AIROOMFiles", condition: .when(platforms: [.windows]))
+]
+
+#if os(macOS)
+// Only the desktop app and real rendering tests compose runners with PDFKit.
+coreTestDependencies += ["AIROOMAppleStage", "AIROOMApplePDF", "AIROOMAppleStorage"]
+products += [
+    .library(name: "AIROOMAppleStage", targets: ["AIROOMAppleStage"]),
+    .library(name: "AIROOMAppleStorage", targets: ["AIROOMAppleStorage"]),
+    .library(name: "AIROOMApplePDF", targets: ["AIROOMApplePDF"]),
+    .executable(name: "AIROOMNative", targets: ["AIROOMNative"]),
+    .executable(name: "airoom-body", targets: ["AIROOMBody"]),
+    .executable(name: "airoom-command", targets: ["AIROOMCommand"])
+]
+targets += [
+    .target(name: "AIROOMSpeech", dependencies: ["AIROOMStage", "AIROOMIdentity"], path: "macos/Sources/AIROOMSpeech"),
+    .target(name: "AIROOMAppleStage", dependencies: ["AIROOMCore", "AIROOMStage", "AIROOMSpeech", "AIROOMTransport", "AIROOMProcesses"], path: "macos/Sources/AIROOMAppleStage"),
+    .target(name: "AIROOMAppleStorage", dependencies: ["AIROOMCore"], path: "macos/Sources/AIROOMAppleStorage"),
+    .target(name: "AIROOMApplePDF", dependencies: ["AIROOMCore"], path: "macos/Sources/AIROOMApplePDF"),
+    .executableTarget(name: "AIROOMNative", dependencies: ["AIROOMCore", "AIROOMAppleStage", "AIROOMIdentity", "AIROOMPresentation", "AIROOMApplePDF", "AIROOMAppleStorage"], path: "macos/Sources/AIROOMNative", resources: [.process("Resources")]),
+    // A member's body during a live show: the MCP server its own agent CLI runs.
+    .executableTarget(name: "AIROOMBody", dependencies: ["AIROOMIdentity", "AIROOMStage", "AIROOMSpeech", "AIROOMTransport"], path: "macos/Sources/AIROOMBody"),
+    // A command room's tools: the MCP server a commander's or worker's agent CLI runs.
+    .executableTarget(name: "AIROOMCommand", dependencies: ["AIROOMCommandWire"], path: "macos/Sources/AIROOMCommand"),
+    .testTarget(name: "AIROOMNativeTests", dependencies: ["AIROOMNative", "AIROOMAppleStage", "AIROOMCore", "AIROOMPresentation", "AIROOMAppleStorage"], path: "macos/Tests/AIROOMNativeTests")
+]
+#endif
+
+// Tests open the checked-in samples relative to #filePath. Do not bundle them with the app.
+targets.append(.testTarget(name: "AIROOMCoreTests", dependencies: coreTestDependencies, path: "core/Tests/AIROOMCoreTests",
+                           exclude: ["Fixtures"]))
+
+let package = Package(
+    name: "AIROOMNative",
+    platforms: [.macOS(.v14)],
+    products: products,
+    dependencies: [.package(path: "core/Packages/AIROOMCrypto"), .package(path: "core/Packages/AIROOMFiles")],
+    targets: targets
+)

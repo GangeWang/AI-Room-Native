@@ -34,12 +34,12 @@ fi
 # Record the real SDK instead; the app still runs on macOS 14 (minos stays 14.0).
 SDK_VERSION="$(xcrun --show-sdk-version)"
 LINK_SDK=(-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker "$SDK_VERSION")
-swift build -c release --product AIROOMNative "${LINK_SDK[@]}"
-swift build -c release --product airoom-body "${LINK_SDK[@]}"
-swift build -c release --product airoom-command "${LINK_SDK[@]}"
-BIN="$(swift build -c release --show-bin-path)/AIROOMNative"
-BODY_BIN="$(swift build -c release --show-bin-path)/airoom-body"
-COMMAND_BIN="$(swift build -c release --show-bin-path)/airoom-command"
+swift build --package-path .. -c release --product AIROOMNative "${LINK_SDK[@]}"
+swift build --package-path .. -c release --product airoom-body "${LINK_SDK[@]}"
+swift build --package-path .. -c release --product airoom-command "${LINK_SDK[@]}"
+BIN="$(swift build --package-path .. -c release --show-bin-path)/AIROOMNative"
+BODY_BIN="$(swift build --package-path .. -c release --show-bin-path)/airoom-body"
+COMMAND_BIN="$(swift build --package-path .. -c release --show-bin-path)/airoom-command"
 if [[ ! -x "$BIN" ]]; then echo "Missing build product: $BIN" >&2; exit 1; fi
 if [[ ! -x "$BODY_BIN" ]]; then echo "Missing build product: $BODY_BIN" >&2; exit 1; fi
 if [[ ! -x "$COMMAND_BIN" ]]; then echo "Missing build product: $COMMAND_BIN" >&2; exit 1; fi
@@ -80,7 +80,7 @@ fi
 # in Contents/Resources, not Contents/MacOS (which is reserved for executables).
 # Placing a .bundle under Contents/MacOS makes codesign treat it as unsigned
 # nested code and abort with "code object is not signed at all".
-for bundle in "$(swift build -c release --show-bin-path)"/*.bundle; do
+for bundle in "$(swift build --package-path .. -c release --show-bin-path)"/*.bundle; do
   [[ -d "$bundle" ]] || continue
   cp -R "$bundle" "$APP/Contents/Resources/"
 done

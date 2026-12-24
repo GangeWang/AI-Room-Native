@@ -38,7 +38,7 @@ git rev-parse <提交>:macos/Sources
 | 批次 | 通過 | 跳過 | 失敗 |
 |---|---:|---:|---:|
 | 預設全量（`swift test`） | 1,260 | 17 | 0 |
-| 獨立無畫面（[test-headless.sh](../../../macos/Scripts/test-headless.sh)） | 231 | 0 | 0 |
+| 獨立無畫面（[test-headless.sh](../../../core/Scripts/test-headless.sh)） | 231 | 0 | 0 |
 
 - `924` 欄是 924 驗收時的預設全量結果，共 1,267 個名稱。這些名稱在本基線全部存在，結果逐項相同；跳過的也是同樣 17 項。
 - 新增 10 個名稱：#366 的 8 個，加上本 PR 的 2 個（0.6.0 存檔）。
@@ -49,11 +49,11 @@ git rev-parse <提交>:macos/Sources
 
 | 檔案 | SHA-256 | 用途 |
 |---|---|---|
-| [desk-replay.json](../../../macos/Tests/Fixtures/desk-replay.json) | `73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8` | 工位 16 個檢查點，Mac 與無畫面兩端各自重播（#279 規劃 03） |
-| [interface-279.json](../../../macos/Tests/Fixtures/interface-279.json) | `458bbe0b8dfc453676bd8722b5faab269b0c7b1868b0f38d1f9558d20d2e8afb` | #279 介面盤點 |
-| [legacy-state-0.2.49.json](../../../macos/Tests/AIROOMCoreTests/Fixtures/legacy-state-0.2.49.json) | `0d7ee362fcbf99b9816ddfa17ffdcfa4aeaa074eb59625cf4b6737e51d869a49` | 0.2.49 舊存檔 |
-| [state-0.4.0.json](../../../macos/Tests/AIROOMCoreTests/Fixtures/state-0.4.0.json) | `b1d6783e73e1a020bbab817c4d7a2a7a01f3a555dedaa93a7a33fc95f98b3a96` | 0.4.0 存檔（#73） |
-| [state-0.6.0.json](../../../macos/Tests/AIROOMCoreTests/Fixtures/state-0.6.0.json) | `74ea4d7fa8cf49bcc80da878cf4a7346bd41b5247ce1f3871f43e5915146e168` | **本次新增**，0.6.0 存檔 |
+| [desk-replay.json](../../../core/Tests/Fixtures/desk-replay.json) | `73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8` | 工位 16 個檢查點，Mac 與無畫面兩端各自重播（#279 規劃 03） |
+| [interface-279.json](../../../core/Tests/Fixtures/interface-279.json) | `458bbe0b8dfc453676bd8722b5faab269b0c7b1868b0f38d1f9558d20d2e8afb` | #279 介面盤點 |
+| [legacy-state-0.2.49.json](../../../core/Tests/AIROOMCoreTests/Fixtures/legacy-state-0.2.49.json) | `0d7ee362fcbf99b9816ddfa17ffdcfa4aeaa074eb59625cf4b6737e51d869a49` | 0.2.49 舊存檔 |
+| [state-0.4.0.json](../../../core/Tests/AIROOMCoreTests/Fixtures/state-0.4.0.json) | `b1d6783e73e1a020bbab817c4d7a2a7a01f3a555dedaa93a7a33fc95f98b3a96` | 0.4.0 存檔（#73） |
+| [state-0.6.0.json](../../../core/Tests/AIROOMCoreTests/Fixtures/state-0.6.0.json) | `74ea4d7fa8cf49bcc80da878cf4a7346bd41b5247ce1f3871f43e5915146e168` | **本次新增**，0.6.0 存檔 |
 
 desk-replay.json 的雜湊和 [924 驗收](../MacASignoff/README.md)相同。
 
@@ -62,7 +62,7 @@ desk-replay.json 的雜湊和 [924 驗收](../MacASignoff/README.md)相同。
 - `commandRooms`：一間已交付的指揮室（六種紀錄、完成與失敗的任務、七種核准原因與四種決定、核准快照、推送和 PR 的選擇與結果），一間停止後升級成專案的指揮室（等額度、中斷、取消、排隊四種任務），再加一間新版本寫入、狀態無法辨識的指揮室。
 - `commandQuotaWaits`：一筆含執行器、重置時間、已可重試，另一筆三項都沒有。
 
-[SavedStateCompatibilityTests](../../../macos/Tests/AIROOMCoreTests/SavedStateCompatibilityTests.swift) 讀回重點欄位，並把重新編碼的 JSON 和原檔逐值比對。讀得懂的房間如果解碼失敗，會被當成無法辨識而原樣保留，載入不會報錯，所以測試同時核對兩種房間的數量。
+[SavedStateCompatibilityTests](../../../core/Tests/AIROOMCoreTests/SavedStateCompatibilityTests.swift) 讀回重點欄位，並把重新編碼的 JSON 和原檔逐值比對。讀得懂的房間如果解碼失敗，會被當成無法辨識而原樣保留，載入不會報錯，所以測試同時核對兩種房間的數量。
 
 **反向驗證**。每次只改一處，跑 `SavedStateCompatibilityTests`，改完逐位元組還原：
 

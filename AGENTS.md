@@ -13,7 +13,10 @@
 - New features get their own type (store, service), never added to a class on the baseline.
 - External dependencies (CLI processes, network, file system) are passed in with a production default,
   e.g. `init(runner: CLIRunning = CLIProcessRunner())`, so tests can use fakes. No DI container.
-- macos/Sources/AIROOMCore and windows/AIROOMCore import no UI framework: no SwiftUI, AppKit, Combine, WinUI, WPF.
+- Shared logic lives in core/; macos/ and windows/ hold only the interface and what belongs to that system.
+- core/Sources/AIROOMCore and windows/AIROOMCore import no UI framework: no SwiftUI, AppKit, Combine, WinUI, WPF.
+- Package.swift is at the repository root; run swift build and swift test from there. After editing it, set
+  originHash in Package.resolved to the SHA-256 of Package.swift, or a Mac build deletes that file.
 - No abstraction without a second implementation; a test fake counts as one.
 
 ## Review after every round

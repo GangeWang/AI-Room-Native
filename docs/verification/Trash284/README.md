@@ -18,12 +18,12 @@ Codex 於 2026-12-18 從 #378 合併點 `ae564e621ebf89d0e9bacaa85f3962a5f43e498
 
 ## 實測案例
 
-- [專案回執與工位復原](../../../macos/Tests/AIROOMCoreTests/TrashReplayTests.swift)以合成專案和房間驗證。把副本移出後可清除提示，仍不可還原。同路徑複製一份時兩種操作都應拒絕。把原來那份移回才可驗證，復原後專案暫停、房間正確，草稿位元組一致。
+- [專案回執與工位復原](../../../core/Tests/AIROOMCoreTests/TrashReplayTests.swift)以合成專案和房間驗證。把副本移出後可清除提示，仍不可還原。同路徑複製一份時兩種操作都應拒絕。把原來那份移回才可驗證，復原後專案暫停、房間正確，草稿位元組一致。
 - 兩份同名專案同時中斷。清除一張只影響指定回執，另一張回執、目錄與已搬移的草稿都保留。重複清除已不存在的回執可安全返回。新確認與舊確認分別比對密封資料摘要。損壞、其他專案的回執、符號連結、目錄查詢失敗，以及建立時間被改一奈秒，都不能當成原目錄或確定不存在。
 - 工位人工復原以兩個快照和一份 write-back.json 測試。第一筆完成後把回復紀錄換成內容相同的新檔，應停止後續搬移。另讓第二筆失敗，確認列出剩下的快照與回復紀錄，重試時只移剩餘資料，紀錄最後才移走。
-- [協調器整合測試](../../../macos/Tests/AIROOMCoreTests/ProjectFlowCoordinatorTests.swift)核對可寫守門、存檔失敗不搬移、移動前磁碟已移除專案、搬移失敗寫回原狀及寫回也失敗的警告。#371 用必須提供的保護服務，測試替身的 open 明確拋出 fileNoSuchFile。確認解密被呼叫一次、錯誤傳出，回執未變且仍會列出。
-- [平台測試](../../../macos/Packages/AIROOMFiles/Tests/AIROOMFilesTests/RecoveryFilesTests.swift)驗證建立資料後與改名後的身分、同名複本、普通檔與懸空連結、快照列舉、連結目標、檔名與位元組比較，以及服務不可用時沒有永久刪除。
-- [獨立重播](../../../macos/Scripts/test-workspace.sh)直接編入正式 ProjectDeletionJournal、DeskRecovery、DeskWorkspace、StateProtector 和工作副本來源。這個小套件以精簡的資料型別提供專案、房間、成員和存檔欄位，使用正式 SHA-256 與合成測試金鑰。Mac 全量、無畫面和跨版測試使用完整產品資料型別。測試金鑰只驗證流程，沒有存取使用者登入鑰匙圈。
+- [協調器整合測試](../../../core/Tests/AIROOMCoreTests/ProjectFlowCoordinatorTests.swift)核對可寫守門、存檔失敗不搬移、移動前磁碟已移除專案、搬移失敗寫回原狀及寫回也失敗的警告。#371 用必須提供的保護服務，測試替身的 open 明確拋出 fileNoSuchFile。確認解密被呼叫一次、錯誤傳出，回執未變且仍會列出。
+- [平台測試](../../../core/Packages/AIROOMFiles/Tests/AIROOMFilesTests/RecoveryFilesTests.swift)驗證建立資料後與改名後的身分、同名複本、普通檔與懸空連結、快照列舉、連結目標、檔名與位元組比較，以及服務不可用時沒有永久刪除。
+- [獨立重播](../../../core/Scripts/test-workspace.sh)直接編入正式 ProjectDeletionJournal、DeskRecovery、DeskWorkspace、StateProtector 和工作副本來源。這個小套件以精簡的資料型別提供專案、房間、成員和存檔欄位，使用正式 SHA-256 與合成測試金鑰。Mac 全量、無畫面和跨版測試使用完整產品資料型別。測試金鑰只驗證流程，沒有存取使用者登入鑰匙圈。
 
 ## 重跑方式
 

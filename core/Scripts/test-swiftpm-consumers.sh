@@ -8,7 +8,7 @@ trap 'rm -rf "$client"' EXIT
 mkdir -p "$client/Sources/Consumer"
 cp -R Sources/AIROOMPresentation "$client/Sources/SeparatePresentation"
 # The path alias avoids embedding a machine-specific path into this test manifest.
-ln -s "$PWD" "$client/AIROOMNative"
+ln -s "$(cd .. && pwd)" "$client/AIROOMNative"
 cat > "$client/Package.swift" <<'SWIFT'
 // swift-tools-version: 5.10
 import PackageDescription

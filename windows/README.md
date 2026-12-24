@@ -51,7 +51,7 @@ dotnet run --project AIROOMApp
 程式結構：
 
 - `AIROOMCore/`：不依賴介面的核心邏輯（流程、提示詞、加密存檔、CLI 執行、直播舞台、VTS client），
-  對應 macOS 版的 `macos/Sources/AIROOMCore`，有完整單元測試（221 個，案例與 macOS 測試套件對譯）。
+  對應共用核心 `core/Sources/AIROOMCore`，有完整單元測試（221 個，案例與 macOS 測試套件對譯）。
 - `AIROOMApp/`：WinUI 3 介面與應用狀態。
 
 ## 和 macOS 版的差別

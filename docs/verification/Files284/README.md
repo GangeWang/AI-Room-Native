@@ -21,7 +21,7 @@ swift build --target AIROOMFiles -j 4
 swift build --target AIROOMCore -j 4
 ```
 
-[十個案例](../../../macos/Packages/AIROOMFiles/Tests/AIROOMFilesTests/FileTests.swift)涵蓋普通與受授權 URL 的回傳值、巢狀拋錯時逆序釋放、缺檔和變更後重新讀取、中文空格與表情符號檔名的新建和替換、來源消失、目的地為非空目錄、拒絕網路 URL、零位元組與字面檔名、使用者資料目錄和替換符號連結。三台都實際建立連結，確認原指向檔案未變。授權的開始與結束順序用替身注入，未實際操作沙盒選檔或書籤授權。
+[十個案例](../../../core/Packages/AIROOMFiles/Tests/AIROOMFilesTests/FileTests.swift)涵蓋普通與受授權 URL 的回傳值、巢狀拋錯時逆序釋放、缺檔和變更後重新讀取、中文空格與表情符號檔名的新建和替換、來源消失、目的地為非空目錄、拒絕網路 URL、零位元組與字面檔名、使用者資料目錄和替換符號連結。三台都實際建立連結，確認原指向檔案未變。授權的開始與結束順序用替身注入，未實際操作沙盒選檔或書籤授權。
 
 - 開發中 Linux、Windows 曾把內含 NUL 的路徑與字面 `a%00b` 混淆，應拒絕的替換竟成功。Mac 另觀察到空路徑，回傳錯誤類型也不符。新套件在呼叫系統前同時檢查空路徑及 URL 編碼，來源與目的地都要通過。三台重跑皆拒絕無效名稱、保留三份原資料，且仍可替換合法的字面檔名。
 - Windows 在載入 WinSDK 時警告 `wchar_t` 的宣告位置不同。另建空目錄執行 `swift package init --type library --name FileSDKProbe`，將唯一的來源改成下列兩行，再用 `swift build -j 3`。同一警告重現，建置成功。直接對 FilePublication.swift 執行 `swiftc -typecheck` 則沒有警告。未關閉診斷或更換工具鏈。詳見[兩版診斷](builds.txt)。
@@ -49,7 +49,7 @@ swift test -c release -j 5 --filter "$filter"
 
 - [cases.tsv](cases.tsv) 各欄有重疊，橫線表示該批沒有執行。full 和 headless 的 1,545 個具名結果包含 [#373 的 1,541 項](../Crypto284/cases.tsv)與 [A 段的 1,508 項](../ABaseline/cases.tsv)，逐名同結果。[五份基準測資](../ABaseline/baseline.json) SHA-256 均未變。新增兩個整合案例，在兩個測試目標各跑一次。
 - base 是合併點副本用同一篩選條件跑出的 88/88。focus 是開發中 Debug 90/90，補上檔名檢查後再跑全量與 Release 專項，release 90/90。獨立加密套件另計 3/3。外部 SwiftPM 客戶端在 Debug 和 Release 經由 Core 引用選檔協定及雜湊服務皆成功，Apple 儲存、129 鍵雙語與兩種引用方式也通過。
-- [整合測試](../../../macos/Tests/AIROOMCoreTests/FilePublicationTests.swift)先保存舊主檔與一份舊附件，再加入 first.txt 和 second.txt。在實際準備主檔、兩份附件及安裝連結後，刻意讓最後一次替換拋出無寫入權限。核對四次呼叫順序、來源權限 0600、錯誤類型、舊主檔逐位元組一致、舊附件仍可讀、重載成功，新連結與暫存目錄已移除。另一例在設定權限時拋錯，確認完全沒有進入替換且原檔未變。
+- [整合測試](../../../core/Tests/AIROOMCoreTests/FilePublicationTests.swift)先保存舊主檔與一份舊附件，再加入 first.txt 和 second.txt。在實際準備主檔、兩份附件及安裝連結後，刻意讓最後一次替換拋出無寫入權限。核對四次呼叫順序、來源權限 0600、錯誤類型、舊主檔逐位元組一致、舊附件仍可讀、重載成功，新連結與暫存目錄已移除。另一例在設定權限時拋錯，確認完全沒有進入替換且原檔未變。
 
 ## 反向驗證
 

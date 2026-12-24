@@ -28,9 +28,9 @@ Codex 於 2026-12-18 從 #379 合併點 `c8046f17257ea5241cfac6876bb6194b9c69f5a
 
 ### 測試輸入與結果
 
-[檔案套件](../../../macos/Packages/AIROOMFiles/Tests/AIROOMFilesTests/WindowsFileIDTests.swift)逐一翻轉 16 個位元組，各自都讓身分不同。長度 0、8、15、17 均被拒絕。驗證高位非零的專案回執無法輸出，ReFS、exFAT、未知磁碟或索引不符時均不能靠舊數字清理。Windows 實機建立目錄及內容為 1、2、3 的「實測.dat」，另開控制代碼直接詢問 WinSDK，兩者序號及 16 個位元組都一致。環境變數要求實際查到 NTFS。
+[檔案套件](../../../core/Packages/AIROOMFiles/Tests/AIROOMFilesTests/WindowsFileIDTests.swift)逐一翻轉 16 個位元組，各自都讓身分不同。長度 0、8、15、17 均被拒絕。驗證高位非零的專案回執無法輸出，ReFS、exFAT、未知磁碟或索引不符時均不能靠舊數字清理。Windows 實機建立目錄及內容為 1、2、3 的「實測.dat」，另開控制代碼直接詢問 WinSDK，兩者序號及 16 個位元組都一致。環境變數要求實際查到 NTFS。
 
-[六個交易測試](../../../macos/Tests/AIROOMCoreTests/MaterialTransactionTests.swift)以暫存附件 1、狀態 2、替換檔 9 測試。低半同為 42，只改高半或只改磁碟區序號高位，兩案都保留 9。分別改目錄高半、低半或磁碟區時保留回執和連結，改回完全相同才清理。另驗高半為零仍不能以不可信的舊編號清理、混合與缺欄位的回執不清理、查詢拋錯保留一筆待回復項目且重試成功。上述預期與實際相符。
+[六個交易測試](../../../core/Tests/AIROOMCoreTests/MaterialTransactionTests.swift)以暫存附件 1、狀態 2、替換檔 9 測試。低半同為 42，只改高半或只改磁碟區序號高位，兩案都保留 9。分別改目錄高半、低半或磁碟區時保留回執和連結，改回完全相同才清理。另驗高半為零仍不能以不可信的舊編號清理、混合與缺欄位的回執不清理、查詢拋錯保留一筆待回復項目且重試成功。上述預期與實際相符。
 
 ## 重跑
 

@@ -42,8 +42,8 @@ bash Scripts/test-swiftpm-consumers.sh release
 
 ## 輸入、預期與實際
 
-- [StorageBoundaryTests](../../../macos/Tests/AIROOMCoreTests/StorageBoundaryTests.swift) 在 Mac 和無畫面兩端分別驗無保護服務、遷移失敗、金鑰鎖定、沒有匯出服務、15 位元組鹽值、版本 2、迭代次數 65,538 的大端序、誤置於受保護檔案的明文。錯誤時保留來源及既有目的檔。金鑰失效時主檔、舊附件及原備份逐位元組不變。
-- [AppleStorageTests](../../../macos/Tests/AIROOMCoreTests/AppleStorageTests.swift) 用臨時 AES 金鑰代替鑰匙圈取值。以原先的 AIROOM1 與 AES.GCM.combined 格式產生資料，新版讀取並另存，再用原格式直接解密核對。錯誤密碼及改動末位元組時主檔與匯出檔不變、無新增備份。保持相同密碼、鹽值和迭代數，僅更換驗證檔頭也被拒絕。
+- [StorageBoundaryTests](../../../core/Tests/AIROOMCoreTests/StorageBoundaryTests.swift) 在 Mac 和無畫面兩端分別驗無保護服務、遷移失敗、金鑰鎖定、沒有匯出服務、15 位元組鹽值、版本 2、迭代次數 65,538 的大端序、誤置於受保護檔案的明文。錯誤時保留來源及既有目的檔。金鑰失效時主檔、舊附件及原備份逐位元組不變。
+- [AppleStorageTests](../../../core/Tests/AIROOMCoreTests/AppleStorageTests.swift) 用臨時 AES 金鑰代替鑰匙圈取值。以原先的 AIROOM1 與 AES.GCM.combined 格式產生資料，新版讀取並另存，再用原格式直接解密核對。錯誤密碼及改動末位元組時主檔與匯出檔不變、無新增備份。保持相同密碼、鹽值和迭代數，僅更換驗證檔頭也被拒絕。
 - 用 [PortableBridgeCheck.swift](PortableBridgeCheck.swift) 在新舊兩個獨立副本交互讀寫。各自加入 Tests/AIROOMCoreTests，從兩份 macos 目錄依序執行下列命令，三次共用同一新建空目錄 D。舊版自讀、新讀舊、舊讀新都通過。用不同 Unicode 正規化形式的密碼讀回，核對版本、時間、合成稱呼及附件四個位元組，錯誤密碼必須失敗。兩份隨機密文不要求相同。
 
 ```sh

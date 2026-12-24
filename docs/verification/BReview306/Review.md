@@ -13,17 +13,17 @@
 | 合併批次 | 本輪核對的行為和實測 | 判斷、限制與後續 |
 |---|---|---|
 | #367、#368 | 核對 A 基線來源、0.6.0 測資及版本變更。從 06b37de 直接跑到 1,275 項 Mac 測試，另 231 項無畫面。 | #367 增加兩個 0.6.0 案例，故封存清單比起點多兩筆。兩筆都能在候選找到且通過。 |
-| #369，CLI 事件 | [事件解析](../../../macos/Sources/AIROOMCore/CLIEvents.swift) 分開處理 Claude 分段、Codex 終態、DeepSeek 會話 ID 和 Antigravity 拒絕條件。核對已收到輸出後不可誤重送。M01、M02。 | 累加和續談測試均過。#395 的位元組比對本輪通過，仍有前輪間歇失敗紀錄。 |
-| #370，儲存 | [LocalState](../../../macos/Sources/AIROOMCore/LocalState.swift) 在建目錄前檢查保護服務。舊檔寫入後驗讀成功才移除舊值。Apple 預設和可攜匯出服務由宿主供應。M03、M29、L2、W2。 | 三台的舊檔雙啟動均過。替身無法證明正式裝置讀到原金鑰，保留 #372。 |
+| #369，CLI 事件 | [事件解析](../../../core/Sources/AIROOMCore/CLIEvents.swift) 分開處理 Claude 分段、Codex 終態、DeepSeek 會話 ID 和 Antigravity 拒絕條件。核對已收到輸出後不可誤重送。M01、M02。 | 累加和續談測試均過。#395 的位元組比對本輪通過，仍有前輪間歇失敗紀錄。 |
+| #370，儲存 | [LocalState](../../../core/Sources/AIROOMCore/LocalState.swift) 在建目錄前檢查保護服務。舊檔寫入後驗讀成功才移除舊值。Apple 預設和可攜匯出服務由宿主供應。M03、M29、L2、W2。 | 三台的舊檔雙啟動均過。替身無法證明正式裝置讀到原金鑰，保留 #372。 |
 | #373、#375，套件與檔案 | 比對封存雜湊、相互獨立的串流、檔案授權釋放和發佈失敗。M04、M31。 | M31 只換測試輸入。套件功能與舊測資相符。移動模組後的匯入差異見下。 |
-| #376，附件交易 | [MaterialTransaction](../../../macos/Sources/AIROOMCore/MaterialTransaction.swift) 持鎖處理回復與發佈，確認資料夾身分和來源連結後才移除。M05、M06。另跑 MaterialLockCheck。 | 三台測得第二個寫入者會等第一個結束，之後可接手。複製的標記不能當成原始目錄。 |
+| #376，附件交易 | [MaterialTransaction](../../../core/Sources/AIROOMCore/MaterialTransaction.swift) 持鎖處理回復與發佈，確認資料夾身分和來源連結後才移除。M05、M06。另跑 MaterialLockCheck。 | 三台測得第二個寫入者會等第一個結束，之後可接手。複製的標記不能當成原始目錄。 |
 | #378，工作副本 | 比對 WorkspaceStaging、WorkspaceDirectory、DeskRecovery 搬移前後的篩選、頁面切分、快照、衝突與還原順序。M07、M08。 | 固定快照與忽略生成檔的案例通過。Windows 完整工作樹處理仍受 #388 限制。 |
 | #379、#381，刪除及檔案身分 | 核對刪除回執、移動失敗後的補償、不同目錄替換、卷號與完整檔案編號。M09、M10。 | 實測 Windows NTFS。M10 用合成卷號，沒有實體 ReFS 資料，#382 仍開啟。 |
-| #383，外部程序與 Git | 比對 [CLIExecutors](../../../macos/Sources/AIROOMCore/CLIExecutors.swift)、CLIAttempt、PromptProcess、帳號狀態及命令中心。檢查租用釋放、拒絕續談後的完整提示、寫入事件，M11–M13。 | 發現 [#408](https://github.com/GangeWang/AI-Room-Native/issues/408) 的 Mac 長輸出逾時，06b37de 已存在。[複核](Probes.md) 使用一般寫入後，在 Linux 也重現。Windows 原生 CLI 和本機通訊尚未驗收。 |
+| #383，外部程序與 Git | 比對 [CLIExecutors](../../../core/Sources/AIROOMCore/CLIExecutors.swift)、CLIAttempt、PromptProcess、帳號狀態及命令中心。檢查租用釋放、拒絕續談後的完整提示、寫入事件，M11–M13。 | 發現 [#408](https://github.com/GangeWang/AI-Room-Native/issues/408) 的 Mac 長輸出逾時，06b37de 已存在。[複核](Probes.md) 使用一般寫入後，在 Linux 也重現。Windows 原生 CLI 和本機通訊尚未驗收。 |
 | #385，舞台、圖片及 PDF | 比對影像讀取上限、旋轉後尺寸、PDF 文字、語音及舞台注入。M14–M16。OBS 透過測試版工作台實際錄影。 | 裝置測試覆蓋 OBS。VTS、真實語音與模型服務沒有在此批重跑。#384 的截斷 PNG 問題仍另列。 |
 | #390，獨立建置 | 核對 JSON 數字與布林判別、指揮室和擁有者共用序列執行器。M17、M18。Linux Release Core、依賴圖與獨立套件分開驗。 | Linux 通過。Windows 75 個原有失敗保留逐案紀錄，交給 #386–#389。 |
 | #392、#394、#396、#397 | 核對換核工作歸屬、基線決定、相依鎖檔、平台條件、兩份 DeskReplayTests 與 FakeCLIRunner 內容相同。 | 三台的套件鎖檔未改。固定測資沒有因拆分目標重寫。 |
-| #398、#399，完整工作站 | [WorkstationHost](../../../macos/Sources/AIROOMCore/WorkstationHost.swift) 與 App 共享草稿、房間和排程選取、還原入口、全部中止、指揮室收尾、通知與專案選取。M19–M21。另以 #398 合併版重跑服務注入探測。 | [#407](https://github.com/GangeWang/AI-Room-Native/issues/407) 讓外部客戶端指定的家目錄與 CLI 實際接到的 HOME 有機會不一致。#398 起即可重現。原有 runner 配對疑慮 #340 仍保留。 |
+| #398、#399，完整工作站 | [WorkstationHost](../../../core/Sources/AIROOMCore/WorkstationHost.swift) 與 App 共享草稿、房間和排程選取、還原入口、全部中止、指揮室收尾、通知與專案選取。M19–M21。另以 #398 合併版重跑服務注入探測。 | [#407](https://github.com/GangeWang/AI-Room-Native/issues/407) 讓外部客戶端指定的家目錄與 CLI 實際接到的 HOME 有機會不一致。#398 起即可重現。原有 runner 配對疑慮 #340 仍保留。 |
 | #400，單一通知及直播等待 | 核對登記順序、解除訂閱、送出與停止交錯的終態。M22、M23。 | 舊單一回呼與布林等待入口已移除。呼叫端應保留訂閱物件，採用明確回合結果。 |
 | #401，Mac 畫面 | 核對 WorkbenchModel 到 Store 的接線，主窗與選單根節點的環境物件，設定、提醒、帳號、額度、頭像快取和 OBS 收尾。M24、M25。 | 觀察測試與環境掛載通過。八頁操作與舊系統視窗轉換不能由模型測試推定，本輪不代替 #307。 |
 | #402，平台選擇 | 對照覆寫路徑、Mac 套件查找、環境允許清單和登入腳本。M26、M27。另補測 HOME 有值卻與參數不同的組合。 | M27 只涵蓋沒有 HOME 的退回路徑。#407 在拆分前已存在。#403 的 Linux 暫存目錄清理仍另列。 |

@@ -26,7 +26,7 @@ bash Scripts/test-swiftpm-consumers.sh release
 | Mac 全量 | 1,231 項，1,214 通過，17 預設跳過，0 失敗。與原版逐名一致。 |
 | 獨立 Core | 移除 App 和 Apple PDF 目標後 194/194 通過，包含 03 的固定重播。 |
 | Release | Native 14、Core 52 共 66/66 通過。 |
-| 外部程式 | 用實際的 SwiftPM 產品及把呈現原始碼放在另一套件的兩個路徑，各自核對[既有 129 鍵](../../../macos/Tests/Fixtures/interface-279.json)的中英文、8 個存檔鍵、未知文字與換行保留，再抽核階段、刪除標籤。Debug 和 Release 均通過。這是分開套件邊界的驗證，尚未發行獨立套件。 |
+| 外部程式 | 用實際的 SwiftPM 產品及把呈現原始碼放在另一套件的兩個路徑，各自核對[既有 129 鍵](../../../core/Tests/Fixtures/interface-279.json)的中英文、8 個存檔鍵、未知文字與換行保留，再抽核階段、刪除標籤。Debug 和 Release 均通過。這是分開套件邊界的驗證，尚未發行獨立套件。 |
 | 文件範例 | 另建兩個相鄰目錄，從 README 擷取兩段 Swift，執行 `swift run Consumer` 得到 Lounge、You。移除呈現產品並只印 `InterfaceLanguage.english.rawValue` 得到 en。 |
 | OBS | 以分支同版程式碼和獨立的實機驗收入口，在 OBS 33.0.3 既有 QA 設定測試本機錄影。核對背景變化和字幕，呼叫兩次全部中止。工位和直播各取消一次，錄製啟停各一次，未推流。MKV 5.269 秒，H.264 1920×1080 與 AAC。ffmpeg 解碼至檔尾無錯，還原設定及場景集合，關閉測試行程。 |
 

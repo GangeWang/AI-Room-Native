@@ -28,9 +28,9 @@ B 段只做到「Core 能獨立運行」。這是擁有者 2026-12-19 定的：
   - Core 可以在 Linux 獨立建置。
   - Linux CI 會跑完整的 `swift test`，結果必須通過（948 通過，9 項外部服務跳過）。
   - `Scripts/check-core-graph.py` 在 Mac、Linux 和無畫面重播都會檢查正式產品和測試的相依圖。
-- **無畫面呼叫端只有工位：** [`HeadlessDeskHost`](../macos/Sources/AIROOMCore/HeadlessDeskHost.swift) 涵蓋載入、草稿、送出、停止、還原和還原確認。
-  - Mac 端用 [`MacReplayHost`](../macos/Tests/AIROOMNativeTests/MacReplayHost.swift)，無畫面端用 [`CoreReplayHost`](../macos/Tests/AIROOMCoreTests/CoreReplayHost.swift)（［調整 Claude 2026-12-19 21:44 +08:00］PR 2 起從 `Tests/HeadlessReplayTests/` 搬到這裡）。
-  - 兩者跑同一份 [`DeskReplayTests`](../macos/Tests/AIROOMNativeTests/DeskReplayTests.swift) 和[固定資料](../macos/Tests/Fixtures/desk-replay.json)。
+- **無畫面呼叫端只有工位：** [`HeadlessDeskHost`](../core/Sources/AIROOMCore/HeadlessDeskHost.swift) 涵蓋載入、草稿、送出、停止、還原和還原確認。
+  - Mac 端用 [`MacReplayHost`](../macos/Tests/AIROOMNativeTests/MacReplayHost.swift)，無畫面端用 [`CoreReplayHost`](../core/Tests/AIROOMCoreTests/CoreReplayHost.swift)（［調整 Claude 2026-12-19 21:44 +08:00］PR 2 起從 `Tests/HeadlessReplayTests/` 搬到這裡）。
+  - 兩者跑同一份 [`DeskReplayTests`](../macos/Tests/AIROOMNativeTests/DeskReplayTests.swift) 和[固定資料](../core/Tests/Fixtures/desk-replay.json)。
   - 接入方式見 [HeadlessDesk.md](verification/HeadlessDesk.md)。
 - **App 端不直接寫存檔：**
   - [`SharedStateBridgeTests`](../macos/Tests/AIROOMNativeTests/SharedStateBridgeTests.swift) 確認 `WorkbenchModel.archive`、`ArchiveStore.archive` 和各種執行中狀態在 App 端都是唯讀。
@@ -42,7 +42,7 @@ B 段只做到「Core 能獨立運行」。這是擁有者 2026-12-19 定的：
 ### 還沒有的（推論，動工前確認）
 
 - **房間、圓桌、排程、專案、直播、全部中止沒有無畫面入口：** 這些流程目前靠 AIROOMNative 的 `LoungeStore`、`RoundtableStore`、`AutomationStore`、`ProjectFlowStore`、`LiveStore`、`CommandRoomStore` 組裝 Core 服務，測試也在 `AIROOMNativeTests`。所以「第二個無 UI 呼叫端跑完整情境」目前只做到工位。
-  - ［調整 ZCode 2026-12-19 22:14 +08:00：這一點由 PR 3a 處理。Core 新增 [`WorkstationHost`](../macos/Sources/AIROOMCore/WorkstationHost.swift)，把組裝、`LaunchSequence`、還原、全部中止和結束提醒搬進 Core；房間的 engine 以 public 屬性露出，工位給一組和 `HeadlessDeskHost` 相同的方法。情境測試 `AIROOMCoreTests.WorkstationHostTests` 用一般的 `import AIROOMCore` 從啟動跑到結束，Mac、Linux、Windows 都會跑。App 自己的組裝還在，PR 3b 改用。說明見 [WorkstationHost.md](verification/WorkstationHost.md)。］
+  - ［調整 ZCode 2026-12-19 22:14 +08:00：這一點由 PR 3a 處理。Core 新增 [`WorkstationHost`](../core/Sources/AIROOMCore/WorkstationHost.swift)，把組裝、`LaunchSequence`、還原、全部中止和結束提醒搬進 Core；房間的 engine 以 public 屬性露出，工位給一組和 `HeadlessDeskHost` 相同的方法。情境測試 `AIROOMCoreTests.WorkstationHostTests` 用一般的 `import AIROOMCore` 從啟動跑到結束，Mac、Linux、Windows 都會跑。App 自己的組裝還在，PR 3b 改用。說明見 [WorkstationHost.md](verification/WorkstationHost.md)。］
 - **`WorkbenchModel` 還有轉送：** 它把子物件的 `objectWillChange` 轉給舊畫面（`WorkbenchModel.swift` 約 143 行的註解寫「while these property bridges exist」）。這屬於 UI 端，要不要算進「過渡期替代入口」，請在盤點時判斷。
 - **非 Mac 建置設定還沒定（[#374](https://github.com/GangeWang/AI-Room-Native/issues/374)，#380 已併入）：**
   - repo 沒有 `Package.resolved`，非 Mac 的 swift-asn1 版本沒鎖。

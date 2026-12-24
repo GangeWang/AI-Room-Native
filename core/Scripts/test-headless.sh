@@ -6,8 +6,10 @@ graph="$PWD/Scripts/check-core-graph.py"
 replayCheck="$PWD/Scripts/check-replay-cases.sh"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/airoom-headless.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
-tests="$stage/Tests/HeadlessReplayTests"
-mkdir -p "$stage/Sources" "$tests" "$stage/Tests/Fixtures"
+# DeskReplayTests is shared with the app and finds its samples from the repository root,
+# so the staged copy keeps the core/Tests layout.
+tests="$stage/core/Tests/HeadlessReplayTests"
+mkdir -p "$stage/Sources" "$tests" "$stage/core/Tests/Fixtures"
 for module in AIROOMCrypto AIROOMFiles; do
     mkdir -p "$stage/Packages/$module"
     cp -R "Packages/$module/"{Package.swift,Sources,Tests} "$stage/Packages/$module/"
@@ -28,7 +30,7 @@ for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostT
              OBSShowDirectorTests LiveStageDirectorTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
 done
-cp Tests/Fixtures/desk-replay.json "$stage/Tests/Fixtures/"
+cp Tests/Fixtures/desk-replay.json "$stage/core/Tests/Fixtures/"
 # The migration replay opens the same files by #filePath as the normal Core test target.
 mkdir "$tests/Fixtures"
 for file in legacy-state-0.2.49.json state-0.4.0.json state-0.6.0.json state-0.7.0.json; do
@@ -57,7 +59,8 @@ let package = Package(
             .product(name: "AIROOMCrypto", package: "AIROOMCrypto"),
             .product(name: "AIROOMFiles", package: "AIROOMFiles")
         ]),
-        .testTarget(name: "HeadlessReplayTests", dependencies: ["AIROOMCore", "AIROOMProcesses"], exclude: ["Fixtures"])
+        .testTarget(name: "HeadlessReplayTests", dependencies: ["AIROOMCore", "AIROOMProcesses"],
+                    path: "core/Tests/HeadlessReplayTests", exclude: ["Fixtures"])
     ]
 )
 SWIFT

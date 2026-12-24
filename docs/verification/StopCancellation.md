@@ -4,7 +4,7 @@ Codex 於 2026-12-15 在 Apple Silicon、macOS 27.3（26C60）、Swift 6.4、OBS
 
 ## 取消與收尾
 
-[直播引擎](../../macos/Sources/AIROOMCore/LiveShowEngine.swift) 與 [圖片引擎](../../macos/Sources/AIROOMCore/ImageGenerationEngine.swift) 只對尚未受理取消的工作保留 ID。若執行器拒絕取消，下一次停止仍能重試。圖片已顯示占位訊息但尚未啟動時，停止後不發請求。
+[直播引擎](../../core/Sources/AIROOMCore/LiveShowEngine.swift) 與 [圖片引擎](../../core/Sources/AIROOMCore/ImageGenerationEngine.swift) 只對尚未受理取消的工作保留 ID。若執行器拒絕取消，下一次停止仍能重試。圖片已顯示占位訊息但尚未啟動時，停止後不發請求。
 
 初版根據停止旗標決定是否收尾。自審發現，若在開播通知中同步要求停止，可能在停止後才啟動 OBS，並漏掉收尾。修正後，啟動前收到停止就不進入廣播。若在啟動回呼中收到停止，等回呼返回再結束廣播，且在通知收尾前先清掉標記。OBSShowDirector 沿用既有的輸出歸屬判斷。
 
@@ -21,7 +21,7 @@ swift test --skip-build
 bash Scripts/test-headless.sh
 ```
 
-[直播操作](../../macos/Tests/AIROOMNativeTests/LiveStoreTests.swift)、[廣播回呼](../../macos/Tests/AIROOMCoreTests/LiveShowEngineTests.swift)和[圖片操作](../../macos/Tests/AIROOMNativeTests/LoungeAutomationStoreTests.swift)使用合成回覆與測試替身。一般取消在同一輪主執行緒連按兩次，重試案例先讓執行器拒絕一次，再連按至共三次。
+[直播操作](../../macos/Tests/AIROOMNativeTests/LiveStoreTests.swift)、[廣播回呼](../../core/Tests/AIROOMCoreTests/LiveShowEngineTests.swift)和[圖片操作](../../macos/Tests/AIROOMNativeTests/LoungeAutomationStoreTests.swift)使用合成回覆與測試替身。一般取消在同一輪主執行緒連按兩次，重試案例先讓執行器拒絕一次，再連按至共三次。
 
 | 案例 | 期望及最終實測 |
 | --- | --- |
