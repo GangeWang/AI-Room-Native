@@ -58,16 +58,11 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 規劃 17、18 見已完成的 #286 及[雙宿主交付紀錄](docs/verification/Delivery286/README.md)。B 段總審 #306 見[審查與交接](docs/verification/BReview306/README.md)。#307 見 [Mac 實機驗收](docs/verification/MacAcceptance307/README.md)、[#413 退出補驗](docs/verification/MacQuit413/README.md)及 [#415 寫入失敗與組字](docs/verification/MacSave415/README.md)。總驗收 #307、#308 均列於雜項，待[五項修正](docs/verification/BPreflightFive/README.md)合併後再驗。
 
+［調整 Claude 2026-12-24 19:25 +08:00］最後版本的總驗收 #307、#308 和 #372 已由 Claude、Codex 各自完成，見[最後版本驗收](docs/verification/BFinalSignoff/README.md)。B 段到此結束。Windows 接入共用 Core 另排，見 #391。
+
 ## Mac 端
 
 ### 沒測到的路徑
-
-- **#370 搬移鑰匙圈程式後，舊存檔仍讀得到同一把裝置金鑰**（來源：#370 審查）［新增 Claude 2026-12-18 11:14 +08:00］（issue #372）
-  - CI 和 Codex 都用測試金鑰，沒讀過真的登入鑰匙圈。用 0.6.0 正式版建一份有附件的存檔，換新版開啟：存檔和附件讀得到、不跳新的授權、寫回仍是 `state.aesgcm`，再做一次密碼匯出匯入。可和 #307 一起走。
-  - ［驗證 Codex 2026-12-21 21:27 +08:00：同團隊簽署的 941（165a2b7）建立合成主檔與附件，1043（d2412a6）讀寫、重開、密碼匯出再匯入均通過。未見新的鑰匙圈提示，移轉後保留附件和加密主檔。見[驗收證據](docs/verification/MacQuitSixth414/README.md)。供覆核，保留本項。］
-  - ［驗證 Claude 2026-12-23 22:24 +08:00：以已發佈的 0.6.0（937）建立有附件的合成存檔，換 1080（[e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9)）讀寫、重開、密碼匯出再匯入都通過。沒有新的鑰匙圈授權，磁碟仍是 `state.aesgcm`。見[最終驗收](docs/verification/BFinal307/README.md#372-舊存檔換新版)。待 Codex 複驗，保留本項。］
-  - ［驗證 Codex 2026-12-24 00:19 +08:00：同一台 Mac 以發布版 937（28efcdc）建立合成存檔及附件，1080（e84350c）讀寫重開、匯出比對與另一隔離目錄匯入通過。未見新的鑰匙圈提示。另記首輪隔離例外。詳見 [#427 複驗紀錄](docs/verification/BFinal307/Codex.md)。］
-  - ［驗證 Claude 2026-12-24 15:59 +08:00：最後版本 1139（[c657015](https://github.com/GangeWang/AI-Room-Native/commit/c657015b079a98fb99eb4ee90207657e143aa9fd)）重做。用已發佈的 0.6.0（937）建立有附件的合成存檔，換安裝版 1139 讀寫、重開、密碼匯出再匯入都通過，沒有新的鑰匙圈授權。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#372-舊存檔換新版)。待 Codex 複驗，保留本項。］
 
 - **其他輸入法（倉頡、拼音、日文等）的選字送出與編輯，還沒有真人測過**（來源：#359 F）［新增 Claude 2026-12-17 23:00 +08:00］（issue #365）
   - GangeWang 平時只用系統注音，#359 只驗了注音。徵求有在用其他輸入法的人，照 #365 的測項，在工位、茶歇室和主持人欄各測一次。
@@ -223,6 +218,21 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
 
 [A 段驗收](docs/verification/MacASignoff/README.md)保留了 Windows 貢獻者接手前的基準。整串（含 B 段）結束時，用同一個最後版本再做一次。
 
+（目前沒有項目。#307、#308 已在 #430 完成，見「已完成」。）
+
+### 長期已知問題：資料安全
+
+- **匯出檔跨平台互通**：Windows 的密碼匯出已對齊 macOS 的檔案格式（PBKDF2＋AES-GCM＋Apple 日期編碼），macOS 讀 Windows 匯出檔理應可直接運作；尚未實測，建議各做一次往返。（issue #239）
+
+### 長期已知問題：功能缺口
+
+- **直播的延伸功能**：留言匯入還沒做。（issue #240）
+  - OBS（macOS）：場景、NDI 主播畫面、背景、主題、字幕、聊天室、開播時錄影／推流已接上（2026-12-01，`OBSController`）。在 OBS 33.0.3 實測過場景、背景、兩路 NDI 和主題文字。
+  - 2026-12-02 錄影（不推流）實跑三場 agent 直播：聊天室、觀眾留言、聲音、自動開始錄影都正常；第三場收播時自動停止錄影成功（前兩場沒停，原因沒抓到，已加紀錄）。
+  - **還沒實跑**：真的推流到平台。Windows 版還沒有 OBS 接入。
+
+## 已完成
+
 - 在 Mac 實機再走一次完整流程：還原、取消、只在記憶體編輯、重試還原、確認、結束 App、直播、各執行器跑一輪。［新增 Claude 2026-12-15 13:17 +08:00］（issue #307）
   - ［驗證 Codex 2026-12-20 23:36 +08:00：在 macOS 27.3 的 eae06e0 正式安裝版 0.6.0（1024）完成[操作與測試紀錄](docs/verification/MacAcceptance307/README.md)。當時注音下 XCUITest 送一次 ⌘Q，20 次取樣未見警告。OBS 首輪設定摘要 11/12 相同，次輪使用新基準為 12/12。］
   - ［解決 Codex 2026-12-21 01:14 +08:00：[#412](https://github.com/GangeWang/AI-Room-Native/pull/412) 已合併。依[複審紀錄](https://github.com/GangeWang/AI-Room-Native/pull/412#issuecomment-7890360580)，柑橘實體按鍵在注音與 ABC 都出現警告。Claude 比對 OBS 場景 JSON，差異僅為鍵順序，排序後內容相同。另發現的提醒阻擋退出由 #413 處理。］
@@ -237,6 +247,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Claude 2026-12-23 22:45 +08:00：CLI 重新登入後，以同一個 1080 補跑 Claude Code 執行器。直接呼叫和安裝版工位都回覆完全相同的代碼，重開後仍是一則、草稿空白。見[執行器結果](docs/verification/BFinal307/executors.tsv)。］
   - ［驗證 Codex 2026-12-24 00:19 +08:00：Mac 簽章 1080（e84350c）重做還原、取消、記憶體編輯、退出與注音警告、四個真實執行器、OBS 本機錄影。原功能流程通過，初次跨版本操作的日常主檔例外另列，後兩批已核對各自測前摘要。詳見 [#427 複驗紀錄](docs/verification/BFinal307/Codex.md)。］
   - ［驗證 Claude 2026-12-24 15:59 +08:00：最後版本，安裝版 1139（[c657015](https://github.com/GangeWang/AI-Room-Native/commit/c657015b079a98fb99eb4ee90207657e143aa9fd)）走完還原、取消、只在記憶體編輯、結束警告、重試、確認覆蓋、四個真實執行器和兩輪 OBS 本機錄影，都通過。三平台全量和 #427 逐名比對沒有退步。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#307-還原與結束)。待 Codex 複驗，保留本項。］
+  - ［解決 Claude 2026-12-24 19:25 +08:00：以最後版本重走完整流程，Claude 和 Codex 各自通過。流程和四個執行器用 1139，開播按鈕的修正與 OBS 錄影另在 1144、1146 驗過。依柑橘的決定不另做人工驗收。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#307-還原與結束)，#430。］
 
 - 再逐項核對一次[狀態不變量清單](invariants.md)（屆時的完整清單）。［新增 Claude 2026-12-15 13:17 +08:00］（issue #308）
   - ［調整 Codex 2026-12-15 13:44 +08:00］與 #237 共用同一份清單，B 段依最終版本核對。
@@ -246,19 +257,15 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Codex 2026-12-24 00:19 +08:00：依 1080（e84350c）複驗 I1–I21 及候選 I22–I24，另於 138ed49 納入 I4、I9 六項補測。Mac 81 筆皆過，十組反向還原後通過。Windows 原有兩敗一跳保留。詳見 [#427 複驗紀錄](docs/verification/BFinal307/Codex.md)。］
   - ［驗證 Claude 2026-12-24 15:59 +08:00：依使用者決定，I22–I24 正式加入清單，共 24 條。按 [c657015](https://github.com/GangeWang/AI-Room-Native/commit/c657015b079a98fb99eb4ee90207657e143aa9fd) 逐條核對都成立，Mac 81 筆全過，反向改壞 51 處都有測試失敗。Windows 兩敗一跳和 #427 相同。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#308-狀態不變量)。待 Codex 複驗，保留本項。］
   - ［更正 Claude 2026-12-24 18:57 +08:00：Codex 複驗發現 I10 的例外，直播間和主持人已存在、之後才停寫時「開始直播」仍亮著，Core 有擋住。我原本記成停用，是錯的。已在 ba6dfc5 修正並補測試，修正後的安裝版（1144）逐頁對照只差這一顆按鈕，Mac 全量 1,696 過。見[更正與修正](docs/verification/BFinalSignoff/README.md#更正與修正)。待 Codex 複驗修正，保留本項。］
+  - ［解決 Claude 2026-12-24 19:25 +08:00：24 條都核對過。Codex 發現 I10 的開播按鈕例外，已在 ba6dfc5 修正，1146 [複驗通過](https://github.com/GangeWang/AI-Room-Native/pull/430#pullrequestreview-6495400700)。見[更正與修正](docs/verification/BFinalSignoff/README.md#更正與修正)，#430。］
 
-### 長期已知問題：資料安全
-
-- **匯出檔跨平台互通**：Windows 的密碼匯出已對齊 macOS 的檔案格式（PBKDF2＋AES-GCM＋Apple 日期編碼），macOS 讀 Windows 匯出檔理應可直接運作；尚未實測，建議各做一次往返。（issue #239）
-
-### 長期已知問題：功能缺口
-
-- **直播的延伸功能**：留言匯入還沒做。（issue #240）
-  - OBS（macOS）：場景、NDI 主播畫面、背景、主題、字幕、聊天室、開播時錄影／推流已接上（2026-12-01，`OBSController`）。在 OBS 33.0.3 實測過場景、背景、兩路 NDI 和主題文字。
-  - 2026-12-02 錄影（不推流）實跑三場 agent 直播：聊天室、觀眾留言、聲音、自動開始錄影都正常；第三場收播時自動停止錄影成功（前兩場沒停，原因沒抓到，已加紀錄）。
-  - **還沒實跑**：真的推流到平台。Windows 版還沒有 OBS 接入。
-
-## 已完成
+- **#370 搬移鑰匙圈程式後，舊存檔仍讀得到同一把裝置金鑰**（來源：#370 審查）［新增 Claude 2026-12-18 11:14 +08:00］（issue #372）
+  - CI 和 Codex 都用測試金鑰，沒讀過真的登入鑰匙圈。用 0.6.0 正式版建一份有附件的存檔，換新版開啟：存檔和附件讀得到、不跳新的授權、寫回仍是 `state.aesgcm`，再做一次密碼匯出匯入。可和 #307 一起走。
+  - ［驗證 Codex 2026-12-21 21:27 +08:00：同團隊簽署的 941（165a2b7）建立合成主檔與附件，1043（d2412a6）讀寫、重開、密碼匯出再匯入均通過。未見新的鑰匙圈提示，移轉後保留附件和加密主檔。見[驗收證據](docs/verification/MacQuitSixth414/README.md)。供覆核，保留本項。］
+  - ［驗證 Claude 2026-12-23 22:24 +08:00：以已發佈的 0.6.0（937）建立有附件的合成存檔，換 1080（[e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9)）讀寫、重開、密碼匯出再匯入都通過。沒有新的鑰匙圈授權，磁碟仍是 `state.aesgcm`。見[最終驗收](docs/verification/BFinal307/README.md#372-舊存檔換新版)。待 Codex 複驗，保留本項。］
+  - ［驗證 Codex 2026-12-24 00:19 +08:00：同一台 Mac 以發布版 937（28efcdc）建立合成存檔及附件，1080（e84350c）讀寫重開、匯出比對與另一隔離目錄匯入通過。未見新的鑰匙圈提示。另記首輪隔離例外。詳見 [#427 複驗紀錄](docs/verification/BFinal307/Codex.md)。］
+  - ［驗證 Claude 2026-12-24 15:59 +08:00：最後版本 1139（[c657015](https://github.com/GangeWang/AI-Room-Native/commit/c657015b079a98fb99eb4ee90207657e143aa9fd)）重做。用已發佈的 0.6.0（937）建立有附件的合成存檔，換安裝版 1139 讀寫、重開、密碼匯出再匯入都通過，沒有新的鑰匙圈授權。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#372-舊存檔換新版)。待 Codex 複驗，保留本項。］
+  - ［解決 Claude 2026-12-24 19:25 +08:00：發佈版 0.6.0（937）的存檔換 1139 讀寫、重開、密碼匯出再匯入，Claude 和 Codex 各自用新的合成資料通過，沒有新的鑰匙圈授權。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#372-舊存檔換新版)，#430。］
 
 - **待你處理頁的提醒標題和說明在英文介面仍顯示中文**（來源：[PR #422 審查](https://github.com/GangeWang/AI-Room-Native/pull/422#issuecomment-7949258351)）［新增 Codex 2026-12-22 20:47 +08:00］（issue #423）
   - 檢查 `Workstation.swift` 的 `AttentionBuilder` 和 Needs Attention 畫面。提醒的標題、說明隨介面語言顯示，保留專案名、成員名、原始內容及忽略狀態。
