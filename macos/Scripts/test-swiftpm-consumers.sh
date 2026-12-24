@@ -57,6 +57,20 @@ _ = macHost
 }
 let earlier: @MainActor (any SavedStateHolding, ActivityState) -> Void = earlierSpellings
 _ = earlier
+
+// A session written before `exitReason` existed still conforms.
+@MainActor final class ClientSession: LiveAgentSession {
+    var onExit: (@Sendable (String) -> Void)?
+    var onNote: (@Sendable (String) -> Void)?
+    func start() async throws {}
+    func send(_ text: String) {}
+    func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome { .completed }
+    func stop() {}
+}
+await MainActor.run {
+    let session: any LiveAgentSession = ClientSession()
+    precondition(session.exitReason == nil)
+}
 print("Mac stage API compiled")
 
 // Subscriptions must work from a separate package, without @testable or UI bridges.

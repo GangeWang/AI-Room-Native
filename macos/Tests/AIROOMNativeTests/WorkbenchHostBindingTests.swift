@@ -202,6 +202,29 @@ final class WorkbenchHostBindingTests: XCTestCase {
         XCTAssertEqual(status.message, "Reminder · Tea: 原文 4")
     }
 
+    /// An added member's ID is a random code, and a built-in one keeps its ID after being renamed.
+    func testLiveReportsCallMembersByTheNameOnTheirCard() throws {
+        let status = WorkbenchStatus()
+        let archive = ArchiveStore(persistence: nil, runner: FakeCLIRunner([:]), status: status)
+        let callbacks = WorkbenchPresentation(archive, status: status, notify: { _, _ in }).outlets
+        let added = MemberID(rawValue: "m-3fa2b1")
+        archive.state.archive.addMember(MemberCard(agent: added, executor: .codex, name: "小茶"))
+        let codex = try XCTUnwrap(archive.state.archive.members.firstIndex { $0.agent == .codex })
+        archive.state.archive.members[codex].name = "阿寇"
+        for (member, name) in [(added, "小茶"), (.codex, "阿寇"), (.claude, "Claude Code")] {
+            archive.state.archive.settings.language = .zhTW
+            callbacks.report(.live(.quotaExhausted(member)))
+            XCTAssertEqual(status.message, "\(name) 的官方額度已用盡，直播已暫停。")
+            callbacks.report(.live(.replyFailed(member)))
+            XCTAssertEqual(status.message, "直播已停止，因為 \(name) 的回覆沒有成功完成。請檢查帳號及連線。")
+            archive.state.archive.settings.language = .english
+            callbacks.report(.live(.quotaExhausted(member)))
+            XCTAssertEqual(status.message, "Show paused. \(name) ran out of quota.")
+            callbacks.report(.live(.replyFailed(member)))
+            XCTAssertEqual(status.message, "Show stopped because \(name) did not finish replying. Check the account and connection.")
+        }
+    }
+
     func testKeepingTheRunnerAndCallbacksDoesNotKeepTheWindowOrHostAlive() async throws {
         let runner = FakeCLIRunner([:])
         weak var weakModel: WorkbenchModel?

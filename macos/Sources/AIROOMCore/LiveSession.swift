@@ -31,7 +31,7 @@ package final class LiveSession {
                              broadcast: any LiveBroadcasting, bodyExecutable: @escaping () -> URL?,
                              bodyServices: LiveBodyServices = LiveBodyServices(), quotaNow: @escaping () -> Date = { .now },
                              report: @escaping @MainActor (LiveReport) -> Void = { _ in }) -> LiveShowEngine {
-        LiveShowEngine(state: state, services: LiveShowServices(
+        var services = LiveShowServices(
             runner: runner, workspace: workspace, stage: stage, broadcast: broadcast,
             executor: { runner.executor(for: $0) },
             quotaExhausted: { agent in QuotaSignal.blocks(quotas.quota(of: agent), now: quotaNow()) },
@@ -39,7 +39,9 @@ package final class LiveSession {
             makeSession: { agent, body, hub, cwd, settings in
                 try bodyServices.session(for: agent, runner: runner, body: body, hub: hub, cwd: cwd, settings: settings)
             },
-            report: report))
+            report: report)
+        services.programQuotaExhausted = { QuotaSignal.blocks(quotas.samples[$0], now: quotaNow()) }
+        return LiveShowEngine(state: state, services: services)
     }
 
     package func buildOBSScene() {

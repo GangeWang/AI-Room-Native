@@ -152,6 +152,21 @@ final class ProjectWorkspaceTests: XCTestCase {
         XCTAssertEqual(item.kind, .acceptance)
         XCTAssertEqual(item.target, .project(flow.id))
     }
+
+    func testAttentionNamesTheMemberWhoseQuotaRanOut() throws {
+        let added = MemberID(rawValue: "m-3fa2b1")
+        var state = SavedState()
+        state.addMember(MemberCard(agent: added, executor: .codex, name: "小茶"))
+        for (member, name) in [(added, "小茶"), (.codex, "Codex")] {
+            var flow = ProjectFlow(title: "網站", folder: "/tmp", members: [.claude, member])
+            flow.step = .executing
+            flow.quotaWaits = [FlowQuotaWait(agent: member, stage: "Build", message: "Usage limit")]
+            state.projectFlows = [flow]
+            XCTAssertEqual(AttentionBuilder.items(state: state, cli: [:]).map(\.reason), [.quotaExhausted(project: "網站", member: name)])
+            state.projectFlows[0].quotaWaits[0].ready = true
+            XCTAssertEqual(AttentionBuilder.items(state: state, cli: [:]).map(\.reason), [.quotaRecovered(project: "網站", member: name)])
+        }
+    }
 }
 
 final class PlanRevisionTests: XCTestCase {

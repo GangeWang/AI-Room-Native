@@ -10,6 +10,7 @@ package enum FailureNote: String, NoteTemplate {
     case programMissing = "找不到可執行的 %@。可使用 ChatGPT.app / Codex.app 內附的 codex-cli，或在設定指定完整執行檔路徑。"
     case programUnknown = "此版本不支援存檔中的程式，已暫停這位成員。請更新 AI Room 或到人物卡選擇其他程式，再啟用成員。"
     case programUnsupported = "此版本不支援「%@」，已暫停這位成員。請更新 AI Room 或到人物卡選擇其他程式，再啟用成員。"
+    case bodyUnsupported = "%@ 不能操控直播的身體。目前只有 Claude Code 和 Codex 可以。"
     case workFolderMissing = "工作資料夾不存在：%@"
     case invalidPrompt = "請輸入內容（最多 30,000 字）。"
     case unreadableReply = "%@ 未輸出可辨識的回覆，沒有自動重送請求。"

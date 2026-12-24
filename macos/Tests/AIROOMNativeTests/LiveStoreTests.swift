@@ -338,7 +338,9 @@ final class LiveStoreTests: XCTestCase {
         XCTAssertTrue(session.stopped)
         XCTAssertFalse(session.turnStarted)
         XCTAssertEqual(session.briefCount, 0)
-        XCTAssertEqual(bodies.sessions.count, 1)
+        // Every host's session is made up front, but the next one never starts and is let go.
+        XCTAssertEqual(bodies.started, [.claude])
+        XCTAssertEqual(bodies.sessions.map(\.stopped), [true, true])
     }
 
     @MainActor

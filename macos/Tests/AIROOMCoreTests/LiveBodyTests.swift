@@ -239,7 +239,29 @@ final class AgentSessionTests: XCTestCase {
                                                                model: "", effort: ""))
         try await session.start()
         defer { session.stop() }
+        XCTAssertNil(session.exitReason)
         let ended = await session.sendAndAwaitTurn("hello", timeout: 10)
         XCTAssertEqual(ended, .completionUnconfirmed)
+        XCTAssertEqual(session.exitReason, "exited (3)")
+        let after = await session.sendAndAwaitTurn("anyone there?", timeout: 10)
+        XCTAssertEqual(after, .notSent)
+        session.stop()
+        XCTAssertEqual(session.exitReason, "exited (3)")
+    }
+
+    func testStoppingASessionIsNotAnExit() async throws {
+        let fake = try fakeClaude()
+        defer { try? FileManager.default.removeItem(at: fake.folder) }
+        let session = AgentSession(kind: .claude, binary: fake.binary, cwd: fake.folder,
+                                   plan: LiveAgentPlan.session(body: MCPServerLaunch(command: "/bin/true", arguments: [], environment: [:]),
+                                                               model: "", effort: ""))
+        try await session.start()
+        async let turn = session.sendAndAwaitTurn("hello", timeout: 10)
+        try await Task.sleep(for: .milliseconds(100))
+        session.stop()
+        _ = await turn
+        // The process ends a moment later, because it was told to.
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertNil(session.exitReason)
     }
 }

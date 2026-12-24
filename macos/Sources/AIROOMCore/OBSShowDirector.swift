@@ -88,6 +88,7 @@ public final class OBSShowDirector: LiveBroadcasting {
     /// How long the first line may wait for OBS. Normally the opening takes a fraction of a
     /// second; each request of an unresponsive OBS would otherwise add its own timeout.
     private let openingLimit: Duration
+    private let stopWait: OBSStopWait
 
     public convenience init(client: any OBSControlClient,
                             writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
@@ -95,8 +96,10 @@ public final class OBSShowDirector: LiveBroadcasting {
     }
 
     package init(client: any OBSControlClient, applicationAudioID: String?, openingLimit: Duration = .seconds(10),
+                 stopLimit: Duration = .seconds(3),
                  writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
         self.openingLimit = openingLimit
+        stopWait = OBSStopWait(limit: stopLimit)
         self.client = client
         panels = OBSTextPanels()
         scene = OBSSceneBuilder(client: client, panels: panels, writeBackground: writeBackground)
@@ -427,6 +430,12 @@ public final class OBSShowDirector: LiveBroadcasting {
             if stopping != nil {
                 stopActions = nil
                 outputStatus = .stopping
+            } else if isConnected, outputs.onlyAwaitsStopped, !stopWait.isOver {
+                stopActions = nil
+                outputStatus = .stopping
+                // An earlier stop that failed asked the owner to check OBS; this one was accepted.
+                if case .verifyStopped = lastWarning { lastWarning = nil }
+                stopWait.begin { [weak self] in self?.updateOutputStatus() }
             } else if !outputs.isEmpty {
                 stopActions = isConnected && outputs.hasRetryable ? .retryOrConfirm : .confirm
                 outputStatus = connectionID == nil ? .disconnected : .awaitingStop
@@ -448,6 +457,7 @@ public final class OBSShowDirector: LiveBroadcasting {
     }
 
     private func finishShow() {
+        stopWait.reset()
         showSettings = nil
         stopActions = nil
         showInProgress = false

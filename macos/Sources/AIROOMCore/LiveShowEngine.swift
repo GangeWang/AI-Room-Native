@@ -3,12 +3,19 @@ import Foundation
 /// A member's own agent kept running for a whole body-driven show.
 @MainActor
 public protocol LiveAgentSession: AnyObject {
+    /// Why the program ended by itself; nil while it runs or after `stop()`. Set before a waiting turn is released.
+    var exitReason: String? { get }
     var onExit: (@Sendable (String) -> Void)? { get set }
     var onNote: (@Sendable (String) -> Void)? { get set }
     func start() async throws
     func send(_ text: String)
     func sendAndAwaitTurn(_ text: String, timeout: TimeInterval) async -> AgentTurnOutcome
     func stop()
+}
+
+public extension LiveAgentSession {
+    /// A session that does not say so is reported as not finishing its turn in time.
+    var exitReason: String? { nil }
 }
 
 extension AgentSession: LiveAgentSession {}
@@ -57,6 +64,11 @@ public struct LiveShowServices {
     public var executor: @MainActor (MemberID) -> Executor
     /// A fresh reading says this member's official quota is used up.
     public var quotaExhausted: @MainActor (MemberID) -> Bool
+    /// The same for one program. A body session stays on the program it was made with, while the member's
+    /// card can name another one during the show. Without it, `quotaExhausted` answers for the member.
+    var programQuotaExhausted: (@MainActor (Executor) -> Bool)?
+    /// The clock the show's time limit is measured with.
+    var now: () -> Date = { .now }
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
     /// The body helper program, if it is installed.
@@ -121,8 +133,8 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     private lazy var bodyShow: LiveBodyShow = {
         let show = LiveBodyShow(state: state, services: services, cues: LiveBodyShow.Cues(
             stopped: { [weak self] in self?.stopRequested ?? true },
-            nextSpeaker: { [weak self] index, started, config, last in
-                self?.nextSpeaker(index: index, started: started, config: config, last: last)
+            nextSpeaker: { [weak self] hosts, started, config, last in
+                self?.nextSpeaker(among: hosts, started: started, config: config, last: last)
             },
             spoke: { [weak self] member, line in
                 guard let self else { return }
@@ -290,10 +302,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
             return
         }
         let showID = room.id
-        let start = Date()
-        let hosts = room.participants.filter(enabled.contains)
-        let bodies = archive.liveStage.agentBodies && !hosts.isEmpty
-            && hosts.allSatisfy { AgentSession.Kind(services.executor($0)) != nil }
+        let start = services.now()
         task = Task { [weak self] in
             guard let self else { return }
             await self.obs.waitForOpening()
@@ -301,7 +310,8 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 self.finish(roomID: showID)
                 return
             }
-            if bodies { await self.bodyLoop(roomID: showID, started: start, config: config) }
+            // Decided after the opening: a host's program can still be switched while OBS starts.
+            if self.hostsDriveBodies(roomID: showID) { await self.bodyLoop(roomID: showID, started: start, config: config) }
             else { await self.lineLoop(roomID: showID, started: start, config: config) }
         }
     }
@@ -374,22 +384,12 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         archive.finishRoomReply(roomID: roomID, entryID: entryID, text: text, delivery: delivery)
     }
 
-    /// Who speaks after `last`, if the show may go on; nil ends the show.
-    private func nextSpeaker(index: Int, started: Date, config: LiveShowSettings, last: MemberID?) -> MemberID? {
-        let eligible = archive.rooms[index].participants.filter { agent in
-            archive.members.contains(where: { $0.agent == agent && $0.enabled })
-        }
-        guard LiveShowPolicy.shouldContinue(turns: turns, started: started, now: .now,
-                                             config: config, hasAgents: !eligible.isEmpty,
-                                             userStopped: stopRequested || Task.isCancelled),
-              let speaker = LiveShowPolicy.nextSpeaker(participants: eligible, last: last) else { return nil }
-        // A confirmed fresh 100% sample is an actual rate limit. Unknown quota
-        // is NOT interpreted as 0%; bounded manual live sessions may continue.
-        if services.quotaExhausted(speaker) {
-            services.report(.quotaExhausted(speaker))
-            return nil
-        }
-        return speaker
+    /// Who of `hosts` speaks after `last`, if the show may go on; nil ends the show.
+    private func nextSpeaker(among hosts: [MemberID], started: Date, config: LiveShowSettings, last: MemberID?) -> MemberID? {
+        guard LiveShowPolicy.shouldContinue(turns: turns, started: started, now: services.now(),
+                                             config: config, hasAgents: !hosts.isEmpty,
+                                             userStopped: stopRequested || Task.isCancelled) else { return nil }
+        return LiveShowPolicy.nextSpeaker(participants: hosts, last: last)
     }
 
     private func lineLoop(roomID: UUID, started: Date, config: LiveShowSettings) async {
@@ -405,21 +405,29 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         }
         let settings = archive.settings
         while let index = archive.rooms.firstIndex(where: { $0.id == roomID }) {
-            let turn: Turn
             if let prepared = ahead, prepared.cutIns != hostCutIns {
                 // The host cut in after this line was started: it never saw the
-                // instruction. Drop it and rewrite so the very next line answers.
+                // instruction. Drop it, and choose again below so the very next line answers.
                 ahead = nil
                 prepared.reply.cancel()
                 cancelRun(prepared.runID)
                 runIDs.remove(prepared.runID)
                 archive.rooms[index].entries.removeAll { $0.id == prepared.entryID }
-                turn = beginTurn(roomID: roomID, index: index, speaker: prepared.speaker, config: config, settings: settings)
-            } else if let prepared = ahead {
+            }
+            let turn: Turn
+            if let prepared = ahead {
                 turn = prepared
                 ahead = nil
             } else {
-                guard let speaker = nextSpeaker(index: index, started: started, config: config, last: lastSpeaker) else { break }
+                // Members can be switched on or off, or moved to another program, until their line is written.
+                guard let speaker = nextSpeaker(among: archive.enabledParticipants(of: roomID), started: started,
+                                                config: config, last: lastSpeaker) else { break }
+                // A confirmed fresh 100% sample is an actual rate limit. Unknown quota
+                // is NOT interpreted as 0%; bounded manual live sessions may continue.
+                if services.quotaExhausted(speaker) {
+                    services.report(.quotaExhausted(speaker))
+                    break
+                }
                 turn = beginTurn(roomID: roomID, index: index, speaker: speaker, config: config, settings: settings)
             }
             let speaker = turn.speaker, entryID = turn.entryID
@@ -447,10 +455,12 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 if performs {
                     // The next co-host writes its line while this one is spoken, so
                     // the gap after the voice is only the delay, not a whole model
-                    // run. Skipped on summary turns, which use their own run.
+                    // run. Skipped on summary turns, which use their own run, and for a used-up
+                    // account: it may recover by its turn, and only then does it end the show.
                     let summaryDue = turns % 12 == 0
                     if !summaryDue, let current = archive.rooms.firstIndex(where: { $0.id == roomID }),
-                       let next = nextSpeaker(index: current, started: started, config: config, last: speaker) {
+                       let next = nextSpeaker(among: archive.enabledParticipants(of: roomID), started: started,
+                                              config: config, last: speaker), !services.quotaExhausted(next) {
                         ahead = beginTurn(roomID: roomID, index: current, speaker: next, config: config, settings: settings)
                     }
                     // Waits for the voice to finish so co-hosts never overlap.
@@ -481,6 +491,15 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     }
 
     // MARK: Body-driven show
+
+    /// Bodies need programs that stay running for the whole show. One host without such a program
+    /// leaves everyone's lines to AI Room.
+    private func hostsDriveBodies(roomID: UUID) -> Bool {
+        let enabled = Set(archive.members.filter(\.enabled).map(\.agent))
+        let present = archive.rooms.first { $0.id == roomID }?.participants.filter(enabled.contains) ?? []
+        return archive.liveStage.agentBodies && !present.isEmpty
+            && present.allSatisfy { AgentSession.Kind(services.executor($0)) != nil }
+    }
 
     /// Every member's own agent drives its body (`LiveBodyShow`); without the body helper
     /// program AI Room plays the lines instead.
@@ -516,7 +535,9 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     }
 
     private func summarizeHistory(roomID: UUID, settings: NativeSettings) async {
-        guard !stopRequested, let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
+        let writer = MemberID.codex
+        guard !stopRequested, !services.quotaExhausted(writer),
+              let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
               let last = archive.rooms[index].entries.last(where: { $0.delivery == .completed && $0.speaker == .assistant }) else { return }
         let digestInput = RoomPromptBuilder.snapshot(room: archive.rooms[index],
             maxEntries: 16, maxCharacters: 7_000, language: settings.language).transcript
@@ -525,7 +546,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         runner.reserve(id)
         runIDs.insert(id)
         do {
-            let answer = try await runner.runDetailed(id: id, agent: .codex, prompt: prompt, settings: settings,
+            let answer = try await runner.runDetailed(id: id, agent: writer, prompt: prompt, settings: settings,
                                                       fallbackWorkspace: services.workspace, access: .readOnly,
                                                       options: CLIRunOptions(), onUpdate: { _ in }).text
             if !stopRequested && !Task.isCancelled {

@@ -9,7 +9,7 @@ final class LiveBodyShow: SavedStateBacked {
     /// spoken line or a finished turn changes on screen.
     struct Cues {
         var stopped: @MainActor () -> Bool
-        var nextSpeaker: @MainActor (_ index: Int, _ started: Date, _ config: LiveShowSettings, _ last: MemberID?) -> MemberID?
+        var nextSpeaker: @MainActor (_ hosts: [MemberID], _ started: Date, _ config: LiveShowSettings, _ last: MemberID?) -> MemberID?
         /// A line was spoken: subtitle and caption.
         var spoke: @MainActor (_ member: MemberID, _ line: String) -> Void
         /// The floor holder's turn ended.
@@ -27,9 +27,14 @@ final class LiveBodyShow: SavedStateBacked {
 
     /// Each member's show-long agent session and the hub that tells their bodies who holds the floor.
     private var sessions: [MemberID: any LiveAgentSession] = [:]
+    /// The program each session was made with. It stays the same for the show, whatever the member page says later.
+    private var programs: [MemberID: Executor] = [:]
+    /// What a host has not heard yet because its account was used up: every message is a request to its agent.
+    private var unheard: [MemberID: [String]] = [:]
     private var hub: (any LiveBodyLink)?
     /// The room entry collecting the current floor holder's spoken lines.
     private var bodyEntry: (member: MemberID, entryID: UUID)?
+    private var silence = LiveSilence()
 
     init(state: any SavedStateHolding, services: LiveShowServices, cues: Cues) {
         self.state = state
@@ -72,31 +77,46 @@ final class LiveBodyShow: SavedStateBacked {
         }
         self.hub = hub
         notes = [:]
+        silence = LiveSilence()
         hub.onSpeech = { [weak self] member, text, done in self?.spoke(roomID: roomID, member: member, text: text, done: done) }
         hub.onToken = { [weak self] member, token in self?.saveToken(member, token) }
         hub.onStatus = { [weak self] member, text in self?.notes[member] = .received(text) }
         for agent in members { stage.handOver(agent) }
+        var lineup: [(agent: MemberID, session: any LiveAgentSession)] = []
         defer {
             hub.stop()
-            for session in sessions.values { session.stop() }
+            for host in lineup { host.session.stop() }
             sessions = [:]
+            programs = [:]
+            unheard = [:]
             self.hub = nil
             bodyEntry = nil
             for agent in members { stage.takeBack(agent) }
         }
 
+        // A session keeps the program and model it was made with. Make them all before waiting for the first
+        // to start: the member page stays usable, and a host switched meanwhile would end the show.
         for agent in members {
+            programs[agent] = services.executor(agent)
+            do { lineup.append((agent, try services.makeSession(agent, body, hub, cwd, settings))) } catch {
+                services.report(.agentFailed(name: memberName(agent), cause: error))
+                return
+            }
+        }
+        for (agent, session) in lineup {
             do {
-                let session = try services.makeSession(agent, body, hub, cwd, settings)
                 let name = memberName(agent)
                 session.onExit = { [weak self] reason in
                     Task { @MainActor in self?.notes[agent] = .agentExited(name: name, reason: reason) }
                 }
                 session.onNote = { [weak self] text in
-                    Task { @MainActor in self?.notes[agent] = .received(text) }
+                    Task { @MainActor in
+                        self?.silence.noted(text, by: agent)
+                        self?.notes[agent] = .received(text)
+                    }
                 }
                 try await session.start()
-                guard !cues.stopped(), !Task.isCancelled else { session.stop(); return }
+                guard !cues.stopped(), !Task.isCancelled else { return }
                 sessions[agent] = session
             } catch is CancellationError {
                 return
@@ -109,7 +129,7 @@ final class LiveBodyShow: SavedStateBacked {
         let transcript = RoomPromptBuilder.snapshot(room: archive.rooms[firstIndex], maxCharacters: 18_000,
                                                     language: settings.language).transcript
         for agent in members {
-            sessions[agent]?.send(LiveBodyPrompt.brief(
+            tell(agent, LiveBodyPrompt.brief(
                 name: memberName(agent), topic: config.topic,
                 others: members.filter { $0 != agent }.map(memberName), transcript: transcript,
                 summary: archive.liveShow.summary, english: english))
@@ -118,33 +138,69 @@ final class LiveBodyShow: SavedStateBacked {
         let turnTimeoutSeconds = 240
         var last: MemberID?
         showLoop: while !cues.stopped() && !Task.isCancelled {
-            guard let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
-                  let speaker = cues.nextSpeaker(index, started, config, last),
+            guard let speaker = cues.nextSpeaker(hosts(in: roomID), started, config, last),
                   let session = sessions[speaker] else { break }
+            if quotaExhausted(speaker) {
+                services.report(.quotaExhausted(speaker))
+                break
+            }
+            catchUp(speaker)
             bodyEntry = nil
             hub.setFloor(speaker)
             let outcome = await session.sendAndAwaitTurn(
                 LiveBodyPrompt.yourTurn(english: english), timeout: TimeInterval(turnTimeoutSeconds))
             hub.setFloor(nil)
             if cues.stopped() || Task.isCancelled { break }
+            var failure: String?
             switch outcome {
-            case .completed, .failed:
-                // Both terminal responses release the floor and finish this turn.
-                break
+            case .completed: break
+            case .failed(let reason):
+                // The next host may still be fine, except that a used-up account ends the show as it does above.
+                failure = reason
+                notes[speaker] = .turnFailed(reason: reason)
+                if QuotaSignal.isQuotaFailure(reason) {
+                    services.report(.quotaExhausted(speaker))
+                    break showLoop
+                }
             case .notSent, .completionUnconfirmed:
-                services.report(.turnTimedOut(name: memberName(speaker), seconds: turnTimeoutSeconds))
+                // A program that quit did not take too long, and the owner has to look somewhere else.
+                if let reason = session.exitReason {
+                    services.report(.agentExited(name: memberName(speaker), reason: reason))
+                } else {
+                    services.report(.turnTimedOut(name: memberName(speaker), seconds: turnTimeoutSeconds))
+                }
                 break showLoop
             }
-            if bodyEntry == nil { notes[speaker] = .silentTurn }
+            let spoke = bodyEntry != nil
+            let cause = silence.turnEnded(by: speaker, spoke: spoke, failure: failure)
+            if failure == nil, !spoke { notes[speaker] = cause.map(LiveBodyNote.received) ?? .silentTurn }
             bodyEntry = nil
             last = speaker
             cues.turnEnded(speaker)
             persist()
+            if let cause, silence.nobodyCanSpeak(among: Set(hosts(in: roomID))) {
+                services.report(.nobodyCanSpeak(name: memberName(speaker), reason: cause))
+                break
+            }
             if config.turnDelaySeconds > 0 {
                 do { try await Task.sleep(nanoseconds: UInt64(config.turnDelaySeconds) * 1_000_000_000) }
                 catch { break }
             }
         }
+    }
+
+    /// Who can take a turn now: still in the room and switched on, and in the show since it opened.
+    /// A member switched on later has no body yet.
+    private func hosts(in roomID: UUID) -> [MemberID] {
+        archive.enabledParticipants(of: roomID).filter { sessions[$0] != nil }
+    }
+
+    /// The latest reading of the account `member`'s session really uses.
+    private func quotaExhausted(_ member: MemberID) -> Bool {
+        guard let program = programs[member], let exhausted = services.programQuotaExhausted else {
+            return services.quotaExhausted(member)
+        }
+        return exhausted(program)
     }
 
     /// Stops the hub and every agent session; `run` cleans up when its turn returns.
@@ -155,7 +211,17 @@ final class LiveBodyShow: SavedStateBacked {
 
     /// Tells every agent in the show what just happened in the room.
     func broadcast(_ text: String, except: MemberID? = nil) {
-        for (agent, session) in sessions where agent != except { session.send(text) }
+        for agent in sessions.keys where agent != except { tell(agent, text) }
+    }
+
+    /// Sends `text` to a host's agent, or keeps it until its account has room again.
+    private func tell(_ member: MemberID, _ text: String) {
+        unheard[member, default: []].append(text)
+        if !quotaExhausted(member) { catchUp(member) }
+    }
+
+    private func catchUp(_ member: MemberID) {
+        for text in unheard.removeValue(forKey: member) ?? [] { sessions[member]?.send(text) }
     }
 
     /// A body connected to VTube Studio and was given a token to keep.
