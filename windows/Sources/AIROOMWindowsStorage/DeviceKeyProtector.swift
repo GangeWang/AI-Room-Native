@@ -31,7 +31,7 @@ public struct DeviceKeyProtector: StateProtector {
         for candidate in [file, spare] {
             guard files.fileExists(atPath: candidate.path) else { unusable.append(candidate); continue }
             let wrapped = try Data(contentsOf: candidate)
-            do { found.append((try Self.unwrap(wrapped), wrapped)) }
+            do { found.append((try AccountSecret.unwrapKey(wrapped), wrapped)) }
             catch DeviceKeyError.locked(let code) { failure = failure ?? code; unusable.append(candidate) }
         }
         if let first = found.first, found.allSatisfy({ $0.key == first.key }) {
@@ -53,9 +53,9 @@ public struct DeviceKeyProtector: StateProtector {
         let sealed = ["state.aesgcm", "attachments", "backups"], underway = [".pending-project-", ".material-"]
         if others.contains(where: { name in sealed.contains(name) || underway.contains(where: name.hasPrefix) }) { throw DeviceKeyError.missing(file) }
         try files.createDirectory(at: root, withIntermediateDirectories: true)
-        let fresh = try SystemRandom.bytes(32), wrapped = try Self.wrap(fresh)
+        let fresh = try SystemRandom.bytes(32), wrapped = try AccountSecret.wrap(fresh)
         // Nothing may be sealed with a key that Windows does not give back.
-        guard try Self.unwrap(wrapped) == fresh else { throw StateProtectionError.encryptionUnavailable }
+        guard try AccountSecret.unwrapKey(wrapped) == fresh else { throw StateProtectionError.encryptionUnavailable }
         try Self.save(wrapped, to: spare)
         try Self.save(wrapped, to: file)
         key = fresh
@@ -71,32 +71,6 @@ public struct DeviceKeyProtector: StateProtector {
         defer { try? FileManager.default.removeItem(at: temporary) }
         try wrapped.write(to: temporary, options: .withoutOverwriting)
         try FilePublication.publish(temporary, to: file)
-    }
-
-    private static func wrap(_ data: Data) throws -> Data {
-        guard let wrapped = run(data, { CryptProtectData($0, nil, nil, nil, nil, DWORD(CRYPTPROTECT_UI_FORBIDDEN), $1) }) else {
-            throw StateProtectionError.encryptionUnavailable
-        }
-        return wrapped
-    }
-
-    private static func unwrap(_ data: Data) throws -> Data {
-        guard let key = run(data, { CryptUnprotectData($0, nil, nil, nil, nil, DWORD(CRYPTPROTECT_UI_FORBIDDEN), $1) }) else {
-            throw DeviceKeyError.locked(GetLastError())
-        }
-        guard key.count == 32 else { throw DeviceKeyError.locked(DWORD(ERROR_INVALID_DATA)) }
-        return key
-    }
-
-    private static func run(_ input: Data, _ call: (UnsafeMutablePointer<DATA_BLOB>, UnsafeMutablePointer<DATA_BLOB>) -> Bool) -> Data? {
-        var bytes = [UInt8](input), output = DATA_BLOB()
-        let succeeded = bytes.withUnsafeMutableBufferPointer { buffer in
-            var blob = DATA_BLOB(cbData: DWORD(buffer.count), pbData: buffer.baseAddress)
-            return call(&blob, &output)
-        }
-        guard succeeded, let data = output.pbData else { return nil }
-        defer { LocalFree(data) }
-        return Data(bytes: data, count: Int(output.cbData))
     }
 }
 

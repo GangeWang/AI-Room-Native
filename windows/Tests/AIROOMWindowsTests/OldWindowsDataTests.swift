@@ -1,0 +1,122 @@
+import AIROOMCore
+import AIROOMCrypto
+@testable import AIROOMWindowsStorage
+import Foundation
+import XCTest
+
+/// The samples were written by the .NET core of three versions with every field filled in. No real data.
+@MainActor final class OldWindowsDataTests: XCTestCase {
+    private let fm = FileManager.default
+    private var base: URL!
+    private var data: URL { base.appendingPathComponent("roaming/AIROOMNative", isDirectory: true) }
+    private var desk: URL { base.appendingPathComponent("local/AIROOMNative/desk", isDirectory: true) }
+    private var root: URL { base.appendingPathComponent("new", isDirectory: true) }
+    private var old: OldWindowsData { OldWindowsData(data: data, desk: desk) }
+    private let key = Data((0..<32).map { UInt8($0) })
+    private let topic = "11111111-2222-3333-4444-555555555555", project = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+    override func setUp() async throws { base = fm.temporaryDirectory.appendingPathComponent("airoom-old-\(UUID())", isDirectory: true) }
+    override func tearDown() async throws { try fm.removeItem(at: base) }
+
+    private func put(_ content: Data, _ file: URL) throws {
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try content.write(to: file)
+    }
+    private func seal(_ content: Data) throws -> Data { try Data("AIROOM1\n".utf8) + AuthenticatedCipher.sealCombined(content, key: key) }
+
+    private func write(_ version: String) throws {
+        let sample = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/old-\(version).json")
+        try put(AccountSecret.wrap(key), data.appendingPathComponent("key.bin"))
+        try put(seal(Data(contentsOf: sample)), data.appendingPathComponent("state.aesgcm"))
+        try put(seal(Data("附件".utf8)), data.appendingPathComponent("attachments/\(topic).aesgcm"))
+        try put(Data("AIROOM1\ndamaged".utf8), data.appendingPathComponent("attachments/\(project).aesgcm"))
+        try put(Data(), data.appendingPathComponent("backups/AIROOM-backup-x.airoombackup"))
+        try put(Data("筆記".utf8), desk.appendingPathComponent("members/claude/home/筆記.md"))
+        try put(Data("改到一半".utf8), desk.appendingPathComponent("copies/\(topic)/work/a.txt"))
+        try put(Data("原本".utf8), desk.appendingPathComponent("copies/\(topic)/baseline/a.txt"))
+        try put(Data("專案".utf8), data.appendingPathComponent("flows/\(project)/tasks/\(topic)/work/b.txt"))
+    }
+
+    private func hashes(_ folder: URL) throws -> [String: Data] {
+        var found: [String: Data] = [:]
+        for case let file as URL in fm.enumerator(at: folder, includingPropertiesForKeys: nil)! {
+            if let content = try? Data(contentsOf: file) { found[file.path] = ContentHash.sha256(content) }
+        }
+        return found
+    }
+
+    private func store() throws -> LocalStateStore { try LocalStateStore(root: root, protector: DeviceKeyProtector(root: root), exportCrypto: nil) }
+
+    func testEveryVersionArrivesWholeAndTheOldFoldersStayAsTheyWere() throws {
+        for version in ["main", "0.3.0", "pr111"] {
+            try write(version)
+            let before = try hashes(base)
+            var steps: [OldWindowsData.Step] = []
+            let report = try old.bring(into: root) { steps.append($0) }
+            // The path to VTube Studio is asked for again. The rest has no counterpart in the core.
+            XCTAssertEqual(Set(report.notCarried), Set(["settings.vtsPath"] + (version == "main" ? [] : ["liveStage.obs.captions"])
+                + (version == "pr111" ? ["roundtableTopics.peerReviews.withheldFiles", "roundtableTopics.submissions.withheldFiles"] : [])), version)
+            XCTAssertEqual(steps, [.state, .attachments, .folders, .checking])
+            XCTAssertEqual(try hashes(data.deletingLastPathComponent()).merging(hashes(desk)) { a, _ in a }, before, version)
+            let state = try store().load()
+            XCTAssertEqual(report.topics, state.conversations.count)
+            XCTAssertGreaterThan(report.messages, 0)
+            XCTAssertEqual([report.attachments, report.unreadableAttachments, report.memberFolders, report.deskCopies, report.projectCopies, report.backupsLeftBehind], [1, 1, 1, 1, 1, 1])
+            XCTAssertTrue(report.paused)
+            XCTAssertFalse(state.schedules.contains(where: \.enabled))
+            // 2026-11-30 08:09:10.25 +08:00 in every sample.
+            XCTAssertEqual(state.conversations[0].updatedAt.timeIntervalSince1970, 1_795_997_350.25, accuracy: 0.001)
+            XCTAssertEqual(try store().loadAttachment(id: UUID(uuidString: topic)!), Data("附件".utf8))
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: root.path).sorted(), [".airoom-material.lock", "attachments", DeviceKeyProtector.fileName, DeviceKeyProtector.spareName, "desk", "flows", "state.aesgcm"].sorted())
+            let id = topic.uppercased()
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: root.appendingPathComponent("desk/copies").path), [id])
+            let folder = try DeskWorkspace(root: root.appendingPathComponent("desk"))
+            XCTAssertEqual(try String(contentsOf: folder.staging.workingDirectory(UUID(uuidString: id)!).appendingPathComponent("a.txt"), encoding: .utf8), "改到一半")
+            XCTAssertEqual(try String(contentsOf: folder.personalFolder(.claude).appendingPathComponent("筆記.md"), encoding: .utf8), "筆記")
+            XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("flows/\(project.uppercased())/tasks/\(id)/work/b.txt"), encoding: .utf8), "專案")
+            XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
+            try fm.removeItem(at: base)
+        }
+        try fm.createDirectory(at: base, withIntermediateDirectories: true)
+    }
+
+    /// Cut off at every point, it counts as not begun and works the next time.
+    func testAMoveThatWasCutOffStartsOver() throws {
+        struct Stop: Error {}
+        try write("main")
+        let aside = root.appendingPathComponent(".from-old-app")
+        for step in [OldWindowsData.Step.attachments, .folders, .checking] {
+            // The key was already put in place when the power went.
+            var copy: URL?
+            XCTAssertThrowsError(try old.bring(into: root) { if $0 == step { copy = aside; try? Data("x".utf8).write(to: self.data.appendingPathComponent("state.aesgcm")) } })
+            XCTAssertNotNil(copy)
+            XCTAssertTrue(OldWindowsData.isUnfinished(in: root))
+            try put(Data("half".utf8), root.appendingPathComponent(DeviceKeyProtector.fileName))
+            try put(Data("half".utf8), root.appendingPathComponent("desk/members/claude/home/half.md"))
+            try write("main")
+        }
+        _ = try old.bring(into: root)
+        XCTAssertFalse(OldWindowsData.isUnfinished(in: root))
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("desk/members/claude/home/half.md").path))
+        XCTAssertNoThrow(try store().load())
+    }
+
+    func testDamagedOrMissingDataChangesNothing() throws {
+        XCTAssertFalse(old.exists)
+        try write("main")
+        XCTAssertTrue(old.exists)
+        try put(Data("AIROOM1\nnot sealed with this key at all".utf8), data.appendingPathComponent("state.aesgcm"))
+        XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .unreadable("sealed")) }
+        // A section the core cannot read must stop the move, not vanish.
+        try put(seal(Data(#"{"conversations":[],"projectFlows":[{"id":"no such shape"}]}"#.utf8)), data.appendingPathComponent("state.aesgcm"))
+        XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .incomplete("projectFlows")) }
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("state.aesgcm").path))
+        // Work that is already there is never touched.
+        try fm.removeItem(at: root)
+        try store().save(SavedState())
+        let bytes = try Data(contentsOf: root.appendingPathComponent("state.aesgcm"))
+        try write("main")
+        XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("state.aesgcm")), bytes)
+    }
+}

@@ -15,6 +15,8 @@ package final class HostSession {
     private let output: HostOutput
     private let launch: Launch
     private let commands = HostCommands()
+    /// Calls the client can make before `start`, such as bringing data from an older app.
+    package let preparations = HostCommands()
     private let views: HostViews
     private var host: WorkstationHost?
     private var stopWatching: (@MainActor () -> Void)?
@@ -66,9 +68,9 @@ package final class HostSession {
     }
 
     private func carryOut(_ call: HostWire.Call, _ line: Data) throws {
-        guard host != nil else { throw HostError.notStarted }
-        switch commands.handler(for: call.call) {
-        case nil: throw HostError("unknownCall", call.call)
+        let known = host == nil ? preparations : commands
+        switch known.handler(for: call.call) {
+        case nil: throw host == nil ? HostError.notStarted : HostError("unknownCall", call.call)
         case .now(let body): reply(call.id, try body(line))
         case .later(let body):
             Task {
@@ -76,6 +78,9 @@ package final class HostSession {
             }
         }
     }
+
+    /// Something that belongs to no page.
+    package func say(_ event: String, _ with: any Encodable) { output.send(EventLine(event: event, with: WireValue(with))) }
 
     private func reply(_ id: Int, _ value: any Encodable) { output.send(ReplyLine(id: id, ok: WireValue(value))) }
 

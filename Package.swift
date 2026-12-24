@@ -51,11 +51,13 @@ targets += [
             linkerSettings: [.linkedLibrary("crypt32"), .linkedLibrary("bcrypt")]),
     .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
                 path: "windows/Tests/AIROOMWindowsTests", exclude: ["Fixtures"]),
-    .target(name: "AIROOMHostKit", dependencies: ["AIROOMCore", "AIROOMIdentity"], path: "cli/Sources/AIROOMHostKit"),
-    .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage"], path: "cli/Sources/airoom-host"),
-    .testTarget(name: "AIROOMHostTests", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMIdentity"], path: "cli/Tests/AIROOMHostTests")
+    .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage"], path: "cli/Sources/airoom-host")
 ]
 #endif
+targets += [
+    .target(name: "AIROOMHostKit", dependencies: ["AIROOMCore", "AIROOMIdentity"], path: "cli/Sources/AIROOMHostKit"),
+    .testTarget(name: "AIROOMHostTests", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMIdentity"], path: "cli/Tests/AIROOMHostTests")
+]
 // Existing interface-language and roundtable tests also exercise the host catalog.
 var coreTestDependencies: [Target.Dependency] = [
     "AIROOMCore", "AIROOMPresentation", "AIROOMProcesses",

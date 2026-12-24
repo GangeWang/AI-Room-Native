@@ -87,8 +87,11 @@ def check(root, replay=False):
     if any("AIROOMWording" in names for names in products.values()):
         raise SystemExit("AIROOMWording must not be a product")
     adapters = {"AIROOMAppleStage", "AIROOMSpeech", "AIROOMApplePDF", "AIROOMAppleStorage"}
+    windows = {"AIROOMWindowsStorage", "TestProgramLauncher"} if sys.platform == "win32" else set()
     verify("AIROOMCoreTests", ["AIROOMCoreTests"],
-           presentation | {"AIROOMCoreTests"} | (adapters if apple else set()))
+           presentation | {"AIROOMCoreTests"} | (adapters if apple else windows))
+    # The host's protocol belongs to no platform; only the program around it does.
+    verify("AIROOMHostTests", ["AIROOMHostTests"], core | {"AIROOMHostKit", "AIROOMHostTests"})
     if apple:
         for name in ("AIROOMAppleStage", "AIROOMAppleStorage", "AIROOMApplePDF"):
             verify(name, products[name], core | {name} | ({"AIROOMSpeech"} if name == "AIROOMAppleStage" else set()))

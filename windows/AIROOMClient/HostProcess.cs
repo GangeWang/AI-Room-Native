@@ -26,11 +26,13 @@ public sealed class HostProcess : IHostProcess
         };
         foreach (var (name, value) in environment ?? new Dictionary<string, string?>()) start.Environment[name] = value;
         process = Process.Start(start)!;
+        Id = process.Id;
         process.ErrorDataReceived += (_, line) => { if (line.Data is { } text) Trace.WriteLine(text, "airoom-host"); };
         process.BeginErrorReadLine();
     }
 
-    public int Id => process.Id;
+    /// <summary>Still known after this object let go of the process.</summary>
+    public int Id { get; }
     public Stream Input => process.StandardInput.BaseStream;
     public Stream Output => process.StandardOutput.BaseStream;
     public void Kill() { try { process.Kill(); } catch (InvalidOperationException) { } }
