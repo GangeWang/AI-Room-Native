@@ -10,8 +10,19 @@ struct CommandGit: Sendable {
     /// Prefixed to every git command: config a member might have written must
     /// not make AI Room run a program outside the sandbox, and a path is only
     /// ever that one path (`*.txt` or `:/` must not match other files).
-    static let guarded = ["--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-                          "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
+    static let guarded = ["--literal-pathspecs", "-c", "core.hooksPath=\(noHooks)", "-c", "core.fsmonitor=false",
+                          "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"] + system
+    #if os(Windows)
+    /// `/dev/null` would be an ordinary folder of the current drive there, which
+    /// anyone can make and put a program in. No Windows volume accepts this name.
+    static let noHooks = "|"
+    /// Checked out paths can pass 260 characters. Names that reach `.git` in
+    /// another spelling stay refused, whatever the configuration says.
+    static let system = ["-c", "core.longpaths=true", "-c", "core.protectNTFS=true"]
+    #else
+    static let noHooks = "/dev/null"
+    static let system: [String] = []
+    #endif
     static let fallbackIdentity = ["-c", "user.name=AI Room", "-c", "user.email=airoom@localhost"]
 
     /// Names the room's git data and work tree, so a `.git` pointer is never followed.

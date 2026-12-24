@@ -3,16 +3,30 @@ import Foundation
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import WinSDK
 #endif
 
 /// The parent owns only the endpoints it asks for. Configure all endpoints
 /// before run(); attaching a task to a cancellation slot and starting it
 /// remain a single operation in the caller.
 package final class ChildProcess: @unchecked Sendable {
+    #if os(Windows)
+    private let task = WindowsProcess()
+    private let launch: WindowsProcess.Launch
+    private let inheritInput: Bool
+    private var childEnds: (input: HANDLE?, output: HANDLE?, errors: HANDLE?)
+    private var exitHandler: (@Sendable (Int32) -> Void)?
+    #else
     private let task = Process()
+    #endif
 
     package init(executable: URL, arguments: [String], directory: URL? = nil,
                  environment: [String: String]? = nil, inheritInput: Bool = false) {
+        #if os(Windows)
+        launch = .init(executable: executable, arguments: arguments, directory: directory, environment: environment)
+        self.inheritInput = inheritInput
+        #else
         task.executableURL = executable
         task.arguments = arguments
         if let directory { task.currentDirectoryURL = directory }
@@ -20,6 +34,7 @@ package final class ChildProcess: @unchecked Sendable {
         if !inheritInput { task.standardInput = FileHandle.nullDevice }
         task.standardOutput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
+        #endif
     }
 
     package static func ignoreBrokenPipe() {
@@ -28,6 +43,32 @@ package final class ChildProcess: @unchecked Sendable {
         #endif
     }
 
+    #if os(Windows)
+    package func input() -> FileHandle { endpoint(\.childEnds.input, childReads: true) }
+    package func output() -> FileHandle { endpoint(\.childEnds.output, childReads: false) }
+    package func errors() -> FileHandle { endpoint(\.childEnds.errors, childReads: false) }
+
+    /// A pipe that cannot be made leaves the child's end empty, and run() reports it.
+    private func endpoint(_ end: ReferenceWritableKeyPath<ChildProcess, HANDLE?>, childReads: Bool) -> FileHandle {
+        guard let pipe = try? WindowsPipe.create() else { return .nullDevice }
+        self[keyPath: end] = childReads ? pipe.reading : pipe.writing
+        return WindowsPipe.file(childReads ? pipe.writing : pipe.reading, reading: !childReads)
+    }
+
+    package func onExit(_ handler: @escaping @Sendable (Int32) -> Void) { exitHandler = handler }
+
+    package func run() throws {
+        let null = try WindowsPipe.null()
+        defer {
+            // Readers must see EOF even if the host retains the process object.
+            for handle in [childEnds.input, childEnds.output, childEnds.errors, null] { if let handle { CloseHandle(handle) } }
+            childEnds = (nil, nil, nil)
+        }
+        let input = childEnds.input ?? (inheritInput ? GetStdHandle(DWORD(bitPattern: -10)) : nil) ?? null
+        try task.start(launch, streams: .init(input: input, output: childEnds.output ?? null, errors: childEnds.errors ?? null),
+                       onExit: exitHandler)
+    }
+    #else
     package func input() -> FileHandle {
         let pipe = Pipe()
         task.standardInput = pipe
@@ -57,6 +98,7 @@ package final class ChildProcess: @unchecked Sendable {
         try? (task.standardOutput as? Pipe)?.fileHandleForWriting.close()
         try? (task.standardError as? Pipe)?.fileHandleForWriting.close()
     }
+    #endif
 
     /// Drain stdout while the child runs. EOF and process exit are independent:
     /// a child can close stdout early or leave a writer open in another process.
@@ -89,12 +131,17 @@ package final class ChildProcess: @unchecked Sendable {
     package func waitUntilExit() { task.waitUntilExit() }
     package func terminate() { task.terminate() }
 
+    #if os(Windows)
+    /// Asks the child to clean up and leave, as Ctrl+C would. False when it could not be asked.
+    package func interrupt() -> Bool { isRunning && ConsoleInterrupt.send(to: task.identifier) }
+    #endif
+
     private func forceStop() {
         guard isRunning else { return }
-        #if canImport(Darwin) || canImport(Glibc)
-        _ = kill(task.processIdentifier, SIGKILL)
-        #else
+        #if os(Windows)
         task.terminate()
+        #else
+        _ = kill(task.processIdentifier, SIGKILL)
         #endif
     }
 
@@ -106,10 +153,10 @@ package final class ChildProcess: @unchecked Sendable {
 
     package func stopAndWait() {
         if isRunning {
-            #if canImport(Darwin) || canImport(Glibc)
-            _ = kill(task.processIdentifier, SIGTERM)
-            #else
+            #if os(Windows)
             terminate()
+            #else
+            _ = kill(task.processIdentifier, SIGTERM)
             #endif
             for _ in 0..<10 where isRunning { Thread.sleep(forTimeInterval: 0.05) }
             forceStop()
@@ -120,12 +167,21 @@ package final class ChildProcess: @unchecked Sendable {
     /// Unlike a buffered read, a single short JSON line must be visible even
     /// while the writer is waiting for a reply.
     package static func readAvailable(_ reader: FileHandle, into bytes: inout [UInt8]) -> Int {
-        #if canImport(Darwin) || canImport(Glibc)
-        return read(reader.fileDescriptor, &bytes, bytes.count)
-        #else
-        guard let data = try? reader.read(upToCount: bytes.count) else { return 0 }
+        #if os(Windows)
+        guard let data = try? WindowsPipe.read(reader, limit: bytes.count) else { return -1 }
         bytes.replaceSubrange(0..<data.count, with: data)
         return data.count
+        #else
+        return read(reader.fileDescriptor, &bytes, bytes.count)
+        #endif
+    }
+
+    /// The next part of the output, as soon as there is any. Empty or nil at the end.
+    static func readChunk(_ reader: FileHandle, limit: Int) throws -> Data? {
+        #if os(Windows)
+        return try WindowsPipe.read(reader, limit: limit)
+        #else
+        return try reader.read(upToCount: limit)
         #endif
     }
 }
@@ -150,7 +206,28 @@ package struct ProcessOutput {
 
     /// nil means timeout/interruption, an empty output means EOF.
     package mutating func next(milliseconds: Int32) throws -> Event? {
-        #if canImport(Darwin) || canImport(Glibc)
+        #if os(Windows)
+        let deadline = DispatchTime.now() + .milliseconds(Int(milliseconds))
+        while true {
+            var event = Event(), isReady = false
+            if let stderr, !stderrEnded {
+                switch try? WindowsPipe.readIfReady(stderr, limit: 8192) {
+                case .data(let data): event.errors = data; isReady = true
+                case .nothingYet: break
+                case .ended, nil: stderrEnded = true; isReady = true
+                }
+            }
+            switch try WindowsPipe.readIfReady(stdout, limit: 8192) {
+            case .data(let data): event.output = data; isReady = true
+            case .nothingYet: break
+            case .ended: event.output = Data(); isReady = true
+            }
+            if isReady { return event }
+            guard DispatchTime.now() < deadline else { return nil }
+            // A pipe cannot be waited on, so it is asked again shortly.
+            Sleep(5)
+        }
+        #else
         var descriptors = [
             pollfd(fd: stdout.fileDescriptor, events: Int16(POLLIN | POLLHUP), revents: 0),
             pollfd(fd: stderrEnded ? -1 : (stderr?.fileDescriptor ?? -1), events: Int16(POLLIN | POLLHUP), revents: 0)
@@ -171,8 +248,6 @@ package struct ProcessOutput {
             else if errno != EINTR { throw Failure.readFailed }
         }
         return event
-        #else
-        throw CocoaError(.featureUnsupported)
         #endif
     }
 }

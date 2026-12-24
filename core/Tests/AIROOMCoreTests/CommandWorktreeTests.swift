@@ -128,8 +128,13 @@ final class CommandWorktreeTests: XCTestCase {
         let branch = "command-room/x"
         _ = try await worktree.createWorkspace(room, from: repository, branch: branch, workerExecutors: [.claude])
 
+        #if os(Windows)
+        let guarded = ["--literal-pathspecs", "-c", "core.hooksPath=|", "-c", "core.fsmonitor=false",
+                       "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.longpaths=true", "-c", "core.protectNTFS=true"]
+        #else
         let guarded = ["--literal-pathspecs", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
                        "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
+        #endif
         let scoped = ["--git-dir=\(room.gitDirectory.path)", "--work-tree=\(room.work.path)"]
         let expected = [
             ["init", "--quiet"],

@@ -159,8 +159,17 @@ final class ExecutionAdapterTests: XCTestCase {
         wait(for: [done], timeout: 4)
     }
     #else
+    func testGitAdapterRoundTrip() throws {
+        let result = try GitProcessRunner(executable: git(), timeout: 10)
+            .run(["hash-object", "--stdin"], in: directory, input: Data("hello\n".utf8))
+        XCTAssertTrue(result.succeeded)
+        XCTAssertEqual(result.output.trimmingCharacters(in: .whitespacesAndNewlines),
+                       "ce013625030ba8dba906f756967f9e9ca394464a")
+    }
+
     func testMissingUnixAdaptersFailBeforeLaunchingOrConnecting() {
-        XCTAssertThrowsError(try GitProcessRunner().run(["status"], in: directory, input: nil))
+        let missing = directory.appendingPathComponent("no-such-git-\(UUID().uuidString).exe")
+        XCTAssertThrowsError(try GitProcessRunner(executable: missing).run(["status"], in: directory, input: nil))
         XCTAssertThrowsError(try LocalListener.open("missing"))
         XCTAssertNil(LineSocket.connect(to: "missing"))
     }

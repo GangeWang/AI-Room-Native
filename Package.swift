@@ -11,7 +11,9 @@ var targets: [Target] = [
     .target(name: "AIROOMTransport", path: "core/Sources/AIROOMTransport"),
     .target(name: "AIROOMCommandWire", dependencies: ["AIROOMTransport"], path: "core/Sources/AIROOMCommandWire"),
     .target(name: "AIROOMProcesses", path: "core/Sources/AIROOMProcesses"),
-    .target(name: "AIROOMGit", path: "core/Sources/AIROOMGit"),
+    // Windows starts Git through the same process code as the CLIs.
+    .target(name: "AIROOMGit", dependencies: [.target(name: "AIROOMProcesses", condition: .when(platforms: [.windows]))],
+            path: "core/Sources/AIROOMGit"),
     .testTarget(name: "AIROOMExecutionTests", dependencies: ["AIROOMGit", "AIROOMProcesses", "AIROOMTransport", "AIROOMCommandWire"], path: "core/Tests/AIROOMExecutionTests"),
     .target(name: "AIROOMCore", dependencies: [
         "AIROOMIdentity", "AIROOMStage",
@@ -28,6 +30,10 @@ var products: [Product] = [
     .library(name: "AIROOMCore", targets: ["AIROOMCore"]),
     .library(name: "AIROOMPresentation", targets: ["AIROOMPresentation"])
 ]
+#if os(Windows)
+// Tests describe a CLI as a shell script. Windows starts it through this program.
+targets.append(.executableTarget(name: "TestProgramLauncher", path: "core/Tests/TestProgramLauncher"))
+#endif
 // Existing interface-language and roundtable tests also exercise the host catalog.
 var coreTestDependencies: [Target.Dependency] = [
     "AIROOMCore", "AIROOMPresentation", "AIROOMProcesses",
@@ -35,6 +41,10 @@ var coreTestDependencies: [Target.Dependency] = [
     .target(name: "AIROOMTransport", condition: .when(platforms: [.windows])),
     .product(name: "AIROOMFiles", package: "AIROOMFiles", condition: .when(platforms: [.windows]))
 ]
+
+#if os(Windows)
+coreTestDependencies.append("TestProgramLauncher")
+#endif
 
 #if os(macOS)
 // Only the desktop app and real rendering tests compose runners with PDFKit.
