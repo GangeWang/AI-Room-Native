@@ -66,7 +66,7 @@ public sealed class StudioAvatar : Grid
     int request;
 
     // The ring and dot take their colors in code, so they are drawn again for the new theme.
-    public StudioAvatar() => ActualThemeChanged += (_, _) => InvalidateRender();
+    public StudioAvatar() => ActualThemeChanged += (_, _) => { if (diameter > 0) InvalidateRender(); };
 
     /// <summary>Shows the initial at once and the picture as soon as it is there.</summary>
     public async void Set(ArtStore art, MemberLook look, double size, bool isRunning = false, bool showsStatus = true)

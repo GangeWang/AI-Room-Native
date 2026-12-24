@@ -4,5 +4,102 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:AIROOM.Desktop.Pages"
     xmlns:controls="using:AIROOM.Desktop.Controls">
-    <controls:StudioEmptyState x:Name="Empty" Glyph="&#xE90F;" />
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border x:Name="Header" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,0,0,1" Padding="28,12" SizeChanged="OnHeaderSizeChanged">
+            <controls:CenteredContent ContentWidth="{StaticResource StudioContentWidth}">
+            <StackPanel Spacing="10">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <controls:StudioAvatar x:Name="Avatar" AutomationProperties.AccessibilityView="Raw" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="MemberName" Style="{StaticResource StudioSectionTitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" AutomationProperties.HeadingLevel="Level1" />
+                        <TextBlock x:Name="MemberProgram" Style="{StaticResource StudioCaption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ProgressRing x:Name="BusyRing" Width="16" Height="16" MinWidth="16" MinHeight="16" Margin="0,0,4,0" />
+                        <DropDownButton x:Name="FolderButton" CornerRadius="{StaticResource StudioControlRadius}">
+                            <DropDownButton.Flyout><MenuFlyout x:Name="FolderMenu" Placement="BottomEdgeAlignedLeft" /></DropDownButton.Flyout>
+                        </DropDownButton>
+                        <DropDownButton x:Name="TopicButton" CornerRadius="{StaticResource StudioControlRadius}">
+                            <DropDownButton.Flyout><MenuFlyout x:Name="TopicMenu" Placement="BottomEdgeAlignedLeft" /></DropDownButton.Flyout>
+                        </DropDownButton>
+                        <Button x:Name="AppButton" Style="{StaticResource StudioButton}" Click="OnOpenApp" />
+                        <Button x:Name="NewTopicButton" Style="{StaticResource StudioButton}" Click="OnNewTopic" />
+                    </StackPanel>
+                </Grid>
+                <controls:StudioNotice x:Name="MemberNotice" Glyph="&#xE7BA;" Visibility="Collapsed" />
+            </StackPanel>
+            </controls:CenteredContent>
+        </Border>
+
+        <controls:MessageList x:Name="Messages" Grid.Row="1" />
+        <StackPanel x:Name="Empty" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="28,0,28,24" Visibility="Collapsed">
+            <controls:StudioAvatar x:Name="EmptyAvatar" HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="EmptyTitle" Style="{StaticResource StudioDialogTitle}" TextAlignment="Center" Margin="0,16,0,8" />
+            <TextBlock x:Name="EmptyText" Style="{StaticResource StudioSubtitle}" TextAlignment="Center" />
+        </StackPanel>
+
+        <Border x:Name="Footer" Grid.Row="2" Background="{ThemeResource StudioSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}"
+                BorderThickness="0,1,0,0" Padding="28,14">
+            <controls:CenteredContent ContentWidth="{StaticResource StudioContentWidth}">
+                <StackPanel Spacing="10">
+                    <StackPanel x:Name="Recovery" Spacing="8" Visibility="Collapsed">
+                        <controls:StudioNotice x:Name="RecoveryNotice" Glyph="&#xE7BA;" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="RecoverButton" Style="{StaticResource StudioPrimaryButton}" Click="OnRecover" />
+                            <Button x:Name="FinishRecoveryButton" Style="{StaticResource StudioButton}" Click="OnFinishRecovery" />
+                            <Button x:Name="ShowRecordButton" Style="{StaticResource StudioButton}" Click="OnShowRecord" />
+                        </StackPanel>
+                    </StackPanel>
+                    <controls:ChangeReview x:Name="Changes" Visibility="Collapsed" />
+                    <controls:WithheldFiles x:Name="Withheld" Visibility="Collapsed" />
+                    <controls:StudioNotice x:Name="AttachmentNotice" Glyph="&#xE7BA;" Visibility="Collapsed" />
+                    <controls:AttachmentStrip x:Name="Attachments" Visibility="Collapsed" />
+                    <controls:MessageComposer x:Name="Composer" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="AttachButton" Style="{StaticResource StudioIconButton}" Click="OnAttach">
+                            <Button.Resources>
+                                <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="Transparent" />
+                            </Button.Resources>
+                            <FontIcon FontSize="16" Glyph="&#xE723;" />
+                        </Button>
+                        <controls:ModelBar x:Name="Models" Grid.Column="1" />
+                        <Grid x:Name="Terms" Grid.Column="2" ColumnSpacing="6" HorizontalAlignment="Right" VerticalAlignment="Center" Background="{ThemeResource StudioClearBrush}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon FontSize="14" Glyph="&#xEA18;" Foreground="{ThemeResource StudioMutedBrush}" AutomationProperties.AccessibilityView="Raw" />
+                            <TextBlock x:Name="TermsText" Grid.Column="1" Style="{StaticResource StudioCaption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                        <Button x:Name="StopButton" Grid.Column="3" Style="{StaticResource StudioDangerButton}" Click="OnStop" Visibility="Collapsed" />
+                        <Button x:Name="SendButton" Grid.Column="4" Style="{StaticResource StudioPrimaryButton}" Click="OnSend">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon FontSize="12" Glyph="&#xE74A;" AutomationProperties.AccessibilityView="Raw" />
+                                <TextBlock x:Name="SendText" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </controls:CenteredContent>
+        </Border>
+    </Grid>
 </local:HostPage>

@@ -32,6 +32,9 @@ public sealed class HostView(string name, string key)
 
     public IReadOnlyList<T> Entries<T>(string part) => [.. Entries(part).Select(entry => entry.Value.Deserialize<T>(HostWire.Options)!)];
 
+    /// <summary>One of <see cref="Entries(string)"/> as its type, for a page that reads only those that changed.</summary>
+    public static T Read<T>(JsonElement entry) => entry.Deserialize<T>(HostWire.Options)!;
+
     internal void Apply(JsonElement line)
     {
         var changed = new HashSet<string>();

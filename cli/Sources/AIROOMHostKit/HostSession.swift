@@ -63,6 +63,10 @@ package final class HostSession {
         guard host == nil else { throw HostError("alreadyStarted") }
         let host = try launch(request, reports.outlets)
         self.host = host
+        reports.other = { [weak self] report in
+            guard let self, let host = self.host, let notice = HostWords(host).notice(report) else { return }
+            self.say("notice", notice)
+        }
         watch = HostWatch(host) { [weak self] in self?.views.changed() }
         for page in pages(host) { page.add(to: views, commands) }
         struct View: Decodable { let view: String, key: String }
@@ -74,7 +78,7 @@ package final class HostSession {
     private func pages(_ host: WorkstationHost) -> [any HostPage] {
         [ShellPage(host: host), AttentionPage(host: host), HomePage(host: host), QuotasPage(host: host),
          SettingsPage(host: host, reports: reports, version: version),
-         MembersPage(host: host), DeskPage(host: host), LoungePage(host: host), SchedulesPage(host: host), RoundtablePage(host: host),
+         MembersPage(host: host), DeskPage(host: host, reports: reports), LoungePage(host: host), SchedulesPage(host: host), RoundtablePage(host: host),
          ProjectsPage(host: host), CommandRoomsPage(host: host), LivePage(host: host)]
     }
 

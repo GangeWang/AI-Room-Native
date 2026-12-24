@@ -14,6 +14,7 @@ struct HostWatch {
         host.live.onChange = { changed() }
         host.commands.onChange = { changed() }
         host.memberLife.onProposingChange = { _ in changed() }
+        host.desk.engine.onDeskWillChange = { changed() }
         host.projectFlow.onLeadRulingsChange = { _ in changed() }
     }
 

@@ -1,0 +1,111 @@
+import AIROOMCore
+import AIROOMIdentity
+import Foundation
+
+/// What a member changed in a task copy: reading it, writing it back, throwing it away,
+/// undoing a round, and clearing up after one of these was cut off.
+@MainActor
+final class DeskChanges {
+    private let door: DeskDoor
+    private var host: WorkstationHost { door.host }
+    /// The notices the client has seen, by number. The owner agrees to one of them, and the core
+    /// checks that nothing changed since.
+    private var notices: [UUID: (number: Int, notice: DeskWorkspace.RecoveryNotice)] = [:]
+    private var lastNumber = 0
+
+    init(door: DeskDoor) { self.door = door }
+
+    struct Content: Encodable, Equatable {
+        /// The first 40, as many as the page lists.
+        let files: [FileChange], count: Int, canUndo: Bool
+    }
+    struct Recovery: Encodable, Equatable {
+        let number: Int
+        /// recover, inspectLegacyWriteBack, inspectLegacyUndo or inspectUnavailable.
+        let action: String
+        let canFinishManually: Bool
+        /// The record to look at in File Explorer.
+        let record: String
+    }
+    private struct File: Decodable { let agent: MemberID, path: String }
+    private struct Undo: Decodable { let agent: MemberID, topic: UUID, paths: Set<String> }
+    private struct Finish: Decodable { let agent: MemberID, recovery: Int }
+    private struct Sides: Encodable { let before: String, after: String }
+    /// With `review` nothing was undone yet: the owner picks the files first.
+    private struct UndoAnswer: Encodable { var notice: String?, topic: UUID?, review: [FileChange]? }
+
+    func content(_ topic: Conversation) -> Content {
+        let files = host.desk.engine.changes[topic.id] ?? []
+        return Content(files: Array(files.prefix(40)), count: files.count, canUndo: host.desk.engine.undoable.contains(topic.id))
+    }
+
+    func recovery(_ topic: Conversation) -> Recovery? {
+        guard let notice = host.desk.engine.recoveryNotices[topic.id] else { notices[topic.id] = nil; return nil }
+        if notices[topic.id]?.notice != notice {
+            lastNumber += 1
+            notices[topic.id] = (lastNumber, notice)
+        }
+        return Recovery(number: notices[topic.id]!.number, action: "\(notice.action)", canFinishManually: notice.canFinishManually,
+                        record: notice.journal.path)
+    }
+
+    func add(to commands: HostCommands) {
+        let engine = host.desk.engine
+        commands.onAsk("desk.preview") { [self] (with: File) in
+            try copy(of: with.agent)
+            do {
+                let sides = try engine.preview(with.agent, file: with.path)
+                return Sides(before: door.words.deskFailure(sides.before), after: door.words.deskFailure(sides.after))
+            } catch { throw HostError("failed", door.words.error(error)) }
+        }
+        commands.onAsk("desk.apply") { [self] (with: DeskDoor.Agent) in
+            try copy(of: with.agent)
+            return try door.carryOut { engine.applyChanges(with.agent) }
+        }
+        commands.onAsk("desk.discard") { [self] (with: DeskDoor.Agent) in
+            try copy(of: with.agent)
+            return try door.carryOut { engine.discardCopy(with.agent) }
+        }
+        commands.onAsk("desk.undo") { [self] (with: DeskDoor.Agent) in
+            try undoable(with.agent)
+            var review: (topic: UUID, changes: [FileChange])?
+            let answer = try door.carryOut { review = engine.requestUndo(with.agent) }
+            return UndoAnswer(notice: answer.notice, topic: review?.topic, review: review?.changes)
+        }
+        commands.onAsk("desk.undoFiles") { [self] (with: Undo) in
+            let topic = try undoable(with.agent)
+            guard topic.id == with.topic, !with.paths.isEmpty else { throw door.refusal(.nothingToUndo) }
+            return try door.carryOut { engine.undoRound(with.agent, topicID: with.topic, reviewedPaths: with.paths) }
+        }
+        commands.onAsk("desk.recover") { [self] (with: DeskDoor.Agent) in
+            let topic = try door.openTopic(of: with.agent)
+            try door.canSave()
+            guard engine.recoveryNotices[topic.id]?.action == .recover else { throw door.refusal(.nothingToRecover) }
+            return try door.carryOut { engine.recover(with.agent) }
+        }
+        commands.onAsk("desk.finishRecovery") { [self] (with: Finish) in
+            let topic = try door.openTopic(of: with.agent)
+            try door.canSave()
+            guard let seen = notices[topic.id], seen.number == with.recovery else { throw door.refusal(.recoveryChanged) }
+            guard seen.notice.canFinishManually else { throw door.refusal(.nothingToRecover) }
+            return try door.carryOut { engine.finishManualRecovery(with.agent, topicID: topic.id, notice: seen.notice) }
+        }
+    }
+
+    /// The open topic when its task copy holds changes.
+    @discardableResult
+    private func copy(of agent: MemberID) throws -> Conversation {
+        let topic = try door.openTopic(of: agent)
+        try door.canSave()
+        guard !topic.workFolder.isEmpty, host.desk.engine.changes[topic.id]?.isEmpty == false else { throw door.refusal(.nothingChanged) }
+        return topic
+    }
+
+    @discardableResult
+    private func undoable(_ agent: MemberID) throws -> Conversation {
+        let topic = try door.openTopic(of: agent)
+        try door.canSave()
+        guard host.desk.engine.undoable.contains(topic.id) else { throw door.refusal(.nothingToUndo) }
+        return topic
+    }
+}

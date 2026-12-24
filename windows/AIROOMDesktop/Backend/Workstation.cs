@@ -22,6 +22,8 @@ public sealed class Workstation
 
     /// <summary>Something the owner asked for did not happen, in words.</summary>
     public event Action<string>? Refused;
+    /// <summary>Something was done, or ended long after it was asked for, in words.</summary>
+    public event Action<string>? Told;
     /// <summary>Asks whether to bring the old app's data. True brings it, false starts empty.</summary>
     public Func<OldAppLook, Task<bool>>? AskAboutOldData { get; set; }
     /// <summary>What was brought and what was not.</summary>
@@ -34,6 +36,11 @@ public sealed class Workstation
         Host = new HostClient(launch, root, post) { Prepare = Prepare };
         Art = new ArtStore(Host);
         Shell = Host.Open("shell");
+        Host.Said += (what, with) =>
+        {
+            if (what != "notice") return;
+            (with.GetProperty("isProblem").GetBoolean() ? Refused : Told)?.Invoke(with.GetProperty("text").GetString() ?? "");
+        };
         Shell.Changed += _ => T.English = Shell.Value<string>("language") == "en";
     }
 
@@ -71,6 +78,7 @@ public sealed class Workstation
     }
 
     public void Refuse(string words) => Refused?.Invoke(words);
+    public void Tell(string words) => Told?.Invoke(words);
 
     public static string Words(HostException error) => error.Code switch
     {

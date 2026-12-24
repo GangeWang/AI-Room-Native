@@ -8,6 +8,7 @@ namespace AIROOM.Desktop.Backend;
 internal static class Dialogs
 {
     static readonly SemaphoreSlim Turn = new(1);
+    static ContentDialog? open;
 
     public static async Task<ContentDialogResult> Show(ContentDialog dialog, XamlRoot root)
     {
@@ -22,10 +23,18 @@ internal static class Dialogs
                 AutomationProperties.SetName(dialog, title);
             }
             if (root.Content is FrameworkElement content) dialog.RequestedTheme = content.ActualTheme;
+            open = dialog;
             return await dialog.ShowAsync();
         }
-        finally { Turn.Release(); }
+        finally
+        {
+            open = null;
+            Turn.Release();
+        }
     }
+
+    /// <summary>Closes the open dialog as if cancelled, for a question that cannot wait its turn.</summary>
+    public static void Interrupt() => open?.Hide();
 
     /// <summary>Asks before something that cannot be taken back. Cancel is the default.</summary>
     public static async Task<bool> Confirm(XamlRoot root, string title, string text, string action, bool isDestructive = true)

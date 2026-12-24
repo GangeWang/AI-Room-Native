@@ -1,0 +1,171 @@
+import AIROOMCore
+@testable import AIROOMHostKit
+import AIROOMIdentity
+import Foundation
+import XCTest
+
+/// A member that answers when the test says so.
+final class DeskRunner: CLIRunning, @unchecked Sendable {
+    struct Call { let agent: MemberID, prompt: String, folder: String, options: CLIRunOptions, progress: (String) -> Void }
+    var observer: (@Sendable (MemberID, CallEvent) -> Void)?
+    var models: [ModelChoice] = []
+    private let lock = NSLock()
+    private var waiting: [CheckedContinuation<CLIRunResult, any Error>] = []
+    private var made: [Call] = []
+    var calls: [Call] { lock.withLock { made } }
+    /// Runs in the member's folder before it answers, like the edits a member makes.
+    var edits: (URL) throws -> Void = { _ in }
+    var acceptsStop = true
+    private var programs: [MemberID: Executor] = [:]
+
+    func setDefaults(_ agent: MemberID, executorName: String, model: String, effort: String) {
+        lock.withLock { programs[agent] = Executor(rawValue: executorName) ?? .unavailable }
+    }
+    func executor(for agent: MemberID) -> Executor { lock.withLock { programs[agent] ?? .claude } }
+    func modelChoice(for agent: MemberID) -> (model: String, effort: String) { ("", "") }
+    func reserve(_ id: UUID) {}
+    func cancel(id: UUID) -> Bool { if acceptsStop { answer(.failure(NativeCLIError.cancelled)) }; return acceptsStop }
+    func runDetailed(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings, fallbackWorkspace: URL, access: ExecutionAccess,
+                     options: CLIRunOptions, onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
+        try edits(URL(fileURLWithPath: settings.workspacePath))
+        return try await withCheckedThrowingContinuation { next in
+            lock.withLock {
+                made.append(Call(agent: agent, prompt: prompt, folder: settings.workspacePath, options: options, progress: onUpdate))
+                waiting.append(next)
+            }
+        }
+    }
+    func answer(_ result: Result<CLIRunResult, any Error>) {
+        lock.withLock { waiting.isEmpty ? nil : waiting.removeFirst() }?.resume(with: result)
+    }
+    func claudeModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] { models }
+    func codexModels(settings: NativeSettings) async throws -> [ModelChoice] { [] }
+    func antigravityModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] { [] }
+}
+
+/// One desk, open in a client that keeps what the host sends. It can write what it holds as a sample.
+@MainActor
+final class DeskBench {
+    let root: URL, runner = DeskRunner(), client = HostClientDouble()
+    private(set) var host: WorkstationHost!
+    private var session: HostSession!
+    private var lastID = 10
+    let agent: MemberID
+
+    init(_ state: SavedState, agent: MemberID = .claude) async throws {
+        self.agent = agent
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-desk-\(UUID())", isDirectory: true)
+        try HostBench.store(data).save(state)
+        let output = HostOutput { [client] in try client.take($0) }
+        session = HostSession(output: output, version: "test") { [self] _, outlets in
+            var services = WorkstationServices(stage: { QuietStage() }, broadcast: QuietStage(), home: root, environment: [:])
+            services.accountProbe = { _, _ in .authenticated }
+            services.deskWorkspace = try DeskWorkspace(root: data.appendingPathComponent("desk", isDirectory: true), trashSnapshot: trash)
+            host = WorkstationHost(store: try HostBench.store(data), runner: runner, services: services, startsBackgroundWork: false, outlets: outlets)
+            return host
+        }
+        try await call("start", ["protocol": 1, "root": data.path])
+        try await wait("loaded") { host.isLoaded }
+        for executor in Set(host.archive.members.map(\.executor)) { host.cliAccounts.check(executor, settings: host.archive.settings) }
+        try await wait("accounts") { host.cliAccounts.statuses.values.allSatisfy { $0 != .checking } }
+        try await call("open", ["view": "desk", "key": agent.rawValue])
+        try await wait("desk") { !client.views("desk").isEmpty }
+    }
+
+    var data: URL { root.appendingPathComponent("data", isDirectory: true) }
+
+    func close() {
+        client.leave()
+        session = nil
+        host = nil
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// Nothing of the test reaches the computer's own Recycle Bin.
+    private nonisolated func trash(_ item: URL) throws -> URL {
+        let bin = root.appendingPathComponent("trash", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let place = bin.appendingPathComponent(item.lastPathComponent)
+        try FileManager.default.moveItem(at: item, to: place)
+        return place
+    }
+
+    // MARK: Calls
+
+    @discardableResult
+    func call(_ name: String, _ with: [String: Any] = [:]) async throws -> [String: Any] {
+        lastID += 1
+        let id = lastID
+        _ = session.receive(try JSONSerialization.data(withJSONObject: ["id": id, "call": name, "with": with]))
+        try await wait("answer to \(name)") { client.answer(id) != nil }
+        let answer = client.answer(id)!
+        if let error = answer["error"] as? [String: Any] { throw HostError(error["code"] as? String ?? "", error["message"] as? String ?? "") }
+        return answer["ok"] as? [String: Any] ?? [:]
+    }
+
+    /// A call about the open desk.
+    @discardableResult
+    func desk(_ name: String, _ with: [String: Any] = [:]) async throws -> [String: Any] {
+        try await call("desk." + name, with.merging(["agent": agent.rawValue]) { given, _ in given })
+    }
+
+    func refused(_ name: String, _ with: [String: Any] = [:], code: String, line: UInt = #line) async throws {
+        do {
+            let answer = try await desk(name, with)
+            XCTFail("\(name) was carried out: \(answer)", line: line)
+        } catch let error as HostError {
+            XCTAssertEqual(error.code, code, line: line)
+        }
+    }
+
+    func wait(_ what: String, line: UInt = #line, until ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while !ready() {
+            guard ContinuousClock.now < deadline else { XCTFail("never: \(what)", line: line); throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(2))
+        }
+    }
+
+    // MARK: What the client has
+
+    /// The value of a part, put together from every line so far.
+    func value(_ part: String) -> Any? {
+        client.views("desk").reversed().lazy.compactMap { ($0["set"] as? [String: Any])?[part] }.first.flatMap { $0 is NSNull ? nil : $0 }
+    }
+    func object(_ part: String) -> [String: Any] { value(part) as? [String: Any] ?? [:] }
+
+    /// The entries of a list in order.
+    func list(_ name: String) -> [[String: Any]] {
+        var order: [String] = [], items: [String: [String: Any]] = [:]
+        for line in client.views("desk") {
+            guard let list = (line["lists"] as? [String: [String: Any]])?[name] else { continue }
+            if let new = list["order"] as? [String] { order = new }
+            for (id, item) in list["put"] as? [String: [String: Any]] ?? [:] { items[id] = item }
+        }
+        return order.compactMap { items[$0] }
+    }
+
+    // MARK: Samples
+
+    /// Asks for the pages afresh and writes them where AIROOMPictures finds them. Pictures among the
+    /// attachments go along; places on this computer do not.
+    func sample(_ name: String) async throws {
+        guard let folder = ProcessInfo.processInfo.environment["AIROOM_SAMPLES"] else { return }
+        client.forget()
+        for (view, key) in [("shell", ""), ("desk", agent.rawValue)] {
+            try await call("close", ["view": view, "key": key])
+            try await call("open", ["view": view, "key": key])
+        }
+        try await wait("sample") { !client.views("shell").isEmpty && !client.views("desk").isEmpty }
+        let pictures = (host.archive.conversations.flatMap { $0.messages.flatMap(\.attachments) } + host.attachments(for: agent)).filter { $0.kind == .image }
+        let bytes = pictures.reduce(into: [String: String]()) { $0[$1.id.uuidString] = (try? host.state.persistence?.loadAttachment(id: $1.id))?.base64EncodedString() }
+        var text = String(decoding: try JSONSerialization.data(withJSONObject: [
+            "route": "desk", "key": agent.rawValue, "lines": [client.views("shell")[0], client.views("desk")[0]], "attachments": bytes
+        ], options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]), as: UTF8.self)
+        for place in Set([root.path, root.standardizedFileURL.path, root.resolvingSymlinksInPath().path]) {
+            text = text.replacingOccurrences(of: place, with: "C:/範例")
+        }
+        XCTAssertFalse(text.contains(NSUserName() + "/"), "A sample must not say where it was made.")
+        try Data(text.utf8).write(to: URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(name + ".json"))
+    }
+}

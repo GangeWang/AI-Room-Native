@@ -371,6 +371,12 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         if desk.canUndo(topic: topicID) { undoable.insert(topicID) } else { undoable.remove(topicID) }
     }
 
+    /// Both sides of one changed file in the open topic's task copy, for the owner to read.
+    public func preview(_ agent: MemberID, file path: String) throws -> (before: String, after: String) {
+        guard let topic = activeTopic(for: agent), !topic.workFolder.isEmpty, let desk else { throw WorkspaceError.invalidPhase }
+        return try desk.staging.preview(id: topic.id, file: path)
+    }
+
     public func recover(_ agent: MemberID) {
         guard idle(agent), let topic = activeTopic(for: agent), let desk else { return }
         do {

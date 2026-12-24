@@ -39,7 +39,7 @@ public sealed partial class MainWindow : Window
     readonly FullScreenToggle fullScreen;
     readonly StartView start;
     SidebarTarget? shown;
-    bool isLeaving;
+    bool isLeaving, isAsking;
 
     /// <summary>The window an element is in.</summary>
     internal static MainWindow? Of(UIElement element) => element.XamlRoot is { } root ? Windows.GetValueOrDefault(root) : null;
@@ -74,6 +74,7 @@ public sealed partial class MainWindow : Window
         preferences.Changed += () => Root.RequestedTheme = preferences.ElementTheme;
         Root.RequestedTheme = preferences.ElementTheme;
         station.Refused += Warn;
+        station.Told += Tell;
         station.Shell.Changed += _ => Update();
         NewVersion.Follow(station);
         _ = new RestoreQuestion(this, Root, station);
@@ -173,6 +174,13 @@ public sealed partial class MainWindow : Window
     {
         if (isLeaving) return;
         args.Cancel = true;
+        if (isAsking) return;
+        isAsking = true;
+        try { await Leave(); } finally { isAsking = false; }
+    }
+
+    async Task Leave()
+    {
         if (ContentFrame.Content is HostPage page) await page.Flush();
         string? reason;
         try { reason = await station.Host.Quit(); }
@@ -185,6 +193,8 @@ public sealed partial class MainWindow : Window
                 "restoreQuestion" => T.Of("還有一個恢復備份的問題等你回答，這次的變更會消失。", "A question about restoring a backup is still open. This session's changes will be lost."),
                 _ => T.Of("最後一次存檔失敗，還沒存進去的變更會消失。", "The last save failed. Changes that were not saved will be lost."),
             };
+            // Behind another dialog this question would wait unseen, and the window would seem stuck.
+            Dialogs.Interrupt();
             if (!await Dialogs.Confirm(Root.XamlRoot, T.Of("要關掉 AI Room 嗎？", "Close AI Room?"), words, T.Of("關掉", "Close"))) return;
             try { await station.Host.Quit(force: true); } catch (Client.HostException) { }
         }

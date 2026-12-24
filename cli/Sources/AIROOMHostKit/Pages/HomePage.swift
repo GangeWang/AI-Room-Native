@@ -92,7 +92,7 @@ final class HomePage: HostPage {
             "cards": shown.map { card in
                 ViewContent.Entry(card.agent.rawValue, Card(look: MemberLook(card), isBusy: host.busyAgents.contains(card.agent),
                                                              isEnabled: card.enabled,
-                                                             motto: card.motto.isEmpty ? nil : words.motto(card.motto)))
+                                                             motto: card.motto.isEmpty ? nil : words.quoted(motto: card.motto)))
             },
             "checks": members.map { card in
                 ViewContent.Entry(card.agent.rawValue, Check(look: MemberLook(card), isBusy: host.busyAgents.contains(card.agent),
@@ -127,9 +127,7 @@ final class HomePage: HostPage {
 }
 
 extension HostWords {
-    private func pick(_ chinese: String, _ english: String) -> String { language == .english ? english : chinese }
 
-    func motto(_ saved: String) -> String { pick("「\(saved)」", "“\(saved)”") }
 
     func projectStep(_ flow: ProjectFlow) -> String {
         if flow.step == .executing && flow.paused { return pick("已暫停", "Paused") }

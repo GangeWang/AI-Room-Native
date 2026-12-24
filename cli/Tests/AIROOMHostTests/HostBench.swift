@@ -56,6 +56,10 @@ struct PlainProtector: StateProtector {
     func open(_ ciphertext: Data) throws -> Data { ciphertext }
 }
 
+struct NoQuotas: AccountQuotaReading {
+    func query(agent: Executor, settings: NativeSettings, timeout: TimeInterval) async -> AccountQuota { AccountQuota(agent: agent, windows: []) }
+}
+
 /// A workstation on made-up data, with nothing installed and nobody signed in.
 @MainActor
 enum HostBench {
@@ -66,7 +70,8 @@ enum HostBench {
                             quotaReader: (any AccountQuotaReading)? = nil) throws -> WorkstationHost {
         var services = WorkstationServices(stage: { QuietStage() }, broadcast: QuietStage(), home: root, environment: [:])
         services.accountProbe = probe
-        if let quotaReader { services.quotaReader = quotaReader }
+        // The real one starts the CLIs.
+        services.quotaReader = quotaReader ?? NoQuotas()
         return WorkstationHost(store: try store(root), runner: IdleRunner(), services: services, startsBackgroundWork: false, outlets: outlets)
     }
 }

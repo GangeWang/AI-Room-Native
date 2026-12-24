@@ -30,7 +30,7 @@ public sealed class ArtStore(HostClient host)
         async Task<byte[]?> Read()
         {
             try { return Convert.FromBase64String(await host.Call<string>("attachment.read", new { id }) ?? ""); }
-            catch (HostException) { return null; }
+            catch (Exception error) when (error is HostException or FormatException) { return null; }
         }
     }
 

@@ -1,0 +1,33 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Controls.ChangeReview"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls">
+
+    <Border x:Name="Face" CornerRadius="{StaticResource StudioNoticeRadius}" Padding="12,8">
+        <Grid ColumnSpacing="10" RowSpacing="6">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <FontIcon x:Name="Icon" FontSize="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="Plain" Grid.Column="1" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioInkBrush}" VerticalAlignment="Center" />
+            <controls:StudioDisclosure x:Name="Summary" Grid.Column="1" IsStrong="True" VerticalAlignment="Center" />
+            <StackPanel x:Name="Actions" Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button x:Name="ApplyButton" Click="OnApply" />
+                <Button x:Name="UndoButton" Style="{StaticResource StudioSmallButton}" Click="OnUndo" />
+                <Button x:Name="DiscardButton" Style="{StaticResource StudioDangerButton}" FontSize="12" MinHeight="24" Padding="9,2,9,3"
+                        CornerRadius="{StaticResource StudioSmallControlRadius}" Click="OnDiscard" />
+            </StackPanel>
+            <!-- Under the words it belongs to, from the left. -->
+            <ScrollViewer x:Name="Details" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" MaxHeight="150" Visibility="Collapsed">
+                <StackPanel x:Name="Files" Margin="12,0,12,2" />
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</UserControl>

@@ -206,7 +206,6 @@ final class MemberModels {
 // MARK: Words that stand in for the Mac's *Presentation files until those are shared
 
 extension HostWords {
-    private func pick(_ chinese: String, _ english: String) -> String { language == .english ? english : chinese }
 
     // MemberPresentation
     func talkativeness(_ value: Talkativeness) -> String { value.title }
