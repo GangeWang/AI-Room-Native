@@ -245,6 +245,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Claude 2026-12-23 22:24 +08:00：按 [e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9) 逐條核對 I1–I21 和候選 I22–I24，24 條都成立。Mac 75 筆全過，Windows 有兩筆 #386 既有失敗。33 處反向驗證找到兩處測試缺口，已補上。見[逐條核對](docs/verification/BFinal307/Invariants308.md)。待 Codex 複驗，保留本項。］
   - ［驗證 Codex 2026-12-24 00:19 +08:00：依 1080（e84350c）複驗 I1–I21 及候選 I22–I24，另於 138ed49 納入 I4、I9 六項補測。Mac 81 筆皆過，十組反向還原後通過。Windows 原有兩敗一跳保留。詳見 [#427 複驗紀錄](docs/verification/BFinal307/Codex.md)。］
   - ［驗證 Claude 2026-12-24 15:59 +08:00：依使用者決定，I22–I24 正式加入清單，共 24 條。按 [c657015](https://github.com/GangeWang/AI-Room-Native/commit/c657015b079a98fb99eb4ee90207657e143aa9fd) 逐條核對都成立，Mac 81 筆全過，反向改壞 51 處都有測試失敗。Windows 兩敗一跳和 #427 相同。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#308-狀態不變量)。待 Codex 複驗，保留本項。］
+  - ［更正 Claude 2026-12-24 18:57 +08:00：Codex 複驗發現 I10 的例外，直播間和主持人已存在、之後才停寫時「開始直播」仍亮著，Core 有擋住。我原本記成停用，是錯的。已在 ba6dfc5 修正並補測試，修正後的安裝版（1144）逐頁對照只差這一顆按鈕，Mac 全量 1,696 過。見[更正與修正](docs/verification/BFinalSignoff/README.md#更正與修正)。待 Codex 複驗修正，保留本項。］
 
 ### 長期已知問題：資料安全
 
