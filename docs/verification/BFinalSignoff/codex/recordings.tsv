@@ -1,0 +1,3 @@
+case	build	first	recording_started_by	exit	duration_s	video	audio	rate	channels	starts	stops	streams	peak_abs_s16	nonzero_s16	samples_s16	sha256	decoded	caption	config_match
+1	1139	OBS	AI Room	natural end, 3 completed	22.997000	h264 1920x1080	aac	48000	2	1	1	0	25484	856738	2203520	1e2430b9d84e99e89551d90723633e0e3760308358a2d76628d8829ac2e5555b	yes	yes	12/12
+2	1139	OBS	AI Room	TEAL430 cut in, UI stopped, 6 completed	40.050000	h264 1920x1080	aac	48000	2	1	1	0	25504	1719644	3837824	effdb5694e9324ee20b85af87929efd9b23440efe80538306a5eaeebc0801e73	yes	yes	12/12

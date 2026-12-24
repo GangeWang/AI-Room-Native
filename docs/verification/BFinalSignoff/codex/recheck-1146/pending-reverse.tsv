@@ -1,0 +1,4 @@
+case	change	test	lines	failed_assertions	restored
+no-guard	刪掉 !store.storageAvailable，兩次待確認及取消後誤亮	LiveStartButtonTests.testStartFollowsStorageWhenTheRoomAndItsHostsAlreadyExist	66,72,78	3	1 passed
+pending-only	讓 LiveStore.storageAvailable 回傳 archiveStore.storage != .memoryOnly，只有兩次待確認誤亮	LiveStartButtonTests.testStartFollowsStorageWhenTheRoomAndItsHostsAlreadyExist	66,78	2	1 passed
+stuck	將 !store.storageAvailable 換成 true，正常與還原後也無法使用	LiveStartButtonTests.testStartFollowsStorageWhenTheRoomAndItsHostsAlreadyExist	61,82	2	1 passed

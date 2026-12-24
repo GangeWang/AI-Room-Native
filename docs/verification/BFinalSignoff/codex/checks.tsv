@@ -1,0 +1,25 @@
+id	輸入	期望	觀察與範圍	Mac	Linux	Windows
+I1	儲存、記憶體、不可用三態	前兩態能編輯，只有儲存態能寫入	通過	passed=1	passed=1	passed=1
+I2	存檔不可讀、取消覆蓋、確認還原	取消轉記憶體，恢復儲存清除記憶體旗標	通過	passed=3	-=2 passed=1	-=2 passed=1
+I3	切換兩個旗標與頁面	三態、提示與鎖頭顯示一致	通過	passed=3	-=2 passed=1	-=2 passed=1
+I4	主檔可讀但停寫、不可讀待確認、取消後	拒絕主檔、附件、圖片、備份、匯出及刪除寫入	通過，另以還原後可寫入對照	passed=5	-=3 passed=2	-=3 passed=2
+I5	等待覆蓋時更新設定、提醒、匯入、第二次還原	不換掉問題或變更狀態	通過，實機僅有取消及繼續覆蓋兩個主動作	passed=4	-=4	-=4
+I6	工位進行中、OBS 收尾、記憶提案中	拒絕還原，待閒置再試	通過	passed=3	passed=3	passed=3
+I7	重用話題 ID 及草稿還原	先丟棄舊編輯內容再發佈還原內容	通過	passed=4	-=3 passed=1	-=3 passed=1
+I8	初始載入成功或解密失敗	成功後才儲存、開排程或舞台，失敗後仍能讀取帳號	通過	passed=4	passed=4	passed=4
+I9	已有 800 ms 草稿工作，進入覆蓋確認	第一次停寫就取消計時器，晚到回呼不能把草稿寫回	通過，含正式編輯器及延遲存檔正向案例	passed=5	-=2 passed=3	-=2 passed=3
+I10	比較正常、停寫與還原後各頁，另保留既有直播間	需持久化的工作入口應反映無法操作	既有直播間例外，2 位主持人時開始直播亮著，Core 拒絕。詳見 live-control.tsv	passed=3	-=2 passed=1	-=2 passed=1
+I11	停寫不可編輯時改成員、記憶及處理提案	禁止變更，記憶體態可編輯	通過，resolveProposal 現有 canEdit	passed=2	passed=2	passed=2
+I12	無法儲存時啟動舞台、專案、直播	不工作、不送出、不開播	通過，含已有直播間。I10 的呈現落差另列	passed=2	-=1 passed=1	-=1 passed=1
+I13	還原重入、待確認時結束	不替換來源，需先回答問題	通過，Mac 設定與無畫面都走 BackupCenter	passed=2	-=2	-=2
+I14	行數、WorkbenchModel 成員、Core 匯入檢查	來源 800，測試 1200，函式 30、實例 var 2、Published 2，Core 不引入 UI	通過，以現行測試的等值檢查為準	passed=4	-=4	-=4
+I15	草稿換題及多次確認、取消、重試	只備份首次暫停前的草稿，不混入停寫後編輯	通過	passed=4	-=2 passed=2	-=2 passed=2
+I16	合成無效及未知登入格式	拒絕無效內容	Mac、Linux 通過，Windows 1 筆失敗 #386。未連線 ZCode	passed=3	-=2 passed=1	-=2 failed=1
+I17	有輸出後續談失敗或無輸出時找不到原對話	只在明確找不到、尚無輸出時重送一次	Mac、Linux 通過，Windows 1 筆失敗 #386	passed=4	passed=4	failed=1 passed=3
+I18	專案刪除遇到寫入或移動失敗	先保留副本，移動失敗時寫回紀錄	通過	passed=4	passed=4	passed=4
+I19	圓桌新話題的附件在提交前後失敗	不發佈錯誤話題、不覆蓋舊附件	通過	passed=4	-=2 passed=2	-=2 passed=2
+I20	無人回覆、房間無效、排程不能送出	未寫入不算送達，保留草稿與排程	通過	passed=4	-=2 passed=2	-=2 passed=2
+I21	錯誤格式、受鎖附件、續談與中途取消	拒絕錯誤輸入，正常按序處理及清理	Mac 本機替身通過，未連線 ZCode	passed=4	passed=4	passed=4
+I22	等待確認時轉忙，OBS 或其他工作尚未停止	確認前重驗資格，問題保留供重試	通過	passed=2	-=1 passed=1	-=1 passed=1
+I23	指定房間不存在、房間 ID 省略	只在省略時使用目前房間，不誤送	通過	passed=2	-=2	-=2
+I24	部分拒絕取消、開播時停止、全部停止	只重送未接受的取消，開播與收播配對	Mac、Linux 適用案例通過，Windows 1 筆略過。OBS 兩段各啟停一次	passed=5	-=1 passed=4	-=1 passed=3 skipped=1

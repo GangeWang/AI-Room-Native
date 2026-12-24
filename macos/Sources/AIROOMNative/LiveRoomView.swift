@@ -77,7 +77,8 @@ struct LiveRoomView: View {
                         Label(t("開始直播", "Go Live"), systemImage: "play.fill")
                     }
                     .buttonStyle(.studioPrimary)
-                    .disabled(obsShowInProgress || store.roomRunning || settings.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    .disabled(!store.storageAvailable || obsShowInProgress || store.roomRunning
+                              || settings.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                               || !hosts.contains(where: { agent in store.card(agent)?.enabled == true }))
                     .help(store.roomRunning ? t("茶歇室正在進行，結束後才能開播", "Wait for the lounge to finish") : "")
                 }
