@@ -164,6 +164,7 @@ public sealed partial class MainWindow : Window
     {
         if (isLeaving) return;
         args.Cancel = true;
+        if (ContentFrame.Content is HostPage page) await page.Flush();
         string? reason;
         try { reason = await station.Host.Quit(); }
         catch (Client.HostException) { reason = null; }

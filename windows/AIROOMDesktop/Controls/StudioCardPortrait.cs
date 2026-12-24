@@ -20,7 +20,7 @@ public sealed class StudioCardPortrait : Grid, IStudioArtRequester
     byte[]? mask;
     double frameWidth;
 
-    public bool ShowRelief { get; init; }
+    public bool ShowRelief { get; set; }
 
     public StudioCardPortrait()
     {

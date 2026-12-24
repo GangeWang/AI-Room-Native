@@ -1,0 +1,29 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Members.AvatarCropForm"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls">
+
+    <StackPanel Spacing="16" Width="620">
+        <TextBlock x:Name="WhoText" Style="{StaticResource StudioSubtitle}" Margin="0,-12,0,0" />
+        <Grid ColumnSpacing="32">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
+            <StackPanel Spacing="10" VerticalAlignment="Center">
+                <ContentControl x:Name="Big" HorizontalAlignment="Center" IsTabStop="False" />
+                <TextBlock x:Name="DragText" Style="{StaticResource StudioCaption}" TextAlignment="Center" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="8">
+                <StackPanel x:Name="Previews" Orientation="Horizontal" Spacing="14" />
+                <TextBlock x:Name="PreviewText" Style="{StaticResource StudioCaption}" Margin="0,0,0,8" />
+                <Grid><TextBlock x:Name="ZoomLabel" Style="{StaticResource StudioBody}" /><TextBlock x:Name="ZoomText" Style="{StaticResource StudioBody}" HorizontalAlignment="Right" /></Grid>
+                <Slider x:Name="ZoomSlider" StepFrequency="0.1" SmallChange="0.1" LargeChange="0.5" Margin="0,-8,0,0" IsThumbToolTipEnabled="False" ValueChanged="OnZoom" />
+                <TextBlock x:Name="XLabel" Style="{StaticResource StudioBody}" />
+                <Slider x:Name="XSlider" Maximum="1" StepFrequency="0.001" SmallChange="0.005" LargeChange="0.05" Margin="0,-8,0,0" IsThumbToolTipEnabled="False" ValueChanged="OnPlace" />
+                <TextBlock x:Name="YLabel" Style="{StaticResource StudioBody}" />
+                <Slider x:Name="YSlider" Maximum="1" StepFrequency="0.001" SmallChange="0.005" LargeChange="0.05" Margin="0,-8,0,0" IsThumbToolTipEnabled="False" ValueChanged="OnPlace" />
+                <TextBlock x:Name="PlaceText" Style="{StaticResource StudioCaption}" />
+            </StackPanel>
+        </Grid>
+        <controls:StudioNotice x:Name="Note" Glyph="&#xE72E;" />
+    </StackPanel>
+</UserControl>

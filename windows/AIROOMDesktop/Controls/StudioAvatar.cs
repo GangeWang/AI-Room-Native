@@ -266,7 +266,9 @@ public sealed class StudioAvatar : Grid
                                                 int size, Face anchor)
     {
         // The chosen point of the picture lands in the middle of the circle.
-        var at = anchor.Constrained(width, height, least: 1);
+        // A wide picture has to be zoomed until it covers the circle.
+        var cover = Math.Max(1, width / (double)height);
+        var at = anchor.Constrained(width, height, least: cover, most: Math.Max(8, cover));
         var (imageWidth, imageHeight) = (size * at.Zoom, size * at.Zoom * height / width);
         if (!(imageHeight > 0)) return null;
         var scaledWidth = (int)Math.Ceiling(imageWidth);

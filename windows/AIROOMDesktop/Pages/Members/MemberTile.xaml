@@ -1,0 +1,23 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Members.MemberTile"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls">
+
+    <Grid>
+        <Button x:Name="Face" Padding="12" CornerRadius="{StaticResource StudioCardRadius}" Background="{ThemeResource StudioSurfaceBrush}"
+                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top"
+                Click="OnClick" PointerEntered="OnPointerEntered" PointerExited="OnPointerExited">
+            <StackPanel>
+                <Border CornerRadius="{StaticResource StudioNoticeRadius}" Height="200">
+                    <controls:StudioCardPortrait x:Name="Portrait" ShowRelief="True" Height="200" />
+                </Border>
+                <TextBlock x:Name="NameText" Style="{StaticResource StudioSectionTitle}" Margin="0,8,0,0" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="ProgramText" Style="{StaticResource StudioCaption}" Margin="0,2,0,0" />
+                <TextBlock x:Name="QuoteText" Style="{StaticResource StudioCaption}" Margin="0,4,0,0" MaxLines="2" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </Button>
+        <!-- Over the button: its own border turns gray under the pointer. -->
+        <Border x:Name="Ring" BorderThickness="2" CornerRadius="{StaticResource StudioCardRadius}" IsHitTestVisible="False" Opacity="0" />
+    </Grid>
+</UserControl>

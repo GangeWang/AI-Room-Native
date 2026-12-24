@@ -52,6 +52,8 @@ public class HostPage : Page
     protected virtual void Opened() { }
     protected virtual void Show(Changes changes) { }
     protected virtual void Left() { }
+    /// <summary>Sends what the owner typed a moment ago and the page has not sent yet. Called before the window closes.</summary>
+    internal virtual Task Flush() => Task.CompletedTask;
 
     protected static Visibility When(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
 }

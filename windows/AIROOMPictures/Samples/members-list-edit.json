@@ -1,0 +1,651 @@
+{
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex",
+            "member-ds"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "member-ds" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "ds.webp",
+                "color" : "#3c66d9",
+                "executor" : "DeepSeek Harness",
+                "face" : {
+                  "x" : 0.533,
+                  "y" : 0.118,
+                  "zoom" : 3.3
+                },
+                "id" : "member-ds",
+                "name" : "DS",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "cards" : {
+          "order" : [
+            "Claude Code",
+            "Codex",
+            "member-ds"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "color" : "",
+              "defaultFace" : {
+                "x" : 0.5,
+                "y" : 0.123,
+                "zoom" : 3.6
+              },
+              "effort" : "",
+              "efforts" : [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "hasTemplatePersona" : false,
+              "importsFrom" : "Claude",
+              "isBuiltIn" : true,
+              "isBusy" : false,
+              "isEnabled" : true,
+              "isFramed" : false,
+              "isHidden" : false,
+              "isLoadingModels" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "memoriesOn" : 0,
+              "memoryCharacters" : 0,
+              "model" : "",
+              "models" : [
+                {
+                  "id" : "fable",
+                  "isDefault" : false,
+                  "title" : "Fable"
+                },
+                {
+                  "id" : "opus",
+                  "isDefault" : false,
+                  "title" : "Opus"
+                },
+                {
+                  "id" : "sonnet",
+                  "isDefault" : false,
+                  "title" : "Sonnet"
+                },
+                {
+                  "id" : "haiku",
+                  "isDefault" : false,
+                  "title" : "Haiku"
+                }
+              ],
+              "motto" : {
+                "edit" : 0,
+                "text" : ""
+              },
+              "name" : {
+                "edit" : 0,
+                "text" : "Claude Code"
+              },
+              "period" : "傍晚",
+              "persona" : {
+                "edit" : 0,
+                "text" : ""
+              },
+              "personaFile" : "CLAUDE.md",
+              "quirks" : [
+
+              ],
+              "quote" : "",
+              "relations" : [
+                {
+                  "id" : "Codex",
+                  "name" : "Codex",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  }
+                },
+                {
+                  "id" : "member-ds",
+                  "name" : "DS",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  }
+                }
+              ],
+              "routine" : [
+                {
+                  "example" : "泡一壺茶，翻翻新聞",
+                  "from" : 6,
+                  "id" : "morning",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "早上",
+                  "to" : 11
+                },
+                {
+                  "example" : "埋頭做事，偶爾起來伸懶腰",
+                  "from" : 11,
+                  "id" : "day",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "白天",
+                  "to" : 17
+                },
+                {
+                  "example" : "整理今天的筆記",
+                  "from" : 17,
+                  "id" : "evening",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "傍晚",
+                  "to" : 22
+                },
+                {
+                  "example" : "該睡了，或窩著看書",
+                  "from" : 22,
+                  "id" : "night",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "深夜",
+                  "to" : 6
+                }
+              ],
+              "talkativeness" : "normal",
+              "userTitle" : {
+                "edit" : 0,
+                "text" : ""
+              }
+            },
+            "Codex" : {
+              "color" : "",
+              "defaultFace" : {
+                "x" : 0.487,
+                "y" : 0.113,
+                "zoom" : 3.6
+              },
+              "effort" : "",
+              "efforts" : [
+
+              ],
+              "hasTemplatePersona" : false,
+              "importsFrom" : "Codex",
+              "isBuiltIn" : true,
+              "isBusy" : false,
+              "isEnabled" : true,
+              "isFramed" : false,
+              "isHidden" : false,
+              "isLoadingModels" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "memoriesOn" : 0,
+              "memoryCharacters" : 0,
+              "model" : "",
+              "models" : [
+
+              ],
+              "motto" : {
+                "edit" : 0,
+                "text" : ""
+              },
+              "name" : {
+                "edit" : 0,
+                "text" : "Codex"
+              },
+              "period" : "傍晚",
+              "persona" : {
+                "edit" : 0,
+                "text" : ""
+              },
+              "personaFile" : "AGENTS.md",
+              "quirks" : [
+
+              ],
+              "quote" : "",
+              "relations" : [
+                {
+                  "id" : "Claude Code",
+                  "name" : "Claude Code",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  }
+                },
+                {
+                  "id" : "member-ds",
+                  "name" : "DS",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  }
+                }
+              ],
+              "routine" : [
+                {
+                  "example" : "泡一壺茶，翻翻新聞",
+                  "from" : 6,
+                  "id" : "morning",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "早上",
+                  "to" : 11
+                },
+                {
+                  "example" : "埋頭做事，偶爾起來伸懶腰",
+                  "from" : 11,
+                  "id" : "day",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "白天",
+                  "to" : 17
+                },
+                {
+                  "example" : "整理今天的筆記",
+                  "from" : 17,
+                  "id" : "evening",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "傍晚",
+                  "to" : 22
+                },
+                {
+                  "example" : "該睡了，或窩著看書",
+                  "from" : 22,
+                  "id" : "night",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "深夜",
+                  "to" : 6
+                }
+              ],
+              "talkativeness" : "normal",
+              "userTitle" : {
+                "edit" : 0,
+                "text" : ""
+              }
+            },
+            "member-ds" : {
+              "color" : "#3c66d9",
+              "defaultFace" : {
+                "x" : 0.533,
+                "y" : 0.118,
+                "zoom" : 3.3
+              },
+              "effort" : "",
+              "efforts" : [
+
+              ],
+              "hasTemplatePersona" : false,
+              "importsFrom" : "DeepSeek",
+              "isBuiltIn" : false,
+              "isBusy" : false,
+              "isEnabled" : true,
+              "isFramed" : false,
+              "isHidden" : false,
+              "isLoadingModels" : false,
+              "look" : {
+                "art" : "ds.webp",
+                "color" : "#3c66d9",
+                "executor" : "DeepSeek Harness",
+                "face" : {
+                  "x" : 0.533,
+                  "y" : 0.118,
+                  "zoom" : 3.3
+                },
+                "id" : "member-ds",
+                "name" : "DS",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "memoriesOn" : 0,
+              "memoryCharacters" : 0,
+              "model" : "",
+              "models" : [
+                {
+                  "id" : "deepseek-flash",
+                  "isDefault" : true,
+                  "title" : "DeepSeek-V4.1-Flash"
+                },
+                {
+                  "id" : "deepseek-v4-pro",
+                  "isDefault" : false,
+                  "title" : "DeepSeek-V4-Pro"
+                }
+              ],
+              "motto" : {
+                "edit" : 0,
+                "text" : "好的，這件交給我！"
+              },
+              "name" : {
+                "edit" : 0,
+                "text" : "DS"
+              },
+              "period" : "傍晚",
+              "persona" : {
+                "edit" : 0,
+                "text" : ""
+              },
+              "personaFile" : "AGENTS.md",
+              "quirks" : [
+
+              ],
+              "quote" : "「好的，這件交給我！」",
+              "relations" : [
+                {
+                  "id" : "Claude Code",
+                  "name" : "Claude Code",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  }
+                },
+                {
+                  "id" : "Codex",
+                  "name" : "Codex",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  }
+                }
+              ],
+              "routine" : [
+                {
+                  "example" : "泡一壺茶，翻翻新聞",
+                  "from" : 6,
+                  "id" : "morning",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "早上",
+                  "to" : 11
+                },
+                {
+                  "example" : "埋頭做事，偶爾起來伸懶腰",
+                  "from" : 11,
+                  "id" : "day",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "白天",
+                  "to" : 17
+                },
+                {
+                  "example" : "整理今天的筆記",
+                  "from" : 17,
+                  "id" : "evening",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "傍晚",
+                  "to" : 22
+                },
+                {
+                  "example" : "該睡了，或窩著看書",
+                  "from" : 22,
+                  "id" : "night",
+                  "text" : {
+                    "edit" : 0,
+                    "text" : ""
+                  },
+                  "title" : "深夜",
+                  "to" : 6
+                }
+              ],
+              "talkativeness" : "normal",
+              "userTitle" : {
+                "edit" : 0,
+                "text" : ""
+              }
+            }
+          }
+        },
+        "memories" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "proposals" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "canEdit" : true,
+        "canStorePictures" : true,
+        "memoryLimit" : 8000,
+        "ownerName" : "柑橘",
+        "personaLimit" : 8000,
+        "programs" : [
+          "Claude Code",
+          "Codex",
+          "DeepSeek Harness",
+          "Antigravity",
+          "ZCode"
+        ],
+        "quirksMax" : 8,
+        "storage" : "saved",
+        "talkativeness" : [
+          {
+            "id" : "quiet",
+            "title" : "安靜"
+          },
+          {
+            "id" : "normal",
+            "title" : "一般"
+          },
+          {
+            "id" : "chatty",
+            "title" : "健談"
+          }
+        ],
+        "templates" : [
+          {
+            "art" : "claudia.webp",
+            "color" : "#d9692f",
+            "face" : {
+              "x" : 0.5,
+              "y" : 0.123,
+              "zoom" : 3.6
+            },
+            "id" : "claudia",
+            "name" : "Claudia",
+            "program" : "Claude Code"
+          },
+          {
+            "art" : "gptia.webp",
+            "color" : "#7b6fd6",
+            "face" : {
+              "x" : 0.487,
+              "y" : 0.113,
+              "zoom" : 3.6
+            },
+            "id" : "gptia",
+            "name" : "GPTia",
+            "program" : "Codex"
+          },
+          {
+            "art" : "ds.webp",
+            "color" : "#3c66d9",
+            "face" : {
+              "x" : 0.533,
+              "y" : 0.118,
+              "zoom" : 3.3
+            },
+            "id" : "deepseek",
+            "name" : "DS",
+            "program" : "DeepSeek Harness"
+          },
+          {
+            "art" : "gemini.webp",
+            "color" : "#a35bdb",
+            "face" : {
+              "x" : 0.49,
+              "y" : 0.128,
+              "zoom" : 3.6
+            },
+            "id" : "gemini",
+            "name" : "Gemini",
+            "program" : "Antigravity"
+          },
+          {
+            "art" : "kimi.webp",
+            "color" : "#2f8f86",
+            "face" : {
+              "x" : 0.525,
+              "y" : 0.15,
+              "zoom" : 3.4
+            },
+            "id" : "kimi",
+            "name" : "Kimi",
+            "planned" : "Kimi CLI",
+            "program" : "Claude Code"
+          },
+          {
+            "art" : "glm.jpg",
+            "color" : "#3d8b4f",
+            "face" : {
+              "x" : 0.54,
+              "y" : 0.185,
+              "zoom" : 3.4
+            },
+            "id" : "glm",
+            "name" : "GLM",
+            "program" : "ZCode"
+          }
+        ]
+      },
+      "view" : "members"
+    }
+  ],
+  "route" : "members"
+}

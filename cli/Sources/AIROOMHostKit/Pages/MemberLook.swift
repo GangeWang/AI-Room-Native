@@ -21,7 +21,7 @@ struct MemberLook: Encodable, Equatable {
         art = template?.art
         portrait = card.portrait?.id
         avatar = card.avatar?.id
-        face = card.avatarCrop ?? (card.portrait == nil ? template?.face : nil)
+        face = card.avatarCrop ?? (card.portrait == nil ? template?.face : MemberTemplate.initialFace)
         avatarFace = card.avatarImageCrop
         scale = card.portraitScale ?? 1
         offsetX = card.portraitOffset?.clamped.x ?? 0
