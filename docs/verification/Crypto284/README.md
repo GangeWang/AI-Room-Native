@@ -23,7 +23,7 @@ swift build --target AIROOMCrypto -j 4
 swift build --target AIROOMCore -j 4
 ```
 
-[三項共用案例](../../../macos/Packages/AIROOMCrypto/Tests/AIROOMCryptoTests/CryptoTests.swift)分別比較空資料與 abc 的已知摘要及兩個獨立串流、100 萬個 a 每次讀 4,097 位元組的分段與整份摘要，以及固定 AES-256-GCM 向量。最後一項確認正確輸入可解，改動密文、驗證標記、nonce 或金鑰任一項均被拒絕。全部使用公開測試形式的合成資料。Mac 與 Linux CI 增列套件測試，Linux 的獨立套件和目標建置必須成功，只有整體 Core 仍為 #286 診斷步驟。Windows 本輪為實機指令，沒有新增 Windows 雲端 runner。
+[三項共用案例](../../../core/Packages/AIROOMCrypto/Tests/AIROOMCryptoTests/CryptoTests.swift)分別比較空資料與 abc 的已知摘要及兩個獨立串流、100 萬個 a 每次讀 4,097 位元組的分段與整份摘要，以及固定 AES-256-GCM 向量。最後一項確認正確輸入可解，改動密文、驗證標記、nonce 或金鑰任一項均被拒絕。全部使用公開測試形式的合成資料。Mac 與 Linux CI 增列套件測試，Linux 的獨立套件和目標建置必須成功，只有整體 Core 仍為 #286 診斷步驟。Windows 本輪為實機指令，沒有新增 Windows 雲端 runner。
 
 ## Mac 重跑
 
@@ -39,7 +39,7 @@ swift test -c release -j 5 --filter 'PlatformServicesTests|ZCodeTests|DeepSeekHa
 
 - [逐名清單](cases.tsv) 的 final-full 為預設 1,303 項。對 [#370](../Storage284/cases.tsv) 預設 1,300 項與無畫面 238 項逐名比對，也對 [A 段](../ABaseline/cases.tsv) 1,508 項比對，皆同名同結果，五份測資雜湊一致。新增兩項 ZCode 離線測試及一項架構檢查。獨立套件 3 項另計。各批有重疊，`-` 表示該批未執行。
 - release 合計 89 通過、4 項 ZCode 帳號跳過，包含獨立套件 3 項。外部 SwiftPM 客戶端在兩種組態下均能經 Core 引用雜湊協定與串流，得到 abc 的預期摘要，原有 Apple 儲存及 129 鍵雙語測試均通過。
-- old 欄在 `dcd467f` 的副本只移入 [ZCodeTests.swift](../../../macos/Tests/AIROOMCoreTests/ZCodeTests.swift) 新增的兩個測試方法，保留該版本原有的測試資料產生器。重跑下列 24 項。原版與新版均拒絕格式錯誤、未知版本、使用者或測試目錄不符及變更過的密文，合成文字可正確還原。
+- old 欄在 `dcd467f` 的副本只移入 [ZCodeTests.swift](../../../core/Tests/AIROOMCoreTests/ZCodeTests.swift) 新增的兩個測試方法，保留該版本原有的測試資料產生器。重跑下列 24 項。原版與新版均拒絕格式錯誤、未知版本、使用者或測試目錄不符及變更過的密文，合成文字可正確還原。
 - 首次全量後修正架構測試失敗時顯示的相對路徑，再重跑整個預設批次，兩次結果逐名一致。兩次間無產品程式異動。Release、外部引用與 OBS 針對相同產品程式，沒有為這行測試診斷文字再執行一次。
 
 ```sh

@@ -47,8 +47,8 @@ gh release edit v<版本> --draft=false --latest=false
 ## macOS 發版步驟
 
 ```bash
-cd macos
 swift test
+cd macos
 ./Scripts/package-app.sh && ./Scripts/make-dmg.sh
 # <版本> = cat ../VERSION
 gh release create macos-v<版本> dist/AI-Room-Native-<版本>.dmg --target main --title "AI Room Native <版本> for macOS" --notes-file <說明檔>

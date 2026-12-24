@@ -6,7 +6,7 @@ Codex 於 2026-12-20 以 [#410 初版 d228b7b](https://github.com/GangeWang/AI-R
 
 ### #395 比較 JSON 內容，另驗單行格式
 
-原本直接比較兩次序列化的位元組。即使內容相同，物件鍵排序也可能不同。這次只改 [AntigravityTests](../../../macos/Tests/AIROOMCoreTests/AntigravityTests.swift)。省略附件、明傳空陣列兩者都必須解碼成完整的 `{"event":"user","message":{"content":"hi"}}`，且僅有一個結尾 LF，前面不能出現實際的 CR 或 LF。即使兩個呼叫一起輸出錯誤內容，測試也會失敗。Antigravity.userMessage 正式程式未改。另查 ClaudeStreamInput.userMessage 的 MemberDeskTests，已有解析後的欄位比對。
+原本直接比較兩次序列化的位元組。即使內容相同，物件鍵排序也可能不同。這次只改 [AntigravityTests](../../../core/Tests/AIROOMCoreTests/AntigravityTests.swift)。省略附件、明傳空陣列兩者都必須解碼成完整的 `{"event":"user","message":{"content":"hi"}}`，且僅有一個結尾 LF，前面不能出現實際的 CR 或 LF。即使兩個呼叫一起輸出錯誤內容，測試也會失敗。Antigravity.userMessage 正式程式未改。另查 ClaudeStreamInput.userMessage 的 MemberDeskTests，已有解析後的欄位比對。
 
 每一版各平台使用同一份 Debug 執行檔單獨重跑 30 次。每次核對只選中該測試，執行前後再核對執行檔雜湊。舊版失敗均在 AntigravityTests.swift 第 81 行，兩邊各 44 bytes。Mac 也在第 5 次重現。這些次數只描述本輪觀察。
 

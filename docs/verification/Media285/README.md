@@ -25,9 +25,9 @@ Codex 於 2026-12-18 實測，基線為 #383 合併點 `01d690a32376214c19e436bf
 | 責任 | 所在位置與核對項目 |
 |---|---|
 | Mac 組裝 | [AIROOMAppleStage](../../../macos/Sources/AIROOMAppleStage/AppleStage.swift) 提供系統語音、VTS 安裝位置與啟動、迴圈網路連線、OBS 和舞台預設建構。Mac 客戶端若使用這些便捷建構式或 SpeechPlayer，需加入及匯入 AIROOMAppleStage。共用端可以直接提供 speech、launcher、makeClient 和 OBS client。 |
-| 舞台邏輯 | [LiveStageDirector](../../../macos/Sources/AIROOMCore/LiveStageDirector.swift) 和 [啟動順序](../../../macos/Sources/AIROOMCore/VTubeStudioLauncher.swift) 保留發言者、字幕、重連、單次啟動、排序和逾時。SpeechPlaying 在 AIROOMStage，AIROOMCore 保留型別別名。AIROOMSpeech 只在 Mac 目標清單中，正式 body 仍主動引用。通知、選檔、視窗和 OBS 背景的宿主操作維持在 App。 |
-| 圖片與 PDF | [MediaInspection](../../../macos/Sources/AIROOMCore/MediaInspection.swift) 保留旋轉、等比例縮放、整數像素與置中。ApplePDFRenderer 保留裁切、繪製、文字權限與 JPEG 編碼。[AppleAttachmentInspector](../../../macos/Sources/AIROOMApplePDF/AppleAttachmentInspector.swift) 以系統解碼器回報狀態。ZCode 仍依原順序檢查數量、名稱、類型、大小、內容及收件確認。金鑰和登入邏輯未改。 |
-| 檔案與讀取限制 | [AIROOMFiles](../../../macos/Packages/AIROOMFiles/Sources/AIROOMFiles/MediaFiles.swift) 處理頁圖的獨立目錄與不覆蓋寫入、來源讀取、私人附件與圖片。Core 仍決定目錄邊界、5 MiB 參考圖和 20 MiB 生成圖限制、拒收及儲存時機。新測試讓讀取器回傳虛擬內容，驗 inline 圖不讀檔、相似前綴的其他目錄不觸發讀取、挑選後仍只在記憶體。 |
+| 舞台邏輯 | [LiveStageDirector](../../../core/Sources/AIROOMCore/LiveStageDirector.swift) 和 [啟動順序](../../../core/Sources/AIROOMCore/VTubeStudioLauncher.swift) 保留發言者、字幕、重連、單次啟動、排序和逾時。SpeechPlaying 在 AIROOMStage，AIROOMCore 保留型別別名。AIROOMSpeech 只在 Mac 目標清單中，正式 body 仍主動引用。通知、選檔、視窗和 OBS 背景的宿主操作維持在 App。 |
+| 圖片與 PDF | [MediaInspection](../../../core/Sources/AIROOMCore/MediaInspection.swift) 保留旋轉、等比例縮放、整數像素與置中。ApplePDFRenderer 保留裁切、繪製、文字權限與 JPEG 編碼。[AppleAttachmentInspector](../../../macos/Sources/AIROOMApplePDF/AppleAttachmentInspector.swift) 以系統解碼器回報狀態。ZCode 仍依原順序檢查數量、名稱、類型、大小、內容及收件確認。金鑰和登入邏輯未改。 |
+| 檔案與讀取限制 | [AIROOMFiles](../../../core/Packages/AIROOMFiles/Sources/AIROOMFiles/MediaFiles.swift) 處理頁圖的獨立目錄與不覆蓋寫入、來源讀取、私人附件與圖片。Core 仍決定目錄邊界、5 MiB 參考圖和 20 MiB 生成圖限制、拒收及儲存時機。新測試讓讀取器回傳虛擬內容，驗 inline 圖不讀檔、相似前綴的其他目錄不觸發讀取、挑選後仍只在記憶體。 |
 
 自查 SRP、DIP、ISP 及退化風險。語音、附件檢查、頁面渲染、檔案和啟動各有單獨介面或回呼。取捨是 Mac 便利建構式移到明確的宿主產品，呼叫端要匯入該產品。對照 #383 和 A 段 `06b37de` 的相關流程，沒有更改存檔鍵、I4 寫入守門、I17 續談條件、I19 附件提交和 I21 收件規則。I14 檔案與 WorkbenchModel 預算通過。完整不變量核驗仍由 #308 追蹤。
 
@@ -58,7 +58,7 @@ python3 ../docs/verification/Execution285/companions.py debug release
 ```
 
 - Debug 和 Release 分別建置不含完整 Core、App、PDF 或語音的兩個 CLI。正式 body 直接連結 AVFAudio，command 只直接連到 Foundation 這個系統框架。各實際啟動 body、command 和 worktree 三個模式，核對交握、工具清單、ping、未授權拒收和退出，六組都符合基線。SwiftPM 外部客戶端編譯新增的 Mac 舞台 API，重跑原有 129 鍵雙語和各產品相容測試。
-- [無畫面重播](../../../macos/Scripts/test-headless.sh) 不含 Apple 語音、舞台、PDF、儲存或 App 目標，檢查測試執行檔未直接連結 UI、AVFoundation、AVFAudio、CoreGraphics、ImageIO 和 PDFKit。[獨立媒體套件](../../../macos/Scripts/test-media.sh)直接編入正式導演、舞台狀態、啟動器、媒體計算及正式 VTS 客戶端。用替身提供聲音、連線及埠狀態，驗中止、重播、啟動順序、逾時、驗證與主動斷線。
+- [無畫面重播](../../../core/Scripts/test-headless.sh) 不含 Apple 語音、舞台、PDF、儲存或 App 目標，檢查測試執行檔未直接連結 UI、AVFoundation、AVFAudio、CoreGraphics、ImageIO 和 PDFKit。[獨立媒體套件](../../../core/Scripts/test-media.sh)直接編入正式導演、舞台狀態、啟動器、媒體計算及正式 VTS 客戶端。用替身提供聲音、連線及埠狀態，驗中止、重播、啟動順序、逾時、驗證與主動斷線。
 - Mac 以 two-pages.pdf 驗第一頁 TULIP-431，頁標依序為 1、2，JPEG 兩張各 1800 × 1200，原始附件保留，回收本次頁圖。另驗 90／180／270 度、偏移裁切、放大與縮小、鎖定、累計 32 頁、取消及失敗清理。ZCode 測試僅使用合成資料和離線回覆。
 
 Linux 在 macos 目錄執行下方命令。Windows 的兩份純原始碼套件用相同的 --stage 命令先在 Mac 建立，再連同共用原始碼傳送，從同一層 PowerShell 執行。兩版都驗套件圖與最後的完整建置。

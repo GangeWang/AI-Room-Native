@@ -14,9 +14,9 @@ Codex 於 2026-12-18 在 #375 合併點 `6ea99b6e5f855b0f4ede73699a83d4530f052d6
 
 ### 實際驗了什麼
 
-1. [平台檔案](../../../macos/Packages/AIROOMFiles/Tests/AIROOMFilesTests/TransactionFilesTests.swift)使用中文、空格、表情符號和字面 `%00` 路徑。測試建立暫存目錄、禁止覆寫回執、同檔身分、硬連結衝突、重複移除、懸空符號連結、錯誤傳遞。合成磁碟編號核對跨磁碟同號不相等。Mac、Linux 核對 0700，Windows 另驗拒絕以符號連結當鎖檔。
-2. [九個交易案例](../../../macos/Tests/AIROOMCoreTests/MaterialTransactionTests.swift)實際建立新舊附件，檢查同名衝突、舊版明文交易與同內容換檔、已提交後清理重試、兩筆連結其中一筆刪除失敗後再試、同名目錄被替換、回執為符號連結、附件目錄被換成符號連結、狀態檔被換成目錄及鎖定失敗。核對保留的檔案內容、連結去留、待重試清單與暫存目錄。另把這九案放回合併點副本，沒有替換舊產品程式，9/9 通過。
-3. [程序鎖](../../../macos/Tests/MaterialReplay/main.swift)讓兩個獨立程序在同一根目錄呼叫正式的 `MaterialTransaction.locked`。第一個持鎖，第二個發出已準備進入的訊號，等待 500 毫秒，確認兩個程序都在且第二個尚未進入。第一個在鎖內直接 `exit(0)`，不執行 Swift 的 defer。第二個取得鎖後寫入標記，兩個程序正常退出。三台皆印出 LOCK_OK。R21 拿掉 Mac 的 flock 時實際出現 overlappingWriters。
+1. [平台檔案](../../../core/Packages/AIROOMFiles/Tests/AIROOMFilesTests/TransactionFilesTests.swift)使用中文、空格、表情符號和字面 `%00` 路徑。測試建立暫存目錄、禁止覆寫回執、同檔身分、硬連結衝突、重複移除、懸空符號連結、錯誤傳遞。合成磁碟編號核對跨磁碟同號不相等。Mac、Linux 核對 0700，Windows 另驗拒絕以符號連結當鎖檔。
+2. [九個交易案例](../../../core/Tests/AIROOMCoreTests/MaterialTransactionTests.swift)實際建立新舊附件，檢查同名衝突、舊版明文交易與同內容換檔、已提交後清理重試、兩筆連結其中一筆刪除失敗後再試、同名目錄被替換、回執為符號連結、附件目錄被換成符號連結、狀態檔被換成目錄及鎖定失敗。核對保留的檔案內容、連結去留、待重試清單與暫存目錄。另把這九案放回合併點副本，沒有替換舊產品程式，9/9 通過。
+3. [程序鎖](../../../core/Tests/MaterialReplay/main.swift)讓兩個獨立程序在同一根目錄呼叫正式的 `MaterialTransaction.locked`。第一個持鎖，第二個發出已準備進入的訊號，等待 500 毫秒，確認兩個程序都在且第二個尚未進入。第一個在鎖內直接 `exit(0)`，不執行 Swift 的 defer。第二個取得鎖後寫入標記，兩個程序正常退出。三台皆印出 LOCK_OK。R21 拿掉 Mac 的 flock 時實際出現 overlappingWriters。
 4. [Mac 跨版交接](compatibility.sh)從 Git 取出 #375 的交易類別與錯誤型別，分別編譯舊版、候選兩個執行檔。舊寫新讀與新寫舊讀各驗 `state.json`、`state.aesgcm` 兩種名稱，在主檔移出暫存目錄前後各中斷一次。每次復原兩遍，核對提交前移除該次連結，提交後保留原位元組，暫存清空。8/8 通過。此處使用合成位元組，驗的是交易回執與提交點。加密及匯出另由完整測試的 InterruptedMaterialTests 等案例覆蓋。
 
 ## 重跑
@@ -90,7 +90,7 @@ ffmpeg -v error -xerror -nostdin -i recording.mkv -map 0 -f null -
 
 ## 結構、限制與交接
 
-- SRP 與 DIP。原本 MaterialTransaction 同時決定提交點、呼叫 POSIX 和操作檔案。現在由 [TransactionFiles](../../../macos/Packages/AIROOMFiles/Sources/AIROOMFiles/TransactionFiles.swift)處理平台操作，[MaterialTransaction](../../../macos/Sources/AIROOMCore/MaterialTransaction.swift)保留交易與清理規則。保留可注入的移除連結和清理失敗路徑。取捨是 Core 使用獨立套件提供的具體型別，未再包一層只有單一實作的通用檔案協定。
+- SRP 與 DIP。原本 MaterialTransaction 同時決定提交點、呼叫 POSIX 和操作檔案。現在由 [TransactionFiles](../../../core/Packages/AIROOMFiles/Sources/AIROOMFiles/TransactionFiles.swift)處理平台操作，[MaterialTransaction](../../../core/Sources/AIROOMCore/MaterialTransaction.swift)保留交易與清理規則。保留可注入的移除連結和清理失敗路徑。取捨是 Core 使用獨立套件提供的具體型別，未再包一層只有單一實作的通用檔案協定。
 - Mac、Linux 保留目錄 flock 及不跟隨最後一層連結的 lstat。Windows 以檔案控制代碼查詢磁碟和檔案編號，拒絕將重解析點當成一般檔案。Windows 的私有目錄繼承儲存根目錄 ACL。使用固定的 `.airoom-material.lock` 及 LockFileEx，釋放時保留鎖檔，避免新進程序與舊等候者鎖住不同檔案。此檔不符合交易目錄的 `.material-` 前綴。
 - 對照合併點及 A 段 `06b37de`。I4–I6 的存檔及還原守門、I18 專案刪除、I19 附件提交順序不變。I14 預算檢查通過。狀態檔與 airoom-material-v1 的欄位和編碼不變，回復只處理身分符合的連結。其餘不變量以差異和既有測試核對，完整複驗留 #308。
 - 預設 17 項跳過維持原狀。12 項外部 CLI、模型、發行與指揮室整合、1 項雙 VTS、4 項真實 ZCode 帳號。未做登入鑰匙圈、公開直播、外接磁碟、網路檔案系統、不同 Windows ACL 組合或實際斷電測試。程序鎖驗證涵蓋遵守同一鎖的寫入者，未驗任意外部程序在檢查後同時異動檔案。

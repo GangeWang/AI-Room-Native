@@ -23,9 +23,9 @@ Codex 在台灣時間 2026-12-18 至 19 日執行。基準為 #385 合併點 `ed
 
 | 檢查項 | 做法及取捨 |
 |---|---|
-| Git 序列化 | Linux 基線在 CommandGit 找不到 DispatchSerialQueue。[GitSerialExecutor](../../../macos/Sources/AIROOMCore/CommandGit.swift) 用同一條序列 DispatchQueue 執行 Swift 的工作。每一組 CommandWorktree 和 OwnerRepository 共用同一個執行器，避免 Git 操作互相重疊，保留建立工作區時的 assumeIsolated 呼叫。兩方交錯 24 次，最高同時執行數為 1。 |
-| Foundation 數字 | Windows 基線在 AccountQuota 的 CoreFoundation 停止。[JSONNumber](../../../macos/Sources/AIROOMCore/JSONNumber.swift) 統一辨別 Foundation 橋接的布林型別，用在額度、重設時間及讀檔位移。實測 true、false、0、1、12.5、負數、小數、字串及 null。原本的百分比、重設時間和整數非負位移規則保留。不同 Foundation 實作仍需跑這些橋接測試。 |
-| 產品與測試相依 | [SwiftPM 圖譜檢查](../../../macos/Scripts/check-core-graph.py) 檢查共用目標、各測試、兩個本地套件及 Mac 的各產品。Mac 的系統語音、PDF、儲存、舞台留在宿主，正式 body 主動選用語音。Mac 無畫面重播在另一份不含上述宿主的原始碼建置，重新查相依與連結。Linux CI 移除允許失敗，必須建置 AIROOMCore 並執行全套測試。 |
+| Git 序列化 | Linux 基線在 CommandGit 找不到 DispatchSerialQueue。[GitSerialExecutor](../../../core/Sources/AIROOMCore/CommandGit.swift) 用同一條序列 DispatchQueue 執行 Swift 的工作。每一組 CommandWorktree 和 OwnerRepository 共用同一個執行器，避免 Git 操作互相重疊，保留建立工作區時的 assumeIsolated 呼叫。兩方交錯 24 次，最高同時執行數為 1。 |
+| Foundation 數字 | Windows 基線在 AccountQuota 的 CoreFoundation 停止。[JSONNumber](../../../core/Sources/AIROOMCore/JSONNumber.swift) 統一辨別 Foundation 橋接的布林型別，用在額度、重設時間及讀檔位移。實測 true、false、0、1、12.5、負數、小數、字串及 null。原本的百分比、重設時間和整數非負位移規則保留。不同 Foundation 實作仍需跑這些橋接測試。 |
+| 產品與測試相依 | [SwiftPM 圖譜檢查](../../../core/Scripts/check-core-graph.py) 檢查共用目標、各測試、兩個本地套件及 Mac 的各產品。Mac 的系統語音、PDF、儲存、舞台留在宿主，正式 body 主動選用語音。Mac 無畫面重播在另一份不含上述宿主的原始碼建置，重新查相依與連結。Linux CI 移除允許失敗，必須建置 AIROOMCore 並執行全套測試。 |
 | 測試相容性 | 原先 VTS 的 XCTest 匯入跟著 Mac 條件一起消失。現在兩個非 Mac 主機均可重播替身，專用埠檢查和實機啟動仍由 Mac 執行。Linux 使用正確的 socket 型別和明確建立的測試連結。Windows 在記憶體連線上跑相同指揮室驗證，同時檢查缺少本機監聽和非阻塞輸入時會拒絕。沒有新增跳過。 |
 
 依 SOLID 逐項自查。SRP 和 DIP 上，數字辨識和 Git 排程各有一個具體責任，保留 GitRunning、傳輸和檔案服務的注入點。原有呼叫介面未擴張，真實服務及替身遵循同一合約。OCP、LSP、ISP 對照既有呼叫與測試，沒有為了建置成功加入假的正式服務。比較 `ed1b400` 的產品差異僅 AccountQuota、CommandGit、CommandWorktreeReader 和新增的 JSONNumber。沒有改存檔、授權、命令參數、檔案寫入格式或交付次數。架構、行數和 WorkbenchModel 預算通過。Windows 尚有下述落差，未宣稱完成 #308 的整串核驗。

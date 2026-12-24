@@ -6,7 +6,7 @@ Codex 於 2026-12-20 在本機驗證。基準為已合併的 PR #398（3a）`256
 
 ## 改動和先後順序
 
-[WorkbenchModel](../../../macos/Sources/AIROOMNative/WorkbenchModel.swift) 把畫面已持有的 ArchiveState、ActivityState 和 ArchiveStore 輸入草稿交給 [WorkstationHost](../../../macos/Sources/AIROOMCore/WorkstationHost.swift)。公開無畫面建構式及 Mac 的套件內建構式進入同一段組裝和載入流程。各 Store 綁定同一批工作物件。單獨建立 Store 的測試便利入口移到 [StoreFixtures.swift](../../../macos/Tests/AIROOMNativeTests/StoreFixtures.swift)。
+[WorkbenchModel](../../../macos/Sources/AIROOMNative/WorkbenchModel.swift) 把畫面已持有的 ArchiveState、ActivityState 和 ArchiveStore 輸入草稿交給 [WorkstationHost](../../../core/Sources/AIROOMCore/WorkstationHost.swift)。公開無畫面建構式及 Mac 的套件內建構式進入同一段組裝和載入流程。各 Store 綁定同一批工作物件。單獨建立 Store 的測試便利入口移到 [StoreFixtures.swift](../../../macos/Tests/AIROOMNativeTests/StoreFixtures.swift)。
 
 | 時點 | 與 3a 的 Mac 行為對照 |
 |---|---|

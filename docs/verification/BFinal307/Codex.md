@@ -10,8 +10,8 @@
 
 | 條目 | 測試 | 實測 |
 |---|---|---|
-| I9 | [ChatDraftBookTests](../../../macos/Tests/AIROOMCoreTests/ChatDraftBookTests.swift) / testFirstRecoveryPauseCancelsAnAlreadyScheduledSave | 用 DraftTestClock 確認 800 ms 工作先存在。第一次暫停時應立即移除，強制觸發舊時鐘後仍為 saved。 |
-| I4 | [QuotaAndStateTests](../../../macos/Tests/AIROOMCoreTests/QuotaAndStateTests.swift) / testSuspendedBestEffortSaveDoesNotRaiseAnErrorOrTouchTheFile | 不可編輯、只能在記憶體編輯兩種狀態下，persist 保持安靜、明確 saveArchive 拋錯。檔案位元組不變。 |
+| I9 | [ChatDraftBookTests](../../../core/Tests/AIROOMCoreTests/ChatDraftBookTests.swift) / testFirstRecoveryPauseCancelsAnAlreadyScheduledSave | 用 DraftTestClock 確認 800 ms 工作先存在。第一次暫停時應立即移除，強制觸發舊時鐘後仍為 saved。 |
+| I4 | [QuotaAndStateTests](../../../core/Tests/AIROOMCoreTests/QuotaAndStateTests.swift) / testSuspendedBestEffortSaveDoesNotRaiseAnErrorOrTouchTheFile | 不可編輯、只能在記憶體編輯兩種狀態下，persist 保持安靜、明確 saveArchive 拋錯。檔案位元組不變。 |
 | I9 | testRestoreQuestionCancelsTheLiveEditorsPendingSave | 掛載正式 ChatView，NSTextView 輸入 pending，確認已有真實排程。進入不可讀確認時原 DispatchWorkItem 已取消，排程器清空。等待 1.3 秒仍未動主檔、原始副本和備份。取消後只留記憶體，重試還原後再等 1.05 秒，磁碟草稿為 baseline。 |
 | I9 | testLiveEditorPersistsTheDraftAfterTheDelay | 同一套編輯器輸入 save this，排程未執行時主檔不變，工作正常完成後可讀到新文字，沒有呼叫模型。 |
 | I4 | testWritesStayBlockedThroughTheRestoreQuestionAndCancellation | 實際從還原問題進入停寫及取消兩階段，核對寫入、附件、成員圖片、備份、匯出和刪除均受阻。完成還原後再驗相同入口可用。 |

@@ -24,7 +24,7 @@ swift test --skip-build
 bash Scripts/test-headless.sh
 ```
 
-[重播輸入](../../macos/Tests/Fixtures/desk-replay.json) 的 SHA-256 為 `73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8`。Mac 和無畫面端比對同一組 16 點。在 6187a5f 隔離副本把第 5 點 `busy-reject` 的 `calls` 從字串 1 改為 2，實際仍為 1。`swift test --skip-build --filter DeskReplayTests` 和 `bash Scripts/test-headless.sh` 各五案只失敗 `testRecordedDeskAndRecovery`，還原原始位元組後各 5/5。初次冷建置逾時，完整重跑才採計。
+[重播輸入](../../core/Tests/Fixtures/desk-replay.json) 的 SHA-256 為 `73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8`。Mac 和無畫面端比對同一組 16 點。在 6187a5f 隔離副本把第 5 點 `busy-reject` 的 `calls` 從字串 1 改為 2，實際仍為 1。`swift test --skip-build --filter DeskReplayTests` 和 `bash Scripts/test-headless.sh` 各五案只失敗 `testRecordedDeskAndRecovery`，還原原始位元組後各 5/5。初次冷建置逾時，完整重跑才採計。
 
 ## #235 累積差異及 SOLID
 
@@ -58,7 +58,7 @@ swift test -j 4 --filter 'testSuspendedProjectCannotStartPlanningOrAskAMember|te
 
 ## #315 確認來源與重入
 
-[RecoveryTests](../../macos/Tests/AIROOMNativeTests/RecoveryTests.swift) 建立稱呼不同的 Backup A、Backup B、Portable 及內容為 `unreadable` 的主檔。還原 A 等待確認，令 `roomRunning` 成立再確認，應保留問題、副本和原檔。閒置後確認要讀回 A。另一案在等待 A 時直接要求 B 再匯入 Portable，原本會讀回 Portable。修正後確認仍為 A，之後才能另選 B。修正前兩案都失敗，[無畫面端](../../macos/Tests/AIROOMCoreTests/HeadlessDeskHostTests.swift) 的對照案已通過。沒有從正常 UI 強行製造忙碌回呼。
+[RecoveryTests](../../macos/Tests/AIROOMNativeTests/RecoveryTests.swift) 建立稱呼不同的 Backup A、Backup B、Portable 及內容為 `unreadable` 的主檔。還原 A 等待確認，令 `roomRunning` 成立再確認，應保留問題、副本和原檔。閒置後確認要讀回 A。另一案在等待 A 時直接要求 B 再匯入 Portable，原本會讀回 Portable。修正後確認仍為 A，之後才能另選 B。修正前兩案都失敗，[無畫面端](../../core/Tests/AIROOMCoreTests/HeadlessDeskHostTests.swift) 的對照案已通過。沒有從正常 UI 強行製造忙碌回呼。
 
 ```sh
 swift test -j 4 --filter 'testBusyMacConfirmationPreservesTheQuestionForRetry|testPendingMacRestoreRefusesAnotherBackupAndPortableImport|testBusyConfirmationKeepsTheOriginalQuestionAndUnreadableBytes|testRestoreCannotReenterFromItsCompletionReport|testRestoreQuestionMustWaitForTheReportingCallToReturn|testConfirmationReportCannotStartAnotherRestore|testCancellationReportCannotStartAnotherRestore'

@@ -6,7 +6,7 @@
 
 [LoungeStore](../../macos/Sources/AIROOMNative/LoungeStore.swift) 原本先查指定的房間，查不到時改用目前選取的茶歇室。因此從模型直接要求替失去會議室的圓桌整理紀要，可能對另一個房間送出請求。在臨時存檔中實測，修正前收到一筆合成請求、重讀檔案多一筆紀要。一般圓桌頁面會先查房間是否存在，這次沒有從畫面重現。
 
-現在只有省略 ID 時採用目前選取。[LoungeRoomEngine](../../macos/Sources/AIROOMCore/LoungeRoomEngine.swift) 的 resume、pickHand 和 writeMinutes 各自在開始操作前查找 ID。這樣不必在畫面和引擎各維護一套存在性判斷。未改儲存格式、公開介面、執行器或房間 ID 的產生方式。#282 的重構另行追蹤。
+現在只有省略 ID 時採用目前選取。[LoungeRoomEngine](../../core/Sources/AIROOMCore/LoungeRoomEngine.swift) 的 resume、pickHand 和 writeMinutes 各自在開始操作前查找 ID。這樣不必在畫面和引擎各維護一套存在性判斷。未改儲存格式、公開介面、執行器或房間 ID 的產生方式。#282 的重構另行追蹤。
 
 ## 重跑
 
@@ -52,4 +52,4 @@ swift test -j 4 --filter 'testMissingDeliberationNeverWritesMinutesInTheSelected
 
 ## 沿用 #305 的六項測試
 
-[HeadlessDeskHostTests](../../macos/Tests/AIROOMCoreTests/HeadlessDeskHostTests.swift) 與 [DraftTestClock](../../macos/Tests/AIROOMCoreTests/ChatDraftBookTests.swift) 兩個檔案內容符合上輪補測副本的 SHA-256。防止在同一個回報內再次還原、提前確認或取消，並驗證只有記憶體編輯權時不排程儲存草稿，也不移除附件。六項這次都通過。八種故障注入、實際失敗案例、還原後重跑及前次獨立 OBS 實錄詳見 [#305 合併前補測紀錄](https://github.com/GangeWang/AI-Room-Native/pull/305)。這八種故障在 #305 的隔離副本完成，這次未重複注入。
+[HeadlessDeskHostTests](../../core/Tests/AIROOMCoreTests/HeadlessDeskHostTests.swift) 與 [DraftTestClock](../../core/Tests/AIROOMCoreTests/ChatDraftBookTests.swift) 兩個檔案內容符合上輪補測副本的 SHA-256。防止在同一個回報內再次還原、提前確認或取消，並驗證只有記憶體編輯權時不排程儲存草稿，也不移除附件。六項這次都通過。八種故障注入、實際失敗案例、還原後重跑及前次獨立 OBS 實錄詳見 [#305 合併前補測紀錄](https://github.com/GangeWang/AI-Room-Native/pull/305)。這八種故障在 #305 的隔離副本完成，這次未重複注入。

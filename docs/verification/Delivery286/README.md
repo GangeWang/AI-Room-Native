@@ -25,14 +25,14 @@ Mac 單獨驗工作區 23、媒體 7、附件交易 15、執行層 8、AIROOMFil
 
 | 項目 | Mac App 入口 | 無畫面入口 |
 |---|---|---|
-| 組裝 | [MacReplayHost](../../../macos/Tests/AIROOMNativeTests/MacReplayHost.swift) 透過 WorkbenchModel、各 Store 和正式 WorkstationHost。以 XCTest 建立模型。 | [CoreReplayHost](../../../macos/Tests/AIROOMCoreTests/CoreReplayHost.swift) 使用 HeadlessDeskHost。另用公開 WorkstationHost 接同一批斷言，覆蓋完整工作站。沒有把 Mac 畫面搬到 Linux。 |
+| 組裝 | [MacReplayHost](../../../macos/Tests/AIROOMNativeTests/MacReplayHost.swift) 透過 WorkbenchModel、各 Store 和正式 WorkstationHost。以 XCTest 建立模型。 | [CoreReplayHost](../../../core/Tests/AIROOMCoreTests/CoreReplayHost.swift) 使用 HeadlessDeskHost。另用公開 WorkstationHost 接同一批斷言，覆蓋完整工作站。沒有把 Mac 畫面搬到 Linux。 |
 | 正常輸入，檢查點 1–6 | 兩位訂閱者看到更新前的名稱，分別取消後釋放。保留 30,001 個字的被拒草稿，送出 T-279，忙碌時擋下第二次，收到 answer-279。 | 兩個入口逐欄一致。每個檢查點比對 18 個欄位，包括磁碟、CLI 輸入、忙碌、草稿、訊息和取消次數。 |
 | 還原，檢查點 7–12 | 損毀內容保持原樣，不接工作。取消還原進入記憶體模式，重試後確認，結束提醒隨狀態改變。 | 同一份損毀位元組與備份。未確認時不可寫入，確認後重載原話題。兩個入口的檢查點均一致。 |
 | 取消，檢查點 13–16 | 同一請求只接受一次取消，忙碌時未建立第二個請求。 | 兩個入口都比對請求 ID 與次數。刻意把預期改成 0 時，Mac 三個入口、Linux 和 Windows 各兩個入口都失敗。 |
-| 啟動與事件 | WorkbenchSharedStateTests 驗開啟背景工作才接帳本，WorkbenchHostBindingTests 驗還原時先重設編輯器。OBS 另用實體程式。 | [WorkstationHostTests](../../../macos/Tests/AIROOMCoreTests/WorkstationHostTests.swift) 共 12 項，驗啟動復原、背景開關、帳號與模型、房間隔離、全部中止、排程與指揮室收尾、直播、還原及結束提醒。舞台、廣播、CLI 用替身。 |
+| 啟動與事件 | WorkbenchSharedStateTests 驗開啟背景工作才接帳本，WorkbenchHostBindingTests 驗還原時先重設編輯器。OBS 另用實體程式。 | [WorkstationHostTests](../../../core/Tests/AIROOMCoreTests/WorkstationHostTests.swift) 共 12 項，驗啟動復原、背景開關、帳號與模型、房間隔離、全部中止、排程與指揮室收尾、直播、還原及結束提醒。舞台、廣播、CLI 用替身。 |
 | 舊檔與冷啟動 | Mac 全量跑原始舊檔解析與重編碼，另在 Mac 純 Core 套件驗兩次啟動。 | 三台都由空白暫存目錄放入 0.2.49、0.4.0、0.6.0 的 state.json。首次轉存後原檔移除，再建新的 store 及 host 讀回。比對房間 ID、成員、話題、訊息、指揮室 ID 與不可辨識紀錄數。每次停止後無工作和 CLI 請求。用測試保護器，沒有驗正式鑰匙圈。 |
 
-標準 [DeskReplayTests](../../../macos/Tests/AIROOMCoreTests/DeskReplayTests.swift) 的 5 個案例還包括 799+1 毫秒草稿計時、還原時取消計時器、工作中拒絕還原、空房間與設定寫入。App 和 Core 兩份測試及 FakeCLIRunner 有逐位元組比對。獨立套件新增的 21 項由 12 項 WorkstationHostTests、3 項 ModelCatalogLoaderTests、5 項完整工作站重播、1 項舊檔雙啟動組成。以相依圖及 otool 確認無畫面測試沒有連入 App 和受限的 Apple 畫面、影音、PDF 框架。
+標準 [DeskReplayTests](../../../core/Tests/AIROOMCoreTests/DeskReplayTests.swift) 的 5 個案例還包括 799+1 毫秒草稿計時、還原時取消計時器、工作中拒絕還原、空房間與設定寫入。App 和 Core 兩份測試及 FakeCLIRunner 有逐位元組比對。獨立套件新增的 21 項由 12 項 WorkstationHostTests、3 項 ModelCatalogLoaderTests、5 項完整工作站重播、1 項舊檔雙啟動組成。以相依圖及 otool 確認無畫面測試沒有連入 App 和受限的 Apple 畫面、影音、PDF 框架。
 
 ### OBS 本機錄影
 

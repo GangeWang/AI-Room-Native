@@ -2,7 +2,7 @@
 
 Codex 於 2026-12-15 在 Apple Silicon Mac 執行。[送測版本 8e1bb7b](https://github.com/GangeWang/AI-Room-Native/commit/8e1bb7b655a367dd141716fc481e40499cc2099e) 從 [#303 合併點 e7c7ad2](https://github.com/GangeWang/AI-Room-Native/commit/e7c7ad2a69e89ddec0901c5781ce30408f38a747) 建立。環境為 macOS 27.3（26C60）、Xcode 27.0（27A266a）、Swift 6.4、OBS 33.0.3。
 
-[DeskSession](../../macos/Sources/AIROOMCore/DeskSession.swift) 讓輸入協調器和還原前備份持有同一份待存草稿。每個呼叫端各有自己的工作階段。[Mac 端](../../macos/Sources/AIROOMNative/DeskStore.swift) 用同一組存檔與活動狀態建立介面和引擎。[無畫面重播端](../../macos/Tests/AIROOMCoreTests/CoreReplayHost.swift) 沿用合成資料及時鐘。啟動和還原仍有測試端專用的組裝，#281、#292 繼續追蹤。
+[DeskSession](../../core/Sources/AIROOMCore/DeskSession.swift) 讓輸入協調器和還原前備份持有同一份待存草稿。每個呼叫端各有自己的工作階段。[Mac 端](../../macos/Sources/AIROOMNative/DeskStore.swift) 用同一組存檔與活動狀態建立介面和引擎。[無畫面重播端](../../core/Tests/AIROOMCoreTests/CoreReplayHost.swift) 沿用合成資料及時鐘。啟動和還原仍有測試端專用的組裝，#281、#292 繼續追蹤。
 
 ## 在送測版本重跑
 
@@ -25,7 +25,7 @@ bash Scripts/test-headless.sh
 
 ## 還原、時鐘與工位狀態
 
-**A**　[`testSessionRestoreKeepsPendingTextAndAttachmentInTheSafetyCopy`](../../macos/Tests/AIROOMCoreTests/DeskDraftCoordinatorTests.swift#L35) 先為兩位成員建立合成話題及備份。把兩份文字附件寫入存檔，在輸入端只保留第一份，再把 `original` 改成 `pending`。在 800 毫秒儲存計時器到期前還原。使用獨立目錄讀回安全副本，第一位成員的文字為 `pending`，附件 ID 只剩第一份，另一位仍是 `other`。原儲存位置可讀出第一份附件的位元組。還原後待存清單清空，觸發舊時鐘未覆寫 `original`。重新標記草稿並觸發時鐘，存檔才變成 `later edit`。
+**A**　[`testSessionRestoreKeepsPendingTextAndAttachmentInTheSafetyCopy`](../../core/Tests/AIROOMCoreTests/DeskDraftCoordinatorTests.swift#L35) 先為兩位成員建立合成話題及備份。把兩份文字附件寫入存檔，在輸入端只保留第一份，再把 `original` 改成 `pending`。在 800 毫秒儲存計時器到期前還原。使用獨立目錄讀回安全副本，第一位成員的文字為 `pending`，附件 ID 只剩第一份，另一位仍是 `other`。原儲存位置可讀出第一份附件的位元組。還原後待存清單清空，觸發舊時鐘未覆寫 `original`。重新標記草稿並觸發時鐘，存檔才變成 `later edit`。
 
 **B**　[`testDeskPersistsReplyAndClearsBusyState`](../../macos/Tests/AIROOMNativeTests/WorkbenchCLIInjectionTests.swift#L17) 延後模型替身交回答案。等待時工作台回報忙碌且禁止還原，完成後解除忙碌、允許還原，存檔包含文字、模型與續談 ID。
 

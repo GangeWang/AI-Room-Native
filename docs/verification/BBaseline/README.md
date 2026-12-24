@@ -27,9 +27,22 @@
 git rev-parse <提交>:macos/Sources
 ```
 
+［補充 Claude 2026-12-24 23:44 +08:00］共用核心之後移到根目錄的 [core/](../../../core/README.md)。兩個基線提交裡的檔案仍在原位，取出 c055fb8 或 c34ab3e 時請用當時的 `macos/` 路徑。搬移之後的提交沒有完整的 `macos/Sources` 可比，改用各模組的樹，搬移前後相同：
+
+| 模組（原 `macos/Sources/`，現 `core/Sources/`） | 樹 |
+|---|---|
+| `AIROOMCore` | `7d1746096062a40f173b14b637e73a3aedad6d8e` |
+| `AIROOMPresentation` | `dfc34bb53ceb2ed52184ebc2ff3c89556bc46fd3` |
+| `AIROOMProcesses` | `f4dec1b7c9e2593cee9a4aaff5b03052869b86d7` |
+| `AIROOMGit` | `b0daf6473a045236247eee651856d2d88eb34864` |
+| `AIROOMStage` | `819a10ef33b4e33f147863dc419da2cd47ed5f3e` |
+| `AIROOMTransport` | `7ef2ac284b47fde4590497227301bd64e94fa0d1` |
+| `AIROOMIdentity` | `866fdd7350f98ecdca4b82683f6268c73b03f01f` |
+| `AIROOMCommandWire` | `3e79b52c84b638cf9f9cfed08f671726095cda76` |
+
 ## 怎麼用
 
-- 之後每個 PR 都拿 `c055fb8..head` 的累積差異對照[不變量清單](../../../invariants.md)（I1–I24）。
+- 之後每個 PR 都拿 `c055fb8..head` 的累積差異（加上 `-M`，讓 git 認出搬移的檔案）對照[不變量清單](../../../invariants.md)（I1–I24）。
 - 測試結果對照[逐名清單](cases.tsv)：名稱不可消失，結果不可退步。
 - 審查找到既有問題時寫「c055fb8 就有」。要分辨是不是 B 段造成的，再往回對 06b37de。
 - **Windows 換核**：共用 Core 在 Windows 的起點是下面的 76 筆失敗和 76 筆略過，逐案列在 `windows` 欄。換核的每一階段應該讓這兩個數字變小，不能新增。
@@ -44,7 +57,7 @@ git rev-parse <提交>:macos/Sources
 | 批次 | 通過 | 失敗 | 略過 |
 |---|---:|---:|---:|
 | Mac 全量（`swift test`） | 1,701 | 0 | 17 |
-| Mac 獨立無畫面（[test-headless.sh](../../../macos/Scripts/test-headless.sh)） | 418 | 0 | 0 |
+| Mac 獨立無畫面（[test-headless.sh](../../../core/Scripts/test-headless.sh)） | 418 | 0 | 0 |
 | Linux 全量 | 1,175 | 0 | 9 |
 | Windows 全量 | 1,017 | 76 | 76 |
 
@@ -57,12 +70,12 @@ git rev-parse <提交>:macos/Sources
 
 | 檔案 | SHA-256 | 用途 |
 |---|---|---|
-| [desk-replay.json](../../../macos/Tests/Fixtures/desk-replay.json) | `73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8` | 工位 16 個檢查點，Mac 與無畫面兩端各自重播 |
-| [interface-279.json](../../../macos/Tests/Fixtures/interface-279.json) | `458bbe0b8dfc453676bd8722b5faab269b0c7b1868b0f38d1f9558d20d2e8afb` | #279 介面盤點 |
-| [legacy-state-0.2.49.json](../../../macos/Tests/AIROOMCoreTests/Fixtures/legacy-state-0.2.49.json) | `0d7ee362fcbf99b9816ddfa17ffdcfa4aeaa074eb59625cf4b6737e51d869a49` | 0.2.49 舊存檔 |
-| [state-0.4.0.json](../../../macos/Tests/AIROOMCoreTests/Fixtures/state-0.4.0.json) | `b1d6783e73e1a020bbab817c4d7a2a7a01f3a555dedaa93a7a33fc95f98b3a96` | 0.4.0 存檔 |
-| [state-0.6.0.json](../../../macos/Tests/AIROOMCoreTests/Fixtures/state-0.6.0.json) | `74ea4d7fa8cf49bcc80da878cf4a7346bd41b5247ce1f3871f43e5915146e168` | 0.6.0 存檔 |
-| [state-0.7.0.json](../../../macos/Tests/AIROOMCoreTests/Fixtures/state-0.7.0.json) | `74e7b0178df8d2f59accc285928dd8648f0d8c00db69314317a78c161e65c930` | **本次新增**，0.7.0 存檔 |
+| [desk-replay.json](../../../core/Tests/Fixtures/desk-replay.json) | `73cac73cf7741e52f378df4260154d151dd50c76cb15e7733dfd0b6d01e8e2c8` | 工位 16 個檢查點，Mac 與無畫面兩端各自重播 |
+| [interface-279.json](../../../core/Tests/Fixtures/interface-279.json) | `458bbe0b8dfc453676bd8722b5faab269b0c7b1868b0f38d1f9558d20d2e8afb` | #279 介面盤點 |
+| [legacy-state-0.2.49.json](../../../core/Tests/AIROOMCoreTests/Fixtures/legacy-state-0.2.49.json) | `0d7ee362fcbf99b9816ddfa17ffdcfa4aeaa074eb59625cf4b6737e51d869a49` | 0.2.49 舊存檔 |
+| [state-0.4.0.json](../../../core/Tests/AIROOMCoreTests/Fixtures/state-0.4.0.json) | `b1d6783e73e1a020bbab817c4d7a2a7a01f3a555dedaa93a7a33fc95f98b3a96` | 0.4.0 存檔 |
+| [state-0.6.0.json](../../../core/Tests/AIROOMCoreTests/Fixtures/state-0.6.0.json) | `74ea4d7fa8cf49bcc80da878cf4a7346bd41b5247ce1f3871f43e5915146e168` | 0.6.0 存檔 |
+| [state-0.7.0.json](../../../core/Tests/AIROOMCoreTests/Fixtures/state-0.7.0.json) | `74e7b0178df8d2f59accc285928dd8648f0d8c00db69314317a78c161e65c930` | **本次新增**，0.7.0 存檔 |
 
 前五份的雜湊和 A 段基線相同。
 
@@ -77,7 +90,7 @@ git rev-parse <提交>:macos/Sources
 
 這些欄位多半寫成「讀不懂就當成空的」，樣本裡沒有內容時，欄位壞掉也不會有測試失敗。自動對話、每日開場和新增的排程都設成關閉，避免拿樣本開 App 時送出請求。
 
-[SavedStateCompatibilityTests](../../../macos/Tests/AIROOMCoreTests/SavedStateCompatibilityTests.swift) 讀回重點欄位，並把重新編碼的 JSON 和原檔逐值比對。[DeliveryReplayTests](../../../macos/Tests/AIROOMCoreTests/DeliveryReplayTests.swift) 用無畫面宿主和測試替身 `ReplayProtector`：第一次啟動把 `state.json` 搬移到 `state.aesgcm`，確認舊檔移除；第二次冷啟動再核對指定欄位。替身只在明文前加兩個識別位元組，**不能證明正式加密或鑰匙圈相容**，那部分見 [#372 的實機紀錄](../BFinalSignoff/README.md#372-舊存檔換新版)。
+[SavedStateCompatibilityTests](../../../core/Tests/AIROOMCoreTests/SavedStateCompatibilityTests.swift) 讀回重點欄位，並把重新編碼的 JSON 和原檔逐值比對。[DeliveryReplayTests](../../../core/Tests/AIROOMCoreTests/DeliveryReplayTests.swift) 用無畫面宿主和測試替身 `ReplayProtector`：第一次啟動把 `state.json` 搬移到 `state.aesgcm`，確認舊檔移除；第二次冷啟動再核對指定欄位。替身只在明文前加兩個識別位元組，**不能證明正式加密或鑰匙圈相容**，那部分見 [#372 的實機紀錄](../BFinalSignoff/README.md#372-舊存檔換新版)。
 
 **反向驗證**。每次只改一處 Core，跑上面兩組共 15 個案例，改完還原（在 9725ca4 執行，之後測試只改了排程的取值寫法）：
 

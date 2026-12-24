@@ -6,7 +6,7 @@ Codex 於 2026-12-15 在 Apple Silicon、macOS 27.3（26C60）、Xcode 27.0、Sw
 
 [LegacyProjectStore](../../macos/Sources/AIROOMNative/LegacyProjectStore.swift) 依 UUID 在記憶體保留各專案未送的文字。[專案畫面](../../macos/Sources/AIROOMNative/ProjectsView.swift) 的討論欄、按鈕是否可用以及送出都指向同一個專案和同一輪還原。切換時替換討論編輯框，避免把前一欄的輸入狀態帶過來。
 
-[Core](../../macos/Sources/AIROOMCore/LegacyProjectEngine.swift) 仍決定是否接受討論。加入使用者發言後只清掉該專案的稿，不等兩位成員回完才清。拒絕時保留。只有成功換入存檔時，[Mac 還原宿主](../../macos/Sources/AIROOMNative/WorkbenchModel.swift) 才清除全部舊討論稿並讓還原前的輸入目標失效。桌面端重開不保留未送稿，存檔格式不變。
+[Core](../../core/Sources/AIROOMCore/LegacyProjectEngine.swift) 仍決定是否接受討論。加入使用者發言後只清掉該專案的稿，不等兩位成員回完才清。拒絕時保留。只有成功換入存檔時，[Mac 還原宿主](../../macos/Sources/AIROOMNative/WorkbenchModel.swift) 才清除全部舊討論稿並讓還原前的輸入目標失效。桌面端重開不保留未送稿，存檔格式不變。
 
 這裡只處理舊版專案討論稿的歸屬。送出清空後的復原、工作需求與人物卡切換、組字送出仍在 #322、#323。其他編輯框的原始觀察見[輸入盤點](MacEditorInventory.md)。
 

@@ -1,6 +1,6 @@
 # 完整工作站的無畫面入口：WorkstationHost
 
-[WorkstationHost](../../macos/Sources/AIROOMCore/WorkstationHost.swift) 是 AIROOMCore 對外的完整工作站入口（#286 規劃 18 PR 3a）。它把 `WorkbenchModel.init` 的組裝搬進 Core：存檔（`ArchiveState`）、工作狀態（`ActivityState`）、額度、工位、茶歇室、圓桌、新舊專案、成員生活、直播、排程、指揮室，以及它們之間的接線（排程把訊息送進直播佇列、指揮室升級成專案）。它自己跑 [LaunchSequence](../../macos/Sources/AIROOMCore/LaunchSequence.swift)、實作 `RestoreHost`，提供全部中止、還原／確認／取消和結束提醒。
+[WorkstationHost](../../core/Sources/AIROOMCore/WorkstationHost.swift) 是 AIROOMCore 對外的完整工作站入口（#286 規劃 18 PR 3a）。它把 `WorkbenchModel.init` 的組裝搬進 Core：存檔（`ArchiveState`）、工作狀態（`ActivityState`）、額度、工位、茶歇室、圓桌、新舊專案、成員生活、直播、排程、指揮室，以及它們之間的接線（排程把訊息送進直播佇列、指揮室升級成專案）。它自己跑 [LaunchSequence](../../core/Sources/AIROOMCore/LaunchSequence.swift)、實作 `RestoreHost`，提供全部中止、還原／確認／取消和結束提醒。
 
 它和 [HeadlessDeskHost](HeadlessDesk.md) 的差別在範圍：後者只有工位和還原，並且啟動時不做帳號查詢、不開排程；`WorkstationHost` 有全部房間，`startsBackgroundWork` 為 true 時和 Mac App 一樣開排程、查帳號、抓模型清單。兩者在 PR 3a 之後並存。
 
@@ -18,7 +18,7 @@
 
 ## 注入的服務
 
-[WorkstationServices](../../macos/Sources/AIROOMCore/WorkstationServices.swift) 集中外部服務，每項都有正式預設值，只有 `stage` 和 `broadcast` 必填。執行器不在裡面，由 `WorkstationHost.init(store:runner:services:…)` 直接收，全部房間共用那一個：
+[WorkstationServices](../../core/Sources/AIROOMCore/WorkstationServices.swift) 集中外部服務，每項都有正式預設值，只有 `stage` 和 `broadcast` 必填。執行器不在裡面，由 `WorkstationHost.init(store:runner:services:…)` 直接收，全部房間共用那一個：
 
 | 服務 | 預設 | 說明 |
 | --- | --- | --- |
@@ -45,7 +45,7 @@
 
 ## 情境測試
 
-[WorkstationHostTests](../../macos/Tests/AIROOMCoreTests/WorkstationHostTests.swift) 用一般的 `import AIROOMCore`（不 `@testable`），證明公開介面就足以從啟動跑到結束。它只在 `AIROOMCoreTests`，所以 Mac、Linux、Windows 的整套 `swift test` 都會跑。不讀擁有者的檔案、不碰 VTube Studio 或 OBS、不呼叫真正的 CLI。
+[WorkstationHostTests](../../core/Tests/AIROOMCoreTests/WorkstationHostTests.swift) 用一般的 `import AIROOMCore`（不 `@testable`），證明公開介面就足以從啟動跑到結束。它只在 `AIROOMCoreTests`，所以 Mac、Linux、Windows 的整套 `swift test` 都會跑。不讀擁有者的檔案、不碰 VTube Studio 或 OBS、不呼叫真正的 CLI。
 
 | 案例 | 合成輸入與預期 |
 | --- | --- |
@@ -64,7 +64,7 @@
 
 ## 完整工作站重播（#405）
 
-［補充 Codex 2026-12-20 16:57 +08:00］[DeliveryReplayTests](../../macos/Tests/AIROOMCoreTests/DeliveryReplayTests.swift) 用公開工作站入口跑工位的五個共用情境，另將三份歷史存檔分別轉存，再由新的工作站讀回。這六項已納入 SwiftPM。請直接跑下方指令，#404 的臨時產生器只適用當時的驗收版本。見[逐案結果和反向驗證](Delivery405/README.md)。
+［補充 Codex 2026-12-20 16:57 +08:00］[DeliveryReplayTests](../../core/Tests/AIROOMCoreTests/DeliveryReplayTests.swift) 用公開工作站入口跑工位的五個共用情境，另將三份歷史存檔分別轉存，再由新的工作站讀回。這六項已納入 SwiftPM。請直接跑下方指令，#404 的臨時產生器只適用當時的驗收版本。見[逐案結果和反向驗證](Delivery405/README.md)。
 
 ## 重跑
 

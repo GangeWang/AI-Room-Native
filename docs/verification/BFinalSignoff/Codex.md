@@ -13,7 +13,7 @@ Codex · 2026-12-24（Asia/Taipei） · 實測 0.6.0（1139）[c657015](https://
 | 1139 安裝版，啟動就讀不到資料 | 取消還原後填 `QA307`，逐一點兩個核取方塊和名稱，兩者仍為 0 | 按鈕停用，點擊仍顯示 OFF AIR。這只能驗到「沒有主持人」 |
 | 隔離測試，先成功載入，再碰到無法驗證的存檔 | 保留兩位主持人和 `QA307`，經正式還原、取消、關閉提示進入記憶體模式 | SwiftUI 的按鈕仍可用。直接呼叫按鈕使用的 `startLiveShow()`，無開播、無 CLI 請求，資料和原始副本未變 |
 
-[LiveRoomView.swift 第 80 行](../../../macos/Sources/AIROOMNative/LiveRoomView.swift#L80)判斷了執行中、主題、可用主持人，少了儲存狀態。[LiveShowEngine.swift 第 176、184、272 行](../../../macos/Sources/AIROOMCore/LiveShowEngine.swift#L176)分別限制新建直播間、變更主持人和開播。未有房間時無法建立，已有房間時可保留主持人。這個 View 從 1080 到 1139 沒有變動，#430 也沒有修改產品碼。
+[LiveRoomView.swift 第 80 行](../../../macos/Sources/AIROOMNative/LiveRoomView.swift#L80)判斷了執行中、主題、可用主持人，少了儲存狀態。[LiveShowEngine.swift 第 176、184、272 行](../../../core/Sources/AIROOMCore/LiveShowEngine.swift#L176)分別限制新建直播間、變更主持人和開播。未有房間時無法建立，已有房間時可保留主持人。這個 View 從 1080 到 1139 沒有變動，#430 也沒有修改產品碼。
 
 **建議**在開播按鈕的 `.disabled` 加上 `!store.storageAvailable ||`，保留 Core 保護和可編輯的主題。補一案檢查有既有房間時的按鈕狀態，保留目前的 Core 測試。這次只在隔離副本試過，未改正式程式。
 

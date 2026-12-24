@@ -8,8 +8,8 @@ swift test --package-path macos --filter 'InterruptedMaterialTests|testRecoveryB
 
 ## 覆蓋範圍
 
-- #216 的 [ProjectFlowCoordinatorTests](../../macos/Tests/AIROOMCoreTests/ProjectFlowCoordinatorTests.swift) 用隔離資料夾模擬移到垃圾桶前、移動後但回執仍在的磁碟狀態。重啟後只還原原目錄對應的專案與會議室，專案保持暫停，保留未驗收內容和較新的使用者設定。原目錄還沒放回時，同名替代目錄和符號連結都不能復原。放回原目錄後可復原一次，沒有第二次移動。
-- #221 的 [InterruptedMaterialTests](../../macos/Tests/AIROOMCoreTests/InterruptedMaterialTests.swift) 模擬附件安裝前、安裝後但存檔尚未替換、存檔已替換的三個時點，另讓撤回及目錄清理失敗。核對重新載入及可攜式匯出。未提交的附件應撤回，已提交的附件、先前備份的附件、同名替代檔和無標記的舊目錄應保留。
+- #216 的 [ProjectFlowCoordinatorTests](../../core/Tests/AIROOMCoreTests/ProjectFlowCoordinatorTests.swift) 用隔離資料夾模擬移到垃圾桶前、移動後但回執仍在的磁碟狀態。重啟後只還原原目錄對應的專案與會議室，專案保持暫停，保留未驗收內容和較新的使用者設定。原目錄還沒放回時，同名替代目錄和符號連結都不能復原。放回原目錄後可復原一次，沒有第二次移動。
+- #221 的 [InterruptedMaterialTests](../../core/Tests/AIROOMCoreTests/InterruptedMaterialTests.swift) 模擬附件安裝前、安裝後但存檔尚未替換、存檔已替換的三個時點，另讓撤回及目錄清理失敗。核對重新載入及可攜式匯出。未提交的附件應撤回，已提交的附件、先前備份的附件、同名替代檔和無標記的舊目錄應保留。
 
 這些案例重建中斷時的檔案狀態。未在實機斷電、強制結束 App 或操作系統垃圾桶，亦未驗收恢復清單的畫面。附件交易需要同卷硬連結與目錄鎖。
 

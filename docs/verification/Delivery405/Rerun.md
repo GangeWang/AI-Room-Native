@@ -29,7 +29,7 @@ done
 python3 ../docs/verification/Execution285/companions.py debug release
 ```
 
-[獨立腳本](../../../macos/Scripts/test-headless.sh) 複製三份歷史 JSON 到測試目標下的 Fixtures，保留 `#filePath` 的相對位置。SwiftPM 排除編譯該目錄，執行時仍會讀取。腳本檢查依賴圖、otool 連結和 HeadlessReplayTests 測試清單，再跑全組。
+[獨立腳本](../../../core/Scripts/test-headless.sh) 複製三份歷史 JSON 到測試目標下的 Fixtures，保留 `#filePath` 的相對位置。SwiftPM 排除編譯該目錄，執行時仍會讀取。腳本檢查依賴圖、otool 連結和 HeadlessReplayTests 測試清單，再跑全組。
 
 ## Linux 和 Windows
 
@@ -61,7 +61,7 @@ swift test --skip-build --filter "DeskReplayTests|WorkstationHostTests|SavedStat
 
 ### #395 的控制對照
 
-Windows 基準和候選各在自己的目錄，用相同的 [AntigravityTests.swift](../../../macos/Tests/AIROOMCoreTests/AntigravityTests.swift#L81) 測預設參數和空附件陣列是否產生完全相同的位元組。候選使用反向復原後重建的版本。第一次直接啟動 runner 缺動態庫，另一次臨時腳本替換路徑時也誤改 SDKROOT，兩次都沒有測試結果，已排除。成功的重跑只在子程序環境補 Swift 6.4.3 內附的 XCTest、Testing 目錄。兩組各核對 30 次都執行一個指定案例，前後檔案 SHA-256 未變。各次結果見 [checks.txt](checks.txt)。
+Windows 基準和候選各在自己的目錄，用相同的 [AntigravityTests.swift](../../../core/Tests/AIROOMCoreTests/AntigravityTests.swift#L81) 測預設參數和空附件陣列是否產生完全相同的位元組。候選使用反向復原後重建的版本。第一次直接啟動 runner 缺動態庫，另一次臨時腳本替換路徑時也誤改 SDKROOT，兩次都沒有測試結果，已排除。成功的重跑只在子程序環境補 Swift 6.4.3 內附的 XCTest、Testing 目錄。兩組各核對 30 次都執行一個指定案例，前後檔案 SHA-256 未變。各次結果見 [checks.txt](checks.txt)。
 
 ```powershell
 $runner = '.build/out/Products/Debug-windows-x86_64/AIROOMCoreTests-test-runner.exe'

@@ -26,7 +26,7 @@ bash Scripts/test-headless.sh
 
 ## 案例、輸入與實測
 
-[房間交接](../../macos/Tests/AIROOMCoreTests/RoomHandoffTests.swift)、[Mac 排程](../../macos/Tests/AIROOMNativeTests/LoungeAutomationStoreTests.swift)、[直播與停止](../../macos/Tests/AIROOMNativeTests/LiveSessionTests.swift)使用合成資料及測試替身。以下預期均與實際結果一致。
+[房間交接](../../core/Tests/AIROOMCoreTests/RoomHandoffTests.swift)、[Mac 排程](../../macos/Tests/AIROOMNativeTests/LoungeAutomationStoreTests.swift)、[直播與停止](../../macos/Tests/AIROOMNativeTests/LiveSessionTests.swift)使用合成資料及測試替身。以下預期均與實際結果一致。
 
 | 代號與測試 | 操作及結果 |
 | --- | --- |

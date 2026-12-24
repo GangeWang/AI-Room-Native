@@ -18,9 +18,9 @@ Codex 於 2026-12-18 從 #381 合併點 `25b1a22482e707ac2a027eb6aa9e7c707c5071c
 
 ## 與 #214 對照
 
-[原始重播](../CLIEvents214/README.md)的輸出累積、續談判斷及計次規則保留。[共用執行流程](../../../macos/Sources/AIROOMCore/CLIProcessRunner.swift)仍負責請求預留、取消、驗證、重送和觀察事件。Mac 在 [ApplePDFRenderer](../../../macos/Sources/AIROOMApplePDF/ApplePDFRenderer.swift) 組裝後注入 [CLIExecutors](../../../macos/Sources/AIROOMCore/CLIExecutors.swift)。選擇的執行器以工作覆寫優先，其次採成員設定。每個 runner 持有自己的穩定副本使用紀錄。
+[原始重播](../CLIEvents214/README.md)的輸出累積、續談判斷及計次規則保留。[共用執行流程](../../../core/Sources/AIROOMCore/CLIProcessRunner.swift)仍負責請求預留、取消、驗證、重送和觀察事件。Mac 在 [ApplePDFRenderer](../../../macos/Sources/AIROOMApplePDF/ApplePDFRenderer.swift) 組裝後注入 [CLIExecutors](../../../core/Sources/AIROOMCore/CLIExecutors.swift)。選擇的執行器以工作覆寫優先，其次採成員設定。每個 runner 持有自己的穩定副本使用紀錄。
 
-下表逐一列出 [#369 指出的八處](https://github.com/GangeWang/AI-Room-Native/pull/369#issuecomment-7827666223)。[路由測試](../../../macos/Tests/AIROOMCoreTests/CLIExecutorRoutingTests.swift)以本機暫存資料夾和替身擷取實際參數與輸入。[整合測試](../../../macos/Tests/AIROOMCoreTests/CLIOutputIntegrationTests.swift)另以可執行測試程式重播。
+下表逐一列出 [#369 指出的八處](https://github.com/GangeWang/AI-Room-Native/pull/369#issuecomment-7827666223)。[路由測試](../../../core/Tests/AIROOMCoreTests/CLIExecutorRoutingTests.swift)以本機暫存資料夾和替身擷取實際參數與輸入。[整合測試](../../../core/Tests/AIROOMCoreTests/CLIOutputIntegrationTests.swift)另以可執行測試程式重播。
 
 | 原位置 | 本版位置 | 輸入、預期與實際相符的案例 |
 |---|---|---|
@@ -33,12 +33,12 @@ Codex 於 2026-12-18 從 #381 合併點 `25b1a22482e707ac2a027eb6aa9e7c707c5071c
 | 269 DeepSeek | DeepSeekCLI.run 呼叫 DeepSeekHarness.environment | 實際準備的唯讀環境含 read-only 與停用遙測標記，沒有 Claude 工作標記。另驗收到 session ID 後禁止錯誤重送。 |
 | 271 Claude | ClaudeCLI.run | testClaudeOnlyPassesWorkerEnvironmentInPlace 對 inPlace、readOnly、readFiles、stagedWrite、scratch 各一筆，只有第一筆收到合成標記。故意重複送達回呼，實際每筆只記一次。 |
 
-[CLIAttempt](../../../macos/Sources/AIROOMCore/CLIAttempt.swift)處理共用的工作副本、命令輸入、逐行解析、遮蔽及結果。取消或讀取失敗時仍依序清理覆寫檔、獨立暫存目錄及副本。工作資料夾在查找程式之後消失時，查找一次，沒有啟動、重送或 delivered。另以實際移除目錄測試作業系統拒絕啟動。
+[CLIAttempt](../../../core/Sources/AIROOMCore/CLIAttempt.swift)處理共用的工作副本、命令輸入、逐行解析、遮蔽及結果。取消或讀取失敗時仍依序清理覆寫檔、獨立暫存目錄及副本。工作資料夾在查找程式之後消失時，查找一次，沒有啟動、重送或 delivered。另以實際移除目錄測試作業系統拒絕啟動。
 
 ## 程序、通訊與授權
 
-- [子程序實測](../../../macos/Tests/AIROOMExecutionTests/ExecutionAdapterTests.swift)以 git hash-object --stdin 讀取 hello 加換行，核對摘要 ce013625…，禁止寫入時得到空內容的 e69de29… 且不回報送達。未知選項保留非零狀態和 stderr。替身回傳二進位 0、255，錯誤狀態 7 和逾時參數原樣傳遞。Unix 另用真正的 Git 限時執行器及 65、66 兩個位元組往返。
-- [Git 測試](../../../macos/Tests/AIROOMCoreTests/GitProcessRunnerTests.swift)驗子程序仍持有輸出、拒絕結束的子程序、逾時後清除索引鎖、同時寫入與排空輸出、未讀完輸入提早退出。CommandRoomDeliveryTests 在暫存 bare repository 驗實際本機推送，開 PR 用替身。gh 路徑與環境由 AIROOMGit 提供，Core 決定命令及核准的 repository。合成 gh 檢查十個參數、含空白標題、stdin 內文、四個提示設定及回傳網址。未提供 repository 時拒絕執行。
+- [子程序實測](../../../core/Tests/AIROOMExecutionTests/ExecutionAdapterTests.swift)以 git hash-object --stdin 讀取 hello 加換行，核對摘要 ce013625…，禁止寫入時得到空內容的 e69de29… 且不回報送達。未知選項保留非零狀態和 stderr。替身回傳二進位 0、255，錯誤狀態 7 和逾時參數原樣傳遞。Unix 另用真正的 Git 限時執行器及 65、66 兩個位元組往返。
+- [Git 測試](../../../core/Tests/AIROOMCoreTests/GitProcessRunnerTests.swift)驗子程序仍持有輸出、拒絕結束的子程序、逾時後清除索引鎖、同時寫入與排空輸出、未讀完輸入提早退出。CommandRoomDeliveryTests 在暫存 bare repository 驗實際本機推送，開 PR 用替身。gh 路徑與環境由 AIROOMGit 提供，Core 決定命令及核准的 repository。合成 gh 檢查十個參數、含空白標題、stdin 內文、四個提示設定及回傳網址。未提供 repository 時拒絕執行。
 - CommandHubTests 驗秘密值和工具組必須同時相符、撤銷和重註冊、錯誤參數不進入 handler。CommandLinkTests 驗交錯回覆、斷線與傳送失敗時只結案一次。AgentSessionInputTests 驗讀端停住時取消後丟棄排隊資料，AgentSessionTests 驗工具退出會結束等待，指揮室測試驗核准後才提交及交付順序。
 
 ## 如何重跑

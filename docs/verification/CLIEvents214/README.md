@@ -2,11 +2,11 @@
 
 Codex 於 2026-12-18（台灣時間）在 macOS 27.3（26C60）arm64、Xcode 27.0（27A266a）、Swift 6.4 上驗證。這是 0.6.0 的獨立工作樹，起點 `28efcdc`，初審版本 `git rev-parse e6a03e6:macos` 為 `362dba4d16a9c95defc586a299471d3ddc0c25d5`。保留原安裝版。以下為我的本機結果，未計入 CI 或其他審查人的測試。
 
-[逐名結果](cases.tsv) · [16 組反向驗證與實際錯誤](reverse.tsv) · [A 段基線](../ABaseline/README.md) · [事件重播](../../../macos/Tests/AIROOMCoreTests/CLIEventReplayTests.swift) · [執行器整合](../../../macos/Tests/AIROOMCoreTests/CLIOutputIntegrationTests.swift)
+[逐名結果](cases.tsv) · [16 組反向驗證與實際錯誤](reverse.tsv) · [A 段基線](../ABaseline/README.md) · [事件重播](../../../core/Tests/AIROOMCoreTests/CLIEventReplayTests.swift) · [執行器整合](../../../core/Tests/AIROOMCoreTests/CLIOutputIntegrationTests.swift)
 
 ## 範圍與比對
 
-- 從 `06b37de` 累積到候選，正式原始碼只改 [CLIEvents.swift](../../../macos/Sources/AIROOMCore/CLIEvents.swift) 與 [CLIProcessRunner.swift](../../../macos/Sources/AIROOMCore/CLIProcessRunner.swift)。#367 的相容測試、0.6.0 樣本與 #368 的版號已在起點。基線五份測資 SHA-256 一致。
+- 從 `06b37de` 累積到候選，正式原始碼只改 [CLIEvents.swift](../../../core/Sources/AIROOMCore/CLIEvents.swift) 與 [CLIProcessRunner.swift](../../../core/Sources/AIROOMCore/CLIProcessRunner.swift)。#367 的相容測試、0.6.0 樣本與 #368 的版號已在起點。基線五份測資 SHA-256 一致。
 - SRP、OCP 與 DIP。原本多家格式共用一個分支表，成功結果還要回程序層分辨。現在依執行器選一次私有解析器，讓格式、續談拒絕與成功結果的差異一起維護。共用部分仍負責逐行解碼、最後遮蔽及程序生命週期。代價是一次協定派送和共用輸出欄位，新增執行器仍須在初始化時明確選擇。執行器的工作目錄、環境、命令與程序接線留給 #285。
 - ISP、LSP。私有協定只暴露輸出、收取事件、失效判定和結算。採用各自的值型別保留複製後獨立累積的行為，對外仍可讀取原本的欄位。移除縮排、註解和新欄位前綴後，四段 JSONL 事件處理主體與 `06b37de` 對應內容相同。另用原版和新版重播確認輸出。
 - [不變量](../../../invariants.md) I17 與候選 I24 是本次重點。取消、逾時、寫入後才通知交付、保留同一取消狀態及最多重送一次的控制流程不變。I14 的六項架構檢查和四項 WorkbenchStopAllTests 通過。對照其餘 I1–I13、I15–I16、I18–I21 與候選 I22–I23，沒有改動存檔、確認與還原、權杖、工作入口或房間目標。這部分是差異審查及既有測試，B 段完整不變量驗收仍由 #308 追蹤。

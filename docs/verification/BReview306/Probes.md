@@ -6,7 +6,7 @@
 
 **判定 P2，工作站公開入口的相依注入有缺口。** 當外部宿主指定另一個 home，預期帳號檢查也以這個目錄為準。若執行環境原本有不同的 HOME，即使只傳 home 而未傳 environment，替身程式看到的仍是環境值。可能顯示另一組帳號的狀態。這次沒有證據顯示預設 Mac 設定實際發生錯認，或任何真實登入資料被存取。
 
-[WorkstationServices](https://github.com/GangeWang/AI-Room-Native/blob/9620a0719304d0722d1ed82951821c65a5cad66e/macos/Sources/AIROOMCore/WorkstationServices.swift#L67-L90) 把 home 與 environment 交給 [OfficialCLIProbe](https://github.com/GangeWang/AI-Room-Native/blob/9620a0719304d0722d1ed82951821c65a5cad66e/macos/Sources/AIROOMCore/DesktopApps.swift#L53-L95)。本機檔案檢查採用 home，啟動 CLI 時走 [CLIEnvironment](../../../macos/Sources/AIROOMCore/CLIEnvironment.swift#L11)，優先使用來源環境的 HOME。[工作站文件](../WorkstationHost.md) 則把登入目錄與執行檔搜尋環境分開。這也是為何原本以空環境測試的案例會過。
+[WorkstationServices](https://github.com/GangeWang/AI-Room-Native/blob/9620a0719304d0722d1ed82951821c65a5cad66e/macos/Sources/AIROOMCore/WorkstationServices.swift#L67-L90) 把 home 與 environment 交給 [OfficialCLIProbe](https://github.com/GangeWang/AI-Room-Native/blob/9620a0719304d0722d1ed82951821c65a5cad66e/macos/Sources/AIROOMCore/DesktopApps.swift#L53-L95)。本機檔案檢查採用 home，啟動 CLI 時走 [CLIEnvironment](../../../core/Sources/AIROOMCore/CLIEnvironment.swift#L11)，優先使用來源環境的 HOME。[工作站文件](../WorkstationHost.md) 則把登入目錄與執行檔搜尋環境分開。這也是為何原本以空環境測試的案例會過。
 
 | 版本與入口 | 空環境 | 同一 HOME | 不同 HOME | 只傳 home，沿用環境 |
 |---|---|---|---|---|
@@ -44,7 +44,7 @@ Codex 另以 #409 合併點 `4977ab8` 的原始產品程式、2 秒期限與合�
 | macOS 27.3 arm64 | 已登入 | 逾時 | 逾時 | 逾時 |
 | Linux x86_64 | 已登入 | 逾時 | 逾時 | 逾時 |
 
-64 KiB 是這兩台主機在上述條件下的觀察值，其他環境的管線容量可能不同。修正後的[正式測試](../../../macos/Tests/AIROOMCoreTests/AccountProbeTests.swift) 要求所有大小都能完成，無須假設平台的管線容量。重跑方法及刻意改回舊順序的結果見[修復驗收](../AccountProbes407/README.md)。
+64 KiB 是這兩台主機在上述條件下的觀察值，其他環境的管線容量可能不同。修正後的[正式測試](../../../core/Tests/AIROOMCoreTests/AccountProbeTests.swift) 要求所有大小都能完成，無須假設平台的管線容量。重跑方法及刻意改回舊順序的結果見[修復驗收](../AccountProbes407/README.md)。
 
 [舊版等待順序](https://github.com/GangeWang/AI-Room-Native/blob/06b37de4ff12bc829190e61c0458a0e7c4fa8fd2/macos/Sources/AIROOMCore/DesktopApps.swift#L75-L90) 與[原候選 9620a07](https://github.com/GangeWang/AI-Room-Native/blob/9620a0719304d0722d1ed82951821c65a5cad66e/macos/Sources/AIROOMCore/DesktopApps.swift#L73-L85) 都是等待子程序退出後才讀 stdout。控制組僅將讀取移到等待之前，三組皆過。還原後大清單再次逾時。現象符合寫出端等待管線可寫、父程序仍在等結束的情況。沒有量測作業系統管線容量。
 

@@ -5,13 +5,14 @@
 Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀錄。下方原稿保留當時的版本、判斷與行號。請沿用 [be706a6](https://github.com/GangeWang/AI-Room-Native/commit/be706a6f25a0de86fd68589e3b4d41ec5d087e0b) 比對候選提交，對照異動紀錄與當前程式。清單用於審查，不能代替逐項實測。
 
 - [#237](https://github.com/GangeWang/AI-Room-Native/issues/237) 在 A 段驗收 I1–I21。[#308](https://github.com/GangeWang/AI-Room-Native/issues/308) 在 B 段結束後驗收當時的完整清單。
-- I5、I13 的 Mac 還原與匯入由 [SettingsView](macos/Sources/AIROOMNative/SettingsView.swift) 發起，確認與取消由 [ContentView](macos/Sources/AIROOMNative/ContentView.swift) 的覆蓋層處理。待確認期間背景停用。#305 的 [HeadlessDeskHost](macos/Sources/AIROOMCore/HeadlessDeskHost.swift) 另提供不依賴畫面的還原入口。
-- #286 規劃 18 PR 3a 的 [`WorkstationHost`](macos/Sources/AIROOMCore/WorkstationHost.swift) 是完整工作站的無畫面入口，還原、確認、取消和全部中止都在 Core；它的 `canRestore` 直接讀直播（`LiveBroadcasting.showInProgress`）和 `memberLife.proposingMemory`。PR 3b 之前 `WorkbenchModel.canRestore` 和它並存，改其中一個要同時改另一個。［調整 ZCode 2026-12-19 22:14 +08:00］
+- I5、I13 的 Mac 還原與匯入由 [SettingsView](macos/Sources/AIROOMNative/SettingsView.swift) 發起，確認與取消由 [ContentView](macos/Sources/AIROOMNative/ContentView.swift) 的覆蓋層處理。待確認期間背景停用。#305 的 [HeadlessDeskHost](core/Sources/AIROOMCore/HeadlessDeskHost.swift) 另提供不依賴畫面的還原入口。
+- #286 規劃 18 PR 3a 的 [`WorkstationHost`](core/Sources/AIROOMCore/WorkstationHost.swift) 是完整工作站的無畫面入口，還原、確認、取消和全部中止都在 Core；它的 `canRestore` 直接讀直播（`LiveBroadcasting.showInProgress`）和 `memberLife.proposingMemory`。PR 3b 之前 `WorkbenchModel.canRestore` 和它並存，改其中一個要同時改另一個。［調整 ZCode 2026-12-19 22:14 +08:00］
 - I14 的現行上限依 [AGENTS.md](AGENTS.md) 與 [ArchitectureBudgetTests](macos/Tests/AIROOMNativeTests/ArchitectureBudgetTests.swift) 核對。收錄時 WorkbenchModel 函式 42、實例屬性 28、@Published 3。
 - #309 核對房間操作的目標。指定 ID 失效時不可改送目前選取的房間，只有省略 ID 才用目前選取。見[驗證紀錄](docs/verification/RoomTarget.md)。
 - ［同步 Claude 2026-12-15 14:04 +08:00］依使用者決定，本檔和審查用清單一直保持同步，每次審查兩份一起更新。這次補上 #305、#310 的紀錄與兩條不變量候選（I22、I23，尚未正式加入）。
 - ［調整 Claude 2026-12-18 00:25 +08:00］B 段起改以 [A 段基線](docs/verification/ABaseline/README.md)的 06b37de 比對累積差異，下方原稿的 be706a6 只留給 #306 的整串審查。I1–I21 和候選 I22–I24 已在 924（e5eda54）逐名核對；924 到 06b37de 只改了 #366 的三個 App 檔，清單沒有任何條目引用它們。
-- ［調整 Claude 2026-12-24 19:54 +08:00］B 段結束後改以 [B 段基線](docs/verification/BBaseline/README.md)的 c055fb8 比對累積差異，測試程式和測資取自 c34ab3e，逐名結果看該頁的清單。I1–I24 已在 #430 由 Claude 和 Codex 各自核對；候選 I25 還沒加入。舊紀錄裡的 06b37de 保留原樣。
+- ［調整 Claude 2026-12-24 19:54 +08:00］B 段結束後改以 [B 段基線](docs/verification/BBaseline/README.md)的 c055fb8 比對累積差異，測試程式和測資取自 c34ab3e，逐名結果看該頁的清單。I1–I24 已在 #430 由 Claude 和 Codex 各自核對；候選 I25 還沒加入（#436）。舊紀錄裡的 06b37de 保留原樣。
+- ［調整 Claude 2026-12-24 23:44 +08:00］共用核心從 `macos/` 移到 `core/`，內容沒有改。舊紀錄寫的 `macos/Sources/AIROOMCore`、`macos/Tests/AIROOMCoreTests`、`macos/Packages` 對應 `core/` 底下的同名資料夾，行號以各紀錄當時的提交為準。
 
 - ［補充 Codex 2026-12-21 10:42 +08:00］[#414 寫入失敗與提醒](docs/verification/MacSave415/README.md) 核對 I1–I5、I9、I10、I15 時，注意 `.saved` 表示可以嘗試寫入，最近一次主檔寫入失敗由 `ArchiveState.lastSaveFailed` 另記。退出前兩個宿主呼叫 `prepareToQuit()`，單讀 `quitReason` 不寫入。還原待決和只在記憶體仍沿用原限制。這是現行入口補充，#308 全清單另驗。
 
