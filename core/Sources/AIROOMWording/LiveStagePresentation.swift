@@ -2,7 +2,7 @@ import AIROOMCore
 import Foundation
 
 extension LiveStageIssue {
-    func displayText(language: InterfaceLanguage) -> String {
+    package func displayText(language: InterfaceLanguage) -> String {
         if language == .english {
             switch self {
             case .client(let error):
@@ -49,7 +49,7 @@ extension LiveStageIssue {
 }
 
 extension LiveStageLaunch {
-    func displayText(language: InterfaceLanguage) -> String {
+    package func displayText(language: InterfaceLanguage) -> String {
         switch self {
         case .checking: language == .english ? "Checking VTube Studio…" : "檢查 VTube Studio…"
         case .opening(let port): language == .english ? "Opening VTube Studio on port \(port)…" : "正在開啟 VTube Studio（連接埠 \(port)）…"
@@ -69,7 +69,7 @@ private extension VTSStreamDiagnostic {
 }
 
 extension LiveRigSample {
-    func displayText(language: InterfaceLanguage) -> String {
+    package func displayText(language: InterfaceLanguage) -> String {
         let english = language == .english
         let detail: String
         switch trace {

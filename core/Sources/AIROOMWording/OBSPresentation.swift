@@ -13,7 +13,7 @@ private extension InterfaceLanguage {
 }
 
 extension OBSFailure {
-    func displayText(language: InterfaceLanguage) -> String {
+    package func displayText(language: InterfaceLanguage) -> String {
         switch self {
         case .client(let error):
             guard language == .english else { return error.localizedDescription }
@@ -31,8 +31,9 @@ extension OBSFailure {
     }
 }
 
-struct OBSPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct OBSPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
     private func title(_ output: OBSOutputEvent.Output) -> String {
         switch output {
@@ -45,7 +46,7 @@ struct OBSPresentation: BilingualPresentation {
         outputs.map(title).sorted().joined(separator: pick("、", " and "))
     }
 
-    func scene(_ state: OBSSceneStatus) -> String {
+    package func scene(_ state: OBSSceneStatus) -> String {
         switch state {
         case .notConnected: return pick("請先連上 OBS。", "Connect to OBS first.")
         case .building: return pick("正在建立場景……", "Building the scene…")
@@ -61,7 +62,7 @@ struct OBSPresentation: BilingualPresentation {
         }
     }
 
-    func output(_ state: OBSOutputStatus) -> String {
+    package func output(_ state: OBSOutputStatus) -> String {
         switch state {
         case .awaitingStart: pick("OBS 輸出啟動待確認", "Waiting for OBS to confirm the start")
         case .active(let outputs):
@@ -74,7 +75,7 @@ struct OBSPresentation: BilingualPresentation {
         }
     }
 
-    func warning(_ value: OBSWarning) -> String {
+    package func warning(_ value: OBSWarning) -> String {
         switch value {
         case .notConnected: pick("OBS 沒連上，這場直播不會更新 OBS。", "OBS is disconnected. This show will not update OBS.")
         case .openingDelayed: pick("OBS 沒有及時準備好，直播已先開始。錄影或推流可能漏掉開頭，也可能沒有聲音。", "The show started before OBS was ready. The recording or stream may miss the beginning or have no audio.")
@@ -95,7 +96,7 @@ struct OBSPresentation: BilingualPresentation {
 /// Render from the single published snapshot. Reading the director again here
 /// could mix two different connection or output updates.
 extension OBSShowDirector.Snapshot {
-    func sceneStatus(language: InterfaceLanguage) -> String? { scene.map(OBSPresentation(language: language).scene) }
-    func outputStatus(language: InterfaceLanguage) -> String? { output.map(OBSPresentation(language: language).output) }
-    func lastWarning(language: InterfaceLanguage) -> String? { warning.map(OBSPresentation(language: language).warning) }
+    package func sceneStatus(language: InterfaceLanguage) -> String? { scene.map(OBSPresentation(language: language).scene) }
+    package func outputStatus(language: InterfaceLanguage) -> String? { output.map(OBSPresentation(language: language).output) }
+    package func lastWarning(language: InterfaceLanguage) -> String? { warning.map(OBSPresentation(language: language).warning) }
 }

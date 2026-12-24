@@ -4,9 +4,9 @@ import Foundation
 extension BilingualPresentation {
     /// The app's own wording of a failure, in the interface language. A program's or a server's
     /// own message is never translated.
-    func failure(_ saved: String) -> String { FailurePresentation(language: language).text(saved) }
+    package func failure(_ saved: String) -> String { FailurePresentation(language: language).text(saved) }
 
-    func failure(_ error: any Error) -> String { ErrorPresentation(language: language).text(error) }
+    package func failure(_ error: any Error) -> String { ErrorPresentation(language: language).text(error) }
 }
 
 /// Recognizes a saved failure by its sentence. Most were saved in Chinese; RuntimeNote's in English.

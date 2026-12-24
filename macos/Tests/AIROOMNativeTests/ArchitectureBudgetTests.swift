@@ -59,7 +59,7 @@ final class ArchitectureBudgetTests: XCTestCase {
     }
 
     func testCoreSourcesDoNotImportUIFrameworks() throws {
-        try assertCoreExcludes("SwiftUI|AppKit|Combine|PDFKit|AVFoundation|AVFAudio|CoreGraphics|ImageIO|CoreFoundation|UniformTypeIdentifiers|AIROOMSpeech|AIROOMAppleStage|AIROOMApplePDF|AIROOMPresentation|AIROOMNative")
+        try assertCoreExcludes("SwiftUI|AppKit|Combine|PDFKit|AVFoundation|AVFAudio|CoreGraphics|ImageIO|CoreFoundation|UniformTypeIdentifiers|AIROOMSpeech|AIROOMAppleStage|AIROOMApplePDF|AIROOMPresentation|AIROOMWording|AIROOMNative")
     }
 
     func testCoreUsesThePortableCryptoBoundary() throws {

@@ -1,7 +1,7 @@
 import AIROOMCore
 
 extension UpdateReminders.Status {
-    var text: String {
+    package var text: String {
         let english = language == .english
         switch phase {
         case .checking:

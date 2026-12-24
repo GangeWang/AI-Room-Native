@@ -1,6 +1,7 @@
 import XCTest
 @testable import AIROOMCore
 @testable import AIROOMNative
+import AIROOMWording
 
 /// What the app saved in Chinese, read in an English interface. Saved text, model input and
 /// everything a person or a member wrote stay as they are.

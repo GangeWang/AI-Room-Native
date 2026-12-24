@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AIROOMCore
+import AIROOMWording
 import AIROOMIdentity
 
 /// 項目會議室: projects on the left; the selected project's six steps on the right.

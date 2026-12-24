@@ -1,5 +1,6 @@
 import SwiftUI
 import AIROOMCore
+import AIROOMWording
 
 struct MembersView: View {
     @EnvironmentObject private var model: WorkbenchModel

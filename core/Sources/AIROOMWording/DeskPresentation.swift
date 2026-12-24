@@ -3,10 +3,11 @@ import AIROOMPresentation
 import Foundation
 
 /// Only transient feedback passes through here. Engine-generated session notes stay in Core.
-struct DeskPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct DeskPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
-    func text(_ report: DeskReport) -> String {
+    package func text(_ report: DeskReport) -> String {
         switch report {
         case .inputTooLong(let limit):
             let maximum = limit.formatted(.number.locale(Locale(identifier: "en_US")))
@@ -81,7 +82,7 @@ struct DeskPresentation: BilingualPresentation {
         }
     }
 
-    func notification(_ notice: DeskNotice) -> (title: String, body: String) {
+    package func notification(_ notice: DeskNotice) -> (title: String, body: String) {
         switch notice {
         case let .reply(member, text): (pick("\(member) 回覆了", "\(member) replied"), text)
         case .unfinished(let member): (pick("\(member) 的回覆未完成", "\(member) did not finish replying"), pick("結果待核對，沒有自動重送。", "Check the result. The message was not sent again automatically."))

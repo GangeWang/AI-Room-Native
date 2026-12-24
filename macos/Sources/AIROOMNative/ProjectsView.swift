@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import AIROOMCore
 import AIROOMPresentation
+import AIROOMWording
 
 struct ProjectsView: View {
     var initialProjectID: UUID? = nil

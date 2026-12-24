@@ -2,31 +2,32 @@ import AIROOMCore
 
 /// Shows the names the app gave itself in the interface language. A name the owner, a member
 /// or a plan chose stays as it is.
-struct NamePresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct NamePresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
-    func topic(_ title: String) -> String { text(title, among: [.newTopic]) }
+    package func topic(_ title: String) -> String { text(title, among: [.newTopic]) }
 
     /// Saving the name shown for an untouched topic keeps it untouched.
-    func savedTopic(_ typed: String) -> String {
+    package func savedTopic(_ typed: String) -> String {
         typed == topic(TopicNaming.defaultTitle) ? TopicNaming.defaultTitle : typed
     }
 
-    func room(_ title: String) -> String {
+    package func room(_ title: String) -> String {
         text(title, among: [.lounge, .liveRoom, .discussionRoom, .roundtableRoom, .projectRoom])
     }
 
-    func commandRoom(_ title: String) -> String { text(title, among: [.commandRoom]) }
+    package func commandRoom(_ title: String) -> String { text(title, among: [.commandRoom]) }
 
-    func round(_ title: String) -> String { text(title, among: [.round]) }
-    func task(_ title: String) -> String { text(title, among: [.revisionTask, .task]) }
-    func speaker(_ name: String) -> String { text(name, among: [.projectOwner, .scheduler, .scheduledHost]) }
+    package func round(_ title: String) -> String { text(title, among: [.round]) }
+    package func task(_ title: String) -> String { text(title, among: [.revisionTask, .task]) }
+    package func speaker(_ name: String) -> String { text(name, among: [.projectOwner, .scheduler, .scheduledHost]) }
 
     /// The introduction a template came with. One the owner wrote stays as it is.
-    func motto(_ saved: String) -> String { MemberTemplate.introduced(by: saved)?.motto(in: language) ?? saved }
-    func quoted(motto saved: String) -> String { pick("「\(motto(saved))」", "“\(motto(saved))”") }
+    package func motto(_ saved: String) -> String { MemberTemplate.introduced(by: saved)?.motto(in: language) ?? saved }
+    package func quoted(motto saved: String) -> String { pick("「\(motto(saved))」", "“\(motto(saved))”") }
 
-    func memoryOrigin(_ saved: String) -> String {
+    package func memoryOrigin(_ saved: String) -> String {
         text(saved, among: [.topicMemory, .codexMemory, .claudeMemory, .codexMemorySummary, .claudeProjectMemory])
     }
 

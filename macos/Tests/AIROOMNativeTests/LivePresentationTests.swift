@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 @testable import AIROOMCore
 @testable import AIROOMNative
+import AIROOMWording
 
 final class LivePresentationTests: XCTestCase {
     func testLimitsAndTimeoutUseTheValuesSentByCore() {

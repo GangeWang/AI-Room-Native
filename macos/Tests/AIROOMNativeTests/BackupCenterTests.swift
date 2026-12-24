@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 @testable import AIROOMCore
 @testable import AIROOMNative
+import AIROOMWording
 
 @MainActor
 final class BackupCenterTests: XCTestCase {

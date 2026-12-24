@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 @testable import AIROOMCore
 @testable import AIROOMNative
+import AIROOMWording
 
 /// Use ASCII fixtures when detecting untranslated templates. Member names, paths, model text
 /// and provider diagnostics may legitimately use another language and are checked separately.

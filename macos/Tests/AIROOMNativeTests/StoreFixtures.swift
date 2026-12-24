@@ -1,6 +1,7 @@
 import AIROOMCore
 import Foundation
 @testable import AIROOMNative
+import AIROOMWording
 
 // Focused store tests supply their own state, callbacks and service doubles.
 // The application always binds these stores to the single WorkstationHost.

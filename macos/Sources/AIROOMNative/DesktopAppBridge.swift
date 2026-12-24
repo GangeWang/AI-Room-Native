@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import AIROOMCore
+import AIROOMWording
 
 /// Opens an official desktop app. Every program states here how its app is reached.
 /// AIROOM's conversation text, local encrypted state and credentials are

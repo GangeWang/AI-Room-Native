@@ -1,5 +1,6 @@
 import SwiftUI
 import AIROOMCore
+import AIROOMWording
 
 /// What a work copy of `folder` will leave out, shown wherever a folder is picked, so a
 /// missing file is never silent. Files left out for their content can be released by

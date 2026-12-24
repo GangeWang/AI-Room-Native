@@ -1,5 +1,6 @@
 import SwiftUI
 import AIROOMCore
+import AIROOMWording
 
 /// Quota is per vendor account, not per custom member card. The UI never
 /// guesses a limit from token consumption, and never turns failure into 0%.

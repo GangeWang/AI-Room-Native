@@ -1,6 +1,7 @@
 import XCTest
 @testable import AIROOMCore
 @testable import AIROOMNative
+import AIROOMWording
 
 /// Errors the app words itself, read in the other interface language. The saved text and
 /// anything a program, a server, a person or a member wrote stay as they are.

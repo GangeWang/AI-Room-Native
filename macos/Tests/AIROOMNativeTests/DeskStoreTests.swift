@@ -3,6 +3,7 @@ import Foundation
 import XCTest
 @testable import AIROOMCore
 @testable import AIROOMNative
+import AIROOMWording
 
 final class DeskStoreTests: XCTestCase {
     @MainActor

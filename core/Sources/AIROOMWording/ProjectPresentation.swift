@@ -3,11 +3,12 @@ import AIROOMPresentation
 import Foundation
 
 /// Transient project feedback. The saved plan, review, report and prompts are not translated here.
-struct ProjectPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct ProjectPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
     /// The first line stays visible in compact task rows. Keep the rest verbatim.
-    static func taskFailure(_ task: FlowTask) -> (summary: String, detail: String?) {
+    package static func taskFailure(_ task: FlowTask) -> (summary: String, detail: String?) {
         let text = task.error ?? ""
         guard task.failedAt == .reviewing, let newline = text.firstIndex(where: \.isNewline) else {
             return (text, nil)
@@ -22,15 +23,15 @@ struct ProjectPresentation: BilingualPresentation {
     }
 
     /// The first line of a failed task, for compact rows.
-    func taskFailureSummary(_ task: FlowTask) -> String { outcome(Self.taskFailure(task).summary) }
+    package func taskFailureSummary(_ task: FlowTask) -> String { outcome(Self.taskFailure(task).summary) }
 
     /// One side of a file comparison. Only the app's own placeholder is translated, never a file.
-    func preview(_ side: String) -> String {
+    package func preview(_ side: String) -> String {
         [FailureNote.previewMissing, .previewHidden].contains { $0.rawValue == side } ? failure(side) : side
     }
 
     /// The report and review notes of an older project hold the app's words until a run finishes.
-    func legacyReport(_ project: ProjectRecord) -> String {
+    package func legacyReport(_ project: ProjectRecord) -> String {
         guard project.phase == .executing || project.phase == .failed else { return project.report }
         if ArchiveText.taskRunning.matches(project.report) { return ArchiveText.taskRunning.text(in: language) }
         if RuntimeNote.projectInterrupted.details(in: project.report) != nil { return failure(project.report) }
@@ -44,7 +45,7 @@ struct ProjectPresentation: BilingualPresentation {
         return project.report
     }
 
-    func legacyReview(_ notes: String) -> String {
+    package func legacyReview(_ notes: String) -> String {
         if ArchiveText.reviewRunning.matches(notes) { return ArchiveText.reviewRunning.text(in: language) }
         guard let error = ArchiveText.reviewFailed.detail(in: notes) else { return notes }
         return "\(ArchiveText.reviewFailed.text(in: language)): \(failure(error))"
@@ -57,7 +58,7 @@ struct ProjectPresentation: BilingualPresentation {
         value.formatted(.number.locale(Locale(identifier: "en_US")))
     }
 
-    func report(_ result: ProjectReport) -> String {
+    package func report(_ result: ProjectReport) -> String {
         switch result {
         case .missingFolder: return pick("請選擇存在的專案資料夾。", "Choose an existing project folder.")
         case .tooFewMembers: return pick("專案至少需要兩位已啟用的成員。", "A project requires at least two enabled members.")
@@ -94,7 +95,7 @@ struct ProjectPresentation: BilingualPresentation {
         }
     }
 
-    func legacy(_ result: LegacyProjectReport) -> String {
+    package func legacy(_ result: LegacyProjectReport) -> String {
         switch result {
         case .failure(let error): failure(error)
         case .cannotSelectLead: pick("目前階段無法選擇負責人。", "You cannot select a lead at this stage.")
@@ -111,7 +112,7 @@ struct ProjectPresentation: BilingualPresentation {
         }
     }
 
-    func progress(_ value: ProjectProgress) -> String {
+    package func progress(_ value: ProjectProgress) -> String {
         switch value {
         case .stage(let stage): stageText(stage)
         case .tasks(let tasks): tasks.values.map(activity).sorted().joined(separator: "\n")
@@ -133,7 +134,7 @@ struct ProjectPresentation: BilingualPresentation {
 
     /// Older quota waits contain display text. Only parse the exact formats written by Core.
     /// Known prefixes and suffixes surround a verbatim member or task name.
-    func savedStage(_ label: String) -> String {
+    package func savedStage(_ label: String) -> String {
         guard language == .english else { return label }
         if label == "派新任務前" { return "before assigning new tasks" }
         if label == "專案工作" { return "project work" }
@@ -157,14 +158,14 @@ struct ProjectPresentation: BilingualPresentation {
     }
 
     /// The reset estimate follows this sentence in the quota banner.
-    func stoppedAt(_ stage: String) -> String {
+    package func stoppedAt(_ stage: String) -> String {
         guard language == .english else { return "停在：\(stage)。" }
         let value = savedStage(stage).trimmingCharacters(in: .whitespacesAndNewlines)
         let punctuated = value.last.map { ".!?…。！？".contains($0) } ?? false
         return "Stopped at: \(value)" + (punctuated ? " " : ". ")
     }
 
-    func savedQuotaMessage(_ message: String) -> String {
+    package func savedQuotaMessage(_ message: String) -> String {
         guard language == .english, message == "最新的官方額度顯示已用完，沒有派新任務給 TA。" else { return message }
         return "The latest quota check showed no quota left. No new tasks were assigned to this member."
     }
@@ -178,7 +179,7 @@ struct ProjectPresentation: BilingualPresentation {
         }
     }
 
-    func notification(_ notice: ProjectNotice) -> (title: String, body: String) {
+    package func notification(_ notice: ProjectNotice) -> (title: String, body: String) {
         switch notice {
         case .planReady(let project): (pick("方案寫好了", "Plan ready"), project)
         case let .dispute(project, task): (pick("有複核異議等你裁定", "A review dispute needs your decision"), pick("\(project)：\(task)", "\(project): \(names.task(task))"))

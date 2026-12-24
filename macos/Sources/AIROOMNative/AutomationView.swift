@@ -1,5 +1,6 @@
 import SwiftUI
 import AIROOMCore
+import AIROOMWording
 
 struct AutomationView: View {
     @ObservedObject var store: AutomationStore

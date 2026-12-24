@@ -1,5 +1,6 @@
 import SwiftUI
 import AIROOMCore
+import AIROOMWording
 
 struct RoomView: View {
     @ObservedObject var store: LoungeStore

@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AIROOMCore
+import AIROOMWording
 
 private enum StudioSettingsPage: String, CaseIterable, Identifiable {
     case members, storage, about

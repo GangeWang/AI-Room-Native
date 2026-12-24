@@ -7,7 +7,8 @@
 | `Sources/AIROOMCore` | 核心本體 |
 | `Sources/AIROOMProcesses`、`AIROOMGit`、`AIROOMTransport`、`AIROOMCommandWire` | 啟動程式、Git、本機連線和指揮室工具的通訊 |
 | `Sources/AIROOMStage`、`AIROOMIdentity` | 舞台控制的共用型別、成員識別 |
-| `Sources/AIROOMPresentation` | 不依賴平台的中英文畫面文字 |
+| `Sources/AIROOMPresentation` | 中英文畫面字典。只用核心的公開介面，其他套件也能使用 |
+| `Sources/AIROOMWording` | 把核心的回報、錯誤、待辦和狀態寫成中英文句子。會用到核心內部的型別，只給這個套件裡的宿主使用 |
 | `Packages/` | 雜湊與解密（AIROOMCrypto）、檔案操作（AIROOMFiles） |
 | `Tests/`、`Scripts/` | 核心測試、共用測資和獨立套件的檢查 |
 
