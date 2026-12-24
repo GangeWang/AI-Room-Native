@@ -11,13 +11,15 @@ final class OBSStopNoticeTests: XCTestCase {
         private var onEvent: (@Sendable (OBSOutputEvent) -> Void)?
         private var onLost: (@Sendable () -> Void)?
         private(set) var stops = 0
+        private var refusesStop = false, refusesText = false
 
         func connect(port: Int, password: String, timeout: TimeInterval) async throws -> String { "fixture" }
         func setOnConnectionLost(_ handler: (@Sendable () -> Void)?) async { onLost = handler }
         func setOnOutputEvent(_ handler: (@Sendable (OBSOutputEvent) -> Void)?) async { onEvent = handler }
         func disconnect() async {}
         func request(_ type: String, _ data: [String: JSONValue], timeout: TimeInterval) async throws -> JSONValue {
-            switch type {
+            if refusesText, type == "SetInputSettings" { throw OBSError.timedOut(type) }
+            return switch type {
             case "GetRecordStatus": .object(["outputActive": .bool(recording)])
             case "GetCurrentProgramScene": .object(["currentProgramSceneName": .string(OBSProtocol.sceneName)])
             default: .object([:])
@@ -33,11 +35,14 @@ final class OBSStopNoticeTests: XCTestCase {
         }
         func stopOutput(_ output: OBSOutputEvent.Output, lifecycle: UUID, timeout: TimeInterval) async throws {
             stops += 1
+            if refusesStop { throw OBSError.timedOut("StopRecord") }
             recording = false
             report(.stopping)
         }
         func reportStopped() { report(.stopped) }
         func lose() { onLost?() }
+        func refuseStop(_ refuse: Bool) { refusesStop = refuse }
+        func refuseText() { refusesText = true }
         private func report(_ state: OBSOutputEvent.State) {
             onEvent?(OBSOutputEvent(output: .record, state: state, lifecycle: lifecycle))
         }
@@ -100,6 +105,42 @@ final class OBSStopNoticeTests: XCTestCase {
             XCTAssertNil(director.lastWarning)
             if show == 1 { try await startShow(on: director) }
         }
+    }
+
+    func testARetryOBSAcceptsNoLongerAsksTheOwner() async throws {
+        let client = Recorder()
+        let director = try await record(client, limit: .milliseconds(300))
+        await client.refuseStop(true)
+        director.showEnded()
+        try await wait { director.stopActions == .retryOrConfirm }
+        XCTAssertEqual(director.lastWarning, .verifyStopped([.record]))
+        await client.refuseStop(false)
+        director.retryStop()
+        try await wait { await client.stops == 2 && director.lastWarning == nil }
+        XCTAssertEqual(director.outputStatus, .stopping)
+        XCTAssertNil(director.stopActions)
+        // OBS still has only so long to report it.
+        try await wait { director.stopActions == .confirm }
+        XCTAssertEqual(director.lastWarning, .verifyStopped([.record]))
+        await client.reportStopped()
+        try await wait { !director.showInProgress }
+        XCTAssertNil(director.lastWarning)
+    }
+
+    func testWaitingForOBSKeepsAnUnrelatedWarning() async throws {
+        let client = Recorder()
+        let director = try await record(client, limit: .seconds(60))
+        await client.refuseText()
+        await director.caption(speaker: "Fixture", line: "Line")
+        let warning = OBSWarning.inputUpdateFailed(name: OBSProtocol.chatInput, cause: .client(.timedOut("SetInputSettings")))
+        XCTAssertEqual(director.lastWarning, warning)
+        director.showEnded()
+        try await wait { await client.stops == 1 }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(director.outputStatus, .stopping)
+        XCTAssertEqual(director.lastWarning, warning)
+        await client.reportStopped()
+        try await wait { !director.showInProgress }
     }
 
     func testLosingOBSWhileItStopsAsksAtOnce() async throws {

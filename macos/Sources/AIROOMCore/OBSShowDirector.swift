@@ -433,6 +433,8 @@ public final class OBSShowDirector: LiveBroadcasting {
             } else if isConnected, outputs.onlyAwaitsStopped, !stopWait.isOver {
                 stopActions = nil
                 outputStatus = .stopping
+                // An earlier stop that failed asked the owner to check OBS; this one was accepted.
+                if case .verifyStopped = lastWarning { lastWarning = nil }
                 stopWait.begin { [weak self] in self?.updateOutputStatus() }
             } else if !outputs.isEmpty {
                 stopActions = isConnected && outputs.hasRetryable ? .retryOrConfirm : .confirm
