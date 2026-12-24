@@ -17,10 +17,10 @@ struct OldAppCalls {
                         isNew: !FileManager.default.fileExists(atPath: root.appendingPathComponent("state.aesgcm").path))
         }
         // The old folder may be gone by now. Then the only way on is a new start.
-        session.preparations.on("oldApp.abandon") { (with: Folder) in
+        session.preparations.onAsk("oldApp.abandon") { (with: Folder) in
             let root = URL(fileURLWithPath: with.root, isDirectory: true)
             try lock(root)
-            do { try OldWindowsData.abandon(in: root) }
+            do { return try OldWindowsData.abandon(in: root)?.path }
             catch OldWindowsDataError.destinationInUse { throw HostError("folderHasData") }
         }
         session.preparations.onAsk("oldApp.bring") { [weak session] (with: Folder) in

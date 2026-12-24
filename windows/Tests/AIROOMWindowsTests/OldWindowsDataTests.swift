@@ -136,6 +136,19 @@ import XCTest
         XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("desk/members/claude/home/筆記.md").path))
     }
 
+    /// A drive without a Recycle Bin must not leave the owner with a folder that neither opens nor fills.
+    func testWithoutARecycleBinTheHalfMoveIsSetAside() throws {
+        try write("main")
+        try put(Data("half".utf8), root.appendingPathComponent(".from-old-app/x"))
+        try put(Data("half".utf8), root.appendingPathComponent(DeviceKeyProtector.fileName))
+        let kept = try XCTUnwrap(OldWindowsData.abandon(in: root) { _ in throw CocoaError(.featureUnsupported) })
+        XCTAssertEqual(try String(contentsOf: kept.appendingPathComponent(DeviceKeyProtector.fileName), encoding: .utf8), "half")
+        XCTAssertFalse(OldWindowsData.isUnfinished(in: root))
+        _ = try old.bring(into: root)
+        XCTAssertNoThrow(try store().load())
+        XCTAssertTrue(fm.fileExists(atPath: kept.path))
+    }
+
     func testDamagedOrMissingDataChangesNothing() throws {
         XCTAssertFalse(old.exists)
         try write("main")

@@ -44,7 +44,10 @@ public sealed class Workstation
         post(async () => answer.SetResult(AskAboutOldData is { } ask && await ask(look)));
         if (!await answer.Task)
         {
-            if (look.IsUnfinished) await connection.Call("oldApp.abandon", new { root });
+            // Without a Recycle Bin the half-moved files stay beside the data; the owner should know where.
+            if (look.IsUnfinished && await connection.Call<string>("oldApp.abandon", new { root }) is { Length: > 0 } kept)
+                post(() => Refuse(T.Of($"搬到一半的檔案沒辦法放進資源回收筒，留在 {kept}。確定不需要後可以自己刪掉。",
+                    $"The half-moved files could not go to the Recycle Bin. They are in {kept}; delete them once you are sure.")));
             return;
         }
         var report = await connection.Call("oldApp.bring", new { root });

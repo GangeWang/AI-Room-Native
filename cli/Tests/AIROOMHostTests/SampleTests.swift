@@ -57,7 +57,8 @@ class SampleTestCase: XCTestCase {
         return lines[1]
     }
 
-    func wait(line: UInt = #line, until ready: () -> Bool) async throws {
+    /// `@escaping` for the Mac: XCTest gives async methods an Objective-C form, which cannot take any other closure.
+    func wait(line: UInt = #line, until ready: @escaping () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !ready() {
             guard ContinuousClock.now < deadline else { XCTFail("never ready", line: line); throw CancellationError() }

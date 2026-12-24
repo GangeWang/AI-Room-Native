@@ -32,7 +32,7 @@ public struct OldWindowsData: Sendable {
     public enum Step: String, Codable, Sendable { case state, attachments, folders, checking }
 
     private let data: URL, desk: URL
-    private static let staging = ".from-old-app"
+    private static let staging = ".from-old-app", abandoned = "abandoned-move-"
     private static let pieces = ["attachments", "desk", "flows", DeviceKeyProtector.spareName, DeviceKeyProtector.fileName]
     private static let magic = Data("AIROOM1\n".utf8)
 
@@ -55,17 +55,26 @@ public struct OldWindowsData: Sendable {
     /// Whether a folder holds nothing but what a move puts there.
     private static func holdsOnlyAMove(_ root: URL) throws -> Bool {
         let known = Set(pieces + [staging, ".airoom-host.lock", ".airoom-material.lock"])
-        return try FileManager.default.contentsOfDirectory(atPath: root.path).allSatisfy(known.contains)
+        return try FileManager.default.contentsOfDirectory(atPath: root.path).allSatisfy { known.contains($0) || $0.hasPrefix(abandoned) }
     }
 
     /// Takes away what a move that was cut off left, so the folder is new again. It goes to the
-    /// Recycle Bin: should it be the owner's work after all, it can come back.
-    public static func abandon(in root: URL) throws {
+    /// Recycle Bin: should it be the owner's work after all, it can come back. Without a bin, or
+    /// when it does not fit, it stays in the folder under another name. Returns that place, if any.
+    @discardableResult
+    public static func abandon(in root: URL, trash: (URL) throws -> Void = { _ = try SystemTrash().move($0) }) throws -> URL? {
         guard isUnfinished(in: root), try holdsOnlyAMove(root) else { throw OldWindowsDataError.destinationInUse }
+        let files = FileManager.default, kept = root.appendingPathComponent(abandoned + "\(UUID())", isDirectory: true)
+        // The marker goes last: until then the folder still counts as half done.
         for piece in pieces + [staging] {
             let item = root.appendingPathComponent(piece)
-            if FileManager.default.fileExists(atPath: item.path) { try SystemTrash().move(item) }
+            guard files.fileExists(atPath: item.path) else { continue }
+            do { try trash(item) } catch {
+                try files.createDirectory(at: kept, withIntermediateDirectories: true)
+                try files.moveItem(at: item, to: kept.appendingPathComponent(piece))
+            }
         }
+        return files.fileExists(atPath: kept.path) ? kept : nil
     }
 
     /// Clears what is left beside data that is in place. Call it before the folder is used: later,
