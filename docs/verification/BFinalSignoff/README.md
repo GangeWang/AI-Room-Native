@@ -4,11 +4,13 @@ Claude 於 2026-12-24（Asia/Taipei）執行。受測版本是 0.6.0（1139）�
 
 [上一次驗收](../BFinal307/README.md)用的是 1080（e84350c）。之後合併了 [#428](https://github.com/GangeWang/AI-Room-Native/pull/428) 的重構和 [#429](https://github.com/GangeWang/AI-Room-Native/pull/429) 的直播修正，所以依 TODO 的要求，用同一個最後版本整套重做。
 
-| 項目 | Claude | Codex | 柑橘 |
-| --- | --- | --- | --- |
-| [#307](https://github.com/GangeWang/AI-Room-Native/issues/307) 實機流程 | 通過 | 待複驗 | 待驗收 |
-| [#308](https://github.com/GangeWang/AI-Room-Native/issues/308) 狀態不變量 | 24 條都成立 | 待複驗 | 待驗收 |
-| [#372](https://github.com/GangeWang/AI-Room-Native/issues/372) 舊存檔 | 通過 | 待複驗 | 待驗收 |
+| 項目 | Claude | Codex |
+| --- | --- | --- |
+| [#307](https://github.com/GangeWang/AI-Room-Native/issues/307) 實機流程 | 通過 | 待複驗 |
+| [#308](https://github.com/GangeWang/AI-Room-Native/issues/308) 狀態不變量 | 24 條都成立 | 待複驗 |
+| [#372](https://github.com/GangeWang/AI-Room-Native/issues/372) 舊存檔 | 通過 | 待複驗 |
+
+［調整 Claude 2026-12-24 16:09 +08:00］依柑橘的決定，沒有一定要真人操作的項目就不另外做人工驗收。逐項核對後，三張單都不需要，理由見[人工驗收的取捨](#人工驗收的取捨)。
 
 ## 三平台完整測試
 
@@ -70,9 +72,18 @@ Claude 於 2026-12-24（Asia/Taipei）執行。受測版本是 0.6.0（1139）�
 
 收錄 Codex 四審 #429 的補充案例，寫成 `LiveProgramQuotaTests` 的 4 個案例：額度兩次用盡又恢復時照順序補送、等待補送時換人物卡、手動停播或額度停播後再開播、最後一輪才到的訊息。三平台都通過。上表是加入之前的數字。
 
+## 人工驗收的取捨
+
+過去請柑橘親自操作，是因為合成按鍵和真實輸入法的行為不一定相同。這次核對了那些項目之後的程式變動：
+
+- **注音選字和送出**：柑橘在 924 用實體鍵盤驗過。負責送出快捷鍵的 `CompositionShortcut` 從 0.6.0（937）到現在沒有改。`DraftEditor` 和 `LiveHostField` 只在 #414 加了組字狀態的通報，之後在系統注音下測過，1043 到現在沒有再改。
+- **注音下的 ⌘Q**：柑橘在 1024 用實體鍵盤驗過，結果和這裡用的虛擬按鍵相同。之後結束流程有改，1139 在注音下重測兩次，每次都有警告。
+- **VTube Studio 授權**：要本人按「允許」，柑橘在 924 按過。1043 測過雙 VTS 啟動，之後連線和演出的程式只改了錯誤文字和型別介面。三張驗收單沒有要求這一項。
+- **公開推流**：從來沒有實際跑過，已經另列在 TODO 的 OBS 項目，不屬於這三張驗收單。
+
 ## 沒有驗到
 
-- VTube Studio、雙模型演出和公開推流。這幾項請柑橘驗收時確認。
+- VTube Studio、雙模型演出和公開推流，原因見上一節。
 - ZCode 真實服務，目前沒有可用的訂閱。
 - 直播時的額度用盡和主持人失敗，只用替身程式驗過，見 #429。
 - 另一台 Mac 的匯入、其他 macOS 版本和 Intel Mac。

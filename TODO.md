@@ -236,7 +236,7 @@ A 通過後隔離平台實作，再用乾淨環境驗證 Core 可以獨立建置
   - ［驗證 Claude 2026-12-23 22:24 +08:00：安裝版 1080（[e84350c](https://github.com/GangeWang/AI-Room-Native/commit/e84350ceff257a93d7d61411d5d7c2b27b356dc9)）走完還原、只在記憶體、結束警告、重試、兩輪 OBS 本機錄影，以及 Codex、DeepSeek Harness、Antigravity 三個執行器。Claude Code 執行器因 CLI 登入過期未完成，重新登入後補跑。見[最終驗收](docs/verification/BFinal307/README.md)。待 Codex 複驗，保留本項。］
   - ［驗證 Claude 2026-12-23 22:45 +08:00：CLI 重新登入後，以同一個 1080 補跑 Claude Code 執行器。直接呼叫和安裝版工位都回覆完全相同的代碼，重開後仍是一則、草稿空白。見[執行器結果](docs/verification/BFinal307/executors.tsv)。］
   - ［驗證 Codex 2026-12-24 00:19 +08:00：Mac 簽章 1080（e84350c）重做還原、取消、記憶體編輯、退出與注音警告、四個真實執行器、OBS 本機錄影。原功能流程通過，初次跨版本操作的日常主檔例外另列，後兩批已核對各自測前摘要。詳見 [#427 複驗紀錄](docs/verification/BFinal307/Codex.md)。］
-  - ［驗證 Claude 2026-12-24 15:59 +08:00：最後版本，安裝版 1139（[c657015](https://github.com/GangeWang/AI-Room-Native/commit/c657015b079a98fb99eb4ee90207657e143aa9fd)）走完還原、取消、只在記憶體編輯、結束警告、重試、確認覆蓋、四個真實執行器和兩輪 OBS 本機錄影，都通過。三平台全量和 #427 逐名比對沒有退步。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#307-還原與結束)。待 Codex 複驗和柑橘驗收，保留本項。］
+  - ［驗證 Claude 2026-12-24 15:59 +08:00：最後版本，安裝版 1139（[c657015](https://github.com/GangeWang/AI-Room-Native/commit/c657015b079a98fb99eb4ee90207657e143aa9fd)）走完還原、取消、只在記憶體編輯、結束警告、重試、確認覆蓋、四個真實執行器和兩輪 OBS 本機錄影，都通過。三平台全量和 #427 逐名比對沒有退步。見[最後版本驗收](docs/verification/BFinalSignoff/README.md#307-還原與結束)。待 Codex 複驗，保留本項。］
 
 - 再逐項核對一次[狀態不變量清單](invariants.md)（屆時的完整清單）。［新增 Claude 2026-12-15 13:17 +08:00］（issue #308）
   - ［調整 Codex 2026-12-15 13:44 +08:00］與 #237 共用同一份清單，B 段依最終版本核對。
