@@ -7,11 +7,15 @@ import XCTest
 final class SilentStage: LiveStagePerforming {
     private(set) var performed = 0
     private(set) var stopped = false
+    var onPerform: (() async -> Void)?
     func drivesRig(_ agent: MemberID) -> Bool { false }
     func handOver(_ agent: MemberID) {}
     func takeBack(_ agent: MemberID) {}
     func stop() { stopped = true }
-    func perform(_ events: [LiveEvent], stage: LiveStageSettings, language: InterfaceLanguage) async { performed += 1 }
+    func perform(_ events: [LiveEvent], stage: LiveStageSettings, language: InterfaceLanguage) async {
+        performed += 1
+        await onPerform?()
+    }
     func resetAvatars() async {}
 }
 
@@ -343,6 +347,42 @@ final class LiveShowEngineTests: XCTestCase {
         XCTAssertEqual(runner.requests.count, 1)
         XCTAssertFalse(runner.requests.contains { $0.prompt.contains(sample) })
         XCTAssertFalse(state.archive.rooms[0].entries.contains { $0.body.contains(sample) })
+    }
+
+    /// The next line is written while one is spoken. Past the time limit that line is still spoken, but a
+    /// cut-in that would need a new one ends the show instead.
+    func testNoLineIsWrittenAgainPastTheTimeLimit() async throws {
+        for cutsIn in [false, true] {
+            reports = []
+            let runner = ScriptedRunner(), stage = SilentStage(), broadcast = RecordingBroadcast()
+            var clock = Date.now
+            let state = try SealedState(SavedState(
+                rooms: [TeamRoom(title: "Fixture live room", participants: [.claude, .codex], isLiveRoom: true)],
+                liveShow: LiveShowSettings(topic: "Fixture topic", turnDelaySeconds: 0, maxTurns: 6, maxDurationMinutes: 10),
+                liveStage: LiveStageSettings(speechEnabled: true, agentBodies: false)), root: root)
+            var services = LiveShowServices(
+                runner: runner, workspace: root, stage: { stage }, broadcast: broadcast,
+                executor: { _ in .claude }, quotaExhausted: { _ in false }, activity: activity, bodyExecutable: { nil },
+                makeHub: { _ in throw NativeCLIError.processFailed("No bodies in this test.") },
+                makeSession: { _, _, _, _, _ in throw NativeCLIError.processFailed("No bodies in this test.") },
+                report: { [unowned self] in reports.append($0) })
+            services.now = { clock }
+            let engine = LiveShowEngine(state: state, services: services)
+            stage.onPerform = {
+                guard stage.performed == 1 else { return }
+                for _ in 0..<500 where runner.requests.count < 2 { try? await Task.sleep(nanoseconds: 10_000_000) }
+                clock += 10 * 60
+                if cutsIn { XCTAssertTrue(engine.interject("Fixture cut-in")) }
+            }
+            engine.start()
+            try await waitUntil { !active }
+            XCTAssertEqual(runner.requests.map(\.agent), [.claude, .codex], "Cut in: \(cutsIn)")
+            XCTAssertEqual(engine.turns, cutsIn ? 1 : 2)
+            XCTAssertEqual(broadcast.ends, 1)
+            let entries = state.archive.rooms[0].entries
+            XCTAssertEqual(entries.filter { $0.speaker == .assistant }.map(\.delivery), cutsIn ? [.completed] : [.completed, .completed])
+            XCTAssertEqual(entries.contains { $0.body == "Fixture cut-in" }, cutsIn, "What the host said stays in the room")
+        }
     }
 
     func testInvalidStartKeepsHostAndTopicRefusalsDistinct() throws {

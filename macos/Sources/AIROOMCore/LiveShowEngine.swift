@@ -67,6 +67,8 @@ public struct LiveShowServices {
     /// The same for one program. A body session stays on the program it was made with, while the member's
     /// card can name another one during the show. Without it, `quotaExhausted` answers for the member.
     var programQuotaExhausted: (@MainActor (Executor) -> Bool)?
+    /// The clock the show's time limit is measured with.
+    var now: () -> Date = { .now }
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
     /// The body helper program, if it is installed.
@@ -300,7 +302,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
             return
         }
         let showID = room.id
-        let start = Date()
+        let start = services.now()
         task = Task { [weak self] in
             guard let self else { return }
             await self.obs.waitForOpening()
@@ -384,7 +386,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
 
     /// Who of `hosts` speaks after `last`, if the show may go on; nil ends the show.
     private func nextSpeaker(among hosts: [MemberID], started: Date, config: LiveShowSettings, last: MemberID?) -> MemberID? {
-        guard LiveShowPolicy.shouldContinue(turns: turns, started: started, now: .now,
+        guard LiveShowPolicy.shouldContinue(turns: turns, started: started, now: services.now(),
                                              config: config, hasAgents: !hosts.isEmpty,
                                              userStopped: stopRequested || Task.isCancelled) else { return nil }
         return LiveShowPolicy.nextSpeaker(participants: hosts, last: last)
