@@ -140,10 +140,92 @@ final class SavedStateCompatibilityTests: XCTestCase {
         try assertReencodingPreserves(try fixture("state-0.6.0.json"), version: "0.6.0", added: Self.fieldsAddedAfter060)
     }
 
+    // 0.7.0 is the B segment's end (docs/verification/BBaseline). It keeps the 0.6.0
+    // content and fills every field the earlier files left empty. Many of them decode
+    // with a fallback, so a broken one would load as empty without any error.
+    func testVersion070RestoresReplyEndingsAndUnknownPrograms() throws {
+        let state = try JSONDecoder().decode(SavedState.self, from: try fixture("state-0.7.0.json"))
+        XCTAssertEqual(state.conversations.first?.messages.map(\.delivery),
+                       [nil, nil, .completed, .inProgress, .interrupted, .failed])
+        let newcomer = try XCTUnwrap(state.members.last)
+        XCTAssertEqual(newcomer.executor, .unavailable)
+        XCTAssertEqual(newcomer.executorName, "Fixture Future CLI")
+        XCTAssertFalse(newcomer.enabled)
+        XCTAssertEqual(state.commandQuotaWaits.last?.executor, .unavailable)
+    }
+
+    func testVersion070RestoresMemberDetails() throws {
+        let state = try JSONDecoder().decode(SavedState.self, from: try fixture("state-0.7.0.json"))
+        let member = try XCTUnwrap(state.members.first)
+        XCTAssertEqual(member.avatarCrop, PortraitFaceAnchor(x: 0.5, y: 0.25, zoom: 2))
+        XCTAssertEqual(member.avatarImageCrop, PortraitFaceAnchor(x: 0.375, y: 0.5, zoom: 1.5))
+        XCTAssertEqual(member.portrait?.fileName, "portrait.png")
+        XCTAssertEqual(member.avatar?.fileName, "avatar.png")
+        XCTAssertEqual(member.portraitScale, 1.25)
+        XCTAssertEqual(member.portraitOffset, PortraitOffset(x: 0.125, y: -0.25))
+        XCTAssertEqual(member.memories.map(\.off), [true])
+        XCTAssertNotNil(member.memories.first?.updatedAt)
+        XCTAssertEqual(member.memoryProposals.map(\.source), [.proposed])
+        XCTAssertEqual(member.routine, ["morning": "Reads the plan.", "night": "Writes the log."])
+        XCTAssertEqual(member.quirks, ["Counts twice."])
+        XCTAssertEqual(member.relations.map(\.agent.rawValue), ["m-0c4040"])
+        XCTAssertEqual(member.talkativeness, .chatty)
+        XCTAssertTrue(member.cardHidden)
+        XCTAssertEqual([member.userTitle, member.motto, member.color, member.defaultModel, member.defaultEffort],
+                       ["Fixture owner", "Check, then ship.", "#3c66d9", "fixture-model", "high"])
+        XCTAssertEqual(state.formerMembers, ["m-0c4041": "Fixture Alumnus"])
+    }
+
+    func testVersion070RestoresRoomsProjectsAndSchedules() throws {
+        let state = try JSONDecoder().decode(SavedState.self, from: try fixture("state-0.7.0.json"))
+        let claude = MemberID(rawValue: "Claude Code")
+        let writer = MemberID(rawValue: "m-0c4040")
+        let room = try XCTUnwrap(state.rooms.first)
+        XCTAssertEqual(room.lounge.phase, .raising)
+        XCTAssertEqual(room.lounge.priority, [writer])
+        XCTAssertEqual(room.lounge.passed, [claude])
+        XCTAssertEqual(room.lounge.questions.map(\.answered), [true, false])
+        XCTAssertEqual(room.lounge.meetingPending, [claude])
+        XCTAssertEqual(room.lounge.supplemented, [writer])
+        XCTAssertEqual(room.lounge.hands[claude.rawValue]?.want, 2)
+        XCTAssertEqual(room.lounge.proposalFrom, writer)
+        XCTAssertEqual(room.entries.first?.images.first?.revisedPrompt, "A fixture drawing.")
+        XCTAssertEqual(room.sessions[writer.rawValue]?.profile, "fixture-room-profile")
+        let hidden = try XCTUnwrap(state.rooms.last)
+        XCTAssertEqual(hidden.roundtableID, state.roundtableTopics.first?.id)
+        XCTAssertEqual(state.roundtableTopics.first?.roomID, hidden.id)
+        XCTAssertEqual(state.roundtables.first?.reviews.first?.vote, writer)
+
+        let flow = try XCTUnwrap(state.projectFlows.first)
+        XCTAssertEqual(flow.quotaWaits.map(\.ready), [true])
+        XCTAssertEqual(flow.plan?.rounds.first?.changes.map(\.kind), [.added, .modified, .deleted])
+        let task = try XCTUnwrap(flow.plan?.tasks.first)
+        XCTAssertEqual(task.openFindings.map(\.id), ["F1"])
+        XCTAssertEqual(task.disputes.first?.leadNote, "Check line 4.")
+        XCTAssertEqual(task.rulings.map(\.verdict), [.author, .review])
+        XCTAssertEqual(task.failedAt, .reviewing)
+        XCTAssertEqual(task.reviewer, claude)
+
+        XCTAssertEqual(state.schedules.map(\.kind), [.interval, .daily, .once])
+        XCTAssertEqual(state.schedules[1].weekdays, [2])
+        XCTAssertNotNil(state.schedules[2].onceAt)
+        XCTAssertEqual(state.settings.releasedFiles.map(\.path), ["secret.txt"])
+        XCTAssertEqual(state.calls.days[writer.rawValue]?["2026-05-09"]?.delivered, 4)
+        XCTAssertEqual(state.attentionDismissals, ["fixture-reminder": "version-1"])
+        XCTAssertEqual(state.dailyOpening.lastAgent, writer)
+        XCTAssertEqual(state.autoChat.firedDays, ["2026-05-09": 2])
+    }
+
+    func testVersion070ReencodingPreservesStateAndJSONStructure() throws {
+        try assertReencodingPreserves(try fixture("state-0.7.0.json"), version: "0.7.0", added: Self.fieldsAddedAfter070)
+    }
+
     /// Top-level `SavedState` fields added after 0.4.0, oldest first.
     private static let fieldsAddedAfter040 = ["commandRooms", "commandQuotaWaits"]
     /// Top-level `SavedState` fields added after 0.6.0, oldest first.
     private static let fieldsAddedAfter060: [String] = []
+    /// Top-level `SavedState` fields added after 0.7.0, oldest first.
+    private static let fieldsAddedAfter070: [String] = []
 
     private func assertReencodingPreserves(_ fixture: Data, version: String, added expected: [String],
                                            file: StaticString = #filePath, line: UInt = #line) throws {

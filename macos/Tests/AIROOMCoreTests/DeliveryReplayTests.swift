@@ -42,25 +42,33 @@ final class DeliveryReplayTests: XCTestCase {
     }
 
     func testThreeLegacyFilesOnTwoColdStarts() async throws {
-        let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures")
-        for name in ["legacy-state-0.2.49", "state-0.4.0", "state-0.6.0"] {
-            let fm = FileManager.default
-            let root = fm.temporaryDirectory.appendingPathComponent("delivery-\(UUID())", isDirectory: true)
-            try fm.createDirectory(at: root, withIntermediateDirectories: false)
-            addTeardownBlock { try fm.removeItem(at: root) }
-            let original = try Data(contentsOf: fixtures.appendingPathComponent(name + ".json"))
-            let expected = try JSONDecoder().decode(SavedState.self, from: original)
-            XCTAssertEqual(expected.members.count, 2, name)
-            XCTAssertEqual(expected.conversations.count, 1, name)
-            XCTAssertEqual(expected.rooms.count, name == "legacy-state-0.2.49" ? 1 : 2, name)
-            XCTAssertEqual(expected.commandRooms.rooms.count, name == "state-0.6.0" ? 2 : 0, name)
-            XCTAssertEqual(expected.commandRooms.unreadable.count, name == "state-0.6.0" ? 1 : 0, name)
+        try await checkMigration("legacy-state-0.2.49", members: 2, rooms: 1, commandRooms: 0, unreadable: 0)
+        try await checkMigration("state-0.4.0", members: 2, rooms: 2, commandRooms: 0, unreadable: 0)
+        try await checkMigration("state-0.6.0", members: 2, rooms: 2, commandRooms: 2, unreadable: 1)
+    }
 
-            // Only the first launch receives plaintext. The second must load the protected file.
-            try original.write(to: root.appendingPathComponent("state.json"), options: .withoutOverwriting)
-            try await checkColdStart(root: root, expected: expected, label: "\(name) migration")
-            try await checkColdStart(root: root, expected: expected, label: "\(name) reopen")
-        }
+    func testThe070FileOnTwoColdStarts() async throws {
+        try await checkMigration("state-0.7.0", members: 3, rooms: 3, commandRooms: 2, unreadable: 1)
+    }
+
+    private func checkMigration(_ name: String, members: Int, rooms: Int, commandRooms: Int, unreadable: Int) async throws {
+        let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures")
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("delivery-\(UUID())", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false)
+        addTeardownBlock { try fm.removeItem(at: root) }
+        let original = try Data(contentsOf: fixtures.appendingPathComponent(name + ".json"))
+        let expected = try JSONDecoder().decode(SavedState.self, from: original)
+        XCTAssertEqual(expected.members.count, members, name)
+        XCTAssertEqual(expected.conversations.count, 1, name)
+        XCTAssertEqual(expected.rooms.count, rooms, name)
+        XCTAssertEqual(expected.commandRooms.rooms.count, commandRooms, name)
+        XCTAssertEqual(expected.commandRooms.unreadable.count, unreadable, name)
+
+        // Only the first launch receives plaintext. The second must load the protected file.
+        try original.write(to: root.appendingPathComponent("state.json"), options: .withoutOverwriting)
+        try await checkColdStart(root: root, expected: expected, label: "\(name) migration")
+        try await checkColdStart(root: root, expected: expected, label: "\(name) reopen")
     }
 
     private func checkColdStart(root: URL, expected: SavedState, label: String) async throws {
