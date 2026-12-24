@@ -10,21 +10,28 @@ public enum WindowsLandingPath {
     /// a link to something missing, an entry this account cannot open, a device.
     public static func of(_ path: String) -> String? {
         guard let full = fullPath(path), let (root, names) = PathRules.windows.rooted(full) else { return nil }
-        for count in stride(from: names.count, through: 0, by: -1) {
-            let entry = extended(root, names.prefix(count))
-            switch follow(entry) {
-            case .refused: return nil
-            case .landed(let landing):
-                guard let folder = plain(landing) else { return nil }
-                let missing = names.dropFirst(count).joined(separator: "/")
-                return missing.isEmpty ? folder : PathRules.windows.join(folder, missing)
-            case .absent:
-                // An entry that is there but leads nowhere is a dangling link.
-                // Writing through it would create the file at its target.
-                guard !entryExists(entry) else { return nil }
-            }
+        func entry(_ count: Int) -> String { extended(root, names.prefix(count)) }
+        func below(_ landing: String, _ count: Int) -> String? {
+            guard let folder = plain(landing) else { return nil }
+            let missing = names.dropFirst(count).joined(separator: "/")
+            return missing.isEmpty ? folder : PathRules.windows.join(folder, missing)
         }
-        return nil
+        // Most paths exist. Otherwise look for the deepest part that does, by
+        // halves: a member can send a path with thousands of parts.
+        var found = -1, landing: String?, missing = names.count + 1
+        var next = names.count
+        while found + 1 < missing {
+            switch follow(entry(next)) {
+            case .landed(let place): found = next; landing = place
+            case .refused: found = next; landing = nil
+            case .absent: missing = next
+            }
+            next = next == names.count && names.count > 0 && found < 0 ? names.count - 1 : (found + missing) / 2
+        }
+        // An entry that is there but leads nowhere is a dangling link. Writing
+        // through it would create the file at its target.
+        guard found >= 0, let landing, missing > names.count || !entryExists(entry(missing)) else { return nil }
+        return below(landing, found)
     }
 
     /// Whether the entry is really called `name`, apart from case. A second,

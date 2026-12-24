@@ -30,7 +30,12 @@ public enum WorktreePath {
 
     /// A worktree-relative path to the same file for both locking and committing.
     public static func resolveInside(_ path: String, root: URL, files: FileManager = .default) -> String? {
-        guard let normalized = normalize(path), let base = resolve(root.path, hops: 0, files: files) else { return nil }
+        resolve(root.path, hops: 0, files: files).flatMap { resolveInside(path, base: $0, files: files) }
+    }
+
+    /// `base` is where the root lands, so that many paths can share one lookup.
+    static func resolveInside(_ path: String, base: String, files: FileManager = .default) -> String? {
+        guard let normalized = normalize(path) else { return nil }
         guard let target = resolve(PathRules.current.join(base, normalized), hops: 0, files: files),
               let relative = PathRules.current.relative(target, to: base) else { return nil }
         return normalize(relative) == relative ? relative : nil
@@ -112,26 +117,31 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
     }
 
     public mutating func claim(_ paths: [String], for task: UUID) -> ClaimResult {
+        let base = WorktreePath.resolve(root.path, hops: 0, files: files)
         var wanted: [(key: String, path: String, requested: String)] = []
         var invalid: [String] = []
         for raw in paths {
-            guard let requested = WorktreePath.normalize(raw),
-                  let path = WorktreePath.resolveInside(requested, root: root, files: files) else { invalid.append(raw); continue }
+            guard let base, let requested = WorktreePath.normalize(raw),
+                  let path = WorktreePath.resolveInside(requested, base: base, files: files) else { invalid.append(raw); continue }
             let key = WorktreePath.lockKey(path)
             if !wanted.contains(where: { $0.key == key }) { wanted.append((key, path, requested)) }
         }
         if !invalid.isEmpty { return .invalid(invalid) }
+        // Where each hold lands is looked up once, not again for every wanted path.
+        var covered = holds.values.map { (hold: $0, keys: landings(of: $0, base: base)) }
         var busy: [String: UUID] = [:]
         for item in wanted {
-            for hold in holding(item.key) where hold.task != task { busy[hold.path] = hold.task }
+            for (hold, keys) in covered where hold.task != task && keys.contains(item.key) { busy[hold.path] = hold.task }
         }
         if !busy.isEmpty { return .busy(busy) }
         var granted: [String] = []
         for item in wanted {
-            if let own = holds[item.key] ?? holding(item.key).min(by: { $0.path < $1.path }) {
+            if let own = holds[item.key] ?? covered.filter({ $0.keys.contains(item.key) }).map(\.hold).min(by: { $0.path < $1.path }) {
                 granted.append(own.path)
             } else {
-                holds[item.key] = Hold(path: item.path, requested: item.requested, task: task)
+                let hold = Hold(path: item.path, requested: item.requested, task: task)
+                holds[item.key] = hold
+                covered.append((hold, landings(of: hold, base: base)))
                 granted.append(item.path)
             }
         }
@@ -173,7 +183,8 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
         } else {
             guard let resolved = WorktreePath.resolveInside(requested, root: root, files: files) else { return false }
             let key = WorktreePath.lockKey(resolved)
-            matches = mine.filter { landings(of: $0.value).contains(key) }
+            let base = WorktreePath.resolve(root.path, hops: 0, files: files)
+            matches = mine.filter { landings(of: $0.value, base: base).contains(key) }
         }
         guard matches.count == 1, let key = matches.keys.first else { return false }
         holds.removeValue(forKey: key)
@@ -182,13 +193,14 @@ public struct FileLockTable: Equatable, @unchecked Sendable {
 
     /// The holds that cover the file with this key, by where they landed then or land now.
     private func holding(_ key: String) -> [Hold] {
-        holds.values.filter { landings(of: $0).contains(key) }
+        let base = WorktreePath.resolve(root.path, hops: 0, files: files)
+        return holds.values.filter { landings(of: $0, base: base).contains(key) }
     }
 
-    private func landings(of hold: Hold) -> Set<String> {
+    private func landings(of hold: Hold, base: String?) -> Set<String> {
         var keys: Set<String> = [WorktreePath.lockKey(hold.path)]
         for path in [hold.path, hold.requested] {
-            if let now = WorktreePath.resolveInside(path, root: root, files: files) { keys.insert(WorktreePath.lockKey(now)) }
+            if let base, let now = WorktreePath.resolveInside(path, base: base, files: files) { keys.insert(WorktreePath.lockKey(now)) }
         }
         return keys
     }

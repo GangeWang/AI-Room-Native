@@ -111,6 +111,19 @@ final class WindowsPathBoundaryTests: XCTestCase {
                        .ask(.sensitivePath))
     }
 
+    /// Claims are made on the main actor, and a member can send any paths.
+    func testClaimingManyAndDeepPathsTakesNoNoticeableTime() throws {
+        var table = FileLockTable(root: root)
+        let ordinary = (0..<200).map { "src/module\($0 % 7)/part/file\($0).swift" }
+        let deep = (0..<50).map { "d\($0)/" + (0..<200).map { "p\($0)" }.joined(separator: "/") }
+        let started = Date()
+        guard case .granted = table.claim(ordinary, for: a), case .granted = table.claim(deep, for: b),
+              case .granted = table.claim(["src/other.swift"], for: b) else { return XCTFail("They are free.") }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5, "This took minutes when every level was asked for every path.")
+        XCTAssertNotNil(WorktreePath.resolveInside((0..<4_000).map { "p\($0)" }.joined(separator: "/"), root: root))
+        XCTAssertLessThan(Date().timeIntervalSince(started), 6)
+    }
+
     func testJunctionLoopsAreNotInside() throws {
         try WindowsFileFixture.junction(at: root.appendingPathComponent("one"), to: root.appendingPathComponent("two"))
         try WindowsFileFixture.junction(at: root.appendingPathComponent("two"), to: root.appendingPathComponent("one"))

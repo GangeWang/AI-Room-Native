@@ -123,8 +123,10 @@ public final class WorkspaceStaging {
             for file in items {
                 try checkCancellation()
                 let path = file.standardizedFileURL.path
-                guard path.hasPrefix(root.path + "/") else { throw WorkspaceError.unsafeFile(path) }
-                let relative = String(path.dropFirst(root.path.count + 1))
+                let relative: String
+                if PathRules.current == .windows, let below = PathRules.windows.relative(path, to: root.path) { relative = below }
+                else if path.hasPrefix(root.path + "/") { relative = String(path.dropFirst(root.path.count + 1)) }
+                else { throw WorkspaceError.unsafeFile(path) }
                 // Build output and Finder litter: never copied, compared or written back
                 // (checked before the link check: build folders often hold links).
                 if generated(file.lastPathComponent) { continue }
@@ -155,6 +157,14 @@ public final class WorkspaceStaging {
                     throw PrivacyError.blockedPath(relative)
                 }
                 total += Int64(size)
+                // Swift takes two names that differ only in how an accent is composed
+                // for one key. NTFS and ext4 keep both files, so the owner would be
+                // shown one and write back the other.
+                guard files[relative] == nil else {
+                    guard ignoreSensitive else { throw WorkspaceError.unsafeFile(relative) }
+                    withheld.append(WithheldFile(path: relative, reason: .sensitivePath, isDirectory: false))
+                    continue
+                }
                 files[relative] = file
                 if files.count > maximumFiles || total > maximumBytes { throw WorkspaceError.exceedsLimit(relative) }
             }

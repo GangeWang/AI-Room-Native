@@ -15,18 +15,15 @@ public final class WorkspaceRoot {
         deinit { CloseHandle(value) }
     }
 
+    /// The folder itself may not be a link. A folder above it may, as when a
+    /// developer's files were moved to another drive: the real place is used then.
     public init(_ folder: URL) throws {
-        root = folder.standardizedFileURL
-        var chain: [URL] = []
-        var cursor = root
-        while cursor.path != cursor.deletingLastPathComponent().path {
-            chain.append(cursor)
-            let parent = cursor.deletingLastPathComponent()
-            guard parent.path.count < cursor.path.count else { throw WorkspaceFileError.unsafeFile(folder.path) }
-            cursor = parent
+        guard try Self.open(folder, directory: true) != nil else { throw WorkspaceFileError.missing(folder.path) }
+        guard let landing = WindowsLandingPath.of(folder.path), let (top, names) = PathRules.windows.rooted(landing) else {
+            throw WorkspaceFileError.unsafeFile(folder.path)
         }
-        if chain.isEmpty { chain.append(root) }
-        directories = try chain.reversed().map {
+        root = URL(fileURLWithPath: landing, isDirectory: true)
+        directories = try (0...names.count).map { URL(fileURLWithPath: top + names.prefix($0).joined(separator: "/"), isDirectory: true) }.map {
             guard let directory = try Self.open($0, directory: true) else { throw WorkspaceFileError.missing($0.path) }
             return directory
         }

@@ -94,13 +94,14 @@ public enum PathRules: Sendable {
     /// Whether a name can be used as it is written. Windows drops trailing dots
     /// and spaces, opens a device or a file's second stream for some names, and
     /// matches others as patterns; none of those may stand for a file. Nor may a
-    /// name that starts with a combining mark: Swift joins it to the separator.
+    /// name that Swift joins to a separator beside it, as with a combining mark.
     public func isPlainName(_ name: String) -> Bool {
         guard !name.isEmpty, name != ".", name != "..", !name.unicodeScalars.contains("\0") else { return false }
         guard self == .windows else { return true }
         let scalars = name.unicodeScalars
         guard !scalars.contains(where: { $0.value < 0x20 || "\\/:*?\"<>|".unicodeScalars.contains($0) }),
-              scalars.last != ".", scalars.last != " ", ("/" + name).first == "/" else { return false }
+              scalars.last != ".", scalars.last != " ",
+              ("/" + name).first == "/", (name + "/").last == "/" else { return false }
         let base = String(scalars.prefix { $0 != "." }).trimmingCharacters(in: .whitespaces).uppercased()
         let device = ["AUX", "NUL", "PRN", "CON", "CONIN$", "CONOUT$"].contains(base)
             || (base.count == 4 && (base.hasPrefix("COM") || base.hasPrefix("LPT"))

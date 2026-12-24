@@ -225,6 +225,17 @@ public actor CommandWorktree {
         return lines == 0 ? 0 : min(1, removed / Double(lines))
     }
 
+    /// The changed path, as Git spells it. Git can track a changed link itself.
+    ///
+    /// Git for Windows looks inside junctions, so there it can list one file twice,
+    /// and only the place it lands is locked and may be committed. Its index may
+    /// also spell that place in another case than the disk.
+    private static func selected(_ requested: String, landing: String, among changed: [String]) -> String {
+        guard PathRules.current == .windows else { return changed.contains(requested) ? requested : landing }
+        let key = WorktreePath.lockKey(landing)
+        return changed.contains(landing) ? landing : changed.first { WorktreePath.lockKey($0) == key } ?? landing
+    }
+
     /// Prepare a single immutable tree without disturbing the shared index.
     func prepareCommit(path: String, in workspace: RoomWorkspace, expectedHead: String) throws -> PreparedCommandCommit {
         try verifyLink(workspace)
@@ -235,9 +246,7 @@ public actor CommandWorktree {
         let actual = try head(of: workspace)
         guard actual == expectedHead else { throw CommandWorktreeError.headMoved(expected: expectedHead, actual: actual) }
         let paths = try changes(in: workspace).map(\.path)
-        // Git for Windows looks inside junctions, so it can list one file twice.
-        // Only the place it lands is locked and may be committed.
-        let selected = PathRules.current == .posix && paths.contains(requested) ? requested : resolved
+        let selected = Self.selected(requested, landing: resolved, among: paths)
         guard paths.contains(selected) else { throw CommandWorktreeError.nothingToCommit(selected) }
 
         let index = workspace.gitDirectory.appendingPathComponent("airoom-index-\(UUID())")
@@ -312,7 +321,7 @@ public actor CommandWorktree {
         let changed = try changes(in: workspace)
         // Git can track a changed symlink itself. Otherwise an alias refers to
         // the changed file at the path that the lock table also uses.
-        let normalized = PathRules.current == .posix && changed.contains { $0.path == requested } ? requested : resolved
+        let normalized = Self.selected(requested, landing: resolved, among: changed.map(\.path))
         guard changed.contains(where: { $0.path == normalized }) else {
             throw CommandWorktreeError.nothingToCommit(normalized)
         }

@@ -46,6 +46,55 @@ final class WindowsFolderBoundaryTests: XCTestCase {
         XCTAssertEqual(try text(project.appendingPathComponent(".git/config")), "config")
     }
 
+    /// NTFS keeps two files whose names look the same. The owner must not be
+    /// shown one of them and get the other.
+    func testTwoFilesWithOneVisibleNameAreNotReviewedAsOne() throws {
+        for (first, second) in [("caf\u{e9}.sh", "cafe\u{301}.sh"), ("\u{30ac}.txt", "\u{30ab}\u{3099}.txt")] {
+            let desk = try DeskWorkspace(root: base.appendingPathComponent("desk")), topic = UUID()
+            let work = try desk.workingFolder(topic: topic, agent: .codex, original: project.path)
+            try put("harmless", work.appendingPathComponent(first))
+            try put("planted", work.appendingPathComponent(second))
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: work.path).filter { $0 == first }.count, 2, "Both files are there.")
+            XCTAssertThrowsError(try desk.changes(topic: topic), first)
+            XCTAssertThrowsError(try desk.apply(topic: topic, original: project.path), first)
+            try desk.staging.discard(id: topic)
+        }
+        // In the owner's own folder one is left out, and said to be.
+        try put("one", project.appendingPathComponent("caf\u{e9}.sh"))
+        try put("two", project.appendingPathComponent("cafe\u{301}.sh"))
+        XCTAssertEqual(try WorkspaceStaging.survey(project, releases: ReleasedFiles()).map(\.path), ["cafe\u{301}.sh"])
+    }
+
+    /// Swift joins these characters to the separator that follows them.
+    func testAFolderNameCannotHideTheFileBehindIt() throws {
+        for mark in ["\u{600}", "\u{6dd}", "\u{70f}", "\u{110bd}"] {
+            XCTAssertTrue(PrivacyGuard.blocked(relativePath: "docs\(mark)/.env"), mark)
+            XCTAssertNil(WorktreePath.normalize("docs\(mark)/a.md"), mark)
+            let source = base.appendingPathComponent("named\(mark)")
+            try put("TOKEN=1", source.appendingPathComponent(".env"))
+            try put("text", source.appendingPathComponent("abc.txt"))
+            let staging = try WorkspaceStaging(storage: base.appendingPathComponent("copies")), id = UUID()
+            _ = try staging.prepare(id: id, source: source)
+            XCTAssertEqual(try staging.inventory(staging.workingDirectory(id)).keys.sorted(), ["abc.txt"], mark)
+        }
+    }
+
+    /// As when a developer's files were moved to another drive.
+    func testAChangeIsAcceptedIntoAProjectBelowALinkedFolder() throws {
+        let linked = base.appendingPathComponent("linked")
+        let real = base.appendingPathComponent("real"), original = linked.appendingPathComponent("project")
+        try put("v1", real.appendingPathComponent("project/a.txt"))
+        try WindowsFileFixture.junction(at: linked, to: real)
+        let desk = try DeskWorkspace(root: base.appendingPathComponent("desk")), topic = UUID()
+        let work = try desk.workingFolder(topic: topic, agent: .codex, original: original.path)
+        try desk.beginRound(topic: topic, agent: .codex, original: original.path)
+        try put("v2", work.appendingPathComponent("a.txt"))
+        try desk.apply(topic: topic, original: original.path)
+        XCTAssertEqual(try text(real.appendingPathComponent("project/a.txt")), "v2")
+        // The project folder itself may still not be a link.
+        XCTAssertThrowsError(try WorkspaceDirectory(linked))
+    }
+
     func testNamesThatOpenSomethingElseCountAsSensitive() {
         for path in ["GIT~1/config", "sub/git~2/x", ".git./config", "notes.md:stream", "id_rsa.", "key.pem ", "NUL"] {
             XCTAssertTrue(PrivacyGuard.blocked(relativePath: path), path)
