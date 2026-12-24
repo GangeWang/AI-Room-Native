@@ -168,6 +168,6 @@ final class ZCodeResumeTests: XCTestCase {
         return try ZCode.runTurn(inspector: FixtureInspector(), executable: app, auth: auth, prompt: "same question", cwd: folder,
             options: CLIRunOptions(attachments: files, session: session), access: .readOnly,
             environment: ["HOME": folder.path, "PATH": "/bin:/usr/bin"], cancellation: CLIRunCancellation(),
-            delivered: {}, onUpdate: onUpdate, runtimeOverride: .init(executable: URL(fileURLWithPath: "/bin/sh"), isElectron: false))
+            delivered: {}, onUpdate: onUpdate, runtimeOverride: .init(executable: TestProgram.shell, isElectron: false))
     }
 }

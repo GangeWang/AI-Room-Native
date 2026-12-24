@@ -104,12 +104,12 @@ final class CodexPDFTests: XCTestCase {
     #if os(macOS)
     func testRealRunnerSendsTwoImagesAndTextThroughTheAppServerProtocol() async throws {
         let doc = try file(AttachmentFixtures.data("two-pages.pdf"))
-        let script = folder.appendingPathComponent("codex")
+        var script = folder.appendingPathComponent("codex")
         let capture = folder.appendingPathComponent("turn.json")
         let mock = CoreTests.mockAppServer(reply: "OK").replacingOccurrences(
             of: "echo '{\"id\":3,", with: "printf '%s' \"$msg\" > '\(capture.path)'\n      echo '{\"id\":3,")
         try Data(mock.utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let reply = try await CLIProcessRunner().runDetailed(agent: .codex, prompt: "fixture",
             settings: NativeSettings(codexPath: script.path, workspacePath: folder.path), fallbackWorkspace: folder,
             options: CLIRunOptions(attachments: [doc]), onUpdate: { _ in })

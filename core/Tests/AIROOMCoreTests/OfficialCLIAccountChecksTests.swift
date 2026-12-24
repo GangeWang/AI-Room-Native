@@ -34,9 +34,9 @@ final class OfficialCLIAccountChecksTests: XCTestCase {
         let checks = OfficialCLIAccountChecks { agent, settings in
             OfficialCLIProbe.check(agent: agent, settings: settings, environment: [:], home: home.path)
         }
-        let executable = home.appendingPathComponent("fixture-zcode")
+        var executable = home.appendingPathComponent("fixture-zcode")
         try Data("#!/bin/sh\nexit 1\n".utf8).write(to: executable)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        executable = try TestProgram.startable(executable)
         let settings = NativeSettings(zcodePath: executable.path)
         checks.check(.zcode, settings: settings)
         await settle(checks, .zcode)

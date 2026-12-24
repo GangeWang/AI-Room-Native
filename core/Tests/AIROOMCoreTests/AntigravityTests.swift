@@ -170,7 +170,7 @@ final class AntigravityTests: XCTestCase {
     private func fakeAgy() throws -> (URL, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-agy-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let script = folder.appendingPathComponent("agy")
+        var script = folder.appendingPathComponent("agy")
         try Data("""
         #!/bin/sh
         cat > "\(folder.path)/last-input.txt"
@@ -191,7 +191,7 @@ final class AntigravityTests: XCTestCase {
         echo '{"event":"init","conversation_id":"fresh-1"}'
         echo '{"event":"result","result":{"conversation_id":"fresh-1","status":"SUCCESS","response":"ok","num_turns":1}}'
         """.utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         return (folder, script)
     }
 

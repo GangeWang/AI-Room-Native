@@ -4,6 +4,8 @@ import Foundation
 public enum CLIPlatformError: Error, LocalizedError, Equatable {
     case unsupportedDiscovery(String)
     case unsupportedLogin(String, Executor)
+    /// A batch file or script stands in front of the program.
+    case scriptLauncher(String)
 
     public var errorDescription: String? {
         switch self {
@@ -11,6 +13,8 @@ public enum CLIPlatformError: Error, LocalizedError, Equatable {
             return "\(system) does not support CLI executable discovery in AI Room yet."
         case .unsupportedLogin(let system, let agent):
             return "\(system) does not support \(agent.rawValue) login scripts in AI Room."
+        case .scriptLauncher(let path):
+            return "這是指令檔，AI Room 只能啟動程式本身，請改選 .exe：\(path) / Choose the program (.exe), not the script that starts it."
         }
     }
 }
@@ -39,7 +43,7 @@ enum CLIHost {
     #elseif os(Linux)
     static let current = LinuxCLIPlatform()
     #elseif os(Windows)
-    static let current = UnsupportedCLIPlatform(system: "Windows")
+    static let current = WindowsCLIPlatform()
     #else
     static let current = UnsupportedCLIPlatform(system: "This platform")
     #endif
@@ -159,7 +163,7 @@ struct LinuxCLIPlatform: CLIExecutableLookup {
     }
 }
 
-/// Windows CLI execution is deferred to #386. Do not probe Unix paths or treat an
+/// A system without its own implementation. Do not probe Unix paths or treat an
 /// explicitly configured file as evidence that this host can launch it.
 struct UnsupportedCLIPlatform: CLIExecutableLookup, CLILoginPlanning {
     let system: String

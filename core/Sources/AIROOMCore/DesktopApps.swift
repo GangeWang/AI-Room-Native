@@ -98,6 +98,9 @@ public enum OfficialCLIProbe {
         }
         var probeEnvironment = PrivacyGuard.cliEnvironment(from: environment, executable: executable, home: home)
         probeEnvironment["HOME"] = home
+        #if os(Windows)
+        probeEnvironment["USERPROFILE"] = PathRules.windows.native(home)
+        #endif
         let child = ChildProcess(executable: executable, arguments: arguments, environment: probeEnvironment)
         do {
             guard let code = try child.runReadingOutput(timeout: max(0.2, timeout), receive: { report.append($0) }) else {

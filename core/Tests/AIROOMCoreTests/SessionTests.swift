@@ -12,7 +12,7 @@ final class SessionTests: XCTestCase {
     private func fakeClaude() throws -> (URL, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-session-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let script = folder.appendingPathComponent("claude")
+        var script = folder.appendingPathComponent("claude")
         try Data("""
         #!/bin/sh
         cat > "\(folder.path)/last-input.txt"
@@ -25,7 +25,7 @@ final class SessionTests: XCTestCase {
         echo "{\\"type\\":\\"system\\",\\"subtype\\":\\"init\\",\\"model\\":\\"m\\",\\"session_id\\":\\"$SID\\"}"
         echo "{\\"type\\":\\"result\\",\\"is_error\\":false,\\"result\\":\\"ok\\",\\"session_id\\":\\"$SID\\"}"
         """.utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         return (folder, script)
     }
 

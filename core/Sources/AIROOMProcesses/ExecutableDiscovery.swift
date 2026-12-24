@@ -41,6 +41,9 @@ package enum ExecutableDiscovery {
     }
 
     package static func companion(named name: String, beside executable: URL? = Bundle.main.executableURL) -> URL? {
+        #if os(Windows)
+        let name = name + ".exe"
+        #endif
         guard let tool = executable?.deletingLastPathComponent().appendingPathComponent(name),
               isExecutable(tool) else { return nil }
         return tool

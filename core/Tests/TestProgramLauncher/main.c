@@ -34,6 +34,7 @@ int wmain(void) {
     swprintf_s(joined, 45000, L"%s;%s", folder, given ? path : L"");
     SetEnvironmentVariableW(L"PATH", joined);
     SetEnvironmentVariableW(L"MSYS", L"noglob");
+    SetEnvironmentVariableW(L"PYTHONUTF8", L"1");
 
     /* Hand the rest of our own command line on as it is. */
     const wchar_t *rest = GetCommandLineW();

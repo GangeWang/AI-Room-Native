@@ -10,14 +10,39 @@ final class CLIOutputIntegrationTests: XCTestCase {
         var events: [String] { lock.withLock { log } }
     }
 
+    /// The lists for the model menus come from the programs themselves, without a prompt.
+    func testModelListsAreReadFromTheProgramsOwnAnswers() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cli-models-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let claude = try TestProgram.install(#"""
+        #!/bin/sh
+        IFS= read -r line
+        id=$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
+        printf '{"type":"system","subtype":"init"}\n'
+        printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"models":[{"value":"opus","displayName":"Opus 龍"}]}}}\n' "$id"
+        exec sleep 20
+        """#, at: root.appendingPathComponent("claude"))
+        let agy = try TestProgram.install("#!/bin/sh\n[ \"$*\" = models ] || exit 4\necho Loading\nprintf 'gemini-x\\tGemini X\\n'\n", at: root.appendingPathComponent("agy"))
+        var settings = NativeSettings(workspacePath: root.path)
+        settings.setPath(claude.path, for: .claude)
+        settings.setPath(agy.path, for: .antigravity)
+        let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()), started = Date()
+        let models = try await runner.claudeModels(settings: settings, timeout: 10)
+        XCTAssertEqual(models.map(\.id), ["opus"])
+        let others = try await runner.antigravityModels(settings: settings, timeout: 10)
+        XCTAssertEqual(others.map(\.id), ["gemini-x"])
+        XCTAssertLessThan(Date().timeIntervalSince(started), 8, "The answer is taken as soon as it is there.")
+    }
+
     private func runFixture(_ executor: Executor, program: String, resume: String? = "old",
                             model: String = "", trace: Trace, cancelBeforeRetry: Bool = false) async throws -> CLIRunResult {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("cli-replay-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
-        let binary = root.appendingPathComponent(executor.executableName)
+        var binary = root.appendingPathComponent(executor.executableName)
         try ("#!/bin/sh\n" + program + "\n").write(to: binary, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        binary = try TestProgram.startable(binary)
         var settings = NativeSettings(workspacePath: root.path)
         settings.setPath(binary.path, for: executor)
         settings.language = .english
@@ -150,7 +175,7 @@ final class CLIOutputIntegrationTests: XCTestCase {
             *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
             *'"initialized"'*) ;;
             *'"thread/resume"'*'"threadId":"old"'*) echo '{"id":2,"error":{"message":"not found"}}' ;;
-            *'"thread/start"'*) echo '{"id":2,"result":{"thread":{"id":"fresh"},"model":"actual"}}' ;;
+            *'"thread/start"'*) echo '{"id":2,"result":{"thread":{"id":"fresh"},"model":"actual","sandbox":{"type":"readOnly"}}}' ;;
             *'"turn/start"'*'FULL HISTORY'*)
               echo '{"id":3,"result":{}}'
               echo '{"method":"item/agentMessage/delta","params":{"delta":"a"}}'

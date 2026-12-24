@@ -9,6 +9,7 @@ package enum RuntimeNote: String, NoteTemplate {
 
     // Codex App Server and the command line programs.
     case codexNoThread = "Codex App Server did not return a thread ID"
+    case codexSandboxMissing = "Codex is not using the sandbox AI Room asked for, so nothing was sent. Turn on the Windows sandbox in Codex and try again."
     case codexReplyTooLarge = "Codex output exceeds 1 MB"
     case codexTurnEnded = "Codex turn ended: %@"
     case codexPollingFailed = "Codex App Server pipe polling failed"

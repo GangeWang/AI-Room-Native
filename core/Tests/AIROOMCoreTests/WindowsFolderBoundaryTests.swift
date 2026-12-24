@@ -151,6 +151,31 @@ final class WindowsFolderBoundaryTests: XCTestCase {
         }
     }
 
+    /// The rules for a large project are longer than a command line may be.
+    func testClaudeReadsItsRulesFromAFileThatIsGoneAfterwards() throws {
+        let hidden = (0..<900).map { project.path + "/folder-with-a-rather-long-name-\($0)" }
+        let attempt = CLIAttempt(member: .claude, binary: URL(fileURLWithPath: "C:/claude.exe"), cwd: project, prompt: "", language: .english,
+                                 access: .inPlace, options: CLIRunOptions(worker: CommandWorkerRun(tools: nil, shielded: hidden)),
+                                 cancellation: CLIRunCancellation(), delivered: {}, onUpdate: { _ in })
+        let seen = Seen()
+        let stream = CLIStream { command, _, delivered, receive in
+            let index = try XCTUnwrap(command.arguments.firstIndex(of: "--settings"))
+            let file = command.arguments[index + 1]
+            XCTAssertLessThan(command.arguments.joined(separator: " ").utf16.count, 4_000)
+            let settings = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: file))) as? [String: Any])
+            XCTAssertEqual(((settings["permissions"] as? [String: Any])?["deny"] as? [String])?.count, 1_800)
+            seen.path = file
+            delivered()
+            try receive(Data(#"{"type":"result","result":"ok"}"#.utf8))
+            try receive(Data())
+            return .init(status: 0, errors: Data())
+        }
+        XCTAssertEqual(try attempt.submit(.claude, in: project, input: Data(), environment: [:], stream: stream).text, "ok")
+        XCTAssertFalse(fm.fileExists(atPath: try XCTUnwrap(seen.path)))
+    }
+
+    private final class Seen: @unchecked Sendable { var path: String? }
+
     func testClaudeIsNotStartedWhenTheOriginalFolderCannotBeHidden() throws {
         let attempt = CLIAttempt(member: .claude, binary: URL(fileURLWithPath: "C:/claude.exe"),
                                  cwd: URL(fileURLWithPath: "\\\\192.0.2.21\\share\\project", isDirectory: true), prompt: "", language: .english,

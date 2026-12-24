@@ -10,6 +10,7 @@ package enum RuntimeNotePresentation {
         case .projectInterrupted: return reason(d[0]).map { "\($0)，結果不明。請先檢查工作副本再重試。" }
 
         case .codexNoThread: return "Codex App Server 沒有回傳對話 ID"
+        case .codexSandboxMissing: return "Codex 沒有使用 AI Room 要求的沙箱，所以沒有送出。請先在 Codex 裡開啟 Windows 沙箱，再試一次。"
         case .codexReplyTooLarge: return "Codex 的輸出超過 1 MB"
         case .codexTurnEnded: return "Codex 這一輪已結束：\(d[0])"
         case .codexPollingFailed: return "無法等待 Codex App Server 的輸出"

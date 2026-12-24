@@ -7,6 +7,11 @@ import AIROOMProcesses
 final class CLIExecutorRoutingTests: XCTestCase {
     private let fm = FileManager.default
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("route-\(UUID())", isDirectory: true)
+    #if os(Windows)
+    private var binary: URL { root.appendingPathComponent("fixture.exe") }
+    #else
+    private var binary: URL { root.appendingPathComponent("fixture") }
+    #endif
     private let marker = "AIROOM_FIXTURE_WORKER"
     private let prompt = "brief 🫖"
 
@@ -34,7 +39,6 @@ final class CLIExecutorRoutingTests: XCTestCase {
     private func request(_ runner: CLIProcessRunner, _ executor: Executor, access: ExecutionAccess = .readOnly,
                          attachments: [PreparedAttachment] = [], id: UUID = UUID()) async throws -> CLIRunResult {
         var settings = NativeSettings(workspacePath: root.path)
-        let binary = root.appendingPathComponent("fixture")
         settings.setPath(binary.path, for: executor)
         let launch = MCPServerLaunch(command: "fixture", arguments: [], environment: [marker: "synthetic"])
         var options = CLIRunOptions(model: "deepseek-flash", attachments: attachments,
@@ -63,9 +67,7 @@ final class CLIExecutorRoutingTests: XCTestCase {
     }
 
     private func installFixture() throws {
-        let binary = root.appendingPathComponent("fixture")
-        try Data("#!/bin/sh\nexit 91\n".utf8).write(to: binary)
-        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        XCTAssertEqual(try TestProgram.install("#!/bin/sh\nexit 91\n", at: root.appendingPathComponent("fixture")), binary)
     }
 
     func testClaudeOnlyPassesWorkerEnvironmentInPlace() async throws {
@@ -177,7 +179,9 @@ final class CLIExecutorRoutingTests: XCTestCase {
             XCTAssertEqual(command.environment["TEMP"], folder)
             XCTAssertTrue(folder.contains("airoom-agy-"))
             XCTAssertNil(command.environment[marker])
+            #if !os(Windows) // There the account's own temporary folder is already closed to others.
             XCTAssertEqual(try fm.attributesOfItem(atPath: folder)[.posixPermissions] as? Int, 0o700)
+            #endif
             let value = try XCTUnwrap(JSONSerialization.jsonObject(with: command.input) as? [String: Any])
             let content = try XCTUnwrap((value["message"] as? [String: Any])?["content"] as? String)
             XCTAssertTrue(content.hasPrefix(prompt))
@@ -207,7 +211,7 @@ final class CLIExecutorRoutingTests: XCTestCase {
             } catch NativeCLIError.processFailed(let detail) {
                 XCTAssertTrue(detail.contains(unreadable ? "加密格式" : "尚未登入"))
             }
-            XCTAssertEqual(calls.all, ["fixture"])
+            XCTAssertEqual(calls.all, [binary.lastPathComponent])
         }
     }
 
@@ -263,18 +267,22 @@ final class CLIExecutorRoutingTests: XCTestCase {
 
     func testCompanionMustBeExecutableAndNextToTheHost() throws {
         let host = root.appendingPathComponent("host")
-        let helper = root.appendingPathComponent("fixture")
+        let helper = binary
         XCTAssertNil(ExecutableDiscovery.companion(named: "fixture", beside: nil))
         XCTAssertNil(ExecutableDiscovery.companion(named: "fixture", beside: host))
         try installFixture()
         XCTAssertEqual(ExecutableDiscovery.companion(named: "fixture", beside: host), helper)
+        #if os(Windows)
+        try fm.moveItem(at: helper, to: helper.deletingPathExtension().appendingPathExtension("txt")) // the name decides there
+        #else
         try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: helper.path)
+        #endif
         XCTAssertFalse(ExecutableDiscovery.isExecutable(helper))
         XCTAssertNil(ExecutableDiscovery.companion(named: "fixture", beside: host))
     }
 
     func testGitHubHelperReceivesOnlyThePlannedCommandAndBodyOnStdin() throws {
-        let tool = root.appendingPathComponent("fixture")
+        var tool = root.appendingPathComponent("fixture")
         let fixture = #"""
         #!/bin/sh
         test "$GH_PROMPT_DISABLED:$GH_NO_UPDATE_NOTIFIER:$NO_COLOR:$GIT_TERMINAL_PROMPT" = 1:1:1:0 || exit 5
@@ -284,7 +292,7 @@ final class CLIExecutorRoutingTests: XCTestCase {
         printf 'created\nhttps://example.invalid/pull/1\n'
         """#
         try Data(fixture.utf8).write(to: tool)
-        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+        tool = try TestProgram.startable(tool)
         let cli = GitHubCLI(executable: tool)
         XCTAssertTrue(cli.isAvailable)
         XCTAssertFalse(GitHubCLI(executable: nil).isAvailable)

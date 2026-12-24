@@ -7,7 +7,7 @@ final class AntigravityFeedbackTests: XCTestCase {
         let dir = fm.temporaryDirectory.appendingPathComponent("agy-feedback-\(UUID())")
         try fm.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: dir) }
-        let script = dir.appendingPathComponent("agy")
+        var script = dir.appendingPathComponent("agy")
         let log = dir.appendingPathComponent("turns")
         try Data("""
         #!/bin/sh
@@ -16,7 +16,7 @@ final class AntigravityFeedbackTests: XCTestCase {
         echo "$TMPDIR" >> "\(log.path)"
         echo '{"event":"result","result":{"status":"SUCCESS","response":"  ","num_turns":1}}'
         """.utf8).write(to: script)
-        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         runner.setDefaults(.claude, executor: .antigravity, model: "", effort: "")
         for lang in InterfaceLanguage.allCases {

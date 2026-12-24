@@ -89,8 +89,8 @@ final class CoreTests: XCTestCase {
         let matches = MacExecutableLayout.bundledClaudePaths(home: home.path)
         XCTAssertEqual(matches.count, 6)
         XCTAssertTrue(matches.first!.contains("2.1.247/claude.app/Contents/MacOS/claude"))
-        let selected = try CommandPlan.resolveExecutable(agent: .claude,
-            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path, platform: MacCLIPlatform())
+        let selected = try macExecutable(agent: .claude,
+            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path)
         XCTAssertEqual(selected.path, matches.first!)
     }
 
@@ -101,8 +101,8 @@ final class CoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: legacy.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: legacy)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: legacy.path)
-        let selected = try CommandPlan.resolveExecutable(agent: .claude,
-            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path, platform: MacCLIPlatform())
+        let selected = try macExecutable(agent: .claude,
+            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path)
         XCTAssertEqual(selected.path, legacy.path)
     }
 
@@ -114,8 +114,8 @@ final class CoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: executable)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
-        XCTAssertEqual(try CommandPlan.resolveExecutable(agent: .claude,
-            settings: NativeSettings(claudePath: bundle.path), platform: MacCLIPlatform()), executable)
+        XCTAssertEqual(try macExecutable(agent: .claude,
+            settings: NativeSettings(claudePath: bundle.path)), executable)
     }
 
     func testConfiguredCodexBundleFolderResolvesToExecutable() throws {
@@ -126,17 +126,17 @@ final class CoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: executable)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
-        XCTAssertEqual(try CommandPlan.resolveExecutable(agent: .codex,
-               settings: NativeSettings(codexPath: bundle.path), platform: MacCLIPlatform()), executable)
+        XCTAssertEqual(try macExecutable(agent: .codex,
+               settings: NativeSettings(codexPath: bundle.path)), executable)
     }
 
     func testAppServerUnresponsiveProcessTimesOut() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let script = root.appendingPathComponent("fake-silent-codex")
+        var script = root.appendingPathComponent("fake-silent-codex")
         try Data("#!/bin/sh\nwhile IFS= read -r x; do :; done\n".utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let server = CodexAppServerRunner(renderer: UnexpectedPDFRenderer())
         do {
             _ = try await server.run(id: UUID(), binary: script, cwd: root, prompt: "Hello",
@@ -155,10 +155,10 @@ final class CoreTests: XCTestCase {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let script = dir.appendingPathComponent("fake-codex")
+        var script = dir.appendingPathComponent("fake-codex")
         let source = Self.mockAppServer(reply: "原生 App Server 回覆")
         try source.data(using: .utf8)!.write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        script = try TestProgram.startable(script)
         let runner = CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer())
         let output = try await runner.run(agent: .codex, prompt: "測試", settings: NativeSettings(codexPath: script.path, workspacePath: dir.path), fallbackWorkspace: dir) { _ in }
         XCTAssertEqual(output, "原生 App Server 回覆")
@@ -170,7 +170,7 @@ final class CoreTests: XCTestCase {
         while IFS= read -r msg; do
           case "$msg" in
             *'"method":"initialize"'*) echo '{"id":1,"result":{"userAgent":"mock"}}' ;;
-            *'"method":"thread/start"'*) echo '{"id":2,"result":{"thread":{"id":"t-1"}}}' ;;
+            *'"method":"thread/start"'*) echo '{"id":2,"result":{"thread":{"id":"t-1"},"sandbox":{"type":"readOnly"}}}' ;;
             *'"method":"turn/start"'*)
               echo '{"id":3,"result":{"turn":{"id":"r-1"}}}'
               echo '{"method":"item/agentMessage/delta","params":{"delta":"\(reply)"}}'
@@ -455,11 +455,11 @@ final class SecurityTests: XCTestCase {
         let repo = dir.appendingPathComponent("repo")
         try put("secret", to: repo.appendingPathComponent(".env"))
         try put("hello", to: repo.appendingPathComponent("readme.txt"))
-        let executable = dir.appendingPathComponent("fake-codex")
+        var executable = dir.appendingPathComponent("fake-codex")
         let mock = CoreTests.mockAppServer(reply: "SAFE_MARKER")
             .replacingOccurrences(of: "SAFE_MARKER", with: "safe")
         try put(mock, to: executable)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        executable = try TestProgram.startable(executable)
         let output = try await CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()).run(agent: .codex, prompt: "ordinary task", settings: NativeSettings(codexPath: executable.path, workspacePath: repo.path), fallbackWorkspace: repo) { _ in }
         XCTAssertEqual(output, "safe")
     }
@@ -681,9 +681,9 @@ final class QuotaProcessTests: XCTestCase {
     private func script(_ body: String) throws -> (URL, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let executable = folder.appendingPathComponent("fake-vendor")
+        var executable = folder.appendingPathComponent("fake-vendor")
         try Data(body.utf8).write(to: executable)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        executable = try TestProgram.startable(executable)
         return (folder, executable)
     }
 
@@ -735,6 +735,23 @@ final class QuotaProcessTests: XCTestCase {
     }
 }
 
+/// The program the Mac layout picks. Windows calls a file without .exe no program,
+/// so there the first one that exists is taken.
+private func macExecutable(agent: Executor, settings: NativeSettings, environment: [String: String] = CLIHost.environment,
+                           home: String? = nil) throws -> URL {
+    #if os(Windows)
+    let candidates = MacCLIPlatform().candidates(for: agent, configured: settings.configuredPath(for: agent), environment: environment,
+                                                 home: CLIHost.resolvedHome(home, in: environment))
+    let first = try XCTUnwrap(candidates.first { path in
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory.boolValue
+    })
+    return URL(fileURLWithPath: first)
+    #else
+    return try CommandPlan.resolveExecutable(agent: agent, settings: settings, environment: environment, home: home, platform: MacCLIPlatform())
+    #endif
+}
+
 final class ClaudeDesktopLayoutTests: XCTestCase {
     func testHashedDesktopLayoutIsPreferred() throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -747,8 +764,8 @@ final class ClaudeDesktopLayoutTests: XCTestCase {
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
         }
         try Data().write(to: version.appendingPathComponent("5af865b9901c/.verified"))
-        let selected = try CommandPlan.resolveExecutable(agent: .claude,
-            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path, platform: MacCLIPlatform())
+        let selected = try macExecutable(agent: .claude,
+            settings: NativeSettings(), environment: ["PATH": "/nonexistent"], home: home.path)
         XCTAssertTrue(selected.path.hasSuffix("2.1.309/5af865b9901c/claude.app/Contents/MacOS/claude"))
     }
 
