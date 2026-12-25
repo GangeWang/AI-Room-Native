@@ -97,20 +97,40 @@ final class DeskFolderSwitchTests: XCTestCase {
     }
 
     func testChoosingTheOriginalFolderThroughALinkKeepsUndo() async throws {
-        #if os(Windows)
-        throw XCTSkip("Creating links needs extra rights on Windows.")
-        #else
+        let link = root.appendingPathComponent("link")
+        do {
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: source)
+        } catch {
+            #if os(Windows)
+            // Without developer mode an account may not create links, and some volumes have none.
+            guard Self.windowsRefusesLinks(error) else { throw error }
+            throw XCTSkip("This account or volume cannot create symbolic links: \(error)")
+            #else
+            throw error
+            #endif
+        }
         let bench = try await bench(in: source) { try self.write("Edited", to: $0.appendingPathComponent("note.txt")) }
         bench.engine.applyChanges(.claude)
-        let link = root.appendingPathComponent("link")
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: source)
+        let before = bench.state.archive
+        reports = []
 
         bench.engine.setTopicFolder(.claude, to: link)
 
-        XCTAssertTrue(bench.desk.canUndo(topic: bench.topic))
-        XCTAssertEqual(bench.state.archive.conversations.first?.workFolder, source.standardizedFileURL.path)
-        #endif
+        // A refusal would also leave the topic as it was, so nothing may have been reported.
+        XCTAssertTrue(reports.isEmpty, "Choosing the current folder again must do nothing, got \(reports)")
+        XCTAssertTrue(bench.state.archive == before)
+        bench.engine.undoRound(.claude, topicID: bench.topic)
+        XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
     }
+
+    #if os(Windows)
+    /// ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED and ERROR_PRIVILEGE_NOT_HELD, also when wrapped.
+    private static func windowsRefusesLinks(_ error: any Error) -> Bool {
+        let error = error as NSError
+        if error.domain == "org.swift.Foundation.WindowsError" { return [1, 50, 1314].contains(error.code) }
+        return (error.userInfo[NSUnderlyingErrorKey] as? any Error).map(windowsRefusesLinks) ?? false
+    }
+    #endif
 
     /// With nothing to undo, choosing the folder again stays the way to rebuild the copy from the original.
     func testChoosingTheOriginalFolderAgainRebuildsACopyWithNothingToLose() async throws {
@@ -235,6 +255,64 @@ final class DeskFolderSwitchTests: XCTestCase {
             XCTAssertEqual(bench.engine.changes[bench.topic]?.map(\.path), ["note.txt"])
             bench.engine.refresh(bench.topic) // reopening the topic must not forget them either
         }
+    }
+
+    /// A copy folder renamed in the file manager still lies beside the other one, with the changes in it.
+    private func checkRenaming(_ part: (DeskWorkspace, UUID) -> URL, refreshFirst: Bool, line: UInt = #line) async throws {
+        let bench = try await bench(in: source) { try self.write("Edited", to: $0.appendingPathComponent("note.txt")) }
+        XCTAssertEqual(bench.engine.changes[bench.topic]?.map(\.path), ["note.txt"], line: line)
+        let before = bench.state.archive
+        let folder = part(bench.desk, bench.topic), work = bench.desk.staging.workingDirectory(bench.topic)
+        let renamed = folder.deletingLastPathComponent().appendingPathComponent(folder.lastPathComponent + "-old", isDirectory: true)
+        try FileManager.default.moveItem(at: folder, to: renamed)
+        let note = (folder == work ? renamed : work).appendingPathComponent("note.txt")
+        if refreshFirst { bench.engine.refresh(bench.topic) }
+
+        for attempt in 1...2 {
+            reports = []
+            bench.engine.setTopicFolder(.claude, to: nil)
+            guard reports.count == 1, case .unappliedChanges? = reports.last else {
+                return XCTFail("Attempt \(attempt): expected a refusal, got \(reports)", line: line)
+            }
+            XCTAssertTrue(bench.state.archive == before, line: line)
+            XCTAssertEqual(try? read(note), "Edited", line: line)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: trash.path), [], line: line)
+            XCTAssertEqual(bench.engine.changes[bench.topic]?.map(\.path), ["note.txt"], line: line)
+        }
+
+        try FileManager.default.moveItem(at: renamed, to: folder)
+        bench.engine.undoRound(.claude, topicID: bench.topic)
+        XCTAssertEqual(try? read(work.appendingPathComponent("note.txt")), "Original", line: line)
+    }
+
+    func testARenamedWorkFolderKeepsTheListedChanges() async throws {
+        try await checkRenaming({ $0.staging.workingDirectory($1) }, refreshFirst: false)
+        try await checkRenaming({ $0.staging.workingDirectory($1) }, refreshFirst: true)
+    }
+
+    func testARenamedBaselineKeepsTheListedChanges() async throws {
+        try await checkRenaming({ $0.staging.baselineDirectory($1) }, refreshFirst: false)
+        try await checkRenaming({ $0.staging.baselineDirectory($1) }, refreshFirst: true)
+    }
+
+    /// While a recovery record waits there is nothing to compare, but the changes from before it are still known.
+    func testAPendingRecoveryDoesNotForgetTheListedChanges() async throws {
+        let bench = try await bench(in: source) { try self.write("Edited", to: $0.appendingPathComponent("note.txt")) }
+        let record = bench.desk.root.appendingPathComponent("rounds/\(bench.topic.uuidString)/undo.json")
+        try write("unreadable", to: record)
+        bench.engine.refresh(bench.topic)
+        XCTAssertNotNil(bench.engine.recoveryNotices[bench.topic])
+        try FileManager.default.removeItem(at: record)
+        try write("MODE=fixture", to: bench.desk.staging.workingDirectory(bench.topic).appendingPathComponent(".env"))
+        bench.engine.refresh(bench.topic)
+        XCTAssertNil(bench.engine.recoveryNotices[bench.topic])
+        let before = bench.state.archive
+
+        bench.engine.setTopicFolder(.claude, to: nil)
+
+        guard case .unappliedChanges? = reports.last else { return XCTFail("Expected a refusal, got \(reports)") }
+        XCTAssertTrue(bench.state.archive == before)
+        XCTAssertEqual(bench.engine.changes[bench.topic]?.map(\.path), ["note.txt"])
     }
 
     func testChangesTakenBackByHandNoLongerStopTheSwitch() async throws {

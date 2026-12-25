@@ -58,8 +58,9 @@ public final class DeskWorkspace {
         return try staging.prepare(id: topic, source: URL(fileURLWithPath: original))
     }
 
+    /// Empty only when the topic has no copy at all. A copy that lacks one of its folders cannot be compared, so it throws.
     public func changes(topic: UUID) throws -> [FileChange] {
-        guard hasCopy(topic: topic) else { return [] }
+        guard exists(staging.stageDirectory(topic)) else { return [] }
         return try WorkspaceStaging.compare(staging.inventory(staging.baselineDirectory(topic)),
                                             staging.inventory(staging.workingDirectory(topic)), checkPermissions: true)
     }

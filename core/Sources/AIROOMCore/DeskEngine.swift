@@ -362,12 +362,12 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         guard let desk, let topic = archive.conversations.first(where: { $0.id == topicID }) else { return }
         let notice = desk.recoveryNotice(topic: topicID, agent: topic.agent, original: topic.workFolder)
         recoveryNotices[topicID] = notice
+        // Only a successful comparison may replace the listed changes. A pending recovery or a failed
+        // comparison says nothing about them, and setTopicFolder relies on the ones the owner has seen.
         if notice != nil {
-            changes.removeValue(forKey: topicID)
             undoable.remove(topicID)
             return
         }
-        // A failed comparison is not "no changes": keep the ones the owner already knows about.
         if let current = try? desk.changes(topic: topicID) { changes[topicID] = current }
         if desk.canUndo(topic: topicID) { undoable.insert(topicID) } else { undoable.remove(topicID) }
     }
