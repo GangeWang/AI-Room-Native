@@ -7,8 +7,10 @@ import Foundation
 enum WindowsWorkstation {
     static func make(store: LocalStateStore, outlets: WorkstationOutlets) -> WorkstationHost {
         let runner = CLIProcessRunner(executors: CLIExecutors(pdfRenderer: NoPDFPages(), inspector: NoAttachmentInspection()))
-        return WorkstationHost(store: store, runner: runner,
-                               services: WorkstationServices(stage: { NoStage() }, broadcast: NoBroadcast()), outlets: outlets)
+        var services = WorkstationServices(stage: { NoStage() }, broadcast: NoBroadcast())
+        // Only names the pipe. The default is a caches folder, which on Windows is the temporary one.
+        services.commandRooms.socketFolder = store.root.appendingPathComponent("command-rooms", isDirectory: true)
+        return WorkstationHost(store: store, runner: runner, services: services, outlets: outlets)
     }
 }
 

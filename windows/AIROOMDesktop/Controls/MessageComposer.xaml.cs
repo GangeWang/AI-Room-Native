@@ -33,6 +33,8 @@ public sealed partial class MessageComposer : UserControl
     /// <summary>What a screen reader calls the field.</summary>
     public string Label { set => AutomationProperties.SetName(Editor, value); }
     public string Placeholder { set => Editor.PlaceholderText = value; }
+    /// <summary>How low the field is while there is little in it.</summary>
+    public double LeastHeight { set => Editor.MinHeight = value; }
 
     public bool HasKeyboard => Editor.FocusState != FocusState.Unfocused;
     public void TakeKeyboard() => Editor.Focus(FocusState.Programmatic);

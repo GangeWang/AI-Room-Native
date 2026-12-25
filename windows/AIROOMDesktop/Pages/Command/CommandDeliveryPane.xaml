@@ -1,0 +1,81 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Command.CommandDeliveryPane"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    IsTabStop="False" KeyDown="OnKey">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Border Padding="28,14" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,0,0,1">
+            <controls:CenteredContent ContentWidth="680">
+                <StackPanel Spacing="2">
+                    <TextBlock x:Name="Heading" Style="{StaticResource StudioDialogTitle}" AutomationProperties.HeadingLevel="Level1" />
+                    <TextBlock x:Name="RoomName" Style="{StaticResource StudioSubtitle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </controls:CenteredContent>
+        </Border>
+        <ScrollViewer x:Name="Scroller" Grid.Row="1" IsTabStop="True" UseSystemFocusVisuals="True">
+            <controls:CenteredContent ContentWidth="680" Margin="28,18">
+                <StackPanel Spacing="16">
+                    <controls:StudioNotice x:Name="ChangesNotice" Glyph="&#xE7BA;" Visibility="Collapsed" />
+                    <StackPanel x:Name="Problem" Spacing="10" Visibility="Collapsed">
+                        <controls:StudioNotice x:Name="ProblemNotice" Glyph="&#xE7BA;" />
+                        <Button x:Name="AgainButton" Click="OnAgain" />
+                    </StackPanel>
+                    <ProgressRing x:Name="Reviewing" Width="28" Height="28" Margin="0,48" Visibility="Collapsed" />
+                    <StackPanel x:Name="Plan" Spacing="16" Visibility="Collapsed">
+                        <controls:FactList x:Name="Facts" TextStyle="StudioBody" />
+                        <controls:StudioNotice x:Name="NothingNotice" Glyph="&#xE7B8;" />
+                        <controls:StudioNotice x:Name="ExistsNotice" Glyph="&#xE7BA;" />
+                        <controls:StudioNotice x:Name="UncommittedNotice" Glyph="&#xE7BA;" />
+                        <controls:StudioNotice x:Name="IgnoredNotice" Glyph="&#xE7BA;" />
+                        <StackPanel x:Name="CommitsPart" Spacing="6">
+                            <TextBlock x:Name="CommitsLabel" Style="{StaticResource StudioCaption}" FontWeight="Bold" AutomationProperties.HeadingLevel="Level2" />
+                            <StackPanel x:Name="Commits" Spacing="4" />
+                        </StackPanel>
+                        <StackPanel x:Name="FilesPart" Spacing="6">
+                            <TextBlock x:Name="FilesLabel" Style="{StaticResource StudioCaption}" FontWeight="Bold" AutomationProperties.HeadingLevel="Level2" />
+                            <!-- Every file can be looked at, also when there are many. -->
+                            <ScrollViewer MaxHeight="216">
+                                <TextBlock x:Name="Files" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioInkBrush}" FontFamily="Consolas, Microsoft JhengHei UI" IsTextSelectionEnabled="True" />
+                            </ScrollViewer>
+                        </StackPanel>
+                        <StackPanel Spacing="4">
+                            <CheckBox x:Name="Push" Checked="OnChoice" Unchecked="OnChoice" />
+                            <CheckBox x:Name="PullRequest" Checked="OnChoice" Unchecked="OnChoice" />
+                            <TextBlock x:Name="NoPullRequest" Style="{StaticResource StudioCaption}" />
+                            <TextBlock x:Name="NoHooks" Style="{StaticResource StudioCaption}" />
+                        </StackPanel>
+                        <StackPanel x:Name="PullRequestPart" Spacing="6">
+                            <TextBlock x:Name="PullRequestLabel" Style="{StaticResource StudioCaption}" FontWeight="Bold" AutomationProperties.HeadingLevel="Level2" />
+                            <TextBox x:Name="TitleBox" TextChanged="OnTitle" />
+                            <TextBox x:Name="BodyBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="148" MaxHeight="320" FontFamily="Consolas, Microsoft JhengHei UI" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                        </StackPanel>
+                        <TextBlock x:Name="Afterwards" Style="{StaticResource StudioCaption}" />
+                    </StackPanel>
+                </StackPanel>
+            </controls:CenteredContent>
+        </ScrollViewer>
+        <Border Grid.Row="2" Background="{ThemeResource StudioSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,1,0,0" Padding="28,12">
+            <controls:CenteredContent ContentWidth="680">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="Promise" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                    <ProgressRing x:Name="Working" Grid.Column="1" Width="16" Height="16" MinWidth="16" MinHeight="16" IsActive="False" Visibility="Collapsed" />
+                    <Button x:Name="LeaveButton" Grid.Column="2" Click="OnLeave" />
+                    <Button x:Name="DeliverButton" Grid.Column="3" Style="{StaticResource StudioPrimaryButton}" Click="OnDeliver" />
+                </Grid>
+            </controls:CenteredContent>
+        </Border>
+    </Grid>
+</UserControl>

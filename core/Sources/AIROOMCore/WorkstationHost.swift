@@ -107,8 +107,11 @@ public final class WorkstationHost: Sendable {
             notify: { outlets.notify(.memoryProposal($0)) })
         life.willChangeProposals = { [changes] in changes.send() }
         memberLife = MemberLifeEngine(state: state, services: life)
+        let outside = services.commandRooms
         commands = CommandRoomHub(archiveStore: state, activity: activity, quotas: quotas, runner: runner,
                                   dataFolder: root.appendingPathComponent("command-rooms", isDirectory: true),
+                                  socketFolder: outside.socketFolder, toolExecutable: outside.toolExecutable,
+                                  makeCommander: outside.makeCommander, delivery: outside.delivery, moveAside: outside.moveAside,
                                   prepareProject: projects.prepareUpgrade, selectProject: outlets.selectProject,
                                   notify: { outlets.notify(.commandRoom($0)) })
         let input = composer ?? Input(changes: changes)

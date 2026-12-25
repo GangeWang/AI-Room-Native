@@ -1,0 +1,24 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Command.CommandDeliveryBanner"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    IsTabStop="False">
+
+    <Grid>
+        <Border Background="{ThemeResource StudioMossBrush}" Opacity="0.12" CornerRadius="{StaticResource StudioNoticeRadius}" />
+        <StackPanel Spacing="6" Padding="14,10">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE930;" FontSize="16" Foreground="{ThemeResource StudioMossTextBrush}" VerticalAlignment="Top" Margin="0,3,0,0" AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock x:Name="TitleText" Grid.Column="1" Style="{StaticResource StudioBodyStrong}" Foreground="{ThemeResource StudioMossTextBrush}" IsTextSelectionEnabled="True" />
+            </Grid>
+            <controls:StudioWrapPanel x:Name="Facts" Spacing="14">
+                <Grid x:Name="Pushed" Height="28"><TextBlock x:Name="PushedText" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" /></Grid>
+                <Button x:Name="LinkButton" Style="{StaticResource StudioSmallButton}" Height="28" Click="OnLink" />
+                <Grid x:Name="Retired" Height="28"><TextBlock x:Name="RetiredText" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" /></Grid>
+            </controls:StudioWrapPanel>
+            <TextBlock x:Name="Problems" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioWarningTextBrush}" IsTextSelectionEnabled="True" />
+        </StackPanel>
+    </Grid>
+</UserControl>

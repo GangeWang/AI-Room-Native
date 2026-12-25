@@ -43,7 +43,8 @@ var products: [Product] = [
 targets.append(.executableTarget(name: "TestProgramLauncher", path: "core/Tests/TestProgramLauncher"))
 products += [
     .library(name: "AIROOMWindowsStorage", targets: ["AIROOMWindowsStorage"]),
-    .executable(name: "airoom-host", targets: ["airoom-host"])
+    .executable(name: "airoom-host", targets: ["airoom-host"]),
+    .executable(name: "airoom-command", targets: ["airoom-command"])
 ]
 targets += [
     .target(name: "AIROOMWindowsStorage", dependencies: ["AIROOMCore", .product(name: "AIROOMCrypto", package: "AIROOMCrypto")],
@@ -51,12 +52,14 @@ targets += [
             linkerSettings: [.linkedLibrary("crypt32"), .linkedLibrary("bcrypt")]),
     .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
                 path: "windows/Tests/AIROOMWindowsTests", exclude: ["Fixtures"]),
-    .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage"], path: "cli/Sources/airoom-host")
+    .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage"], path: "cli/Sources/airoom-host"),
+    // A command room's tools, as on the Mac. It has to lie beside airoom-host.exe.
+    .executableTarget(name: "airoom-command", dependencies: ["AIROOMCommandWire"], path: "windows/Sources/AIROOMCommand")
 ]
 #endif
 targets += [
     .target(name: "AIROOMHostKit", dependencies: ["AIROOMCore", "AIROOMIdentity", "AIROOMPresentation", "AIROOMWording"], path: "cli/Sources/AIROOMHostKit"),
-    .testTarget(name: "AIROOMHostTests", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMIdentity"], path: "cli/Tests/AIROOMHostTests")
+    .testTarget(name: "AIROOMHostTests", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMIdentity", "AIROOMCommandWire", "AIROOMGit"], path: "cli/Tests/AIROOMHostTests")
 ]
 // Existing interface-language and roundtable tests also exercise the host catalog.
 var coreTestDependencies: [Target.Dependency] = [
