@@ -6,6 +6,7 @@ public enum WorkspaceError: Error, LocalizedError {
     case exceedsLimit(String)
     case missing(String)
     case conflict([String])
+    case unreported([String])
     case recoveryRequired(String)
     case interruptedUndoRequiresReview
     case invalidPhase
@@ -15,6 +16,7 @@ public enum WorkspaceError: Error, LocalizedError {
         case .exceedsLimit(let name): return FailureNote.copyTooLarge.text(name)
         case .missing(let name): return FailureNote.copyMissing.text(name)
         case .conflict(let files): return FailureNote.originalChanged.text(files.joined(separator: ", "))
+        case .unreported(let files): return FailureNote.copyUnreported.text(files.joined(separator: ", "))
         case .recoveryRequired(let journal): return FailureNote.recoveryPending.text(journal)
         case .interruptedUndoRequiresReview: return FailureNote.undoNeedsSelection.text()
         case .invalidPhase: return FailureNote.wrongPhase.text()
@@ -60,6 +62,21 @@ public final class WorkspaceStaging {
     public func stageDirectory(_ id: UUID) -> URL { storage.appendingPathComponent(id.uuidString, isDirectory: true) }
     public func workingDirectory(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("work", isDirectory: true) }
     public func baselineDirectory(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("baseline", isDirectory: true) }
+    /// Copies on their way out. Only `discard` puts anything here, under a new UUID.
+    private var discardedDirectory: URL { storage.appendingPathComponent("discarded", isDirectory: true) }
+
+    /// There while `prepare` fills a copy. In one that still has it, a missing file was never copied: nobody deleted it.
+    private func unfinishedMark(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("preparing") }
+
+    /// Whether the copy can be worked in and written back: all of it is there, and it was finished.
+    public func isComplete(_ id: UUID) -> Bool {
+        !copies.exists(unfinishedMark(id)) && [stageDirectory(id), baselineDirectory(id), workingDirectory(id)]
+            .allSatisfy { (try? copies.snapshots.isPlainDirectory($0)) == true }
+    }
+
+    func requireFinished(_ id: UUID) throws {
+        guard !copies.exists(unfinishedMark(id)) else { throw WorkspaceError.missing(workingDirectory(id).path) }
+    }
 
     /// Folders a build tool regenerates, plus Finder files. A Swift package's .build alone
     /// can hold hundreds of MB, which would trip the copy limits and is no use to a reader.
@@ -68,7 +85,12 @@ public final class WorkspaceStaging {
     public static let generatedNames: Set<String> = [
         ".build", "DerivedData", ".gradle", ".next", ".nuxt", ".turbo", ".parcel-cache", ".vs", ".DS_Store"
     ]
-    public static func generated(_ name: String) -> Bool { generatedNames.contains(name) }
+    public static func generated(_ name: String) -> Bool { generatedNames.contains(name) || isUnfinishedWrite(name) }
+
+    /// A file `WorkspaceRoot.replace` was preparing when the app stopped. It is nobody's work.
+    private static func isUnfinishedWrite(_ name: String) -> Bool {
+        name.hasPrefix(".airoom-") && UUID(uuidString: String(name.dropFirst(".airoom-".count))) != nil
+    }
 
     /// Rejects links before copying, so copying cannot dereference a link outside the project.
     func inventory(_ directory: URL, ignoreSensitive: Bool = false, checkCancellation: () throws -> Void = {}) throws -> [String: URL] {
@@ -174,9 +196,16 @@ public final class WorkspaceStaging {
         try requireDirectory(folder)
         let approved = try inventory(folder, ignoreSensitive: true, checkCancellation: checkCancellation)
         let stage = stageDirectory(id)
-        if copies.exists(stage) { throw WorkspaceError.unsafeFile(FailureNote.copyExists.text()) }
+        if copies.exists(stage) {
+            // The app stopped while it made this one.
+            guard copies.exists(unfinishedMark(id)) || !(copies.exists(baselineDirectory(id)) || copies.exists(workingDirectory(id))) else {
+                throw WorkspaceError.unsafeFile(FailureNote.copyExists.text())
+            }
+            try discard(id: id)
+        }
         try copies.create(stage, privateRoot: true)
         do {
+            try copies.snapshots.write(Data(), to: unfinishedMark(id), atomic: false)
             let baseline = baselineDirectory(id), work = workingDirectory(id)
             try copies.create(baseline)
             try copies.create(work)
@@ -191,9 +220,10 @@ public final class WorkspaceStaging {
                     try copies.copy(sourceFile, to: destination)
                 }
             }
+            try copies.remove(unfinishedMark(id))
             return work
         } catch {
-            try? copies.remove(stage)
+            try? discard(id: id)
             throw error
         }
     }
@@ -207,7 +237,8 @@ public final class WorkspaceStaging {
     }
 
     public func changes(id: UUID) throws -> [FileChange] {
-        try Self.compare(inventory(baselineDirectory(id)), inventory(workingDirectory(id)))
+        try requireFinished(id)
+        return try Self.compare(inventory(baselineDirectory(id)), inventory(workingDirectory(id)))
     }
 
     /// Human-readable preview only. Binary files are identified but not emitted.
@@ -240,6 +271,7 @@ public final class WorkspaceStaging {
     }
 
     func apply(id: UUID, original: URL, rebaseline: Bool, commit: ([FileChange]) throws -> Void) throws -> [FileChange] {
+        try requireFinished(id)
         let folder = try validatedWriteFolder(original)
         let target = try WorkspaceDirectory(folder, copies: copies)
         let work = workingDirectory(id), old = baselineDirectory(id)
@@ -315,6 +347,164 @@ public final class WorkspaceStaging {
         let journal = directory.appendingPathComponent("write-back.json")
         guard !copies.exists(journal) else { throw WorkspaceError.recoveryRequired(journal.path) }
         guard directory.deletingLastPathComponent().standardizedFileURL == storage else { throw WorkspaceError.unsafeFile(directory.path) }
-        if copies.exists(directory) { try copies.remove(directory) }
+        guard copies.exists(directory) else { return }
+        // Renamed first: when a removal stops half-way, what is left must not pass for a copy in which
+        // the missing files were deleted on purpose. Writing that back would delete the originals.
+        // One that is already there keeps its permissions: setting them would reach through a link to a folder that is not ours.
+        if !copies.exists(discardedDirectory) {
+            try workspaceIO { try copies.snapshots.createPrivateTransaction(discardedDirectory) }
+        }
+        try requireDirectory(discardedDirectory)
+        try copies.move(directory, to: discardedDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true))
+        // Also what an earlier discard could not remove. Anything else in the storage is not this method's to delete.
+        for copy in (try? copies.children(of: discardedDirectory)) ?? [] where UUID(uuidString: copy.lastPathComponent) != nil {
+            guard (try? copies.snapshots.isPlainDirectory(copy)) == true else { continue }
+            try? copies.remove(copy)
+        }
+    }
+
+    // MARK: Folders that may already hold some of the copy
+
+    /// A version of a file that the folder has from this copy; no `file` when it was deleted there. `accepted` when the app
+    /// wrote it. Otherwise it was only found there, and could be the owner's own.
+    private struct WrittenFile: Codable { var path: String; var file: String?; var accepted: Bool }
+    private func writtenDirectory(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("written", isDirectory: true) }
+
+    private func written(_ id: UUID) throws -> [String: WrittenFile] {
+        let list = writtenDirectory(id).appendingPathComponent("files.json")
+        guard copies.exists(list) else { return [:] }
+        return try JSONDecoder().decode([WrittenFile].self, from: copies.read(list)).reduce(into: [:]) { $0[$1.path] = $1 }
+    }
+
+    private func saveWritten(_ files: [String: WrittenFile], _ id: UUID) throws {
+        try copies.create(writtenDirectory(id))
+        try copies.snapshots.write(JSONEncoder().encode(Array(files.values)), to: writtenDirectory(id).appendingPathComponent("files.json"), atomic: true)
+    }
+
+    /// Keeps a version for `saveWritten`. Nothing refers to it before that.
+    private func keep(_ file: URL?, _ path: String, _ id: UUID, accepted: Bool) throws -> WrittenFile {
+        guard let file else { return WrittenFile(path: path, file: nil, accepted: accepted) }
+        let name = UUID().uuidString
+        try copies.create(writtenDirectory(id))
+        try copies.copy(file, to: writtenDirectory(id).appendingPathComponent(name))
+        return WrittenFile(path: path, file: name, accepted: accepted)
+    }
+
+    /// Compares the copy with the folder it is written to, one file at a time.
+    private struct Comparison {
+        let target: WorkspaceDirectory
+        let before: [String: URL], after: [String: URL]
+        private let deleted: [String: [String]]
+
+        init(target: WorkspaceDirectory, before: [String: URL], after: [String: URL], written: Set<String>) {
+            self.target = target; self.before = before; self.after = after
+            deleted = Dictionary(grouping: Set(before.keys).union(written).filter { after[$0] == nil }, by: Self.folded)
+        }
+
+        private static func folded(_ path: String) -> String { path.precomposedStringWithCanonicalMapping.lowercased() }
+
+        func holds(_ file: URL?, _ path: String) throws -> Bool {
+            do { return try target.holds(file, at: path) }
+            catch WorkspaceError.unsafeFile { return false } // Something other than a file is there.
+        }
+
+        /// Whether the folder has the copy's version. On a volume that ignores case, a file that only changed the case of its
+        /// name is found under the new name too. It is the old file, which is about to be deleted.
+        func isThere(_ path: String) throws -> Bool {
+            if before[path] == nil, let old = deleted[Self.folded(path)], try !old.allSatisfy({ try holds(nil, $0) }) { return false }
+            return try holds(after[path], path)
+        }
+
+        static func same(_ a: URL?, _ b: URL?) throws -> Bool {
+            guard let a, let b else { return a == nil && b == nil }
+            return try WorkspaceDirectory.equal(a, b)
+        }
+    }
+
+    private func comparison(_ id: UUID, with original: URL) throws -> Comparison {
+        try requireFinished(id)
+        return Comparison(target: try WorkspaceDirectory(validatedWriteFolder(original), copies: copies),
+                          before: try inventory(baselineDirectory(id)), after: try inventory(workingDirectory(id)),
+                          written: Set(try written(id).keys))
+    }
+
+    /// Remembers the copy's changes as found in `original`, for a round written by a version that did not note it.
+    func rememberFound(id: UUID, original: URL) throws {
+        let compared = try comparison(id, with: original)
+        var known = try written(id)
+        for change in try Self.compare(compared.before, compared.after) where try known[change.path] == nil && compared.isThere(change.path) {
+            known[change.path] = try keep(compared.after[change.path], change.path, id, accepted: false)
+        }
+        if !known.isEmpty { try saveWritten(known, id) }
+    }
+
+    /// `apply` for a folder that may already hold some of the copy, or an earlier version of it. What is there is left alone,
+    /// and what the app wrote before is replaced like the file the copy started from. A file that only somebody else can have
+    /// changed is a conflict, unless the copy has nothing newer for it than what was written before that edit.
+    /// With `remembers`, what is written is noted as part of the same transaction: the saved state may never say so, and the
+    /// copy goes on changing. The baseline stays, for the owner can take the files back.
+    func writeBack(id: UUID, original: URL, remembers: Bool = false, commit: () throws -> Void = {}) throws {
+        let journal = stageDirectory(id).appendingPathComponent("write-back.json")
+        guard !copies.exists(journal) else { throw WorkspaceError.recoveryRequired(journal.path) }
+        let compared = try comparison(id, with: original), known = try written(id)
+        var edits: [WorkspaceDirectory.Edit] = [], noted = known
+        for path in Set(compared.before.keys).union(compared.after.keys).union(known.keys).sorted() {
+            let old = compared.before[path], new = compared.after[path], sent = known[path]
+            let unchanged = try Comparison.same(old, new)
+            // The copy has nothing for this file, and nobody can say that the one in the folder is not the owner's.
+            if unchanged, sent?.accepted != true { continue }
+            // All copying is done before anything is written, so that a full disk stops it here.
+            if remembers { noted[path] = try keep(new, path, id, accepted: true) }
+            if try compared.isThere(path) { continue }
+            if let sent, try !compared.holds(old, path) {
+                let version = sent.file.map(writtenDirectory(id).appendingPathComponent)
+                if try compared.holds(version, path) {
+                    edits.append(.init(path: path, before: version, after: new))
+                    continue
+                }
+                if try Comparison.same(version, new) { continue }
+            }
+            edits.append(.init(path: path, before: old, after: new))
+        }
+        func finish() throws {
+            if remembers, !noted.isEmpty { try saveWritten(noted, id) }
+            try commit()
+        }
+        if edits.isEmpty { try finish() } else { try compared.target.transact(edits, journal: journal, commit: finish) }
+    }
+
+    /// Whether the app was stopped, or ran out of space, in the middle of a write-back into a folder of its own.
+    func wasInterrupted(_ id: UUID) -> Bool {
+        ["write-back.json", "interrupted.json"].contains { copies.exists(stageDirectory(id).appendingPathComponent($0)) }
+    }
+
+    /// Goes on with it: every file there is either as it was or already replaced. The mark stays until it worked. A folder of
+    /// the owner's needs their decision instead.
+    func finishWriteBack(id: UUID, original: URL, commit: () throws -> Void) throws {
+        let journal = stageDirectory(id).appendingPathComponent("write-back.json")
+        let mark = stageDirectory(id).appendingPathComponent("interrupted.json")
+        if copies.exists(journal) {
+            if copies.exists(mark) { try copies.remove(mark) }
+            try copies.move(journal, to: mark)
+        }
+        try writeBack(id: id, original: original, commit: commit)
+    }
+
+    /// Whether everything `reported` seems to have reached `original`, also when the copy has lost some of it since.
+    func looksWritten(id: UUID, original: URL, reported: [FileChange]) throws -> Bool {
+        let compared = try comparison(id, with: original)
+        return try !reported.isEmpty && reported.allSatisfy { change in
+            if change.kind == .deleted || compared.after[change.path] != nil { return try compared.isThere(change.path) }
+            return try !compared.holds(compared.before[change.path], change.path)
+        }
+    }
+
+    /// Puts back files that are missing from the work although `known` does not list them as deleted.
+    func restoreMissing(id: UUID, except known: [FileChange]) throws {
+        for change in try changes(id: id) where change.kind == .deleted && !known.contains(change) {
+            let file = workingDirectory(id).appendingPathComponent(change.path)
+            try copies.create(file.deletingLastPathComponent())
+            try copies.copy(baselineDirectory(id).appendingPathComponent(change.path), to: file)
+        }
     }
 }

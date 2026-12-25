@@ -39,5 +39,36 @@ func filePath(_ url: URL) throws -> String {
     guard !path.isEmpty, !url.absoluteURL.path(percentEncoded: true).contains("%00") else {
         throw CocoaError(.fileWriteInvalidFileName)
     }
+    #if os(Windows)
+    return try windowsFilePath(path)
+    #else
     return path
+    #endif
 }
+
+#if os(Windows)
+/// Convert only at the Win32 API boundary. A directory may already need the extended
+/// form at 248 UTF-16 units. The adjacent transaction file can be longer than its target.
+func windowsFilePath(_ path: String) throws -> String {
+    guard path.utf16.count >= 248 else { return path }
+    // The extended namespace does not normalize separators, dot segments or aliases.
+    // Only accept ordinary absolute drive and UNC names with unambiguous components.
+    let normalized = path.replacingOccurrences(of: "\\", with: "/")
+    let unc = normalized.hasPrefix("//")
+    let rest: String
+    if unc {
+        rest = String(normalized.dropFirst(2))
+        guard !rest.hasPrefix("?/"), !rest.hasPrefix("./"), rest.contains("/") else {
+            throw WorkspaceFileError.unsafeFile(path)
+        }
+    } else {
+        guard let drive = normalized.first, drive.isASCII, drive.isLetter, normalized.dropFirst().hasPrefix(":/") else {
+            throw WorkspaceFileError.unsafeFile(path)
+        }
+        rest = String(normalized.dropFirst(3))
+    }
+    _ = try WorkspaceRoot.pathComponents(rest)
+    let native = rest.replacingOccurrences(of: "/", with: "\\")
+    return unc ? "\\\\?\\UNC\\" + native : "\\\\?\\" + String(normalized.prefix(2)) + "\\" + native
+}
+#endif

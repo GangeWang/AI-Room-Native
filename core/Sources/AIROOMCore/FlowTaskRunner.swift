@@ -34,9 +34,15 @@ final class FlowTaskRunner: ProjectFlowRecords {
         if start.status != .pending, let existing = workspace.existingTaskFolder(taskID) {
             folder = existing
             needsWork = start.status != .reviewing
+            // Saved by a version that did not count them: rather tell the member twice than not at all.
+            if start.supplementsSent == nil { updateTask(id, taskID) { $0.supplementsSent = 0 } }
         } else {
             folder = try workspace.taskFolder(taskID, round: round.id)
-            updateTask(id, taskID) { $0.status = .running }
+            // A new start: what was found in an earlier copy says nothing about this one.
+            updateTask(id, taskID) {
+                $0.status = .running; $0.supplementsSent = nil
+                $0.returns = 0; $0.findings = ""; $0.openFindings = []; $0.disputes = []
+            }
         }
         updateTask(id, taskID) { $0.error = nil; $0.failedAt = nil }
         while true {
@@ -48,16 +54,28 @@ final class FlowTaskRunner: ProjectFlowRecords {
             }
             if needsWork {
                 let name = memberName(current.member)
-                context.setActivity(taskID, current.status == .fixing ? .fixing(member: name, task: current.title)
+                context.setActivity(taskID, current.status == .fixing && current.unsentSupplements.isEmpty ? .fixing(member: name, task: current.title)
                                                                       : .working(member: name, task: current.title))
-                let reply = try await context.call(id, agent: current.member,
-                    prompt: ProjectFlowEngine.taskPrompt(current, flow: flow, round: round, names: memberNames, ownerName: archive.settings.ownerName,
-                                                         profile: MemberPersona.workPersona(for: current.member, in: archive)),
-                    folder: folder.path, access: .stagedWrite, stage: "執行任務「\(current.title)」")
+                let names = memberNames, owner = archive.settings.ownerName
+                let profile = MemberPersona.workPersona(for: current.member, in: archive)
+                var delivered = min(current.supplements.count, max(0, current.supplementsSent ?? 0))
+                let reply = try await context.call(id, agent: current.member, folder: folder.path, access: .stagedWrite,
+                                                   stage: "執行任務「\(current.title)」") { space in
+                    let batch = try FlowPromptBatch.next(current, from: delivered, limit: space) { part in
+                        ProjectFlowEngine.taskPrompt(part, flow: flow, round: round, names: names, ownerName: owner, profile: profile)
+                    }
+                    delivered = batch.end
+                    return batch.text
+                }
                 let parsed = level == .deep && current.status == .fixing
                     ? ProjectFlowEngine.parseDisputes(reply, open: current.openFindings, ruled: current.rulings)
                     : (summary: reply, disputes: [])
-                updateTask(id, taskID) { $0.summary = parsed.summary; $0.changes = workspace.taskChanges(taskID) }
+                updateTask(id, taskID) {
+                    $0.summary = parsed.summary; $0.changes = workspace.taskChanges(taskID)
+                    $0.supplementsSent = delivered
+                    // Nothing is left to fix in this copy. Should the merge fail, the task starts on a new one.
+                    $0.status = .running
+                }
                 if !parsed.disputes.isEmpty {
                     // The copy waits as it is. With three or more members the lead (neither author
                     // nor reviewer) rules first; what the lead can't settle goes to the owner.
@@ -72,6 +90,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
                 }
             }
             needsWork = true
+            if goesOnWithSupplements(id, taskID) { continue }
             // 深入複核: another member checks each task; up to two returns.
             guard level == .deep, let checked = task(id, taskID) else { break }
             let reviewer = ProjectFlowEngine.reviewer(for: checked, lead: lead, members: members,
@@ -79,11 +98,8 @@ final class FlowTaskRunner: ProjectFlowRecords {
             updateTask(id, taskID) { $0.status = .reviewing; $0.reviewer = reviewer }
             if quotaWaits.unavailableMembers(id).contains(reviewer) { return }
             context.setActivity(taskID, .reviewing(member: memberName(reviewer), task: checked.title))
-            let review = ProjectFlowEngine.parseReview(try await context.call(id, agent: reviewer,
-                prompt: ProjectFlowEngine.taskReviewPrompt(checked, reviewer: reviewer, names: memberNames, ownerName: archive.settings.ownerName,
-                                                   round: flow.plan?.rounds.first { $0.id == round.id } ?? round,
-                                                   persona: MemberPersona.workPersona(for: reviewer, in: archive)),
-                folder: folder.path, access: .readFiles, stage: "複核「\(checked.title)」"))
+            let review = try await reviewTask(id, checked, reviewer: reviewer, folder: folder,
+                                              round: flow.plan?.rounds.first { $0.id == round.id } ?? round)
             // Fail while still reviewing so Continue reuses the task copy.
             // Even at the return limit, an unreadable reply is not a decision.
             guard review.verdict != .unreadable else {
@@ -91,12 +107,14 @@ final class FlowTaskRunner: ProjectFlowRecords {
             }
             if review.pass || checked.returns >= ProjectFlowEngine.maxReturns {
                 updateTask(id, taskID) { $0.findings = review.pass ? "" : review.text; $0.openFindings = review.pass ? [] : review.findings }
+                if goesOnWithSupplements(id, taskID) { continue }
                 break
             }
             updateTask(id, taskID) { $0.status = .fixing; $0.findings = review.text; $0.openFindings = review.findings; $0.returns += 1 }
         }
         do {
-            try workspace.mergeTask(taskID, round: round.id)
+            guard let finished = task(id, taskID) else { return }
+            try workspace.mergeTask(taskID, round: round.id, receipt: FlowMergeReceipt(task: finished))
         } catch WorkspaceError.conflict(let files) {
             // Another task in this round changed the same file. 繼續 redoes this one on the latest copy.
             let message = FailureNote.taskConflict.text(files.prefix(5).joined(separator: "、"))
@@ -104,6 +122,54 @@ final class FlowTaskRunner: ProjectFlowRecords {
             throw NativeCLIError.processFailed(message)
         }
         updateTask(id, taskID) { $0.status = .done }
+    }
+
+    /// A pass on a partial list cannot approve the task. On the first rejection or unreadable
+    /// response, use the ordinary fix/retry path and review the resulting copy from the start.
+    private func reviewTask(_ id: UUID, _ task: FlowTask, reviewer: MemberID, folder: URL,
+                            round: FlowRound) async throws -> FlowReview {
+        let names = memberNames, owner = archive.settings.ownerName
+        let persona = MemberPersona.workPersona(for: reviewer, in: archive)
+        var offset = 0
+        var unresolved: FlowReview?
+        while true {
+            let reply = try await context.call(id, agent: reviewer, folder: folder.path, access: .readFiles,
+                                               stage: "複核「\(task.title)」") { space in
+                let batch = try FlowPromptBatch.next(task, from: offset, limit: space, reviewing: true) { part in
+                    ProjectFlowEngine.taskReviewPrompt(part, reviewer: reviewer, names: names, ownerName: owner,
+                                                       round: round, persona: persona)
+                }
+                offset = batch.end
+                return batch.text
+            }
+            let review = ProjectFlowEngine.parseReview(reply)
+            if review.verdict == .unreadable { return review }
+            if !review.pass {
+                if task.returns < ProjectFlowEngine.maxReturns { return review }
+                // At the return limit we keep the findings and merge, so we still have to
+                // check every remaining batch. Finding IDs start again at f1 in each reply.
+                if var previous = unresolved {
+                    let base = previous.findings.count
+                    for (i, var finding) in review.findings.enumerated() {
+                        finding.id = "f\(base + i + 1)"
+                        previous.findings.append(finding)
+                    }
+                    previous.summary += "\n" + review.summary
+                    unresolved = previous
+                } else {
+                    unresolved = review
+                }
+            }
+            if offset == task.supplements.count { return unresolved ?? review }
+        }
+    }
+
+    /// The owner can add requirements during any call. What the member was not told yet goes to them, in the same copy,
+    /// before the work is reviewed or merged. Only successfully delivered batches advance the cursor.
+    private func goesOnWithSupplements(_ id: UUID, _ taskID: UUID) -> Bool {
+        guard task(id, taskID)?.unsentSupplements.isEmpty == false else { return false }
+        updateTask(id, taskID) { $0.status = .fixing }
+        return true
     }
 
     /// The lead rules on the author's disputes when the lead is neither author nor reviewer
@@ -129,7 +195,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
                 prompt: ProjectFlowEngine.adjudicationPrompt(current, lead: lead, names: memberNames, ownerName: archive.settings.ownerName,
                                                             round: archive.projectFlows[index].plan?.rounds.first { $0.id == round.id } ?? round,
                                                             persona: MemberPersona.workPersona(for: lead, in: archive)),
-                folder: folder.path, access: .readFiles, stage: "裁定「\(current.title)」的複核異議")
+                folder: folder.path, access: .readFiles, stage: "裁定「\(current.title)」的複核異議", requireComplete: true)
         } catch {
             handBack(SystemNote.leadUnfinished.text(memberName(lead), error.localizedDescription)); return false
         }
@@ -153,8 +219,8 @@ final class FlowTaskRunner: ProjectFlowRecords {
         ProjectFlowEngine.applyRulings(&ruled, verdicts: Dictionary(uniqueKeysWithValues: rulings.compactMap { r in r.verdict.map { (r.findingID, $0) } }),
                                        judge: lead, notes: Dictionary(uniqueKeysWithValues: rulings.map { ($0.findingID, $0.reason) }))
         guard ruled.status != .disputed else { return false }
+        addRecord(id, from: lead, ProjectFlowEngine.rulingCard(ruled, rulings: Array(ruled.rulings.dropFirst(latest.rulings.count)), names: memberNames))
         updateTask(id, taskID) { $0 = ruled }
-        postRecord(id, from: lead, ProjectFlowEngine.rulingCard(ruled, rulings: Array(ruled.rulings.dropFirst(latest.rulings.count)), names: memberNames))
         return true
     }
 }

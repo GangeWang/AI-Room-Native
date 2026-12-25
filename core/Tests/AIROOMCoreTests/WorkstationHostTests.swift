@@ -522,6 +522,30 @@ final class WorkstationHostTests: XCTestCase {
         XCTAssertNil(state.quitReason(restoreQuestionPending: false))
     }
 
+    /// The answer is about this save. An earlier one that worked says nothing when this one failed or never reached the disk.
+    func testAConfirmedSaveIsAboutThatSaveOnly() throws {
+        let gate = WriteGate()
+        let store = try LocalStateStore(root: stateRoot, protector: gate)
+        let state = ArchiveState(persistence: store, runner: runner)
+        func confirm(_ name: String) -> Bool {
+            state.archive.settings.userName = name
+            return state.persistConfirmed()
+        }
+        XCTAssertFalse(confirm("not loaded yet"))
+        state.acceptLoadedState(SavedState())
+        XCTAssertTrue(confirm("first"))
+        XCTAssertEqual(try store.load().settings.userName, "first")
+        gate.refusesWrite = true
+        XCTAssertFalse(confirm("refused"))
+        gate.refusesWrite = false
+        XCTAssertTrue(confirm("second"))
+        state.storageAvailable = false
+        XCTAssertFalse(state.lastSaveFailed)
+        XCTAssertFalse(confirm("not written"))
+        XCTAssertEqual(try store.load().settings.userName, "second")
+        XCTAssertFalse(ArchiveState(persistence: nil, runner: runner).persistConfirmed())
+    }
+
     func testHeadlessQuitSeesFailureDuringFlushAndCanRetry() async throws {
         let gate = WriteGate(), clock = DraftTestClock()
         let store = try LocalStateStore(root: stateRoot, protector: gate)

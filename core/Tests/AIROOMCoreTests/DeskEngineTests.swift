@@ -9,12 +9,13 @@ final class SealedState: SavedStateHolding {
     var storageAvailable = true
     let persistence: LocalStateStore?
     private(set) var saves = 0
+    var onSave: ((SavedState) -> Void)?
 
     init(_ archive: SavedState, root: URL) throws {
         self.archive = archive
         persistence = try LocalStateStore(root: root, protector: BackupTestProtector())
     }
-    func persist() { saves += 1 }
+    func persist() { saves += 1; onSave?(archive) }
 }
 
 @MainActor

@@ -25,7 +25,7 @@ for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostT
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
-             ProjectFlowTests ProjectFlowCoordinatorTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
+             ProjectFlowTests ProjectFlowCoordinatorTests ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
              LiveStageTests \
              OBSShowDirectorTests LiveStageDirectorTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
@@ -33,7 +33,7 @@ done
 cp Tests/Fixtures/desk-replay.json "$stage/core/Tests/Fixtures/"
 # The migration replay opens the same files by #filePath as the normal Core test target.
 mkdir "$tests/Fixtures"
-for file in legacy-state-0.2.49.json state-0.4.0.json state-0.6.0.json state-0.7.0.json; do
+for file in legacy-state-0.2.49.json state-0.4.0.json state-0.6.0.json state-0.7.0.json interrupted-projects-0.7.0.json; do
     cp "Tests/AIROOMCoreTests/Fixtures/$file" "$tests/Fixtures/"
 done
 

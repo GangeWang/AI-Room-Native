@@ -82,6 +82,10 @@ package struct ProjectPresentation: BilingualPresentation {
         case .invalidSupplement(let limit):
             return language == .english ? "Enter a task supplement of 1 to \(count(limit)) characters."
                                         : "請輸入 1 至 \(count(limit)) 字的任務補充。"
+        case .openTasks: return pick("這一輪還有任務沒做，先做完再由你驗收。", "This round has unfinished tasks. They are done first, then you review it.")
+        case .questionFailed(let detail): return pick("成員沒有回答：", "The member did not answer: ") + outcome(detail)
+        case .planInRevision: return pick("負責人正在改方案，等新方案出來再安排。", "The lead is revising the plan. Wait for the new one.")
+        case .noOpenRound: return pick("現在沒有進行中的輪次，沒辦法追加任務。", "No round is open, so no task can be added.")
         case .noTargetTask: return pick("這位成員目前沒有進行中或待開始的任務。", "This member has no active or pending tasks.")
         case .storageUnavailable: return text("目前無法儲存，已保留專案和副本。")
         case .locatingCopiesFailed(let error):

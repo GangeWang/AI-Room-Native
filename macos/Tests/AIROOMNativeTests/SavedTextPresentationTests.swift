@@ -78,7 +78,7 @@ final class SavedTextPresentationTests: XCTestCase {
             .question(member: "Ada", room: "週會", text: "要選哪個？"), .handRaised(room: "週會"), .replyUnconfirmed(member: "Ada", room: "週會"),
             .roundtablePrepared(topic: "T"), .conclusionReady(topic: "T"), .planReady(project: "P"), .roundFinished(project: "P", round: "R"),
             .nextRound(project: "P"), .reviewDisputed(project: "P", task: "K"), .quotaExhausted(project: "P", member: "Ada"),
-            .quotaRecovered(project: "P", member: "Ada"), .taskUnfinished(project: "P"), .changesToReview(project: "P"), .runFailed(project: "P")
+            .quotaRecovered(project: "P", member: "Ada"), .taskUnfinished(project: "P"), .projectStopped(project: "P"), .changesToReview(project: "P"), .runFailed(project: "P")
         ]
         let names = ["Ada", "小茶", "週會", "喜歡 tea", "要選哪個？"]
         for reason in reasons {

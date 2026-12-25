@@ -52,7 +52,7 @@ public final class WorkspaceRoot {
             let attributes = value.dwFileAttributes
             guard attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE) == 0,
                   (attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0) == directory,
-                  GetFileType(handle.value) == FILE_TYPE_DISK else { throw WorkspaceFileError.unsafeFile(path) }
+                  GetFileType(handle.value) == FILE_TYPE_DISK else { throw WorkspaceFileError.unsafeFile(url.path) }
             return handle
         }
     }
@@ -70,7 +70,9 @@ public final class WorkspaceRoot {
             parent.appendPathComponent(part, isDirectory: true)
             if let handle = try Self.open(parent, directory: true) { pins.append(handle); continue }
             guard create else { return nil }
-            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+            try filePath(parent).withCString(encodedAs: UTF16.self) { name in
+                guard CreateDirectoryW(name, nil) else { throw Self.failure(GetLastError()) }
+            }
             guard let handle = try Self.open(parent, directory: true) else { throw WorkspaceFileError.missing(path) }
             pins.append(handle)
         }
@@ -166,13 +168,13 @@ public final class WorkspaceRoot {
             guard raw != INVALID_HANDLE_VALUE, let raw else {
                 let code = GetLastError()
                 if code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS {
-                    throw WorkspaceFileError.recoveryRequired(path)
+                    throw WorkspaceFileError.recoveryRequired(url.path)
                 }
                 throw failure(code)
             }
             do { try body(Handle(raw)) }
             catch {
-                try? FileManager.default.removeItem(at: url)
+                _ = DeleteFileW(name)
                 throw error
             }
         }
@@ -230,11 +232,11 @@ public final class WorkspaceRoot {
             if let replacement {
                 let temporary = file.deletingLastPathComponent().appendingPathComponent(".airoom-\(UUID())")
                 try Self.copy(Self.required(replacement), to: temporary)
-                defer { try? FileManager.default.removeItem(at: temporary) }
+                defer { try? TransactionFiles().unlinkIfPresent(temporary) }
                 guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
                 let flags = expected == nil ? DWORD(0) : DWORD(MOVEFILE_REPLACE_EXISTING)
-                try temporary.path.withCString(encodedAs: UTF16.self) { from in
-                    try file.path.withCString(encodedAs: UTF16.self) { to in
+                try filePath(temporary).withCString(encodedAs: UTF16.self) { from in
+                    try filePath(file).withCString(encodedAs: UTF16.self) { to in
                         guard MoveFileExW(from, to, flags) else {
                             let code = GetLastError()
                             if code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS {

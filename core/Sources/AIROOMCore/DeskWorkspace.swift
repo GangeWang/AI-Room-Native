@@ -49,7 +49,7 @@ public final class DeskWorkspace {
     public func hasCopy(topic: UUID) -> Bool { copies.exists(staging.workingDirectory(topic)) }
 
     public func hasCompleteCopy(topic: UUID) -> Bool {
-        [staging.stageDirectory(topic), staging.workingDirectory(topic), staging.baselineDirectory(topic)].allSatisfy(isRegularDirectory)
+        staging.isComplete(topic)
     }
 
     public func workingFolder(topic: UUID, agent: MemberID, original: String) throws -> URL {
@@ -61,6 +61,7 @@ public final class DeskWorkspace {
     /// Empty only when the topic has no copy at all. A copy that lacks one of its folders cannot be compared, so it throws.
     public func changes(topic: UUID) throws -> [FileChange] {
         guard exists(staging.stageDirectory(topic)) else { return [] }
+        try staging.requireFinished(topic)
         return try WorkspaceStaging.compare(staging.inventory(staging.baselineDirectory(topic)),
                                             staging.inventory(staging.workingDirectory(topic)), checkPermissions: true)
     }
@@ -221,6 +222,7 @@ public final class DeskWorkspace {
     @discardableResult
     public func apply(topic: UUID, original: String) throws -> [FileChange] {
         try checkJournal(topic)
+        try staging.requireFinished(topic)
         let round = roundDirectory(topic)
         if exists(round.appendingPathComponent("applied.json")) {
             throw WorkspaceError.recoveryRequired(round.path)

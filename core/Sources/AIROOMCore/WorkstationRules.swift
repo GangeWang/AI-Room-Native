@@ -43,8 +43,8 @@ public enum Workstation {
         public let visible: [AttentionItem]
         public var ignoredCount: Int { eligible.count - visible.count }
 
-        public init(state: SavedState, cli: [Executor: OfficialCLIStatus], ruling: [UUID: MemberID]) {
-            self.init(items: AttentionBuilder.items(state: state, cli: cli),
+        public init(state: SavedState, cli: [Executor: OfficialCLIStatus], ruling: [UUID: MemberID], projectRunning: Bool = true) {
+            self.init(items: AttentionBuilder.items(state: state, cli: cli, projectRunning: projectRunning),
                       dismissed: state.attentionDismissals, ruling: ruling)
         }
 
@@ -64,7 +64,8 @@ public enum Workstation {
         package static func ignore(_ item: AttentionItem, in state: any SavedStateHolding,
                                    cli: [Executor: OfficialCLIStatus], ruling: [UUID: MemberID]) {
             guard state.canEdit else { return }
-            let current = Attention(state: state.archive, cli: cli, ruling: ruling)
+            // What was ignored stays ignored while a running project hides it.
+            let current = Attention(state: state.archive, cli: cli, ruling: ruling, projectRunning: false)
             state.archive.attentionDismissals = current.dismissing(item)
             state.persist()
         }

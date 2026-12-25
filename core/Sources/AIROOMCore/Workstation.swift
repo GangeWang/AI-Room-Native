@@ -105,7 +105,9 @@ public enum AttentionBuilder {
         return next
     }
 
-    public static func items(state: SavedState, cli: [Executor: OfficialCLIStatus]) -> [AttentionItem] {
+    /// While a project runs, its saved state looks like that of one the app was closed in. Without knowing that none
+    /// does, a stopped project is not reported.
+    public static func items(state: SavedState, cli: [Executor: OfficialCLIStatus], projectRunning: Bool = true) -> [AttentionItem] {
         var items: [AttentionItem] = []
         let name = { (agent: MemberID) in state.members.first(where: { $0.agent == agent })?.name ?? agent.rawValue }
         let add = { (id: String, reason: AttentionReason, target: AttentionItem.Target) in
@@ -159,8 +161,10 @@ public enum AttentionBuilder {
             } else if let wait = flow.quotaWaits.first {
                 add("flow-quota-\(wait.id)-\(wait.ready)", wait.ready ? .quotaRecovered(project: flow.title, member: name(wait.agent))
                     : .quotaExhausted(project: flow.title, member: name(wait.agent)), target)
-            } else if flow.paused, flow.plan?.tasks.contains(where: { $0.status == .failed }) == true {
+            } else if flow.paused, flow.lacksSummary || flow.plan?.tasks.contains(where: { $0.status == .failed }) == true {
                 add("flow-failed-\(flow.id)", .taskUnfinished(project: flow.title), target)
+            } else if !projectRunning, flow.canContinue {
+                add("flow-stopped-\(flow.id)", .projectStopped(project: flow.title), target)
             }
         }
         for project in state.projects where project.phase == .reviewing || project.phase == .failed {
