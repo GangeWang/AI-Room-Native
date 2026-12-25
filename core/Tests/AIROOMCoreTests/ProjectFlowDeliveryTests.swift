@@ -104,7 +104,7 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
             if request.prompt.contains("請複核") {
                 if atLimit {
                     let change = request.prompt.contains(requirements[15]) ? "Last" : "First"
-                    return #"{"verdict":"changes","summary":"Edit","findings":[{"severity":"blocking","request":"\#(change)"}]}"#
+                    return #"{"verdict":"changes","summary":"Edit","findings":[{"severity":"blocking","request":"\#(change)"},{"severity":"blocking","request":"Both"}]}"#
                 }
                 if request.prompt.contains(requirements[15]), refusals.next() == 1 { return "undecided" }
                 return #"{"verdict":"pass","summary":"Fine"}"#
@@ -123,8 +123,8 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
         if atLimit {
             let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
             XCTAssertEqual(task.returns, ProjectFlowEngine.maxReturns)
-            XCTAssertEqual(task.openFindings.map(\.request), ["First", "Last"])
-            XCTAssertEqual(task.openFindings.map(\.id), ["f1", "f2"])
+            XCTAssertEqual(task.openFindings.map(\.request), ["First", "Both", "Last"])
+            XCTAssertEqual(task.openFindings.map(\.id), ["f1", "f2", "f3"])
             try await acceptAll(bench)
             return
         }
@@ -142,8 +142,8 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
     func testAnOversizedSingleRequirementIsNotAcknowledged() throws {
         var task = FlowTask(key: "t", roundKey: "r", title: "T", member: .codex, goal: "G")
         task.addSupplement(requirement(0))
-        XCTAssertThrowsError(try FlowPromptBatch.next(task, from: 0, limit: 1_999) { $0.supplements.joined() })
-        let exact = try FlowPromptBatch.next(task, from: 0, limit: 2_000) { $0.supplements.joined() }
+        XCTAssertThrowsError(try FlowPromptBatch.next(task, from: 0, limit: 1_999) { task, _ in task.supplements.joined() })
+        let exact = try FlowPromptBatch.next(task, from: 0, limit: 2_000) { task, _ in task.supplements.joined() }
         XCTAssertEqual(exact.text, requirement(0))
         XCTAssertEqual(exact.end, 1)
     }
@@ -362,6 +362,156 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
         let restored = try JSONDecoder().decode(SavedState.self, from: Data(text.utf8))
         XCTAssertEqual(restored.projectFlows.first?.plan?.tasks[0].supplements, ["KEPT"])
         XCTAssertNil(restored.projectFlows.first?.plan?.tasks[0].supplementIDs)
+    }
+
+    // MARK: Rulings of several reviews
+
+    /// Reviews the first task until every return is used up. Each review has its own findings, and the author disputes them all.
+    private func disputed(_ count: Int, location: String = "sample.txt", request text: String = "",
+                          finding: ((_ review: Int, _ number: Int) -> (location: String, request: String))? = nil) async throws -> Bench {
+        let reviews = Counter()
+        let objections = (1...count).map { #"{"finding":"f\#($0)","reason":"Not requested."}"# }.joined(separator: ",")
+        return try await reviewed { request in
+            if request.access == .readFiles {
+                guard request.prompt.contains("FIRST") else { return Self.passed }
+                let n = reviews.next()
+                let items = (1...count).map { i in
+                    let (place, request) = finding?(n, i) ?? (location, "R\(n)F\(i) \(text)")
+                    return #"{"severity":"should-fix","location":"\#(place)","request":"\#(request)"}"#
+                }
+                return #"{"verdict":"changes","summary":"Again","findings":[\#(items.joined(separator: ","))]}"#
+            }
+            return request.prompt.contains("AIROOM_DISPUTES") ? "Left it.\nAIROOM_DISPUTES: {\"disputes\":[" + objections + "]}" : "Updated."
+        }
+    }
+
+    private func rule(_ bench: Bench, _ verdict: FlowVerdict) throws {
+        let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+        bench.flows.ruleDisputes(bench.id, taskID: task.id,
+                                 verdicts: Dictionary(uniqueKeysWithValues: task.disputes.map { ($0.findingID, verdict) }))
+    }
+
+    /// The number f1 comes back in every review. Each time it is another finding, and the owner has not ruled on it yet.
+    func testEveryReviewCanBeDisputedAgain() async throws {
+        let bench = try await disputed(1)
+        // Two returns, and two given back after rulings for the author.
+        let verdicts: [FlowVerdict] = [.author, .review, .author, .author]
+        for (n, verdict) in verdicts.enumerated() {
+            try await waitUntil { !running }
+            let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+            XCTAssertEqual(task.status, .disputed, "review \(n + 1)")
+            XCTAssertEqual(task.openFindings.map(\.request), ["R\(n + 1)F1 "])
+            try rule(bench, verdict)
+        }
+        try await waitUntil { !running }
+        let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+        XCTAssertEqual(task.rulings.map(\.finding.request), ["R1F1 ", "R2F1 ", "R3F1 ", "R4F1 "])
+        XCTAssertEqual(task.rulings.map(\.verdict), verdicts)
+        // Only the finding that was upheld is sent back as settled.
+        let settled = bench.runner.requests.map(\.prompt).filter { $0.contains("已裁定維持複核") }
+        XCTAssertEqual(settled.count, 1)
+        XCTAssertTrue(settled.allSatisfy { $0.contains("R2F1") && !$0.contains("AIROOM_DISPUTES") })
+        try await acceptAll(bench)
+    }
+
+    /// Shortened for the request, a finding must still be recognised as the one the ruling is about.
+    func testLongUpheldFindingsStaySettled() async throws {
+        let bench = try await disputed(30, request: String(repeating: "意見", count: 600))
+        try await waitUntil { !running }
+        let start = bench.runner.requests.count
+        try rule(bench, .review)
+        try await waitUntil { !running }
+        let fix = try XCTUnwrap(bench.runner.requests.dropFirst(start).first).prompt
+        XCTAssertTrue(fix.contains("……（後略）") && fix.contains("已裁定維持複核"))
+        XCTAssertFalse(fix.contains("AIROOM_DISPUTES"))
+        for n in 1...30 { XCTAssertTrue(fix.contains("R1F\(n) "), "R1F\(n)") }
+        XCTAssertEqual(bench.flow.plan?.tasks.first?.openFindings.first?.request.hasPrefix("R2F1 "), true, "the next review is open again")
+        XCTAssertEqual(bench.flow.plan?.tasks.first?.disputes.count, 30)
+    }
+
+    /// Findings that differ only in a part that is cut from the request are still different findings.
+    func testLongFindingsThatDifferAtTheEndCanBeDisputed() async throws {
+        let long = String(repeating: "意見", count: 560)
+        let cases: [(Int, Int) -> (location: String, request: String)] = [
+            { ("sample.txt", "F\($1) \(long)-REVIEW-\($0)") },
+            { (String(repeating: "x", count: 110) + "/file-\($0).txt", "F\($1) \(long)") },
+            // Not even the archive keeps the end of these.
+            { ("sample.txt", "F\($1) \(long)\(long)-REVIEW-\($0)") },
+            { (String(repeating: "x", count: 310) + "/file-\($0).txt", "F\($1) \(long)") },
+        ]
+        for (n, finding) in cases.enumerated() {
+            let bench = try await disputed(30, finding: finding)
+            try await waitUntil { !running }
+            try rule(bench, .review)
+            try await waitUntil { !running }
+            // The first fix, the one after the rulings, and the one after the second review.
+            let fixes = bench.runner.requests.filter { $0.access == .stagedWrite && $0.prompt.contains("複核退回") }.map(\.prompt)
+            XCTAssertEqual(fixes.count, 3, "\(n)")
+            XCTAssertTrue(fixes.allSatisfy { $0.contains("……（後略）") && $0.count <= CLIRunOptions.promptLimit }, "\(n)")
+            XCTAssertEqual(fixes.map { $0.contains("已裁定維持複核") }, [false, true, false], "\(n)")
+            XCTAssertEqual(fixes.map { $0.contains(ProjectFlowEngine.disputeMarker) }, [true, false, true], "\(n)")
+            let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+            XCTAssertEqual(task.status, .disputed, "\(n)")
+            XCTAssertEqual(task.disputes.count, 30, "\(n)")
+        }
+    }
+
+    /// The grounds of thirty rulings do not fit either. The author still gets the beginning of each.
+    func testLongGroundsOfRulingsFitTheRequest() throws {
+        var task = FlowTask(key: "t", roundKey: "r", title: "T", member: .codex, goal: "G")
+        task.status = .fixing
+        task.openFindings = (1...30).map { FlowFinding(id: "f\($0)", severity: "blocking", location: "a", request: "REQUEST-\($0)") }
+        task.rulings = task.openFindings.map {
+            FlowRuling(finding: $0, reason: "r", verdict: .review, judge: .claude, note: "GROUNDS-\($0.id) " + String(repeating: "據", count: 1_400))
+        }
+        let limit = CLIRunOptions.promptLimit
+        let batch = try FlowPromptBatch.next(task, from: 0, limit: limit) { ProjectFlowEngine.fixSection($0, rulings: $1, ownerName: "小明") }
+        XCTAssertLessThanOrEqual(batch.text.count, limit)
+        for n in 1...30 { XCTAssertTrue(batch.text.contains("REQUEST-\(n)（裁定理由：GROUNDS-f\(n) "), "\(n)") }
+        XCTAssertFalse(batch.text.contains(ProjectFlowEngine.disputeMarker))
+    }
+
+    /// First decided for the author, then raised again under another number and decided for the review: nobody hears of the
+    /// first ruling any more.
+    func testAReviewerIsNotToldOfARulingThatWasOverturned() async throws {
+        let bench = try await disputed(2) { review, number in
+            ("sample.txt", number == review ? "RAISED-TWICE" : "OTHER-\(review)")
+        }
+        for verdict in [FlowVerdict.author, .review] {
+            try await waitUntil { !running }
+            try rule(bench, verdict)
+        }
+        try await waitUntil { !running }
+        let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+        XCTAssertEqual(task.rulings.filter { $0.finding.request == "RAISED-TWICE" }.map(\.finding.id), ["f1", "f2"])
+        XCTAssertEqual(task.rulings.map(\.verdict), [.author, .author, .review, .review], "the archive keeps both")
+        let reviews = bench.runner.requests.map(\.prompt).filter { $0.contains("請複核") && $0.contains("FIRST") }
+        XCTAssertEqual(reviews.map { $0.contains("RAISED-TWICE") }, [false, true, false])
+        XCTAssertEqual(reviews.map { $0.contains("OTHER-1") }, [false, true, true], "this one stays settled")
+        let fix = try XCTUnwrap(bench.runner.requests.last { $0.prompt.contains("已裁定維持複核") }).prompt
+        XCTAssertTrue(fix.contains("RAISED-TWICE") && !fix.contains(ProjectFlowEngine.disputeMarker))
+    }
+
+    /// Rulings add up over the reviews of a task. The review leaves out the oldest before it stops for good.
+    func testRulingsOfEveryReviewDoNotOutgrowTheRequest() async throws {
+        let bench = try await disputed(30, location: "docs/" + String(repeating: "長", count: 120), request: String(repeating: "意見", count: 600))
+        let extra = "OWNER-" + String(repeating: "字", count: 1_900) + "-END"
+        for n in 1...4 {
+            try await waitUntil { !running }
+            guard bench.flow.plan?.tasks.first?.status == .disputed else { break }
+            if n == 1 { XCTAssertTrue(bench.flows.supplementTask(bench.id, member: .codex, text: extra)) }
+            try rule(bench, .author)
+        }
+        try await waitUntil { !running }
+        XCTAssertEqual(bench.flow.step, .acceptance, bench.flow.plan?.tasks.first?.error ?? "")
+        let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+        XCTAssertEqual(task.rulings.count, 120)
+        XCTAssertTrue(task.rulings.allSatisfy { $0.finding.request.count > 1_200 }, "the archive keeps the whole text")
+        let last = try XCTUnwrap(bench.runner.requests.last { $0.prompt.contains("請複核") && $0.prompt.contains("FIRST") }).prompt
+        XCTAssertLessThanOrEqual(last.count, CLIRunOptions.promptLimit)
+        XCTAssertTrue(last.contains(extra) && last.contains("才判 changes"))
+        for n in 1...30 { XCTAssertTrue(last.contains("R4F\(n) "), "R4F\(n)") }
+        try await acceptAll(bench)
     }
 }
 

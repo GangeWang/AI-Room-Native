@@ -395,10 +395,16 @@ public enum ProjectFlowEngine {
 
     public static func taskPrompt(_ task: FlowTask, flow: ProjectFlow, round: FlowRound, names: [MemberID: String], ownerName: String,
                                   profile: String = "") -> String {
+        taskPrompt(task, rulings: FlowRulingsInForce(task), flow: flow, round: round, names: names, ownerName: ownerName, profile: profile)
+    }
+
+    /// `task` may hold shortened texts. The rulings come from the saved ones.
+    static func taskPrompt(_ task: FlowTask, rulings: FlowRulingsInForce, flow: ProjectFlow, round: FlowRound,
+                           names: [MemberID: String], ownerName: String, profile: String) -> String {
         let plan = flow.plan
         let deps = plan?.tasks.filter { task.dependencies.contains($0.key) }
             .map { "- \($0.title)（\(names[$0.member] ?? $0.member.rawValue)）：\(String($0.summary.prefix(1_500)))" }.joined(separator: "\n") ?? ""
-        let fix = task.status == .fixing ? fixSection(task, ownerName: ownerName) : ""
+        let fix = task.status == .fixing ? fixSection(task, rulings: rulings, ownerName: ownerName) : ""
         let unsent = task.unsentSupplements, known = task.supplements.dropLast(unsent.count)
         return """
         你是 \(names[task.member] ?? task.member.rawValue)，在 AIROOM 專案「\(flow.title)」執行一項任務。目前資料夾是這項任務專用的副本；只修改這個資料夾內的檔案，絕對不要動其他路徑。\(ownerName)驗收前，原始專案不會改變。
@@ -445,20 +451,18 @@ public enum ProjectFlowEngine {
         return shown.joined(separator: "、") + "，另外還有 \(changes.count - shown.count) 個沒有列出，請直接查看資料夾"
     }
 
-    /// What the author must fix; findings not yet ruled on may be disputed with a closing line.
-    static func fixSection(_ task: FlowTask, ownerName: String) -> String {
+    /// What the author must fix; findings that were not upheld already may be disputed with a closing line.
+    static func fixSection(_ task: FlowTask, rulings: FlowRulingsInForce, ownerName: String) -> String {
         guard !task.openFindings.isEmpty else { return task.findings.isEmpty ? "" : "\n複核退回，請先修正這些問題：\n\(task.findings)\n" }
-        let ruled = Set(task.rulings.map(\.finding.id))
-        let disputable = task.openFindings.filter { !ruled.contains($0.id) }
-        let upheld = task.openFindings.filter { ruled.contains($0.id) }
+        let disputable = task.openFindings.filter { rulings.upheld[$0.id] == nil }
+        let upheld = task.openFindings.filter { rulings.upheld[$0.id] != nil }
         var lines = ["", "複核退回，請處理這些問題："]
         lines += disputable.map { "- " + $0.line }
         if !upheld.isEmpty {
             // The ruling is the owner's last word: it outranks the round note and the earlier discussion.
             lines.append("以下異議已裁定維持複核。這是最後的決定，優先於先前的附言、討論和你自己的判斷；必須照著修改檔案，不能再提異議，也不能只用說明代替修改：")
             lines += upheld.map { finding in
-                let ruling = task.rulings.last { $0.finding.id == finding.id }
-                let note = ruling?.note.map { "（裁定理由：\($0)）" } ?? ""
+                let note = rulings.upheld[finding.id]?.note.map { "（裁定理由：\($0)）" } ?? ""
                 return "- " + finding.line + note
             }
         }
@@ -474,12 +478,19 @@ public enum ProjectFlowEngine {
 
     public static func taskReviewPrompt(_ task: FlowTask, reviewer: MemberID, names: [MemberID: String], ownerName: String = "使用者",
                                         round: FlowRound? = nil, persona: String = "") -> String {
+        taskReviewPrompt(task, rulings: FlowRulingsInForce(task), reviewer: reviewer, names: names, ownerName: ownerName,
+                         round: round, persona: persona)
+    }
+
+    /// `task` may hold shortened texts. The rulings come from the saved ones.
+    static func taskReviewPrompt(_ task: FlowTask, rulings: FlowRulingsInForce, reviewer: MemberID, names: [MemberID: String],
+                                 ownerName: String, round: FlowRound?, persona: String) -> String {
         // The owner's round note and return opinion bind the reviewer too.
         let notes = [round.map(\.startNote).flatMap { $0.isEmpty ? nil : "\(ownerName)開始這一輪時的附言：\($0)" },
                      round.map(\.userOpinion).flatMap { $0.isEmpty ? nil : "\(ownerName)上次驗收的意見：\($0)" }]
             .compactMap { $0 }.joined(separator: "\n")
-        let ruled = task.rulings.filter { $0.verdict == .author }
-        let settled = ruled.isEmpty ? "" : "以下問題已裁定支持作者，不要再提：\n" + ruled.map { "- \($0.finding.location)：\($0.finding.request)" }.joined(separator: "\n")
+        let settled = rulings.settled.isEmpty ? ""
+            : "以下問題已裁定支持作者，不要再提：\n" + rulings.settled.map { "- \($0.location)：\($0.request)" }.joined(separator: "\n")
         return """
         你是 \(names[reviewer] ?? reviewer.rawValue)，請複核 \(names[task.member] ?? task.member.rawValue) 完成的任務「\(task.title)」。目前資料夾是他做完後的副本，只讀查看，不要修改檔案。
         \(persona)

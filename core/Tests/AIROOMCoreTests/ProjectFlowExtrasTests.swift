@@ -7,6 +7,10 @@ final class ProjectFlowExtrasTests: XCTestCase {
         return (round, FlowPlan(objective: "", scope: "", deliverables: [], acceptance: [], rounds: [round], tasks: tasks))
     }
 
+    private func fixSection(_ task: FlowTask) -> String {
+        ProjectFlowEngine.fixSection(task, rulings: FlowRulingsInForce(task), ownerName: "小明")
+    }
+
     func testPlanFilesAreReadAndCleaned() throws {
         let text = #"""
         {"rounds":[{"key":"r1","title":"a","goal":"b"}],
@@ -101,10 +105,10 @@ final class ProjectFlowExtrasTests: XCTestCase {
         XCTAssertEqual(mixed.openFindings.map(\.id), ["f2"])
         XCTAssertEqual([mixed.returns, mixed.waivers], [0, 1])
         XCTAssertTrue(mixed.disputes.isEmpty)
-        XCTAssertTrue(ProjectFlowEngine.fixSection(mixed, ownerName: "小明").contains("裁定維持複核"))
-        XCTAssertTrue(ProjectFlowEngine.fixSection(mixed, ownerName: "小明").contains("優先於先前的附言"),
+        XCTAssertTrue(fixSection(mixed).contains("裁定維持複核"))
+        XCTAssertTrue(fixSection(mixed).contains("優先於先前的附言"),
                       "an upheld finding outranks the round note")
-        XCTAssertFalse(ProjectFlowEngine.fixSection(mixed, ownerName: "小明").contains("AIROOM_DISPUTES"), "a ruled finding can't be disputed again")
+        XCTAssertFalse(fixSection(mixed).contains("AIROOM_DISPUTES"), "a ruled finding can't be disputed again")
 
         var cleared = task
         cleared.waivers = ProjectFlowEngine.maxWaivers
@@ -118,6 +122,179 @@ final class ProjectFlowExtrasTests: XCTestCase {
         noted.userOpinion = "結尾要換行"
         let withNotes = ProjectFlowEngine.taskReviewPrompt(cleared, reviewer: .codex, names: [:], ownerName: "小明", round: noted)
         XCTAssertTrue(withNotes.contains("附言：只改 a.txt") && withNotes.contains("意見：結尾要換行"), "the reviewer checks the owner's notes too")
+    }
+
+    /// Every review numbers its findings from f1, so a ruling is about the finding it holds and not about the number.
+    func testARulingSaysNothingAboutALaterFindingWithTheSameNumber() throws {
+        let earlier = FlowFinding(id: "f1", severity: "should-fix", location: "a", request: "加標題")
+        let later = FlowFinding(id: "f1", severity: "should-fix", location: "b", request: "改成藍色")
+        let reply = #"沒有改。\nAIROOM_DISPUTES: {"disputes":[{"finding":"f1","reason":"設計稿是橘色"}]}"#.replacingOccurrences(of: "\\n", with: "\n")
+        for verdict in [FlowVerdict.author, .review] {
+            var saved = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+            saved.rulings = [FlowRuling(finding: earlier, reason: "r", verdict: verdict, note: "舊的理由")]
+            saved.openFindings = [later]
+            // Projects saved before this was told apart look the same.
+            let task = try JSONDecoder().decode(FlowTask.self, from: JSONEncoder().encode(saved))
+            let section = fixSection(task)
+            XCTAssertTrue(section.contains("- [f1][should-fix] b：改成藍色") && section.contains("AIROOM_DISPUTES"), "\(verdict)")
+            XCTAssertFalse(section.contains("已裁定維持複核") || section.contains("舊的理由"), "\(verdict)")
+            XCTAssertEqual(ProjectFlowEngine.parseDisputes(reply, open: task.openFindings, ruled: task.rulings).disputes,
+                           [FlowDispute(findingID: "f1", reason: "設計稿是橘色")], "\(verdict)")
+        }
+    }
+
+    /// The last ruling on a finding is the one for the author, the reviewer and new disputes alike. The next review may
+    /// give the same finding another number or weight.
+    func testTheLastRulingOnAFindingCountsForEveryone() {
+        let first = FlowFinding(id: "f1", severity: "should-fix", location: "a", request: "加標題")
+        let again = [first, FlowFinding(id: "f2", severity: "should-fix", location: "a", request: "加標題"),
+                     FlowFinding(id: "f1", severity: "blocking", location: "a", request: "加標題")]
+        for finding in again {
+            for verdicts in [[FlowVerdict.review], [.author], [.author, .review], [.review, .author], [.author, .review, .author]] {
+                var task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+                // Ruled on by turns under the first number and the later one, and open under either.
+                task.rulings = verdicts.enumerated().map {
+                    FlowRuling(finding: $0.offset.isMultiple(of: 2) ? first : finding, reason: "r", verdict: $0.element, note: "理由 \($0.offset)")
+                }
+                for open in [first, finding] {
+                    task.openFindings = [open]
+                    let upheld = verdicts.last == .review, name = "\(finding) \(verdicts) \(open.id)"
+                    let reply = #"AIROOM_DISPUTES: {"disputes":[{"finding":"\#(open.id)","reason":"設計稿沒有"}]}"#
+                    let section = fixSection(task)
+                    XCTAssertEqual(section.contains("已裁定維持複核"), upheld, name)
+                    XCTAssertEqual(section.contains("（裁定理由：理由 \(verdicts.count - 1)）"), upheld, name)
+                    XCTAssertEqual(section.contains("AIROOM_DISPUTES"), !upheld, name)
+                    XCTAssertEqual(ProjectFlowEngine.parseDisputes(reply, open: [open], ruled: task.rulings).disputes.isEmpty, upheld, name)
+                    let review = ProjectFlowEngine.taskReviewPrompt(task, reviewer: .codex, names: [:])
+                    XCTAssertEqual(review.components(separatedBy: "a：加標題").count - 1, upheld ? 0 : 1, name)
+                }
+            }
+        }
+    }
+
+    private func review(_ findings: [(location: String, request: String, severity: String)]) throws -> [FlowFinding] {
+        let items = findings.map { ["location": $0.location, "request": $0.request, "severity": $0.severity] }
+        let data = try JSONSerialization.data(withJSONObject: ["verdict": "changes", "findings": items])
+        return ProjectFlowEngine.parseReview(String(decoding: data, as: UTF8.self)).findings
+    }
+
+    /// Only the beginning of a very long finding is kept. What was decided about it says nothing about one that goes on
+    /// differently.
+    func testFindingsThatDifferInAPartThatIsNotKeptAreDifferent() throws {
+        let long = String(repeating: "字", count: 1_600), path = String(repeating: "dir/", count: 80)
+        let pairs = [(("a", long + "甲"), ("a", long + "乙")), ((path + "甲", "改"), (path + "乙", "改"))]
+        for (first, second) in pairs {
+            let ruled = try XCTUnwrap(review([(first.0, first.1, "blocking")]).first)
+            let later = try review([("b", "別的", "blocking"), (second.0, second.1, "blocking"), (first.0, first.1, "should-fix")])
+            XCTAssertEqual([ruled.location, ruled.request], [later[1].location, later[1].request])
+            for verdict in [FlowVerdict.review, .author] {
+                var saved = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+                saved.rulings = [FlowRuling(finding: ruled, reason: "r", verdict: verdict)]
+                saved.openFindings = later
+                let task = try JSONDecoder().decode(FlowTask.self, from: JSONEncoder().encode(saved))
+                let inForce = FlowRulingsInForce(task)
+                XCTAssertEqual(Array(inForce.upheld.keys), verdict == .review ? ["f3"] : [])
+                XCTAssertTrue(inForce.settled.isEmpty, "f2 reads the same and is still open")
+                let reply = #"AIROOM_DISPUTES: {"disputes":[{"finding":"f2","reason":"r"}]}"#
+                XCTAssertEqual(ProjectFlowEngine.parseDisputes(reply, open: task.openFindings, ruled: task.rulings).disputes.map(\.findingID), ["f2"])
+            }
+        }
+    }
+
+    /// Findings that fit are saved as before, and what older versions saved can still be read.
+    func testOnlyAnOverlongFindingGetsADigest() throws {
+        func json(_ finding: FlowFinding) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(finding)) as? [String: Any])
+        }
+        let fits = FlowFinding(id: "f1", severity: "blocking", location: String(repeating: "a", count: 300), request: String(repeating: "字", count: 1_500))
+        XCTAssertEqual(try json(fits).keys.sorted(), ["id", "location", "request", "severity"])
+        let long = FlowFinding(id: "f1", severity: "blocking", location: fits.location, request: fits.request + "字")
+        var older = try json(long)
+        XCTAssertNotNil(older.removeValue(forKey: "digest"))
+        let restored = try JSONDecoder().decode(FlowFinding.self, from: JSONSerialization.data(withJSONObject: older))
+        XCTAssertEqual(restored, fits)
+        XCTAssertFalse(restored.isSameMatter(as: long), "nobody knows how the older one went on, so the author may dispute it")
+    }
+
+    /// Listed twice in one review it is one finding, which can only be decided one way.
+    func testAFindingListedTwiceIsOneFinding() throws {
+        let long = String(repeating: "字", count: 1_600)
+        let findings = try review([("a", "x", "optional"), ("b", "y", "blocking"), ("a", "x", "blocking"), ("b", "y", "should-fix"),
+                                   ("a", long + "甲", "blocking"), ("a", long + "乙", "blocking"), ("a", "z", "blocking")])
+        XCTAssertEqual(findings.map(\.id), ["f1", "f2", "f3", "f4", "f5"])
+        XCTAssertEqual(findings.map { "\($0.location)\($0.request.prefix(1))" }, ["ax", "by", "a字", "a字", "az"])
+        XCTAssertEqual(findings.map(\.severity), Array(repeating: "blocking", count: 5), "the heavier weight counts")
+        let texts = ProjectFlowEngine.parseReview(#"{"verdict":"changes","findings":["甲","乙","甲"]}"#).findings
+        XCTAssertEqual(texts.map(\.line), ["[f1][should-fix] 甲", "[f2][should-fix] 乙"])
+    }
+
+    /// Older versions kept both, and a project can be waiting for rulings on them. The order in which the author named
+    /// them does not decide.
+    func testOppositeRulingsOnASavedDuplicateMeanItIsFixed() {
+        let twins = ["f1", "f2"].map { FlowFinding(id: $0, severity: "blocking", location: "a", request: "加標題") }
+        for order in [["f1", "f2"], ["f2", "f1"]] {
+            for verdicts in [["f1": FlowVerdict.review, "f2": .author], ["f1": .author, "f2": .review], ["f1": .review, "f2": .review], ["f1": .author, "f2": .author]] {
+                var task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+                task.status = .disputed; task.returns = 1
+                task.openFindings = twins
+                task.disputes = order.map { FlowDispute(findingID: $0, reason: "理由 \($0)") }
+                ProjectFlowEngine.applyRulings(&task, verdicts: verdicts, notes: ["f1": "一", "f2": "二"])
+                let name = "\(order) \(verdicts)", fixed = verdicts.values.contains(.review)
+                XCTAssertEqual(task.rulings.count, 2, name)
+                XCTAssertTrue(task.rulings.allSatisfy { $0.verdict == verdicts[$0.finding.id] && $0.reason == "理由 \($0.finding.id)" }, name)
+                XCTAssertEqual(task.status, fixed ? .fixing : .reviewing, name)
+                XCTAssertEqual([task.returns, task.waivers], fixed ? [1, 0] : [0, 1], name)
+                XCTAssertEqual(fixSection(task).contains("已裁定維持複核"), fixed, name)
+                XCTAssertFalse(fixSection(task).contains("AIROOM_DISPUTES"), name)
+                XCTAssertEqual(ProjectFlowEngine.taskReviewPrompt(task, reviewer: .codex, names: [:]).contains("加標題"), !fixed, name)
+            }
+        }
+    }
+
+    /// A return is given back when at least one finding went to the author in the end.
+    func testAReturnIsGivenBackOnlyForAFindingTheAuthorWon() {
+        let long = String(repeating: "字", count: 1_500)
+        func rule(_ findings: [(request: String, verdict: FlowVerdict)]) -> [Int] {
+            var task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+            task.status = .disputed; task.returns = 2
+            // An earlier win was given back then.
+            task.rulings = [FlowRuling(finding: FlowFinding(id: "f1", severity: "blocking", location: "a", request: "早先"), reason: "r", verdict: .author)]
+            task.openFindings = findings.enumerated().map { FlowFinding(id: "f\($0 + 1)", severity: "blocking", location: "a", request: $1.request) }
+            task.disputes = task.openFindings.map { FlowDispute(findingID: $0.id, reason: "r") }
+            ProjectFlowEngine.applyRulings(&task, verdicts: Dictionary(uniqueKeysWithValues: findings.enumerated().map { ("f\($0 + 1)", $1.verdict) }))
+            return [task.returns, task.waivers]
+        }
+        XCTAssertEqual(rule([("x", .review)]), [2, 0])
+        XCTAssertEqual(rule([("x", .review), ("y", .author)]), [1, 1], "two different findings")
+        XCTAssertEqual(rule([("x", .author), ("x", .review)]), [2, 0], "one finding, decided both ways")
+        XCTAssertEqual(rule([("x", .author), ("x", .review), ("y", .author)]), [1, 1])
+        XCTAssertEqual(rule([(long + "甲", .author), (long + "乙", .review)]), [1, 1], "they only read the same")
+    }
+
+    /// Cut short, two findings can read the same. Then the reviewer must not be told to leave out the one that still counts.
+    func testAShortenedSettledFindingDoesNotCoverAnotherOne() {
+        let start = String(repeating: "同", count: 500)
+        let findings = ["甲", "乙", "丙"].map { FlowFinding(id: "f1", severity: "should-fix", location: "a", request: start + $0) }
+        let other = FlowFinding(id: "f2", severity: "should-fix", location: "b", request: start)
+        func settled(open: [FlowFinding], _ rulings: [(FlowFinding, FlowVerdict)], length: Int) -> [String] {
+            FlowRulingsInForce(open: open, rulings: rulings.map { FlowRuling(finding: $0.0, reason: "r", verdict: $0.1) })
+                .abridged(to: length).settled.map(\.location)
+        }
+        let author = [(findings[0], FlowVerdict.author), (other, .author)]
+        XCTAssertEqual(settled(open: [], author, length: 150), ["a", "b"])
+        XCTAssertEqual(settled(open: [findings[1]], author, length: 150), ["b"], "still open")
+        XCTAssertEqual(settled(open: [], author + [(findings[2], .review)], length: 150), ["b"], "decided for the review")
+        XCTAssertEqual(settled(open: [findings[1]], author + [(findings[2], .review)], length: 800), ["a", "b"], "nothing was cut")
+        XCTAssertEqual(settled(open: [findings[0]], author, length: 150), ["a", "b"], "the very same finding stays settled")
+    }
+
+    func testAnUpheldFindingComesWithItsOwnReason() {
+        let findings = ["加標題", "改成藍色"].map { FlowFinding(id: "f1", severity: "should-fix", location: "a", request: $0) }
+        var task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+        task.rulings = [FlowRuling(finding: findings[0], reason: "r", verdict: .review, note: "標題是必要的"),
+                        FlowRuling(finding: findings[1], reason: "r", verdict: .review, note: "設計稿是藍色")]
+        task.openFindings = [findings[0]]
+        XCTAssertTrue(fixSection(task).contains("a：加標題（裁定理由：標題是必要的）"))
     }
 
     func testTaskPromptsStayOnFileTools() {

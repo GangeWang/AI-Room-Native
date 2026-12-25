@@ -61,8 +61,9 @@ final class FlowTaskRunner: ProjectFlowRecords {
                 var delivered = min(current.supplements.count, max(0, current.supplementsSent ?? 0))
                 let reply = try await context.call(id, agent: current.member, folder: folder.path, access: .stagedWrite,
                                                    stage: "執行任務「\(current.title)」") { space in
-                    let batch = try FlowPromptBatch.next(current, from: delivered, limit: space) { part in
-                        ProjectFlowEngine.taskPrompt(part, flow: flow, round: round, names: names, ownerName: owner, profile: profile)
+                    let batch = try FlowPromptBatch.next(current, from: delivered, limit: space) { part, rulings in
+                        ProjectFlowEngine.taskPrompt(part, rulings: rulings, flow: flow, round: round, names: names,
+                                                     ownerName: owner, profile: profile)
                     }
                     delivered = batch.end
                     return batch.text
@@ -135,9 +136,9 @@ final class FlowTaskRunner: ProjectFlowRecords {
         while true {
             let reply = try await context.call(id, agent: reviewer, folder: folder.path, access: .readFiles,
                                                stage: "複核「\(task.title)」") { space in
-                let batch = try FlowPromptBatch.next(task, from: offset, limit: space, reviewing: true) { part in
-                    ProjectFlowEngine.taskReviewPrompt(part, reviewer: reviewer, names: names, ownerName: owner,
-                                                       round: round, persona: persona)
+                let batch = try FlowPromptBatch.next(task, from: offset, limit: space, reviewing: true) { part, rulings in
+                    ProjectFlowEngine.taskReviewPrompt(part, rulings: rulings, reviewer: reviewer, names: names,
+                                                       ownerName: owner, round: round, persona: persona)
                 }
                 offset = batch.end
                 return batch.text
@@ -149,11 +150,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
                 // At the return limit we keep the findings and merge, so we still have to
                 // check every remaining batch. Finding IDs start again at f1 in each reply.
                 if var previous = unresolved {
-                    let base = previous.findings.count
-                    for (i, var finding) in review.findings.enumerated() {
-                        finding.id = "f\(base + i + 1)"
-                        previous.findings.append(finding)
-                    }
+                    for finding in review.findings { previous.findings.add(finding) }
                     previous.summary += "\n" + review.summary
                     unresolved = previous
                 } else {
