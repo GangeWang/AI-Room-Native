@@ -39,6 +39,18 @@ struct HostWords: BilingualPresentation {
         }
     }
 
+    func toast(_ notice: WorkstationNotice) -> HostToast {
+        let words: (title: String, body: String) = switch notice {
+        case .desk(let notice): DeskPresentation(language: language).notification(notice)
+        case .room(let notice, let text):
+            (RoomPresentation(language: language).title(notice), RoomPresentation(language: language).body(notice, text))
+        case .project(let notice): ProjectPresentation(language: language).notification(notice)
+        case .memoryProposal(let notice): MemberPresentation(language: language).notification(notice)
+        case .commandRoom(let notice): notice.message
+        }
+        return HostToast(title: onWindows(words.title), body: onWindows(words.body))
+    }
+
     func error(_ error: any Error) -> String {
         // The core has no Chinese for this one where the program is not a Mac's.
         if case NativeCLIError.executableMissing(let name) = error {

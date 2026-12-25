@@ -7,17 +7,24 @@ import Foundation
 @MainActor
 final class HostReports {
     private var takers: [(WorkstationReport) -> Bool] = []
+    private var listeners: [(WorkstationReport) -> Void] = []
     var other: (WorkstationReport) -> Void = { _ in }
+    /// What the owner should hear of even when the window is not in front.
+    var notify: (WorkstationNotice) -> Void = { _ in }
     /// Called right before the lounge's daily opening, once per launch.
     var beforeOpening: (Date) -> Void = { _ in }
 
     var outlets: WorkstationOutlets {
-        var outlets = WorkstationOutlets(report: { [weak self] in self?.take($0) })
+        var outlets = WorkstationOutlets(report: { [weak self] in self?.take($0) }, notify: { [weak self] in self?.notify($0) })
         outlets.beforeOpening = { [weak self] in self?.beforeOpening($0) }
         return outlets
     }
 
+    /// Hears everything and keeps nothing from anyone else.
+    func listen(_ body: @escaping (WorkstationReport) -> Void) { listeners.append(body) }
+
     func take(_ report: WorkstationReport) {
+        for listener in listeners { listener(report) }
         if !takers.contains(where: { $0(report) }) { other(report) }
     }
 
@@ -37,3 +44,6 @@ final class HostReports {
 
 /// Words for the owner that belong to no page. The client shows them wherever the owner is.
 struct HostNotice: Encodable, Equatable { let text: String, isProblem: Bool }
+
+/// A notification outside the window.
+struct HostToast: Encodable, Equatable { let title: String, body: String }

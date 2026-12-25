@@ -67,6 +67,10 @@ package final class HostSession {
             guard let self, let host = self.host, let notice = HostWords(host).notice(report) else { return }
             self.say("notice", notice)
         }
+        reports.notify = { [weak self] notice in
+            guard let self, let host = self.host else { return }
+            self.say("notify", HostWords(host).toast(notice))
+        }
         watch = HostWatch(host) { [weak self] in self?.views.changed() }
         for page in pages(host) { page.add(to: views, commands) }
         struct View: Decodable { let view: String, key: String }
@@ -85,7 +89,7 @@ package final class HostSession {
          RoundtablePage(host: host, reports: reports),
          ProjectsPage(host: host, reports: reports),
          CommandRoomsPage(host: host),
-         LivePage(host: host),
+         LivePage(host: host)]
     }
 
     private func carryOut(_ call: HostWire.Call, _ line: Data) throws {

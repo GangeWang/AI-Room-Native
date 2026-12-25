@@ -5,6 +5,8 @@ namespace AIROOM.Desktop;
 internal sealed class Installation
 {
     public string Home { get; }
+    /// <summary>Started with `--data`.</summary>
+    public bool IsTrial { get; }
     public string DataFolder => Path.Combine(Home, "data");
     public string PreferencesFile => Path.Combine(Home, "window.json");
     public string LogFile => Path.Combine(Home, "app.log");
@@ -19,6 +21,7 @@ internal sealed class Installation
     public Installation(string[] args)
     {
         var at = Array.IndexOf(args, "--data");
+        IsTrial = at >= 0;
         // Not `AIROOMNative`: that folder belongs to the older app, which stays usable.
         Home = at >= 0 && at + 1 < args.Length ? Path.GetFullPath(args[at + 1])
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI Room");

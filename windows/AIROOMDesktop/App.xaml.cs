@@ -29,6 +29,18 @@ public partial class App : Application
         {
             if (station.Host.State is Client.HostState.Restarting or Client.HostState.Failed) Log.Write($"host {station.Host.State} {station.Host.Failure?.Message}");
         };
+        // A copy for trying things out leaves no trace in Windows' own settings.
+        if (!installation.IsTrial)
+        {
+            var notifier = new Notifier(BringToFront);
+            var isInFront = true;
+            window.Activated += (_, change) => isInFront = change.WindowActivationState != WindowActivationState.Deactivated;
+            window.Closed += (_, _) => notifier.Close();
+            station.Host.Said += (what, with) =>
+            {
+                if (what == "notify" && !isInFront) notifier.Post(with.GetProperty("title").GetString() ?? "", with.GetProperty("body").GetString() ?? "");
+            };
+        }
         station.Host.Start();
     }
 
