@@ -104,7 +104,7 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
             if request.prompt.contains("請複核") {
                 if atLimit {
                     let change = request.prompt.contains(requirements[15]) ? "Last" : "First"
-                    return #"{"verdict":"changes","summary":"Edit","findings":[{"severity":"blocking","request":"\#(change)"}]}"#
+                    return #"{"verdict":"changes","summary":"Edit","findings":[{"severity":"blocking","request":"\#(change)"},{"severity":"blocking","request":"Both"}]}"#
                 }
                 if request.prompt.contains(requirements[15]), refusals.next() == 1 { return "undecided" }
                 return #"{"verdict":"pass","summary":"Fine"}"#
@@ -123,8 +123,8 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
         if atLimit {
             let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
             XCTAssertEqual(task.returns, ProjectFlowEngine.maxReturns)
-            XCTAssertEqual(task.openFindings.map(\.request), ["First", "Last"])
-            XCTAssertEqual(task.openFindings.map(\.id), ["f1", "f2"])
+            XCTAssertEqual(task.openFindings.map(\.request), ["First", "Both", "Last"])
+            XCTAssertEqual(task.openFindings.map(\.id), ["f1", "f2", "f3"])
             try await acceptAll(bench)
             return
         }
@@ -435,6 +435,9 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
         let cases: [(Int, Int) -> (location: String, request: String)] = [
             { ("sample.txt", "F\($1) \(long)-REVIEW-\($0)") },
             { (String(repeating: "x", count: 110) + "/file-\($0).txt", "F\($1) \(long)") },
+            // Not even the archive keeps the end of these.
+            { ("sample.txt", "F\($1) \(long)\(long)-REVIEW-\($0)") },
+            { (String(repeating: "x", count: 310) + "/file-\($0).txt", "F\($1) \(long)") },
         ]
         for (n, finding) in cases.enumerated() {
             let bench = try await disputed(30, finding: finding)

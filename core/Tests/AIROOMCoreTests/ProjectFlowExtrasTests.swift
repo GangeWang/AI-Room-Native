@@ -172,6 +172,84 @@ final class ProjectFlowExtrasTests: XCTestCase {
         }
     }
 
+    private func review(_ findings: [(location: String, request: String, severity: String)]) throws -> [FlowFinding] {
+        let items = findings.map { ["location": $0.location, "request": $0.request, "severity": $0.severity] }
+        let data = try JSONSerialization.data(withJSONObject: ["verdict": "changes", "findings": items])
+        return ProjectFlowEngine.parseReview(String(decoding: data, as: UTF8.self)).findings
+    }
+
+    /// Only the beginning of a very long finding is kept. What was decided about it says nothing about one that goes on
+    /// differently.
+    func testFindingsThatDifferInAPartThatIsNotKeptAreDifferent() throws {
+        let long = String(repeating: "字", count: 1_600), path = String(repeating: "dir/", count: 80)
+        let pairs = [(("a", long + "甲"), ("a", long + "乙")), ((path + "甲", "改"), (path + "乙", "改"))]
+        for (first, second) in pairs {
+            let ruled = try XCTUnwrap(review([(first.0, first.1, "blocking")]).first)
+            let later = try review([("b", "別的", "blocking"), (second.0, second.1, "blocking"), (first.0, first.1, "should-fix")])
+            XCTAssertEqual([ruled.location, ruled.request], [later[1].location, later[1].request])
+            for verdict in [FlowVerdict.review, .author] {
+                var saved = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+                saved.rulings = [FlowRuling(finding: ruled, reason: "r", verdict: verdict)]
+                saved.openFindings = later
+                let task = try JSONDecoder().decode(FlowTask.self, from: JSONEncoder().encode(saved))
+                let inForce = FlowRulingsInForce(task)
+                XCTAssertEqual(Array(inForce.upheld.keys), verdict == .review ? ["f3"] : [])
+                XCTAssertTrue(inForce.settled.isEmpty, "f2 reads the same and is still open")
+                let reply = #"AIROOM_DISPUTES: {"disputes":[{"finding":"f2","reason":"r"}]}"#
+                XCTAssertEqual(ProjectFlowEngine.parseDisputes(reply, open: task.openFindings, ruled: task.rulings).disputes.map(\.findingID), ["f2"])
+            }
+        }
+    }
+
+    /// Findings that fit are saved as before, and what older versions saved can still be read.
+    func testOnlyAnOverlongFindingGetsADigest() throws {
+        func json(_ finding: FlowFinding) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(finding)) as? [String: Any])
+        }
+        let fits = FlowFinding(id: "f1", severity: "blocking", location: String(repeating: "a", count: 300), request: String(repeating: "字", count: 1_500))
+        XCTAssertEqual(try json(fits).keys.sorted(), ["id", "location", "request", "severity"])
+        let long = FlowFinding(id: "f1", severity: "blocking", location: fits.location, request: fits.request + "字")
+        var older = try json(long)
+        XCTAssertNotNil(older.removeValue(forKey: "digest"))
+        let restored = try JSONDecoder().decode(FlowFinding.self, from: JSONSerialization.data(withJSONObject: older))
+        XCTAssertEqual(restored, fits)
+        XCTAssertFalse(restored.isSameMatter(as: long), "nobody knows how the older one went on, so the author may dispute it")
+    }
+
+    /// Listed twice in one review it is one finding, which can only be decided one way.
+    func testAFindingListedTwiceIsOneFinding() throws {
+        let long = String(repeating: "字", count: 1_600)
+        let findings = try review([("a", "x", "optional"), ("b", "y", "blocking"), ("a", "x", "blocking"), ("b", "y", "should-fix"),
+                                   ("a", long + "甲", "blocking"), ("a", long + "乙", "blocking"), ("a", "z", "blocking")])
+        XCTAssertEqual(findings.map(\.id), ["f1", "f2", "f3", "f4", "f5"])
+        XCTAssertEqual(findings.map { "\($0.location)\($0.request.prefix(1))" }, ["ax", "by", "a字", "a字", "az"])
+        XCTAssertEqual(findings.map(\.severity), Array(repeating: "blocking", count: 5), "the heavier weight counts")
+        let texts = ProjectFlowEngine.parseReview(#"{"verdict":"changes","findings":["甲","乙","甲"]}"#).findings
+        XCTAssertEqual(texts.map(\.line), ["[f1][should-fix] 甲", "[f2][should-fix] 乙"])
+    }
+
+    /// Older versions kept both, and a project can be waiting for rulings on them. The order in which the author named
+    /// them does not decide.
+    func testOppositeRulingsOnASavedDuplicateMeanItIsFixed() {
+        let twins = ["f1", "f2"].map { FlowFinding(id: $0, severity: "blocking", location: "a", request: "加標題") }
+        for order in [["f1", "f2"], ["f2", "f1"]] {
+            for verdicts in [["f1": FlowVerdict.review, "f2": .author], ["f1": .author, "f2": .review], ["f1": .review, "f2": .review], ["f1": .author, "f2": .author]] {
+                var task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+                task.status = .disputed; task.returns = 1
+                task.openFindings = twins
+                task.disputes = order.map { FlowDispute(findingID: $0, reason: "理由 \($0)") }
+                ProjectFlowEngine.applyRulings(&task, verdicts: verdicts, notes: ["f1": "一", "f2": "二"])
+                let name = "\(order) \(verdicts)", fixed = verdicts.values.contains(.review)
+                XCTAssertEqual(task.rulings.count, 2, name)
+                XCTAssertTrue(task.rulings.allSatisfy { $0.verdict == verdicts[$0.finding.id] && $0.reason == "理由 \($0.finding.id)" }, name)
+                XCTAssertEqual(task.status, fixed ? .fixing : .reviewing, name)
+                XCTAssertEqual(fixSection(task).contains("已裁定維持複核"), fixed, name)
+                XCTAssertFalse(fixSection(task).contains("AIROOM_DISPUTES"), name)
+                XCTAssertEqual(ProjectFlowEngine.taskReviewPrompt(task, reviewer: .codex, names: [:]).contains("加標題"), !fixed, name)
+            }
+        }
+    }
+
     /// Cut short, two findings can read the same. Then the reviewer must not be told to leave out the one that still counts.
     func testAShortenedSettledFindingDoesNotCoverAnotherOne() {
         let start = String(repeating: "同", count: 500)

@@ -150,11 +150,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
                 // At the return limit we keep the findings and merge, so we still have to
                 // check every remaining batch. Finding IDs start again at f1 in each reply.
                 if var previous = unresolved {
-                    let base = previous.findings.count
-                    for (i, var finding) in review.findings.enumerated() {
-                        finding.id = "f\(base + i + 1)"
-                        previous.findings.append(finding)
-                    }
+                    for finding in review.findings { previous.findings.add(finding) }
                     previous.summary += "\n" + review.summary
                     unresolved = previous
                 } else {
