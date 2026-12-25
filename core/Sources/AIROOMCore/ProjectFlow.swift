@@ -75,6 +75,11 @@ public struct FlowTask: Identifiable, Codable, Equatable, Sendable {
     public var waivers: Int
     /// The step a failed task was on, so 繼續 resumes a fix or review on the same copy.
     public var failedAt: FlowTaskStatus?
+    /// How many of `supplements` the member knew of when they last finished work on this copy; nil before that.
+    public var supplementsSent: Int?
+
+    /// Supplements the owner added after the member was asked. The task is not finished before they are dealt with.
+    public var unsentSupplements: [String] { supplementsSent.map { Array(supplements.dropFirst($0)) } ?? [] }
 
     public init(id: UUID = UUID(), key: String, roundKey: String, title: String, member: MemberID, goal: String,
                 criteria: [String] = [], dependencies: [String] = [], files: [String] = []) {
@@ -109,6 +114,7 @@ public struct FlowTask: Identifiable, Codable, Equatable, Sendable {
         rulings = (try? box.decodeIfPresent([FlowRuling].self, forKey: .rulings)) ?? []
         waivers = (try? box.decodeIfPresent(Int.self, forKey: .waivers)) ?? 0
         failedAt = try? box.decodeIfPresent(FlowTaskStatus.self, forKey: .failedAt)
+        supplementsSent = try? box.decodeIfPresent(Int.self, forKey: .supplementsSent)
     }
 }
 
@@ -150,6 +156,8 @@ public struct FlowPlan: Codable, Equatable, Sendable {
         self.acceptance = acceptance; self.rounds = rounds; self.tasks = tasks; self.version = version
     }
     public func tasks(in round: FlowRound) -> [FlowTask] { tasks.filter { $0.roundKey == round.key } }
+    /// Whether nothing is left to do in the round, so that it can be reported on and accepted.
+    func isFinished(_ round: FlowRound) -> Bool { tasks(in: round).allSatisfy { $0.status == .done } }
 }
 
 public struct ProjectFlow: Identifiable, Codable, Equatable, Sendable {
@@ -223,6 +231,12 @@ public struct ProjectFlow: Identifiable, Codable, Equatable, Sendable {
         if step == .executing, activeRound?.status == .awaitingAcceptance { step = .acceptance }
     }
 
+    /// Up to 0.7.0 tasks could be added to a round that waited for the owner, and stayed undone. It goes back to work first.
+    var awaitsWithOpenTasks: Bool {
+        guard step == .acceptance, let plan, let round = activeRound else { return false }
+        return round.status == .awaitingAcceptance && !plan.isFinished(round)
+    }
+
     /// Every round is accepted and written, but the summary that closes this segment is still missing.
     public var lacksSummary: Bool {
         guard step == .acceptance, let plan, !plan.rounds.isEmpty else { return false }
@@ -233,11 +247,13 @@ public struct ProjectFlow: Identifiable, Codable, Equatable, Sendable {
     /// after the app closed in the middle of it, which leaves no mark. Read it only while no project is running.
     public var canContinue: Bool {
         guard step == .executing, let plan, let round = activeRound, [.executing, .checking].contains(round.status) else {
-            return lacksSummary
+            return lacksSummary || awaitsWithOpenTasks
         }
         let open = plan.tasks(in: round).filter { $0.status != .done }
-        // A round that only waits for a ruling goes on by itself after it.
-        return paused || open.isEmpty || open.contains { $0.status != .disputed }
+        // What waits for a ruling goes on by itself after it, and so does what is listed later and depends on that.
+        var ruling: Set<String> = []
+        for task in open where task.status == .disputed || !ruling.isDisjoint(with: task.dependencies) { ruling.insert(task.key) }
+        return paused || open.isEmpty || open.contains { !ruling.contains($0.key) }
     }
 
     public var activeRound: FlowRound? {
@@ -339,7 +355,7 @@ public enum ProjectFlowEngine {
             \(accepted.map { "- \($0.title)：\(String($0.report.prefix(600)))" }.joined(separator: "\n"))
 
             """
-            return "\(done)尚未完成部分的目前方案（第 \(plan.version) 版）：\(data)\n\(ownerName)要求修改：\(flow.planRequests.last ?? "")\n只輸出還沒完成的輪次與任務。"
+            return "\(done)尚未完成部分的目前方案（第 \(plan.version) 版）：\(data)\n\(ownerName)要求修改：\(flow.planRequests.last ?? "")\n只輸出還沒完成的輪次與任務；任務若有 supplements（\(ownerName)後來補充的要求），要併進新方案的 goal 或 criteria。"
         } ?? ""
         return """
         你是 \(lead)，被\(ownerName)選為 AIROOM 專案「\(flow.title)」的負責人。請寫出可執行的方案。
@@ -366,6 +382,7 @@ public enum ProjectFlowEngine {
         let deps = plan?.tasks.filter { task.dependencies.contains($0.key) }
             .map { "- \($0.title)（\(names[$0.member] ?? $0.member.rawValue)）：\(String($0.summary.prefix(1_500)))" }.joined(separator: "\n") ?? ""
         let fix = task.status == .fixing ? fixSection(task, ownerName: ownerName) : ""
+        let unsent = task.unsentSupplements, known = task.supplements.dropLast(unsent.count)
         return """
         你是 \(names[task.member] ?? task.member.rawValue)，在 AIROOM 專案「\(flow.title)」執行一項任務。目前資料夾是這項任務專用的副本；只修改這個資料夾內的檔案，絕對不要動其他路徑。\(ownerName)驗收前，原始專案不會改變。
         只用檔案工具（讀取、搜尋、編輯、寫檔）完成工作；不要用終端機指令（shell），寫入執行端不會放行，指令會被拒絕而且整個回合不會有回覆。
@@ -379,9 +396,20 @@ public enum ProjectFlowEngine {
         完成標準：\n\(task.criteria.map { "- \($0)" }.joined(separator: "\n"))
         \(task.files.isEmpty ? "" : "預計修改的檔案：\(task.files.joined(separator: "、"))。同一輪可能有其他成員同時在改別的檔案；盡量只改這些，必須改別的檔案時在報告裡說明。")
         \(deps.isEmpty ? "" : "前置任務的成果：\n\(deps)")
-        \(task.supplements.isEmpty ? "" : "補充要求：\n\(task.supplements.map { "- \($0)" }.joined(separator: "\n"))")
+        \(known.isEmpty ? "" : "補充要求：\n\(known.map { "- \($0)" }.joined(separator: "\n"))")
         \(fix)
+        \(unsent.isEmpty ? "" : supplementSection(task, unsent, alone: fix.isEmpty, ownerName: ownerName))
         完成後用一段話說明你改了什麼，再逐條說明每個完成標準是否做到、怎麼驗證的。不要聲稱做了沒做的事。
+        """
+    }
+
+    /// Requirements that came while the member was working: they go on from what they made, and do not do it twice.
+    private static func supplementSection(_ task: FlowTask, _ added: [String], alone: Bool, ownerName: String) -> String {
+        """
+        這項任務已經做過一次，目前資料夾就是做完的樣子，不要重做。\(ownerName)後來又補充了以下要求，\(alone ? "只處理這些" : "和上面的問題一起處理")：
+        \(added.map { "- \($0)" }.joined(separator: "\n"))
+        上次的完成說明：\(String(task.summary.prefix(4_000)))
+        這次的說明要涵蓋整項任務，包含上次做完的部分。
         """
     }
 
@@ -425,6 +453,7 @@ public enum ProjectFlowEngine {
         \(persona)
         任務目標：\(task.goal)
         完成標準：\n\(task.criteria.map { "- \($0)" }.joined(separator: "\n"))
+        \(task.supplements.isEmpty ? "" : "\(ownerName)後來補充的要求，也要核對：\n\(task.supplements.map { "- \($0)" }.joined(separator: "\n"))")
         變更的檔案：\(task.changes.map { "\($0.kind.rawValue) \($0.path)" }.joined(separator: "、"))
         他的說明：\(String(task.summary.prefix(4_000)))
         \(notes)
@@ -476,7 +505,7 @@ public enum ProjectFlowEngine {
     /// The JSON shape echoed back to the lead when revising a plan.
     struct PlanSketch: Encodable {
         struct Round: Encodable { var key, title, goal: String }
-        struct Task: Encodable { var key, round, title, member, goal: String; var criteria, dependencies: [String] }
+        struct Task: Encodable { var key, round, title, member, goal: String; var criteria, dependencies: [String]; var supplements: [String]? }
         var objective, scope: String
         var deliverables, acceptance: [String]
         var rounds: [Round]
@@ -485,7 +514,8 @@ public enum ProjectFlowEngine {
             objective = plan.objective; scope = plan.scope; deliverables = plan.deliverables; acceptance = plan.acceptance
             rounds = plan.rounds.map { Round(key: $0.key, title: $0.title, goal: $0.goal) }
             tasks = plan.tasks.map { Task(key: $0.key, round: $0.roundKey, title: $0.title, member: $0.member.handle,
-                                          goal: $0.goal, criteria: $0.criteria, dependencies: $0.dependencies) }
+                                          goal: $0.goal, criteria: $0.criteria, dependencies: $0.dependencies,
+                                          supplements: $0.supplements.isEmpty ? nil : $0.supplements) }
         }
     }
 }
@@ -504,10 +534,22 @@ public final class ProjectWorkspace {
 
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
-    /// The round's integration copy, taken from the project folder when the round starts.
-    public func roundFolder(_ round: UUID, original: String) throws -> URL {
-        let work = rounds.workingDirectory(round)
-        return exists(work) ? work : try rounds.prepare(id: round, source: URL(fileURLWithPath: original))
+    /// The round's integration copy, taken from the project folder when the round starts. `fresh` when no work went into
+    /// the round yet: a copy that is already there may have been cut off by an older version, which left no mark.
+    public func roundFolder(_ round: UUID, original: String, fresh: Bool = false) throws -> URL {
+        if !fresh, rounds.isComplete(round) { return rounds.workingDirectory(round) }
+        if hasRound(round) { try rounds.discard(id: round) }
+        return try rounds.prepare(id: round, source: URL(fileURLWithPath: original))
+    }
+
+    public func hasRound(_ round: UUID) -> Bool { exists(rounds.stageDirectory(round)) }
+    /// Whether the round has a copy that work can go on in. One that was cut off holds nobody's work.
+    public func hasWholeRound(_ round: UUID) -> Bool { rounds.isComplete(round) }
+
+    /// Whether the project folder shows that the listed changes are not in it. Edited files do not tell.
+    private func lacks(_ changes: [FileChange], original: String) -> Bool {
+        let folder = URL(fileURLWithPath: original)
+        return changes.contains { $0.kind != .modified && exists(folder.appendingPathComponent($0.path)) == ($0.kind == .deleted) }
     }
 
     /// A fresh copy of the round's current state for one task attempt.
@@ -518,16 +560,46 @@ public final class ProjectWorkspace {
 
     /// The task's copy as it was left (a fix or review in progress), if it still exists.
     public func existingTaskFolder(_ task: UUID) -> URL? {
-        let work = tasks.workingDirectory(task)
-        return exists(work) ? work : nil
+        tasks.isComplete(task) ? tasks.workingDirectory(task) : nil
     }
 
     public func taskChanges(_ task: UUID) -> [FileChange] { (try? tasks.changes(id: task)) ?? [] }
 
+    /// The round's copy remembers which tasks are in it. The saved state can be older than the merge, and a task
+    /// that ran again on top of its own work would do everything twice.
+    private func mergeMark(_ task: UUID, round: UUID) -> URL {
+        rounds.stageDirectory(round).appendingPathComponent("merged", isDirectory: true).appendingPathComponent(task.uuidString)
+    }
+
+    /// How many added requirements the task's work in the round's copy covers; nil when its work is not there.
+    /// Finishes a merge that was interrupted: both copies are the app's own.
+    public func merged(_ task: UUID, round: UUID) throws -> Int? {
+        func count(_ file: URL) throws -> Int? { exists(file) ? Int(try String(contentsOf: file, encoding: .utf8)) : nil }
+        if let covered = try count(mergeMark(task, round: round)) { return covered }
+        guard tasks.wasInterrupted(task) else { return nil }
+        let supplements = try count(coverage(task)) ?? 0
+        do { try tasks.finishWriteBack(id: task, original: rounds.workingDirectory(round)) { try remember(task, round: round, supplements) } }
+        catch WorkspaceError.conflict { return nil } // Then it is done again. Any other failure can pass, and the work is kept.
+        try? tasks.discard(id: task)
+        return supplements
+    }
+
+    /// The same number beside the task's copy, for a merge that does not get as far as the mark.
+    private func coverage(_ task: UUID) -> URL { tasks.stageDirectory(task).appendingPathComponent("supplements") }
+
+    private func remember(_ task: UUID, round: UUID, _ supplements: Int) throws {
+        let mark = mergeMark(task, round: round)
+        try FileManager.default.createDirectory(at: mark.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(String(supplements).utf8).write(to: mark, options: .atomic)
+    }
+
     /// Merges a finished task into the round copy (conflict-checked), then drops the task copy.
     @discardableResult
-    public func mergeTask(_ task: UUID, round: UUID) throws -> [FileChange] {
-        let merged = try tasks.apply(id: task, original: rounds.workingDirectory(round))
+    public func mergeTask(_ task: UUID, round: UUID, supplements: Int = 0) throws -> [FileChange] {
+        try Data(String(supplements).utf8).write(to: coverage(task))
+        // Part of the merge: when it cannot be remembered, the files go back.
+        let merged = try tasks.apply(id: task, original: rounds.workingDirectory(round), rebaseline: false) { _ in try remember(task, round: round, supplements) }
+        if merged.isEmpty { try remember(task, round: round, supplements) }
         // The work is merged. A copy that cannot be removed now is cleared when the task needs a new one.
         try? tasks.discard(id: task)
         return merged
@@ -539,14 +611,48 @@ public final class ProjectWorkspace {
         try rounds.preview(id: round, file: path)
     }
 
-    /// Writes an accepted round into the project folder; refuses on conflicts. Files that are already there, because
-    /// the app stopped before it could save that the round was accepted, are no conflict. The copy stays until `dropRound`.
-    public func acceptRound(_ round: UUID, original: String) throws {
+    /// Before work goes on in a round that waited for the owner. The project folder may already hold the round, when the
+    /// app stopped before it could save that it was accepted. The next version then replaces that one.
+    /// Without a whole copy it goes on from the project folder. False when that shows that the round's work is lost.
+    public func reopenRound(_ round: UUID, original: String, reported: [FileChange]) throws -> Bool {
         let folder = URL(fileURLWithPath: original)
-        do { _ = try rounds.apply(id: round, original: folder) }
-        catch let conflict as WorkspaceError {
-            guard case .conflict = conflict, try rounds.isWritten(id: round, original: folder) else { throw conflict }
+        guard rounds.isComplete(round) else {
+            _ = try roundFolder(round, original: original)
+            return !lacks(reported, original: original)
         }
+        let written = try rounds.looksWritten(id: round, original: folder, reported: reported)
+        if try !unreported(round, reported).isEmpty {
+            // Up to 0.7.0 the copy was removed in its place once the round was written. If that stopped half-way, the project
+            // folder has what this copy lacks. Otherwise the files are missing because of a change nobody got to see.
+            if written {
+                _ = try roundFolder(round, original: original, fresh: true)
+                return true
+            }
+            try rounds.restoreMissing(id: round, except: reported)
+        }
+        // A round is written as a whole. Where only some of it is there, that is not from here.
+        if written { try rounds.rememberFound(id: round, original: folder) }
+        return true
+    }
+
+    /// Changes in the round's copy that its report does not list. Which kind of edit it was only matters for a deletion.
+    private func unreported(_ round: UUID, _ reported: [FileChange]) throws -> [FileChange] {
+        try rounds.changes(id: round).filter { change in
+            !reported.contains { $0.path == change.path && (change.kind != .deleted || $0.kind == .deleted) }
+        }
+    }
+
+    /// Writes an accepted round into the project folder; refuses on conflicts. Files that are already there, because
+    /// the app stopped before it could save that the round was accepted, are no conflict. The owner accepts what was
+    /// `reported`, so nothing else is written. The copy stays until `dropRound`.
+    public func acceptRound(_ round: UUID, original: String, reported: [FileChange]? = nil) throws {
+        let folder = URL(fileURLWithPath: original)
+        if let reported {
+            let others = try unreported(round, reported).map(\.path)
+            guard others.isEmpty else { throw WorkspaceError.unreported(others) }
+        }
+        // Should saving the acceptance fail, the round is written all the same, whatever the owner does to the files next.
+        try rounds.writeBack(id: round, original: folder, remembers: true)
     }
 
     /// Clears the copy of a round that was written and saved as accepted. What cannot be removed goes with the project.

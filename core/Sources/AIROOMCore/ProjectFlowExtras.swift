@@ -178,14 +178,19 @@ extension ProjectFlowEngine {
     /// isn't busy or out of quota, and their files don't overlap anything running.
     public static func readyTasks(in round: FlowRound, plan: FlowPlan, active: Set<UUID>, maxParallel: Int,
                                   unavailable: Set<MemberID> = []) -> [FlowTask] {
-        let done = Set(plan.tasks.filter { $0.status == .done }.map(\.key))
+        // A dependency names a task listed before it. Only this round's can hold one up: earlier rounds are finished, a later
+        // one cannot start before, and the lead may use the same keys again in each round.
+        var open: Set<String> = []
         var running = plan.tasks.filter { active.contains($0.id) }
         var picked: [FlowTask] = []
-        for task in plan.tasks(in: round) where [.pending, .fixing, .reviewing].contains(task.status) && !active.contains(task.id) {
+        for task in plan.tasks(in: round) where task.status != .done {
+            let free = open.isDisjoint(with: task.dependencies)
+            open.insert(task.key)
+            guard free, [.pending, .fixing, .reviewing].contains(task.status), !active.contains(task.id) else { continue }
             guard running.count < min(3, max(1, maxParallel)) else { break }
             // A task waiting for review needs its reviewer, not its author.
             let worker = task.status == .reviewing ? (task.reviewer ?? task.member) : task.member
-            guard task.dependencies.allSatisfy(done.contains), !unavailable.contains(worker),
+            guard !unavailable.contains(worker),
                   !running.contains(where: { $0.member == task.member }),
                   running.allSatisfy({ !filesOverlap($0.files, task.files) }) else { continue }
             picked.append(task)
@@ -310,6 +315,7 @@ extension ProjectFlowEngine {
         \(persona)
         任務目標：\(task.goal)
         完成標準：\n\(task.criteria.map { "- \($0)" }.joined(separator: "\n"))
+        \(task.supplements.isEmpty ? "" : "\(ownerName)後來補充的要求：\n\(task.supplements.map { "- \($0)" }.joined(separator: "\n"))")
         變更的檔案：\(task.changes.map { "\($0.kind.rawValue) \($0.path)" }.joined(separator: "、"))
         作者這次的說明：\(String(task.summary.prefix(3_000)))
         \(notes)

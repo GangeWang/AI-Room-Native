@@ -5,99 +5,7 @@ import XCTest
 
 /// A project that stopped part-way (a failed call, the app closing, a copy that cannot be removed) has to be able to go on.
 @MainActor
-final class ProjectFlowContinuationTests: XCTestCase {
-    private let plan = """
-    {"rounds":[{"key":"one","title":"Fixture round","goal":"Update fixture"}],
-     "tasks":[{"key":"edit","round":"one","title":"Edit the fixture","member":"codex",
-               "goal":"Update the fixture","files":["sample.txt"]}]}
-    """
-    private let twoRounds = """
-    {"rounds":[{"key":"one","title":"Fixture round","goal":"Update fixture"},{"key":"two","title":"Second","goal":"Another file"}],
-     "tasks":[{"key":"edit","round":"one","title":"Edit the fixture","member":"codex","goal":"Update the fixture","files":["sample.txt"]},
-              {"key":"next","round":"two","title":"New document","member":"codex","goal":"Create deliverable","files":["second.txt"]}]}
-    """
-    private lazy var activity = ActivityState()
-    private var running: Bool { activity.flowRunning }
-    private var reports: [ProjectReport?] = []
-    private var root: URL!
-
-    override func setUp() async throws {
-        root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-flow-continue-\(UUID())", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    }
-
-    override func tearDown() async throws {
-        try? FileManager.default.removeItem(at: root)
-    }
-
-    private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
-        for _ in 0..<500 where !condition() { try await Task.sleep(nanoseconds: 10_000_000) }
-        XCTAssertTrue(condition(), "Timed out waiting.", file: file, line: line)
-    }
-
-    private func makeSource() throws -> URL {
-        let source = root.appendingPathComponent("project", isDirectory: true)
-        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        try Data("Original fixture".utf8).write(to: source.appendingPathComponent("sample.txt"))
-        return source
-    }
-
-
-    private struct Bench {
-        let id: UUID
-        let state: FailingState
-        let runner: ScriptedRunner
-        let flows: ProjectFlowCoordinator
-        let source: URL
-        @MainActor var flow: ProjectFlow { state.archive.projectFlows[0] }
-        func text(_ path: String) -> String? { try? String(contentsOf: source.appendingPathComponent(path), encoding: .utf8) }
-    }
-
-    private func coordinator(_ state: any SavedStateHolding, _ runner: ScriptedRunner, _ quotas: RecordingQuotaWaits? = nil) -> ProjectFlowCoordinator {
-        ProjectFlowCoordinator(state: state, services: ProjectFlowServices(
-            runner: runner, workspace: root, quotaWaits: quotas ?? RecordingQuotaWaits(), activity: activity,
-            report: { [unowned self] in reports.append($0) }))
-    }
-
-    private func members(plan: String, edit: @escaping (URL) throws -> Void) -> ScriptedRunner {
-        let runner = ScriptedRunner()
-        runner.script = { request in
-            if request.access == .stagedWrite {
-                try edit(URL(fileURLWithPath: request.settings.workspacePath))
-                return "Updated the fixture."
-            }
-            return request.agent == .claude && request.prompt.contains("Fixture project") && request.access == .readFiles
-                && !request.prompt.contains("Updated the fixture.") ? plan : "FIXTURE-REPORT"
-        }
-        return runner
-    }
-
-    /// A project whose first round waits for the owner; `edit` is what the member did to the files.
-    private func atAcceptance(plan: String? = nil, edit: @escaping (URL) throws -> Void = {
-        try Data("Changed".utf8).write(to: $0.appendingPathComponent("sample.txt"))
-    }) async throws -> Bench {
-        let source = try makeSource()
-        try FileManager.default.createDirectory(at: source.appendingPathComponent("kept"), withIntermediateDirectories: true)
-        try Data("Kept".utf8).write(to: source.appendingPathComponent("kept/keep.txt"))
-        let state = try FailingState(root: root.appendingPathComponent("state", isDirectory: true))
-        let runner = members(plan: plan ?? self.plan, edit: edit)
-        let flows = coordinator(state, runner)
-        let id = try XCTUnwrap(flows.create(title: "Fixture project", folder: source.path, members: [.claude, .codex], reviewLevel: .standard))
-        flows.chooseLead(id, agent: .claude)
-        try await waitUntil { !running }
-        flows.confirmPlan(id, reviewLevel: .standard)
-        try await waitUntil { !running && state.archive.projectFlows.first?.step == .acceptance }
-        reports = []
-        return Bench(id: id, state: state, runner: runner, flows: flows, source: source)
-    }
-
-    /// The round's copy, as it lies on the disk.
-    private func roundCopy(_ bench: Bench) throws -> URL {
-        let round = try XCTUnwrap(bench.flow.plan?.rounds.first?.id)
-        return try XCTUnwrap(bench.state.persistence).root.appendingPathComponent("flows/\(bench.id.uuidString)/rounds/\(round.uuidString)")
-    }
-    private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
-
+final class ProjectFlowContinuationTests: ProjectFlowBenchCase {
     // MARK: The summary
 
     func testAFailedSummaryIsWrittenWhenTheOwnerContinues() async throws {
@@ -339,6 +247,74 @@ final class ProjectFlowContinuationTests: XCTestCase {
         XCTAssertTrue(exists(try roundCopy(bench)))
     }
 
+    private func twoFiles(_ count: Counter) -> (URL) throws -> Void {
+        { folder in
+            let version = count.next()
+            try Data("Version \(version)".utf8).write(to: folder.appendingPathComponent("sample.txt"))
+            if version == 1 { try Data("New".utf8).write(to: folder.appendingPathComponent("new.txt")) }
+        }
+    }
+
+    func testARoundReturnedAfterAnUnsavedAcceptanceCanBeAccepted() async throws {
+        let bench = try await atAcceptance(plan: twoRounds, edit: twoFiles(Counter()))
+        let flows = try await acceptedWithoutSaving(bench)
+        XCTAssertTrue(flows.returnRound(bench.id, opinion: "Revise it"))
+        try await waitUntil { !running && bench.flow.step == .acceptance }
+        XCTAssertEqual(flows.roundChanges(bench.id).map(\.path), ["new.txt", "sample.txt"], "The report covers the whole round.")
+
+        flows.acceptRound(bench.id)
+
+        XCTAssertTrue(reports.compactMap { $0 }.isEmpty, "\(reports)")
+        XCTAssertEqual(bench.flow.currentRound, 1)
+        XCTAssertEqual(bench.text("sample.txt"), "Version 2")
+        XCTAssertEqual(bench.text("new.txt"), "New")
+    }
+
+    func testATaskAddedAfterAnUnsavedAcceptanceStartsFromTheWrittenFiles() async throws {
+        let bench = try await atAcceptance(plan: twoRounds, edit: twoFiles(Counter()))
+        let flows = try await acceptedWithoutSaving(bench)
+        XCTAssertTrue(flows.addTask(bench.id, member: .codex, goal: "One more thing"))
+        try await waitUntil { !running && bench.flow.step == .acceptance }
+        flows.acceptRound(bench.id)
+        XCTAssertEqual(bench.flow.currentRound, 1)
+        XCTAssertEqual(bench.text("sample.txt"), "Version 2")
+    }
+
+    /// Only what is known to be written moves the baseline: an edit of the owner's own is never overwritten.
+    func testAnEditAfterAnUnsavedAcceptanceStaysAConflict() async throws {
+        let bench = try await atAcceptance(plan: twoRounds, edit: twoFiles(Counter()))
+        let flows = try await acceptedWithoutSaving(bench), sample = bench.source.appendingPathComponent("sample.txt")
+        try Data("By the owner".utf8).write(to: sample)
+        flows.returnRound(bench.id, opinion: "Revise it")
+        try await waitUntil { !running && bench.flow.step == .acceptance }
+
+        flows.acceptRound(bench.id)
+
+        guard case .applyFailed(WorkspaceError.conflict(let files))? = reports.last else { return XCTFail("Expected a conflict, got \(reports)") }
+        XCTAssertEqual(files, ["sample.txt"])
+        XCTAssertEqual(bench.text("sample.txt"), "By the owner")
+        XCTAssertEqual(bench.flow.currentRound, 0)
+        // The preview shows what the round started from; with that back in place it can be accepted.
+        let before = try XCTUnwrap(flows.preview(bench.id, path: "sample.txt")).before
+        try Data(before.utf8).write(to: sample)
+        flows.acceptRound(bench.id)
+        XCTAssertEqual(bench.flow.currentRound, 1)
+        XCTAssertEqual(bench.text("sample.txt"), "Version 2")
+    }
+
+    /// A project folder that cannot be read says nothing about what is written, so the round waits as it is.
+    func testReturningNeedsTheProjectFolder() async throws {
+        let bench = try await atAcceptance(), away = root.appendingPathComponent("away")
+        try FileManager.default.moveItem(at: bench.source, to: away)
+        XCTAssertFalse(bench.flows.returnRound(bench.id, opinion: "Revise it"))
+        guard case .applyFailed? = reports.last else { return XCTFail("Expected the reason, got \(reports)") }
+        XCTAssertEqual(bench.flow.activeRound?.status, .awaitingAcceptance)
+        XCTAssertEqual(bench.flow.activeRound?.userOpinion, "")
+        try FileManager.default.moveItem(at: away, to: bench.source)
+        XCTAssertTrue(bench.flows.returnRound(bench.id, opinion: "Revise it"))
+        try await waitUntil { !running && bench.flow.step == .acceptance }
+    }
+
     func testAFileTheOwnerChangedIsStillAConflict() async throws {
         let bench = try await atAcceptance {
             try Data("Changed".utf8).write(to: $0.appendingPathComponent("sample.txt"))
@@ -350,7 +326,7 @@ final class ProjectFlowContinuationTests: XCTestCase {
         bench.flows.acceptRound(bench.id)
 
         guard case .applyFailed(WorkspaceError.conflict(let files))? = reports.last else { return XCTFail("Expected a conflict, got \(reports)") }
-        XCTAssertEqual(Set(files), ["sample.txt", "new.txt"])
+        XCTAssertEqual(files, ["sample.txt"], "The other file already is what the round would write.")
         XCTAssertEqual(bench.text("sample.txt"), "By the owner")
         XCTAssertEqual(bench.flow.activeRound?.status, .awaitingAcceptance)
         XCTAssertTrue(exists(try roundCopy(bench)))
@@ -386,7 +362,8 @@ final class ProjectFlowContinuationTests: XCTestCase {
         let staging = try WorkspaceStaging(storage: storage)
         _ = try staging.prepare(id: id, source: source)
         _ = try staging.prepare(id: other, source: source)
-        let kept = ["discarded-notes.txt", "discarded-manual-backup/keep.txt", "discarded-\(UUID().uuidString)/keep.txt", "discarded/keep.txt"]
+        let kept = ["discarded-notes.txt", "discarded-manual-backup/keep.txt", "discarded-\(UUID().uuidString)/keep.txt", "discarded/keep.txt",
+                    "discarded/\(UUID().uuidString)", "discarded/mine/keep.txt"]
             .map { storage.appendingPathComponent($0) }
         for file in kept {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -397,6 +374,7 @@ final class ProjectFlowContinuationTests: XCTestCase {
 
         XCTAssertFalse(exists(staging.stageDirectory(id)))
         XCTAssertTrue(exists(staging.workingDirectory(other).appendingPathComponent("sample.txt")))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: storage.appendingPathComponent("discarded").path).count, 3, "Only the copy is gone.")
         for file in kept { XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "Mine", file.path) }
     }
 
@@ -411,16 +389,224 @@ final class ProjectFlowContinuationTests: XCTestCase {
         _ = try staging.prepare(id: id, source: source)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("Mine".utf8).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: elsewhere.path)
         try FileManager.default.createSymbolicLink(at: storage.appendingPathComponent("discarded"), withDestinationURL: elsewhere)
 
         XCTAssertThrowsError(try staging.discard(id: id))
 
         XCTAssertTrue(exists(file))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: elsewhere.path)[.posixPermissions] as? Int, 0o755)
         XCTAssertTrue(exists(staging.workingDirectory(id)))
         #endif
     }
 
+    // MARK: What the owner adds while work goes on
+
+    func testATaskAddedDuringTheReportIsDoneAndReportedOn() async throws {
+        for pauses in [false, true] {
+            try await setUp()
+            let bench = try await atAcceptance(), report = hold(bench.runner) { $0.access == .readFiles }
+            bench.flows.returnRound(bench.id, opinion: "Again")
+            try await waitUntil { bench.flow.activeRound?.status == .checking }
+            XCTAssertTrue(bench.flows.addTask(bench.id, member: .claude, goal: "LATE-TASK"))
+            if pauses { bench.flows.pause(bench.id) }
+            report.finish()
+            if pauses {
+                try await waitUntil { !running }
+                XCTAssertEqual(writes(bench, "LATE-TASK"), 0)
+                XCTAssertTrue(bench.flow.step == .executing && bench.flow.paused && bench.flow.canContinue)
+                bench.flows.resume(bench.id)
+            }
+            try await waitUntil { !running && bench.flow.step == .acceptance }
+            XCTAssertEqual(writes(bench, "LATE-TASK"), 1)
+            XCTAssertTrue(bench.runner.requests.last { $0.access == .readFiles }?.prompt.contains("LATE-TASK") == true, "The report covers it.")
+            try await acceptAll(bench)
+        }
+    }
+
+    /// The round goes back to work, also when a pause asked for during the report was never lifted.
+    func testATaskAddedWhileTheRoundWaitsForTheOwnerIsDoneFirst() async throws {
+        let bench = try await atAcceptance()
+        bench.state.archive.projectFlows[0].paused = true
+        XCTAssertTrue(bench.flows.addTask(bench.id, member: .claude, goal: "LATE-TASK"))
+        try await waitUntil { !running && bench.flow.step == .acceptance }
+        XCTAssertEqual(writes(bench, "LATE-TASK"), 1)
+        XCTAssertNil(reports.compactMap { $0 }.first)
+        try await acceptAll(bench)
+    }
+
+    /// Up to 0.7.0 such a round could be saved, and accepted, with the task still to do.
+    func testARoundWithATaskLeftIsNotAccepted() async throws {
+        let bench = try await atAcceptance()
+        let left = FlowTask(key: "late", roundKey: "one", title: "Late", member: .claude, goal: "LATE-TASK")
+        bench.state.archive.projectFlows[0].plan?.tasks.append(left)
+        let disk = try XCTUnwrap(bench.state.persistence)
+        try disk.save(bench.state.archive)
+        for resumes in [false, true] {
+            bench.state.archive = try disk.load()
+            XCTAssertEqual(bench.flow.step, .acceptance)
+            XCTAssertTrue(bench.flow.canContinue)
+            reports = []
+            if resumes { bench.flows.resume(bench.id) } else { bench.flows.acceptRound(bench.id) }
+            XCTAssertEqual(bench.text("sample.txt"), "Original fixture")
+            XCTAssertEqual(bench.flow.step, .executing)
+            if !resumes { guard case .openTasks? = reports.last else { return XCTFail("Expected the reason, got \(reports)") } }
+            try await waitUntil { !running && bench.flow.step == .acceptance }
+            XCTAssertFalse(bench.flow.canContinue)
+        }
+        XCTAssertEqual(writes(bench, "LATE-TASK"), 1, "The second time its work is in the round already.")
+        try await acceptAll(bench)
+    }
+
+    /// Each requirement reaches the member once as new, on the copy that has the work so far.
+    func testARequirementAddedDuringTheWorkReachesTheMember() async throws {
+        let bench = try await atAcceptance(edit: appending(Counter()))
+        let first = hold(bench.runner) { $0.access == .stagedWrite && $0.prompt.contains("Again") }
+        let second = hold(bench.runner) { $0.prompt.contains("ADDED-ONE") }
+        bench.flows.returnRound(bench.id, opinion: "Again")
+        try await waitUntil { bench.flow.plan?.tasks.last?.status == .running && bench.runner.requests.last?.access == .stagedWrite }
+        XCTAssertTrue(bench.flows.supplementTask(bench.id, member: .codex, text: "ADDED-ONE"))
+        first.finish()
+        try await waitUntil { writes(bench, "ADDED-ONE") == 1 }
+        XCTAssertEqual(bench.flow.plan?.tasks.last?.status, .fixing)
+        XCTAssertTrue(bench.flows.supplementTask(bench.id, member: .codex, text: "ADDED-TWO"))
+        second.finish()
+        try await waitUntil { !running && bench.flow.step == .acceptance }
+
+        let calls = bench.runner.requests.filter { $0.access == .stagedWrite }.map(\.prompt)
+        guard calls.count == 4 else { return XCTFail("The task, the revision, and one more for each requirement, got \(calls.count)") }
+        XCTAssertFalse(calls[1].contains("不要重做"))
+        XCTAssertTrue(calls[2].contains("不要重做") && calls[2].contains("ADDED-ONE"))
+        let last = try XCTUnwrap(calls.last?.components(separatedBy: "不要重做"))
+        XCTAssertTrue(last[0].contains("ADDED-ONE") && !last[1].contains("ADDED-ONE") && last[1].contains("ADDED-TWO"))
+        try await acceptAll(bench)
+        XCTAssertEqual(bench.text("sample.txt"), "Original fixture|1|2|3|4")
+        XCTAssertEqual(bench.flow.plan?.tasks.last?.unsentSupplements, [])
+    }
+
+    /// The first part of the work is kept when the call for the added requirement fails.
+    func testARequirementWhoseCallFailedIsAskedForAgain() async throws {
+        let bench = try await atAcceptance(edit: appending(Counter())), answers = bench.runner.script, fails = Counter()
+        bench.runner.script = { request in
+            if request.prompt.contains("ADDED"), request.access == .stagedWrite, fails.next() == 1 { throw CocoaError(.fileReadUnknown) }
+            return try await answers(request)
+        }
+        let first = hold(bench.runner) { $0.access == .stagedWrite }
+        bench.flows.returnRound(bench.id, opinion: "Again")
+        try await waitUntil { bench.runner.requests.last?.access == .stagedWrite && bench.flow.plan?.tasks.last?.status == .running }
+        XCTAssertTrue(bench.flows.supplementTask(bench.id, member: .codex, text: "ADDED"))
+        first.finish()
+        try await waitUntil { !running }
+        XCTAssertEqual(bench.flow.plan?.tasks.last?.status, .failed)
+        XCTAssertTrue(bench.flow.canContinue)
+        // Something more can be added to a task that is stopped.
+        XCTAssertTrue(bench.flows.supplementTask(bench.id, member: .codex, text: "MORE"))
+
+        bench.flows.resume(bench.id)
+
+        try await waitUntil { !running && bench.flow.step == .acceptance }
+        XCTAssertEqual(writes(bench, "MORE"), 1)
+        XCTAssertEqual(writes(bench, "ADDED"), 2)
+        try await acceptAll(bench)
+        XCTAssertEqual(bench.text("sample.txt"), "Original fixture|1|2|3")
+    }
+
+    /// With a review of every task: what comes during the review is done, and reviewed, before the merge.
+    func testARequirementAddedDuringTheReviewIsDoneAndReviewed() async throws {
+        let source = try makeSource(), state = try FailingState(root: root.appendingPathComponent("state", isDirectory: true))
+        let write = appending(Counter()), plans = Counter()
+        let runner = ScriptedRunner()
+        runner.script = { [plan] request in
+            if request.access == .stagedWrite {
+                try write(URL(fileURLWithPath: request.settings.workspacePath))
+                return "Updated the fixture."
+            }
+            if request.prompt.contains("請複核") { return #"{"verdict":"pass","summary":"Fine"}"# }
+            return request.access == .readFiles && plans.next() == 1 ? plan : "FIXTURE-REPORT"
+        }
+        let review = hold(runner) { $0.prompt.contains("請複核") }
+        let flows = coordinator(state, runner)
+        let id = try XCTUnwrap(flows.create(title: "Fixture project", folder: source.path, members: [.claude, .codex], reviewLevel: .deep))
+        flows.chooseLead(id, agent: .claude)
+        try await waitUntil { !running }
+        flows.confirmPlan(id, reviewLevel: .deep)
+        let bench = Bench(id: id, state: state, runner: runner, flows: flows, source: source)
+        try await waitUntil { bench.flow.plan?.tasks[0].status == .reviewing }
+        XCTAssertTrue(flows.supplementTask(id, member: .codex, text: "ADDED"))
+        review.finish()
+        try await waitUntil { !running && bench.flow.step == .acceptance }
+
+        XCTAssertEqual(writes(bench, "ADDED"), 1)
+        let reviews = runner.requests.filter { $0.prompt.contains("請複核") }.map(\.prompt)
+        XCTAssertEqual(reviews.count, 2)
+        XCTAssertTrue(reviews.last?.contains("ADDED") == true, "The reviewer knows of the requirement too.")
+        XCTAssertEqual(bench.flow.plan?.tasks[0].returns, 0, "Nothing was sent back.")
+        try await acceptAll(bench)
+        XCTAssertEqual(bench.text("sample.txt"), "Original fixture|1|2")
+    }
+
+    /// "The current task" is one of the round being worked on, not of a round that has not started.
+    func testARequirementNeverGoesToALaterRound() async throws {
+        let bench = try await atAcceptance(plan: twoRounds)
+        XCTAssertFalse(bench.flows.supplementTask(bench.id, member: .codex, text: "ADDED"))
+        guard case .noTargetTask? = reports.last else { return XCTFail("Expected the reason, got \(reports)") }
+        XCTAssertEqual(bench.flow.plan?.tasks.map(\.supplements), [[], []])
+        bench.flows.acceptRound(bench.id)
+        // The next round is the current one now, and waits to be started.
+        XCTAssertTrue(bench.flows.supplementTask(bench.id, member: .codex, text: "ADDED"))
+        bench.flows.startRound(bench.id, note: "")
+        try await waitUntil { !running && bench.flow.step == .acceptance }
+        XCTAssertEqual(writes(bench, "ADDED"), 1)
+    }
+
     // MARK: A round
+
+    /// The saved state can be older than the files by any number of saves. Continuing from any of them must neither
+    /// do a task again on top of its own work nor lose one.
+    func testContinuingFromAnyEarlierSaveDoesNoTaskTwice() async throws {
+        let twoTasks = """
+        {"rounds":[{"key":"one","title":"Fixture round","goal":"Update fixture"}],
+         "tasks":[{"key":"edit","round":"one","title":"Edit the fixture","member":"codex","goal":"First","files":["sample.txt"]},
+                  {"key":"more","round":"one","title":"Edit it again","member":"claude","goal":"Second","files":["sample.txt"],"dependencies":["edit"]}]}
+        """
+        let bench = try await atAcceptance(plan: twoTasks, edit: appending(Counter()))
+        let copy = try roundCopy(bench).appendingPathComponent("work/sample.txt")
+        XCTAssertEqual(try String(contentsOf: copy, encoding: .utf8), "Original fixture|1|2")
+        let saves = bench.state.saves.filter { $0.projectFlows.first?.plan != nil }, disk = try XCTUnwrap(bench.state.persistence)
+        XCTAssertGreaterThan(Set(saves.map { $0.projectFlows[0].plan!.tasks.map(\.status) }).count, 4)
+        for (index, save) in saves.enumerated() {
+            try disk.save(save)
+            bench.state.archive = try disk.load()
+            let flows = coordinator(bench.state, bench.runner)
+            if bench.flow.step == .plan { flows.confirmPlan(bench.id, reviewLevel: .standard) } else { flows.resume(bench.id) }
+            try await waitUntil { !running }
+            XCTAssertEqual(bench.flow.step, .acceptance, "Save \(index)")
+            XCTAssertEqual(try String(contentsOf: copy, encoding: .utf8), "Original fixture|1|2", "Save \(index)")
+        }
+        XCTAssertEqual(bench.runner.requests.filter { $0.access == .stagedWrite }.count, 2)
+        try await acceptAll(bench)
+        XCTAssertEqual(bench.text("sample.txt"), "Original fixture|1|2")
+    }
+
+    /// A merge that cannot be remembered did not happen: the round's copy stays as it was and the task's work is kept.
+    func testAMergeThatCannotBeRememberedIsUndone() throws {
+        let source = try makeSource(), space = try ProjectWorkspace(root: root.appendingPathComponent("store"), flowID: UUID())
+        let round = UUID(), task = UUID()
+        _ = try space.roundFolder(round, original: source.path)
+        let work = try space.taskFolder(task, round: round).appendingPathComponent("sample.txt")
+        try Data("Changed".utf8).write(to: work)
+        let marks = space.rounds.stageDirectory(round).appendingPathComponent("merged")
+        try Data().write(to: marks)
+
+        XCTAssertThrowsError(try space.mergeTask(task, round: round))
+
+        XCTAssertNil(try space.merged(task, round: round))
+        XCTAssertEqual(space.roundChanges(round), [])
+        XCTAssertEqual(try String(contentsOf: work, encoding: .utf8), "Changed")
+        try FileManager.default.removeItem(at: marks)
+        XCTAssertEqual(try space.mergeTask(task, round: round).map(\.path), ["sample.txt"])
+        XCTAssertEqual(try space.merged(task, round: round), 0)
+    }
 
     /// Nothing marks a round that was running when the app closed; it has to be offered for continuing all the same.
     func testARoundInterruptedByTheAppClosingCanGoOn() async throws {
@@ -469,42 +655,5 @@ final class ProjectFlowContinuationTests: XCTestCase {
         XCTAssertFalse(flow.lacksSummary || flow.canContinue)
         flow.plan?.rounds = []
         XCTAssertFalse(flow.lacksSummary || flow.canContinue)
-    }
-}
-
-/// Keeps every state it was given to save, unless saving is said to fail.
-@MainActor
-private final class FailingState: SavedStateHolding {
-    var archive = SavedState()
-    var storageAvailable = true
-    var failsToSave = false
-    var saves: [SavedState] = []
-    let persistence: LocalStateStore?
-    init(root: URL) throws { persistence = try LocalStateStore(root: root, protector: BackupTestProtector()) }
-    func persist() { if !failsToSave { saves.append(archive) } }
-    func persistConfirmed() -> Bool { persist(); return !failsToSave }
-}
-
-/// A host with only what the protocol asks for: it saves without telling how that went.
-@MainActor
-private final class UnconfirmedState: SavedStateHolding {
-    var archive: SavedState
-    var storageAvailable = true
-    let persistence: LocalStateStore?
-    private(set) var attempts = 0
-    init(_ archive: SavedState, persistence: LocalStateStore?) { self.archive = archive; self.persistence = persistence }
-    func persist() { attempts += 1 }
-}
-
-/// Empties a folder's `work` and then fails, as when another program keeps a file in `baseline` open.
-private final class HalfwayRemoval: FileManager, @unchecked Sendable {
-    var fails = false
-    override func removeItem(at url: URL) throws {
-        guard fails else { return try super.removeItem(at: url) }
-        let work = url.appendingPathComponent("work", isDirectory: true)
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: work.path)) ?? [] {
-            try FileManager.default.removeItem(at: work.appendingPathComponent(name))
-        }
-        throw CocoaError(.fileWriteNoPermission)
     }
 }

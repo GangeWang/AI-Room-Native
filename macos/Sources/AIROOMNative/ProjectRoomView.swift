@@ -162,7 +162,7 @@ struct FlowDetailView: View {
                 Text(t("第 \(flow.segment) 段 · 呼叫 \(flow.calls) 次", "Segment \(flow.segment) · \(flow.calls) calls"))
                     .font(.caption).foregroundStyle(.secondary)
                 if flow.step == .executing {
-                    if flow.paused || (flow.canContinue && !store.flowRunning) {
+                    if store.flowRunning ? flow.paused : flow.canContinue {
                         Button(t("繼續", "Resume")) { store.resumeFlow(flow.id) }.disabled(!store.canRunProjects || store.flowRunning)
                     } else if store.flowRunning {
                         Button(t("暫停", "Pause")) { store.pauseFlow(flow.id) }
@@ -300,8 +300,10 @@ struct FlowDetailView: View {
                     }
                     Button(t("繼續（重新派這一輪未完成的任務）", "Continue (re-dispatch unfinished tasks)")) { store.resumeFlow(flow.id) }
                         .disabled(store.flowRunning)
-                } else if (flow.paused || flow.canContinue) && !store.flowRunning {
-                    Text(t("已暫停。按「繼續」接著派任務。", "Paused. Press Resume to continue.")).font(.caption)
+                } else if flow.canContinue && !store.flowRunning {
+                    Text(tasks.allSatisfy { $0.status == .done }
+                         ? t("任務都做完了，還差這一輪的報告。按「繼續」請負責人寫。", "All tasks are done; only the round report is missing. Press Resume to ask the lead for it.")
+                         : t("已暫停。按「繼續」接著派任務。", "Paused. Press Resume to continue.")).font(.caption)
                 }
             }
         }
@@ -350,12 +352,18 @@ struct FlowDetailView: View {
                 }.buttonStyle(.link)
             }
             if changes.isEmpty { Text(t("這一輪沒有檔案改動。", "No file changes this round.")).font(.caption).foregroundStyle(.secondary) }
-            Text(t("通過後才會寫進你的專案資料夾；寫入前會檢查衝突。", "Only a pass writes into your project folder, after a conflict check."))
+            let open = flow.canContinue ? flow.plan?.tasks(in: round).filter { $0.status != .done }.count ?? 0 : 0
+            Text(open > 0 ? t("這一輪還有 \(open) 項任務沒做。做完會重新寫報告，再由你驗收。", "Tasks not done in this round: \(open). They are finished and reported on before you review it.")
+                 : t("通過後才會寫進你的專案資料夾；寫入前會檢查衝突。", "Only a pass writes into your project folder, after a conflict check."))
                 .font(.caption2).foregroundStyle(.secondary)
             HStack {
-                Button(t("通過", "Accept")) { store.acceptRound(flow.id) }.buttonStyle(.studioPrimary).disabled(busy)
+                if flow.canContinue {
+                    Button(t("先做完剩下的任務", "Finish the remaining tasks")) { store.resumeFlow(flow.id) }.buttonStyle(.studioPrimary).disabled(busy)
+                } else {
+                    Button(t("通過", "Accept")) { store.acceptRound(flow.id) }.buttonStyle(.studioPrimary).disabled(busy)
+                }
                 TextField(t("駁回意見：哪裡要改", "What needs to change"), text: $opinion).textFieldStyle(.roundedBorder)
-                Button(t("駁回", "Return")) { store.returnRound(flow.id, opinion: opinion); opinion = "" }
+                Button(t("駁回", "Return")) { if store.returnRound(flow.id, opinion: opinion) { opinion = "" } }
                     .disabled(busy || opinion.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -478,7 +486,14 @@ struct FlowRoom: View {
     private var mentioned: MemberID? {
         LoungeEngine.mentions(in: draft, members: store.members.filter { flow.members.contains($0.agent) }).first
     }
-    private var working: Bool { flow.step == .executing || flow.step == .acceptance }
+    private var working: Bool { flow.step == .executing || flow.step == .acceptance && !flow.lacksSummary }
+    private func isWorking(_ member: MemberID) -> Bool {
+        flow.activeRound.flatMap { flow.plan?.tasks(in: $0) }?.contains { $0.member == member && [.running, .fixing, .reviewing].contains($0.status) } == true
+    }
+    /// Only a new task or a requirement can be sent while a project runs.
+    private var isMessage: Bool { purpose == 0 || !working || mentioned == nil }
+    /// The round is reported on or waits for the owner: a new task sends it back to work first.
+    private var reopens: Bool { [.checking, .awaitingAcceptance].contains(flow.activeRound?.status) }
 
     var body: some View {
         StudioPanel {
@@ -508,7 +523,9 @@ struct FlowRoom: View {
                     }.pickerStyle(.segmented).frame(maxWidth: 460)
                     Text(purpose == 0 ? t("\(store.memberName(member)) 只回答，不改任務。", "Answers only.")
                          : purpose == 1 ? t("追加一項任務到本輪，交給 \(store.memberName(member))。", "Adds a task to this round.")
-                         : t("把補充要求送到 \(store.memberName(member)) 正在做的任務。", "Sends the extra requirement to their current task."))
+                            + (reopens ? t("本輪會先回去執行，做完重新寫報告，再由你驗收。", " The round goes back to work, then gets a new report for you to review.") : "")
+                         : isWorking(member) ? t("\(store.memberName(member)) 做完手上這一步就會收到，處理完才會複核或合併。", "They get it after the step they are on, before the work is reviewed or merged.")
+                         : t("\(store.memberName(member)) 開始做本輪的任務時就會收到。", "They get it when they start their task in this round."))
                         .font(.caption2).foregroundStyle(.secondary)
                 }
                 HStack {
@@ -516,7 +533,7 @@ struct FlowRoom: View {
                         .textFieldStyle(.roundedBorder).onSubmit(send)
                     if store.roomRunning { Button(t("停止", "Stop"), role: .destructive) { store.stopDiscussion() } }
                     Button(t("送出", "Send"), action: send)
-                        .disabled(!store.canRunProjects || store.roomRunning || store.flowRunning && purpose == 0 || draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(!store.canRunProjects || store.roomRunning || store.flowRunning && isMessage || draft.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
@@ -601,6 +618,7 @@ struct FlowBoard: View {
         switch task.status {
         case .pending, .running: return label
         case .reviewing: return label + (task.reviewer.map { "（\(store.memberName($0))）" } ?? "")
+        case .fixing where !task.unsentSupplements.isEmpty && task.findings.isEmpty: return t("處理後來補充的要求", "Working on what you added")
         case .fixing: return t("依複核修正（第 \(task.returns) 次退回）", "Fixing (return \(task.returns))")
         case .done: return label + (task.changes.isEmpty ? "" : t(" · 改了 \(task.changes.count) 個檔案", " · \(task.changes.count) files"))
         case .failed: return t("沒有完成：", "Failed: ") + ProjectPresentation(language: store.language).taskFailureSummary(task)

@@ -876,7 +876,7 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 還沒處理：從來沒列出過改動的副本比對失敗時，畫面仍會寫「任務副本與原資料夾一致」，也沒有套用或丟棄的按鈕。
 
 ### 專案停在半路時能繼續（Claude 2026-12-25 11:36 +08:00，`claude/project-acceptance-stuck`）
-- 在哪：`ProjectFlowCoordinator.acceptRound`／`resume`、`ProjectWorkspace.acceptRound`／`dropRound`、`WorkspaceStaging.discard`／`isWritten`。I1–I24 沒有條目引用這幾處；`SavedStateHolding` 多一個 `persistConfirmed()`，存檔格式沒變。
+- 在哪：`ProjectFlowCoordinator.acceptRound`／`resume`、`ProjectWorkspace.acceptRound`／`dropRound`、`WorkspaceStaging.discard`／`writeBack`。I1–I24 沒有條目引用這幾處；`SavedStateHolding` 多一個 `persistConfirmed()`。存檔只多一個可省略的欄位 `FlowTask.supplementsSent`，舊版讀得了。
 - 驗收順序：寫進專案資料夾、記成已通過、存檔，存檔成功才清副本。副本清不掉不算驗收失敗。存檔失敗時副本要留著，重開後靠它認出檔案已經寫入。
 - `WorkspaceStaging.discard` 先改名再刪除。刪到一半的副本不能留在原來的名稱底下，不然少掉的檔案會被當成成員刪除的，寫回時刪到原資料夾的檔案。
 - 最後一輪已通過、只差總結時（`lacksSummary`），`resume` 重寫總結。App 在執行中關閉不會留下暫停標記，畫面用 `canContinue` 決定要不要給「繼續」，不能只看 `paused`。
@@ -887,3 +887,13 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
   - 0.7.0 以前可能留下「輪次已改、步驟沒跟上」的存檔，`ProjectFlow` 讀檔時把步驟接到下一個還沒通過的輪次，或回到驗收。測資 `interrupted-projects-0.7.0.json` 由修正前的程式產生，不要更新。
   - 清副本要看 `persistConfirmed()` 這一次的結果。沒有實作它的宿主一律算沒確認，副本留到專案刪除。
   - `WorkspaceStaging.discard` 把副本移進儲存區的 `discarded/<UUID>` 再刪。下次只清那裡面以 UUID 命名的項目，其他同層或同前綴的項目不動。
+- ［補充 Claude 2026-12-25 15:51 +08:00］依 Codex 複驗 `0d6a2df` 補上：
+  - 輪次副本的 `baseline` 永遠是開始這一輪時的樣子，不能移動。實際寫回過的版本由驗收的同一個交易記在 `written/`。舊版寫過卻沒記下的，只在整輪都已在資料夾裡時補記，並標成不確定：不能因此刪掉或還原使用者的檔案。`writeBack` 逐檔比對四方：資料夾已是新版就略過，是舊版或前一次寫回的版本就換掉，其他一律算衝突。成員沒有更新的版本時，使用者後來的改動留著。只差大小寫的改名不算已寫回，否則在不分大小寫的磁碟會把檔案刪掉。
+  - 驗收只寫報告列出的改動。副本裡有報告沒列的改動就拒絕，駁回後重新整理。
+  - 任務合入輪次副本時，在 `merged/<任務>` 留記號，和寫檔同一個交易。存檔比副本舊時以記號為準，不能重做。合併到一半中斷由 `finishWriteBack` 接完，因為兩邊都是 App 自己的副本。使用者的資料夾不能這樣做（#441）。
+  - `prepare` 還沒複製完的副本有 `preparing` 記號，不能比對、寫回或沿用。沒有任何任務動過的輪次，開工時重拿副本，因為 0.7.0 不留記號。
+  - 輪次裡還有沒做完的任務，就不能寫報告定案或寫回。寫報告時追加的任務讓那份報告作廢，等驗收時追加的先經過 `reopenRound`。
+  - `supplementsSent` 記成員最後一次動工時知道幾條補充。之後加的要再送一次，處理完才能複核或合併。補充只給目前這一輪的任務（#442）。
+  - `runRound` 開工時若沒有輪次副本，這一輪的任務全部重做。檢查放在這裡，因為繼續、裁定和換人接手都會經過。
+  - 只剩裁定的輪次不設 `paused`，不然裁定後不會自己接著做。
+  - 「待你處理」要知道有沒有專案在跑（`projectRunning`）才能提醒停在半路的專案（#443）。

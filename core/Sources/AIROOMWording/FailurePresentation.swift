@@ -119,6 +119,7 @@ private struct FailurePresentation: BilingualPresentation {
         case .copyTooLarge: "The project is over the safe copy limit: \(d[0])"
         case .copyMissing: "Couldn't find the workspace: \(d[0])"
         case .originalChanged: "The original folder has changed. Nothing was written: \(d[0])"
+        case .copyUnreported: "This round's copy has changes its report does not list. Nothing was written. Return the round so the members can go over it: \(d[0])"
         case .recoveryPending: "The workspace has an unfinished recovery record: \(d[0])"
         case .undoNeedsSelection: "Select the files to revert first."
         case .wrongPhase: "This is not available in the current state."

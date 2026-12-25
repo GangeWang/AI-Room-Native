@@ -41,6 +41,8 @@ package struct AttentionPresentation: BilingualPresentation {
             return ("“\(project)”: \(member)’s quota should be available again", "Click Continue to resume. Nothing is sent again automatically.")
         case .taskUnfinished(let project):
             return ("“\(project)” has an unfinished task", "Check the reason, then continue. Nothing was sent again.")
+        case .projectStopped(let project):
+            return ("“\(project)” stopped part-way", "Open the project to continue. Nothing was sent again.")
         case .changesToReview(let project): return (project, "Changes are ready for your review")
         case .runFailed(let project): return (project, "The run failed. Check the result.")
         }

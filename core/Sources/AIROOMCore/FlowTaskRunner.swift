@@ -34,9 +34,15 @@ final class FlowTaskRunner: ProjectFlowRecords {
         if start.status != .pending, let existing = workspace.existingTaskFolder(taskID) {
             folder = existing
             needsWork = start.status != .reviewing
+            // Saved by a version that did not count them: rather tell the member twice than not at all.
+            if start.supplementsSent == nil { updateTask(id, taskID) { $0.supplementsSent = 0 } }
         } else {
             folder = try workspace.taskFolder(taskID, round: round.id)
-            updateTask(id, taskID) { $0.status = .running }
+            // A new start: what was found in an earlier copy says nothing about this one.
+            updateTask(id, taskID) {
+                $0.status = .running; $0.supplementsSent = nil
+                $0.returns = 0; $0.findings = ""; $0.openFindings = []; $0.disputes = []
+            }
         }
         updateTask(id, taskID) { $0.error = nil; $0.failedAt = nil }
         while true {
@@ -48,7 +54,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
             }
             if needsWork {
                 let name = memberName(current.member)
-                context.setActivity(taskID, current.status == .fixing ? .fixing(member: name, task: current.title)
+                context.setActivity(taskID, current.status == .fixing && current.unsentSupplements.isEmpty ? .fixing(member: name, task: current.title)
                                                                       : .working(member: name, task: current.title))
                 let reply = try await context.call(id, agent: current.member,
                     prompt: ProjectFlowEngine.taskPrompt(current, flow: flow, round: round, names: memberNames, ownerName: archive.settings.ownerName,
@@ -57,7 +63,12 @@ final class FlowTaskRunner: ProjectFlowRecords {
                 let parsed = level == .deep && current.status == .fixing
                     ? ProjectFlowEngine.parseDisputes(reply, open: current.openFindings, ruled: current.rulings)
                     : (summary: reply, disputes: [])
-                updateTask(id, taskID) { $0.summary = parsed.summary; $0.changes = workspace.taskChanges(taskID) }
+                updateTask(id, taskID) {
+                    $0.summary = parsed.summary; $0.changes = workspace.taskChanges(taskID)
+                    $0.supplementsSent = current.supplements.count
+                    // Nothing is left to fix in this copy. Should the merge fail, the task starts on a new one.
+                    $0.status = .running
+                }
                 if !parsed.disputes.isEmpty {
                     // The copy waits as it is. With three or more members the lead (neither author
                     // nor reviewer) rules first; what the lead can't settle goes to the owner.
@@ -72,6 +83,7 @@ final class FlowTaskRunner: ProjectFlowRecords {
                 }
             }
             needsWork = true
+            if goesOnWithSupplements(id, taskID) { continue }
             // 深入複核: another member checks each task; up to two returns.
             guard level == .deep, let checked = task(id, taskID) else { break }
             let reviewer = ProjectFlowEngine.reviewer(for: checked, lead: lead, members: members,
@@ -91,12 +103,13 @@ final class FlowTaskRunner: ProjectFlowRecords {
             }
             if review.pass || checked.returns >= ProjectFlowEngine.maxReturns {
                 updateTask(id, taskID) { $0.findings = review.pass ? "" : review.text; $0.openFindings = review.pass ? [] : review.findings }
+                if goesOnWithSupplements(id, taskID) { continue }
                 break
             }
             updateTask(id, taskID) { $0.status = .fixing; $0.findings = review.text; $0.openFindings = review.findings; $0.returns += 1 }
         }
         do {
-            try workspace.mergeTask(taskID, round: round.id)
+            try workspace.mergeTask(taskID, round: round.id, supplements: task(id, taskID)?.supplements.count ?? 0)
         } catch WorkspaceError.conflict(let files) {
             // Another task in this round changed the same file. 繼續 redoes this one on the latest copy.
             let message = FailureNote.taskConflict.text(files.prefix(5).joined(separator: "、"))
@@ -104,6 +117,14 @@ final class FlowTaskRunner: ProjectFlowRecords {
             throw NativeCLIError.processFailed(message)
         }
         updateTask(id, taskID) { $0.status = .done }
+    }
+
+    /// The owner can add requirements during any call. What the member was not told yet goes to them, in the same copy,
+    /// before the work is reviewed or merged. Each pass takes all that is there, so only new ones lead to another.
+    private func goesOnWithSupplements(_ id: UUID, _ taskID: UUID) -> Bool {
+        guard task(id, taskID)?.unsentSupplements.isEmpty == false else { return false }
+        updateTask(id, taskID) { $0.status = .fixing }
+        return true
     }
 
     /// The lead rules on the author's disputes when the lead is neither author nor reviewer

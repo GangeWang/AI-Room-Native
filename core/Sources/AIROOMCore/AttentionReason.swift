@@ -17,6 +17,7 @@ public enum AttentionReason: Equatable, Sendable {
     case quotaExhausted(project: String, member: String)
     case quotaRecovered(project: String, member: String)
     case taskUnfinished(project: String)
+    case projectStopped(project: String)
     case changesToReview(project: String)
     case runFailed(project: String)
 
@@ -25,7 +26,7 @@ public enum AttentionReason: Equatable, Sendable {
         case .signInUnsupported, .signInNeeded: return .login
         case .programMissing: return .missing
         case .question: return .question
-        case .replyUnconfirmed, .taskUnfinished, .runFailed: return .unknown
+        case .replyUnconfirmed, .taskUnfinished, .projectStopped, .runFailed: return .unknown
         case .conclusionReady, .roundFinished, .changesToReview: return .acceptance
         case .memoryProposed, .handRaised, .roundtablePrepared, .planReady, .nextRound,
              .reviewDisputed, .quotaExhausted, .quotaRecovered: return .decision
@@ -54,6 +55,7 @@ public enum AttentionReason: Equatable, Sendable {
         case let .quotaExhausted(project, member): return ("專案「\(project)」：\(member) 的額度用完了", "可以等恢復、換人接手，其他成員的任務照常進行。")
         case let .quotaRecovered(project, member): return ("專案「\(project)」：\(member) 的額度應該恢復了", "按「接著做」繼續，不會自動重送。")
         case .taskUnfinished(let project): return ("專案「\(project)」有任務沒有完成", "檢查原因後可以繼續，沒有自動重送。")
+        case .projectStopped(let project): return ("專案「\(project)」停在半路", "打開專案可以接著做，沒有自動重送。")
         case .changesToReview(let project): return (project, "變更待驗收")
         case .runFailed(let project): return (project, "執行失敗，請檢查結果")
         }

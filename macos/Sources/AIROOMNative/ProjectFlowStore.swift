@@ -103,7 +103,7 @@ final class ProjectFlowStore: ObservableObject {
     /// Step 5: 通過 writes the round into the project folder (conflict-checked).
     func acceptRound(_ id: UUID) { coordinator.acceptRound(id) }
     /// 駁回: the round goes back with the user's opinion; each member gets a fix task on the same copy.
-    func returnRound(_ id: UUID, opinion: String) { coordinator.returnRound(id, opinion: opinion) }
+    func returnRound(_ id: UUID, opinion: String) -> Bool { coordinator.returnRound(id, opinion: opinion) }
     /// 開始新的一段工作: keeps the room and carries this segment's summary forward.
     func startNewSegment(_ id: UUID) { coordinator.startNewSegment(id) }
     /// @ a member at work: 安排新任務.

@@ -74,8 +74,10 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     private let context: ProjectFlowContext
     private let tasks: FlowTaskRunner
     private let removal: ProjectRemoval
-    /// A round to pick up again once the current flow job ends (a ruling arrived meanwhile).
-    private var pendingRun: UUID?
+    /// Rounds to pick up again once the current flow job ends (a ruling or a new task arrived meanwhile).
+    private var pendingRuns: [UUID] = []
+    /// The project whose lead is rewriting the plan: what is added to its open rounds now would go with the old plan.
+    private var drafting: UUID?
 
     /// Disputed tasks the lead is ruling on right now (task → lead); the owner's card waits.
     public var leadRulings: [UUID: MemberID] { tasks.leadRulings }
@@ -179,7 +181,9 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             .map { RoomPromptBuilder.snapshot(room: $0, maxEntries: 60, maxCharacters: 14_000, language: archive.settings.language).transcript } ?? ""
         let prompt = ProjectFlowEngine.planPrompt(flow, discussion: discussion, names: memberNames, ownerName: archive.settings.ownerName,
                                                   persona: MemberPersona.workPersona(for: lead, in: archive))
+        drafting = id
         job(id, activity: .planning(lead: memberName(lead))) { [self] in
+            defer { drafting = nil }
             let text = try await context.call(id, agent: lead, prompt: prompt, folder: flow.folder, access: .readFiles)
             guard let current = flowIndex(id) else { return }
             let version = (archive.projectFlows[current].plan?.version ?? 0) + 1
@@ -249,24 +253,50 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             writeCompletion(id)
             return
         }
+        if archive.projectFlows[index].awaitsWithOpenTasks { return finishOpenTasks(id) }
         // A round report that stopped part-way is written again from the finished tasks.
         if archive.projectFlows[index].activeRound?.status == .checking {
             archive.projectFlows[index].plan?.rounds[archive.projectFlows[index].currentRound].status = .executing
         }
         // A failed task is retried only because the user pressed Continue.
-        if let round = archive.projectFlows[index].activeRound, var plan = archive.projectFlows[index].plan,
+        if let round = archive.projectFlows[index].activeRound, round.status == .executing, var plan = archive.projectFlows[index].plan,
            let workspace = flowWorkspace(id) {
             for t in plan.tasks.indices where plan.tasks[t].roundKey == round.key
-                && ![.done, .disputed, .pending].contains(plan.tasks[t].status) {
-                let step = plan.tasks[t].status == .failed ? plan.tasks[t].failedAt : plan.tasks[t].status
-                let keepsCopy = (step == .fixing || step == .reviewing) && workspace.existingTaskFolder(plan.tasks[t].id) != nil
-                plan.tasks[t].status = keepsCopy ? step! : .pending
-                plan.tasks[t].failedAt = nil
-            }
+                && ![.done, .disputed, .pending].contains(plan.tasks[t].status) { goOn(&plan.tasks[t], in: workspace) }
             archive.projectFlows[index].plan = plan
         }
         persist()
         if archive.projectFlows[index].activeRound?.status == .executing { runRound(id) }
+    }
+
+    /// Where a task that stopped goes on: a fix or a review in its copy, anything else from the start.
+    private func goOn(_ task: inout FlowTask, in workspace: ProjectWorkspace?) {
+        let step = task.status == .failed ? task.failedAt : task.status
+        let keepsCopy = (step == .fixing || step == .reviewing) && workspace?.existingTaskFolder(task.id) != nil
+        task.status = keepsCopy ? step! : .pending
+        task.failedAt = nil
+    }
+
+    private func startOver(_ id: UUID, _ round: FlowRound) {
+        guard let index = flowIndex(id), var plan = archive.projectFlows[index].plan else { return }
+        for t in plan.tasks.indices where plan.tasks[t].roundKey == round.key {
+            plan.tasks[t].status = .pending
+            plan.tasks[t].failedAt = nil
+        }
+        archive.projectFlows[index].plan = plan
+    }
+
+    /// The task's work is in the round. A requirement that came after that, while the project was stopped, is work of its own.
+    private func finish(_ id: UUID, _ task: FlowTask, covered: Int) {
+        let left = task.supplements.dropFirst(covered)
+        if !left.isEmpty, let index = flowIndex(id), let count = archive.projectFlows[index].plan?.tasks.count {
+            archive.projectFlows[index].plan?.tasks.append(FlowTask(key: "\(task.roundKey)-add\(count)", roundKey: task.roundKey,
+                title: String(left.first!.prefix(40)), member: task.member, goal: left.joined(separator: "\n"), files: task.files))
+        }
+        updateTask(id, task.id) {
+            $0.status = .done; $0.failedAt = nil; $0.error = nil; $0.disputes = []
+            $0.supplements = Array($0.supplements.prefix(covered)); $0.supplementsSent = covered
+        }
     }
 
     public func stop() { context.cancel() }
@@ -280,11 +310,25 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     /// Step 4: ready tasks run side by side (one per member, files not overlapping, up to
     /// the flow's limit), each in its own copy. A failure doesn't stop the others.
     private func runRound(_ id: UUID) {
-        guard let index = flowIndex(id), let round = archive.projectFlows[index].activeRound,
+        guard let started = flowIndex(id), let round = archive.projectFlows[started].activeRound,
               let workspace = flowWorkspace(id) else { return }
-        job(id, activity: .runningRound(archive.projectFlows[index].currentRound + 1)) { [self] in
-            _ = try workspace.roundFolder(round.id, original: archive.projectFlows[index].folder)
-            var failures: [String] = []
+        job(id, activity: .runningRound(archive.projectFlows[started].currentRound + 1)) { [self] in
+            guard let index = flowIndex(id) else { return }
+            // Finished work is in the round's copy. Without one, as in a state opened on another computer, it is done again.
+            let whole = workspace.hasWholeRound(round.id)
+            if !whole { startOver(id, round) }
+            // The saved state can be older than the round's copy: what was merged into it is done. No job was running, so
+            // a task that still says it is was cut off, also when a ruling and not 繼續 brought the round back.
+            for task in archive.projectFlows[index].plan?.tasks(in: round) ?? [] where task.status != .done {
+                if whole, let covered = try workspace.merged(task.id, round: round.id) {
+                    finish(id, task, covered: covered)
+                } else if task.status == .running {
+                    updateTask(id, task.id) { goOn(&$0, in: workspace) }
+                }
+            }
+            var failures: [UUID: String] = [:]
+            let untouched = archive.projectFlows[index].plan?.tasks(in: round).allSatisfy { $0.status == .pending } == true
+            _ = try workspace.roundFolder(round.id, original: archive.projectFlows[index].folder, fresh: untouched)
             await withTaskGroup(of: (UUID, (any Error)?).self) { group in
                 var active: Set<UUID> = []
                 while true {
@@ -313,7 +357,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                             // retry. Findings and room history feed later model prompts.
                             task.error = reply.map { message + "\n" + $0 } ?? message
                         }
-                        failures.append(message)
+                        failures[taskID] = message
                     }
                 }
             }
@@ -321,16 +365,18 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             guard let current = flowIndex(id), let plan = archive.projectFlows[current].plan else { return }
             if context.cancelled { archive.projectFlows[current].paused = true; return }
             let roundTasks = plan.tasks(in: round)
-            if roundTasks.allSatisfy({ $0.status == .done }) {
+            if plan.isFinished(round) {
                 try await checkRound(id, round: round, workspace: workspace)
-            } else if let failure = failures.first {
+            } else if let failed = roundTasks.first(where: { $0.status == .failed }) {
                 archive.projectFlows[current].paused = true
-                services.report(.paused(detail: failure))
-            } else if roundTasks.contains(where: { $0.status != .done && $0.status != .disputed }) {
-                // Only tasks of members out of quota are left; a disputed one waits for its ruling.
+                // A saved error can have the reviewer's whole reply after its first line.
+                let saved = failed.error.map { failed.failedAt == .reviewing ? String($0.prefix { !$0.isNewline }) : $0 }
+                services.report(.paused(detail: failures[failed.id] ?? saved ?? failed.title))
+            } else if !archive.projectFlows[current].paused, archive.projectFlows[current].canContinue {
+                // Not only a ruling is missing, which would bring the round back by itself.
                 archive.projectFlows[current].paused = true
-                let names = archive.projectFlows[current].quotaWaits.map { memberName($0.agent) }
-                services.report(.waitingForQuota(members: Set(names)))
+                let names = Set(archive.projectFlows[current].quotaWaits.map { memberName($0.agent) })
+                if !names.isEmpty { services.report(.waitingForQuota(members: names)) }
             }
         }
     }
@@ -350,12 +396,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     public func handOverQuotaWork(_ id: UUID, from agent: MemberID, to other: MemberID) {
         guard state.storageAvailable, let index = flowIndex(id), agent != other, archive.projectFlows[index].members.contains(other),
               let round = archive.projectFlows[index].activeRound, var plan = archive.projectFlows[index].plan else { return }
+        guard drafting != id else { services.report(.planInRevision); return }
+        let workspace = flowWorkspace(id)
         for t in plan.tasks.indices where plan.tasks[t].roundKey == round.key && plan.tasks[t].member == agent
             && [.pending, .failed, .fixing].contains(plan.tasks[t].status) {
             plan.tasks[t].member = other
-            // A fix carries on in its copy; anything else starts over.
-            if plan.tasks[t].status != .fixing { plan.tasks[t].status = .pending }
-            plan.tasks[t].failedAt = nil
+            goOn(&plan.tasks[t], in: workspace)
             plan.tasks[t].error = nil
         }
         archive.projectFlows[index].plan = plan
@@ -368,7 +414,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     private func continueRound(_ id: UUID) {
         guard let index = flowIndex(id), archive.projectFlows[index].activeRound?.status == .executing,
               !archive.projectFlows[index].paused else { return }
-        if running { pendingRun = id } else { runRound(id) }
+        if !running { runRound(id) } else if !pendingRuns.contains(id) { pendingRuns.append(id) }
     }
 
     // MARK: Acceptance
@@ -379,7 +425,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
               var plan = archive.projectFlows[index].plan,
               let r = plan.rounds.firstIndex(where: { $0.id == round.id }) else { return }
         plan.rounds[r].status = .checking
-        plan.rounds[r].changes = workspace.roundChanges(round.id)
+        plan.rounds[r].changes = try workspace.rounds.changes(id: round.id)
         archive.projectFlows[index].plan = plan
         persist()
         let flow = archive.projectFlows[index]
@@ -390,6 +436,13 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                                                        checker: lead, names: memberNames, verify: verify, persona: MemberPersona.workPersona(for: lead, in: archive)),
             folder: workspace.rounds.workingDirectory(round.id).path, access: .readFiles)
         guard let current = flowIndex(id) else { return }
+        guard archive.projectFlows[current].plan?.isFinished(round) == true else {
+            // A task was added meanwhile. This report does not cover it, so the round goes on and is reported on again.
+            archive.projectFlows[current].plan?.rounds[r].status = .executing
+            if context.cancelled { archive.projectFlows[current].paused = true }
+            continueRound(id)
+            return
+        }
         archive.projectFlows[current].plan?.rounds[r].report = report
         archive.projectFlows[current].plan?.rounds[r].status = .awaitingAcceptance
         archive.projectFlows[current].step = .acceptance
@@ -400,9 +453,10 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         services.notify(.awaitingAcceptance(project: flow.title, round: round.title))
     }
 
+    /// The files the round changed. Without its copy, all there is to show is what the report listed.
     public func roundChanges(_ id: UUID) -> [FileChange] {
-        guard let flow = flowIndex(id).map({ archive.projectFlows[$0] }), let round = flow.activeRound else { return [] }
-        return flowWorkspace(id)?.roundChanges(round.id) ?? []
+        guard let flow = flowIndex(id).map({ archive.projectFlows[$0] }), let round = flow.activeRound, let workspace = flowWorkspace(id) else { return [] }
+        return workspace.hasRound(round.id) ? workspace.roundChanges(round.id) : round.changes
     }
 
     public func preview(_ id: UUID, path: String) -> (before: String, after: String)? {
@@ -414,13 +468,18 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     public func acceptRound(_ id: UUID) {
         guard state.storageAvailable, !running, let index = flowIndex(id), let round = archive.projectFlows[index].activeRound,
               round.status == .awaitingAcceptance, let workspace = flowWorkspace(id) else { return }
+        guard archive.projectFlows[index].plan?.isFinished(round) == true else {
+            services.report(.openTasks)
+            return finishOpenTasks(id)
+        }
         do {
-            try workspace.acceptRound(round.id, original: archive.projectFlows[index].folder)
+            try workspace.acceptRound(round.id, original: archive.projectFlows[index].folder, reported: round.changes)
         } catch {
             services.report(.applyFailed(error)); return
         }
         let r = archive.projectFlows[index].currentRound
         archive.projectFlows[index].plan?.rounds[r].status = .accepted
+        archive.projectFlows[index].paused = false // A pause asked for during the report ended with it.
         addRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(round, accepted: true))
         let rounds = archive.projectFlows[index].plan?.rounds.count ?? 0
         let isLast = r + 1 >= rounds
@@ -433,15 +492,36 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         if isLast { writeCompletion(id) }
     }
 
+    /// A round that waited for the owner goes on. False (with the reason reported) when its copy cannot follow.
+    private func reopenRound(_ id: UUID) -> Bool {
+        guard let index = flowIndex(id), let round = archive.projectFlows[index].activeRound else { return false }
+        do {
+            let folder = archive.projectFlows[index].folder
+            if try flowWorkspace(id)?.reopenRound(round.id, original: folder, reported: round.changes) == false { startOver(id, round) }
+        } catch { services.report(.applyFailed(error)); return false }
+        archive.projectFlows[index].plan?.rounds[archive.projectFlows[index].currentRound].status = .executing
+        archive.projectFlows[index].step = .executing
+        archive.projectFlows[index].paused = false
+        return true
+    }
+
+    private func finishOpenTasks(_ id: UUID) {
+        guard reopenRound(id) else { return }
+        persist()
+        continueRound(id)
+    }
+
     /// 駁回: the round goes back with the user's opinion; each member gets a fix task on the same copy.
-    public func returnRound(_ id: UUID, opinion: String) {
-        guard state.storageAvailable, !running, let index = flowIndex(id), var plan = archive.projectFlows[index].plan,
-              let round = archive.projectFlows[index].activeRound, round.status == .awaitingAcceptance else { return }
+    /// False when it could not, so the owner keeps what they wrote.
+    @discardableResult
+    public func returnRound(_ id: UUID, opinion: String) -> Bool {
+        guard state.storageAvailable, !running, let index = flowIndex(id),
+              let round = archive.projectFlows[index].activeRound, round.status == .awaitingAcceptance else { return false }
         let text = opinion.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { services.report(.revisionRequired); return }
+        guard !text.isEmpty else { services.report(.revisionRequired); return false }
+        guard reopenRound(id), var plan = archive.projectFlows[index].plan else { return false }
         let r = archive.projectFlows[index].currentRound
         plan.rounds[r].userOpinion = String(text.prefix(4_000))
-        plan.rounds[r].status = .executing
         addRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(round, accepted: false, opinion: text))
         let owners = Array(Set(plan.tasks(in: round).map(\.member))).sorted { $0.rawValue < $1.rawValue }
         for (n, member) in owners.enumerated() {
@@ -453,9 +533,9 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                                        criteria: ["驗收意見中提到的問題都已處理"], files: files))
         }
         archive.projectFlows[index].plan = plan
-        archive.projectFlows[index].step = .executing
         persist()
         runRound(id)
+        return true
     }
 
     /// Step 6: the lead writes the whole-work summary.
@@ -491,21 +571,28 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     // MARK: Talking to members at work
 
-    /// @ a member at work: 安排新任務.
+    /// @ a member at work: 安排新任務. A round that is being reported on or waits for the owner goes back to work first,
+    /// and is reported on again afterwards.
     @discardableResult
     public func addTask(_ id: UUID, member: MemberID, goal: String) -> Bool {
-        guard state.storageAvailable, let index = flowIndex(id), var plan = archive.projectFlows[index].plan,
-              let round = archive.projectFlows[index].activeRound, round.status != .accepted else { return false }
+        guard state.storageAvailable, let index = flowIndex(id) else { return false }
+        guard drafting != id else { services.report(.planInRevision); return false }
+        guard let round = archive.projectFlows[index].activeRound, round.status != .accepted else {
+            services.report(.noOpenRound); return false
+        }
         let text = goal.trimmingCharacters(in: .whitespacesAndNewlines)
         let limit = 4_000
         guard !text.isEmpty, text.count <= limit else {
             services.report(.invalidTask(limit: limit))
             return false
         }
+        let reopens = round.status == .awaitingAcceptance
+        guard !reopens || reopenRound(id), var plan = archive.projectFlows[index].plan else { return false }
         plan.tasks.append(FlowTask(key: "\(round.key)-add\(plan.tasks.count)", roundKey: round.key,
                                    title: String(text.prefix(40)), member: member, goal: text))
         archive.projectFlows[index].plan = plan
         persist()
+        if reopens { continueRound(id) }
         return true
     }
 
@@ -518,9 +605,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             services.report(.invalidSupplement(limit: limit))
             return false
         }
-        guard let index = flowIndex(id), let plan = archive.projectFlows[index].plan,
-              let target = plan.tasks.first(where: { $0.member == member && [.running, .fixing, .reviewing].contains($0.status) })
-                ?? plan.tasks.first(where: { $0.member == member && $0.status == .pending }) else {
+        guard drafting != id else { services.report(.planInRevision); return false }
+        // Only this round's: a later one has not started, and the owner can still change its plan.
+        let round = flowIndex(id).flatMap { index in archive.projectFlows[index].activeRound.flatMap { archive.projectFlows[index].plan?.tasks(in: $0) } }
+        let open = (round ?? []).filter { $0.member == member && $0.status != .done }
+        guard let target = open.first(where: { [.running, .fixing, .reviewing].contains($0.status) })
+                ?? open.first(where: { $0.status != .pending }) ?? open.first else {
             services.report(.noTargetTask); return false
         }
         updateTask(id, target.id) { $0.supplements.append(text) }
@@ -530,7 +620,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     /// 成員匯報: ask a member about their work (read-only, no task changes).
     public func ask(_ id: UUID, member: MemberID, question: String, answer: @escaping (String) -> Void) {
         guard state.storageAvailable, let flow = flowIndex(id).map({ archive.projectFlows[$0] }), !running else { return }
-        job(id, activity: .answering(member: memberName(member))) { [self] in
+        job(id, activity: .answering(member: memberName(member)), pausesOnFailure: false) { [self] in
             answer(try await context.call(id, agent: member, prompt: ProjectFlowEngine.askMemberPrompt(question, member: member, flow: flow, names: memberNames,
                                                                                                persona: MemberPersona.workPersona(for: member, in: archive)),
                                   folder: flow.folder, access: .readFiles))
@@ -562,23 +652,22 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     // MARK: Plumbing
 
     /// Runs one flow job; errors stop the job and are shown, never retried automatically.
-    private func job(_ id: UUID, activity: ProjectStage, _ body: @escaping () async throws -> Void) {
+    /// A question to a member is no part of the work, which goes on whatever becomes of it.
+    private func job(_ id: UUID, activity: ProjectStage, pausesOnFailure: Bool = true, _ body: @escaping () async throws -> Void) {
         guard !running else { return }
         running = true
         context.begin(activity)
         Task {
             do { try await body() }
             catch {
-                if let index = flowIndex(id) { archive.projectFlows[index].paused = true }
-                services.report(context.cancelled ? nil : .paused(detail: error.localizedDescription))
+                if pausesOnFailure, let index = flowIndex(id) { archive.projectFlows[index].paused = true }
+                let detail = error.localizedDescription
+                services.report(context.cancelled ? nil : pausesOnFailure ? .paused(detail: detail) : .questionFailed(detail: detail))
             }
             running = false
             context.end()
             persist()
-            if let next = pendingRun {
-                pendingRun = nil
-                continueRound(next)
-            }
+            while !running, !pendingRuns.isEmpty { continueRound(pendingRuns.removeFirst()) }
         }
     }
 }

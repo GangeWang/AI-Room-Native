@@ -14,6 +14,12 @@ public enum ProjectReport: Sendable {
     case invalidTask(limit: Int)
     case invalidSupplement(limit: Int)
     case noTargetTask
+    /// A task, a requirement or a handover came while the lead rewrites the plan it would belong to.
+    case planInRevision
+    /// The owner accepts a round in which something is still to be done: it goes back to work first.
+    case openTasks
+    case questionFailed(detail: String)
+    case noOpenRound
     case storageUnavailable
     case locatingCopiesFailed(any Error)
     case savingDeletionFailed(any Error)

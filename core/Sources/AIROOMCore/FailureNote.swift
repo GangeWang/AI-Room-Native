@@ -76,6 +76,7 @@ package enum FailureNote: String, NoteTemplate {
     case copyTooLarge = "專案超出安全複製限制：%@"
     case copyMissing = "找不到工作區：%@"
     case originalChanged = "原資料夾已有異動，未寫入：%@"
+    case copyUnreported = "這一輪的副本有報告沒列出的改動，沒有寫入。請駁回，讓成員重新整理：%@"
     case recoveryPending = "工作區有未完成的復原紀錄：%@"
     case undoNeedsSelection = "請先選擇要撤銷的檔案。"
     case wrongPhase = "目前狀態不允許此操作"
