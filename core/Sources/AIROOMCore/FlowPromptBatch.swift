@@ -24,6 +24,10 @@ struct FlowPromptBatch {
         let firstEnd = start == requirements.count ? start : start + 1
         part.supplements = Array(requirements[start..<firstEnd])
         if note.count + render(part).count > limit { part.dependencies = [] }
+        // Nobody can shorten a review for the member, so a long one gives way before the task stops for good. What the
+        // owner asked for is never cut.
+        let whole = part
+        for length in [800, 400, 150] where note.count + render(part).count > limit { part = whole.abridged(to: length) }
         var low = firstEnd
         var high = requirements.count
         var best: FlowPromptBatch?
@@ -40,5 +44,22 @@ struct FlowPromptBatch {
         }
         guard let best else { throw NativeCLIError.processFailed(FailureNote.projectPromptTooLong.text()) }
         return best
+    }
+}
+
+private extension FlowTask {
+    /// The same task with what members wrote about it cut to the beginning of each part. Findings keep their ids, by which
+    /// the author disputes them.
+    func abridged(to length: Int) -> FlowTask {
+        func cut(_ text: String, _ limit: Int) -> String { text.count > limit ? text.prefix(limit) + "……（後略）" : text }
+        var short = self
+        short.summary = cut(summary, length * 4)
+        short.findings = cut(findings, length * 20)
+        for i in short.openFindings.indices {
+            short.openFindings[i].request = cut(openFindings[i].request, length)
+            short.openFindings[i].location = cut(openFindings[i].location, 100)
+        }
+        for i in short.rulings.indices { short.rulings[i].note = rulings[i].note.map { cut($0, length) } }
+        return short
     }
 }

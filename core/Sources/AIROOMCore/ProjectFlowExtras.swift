@@ -316,7 +316,7 @@ extension ProjectFlowEngine {
         任務目標：\(task.goal)
         完成標準：\n\(task.criteria.map { "- \($0)" }.joined(separator: "\n"))
         \(task.supplements.isEmpty ? "" : "\(ownerName)後來補充的要求：\n\(task.supplements.map { "- \($0)" }.joined(separator: "\n"))")
-        變更的檔案：\(task.changes.map { "\($0.kind.rawValue) \($0.path)" }.joined(separator: "、"))
+        變更的檔案：\(changeList(task.changes))
         作者這次的說明：\(String(task.summary.prefix(3_000)))
         \(notes)
         有異議的複核意見：

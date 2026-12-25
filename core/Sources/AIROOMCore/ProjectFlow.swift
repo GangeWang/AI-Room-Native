@@ -127,7 +127,8 @@ public struct FlowTask: Identifiable, Codable, Equatable, Sendable {
         rulings = (try? box.decodeIfPresent([FlowRuling].self, forKey: .rulings)) ?? []
         waivers = (try? box.decodeIfPresent(Int.self, forKey: .waivers)) ?? 0
         failedAt = try? box.decodeIfPresent(FlowTaskStatus.self, forKey: .failedAt)
-        supplementIDs = try box.decodeIfPresent([Int: UUID].self, forKey: .supplementIDs)
+        // Without them a requirement is at worst told twice. An error here would lose every project in the file.
+        supplementIDs = try? box.decodeIfPresent([Int: UUID].self, forKey: .supplementIDs)
         if let sent = try? box.decode(Int.self, forKey: .supplementsSent) {
             supplementsSent = (0...supplements.count).contains(sent) ? sent : 0
         }
@@ -429,6 +430,21 @@ public enum ProjectFlowEngine {
         """
     }
 
+    /// Setting up a site can add hundreds of files. Their names must not push the instructions out of the request. The
+    /// reader has the folder, which shows everything but the files that are gone: those come first.
+    static func changeList(_ changes: [FileChange], limit: Int = 6_000) -> String {
+        func text(_ change: FileChange) -> String { "\(change.kind.rawValue) \(change.path)" }
+        let all = changes.map(text).joined(separator: "、")
+        guard all.count > limit else { return all }
+        var shown: [String] = [], length = 0
+        for change in changes.filter({ $0.kind == .deleted }) + changes.filter({ $0.kind != .deleted }) {
+            length += text(change).count + 1
+            guard length <= limit else { break }
+            shown.append(text(change))
+        }
+        return shown.joined(separator: "、") + "，另外還有 \(changes.count - shown.count) 個沒有列出，請直接查看資料夾"
+    }
+
     /// What the author must fix; findings not yet ruled on may be disputed with a closing line.
     static func fixSection(_ task: FlowTask, ownerName: String) -> String {
         guard !task.openFindings.isEmpty else { return task.findings.isEmpty ? "" : "\n複核退回，請先修正這些問題：\n\(task.findings)\n" }
@@ -470,7 +486,7 @@ public enum ProjectFlowEngine {
         任務目標：\(task.goal)
         完成標準：\n\(task.criteria.map { "- \($0)" }.joined(separator: "\n"))
         \(task.supplements.isEmpty ? "" : "\(ownerName)後來補充的要求，也要核對：\n\(task.supplements.map { "- \($0)" }.joined(separator: "\n"))")
-        變更的檔案：\(task.changes.map { "\($0.kind.rawValue) \($0.path)" }.joined(separator: "、"))
+        變更的檔案：\(changeList(task.changes))
         他的說明：\(String(task.summary.prefix(4_000)))
         \(notes)
         \(settled)
@@ -490,7 +506,7 @@ public enum ProjectFlowEngine {
         本輪目標：\(round.goal)
         專案驗收標準：\n\((flow.plan?.acceptance ?? []).map { "- \($0)" }.joined(separator: "\n"))
         本輪任務：\n\(list)
-        變更的檔案：\(round.changes.map { "\($0.kind.rawValue) \($0.path)" }.joined(separator: "、"))
+        變更的檔案：\(changeList(round.changes))
         \(verify ? "請實際查看檔案核對成果。" : "")寫一份給使用者驗收的本輪報告，分成：本輪做了什麼、交付物、驗證情況（哪些已核對、哪些需要使用者親手試）、仍有的問題、下一輪建議。誠實，不要誇大。直接輸出報告正文（可用條列），不要 JSON。
         """
     }

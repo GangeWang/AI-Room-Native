@@ -8,13 +8,7 @@ import XCTest
 @MainActor
 final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
     private var fm: FileManager { .default }
-    private func write(_ text: String, to file: URL) throws {
-        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(text.utf8).write(to: file)
-    }
-
     private func read(_ file: URL) -> String? { try? String(contentsOf: file, encoding: .utf8) }
-    private var said: [ProjectReport] { reports.compactMap { $0 } }
 
     // MARK: Copies that are not whole
 
@@ -737,35 +731,6 @@ final class ProjectFlowRecoveryTests: ProjectFlowBenchCase {
     }
 
     // MARK: Why a round stops
-
-    /// Two tasks of which the second needs the first, in a round where every task is reviewed.
-    private func reviewed(members: [MemberID] = [.claude, .codex],
-                          _ script: @escaping (ScriptedRunner.Request) async throws -> String) async throws -> Bench {
-        let plan = """
-        {"rounds":[{"key":"one","title":"Fixture round","goal":"Update fixture"}],
-         "tasks":[{"key":"first","round":"one","title":"FIRST","member":"codex","goal":"First goal","files":["sample.txt"]},
-                  {"key":"second","round":"one","title":"SECOND","member":"claude","goal":"Second goal","files":["second.txt"],"dependencies":["first"]}]}
-        """
-        let source = try makeSource(), runner = ScriptedRunner(), plans = Counter()
-        let state = try FailingState(root: root.appendingPathComponent("state", isDirectory: true))
-        for agent in members where !state.archive.members.contains(where: { $0.agent == agent }) {
-            state.archive.members.append(MemberCard(agent: agent, executor: .claude))
-        }
-        runner.script = { request in
-            if request.access == .stagedWrite || request.prompt.contains("請複核") { return try await script(request) }
-            return request.access == .readFiles && plans.next() == 1 ? plan : "FIXTURE-REPORT"
-        }
-        let flows = coordinator(state, runner)
-        let id = try XCTUnwrap(flows.create(title: "Fixture project", folder: source.path, members: members, reviewLevel: .deep))
-        flows.chooseLead(id, agent: .claude)
-        try await waitUntil { !running }
-        reports = []
-        flows.confirmPlan(id, reviewLevel: .deep)
-        return Bench(id: id, state: state, runner: runner, flows: flows, source: source)
-    }
-
-    private static let returned = #"{"verdict":"changes","summary":"Needs a header","findings":[{"severity":"should-fix","location":"sample.txt","request":"Add a header line"}]}"#
-    private static let passed = #"{"verdict":"pass","summary":"Fine"}"#
 
     /// With two members the owner rules. The second task waits behind the dispute, for no quota, and both go on by themselves.
     func testARulingBringsBackARoundThatOnlyWaitedForIt() async throws {

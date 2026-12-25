@@ -306,6 +306,63 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
             XCTAssertEqual(host.archive.projectFlows.first?.step, .acceptance)
         }
     }
+
+    // MARK: Long texts from members
+
+    /// A review with many long findings does not fit in one request. It is cut to fit: stopping would stop for good, as
+    /// there is nothing the owner could shorten.
+    func testALongReviewCanStillBeFixed() async throws {
+        let findings = (1...30).map { #"{"severity":"should-fix","location":"sample.txt","request":"F\#($0) \#(String(repeating: "意見", count: 700))"}"# }
+        let reviews = Counter(), edit = appending(Counter())
+        let bench = try await reviewed { request in
+            if request.prompt.contains("請複核") {
+                return reviews.next() == 1 ? #"{"verdict":"changes","summary":"Long","findings":[\#(findings.joined(separator: ","))]}"# : Self.passed
+            }
+            try edit(URL(fileURLWithPath: request.settings.workspacePath))
+            return "Updated the fixture."
+        }
+        XCTAssertTrue(bench.flows.supplementTask(bench.id, member: .codex, text: "ASKED-FOR " + String(repeating: "求", count: 1_900) + " TO-THE-END"))
+        try await waitUntil { !running }
+        XCTAssertEqual(bench.flow.step, .acceptance, "\(said)")
+        let fix = try XCTUnwrap(bench.runner.requests.first { $0.access == .stagedWrite && $0.prompt.contains("F30 ") })
+        for n in 1...30 { XCTAssertTrue(fix.prompt.contains("[f\(n)]") && fix.prompt.contains("F\(n) ")) }
+        XCTAssertTrue(fix.prompt.contains("First goal") && fix.prompt.contains(ProjectFlowEngine.disputeMarker))
+        let asked = bench.runner.requests.map(\.prompt).filter { $0.contains("ASKED-FOR ") }
+        XCTAssertFalse(asked.isEmpty)
+        XCTAssertTrue(asked.allSatisfy { $0.contains(" TO-THE-END") }, "What the owner asked for is never cut.")
+        XCTAssertEqual(bench.flow.plan?.tasks[0].returns, 1)
+        try await acceptAll(bench)
+    }
+
+    /// The names of hundreds of files must not push out how to answer.
+    func testATaskWithHundredsOfFilesCanBeReviewed() async throws {
+        let bench = try await reviewed { request in
+            if request.prompt.contains("請複核") { return request.prompt.contains("才判 changes") ? Self.passed : "Looks good to me." }
+            let folder = URL(fileURLWithPath: request.settings.workspacePath)
+            for n in 0..<600 { try self.write("\(n)", to: folder.appendingPathComponent("assets/generated/components/component-number-\(n).txt")) }
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent("sample.txt"))
+            return "Updated the fixture."
+        }
+        try await waitUntil { !running }
+        XCTAssertEqual(bench.flow.step, .acceptance, "\(said)")
+        let review = try XCTUnwrap(bench.runner.requests.first { $0.prompt.contains("請複核") }).prompt
+        XCTAssertTrue(review.contains("deleted sample.txt") && review.contains("個沒有列出"))
+        let changes = (0..<3).map { FileChange(path: "\($0).txt", kind: .added) }
+        XCTAssertEqual(ProjectFlowEngine.changeList(changes), "added 0.txt、added 1.txt、added 2.txt")
+        XCTAssertEqual(ProjectFlowEngine.changeList(changes, limit: 25), "added 0.txt、added 1.txt，另外還有 1 個沒有列出，請直接查看資料夾")
+    }
+
+    /// One damaged field that can be left out must not take the projects with it.
+    func testADamagedOptionalFieldKeepsTheProjects() async throws {
+        let bench = try await atAcceptance()
+        bench.state.archive.projectFlows[0].plan?.tasks[0].addSupplement("KEPT")
+        var text = try XCTUnwrap(String(data: JSONEncoder().encode(bench.state.archive), encoding: .utf8))
+        let id = try XCTUnwrap(bench.flow.plan?.tasks[0].supplementIDs?[0]?.uuidString)
+        text = text.replacingOccurrences(of: id, with: "damaged")
+        let restored = try JSONDecoder().decode(SavedState.self, from: Data(text.utf8))
+        XCTAssertEqual(restored.projectFlows.first?.plan?.tasks[0].supplements, ["KEPT"])
+        XCTAssertNil(restored.projectFlows.first?.plan?.tasks[0].supplementIDs)
+    }
 }
 
 private final class FailingDeliveryProtector: StateProtector {
