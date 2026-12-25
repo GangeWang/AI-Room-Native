@@ -1,0 +1,108 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Controls.RoundtableTopicView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    IsTabStop="False">
+    <StackPanel Spacing="16">
+        <StackPanel Spacing="8">
+            <TextBlock x:Name="Eyebrow" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioWarningTextBrush}" CharacterSpacing="100" />
+            <TextBlock x:Name="TitleText" Style="{StaticResource StudioTitle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" />
+            <controls:StudioWrapPanel x:Name="Steps" />
+        </StackPanel>
+
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <controls:StudioWrapPanel x:Name="Members" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock x:Name="Counts" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                <ProgressRing x:Name="Ring" Width="16" Height="16" MinWidth="16" MinHeight="16" />
+                <Button x:Name="StopButton" Style="{StaticResource StudioDangerButton}" Click="OnStop" />
+            </StackPanel>
+        </Grid>
+
+        <Border Style="{StaticResource StudioPanel}">
+            <StackPanel Spacing="8">
+                <controls:StudioDisclosure x:Name="MaterialHead" IsStrong="True" />
+                <StackPanel x:Name="MaterialBody" Spacing="8">
+                    <TextBlock x:Name="MaterialText" Style="{StaticResource StudioBody}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                    <TextBlock x:Name="AttachmentsText" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="FolderText" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                    <controls:WithheldFilesNotice x:Name="Withheld" Visibility="Collapsed" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <StackPanel x:Name="Preparing" Spacing="12">
+            <controls:StudioNotice x:Name="PreparingNotice" Glyph="&#xED1A;" />
+            <Button x:Name="ContinueButton" Style="{StaticResource StudioButton}" Click="OnPrepare" />
+        </StackPanel>
+
+        <Border x:Name="Prepared" Style="{StaticResource StudioPanel}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="4" VerticalAlignment="Center">
+                    <TextBlock x:Name="PreparedTitle" Style="{StaticResource StudioSectionTitle}" />
+                    <TextBlock x:Name="PreparedText" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button x:Name="ContinueMissingButton" Style="{StaticResource StudioButton}" Click="OnPrepare" />
+                    <Button x:Name="RevealButton" Style="{StaticResource StudioPrimaryButton}" Click="OnReveal" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Border x:Name="Revealed" Style="{StaticResource StudioPanel}">
+            <StackPanel Spacing="8">
+                <controls:StudioDisclosure x:Name="VersionsHead" IsStrong="True" />
+                <StackPanel x:Name="Versions" Spacing="16" Margin="0,0,0,8" />
+                <controls:StudioDisclosure x:Name="ReviewsHead" IsStrong="True" />
+                <StackPanel x:Name="Reviews" Spacing="16" Margin="0,0,0,8" />
+                <controls:StudioDisclosure x:Name="FindingsHead" IsStrong="True" />
+                <StackPanel x:Name="FindingsBody" Spacing="8">
+                    <ContentPresenter x:Name="Findings" />
+                    <controls:StudioNotice x:Name="FindingsProblem" Glyph="&#xE7BA;" />
+                    <Button x:Name="RecompileButton" Style="{StaticResource StudioButton}" Click="OnRecompile" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <controls:StudioNotice x:Name="ReviewingNotice" Glyph="&#xE823;" />
+        <controls:StudioWrapPanel x:Name="Reviewing">
+            <Button x:Name="ContinueReviewButton" Style="{StaticResource StudioButton}" Click="OnReveal" />
+            <Button x:Name="SkipReviewsButton" Style="{StaticResource StudioButton}" Click="OnSkipReviews" />
+        </controls:StudioWrapPanel>
+
+        <controls:RoundtableTalk x:Name="Talk" />
+
+        <Border x:Name="Conclusion" Style="{StaticResource StudioPanel}">
+            <StackPanel Spacing="12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ConclusionTitle" Style="{StaticResource StudioSectionTitle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
+                    <Button x:Name="ConfirmButton" Grid.Column="1" Style="{StaticResource StudioPrimaryButton}" Click="OnConfirm" />
+                    <controls:StudioBadge x:Name="ConfirmedMark" Grid.Column="1" Tone="Moss" Glyph="&#xE73E;" VerticalAlignment="Center" />
+                </Grid>
+                <TextBlock x:Name="AdoptedText" Style="{StaticResource StudioCaption}" />
+                <ContentPresenter x:Name="ConclusionText" />
+                <TextBlock x:Name="HandedText" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
+                <StackPanel x:Name="Handoff" Spacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ComboBox x:Name="Projects" Width="280" DisplayMemberPath="Title" SelectionChanged="OnProject" />
+                        <Button x:Name="HandoffButton" Style="{StaticResource StudioButton}" Click="OnHandoff" />
+                    </StackPanel>
+                    <TextBlock x:Name="HandoffNote" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

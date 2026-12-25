@@ -1,0 +1,293 @@
+{
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : true,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "entries" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "legacy" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "art" : "claudia.webp",
+              "color" : "#d9692f",
+              "executor" : "Claude Code",
+              "face" : {
+                "x" : 0.5,
+                "y" : 0.123,
+                "zoom" : 3.6
+              },
+              "id" : "Claude Code",
+              "name" : "Claude Code",
+              "offsetX" : 0,
+              "offsetY" : 0,
+              "scale" : 1
+            },
+            "Codex" : {
+              "art" : "gptia.webp",
+              "color" : "#7b6fd6",
+              "executor" : "Codex",
+              "face" : {
+                "x" : 0.487,
+                "y" : 0.113,
+                "zoom" : 3.6
+              },
+              "id" : "Codex",
+              "name" : "Codex",
+              "offsetX" : 0,
+              "offsetY" : 0,
+              "scale" : 1
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "reviews" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "topics" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000003"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000001" : {
+              "id" : "00000000-0000-4000-8000-000000000001",
+              "kind" : "方案比較",
+              "status" : "preparing",
+              "title" : "官網首頁要走哪個方向"
+            },
+            "00000000-0000-4000-8000-000000000002" : {
+              "id" : "00000000-0000-4000-8000-000000000002",
+              "kind" : "評審",
+              "status" : "confirmed",
+              "title" : "檢查新菜單的文案"
+            },
+            "00000000-0000-4000-8000-000000000003" : {
+              "id" : "00000000-0000-4000-8000-000000000003",
+              "kind" : "比稿",
+              "status" : "discussing",
+              "title" : "開幕活動名稱"
+            }
+          }
+        },
+        "versions" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "form" : {
+          "canOpen" : false,
+          "kinds" : [
+            {
+              "detail" : "大家各自檢查同一份材料，挑出問題",
+              "id" : "review",
+              "title" : "評審"
+            },
+            {
+              "detail" : "每人獨立寫一版同樣的東西",
+              "id" : "candidates",
+              "title" : "比稿"
+            },
+            {
+              "detail" : "每人提出一個方案",
+              "id" : "proposals",
+              "title" : "方案比較"
+            }
+          ],
+          "maxFiles" : 8
+        },
+        "isRunning" : true,
+        "topic" : {
+          "attachments" : [
+
+          ],
+          "calls" : 2,
+          "canHandOff" : false,
+          "canPickHand" : false,
+          "canRecompile" : false,
+          "canResume" : false,
+          "canSpeak" : false,
+          "completed" : 1,
+          "conclusion" : "",
+          "findingCount" : 0,
+          "findings" : "",
+          "folder" : "",
+          "hasCandidates" : true,
+          "hasRoom" : false,
+          "id" : "00000000-0000-4000-8000-000000000001",
+          "isMissingSome" : true,
+          "isTalking" : false,
+          "kind" : "方案比較",
+          "lead" : "Claude Code",
+          "material" : "茶館官網要改版，請各提一個首頁方向，說明優點和風險。",
+          "members" : [
+            {
+              "isLead" : true,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "name" : "Claude Code",
+              "succeeded" : true
+            },
+            {
+              "isLead" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "name" : "Codex"
+            }
+          ],
+          "minutesBy" : [
+            {
+              "agent" : "Claude Code",
+              "name" : "Claude Code"
+            },
+            {
+              "agent" : "Codex",
+              "name" : "Codex"
+            }
+          ],
+          "peerReview" : true,
+          "status" : "preparing",
+          "title" : "官網首頁要走哪個方向",
+          "total" : 2
+        }
+      },
+      "view" : "roundtable"
+    }
+  ],
+  "route" : "roundtable"
+}

@@ -18,6 +18,20 @@ internal static class FilePickers
         return (await picker.PickSingleFileAsync())?.Path;
     });
 
+    /// <summary>Several files at once, of any kind; empty when cancelled.</summary>
+    public static async Task<IReadOnlyList<string>> Files(UIElement from)
+    {
+        var paths = new List<string>();
+        await Choose(from, async window =>
+        {
+            var picker = Owned(new FileOpenPicker(), window);
+            picker.FileTypeFilter.Add("*");
+            paths.AddRange((await picker.PickMultipleFilesAsync()).Select(file => file.Path.Replace('\\', '/')));
+            return null;
+        });
+        return paths;
+    }
+
     public static Task<string?> Folder(UIElement from) => Choose(from, async window =>
     {
         var picker = Owned(new FolderPicker(), window);

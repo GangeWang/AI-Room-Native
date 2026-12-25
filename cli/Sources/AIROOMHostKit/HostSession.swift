@@ -82,7 +82,7 @@ package final class HostSession {
          DeskPage(host: host, reports: reports),
          LoungePage(host: host, reports: reports),
          SchedulesPage(host: host, reports: reports),
-         RoundtablePage(host: host),
+         RoundtablePage(host: host, reports: reports),
          ProjectsPage(host: host), CommandRoomsPage(host: host), LivePage(host: host)]
     }
 

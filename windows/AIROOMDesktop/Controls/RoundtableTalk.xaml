@@ -1,0 +1,43 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Controls.RoundtableTalk"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    IsTabStop="False">
+    <Border Style="{StaticResource StudioPanel}">
+        <StackPanel Spacing="12">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="Heading" Style="{StaticResource StudioSectionTitle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
+                <Button x:Name="CompareButton" Grid.Column="1" Style="{StaticResource StudioButton}" Click="OnCompare" />
+                <SplitButton x:Name="MinutesButton" Grid.Column="2" Click="OnMinutes" CornerRadius="{StaticResource StudioControlRadius}">
+                    <SplitButton.Flyout><MenuFlyout x:Name="MinutesMenu" Placement="BottomEdgeAlignedRight" /></SplitButton.Flyout>
+                </SplitButton>
+            </Grid>
+            <StackPanel x:Name="Lines" Spacing="12" />
+            <Grid x:Name="Paused" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="PausedText" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <Button x:Name="ResumeButton" Grid.Column="1" Style="{StaticResource StudioSmallButton}" Click="OnResume" />
+            </Grid>
+            <controls:StudioWrapPanel x:Name="Hands" />
+            <Grid x:Name="Composer" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="Draft" KeyDown="OnDraftKey" TextChanging="OnDraftChanged" />
+                <Button x:Name="StopButton" Grid.Column="1" Style="{StaticResource StudioDangerButton}" Click="OnStop" />
+                <Button x:Name="SendButton" Grid.Column="2" Style="{StaticResource StudioButton}" Click="OnSend" />
+            </Grid>
+        </StackPanel>
+    </Border>
+</UserControl>
