@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import AIROOMCore
+import AIROOMWording
 
 struct ChatView: View {
     @EnvironmentObject private var model: WorkbenchModel

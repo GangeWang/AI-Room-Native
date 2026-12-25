@@ -2,11 +2,12 @@ import AIROOMCore
 
 /// What an agent session said about itself. Half of these sentences are saved in Chinese and half
 /// in English, so either language may need the other. A program's own message stays as it is.
-struct AgentNotePresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct AgentNotePresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
     /// Nil when `saved` is none of `notes`.
-    func text(_ saved: String, among notes: [AgentNote]) -> String? {
+    package func text(_ saved: String, among notes: [AgentNote]) -> String? {
         guard let match = AgentNote.read(saved, among: notes) else { return nil }
         guard match.note.savedInEnglish != (language == .english) else { return saved }
         return translated(match.note, match.details)
@@ -41,7 +42,7 @@ struct AgentNotePresentation: BilingualPresentation {
 
 extension BilingualPresentation {
     /// A line an agent session reported, or the reason it ended.
-    func agentNote(_ saved: String) -> String {
+    package func agentNote(_ saved: String) -> String {
         AgentNotePresentation(language: language).text(saved, among: AgentNote.allCases) ?? failure(saved)
     }
 }

@@ -1,10 +1,11 @@
 import AIROOMCore
 import Foundation
 
-struct MemberPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct MemberPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
-    func talkativeness(_ value: Talkativeness) -> String {
+    package func talkativeness(_ value: Talkativeness) -> String {
         guard language == .english else { return value.title }
         switch value {
         case .quiet: return "Quiet"
@@ -13,7 +14,7 @@ struct MemberPresentation: BilingualPresentation {
         }
     }
 
-    func source(_ value: MemorySource) -> String {
+    package func source(_ value: MemorySource) -> String {
         guard language == .english else { return value.title }
         switch value {
         case .manual: return "Manual"
@@ -22,7 +23,7 @@ struct MemberPresentation: BilingualPresentation {
         }
     }
 
-    func routine(_ period: RoutinePeriod) -> (title: String, example: String) {
+    package func routine(_ period: RoutinePeriod) -> (title: String, example: String) {
         guard language == .english else { return (period.title, period.example) }
         switch period {
         case .morning: return ("Morning", "Make tea and catch up on the news")
@@ -32,7 +33,7 @@ struct MemberPresentation: BilingualPresentation {
         }
     }
 
-    func text(_ report: MemberReport) -> String {
+    package func text(_ report: MemberReport) -> String {
         switch report {
         case .busy:
             return pick("這位成員正在工作，請先停止。", "This member is busy. Stop their work first.")
@@ -55,11 +56,11 @@ struct MemberPresentation: BilingualPresentation {
         }
     }
 
-    func notification(_ notice: MemoryProposalNotice) -> (title: String, body: String) {
+    package func notification(_ notice: MemoryProposalNotice) -> (title: String, body: String) {
         (pick("\(notice.member) 提議了新的記憶", "\(notice.member) suggested new memories"), notice.entries.joined(separator: "\n"))
     }
 
-    func imageFailure(_ problem: AttachmentImportFailure) -> String {
+    package func imageFailure(_ problem: AttachmentImportFailure) -> String {
         switch problem {
         case .unreadableOrTooLarge(let limit): pick("圖片需在 \(limit / 1_048_576) MB 以內。", "Images must be \(limit / 1_048_576) MB or smaller.")
         case .unsupportedImage: pick("只支援 PNG、JPG 或 WebP 圖片。", "Only PNG, JPG and WebP images are supported.")

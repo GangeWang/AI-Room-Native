@@ -1,8 +1,8 @@
 import AIROOMCore
 
 /// The English of a command room's saved failures. Paths, branches and git's own output stay as they are.
-enum CommandFailurePresentation {
-    static func english(_ note: CommandFailureNote, _ d: [String]) -> String {
+package enum CommandFailurePresentation {
+    package static func english(_ note: CommandFailureNote, _ d: [String]) -> String {
         switch note {
         case .noCommits: "“\(d[0])” is a git repository with no commits yet, so no branch can be created. Commit once first."
         case .outsideWorktree: "“\(d[0])” is outside this command room's worktree."

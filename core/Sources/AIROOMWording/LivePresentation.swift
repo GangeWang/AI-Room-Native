@@ -1,12 +1,16 @@
 import AIROOMCore
 import Foundation
 
-struct LivePresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct LivePresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
     /// What a member is called. An added member's own ID means nothing to the owner.
-    var name: (MemberID) -> String = { $0.rawValue }
+    package var name: (MemberID) -> String
+    package init(language: InterfaceLanguage, name: @escaping (MemberID) -> String = { $0.rawValue }) {
+        self.language = language
+        self.name = name
+    }
 
-    func text(_ report: LiveReport) -> String {
+    package func text(_ report: LiveReport) -> String {
         switch report {
         case let .invalidAudienceMessage(messageLimit, nameLimit):
             return pick("觀眾訊息限 1–\(messageLimit) 字，暱稱限 \(nameLimit) 字。", "Audience messages must have 1–\(messageLimit) characters. Nicknames can have up to \(nameLimit).")
@@ -45,7 +49,7 @@ struct LivePresentation: BilingualPresentation {
         }
     }
 
-    func note(_ value: LiveBodyNote) -> String {
+    package func note(_ value: LiveBodyNote) -> String {
         switch value {
         case .received(let detail): agentNote(detail)
         case let .agentExited(name, reason): pick("\(name) 的 agent 已結束：\(agentNote(reason))", "The agent for \(name) exited: \(agentNote(reason))")

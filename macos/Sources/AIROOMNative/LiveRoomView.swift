@@ -1,5 +1,6 @@
 import SwiftUI
 import AIROOMCore
+import AIROOMWording
 
 /// The 直播間: the AI live show in its own room, with the stage settings (voice, VTube Studio)
 /// on a second tab. The lounge's topics never mix with the show's transcript.

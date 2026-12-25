@@ -19,7 +19,10 @@ var targets: [Target] = [
         .product(name: "AIROOMCrypto", package: "AIROOMCrypto"),
         .product(name: "AIROOMFiles", package: "AIROOMFiles")
     ], path: "core/Sources/AIROOMCore"),
-    .target(name: "AIROOMPresentation", dependencies: ["AIROOMCore"], path: "core/Sources/AIROOMPresentation")
+    .target(name: "AIROOMPresentation", dependencies: ["AIROOMCore"], path: "core/Sources/AIROOMPresentation"),
+    // Words for what Core reports. It reads Core's package-level notes, so it is not a product;
+    // AIROOMPresentation keeps to Core's public API and can be built outside this package.
+    .target(name: "AIROOMWording", dependencies: ["AIROOMCore", "AIROOMPresentation"], path: "core/Sources/AIROOMWording")
 ]
 var products: [Product] = [
     .library(name: "AIROOMCore", targets: ["AIROOMCore"]),
@@ -49,12 +52,12 @@ targets += [
     .target(name: "AIROOMAppleStage", dependencies: ["AIROOMCore", "AIROOMStage", "AIROOMSpeech", "AIROOMTransport", "AIROOMProcesses"], path: "macos/Sources/AIROOMAppleStage"),
     .target(name: "AIROOMAppleStorage", dependencies: ["AIROOMCore"], path: "macos/Sources/AIROOMAppleStorage"),
     .target(name: "AIROOMApplePDF", dependencies: ["AIROOMCore"], path: "macos/Sources/AIROOMApplePDF"),
-    .executableTarget(name: "AIROOMNative", dependencies: ["AIROOMCore", "AIROOMAppleStage", "AIROOMIdentity", "AIROOMPresentation", "AIROOMApplePDF", "AIROOMAppleStorage"], path: "macos/Sources/AIROOMNative", resources: [.process("Resources")]),
+    .executableTarget(name: "AIROOMNative", dependencies: ["AIROOMCore", "AIROOMAppleStage", "AIROOMIdentity", "AIROOMPresentation", "AIROOMWording", "AIROOMApplePDF", "AIROOMAppleStorage"], path: "macos/Sources/AIROOMNative", resources: [.process("Resources")]),
     // A member's body during a live show: the MCP server its own agent CLI runs.
     .executableTarget(name: "AIROOMBody", dependencies: ["AIROOMIdentity", "AIROOMStage", "AIROOMSpeech", "AIROOMTransport"], path: "macos/Sources/AIROOMBody"),
     // A command room's tools: the MCP server a commander's or worker's agent CLI runs.
     .executableTarget(name: "AIROOMCommand", dependencies: ["AIROOMCommandWire"], path: "macos/Sources/AIROOMCommand"),
-    .testTarget(name: "AIROOMNativeTests", dependencies: ["AIROOMNative", "AIROOMAppleStage", "AIROOMCore", "AIROOMPresentation", "AIROOMAppleStorage"], path: "macos/Tests/AIROOMNativeTests")
+    .testTarget(name: "AIROOMNativeTests", dependencies: ["AIROOMNative", "AIROOMAppleStage", "AIROOMCore", "AIROOMPresentation", "AIROOMWording", "AIROOMAppleStorage"], path: "macos/Tests/AIROOMNativeTests")
 ]
 #endif
 

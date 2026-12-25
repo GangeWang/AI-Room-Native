@@ -3,10 +3,11 @@ import Foundation
 
 /// An error that reaches the screen directly. One that was saved, or passed on as text, is
 /// recognized by its sentence instead (FailurePresentation).
-struct ErrorPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct ErrorPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
-    func text(_ error: any Error) -> String {
+    package func text(_ error: any Error) -> String {
         switch error {
         case let error as LocalBackupError: backup(error)
         case let error as PortableExportError: export(error)

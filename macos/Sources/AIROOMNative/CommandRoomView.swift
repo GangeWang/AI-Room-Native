@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AIROOMCore
+import AIROOMWording
 
 /// 指揮室: rooms on the left; the selected room's conversation and task board on the right.
 struct CommandRoomView: View {

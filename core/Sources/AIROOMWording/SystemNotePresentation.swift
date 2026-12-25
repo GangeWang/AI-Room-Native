@@ -2,12 +2,13 @@ import AIROOMCore
 
 /// Shows the app's own saved sentences in the interface language. Records, notifications already
 /// sent and model input keep the saved text.
-struct SystemNotePresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct SystemNotePresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
     /// Pass only the sentences the app can have written in that place. A member's reply with
     /// the same words is not one of them and stays as it is.
-    func text<S: Sequence>(_ saved: String, among notes: S) -> String where S.Element == SystemNote {
+    package func text<S: Sequence>(_ saved: String, among notes: S) -> String where S.Element == SystemNote {
         guard let match = SystemNote.read(saved, among: notes) else { return saved }
         guard language == .zhTW else { return english(match.note, match.details) ?? saved }
         if match.note == .scheduleSent { return match.note.text(match.details.map(NamePresentation(language: language).room)) }
@@ -20,19 +21,19 @@ struct SystemNotePresentation: BilingualPresentation {
     }
 
     /// Why a discussion waits. Shared by the lounge, a roundtable's deliberation and notifications.
-    func waitingReason(_ saved: String) -> String {
+    package func waitingReason(_ saved: String) -> String {
         text(saved, among: [.chatPaused, .memberUnfinished, .discussionStopped, .nothingToAdd, .handRaised, .meetingEnded])
     }
 
     /// The outcome line in Recent triggers.
-    func scheduleOutcome(_ saved: String) -> String {
+    package func scheduleOutcome(_ saved: String) -> String {
         let missed: [ArchiveText] = [.scheduleExpired, .scheduleBusy, .scheduleRefused, .scheduleLiveRefused]
         if let words = missed.first(where: { $0.matches(saved) }) { return words.text(in: language) }
         return text(saved, among: [.schedulesPaused, .scheduleRoomMissing, .scheduleSent, .scheduleReminded])
     }
 
     /// The lead's note on a disputed review.
-    func leadNote(_ saved: String) -> String {
+    package func leadNote(_ saved: String) -> String {
         text(saved, among: [.leadOutOfQuota, .leadUnfinished, .leadUnreadable, .leadForAuthor, .leadForReview, .leadUnsure])
     }
 

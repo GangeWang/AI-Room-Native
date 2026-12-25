@@ -3,13 +3,14 @@ import Foundation
 
 /// A command room's saved lines, in the interface language of now. Paths, branches, links and
 /// whatever a program or a member said stay as they are.
-struct CommandLogPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct CommandLogPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
     private var english: Bool { language == .english }
 
     private enum Detail { case verbatim, failure, agentNote, risk, list }
 
-    func text(_ saved: String) -> String {
+    package func text(_ saved: String) -> String {
         let lines = saved.components(separatedBy: "\n")
         // Handing the branch back is one entry with a line for each step.
         if lines.count > 1, CommandLogText.delivered.details(in: lines[0]) != nil { return lines.map(line).joined(separator: "\n") }
@@ -18,7 +19,7 @@ struct CommandLogPresentation: BilingualPresentation {
 
     /// A task's report: who and how it ended, the result, then the files. Only the result can hold
     /// the member's own words, and only when the task was finished.
-    func report(_ saved: String, of task: CommandTask) -> String {
+    package func report(_ saved: String, of task: CommandTask) -> String {
         let end = saved.firstIndex(of: "\n") ?? saved.endIndex
         var shown = [status(String(saved[..<end]))], rest = saved[end...].dropFirst()
         let result = CommandRoomReplies.shown(task.result)
@@ -32,7 +33,7 @@ struct CommandLogPresentation: BilingualPresentation {
     }
 
     /// What a finished task says is the member's. One that did not finish holds the reason instead.
-    func result(_ saved: String, of task: CommandTask) -> String {
+    package func result(_ saved: String, of task: CommandTask) -> String {
         if task.status == .done { return saved }
         guard let match = CommandLogText.read(saved), CommandLogText.whyNotRun.contains(match.line) else { return failure(saved) }
         return line(saved)

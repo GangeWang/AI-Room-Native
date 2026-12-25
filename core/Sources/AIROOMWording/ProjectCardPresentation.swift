@@ -3,11 +3,12 @@ import Foundation
 
 /// The records a project posts in its meeting room, with the app's own headings in the interface
 /// language. The plan, reports, opinions and reasons inside stay as they were written.
-struct ProjectCardPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct ProjectCardPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
     private var names: NamePresentation { NamePresentation(language: language) }
 
-    func text(_ saved: String) -> String {
+    package func text(_ saved: String) -> String {
         guard language == .english, saved.hasPrefix("【") else { return saved }
         let lines = saved.components(separatedBy: "\n")
         if let d = ProjectCard.plan.details(in: lines[0]) { return plan(version: d[0], saved) }

@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import AIROOMCore
+import AIROOMWording
 
 struct InterruptedProjectList: View {
     @ObservedObject var store: ProjectFlowStore

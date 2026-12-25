@@ -1,10 +1,11 @@
 import AIROOMCore
 
 /// Words a reminder on the Needs Attention page. Names and the owner's own text stay as they are.
-struct AttentionPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct AttentionPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
-    func text(_ reason: AttentionReason) -> (title: String, detail: String) {
+    package func text(_ reason: AttentionReason) -> (title: String, detail: String) {
         let names = NamePresentation(language: language)
         guard language == .english else { return named(reason, names).chinese }
         let list = { (members: [String]) in members.joined(separator: ", ") }

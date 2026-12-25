@@ -1,10 +1,11 @@
 import AIROOMCore
 
 /// Fixed labels of the project pages: steps, task states and the review level.
-struct ProjectLabels: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct ProjectLabels: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
-    func step(_ step: FlowStep) -> String {
+    package func step(_ step: FlowStep) -> String {
         guard language == .english else { return step.title }
         switch step {
         case .discussion: return "Discussion"
@@ -16,7 +17,7 @@ struct ProjectLabels: BilingualPresentation {
         }
     }
 
-    func status(_ status: FlowTaskStatus) -> String {
+    package func status(_ status: FlowTaskStatus) -> String {
         switch status {
         case .pending: return pick("待開始", "To do")
         case .running: return pick("執行中", "Running")
@@ -28,7 +29,7 @@ struct ProjectLabels: BilingualPresentation {
         }
     }
 
-    func review(_ level: ReviewLevel) -> (title: String, detail: String) {
+    package func review(_ level: ReviewLevel) -> (title: String, detail: String) {
         guard language == .english else { return (level.title, level.detail) }
         switch level {
         case .deep: return ("Thorough", "Someone checks every task and every round. For important work; uses the most calls.")
@@ -38,7 +39,7 @@ struct ProjectLabels: BilingualPresentation {
     }
 
     /// The steps of a project made before the current project page.
-    func legacyStep(_ step: TeamProjectStep) -> String {
+    package func legacyStep(_ step: TeamProjectStep) -> String {
         switch step {
         case .discussion: return pick("討論", "Discussion")
         case .leader: return pick("負責人", "Lead")

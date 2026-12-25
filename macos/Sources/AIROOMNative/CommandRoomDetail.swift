@@ -1,5 +1,6 @@
 import SwiftUI
 import AIROOMCore
+import AIROOMWording
 
 /// One command room: the goal, branch, budget and controls on top; the
 /// conversation and approval cards on the left; the task board on the right.

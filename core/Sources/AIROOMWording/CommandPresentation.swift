@@ -4,7 +4,7 @@ import Foundation
 extension CommandNotice: BilingualPresentation {
     private func name(_ room: String) -> String { NamePresentation(language: language).commandRoom(room) }
 
-    var message: (title: String, body: String) {
+    package var message: (title: String, body: String) {
         let english = language == .english
         switch kind {
         case .approvalRequired(let path):
@@ -34,7 +34,7 @@ extension CommandNotice: BilingualPresentation {
 }
 
 extension CommandRoomIssue: BilingualPresentation {
-    var displayText: String {
+    package var displayText: String {
         let english = language == .english
         switch kind {
         case .storageUnavailable:

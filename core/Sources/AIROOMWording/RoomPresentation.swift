@@ -3,14 +3,15 @@ import AIROOMPresentation
 import Foundation
 
 /// Presentation only. Room entries, model input and saved schedule history never pass through here.
-struct RoomPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct RoomPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
     private func shared(_ key: String) -> String {
         LocalizedUI.text(key, language: language)
     }
 
-    func text(_ report: RoomReport) -> String {
+    package func text(_ report: RoomReport) -> String {
         switch report {
         case .rejected(let reason):
             return rejection(reason)
@@ -83,7 +84,7 @@ struct RoomPresentation: BilingualPresentation {
         }
     }
 
-    func title(_ notice: RoomNotice) -> String {
+    package func title(_ notice: RoomNotice) -> String {
         switch notice {
         case .question(let member): pick("\(member) 問你", "\(member) has a question")
         case .waitingForOwner: pick("茶歇室在等你", "The lounge is waiting for you")
@@ -95,13 +96,13 @@ struct RoomPresentation: BilingualPresentation {
     }
 
     /// The lounge puts its waiting reason in the notification. Other notices carry a member's text.
-    func body(_ notice: RoomNotice, _ text: String) -> String {
+    package func body(_ notice: RoomNotice, _ text: String) -> String {
         guard notice == .waitingForOwner else { return text }
         // Without a reason the notification names the room.
         return NamePresentation(language: language).room(SystemNotePresentation(language: language).waitingReason(text))
     }
 
-    func roundtable(_ kind: RoundtableKind) -> (title: String, detail: String) {
+    package func roundtable(_ kind: RoundtableKind) -> (title: String, detail: String) {
         guard language == .english else { return (kind.title, kind.detail) }
         switch kind {
         case .review: return ("Review", "Everyone checks the same material and points out problems")
@@ -110,7 +111,7 @@ struct RoomPresentation: BilingualPresentation {
         }
     }
 
-    func progress(_ value: RoomProgress) -> String {
+    package func progress(_ value: RoomProgress) -> String {
         switch value {
         case .compressingContext: pick("正在壓縮上下文……", "Compressing context…")
         case .summarizingPreviousTopic: pick("正在整理上一個話題的摘要……", "Summarizing the previous topic…")

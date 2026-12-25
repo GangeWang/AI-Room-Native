@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import AIROOMCore
+import AIROOMWording
 
 @MainActor
 final class ProjectFlowStore: ObservableObject {

@@ -1,10 +1,11 @@
 import AIROOMCore
 
-struct QuotaPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct QuotaPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
     /// "5 小時" or "Limit name · 每週". The vendor's own limit name stays as it is.
-    func label(_ window: QuotaWindow) -> String {
+    package func label(_ window: QuotaWindow) -> String {
         guard language == .english else { return window.label }
         let mark = window.label.range(of: " · ", options: .backwards)
         let duration = mark.map { String(window.label[$0.upperBound...]) } ?? window.label

@@ -1,8 +1,8 @@
 import AIROOMCore
 
 /// The Chinese of sentences the app saves in English. A program's own output stays as it is.
-enum RuntimeNotePresentation {
-    static func chinese(_ note: RuntimeNote, _ d: [String]) -> String? {
+package enum RuntimeNotePresentation {
+    package static func chinese(_ note: RuntimeNote, _ d: [String]) -> String? {
         switch note {
         case .appRestarted: return "因 App 重新啟動而中斷"
         case .executionInterrupted: return "執行中斷"

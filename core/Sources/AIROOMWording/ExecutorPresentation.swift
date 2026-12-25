@@ -3,11 +3,12 @@ import Foundation
 
 /// What the owner reads about each official program. Every program states its own text here,
 /// so adding one is a compile error until each sentence is written.
-struct ExecutorPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct ExecutorPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
     /// Settings: how AIROOM reaches the program.
-    func connection(_ executor: Executor) -> String {
+    package func connection(_ executor: Executor) -> String {
         switch executor {
         case .claude, .unavailable: return pick("自動使用 Claude Desktop 內附 Claude Code", "Auto-detect Claude Code bundled with Claude Desktop")
         case .codex: return pick("官方 App Server（自動使用 ChatGPT App 內附 Codex）", "Official App Server (uses bundled ChatGPT Codex)")
@@ -18,7 +19,7 @@ struct ExecutorPresentation: BilingualPresentation {
     }
 
     /// Settings: where an empty path looks, and what is never read.
-    func setupNote(_ executor: Executor) -> String {
+    package func setupNote(_ executor: Executor) -> String {
         switch executor {
         case .claude, .unavailable: return pick("Claude 路徑留空會先找 Claude Desktop Code 分頁安裝的最新 Claude Code，再找 PATH。檢查 CLI 登入不會讀取 Token，也不代表桌面 App 對話已同步。", "Leave the Claude path empty to use the latest Claude Code installed by Claude Desktop’s Code tab, falling back to PATH. Login checks never read tokens or sync desktop conversations.")
         case .codex: return pick("Codex 留空會先找 ChatGPT.app 內附的 codex-cli，再找 Codex.app 或 PATH。使用 App Server JSON-RPC；不會讀取 Token，也不會自動匯入桌面對話。", "Leave Codex path empty to prefer bundled ChatGPT.app codex-cli, then Codex.app or PATH. Uses App Server JSON-RPC; no token scraping or desktop transcript import.")
@@ -29,7 +30,7 @@ struct ExecutorPresentation: BilingualPresentation {
     }
 
     /// Quota page: where the numbers come from, or why there are none.
-    func quotaSource(_ executor: Executor) -> String {
+    package func quotaSource(_ executor: Executor) -> String {
         switch executor {
         case .claude, .unavailable: return "Claude Code · /usage"
         case .codex: return "Codex App Server · account/rateLimits/read"
@@ -40,7 +41,7 @@ struct ExecutorPresentation: BilingualPresentation {
     }
 
     /// Member card: which files a memory import reads.
-    func memoryImport(_ executor: Executor) -> String {
+    package func memoryImport(_ executor: Executor) -> String {
         switch executor {
         case .claude, .unavailable: return pick("只讀取 ~/.claude/projects/*/memory/ 裡的記憶檔，不讀登入資料或對話紀錄。", "Only memory files in ~/.claude/projects/*/memory/ are read — never credentials or transcripts.")
         case .codex: return pick("只讀取 ~/.codex/memories/memory_summary.md 中關於你的段落（使用者畫像、偏好）。", "Only the sections about you in ~/.codex/memories/memory_summary.md are read.")
@@ -51,7 +52,7 @@ struct ExecutorPresentation: BilingualPresentation {
     }
 
     /// Settings: what the last sign-in check found.
-    func signIn(_ status: OfficialCLIStatus, _ executor: Executor) -> String {
+    package func signIn(_ status: OfficialCLIStatus, _ executor: Executor) -> String {
         switch status {
         case .authenticated: return signedIn(executor)
         case .notLoggedIn: return signedOut(executor)

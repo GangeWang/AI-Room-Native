@@ -1,6 +1,7 @@
 import XCTest
 @testable import AIROOMCore
 @testable import AIROOMNative
+import AIROOMWording
 
 /// Names the app gave itself and the records a project posts, read in an English interface.
 /// Names, plans, reports and opinions people wrote stay as they are.

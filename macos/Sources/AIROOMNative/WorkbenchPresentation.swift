@@ -1,4 +1,5 @@
 import AIROOMCore
+import AIROOMWording
 import Foundation
 
 /// Formats reports using the current archive language, including after an import.

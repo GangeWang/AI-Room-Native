@@ -2,13 +2,13 @@ import AIROOMCore
 
 extension RoomEntry {
     /// Translate the role labels in a live room without changing the stored speaker.
-    func liveSpeaker(language: InterfaceLanguage) -> String {
+    package func liveSpeaker(language: InterfaceLanguage) -> String {
         guard language == .english, speaker == .user else { return displayName }
         return LiveSpeakerLabel.english(displayName) ?? NamePresentation(language: language).speaker(displayName)
     }
 
     /// The default names the app gives the owner and a schedule. A chosen name stays as it is.
-    func displayedSpeaker(language: InterfaceLanguage) -> String {
+    package func displayedSpeaker(language: InterfaceLanguage) -> String {
         guard speaker == .user else { return displayName }
         if ArchiveText.owner.matches(displayName) { return ArchiveText.owner.text(in: language) }
         return NamePresentation(language: language).speaker(displayName)
@@ -16,7 +16,7 @@ extension RoomEntry {
 
     /// The log and model context keep their original text. Translate only the app's own
     /// markers and transient placeholders, never a participant's completed message.
-    func displayedBody(language: InterfaceLanguage, live: Bool = false) -> String {
+    package func displayedBody(language: InterfaceLanguage, live: Bool = false) -> String {
         let notes = SystemNotePresentation(language: language)
         // A reply that was cut off by a restart or a restore holds this sentence alone.
         if speaker == .assistant, delivery == .interrupted, RuntimeNote.replyInterrupted.details(in: body) != nil { return notes.failure(body) }
@@ -48,7 +48,7 @@ extension RoomEntry {
 extension ChatMessage {
     /// A desk reply that is running or failed holds the app's words. They were saved in the
     /// interface language of that moment, so either language can turn up here.
-    func displayedBody(language: InterfaceLanguage) -> String {
+    package func displayedBody(language: InterfaceLanguage) -> String {
         guard role == .assistant else { return body }
         // Undoing a turn adds this line under the reply, whether it finished or not.
         let line = SystemNote.changesUndone.text(), undone = "\n\n" + line

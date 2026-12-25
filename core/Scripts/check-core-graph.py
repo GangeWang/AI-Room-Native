@@ -76,6 +76,11 @@ def check(root, replay=False):
     verify("AIROOMExecutionTests", ["AIROOMExecutionTests"], execution | {"AIROOMExecutionTests"})
     presentation = core | {"AIROOMPresentation"}
     verify("AIROOMPresentation", products["AIROOMPresentation"], presentation)
+    # Shared by the hosts of this package only: it uses Core's package-level notes.
+    wording = presentation | {"AIROOMWording"}
+    verify("AIROOMWording", ["AIROOMWording"], wording)
+    if any("AIROOMWording" in names for names in products.values()):
+        raise SystemExit("AIROOMWording must not be a product")
     adapters = {"AIROOMAppleStage", "AIROOMSpeech", "AIROOMApplePDF", "AIROOMAppleStorage"}
     verify("AIROOMCoreTests", ["AIROOMCoreTests"],
            presentation | {"AIROOMCoreTests"} | (adapters if apple else set()))
@@ -84,7 +89,7 @@ def check(root, replay=False):
             verify(name, products[name], core | {name} | ({"AIROOMSpeech"} if name == "AIROOMAppleStage" else set()))
         verify("airoom-body", products["airoom-body"], stage | {"AIROOMBody", "AIROOMSpeech"})
         verify("airoom-command", products["airoom-command"], wire | {"AIROOMCommand"})
-        app = presentation | adapters | {"AIROOMNative"}
+        app = wording | adapters | {"AIROOMNative"}
         verify("AIROOMNative", products["AIROOMNative"], app)
         verify("AIROOMNativeTests", ["AIROOMNativeTests"], app | {"AIROOMNativeTests"})
     elif adapters.intersection(targets) or "AIROOMNative" in targets:

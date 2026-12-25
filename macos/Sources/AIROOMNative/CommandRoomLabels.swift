@@ -1,5 +1,6 @@
 import SwiftUI
 import AIROOMCore
+import AIROOMWording
 
 /// The words and colours the command room's screens use for its saved states.
 struct CommandRoomLabels: BilingualPresentation {

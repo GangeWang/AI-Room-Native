@@ -2,15 +2,16 @@ import AIROOMCore
 import AIROOMPresentation
 import Foundation
 
-struct BackupPresentation: BilingualPresentation {
-    let language: InterfaceLanguage
+package struct BackupPresentation: BilingualPresentation {
+    package let language: InterfaceLanguage
+    package init(language: InterfaceLanguage) { self.language = language }
 
-    func saveFailure(_ error: any Error) -> String {
+    package func saveFailure(_ error: any Error) -> String {
         let summary = LocalizedUI.text("無法儲存本機對話紀錄", language: language)
         return "\(summary): \(failure(error))"
     }
 
-    func text(_ report: BackupReport) -> String {
+    package func text(_ report: BackupReport) -> String {
         switch report {
         case .cancelled(let copy):
             return pick("已取消。接下來的修改只留在這次開啟的 App，不會寫入；原本的資料保留在備份 \(copy.lastPathComponent)。",

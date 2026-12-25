@@ -4,6 +4,7 @@ import Foundation
 import XCTest
 import AIROOMCore
 @testable import AIROOMNative
+import AIROOMWording
 
 @MainActor
 final class WorkbenchHostBindingTests: XCTestCase {
