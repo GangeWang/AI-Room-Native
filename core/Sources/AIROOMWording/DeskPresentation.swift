@@ -42,13 +42,15 @@ package struct DeskPresentation: BilingualPresentation {
         case let .snapshots(summary, result):
             var lines: [String] = []
             if let summary { lines.append(Self.recovery(summary)) }
-            if !result.trashedSnapshots.isEmpty {
-                lines.append(pick("舊快照已移到垃圾桶", "Old snapshots moved to Trash"))
-                lines.append(contentsOf: result.trashedSnapshots.map(\.path))
-            }
-            if !result.remainingSnapshots.isEmpty {
-                lines.append(pick("無法移到垃圾桶，舊快照保留在原處", "Old snapshots could not be moved to Trash and remain in place"))
-                lines.append(contentsOf: result.remainingSnapshots.map(\.path))
+            lines.append(contentsOf: snapshotLines(result))
+            return lines.joined(separator: "\n")
+        case let .copyMovedToTrash(copy, result, error):
+            var lines = [pick("無法確認工作副本有沒有改動，整份已移到垃圾桶",
+                              "Could not check the working copy for changes, so all of it was moved to Trash"), copy.path]
+            lines.append(contentsOf: snapshotLines(result))
+            if let error {
+                lines.append(pick("舊快照沒有清除，工作資料夾沒有更換: \(failure(error))",
+                                  "The old snapshots were not cleared and the working folder was not changed: \(failure(error))"))
             }
             return lines.joined(separator: "\n")
         case .unappliedChanges:
@@ -66,6 +68,19 @@ package struct DeskPresentation: BilingualPresentation {
         case .undoFailed(let error):
             return pick("無法撤銷: \(failure(error))", "Could not undo: \(failure(error))")
         }
+    }
+
+    private func snapshotLines(_ result: DeskWorkspace.DiscardResult) -> [String] {
+        var lines: [String] = []
+        if !result.trashedSnapshots.isEmpty {
+            lines.append(pick("舊快照已移到垃圾桶", "Old snapshots moved to Trash"))
+            lines.append(contentsOf: result.trashedSnapshots.map(\.path))
+        }
+        if !result.remainingSnapshots.isEmpty {
+            lines.append(pick("無法移到垃圾桶，舊快照保留在原處", "Old snapshots could not be moved to Trash and remain in place"))
+            lines.append(contentsOf: result.remainingSnapshots.map(\.path))
+        }
+        return lines
     }
 
     private static func recovery(_ summary: DeskRecoveryResult) -> String {

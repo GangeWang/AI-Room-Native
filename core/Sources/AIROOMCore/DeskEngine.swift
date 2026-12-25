@@ -362,12 +362,13 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         guard let desk, let topic = archive.conversations.first(where: { $0.id == topicID }) else { return }
         let notice = desk.recoveryNotice(topic: topicID, agent: topic.agent, original: topic.workFolder)
         recoveryNotices[topicID] = notice
+        // Only a successful comparison may replace the listed changes. A pending recovery or a failed
+        // comparison says nothing about them, and setTopicFolder relies on the ones the owner has seen.
         if notice != nil {
-            changes.removeValue(forKey: topicID)
             undoable.remove(topicID)
             return
         }
-        changes[topicID] = (try? desk.changes(topic: topicID)) ?? []
+        if let current = try? desk.changes(topic: topicID) { changes[topicID] = current }
         if desk.canUndo(topic: topicID) { undoable.insert(topicID) } else { undoable.remove(topicID) }
     }
 
@@ -402,16 +403,35 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     }
 
     /// nil = personal folder. A topic with unapplied copy changes must apply or discard first.
+    /// Choosing the current folder again keeps the undo snapshot and the CLI conversation. When there is
+    /// nothing to undo, it rebuilds the task copy from the original.
     public func setTopicFolder(_ agent: MemberID, to url: URL?) {
         guard idle(agent), let index = index(of: agent), let desk else { return }
         let topic = archive.conversations[index]
-        if !(changes[topic.id] ?? []).isEmpty {
-            services.report(.unappliedChanges)
+        let folder = url?.standardizedFileURL.path ?? ""
+        if desk.isCurrentFolder(folder, workFolder: topic.workFolder, agent: agent),
+           topic.workFolder.isEmpty || desk.canUndo(topic: topic.id) { return }
+        do {
+            if !folder.isEmpty { try desk.checkOriginal(folder) }
+            let listed = !(changes[topic.id] ?? []).isEmpty
+            switch try desk.leaveFolder(topic: topic.id, changesListed: listed) {
+            case .unappliedChanges:
+                refresh(topic.id) // the changes may be newer than the list on screen
+                services.report(.unappliedChanges)
+                return
+            case .cleared(let result):
+                reportDiscard(result)
+            case let .copyTrashed(copy, result, failure):
+                refresh(topic.id) // the copy is gone even if the snapshots are not
+                services.report(.copyMovedToTrash(copy, snapshots: result, failure: failure))
+                if failure != nil { return }
+            }
+        } catch {
+            refresh(topic.id)
+            services.report(.failure(error))
             return
         }
-        do { reportDiscard(try desk.discard(topic: topic.id)) }
-        catch { services.report(.failure(error)); return }
-        archive.conversations[index].workFolder = url?.standardizedFileURL.path ?? ""
+        archive.conversations[index].workFolder = folder
         archive.conversations[index].sessionID = nil // a different folder starts a new CLI conversation
         refresh(topic.id)
         persist()
