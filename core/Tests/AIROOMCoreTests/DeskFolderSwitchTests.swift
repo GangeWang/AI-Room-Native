@@ -1,3 +1,4 @@
+import AIROOMFiles
 import Foundation
 import XCTest
 @testable import AIROOMCore
@@ -11,6 +12,7 @@ final class DeskFolderSwitchTests: XCTestCase {
     private var source: URL!
     private var reports: [DeskReport] = []
     private var trashFails = false
+    private let files = RoundRemovalFailure()
 
     override func setUp() async throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-desk-folder-\(UUID())", isDirectory: true)
@@ -29,6 +31,12 @@ final class DeskFolderSwitchTests: XCTestCase {
         let engine: DeskEngine
     }
 
+    private func engine(_ state: SealedState, runner: ScriptedRunner, desk: DeskWorkspace, activity: ActivityState) -> DeskEngine {
+        DeskEngine(state: state, services: DeskServices(
+            runner: runner, workspace: root, activity: activity,
+            report: { [unowned self] in reports.append($0) }, notify: { _ in }), deskWorkspace: desk)
+    }
+
     private func write(_ text: String, to file: URL) throws { try Data(text.utf8).write(to: file) }
     private func read(_ file: URL) throws -> String { String(decoding: try Data(contentsOf: file), as: UTF8.self) }
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
@@ -43,16 +51,15 @@ final class DeskFolderSwitchTests: XCTestCase {
             try edit(URL(fileURLWithPath: request.settings.workspacePath))
             return "Done"
         }
-        let desk = try DeskWorkspace(root: root.appendingPathComponent("desk", isDirectory: true)) { [unowned self] snapshot in
+        let desk = try DeskWorkspace(root: root.appendingPathComponent("desk", isDirectory: true),
+                                     copies: WorkspaceCopies(manager: files)) { [unowned self] snapshot in
             if trashFails { throw CocoaError(.fileWriteNoPermission) }
             let destination = trash.appendingPathComponent(snapshot.lastPathComponent)
             try FileManager.default.moveItem(at: snapshot, to: destination)
             return destination
         }
         let activity = ActivityState()
-        let engine = DeskEngine(state: state, services: DeskServices(
-            runner: runner, workspace: root, activity: activity,
-            report: { [unowned self] in reports.append($0) }, notify: { _ in }), deskWorkspace: desk)
+        let engine = engine(state, runner: runner, desk: desk, activity: activity)
         XCTAssertTrue(engine.submit("Work", attachments: [], to: .claude))
         for _ in 0..<500 where !activity.busyAgents.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertTrue(activity.busyAgents.isEmpty)
@@ -145,8 +152,13 @@ final class DeskFolderSwitchTests: XCTestCase {
         XCTAssertEqual(bench.state.archive.conversations.first?.workFolder, "")
         let saved = trash.appendingPathComponent("\(bench.topic.uuidString)/work/note.txt")
         XCTAssertEqual(try? read(saved), "Edited")
-        guard case .snapshots(_, let result)? = reports.last else { return XCTFail("Expected the new location, got \(reports)") }
-        XCTAssertEqual(result.trashedSnapshots.map(\.path), [trash.appendingPathComponent(bench.topic.uuidString).path])
+        XCTAssertEqual(reports.count, 1)
+        guard case let .copyMovedToTrash(copy, snapshots, failure)? = reports.last else {
+            return XCTFail("Expected the new location, got \(reports)")
+        }
+        XCTAssertEqual(copy.path, trash.appendingPathComponent(bench.topic.uuidString).path)
+        XCTAssertTrue(snapshots.trashedSnapshots.isEmpty && snapshots.remainingSnapshots.isEmpty)
+        XCTAssertNil(failure)
     }
 
     func testTheFolderStaysWhenACopyThatCannotBeComparedCannotBeTrashed() async throws {
@@ -165,14 +177,121 @@ final class DeskFolderSwitchTests: XCTestCase {
         guard case .failure? = reports.last else { return XCTFail("Expected a failure, got \(reports)") }
     }
 
-    /// An incomplete copy blocks the next round; choosing the folder again must keep getting the topic out of it.
+    /// An incomplete copy blocks the next round. After a restart nobody knows its changes, and choosing the
+    /// folder again must keep getting the topic out of it.
     func testAnIncompleteCopyIsMovedToTheTrashSoTheTopicCanGoOn() async throws {
         let bench = try await bench(in: source) { try self.write("Edited", to: $0.appendingPathComponent("note.txt")) }
         try FileManager.default.removeItem(at: bench.desk.staging.baselineDirectory(bench.topic))
+        let restarted = engine(bench.state, runner: ScriptedRunner(), desk: bench.desk, activity: ActivityState())
+        restarted.refresh(bench.topic)
 
-        bench.engine.setTopicFolder(.claude, to: source)
+        restarted.setTopicFolder(.claude, to: source)
 
         XCTAssertEqual(try? read(trash.appendingPathComponent("\(bench.topic.uuidString)/work/note.txt")), "Edited")
         XCTAssertNoThrow(try bench.desk.beginRound(topic: bench.topic, agent: .claude, original: source.path))
+    }
+
+    /// The copy is already in the Trash when clearing the undo snapshot fails: the owner still has to learn where it is.
+    func testACleanupFailureAfterTheCopyMovedStillReportsWhereItIs() async throws {
+        let bench = try await bench(in: source) {
+            try self.write("Edited", to: $0.appendingPathComponent("note.txt"))
+            try self.write("MODE=fixture", to: $0.appendingPathComponent(".env"))
+        }
+        let before = bench.state.archive
+        files.fails = true
+
+        bench.engine.setTopicFolder(.claude, to: nil)
+
+        let saved = trash.appendingPathComponent(bench.topic.uuidString)
+        XCTAssertEqual(try? read(saved.appendingPathComponent("work/note.txt")), "Edited")
+        XCTAssertEqual(reports.count, 1)
+        guard case .copyMovedToTrash(let copy, _, let failure)? = reports.last else {
+            return XCTFail("Expected the location, got \(reports)")
+        }
+        XCTAssertEqual(copy.path, saved.path)
+        XCTAssertEqual((failure as? CocoaError)?.code, .fileWriteNoPermission)
+        XCTAssertTrue(bench.state.archive == before)
+        XCTAssertEqual(bench.engine.undoable.contains(bench.topic), bench.desk.canUndo(topic: bench.topic))
+
+        files.fails = false
+        bench.engine.setTopicFolder(.claude, to: nil)
+        XCTAssertEqual(bench.state.archive.conversations.first?.workFolder, "")
+    }
+
+    /// Changes the owner has seen must not leave the topic just because the copy can no longer be compared.
+    func testListedChangesStopTheSwitchWhenTheCopyCannotBeCompared() async throws {
+        let bench = try await bench(in: source) { try self.write("Edited", to: $0.appendingPathComponent("note.txt")) }
+        XCTAssertEqual(bench.engine.changes[bench.topic]?.map(\.path), ["note.txt"])
+        let work = bench.desk.staging.workingDirectory(bench.topic)
+        try write("MODE=fixture", to: work.appendingPathComponent(".env"))
+        let before = bench.state.archive
+
+        for _ in 0..<2 { // the first refusal must not make the second attempt succeed
+            bench.engine.setTopicFolder(.claude, to: nil)
+            guard case .unappliedChanges? = reports.last else { return XCTFail("Expected a refusal, got \(reports)") }
+            XCTAssertTrue(bench.state.archive == before)
+            XCTAssertEqual(try? read(work.appendingPathComponent("note.txt")), "Edited")
+            XCTAssertTrue(bench.desk.canUndo(topic: bench.topic))
+            XCTAssertEqual(bench.engine.changes[bench.topic]?.map(\.path), ["note.txt"])
+            bench.engine.refresh(bench.topic) // reopening the topic must not forget them either
+        }
+    }
+
+    func testChangesTakenBackByHandNoLongerStopTheSwitch() async throws {
+        let bench = try await bench(in: source) { try self.write("Edited", to: $0.appendingPathComponent("note.txt")) }
+        XCTAssertEqual(bench.engine.changes[bench.topic]?.map(\.path), ["note.txt"])
+        try write("Original", to: bench.desk.staging.workingDirectory(bench.topic).appendingPathComponent("note.txt"))
+
+        bench.engine.setTopicFolder(.claude, to: nil)
+
+        XCTAssertEqual(bench.state.archive.conversations.first?.workFolder, "")
+        XCTAssertFalse(bench.desk.hasCopy(topic: bench.topic))
+    }
+
+    /// "Show working folder" opens the task copy, so the file picker can offer it as a new original.
+    func testFoldersThatTheSwitchWouldClearAreRefused() async throws {
+        let bench = try await bench(in: source) {
+            try FileManager.default.createDirectory(at: $0.appendingPathComponent("sub"), withIntermediateDirectories: true)
+            try self.write("Edited", to: $0.appendingPathComponent("note.txt"))
+            try self.write("New", to: $0.appendingPathComponent("sub/new.txt"))
+        }
+        bench.engine.applyChanges(.claude)
+        let before = bench.state.archive
+        let work = try XCTUnwrap(bench.engine.folderURL(for: .claude))
+        XCTAssertEqual(work.path, bench.desk.staging.workingDirectory(bench.topic).path)
+        let snapshot = bench.desk.root.appendingPathComponent("rounds/\(bench.topic.uuidString)/work")
+        XCTAssertTrue(exists(snapshot))
+
+        for folder in [work, work.appendingPathComponent("sub"), snapshot, bench.desk.root, root.appendingPathComponent("missing")] {
+            reports = []
+            bench.engine.setTopicFolder(.claude, to: folder)
+            guard case .failure? = reports.last else { return XCTFail("Expected a refusal for \(folder.path), got \(reports)") }
+            XCTAssertTrue(bench.state.archive == before)
+            XCTAssertEqual(try? read(work.appendingPathComponent("note.txt")), "Edited")
+        }
+
+        bench.engine.undoRound(.claude, topicID: bench.topic)
+        XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
+        XCTAssertFalse(exists(source.appendingPathComponent("sub/new.txt")))
+    }
+
+    /// The same menu item shows the personal folder; choosing it there is choosing the current folder again.
+    func testChoosingThePersonalFolderInTheFilePickerKeepsUndo() async throws {
+        let bench = try await bench(in: nil) { try self.write("tea", to: $0.appendingPathComponent("tea.txt")) }
+        let before = bench.state.archive
+
+        bench.engine.setTopicFolder(.claude, to: try XCTUnwrap(bench.engine.folderURL(for: .claude)))
+
+        XCTAssertTrue(bench.state.archive == before)
+        XCTAssertTrue(bench.desk.canUndo(topic: bench.topic))
+    }
+}
+
+/// Fails to delete the undo snapshot of a round, and nothing else.
+private final class RoundRemovalFailure: FileManager, @unchecked Sendable {
+    var fails = false
+    override func removeItem(at url: URL) throws {
+        if fails, url.deletingLastPathComponent().lastPathComponent == "rounds" { throw CocoaError(.fileWriteNoPermission) }
+        try super.removeItem(at: url)
     }
 }

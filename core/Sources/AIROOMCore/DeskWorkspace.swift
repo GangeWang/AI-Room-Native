@@ -319,33 +319,71 @@ public final class DeskWorkspace {
         try workspaceIO { try copies.snapshots.files(in: folder) }
     }
 
-    /// Clears the topic's copy and snapshots because it moves to another folder. The owner has not agreed to
-    /// lose anything here, unlike `discard`: nil means the copy holds unapplied changes and nothing was touched.
-    /// A copy that cannot be compared may hold changes too, so it goes to the Trash whole.
-    func leaveFolder(topic: UUID) throws -> DiscardResult? {
+    /// Whether a topic with `workFolder` ("" = the personal folder) already works in `folder`, also through a link.
+    func isCurrentFolder(_ folder: String, workFolder: String, agent: MemberID) -> Bool {
+        if folder == workFolder { return true }
+        guard !folder.isEmpty,
+              let current = workFolder.isEmpty ? try? personalFolder(agent) : URL(fileURLWithPath: workFolder) else { return false }
+        return URL(fileURLWithPath: folder).resolvingSymlinksInPath().path == current.resolvingSymlinksInPath().path
+    }
+
+    /// A new original has to exist and stay clear of the copies and snapshots that leaving the current folder clears.
+    func checkOriginal(_ folder: String) throws {
+        let source = try staging.validatedWriteFolder(URL(fileURLWithPath: folder))
+        let rounds = root.resolvingSymlinksInPath().appendingPathComponent("rounds", isDirectory: true)
+        guard !copies.overlaps(source.resolvingSymlinksInPath(), rounds) else { throw WorkspaceError.unsafeFile(source.path) }
+    }
+
+    enum FolderExit {
+        /// The copy holds changes the owner has not applied or discarded. Nothing was touched.
+        case unappliedChanges
+        case cleared(DiscardResult)
+        /// The copy could not be compared and may hold changes, so all of it went to the Trash.
+        /// After a failure the snapshots are still in place and the topic has to keep its folder.
+        case copyTrashed(URL, DiscardResult, failure: (any Error)?)
+    }
+
+    /// Clears the topic's copy and snapshots because it moves to another folder. Unlike `discard`, the owner has
+    /// not agreed to lose anything. `changesListed`: the owner has seen unapplied changes, so a copy that can no
+    /// longer be compared stays as well.
+    func leaveFolder(topic: UUID, changesListed: Bool) throws -> FolderExit {
         try checkJournal(topic)
         let stage = staging.stageDirectory(topic)
-        guard exists(stage) else { return try discard(topic: topic) }
+        guard exists(stage) else { return .cleared(try discard(topic: topic)) }
         if hasCompleteCopy(topic: topic), let changes = try? changes(topic: topic) {
-            return changes.isEmpty ? try discard(topic: topic) : nil
+            return changes.isEmpty ? .cleared(try discard(topic: topic)) : .unappliedChanges
         }
-        let saved = try trashSnapshot(stage)
-        let rest = try discard(topic: topic)
-        return DiscardResult(trashedSnapshots: [saved] + rest.trashedSnapshots, remainingSnapshots: rest.remainingSnapshots)
+        if changesListed { return .unappliedChanges }
+        let retained = try retainedSnapshots(topic)
+        let copy = try trashSnapshot(stage)
+        // From here on the copy is no longer in its place: the caller needs its location even if the rest fails.
+        do {
+            return .copyTrashed(copy, try clearSnapshots(topic, retained: retained), failure: nil)
+        } catch {
+            return .copyTrashed(copy, DiscardResult(trashedSnapshots: [], remainingSnapshots: []), failure: error)
+        }
     }
 
     @discardableResult
     public func discard(topic: UUID) throws -> DiscardResult {
         try checkJournal(topic)
-        let round = roundDirectory(topic)
-        let directory = round.deletingLastPathComponent()
+        let retained = try retainedSnapshots(topic)
+        try staging.discard(id: topic)
+        return try clearSnapshots(topic, retained: retained)
+    }
+
+    private func retainedSnapshots(_ topic: UUID) throws -> [URL] {
+        let directory = roundDirectory(topic).deletingLastPathComponent()
         let prefix = "retained-\(topic.uuidString)-"
         let entries = exists(directory) ? try copies.snapshots.entries(in: directory) : []
-        let retained = entries.filter {
+        return entries.filter {
             $0.lastPathComponent.hasPrefix(prefix)
                 && UUID(uuidString: String($0.lastPathComponent.dropFirst(prefix.count))) != nil
         }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-        try staging.discard(id: topic)
+    }
+
+    private func clearSnapshots(_ topic: UUID, retained: [URL]) throws -> DiscardResult {
+        let round = roundDirectory(topic)
         if exists(round) { try copies.remove(round) }
         var trashed: [URL] = [], remaining: [URL] = []
         for snapshot in retained {

@@ -367,7 +367,8 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             undoable.remove(topicID)
             return
         }
-        changes[topicID] = (try? desk.changes(topic: topicID)) ?? []
+        // A failed comparison is not "no changes": keep the ones the owner already knows about.
+        if let current = try? desk.changes(topic: topicID) { changes[topicID] = current }
         if desk.canUndo(topic: topicID) { undoable.insert(topicID) } else { undoable.remove(topicID) }
     }
 
@@ -408,26 +409,32 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         guard idle(agent), let index = index(of: agent), let desk else { return }
         let topic = archive.conversations[index]
         let folder = url?.standardizedFileURL.path ?? ""
-        if isSameFolder(folder, topic.workFolder), folder.isEmpty || desk.canUndo(topic: topic.id) { return }
+        if desk.isCurrentFolder(folder, workFolder: topic.workFolder, agent: agent),
+           topic.workFolder.isEmpty || desk.canUndo(topic: topic.id) { return }
         do {
-            guard let result = try desk.leaveFolder(topic: topic.id) else {
+            if !folder.isEmpty { try desk.checkOriginal(folder) }
+            let listed = !(changes[topic.id] ?? []).isEmpty
+            switch try desk.leaveFolder(topic: topic.id, changesListed: listed) {
+            case .unappliedChanges:
                 refresh(topic.id) // the changes may be newer than the list on screen
                 services.report(.unappliedChanges)
                 return
+            case .cleared(let result):
+                reportDiscard(result)
+            case let .copyTrashed(copy, result, failure):
+                refresh(topic.id) // the copy is gone even if the snapshots are not
+                services.report(.copyMovedToTrash(copy, snapshots: result, failure: failure))
+                if failure != nil { return }
             }
-            reportDiscard(result)
-        } catch { services.report(.failure(error)); return }
+        } catch {
+            refresh(topic.id)
+            services.report(.failure(error))
+            return
+        }
         archive.conversations[index].workFolder = folder
         archive.conversations[index].sessionID = nil // a different folder starts a new CLI conversation
         refresh(topic.id)
         persist()
-    }
-
-    private func isSameFolder(_ first: String, _ second: String) -> Bool {
-        if first == second { return true }
-        guard !first.isEmpty, !second.isEmpty else { return false }
-        let paths = [first, second].map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
-        return paths[0] == paths[1]
     }
 
     public func applyChanges(_ agent: MemberID) {
