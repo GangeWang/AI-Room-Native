@@ -291,8 +291,7 @@ extension ProjectFlowEngine {
                                     notes: [String: String] = [:], at now: Date = .now) {
         let disputed = task.disputes.filter { verdicts[$0.findingID] != nil }
         guard !disputed.isEmpty, disputed.count == task.disputes.count else { return }
-        var upheld: [FlowFinding] = []
-        var forAuthor = false
+        var upheld: [FlowFinding] = [], forAuthor: [FlowFinding] = []
         // Older versions saved a finding twice when the review listed it twice, and it can be decided both ways. The rulings
         // for the review go last, so that it is fixed then, whatever order the author disputed them in.
         for dispute in disputed.filter({ verdicts[$0.findingID] == .author }) + disputed.filter({ verdicts[$0.findingID] == .review }) {
@@ -300,9 +299,11 @@ extension ProjectFlowEngine {
                   let verdict = verdicts[dispute.findingID] else { continue }
             task.rulings.append(FlowRuling(finding: finding, reason: dispute.reason, verdict: verdict, at: now,
                                            judge: judge, note: notes[dispute.findingID]))
-            if verdict == .review { upheld.append(finding) } else { forAuthor = true }
+            if verdict == .review { upheld.append(finding) } else { forAuthor.append(finding) }
         }
-        if forAuthor, task.returns > 0, task.waivers < maxWaivers { task.returns -= 1; task.waivers += 1 }
+        // A finding decided both ways has to be fixed, so it gives no return back.
+        let won = forAuthor.contains { finding in !upheld.contains { $0.isSameMatter(as: finding) } }
+        if won, task.returns > 0, task.waivers < maxWaivers { task.returns -= 1; task.waivers += 1 }
         task.disputes = []
         if upheld.isEmpty {
             task.openFindings = []

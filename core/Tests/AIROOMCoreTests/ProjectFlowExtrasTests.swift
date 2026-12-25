@@ -243,11 +243,32 @@ final class ProjectFlowExtrasTests: XCTestCase {
                 XCTAssertEqual(task.rulings.count, 2, name)
                 XCTAssertTrue(task.rulings.allSatisfy { $0.verdict == verdicts[$0.finding.id] && $0.reason == "理由 \($0.finding.id)" }, name)
                 XCTAssertEqual(task.status, fixed ? .fixing : .reviewing, name)
+                XCTAssertEqual([task.returns, task.waivers], fixed ? [1, 0] : [0, 1], name)
                 XCTAssertEqual(fixSection(task).contains("已裁定維持複核"), fixed, name)
                 XCTAssertFalse(fixSection(task).contains("AIROOM_DISPUTES"), name)
                 XCTAssertEqual(ProjectFlowEngine.taskReviewPrompt(task, reviewer: .codex, names: [:]).contains("加標題"), !fixed, name)
             }
         }
+    }
+
+    /// A return is given back when at least one finding went to the author in the end.
+    func testAReturnIsGivenBackOnlyForAFindingTheAuthorWon() {
+        let long = String(repeating: "字", count: 1_500)
+        func rule(_ findings: [(request: String, verdict: FlowVerdict)]) -> [Int] {
+            var task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+            task.status = .disputed; task.returns = 2
+            // An earlier win was given back then.
+            task.rulings = [FlowRuling(finding: FlowFinding(id: "f1", severity: "blocking", location: "a", request: "早先"), reason: "r", verdict: .author)]
+            task.openFindings = findings.enumerated().map { FlowFinding(id: "f\($0 + 1)", severity: "blocking", location: "a", request: $1.request) }
+            task.disputes = task.openFindings.map { FlowDispute(findingID: $0.id, reason: "r") }
+            ProjectFlowEngine.applyRulings(&task, verdicts: Dictionary(uniqueKeysWithValues: findings.enumerated().map { ("f\($0 + 1)", $1.verdict) }))
+            return [task.returns, task.waivers]
+        }
+        XCTAssertEqual(rule([("x", .review)]), [2, 0])
+        XCTAssertEqual(rule([("x", .review), ("y", .author)]), [1, 1], "two different findings")
+        XCTAssertEqual(rule([("x", .author), ("x", .review)]), [2, 0], "one finding, decided both ways")
+        XCTAssertEqual(rule([("x", .author), ("x", .review), ("y", .author)]), [1, 1])
+        XCTAssertEqual(rule([(long + "甲", .author), (long + "乙", .review)]), [1, 1], "they only read the same")
     }
 
     /// Cut short, two findings can read the same. Then the reviewer must not be told to leave out the one that still counts.
