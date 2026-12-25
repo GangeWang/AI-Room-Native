@@ -184,7 +184,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         drafting = id
         job(id, activity: .planning(lead: memberName(lead))) { [self] in
             defer { drafting = nil }
-            let text = try await context.call(id, agent: lead, prompt: prompt, folder: flow.folder, access: .readFiles)
+            let text = try await context.call(id, agent: lead, prompt: prompt, folder: flow.folder, access: .readFiles,
+                                              requireComplete: flow.plan?.tasks.contains { !$0.supplements.isEmpty } == true)
             guard let current = flowIndex(id) else { return }
             let version = (archive.projectFlows[current].plan?.version ?? 0) + 1
             var plan = try ProjectFlowEngine.parsePlan(text, members: flow.members, version: version)
@@ -286,20 +287,11 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         archive.projectFlows[index].plan = plan
     }
 
-    /// The task's work is in the round. A requirement that came after that, while the project was stopped, is work of its own.
-    private func finish(_ id: UUID, _ task: FlowTask, covered: Int) {
-        let left = task.supplements.dropFirst(covered)
-        if !left.isEmpty, let index = flowIndex(id), let count = archive.projectFlows[index].plan?.tasks.count {
-            archive.projectFlows[index].plan?.tasks.append(FlowTask(key: "\(task.roundKey)-add\(count)", roundKey: task.roundKey,
-                title: String(left.first!.prefix(40)), member: task.member, goal: left.joined(separator: "\n"), files: task.files))
-        }
-        updateTask(id, task.id) {
-            $0.status = .done; $0.failedAt = nil; $0.error = nil; $0.disputes = []
-            $0.supplements = Array($0.supplements.prefix(covered)); $0.supplementsSent = covered
-        }
+    public func stop() {
+        context.cancel()
+        // The round stays executable, but only a new, explicit Continue may start it.
+        pendingRuns.removeAll()
     }
-
-    public func stop() { context.cancel() }
 
     public func setParallel(_ id: UUID, _ value: Int) {
         guard state.canEdit, let index = flowIndex(id) else { return }
@@ -319,12 +311,23 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             if !whole { startOver(id, round) }
             // The saved state can be older than the round's copy: what was merged into it is done. No job was running, so
             // a task that still says it is was cut off, also when a ruling and not 繼續 brought the round back.
-            for task in archive.projectFlows[index].plan?.tasks(in: round) ?? [] where task.status != .done {
-                if whole, let covered = try workspace.merged(task.id, round: round.id) {
-                    finish(id, task, covered: covered)
+            guard var restored = archive.projectFlows[index].plan else { return }
+            // A follow-up may itself have merged before a second save failure. Walk the updated
+            // plan so its receipt is checked too, before the scheduler sees any pending work.
+            var position = 0
+            while position < restored.tasks.count {
+                defer { position += 1 }
+                let task = restored.tasks[position]
+                guard task.roundKey == round.key, task.status != .done else { continue }
+                if whole, let receipt = try workspace.mergeReceipt(task.id, round: round.id) {
+                    receipt.apply(to: &restored, at: position)
                 } else if task.status == .running {
-                    updateTask(id, task.id) { goOn(&$0, in: workspace) }
+                    goOn(&restored.tasks[position], in: workspace)
                 }
+            }
+            if restored != archive.projectFlows[index].plan {
+                archive.projectFlows[index].plan = restored
+                persist()
             }
             var failures: [UUID: String] = [:]
             let untouched = archive.projectFlows[index].plan?.tasks(in: round).allSatisfy { $0.status == .pending } == true
@@ -414,7 +417,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     private func continueRound(_ id: UUID) {
         guard let index = flowIndex(id), archive.projectFlows[index].activeRound?.status == .executing,
               !archive.projectFlows[index].paused else { return }
-        if !running { runRound(id) } else if !pendingRuns.contains(id) { pendingRuns.append(id) }
+        if !running { runRound(id) }
+        else if !context.cancelled, !pendingRuns.contains(id) { pendingRuns.append(id) }
     }
 
     // MARK: Acceptance
@@ -613,7 +617,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                 ?? open.first(where: { $0.status != .pending }) ?? open.first else {
             services.report(.noTargetTask); return false
         }
-        updateTask(id, target.id) { $0.supplements.append(text) }
+        updateTask(id, target.id) { $0.addSupplement(text) }
         return true
     }
 

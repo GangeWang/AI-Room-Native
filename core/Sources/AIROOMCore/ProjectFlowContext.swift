@@ -89,12 +89,32 @@ final class ProjectFlowContext: ProjectFlowRecords {
     /// `.stagedWrite` edits `folder` in place (always an AIROOM-owned copy);
     /// read modes work on a filtered temporary copy of it.
     func call(_ id: UUID, agent: MemberID, prompt: String, folder: String,
-              access: ExecutionAccess, stage: String = "") async throws -> String {
+              access: ExecutionAccess, stage: String = "", requireComplete: Bool = false) async throws -> String {
+        try await call(id, agent: agent, folder: folder, access: access, stage: stage) { space in
+            guard !requireComplete || prompt.count <= space else {
+                throw NativeCLIError.processFailed(FailureNote.projectPromptTooLong.text())
+            }
+            return String(prompt.prefix(space))
+        }
+    }
+
+    /// Budget the note before building a task request. Appending it afterwards could silently
+    /// cut off the last requirement, even when the original request was within the CLI limit.
+    func call(_ id: UUID, agent: MemberID, folder: String, access: ExecutionAccess, stage: String,
+              build: (Int) throws -> String) async throws -> String {
         if cancelled { throw NativeCLIError.processFailed(FailureNote.stopped.text()) }
         // A saved project may predate the change of program. Refuse before reserving
         // work or counting a call, and never treat a program name as a quota failure.
         if let card = archive.members.first(where: { $0.agent == agent }), card.executor == .unavailable {
             throw UnavailableProgramError(name: card.executorName, language: archive.settings.language)
+        }
+        let original = flowIndex(id).map { archive.projectFlows[$0].folder } ?? ""
+        let note = await WorkspaceStaging.withheldNote(folder: original)
+        if cancelled { throw NativeCLIError.processFailed(FailureNote.stopped.text()) }
+        let suffix = note.isEmpty ? "" : "\n\n" + note
+        let prompt = try build(max(0, CLIRunOptions.promptLimit - suffix.count)) + suffix
+        guard prompt.count <= CLIRunOptions.promptLimit else {
+            throw NativeCLIError.processFailed(FailureNote.projectPromptTooLong.text())
         }
         let runID = UUID()
         services.runner.reserve(runID)
@@ -104,9 +124,7 @@ final class ProjectFlowContext: ProjectFlowRecords {
         var settings = archive.settings
         settings.workspacePath = folder
         do {
-            let original = flowIndex(id).map { archive.projectFlows[$0].folder } ?? ""
-            let prompt = original.isEmpty ? prompt : await WorkspaceStaging.promptWithWithheldFiles(prompt, folder: original)
-            return try await services.runner.runDetailed(id: runID, agent: agent, prompt: String(prompt.prefix(30_000)), settings: settings,
+            return try await services.runner.runDetailed(id: runID, agent: agent, prompt: prompt, settings: settings,
                                                          fallbackWorkspace: services.workspace, access: access,
                                                          options: CLIRunOptions(), onUpdate: { _ in }).text
         } catch {

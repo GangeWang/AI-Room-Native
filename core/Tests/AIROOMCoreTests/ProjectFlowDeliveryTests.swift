@@ -1,0 +1,319 @@
+import Foundation
+import XCTest
+
+@testable import AIROOMCore
+
+/// Check the requests that actually leave the coordinator, the saved copy and the final project file.
+@MainActor
+final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
+    private func requirement(_ index: Int, length: Int = 2_000) -> String {
+        let first = "<start-\(index)>"
+        let last = "<end-\(index)>"
+        return first + String(repeating: "字", count: length - first.count - last.count) + last
+    }
+
+    private func heldWrite() async throws -> (Bench, AsyncStream<Void>.Continuation) {
+        let bench = try await atAcceptance(edit: appending(Counter()))
+        let gate = hold(bench.runner) { $0.access == .stagedWrite }
+        XCTAssertTrue(bench.flows.returnRound(bench.id, opinion: "REVISE"))
+        try await waitUntil { self.writes(bench, "REVISE") == 1 }
+        return (bench, gate)
+    }
+
+    /// Even with the note about withheld files, no requirement may end in the middle of a prompt.
+    private func sendMany(to member: MemberID) async throws {
+        let (bench, gate) = try await heldWrite()
+        defer { gate.finish() }
+        try Data("fixture".utf8).write(to: bench.source.appendingPathComponent(".env"))
+        if member == .claude {
+            XCTAssertTrue(bench.flows.addTask(bench.id, member: member, goal: "WAITING"))
+        }
+        let requirements = (0..<16).map { requirement($0) }
+        for text in requirements {
+            XCTAssertTrue(bench.flows.supplementTask(bench.id, member: member, text: text))
+        }
+        let start = bench.runner.requests.count
+        gate.finish()
+        try await waitUntil { !running }
+        let calls = bench.runner.requests.dropFirst(start).filter { $0.access == .stagedWrite }
+        XCTAssertGreaterThan(calls.count, 1)
+        XCTAssertTrue(
+            calls.allSatisfy { $0.agent == member && $0.prompt.count <= CLIRunOptions.promptLimit && $0.prompt.contains(".env") })
+        XCTAssertEqual(Set(calls.map(\.settings.workspacePath)).count, 1)
+        for text in requirements {
+            XCTAssertEqual(calls.filter { $0.prompt.contains(text) }.count, 1)
+        }
+        XCTAssertEqual(bench.flow.plan?.tasks.last?.supplementsSent, requirements.count)
+        try await acceptAll(bench)
+    }
+
+    func testSupplementBatchesDuringAWrite() async throws { try await sendMany(to: .codex) }
+    func testSupplementBatchesBeforeDispatch() async throws { try await sendMany(to: .claude) }
+
+    /// Only the successful prefix is saved. A retry uses the same copy and sends the failed tail.
+    func testSecondBatchFailsThenResumes() async throws {
+        let (bench, gate) = try await heldWrite()
+        defer { gate.finish() }
+        let requirements = (0..<16).map { requirement($0) }
+        let normal = bench.runner.script
+        let last = try XCTUnwrap(requirements.last)
+        let fails = Counter()
+        bench.runner.script = { request in
+            if request.access == .stagedWrite, request.prompt.contains(last), fails.next() == 1 {
+                throw CocoaError(.fileReadUnknown)
+            }
+            return try await normal(request)
+        }
+        for text in requirements {
+            XCTAssertTrue(bench.flows.supplementTask(bench.id, member: .codex, text: text))
+        }
+        gate.finish()
+        try await waitUntil { !running }
+        let saved = try XCTUnwrap(bench.flow.plan?.tasks.last)
+        XCTAssertEqual(saved.failedAt, .fixing)
+        let sent = try XCTUnwrap(saved.supplementsSent)
+        XCTAssertTrue((1..<requirements.count).contains(sent))
+        XCTAssertEqual(saved.unsentSupplements, Array(requirements.dropFirst(sent)))
+        let disk = try XCTUnwrap(bench.state.persistence)
+        try disk.save(bench.state.archive)
+        bench.state.archive = try disk.load()
+        let fresh = coordinator(bench.state, bench.runner)
+        fresh.resume(bench.id)
+        try await waitUntil { !running }
+        XCTAssertEqual(writes(bench, requirements[0]), 1)
+        XCTAssertEqual(writes(bench, last), 2)
+        XCTAssertEqual(bench.flow.plan?.tasks.last?.unsentSupplements, [])
+        try await acceptAll(bench, fresh)
+        XCTAssertEqual(bench.text("sample.txt"), "Original fixture|1|2|3|4")
+    }
+
+    /// A second review can veto the first batch's pass. Retry reviews the whole copy without rerunning the author.
+    func testAllBatchesMustBeReviewedBeforeMerge() async throws { try await reviewBatches(atLimit: false) }
+
+    func testReturnLimitStillChecksTheLastBatch() async throws { try await reviewBatches(atLimit: true) }
+
+    private func reviewBatches(atLimit: Bool) async throws {
+        let source = try makeSource()
+        let runner = ScriptedRunner()
+        let reads = Counter()
+        let refusals = Counter()
+        let requirements = (0..<16).map { requirement($0) }
+        let state = try FailingState(root: root.appendingPathComponent("state"))
+        runner.script = { [plan] request in
+            if request.access == .stagedWrite { return "Updated" }
+            if request.prompt.contains("請複核") {
+                if atLimit {
+                    let change = request.prompt.contains(requirements[15]) ? "Last" : "First"
+                    return #"{"verdict":"changes","summary":"Edit","findings":[{"severity":"blocking","request":"\#(change)"}]}"#
+                }
+                if request.prompt.contains(requirements[15]), refusals.next() == 1 { return "undecided" }
+                return #"{"verdict":"pass","summary":"Fine"}"#
+            }
+            return reads.next() == 1 ? plan : "REPORT"
+        }
+        let flows = coordinator(state, runner)
+        let id = try XCTUnwrap(
+            flows.create(title: "Fixture project", folder: source.path, members: [.claude, .codex], reviewLevel: .deep))
+        let bench = Bench(id: id, state: state, runner: runner, flows: flows, source: source)
+        flows.chooseLead(id, agent: .claude)
+        try await waitUntil { !running }
+        for text in requirements { XCTAssertTrue(flows.supplementTask(id, member: .codex, text: text)) }
+        flows.confirmPlan(id, reviewLevel: .deep)
+        try await waitUntil { !running }
+        if atLimit {
+            let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+            XCTAssertEqual(task.returns, ProjectFlowEngine.maxReturns)
+            XCTAssertEqual(task.openFindings.map(\.request), ["First", "Last"])
+            XCTAssertEqual(task.openFindings.map(\.id), ["f1", "f2"])
+            try await acceptAll(bench)
+            return
+        }
+        XCTAssertEqual(bench.flow.plan?.tasks.first?.failedAt, .reviewing)
+        XCTAssertEqual(bench.flow.step, .executing)
+        let count = runner.requests.filter { $0.access == .stagedWrite }.count
+        flows.resume(id)
+        try await waitUntil { !running }
+        let reviews = runner.requests.filter { $0.access == .readFiles && $0.prompt.contains("請複核") }
+        for text in requirements { XCTAssertEqual(reviews.filter { $0.prompt.contains(text) }.count, 2) }
+        XCTAssertEqual(runner.requests.filter { $0.access == .stagedWrite }.count, count)
+        try await acceptAll(bench)
+    }
+
+    func testAnOversizedSingleRequirementIsNotAcknowledged() throws {
+        var task = FlowTask(key: "t", roundKey: "r", title: "T", member: .codex, goal: "G")
+        task.addSupplement(requirement(0))
+        XCTAssertThrowsError(try FlowPromptBatch.next(task, from: 0, limit: 1_999) { $0.supplements.joined() })
+        let exact = try FlowPromptBatch.next(task, from: 0, limit: 2_000) { $0.supplements.joined() }
+        XCTAssertEqual(exact.text, requirement(0))
+        XCTAssertEqual(exact.end, 1)
+    }
+
+    func testFollowUpKeepsTheTextAndSurvivesAnotherInterruptedSave() async throws {
+        let bench = try await atAcceptance(edit: appending(Counter()))
+        let saved = try XCTUnwrap(bench.state.saves.last { $0.projectFlows.first?.plan?.tasks.first?.status == .running })
+        bench.state.archive = saved
+        let texts = (0..<3).map { requirement($0) }
+        for text in texts { XCTAssertTrue(bench.flows.supplementTask(bench.id, member: .codex, text: text)) }
+        let store = try XCTUnwrap(bench.state.persistence)
+        try store.save(bench.state.archive)
+        for _ in 0..<2 {
+            bench.state.archive = try store.load()
+            coordinator(bench.state, bench.runner).resume(bench.id)
+            try await waitUntil { !running }
+            XCTAssertEqual(bench.flow.step, .acceptance)
+        }
+        for text in texts { XCTAssertEqual(writes(bench, text), 1) }
+        try await acceptAll(bench)
+        XCTAssertEqual(bench.text("sample.txt"), "Original fixture|1|2")
+    }
+
+    func testMergedPrefixUsesIdentityAndKeepsTheDependency() throws {
+        var task = FlowTask(key: "first", roundKey: "r", title: "First", member: .codex, goal: "G")
+        task.addSupplement("repeat")
+        var stale = task
+        task.addSupplement("repeat")
+        stale.addSupplement("repeat")
+        let data = try FlowMergeReceipt(task: task).encoded()
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("repeat"))
+        let receipt = try XCTUnwrap(FlowMergeReceipt(data: data))
+        XCTAssertEqual(receipt.covered(in: task), 2)
+        XCTAssertEqual(receipt.covered(in: stale), 1)
+        let second = FlowTask(
+            key: "second", roundKey: "r", title: "Dependent", member: .claude,
+            goal: "Later", dependencies: [stale.key], files: ["other.txt"])
+        let round = FlowRound(key: "r", title: "Round", goal: "G")
+        var plan = FlowPlan(objective: "", scope: "", deliverables: [], acceptance: [], rounds: [round], tasks: [stale, second])
+        receipt.apply(to: &plan, at: 0)
+        XCTAssertEqual(plan.tasks.count, 3)
+        let follow = try XCTUnwrap(plan.tasks.first { $0.goal == "repeat" })
+        XCTAssertTrue(plan.tasks.last?.dependencies.contains(follow.key) == true)
+        XCTAssertEqual(ProjectFlowEngine.readyTasks(in: round, plan: plan, active: [], maxParallel: 2).map(\.id), [follow.id])
+    }
+
+    func testOlderMergeAndSaveCannotConsumeNewInput() throws {
+        var older = FlowTask(key: "first", roundKey: "r", title: "First", member: .codex, goal: "G")
+        older.supplements = ["before"]
+        let receipt = try XCTUnwrap(FlowMergeReceipt(data: Data("2".utf8)))
+        older.addSupplement("after")
+        XCTAssertEqual(receipt.covered(in: older), 1)
+        XCTAssertNil(FlowMergeReceipt(data: Data("-1".utf8)))
+        for count in [-1, 3] {
+            older.supplementsSent = count
+            let restored = try JSONDecoder().decode(FlowTask.self, from: JSONEncoder().encode(older))
+            XCTAssertEqual(restored.unsentSupplements, older.supplements)
+        }
+    }
+
+    /// Fail saves just before or just after the first supplement, let the copy merge,
+    /// and then submit a new requirement against the last archive actually on disk.
+    private func reopen(failEarly: Bool) async throws {
+        let gate = FailingDeliveryProtector()
+        let source = try makeSource()
+        let store = try LocalStateStore(root: root.appendingPathComponent("gate"), protector: gate)
+        func owner(_ saved: SavedState) -> ArchiveState {
+            let state = ArchiveState(persistence: store, runner: FakeCLIRunner([:]))
+            state.acceptLoadedState(saved)
+            return state
+        }
+        let first = owner(SavedState())
+        let runner = ScriptedRunner()
+        let plans = Counter()
+        runner.script = { [plan] req in
+            if req.access == .stagedWrite {
+                let path = URL(fileURLWithPath: req.settings.workspacePath).appendingPathComponent("sample.txt")
+                let token = req.prompt.contains("NEW440") ? "|NEW" : req.prompt.contains("OLD440") ? "|OLD" : "|BASE"
+                let previous = try String(contentsOf: path, encoding: .utf8)
+                try Data((previous + token).utf8).write(to: path)
+                return "UPDATED"
+            }
+            return plans.next() == 1 ? plan : "REPORT"
+        }
+        let gateWrite = hold(runner) { $0.access == .stagedWrite }
+        defer { gateWrite.finish() }
+        let old = coordinator(first, runner)
+        let id = try XCTUnwrap(
+            old.create(title: "Fixture project", folder: source.path, members: [.claude, .codex], reviewLevel: .standard))
+        old.chooseLead(id, agent: .claude)
+        try await waitUntil { !running }
+        old.confirmPlan(id, reviewLevel: .standard)
+        try await waitUntil { runner.requests.last?.access == .stagedWrite }
+        gate.block = failEarly
+        XCTAssertTrue(old.supplementTask(id, member: .codex, text: "OLD440"))
+        gate.block = true
+        gateWrite.finish()
+        try await waitUntil { !running }
+        XCTAssertTrue(first.lastSaveFailed)
+        XCTAssertEqual(first.archive.projectFlows[0].step, .acceptance)
+        let disk = try store.load()
+        let t = try XCTUnwrap(disk.projectFlows[0].plan?.tasks.first)
+        XCTAssertEqual(t.status, .running)
+        XCTAssertEqual(t.supplements.count, failEarly ? 0 : 1)
+        let round = try XCTUnwrap(disk.projectFlows[0].activeRound)
+        let ws = try ProjectWorkspace(root: store.root, flowID: id)
+        XCTAssertEqual(try ws.merged(t.id, round: round.id), 1)
+        gate.block = false
+        let next = owner(disk)
+        let restarted = coordinator(next, runner)
+        XCTAssertTrue(restarted.supplementTask(id, member: .codex, text: "NEW440"))
+        XCTAssertFalse(next.lastSaveFailed)
+        XCTAssertEqual(try store.load().projectFlows[0].plan?.tasks.first?.supplements.last, "NEW440")
+        restarted.resume(id)
+        try await waitUntil { !running }
+        XCTAssertEqual(next.archive.projectFlows[0].step, .acceptance)
+        restarted.acceptRound(id)
+        try await waitUntil { !running }
+        let output = try String(contentsOf: source.appendingPathComponent("sample.txt"), encoding: .utf8)
+        let sent = runner.requests.filter { $0.access == .stagedWrite && $0.prompt.contains("NEW440") }.count
+        XCTAssertEqual(sent, 1, "Newly saved requirement vanished when an older one had the same index")
+        XCTAssertEqual(output, "Original fixture|BASE|OLD|NEW")
+    }
+    func testNewSupplementAfterASaveFailureIsDelivered() async throws { try await reopen(failEarly: true) }
+    func testAStoredSupplementIsNotAppliedTwice() async throws { try await reopen(failEarly: false) }
+    func testStopAllCancelsQueuedWorkUntilExplicitResume() async throws {
+        let bench = try await atAcceptance()
+        let store = try XCTUnwrap(bench.state.persistence)
+        try store.save(bench.state.archive)
+        let runner = FakeCLIRunner([
+            .codex: .init(result: .failure(CancellationError()), waitsForRelease: true),
+            .claude: .init(result: .success(CLIRunResult(text: "REPORT440"))),
+        ])
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        var svc = WorkstationServices(
+            quotaReader: CountingQuotaReader(), stage: { SilentStage() }, broadcast: RecordingBroadcast(),
+            home: root.appendingPathComponent("home", isDirectory: true), environment: [:])
+        svc.accountProbe = { _, _ in .notLoggedIn }
+        let host = WorkstationHost(
+            store: store, runner: runner, services: svc, startsBackgroundWork: false,
+            outlets: WorkstationOutlets(report: { _ in }, notify: { _ in }))
+        try await waitUntil { host.isLoaded }
+        let flows = host.projectFlow
+        let id = bench.id
+        flows.ask(id, member: .codex, question: "HOLD") { _ in XCTFail("Question was cancelled") }
+        try await waitUntil { runner.requests.count == 1 }
+        let question = try XCTUnwrap(runner.requests.first)
+        XCTAssertTrue(flows.addTask(id, member: .claude, goal: "HOST-QUEUED"))
+        XCTAssertEqual(runner.requests.count, 1)
+        host.stopAll()
+        try await waitUntil { !flows.isRunning }
+        XCTAssertEqual(runner.cancellations, [question.id])
+        let flow = try XCTUnwrap(host.archive.projectFlows.first)
+        XCTAssertEqual(runner.requests.count, 1, "Stop All must not start a queued task or a new report")
+        XCTAssertTrue(flow.canContinue)
+        if flow.canContinue {
+            flows.resume(id)
+            try await waitUntil { !flows.isRunning }
+            XCTAssertEqual(runner.requests.filter { $0.prompt.contains("HOST-QUEUED") && $0.access == .stagedWrite }.count, 1)
+            XCTAssertEqual(host.archive.projectFlows.first?.step, .acceptance)
+        }
+    }
+}
+
+private final class FailingDeliveryProtector: StateProtector {
+    let working = BackupTestProtector()
+    var block = false
+    func seal(_ data: Data) throws -> Data {
+        if block { throw CocoaError(.fileWriteNoPermission) }
+        return try working.seal(data)
+    }
+    func open(_ data: Data) throws -> Data { try working.open(data) }
+}

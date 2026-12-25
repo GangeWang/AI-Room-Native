@@ -876,7 +876,7 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 還沒處理：從來沒列出過改動的副本比對失敗時，畫面仍會寫「任務副本與原資料夾一致」，也沒有套用或丟棄的按鈕。
 
 ### 專案停在半路時能繼續（Claude 2026-12-25 11:36 +08:00，`claude/project-acceptance-stuck`）
-- 在哪：`ProjectFlowCoordinator.acceptRound`／`resume`、`ProjectWorkspace.acceptRound`／`dropRound`、`WorkspaceStaging.discard`／`writeBack`。I1–I24 沒有條目引用這幾處；`SavedStateHolding` 多一個 `persistConfirmed()`。存檔只多一個可省略的欄位 `FlowTask.supplementsSent`，舊版讀得了。
+- 在哪：`ProjectFlowCoordinator.acceptRound`／`resume`、`ProjectWorkspace.acceptRound`／`dropRound`、`WorkspaceStaging.discard`／`writeBack`。I1–I24 沒有條目引用這幾處；`SavedStateHolding` 多一個 `persistConfirmed()`。存檔多了可省略的欄位 `FlowTask.supplementsSent`。
 - 驗收順序：寫進專案資料夾、記成已通過、存檔，存檔成功才清副本。副本清不掉不算驗收失敗。存檔失敗時副本要留著，重開後靠它認出檔案已經寫入。
 - `WorkspaceStaging.discard` 先改名再刪除。刪到一半的副本不能留在原來的名稱底下，不然少掉的檔案會被當成成員刪除的，寫回時刪到原資料夾的檔案。
 - 最後一輪已通過、只差總結時（`lacksSummary`），`resume` 重寫總結。App 在執行中關閉不會留下暫停標記，畫面用 `canContinue` 決定要不要給「繼續」，不能只看 `paused`。
@@ -897,3 +897,8 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
   - `runRound` 開工時若沒有輪次副本，這一輪的任務全部重做。檢查放在這裡，因為繼續、裁定和換人接手都會經過。
   - 只剩裁定的輪次不設 `paused`，不然裁定後不會自己接著做。
   - 「待你處理」要知道有沒有專案在跑（`projectRunning`）才能提醒停在半路的專案（#443）。
+- ［補充 Codex 2026-12-25 17:59 +08:00］依 #440 的 `6ff988f` 獨立驗收補正
+  - `FlowTask.supplementsSent` 只計成員成功處理的完整補充。先為未放進副本的檔案提示保留空間，剩下的 30,000 字額度按整筆分批。沿用同一份任務副本，複核也要涵蓋全部批次。無法完整送出的必要內容要回報，不能拿截短的內容判定成功。
+  - 存檔再加可省略的 `FlowTask.supplementIDs`。新補充各有獨立 ID，重開後用合入記號逐筆比對，不能只比筆數。舊版數字記號不能抵銷後來新增的 ID。副本記號不另存補充原文。
+  - 已合入後才收到的補充由後續任務接手，第一筆當目標，其餘逐筆保留。尚未開始的相依任務等它完成。再次存檔失敗也要先查後續任務自己的合入記號。
+  - 暫停讓已開始的任務做完。專案中止和全部中止會取消當前呼叫並清掉自動續跑的排程，待辦仍留在原輪次，使用者可按「繼續」。回歸案例見 `ProjectFlowDeliveryTests`。

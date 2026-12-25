@@ -12,6 +12,7 @@ package enum FailureNote: String, NoteTemplate {
     case programUnsupported = "此版本不支援「%@」，已暫停這位成員。請更新 AI Room 或到人物卡選擇其他程式，再啟用成員。"
     case bodyUnsupported = "%@ 不能操控直播的身體。目前只有 Claude Code 和 Codex 可以。"
     case workFolderMissing = "工作資料夾不存在：%@"
+    case projectPromptTooLong = "本次專案要求無法完整放進 30,000 字，已停止送出，請縮短內容或拆分任務。"
     case invalidPrompt = "請輸入內容（最多 30,000 字）。"
     case unreadableReply = "%@ 未輸出可辨識的回覆，沒有自動重送請求。"
     case conversationLost = "先前的 CLI 對話已無法延續"

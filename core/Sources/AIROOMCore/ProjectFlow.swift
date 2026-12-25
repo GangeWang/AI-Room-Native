@@ -78,8 +78,21 @@ public struct FlowTask: Identifiable, Codable, Equatable, Sendable {
     /// How many of `supplements` the member knew of when they last finished work on this copy; nil before that.
     public var supplementsSent: Int?
 
+    /// IDs are added only to newly submitted requirements. Older documents have the original strings alone.
+    var supplementIDs: [Int: UUID]?
+
+    mutating func addSupplement(_ text: String) {
+        if supplementIDs == nil { supplementIDs = [:] }
+        supplementIDs?[supplements.count] = UUID()
+        supplements.append(text)
+    }
+
+    func supplementIdentity(at index: Int) -> String {
+        supplementIDs?[index]?.uuidString ?? ContentHash.sha256Hex(Data(supplements[index].utf8))
+    }
+
     /// Supplements the owner added after the member was asked. The task is not finished before they are dealt with.
-    public var unsentSupplements: [String] { supplementsSent.map { Array(supplements.dropFirst($0)) } ?? [] }
+    public var unsentSupplements: [String] { supplementsSent.map { Array(supplements.dropFirst(max(0, $0))) } ?? [] }
 
     public init(id: UUID = UUID(), key: String, roundKey: String, title: String, member: MemberID, goal: String,
                 criteria: [String] = [], dependencies: [String] = [], files: [String] = []) {
@@ -114,7 +127,10 @@ public struct FlowTask: Identifiable, Codable, Equatable, Sendable {
         rulings = (try? box.decodeIfPresent([FlowRuling].self, forKey: .rulings)) ?? []
         waivers = (try? box.decodeIfPresent(Int.self, forKey: .waivers)) ?? 0
         failedAt = try? box.decodeIfPresent(FlowTaskStatus.self, forKey: .failedAt)
-        supplementsSent = try? box.decodeIfPresent(Int.self, forKey: .supplementsSent)
+        supplementIDs = try box.decodeIfPresent([Int: UUID].self, forKey: .supplementIDs)
+        if let sent = try? box.decode(Int.self, forKey: .supplementsSent) {
+            supplementsSent = (0...supplements.count).contains(sent) ? sent : 0
+        }
     }
 }
 
@@ -574,32 +590,43 @@ public final class ProjectWorkspace {
     /// How many added requirements the task's work in the round's copy covers; nil when its work is not there.
     /// Finishes a merge that was interrupted: both copies are the app's own.
     public func merged(_ task: UUID, round: UUID) throws -> Int? {
-        func count(_ file: URL) throws -> Int? { exists(file) ? Int(try String(contentsOf: file, encoding: .utf8)) : nil }
-        if let covered = try count(mergeMark(task, round: round)) { return covered }
-        guard tasks.wasInterrupted(task) else { return nil }
-        let supplements = try count(coverage(task)) ?? 0
-        do { try tasks.finishWriteBack(id: task, original: rounds.workingDirectory(round)) { try remember(task, round: round, supplements) } }
-        catch WorkspaceError.conflict { return nil } // Then it is done again. Any other failure can pass, and the work is kept.
-        try? tasks.discard(id: task)
-        return supplements
+        try mergeReceipt(task, round: round)?.count
     }
 
-    /// The same number beside the task's copy, for a merge that does not get as far as the mark.
+    func mergeReceipt(_ task: UUID, round: UUID) throws -> FlowMergeReceipt? {
+        func read(_ file: URL) throws -> FlowMergeReceipt? {
+            exists(file) ? FlowMergeReceipt(data: try Data(contentsOf: file)) : nil
+        }
+        if let receipt = try read(mergeMark(task, round: round)) { return receipt }
+        guard tasks.wasInterrupted(task) else { return nil }
+        let receipt = try read(coverage(task)) ?? FlowMergeReceipt(count: 0)
+        do { try tasks.finishWriteBack(id: task, original: rounds.workingDirectory(round)) { try remember(task, round: round, receipt) } }
+        catch WorkspaceError.conflict { return nil } // Then it is done again. Any other failure can pass, and the work is kept.
+        try? tasks.discard(id: task)
+        return receipt
+    }
+
+    /// The same receipt beside the task's copy, for a merge that does not get as far as the mark.
     private func coverage(_ task: UUID) -> URL { tasks.stageDirectory(task).appendingPathComponent("supplements") }
 
-    private func remember(_ task: UUID, round: UUID, _ supplements: Int) throws {
+    private func remember(_ task: UUID, round: UUID, _ receipt: FlowMergeReceipt) throws {
         let mark = mergeMark(task, round: round)
         try FileManager.default.createDirectory(at: mark.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(String(supplements).utf8).write(to: mark, options: .atomic)
+        try receipt.encoded().write(to: mark, options: .atomic)
     }
 
     /// Merges a finished task into the round copy (conflict-checked), then drops the task copy.
     @discardableResult
     public func mergeTask(_ task: UUID, round: UUID, supplements: Int = 0) throws -> [FileChange] {
-        try Data(String(supplements).utf8).write(to: coverage(task))
+        try mergeTask(task, round: round, receipt: FlowMergeReceipt(count: supplements))
+    }
+
+    @discardableResult
+    func mergeTask(_ task: UUID, round: UUID, receipt: FlowMergeReceipt) throws -> [FileChange] {
+        try receipt.encoded().write(to: coverage(task), options: .atomic)
         // Part of the merge: when it cannot be remembered, the files go back.
-        let merged = try tasks.apply(id: task, original: rounds.workingDirectory(round), rebaseline: false) { _ in try remember(task, round: round, supplements) }
-        if merged.isEmpty { try remember(task, round: round, supplements) }
+        let merged = try tasks.apply(id: task, original: rounds.workingDirectory(round), rebaseline: false) { _ in try remember(task, round: round, receipt) }
+        if merged.isEmpty { try remember(task, round: round, receipt) }
         // The work is merged. A copy that cannot be removed now is cleared when the task needs a new one.
         try? tasks.discard(id: task)
         return merged

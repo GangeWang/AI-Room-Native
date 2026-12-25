@@ -60,6 +60,7 @@ private struct FailurePresentation: BilingualPresentation {
         case .programUnsupported: UnavailableProgramError(name: d[0], language: .english).message
         case .bodyUnsupported: "\(d[0]) can't control a body in a live show. Only Claude Code and Codex can."
         case .workFolderMissing: "The working folder does not exist: \(d[0])"
+        case .projectPromptTooLong: "The complete project request exceeds 30,000 characters. Nothing was sent. Shorten the request or split the task."
         case .invalidPrompt: "Enter a message (up to 30,000 characters)."
         case .unreadableReply: "\(d[0]) returned no readable reply. The request was not sent again."
         case .conversationLost: "The earlier CLI conversation can't be continued."
