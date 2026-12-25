@@ -209,10 +209,25 @@ public struct ProjectFlow: Identifiable, Codable, Equatable, Sendable {
         createdAt = try box.decode(Date.self, forKey: .createdAt)
         maxParallel = min(3, max(1, (try? box.decodeIfPresent(Int.self, forKey: .maxParallel)) ?? 2))
         quotaWaits = (try? box.decodeIfPresent([FlowQuotaWait].self, forKey: .quotaWaits)) ?? []
+        settleInterruptedStep()
+    }
+
+    /// Up to 0.7.0 a round's new status was saved just before the project's step followed it. If the app stopped between
+    /// the two, the owner found neither the next round nor the finished report. The step then follows the round here.
+    private mutating func settleInterruptedStep() {
+        if step == .acceptance, activeRound?.status == .accepted,
+           let next = plan?.rounds.firstIndex(where: { $0.status != .accepted }) {
+            currentRound = next
+            step = .executing
+        }
+        if step == .executing, activeRound?.status == .awaitingAcceptance { step = .acceptance }
     }
 
     /// Every round is accepted and written, but the summary that closes this segment is still missing.
-    public var lacksSummary: Bool { step == .acceptance && activeRound?.status == .accepted }
+    public var lacksSummary: Bool {
+        guard step == .acceptance, let plan, !plan.rounds.isEmpty else { return false }
+        return plan.rounds.allSatisfy { $0.status == .accepted }
+    }
 
     /// Work that stopped part-way and goes on only when the owner continues it: after a pause or a failure, and also
     /// after the app closed in the middle of it, which leaves no mark. Read it only while no project is running.

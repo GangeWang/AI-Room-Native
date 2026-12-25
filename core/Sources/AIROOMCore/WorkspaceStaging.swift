@@ -60,6 +60,8 @@ public final class WorkspaceStaging {
     public func stageDirectory(_ id: UUID) -> URL { storage.appendingPathComponent(id.uuidString, isDirectory: true) }
     public func workingDirectory(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("work", isDirectory: true) }
     public func baselineDirectory(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("baseline", isDirectory: true) }
+    /// Copies on their way out. Only `discard` puts anything here, under a new UUID.
+    private var discardedDirectory: URL { storage.appendingPathComponent("discarded", isDirectory: true) }
 
     /// Folders a build tool regenerates, plus Finder files. A Swift package's .build alone
     /// can hold hundreds of MB, which would trip the copy limits and is no use to a reader.
@@ -318,11 +320,12 @@ public final class WorkspaceStaging {
         guard copies.exists(directory) else { return }
         // Renamed first: when a removal stops half-way, what is left must not pass for a copy in which
         // the missing files were deleted on purpose. Writing that back would delete the originals.
-        let aside = storage.appendingPathComponent("discarded-\(UUID().uuidString)", isDirectory: true)
-        try copies.move(directory, to: aside)
-        // Also what an earlier discard could not remove.
-        for leftover in (try? copies.children(of: storage)) ?? [] where leftover.lastPathComponent.hasPrefix("discarded-") {
-            try? copies.remove(leftover)
+        try copies.create(discardedDirectory, privateRoot: true)
+        try requireDirectory(discardedDirectory)
+        try copies.move(directory, to: discardedDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true))
+        // Also what an earlier discard could not remove. Anything else in the storage is not this method's to delete.
+        for copy in (try? copies.children(of: discardedDirectory)) ?? [] where UUID(uuidString: copy.lastPathComponent) != nil {
+            try? copies.remove(copy)
         }
     }
 

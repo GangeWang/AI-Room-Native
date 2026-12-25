@@ -25,14 +25,15 @@ extension ProjectFlowRecords {
 
     /// A line in the project's meeting room: the plan, the owner's decisions and the round
     /// reports are recorded there as the original does, so the room reads as one history.
-    func postRecord(_ id: UUID, from agent: MemberID?, _ text: String) {
+    /// It does not save: a step changes the project and its record together, then saves once. Saving here would
+    /// keep a project that is half-way through the step, and that is what opens if the app stops right then.
+    func addRecord(_ id: UUID, from agent: MemberID?, _ text: String) {
         guard let index = flowIndex(id), let roomID = archive.projectFlows[index].roomID,
               let room = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
         let entry = agent.map { RoomEntry(speaker: .assistant, agent: $0, displayName: memberName($0), body: text) }
             ?? RoomEntry(speaker: .user, displayName: archiveText(.owner), body: text)
         archive.rooms[room].entries.append(entry)
         archive.rooms[room].updatedAt = .now
-        persist()
     }
 }
 

@@ -198,7 +198,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             }
             archive.projectFlows[current].plan = plan
             archive.projectFlows[current].step = .plan
-            postRecord(id, from: lead, ProjectFlowEngine.planCard(plan))
+            addRecord(id, from: lead, ProjectFlowEngine.planCard(plan))
+            persist()
             services.notify(.planReady(project: flow.title))
         }
     }
@@ -218,8 +219,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         guard plan.rounds.indices.contains(roundIndex) else { return }
         plan.rounds[roundIndex].startNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(4_000))
         plan.rounds[roundIndex].status = .executing
-        postRecord(id, from: nil, ProjectFlowEngine.startCard(version: plan.version, level: archive.projectFlows[index].reviewLevel,
-                                                              round: plan.rounds[roundIndex], note: plan.rounds[roundIndex].startNote))
+        addRecord(id, from: nil, ProjectFlowEngine.startCard(version: plan.version, level: archive.projectFlows[index].reviewLevel,
+                                                             round: plan.rounds[roundIndex], note: plan.rounds[roundIndex].startNote))
         archive.projectFlows[index].plan = plan
         archive.projectFlows[index].step = .executing
         archive.projectFlows[index].paused = false
@@ -340,8 +341,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         var ruled = current
         ProjectFlowEngine.applyRulings(&ruled, verdicts: verdicts)
         guard ruled.status != .disputed else { services.report(.unresolvedDisputes); return }
+        addRecord(id, from: nil, ProjectFlowEngine.rulingCard(ruled, rulings: Array(ruled.rulings.dropFirst(current.rulings.count)), names: memberNames))
         updateTask(id, taskID) { $0 = ruled }
-        postRecord(id, from: nil, ProjectFlowEngine.rulingCard(ruled, rulings: Array(ruled.rulings.dropFirst(current.rulings.count)), names: memberNames))
         continueRound(id)
     }
 
@@ -391,10 +392,11 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         guard let current = flowIndex(id) else { return }
         archive.projectFlows[current].plan?.rounds[r].report = report
         archive.projectFlows[current].plan?.rounds[r].status = .awaitingAcceptance
-        if let reported = archive.projectFlows[current].plan?.rounds[r] {
-            postRecord(id, from: lead, ProjectFlowEngine.roundReportCard(reported))
-        }
         archive.projectFlows[current].step = .acceptance
+        if let reported = archive.projectFlows[current].plan?.rounds[r] {
+            addRecord(id, from: lead, ProjectFlowEngine.roundReportCard(reported))
+        }
+        persist()
         services.notify(.awaitingAcceptance(project: flow.title, round: round.title))
     }
 
@@ -419,16 +421,15 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         }
         let r = archive.projectFlows[index].currentRound
         archive.projectFlows[index].plan?.rounds[r].status = .accepted
-        postRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(round, accepted: true))
+        addRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(round, accepted: true))
         let rounds = archive.projectFlows[index].plan?.rounds.count ?? 0
         let isLast = r + 1 >= rounds
         if !isLast {
             archive.projectFlows[index].currentRound = r + 1
             archive.projectFlows[index].step = .executing // waits for 按原計劃開始 / 要求修改方案
         }
-        persist()
         // A saved state that still says "waiting for acceptance" needs the copy to see that its files are written.
-        if !state.lastSaveFailed { workspace.dropRound(round.id) }
+        if state.persistConfirmed() { workspace.dropRound(round.id) }
         if isLast { writeCompletion(id) }
     }
 
@@ -441,7 +442,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         let r = archive.projectFlows[index].currentRound
         plan.rounds[r].userOpinion = String(text.prefix(4_000))
         plan.rounds[r].status = .executing
-        postRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(round, accepted: false, opinion: text))
+        addRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(round, accepted: false, opinion: text))
         let owners = Array(Set(plan.tasks(in: round).map(\.member))).sorted { $0.rawValue < $1.rawValue }
         for (n, member) in owners.enumerated() {
             // A fix covers the files this member's tasks listed, so fixes by different members can run at once.
@@ -468,7 +469,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             guard let current = flowIndex(id) else { return }
             archive.projectFlows[current].completionReport = summary
             archive.projectFlows[current].step = .completed
-            postRecord(id, from: lead, ProjectFlowEngine.completionCard(summary))
+            addRecord(id, from: lead, ProjectFlowEngine.completionCard(summary))
+            persist()
             services.notify(.completed(project: flow.title))
         }
     }
