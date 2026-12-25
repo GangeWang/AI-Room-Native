@@ -1,0 +1,46 @@
+using AIROOM.Desktop.Controls;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace AIROOM.Desktop.Pages.Projects;
+
+/// <summary>Which project this is, how far it is, and the switch for the work that is going on.</summary>
+public sealed partial class ProjectHeader : UserControl
+{
+    ProjectState state = null!;
+
+    public ProjectHeader() => InitializeComponent();
+
+    public void Open(ProjectState state)
+    {
+        this.state = state;
+        ResumeButton.Content = T.Of("繼續", "Resume");
+        PauseButton.Content = T.Of("暫停", "Pause");
+        ToolTipService.SetToolTip(PauseButton, T.Of("做完正在做的任務後，不再派新任務", "Finish the current task, then stop dispatching"));
+        StopButton.Content = T.Of("中止", "Stop");
+    }
+
+    public void Show()
+    {
+        if (state.Project is not { } project) return;
+        TitleText.Text = project.Title;
+        FolderText.Text = SavedText.Native(project.Folder);
+        ToolTipService.SetToolTip(FolderText, FolderText.Text);
+        CountText.Text = T.Of($"第 {project.Segment} 段 · 呼叫 {project.Calls} 次", $"Segment {project.Segment} · {project.Calls} calls");
+        var isExecuting = project.Step == "executing";
+        ResumeButton.Visibility = When(isExecuting && project.IsPaused);
+        ResumeButton.IsEnabled = state.CanRun && !state.IsRunning;
+        ResumeButton.Style = (Style)Application.Current.Resources[state.OnlyWaitsForResume ? "StudioPrimaryButton" : "StudioButton"];
+        PauseButton.Visibility = When(isExecuting && !project.IsPaused && state.IsRunning);
+        StopButton.Visibility = When(state.IsRunning);
+        Steps.Show(state.Steps, state.StepIndex);
+        Activity.Visibility = When(state.Activity is not null);
+        if (state.Activity is { } words && ActivityText.Text != words) ActivityText.Text = words;
+    }
+
+    async void OnResume(object sender, RoutedEventArgs args) => await state.Do("resume");
+    async void OnPause(object sender, RoutedEventArgs args) => await state.Do("pause");
+    async void OnStop(object sender, RoutedEventArgs args) => await state.Station.Do("projects.stop");
+
+    static Visibility When(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
+}

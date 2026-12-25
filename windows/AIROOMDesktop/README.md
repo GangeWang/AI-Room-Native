@@ -40,4 +40,6 @@
 1. 從倉庫根目錄 `swift build --build-tests`，設定 `AIROOM_SAMPLES` 為 `windows/AIROOMPictures/Samples` 的完整路徑，再 `swift test --filter AIROOMHostTests`。
 2. 建置並執行 `AIROOMPictures <樣本資料夾> <輸出資料夾> [名稱的一部分]`。
 
+畫面打開時會問宿主的內容（例如展開的匯報），由測試把回答放在樣本的 `answers`，照呼叫名稱對應。
+
 要真的開 App，先設 `AIROOM_HOST_EXE` 指到 `airoom-host.exe`，加上 `--data <空資料夾>`。

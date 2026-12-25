@@ -1,0 +1,129 @@
+using AIROOM.Desktop.Backend;
+using AIROOM.Desktop.Controls;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+
+namespace AIROOM.Desktop.Pages.Projects;
+
+/// <summary>The result of a round: its report, every changed file before and after, and the decision.</summary>
+public sealed partial class AcceptanceCard : UserControl
+{
+    readonly ProjectDraft opinion;
+    ProjectState state = null!;
+    RoundResult? shown;
+
+    public AcceptanceCard()
+    {
+        InitializeComponent();
+        opinion = new ProjectDraft(OpinionBox, "opinion");
+        opinion.Changed += Allow;
+    }
+
+    public void Open(ProjectState state)
+    {
+        this.state = state;
+        NoFilesText.Text = T.Of("這一輪沒有檔案改動。", "No file changes this round.");
+        AcceptButton.Content = T.Of("通過", "Accept");
+        OpinionBox.PlaceholderText = T.Of("駁回意見：哪裡要改", "What needs to change");
+        AutomationProperties.SetName(OpinionBox, OpinionBox.PlaceholderText);
+        ReturnButton.Content = T.Of("駁回", "Return");
+    }
+
+    public void Show()
+    {
+        if (state.Project is not { } project || state.Result is not { } result) return;
+        opinion.Open(project.Id);
+        Allow();
+        if (shown is not null && result with { Files = shown.Files } == shown && result.Files.SequenceEqual(shown.Files)) return;
+        var hasNewReport = result.Report != shown?.Report;
+        shown = result;
+        TitleText.Text = result.IsOpen ? T.Of($"下一步：查看第 {result.Number} 輪成品並驗收", $"Next: review round {result.Number} and accept")
+            : T.Of($"第 {result.Number} 輪已通過，檔案已寫進專案資料夾", $"Round {result.Number} is accepted and its files are in the project folder");
+        // The core writes the files first and asks the lead for the summary afterwards.
+        PromiseText.Text = result.IsOpen ? T.Of("通過後才會寫進你的專案資料夾；寫入前會檢查衝突。", "Only a pass writes into your project folder, after a conflict check.")
+            : T.Of("接著由負責人寫整段工作總結。如果上面沒有顯示正在寫，表示總結沒有寫成；檔案不受影響。",
+                "The lead writes the work summary next. If nothing says so above, the summary was not finished; the files are not affected.");
+        FilesTitle.Text = result.IsOpen ? T.Of("改動的檔案（點一下看前後對比）：", "Changed files (click to compare):") : T.Of("改動的檔案：", "Changed files:");
+        if (hasNewReport)
+        {
+            ReportText.Inlines.Clear();
+            ReportText.Inlines.Add(RichText.Render(result.Report));
+        }
+        Files.Children.Clear();
+        foreach (var file in result.Files)
+        {
+            var row = ChangeReview.Row(file, Compare);
+            // The copy to compare with is gone once the files were written.
+            row.IsEnabled = result.IsOpen;
+            Files.Children.Add(row);
+        }
+        if (result.Count > result.Files.Count)
+        {
+            var more = ProjectTexts.Caption($"… +{result.Count - result.Files.Count}");
+            more.Margin = new Thickness(8, 2, 0, 0);
+            Files.Children.Add(more);
+        }
+        FilesTitle.Visibility = FilesPart.Visibility = When(result.Count > 0);
+        NoFilesText.Visibility = When(result.Count == 0);
+        Decision.Visibility = When(result.IsOpen);
+    }
+
+    void Allow()
+    {
+        AcceptButton.IsEnabled = !state.IsBusy;
+        ReturnButton.IsEnabled = !state.IsBusy && !opinion.IsEmpty;
+    }
+
+    async void Compare(ChangedFile file)
+    {
+        if (await state.Ask<FileSides>("preview", project => new { project, path = file.Path }) is { } sides)
+            await ChangeDialogs.ShowSides(XamlRoot, file.Path, sides.Before, sides.After);
+    }
+
+    /// <summary>The list is read again for the question, and the host writes only if it is still the same.</summary>
+    async void OnAccept(object sender, RoutedEventArgs args)
+    {
+        if (shown is not { } result || state.Project is not { } asked) return;
+        if (await state.Ask<List<ChangedFile>>("changes", project => new { project }) is not { } files) return;
+        if (!await WriteQuestion.Ask(XamlRoot, T.Of($"通過第 {result.Number} 輪？", $"Accept round {result.Number}?"), asked.Folder, files, T.Of("通過並寫入", "Accept and write"))) return;
+        if (state.Project?.Id == asked.Id && await state.Do("accept", project => new { project, files = files.Select(file => new { path = file.Path, kind = file.Kind }) })) opinion.Clear();
+    }
+
+    void OnReturn(object sender, RoutedEventArgs args) => Return();
+    async void Return()
+    {
+        if (ReturnButton.IsEnabled && await state.Do("return", project => new { project, note = opinion.Text })) opinion.Clear();
+    }
+
+    static Visibility When(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
+}
+
+/// <summary>Asks before files are written into the owner's own folder, with every one of them named.</summary>
+internal static class WriteQuestion
+{
+    public static async Task<bool> Ask(XamlRoot root, string title, string folder, IReadOnlyList<ChangedFile> files, string action)
+    {
+        var list = new StackPanel { Spacing = 2 };
+        // A dialog with thousands of lines would take long to open; nobody reads past these.
+        foreach (var file in files.Take(500)) list.Children.Add(ProjectTexts.Caption($"{file.KindName}　{file.Path}"));
+        if (files.Count > 500) list.Children.Add(ProjectTexts.Caption($"… +{files.Count - 500}"));
+        var content = new StackPanel
+        {
+            Spacing = 10, MaxWidth = 480,
+            Children =
+            {
+                ProjectTexts.Of("StudioBody", files.Count == 0
+                    ? T.Of("這一輪沒有檔案改動，不會寫入任何檔案。", "There are no file changes, so nothing is written.")
+                    : T.Of($"這 {files.Count} 個檔案的改動會寫進 {SavedText.Native(folder)}。寫入前會檢查衝突；有衝突就一個都不寫。",
+                        $"The changes to these {files.Count} files are written to {SavedText.Native(folder)}. Conflicts are checked first; if there is one, nothing is written.")),
+            },
+        };
+        if (files.Count > 0) content.Children.Add(new Border { Style = (Style)Application.Current.Resources["StudioWell"], Child = new ScrollViewer { MaxHeight = 240, Content = list } });
+        var dialog = new ContentDialog
+        {
+            Title = title, Content = content, PrimaryButtonText = action, CloseButtonText = T.Of("取消", "Cancel"), DefaultButton = ContentDialogButton.Close,
+        };
+        return await Dialogs.Show(dialog, root) == ContentDialogResult.Primary;
+    }
+}

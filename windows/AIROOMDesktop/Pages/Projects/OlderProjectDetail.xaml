@@ -1,0 +1,67 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Projects.OlderProjectDetail"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls">
+
+    <StackPanel Spacing="16">
+        <StackPanel Spacing="10">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="TitleText" Style="{StaticResource StudioDialogTitle}" AutomationProperties.HeadingLevel="Level1" />
+                <controls:StudioBadge x:Name="Phase" Grid.Column="1" VerticalAlignment="Center" />
+            </Grid>
+            <controls:FactList x:Name="Facts" />
+            <controls:StudioSteps x:Name="Steps" />
+        </StackPanel>
+
+        <Border x:Name="WorkflowPart" Style="{StaticResource StudioPanel}">
+            <StackPanel Spacing="10">
+                <TextBlock x:Name="StepText" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock x:Name="NoteText" Style="{StaticResource StudioCaption}" />
+                <StackPanel x:Name="DiscussionPart" Spacing="10">
+                    <TextBox x:Name="DiscussionBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="70" MaxHeight="150" />
+                    <Button x:Name="DiscussButton" Style="{StaticResource StudioButton}" Click="OnDiscuss" />
+                    <StackPanel x:Name="Discussion" Spacing="8" />
+                    <TextBlock x:Name="LeadText" Style="{StaticResource StudioBody}" />
+                    <controls:StudioWrapPanel x:Name="Leads" />
+                </StackPanel>
+                <TextBlock x:Name="ProposalText" Style="{StaticResource StudioBody}" IsTextSelectionEnabled="True" />
+                <Button x:Name="NextButton" Style="{StaticResource StudioPrimaryButton}" Click="OnNext" />
+                <TextBlock x:Name="RejectedText" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioWarningTextBrush}" />
+            </StackPanel>
+        </Border>
+
+        <Border Style="{StaticResource StudioPanel}">
+            <StackPanel Spacing="10">
+                <TextBlock x:Name="TaskTitle" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                <TextBox x:Name="TaskBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" MaxHeight="240" />
+                <controls:StudioWrapPanel>
+                    <Button x:Name="RunButton" Style="{StaticResource StudioPrimaryButton}" Click="OnRun" />
+                    <Button x:Name="AcceptButton" Style="{StaticResource StudioPrimaryButton}" Click="OnAccept" />
+                    <Button x:Name="ReviewButton" Style="{StaticResource StudioButton}" Click="OnReview" />
+                    <Button x:Name="RejectButton" Style="{StaticResource StudioButton}" Click="OnReject" />
+                    <Button x:Name="StopButton" Style="{StaticResource StudioDangerButton}" Click="OnStop" />
+                    <ProgressRing x:Name="BusyRing" Width="18" Height="18" MinWidth="18" MinHeight="18" />
+                </controls:StudioWrapPanel>
+                <TextBlock x:Name="WarningText" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioWarningTextBrush}" />
+            </StackPanel>
+        </Border>
+
+        <Border x:Name="ResultPart" Style="{StaticResource StudioPanel}">
+            <StackPanel Spacing="10">
+                <TextBlock x:Name="ReportTitle" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock x:Name="ReportText" Style="{StaticResource StudioBody}" IsTextSelectionEnabled="True" />
+                <TextBlock x:Name="NotesTitle" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock x:Name="NotesText" Style="{StaticResource StudioBody}" IsTextSelectionEnabled="True" />
+                <TextBlock x:Name="FilesTitle" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                <ScrollViewer x:Name="FilesPart" MaxHeight="260">
+                    <StackPanel x:Name="Files" Margin="-8,0,12,0" />
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

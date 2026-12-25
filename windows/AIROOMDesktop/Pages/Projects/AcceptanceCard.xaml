@@ -1,0 +1,26 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Projects.AcceptanceCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <StackPanel Spacing="10">
+        <TextBlock x:Name="TitleText" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+        <TextBlock x:Name="ReportText" Style="{StaticResource StudioBody}" IsTextSelectionEnabled="True" />
+        <TextBlock x:Name="FilesTitle" Style="{StaticResource StudioBodyStrong}" Margin="0,2,0,0" />
+        <ScrollViewer x:Name="FilesPart" MaxHeight="220">
+            <StackPanel x:Name="Files" Margin="-8,0,12,0" />
+        </ScrollViewer>
+        <TextBlock x:Name="NoFilesText" Style="{StaticResource StudioCaption}" />
+        <TextBlock x:Name="PromiseText" Style="{StaticResource StudioCaption}" />
+        <Grid x:Name="Decision" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="AcceptButton" Style="{StaticResource StudioPrimaryButton}" VerticalAlignment="Top" Click="OnAccept" />
+            <TextBox x:Name="OpinionBox" Grid.Column="1" TextWrapping="Wrap" MaxHeight="110" />
+            <Button x:Name="ReturnButton" Grid.Column="2" Style="{StaticResource StudioButton}" VerticalAlignment="Top" Click="OnReturn" />
+        </Grid>
+    </StackPanel>
+</UserControl>

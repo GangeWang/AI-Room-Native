@@ -1,0 +1,162 @@
+{
+  "answers" : {
+
+  },
+  "key" : "older",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "older",
+      "lists" : {
+        "olderProjects" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000071",
+            "00000000-0000-4000-8000-000000000072"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000071" : {
+              "id" : "00000000-0000-4000-8000-000000000071",
+              "phase" : "草稿",
+              "title" : "菜單翻譯"
+            },
+            "00000000-0000-4000-8000-000000000072" : {
+              "id" : "00000000-0000-4000-8000-000000000072",
+              "phase" : "已套用",
+              "title" : "店內海報"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "canEdit" : true,
+        "canRun" : true,
+        "isRunning" : false,
+        "older" : {
+          "canEditTask" : true,
+          "count" : 0,
+          "files" : [
+
+          ],
+          "folder" : "C:/範例/menu",
+          "id" : "00000000-0000-4000-8000-000000000071",
+          "phase" : "draft",
+          "phaseName" : "草稿",
+          "report" : "",
+          "review" : "",
+          "task" : "把菜單翻成英文，品名保留中文。",
+          "title" : "菜單翻譯"
+        },
+        "steps" : [
+          "討論",
+          "負責人",
+          "方案",
+          "執行",
+          "驗收",
+          "完成"
+        ],
+        "workflow" : {
+          "discussion" : [
+            {
+              "body" : "品名要不要音譯？",
+              "id" : "00000000-0000-4000-8000-000000000073",
+              "name" : "使用者"
+            },
+            {
+              "body" : "建議保留中文，旁邊加一行說明。",
+              "id" : "00000000-0000-4000-8000-000000000074",
+              "name" : "Claude Code"
+            }
+          ],
+          "participants" : [
+            {
+              "id" : "Claude Code",
+              "name" : "Claude Code"
+            },
+            {
+              "id" : "Codex",
+              "name" : "Codex"
+            }
+          ],
+          "proposal" : "",
+          "step" : "discussion",
+          "stepIndex" : 0,
+          "wasRejected" : false
+        }
+      },
+      "view" : "projects"
+    }
+  ],
+  "route" : "projects"
+}

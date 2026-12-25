@@ -83,7 +83,9 @@ package final class HostSession {
          LoungePage(host: host, reports: reports),
          SchedulesPage(host: host, reports: reports),
          RoundtablePage(host: host, reports: reports),
-         ProjectsPage(host: host), CommandRoomsPage(host: host), LivePage(host: host)]
+         ProjectsPage(host: host, reports: reports),
+         CommandRoomsPage(host: host),
+         LivePage(host: host),
     }
 
     private func carryOut(_ call: HostWire.Call, _ line: Data) throws {

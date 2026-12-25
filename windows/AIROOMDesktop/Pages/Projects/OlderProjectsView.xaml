@@ -1,0 +1,72 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Projects.OlderProjectsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:projects="using:AIROOM.Desktop.Pages.Projects"
+    xmlns:controls="using:AIROOM.Desktop.Controls">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="280" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Border Background="{ThemeResource StudioSecondaryBrush}" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,0,1,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <StackPanel Spacing="8" Margin="16,12,16,12">
+                    <Button x:Name="BackButton" Style="{StaticResource StudioQuietButton}" Margin="-10,0,0,0" Click="OnBack">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE72B;" FontSize="12" />
+                            <TextBlock x:Name="BackText" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock x:Name="Heading" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level1" />
+                    <TextBlock x:Name="IntroText" Style="{StaticResource StudioCaption}" />
+                    <TextBox x:Name="NameBox" TextChanged="OnTyped" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="FolderBox" TextChanged="OnTyped" />
+                        <Button x:Name="ChooseButton" Grid.Column="1" Style="{StaticResource StudioButton}" Click="OnChoose" />
+                    </Grid>
+                    <controls:WithheldFilesNotice x:Name="Withheld" />
+                    <Button x:Name="CreateButton" Style="{StaticResource StudioButton}" Click="OnCreate" />
+                </StackPanel>
+                <ListView x:Name="Rows" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="True" Padding="8,10,8,8" ItemClick="OnOpen"
+                          BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,1,0,0">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="Margin" Value="0,0,0,4" />
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="CornerRadius" Value="9" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="projects:ProjectListRow">
+                            <Grid>
+                                <Border Background="{ThemeResource StudioAmberBrush}" Opacity="{x:Bind Highlight}" CornerRadius="9" />
+                                <StackPanel Padding="10,8" Spacing="2">
+                                    <TextBlock Style="{StaticResource StudioBodyStrong}" Text="{x:Bind Title}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Style="{StaticResource StudioCaption}" Text="{x:Bind Detail}" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+        </Border>
+        <ScrollViewer x:Name="RecordPart" Grid.Column="1">
+            <controls:CenteredContent ContentWidth="{StaticResource StudioContentWidth}" Margin="28,20,28,24">
+                <projects:OlderProjectDetail x:Name="Record" />
+            </controls:CenteredContent>
+        </ScrollViewer>
+        <controls:StudioEmptyState x:Name="Empty" Grid.Column="1" Glyph="&#xE8B7;" Margin="28,0" VerticalAlignment="Center" Visibility="Collapsed" />
+    </Grid>
+</UserControl>

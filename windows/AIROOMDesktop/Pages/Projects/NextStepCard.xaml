@@ -1,0 +1,25 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Projects.NextStepCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:projects="using:AIROOM.Desktop.Pages.Projects"
+    xmlns:controls="using:AIROOM.Desktop.Controls">
+
+    <Border Style="{StaticResource StudioPanel}">
+        <Grid>
+            <StackPanel x:Name="Discussion" Spacing="10" Visibility="Collapsed">
+                <TextBlock x:Name="DiscussionTitle" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock x:Name="DiscussionText" Style="{StaticResource StudioCaption}" />
+                <controls:StudioWrapPanel x:Name="Leads" />
+            </StackPanel>
+            <projects:PlanCard x:Name="Plan" Visibility="Collapsed" />
+            <projects:RoundCard x:Name="Round" Visibility="Collapsed" />
+            <projects:AcceptanceCard x:Name="Acceptance" Visibility="Collapsed" />
+            <StackPanel x:Name="Completed" Spacing="12" Visibility="Collapsed">
+                <TextBlock x:Name="CompletedTitle" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock x:Name="SummaryText" Style="{StaticResource StudioBody}" IsTextSelectionEnabled="True" />
+                <Button x:Name="NewSegmentButton" Style="{StaticResource StudioPrimaryButton}" Click="OnNewSegment" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

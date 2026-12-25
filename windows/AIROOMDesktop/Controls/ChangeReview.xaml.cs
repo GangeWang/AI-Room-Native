@@ -64,7 +64,7 @@ public sealed partial class ChangeReview : UserControl
         if (!hasFiles) Summary.IsOpen = false;
         Details.Visibility = Summary.IsOpen ? Visibility.Visible : Visibility.Collapsed;
         Files.Children.Clear();
-        foreach (var file in changes.Files) Files.Children.Add(Row(file));
+        foreach (var file in changes.Files) Files.Children.Add(Row(file, opened => FileOpened?.Invoke(opened)));
         if (changes.Count > changes.Files.Count)
             Files.Children.Add(new TextBlock { Text = $"… +{changes.Count - changes.Files.Count}", Style = (Style)Application.Current.Resources["StudioCaption"], Margin = new Thickness(8, 2, 0, 0) });
         Paint();
@@ -73,7 +73,8 @@ public sealed partial class ChangeReview : UserControl
     /// <summary>Opens the list, as a click on the line does.</summary>
     public bool IsOpen { set { Summary.IsOpen = value; Details.Visibility = value && Summary.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed; } }
 
-    Button Row(ChangedFile file)
+    /// <summary>A line about one file that shows it before and after. Used by other lists of files too.</summary>
+    internal static Button Row(ChangedFile file, Action<ChangedFile> open)
     {
         var resources = Application.Current.Resources;
         var path = new TextBlock { Text = file.Path, Style = (Style)resources["StudioCaption"], FontFamily = new FontFamily("Consolas, Microsoft JhengHei UI"), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -88,7 +89,7 @@ public sealed partial class ChangeReview : UserControl
         };
         AutomationProperties.SetName(row, T.Of($"{file.KindName}：{file.Path}，看修改前後", $"{file.KindName}: {file.Path}, before and after"));
         ToolTipService.SetToolTip(row, T.Of("看修改前後", "See before and after"));
-        row.Click += (_, _) => FileOpened?.Invoke(file);
+        row.Click += (_, _) => open(file);
         return row;
     }
 
