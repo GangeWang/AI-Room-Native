@@ -28,6 +28,10 @@ struct FlowPromptBatch {
         // owner asked for is never cut.
         let whole = part
         for length in [800, 400, 150] where note.count + render(part).count > limit { part = whole.abridged(to: length) }
+        // Rulings add up over the reviews. Without the oldest one a settled matter can at worst come up once more.
+        while note.count + render(part).count > limit, let oldest = part.rulings.firstIndex(where: { $0.verdict == .author }) {
+            part.rulings.remove(at: oldest)
+        }
         var low = firstEnd
         var high = requirements.count
         var best: FlowPromptBatch?

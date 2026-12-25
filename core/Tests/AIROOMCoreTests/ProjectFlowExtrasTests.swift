@@ -120,6 +120,42 @@ final class ProjectFlowExtrasTests: XCTestCase {
         XCTAssertTrue(withNotes.contains("附言：只改 a.txt") && withNotes.contains("意見：結尾要換行"), "the reviewer checks the owner's notes too")
     }
 
+    /// Every review numbers its findings from f1, so a ruling is about the finding it holds and not about the number.
+    func testARulingSaysNothingAboutALaterFindingWithTheSameNumber() throws {
+        let earlier = FlowFinding(id: "f1", severity: "should-fix", location: "a", request: "加標題")
+        let later = FlowFinding(id: "f1", severity: "should-fix", location: "b", request: "改成藍色")
+        let reply = #"沒有改。\nAIROOM_DISPUTES: {"disputes":[{"finding":"f1","reason":"設計稿是橘色"}]}"#.replacingOccurrences(of: "\\n", with: "\n")
+        for verdict in [FlowVerdict.author, .review] {
+            var saved = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+            saved.rulings = [FlowRuling(finding: earlier, reason: "r", verdict: verdict, note: "舊的理由")]
+            saved.openFindings = [later]
+            // Projects saved before this was told apart look the same.
+            let task = try JSONDecoder().decode(FlowTask.self, from: JSONEncoder().encode(saved))
+            let section = ProjectFlowEngine.fixSection(task, ownerName: "小明")
+            XCTAssertTrue(section.contains("- [f1][should-fix] b：改成藍色") && section.contains("AIROOM_DISPUTES"), "\(verdict)")
+            XCTAssertFalse(section.contains("已裁定維持複核") || section.contains("舊的理由"), "\(verdict)")
+            XCTAssertEqual(ProjectFlowEngine.parseDisputes(reply, open: task.openFindings, ruled: task.rulings).disputes,
+                           [FlowDispute(findingID: "f1", reason: "設計稿是橘色")], "\(verdict)")
+        }
+        // The same finding again: the latest ruling on it decides.
+        for (verdicts, open) in [([FlowVerdict.review], false), ([.author], true), ([.author, .review], false), ([.review, .author], true)] {
+            var task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+            task.openFindings = [earlier]
+            task.rulings = verdicts.map { FlowRuling(finding: earlier, reason: "r", verdict: $0) }
+            XCTAssertEqual(ProjectFlowEngine.fixSection(task, ownerName: "小明").contains("已裁定維持複核"), !open, "\(verdicts)")
+            XCTAssertEqual(ProjectFlowEngine.parseDisputes(reply, open: task.openFindings, ruled: task.rulings).disputes.isEmpty, !open, "\(verdicts)")
+        }
+    }
+
+    func testAnUpheldFindingComesWithItsOwnReason() {
+        let findings = ["加標題", "改成藍色"].map { FlowFinding(id: "f1", severity: "should-fix", location: "a", request: $0) }
+        var task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
+        task.rulings = [FlowRuling(finding: findings[0], reason: "r", verdict: .review, note: "標題是必要的"),
+                        FlowRuling(finding: findings[1], reason: "r", verdict: .review, note: "設計稿是藍色")]
+        task.openFindings = [findings[0]]
+        XCTAssertTrue(ProjectFlowEngine.fixSection(task, ownerName: "小明").contains("a：加標題（裁定理由：標題是必要的）"))
+    }
+
     func testTaskPromptsStayOnFileTools() {
         // AGY headless refuses `command` and then ends the turn with no reply (agy 1.5.1).
         let flow = ProjectFlow(title: "網站", folder: "/tmp", members: [.claude, .codex])

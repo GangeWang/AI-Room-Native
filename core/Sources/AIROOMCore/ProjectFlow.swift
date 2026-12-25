@@ -445,19 +445,18 @@ public enum ProjectFlowEngine {
         return shown.joined(separator: "、") + "，另外還有 \(changes.count - shown.count) 個沒有列出，請直接查看資料夾"
     }
 
-    /// What the author must fix; findings not yet ruled on may be disputed with a closing line.
+    /// What the author must fix; findings that were not upheld already may be disputed with a closing line.
     static func fixSection(_ task: FlowTask, ownerName: String) -> String {
         guard !task.openFindings.isEmpty else { return task.findings.isEmpty ? "" : "\n複核退回，請先修正這些問題：\n\(task.findings)\n" }
-        let ruled = Set(task.rulings.map(\.finding.id))
-        let disputable = task.openFindings.filter { !ruled.contains($0.id) }
-        let upheld = task.openFindings.filter { ruled.contains($0.id) }
+        let disputable = task.openFindings.filter { !$0.isUpheld(by: task.rulings) }
+        let upheld = task.openFindings.filter { $0.isUpheld(by: task.rulings) }
         var lines = ["", "複核退回，請處理這些問題："]
         lines += disputable.map { "- " + $0.line }
         if !upheld.isEmpty {
             // The ruling is the owner's last word: it outranks the round note and the earlier discussion.
             lines.append("以下異議已裁定維持複核。這是最後的決定，優先於先前的附言、討論和你自己的判斷；必須照著修改檔案，不能再提異議，也不能只用說明代替修改：")
             lines += upheld.map { finding in
-                let ruling = task.rulings.last { $0.finding.id == finding.id }
+                let ruling = task.rulings.last { $0.finding == finding }
                 let note = ruling?.note.map { "（裁定理由：\($0)）" } ?? ""
                 return "- " + finding.line + note
             }

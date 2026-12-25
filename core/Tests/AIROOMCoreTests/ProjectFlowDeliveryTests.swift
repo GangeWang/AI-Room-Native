@@ -363,6 +363,89 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
         XCTAssertEqual(restored.projectFlows.first?.plan?.tasks[0].supplements, ["KEPT"])
         XCTAssertNil(restored.projectFlows.first?.plan?.tasks[0].supplementIDs)
     }
+
+    // MARK: Rulings of several reviews
+
+    /// Reviews the first task until every return is used up. Each review has its own findings, and the author disputes them all.
+    private func disputed(_ count: Int, location: String = "sample.txt", request text: String = "") async throws -> Bench {
+        let reviews = Counter()
+        let objections = (1...count).map { #"{"finding":"f\#($0)","reason":"Not requested."}"# }.joined(separator: ",")
+        return try await reviewed { request in
+            if request.access == .readFiles {
+                guard request.prompt.contains("FIRST") else { return Self.passed }
+                let n = reviews.next()
+                let items = (1...count).map { #"{"severity":"should-fix","location":"\#(location)","request":"R\#(n)F\#($0) \#(text)"}"# }
+                return #"{"verdict":"changes","summary":"Again","findings":[\#(items.joined(separator: ","))]}"#
+            }
+            return request.prompt.contains("AIROOM_DISPUTES") ? "Left it.\nAIROOM_DISPUTES: {\"disputes\":[" + objections + "]}" : "Updated."
+        }
+    }
+
+    private func rule(_ bench: Bench, _ verdict: FlowVerdict) throws {
+        let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+        bench.flows.ruleDisputes(bench.id, taskID: task.id,
+                                 verdicts: Dictionary(uniqueKeysWithValues: task.disputes.map { ($0.findingID, verdict) }))
+    }
+
+    /// The number f1 comes back in every review. Each time it is another finding, and the owner has not ruled on it yet.
+    func testEveryReviewCanBeDisputedAgain() async throws {
+        let bench = try await disputed(1)
+        // Two returns, and two given back after rulings for the author.
+        let verdicts: [FlowVerdict] = [.author, .review, .author, .author]
+        for (n, verdict) in verdicts.enumerated() {
+            try await waitUntil { !running }
+            let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+            XCTAssertEqual(task.status, .disputed, "review \(n + 1)")
+            XCTAssertEqual(task.openFindings.map(\.request), ["R\(n + 1)F1 "])
+            try rule(bench, verdict)
+        }
+        try await waitUntil { !running }
+        let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+        XCTAssertEqual(task.rulings.map(\.finding.request), ["R1F1 ", "R2F1 ", "R3F1 ", "R4F1 "])
+        XCTAssertEqual(task.rulings.map(\.verdict), verdicts)
+        // Only the finding that was upheld is sent back as settled.
+        let settled = bench.runner.requests.map(\.prompt).filter { $0.contains("已裁定維持複核") }
+        XCTAssertEqual(settled.count, 1)
+        XCTAssertTrue(settled.allSatisfy { $0.contains("R2F1") && !$0.contains("AIROOM_DISPUTES") })
+        try await acceptAll(bench)
+    }
+
+    /// Shortened for the request, a finding must still be recognised as the one the ruling is about.
+    func testLongUpheldFindingsStaySettled() async throws {
+        let bench = try await disputed(30, request: String(repeating: "意見", count: 600))
+        try await waitUntil { !running }
+        let start = bench.runner.requests.count
+        try rule(bench, .review)
+        try await waitUntil { !running }
+        let fix = try XCTUnwrap(bench.runner.requests.dropFirst(start).first).prompt
+        XCTAssertTrue(fix.contains("……（後略）") && fix.contains("已裁定維持複核"))
+        XCTAssertFalse(fix.contains("AIROOM_DISPUTES"))
+        for n in 1...30 { XCTAssertTrue(fix.contains("R1F\(n) "), "R1F\(n)") }
+        XCTAssertEqual(bench.flow.plan?.tasks.first?.openFindings.first?.request.hasPrefix("R2F1 "), true, "the next review is open again")
+        XCTAssertEqual(bench.flow.plan?.tasks.first?.disputes.count, 30)
+    }
+
+    /// Rulings add up over the reviews of a task. The review leaves out the oldest before it stops for good.
+    func testRulingsOfEveryReviewDoNotOutgrowTheRequest() async throws {
+        let bench = try await disputed(30, location: "docs/" + String(repeating: "長", count: 120), request: String(repeating: "意見", count: 600))
+        let extra = "OWNER-" + String(repeating: "字", count: 1_900) + "-END"
+        for n in 1...4 {
+            try await waitUntil { !running }
+            guard bench.flow.plan?.tasks.first?.status == .disputed else { break }
+            if n == 1 { XCTAssertTrue(bench.flows.supplementTask(bench.id, member: .codex, text: extra)) }
+            try rule(bench, .author)
+        }
+        try await waitUntil { !running }
+        XCTAssertEqual(bench.flow.step, .acceptance, bench.flow.plan?.tasks.first?.error ?? "")
+        let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+        XCTAssertEqual(task.rulings.count, 120)
+        XCTAssertTrue(task.rulings.allSatisfy { $0.finding.request.count > 1_200 }, "the archive keeps the whole text")
+        let last = try XCTUnwrap(bench.runner.requests.last { $0.prompt.contains("請複核") && $0.prompt.contains("FIRST") }).prompt
+        XCTAssertLessThanOrEqual(last.count, CLIRunOptions.promptLimit)
+        XCTAssertTrue(last.contains(extra) && last.contains("才判 changes"))
+        for n in 1...30 { XCTAssertTrue(last.contains("R4F\(n) "), "R4F\(n)") }
+        try await acceptAll(bench)
+    }
 }
 
 private final class FailingDeliveryProtector: StateProtector {

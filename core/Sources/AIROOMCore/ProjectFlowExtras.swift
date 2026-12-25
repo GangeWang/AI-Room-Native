@@ -50,6 +50,14 @@ public struct FlowRuling: Codable, Equatable, Sendable {
     }
 }
 
+extension FlowFinding {
+    /// Whether the last ruling on this very finding upheld it, so that it can no longer be disputed. Every review numbers
+    /// its findings from f1 again: a ruling with the same id alone is about something else.
+    func isUpheld(by rulings: [FlowRuling]) -> Bool {
+        rulings.last { $0.finding == self }?.verdict == .review
+    }
+}
+
 /// The lead's answer on one dispute; `nil` verdict means unsure (the owner decides).
 public struct LeadRuling: Equatable, Sendable {
     public var findingID: String
@@ -244,13 +252,13 @@ extension ProjectFlowEngine {
 
     static let disputeMarker = "AIROOM_DISPUTES:"
 
-    /// Splits an author's fix report from the disputes line at its end. Only open,
-    /// not-yet-ruled findings can be disputed, each once.
+    /// Splits an author's fix report from the disputes line at its end. Only open findings
+    /// that were not upheld already can be disputed, each once.
     public static func parseDisputes(_ text: String, open: [FlowFinding], ruled: [FlowRuling]) -> (summary: String, disputes: [FlowDispute]) {
         guard let range = text.range(of: disputeMarker, options: .backwards) else { return (text, []) }
         let summary = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let object = LoungeEngine.jsonObject(in: String(text[range.upperBound...])) else { return (summary, []) }
-        let allowed = Set(open.map(\.id)).subtracting(ruled.map(\.finding.id))
+        let allowed = Set(open.filter { !$0.isUpheld(by: ruled) }.map(\.id))
         var disputes: [FlowDispute] = []
         for item in ((object["disputes"] as? [[String: Any]]) ?? []) {
             let id = ((item["finding"] as? String) ?? (item["findingId"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
