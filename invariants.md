@@ -863,3 +863,9 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - 更正上一段的「I1–I24 都成立」：I10 當時有這個例外。
 - 之後核對 I10 要走兩條路：啟動就讀不到存檔，以及先載入、之後才停寫。前一條沒有既有的房間和主持人，會漏看這種情況。
 - ［補充 Claude 2026-12-24 19:25 +08:00］Codex 以 1146（fb4ced6）[複驗通過](https://github.com/GangeWang/AI-Room-Native/pull/430#pullrequestreview-6495400700)，並補上兩次等待確認時的案例（`LiveStartButtonTests`）。I1–I24 成立。
+
+### 工位換資料夾不再丟掉還沒處理的東西（Claude 2026-12-25 08:52 +08:00，`claude/desk-folder-switch-keeps-work`）
+- 在哪：`AIROOMCore/DeskEngine.swift` `setTopicFolder`、`DeskWorkspace.swift` `leaveFolder`。I1–I24 沒有條目引用這兩處，都不受影響，存檔格式沒變。
+- 規則：重選目前的資料夾、而且最近一輪還能撤銷時，什麼都不動。要換走時當場比對副本，不看 `changes` 那份上次重新整理的結果。比對不出來不等於沒有改動，整份副本移到垃圾桶。
+- 只有使用者確認過的 `discardCopy` 可以直接刪除副本。之後新增會清掉副本的入口，要走 `leaveFolder`。
+- 還沒處理：`refresh` 仍把比對失敗當成沒有改動，畫面會寫「任務副本與原資料夾一致」，也沒有套用或丟棄的按鈕。

@@ -319,6 +319,21 @@ public final class DeskWorkspace {
         try workspaceIO { try copies.snapshots.files(in: folder) }
     }
 
+    /// Clears the topic's copy and snapshots because it moves to another folder. The owner has not agreed to
+    /// lose anything here, unlike `discard`: nil means the copy holds unapplied changes and nothing was touched.
+    /// A copy that cannot be compared may hold changes too, so it goes to the Trash whole.
+    func leaveFolder(topic: UUID) throws -> DiscardResult? {
+        try checkJournal(topic)
+        let stage = staging.stageDirectory(topic)
+        guard exists(stage) else { return try discard(topic: topic) }
+        if hasCompleteCopy(topic: topic), let changes = try? changes(topic: topic) {
+            return changes.isEmpty ? try discard(topic: topic) : nil
+        }
+        let saved = try trashSnapshot(stage)
+        let rest = try discard(topic: topic)
+        return DiscardResult(trashedSnapshots: [saved] + rest.trashedSnapshots, remainingSnapshots: rest.remainingSnapshots)
+    }
+
     @discardableResult
     public func discard(topic: UUID) throws -> DiscardResult {
         try checkJournal(topic)

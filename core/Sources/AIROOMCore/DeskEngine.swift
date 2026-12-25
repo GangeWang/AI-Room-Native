@@ -402,19 +402,32 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     }
 
     /// nil = personal folder. A topic with unapplied copy changes must apply or discard first.
+    /// Choosing the current folder again keeps the undo snapshot and the CLI conversation. When there is
+    /// nothing to undo, it rebuilds the task copy from the original.
     public func setTopicFolder(_ agent: MemberID, to url: URL?) {
         guard idle(agent), let index = index(of: agent), let desk else { return }
         let topic = archive.conversations[index]
-        if !(changes[topic.id] ?? []).isEmpty {
-            services.report(.unappliedChanges)
-            return
-        }
-        do { reportDiscard(try desk.discard(topic: topic.id)) }
-        catch { services.report(.failure(error)); return }
-        archive.conversations[index].workFolder = url?.standardizedFileURL.path ?? ""
+        let folder = url?.standardizedFileURL.path ?? ""
+        if isSameFolder(folder, topic.workFolder), folder.isEmpty || desk.canUndo(topic: topic.id) { return }
+        do {
+            guard let result = try desk.leaveFolder(topic: topic.id) else {
+                refresh(topic.id) // the changes may be newer than the list on screen
+                services.report(.unappliedChanges)
+                return
+            }
+            reportDiscard(result)
+        } catch { services.report(.failure(error)); return }
+        archive.conversations[index].workFolder = folder
         archive.conversations[index].sessionID = nil // a different folder starts a new CLI conversation
         refresh(topic.id)
         persist()
+    }
+
+    private func isSameFolder(_ first: String, _ second: String) -> Bool {
+        if first == second { return true }
+        guard !first.isEmpty, !second.isEmpty else { return false }
+        let paths = [first, second].map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+        return paths[0] == paths[1]
     }
 
     public func applyChanges(_ agent: MemberID) {
