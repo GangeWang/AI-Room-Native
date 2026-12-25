@@ -142,8 +142,8 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
     func testAnOversizedSingleRequirementIsNotAcknowledged() throws {
         var task = FlowTask(key: "t", roundKey: "r", title: "T", member: .codex, goal: "G")
         task.addSupplement(requirement(0))
-        XCTAssertThrowsError(try FlowPromptBatch.next(task, from: 0, limit: 1_999) { $0.supplements.joined() })
-        let exact = try FlowPromptBatch.next(task, from: 0, limit: 2_000) { $0.supplements.joined() }
+        XCTAssertThrowsError(try FlowPromptBatch.next(task, from: 0, limit: 1_999) { task, _ in task.supplements.joined() })
+        let exact = try FlowPromptBatch.next(task, from: 0, limit: 2_000) { task, _ in task.supplements.joined() }
         XCTAssertEqual(exact.text, requirement(0))
         XCTAssertEqual(exact.end, 1)
     }
@@ -367,14 +367,18 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
     // MARK: Rulings of several reviews
 
     /// Reviews the first task until every return is used up. Each review has its own findings, and the author disputes them all.
-    private func disputed(_ count: Int, location: String = "sample.txt", request text: String = "") async throws -> Bench {
+    private func disputed(_ count: Int, location: String = "sample.txt", request text: String = "",
+                          finding: ((_ review: Int, _ number: Int) -> (location: String, request: String))? = nil) async throws -> Bench {
         let reviews = Counter()
         let objections = (1...count).map { #"{"finding":"f\#($0)","reason":"Not requested."}"# }.joined(separator: ",")
         return try await reviewed { request in
             if request.access == .readFiles {
                 guard request.prompt.contains("FIRST") else { return Self.passed }
                 let n = reviews.next()
-                let items = (1...count).map { #"{"severity":"should-fix","location":"\#(location)","request":"R\#(n)F\#($0) \#(text)"}"# }
+                let items = (1...count).map { i in
+                    let (place, request) = finding?(n, i) ?? (location, "R\(n)F\(i) \(text)")
+                    return #"{"severity":"should-fix","location":"\#(place)","request":"\#(request)"}"#
+                }
                 return #"{"verdict":"changes","summary":"Again","findings":[\#(items.joined(separator: ","))]}"#
             }
             return request.prompt.contains("AIROOM_DISPUTES") ? "Left it.\nAIROOM_DISPUTES: {\"disputes\":[" + objections + "]}" : "Updated."
@@ -423,6 +427,66 @@ final class ProjectFlowDeliveryTests: ProjectFlowBenchCase {
         for n in 1...30 { XCTAssertTrue(fix.contains("R1F\(n) "), "R1F\(n)") }
         XCTAssertEqual(bench.flow.plan?.tasks.first?.openFindings.first?.request.hasPrefix("R2F1 "), true, "the next review is open again")
         XCTAssertEqual(bench.flow.plan?.tasks.first?.disputes.count, 30)
+    }
+
+    /// Findings that differ only in a part that is cut from the request are still different findings.
+    func testLongFindingsThatDifferAtTheEndCanBeDisputed() async throws {
+        let long = String(repeating: "意見", count: 560)
+        let cases: [(Int, Int) -> (location: String, request: String)] = [
+            { ("sample.txt", "F\($1) \(long)-REVIEW-\($0)") },
+            { (String(repeating: "x", count: 110) + "/file-\($0).txt", "F\($1) \(long)") },
+        ]
+        for (n, finding) in cases.enumerated() {
+            let bench = try await disputed(30, finding: finding)
+            try await waitUntil { !running }
+            try rule(bench, .review)
+            try await waitUntil { !running }
+            // The first fix, the one after the rulings, and the one after the second review.
+            let fixes = bench.runner.requests.filter { $0.access == .stagedWrite && $0.prompt.contains("複核退回") }.map(\.prompt)
+            XCTAssertEqual(fixes.count, 3, "\(n)")
+            XCTAssertTrue(fixes.allSatisfy { $0.contains("……（後略）") && $0.count <= CLIRunOptions.promptLimit }, "\(n)")
+            XCTAssertEqual(fixes.map { $0.contains("已裁定維持複核") }, [false, true, false], "\(n)")
+            XCTAssertEqual(fixes.map { $0.contains(ProjectFlowEngine.disputeMarker) }, [true, false, true], "\(n)")
+            let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+            XCTAssertEqual(task.status, .disputed, "\(n)")
+            XCTAssertEqual(task.disputes.count, 30, "\(n)")
+        }
+    }
+
+    /// The grounds of thirty rulings do not fit either. The author still gets the beginning of each.
+    func testLongGroundsOfRulingsFitTheRequest() throws {
+        var task = FlowTask(key: "t", roundKey: "r", title: "T", member: .codex, goal: "G")
+        task.status = .fixing
+        task.openFindings = (1...30).map { FlowFinding(id: "f\($0)", severity: "blocking", location: "a", request: "REQUEST-\($0)") }
+        task.rulings = task.openFindings.map {
+            FlowRuling(finding: $0, reason: "r", verdict: .review, judge: .claude, note: "GROUNDS-\($0.id) " + String(repeating: "據", count: 1_400))
+        }
+        let limit = CLIRunOptions.promptLimit
+        let batch = try FlowPromptBatch.next(task, from: 0, limit: limit) { ProjectFlowEngine.fixSection($0, rulings: $1, ownerName: "小明") }
+        XCTAssertLessThanOrEqual(batch.text.count, limit)
+        for n in 1...30 { XCTAssertTrue(batch.text.contains("REQUEST-\(n)（裁定理由：GROUNDS-f\(n) "), "\(n)") }
+        XCTAssertFalse(batch.text.contains(ProjectFlowEngine.disputeMarker))
+    }
+
+    /// First decided for the author, then raised again under another number and decided for the review: nobody hears of the
+    /// first ruling any more.
+    func testAReviewerIsNotToldOfARulingThatWasOverturned() async throws {
+        let bench = try await disputed(2) { review, number in
+            ("sample.txt", number == review ? "RAISED-TWICE" : "OTHER-\(review)")
+        }
+        for verdict in [FlowVerdict.author, .review] {
+            try await waitUntil { !running }
+            try rule(bench, verdict)
+        }
+        try await waitUntil { !running }
+        let task = try XCTUnwrap(bench.flow.plan?.tasks.first)
+        XCTAssertEqual(task.rulings.filter { $0.finding.request == "RAISED-TWICE" }.map(\.finding.id), ["f1", "f2"])
+        XCTAssertEqual(task.rulings.map(\.verdict), [.author, .author, .review, .review], "the archive keeps both")
+        let reviews = bench.runner.requests.map(\.prompt).filter { $0.contains("請複核") && $0.contains("FIRST") }
+        XCTAssertEqual(reviews.map { $0.contains("RAISED-TWICE") }, [false, true, false])
+        XCTAssertEqual(reviews.map { $0.contains("OTHER-1") }, [false, true, true], "this one stays settled")
+        let fix = try XCTUnwrap(bench.runner.requests.last { $0.prompt.contains("已裁定維持複核") }).prompt
+        XCTAssertTrue(fix.contains("RAISED-TWICE") && !fix.contains(ProjectFlowEngine.disputeMarker))
     }
 
     /// Rulings add up over the reviews of a task. The review leaves out the oldest before it stops for good.

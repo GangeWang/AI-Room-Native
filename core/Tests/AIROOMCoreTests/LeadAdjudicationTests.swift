@@ -91,7 +91,7 @@ final class LeadAdjudicationTests: XCTestCase {
         XCTAssertEqual(task.rulings.map(\.judge), [.claude, .claude])
         XCTAssertEqual(task.rulings.last?.note, "設計稿是藍色")
         XCTAssertEqual([task.returns, task.waivers], [0, 1])
-        let fix = ProjectFlowEngine.fixSection(task, ownerName: "老闆")
+        let fix = ProjectFlowEngine.fixSection(task, rulings: FlowRulingsInForce(task), ownerName: "老闆")
         XCTAssertTrue(fix.contains("裁定維持複核"))
         XCTAssertTrue(fix.contains("裁定理由：設計稿是藍色"))
         let card = ProjectFlowEngine.rulingCard(task, rulings: task.rulings, names: [.claude: "Claude"])
