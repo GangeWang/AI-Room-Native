@@ -13,10 +13,13 @@ public protocol SavedStateHolding: AnyObject {
     var persistence: LocalStateStore? { get }
     /// Saves `archive` now, reporting a failure to the owner.
     func persist()
+    /// Whether the last `persist()` could not write. What the saved state still refers to must be kept then.
+    var lastSaveFailed: Bool { get }
 }
 
 extension SavedStateHolding {
     public var canEdit: Bool { storageAvailable }
+    public var lastSaveFailed: Bool { false }
 }
 
 /// A core type that reads and saves the app's state through `state`. The helpers below are

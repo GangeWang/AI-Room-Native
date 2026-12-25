@@ -238,10 +238,16 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     }
 
     /// 繼續 / 接著做: failed tasks go again (a fix or review resumes on its copy); quota waits are cleared.
+    /// A segment whose rounds are all accepted only lacks its summary, which is asked for again.
     public func resume(_ id: UUID) {
         guard state.storageAvailable, let index = flowIndex(id), !running else { return }
         archive.projectFlows[index].paused = false
         quotaWaits.clear(id, refreshingAccounts: true)
+        if archive.projectFlows[index].lacksSummary {
+            persist()
+            writeCompletion(id)
+            return
+        }
         // A round report that stopped part-way is written again from the finished tasks.
         if archive.projectFlows[index].activeRound?.status == .checking {
             archive.projectFlows[index].plan?.rounds[archive.projectFlows[index].currentRound].status = .executing
@@ -415,14 +421,15 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         archive.projectFlows[index].plan?.rounds[r].status = .accepted
         postRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(round, accepted: true))
         let rounds = archive.projectFlows[index].plan?.rounds.count ?? 0
-        if r + 1 < rounds {
+        let isLast = r + 1 >= rounds
+        if !isLast {
             archive.projectFlows[index].currentRound = r + 1
             archive.projectFlows[index].step = .executing // waits for 按原計劃開始 / 要求修改方案
-            persist()
-        } else {
-            persist()
-            writeCompletion(id)
         }
+        persist()
+        // A saved state that still says "waiting for acceptance" needs the copy to see that its files are written.
+        if !state.lastSaveFailed { workspace.dropRound(round.id) }
+        if isLast { writeCompletion(id) }
     }
 
     /// 駁回: the round goes back with the user's opinion; each member gets a fix task on the same copy.

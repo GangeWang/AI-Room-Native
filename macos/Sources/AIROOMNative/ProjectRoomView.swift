@@ -162,7 +162,7 @@ struct FlowDetailView: View {
                 Text(t("第 \(flow.segment) 段 · 呼叫 \(flow.calls) 次", "Segment \(flow.segment) · \(flow.calls) calls"))
                     .font(.caption).foregroundStyle(.secondary)
                 if flow.step == .executing {
-                    if flow.paused {
+                    if flow.paused || (flow.canContinue && !store.flowRunning) {
                         Button(t("繼續", "Resume")) { store.resumeFlow(flow.id) }.disabled(!store.canRunProjects || store.flowRunning)
                     } else if store.flowRunning {
                         Button(t("暫停", "Pause")) { store.pauseFlow(flow.id) }
@@ -209,7 +209,7 @@ struct FlowDetailView: View {
                 case .executing:
                     executingCard
                 case .acceptance:
-                    acceptanceCard
+                    if flow.lacksSummary { summaryCard } else { acceptanceCard }
                 case .completed:
                     Text(t("整段工作總結", "Work summary")).font(.headline)
                     RichText(flow.completionReport, font: .callout).textSelection(.enabled)
@@ -300,7 +300,7 @@ struct FlowDetailView: View {
                     }
                     Button(t("繼續（重新派這一輪未完成的任務）", "Continue (re-dispatch unfinished tasks)")) { store.resumeFlow(flow.id) }
                         .disabled(store.flowRunning)
-                } else if flow.paused && !store.flowRunning {
+                } else if (flow.paused || flow.canContinue) && !store.flowRunning {
                     Text(t("已暫停。按「繼續」接著派任務。", "Paused. Press Resume to continue.")).font(.caption)
                 }
             }
@@ -317,6 +317,22 @@ struct FlowDetailView: View {
         }
         .help(t("只有不同成員、彼此不依賴、預計修改的檔案不重疊的任務才會同時做；沒寫檔案的任務單獨做。",
                 "Only tasks by different members, without dependencies between them and with separate files, run at once."))
+    }
+
+    /// Every round is accepted; the lead's summary is being written, or did not arrive.
+    @ViewBuilder private var summaryCard: some View {
+        Text(t("最後一步：整段工作總結", "Last step: the work summary")).font(.headline)
+        Text(t("每一輪都已驗收，檔案也已寫進你的專案資料夾，只差負責人的總結。",
+               "Every round is accepted and its files are in your project folder. Only the lead's summary is missing."))
+            .font(.callout)
+        if !store.flowRunning {
+            ForEach(flow.quotaWaits) { wait in FlowQuotaBanner(store: store, flow: flow, wait: wait) }
+            // The banner has its own button for the same thing.
+            if flow.quotaWaits.isEmpty {
+                Button(t("再寫一次總結", "Write the summary again")) { store.resumeFlow(flow.id) }
+                    .buttonStyle(.studioPrimary).disabled(busy)
+            }
+        }
     }
 
     @ViewBuilder private var acceptanceCard: some View {

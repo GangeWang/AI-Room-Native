@@ -315,6 +315,21 @@ public final class WorkspaceStaging {
         let journal = directory.appendingPathComponent("write-back.json")
         guard !copies.exists(journal) else { throw WorkspaceError.recoveryRequired(journal.path) }
         guard directory.deletingLastPathComponent().standardizedFileURL == storage else { throw WorkspaceError.unsafeFile(directory.path) }
-        if copies.exists(directory) { try copies.remove(directory) }
+        guard copies.exists(directory) else { return }
+        // Renamed first: when a removal stops half-way, what is left must not pass for a copy in which
+        // the missing files were deleted on purpose. Writing that back would delete the originals.
+        let aside = storage.appendingPathComponent("discarded-\(UUID().uuidString)", isDirectory: true)
+        try copies.move(directory, to: aside)
+        // Also what an earlier discard could not remove.
+        for leftover in (try? copies.children(of: storage)) ?? [] where leftover.lastPathComponent.hasPrefix("discarded-") {
+            try? copies.remove(leftover)
+        }
+    }
+
+    /// Whether `original` already holds every change of the copy, as after a write-back whose outcome was not saved.
+    func isWritten(id: UUID, original: URL) throws -> Bool {
+        let target = try WorkspaceDirectory(validatedWriteFolder(original), copies: copies)
+        let before = try inventory(baselineDirectory(id)), after = try inventory(workingDirectory(id))
+        return try Self.compare(before, after).allSatisfy { try target.holds(after[$0.path], at: $0.path) }
     }
 }

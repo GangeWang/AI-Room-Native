@@ -211,6 +211,20 @@ public struct ProjectFlow: Identifiable, Codable, Equatable, Sendable {
         quotaWaits = (try? box.decodeIfPresent([FlowQuotaWait].self, forKey: .quotaWaits)) ?? []
     }
 
+    /// Every round is accepted and written, but the summary that closes this segment is still missing.
+    public var lacksSummary: Bool { step == .acceptance && activeRound?.status == .accepted }
+
+    /// Work that stopped part-way and goes on only when the owner continues it: after a pause or a failure, and also
+    /// after the app closed in the middle of it, which leaves no mark. Read it only while no project is running.
+    public var canContinue: Bool {
+        guard step == .executing, let plan, let round = activeRound, [.executing, .checking].contains(round.status) else {
+            return lacksSummary
+        }
+        let open = plan.tasks(in: round).filter { $0.status != .done }
+        // A round that only waits for a ruling goes on by itself after it.
+        return paused || open.isEmpty || open.contains { $0.status != .disputed }
+    }
+
     public var activeRound: FlowRound? {
         guard let plan, plan.rounds.indices.contains(currentRound) else { return nil }
         return plan.rounds[currentRound]
@@ -499,7 +513,8 @@ public final class ProjectWorkspace {
     @discardableResult
     public func mergeTask(_ task: UUID, round: UUID) throws -> [FileChange] {
         let merged = try tasks.apply(id: task, original: rounds.workingDirectory(round))
-        try tasks.discard(id: task)
+        // The work is merged. A copy that cannot be removed now is cleared when the task needs a new one.
+        try? tasks.discard(id: task)
         return merged
     }
 
@@ -509,11 +524,16 @@ public final class ProjectWorkspace {
         try rounds.preview(id: round, file: path)
     }
 
-    /// Writes an accepted round into the project folder; refuses on conflicts.
-    @discardableResult
-    public func acceptRound(_ round: UUID, original: String) throws -> [FileChange] {
-        let applied = try rounds.apply(id: round, original: URL(fileURLWithPath: original))
-        try rounds.discard(id: round)
-        return applied
+    /// Writes an accepted round into the project folder; refuses on conflicts. Files that are already there, because
+    /// the app stopped before it could save that the round was accepted, are no conflict. The copy stays until `dropRound`.
+    public func acceptRound(_ round: UUID, original: String) throws {
+        let folder = URL(fileURLWithPath: original)
+        do { _ = try rounds.apply(id: round, original: folder) }
+        catch let conflict as WorkspaceError {
+            guard case .conflict = conflict, try rounds.isWritten(id: round, original: folder) else { throw conflict }
+        }
     }
+
+    /// Clears the copy of a round that was written and saved as accepted. What cannot be removed goes with the project.
+    public func dropRound(_ round: UUID) { try? rounds.discard(id: round) }
 }

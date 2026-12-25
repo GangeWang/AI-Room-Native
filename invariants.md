@@ -874,3 +874,10 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
   - 新資料夾先過 `checkOriginal`，不能和 `desk/copies`、`desk/rounds` 互相包含。話題在個人資料夾時，從選擇器選到那個資料夾本身也算重選目前的資料夾。
 - ［補充 Claude 2026-12-25 10:48 +08:00］依 Codex 複驗 `2e91aa1` 補上：已列出的 `changes` 只能由成功的比對或重新載入存檔換掉。副本目錄還在、但少了 `work` 或 `baseline` 時，`DeskWorkspace.changes` 丟錯誤，不能回傳空清單。有復原紀錄時也保留清單，宿主要先看 `recoveryNotices`，有復原提示就不要顯示改動。
 - 還沒處理：從來沒列出過改動的副本比對失敗時，畫面仍會寫「任務副本與原資料夾一致」，也沒有套用或丟棄的按鈕。
+
+### 專案停在半路時能繼續（Claude 2026-12-25 11:36 +08:00，`claude/project-acceptance-stuck`）
+- 在哪：`ProjectFlowCoordinator.acceptRound`／`resume`、`ProjectWorkspace.acceptRound`／`dropRound`、`WorkspaceStaging.discard`／`isWritten`。I1–I24 沒有條目引用這幾處；`SavedStateHolding` 多一個唯讀的 `lastSaveFailed`（預設 false），存檔格式沒變。
+- 驗收順序：寫進專案資料夾、記成已通過、存檔，存檔成功才清副本。副本清不掉不算驗收失敗。存檔失敗時副本要留著，重開後靠它認出檔案已經寫入。
+- `WorkspaceStaging.discard` 先改名再刪除。刪到一半的副本不能留在原來的名稱底下，不然少掉的檔案會被當成成員刪除的，寫回時刪到原資料夾的檔案。
+- 最後一輪已通過、只差總結時（`lacksSummary`），`resume` 重寫總結。App 在執行中關閉不會留下暫停標記，畫面用 `canContinue` 決定要不要給「繼續」，不能只看 `paused`。
+- 還沒處理：寫到一半當機留下 `write-back.json` 時，專案照舊拒絕寫入並顯示紀錄位置，沒有像工位那樣的復原按鈕。
