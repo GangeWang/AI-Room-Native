@@ -46,6 +46,8 @@ public final class WorkstationHost: Sendable {
     public private(set) var isLoaded = false { willSet { changes.send() } }
     public private(set) var initialLoadError: Error?
     public var storage: StorageStatus { state.storage }
+    /// The clock the workstation goes by.
+    package func now() -> Date { services.now() }
     public var stateRoot: URL? { state.persistence?.root }
     public var archive: SavedState { state.archive }
     public var preferences: WorkstationSettings { WorkstationSettings(state: state) }

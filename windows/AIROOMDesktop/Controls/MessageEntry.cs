@@ -19,8 +19,9 @@ public sealed record AttachmentInfo(Guid Id, string FileName, string Kind, long 
 /// <summary>How a message ended, for those that did not simply end.</summary>
 public enum MessageState { Done, Replying, Interrupted, Failed }
 
-/// <summary>One message as it is drawn, whoever wrote it. Without a <paramref name="Look"/> it is the owner's.</summary>
-public sealed record MessageEntry(string Name, MemberLook? Look, string Body, DateTimeOffset At, string? Model = null,
+/// <summary>One message as it is drawn, whoever wrote it. Without a <paramref name="Look"/> it is the owner's.
+/// A list whose rows show more has its own kind (<see cref="RoomMessage"/>).</summary>
+public record MessageEntry(string Name, MemberLook? Look, string Body, DateTimeOffset At, string? Model = null,
     MessageState State = MessageState.Done, bool IsWorking = false, IReadOnlyList<AttachmentInfo>? Attachments = null)
 {
     public bool IsOwn => Look is null;
@@ -28,7 +29,7 @@ public sealed record MessageEntry(string Name, MemberLook? Look, string Body, Da
 
 /// <summary>What every message of a list is drawn with: where faces and thumbnails come from, and the
 /// color of the owner's own messages.</summary>
-public sealed record MessageSetting(ArtStore Art, Thumbnails Pictures, Windows.UI.Color Accent);
+public record MessageSetting(ArtStore Art, Thumbnails Pictures, Windows.UI.Color Accent);
 
 /// <summary>A place in the list. The row that shows it listens for a new entry, so a growing reply redraws only itself.</summary>
 public sealed class MessageCell(string id, MessageEntry entry, MessageSetting setting, bool isArriving)

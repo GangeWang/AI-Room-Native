@@ -1,0 +1,291 @@
+{
+  "attachments" : {
+
+  },
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 1,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : true,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "entries" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000011",
+            "00000000-0000-4000-8000-000000000012",
+            "00000000-0000-4000-8000-000000000014",
+            "00000000-0000-4000-8000-000000000015",
+            "00000000-0000-4000-8000-000000000016"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000011" : {
+              "at" : 1798164720000,
+              "body" : "今天要先做哪一件？",
+              "id" : "00000000-0000-4000-8000-000000000011",
+              "isMinutes" : false,
+              "kind" : "owner",
+              "name" : "你",
+              "pictures" : [
+
+              ],
+              "reactions" : [
+
+              ]
+            },
+            "00000000-0000-4000-8000-000000000012" : {
+              "agent" : "Claude Code",
+              "at" : 1798164780000,
+              "body" : "先把驗收跑完，其他的排後面。封面要不要換成夜景那張？",
+              "id" : "00000000-0000-4000-8000-000000000012",
+              "isMinutes" : false,
+              "kind" : "member",
+              "name" : "Claude Code",
+              "pictures" : [
+
+              ],
+              "reactions" : [
+                {
+                  "agent" : "Codex",
+                  "emoji" : "👍",
+                  "id" : "00000000-0000-4000-8000-000000000013",
+                  "name" : "Codex"
+                }
+              ]
+            },
+            "00000000-0000-4000-8000-000000000014" : {
+              "at" : 1798164840000,
+              "body" : "已帶入上一個話題的摘要，成員不用從頭了解。",
+              "id" : "00000000-0000-4000-8000-000000000014",
+              "isMinutes" : false,
+              "kind" : "note",
+              "name" : "AIROOM",
+              "pictures" : [
+
+              ],
+              "reactions" : [
+
+              ]
+            },
+            "00000000-0000-4000-8000-000000000015" : {
+              "agent" : "Codex",
+              "at" : 1798164840000,
+              "body" : "我同意，順便把紀錄補齊。",
+              "id" : "00000000-0000-4000-8000-000000000015",
+              "isMinutes" : false,
+              "kind" : "member",
+              "name" : "Codex",
+              "pictures" : [
+
+              ],
+              "reactions" : [
+
+              ]
+            },
+            "00000000-0000-4000-8000-000000000016" : {
+              "agent" : "Claude Code",
+              "at" : 1798164900000,
+              "body" : "正在想……",
+              "id" : "00000000-0000-4000-8000-000000000016",
+              "isMinutes" : false,
+              "kind" : "member",
+              "name" : "Claude Code",
+              "pictures" : [
+
+              ],
+              "reactions" : [
+
+              ],
+              "state" : "replying"
+            }
+          }
+        },
+        "hands" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        },
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "isEnabled" : true,
+              "isPresent" : true,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              }
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "isEnabled" : true,
+              "isPresent" : true,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              }
+            }
+          }
+        },
+        "questions" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000021"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000021" : {
+              "agent" : "Claude Code",
+              "id" : "00000000-0000-4000-8000-000000000021",
+              "name" : "Claude Code",
+              "text" : "封面要換成夜景那張嗎？"
+            }
+          }
+        },
+        "topics" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000001",
+            "00000000-0000-4000-8000-000000000002"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000001" : {
+              "id" : "00000000-0000-4000-8000-000000000001",
+              "title" : "早上的茶歇"
+            },
+            "00000000-0000-4000-8000-000000000002" : {
+              "id" : "00000000-0000-4000-8000-000000000002",
+              "title" : "菜單文案"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "activity" : null,
+        "canDraw" : false,
+        "canEdit" : true,
+        "canSave" : true,
+        "draft" : {
+          "after" : "00000000-0000-4000-8000-000000000011",
+          "edit" : 0,
+          "text" : ""
+        },
+        "isLive" : false,
+        "isRunning" : true,
+        "referenceLimit" : 4,
+        "room" : {
+          "handRaise" : true,
+          "hasMeeting" : false,
+          "hostPick" : false,
+          "id" : "00000000-0000-4000-8000-000000000001",
+          "phase" : "talking",
+          "style" : "chat",
+          "title" : "早上的茶歇"
+        },
+        "shared" : {
+          "included" : 4,
+          "omitted" : 0,
+          "total" : 6
+        }
+      },
+      "view" : "lounge"
+    }
+  ],
+  "route" : "lounge"
+}

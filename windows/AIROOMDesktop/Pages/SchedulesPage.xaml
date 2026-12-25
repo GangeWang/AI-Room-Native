@@ -3,6 +3,65 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:AIROOM.Desktop.Pages"
+    xmlns:schedules="using:AIROOM.Desktop.Pages.Schedules"
     xmlns:controls="using:AIROOM.Desktop.Controls">
-    <controls:StudioEmptyState x:Name="Empty" Glyph="&#xE90F;" />
+
+    <ScrollViewer>
+        <controls:CenteredContent ContentWidth="{StaticResource StudioContentWidth}" Margin="28">
+            <StackPanel Spacing="16">
+                <controls:StudioPageHeader x:Name="Header" />
+                <controls:StudioNotice x:Name="StorageNotice" Glyph="&#xE72E;" Visibility="Collapsed" />
+                <schedules:ScheduleForm x:Name="Form" />
+                <Border Style="{StaticResource StudioPanel}">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="ListTitle" Style="{StaticResource StudioSectionTitle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock x:Name="PauseText" Grid.Column="1" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                            <!-- The template keeps room for words beside the switch. -->
+                            <ToggleSwitch x:Name="PauseSwitch" Grid.Column="2" MinWidth="0" Margin="0,-6,-12,-6" OnContent="" OffContent="" Toggled="OnPauseToggled" />
+                        </Grid>
+                        <TextBlock x:Name="NoSchedules" Style="{StaticResource StudioSubtitle}" />
+                        <StackPanel x:Name="Rows" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StudioPanel}">
+                    <StackPanel Spacing="10">
+                        <TextBlock x:Name="RunsTitle" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                        <TextBlock x:Name="NoRuns" Style="{StaticResource StudioSubtitle}" />
+                        <schedules:TriggerList x:Name="Runs" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StudioPanel}">
+                    <StackPanel Spacing="10">
+                        <TextBlock x:Name="OpeningTitle" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                        <CheckBox x:Name="OpeningBox" Click="OnOpeningClicked"><TextBlock x:Name="OpeningText" TextWrapping="Wrap" /></CheckBox>
+                        <TextBlock x:Name="OpeningNote" Style="{StaticResource StudioCaption}" />
+                        <Border Height="1" Background="{ThemeResource StudioHairlineBrush}" Margin="0,4" />
+                        <TextBlock x:Name="ChatTitle" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                        <CheckBox x:Name="ChatBox" Click="OnChatClicked"><TextBlock x:Name="ChatText" TextWrapping="Wrap" /></CheckBox>
+                        <controls:StudioWrapPanel x:Name="ChatNumbers" Spacing="20">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock x:Name="ChatEvery" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                                <NumberBox x:Name="ChatInterval" Width="132" Minimum="60" Maximum="1440" SmallChange="60" LargeChange="60" SpinButtonPlacementMode="Inline"
+                                           CornerRadius="{StaticResource StudioControlRadius}" ValueChanged="OnChatNumber" />
+                                <TextBlock x:Name="ChatMinutes" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock x:Name="ChatAtMost" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                                <NumberBox x:Name="ChatLimit" Width="120" Minimum="1" Maximum="6" SmallChange="1" LargeChange="1" SpinButtonPlacementMode="Inline"
+                                           CornerRadius="{StaticResource StudioControlRadius}" ValueChanged="OnChatNumber" />
+                                <TextBlock x:Name="ChatTimes" Style="{StaticResource StudioBody}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </controls:StudioWrapPanel>
+                        <TextBlock x:Name="ChatNote" Style="{StaticResource StudioCaption}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </controls:CenteredContent>
+    </ScrollViewer>
 </local:HostPage>

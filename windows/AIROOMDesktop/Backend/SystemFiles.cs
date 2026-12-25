@@ -9,12 +9,13 @@ namespace AIROOM.Desktop.Backend;
 /// <summary>Windows' own pickers and File Explorer. Paths go to the host with `/` between folders.</summary>
 internal static class SystemFiles
 {
-    public static async Task<IReadOnlyList<string>> PickFiles(XamlRoot root)
+    /// <summary>Without extensions any file can be chosen. An extension starts with a dot.</summary>
+    public static async Task<IReadOnlyList<string>> PickFiles(XamlRoot root, params string[] extensions)
     {
         try
         {
             var picker = new FileOpenPicker(root.ContentIslandEnvironment.AppWindowId) { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-            picker.FileTypeFilter.Add("*");
+            foreach (var extension in extensions.Length > 0 ? extensions : ["*"]) picker.FileTypeFilter.Add(extension);
             return [.. (await picker.PickMultipleFilesAsync()).Select(file => file.Path)];
         }
         catch (COMException error) { Log.Write($"file picker 0x{error.HResult:X8}"); return []; }

@@ -1,0 +1,194 @@
+{
+  "attachments" : {
+
+  },
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "id" : "Claude Code",
+              "name" : "Claude Code"
+            },
+            "Codex" : {
+              "id" : "Codex",
+              "name" : "Codex"
+            }
+          }
+        },
+        "runs" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000043",
+            "00000000-0000-4000-8000-000000000042",
+            "00000000-0000-4000-8000-000000000041"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000041" : {
+              "at" : 1798077600000,
+              "id" : "00000000-0000-4000-8000-000000000041",
+              "name" : "早會",
+              "outcome" : "failed",
+              "reason" : "找不到原本的聊天室，沒有送出。"
+            },
+            "00000000-0000-4000-8000-000000000042" : {
+              "at" : 1798158600000,
+              "id" : "00000000-0000-4000-8000-000000000042",
+              "name" : "喝水",
+              "outcome" : "skipped",
+              "reason" : "排程已全部暫停，這次跳過。"
+            },
+            "00000000-0000-4000-8000-000000000043" : {
+              "at" : 1798160400000,
+              "id" : "00000000-0000-4000-8000-000000000043",
+              "name" : "發版提醒",
+              "outcome" : "done",
+              "reason" : "已提醒。"
+            }
+          }
+        },
+        "schedules" : {
+          "order" : [
+            "00000000-0000-4000-8000-000000000031",
+            "00000000-0000-4000-8000-000000000032",
+            "00000000-0000-4000-8000-000000000033"
+          ],
+          "put" : {
+            "00000000-0000-4000-8000-000000000031" : {
+              "action" : "roomMessage",
+              "hour" : 9,
+              "id" : "00000000-0000-4000-8000-000000000031",
+              "intervalMinutes" : 60,
+              "isEnabled" : true,
+              "kind" : "daily",
+              "minute" : 30,
+              "name" : "早會",
+              "nextAt" : 1798162200000,
+              "text" : "昨天做了什麼、今天要先做哪一件？各用一句話。"
+            },
+            "00000000-0000-4000-8000-000000000032" : {
+              "action" : "reminder",
+              "hour" : 0,
+              "id" : "00000000-0000-4000-8000-000000000032",
+              "intervalMinutes" : 90,
+              "isEnabled" : true,
+              "kind" : "interval",
+              "minute" : 0,
+              "name" : "喝水",
+              "nextAt" : 1798169400000,
+              "text" : "站起來走走，順便裝水。"
+            },
+            "00000000-0000-4000-8000-000000000033" : {
+              "action" : "reminder",
+              "hour" : 0,
+              "id" : "00000000-0000-4000-8000-000000000033",
+              "intervalMinutes" : 60,
+              "isEnabled" : false,
+              "kind" : "once",
+              "minute" : 0,
+              "name" : "發版提醒",
+              "onceAt" : 1798160400000,
+              "text" : "安裝檔的簽章再確認一次。"
+            }
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "dailyOpening" : false,
+        "idleChat" : {
+          "dailyLimit" : 3,
+          "intervalMinutes" : 180,
+          "isOn" : true
+        },
+        "interval" : {
+          "least" : 5,
+          "most" : 1440
+        },
+        "isLive" : false,
+        "isPaused" : false,
+        "storage" : "saved"
+      },
+      "view" : "schedules"
+    }
+  ],
+  "route" : "schedules"
+}

@@ -1,6 +1,7 @@
 using AIROOM.Desktop.Backend;
 using AIROOM.Desktop.Controls;
 using AIROOM.Desktop.Pages;
+using AIROOM.Desktop.Pages.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -69,6 +70,8 @@ public sealed partial class MainWindow : Window
         StartHolder.Content = start = new StartView(station);
 
         AppWindow.Closing += OnClosing;
+        // The first time each day a member may greet in the lounge.
+        Activated += (_, args) => { if (args.WindowActivationState != WindowActivationState.Deactivated && station.IsOpen) station.Quietly("lounge.windowOpened"); };
         Root.Loaded += (_, _) => Windows[Root.XamlRoot] = this;
         Closed += (_, _) => { foreach (var root in Windows.Where(pair => pair.Value == this).Select(pair => pair.Key).ToArray()) Windows.Remove(root); };
         preferences.Changed += () => Root.RequestedTheme = preferences.ElementTheme;

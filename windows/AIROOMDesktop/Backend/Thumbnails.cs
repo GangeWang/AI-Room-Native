@@ -9,9 +9,8 @@ namespace AIROOM.Desktop.Backend;
 
 /// <summary>Small versions of the pictures in messages. Unlike <see cref="ArtStore"/> the whole picture is
 /// let go once it was made small: a conversation can hold many, each up to 10 MB.</summary>
-public sealed class Thumbnails(HostClient host)
+public sealed class Thumbnails(HostClient host, int height = 102)
 {
-    const int Pixels = 102;
     readonly Dictionary<Guid, Task<ImageSource?>> made = [];
 
     /// <summary>Null when the picture is gone or cannot be opened.</summary>
@@ -29,7 +28,7 @@ public sealed class Thumbnails(HostClient host)
             using var stream = new InMemoryRandomAccessStream();
             await stream.WriteAsync(bytes.AsBuffer());
             stream.Seek(0);
-            var picture = new BitmapImage { DecodePixelHeight = Pixels };
+            var picture = new BitmapImage { DecodePixelHeight = height };
             await picture.SetSourceAsync(stream);
             return picture;
         }

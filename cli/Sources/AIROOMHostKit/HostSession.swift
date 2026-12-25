@@ -78,7 +78,11 @@ package final class HostSession {
     private func pages(_ host: WorkstationHost) -> [any HostPage] {
         [ShellPage(host: host), AttentionPage(host: host), HomePage(host: host), QuotasPage(host: host),
          SettingsPage(host: host, reports: reports, version: version),
-         MembersPage(host: host, reports: reports), DeskPage(host: host, reports: reports), LoungePage(host: host), SchedulesPage(host: host), RoundtablePage(host: host),
+         MembersPage(host: host, reports: reports),
+         DeskPage(host: host, reports: reports),
+         LoungePage(host: host, reports: reports),
+         SchedulesPage(host: host, reports: reports),
+         RoundtablePage(host: host),
          ProjectsPage(host: host), CommandRoomsPage(host: host), LivePage(host: host)]
     }
 

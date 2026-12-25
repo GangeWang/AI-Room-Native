@@ -186,9 +186,10 @@ public sealed class StudioAvatar : Grid
         var anchor = requester.face;
         var key = $"{digest}:{requester.diameter:0.##}:{anchor.X:0.####}:{anchor.Y:0.####}:{anchor.Zoom:0.##}";
         if (Rendered.TryGetValue(key, out var ready)) return ready;
-        if (!Rendering.Add(key)) return null;
         if (Waiting.TryGetValue(key, out var waiting)) waiting.Add(requester);
         else Waiting[key] = [requester];
+        // Another one asked for the same face a moment ago; both are repainted when it is there.
+        if (!Rendering.Add(key)) return null;
         StartDecode(data, key, requester.diameter, anchor);
         return null;
     }

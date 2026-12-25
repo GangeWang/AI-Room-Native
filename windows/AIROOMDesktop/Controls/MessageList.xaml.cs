@@ -34,6 +34,9 @@ public sealed partial class MessageList : UserControl
         AutomationProperties.SetName(List, T.Of("對話", "Conversation"));
     }
 
+    /// <summary>Another look for the rows. Its data is a <see cref="MessageCell"/>.</summary>
+    public DataTemplate RowTemplate { get => List.ItemTemplate; set => List.ItemTemplate = value; }
+
     /// <summary>Shows a conversation. An entry whose value equals the one given last time is not read again;
     /// <paramref name="readAll"/> reads every one, for a change that is not in the values, such as the member's name.</summary>
     public void Show<TValue>(string conversation, IReadOnlyList<KeyValuePair<string, TValue>> values, Func<TValue, MessageEntry> read, MessageSetting setting,

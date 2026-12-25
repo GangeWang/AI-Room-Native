@@ -99,6 +99,51 @@
     <StaticResource x:Key="ButtonBorderBrushPressed" ResourceKey="StudioBorderBrush" />
     <StaticResource x:Key="ButtonBorderBrushDisabled" ResourceKey="StudioHairlineBrush" />
 
+    <!-- Split buttons, date and time pickers: the same face as a button -->
+    <StaticResource x:Key="SplitButtonBackground" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="SplitButtonBackgroundPointerOver" ResourceKey="StudioElevatedHoverBrush" />
+    <StaticResource x:Key="SplitButtonBackgroundPressed" ResourceKey="StudioElevatedPressedBrush" />
+    <StaticResource x:Key="SplitButtonBackgroundDisabled" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="SplitButtonBorderBrush" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="SplitButtonBorderBrushPointerOver" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="SplitButtonBorderBrushPressed" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="SplitButtonBorderBrushDisabled" ResourceKey="StudioHairlineBrush" />
+    <StaticResource x:Key="SplitButtonBorderBrushDivider" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="SplitButtonForeground" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="SplitButtonForegroundPointerOver" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="SplitButtonForegroundPressed" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="SplitButtonForegroundDisabled" ResourceKey="StudioDisabledBrush" />
+    <StaticResource x:Key="CalendarDatePickerBackground" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="CalendarDatePickerBackgroundPointerOver" ResourceKey="StudioElevatedHoverBrush" />
+    <StaticResource x:Key="CalendarDatePickerBackgroundPressed" ResourceKey="StudioElevatedPressedBrush" />
+    <StaticResource x:Key="CalendarDatePickerBackgroundDisabled" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="CalendarDatePickerBackgroundFocused" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="CalendarDatePickerBorderBrush" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="CalendarDatePickerBorderBrushPointerOver" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="CalendarDatePickerBorderBrushPressed" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="CalendarDatePickerBorderBrushDisabled" ResourceKey="StudioHairlineBrush" />
+    <StaticResource x:Key="CalendarDatePickerTextForeground" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="CalendarDatePickerTextForegroundPointerOver" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="CalendarDatePickerTextForegroundPressed" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="CalendarDatePickerTextForegroundDisabled" ResourceKey="StudioDisabledBrush" />
+    <StaticResource x:Key="CalendarDatePickerTextForegroundSelected" ResourceKey="StudioInkBrush" />
+    <!-- At rest a TimePicker reads the key of the DatePicker. -->
+    <StaticResource x:Key="DatePickerButtonBackground" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="TimePickerButtonBackground" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="TimePickerButtonBackgroundPointerOver" ResourceKey="StudioElevatedHoverBrush" />
+    <StaticResource x:Key="TimePickerButtonBackgroundPressed" ResourceKey="StudioElevatedPressedBrush" />
+    <StaticResource x:Key="TimePickerButtonBackgroundDisabled" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="TimePickerButtonBackgroundFocused" ResourceKey="StudioElevatedBrush" />
+    <StaticResource x:Key="TimePickerButtonBorderBrush" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="TimePickerButtonBorderBrushPointerOver" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="TimePickerButtonBorderBrushPressed" ResourceKey="StudioBorderBrush" />
+    <StaticResource x:Key="TimePickerButtonBorderBrushDisabled" ResourceKey="StudioHairlineBrush" />
+    <StaticResource x:Key="TimePickerButtonForeground" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="TimePickerButtonForegroundPointerOver" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="TimePickerButtonForegroundPressed" ResourceKey="StudioInkBrush" />
+    <StaticResource x:Key="TimePickerButtonForegroundDisabled" ResourceKey="StudioDisabledBrush" />
+    <StaticResource x:Key="TimePickerButtonForegroundDefault" ResourceKey="StudioInkBrush" />
+
     <!-- The filled action -->
     <StaticResource x:Key="AccentButtonBackground" ResourceKey="StudioAccentFillBrush" />
     <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="StudioAccentFillHoverBrush" />

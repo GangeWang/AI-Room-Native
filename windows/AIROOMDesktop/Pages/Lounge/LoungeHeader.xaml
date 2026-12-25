@@ -1,0 +1,110 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Lounge.LoungeHeader"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls"
+    IsTabStop="False">
+
+    <StackPanel Spacing="10">
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <!-- The topic is the heading: it is what this page is about, and where you switch. -->
+            <DropDownButton x:Name="TopicButton" CornerRadius="{StaticResource StudioControlRadius}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon FontSize="14" Glyph="&#xE8BD;" />
+                    <TextBlock x:Name="TopicText" Style="{StaticResource StudioBodyStrong}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="420" />
+                </StackPanel>
+                <DropDownButton.Flyout><MenuFlyout x:Name="TopicMenu" Placement="BottomEdgeAlignedLeft" /></DropDownButton.Flyout>
+            </DropDownButton>
+            <SplitButton x:Name="NewTopicButton" Grid.Column="1" CornerRadius="{StaticResource StudioControlRadius}" Click="OnNewTopic">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon FontSize="14" Glyph="&#xE710;" />
+                    <TextBlock x:Name="NewTopicText" />
+                </StackPanel>
+                <SplitButton.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuFlyoutItem x:Name="CarryOverItem" Click="OnCarryOver" />
+                        <MenuFlyoutItem x:Name="StartFreshItem" Click="OnStartFresh" />
+                    </MenuFlyout>
+                </SplitButton.Flyout>
+            </SplitButton>
+            <Button x:Name="MoreButton" Grid.Column="2" Style="{StaticResource StudioIconButton}">
+                <Button.Resources>
+                    <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="Transparent" />
+                </Button.Resources>
+                <FontIcon FontSize="16" Glyph="&#xE712;" />
+                <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuFlyoutItem x:Name="CompressItem" Click="OnCompress">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE73F;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="ExportItem" Click="OnExport">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xEDE1;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem x:Name="ClearItem" Click="OnClear">
+                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+        </Grid>
+
+        <Grid ColumnSpacing="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <controls:StudioSegments x:Name="StyleChoice" />
+            <StackPanel x:Name="MeetingOptions" Grid.Column="1" Orientation="Horizontal" Spacing="16">
+                <CheckBox x:Name="HandRaiseBox" MinWidth="0" Padding="6,0,0,0" VerticalContentAlignment="Center" Click="OnHandRaise" />
+                <CheckBox x:Name="HostPickBox" MinWidth="0" Padding="6,0,0,0" VerticalContentAlignment="Center" Click="OnHostPick" />
+            </StackPanel>
+            <TextBlock x:Name="StyleNote" Grid.Column="2" Style="{StaticResource StudioCaption}" TextAlignment="Right" VerticalAlignment="Center" />
+        </Grid>
+
+        <StackPanel x:Name="Activity" Orientation="Horizontal" Spacing="8">
+            <FontIcon FontSize="14" Glyph="&#xE916;" Foreground="{ThemeResource StudioMutedBrush}" />
+            <TextBlock x:Name="ActivityText" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+
+        <Grid x:Name="Status" ColumnSpacing="8" MinHeight="28">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <FontIcon FontSize="14" Glyph="&#xE8F2;" Foreground="{ThemeResource StudioWarningTextBrush}" AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock x:Name="PhaseText" Grid.Column="1" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioWarningTextBrush}"
+                       FontFamily="{StaticResource StudioStrongFont}" FontWeight="Bold" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="ReasonText" Grid.Column="2" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" MaxLines="2" TextTrimming="CharacterEllipsis" />
+            <Button x:Name="ResumeButton" Grid.Column="3" Style="{StaticResource StudioSmallButton}" Click="OnResume" />
+            <DropDownButton x:Name="MinutesButton" Grid.Column="4" CornerRadius="{StaticResource StudioSmallControlRadius}" Padding="10,3" FontSize="12">
+                <DropDownButton.Flyout><MenuFlyout x:Name="MinutesMenu" Placement="BottomEdgeAlignedRight" /></DropDownButton.Flyout>
+            </DropDownButton>
+        </Grid>
+
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="PresentText" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioInkBrush}" FontFamily="{StaticResource StudioStrongFont}"
+                       FontWeight="Bold" VerticalAlignment="Top" Margin="0,8,0,0" />
+            <controls:StudioWrapPanel x:Name="Present" Grid.Column="1" Spacing="12" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top" Margin="0,8,0,0">
+                <FontIcon FontSize="12" Glyph="&#xE82D;" Foreground="{ThemeResource StudioMutedBrush}" AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock x:Name="SharedText" Style="{StaticResource StudioCaption}" />
+                <TextBlock x:Name="OmittedText" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioWarningTextBrush}" Margin="6,0,0,0" />
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</UserControl>
