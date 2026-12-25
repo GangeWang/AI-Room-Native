@@ -55,11 +55,17 @@ private extension FlowTask {
         var short = self
         short.summary = cut(summary, length * 4)
         short.findings = cut(findings, length * 20)
-        for i in short.openFindings.indices {
-            short.openFindings[i].request = cut(openFindings[i].request, length)
-            short.openFindings[i].location = cut(openFindings[i].location, 100)
+        func shorten(_ finding: inout FlowFinding) {
+            finding.request = cut(finding.request, length)
+            finding.location = cut(finding.location, 100)
         }
-        for i in short.rulings.indices { short.rulings[i].note = rulings[i].note.map { cut($0, length) } }
+        for i in short.openFindings.indices { shorten(&short.openFindings[i]) }
+        // A decision for the author removes the open finding. The next review quotes
+        // the copy held by the ruling, so it needs the same budget as a returned finding.
+        for i in short.rulings.indices {
+            shorten(&short.rulings[i].finding)
+            short.rulings[i].note = rulings[i].note.map { cut($0, length) }
+        }
         return short
     }
 }

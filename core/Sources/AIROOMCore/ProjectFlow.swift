@@ -115,12 +115,12 @@ public struct FlowTask: Identifiable, Codable, Equatable, Sendable {
         dependencies = try box.decode([String].self, forKey: .dependencies)
         status = try box.decode(FlowTaskStatus.self, forKey: .status)
         summary = try box.decode(String.self, forKey: .summary)
-        reviewer = try box.decodeIfPresent(MemberID.self, forKey: .reviewer)
+        reviewer = try? box.decodeIfPresent(MemberID.self, forKey: .reviewer)
         findings = try box.decode(String.self, forKey: .findings)
         returns = try box.decode(Int.self, forKey: .returns)
         supplements = try box.decode([String].self, forKey: .supplements)
         changes = try box.decode([FileChange].self, forKey: .changes)
-        error = try box.decodeIfPresent(String.self, forKey: .error)
+        error = try? box.decodeIfPresent(String.self, forKey: .error)
         files = (try? box.decodeIfPresent([String].self, forKey: .files)) ?? []
         openFindings = (try? box.decodeIfPresent([FlowFinding].self, forKey: .openFindings)) ?? []
         disputes = (try? box.decodeIfPresent([FlowDispute].self, forKey: .disputes)) ?? []

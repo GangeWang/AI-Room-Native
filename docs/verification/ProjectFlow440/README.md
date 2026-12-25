@@ -1,5 +1,7 @@
 # PR #440 補充送達與中止驗證
 
+[後續三平台驗證](Recovery.md) 接續 Claude 的 657d0b0，處理存檔保護、裁定後複核和 Windows 長路徑。下文保留 2a93985 的測試範圍與結果。
+
 Codex · 2026-12-25 18:04 台北時間 · macOS 27.3 (26C62) arm64、Xcode 27.0、Swift 6.4
 
 以 [6ff988f](https://github.com/GangeWang/AI-Room-Native/commit/6ff988ff4a81ab057f99a3a94edd5afdffd56d91) 做修前對照。在隔離目錄用正式 Core、工作副本、存檔服務及宿主搭配測試成員，檢查實際請求、磁碟上的版本和驗收後的成果檔。[正式回歸測試](../../../core/Tests/AIROOMCoreTests/ProjectFlowDeliveryTests.swift) 新增 12 案。
