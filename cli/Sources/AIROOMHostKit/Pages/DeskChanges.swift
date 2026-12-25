@@ -1,5 +1,6 @@
 import AIROOMCore
 import AIROOMIdentity
+import AIROOMWording
 import Foundation
 
 /// What a member changed in a task copy: reading it, writing it back, throwing it away,
@@ -55,7 +56,8 @@ final class DeskChanges {
             try copy(of: with.agent)
             do {
                 let sides = try engine.preview(with.agent, file: with.path)
-                return Sides(before: door.words.deskFailure(sides.before), after: door.words.deskFailure(sides.after))
+                let words = ProjectPresentation(language: door.words.language)
+                return Sides(before: words.preview(sides.before), after: words.preview(sides.after))
             } catch { throw HostError("failed", door.words.error(error)) }
         }
         commands.onAsk("desk.apply") { [self] (with: DeskDoor.Agent) in

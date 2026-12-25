@@ -8,38 +8,34 @@ final class BackupActions {
     /// Without words the restore waits for the owner's answer, which every page asks for.
     struct Done: Encodable { let words: String? }
     private let host: WorkstationHost
-    private var heard: BackupReport?
+    private let reports: HostReports
 
     init(host: WorkstationHost, reports: HostReports) {
         self.host = host
-        reports.listen { [weak self] in if case .backup(let report) = $0 { self?.heard = report } }
+        self.reports = reports
     }
 
     func carryOut(_ act: () -> Void) throws -> Done {
-        heard = nil
-        defer { heard = nil }
-        act()
-        guard let report = heard else { throw HostError("notDone") }
+        let heard = reports.during(act) { if case .backup(let report) = $0 { report } else { nil } }
+        guard let report = heard.last else { throw HostError("notDone") }
+        if case .needsConfirmation = report { return Done(words: nil) }
         let words = HostWords(host).backup(report)
-        switch report {
-        case .backupFailed, .deleteFailed, .exportFailed, .exportUnavailable, .restoreFailed: throw HostError("failed", words)
-        case .needsConfirmation: return Done(words: nil)
-        case .backedUp, .deleted, .exported, .restored, .cancelled: return Done(words: words)
-        }
+        guard !HostWords.isProblem(report) else { throw HostError("failed", words) }
+        return Done(words: words)
     }
 
     /// What the core checks as well, but without saying which of them was in the way.
     func mustAllowRestore() throws {
         let words = HostWords(host)
         guard host.unverifiedCopy == nil else {
-            throw HostError("restoreQuestion", words.either("請先回答目前的恢復問題。", "Answer the open question about restoring first."))
+            throw HostError("restoreQuestion", words.pick("請先回答目前的恢復問題。", "Answer the open question about restoring first."))
         }
         try mustBeIdle()
     }
 
     func mustBeIdle() throws {
         guard host.canRestore else {
-            throw HostError("busy", HostWords(host).either("現在不能換掉資料；等成員的工作結束或全部中止後再試。", "The data cannot be replaced now. Wait until members are done, or stop everything first."))
+            throw HostError("busy", HostWords(host).pick("現在不能換掉資料；等成員的工作結束或全部中止後再試。", "The data cannot be replaced now. Wait until members are done, or stop everything first."))
         }
     }
 }
@@ -172,7 +168,7 @@ final class BackupSettings {
 extension WorkstationHost {
     func mustBePersistent() throws {
         guard storage.canPersist else {
-            throw HostError("notSaving", HostWords(self).either("目前沒有存檔，不能這樣做。", "Nothing is being saved now, so this cannot be done."))
+            throw HostError("notSaving", HostWords(self).notSaving())
         }
     }
 }

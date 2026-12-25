@@ -1,5 +1,6 @@
 import AIROOMCore
 import AIROOMIdentity
+import AIROOMWording
 import Foundation
 
 /// What every page needs: whether the data is open, the language, who is there
@@ -23,7 +24,7 @@ struct ShellPage: HostPage {
             let attention = AttentionPage.current(host)
             let storage = switch host.storage { case .saved: "saved"; case .memoryOnly: "memoryOnly"; case .unavailable: "unavailable" }
             return ViewContent(values: [
-                "isLoaded": host.isLoaded, "storage": storage, "loadError": host.initialLoadError?.localizedDescription,
+                "isLoaded": host.isLoaded, "storage": storage, "loadError": host.initialLoadError.map(HostWords(host).error),
                 "language": host.archive.settings.language.rawValue, "ownerName": host.archive.settings.userName,
                 "attention": attention.visible.count, "approvals": host.commands.pendingApprovalCount,
                 "isLive": host.live.isRunning, "isRunning": host.anythingRunning
@@ -49,7 +50,7 @@ struct ShellPage: HostPage {
             let tightest = quota?.isFresh() == true ? quota?.windows.min { $0.remainingPercent < $1.remainingPercent } : nil
             return ViewContent.Entry(card.agent.rawValue, Member(
                 look: MemberLook(card), isBusy: host.isBusy(card.agent), status: MemberLife.status(card) ?? "",
-                quota: tightest?.remainingPercent, quotaWindow: tightest?.label))
+                quota: tightest?.remainingPercent, quotaWindow: tightest.map(QuotaPresentation(language: host.archive.settings.language).label)))
         }
     }
 }

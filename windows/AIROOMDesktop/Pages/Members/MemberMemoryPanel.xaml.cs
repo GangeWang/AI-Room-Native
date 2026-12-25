@@ -51,6 +51,8 @@ internal sealed partial class MemberMemoryPanel : UserControl
         Paint();
         ImportButton.Visibility = When(card.ImportsFrom is not null);
         ImportText.Text = T.Of($"從 {card.ImportsFrom} 匯入", $"Import from {card.ImportsFrom}");
+        AutomationProperties.SetName(ImportButton, ImportText.Text);
+        ToolTipService.SetToolTip(ImportButton, ImportText.Text);
         ImportButton.IsEnabled = NewBox.IsEnabled = canEdit;
         EmptyText.Visibility = When(memories.Count == 0);
         ShowProposals(proposals);

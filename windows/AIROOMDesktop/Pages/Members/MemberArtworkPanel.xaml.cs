@@ -27,6 +27,7 @@ internal sealed partial class MemberArtworkPanel : UserControl
         OriginalButton.Content = T.Of("用回原版立繪", "Use the original portrait");
         NoAvatarButton.Content = T.Of("移除頭像", "Remove avatar");
         CropButtonText.Text = T.Of("調整頭像…", "Adjust avatar…");
+        NameButton(CropButton, CropButtonText.Text);
         ScaleLabel.Text = T.Of("立繪大小", "Portrait size");
         XLabel.Text = T.Of("左右位置", "Horizontal");
         YLabel.Text = T.Of("上下位置", "Vertical");
@@ -46,6 +47,8 @@ internal sealed partial class MemberArtworkPanel : UserControl
         Avatar.Set(editing.Station.Art, card.Look, 44, card.IsBusy);
         PortraitButtonText.Text = card.Look.Portrait is null ? T.Of("上傳立繪…", "Upload portrait…") : T.Of("更換立繪…", "Replace portrait…");
         AvatarButtonText.Text = card.Look.Avatar is null ? T.Of("上傳單獨頭像…", "Upload separate avatar…") : T.Of("更換頭像…", "Replace avatar…");
+        NameButton(PortraitButton, PortraitButtonText.Text);
+        NameButton(AvatarButton, AvatarButtonText.Text);
         OriginalButton.Visibility = When(card.Look.Portrait is not null);
         NoAvatarButton.Visibility = When(card.Look.Avatar is not null);
         ResetFrameButton.Visibility = When(card.IsFramed);
@@ -58,6 +61,13 @@ internal sealed partial class MemberArtworkPanel : UserControl
         (ScaleSlider.Value, XSlider.Value, YSlider.Value) = (card.Look.Scale * 100, card.Look.OffsetX * 100, card.Look.OffsetY * 100);
         isShowing = false;
         Draw();
+    }
+
+    /// <summary>A button that holds an icon and words has no name of its own.</summary>
+    static void NameButton(Button button, string name)
+    {
+        AutomationProperties.SetName(button, name);
+        ToolTipService.SetToolTip(button, name);
     }
 
     static Visibility When(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;

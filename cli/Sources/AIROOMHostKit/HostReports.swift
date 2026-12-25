@@ -7,7 +7,6 @@ import Foundation
 @MainActor
 final class HostReports {
     private var takers: [(WorkstationReport) -> Bool] = []
-    private var listeners: [(WorkstationReport) -> Void] = []
     var other: (WorkstationReport) -> Void = { _ in }
     /// Called right before the lounge's daily opening, once per launch.
     var beforeOpening: (Date) -> Void = { _ in }
@@ -19,12 +18,8 @@ final class HostReports {
     }
 
     func take(_ report: WorkstationReport) {
-        for listener in listeners { listener(report) }
         if !takers.contains(where: { $0(report) }) { other(report) }
     }
-
-    /// Hears everything and keeps nothing from anyone else.
-    func listen(_ body: @escaping (WorkstationReport) -> Void) { listeners.append(body) }
 
     /// Everything of one kind that is reported while `body` runs.
     func during<Kind>(_ body: () -> Void, _ kind: @escaping (WorkstationReport) -> Kind?) -> [Kind] {

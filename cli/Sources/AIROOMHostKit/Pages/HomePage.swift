@@ -1,5 +1,7 @@
 import AIROOMCore
 import AIROOMIdentity
+import AIROOMPresentation
+import AIROOMWording
 import Foundation
 
 /// The first page: who is in the studio, whether their programs are ready, and
@@ -81,7 +83,7 @@ final class HomePage: HostPage {
             Project(id: flow.id, title: flow.title, folder: flow.folder, status: words.projectStep(flow),
                     tone: flow.step == .completed ? "moss" : "orange", canOpen: true)
         } + older.prefix(shownProjects - listedFlows.count).map { record in
-            Project(id: record.id, title: record.title, folder: record.originalFolder, status: words.projectPhase(record.phase),
+            Project(id: record.id, title: record.title, folder: record.originalFolder, status: LocalizedUI.phase(record.phase, language: words.language),
                     tone: tone(record.phase), canOpen: false)
         }
         return ViewContent(values: [
@@ -92,7 +94,7 @@ final class HomePage: HostPage {
             "cards": shown.map { card in
                 ViewContent.Entry(card.agent.rawValue, Card(look: MemberLook(card), isBusy: host.busyAgents.contains(card.agent),
                                                              isEnabled: card.enabled,
-                                                             motto: card.motto.isEmpty ? nil : words.quoted(motto: card.motto)))
+                                                             motto: card.motto.isEmpty ? nil : NamePresentation(language: words.language).quoted(motto: card.motto)))
             },
             "checks": members.map { card in
                 ViewContent.Entry(card.agent.rawValue, Check(look: MemberLook(card), isBusy: host.busyAgents.contains(card.agent),
@@ -127,22 +129,9 @@ final class HomePage: HostPage {
 }
 
 extension HostWords {
-
-
     func projectStep(_ flow: ProjectFlow) -> String {
         if flow.step == .executing && flow.paused { return pick("已暫停", "Paused") }
-        return pick(flow.step.title, flow.step.rawValue.capitalized)
-    }
-
-    func projectPhase(_ phase: ProjectPhase) -> String {
-        switch phase {
-        case .draft: pick("草稿", "Draft")
-        case .executing: pick("執行中", "Running")
-        case .reviewing: pick("待驗收", "Awaiting review")
-        case .accepted: pick("已套用", "Applied")
-        case .rejected: pick("已駁回", "Rejected")
-        case .failed: pick("失敗", "Failed")
-        }
+        return ProjectLabels(language: language).step(flow.step)
     }
 
     func signInElsewhere(_ program: Executor) -> String {

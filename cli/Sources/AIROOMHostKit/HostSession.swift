@@ -78,7 +78,7 @@ package final class HostSession {
     private func pages(_ host: WorkstationHost) -> [any HostPage] {
         [ShellPage(host: host), AttentionPage(host: host), HomePage(host: host), QuotasPage(host: host),
          SettingsPage(host: host, reports: reports, version: version),
-         MembersPage(host: host), DeskPage(host: host, reports: reports), LoungePage(host: host), SchedulesPage(host: host), RoundtablePage(host: host),
+         MembersPage(host: host, reports: reports), DeskPage(host: host, reports: reports), LoungePage(host: host), SchedulesPage(host: host), RoundtablePage(host: host),
          ProjectsPage(host: host), CommandRoomsPage(host: host), LivePage(host: host)]
     }
 
@@ -100,7 +100,7 @@ package final class HostSession {
     private func reply(_ id: Int, _ value: any Encodable) { output.send(ReplyLine(id: id, ok: WireValue(value))) }
 
     private func fail(_ id: Int, _ error: any Error) {
-        let known = error as? HostError ?? (error is DecodingError ? .badCall : HostError("failed", error.localizedDescription))
+        let known = error as? HostError ?? (error is DecodingError ? .badCall : HostError("failed", host.map { HostWords($0).error(error) } ?? error.localizedDescription))
         output.send(ErrorLine(id: id, error: known))
     }
 

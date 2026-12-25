@@ -1,4 +1,5 @@
 import AIROOMCore
+import AIROOMWording
 import Foundation
 
 /// 工作台: this version, and the reminder that a newer one exists. How the window looks
@@ -25,7 +26,7 @@ final class WorkbenchSettings {
 
     var values: [String: any Encodable & Equatable] {
         ["version": reminders.currentVersion, "checksDaily": host.archive.settings.checkForUpdates, "isCheckingUpdates": reminders.checking,
-         "updateWords": reminders.status.map(HostWords(host).update), "release": release]
+         "updateWords": reminders.status?.text, "release": release]
     }
 
     private var release: Release? {

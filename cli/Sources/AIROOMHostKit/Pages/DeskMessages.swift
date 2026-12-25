@@ -1,4 +1,5 @@
 import AIROOMCore
+import AIROOMWording
 import Foundation
 
 /// The messages of a topic as the client draws them.
@@ -25,7 +26,7 @@ struct DeskMessages {
             case .failed: "failed"
             case .completed, nil: nil
             }
-            return Row(id: message.id, isOwn: message.role == .user, body: words.deskMessage(message), createdAt: message.createdAt,
+            return Row(id: message.id, isOwn: message.role == .user, body: message.displayedBody(language: words.language), createdAt: message.createdAt,
                        attachments: message.attachments, modelUsed: message.modelUsed, state: state)
         }
     }

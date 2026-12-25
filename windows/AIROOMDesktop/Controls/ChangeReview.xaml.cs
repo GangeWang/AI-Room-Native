@@ -51,7 +51,7 @@ public sealed partial class ChangeReview : UserControl
         (shown, accent) = (changes, color);
         Icon.Glyph = changes.IsCopy ? "\uE8C8" : "\uE77B";
         Plain.Text = !changes.IsCopy ? T.Of("個人資料夾的改動已直接保存。", "Changes in the personal folder are saved directly.")
-            : T.Of("任務副本與原資料夾一致。", "The task copy matches the original folder.");
+            : T.Of("目前沒有列出要寫回的變更。", "No changes are listed to apply.");
         Summary.Text = T.Of($"任務副本有 {changes.Count} 個檔案變更，尚未寫回原資料夾", $"{changes.Count} changed files in the task copy, not yet applied");
         Plain.Visibility = hasFiles ? Visibility.Collapsed : Visibility.Visible;
         Summary.Visibility = hasFiles ? Visibility.Visible : Visibility.Collapsed;

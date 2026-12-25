@@ -67,7 +67,7 @@ struct ConnectionSettings {
     private func supported(_ name: String) throws -> Executor {
         guard let program = Executor.allCases.first(where: { $0.rawValue == name }) else { throw HostError("noSuchProgram") }
         guard Self.supported.contains(program) else {
-            throw HostError("unsupported", HostWords(host).either("這一版 Windows 還不支援 \(name)。", "\(name) is not supported on this version for Windows yet."))
+            throw HostError("unsupported", HostWords(host).pick("這一版 Windows 還不支援 \(name)。", "\(name) is not supported on this version for Windows yet."))
         }
         return program
     }

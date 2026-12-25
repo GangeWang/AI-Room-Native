@@ -1,5 +1,6 @@
 import AIROOMCore
 import AIROOMIdentity
+import AIROOMWording
 import Foundation
 
 /// A member's memories, what they suggested, and their habits.
@@ -8,6 +9,7 @@ struct MemberLifeCommands {
     let host: WorkstationHost
     let gate: MemberGate
     let home: URL?
+    let reports: HostReports
 
     private struct Agent: Decodable { let agent: MemberID }
     private struct NewText: Decodable { let agent: MemberID, text: String }
@@ -83,14 +85,14 @@ struct MemberLifeCommands {
         let files = MemberFiles(home: home)
         commands.onAsk("members.memorySources") { (with: Agent) in
             let program = try gate.card(with.agent).executor
-            return Sources(note: words.memoryImport(program), sources: files.memorySources(program).map {
-                Sources.Source(id: $0.id, label: words.memoryOrigin($0.label), count: $0.count)
+            return Sources(note: ExecutorPresentation(language: words.language).memoryImport(program), sources: files.memorySources(program).map {
+                Sources.Source(id: $0.id, label: NamePresentation(language: words.language).memoryOrigin($0.label), count: $0.count)
             })
         }
         commands.onAsk("members.memoriesIn") { (with: SourceID) in
             let program = try gate.card(with.agent).executor
             do {
-                return try files.memories(program, in: with.source).map { Candidate(text: $0.text, origin: $0.origin, label: words.memoryOrigin($0.origin)) }
+                return try files.memories(program, in: with.source).map { Candidate(text: $0.text, origin: $0.origin, label: NamePresentation(language: words.language).memoryOrigin($0.origin)) }
             } catch { throw HostError("noMemories", words.error(error)) }
         }
         commands.onAsk("members.importMemories") { (with: Import) in
@@ -98,8 +100,9 @@ struct MemberLifeCommands {
             let picked = with.items.map { MemoryCandidate(text: $0.text, origin: $0.origin) }
             let disabled: Int
             do { disabled = try MemberLife.add(picked, source: .imported, to: &memories) } catch { throw HostError("memoryLimit", words.error(error)) }
-            host.memberLife.importMemories(with.agent, picked)
-            return words.member(.imported(count: picked.count, disabled: disabled))
+            // The answer below says it; the core's own report must not say it a second time.
+            _ = reports.during({ host.memberLife.importMemories(with.agent, picked) }) { if case .member(let report) = $0 { report } else { nil } }
+            return words.member(.imported(count: picked.count, disabled: disabled)).text
         }
     }
 
@@ -118,7 +121,7 @@ struct MemberLifeCommands {
 }
 
 extension HostWords {
-    func emptyMemory() -> String { language == .english ? "Write something first." : "請先寫內容。" }
+    func emptyMemory() -> String { pick("請先寫內容。", "Write something first.") }
     func tooManyQuirks() -> String {
         language == .english ? "Up to \(MemberLife.quirksMax) habits. Remove one first." : "小習慣最多 \(MemberLife.quirksMax) 個，請先刪掉一個。"
     }

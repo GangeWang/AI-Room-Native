@@ -19,7 +19,7 @@ private final class MembersBench {
         try HostBench.store(root).save(state)
         host = try HostBench.workstation(root)
         views = HostViews(output: HostOutput { [client] in try client.take($0) })
-        MembersPage(host: host, home: home).add(to: views, commands)
+        MembersPage(host: host, reports: HostReports(), home: home).add(to: views, commands)
         watch = HostWatch(host) { [views] in views.changed() }
     }
     func close() { client.leave(); watch.cancel(); try? FileManager.default.removeItem(at: folder) }

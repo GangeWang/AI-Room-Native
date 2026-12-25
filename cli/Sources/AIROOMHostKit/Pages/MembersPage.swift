@@ -1,5 +1,6 @@
 import AIROOMCore
 import AIROOMIdentity
+import AIROOMWording
 import Foundation
 
 /// Every member's card, ready to edit. The key names the member to show first and changes
@@ -12,7 +13,11 @@ final class MembersPage: HostPage {
     /// Whose instruction and memory files an import reads. Nil: the owner's own.
     private let home: URL?
 
-    init(host: WorkstationHost, home: URL? = nil) {
+    /// Takes what the core reports while a call of this page runs, so it is not said twice.
+    private let reports: HostReports
+
+    init(host: WorkstationHost, reports: HostReports, home: URL? = nil) {
+        self.reports = reports
         self.host = host
         self.home = home
         texts = MemberTexts(host: host)
@@ -60,7 +65,7 @@ final class MembersPage: HostPage {
         texts.add(to: commands)
         models.add(to: commands, gate)
         MemberCardCommands(host: host, gate: gate, home: home).add(to: commands)
-        MemberLifeCommands(host: host, gate: gate, home: home).add(to: commands)
+        MemberLifeCommands(host: host, gate: gate, home: home, reports: reports).add(to: commands)
     }
 
     private func content() -> ViewContent {
@@ -70,7 +75,7 @@ final class MembersPage: HostPage {
             "canEdit": MemberGate(host: host).isOpen, "canStorePictures": host.storage.canPersist, "storage": storage,
             "ownerName": host.archive.settings.ownerName,
             "programs": Executor.allCases.map(\.rawValue),
-            "talkativeness": Talkativeness.allCases.map { Option(id: $0.rawValue, title: words.talkativeness($0)) },
+            "talkativeness": Talkativeness.allCases.map { Option(id: $0.rawValue, title: MemberPresentation(language: words.language).talkativeness($0)) },
             "quirksMax": MemberLife.quirksMax, "memoryLimit": MemberLife.activeLimit, "personaLimit": MemberCard.personaLimit,
             "templates": MemberTemplate.all.map {
                 Template(id: $0.id, name: $0.name, color: $0.color, art: $0.art, face: $0.face,
@@ -84,20 +89,21 @@ final class MembersPage: HostPage {
     }
 
     private func entry(_ memory: MemoryEntry, of card: MemberCard, _ words: HostWords, note: Bool) -> ViewContent.Entry {
-        let from = [note ? words.memorySource(memory.source) : "", words.memoryOrigin(memory.origin)].filter { !$0.isEmpty }
+        let from = [note ? MemberPresentation(language: words.language).source(memory.source) : "", NamePresentation(language: words.language).memoryOrigin(memory.origin)].filter { !$0.isEmpty }
         return ViewContent.Entry("\(card.agent.rawValue)/\(memory.id)", Memory(
             id: memory.id, member: card.agent, text: memory.text, note: from.joined(separator: " · "), isOn: !memory.off))
     }
 
     private func card(_ card: MemberCard, _ words: HostWords) -> Card {
         let runs = card.executor != .unavailable, offered = models.offered(to: card)
+        let names = NamePresentation(language: words.language), member = MemberPresentation(language: words.language)
         func typed(_ field: MemberTexts.Field, _ text: String) -> TypedText { texts.typed(field, of: card.agent, text) }
         return Card(
             look: MemberLook(card), isBuiltIn: card.agent.isBuiltIn, isBusy: host.isBusy(card.agent), isEnabled: card.enabled, isHidden: card.cardHidden,
             notice: runs ? nil : card.unavailableNotice(in: words.language),
-            quote: card.motto.isEmpty ? "" : words.quoted(motto: card.motto),
+            quote: card.motto.isEmpty ? "" : names.quoted(motto: card.motto),
             name: typed(.name, card.name), userTitle: typed(.userTitle, card.userTitle),
-            motto: typed(.motto, words.motto(card.motto)), persona: typed(.persona, card.persona),
+            motto: typed(.motto, names.motto(card.motto)), persona: typed(.persona, card.persona),
             color: card.color, planned: card.look?.plannedProgram,
             personaFile: runs ? MemberFiles(home: home).personaName(card.executor) : nil, importsFrom: runs ? words.shortName(card.executor) : nil,
             hasTemplatePersona: card.look?.suggestedPersona != nil, talkativeness: card.talkativeness.rawValue,
@@ -105,9 +111,9 @@ final class MembersPage: HostPage {
             isLoadingModels: host.modelCatalogs.loading.contains(card.executor),
             defaultFace: card.portrait == nil ? card.look?.face ?? MemberTemplate.initialFace : MemberTemplate.initialFace,
             isFramed: card.portraitScale != nil || card.portraitOffset != nil,
-            period: words.routine(RoutinePeriod.at(.now)).title, status: MemberLife.status(card),
+            period: member.routine(RoutinePeriod.at(.now)).title, status: MemberLife.status(card),
             routine: RoutinePeriod.allCases.map { period in
-                let label = words.routine(period)
+                let label = member.routine(period)
                 return Routine(id: period.rawValue, title: label.title, from: period.hours.from, to: period.hours.to, example: label.example,
                                text: typed(.routine(period), card.routine[period.rawValue] ?? ""))
             },
@@ -130,14 +136,14 @@ struct MemberGate {
     @discardableResult
     func card(_ agent: MemberID) throws -> MemberCard {
         guard let card = host.member(agent) else { throw HostError("noSuchMember", agent.rawValue) }
-        guard isOpen else { throw HostError("cannotEdit", HostWords(host).memberCardsAreLocked()) }
+        guard isOpen else { throw HostError("cannotEdit", HostWords(host).notEditable()) }
         return card
     }
 
     /// For what may not change while the member works.
     func idleCard(_ agent: MemberID) throws -> MemberCard {
         let card = try card(agent)
-        guard !host.isBusy(agent) else { throw HostError("busy", HostWords(host).member(.busy(agent))) }
+        guard !host.isBusy(agent) else { throw HostError("busy", HostWords(host).member(.busy(agent)).text) }
         return card
     }
 
@@ -203,40 +209,10 @@ final class MemberModels {
     }
 }
 
-// MARK: Words that stand in for the Mac's *Presentation files until those are shared
+// MARK: This page's own words
 
 extension HostWords {
-
-    // MemberPresentation
-    func talkativeness(_ value: Talkativeness) -> String { value.title }
-    func memorySource(_ value: MemorySource) -> String { value.title }
-    func routine(_ period: RoutinePeriod) -> (title: String, example: String) { (period.title, period.example) }
-    func member(_ report: MemberReport) -> String {
-        switch report {
-        case .busy: pick("這位成員正在工作，請先停止。", "This member is working. Stop them first.")
-        case .imported(let count, let disabled):
-            disabled > 0 ? pick("匯入了 \(count) 條，其中 \(disabled) 條因為超過上限先關著。", "Imported \(count); \(disabled) went over the limit and are off.")
-                : pick("匯入了 \(count) 條記憶。", "Imported \(count) memories.")
-        case .failure(let error), .proposalFailed(let error): self.error(error)
-        case .proposalBlocked: memberCardsAreLocked()
-        case .nothingToPropose(let member): pick("\(member) 沒有提議。", "\(member) suggested nothing.")
-        case .proposed(let member, let count): pick("\(member) 提議了 \(count) 條記憶。", "\(member) suggested \(count) memories.")
-        }
-    }
-    func imageFailure(_ problem: AttachmentImportFailure) -> String {
-        switch problem {
-        case .unreadableOrTooLarge(let limit): pick("圖片讀不到，或超過 \(limit / 1_048_576) MB。", "The picture cannot be read or is larger than \(limit / 1_048_576) MB.")
-        case .unsupportedImage: pick("圖片要是 PNG、JPG 或 WebP。", "The picture has to be PNG, JPG or WebP.")
-        case .storage(let error): self.error(error)
-        }
-    }
-
-    // NamePresentation
-    func motto(_ saved: String) -> String { MemberTemplate.introduced(by: saved)?.motto(in: language) ?? saved }
-    func quoted(motto saved: String) -> String { pick("「\(motto(saved))」", "“\(motto(saved))”") }
-    func memoryOrigin(_ saved: String) -> String { saved }
-
-    // Executor.shortName in StudioDesign.swift
+    /// What a program is called in one word, as on the Mac's cards.
     func shortName(_ executor: Executor) -> String {
         switch executor {
         case .claude: "Claude"
@@ -245,12 +221,4 @@ extension HostWords {
         case .unavailable: "—"
         }
     }
-
-    // ExecutorPresentation
-    func memoryImport(_ executor: Executor) -> String {
-        pick("只讀取 \(executor.rawValue) 自己的記憶檔，不讀登入資料或對話紀錄。", "Only \(executor.rawValue)'s own memory files are read, never credentials or transcripts.")
-    }
-
-    // This page's own refusals.
-    func memberCardsAreLocked() -> String { pick("資料現在不能修改，這次的變更沒有存。", "The data cannot be changed right now, so this was not saved.") }
 }

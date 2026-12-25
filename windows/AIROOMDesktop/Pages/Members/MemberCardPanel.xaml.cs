@@ -29,6 +29,8 @@ internal sealed partial class MemberCardPanel : UserControl
 
         TitleText.Text = T.Of("編輯人物卡", "Edit Member Card");
         AvatarButtonText.Text = T.Of("調整頭像", "Adjust Avatar");
+        AutomationProperties.SetName(AvatarButton, AvatarButtonText.Text);
+        ToolTipService.SetToolTip(AvatarButton, AvatarButtonText.Text);
         HideText.Text = T.Of("隱藏人物卡", "Hide card");
         EnableText.Text = T.Of("啟用成員", "Enable Member");
         AutomationProperties.SetName(HideSwitch, HideText.Text);
@@ -108,6 +110,8 @@ internal sealed partial class MemberCardPanel : UserControl
         ImportPersonaButton.Visibility = When(card.PersonaFile is not null);
         ImportPersonaButton.IsEnabled = facts.CanEdit;
         ImportPersonaText.Text = T.Of($"從 {card.PersonaFile} 匯入…", $"Import from {card.PersonaFile}…");
+        AutomationProperties.SetName(ImportPersonaButton, ImportPersonaText.Text);
+        ToolTipService.SetToolTip(ImportPersonaButton, ImportPersonaText.Text);
         TemplatePersonaButton.Visibility = When(card.HasTemplatePersona && card.Persona.Text.Length == 0);
         TemplatePersonaButton.IsEnabled = facts.CanEdit;
     }

@@ -1,5 +1,6 @@
 import AIROOMCore
 import AIROOMIdentity
+import AIROOMWording
 import Foundation
 
 /// The files a member's program keeps for itself. They are read only when the owner asks to import from them.
@@ -51,7 +52,7 @@ struct MemberCardCommands {
 
     private func addTeam(to commands: HostCommands) {
         commands.onAsk("members.add") { (with: New) in
-            guard gate.isOpen else { throw HostError("cannotEdit", words.memberCardsAreLocked()) }
+            guard gate.isOpen else { throw HostError("cannotEdit", words.notEditable()) }
             let template = MemberTemplate.named(with.template)
             guard let program = Executor(rawValue: with.program), program != .unavailable, with.template == nil || template != nil else { throw HostError.badCall }
             guard let agent = host.addMember(template: template, executor: program, name: with.name) else { throw HostError("notChanged") }
@@ -123,7 +124,7 @@ struct MemberCardCommands {
             try gate.card(with.agent)
             guard host.storage.canPersist, let store = host.state.persistence else { throw HostError("cannotStore", words.memberPicturesNeedStorage()) }
             switch AttachmentImporter(persistence: store).importMemberImage(URL(fileURLWithPath: with.path), decodes: { _ in true }) {
-            case .failure(let problem): throw HostError("badPicture", words.imageFailure(problem))
+            case .failure(let problem): throw HostError("badPicture", MemberPresentation(language: words.language).imageFailure(problem))
             case .success(let picture): try gate.update(with.agent) { $0.show(picture, asAvatar: with.isAvatar) }
             }
         }

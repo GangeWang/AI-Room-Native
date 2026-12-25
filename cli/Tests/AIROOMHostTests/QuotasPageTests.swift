@@ -5,7 +5,7 @@ import Foundation
 import XCTest
 
 /// Answers instead of the official programs, so nothing is started.
-private final class MadeUpQuotas: AccountQuotaReading, @unchecked Sendable {
+final class MadeUpQuotas: AccountQuotaReading, @unchecked Sendable {
     let answer: @Sendable (Executor) async -> AccountQuota
     private let lock = NSLock()
     private var asked: [Executor] = []

@@ -1,5 +1,6 @@
 import AIROOMCore
 import AIROOMIdentity
+import AIROOMWording
 import Foundation
 
 /// One member's desk, by member id: the open topic, what is being typed and the topics
@@ -85,7 +86,7 @@ final class DeskPage: HostPage {
         commands.on("desk.renameTopic") { [self] (with: Title) in
             _ = try door.topic(with.topic)
             try door.canEdit()
-            host.desk.engine.renameTopic(with.topic, title: door.words.deskSavedTopic(with.title))
+            host.desk.engine.renameTopic(with.topic, title: NamePresentation(language: door.words.language).savedTopic(with.title))
         }
         commands.on("desk.proposeMemories") { [self] (with: TopicID) in
             let topic = try door.topic(with.topic)
@@ -124,16 +125,17 @@ final class DeskPage: HostPage {
     private func content(_ agent: MemberID) -> ViewContent? {
         guard let card = host.member(agent) else { return nil }
         let words = door.words, topic = host.activeTopic(for: agent), executor = host.executor(of: agent)
+        let names = NamePresentation(language: words.language)
         let isBusy = host.isBusy(agent), files = host.attachments(for: agent)
         let topics = host.archive.conversations.filter { $0.agent == agent }.sorted { $0.updatedAt > $1.updatedAt }.map {
-            TopicRow(id: $0.id, title: words.deskTopic($0.title), updatedAt: $0.updatedAt, isArchived: $0.archived, messages: $0.messages.count)
+            TopicRow(id: $0.id, title: names.topic($0.title), updatedAt: $0.updatedAt, isArchived: $0.archived, messages: $0.messages.count)
         }
         return ViewContent(values: [
             "member": Member(look: MemberLook(card), executor: executor.rawValue, isAvailable: executor != .unavailable,
                              notice: executor == .unavailable ? card.unavailableNotice(in: words.language) : nil, acceptsFiles: executor.acceptsFiles),
             "canEdit": host.storage != .unavailable, "canSave": host.storage == .saved,
             "topic": topic.map {
-                Topic(id: $0.id, title: words.deskTopic($0.title), model: $0.model, effort: $0.effort, workFolder: $0.workFolder,
+                Topic(id: $0.id, title: names.topic($0.title), model: $0.model, effort: $0.effort, workFolder: $0.workFolder,
                       continues: $0.sessionID != nil, canProposeMemories: Self.canPropose($0, host),
                       isProposingMemories: host.memberLife.proposingMemory.contains($0.id))
             },

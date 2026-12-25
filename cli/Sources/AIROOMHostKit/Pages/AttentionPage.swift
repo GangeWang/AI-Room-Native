@@ -1,5 +1,6 @@
 import AIROOMCore
 import AIROOMIdentity
+import AIROOMWording
 import Foundation
 
 /// What waits for the owner. Opening an item never answers or accepts anything.
@@ -34,7 +35,7 @@ struct AttentionPage: HostPage {
 
 extension AttentionPage.Item {
     init(_ item: AttentionItem, _ words: HostWords) {
-        let words = words.attention(item.reason)
+        let said = AttentionPresentation(language: words.language).text(item.reason)
         let (target, id): (String, String) = switch item.target {
         case .room(let id): ("room", id.uuidString)
         case .roundtable(let id): ("roundtable", id.uuidString)
@@ -43,7 +44,7 @@ extension AttentionPage.Item {
         case .member(let id): ("member", id.rawValue)
         case .memberCard(let id): ("memberCard", id.rawValue)
         }
-        self.init(id: item.id, kind: item.kind.rawValue, title: words.title, detail: words.detail.trimmingCharacters(in: .whitespacesAndNewlines),
+        self.init(id: item.id, kind: item.kind.rawValue, title: said.title, detail: said.detail.trimmingCharacters(in: .whitespacesAndNewlines),
                   target: target, targetID: id)
     }
 }
