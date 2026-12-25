@@ -74,6 +74,11 @@ public final class WorkspaceStaging {
             .allSatisfy { (try? copies.snapshots.isPlainDirectory($0)) == true }
     }
 
+    func requireNoWriteBack(_ id: UUID) throws {
+        let journal = stageDirectory(id).appendingPathComponent("write-back.json")
+        if try TransactionFiles().entry(at: journal) != nil { throw WorkspaceError.recoveryRequired(journal.path) }
+    }
+
     func requireFinished(_ id: UUID) throws {
         guard !copies.exists(unfinishedMark(id)) else { throw WorkspaceError.missing(workingDirectory(id).path) }
     }
@@ -344,8 +349,7 @@ public final class WorkspaceStaging {
 
     public func discard(id: UUID) throws {
         let directory = stageDirectory(id)
-        let journal = directory.appendingPathComponent("write-back.json")
-        guard !copies.exists(journal) else { throw WorkspaceError.recoveryRequired(journal.path) }
+        try requireNoWriteBack(id)
         guard directory.deletingLastPathComponent().standardizedFileURL == storage else { throw WorkspaceError.unsafeFile(directory.path) }
         guard copies.exists(directory) else { return }
         // Renamed first: when a removal stops half-way, what is left must not pass for a copy in which
@@ -371,22 +375,33 @@ public final class WorkspaceStaging {
     private func writtenDirectory(_ id: UUID) -> URL { stageDirectory(id).appendingPathComponent("written", isDirectory: true) }
 
     private func written(_ id: UUID) throws -> [String: WrittenFile] {
-        let list = writtenDirectory(id).appendingPathComponent("files.json")
+        let directory = writtenDirectory(id)
+        if let entry = try TransactionFiles().entry(at: directory), entry.kind != .directory {
+            throw WorkspaceError.unsafeFile(directory.path)
+        }
+        let list = directory.appendingPathComponent("files.json")
         guard copies.exists(list) else { return [:] }
-        return try JSONDecoder().decode([WrittenFile].self, from: copies.read(list)).reduce(into: [:]) { $0[$1.path] = $1 }
+        let rows = try JSONDecoder().decode([WrittenFile].self, from: WorkspaceDirectory.readRegularFile(list).data)
+        var known: [String: WrittenFile] = [:]
+        for row in rows {
+            try WorkspaceDirectory.pathComponents(row.path)
+            if let file = row.file, UUID(uuidString: file)?.uuidString != file { throw WorkspaceError.unsafeFile(list.path) }
+            known[row.path] = row
+        }
+        return known
     }
 
-    private func saveWritten(_ files: [String: WrittenFile], _ id: UUID) throws {
-        try copies.create(writtenDirectory(id))
-        try copies.snapshots.write(JSONEncoder().encode(Array(files.values)), to: writtenDirectory(id).appendingPathComponent("files.json"), atomic: true)
+    private func saveWritten(_ files: [String: WrittenFile], in directory: URL) throws {
+        try copies.create(directory)
+        try copies.snapshots.write(JSONEncoder().encode(Array(files.values)), to: directory.appendingPathComponent("files.json"), atomic: true)
     }
 
     /// Keeps a version for `saveWritten`. Nothing refers to it before that.
-    private func keep(_ file: URL?, _ path: String, _ id: UUID, accepted: Bool) throws -> WrittenFile {
+    private func keep(_ file: URL?, _ path: String, in directory: URL, accepted: Bool) throws -> WrittenFile {
         guard let file else { return WrittenFile(path: path, file: nil, accepted: accepted) }
         let name = UUID().uuidString
-        try copies.create(writtenDirectory(id))
-        try copies.copy(file, to: writtenDirectory(id).appendingPathComponent(name))
+        try copies.create(directory)
+        try copies.copy(file, to: directory.appendingPathComponent(name))
         return WrittenFile(path: path, file: name, accepted: accepted)
     }
 
@@ -433,9 +448,9 @@ public final class WorkspaceStaging {
         let compared = try comparison(id, with: original)
         var known = try written(id)
         for change in try Self.compare(compared.before, compared.after) where try known[change.path] == nil && compared.isThere(change.path) {
-            known[change.path] = try keep(compared.after[change.path], change.path, id, accepted: false)
+            known[change.path] = try keep(compared.after[change.path], change.path, in: writtenDirectory(id), accepted: false)
         }
-        if !known.isEmpty { try saveWritten(known, id) }
+        if !known.isEmpty { try saveWritten(known, in: writtenDirectory(id)) }
     }
 
     /// `apply` for a folder that may already hold some of the copy, or an earlier version of it. What is there is left alone,
@@ -444,17 +459,16 @@ public final class WorkspaceStaging {
     /// With `remembers`, what is written is noted as part of the same transaction: the saved state may never say so, and the
     /// copy goes on changing. The baseline stays, for the owner can take the files back.
     func writeBack(id: UUID, original: URL, remembers: Bool = false, commit: () throws -> Void = {}) throws {
+        try requireNoWriteBack(id)
         let journal = stageDirectory(id).appendingPathComponent("write-back.json")
-        guard !copies.exists(journal) else { throw WorkspaceError.recoveryRequired(journal.path) }
         let compared = try comparison(id, with: original), known = try written(id)
-        var edits: [WorkspaceDirectory.Edit] = [], noted = known
+        var edits: [WorkspaceDirectory.Edit] = [], delivered = Set<String>()
         for path in Set(compared.before.keys).union(compared.after.keys).union(known.keys).sorted() {
             let old = compared.before[path], new = compared.after[path], sent = known[path]
             let unchanged = try Comparison.same(old, new)
             // The copy has nothing for this file, and nobody can say that the one in the folder is not the owner's.
             if unchanged, sent?.accepted != true { continue }
-            // All copying is done before anything is written, so that a full disk stops it here.
-            if remembers { noted[path] = try keep(new, path, id, accepted: true) }
+            if remembers { delivered.insert(path) }
             if try compared.isThere(path) { continue }
             if let sent, try !compared.holds(old, path) {
                 let version = sent.file.map(writtenDirectory(id).appendingPathComponent)
@@ -466,11 +480,33 @@ public final class WorkspaceStaging {
             }
             edits.append(.init(path: path, before: old, after: new))
         }
-        func finish() throws {
-            if remembers, !noted.isEmpty { try saveWritten(noted, id) }
-            try commit()
+        guard remembers, !delivered.isEmpty else {
+            // Task merges and legacy projects keep their own commit and resume protocols.
+            if edits.isEmpty { try commit() } else { try compared.target.transact(edits, journal: journal, commit: commit) }
+            return
         }
-        if edits.isEmpty { try finish() } else { try compared.target.transact(edits, journal: journal, commit: finish) }
+
+        // An acceptance can be retried after the files reached disk but saving the archive failed.
+        // Freeze the previous receipt along with the files. Never build the next receipt in place.
+        let written = writtenDirectory(id)
+        let transaction = DeskRecovery(folder: original, journal: journal, targets: [.written: written], copies: copies)
+        let identity = try ProjectWriteIdentity(original, round: id)
+        let record = try transaction.prepare(edits, preservePermissions: true, project: identity) { frozen, folder in
+            let installed = Dictionary(uniqueKeysWithValues: frozen.map { ($0.path, $0) })
+            let next = folder.appendingPathComponent("next", isDirectory: true)
+            var noted: [String: WrittenFile] = [:]
+            for path in delivered {
+                let file = installed[path] != nil ? installed[path]?.after : compared.after[path]
+                noted[path] = try keep(file, path, in: next, accepted: true)
+            }
+            for (path, old) in known where !delivered.contains(path) {
+                let file = old.file.map { written.appendingPathComponent($0) }
+                noted[path] = try keep(file, path, in: next, accepted: old.accepted)
+            }
+            try saveWritten(noted, in: next)
+            return [.written: next]
+        }
+        try transaction.apply(record, commit: commit)
     }
 
     /// Whether the app was stopped, or ran out of space, in the middle of a write-back into a folder of its own.

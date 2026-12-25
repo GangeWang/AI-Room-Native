@@ -1,0 +1,373 @@
+import AIROOMFiles
+import Foundation
+import XCTest
+@testable import AIROOMCore
+
+/// A project awaiting acceptance, including its real persistent store and an isolated, reversible trash.
+@MainActor
+final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
+    private struct Attempt {
+        let b: Bench
+        let stage: URL
+        let journal: URL
+        let store: LocalStateStore
+        let host: ArchiveState
+        let flows: ProjectFlowCoordinator
+    }
+
+    private let fm = FileManager.default
+    private var rejectJournal = false
+    private var moves: [URL] = []
+
+    private func restart(_ store: LocalStateStore, _ b: Bench) throws -> Attempt {
+        let host = ArchiveState(persistence: store, runner: FakeCLIRunner([:]))
+        host.acceptLoadedState(try store.load())
+        let stage = try roundCopy(b)
+        let services = ProjectFlowServices(
+            runner: b.runner, workspace: root, quotaWaits: RecordingQuotaWaits(), activity: activity,
+            report: { [unowned self] in reports.append($0) }, moveToTrash: { [unowned self] url in
+                if rejectJournal && url.lastPathComponent == "write-back.json" { throw CocoaError(.fileWriteNoPermission) }
+                let target = root.appendingPathComponent(UUID().uuidString)
+                try fm.moveItem(at: url, to: target)
+                moves.append(target)
+            })
+        return Attempt(b: b, stage: stage, journal: stage.appendingPathComponent("write-back.json"),
+                       store: store, host: host, flows: ProjectFlowCoordinator(state: host, services: services))
+    }
+
+    /// Leave a real journal by failing its final removal. Reconstruct the earlier interruption point
+    /// by restoring just the second destination and the receipt from the transaction's frozen inputs.
+    private func interrupted(partial: Bool = false, pending: Bool = false, prior: Bool = false) async throws -> Attempt {
+        let b = try await atAcceptance { work in
+            try Data("A1".utf8).write(to: work.appendingPathComponent("kept/keep.txt"))
+            try Data("B1".utf8).write(to: work.appendingPathComponent("sample.txt"))
+        }
+        let store = try XCTUnwrap(b.state.persistence)
+        let stage = try roundCopy(b), round = try XCTUnwrap(b.flow.activeRound)
+        let source = b.source, folder = stage.deletingLastPathComponent()
+        if prior {
+            let staging = try WorkspaceStaging(storage: folder)
+            try staging.writeBack(id: round.id, original: source, remembers: true)
+            try fm.copyItem(at: stage.appendingPathComponent("written"), to: root.appendingPathComponent("prior"))
+            try write("A2", to: staging.workingDirectory(round.id).appendingPathComponent("kept/keep.txt"))
+            try write("B2", to: staging.workingDirectory(round.id).appendingPathComponent("sample.txt"))
+        }
+        if pending {
+            b.state.archive.projectFlows[0].plan?.tasks.append(
+                FlowTask(key: "later", roundKey: round.key, title: "Later", member: .codex, goal: "Finish"))
+            b.state.archive.projectFlows[0].paused = true
+        }
+        try store.save(b.state.archive)
+        let failure = HalfwayRemoval()
+        failure.fails = true
+        let writer = try WorkspaceStaging(storage: folder, copies: WorkspaceCopies(manager: failure))
+        let journal = stage.appendingPathComponent("write-back.json")
+        XCTAssertThrowsError(try writer.writeBack(id: round.id, original: source, remembers: true)) { error in
+            guard case WorkspaceError.recoveryRequired(let path) = error else { return XCTFail("\(error)") }
+            XCTAssertEqual(path, journal.path)
+        }
+        XCTAssertEqual(b.text("kept/keep.txt"), prior ? "A2" : "A1")
+        XCTAssertEqual(b.text("sample.txt"), prior ? "B2" : "B1")
+        if partial {
+            let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: journal))
+            XCTAssertEqual(record.edits.map(\.path), ["kept/keep.txt", "sample.txt"])
+            let tx = stage.appendingPathComponent("transaction-\(record.id.uuidString)")
+            let second = WorkspaceDirectory.Edit(path: "sample.txt", before: tx.appendingPathComponent("after-1"),
+                                                after: tx.appendingPathComponent("before-1"), checkPermissions: true)
+            try WorkspaceDirectory(source).recover([second])
+            let written = stage.appendingPathComponent("written")
+            try fm.moveItem(at: written, to: root.appendingPathComponent("held"))
+            if prior { try fm.copyItem(at: tx.appendingPathComponent("written-before"), to: written) }
+        }
+        return try restart(store, b)
+    }
+
+    private func roundTrip(partial: Bool, prior: Bool) async throws {
+        let a = try await interrupted(partial: partial, prior: prior)
+        let id = a.b.id, notice = try XCTUnwrap(a.flows.pendingWrite(id))
+        XCTAssertTrue(notice.canRecover)
+        XCTAssertEqual(notice.roundNumber, 1)
+        XCTAssertEqual(notice.paths, ["kept/keep.txt", "sample.txt"])
+        a.flows.acceptRound(id)
+        XCTAssertTrue(exists(a.journal))
+        try a.flows.recoverWrite(notice)
+        XCTAssertNil(a.flows.pendingWrite(id))
+        XCTAssertFalse(exists(a.journal))
+        XCTAssertEqual(a.b.text("kept/keep.txt"), prior ? "A1" : "Kept")
+        XCTAssertEqual(a.b.text("sample.txt"), prior ? "B1" : "Original fixture")
+        let written = a.stage.appendingPathComponent("written")
+        if prior {
+            XCTAssertTrue(try WorkspaceCopies().snapshots.sameTree(written, root.appendingPathComponent("prior")))
+        } else { XCTAssertFalse(exists(written)) }
+        let next = try restart(a.store, a.b)
+        next.flows.acceptRound(id)
+        try await waitUntil { !running }
+        XCTAssertEqual(try a.store.load().projectFlows.first?.step, .completed)
+        XCTAssertEqual(a.b.text("kept/keep.txt"), prior ? "A2" : "A1")
+        XCTAssertEqual(a.b.text("sample.txt"), prior ? "B2" : "B1")
+    }
+
+    func testFirstFileThenRetry() async throws { try await roundTrip(partial: true, prior: false) }
+    func testAllFilesThenRetry() async throws { try await roundTrip(partial: false, prior: false) }
+    func testFirstFileRestoresPreviousReceipt() async throws { try await roundTrip(partial: true, prior: true) }
+    func testAllFilesRestoresPreviousReceipt() async throws { try await roundTrip(partial: false, prior: true) }
+
+    func testUnresolvedWritePreservesPendingWorkAndRefusesOrdinaryDeletion() async throws {
+        let a = try await interrupted(partial: true, pending: true)
+        let id = a.b.id, old = a.host.archive.projectFlows
+        let bytes = try Data(contentsOf: a.journal), calls = a.b.runner.requests.count
+        XCTAssertTrue(try XCTUnwrap(old.first).awaitsWithOpenTasks)
+        func refused(_ change: () -> Void, line: UInt = #line) {
+            reports.removeAll()
+            change()
+            guard reports.count == 1, case .applyFailed(WorkspaceError.recoveryRequired(let path))? = reports.last else {
+                return XCTFail("Expected an immediate write recovery notice", line: line)
+            }
+            XCTAssertEqual(URL(fileURLWithPath: path).resolvingSymlinksInPath(), a.journal.resolvingSymlinksInPath(), line: line)
+        }
+        refused { XCTAssertFalse(a.flows.addTask(id, member: .codex, goal: "extra")) }
+        refused { XCTAssertFalse(a.flows.returnRound(id, opinion: "revision")) }
+        refused { XCTAssertFalse(a.flows.supplementTask(id, member: .codex, text: "also")) }
+        refused { a.flows.resume(id) }
+        refused { a.flows.acceptRound(id) }
+        refused { a.flows.chooseLead(id, agent: .codex) }
+        refused { a.flows.confirmPlan(id, reviewLevel: .standard) }
+        refused { a.flows.ruleDisputes(id, taskID: UUID(), verdicts: [:]) }
+        refused { a.flows.handOverQuotaWork(id, from: .codex, to: .claude) }
+        refused { a.flows.startNewSegment(id) }
+        refused { a.flows.startRound(id, note: "restart") }
+        refused { a.flows.requestPlanChange(id, note: "rewrite") }
+        XCTAssertFalse(a.flows.delete(id))
+        try await waitUntil { !running }
+        XCTAssertEqual(a.host.archive.projectFlows, old)
+        XCTAssertEqual(try a.store.load().projectFlows, old)
+        XCTAssertEqual(a.b.runner.requests.count, calls)
+        XCTAssertEqual(try Data(contentsOf: a.journal), bytes)
+        XCTAssertTrue(moves.isEmpty)
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "A1")
+        XCTAssertEqual(a.b.text("sample.txt"), "Original fixture")
+        XCTAssertFalse(exists(a.store.root.appendingPathComponent(".pending-project-\(id.uuidString)")))
+        let other = try XCTUnwrap(a.flows.create(title: "Other", folder: a.b.source.path, members: [.claude, .codex], reviewLevel: .standard))
+        XCTAssertNil(a.flows.pendingWrite(other))
+        XCTAssertTrue(a.flows.delete(other))
+    }
+
+    func testOlderSavedPlanCannotBypassAnUnlistedRoundsJournal() async throws {
+        let a = try await interrupted()
+        let old = a.host.archive.projectFlows, id = a.b.id
+        let elsewhere = a.stage.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: elsewhere, withIntermediateDirectories: false)
+        let unseen = elsewhere.appendingPathComponent("write-back.json")
+        try fm.moveItem(at: a.journal, to: unseen)
+        let notice = try XCTUnwrap(a.flows.pendingWrite(id))
+        XCTAssertNil(notice.roundNumber)
+        XCTAssertFalse(notice.canRecover)
+        let count = a.b.runner.requests.count
+        XCTAssertFalse(a.flows.addTask(id, member: .codex, goal: "new"))
+        XCTAssertFalse(a.flows.returnRound(id, opinion: "revise"))
+        XCTAssertFalse(a.flows.delete(id))
+        try await waitUntil { !running }
+        XCTAssertEqual(a.b.runner.requests.count, count)
+        XCTAssertEqual(a.host.archive.projectFlows, old)
+        XCTAssertTrue(exists(unseen))
+        XCTAssertTrue(moves.isEmpty)
+    }
+
+    func testStaleJournalForAcceptedRoundNeverUndoesAnAcceptedResult() async throws {
+        let a = try await interrupted()
+        let seen = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        a.host.archive.projectFlows[0].plan?.rounds[0].status = .accepted
+        let current = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertFalse(current.canRecover)
+        XCTAssertThrowsError(try a.flows.recoverWrite(seen))
+        XCTAssertThrowsError(try a.flows.recoverWrite(current))
+        XCTAssertEqual(a.b.text("sample.txt"), "B1")
+        XCTAssertTrue(exists(a.journal))
+        XCTAssertTrue(moves.isEmpty)
+    }
+
+    func testWorkspaceCannotReplaceOrDiscardRoundWithJournal() async throws {
+        let a = try await interrupted()
+        let workspace = try ProjectWorkspace(root: a.store.root, flowID: a.b.id)
+        let round = try XCTUnwrap(a.b.flow.activeRound?.id)
+        let task = UUID()
+        let taskStage = workspace.tasks.stageDirectory(task)
+        let before = try Data(contentsOf: a.journal)
+        let taskFolder = try workspace.tasks.prepare(id: task, source: a.b.source)
+        func refused<T>(_ action: @autoclosure () throws -> T, line: UInt = #line) {
+            XCTAssertThrowsError(try action(), line: line) {
+                guard case WorkspaceError.recoveryRequired(let path) = $0 else { return XCTFail("\($0)", line: line) }
+                XCTAssertEqual(URL(fileURLWithPath: path).resolvingSymlinksInPath(), a.journal.resolvingSymlinksInPath(), line: line)
+            }
+        }
+        refused(try workspace.taskFolder(task, round: round))
+        refused(try workspace.mergeTask(task, round: round))
+        let pending = taskStage.appendingPathComponent("write-back.json")
+        try Data("{}".utf8).write(to: pending)
+        refused(try workspace.merged(task, round: round))
+        let reported = try workspace.rounds.changes(id: round)
+        refused(try workspace.reopenRound(round, original: a.b.source.path, reported: reported))
+        refused(try workspace.acceptRound(round, original: a.b.source.path, reported: []))
+        refused(try workspace.acceptRound(round, original: a.b.source.path))
+        refused(try workspace.roundFolder(round, original: a.b.source.path))
+        refused(try workspace.roundFolder(round, original: a.b.source.path, fresh: true))
+        refused(try workspace.rounds.writeBack(id: round, original: a.b.source, remembers: true))
+        // The destination is already up to date. Even the no-edit path must refuse its commit.
+        var committed = false
+        refused(try workspace.rounds.writeBack(id: round, original: a.b.source) { committed = true })
+        XCTAssertFalse(committed)
+        refused(try workspace.rounds.discard(id: round))
+        workspace.dropRound(round)
+        XCTAssertEqual(try Data(contentsOf: a.journal), before)
+        XCTAssertTrue(exists(taskFolder))
+        XCTAssertTrue(exists(pending))
+        XCTAssertEqual(a.b.text("sample.txt"), "B1")
+    }
+
+    func testMissingTransactionCannotOverwriteOriginalsOrHideJournal() async throws {
+        let a = try await interrupted()
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: a.journal))
+        let directory = a.stage.appendingPathComponent("transaction-\(record.id.uuidString)")
+        try fm.moveItem(at: directory, to: root.appendingPathComponent("elsewhere"))
+        XCTAssertFalse(try XCTUnwrap(a.flows.pendingWrite(a.b.id)).canRecover)
+        XCTAssertThrowsError(try a.flows.recoverWrite(notice))
+        XCTAssertTrue(exists(a.journal))
+        XCTAssertEqual(a.b.text("sample.txt"), "B1")
+    }
+
+    func testChangedOriginalConflictsBeforeAnyOtherRestoration() async throws {
+        let a = try await interrupted()
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        try write("Owner", to: a.b.source.appendingPathComponent("kept/keep.txt"))
+        XCTAssertThrowsError(try a.flows.recoverWrite(notice)) { error in
+            guard case WorkspaceError.conflict(["kept/keep.txt"]) = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "Owner")
+        XCTAssertEqual(a.b.text("sample.txt"), "B1")
+        XCTAssertTrue(exists(a.journal))
+        XCTAssertTrue(moves.isEmpty)
+    }
+
+    func testReceiptConflictLeavesAllUserFilesAlone() async throws {
+        let a = try await interrupted(prior: true)
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        try write("newer", to: a.stage.appendingPathComponent("written/files.json"))
+        XCTAssertThrowsError(try a.flows.recoverWrite(notice))
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "A2")
+        XCTAssertEqual(a.b.text("sample.txt"), "B2")
+        XCTAssertTrue(exists(a.journal))
+    }
+
+    func testChangedWorkCannotRewriteEvidence() async throws {
+        let a = try await interrupted(partial: true)
+        let work = a.stage.appendingPathComponent("work/kept/keep.txt")
+        try write("New revision", to: work)
+        try a.flows.recoverWrite(XCTUnwrap(a.flows.pendingWrite(a.b.id)))
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "Kept")
+        XCTAssertEqual(try String(contentsOf: work, encoding: .utf8), "New revision")
+    }
+
+    func testAnotherDirectoryAtTheOriginalPathCannotBeRolledBack() async throws {
+        let a = try await interrupted()
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        let other = root.appendingPathComponent("old-project")
+        try fm.moveItem(at: a.b.source, to: other)
+        try fm.copyItem(at: other, to: a.b.source)
+        XCTAssertThrowsError(try a.flows.recoverWrite(notice))
+        XCTAssertFalse(try XCTUnwrap(a.flows.pendingWrite(a.b.id)).canRecover)
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "A1")
+        XCTAssertTrue(exists(a.journal))
+    }
+
+    func testChangedNoticeAndReadOnlyStateBlockRecovery() async throws {
+        let a = try await interrupted()
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        a.host.storageAvailable = false
+        XCTAssertThrowsError(try a.flows.recoverWrite(notice))
+        a.host.storageAvailable = true
+        activity.flowRunning = true
+        XCTAssertThrowsError(try a.flows.recoverWrite(notice))
+        activity.flowRunning = false
+        activity.roomRunning = true
+        XCTAssertThrowsError(try a.flows.recoverWrite(notice))
+        activity.roomRunning = false
+        let data = try Data(contentsOf: a.journal)
+        try (data + Data("\n".utf8)).write(to: a.journal, options: .atomic)
+        XCTAssertThrowsError(try a.flows.recoverWrite(notice))
+        XCTAssertThrowsError(try a.flows.finishManualWrite(notice))
+        XCTAssertTrue(moves.isEmpty)
+        XCTAssertEqual(a.b.text("sample.txt"), "B1")
+        XCTAssertTrue(exists(a.journal))
+    }
+
+    func testCleanupRetryDoesNotRevertALaterEdit() async throws {
+        let a = try await interrupted()
+        rejectJournal = true
+        XCTAssertThrowsError(try a.flows.recoverWrite(XCTUnwrap(a.flows.pendingWrite(a.b.id))))
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "Kept")
+        XCTAssertTrue(exists(a.journal))
+        try write("Owner", to: a.b.source.appendingPathComponent("sample.txt"))
+        rejectJournal = false
+        try a.flows.recoverWrite(XCTUnwrap(a.flows.pendingWrite(a.b.id)))
+        XCTAssertEqual(a.b.text("sample.txt"), "Owner")
+        XCTAssertNil(a.flows.pendingWrite(a.b.id))
+    }
+
+    func testLegacyJournalRequiresExplicitManualConfirmationAndMatchingRevision() async throws {
+        let b = try await atAcceptance()
+        let store = try XCTUnwrap(b.state.persistence)
+        try store.save(b.state.archive)
+        let a = try restart(store, b)
+        let old: [String: Any] = ["destination": b.source.path, "edits": [
+            ["path":"sample.txt","before":a.stage.appendingPathComponent("baseline/sample.txt").path,
+             "after":a.stage.appendingPathComponent("work/sample.txt").path]]]
+        let data = try JSONSerialization.data(withJSONObject: old)
+        try data.write(to: a.journal)
+        let seen = try XCTUnwrap(a.flows.pendingWrite(b.id))
+        XCTAssertFalse(seen.canRecover)
+        XCTAssertTrue(seen.canFinishManually)
+        XCTAssertThrowsError(try a.flows.recoverWrite(seen))
+        try (data + Data("\n".utf8)).write(to: a.journal, options: .atomic)
+        XCTAssertThrowsError(try a.flows.finishManualWrite(seen))
+        XCTAssertTrue(moves.isEmpty)
+        try a.flows.finishManualWrite(XCTUnwrap(a.flows.pendingWrite(b.id)))
+        XCTAssertNil(a.flows.pendingWrite(b.id))
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
+        XCTAssertTrue(exists(a.stage.appendingPathComponent("work/sample.txt")))
+        XCTAssertEqual(moves.count, 1)
+        XCTAssertFalse(exists(a.journal))
+    }
+
+    func testRetryAfterARollbackInterruptedBetweenFiles() async throws {
+        let a = try await interrupted()
+        try write("Original fixture", to: a.b.source.appendingPathComponent("sample.txt"))
+        let relaunched = try restart(a.store, a.b)
+        try relaunched.flows.recoverWrite(XCTUnwrap(relaunched.flows.pendingWrite(a.b.id)))
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "Kept")
+        XCTAssertEqual(a.b.text("sample.txt"), "Original fixture")
+        XCTAssertFalse(exists(a.journal))
+    }
+
+    func testAddAndDeletionReverseOnlyRecordedPaths() async throws {
+        let b = try await atAcceptance { work in
+            try FileManager.default.removeItem(at: work.appendingPathComponent("sample.txt"))
+            try Data("fresh".utf8).write(to: work.appendingPathComponent("new.txt"))
+        }
+        let store = try XCTUnwrap(b.state.persistence)
+        try store.save(b.state.archive)
+        let folder = try roundCopy(b).deletingLastPathComponent()
+        let failure = HalfwayRemoval()
+        failure.fails = true
+        let writer = try WorkspaceStaging(storage: folder, copies: WorkspaceCopies(manager: failure))
+        try write("owner", to: b.source.appendingPathComponent("extra.txt"))
+        XCTAssertThrowsError(try writer.writeBack(id: XCTUnwrap(b.flow.activeRound?.id), original: b.source, remembers: true))
+        XCTAssertNil(b.text("sample.txt"))
+        XCTAssertEqual(b.text("new.txt"), "fresh")
+        let a = try restart(store, b)
+        try a.flows.recoverWrite(XCTUnwrap(a.flows.pendingWrite(b.id)))
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
+        XCTAssertNil(b.text("new.txt"))
+        XCTAssertEqual(b.text("extra.txt"), "owner")
+    }
+}

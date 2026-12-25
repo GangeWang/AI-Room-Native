@@ -46,8 +46,10 @@ struct ProjectRemoval {
         let copies = journal.copies(id)
         let hasCopies: Bool
         let flow = archive.projectFlows[index]
-        do { hasCopies = try journal.begin(flow, room: archive.rooms.first { $0.id == flow.roomID }) }
-        catch {
+        do {
+            try ProjectWriteRecovery(root: store.root, flow: flow).requireClear()
+            hasCopies = try journal.begin(flow, room: archive.rooms.first { $0.id == flow.roomID })
+        } catch {
             report(.locatingCopiesFailed(error))
             return false
         }

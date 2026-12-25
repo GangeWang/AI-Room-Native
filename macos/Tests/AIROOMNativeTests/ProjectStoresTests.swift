@@ -488,6 +488,38 @@ final class ProjectStoresTests: XCTestCase {
     }
 
     @MainActor
+    func testPendingProjectWriteIsPerProjectAndBlocksDeletionAndEdits() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, store, source) = try await makeModel(runner: runner)
+        let project = model.projectFlow
+        var flow = ProjectFlow(title: "Interrupted", folder: source.deletingLastPathComponent().path, members: [.claude, .codex])
+        var round = FlowRound(key: "one", title: "First", goal: "Check")
+        round.status = .awaitingAcceptance
+        flow.plan = FlowPlan(objective: "Test", scope: "", deliverables: [], acceptance: [], rounds: [round], tasks: [])
+        flow.step = .acceptance
+        model.archiveStore.state.archive.projectFlows = [flow]
+        let copy = store.root.appendingPathComponent("flows/\(flow.id)/rounds/\(round.id)", isDirectory: true)
+        XCTAssertNil(project.pendingWrite(flow.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+        let journal = copy.appendingPathComponent("write-back.json")
+        try Data("{}".utf8).write(to: journal)
+        let notice = try XCTUnwrap(project.pendingWrite(flow.id))
+        XCTAssertEqual(notice.roundNumber, 1)
+        XCTAssertFalse(notice.canRecover)
+        XCTAssertFalse(project.canDeleteFlow(flow.id))
+        project.deleteFlow(flow.id)
+        XCTAssertEqual(project.flows.first?.id, flow.id)
+        XCTAssertFalse(project.returnRound(flow.id, opinion: "revise"))
+        XCTAssertFalse(project.addFlowTask(flow.id, member: .codex, goal: "extra"))
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "Original fixture")
+        try FileManager.default.removeItem(at: journal)
+        XCTAssertNil(project.pendingWrite(flow.id))
+        XCTAssertTrue(project.canDeleteFlow(flow.id))
+    }
+
+    @MainActor
     private func makeModel(state: SavedState = SavedState(), runner: FakeCLIRunner,
                            quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
         async throws -> (WorkbenchModel, LocalStateStore, URL) {

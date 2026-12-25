@@ -53,7 +53,7 @@ struct ProjectRoomView: View {
                             .buttonStyle(.plain)
                             .contextMenu {
                                 Button(t("刪除專案紀錄", "Delete project record"), role: .destructive) { confirmDelete = flow.id }
-                                    .disabled(!store.canDeleteFlow)
+                                    .disabled(!store.canDeleteFlow(flow.id))
                             }
                         }
                     }
@@ -95,7 +95,7 @@ struct ProjectRoomView: View {
         .confirmationDialog(t("刪除這個專案的紀錄？副本會移到垃圾桶，原始資料夾不受影響。", "Delete this project's record? Its copies go to the Trash; the original folder is untouched."),
                             isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
             Button(t("刪除", "Delete"), role: .destructive) { if let id = confirmDelete { store.deleteFlow(id) } }
-                .disabled(!store.canDeleteFlow)
+                .disabled(!(confirmDelete.map { store.canDeleteFlow($0) } ?? false))
         }
     }
 }
@@ -121,7 +121,11 @@ struct FlowDetailView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    nextStep.disabled(!store.canRunProjects)
+                    if let notice = store.pendingWrite(flow.id) {
+                        ProjectWriteRecoveryPanel(store: store, notice: notice)
+                    } else {
+                        nextStep.disabled(!store.canRunProjects)
+                    }
                     Picker("", selection: $tab) {
                         Text(t("會議室", "Room")).tag(0)
                         Text(t("看板", "Board")).tag(1)
@@ -161,7 +165,7 @@ struct FlowDetailView: View {
                 Spacer()
                 Text(t("第 \(flow.segment) 段 · 呼叫 \(flow.calls) 次", "Segment \(flow.segment) · \(flow.calls) calls"))
                     .font(.caption).foregroundStyle(.secondary)
-                if flow.step == .executing {
+                if flow.step == .executing && store.pendingWrite(flow.id) == nil {
                     if store.flowRunning ? flow.paused : flow.canContinue {
                         Button(t("繼續", "Resume")) { store.resumeFlow(flow.id) }.disabled(!store.canRunProjects || store.flowRunning)
                     } else if store.flowRunning {
@@ -492,6 +496,7 @@ struct FlowRoom: View {
     }
     /// Only a new task or a requirement can be sent while a project runs.
     private var isMessage: Bool { purpose == 0 || !working || mentioned == nil }
+    private var blockedByWrite: Bool { !isMessage && store.pendingWrite(flow.id) != nil }
     /// The round is reported on or waits for the owner: a new task sends it back to work first.
     private var reopens: Bool { [.checking, .awaitingAcceptance].contains(flow.activeRound?.status) }
 
@@ -533,14 +538,14 @@ struct FlowRoom: View {
                         .textFieldStyle(.roundedBorder).onSubmit(send)
                     if store.roomRunning { Button(t("停止", "Stop"), role: .destructive) { store.stopDiscussion() } }
                     Button(t("送出", "Send"), action: send)
-                        .disabled(!store.canRunProjects || store.roomRunning || store.flowRunning && isMessage || draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(!store.canRunProjects || store.roomRunning || blockedByWrite || store.flowRunning && isMessage || draft.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
     }
 
     private func send() {
-        guard store.canRunProjects else { return }
+        guard store.canRunProjects, !blockedByWrite else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if working, let member = mentioned, purpose != 0 {

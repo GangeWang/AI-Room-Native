@@ -1,0 +1,90 @@
+import AppKit
+import SwiftUI
+import AIROOMCore
+import AIROOMWording
+
+/// Keep the decision tied to the record displayed when the owner opened the alert.
+struct ProjectWriteRecoveryPanel: View {
+    @ObservedObject var store: ProjectFlowStore
+    let notice: ProjectWriteNotice
+    @State private var confirmation: ProjectWriteNotice?
+    @State private var manual = false
+    @State private var problem: String?
+
+    private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
+    private var busy: Bool { !store.canRunProjects || store.flowRunning || store.roomRunning }
+    private var title: String {
+        if let n = notice.roundNumber {
+            return t("第 \(n) 輪寫入中斷", "Round \(n) write interrupted")
+        }
+        return t("請檢查專案寫入紀錄", "Check the project write record")
+    }
+
+    var body: some View {
+        StudioPanel {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(title, systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline).foregroundStyle(StudioTheme.warning)
+                Text(t("原始資料夾可能只寫入了部分檔案。復原前會暫停派工、驗收及刪除這個專案。",
+                       "Some files may already have changed. Tasks, acceptance and deletion are paused for this project."))
+                if notice.canRecover {
+                    Text(t("會先比對每個檔案。如果發現你後來的修改，會停止復原並保留紀錄。",
+                           "All files are checked first. If a later edit is found, recovery stops and keeps the record."))
+                } else {
+                    Text(t("目前無法安全地自動回復。請檢查原始資料夾、檔案權限及下方紀錄。",
+                           "Automatic recovery is unavailable. Check the original folder, permissions and the record below."))
+                }
+                if !notice.paths.isEmpty {
+                    let count = notice.paths.count
+                    DisclosureGroup(t("涉及 \(count) 個檔案", count == 1 ? "1 affected file" : "\(count) affected files")) {
+                        ScrollView {
+                            LazyVStack(alignment: .leading) {
+                                ForEach(notice.paths, id: \.self) { Text(verbatim: $0).font(.caption.monospaced()) }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(maxHeight: 120).textSelection(.enabled)
+                    }
+                }
+                Text(verbatim: notice.journal.path).font(.caption.monospaced())
+                    .foregroundStyle(.secondary).textSelection(.enabled)
+                if let problem { Text(problem).foregroundStyle(StudioTheme.warning).textSelection(.enabled) }
+                ViewThatFits(in: .horizontal) {
+                    HStack { actions }
+                    VStack(alignment: .leading) { actions }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .alert(manual ? t("確認已手動處理？", "Confirm manual recovery?") : t("回復到寫入前？", "Restore files to before the write?"),
+               isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+               presenting: confirmation) { shown in
+            Button(t("取消", "Cancel"), role: .cancel) {}
+            Button(manual ? t("封存紀錄", "Archive record") : t("回復", "Restore"), role: manual ? .destructive : nil) {
+                do {
+                    try store.resolveWrite(shown, manual: manual)
+                    problem = nil
+                } catch { problem = ProjectPresentation(language: store.language).failure(error) }
+            }.disabled(busy)
+        } message: { _ in
+            Text(manual
+                 ? t("請先確認原始檔案都已處理。紀錄及復原快照會移到垃圾桶，之後無法再用它們自動回復。這個動作不會修改原始檔案。",
+                     "Check the original files first. The record and recovery snapshots will move to the Trash. Automatic recovery will no longer be available. This leaves the original files untouched.")
+                 : t("回復本次寫入的檔案並保留工作副本。完成後請重新檢查，再決定是否通過。",
+                     "Restore the files changed by this write and keep the working copy. Review the round again before accepting it."))
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if notice.canRecover {
+            Button(t("回復到寫入前…", "Restore previous files…")) { manual = false; confirmation = notice }
+                .disabled(busy).buttonStyle(.studioPrimary)
+        }
+        if notice.canFinishManually && (!notice.canRecover || problem != nil) {
+            Button(t("我已手動處理…", "I handled this manually…")) { manual = true; confirmation = notice }
+                .disabled(busy)
+        }
+        Button(t("在 Finder 顯示", "Show in Finder")) {
+            NSWorkspace.shared.activateFileViewerSelecting([notice.journal])
+        }
+        Button(t("重新檢查", "Check again")) { problem = nil; store.objectWillChange.send() }
+    }
+}

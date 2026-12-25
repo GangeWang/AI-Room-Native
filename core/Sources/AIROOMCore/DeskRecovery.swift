@@ -1,7 +1,8 @@
 import AIROOMFiles
 import Foundation
 
-/// The journal names only files in this topic's recovery directory and known private destinations.
+/// Snapshot transaction shared by desk edits and project acceptance. Private destinations
+/// come from the host, never from a path embedded in a journal.
 final class DeskRecovery {
     enum Target: String, Codable, CaseIterable { case baseline, work, written }
 
@@ -21,6 +22,7 @@ final class DeskRecovery {
         let destination: String
         let edits: [FileEdit]
         let snapshots: [Snapshot]
+        var project: ProjectWriteIdentity? = nil
         var rolledBack = false
         var legacyCleanup: Bool? = nil
     }
@@ -50,7 +52,7 @@ final class DeskRecovery {
         journal.deletingLastPathComponent().appendingPathComponent("transaction-\(id.uuidString)", isDirectory: true)
     }
 
-    func prepare(_ edits: [WorkspaceDirectory.Edit], preservePermissions: Bool,
+    func prepare(_ edits: [WorkspaceDirectory.Edit], preservePermissions: Bool, project: ProjectWriteIdentity? = nil,
                  snapshots: ([WorkspaceDirectory.Edit], URL) throws -> [Target: URL]) throws -> Record {
         let id = UUID()
         let transaction = transactionFolder(id)
@@ -68,7 +70,7 @@ final class DeskRecovery {
             }
             let record = Record(id: id, destination: folder.standardizedFileURL.path, edits: files.map {
                 FileEdit(path: $0.path, before: $0.before != nil, after: $0.after != nil)
-            }, snapshots: changes)
+            }, snapshots: changes, project: project)
             try WorkspaceDirectory.writeJournal(JSONEncoder().encode(record), to: journal)
             return record
         } catch {
@@ -77,9 +79,10 @@ final class DeskRecovery {
         }
     }
 
-    func apply(_ record: Record) throws {
+    func apply(_ record: Record, commit: () throws -> Void = {}) throws {
         let transaction = transactionFolder(record.id)
         defer { if !copies.exists(journal) { try? copies.remove(transaction) } }
+        try record.project?.validate(folder, journal: journal)
         let destination = try WorkspaceDirectory(folder, copies: copies)
         try destination.applyJournaled(fileEdits(record, transaction), journal: journal) {
             do {
@@ -91,8 +94,9 @@ final class DeskRecovery {
                 for snapshot in record.snapshots {
                     try replaceSnapshot(snapshot.target, with: snapshotURL(snapshot.target, before: false, transaction), in: transaction)
                 }
+                try commit()
             } catch {
-                if case WorkspaceError.conflict = error { throw error }
+                if case WorkspaceError.conflict = error, record.project == nil { throw error }
                 do { try restoreSnapshots(snapshotsToRestore(record, transaction), in: transaction) }
                 catch { throw WorkspaceError.recoveryRequired(journal.path) }
                 throw error
@@ -172,18 +176,24 @@ final class DeskRecovery {
         }
     }
 
-    func recover(trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
-        let value = try decodeJournal(WorkspaceDirectory.readRegularFile(journal).data)
+    func recover(revision: JournalRevision? = nil, trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
+        let snapshot = try Self.journalSnapshot(journal)
+        guard revision == nil || revision == snapshot.revision else { throw WorkspaceError.recoveryRequired(journal.path) }
+        let value = try decodeJournal(snapshot.data)
         guard case .current(var record) = value else {
             if case .legacy(let legacy) = value { return try recoverLegacy(legacy, trash: trash) }
             throw WorkspaceError.recoveryRequired(journal.path)
         }
+        try record.project?.validate(folder, journal: journal)
         let transaction = transactionFolder(record.id)
         if !record.rolledBack {
             try requireTransactionFolder(record.id)
             let destination = try WorkspaceDirectory(folder, copies: copies)
             let edits = try destination.recoveryEdits(fileEdits(record, transaction))
             let snapshots = try snapshotsToRestore(record, transaction)
+            if let revision, try Self.journalSnapshot(journal).revision != revision {
+                throw WorkspaceError.recoveryRequired(journal.path)
+            }
             try destination.recover(edits)
             try restoreSnapshots(snapshots, in: transaction)
             record.rolledBack = true
@@ -193,6 +203,13 @@ final class DeskRecovery {
             let directory = journal.deletingLastPathComponent()
             return Self.moveToTrash([directory.appendingPathComponent("baseline-previous"),
                                      directory.appendingPathComponent("baseline-next"), journal], copies: copies, trash: trash)
+        }
+        if revision != nil {
+            let saved = try Self.journalSnapshot(journal)
+            guard let finished = try? JSONDecoder().decode(Record.self, from: saved.data),
+                  finished.id == record.id, finished.rolledBack else { throw WorkspaceError.recoveryRequired(journal.path) }
+            return try Self.archiveManualRecovery(journal: journal, revision: saved.revision,
+                                                   incompleteStage: nil, copies: copies, trash: trash)
         }
         return Self.moveToTrash([transaction, journal], copies: copies, trash: trash)
     }
