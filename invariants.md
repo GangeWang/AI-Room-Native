@@ -923,3 +923,10 @@ Codex 於 2026-12-15 13:44 +08:00 收錄原有清單與截至 #304 的異動紀�
 - `FlowRulingsInForce` 一律從存檔裡的完整原文讀，再縮短送出的文字。縮短後兩條不同的意見可能長得一樣，不能拿來比對。支持作者的意見看起來若和還沒了結的意見一樣，就不列給複核者。
 - 裁定會跨次累積。意見縮到最短仍放不下時，從最舊的「支持作者」開始省略，存檔保留全部。維持複核的不能省略。
 - 回歸測試見 `ProjectFlowExtrasTests` 和 `ProjectFlowDeliveryTests`。
+
+### 專案驗收寫入中斷（Codex 2026-12-26 01:44 +08:00，#441，`7fcebbb`）
+
+- 輪次副本留下 `write-back.json` 時，不得自動接著寫入使用者目錄。即使存檔比副本舊、沒有列出該輪，仍應先攔下會改動它的派工、重開、驗收及一般刪除。內部任務合併仍依原有機制續做。
+- 自動回復依據同一輪、同一實體目錄、確認時的同一份紀錄，及交易凍結的寫入前後版本。先逐一核對原檔和 `written` 收據。若原檔有後續編輯或收據衝突，保留紀錄和使用者的內容。不得依後來改動過的工作副本猜測原值。
+- 回復後由使用者再次驗收。只剩清理時，不可再次修改原檔。舊紀錄只有路徑、無法核實時，手動確認封存不得修改原檔。
+- 見 [ProjectWriteRecoveryTests](core/Tests/AIROOMCoreTests/ProjectWriteRecoveryTests.swift) 和 [ProjectStoresTests](macos/Tests/AIROOMNativeTests/ProjectStoresTests.swift)。
