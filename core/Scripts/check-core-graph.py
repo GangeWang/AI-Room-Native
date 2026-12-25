@@ -91,7 +91,7 @@ def check(root, replay=False):
     verify("AIROOMCoreTests", ["AIROOMCoreTests"],
            presentation | {"AIROOMCoreTests"} | (adapters if apple else windows))
     # The host's protocol belongs to no platform; only the program around it does.
-    verify("AIROOMHostTests", ["AIROOMHostTests"], core | {"AIROOMHostKit", "AIROOMHostTests"})
+    verify("AIROOMHostTests", ["AIROOMHostTests"], wording | {"AIROOMHostKit", "AIROOMHostTests"})
     if apple:
         for name in ("AIROOMAppleStage", "AIROOMAppleStorage", "AIROOMApplePDF"):
             verify(name, products[name], core | {name} | ({"AIROOMSpeech"} if name == "AIROOMAppleStage" else set()))
