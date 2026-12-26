@@ -50,9 +50,9 @@ enum WindowsTree {
     }
 
     /// A junction is made again with the same target; it needs no privilege.
-    static func copy(_ source: URL, to destination: URL) throws {
+    static func copy(_ source: URL, to destination: URL, keepDates: Bool = false) throws {
         let from = try name(source), to = try name(destination)
-        try copy(from, entry(at: from), to: to)
+        try copy(from, entry(at: from), to: to, keepDates: keepDates)
     }
 
     private static func name(_ url: URL) throws -> Name {
@@ -144,14 +144,17 @@ enum WindowsTree {
         guard code == DWORD(ERROR_SUCCESS) else { throw WindowsFileCalls.failure(code) }
     }
 
-    private static func copy(_ source: Name, _ entry: Entry, to destination: Name) throws {
+    private static func copy(_ source: Name, _ entry: Entry, to destination: Name, keepDates: Bool) throws {
         if entry.isLink { return try copyLink(source, entry, to: destination) }
         guard entry.isFolder else {
             guard call(source, { from in call(destination) { CopyFileW(from, $0, true) } }) else { throw WindowsFileCalls.failure() }
+            if keepDates { try WindowsUndoMetadata.preserveDates(from: source + [0], to: destination + [0]) }
             return
         }
         guard call(destination, { CreateDirectoryW($0, nil) }) else { throw WindowsFileCalls.failure() }
-        for item in try entries(in: source) { try copy(child(source, item.name), item, to: child(destination, item.name)) }
+        for item in try entries(in: source) {
+            try copy(child(source, item.name), item, to: child(destination, item.name), keepDates: keepDates)
+        }
     }
 
     private static func copyLink(_ source: Name, _ entry: Entry, to destination: Name) throws {

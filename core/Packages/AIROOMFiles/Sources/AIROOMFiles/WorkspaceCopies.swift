@@ -87,7 +87,18 @@ public struct WorkspaceCopies {
 
     public func read(_ file: URL) throws -> Data { try Data(contentsOf: file) }
     #if os(Windows)
-    public func copy(_ source: URL, to destination: URL) throws { try WindowsTree.copy(source, to: destination) }
+    private var keepDates = false
+
+    /// The desk can restore an individual file from a later copy of its snapshot.
+    public func keepingFileDates() -> Self {
+        var result = self
+        result.keepDates = true
+        return result
+    }
+
+    public func copy(_ source: URL, to destination: URL) throws {
+        try WindowsTree.copy(source, to: destination, keepDates: keepDates)
+    }
     public func remove(_ item: URL) throws { try WindowsTree.remove(item) }
     #else
     public func copy(_ source: URL, to destination: URL) throws { try manager.copyItem(at: source, to: destination) }

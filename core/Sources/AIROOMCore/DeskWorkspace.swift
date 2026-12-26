@@ -35,7 +35,11 @@ public final class DeskWorkspace {
     init(root: URL, copies: WorkspaceCopies, trashSnapshot: @escaping (URL) throws -> URL) throws {
         self.root = root.standardizedFileURL
         self.trashSnapshot = trashSnapshot
+        #if os(Windows)
+        self.copies = copies.keepingFileDates()
+        #else
         self.copies = copies
+        #endif
         try Self.requirePrivateDirectory(self.root)
         try Self.requirePrivateDirectory(self.root.appendingPathComponent("copies", isDirectory: true))
         try copies.create(self.root, privateRoot: true)
