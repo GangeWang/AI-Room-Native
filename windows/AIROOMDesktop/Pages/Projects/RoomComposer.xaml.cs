@@ -101,11 +101,10 @@ public sealed partial class RoomComposer : UserControl
         isSending = true;
         ShowPurpose();
         var purpose = ChosenPurpose;
-        var isDone = await state.Do("send", project => new { project, text = draft.Text, purpose });
+        var isDone = await draft.Submit(text => state.Do("send", project => new { project, text, purpose }));
         isSending = false;
         if (isDone)
         {
-            draft.Clear();
             Purpose.SelectedIndex = 0;
             Sent?.Invoke();
         }

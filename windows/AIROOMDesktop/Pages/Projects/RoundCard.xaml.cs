@@ -17,7 +17,7 @@ public sealed partial class RoundCard : UserControl
     public RoundCard()
     {
         InitializeComponent();
-        note = new ProjectDraft(NoteBox, "note");
+        note = new ProjectDraft(NoteBox, "round note");
         note.Changed += Allow;
         waits = new KeyedChildren<QuotaWaitCard>(Waits, _ => new QuotaWaitCard(state));
         disputes = new KeyedChildren<DisputeCard>(Disputes, _ => new DisputeCard(state));
@@ -82,11 +82,11 @@ public sealed partial class RoundCard : UserControl
     void OnStart(object sender, RoutedEventArgs args) => Start();
     async void Start()
     {
-        if (StartButton.IsEnabled && await state.Do("startRound", project => new { project, note = note.Text })) note.Clear();
+        if (StartButton.IsEnabled) await note.Submit(text => state.Do("startRound", project => new { project, note = text }));
     }
     async void OnChange(object sender, RoutedEventArgs args)
     {
-        if (await state.Do("changePlan", project => new { project, note = note.Text })) note.Clear();
+        await note.Submit(text => state.Do("changePlan", project => new { project, note = text }));
     }
     async void OnContinue(object sender, RoutedEventArgs args) => await state.Do("resume");
 

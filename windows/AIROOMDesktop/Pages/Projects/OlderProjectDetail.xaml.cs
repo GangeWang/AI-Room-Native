@@ -147,7 +147,7 @@ public sealed partial class OlderProjectDetail : UserControl
     Task<bool> Do(string call) => Do(call, project => new { project });
     Task<bool> Do(string call, Func<Guid, object> with) => project is { } known ? station.Do("projects.older." + call, with(known.Id)) : Task.FromResult(false);
 
-    async void OnDiscuss(object sender, RoutedEventArgs args) { if (await Do("discuss", project => new { project, text = draft.Text })) draft.Clear(); }
+    async void OnDiscuss(object sender, RoutedEventArgs args) => await draft.Submit(text => Do("discuss", project => new { project, text }));
     async void OnNext(object sender, RoutedEventArgs args) => await Do(workflow?.Step switch { "leader" => "plan", "proposal" => "approve", _ => "run" });
     async void OnRun(object sender, RoutedEventArgs args) => await Do("run");
     async void OnReview(object sender, RoutedEventArgs args) => await Do("review");

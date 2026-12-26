@@ -115,6 +115,6 @@ internal sealed partial class MemberReport : UserControl
     async void Ask()
     {
         if (!ask.IsEnabled) return;
-        if (await state.Do("ask", project => new { project, member = id, text = draft.Text })) draft.Clear();
+        await draft.Submit(text => state.Do("ask", project => new { project, member = id, text }));
     }
 }

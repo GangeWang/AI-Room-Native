@@ -16,7 +16,7 @@ public sealed partial class AcceptanceCard : UserControl
     public AcceptanceCard()
     {
         InitializeComponent();
-        opinion = new ProjectDraft(OpinionBox, "opinion");
+        opinion = new ProjectDraft(OpinionBox, "return opinion");
         opinion.Changed += Allow;
     }
 
@@ -93,15 +93,16 @@ public sealed partial class AcceptanceCard : UserControl
             await state.Do("resume");
             return;
         }
+        var previousOpinion = opinion.Current;
         if (await state.Ask<List<ChangedFile>>("changes", project => new { project }) is not { } files) return;
         if (!await WriteQuestion.Ask(XamlRoot, T.Of($"通過第 {result.Number} 輪？", $"Accept round {result.Number}?"), asked.Folder, files, T.Of("通過並寫入", "Accept and write"))) return;
-        if (state.Project?.Id == asked.Id && await state.Do("accept", project => new { project, files = files.Select(file => new { path = file.Path, kind = file.Kind }) })) opinion.Clear();
+        if (state.Project?.Id == asked.Id && await state.Do("accept", project => new { project, files = files.Select(file => new { path = file.Path, kind = file.Kind }) })) opinion.ClearIfUnchanged(previousOpinion);
     }
 
     void OnReturn(object sender, RoutedEventArgs args) => Return();
     async void Return()
     {
-        if (ReturnButton.IsEnabled && await state.Do("return", project => new { project, note = opinion.Text })) opinion.Clear();
+        if (ReturnButton.IsEnabled) await opinion.Submit(text => state.Do("return", project => new { project, note = text }));
     }
 
     static Visibility When(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;

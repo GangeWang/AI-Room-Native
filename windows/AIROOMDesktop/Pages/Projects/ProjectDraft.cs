@@ -2,38 +2,50 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace AIROOM.Desktop.Pages.Projects;
 
-/// <summary>What the owner is writing in one field of the project page. It stays while the app is
-/// open, so looking at another project or page does not cost the text. Nothing of it is saved.</summary>
+/// <summary>One input on the current project. The session keeps drafts in memory only.</summary>
 internal sealed class ProjectDraft
 {
-    static readonly Dictionary<(Guid, string), string> Kept = [];
+    static readonly ProjectDraftBook Book = new();
     readonly TextBox box;
     readonly string field;
-    Guid project;
 
     public event Action? Changed;
+    public ProjectDraftBook.Edit? Current { get; private set; }
 
     public ProjectDraft(TextBox box, string field)
     {
         (this.box, this.field) = (box, field);
-        box.TextChanged += (_, _) =>
+        // Capture the text synchronously. TextChanged may arrive after another
+        // project has opened or a pending submission has completed.
+        box.TextChanging += (_, _) =>
         {
-            Kept[(project, field)] = box.Text;
-            Changed?.Invoke();
+            if (Current is { } edit && edit.Text != box.Text)
+                Current = Book.Remember(edit.Project, field, box.Text);
         };
+        box.TextChanged += (_, _) => Changed?.Invoke();
     }
 
-    /// <summary>With `\n` between lines. A text box writes `\r`.</summary>
     public string Text => box.Text.Replace("\r\n", "\n").Replace('\r', '\n');
     public bool IsEmpty => string.IsNullOrWhiteSpace(box.Text);
 
-    /// <summary>The field belongs to this project now.</summary>
     public void Open(Guid id)
     {
-        if (id == project) return;
-        project = id;
-        box.Text = Kept.GetValueOrDefault((project, field), "");
+        if (id == Current?.Project) return;
+        Current = Book.Open(id, field);
+        box.Text = Current.Text;
+        box.ClearUndoRedoHistory();
     }
 
-    public void Clear() => box.Text = "";
+    public async Task<bool> Submit(Func<string, Task<bool>> send)
+    {
+        var sent = Current;
+        return sent is not null && await send(Text) && ClearIfUnchanged(sent);
+    }
+
+    public bool ClearIfUnchanged(ProjectDraftBook.Edit? sent)
+    {
+        if (sent is null || !Book.Acknowledge(sent) || !ReferenceEquals(Current, sent)) return false;
+        box.Text = "";
+        return true;
+    }
 }

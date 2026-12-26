@@ -17,6 +17,7 @@
   <!-- Logic of a page that needs no window. -->
   <ItemGroup>
     <Compile Include="..\AIROOMDesktop\Pages\DeskDraft.cs" Link="DeskDraft.cs" />
+    <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectDraftBook.cs" Link="ProjectDraftBook.cs" />
     <Compile Include="..\AIROOMDesktop\Installation.cs" Link="Installation.cs" />
   </ItemGroup>
 

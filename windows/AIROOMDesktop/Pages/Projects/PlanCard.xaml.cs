@@ -16,7 +16,7 @@ public sealed partial class PlanCard : UserControl
     public PlanCard()
     {
         InitializeComponent();
-        (note, opinion) = (new ProjectDraft(NoteBox, "note"), new ProjectDraft(OpinionBox, "opinion"));
+        (note, opinion) = (new ProjectDraft(NoteBox, "plan note"), new ProjectDraft(OpinionBox, "plan opinion"));
         opinion.Changed += Allow;
     }
 
@@ -97,11 +97,11 @@ public sealed partial class PlanCard : UserControl
 
     async void Confirm()
     {
-        if (ConfirmButton.IsEnabled && await state.Do("confirmPlan", project => new { project, level = Level.Chosen, note = note.Text })) note.Clear();
+        if (ConfirmButton.IsEnabled) await note.Submit(text => state.Do("confirmPlan", project => new { project, level = Level.Chosen, note = text }));
     }
 
     async void Change()
     {
-        if (ChangeButton.IsEnabled && await state.Do("changePlan", project => new { project, note = opinion.Text })) opinion.Clear();
+        if (ChangeButton.IsEnabled) await opinion.Submit(text => state.Do("changePlan", project => new { project, note = text }));
     }
 }
