@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import Combine
 import Foundation
 import XCTest
@@ -488,6 +490,202 @@ final class ProjectStoresTests: XCTestCase {
     }
 
     @MainActor
+    func testPendingProjectWriteIsPerProjectAndBlocksDeletionAndEdits() async throws {
+        let runner = FakeCLIRunner([:])
+        let (model, store, source) = try await makeModel(runner: runner)
+        let project = model.projectFlow
+        var flow = ProjectFlow(title: "Interrupted", folder: source.deletingLastPathComponent().path, members: [.claude, .codex])
+        var round = FlowRound(key: "one", title: "First", goal: "Check")
+        round.status = .awaitingAcceptance
+        flow.plan = FlowPlan(objective: "Test", scope: "", deliverables: [], acceptance: [], rounds: [round], tasks: [])
+        flow.step = .acceptance
+        model.archiveStore.state.archive.projectFlows = [flow]
+        let copy = store.root.appendingPathComponent("flows/\(flow.id)/rounds/\(round.id)", isDirectory: true)
+        XCTAssertNil(project.writeCheck(flow.id)?.verifiedNotice())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
+        let journal = copy.appendingPathComponent("write-back.json")
+        try Data("{}".utf8).write(to: journal)
+        let notice = try XCTUnwrap(project.writeCheck(flow.id)?.verifiedNotice())
+        XCTAssertEqual(notice.roundNumber, 1)
+        XCTAssertFalse(notice.canRecover)
+        XCTAssertFalse(project.canDeleteFlow(flow.id))
+        project.deleteFlow(flow.id)
+        XCTAssertEqual(project.flows.first?.id, flow.id)
+        XCTAssertFalse(project.returnRound(flow.id, opinion: "revise"))
+        XCTAssertFalse(project.addFlowTask(flow.id, member: .codex, goal: "extra"))
+        XCTAssertTrue(runner.requests.isEmpty)
+        XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "Original fixture")
+        try FileManager.default.removeItem(at: journal)
+        XCTAssertNil(project.writeCheck(flow.id)?.verifiedNotice())
+        XCTAssertTrue(project.canDeleteFlow(flow.id))
+    }
+
+    @MainActor
+    private func projectButton(_ label: String, in view: Any) -> AnyObject? {
+        let node = view as AnyObject
+        if node.accessibilityLabel?() == label, node.isAccessibilityEnabled?() == true,
+           node.accessibilityRole?() == .button { return node }
+        for child in (node.accessibilityChildren?() ?? nil) ?? [] {
+            if let match = projectButton(label, in: child) { return match }
+        }
+        return nil
+    }
+
+    private struct InterruptedProjectPanel {
+        let id: UUID
+        let source: URL
+        let journal: URL
+        let snapshot: URL
+        let window: NSWindow
+        let host: NSView
+    }
+
+    @MainActor
+    private func withInterruptedProjectPanel(
+        _ body: @MainActor (WorkbenchModel, InterruptedProjectPanel) async throws -> Void
+    ) async throws {
+        _ = NSApplication.shared
+        let (model, disk, source) = try await makeModel(
+            state: SavedState(settings: NativeSettings(language: .zhTW)), runner: FakeCLIRunner([:]))
+        let project = model.projectFlow, folder = source.deletingLastPathComponent()
+        var flow = ProjectFlow(title: "Interrupted", folder: folder.path, members: [.claude, .codex])
+        var round = FlowRound(key: "one", title: "First", goal: "Check")
+        round.status = .awaitingAcceptance
+        flow.plan = FlowPlan(objective: "Test", scope: "", deliverables: [], acceptance: [], rounds: [round], tasks: [])
+        flow.step = .acceptance
+        model.archiveStore.state.archive.projectFlows = [flow]
+        project.selectedFlowID = flow.id
+        let stage = disk.root.appendingPathComponent("flows/\(flow.id)/rounds/\(round.id)", isDirectory: true)
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
+        let journal = stage.appendingPathComponent("write-back.json"), next = stage.appendingPathComponent("next")
+        try Data("updated".utf8).write(to: next)
+        let tx = DeskRecovery(folder: folder, journal: journal, targets: [.written: stage.appendingPathComponent("written")])
+        let edit = WorkspaceDirectory.Edit(path: "sample.txt", before: source, after: next)
+        let record = try tx.prepare([edit], preservePermissions: true, project: ProjectWriteIdentity(folder, round: round.id)) { _, dir in
+            let receipt = dir.appendingPathComponent("receipt")
+            try FileManager.default.createDirectory(at: receipt, withIntermediateDirectories: false)
+            return [.written: receipt]
+        }
+        let snapshot = tx.transactionFolder(record.id).appendingPathComponent("before-0")
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1_120, height: 880),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.animationBehavior = .none
+        let host = NSHostingView(rootView: ProjectRoomView(store: project, legacyProjects: model.legacyProjects)
+            .workbenchEnvironment(model))
+        window.contentView = host
+        window.orderBack(nil)
+        let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previous = NSApp.accessibilityAttributeValue(enhanced) as? Bool ?? false
+        NSApp.accessibilitySetValue(true, forAttribute: enhanced)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            NSApp.accessibilitySetValue(previous, forAttribute: enhanced)
+            window.close()
+        }
+        try await body(model, InterruptedProjectPanel(id: flow.id, source: source, journal: journal,
+                                                       snapshot: snapshot, window: window, host: host))
+    }
+
+    @MainActor
+    func testProjectPanelReusesInspectionUntilRefreshReplacementOrFailedRecovery() async throws {
+        try await withInterruptedProjectPanel { model, panel in
+            let project = model.projectFlow, host = panel.host, window = panel.window
+            let source = panel.source, journal = panel.journal, snapshot = panel.snapshot
+            let original = try Data(contentsOf: snapshot), saved = try Data(contentsOf: journal)
+            let restore = "回復到寫入前…", manual = "我已手動處理…"
+            @MainActor func enabled(_ name: String) -> Bool { self.projectButton(name, in: host) != nil }
+            @MainActor func press(_ name: String, in view: Any) throws {
+                let button = try XCTUnwrap(self.projectButton(name, in: view), name)
+                // A SwiftUI sheet can report false even when the click was delivered.
+                // Each press below is verified by the resulting controls and disk state.
+                _ = try XCTUnwrap(button.accessibilityPerformPress?(), name)
+            }
+            try await waitFor { enabled(restore) }
+            try Data().write(to: snapshot)
+            // Repainting for other work must not inspect the damaged snapshot again.
+            for _ in 0..<5 {
+                project.objectWillChange.send()
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(20))
+                XCTAssertTrue(enabled(restore))
+                XCTAssertFalse(project.canDeleteFlow(panel.id))
+            }
+            try press("重新檢查", in: host)
+            try await waitFor { enabled(manual) && !enabled(restore) }
+            // Identical bytes in a different journal must supersede the previous result.
+            try original.write(to: snapshot)
+            try saved.write(to: journal, options: .atomic)
+            project.objectWillChange.send()
+            try await waitFor { enabled(restore) }
+            try Data().write(to: snapshot)
+            try press(restore, in: host)
+            try await waitFor { window.attachedSheet != nil }
+            let alert = try XCTUnwrap(window.attachedSheet)
+            try await waitFor { self.projectButton("回復", in: alert) != nil }
+            try press("回復", in: alert)
+            try await waitFor { window.attachedSheet == nil && enabled(manual) && !enabled(restore) }
+            XCTAssertEqual(try Data(contentsOf: source), original)
+            XCTAssertEqual(try Data(contentsOf: journal), saved)
+            XCTAssertFalse(project.canDeleteFlow(panel.id))
+            try FileManager.default.removeItem(at: journal)
+            try press("重新檢查", in: host)
+            try await waitFor { enabled("通過") && !enabled("重新檢查") }
+            XCTAssertTrue(project.canDeleteFlow(panel.id))
+        }
+    }
+
+    /// Recovery successfully restored the originals but could not retire its evidence.
+    /// The alert is confirmed once. No second attempt should be needed to see the error.
+    @MainActor
+    func testCleanupFailureAfterRecoveryIsShownOnTheFirstAttempt() async throws {
+        try await withInterruptedProjectPanel { model, panel in
+            let store = model.projectFlow, host = panel.host, window = panel.window
+            let restore = "回復到寫入前…", manual = "我已手動處理…"
+            let frozen = panel.snapshot.deletingLastPathComponent().path
+            try Data("updated".utf8).write(to: panel.source)
+            guard chflags(frozen, UInt32(UF_IMMUTABLE)) == 0 else { return XCTFail("Could not lock the fixture") }
+            defer { XCTAssertEqual(chflags(frozen, 0), 0) }
+            let previous = try XCTUnwrap(store.writeCheck(panel.id))
+            let displayed = previous.verifiedNotice()
+            XCTAssertEqual(displayed.journal.resolvingSymlinksInPath(), panel.journal.resolvingSymlinksInPath())
+            try await self.waitFor { self.projectButton(restore, in: host) != nil }
+            XCTAssertNil(self.projectButton(manual, in: host))
+            let open = try XCTUnwrap(self.projectButton(restore, in: host))
+            _ = try XCTUnwrap(open.accessibilityPerformPress?())
+            try await self.waitFor { window.attachedSheet.flatMap { self.projectButton("回復", in: $0) } != nil }
+            let confirm = try XCTUnwrap(self.projectButton("回復", in: try XCTUnwrap(window.attachedSheet)))
+            _ = try XCTUnwrap(confirm.accessibilityPerformPress?())
+            try await self.waitFor { window.attachedSheet == nil && store.writeCheck(panel.id) != previous }
+
+            let finished = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: panel.journal))
+            XCTAssertTrue(finished.rolledBack)
+            XCTAssertEqual(try String(contentsOf: panel.source, encoding: .utf8), "Original fixture")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: frozen))
+            XCTAssertFalse(store.canDeleteFlow(panel.id))
+            try await self.waitFor { self.projectButton(manual, in: host) != nil }
+            XCTAssertNotNil(self.projectButton(restore, in: host))
+            // The panel may have resolved /var to /private/var while scanning the journal.
+            let message = WorkspaceError.recoveryRequired(displayed.journal.path).localizedDescription
+            XCTAssertTrue(self.containsProjectText(message, in: host))
+            let reload = try XCTUnwrap(self.projectButton("重新檢查", in: host))
+            _ = try XCTUnwrap(reload.accessibilityPerformPress?())
+            try await self.waitFor { self.projectButton(restore, in: host) != nil && self.projectButton(manual, in: host) == nil }
+            XCTAssertFalse(self.containsProjectText(message, in: host))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: panel.journal.path))
+        }
+    }
+
+    @MainActor
+    private func containsProjectText(_ text: String, in element: Any) -> Bool {
+        let node = element as AnyObject
+        if node.accessibilityLabel?() == text || (node as? NSAccessibilityProtocol)?.accessibilityValue() as? String == text { return true }
+        return ((node.accessibilityChildren?() ?? nil) ?? []).contains { containsProjectText(text, in: $0) }
+    }
+
+    @MainActor
     private func makeModel(state: SavedState = SavedState(), runner: FakeCLIRunner,
                            quotaReader: any AccountQuotaReading = FakeQuotaReader(result: AccountQuota(agent: .claude, windows: [])))
         async throws -> (WorkbenchModel, LocalStateStore, URL) {
@@ -515,11 +713,11 @@ final class ProjectStoresTests: XCTestCase {
     }
 
     @MainActor
-    private func waitFor(_ ready: () -> Bool) async throws {
+    private func waitFor(_ ready: () -> Bool, line: UInt = #line) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !ready() {
             guard ContinuousClock.now < deadline else {
-                XCTFail("Project fixture did not reach its expected state.")
+                XCTFail("Project fixture did not reach its expected state.", line: line)
                 throw CancellationError()
             }
             try await Task.sleep(for: .milliseconds(10))

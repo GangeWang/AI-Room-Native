@@ -42,6 +42,13 @@ public final class WorkspaceRoot {
         return try equal(a, b, checkPermissions: checkPermissions)
     }
 
+    /// Read through a single, non-link handle. Windows does not restore POSIX modes.
+    static func readSnapshot(_ url: URL, receive: (Data) -> Void) throws -> Int? {
+        guard let file = try openFile(at: AT_FDCWD, path: url.path) else { throw WorkspaceFileError.missing(url.path) }
+        while let part = try file.read(upToCount: 65_536), !part.isEmpty { receive(part) }
+        return try permissions(file)
+    }
+
     public static func readRegularFile(_ url: URL) throws -> (data: Data, identity: WorkspaceIdentity) {
         guard let handle = try openFile(at: AT_FDCWD, path: url.path) else { throw WorkspaceFileError.missing(url.path) }
         let info = try fileStatus(handle)

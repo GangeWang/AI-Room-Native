@@ -43,6 +43,14 @@ final class ProjectFlowStore: ObservableObject {
 
     var flowRunning: Bool { activity.flowRunning }
     var canDeleteFlow: Bool { coordinator.canDelete }
+    func canDeleteFlow(_ id: UUID) -> Bool { canDeleteFlow && !hasPendingWrite(id) }
+    func hasPendingWrite(_ id: UUID) -> Bool { coordinator.hasPendingWrite(id) }
+    func writeCheck(_ id: UUID) -> ProjectWriteCheck? { coordinator.writeCheck(id) }
+    func resolveWrite(_ notice: ProjectWriteNotice, manual: Bool) throws {
+        defer { objectWillChange.send() }
+        if manual { try coordinator.finishManualWrite(notice) }
+        else { try coordinator.recoverWrite(notice) }
+    }
     func interruptedProjects() throws -> [InterruptedProject] { try coordinator.interruptedProjects() }
     func dismissInterruptedProject(_ item: InterruptedProject) throws {
         try coordinator.dismissInterruptedProject(item)
@@ -101,7 +109,11 @@ final class ProjectFlowStore: ObservableObject {
     func flowRoundChanges(_ id: UUID) -> [FileChange] { coordinator.roundChanges(id) }
     func flowPreview(_ id: UUID, path: String) -> (before: String, after: String)? { coordinator.preview(id, path: path) }
     /// Step 5: 通過 writes the round into the project folder (conflict-checked).
-    func acceptRound(_ id: UUID) { coordinator.acceptRound(id) }
+    func acceptRound(_ id: UUID) {
+        coordinator.acceptRound(id)
+        // An interrupted write can leave a new journal without changing the saved plan.
+        objectWillChange.send()
+    }
     /// 駁回: the round goes back with the user's opinion; each member gets a fix task on the same copy.
     func returnRound(_ id: UUID, opinion: String) -> Bool { coordinator.returnRound(id, opinion: opinion) }
     /// 開始新的一段工作: keeps the room and carries this segment's summary forward.

@@ -165,6 +165,16 @@ public final class WorkspaceRoot {
         try same(required(a), required(b))
     }
 
+    /// Read through a single, non-link handle. Windows does not restore POSIX modes.
+    static func readSnapshot(_ url: URL, receive: (Data) -> Void) throws -> Int? {
+        let file = try required(url)
+        while true {
+            let part = try chunk(file)
+            if part.isEmpty { return nil }
+            receive(part)
+        }
+    }
+
     public static func readRegularFile(_ url: URL) throws -> (data: Data, identity: WorkspaceIdentity) {
         try readContents(required(url))
     }

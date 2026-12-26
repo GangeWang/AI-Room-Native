@@ -115,7 +115,7 @@ public enum WorkspaceFileError: Error {
     case recoveryRequired(String)
 }
 
-public struct WorkspaceIdentity: Equatable {
+public struct WorkspaceIdentity: Equatable, Sendable {
     let volume: UInt64
     let identifier: Data
 }
