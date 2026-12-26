@@ -77,6 +77,9 @@ def check(root, replay=False):
     if replay:
         verify("HeadlessReplayTests", ["HeadlessReplayTests"], core | {"HeadlessReplayTests"})
         return
+    if sys.platform == "win32":
+        verify("AIROOMWindowsTransport", ["AIROOMWindowsTransport"], transport | {"AIROOMWindowsTransport", "CWindowsWebSocket"})
+        verify("AIROOMWindowsSpeech", ["AIROOMWindowsSpeech"], stage | {"AIROOMWindowsSpeech", "CWindowsSpeech"})
     verify("AIROOMCore", products["AIROOMCore"], core)
     verify("AIROOMExecutionTests", ["AIROOMExecutionTests"], execution | {"AIROOMExecutionTests"})
     presentation = core | {"AIROOMPresentation"}

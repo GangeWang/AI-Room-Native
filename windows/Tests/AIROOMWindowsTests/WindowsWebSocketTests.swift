@@ -1,5 +1,5 @@
 #if os(Windows)
-import AIROOMTransport
+import AIROOMWindowsTransport
 import Foundation
 import XCTest
 

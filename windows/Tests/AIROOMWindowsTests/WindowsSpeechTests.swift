@@ -1,6 +1,6 @@
 #if os(Windows)
 import AIROOMIdentity
-@testable import AIROOMSpeech
+@testable import AIROOMWindowsSpeech
 import AIROOMStage
 import Foundation
 import XCTest

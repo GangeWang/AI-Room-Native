@@ -1,4 +1,5 @@
 #if os(Windows)
+import AIROOMTransport
 import CWindowsWebSocket
 import Dispatch
 import Foundation
