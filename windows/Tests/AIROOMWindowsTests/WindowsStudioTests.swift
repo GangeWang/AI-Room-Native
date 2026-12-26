@@ -127,9 +127,10 @@ final class WindowsStudioTests: XCTestCase {
         let obs = director()
         await obs.connect(OBSSettings(enabled: true, port: peer.port))
         await obs.buildScene(hosts: [("Avatar", 8002)], topic: "Local camera")
-        await obs.disconnect()
-        let log = try await server.value
         XCTAssertEqual(obs.sceneStatus, .ready(scene: OBSProtocol.sceneName))
+        await obs.disconnect()
+        XCTAssertNil(obs.sceneStatus)
+        let log = try await server.value
         XCTAssertEqual(log.sources, ["\(localMachine.lowercased()) (Live2D Camera NDI5 2)"])
     }
 
@@ -158,10 +159,12 @@ final class WindowsStudioTests: XCTestCase {
         let obs = director()
         await obs.connect(OBSSettings(enabled: true, port: peer.port))
         await obs.buildScene(hosts: [("Avatar", 8002)], topic: "Camera pending")
+        let status = obs.sceneStatus
         await obs.disconnect()
+        XCTAssertNil(obs.sceneStatus)
         let log = try await server.value
         XCTAssertEqual(log.sources, [localCamera])
-        guard case .missingSources(let pending) = obs.sceneStatus else {
+        guard case .missingSources(let pending) = status else {
             return XCTFail("A remote camera or another local port must not make this scene ready")
         }
         XCTAssertEqual(pending.map(\.host), ["Avatar"])
@@ -232,9 +235,10 @@ final class WindowsStudioTests: XCTestCase {
         let obs = director { XCTFail("No camera required"); throw OBSError.localNDIHostUnavailable }
         await obs.connect(OBSSettings(enabled: true, port: peer.port))
         await obs.buildScene(hosts: [("Voice", nil)], topic: "Plain room")
-        await obs.disconnect()
-        let log = try await server.value
         XCTAssertEqual(obs.sceneStatus, .ready(scene: OBSProtocol.sceneName))
+        await obs.disconnect()
+        XCTAssertNil(obs.sceneStatus)
+        let log = try await server.value
         XCTAssertEqual(log.kinds, ["image_source", "text_gdiplus_v3", "text_gdiplus_v3"])
         XCTAssertTrue(log.sources.isEmpty)
     }

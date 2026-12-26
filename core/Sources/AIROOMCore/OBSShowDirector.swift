@@ -124,6 +124,9 @@ public final class OBSShowDirector: LiveBroadcasting {
     private func connect(_ settings: OBSSettings, id: UUID) async {
         guard connection != .connecting else { return }
         if connectionID != nil { invalidateConnection() }
+        #if os(Windows)
+        if sceneStatus == .notConnected { sceneStatus = nil }
+        #endif
         self.settings = settings
         connection = .connecting
         lastWarning = nil
@@ -176,6 +179,9 @@ public final class OBSShowDirector: LiveBroadcasting {
 
     private func invalidateConnection() {
         connectionID = nil
+        #if os(Windows)
+        sceneStatus = nil
+        #endif
         eventReader?.cancel()
         eventReader = nil
         eventWriter?.finish()
@@ -188,11 +194,22 @@ public final class OBSShowDirector: LiveBroadcasting {
     /// Existing items are moved back into place; nothing else in OBS is changed.
     public func buildScene(hosts: [(name: String, vtsPort: Int?)], topic: String) async {
         guard isConnected else { sceneStatus = .notConnected; return }
+        #if os(Windows)
+        guard let id = connectionID, sceneStatus != .building else { return }
+        var scene = self.scene
+        scene.current = { [weak self] in self?.connectionID == id && self?.isConnected == true }
+        #endif
         sceneStatus = .building
         do {
             let missing = try await scene.build(hosts: hosts, topic: topic)
+            #if os(Windows)
+            guard scene.current() else { return }
+            #endif
             sceneStatus = missing.isEmpty ? .ready(scene: OBSProtocol.sceneName) : .missingSources(missing)
         } catch {
+            #if os(Windows)
+            guard scene.current() else { return }
+            #endif
             sceneStatus = .failed(OBSFailure(error))
         }
     }
@@ -500,6 +517,10 @@ public final class OBSShowDirector: LiveBroadcasting {
     }
 
     private func finishShow() {
+        #if os(Windows)
+        // Rebuilding off air must not send a previous show's comments.
+        panels.clearChat()
+        #endif
         stopWait.reset()
         showSettings = nil
         stopActions = nil

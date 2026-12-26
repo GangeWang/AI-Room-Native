@@ -40,12 +40,16 @@ struct OBSSceneBuilder {
     let inputs: OBSSceneInputs
     /// NDI names carry this computer's name. Windows also checks listed senders.
     var computerName: () -> String = { ProcessInfo.processInfo.hostName }
+    #if os(Windows)
+    var current: @MainActor () -> Bool = { true }
+    #endif
 
     /// Makes sure the scene and every AI Room input exist and sit where they belong.
     /// Existing items are moved back into place. Returns the hosts' streams OBS does not list yet.
     func build(hosts: [(name: String, vtsPort: Int?)], topic: String) async throws -> [OBSSceneStatus.MissingSource] {
         let visible = hosts.filter { inputs.reservedHosts || $0.vtsPort != nil }
         #if os(Windows)
+        let client = OBSSceneConnection(client: self.client, current: current)
         try OBSSceneNames.check(visible.map(\.name))
         let machine = try hosts.contains { $0.vtsPort != nil } ? inputs.ndiHostName() : ""
         #endif
@@ -67,7 +71,7 @@ struct OBSSceneBuilder {
             var kinds = [OBSProtocol.backgroundInput: OBSProtocol.imageKind,
                          OBSProtocol.topicInput: inputs.textKind, OBSProtocol.chatInput: inputs.textKind]
             for host in visible { kinds[OBSProtocol.hostInput(host.name)] = OBSProtocol.ndiKind }
-            editor.verified = try await OBSSceneOwnership(client: client).inspect(kinds, scenes: list)
+            editor.verified = try await OBSSceneOwnership(client: self.client, while: current).inspect(kinds, scenes: list)
         }
         #endif
         if !scenes.contains(where: { $0["sceneName"]?.string == OBSProtocol.sceneName }) {
@@ -140,13 +144,33 @@ struct OBSSceneBuilder {
     }
 }
 
+#if os(Windows)
+/// The client can reconnect while a request is suspended. A build may only
+/// use replies and send subsequent commands on its original connection.
+@MainActor
+private struct OBSSceneConnection {
+    let client: any OBSControlClient
+    let current: @MainActor () -> Bool
+
+    @discardableResult
+    func request(_ type: String, _ data: [String: JSONValue] = [:]) async throws -> JSONValue {
+        guard current(), !Task.isCancelled else { throw CancellationError() }
+        let reply = try await client.request(type, data)
+        guard current(), !Task.isCancelled else { throw CancellationError() }
+        return reply
+    }
+}
+#endif
+
 /// One build, one set of inspected sources. A concurrently added name may
 /// make CreateInput fail, but can never be adopted by a second lookup.
 @MainActor
 private struct OBSSceneEditor {
-    let client: any OBSControlClient
     #if os(Windows)
+    let client: OBSSceneConnection
     var verified: [String: OBSSceneOwnership.Input]?
+    #else
+    let client: any OBSControlClient
     #endif
 
     func update(_ name: String, settings: [String: JSONValue]) async throws {

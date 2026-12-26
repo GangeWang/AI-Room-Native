@@ -171,16 +171,18 @@ final class WindowsSourceTests: XCTestCase {
         let obs = director(peer, drawingAllowed: allowed)
         await obs.connect(OBSSettings(enabled: true))
         await obs.buildScene(hosts: [("Avatar", 8001)], topic: "Example")
+        let status = obs.sceneStatus
         await obs.disconnect()
+        XCTAssertNil(obs.sceneStatus)
         let changed = await peer.changed, writes = await peer.writes
         if allowed {
-            XCTAssertEqual(obs.sceneStatus, .ready(scene: OBSProtocol.sceneName), "\(situation)")
+            XCTAssertEqual(status, .ready(scene: OBSProtocol.sceneName), "\(situation)")
             XCTAssertEqual(changed, [name], "\(situation)")
             XCTAssertFalse(writes.contains("CreateSceneItem"))
         } else {
             XCTAssertTrue(changed.isEmpty, "Overwrote \(name) in \(situation)")
             XCTAssertTrue(writes.isEmpty, "Partial edit in \(situation): \(writes)")
-            if case .failed = obs.sceneStatus { return }
+            if case .failed = status { return }
             XCTFail("Declared \(situation) ready without verifying ownership")
         }
     }
