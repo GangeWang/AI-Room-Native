@@ -68,12 +68,20 @@ final class ProjectInputFieldTests: XCTestCase {
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
         editor.insertText(draft, replacementRange: NSRange(location: 0, length: 0))
         XCTAssertTrue(window.makeFirstResponder(nil))
+        // End editing before pressing the button, including the final deferred binding write.
+        try await Task.sleep(for: .milliseconds(150))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertTrue(input(placeholder, in: host)?.stringValue == draft)
         try await waitFor { self.button(title, in: host) != nil }
         let submit = try XCTUnwrap(button(title, in: host))
         XCTAssertTrue(submit.accessibilityPerformPress?() == true)
         try await waitFor { model.status.message?.contains("4,000") == true }
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(input(placeholder, in: host)?.stringValue, draft)
+        try await Task.sleep(for: .milliseconds(250))
+        host.layoutSubtreeIfNeeded()
+        let after = try XCTUnwrap(input(placeholder, in: host))
+        XCTAssertTrue(after.stringValue == draft, title)
+        XCTAssertTrue(window.makeFirstResponder(after))
+        XCTAssertTrue((after.currentEditor() as? NSTextView)?.string == draft, title)
         XCTAssertEqual(model.projectFlow.flows.first, project)
         XCTAssertTrue(runner.requests.isEmpty)
     }
