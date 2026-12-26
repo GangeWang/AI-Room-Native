@@ -1,6 +1,17 @@
 import Foundation
 import AIROOMTransport
 
+#if os(Windows)
+/// A restarted body must still have the member's permission to use that avatar.
+/// Keep this capability local to Windows, outside the public floor protocol.
+@MainActor
+protocol LiveAvatarChecking: AnyObject {
+    var allowsAvatar: ((MemberID, LiveBodyConfig) -> Bool)? { get set }
+}
+
+extension LiveBodyHub: LiveAvatarChecking {}
+#endif
+
 /// AI Room's end of the bodies' local socket. It only hands each body its
 /// settings and says who holds the floor; it never speaks or moves for anyone.
 /// The socket lives in the per-user temporary folder, and a body must present
@@ -9,7 +20,13 @@ import AIROOMTransport
 public final class LiveBodyHub: LiveBodyLink {
     public let path: String
     public let secret: String
+    #if os(Windows)
+    private var configs: [MemberID: LiveBodyConfig]
+    private var avatars = Set<ObjectIdentifier>()
+    var allowsAvatar: ((MemberID, LiveBodyConfig) -> Bool)?
+    #else
     private let configs: [MemberID: LiveBodyConfig]
+    #endif
     private let listener: any LineSocketListening
     private var links: [MemberID: LineSocket] = [:]
     private var connections: [ObjectIdentifier: LineSocket] = [:]
@@ -72,6 +89,10 @@ public final class LiveBodyHub: LiveBodyLink {
         connections = [:]
         links = [:]
         members = [:]
+        #if os(Windows)
+        avatars.removeAll()
+        configs.removeAll()
+        #endif
         listener.close()
     }
 
@@ -83,10 +104,19 @@ public final class LiveBodyHub: LiveBodyLink {
             guard message.secret == secret, let raw = message.member,
                   let config = configs[MemberID(rawValue: raw)] else { socket.close(); return }
             let member = MemberID(rawValue: raw)
+            #if os(Windows)
+            var current = config
+            if config.port <= 0 || allowsAvatar?(member, config) == false {
+                current.port = 0
+                current.token = ""
+            } else { avatars.insert(key) }
+            #else
+            let current = config
+            #endif
             links[member]?.close()
             links[member] = socket
             members[key] = member
-            socket.send(LiveBodyMessage(kind: .config, config: config).encoded())
+            socket.send(LiveBodyMessage(kind: .config, config: current).encoded())
             socket.send(LiveBodyMessage(kind: .floor, granted: floor == member).encoded())
             return
         }
@@ -94,7 +124,14 @@ public final class LiveBodyHub: LiveBodyLink {
         guard let member = members[ObjectIdentifier(socket)], links[member] === socket else { return }
         switch message.kind {
         case .speech: onSpeech?(member, message.text ?? "", message.done ?? false)
-        case .token: if let token = message.token, !token.isEmpty { onToken?(member, token) }
+        case .token:
+            guard let token = message.token, !token.isEmpty else { return }
+            #if os(Windows)
+            guard avatars.contains(key), token.count <= 512, let config = configs[member], config.port > 0,
+                  allowsAvatar?(member, config) != false else { return }
+            configs[member]?.token = token
+            #endif
+            onToken?(member, token)
         case .status: if let text = message.text { onStatus?(member, String(text.prefix(300))) }
         default: break
         }
@@ -103,6 +140,9 @@ public final class LiveBodyHub: LiveBodyLink {
     private func dropped(_ socket: LineSocket) {
         let key = ObjectIdentifier(socket)
         connections.removeValue(forKey: key)
+        #if os(Windows)
+        avatars.remove(key)
+        #endif
         guard let member = members.removeValue(forKey: key), links[member] === socket else { return }
         links[member] = nil
     }

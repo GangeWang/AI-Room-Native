@@ -58,9 +58,14 @@ final class LiveBodyShow: SavedStateBacked {
         for agent in members {
             let character = archive.liveStage.character(agent)
             let avatar = archive.liveStage.vtsEnabled && character.drivesAvatar
+            #if os(Windows)
+            let token = avatar ? character.vtsToken : ""
+            #else
+            let token = character.vtsToken
+            #endif
             configs[agent] = LiveBodyConfig(
                 member: agent.rawValue, displayName: memberName(agent), port: avatar ? character.vtsPort : 0,
-                token: character.vtsToken, plugin: VTSProtocol.pluginName(for: agent),
+                token: token, plugin: VTSProtocol.pluginName(for: agent),
                 mouthParameter: character.mouthParameter, voiceIdentifier: character.voiceIdentifier,
                 speechRate: character.speechRate, pitch: character.pitch, english: english,
                 arms: LivePoseAnimator.ArmInputs(member: agent).all)
@@ -79,7 +84,23 @@ final class LiveBodyShow: SavedStateBacked {
         notes = [:]
         silence = LiveSilence()
         hub.onSpeech = { [weak self] member, text, done in self?.spoke(roomID: roomID, member: member, text: text, done: done) }
+        #if os(Windows)
+        let allowed: (MemberID, LiveBodyConfig) -> Bool = { [weak self, weak hub] member, config in
+            guard let self, let hub, self.hub === hub, !self.cues.stopped(), self.state.storageAvailable,
+                  config.port > 0, self.archive.liveStage.vtsEnabled,
+                  self.archive.members.contains(where: { $0.agent == member && $0.enabled }) else { return false }
+            let character = self.archive.liveStage.character(member)
+            return character.drivesAvatar && character.vtsPort == config.port && character.vtsToken == config.token
+        }
+        (hub as? any LiveAvatarChecking)?.allowsAvatar = allowed
+        hub.onToken = { [weak self] member, token in
+            guard !token.isEmpty, token.count <= 512, let config = configs[member], allowed(member, config) else { return }
+            configs[member]?.token = token
+            self?.saveToken(member, token)
+        }
+        #else
         hub.onToken = { [weak self] member, token in self?.saveToken(member, token) }
+        #endif
         hub.onStatus = { [weak self] member, text in self?.notes[member] = .received(text) }
         for agent in members { stage.handOver(agent) }
         var lineup: [(agent: MemberID, session: any LiveAgentSession)] = []
