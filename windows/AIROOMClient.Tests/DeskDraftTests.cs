@@ -17,6 +17,14 @@ public class DeskDraftTests
     }
 
     [Fact]
+    public void ACombinedCharacterAndAnEmojiEachUseOnePlaceInTheDraft()
+    {
+        var full = new string('字', 29_997) + "\r\ne\u0301👩🏽‍💻";
+        Assert.True(DeskDraft.Fits(full, 30_000));
+        Assert.False(DeskDraft.Fits(full + "尾", 30_000));
+    }
+
+    [Fact]
     public void TheFirstWordsComeFromTheHostAndCountingGoesOn()
     {
         var draft = Open("寫到一半", 7);
@@ -78,6 +86,35 @@ public class DeskDraftTests
         draft.CutOff();
         Assert.Equal(DeskDraft.Step.Replace, draft.Hear(Topic, Host("", 0, Message)));
         Assert.Equal("", draft.Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TextTypedAfterSubmissionIsKeptEvenWhenTheMessageEchoNeverCame(bool failed)
+    {
+        var draft = Open();
+        draft.Type("這是第一筆");
+        draft.Sent();
+        draft.Type("這是第二筆");
+        if (failed) draft.Refused();
+        draft.CutOff();
+        Assert.Equal(DeskDraft.Step.SendAgain, draft.Hear(Topic, Host("", 0, Message)));
+        Assert.Equal("這是第二筆", draft.Text);
+        var edit = draft.Type(draft.Text);
+        Assert.Equal(DeskDraft.Step.Nothing, draft.Hear(Topic, Host("這是第二筆", edit, Message)));
+    }
+
+    [Fact]
+    public void APostSubmissionEditDoesNotLeakIntoAnotherTopic()
+    {
+        var draft = Open();
+        draft.Type("這是第一筆");
+        draft.Sent();
+        draft.Type("這是第二筆");
+        draft.CutOff();
+        Assert.Equal(DeskDraft.Step.Replace, draft.Hear(Other, Host("另一個話題", 0, Message)));
+        Assert.Equal("另一個話題", draft.Text);
     }
 
     [Fact]

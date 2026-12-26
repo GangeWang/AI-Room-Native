@@ -66,6 +66,7 @@ public sealed partial class DeskPage : HostPage
         View.Changed += OnViewChanged;
         ActualThemeChanged += OnThemeChanged;
         PreviewKeyDown += OnKey;
+        Composer.AcceptEdit = AcceptDraft;
         Composer.Typed += OnTyped;
         Composer.ComposingChanged += ShowSend;
         Composer.FilesPasted += Attach;
@@ -296,6 +297,15 @@ public sealed partial class DeskPage : HostPage
     }
 
     // Writing
+
+    bool AcceptDraft(string text)
+    {
+        var limit = View.Value<int>("draftLimit");
+        if (DeskDraft.Fits(text, limit)) return true;
+        Station.Refuse(T.Of($"草稿最多 {limit:N0} 字。請分段輸入，原草稿仍保留。",
+            $"Drafts hold up to {limit:N0} characters. Split this text into parts. Your previous draft is unchanged."));
+        return false;
+    }
 
     void ShowDraft(DeskDraft.Known known)
     {

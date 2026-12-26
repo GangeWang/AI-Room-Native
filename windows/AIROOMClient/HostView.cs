@@ -38,8 +38,12 @@ public sealed class HostView(string name, string key)
     internal void Apply(JsonElement line)
     {
         var changed = new HashSet<string>();
-        IsGone = line.TryGetProperty("gone", out _);
-        if (IsGone || line.TryGetProperty("reset", out _))
+        var reset = line.TryGetProperty("reset", out _);
+        var gone = line.TryGetProperty("gone", out _);
+        // A delta queued before Close belongs to the previous instance with this name and key.
+        if (!IsCurrent && !reset && !gone) return;
+        IsGone = gone;
+        if (IsGone || reset)
         {
             changed.UnionWith(values.Keys);
             changed.UnionWith(lists.Keys);

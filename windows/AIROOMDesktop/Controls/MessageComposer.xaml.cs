@@ -13,7 +13,18 @@ public sealed partial class MessageComposer : UserControl
     /// <summary>The text the page knows. The text box reports a change only after a while, its own and ours alike.</summary>
     string known = "";
 
-    public MessageComposer() => InitializeComponent();
+    public MessageComposer()
+    {
+        InitializeComponent();
+        Editor.BeforeTextChanging += (_, args) =>
+        {
+            if (!isReplacing && AcceptEdit?.Invoke(args.NewText) == false) args.Cancel = true;
+        };
+    }
+
+    bool isReplacing;
+    /// <summary>Refuse an unsavable edit before it replaces the owner's current text.</summary>
+    public Func<string, bool>? AcceptEdit { get; set; }
 
     /// <summary>The owner changed the text.</summary>
     public event Action<string>? Typed;
@@ -44,7 +55,9 @@ public sealed partial class MessageComposer : UserControl
     public void Replace(string text)
     {
         known = text;
-        Editor.Text = text;
+        isReplacing = true;
+        try { Editor.Text = text; }
+        finally { isReplacing = false; }
         Editor.ClearUndoRedoHistory();
         Editor.Select(text.Length, 0);
         // An input method that was still open ends here; its last word went with the text.

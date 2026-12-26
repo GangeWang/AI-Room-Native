@@ -72,10 +72,25 @@ final class DeskPageTests: XCTestCase {
         try await bench.refused("submit", code: "nothingToSend")
         try await type(" \n ")
         try await bench.refused("submit", code: "nothingToSend")
-        try await type(String(repeating: "字", count: 30_001))
+        let oversized = String(repeating: "字", count: 30_001)
+        try await bench.refused("draft", ["text": oversized, "edit": 2], code: "draftTooLong")
+        XCTAssertEqual(bench.host.draft(for: .claude), " \n ")
+        // An overlong draft already in memory must still be refused at submit.
+        bench.host.setDraft(oversized, for: .claude)
         try await bench.refused("submit", code: "failed")
         XCTAssertEqual(bench.host.draft(for: .claude).count, 30_001, "The draft stays.")
         XCTAssertTrue(bench.list("messages").isEmpty)
+    }
+
+    func testTheLastGraphemeAtTheDraftLimitIsKeptAfterARejectedEdit() async throws {
+        try await open()
+        let text = String(repeating: "字", count: 29_998) + "e\u{301}👩🏽‍💻"
+        XCTAssertEqual(bench.value("draftLimit") as? Int, 30_000)
+        try await type(text, edit: 7)
+        try await bench.refused("draft", ["text": text + "尾", "edit": 8], code: "draftTooLong")
+        try await bench.wait("draft") { bench.object("draft")["edit"] as? Int == 7 }
+        XCTAssertEqual(bench.object("draft")["text"] as? String, text)
+        XCTAssertEqual(bench.host.draft(for: .claude), text)
     }
 
     func testAReplyLeftOverFromAnAppThatEndedIsNotShownAsRunning() async throws {

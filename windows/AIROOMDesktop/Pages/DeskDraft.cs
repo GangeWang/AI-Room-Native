@@ -12,12 +12,22 @@ public sealed class DeskDraft
     public enum Step { Nothing, Replace, SendAgain }
 
     Guid? topic, after;
-    bool isOpen, wasCutOff;
+    bool isOpen, wasCutOff, waitingForMessage;
     int heard;
 
     public string Text { get; private set; } = "";
     /// <summary>The number of the last change made here.</summary>
     public int Edit { get; private set; }
+
+    // Like Swift String.count, count extended grapheme clusters, not UTF-16
+    // units. A CRLF pair, a combining accent and a joined emoji each count as one.
+    public static bool Fits(string text, int limit)
+    {
+        if (limit <= 0 || text.Length <= limit) return true;
+        var elements = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+        while (elements.MoveNext()) if (--limit < 0) return false;
+        return true;
+    }
 
     /// <summary>The owner typed. Returns the number to send along.</summary>
     public int Type(string text)
@@ -27,7 +37,11 @@ public sealed class DeskDraft
     }
 
     /// <summary>The message was taken, so the editor is empty now.</summary>
-    public void Sent() => Text = "";
+    public void Sent()
+    {
+        Text = "";
+        waitingForMessage = true;
+    }
 
     /// <summary>The host did not take the last change. What it says next counts again.</summary>
     public void Refused() => Edit = heard;
@@ -38,15 +52,20 @@ public sealed class DeskDraft
     /// <summary>What the host has. Replace: show <see cref="Text"/>. SendAgain: tell it <see cref="Text"/>.</summary>
     public Step Hear(Guid? topic, Known known)
     {
-        var isSame = topic == this.topic && known.After == after;
+        // The submit acknowledgement can arrive before the view containing that message.
+        // Any text written in between belongs to the next draft, even if the host then stopped.
+        var typedAfterSend = waitingForMessage && Text.Length > 0 && known.After.HasValue;
+        var isSame = topic == this.topic && (known.After == after || typedAfterSend);
         if (isOpen && wasCutOff && isSame && known.Text != Text)
         {
-            wasCutOff = false;
+            wasCutOff = waitingForMessage = false;
+            after = known.After;
             heard = known.Edit;
             return Step.SendAgain;
         }
         // The host has yet to read what was typed since. It will say so with a later number.
         if (isOpen && !wasCutOff && known.Edit < Edit) return Step.Nothing;
+        waitingForMessage = false;
         var isAnotherTopic = topic != this.topic;
         (isOpen, wasCutOff, this.topic, after, Edit, heard) = (true, false, topic, known.After, known.Edit, known.Edit);
         if (known.Text == Text && !isAnotherTopic) return Step.Nothing;

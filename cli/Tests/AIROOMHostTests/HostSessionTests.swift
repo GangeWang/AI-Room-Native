@@ -71,6 +71,18 @@ final class HostSessionTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
     }
 
+    func testAnIdentifierCannotBeUsedTwiceToChangeTheArchive() async throws {
+        _ = try saved(1)
+        try await start()
+        let agent = MemberID.claude.rawValue
+        try call(4, "desk.draft", ["agent": agent, "text": "first", "edit": 1])
+        try call(3, "desk.draft", ["agent": agent, "text": "second", "edit": 2])
+        try call(4, "desk.draft", ["agent": agent, "text": "replayed", "edit": 3])
+        try await wait("refusal") { client.lines.contains { ($0["error"] as? [String: Any])?["code"] as? String == "invalidCallID" } }
+        XCTAssertFalse(try call(5, "quit", ["force": false]))
+        XCTAssertEqual(try store().load().conversations.first?.draft, "second")
+    }
+
     func testOnlyWhatChangedIsSent() async throws {
         let state = try saved(300)
         try await start()

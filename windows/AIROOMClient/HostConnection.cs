@@ -64,7 +64,12 @@ public sealed class HostConnection
                 Take(document.RootElement.Clone());
             }
         }
-        catch (Exception error) when (error is IOException or JsonException or ObjectDisposedException) { }
+        catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }
+        finally { Finish(); }
+    }
+
+    private void Finish()
+    {
         TaskCompletionSource<JsonElement>[] unanswered;
         lock (gate)
         {
@@ -88,11 +93,17 @@ public sealed class HostConnection
         }
         else if (line.TryGetProperty("id", out var id))
         {
-            TaskCompletionSource<JsonElement>? answer;
-            lock (gate) calls.Remove(id.GetInt32(), out answer);
+            // Parse first. If the response is incomplete, Finish must also settle this request.
+            var number = id.GetInt32();
+            HostException? failure = null;
+            JsonElement value = default;
             if (line.TryGetProperty("error", out var error))
-                answer?.TrySetException(new HostException(error.GetProperty("code").GetString()!, error.GetProperty("message").GetString() ?? ""));
-            else answer?.TrySetResult(line.GetProperty("ok"));
+                failure = new HostException(error.GetProperty("code").GetString()!, error.GetProperty("message").GetString() ?? "");
+            else value = line.GetProperty("ok");
+            TaskCompletionSource<JsonElement>? answer;
+            lock (gate) calls.Remove(number, out answer);
+            if (failure is null) answer?.TrySetResult(value);
+            else answer?.TrySetException(failure);
         }
         else if (!line.TryGetProperty("error", out _)) received(line);
     }

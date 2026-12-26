@@ -16,6 +16,7 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
     private readonly Queue<long> crashes = [];
     private IHostProcess? process;
     private HostConnection? connection;
+    private bool wasReady;
 
     /// <summary>Runs once per start, after the greeting and before the folder is opened, on a background thread.</summary>
     public Func<HostConnection, Task>? Prepare { get; init; }
@@ -46,6 +47,7 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
                 if (process != started) return;
                 Version = version;
                 foreach (var view in views.Values) Ask(view);
+                wasReady = true;
                 Become(HostState.Ready);
             });
         }
@@ -82,7 +84,10 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
 
     public void Close(HostView view)
     {
-        if (views.Remove((view.Name, view.Key)) && State == HostState.Ready) _ = Quietly(Call("close", new { view = view.Name, key = view.Key }));
+        var key = (view.Name, view.Key);
+        if (!ReferenceEquals(views.GetValueOrDefault(key), view)) return;
+        views.Remove(key);
+        if (State == HostState.Ready) _ = Quietly(Call("close", new { view = view.Name, key = view.Key }));
     }
 
     public Task<JsonElement> Call(string call, object? with = null) =>
@@ -94,7 +99,13 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
     /// <summary>Asks the host to save and end. A reason comes back when something would be lost and <paramref name="force"/> is false.</summary>
     public async Task<string?> Quit(bool force = false)
     {
-        if (State != HostState.Ready || connection is not { } open || process is not { } running) { End(); return null; }
+        if (State != HostState.Ready || connection is not { } open || process is not { } running)
+        {
+            // A page may be holding edits for the replacement host. Let the owner wait for it.
+            if (!force && wasReady && State != HostState.Ended) return HostException.Gone;
+            End();
+            return null;
+        }
         var answer = await open.Call("quit", new { force });
         if (answer.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String) return reason.GetString();
         var ended = open.Ended;

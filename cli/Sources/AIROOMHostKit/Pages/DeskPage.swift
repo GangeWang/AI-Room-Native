@@ -54,6 +54,12 @@ final class DeskPage: HostPage {
         views.add("desk") { [self] key in content(MemberID(rawValue: key)) }
         commands.on("desk.draft") { [self] (with: Edit) in
             try door.member(with.agent)
+            // Do not acknowledge an edit whose suffix the draft book cannot save.
+            guard with.text.count <= CLIRunOptions.promptLimit else {
+                throw HostError("draftTooLong", door.words.pick(
+                    "草稿超過 \(CLIRunOptions.promptLimit) 字。請分段輸入，原草稿仍保留。",
+                    "Drafts hold up to \(CLIRunOptions.promptLimit) characters. Split this text into parts. Your previous draft is unchanged."))
+            }
             draftEdits[with.agent] = with.edit
             host.setDraft(with.text, for: with.agent)
             guard host.draft(for: with.agent) == with.text else { throw door.refusal(.closed) }
@@ -139,6 +145,7 @@ final class DeskPage: HostPage {
                       continues: $0.sessionID != nil, canProposeMemories: Self.canPropose($0, host),
                       isProposingMemories: host.memberLife.proposingMemory.contains($0.id))
             },
+            "draftLimit": CLIRunOptions.promptLimit,
             "draft": Draft(text: host.draft(for: agent), edit: draftEdits[agent] ?? 0, after: topic?.messages.last { $0.role == .user }?.id),
             "attachments": files, "attachmentProblem": attachments.problem(files, for: agent),
             "isBusy": isBusy,

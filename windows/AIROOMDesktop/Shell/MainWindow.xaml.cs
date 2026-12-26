@@ -187,11 +187,13 @@ public sealed partial class MainWindow : Window
         if (ContentFrame.Content is HostPage page) await page.Flush();
         string? reason;
         try { reason = await station.Host.Quit(); }
-        catch (Client.HostException) { reason = null; }
+        catch (Client.HostException) { reason = Client.HostException.Gone; }
         if (reason is not null)
         {
             var words = reason switch
             {
+                Client.HostException.Gone => T.Of("核心已中斷，無法確認變更是否存檔。可以先取消關閉，等核心重新連線。",
+                    "The core stopped before saving could be confirmed. Cancel to wait for reconnection."),
                 "memoryOnly" => T.Of("目前沒有存檔，關掉後這次的變更會消失。", "Nothing is being saved. This session's changes are lost when you close."),
                 "restoreQuestion" => T.Of("還有一個恢復備份的問題等你回答，這次的變更會消失。", "A question about restoring a backup is still open. This session's changes will be lost."),
                 _ => T.Of("最後一次存檔失敗，還沒存進去的變更會消失。", "The last save failed. Changes that were not saved will be lost."),

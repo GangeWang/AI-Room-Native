@@ -20,10 +20,20 @@ internal sealed class Installation
 
     public Installation(string[] args)
     {
-        var at = Array.IndexOf(args, "--data");
+        static bool DataOption(string arg) => arg.Equals("--data", StringComparison.OrdinalIgnoreCase)
+            || arg.StartsWith("--data=", StringComparison.OrdinalIgnoreCase);
+        var at = Array.FindIndex(args, DataOption);
         IsTrial = at >= 0;
-        // Not `AIROOMNative`: that folder belongs to the older app, which stays usable.
-        Home = at >= 0 && at + 1 < args.Length ? Path.GetFullPath(args[at + 1])
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI Room");
+        if (!IsTrial)
+        {
+            // The older app owns AIROOMNative and stays usable.
+            Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AI Room");
+            return;
+        }
+        var path = args.ElementAtOrDefault(at + 1);
+        if (args[at].Contains('=') || string.IsNullOrWhiteSpace(path) || path.StartsWith("--", StringComparison.Ordinal)
+            || Array.FindIndex(args, at + 1, DataOption) >= 0)
+            throw new ArgumentException("請用 --data 指定一個試用資料夾。Specify one trial folder using --data.", nameof(args));
+        Home = Path.GetFullPath(path);
     }
 }

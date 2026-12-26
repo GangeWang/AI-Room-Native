@@ -193,7 +193,7 @@ public struct SessionUnavailable: Error, LocalizedError {
 }
 
 public struct CLIRunOptions: Sendable {
-    static let promptLimit = 30_000
+    package static let promptLimit = 30_000
 
     public var model: String
     public var effort: String

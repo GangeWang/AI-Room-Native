@@ -63,7 +63,7 @@ import Foundation
 
     private func current(_ member: MemberID) -> Draft {
         let value = composer(member)
-        return (String(value.text.prefix(30_000)), value.attachments)
+        return (String(value.text.prefix(CLIRunOptions.promptLimit)), value.attachments)
     }
 
     public func flush(_ member: MemberID) {

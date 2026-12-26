@@ -174,6 +174,94 @@ public sealed class HostClientTests
     }
 
     [Fact]
+    public async Task ReopeningTheSamePageIgnoresAnOldDeltaWaitingOnTheInterfaceThread()
+    {
+        var host = await Ready();
+        var first = client.Open("desk", "m");
+        await host.Answer("open");
+        const string reset = """{"view":"desk","key":"m","reset":true,"set":{},"lists":{"rows":{"order":["a"],"put":{"a":1}}}}""";
+        const string change = """{"view":"desk","key":"m","set":{},"lists":{"rows":{"order":["a","b"],"put":{"b":2}}}}""";
+        host.Say(reset);
+        Run(() => first.IsCurrent);
+        host.Say(change);
+        Assert.True(queue.TryTake(out var late, 5000));
+
+        client.Close(first);
+        var second = client.Open("desk", "m");
+        late();
+        Assert.False(second.IsCurrent);
+        Assert.Empty(second.Entries("rows"));
+        await host.Answer("close");
+        await host.Answer("open");
+        host.Say(reset);
+        Run(() => second.IsCurrent);
+        client.Close(first);
+        host.Say(change);
+        Run(() => second.Entries("rows").Count == 2);
+        Assert.Equal([1, 2], second.Entries<int>("rows"));
+    }
+
+    [Fact]
+    public async Task AClosedReferenceCannotCloseTheNextPageWithTheSameKey()
+    {
+        var host = await Ready();
+        var first = client.Open("desk", "m");
+        await host.Answer("open");
+        client.Close(first);
+        await host.Answer("close");
+        var second = client.Open("desk", "m");
+        await host.Answer("open");
+        client.Close(first);
+        Assert.Same(second, client.Open("desk", "m"));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"error":{}}""")]
+    [InlineData("""{"error":{"code":"test","message":4}}""")]
+    public async Task IncompleteAnswersSettleEveryOutstandingRequest(string suffix)
+    {
+        var host = new FakeHost();
+        var connection = new HostConnection(host.Input, host.Output, _ => { });
+        await connection.Hello;
+        var first = connection.Call("first");
+        var second = connection.Call("second");
+        var call = await host.Next();
+        var fields = suffix == "{}" ? "" : "," + suffix[1..^1];
+        host.Say("{\"id\":" + call.Id + fields + "}");
+        host.Crash();
+        await connection.Ended.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(first.IsCompleted);
+        Assert.True(second.IsCompleted);
+        Assert.Equal(HostException.Gone, (await Assert.ThrowsAsync<HostException>(() => first)).Code);
+        Assert.Equal(HostException.Gone, (await Assert.ThrowsAsync<HostException>(() => second)).Code);
+    }
+
+    [Fact]
+    public async Task QuittingDuringRecoveryKeepsTheRestartAliveUntilConfirmed()
+    {
+        var host = await Ready();
+        host.Crash();
+        Run(() => client.State == HostState.Restarting);
+        Assert.Equal(HostException.Gone, await client.Quit());
+        Assert.Equal(HostState.Restarting, client.State);
+        var next = await Ready(which: 2);
+        Assert.Equal(HostState.Ready, client.State);
+        next.Crash();
+        Run(() => client.State == HostState.Restarting);
+        Assert.Null(await client.Quit(force: true));
+        Assert.Equal(HostState.Ended, client.State);
+    }
+
+    [Fact]
+    public async Task InitialStartupHasNoEditsToLose()
+    {
+        client.Start();
+        Assert.Null(await client.Quit());
+        Assert.Equal(HostState.Ended, client.State);
+    }
+
+    [Fact]
     public async Task QuittingAsksFirstWhenSomethingWouldBeLost()
     {
         var host = await Ready();

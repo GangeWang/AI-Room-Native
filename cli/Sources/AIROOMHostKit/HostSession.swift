@@ -17,6 +17,8 @@ package final class HostSession {
     private let launch: Launch
     private let reports = HostReports()
     private let commands = HostCommands()
+    // Client ids are consecutive in normal use, so one range covers the connection.
+    private var received = IndexSet()
     /// Calls the client can make before `start`, such as bringing data from an older app.
     package let preparations = HostCommands()
     private let views: HostViews
@@ -37,6 +39,12 @@ package final class HostSession {
             output.send(ErrorLine(id: nil, error: .badCall))
             return true
         }
+        guard call.id >= 0, call.id < Int.max, !received.contains(call.id) else {
+            output.send(ErrorLine(id: call.id, error: HostError("invalidCallID")))
+            return true
+        }
+        // Mark before dispatch, including calls that suspend or fail.
+        received.insert(call.id)
         do {
             switch call.call {
             case "start": try start(HostWire.decode(HostWire.With<HostStart>.self, from: line).with); reply(call.id, Nothing())

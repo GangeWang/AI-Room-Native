@@ -166,7 +166,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
               let persistence = state.persistence else { return false }
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty || !attachments.isEmpty else { return false }
-        let limit = 30_000
+        let limit = CLIRunOptions.promptLimit
         guard prompt.count <= limit else { services.report(.inputTooLong(limit: limit)); return false }
         // The member's executor may have changed since these files were added.
         let program = executor(of: agent)

@@ -11,9 +11,9 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
-        var installation = new Installation(args);
         try
         {
+            var installation = new Installation(args);
             Directory.CreateDirectory(installation.Home);
             Log.File = installation.LogFile;
             AppDomain.CurrentDomain.UnhandledException += (_, error) => Log.Write($"unhandled {error.ExceptionObject}");

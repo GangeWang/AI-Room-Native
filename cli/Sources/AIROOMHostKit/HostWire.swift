@@ -13,6 +13,7 @@ package enum HostWire {
     /// Raised whenever an older client could misread a line. Host and client ship together.
     package static let version = 1
 
+    /// Each call uses a distinct nonnegative identifier for the lifetime of this connection.
     package struct Call: Decodable { package let id: Int, call: String }
     package struct With<Parameters: Decodable>: Decodable { package let with: Parameters }
 
