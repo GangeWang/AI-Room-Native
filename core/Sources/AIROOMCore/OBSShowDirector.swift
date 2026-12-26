@@ -71,6 +71,13 @@ public final class OBSShowDirector: LiveBroadcasting {
     private var showSettings: OBSSettings?
     private var starting: Task<Void, Never>?
     private var stopping: Task<Void, Never>?
+    #if os(Windows)
+    private var pendingStops: Set<Output> = []
+    private var stopInProgress: Bool { stopping != nil || !pendingStops.isEmpty }
+    package var hasPendingStart: Bool { outputs.hasPendingStart }
+    #else
+    private var stopInProgress: Bool { stopping != nil }
+    #endif
     private var stopRequested = false
     /// The first line stopped waiting before the opening was done.
     private var openingOverran = false
@@ -399,6 +406,29 @@ public final class OBSShowDirector: LiveBroadcasting {
     }
 
     private func stopOutputs(retry: Bool = false) {
+        #if os(Windows)
+        guard showSettings != nil else { return }
+        // The host may have only its EOF grace period left. An outstanding Start,
+        // status query or Stop for one output must not hold up the other output.
+        if let opening = starting, stopping == nil {
+            stopping = Task { [weak self] in
+                await opening.value
+                guard let self else { return }
+                self.starting = nil
+                self.stopping = nil
+                self.updateOutputStatus()
+            }
+        }
+        for output in Output.allCases where outputs.canStop(output, retrying: retry) {
+            guard pendingStops.insert(output).inserted else { continue }
+            Task { [weak self] in
+                guard let self else { return }
+                if self.outputs.canStop(output, retrying: retry) { await self.stopOutput(output) }
+                self.pendingStops.remove(output)
+                self.updateOutputStatus()
+            }
+        }
+        #else
         guard stopping == nil, showSettings != nil else { return }
         let inFlight = starting
         stopping = Task { [weak self] in
@@ -413,6 +443,7 @@ public final class OBSShowDirector: LiveBroadcasting {
             if !self.outputs.active.isEmpty { self.stopOutputs() }
             self.updateOutputStatus()
         }
+        #endif
         updateOutputStatus()
     }
 
@@ -439,7 +470,7 @@ public final class OBSShowDirector: LiveBroadcasting {
     private func updateOutputStatus() {
         guard showSettings != nil else { return }
         if stopRequested {
-            if stopping != nil {
+            if stopInProgress {
                 stopActions = nil
                 outputStatus = .stopping
             } else if isConnected, outputs.onlyAwaitsStopped, !stopWait.isOver {

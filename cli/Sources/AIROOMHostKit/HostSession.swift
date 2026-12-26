@@ -91,7 +91,14 @@ package final class HostSession {
             studio.obs.showEnded()
             let deadline = ContinuousClock.now.advanced(by: timeout)
             while (host?.live.isRunning == true || studio.obs.showInProgress),
-                  studio.obs.stopActions == nil, ContinuousClock.now < deadline, !Task.isCancelled {
+                  ContinuousClock.now < deadline, !Task.isCancelled {
+                #if os(Windows)
+                // A prompt can coexist with a late STARTED or Start reply. Keep the
+                // connection alive only while that could authorize a matching Stop.
+                if studio.obs.stopActions != nil && !studio.obs.hasPendingStart { break }
+                #else
+                if studio.obs.stopActions != nil { break }
+                #endif
                 try? await Task.sleep(for: .milliseconds(40))
             }
         }

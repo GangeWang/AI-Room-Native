@@ -34,6 +34,13 @@ struct OBSOutputLedger {
     /// OBS is stopping everything this show asked for and only STOPPED is missing.
     var onlyAwaitsStopped: Bool { !phases.isEmpty && phases.values.allSatisfy { $0 == .stopping } }
 
+    #if os(Windows)
+    /// A late event or reply on this connection could still authorize a matching Stop.
+    var hasPendingStart: Bool {
+        phases.values.contains { $0 == .requested || $0 == .starting || $0 == .awaitingStartReply }
+    }
+    #endif
+
     /// The public OBS API cannot identify an output acquired across a broken connection.
     mutating func loseConnection() {
         for output in phases.keys { phases[output] = .needsConfirmation }
