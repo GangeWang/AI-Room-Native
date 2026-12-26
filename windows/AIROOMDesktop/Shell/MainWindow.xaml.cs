@@ -38,6 +38,7 @@ public sealed partial class MainWindow : Window
     readonly ShellSidebar sidebar;
     readonly QuickNavigation quickNavigation;
     readonly FullScreenToggle fullScreen;
+    readonly Windows.UI.ViewManagement.AccessibilitySettings accessibility = new();
     readonly StartView start;
     SidebarTarget? shown;
     bool isLeaving, isAsking;
@@ -68,13 +69,21 @@ public sealed partial class MainWindow : Window
         quickNavigation = new QuickNavigation(QuickNavigationBox, () => sidebar.Choices);
         quickNavigation.Chosen += Open;
         StartHolder.Content = start = new StartView(station);
+        start.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => QueueInitialFocus());
 
         AppWindow.Closing += OnClosing;
         // The first time each day a member may greet in the lounge.
         Activated += (_, args) => { if (args.WindowActivationState != WindowActivationState.Deactivated && station.IsOpen) station.Quietly("lounge.windowOpened"); };
-        Root.Loaded += (_, _) => Windows[Root.XamlRoot] = this;
+        Root.Loaded += (_, _) => { Windows[Root.XamlRoot] = this; PaintCaption(); QueueInitialFocus(); };
+        Root.ActualThemeChanged += (_, _) => PaintCaption();
+        // HighContrastChanged cannot be subscribed to by every unpackaged desktop process.
+        Activated += (_, args) =>
+        {
+            if (Root.IsLoaded) PaintCaption();
+            if (args.WindowActivationState != WindowActivationState.Deactivated) QueueInitialFocus();
+        };
         Closed += (_, _) => { foreach (var root in Windows.Where(pair => pair.Value == this).Select(pair => pair.Key).ToArray()) Windows.Remove(root); };
-        preferences.Changed += () => Root.RequestedTheme = preferences.ElementTheme;
+        preferences.Changed += () => { Root.RequestedTheme = preferences.ElementTheme; PaintCaption(); };
         Root.RequestedTheme = preferences.ElementTheme;
         station.Refused += Warn;
         station.Told += Tell;
@@ -107,18 +116,68 @@ public sealed partial class MainWindow : Window
             if (shown is { } place) Show(place);
         }
         ShowStorage(station.Shell.Value<string>("storage"));
-        if (shown is null && station.IsOpen) Open(new SidebarTarget.Route("home"));
+        if (shown is null && station.IsOpen)
+        {
+            Open(new SidebarTarget.Route("home"));
+            QueueInitialFocus();
+        }
     }
-    bool wasEnglish;
+    bool wasEnglish, initialFocusSet;
+
+    // The startup overlay can disappear with the only focused element. Give
+    // the first Tab and window shortcuts a target, without moving an active caret.
+    void QueueInitialFocus()
+    {
+        if (initialFocusSet || start.Visibility != Visibility.Collapsed) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (initialFocusSet || !Root.IsLoaded || start.Visibility != Visibility.Collapsed ||
+                Nav.SelectedItem is not NavigationViewItem item) return;
+            if (!item.IsLoaded)
+            {
+                item.Loaded -= OnInitialItemLoaded;
+                item.Loaded += OnInitialItemLoaded;
+                return;
+            }
+            if (FocusManager.GetFocusedElement(Root.XamlRoot) is FrameworkElement { IsLoaded: true } focused)
+            {
+                // Preserve an editor or dialog the owner reached during startup.
+                DependencyObject? parent = focused;
+                while (parent is not null && parent != start) parent = VisualTreeHelper.GetParent(parent);
+                if (parent is null) { initialFocusSet = true; return; }
+            }
+            initialFocusSet = item.Focus(FocusState.Programmatic);
+        });
+    }
+
+    void OnInitialItemLoaded(object sender, RoutedEventArgs args)
+    {
+        ((NavigationViewItem)sender).Loaded -= OnInitialItemLoaded;
+        QueueInitialFocus();
+    }
 
     /// <summary>The words of the frame itself.</summary>
     void Name()
     {
         QuickNavigationBox.PlaceholderText = T.Of("前往頁面、成員或專案（Ctrl+K）", "Go to a page, member or project (Ctrl+K)");
-        AutomationProperties.SetName(QuickNavigationBox, T.Of("快速導覽", "Quick navigation"));
+        quickNavigation.NameEditor();
         AutomationProperties.SetName(MoreButton, T.Of("更多", "More"));
         ToolTipService.SetToolTip(MoreButton, T.Of("更多", "More"));
         HelpCommand.Text = T.Of("使用說明", "Help");
+    }
+
+    void PaintCaption()
+    {
+        if (!Root.IsLoaded || !Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported()) return;
+        // A per-window theme can be the opposite of the system theme. Let
+        // Windows choose all caption colors when the owner uses high contrast.
+        var bar = AppWindow.TitleBar;
+        var useSystem = accessibility.HighContrast || Root.RequestedTheme == ElementTheme.Default;
+        bar.ButtonForegroundColor = useSystem ? null : StudioTheme.Color(Root, "StudioInkColor");
+        bar.ButtonInactiveForegroundColor = useSystem ? null : StudioTheme.Color(Root, "StudioMutedColor");
+        bar.ButtonHoverForegroundColor = bar.ButtonPressedForegroundColor = bar.ButtonForegroundColor;
+        bar.ButtonHoverBackgroundColor = useSystem ? null : StudioTheme.Color(Root, "StudioElevatedHoverColor");
+        bar.ButtonPressedBackgroundColor = useSystem ? null : StudioTheme.Color(Root, "StudioElevatedPressedColor");
     }
 
     void ShowStorage(string? storage)

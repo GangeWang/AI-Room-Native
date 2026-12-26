@@ -28,6 +28,17 @@ public sealed partial class MessageList : UserControl
     {
         InitializeComponent();
         List.ItemsSource = cells;
+        foreach (var input in new[] { PointerWheelChangedEvent, PointerPressedEvent, PointerMovedEvent })
+            List.AddHandler(input, new PointerEventHandler((_, args) => { if (args.Pointer.IsInContact || args.GetCurrentPoint(null).Properties.MouseWheelDelta != 0) NoteInput(); }), handledEventsToo: true);
+        List.AddHandler(KeyDownEvent, new KeyEventHandler((_, _) => NoteInput()), handledEventsToo: true);
+        List.Unloaded += (_, _) =>
+        {
+            List.LayoutUpdated -= OnFirstLayout;
+            if (scroller is not { } view) return;
+            view.ViewChanged -= OnViewChanged;
+            view.SizeChanged -= OnViewportChanged;
+            scroller = null;
+        };
         var name = T.Of("跳到最新訊息", "Go to the latest message");
         AutomationProperties.SetName(ToEndButton, name);
         ToolTipService.SetToolTip(ToEndButton, name);
@@ -83,7 +94,12 @@ public sealed partial class MessageList : UserControl
     {
         isAtEnd = true;
         ToEndButton.Visibility = Visibility.Collapsed;
-        if (cells.Count == 0 || scroller is null) return;
+        if (cells.Count == 0)
+        {
+            List.LayoutUpdated -= OnFirstLayout;
+            return;
+        }
+        if (scroller is null && !AttachScroller()) return;
         // Rows above the screen have guessed heights, so first the last row, then the very end.
         List.ScrollIntoView(cells[^1], ScrollIntoViewAlignment.Default);
         DispatcherQueue.TryEnqueue(Settle);
@@ -97,16 +113,41 @@ public sealed partial class MessageList : UserControl
 
     void OnListLoaded(object sender, RoutedEventArgs args)
     {
-        if (scroller is not null) return;
-        scroller = Find(List);
-        if (scroller is null) return;
-        foreach (var input in new[] { PointerWheelChangedEvent, PointerPressedEvent, PointerMovedEvent })
-            List.AddHandler(input, new PointerEventHandler((_, args) => { if (args.Pointer.IsInContact || args.GetCurrentPoint(null).Properties.MouseWheelDelta != 0) NoteInput(); }), handledEventsToo: true);
-        List.AddHandler(KeyDownEvent, new KeyEventHandler((_, _) => NoteInput()), handledEventsToo: true);
-        scroller.ViewChanged += (_, _) => OnMoved(scroller);
-        scroller.SizeChanged += (_, _) => Settle();
-        GoToEnd();
+        if (cells.Count == 0) return;
+        if (isAtEnd) GoToEnd();
+        else if (scroller is null) AttachScroller();
     }
+
+    // A desk that opens on an empty topic starts collapsed. WinUI can raise
+    // Loaded before the list has a template, so attach on the first visible layout.
+    bool AttachScroller()
+    {
+        if (!List.IsLoaded) return false;
+        List.LayoutUpdated -= OnFirstLayout;
+        var view = Find(List);
+        if (view is null || List.ActualHeight == 0)
+        {
+            List.LayoutUpdated += OnFirstLayout;
+            return false;
+        }
+        scroller = view;
+        view.ViewChanged += OnViewChanged;
+        view.SizeChanged += OnViewportChanged;
+        return true;
+    }
+
+    void OnFirstLayout(object? sender, object args)
+    {
+        if (List.ActualHeight == 0 || cells.Count == 0) return;
+        if (scroller is null && AttachScroller() && isAtEnd) GoToEnd();
+    }
+
+    void OnViewChanged(object? sender, ScrollViewerViewChangedEventArgs args)
+    {
+        if (scroller is { } view) OnMoved(view);
+    }
+
+    void OnViewportChanged(object sender, SizeChangedEventArgs args) => Settle();
 
     /// <summary>The place in the list changes for the reader, for a reply or an editor that grew, and for rows
     /// whose guessed height turned out different. Only the reader decides to leave the end.</summary>
