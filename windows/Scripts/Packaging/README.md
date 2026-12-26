@@ -8,7 +8,7 @@ $dist = Join-Path $build 'dist'
 & ./windows/Scripts/New-DesktopPackage.ps1 -ScratchPath "$build/release" -Destination $dist
 ~~~
 
-成功時會列出 ZIP 和 SHA-256 的位置，旁邊有可直接驗證的 AIROOM 目錄。每輪輸出使用獨立目錄，避免蓋掉已驗過的版本。失敗時保留工作檔方便除錯，只有通過檢查才產生 ZIP 和摘要。舊版的 build.ps1 維持原用途。
+成功時會列出 `AI-Room-Native-<版本>-windows-x64.zip` 和同名的 `.zip.sha256` 摘要檔，旁邊有可直接驗證的 AIROOM 目錄。檔名沿用[Windows 發版規則](../../../docs/RELEASING.md)，版本取自儲存庫根目錄的 VERSION。產生檔案時不會建立標籤或發布版本。每輪輸出使用獨立目錄，避免蓋掉已驗過的版本。失敗時保留工作檔方便除錯，只有通過檢查才產生 ZIP 和摘要。舊版的 build.ps1 維持原用途。
 
 資料擁有者請先看[切換與退回](Cutover.zh-Hant.md)。同一份說明會放在 ZIP 內的 AIROOM.exe 旁。
 
@@ -25,7 +25,7 @@ $dist = Join-Path $build 'dist'
 選取本機剛完成的 ZIP，核對摘要並解壓到全新的位置。以下命令在本機檢查所有檔案、有無混入舊核心、只用 Windows 與 System32 的 PATH 能否啟動，以及實際載入的執行階段位置。
 
 ~~~powershell
-$zip = Get-ChildItem -Path $dist -Recurse -Filter 'AIROOM-*-win-x64.zip' -File |
+$zip = Get-ChildItem -Path $dist -Recurse -Filter 'AI-Room-Native-*-windows-x64.zip' -File |
     Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
 if (!$zip) { throw '找不到本機封裝' }
 $record = Get-Content -LiteralPath ($zip.FullName + '.sha256') -Raw

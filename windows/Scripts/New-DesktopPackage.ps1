@@ -56,7 +56,7 @@ try {
     if ($LASTEXITCODE -or !$bin) { throw 'Swift product folder unknown.' }
     foreach ($tool in $tools) { Assert-DesktopX64 (Join-Path $bin "$tool.exe") }
 
-    $label = "AIROOM-$version-win-x64"
+    $label = "AI-Room-Native-$version-windows-x64"
     $work = Join-Path $parent ($label + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
     $null = New-Item -ItemType Directory -Path $work
     $app = Join-Path $work 'AIROOM'
