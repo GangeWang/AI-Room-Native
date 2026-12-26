@@ -27,6 +27,8 @@ extension OBSFailure {
             case .timedOut(let type): return "OBS did not respond to \(type)."
             #if os(Windows)
             case .localNDIHostUnavailable: return "Could not identify this computer. No NDI sources were set."
+            case .invalidHostNames:
+                return "Give each avatar a distinct display name. Avoid blank names, control characters and differences in case, spacing or character width alone."
             #endif
             }
         case .other(let description): return OBSPresentation(language: language).failure(description)

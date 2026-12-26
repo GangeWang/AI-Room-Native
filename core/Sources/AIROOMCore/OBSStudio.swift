@@ -14,6 +14,7 @@ public enum OBSError: Error, LocalizedError, Equatable {
     case timedOut(String)
     #if os(Windows)
     case localNDIHostUnavailable
+    case invalidHostNames
     #endif
 
     public var errorDescription: String? {
@@ -27,6 +28,8 @@ public enum OBSError: Error, LocalizedError, Equatable {
         case .timedOut(let type): return "OBS 沒有回應 \(type)。"
         #if os(Windows)
         case .localNDIHostUnavailable: return "無法確認這台電腦的名稱，已取消設定 NDI 來源。"
+        case .invalidHostNames:
+            return "請在人物卡替每個形象設定不同的顯示名稱，避免空白名稱、控制字元或只改變大小寫、間距和全半形。"
         #endif
         }
     }

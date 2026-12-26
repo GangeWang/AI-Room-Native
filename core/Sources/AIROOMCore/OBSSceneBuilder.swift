@@ -43,7 +43,9 @@ struct OBSSceneBuilder {
     /// Makes sure the scene and every AI Room input exist and sit where they belong.
     /// Existing items are moved back into place. Returns the hosts' streams OBS does not list yet.
     func build(hosts: [(name: String, vtsPort: Int?)], topic: String) async throws -> [OBSSceneStatus.MissingSource] {
+        let visible = hosts.filter { inputs.reservedHosts || $0.vtsPort != nil }
         #if os(Windows)
+        try OBSSceneNames.check(visible.map(\.name))
         let machine = try hosts.contains { $0.vtsPort != nil } ? inputs.ndiHostName() : ""
         #endif
         let video = try await client.request("GetVideoSettings")
@@ -71,7 +73,6 @@ struct OBSSceneBuilder {
             try await client.request("SetSceneItemIndex", ["sceneName": .string(OBSProtocol.sceneName),
                                                            "sceneItemId": .number(background), "sceneItemIndex": .number(0)])
         }
-        let visible = hosts.filter { inputs.reservedHosts || $0.vtsPort != nil }
         for (index, host) in visible.enumerated() {
             let input = OBSProtocol.hostInput(host.name)
             var ndi: [String: JSONValue] = [:]

@@ -181,6 +181,35 @@ final class WindowsStudioTests: XCTestCase {
         XCTAssertTrue(log.kinds.isEmpty)
     }
 
+    func testCollidingAvatarNamesRejectTheWholeSceneBeforeWritingAnything() async throws {
+        let peer = try LocalWebSocket()
+        let server = peer.serve { try $0.obs(.normal) }
+        let obs = director()
+        await obs.connect(OBSSettings(enabled: true, port: peer.port))
+        for (left, right) in [("阿月", "阿月"), ("Host", "hOsT"), ("茶 咖", " 茶　 咖 "),
+                              ("Ａlice", "Alice"), ("Café", "Cafe\u{301}"), ("Host", "Host\0extra"),
+                              ("  ", "Host")] {
+            await obs.buildScene(hosts: [(left, 8001), (right, 8002)], topic: "Collision")
+            if case .failed = obs.sceneStatus { continue }
+            XCTFail("Both avatars could claim one OBS source: \(left) / \(right)")
+        }
+        await obs.disconnect()
+        let log = try await server.value
+        XCTAssertEqual(log.calls, ["GetVersion"], "Reject before creating the scene, input or background.")
+    }
+
+    func testVoiceOnlyNamesCannotCollideAndDistinctNamesKeepTheirSpelling() async throws {
+        let peer = try LocalWebSocket()
+        let server = peer.serve { try $0.obs(.normal) }
+        let obs = director()
+        await obs.connect(OBSSettings(enabled: true, port: peer.port))
+        await obs.buildScene(hosts: [("Claire", nil), ("Claire", 8002), ("Clairé", 8001), ("Kai 👩‍💻", 8003)],
+                             topic: "Distinct")
+        await obs.disconnect()
+        let log = try await server.value
+        XCTAssertEqual(log.avatars, ["AI Room · Claire", "AI Room · Clairé", "AI Room · Kai 👩‍💻"])
+    }
+
     func testVTubeStudioTranscriptUsesTheSyntheticMemberAndDropsCleanly() async throws {
         let peer = try LocalWebSocket()
         let server = peer.serve { try $0.vts() }
@@ -201,6 +230,7 @@ final class WindowsStudioTests: XCTestCase {
 private extension LocalWebSocket.Peer {
     struct OBSLog: Sendable {
         var calls = [String](), kinds = [String](), fonts = [String](), sources = [String]()
+        var avatars: [String] = []
     }
     enum Mode { case normal, invalidCanvas, noStopEvent, rejectFirstStop, dropOnStop, foreignFirst, foreignOnly }
 
@@ -249,6 +279,7 @@ private extension LocalWebSocket.Peer {
                 answer["propertyItems"] = .array(items)
             case "CreateInput":
                 log.kinds.append(data?["inputKind"]?.string ?? "missing")
+                if data?["inputKind"]?.string == OBSProtocol.ndiKind { log.avatars.append(data?["inputName"]?.string ?? "") }
                 if let font = data?["inputSettings"]?["font"]?["face"]?.string { log.fonts.append(font) }
                 answer["sceneItemId"] = .number(Double(log.kinds.count))
             case "SetInputSettings":
