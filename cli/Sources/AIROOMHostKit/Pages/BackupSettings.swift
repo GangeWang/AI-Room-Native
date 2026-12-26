@@ -1,5 +1,59 @@
 import AIROOMCore
 import Foundation
+#if os(Windows)
+import WinSDK
+#endif
+
+/// Hold a read-only Windows share while the core inspects or consumes a backup.
+/// No file is kept open while the owner is reading the preview.
+private final class BackupRead {
+    #if os(Windows)
+    private let handle: HANDLE
+
+    init(_ file: URL) throws {
+        let path = file.path.replacingOccurrences(of: "/", with: "\\")
+        let opened = path.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ), nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
+        }
+        guard let opened, opened != INVALID_HANDLE_VALUE else { throw CocoaError(.fileReadUnknown) }
+        var info = BY_HANDLE_FILE_INFORMATION()
+        guard GetFileInformationByHandle(opened, &info),
+              info.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) == 0 else {
+            CloseHandle(opened)
+            throw CocoaError(.fileReadUnknown)
+        }
+        handle = opened
+    }
+
+    deinit { CloseHandle(handle) }
+    #else
+    init(_ file: URL) throws {}
+    #endif
+}
+
+/// A path alone can point at different data by the time the owner clicks Restore.
+private struct ReviewedBackup {
+    let file: URL, size: Int, digest: String
+
+    init(_ file: URL) throws {
+        guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              let digest = PrivacyGuard.digest(of: file) else { throw CocoaError(.fileReadUnknown) }
+        self.file = file
+        self.size = size
+        self.digest = digest
+    }
+
+    @MainActor func verified<T>(_ host: WorkstationHost, _ read: () throws -> T) throws -> T {
+        let changed = HostError("backupChanged", HostWords(host).pick(
+            "這份備份已經變更或暫時讀不到，請重新預覽。", "This backup changed or cannot be read. Preview it again."))
+        guard let access = try? BackupRead(file) else { throw changed }
+        return try withExtendedLifetime(access) {
+            guard (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) == size,
+                  PrivacyGuard.digest(of: file) == digest else { throw changed }
+            return try read()
+        }
+    }
+}
 
 /// Everything that goes through the core's backups. It answers with a report, at once; when it
 /// stays silent it did nothing, and that must not look like success.
@@ -31,6 +85,21 @@ final class BackupActions {
             throw HostError("restoreQuestion", words.pick("請先回答目前的恢復問題。", "Answer the open question about restoring first."))
         }
         try mustBeIdle()
+        // A failed timer save may already have removed drafts from the pending list.
+        // The live archive is the only copy of these edits until saving succeeds.
+        if host.storage.canPersist {
+            if host.state.lastSaveFailed, let store = host.state.persistence {
+                // Retry the same write that quit would retry, but never overwrite a
+                // primary file we can no longer verify on the way into recovery.
+                let current = store.root.appendingPathComponent("state.aesgcm")
+                if (try? store.preview(current)) != nil { _ = host.prepareToQuit() }
+            }
+            host.commands.flushPendingSave()
+            guard !host.state.lastSaveFailed else {
+                throw HostError("saveFailed", words.pick(
+                    "上次儲存失敗，請先將目前的修改存好再還原。", "The last save failed. Save your changes before restoring."))
+            }
+        }
     }
 
     func mustBeIdle() throws {
@@ -76,7 +145,8 @@ final class BackupSettings {
     private let actions: BackupActions
     /// Read when the owner looks and after each action, not each time something else changes.
     private var files: [BackupFile]?
-    private var preview: (file: URL, look: Preview)?
+    private var preview: (source: ReviewedBackup?, look: Preview)?
+    private var awaitingConfirmation: ReviewedBackup?
 
     init(host: WorkstationHost, actions: BackupActions) {
         self.host = host
@@ -126,21 +196,32 @@ final class BackupSettings {
         }
         // Only what the owner is looking at: the question before this named exactly that one.
         commands.onAsk("settings.restoreBackup") { [self, host, actions] (with: Which) in
-            guard let preview, preview.look.id == with.id, preview.look.holds != nil else { throw HostError("noSuchBackup") }
+            guard let preview, preview.look.id == with.id, let source = preview.source else { throw HostError("noSuchBackup") }
             try actions.mustAllowRestore()
             return try act {
-                let done = try actions.carryOut { host.restore(from: .backup(preview.file)) }
+                let done = try source.verified(host) {
+                    try actions.carryOut { host.restore(from: .backup(source.file)) }
+                }
+                if host.unverifiedCopy != nil { awaitingConfirmation = source }
                 closePreview()
                 return done
             }
         }
-        commands.onAsk("restoreQuestion.confirm") { [host, actions] (_: Nothing) in
+        commands.onAsk("restoreQuestion.confirm") { [self, host, actions] (_: Nothing) in
             guard host.unverifiedCopy != nil else { throw HostError("noQuestion") }
             try actions.mustBeIdle()
-            return try act { try actions.carryOut(host.confirmRestore) }
+            defer { if host.unverifiedCopy == nil { awaitingConfirmation = nil } }
+            return try act {
+                if let source = awaitingConfirmation {
+                    return try source.verified(host) { try actions.carryOut(host.confirmRestore) }
+                }
+                // A portable import holds the opened contents themselves.
+                return try actions.carryOut(host.confirmRestore)
+            }
         }
-        commands.onAsk("restoreQuestion.cancel") { [host, actions] (_: Nothing) in
+        commands.onAsk("restoreQuestion.cancel") { [self, host, actions] (_: Nothing) in
             guard host.unverifiedCopy != nil else { throw HostError("noQuestion") }
+            defer { if host.unverifiedCopy == nil { awaitingConfirmation = nil } }
             return try act { try actions.carryOut(host.cancelRestore) }
         }
     }
@@ -155,13 +236,19 @@ final class BackupSettings {
     private func reload() { files = host.desk.backups.backupFiles() }
 
     private func look(into file: URL, id: String, createdAt: Date?) {
-        let result = host.desk.backups.previewBackup(file)
-        let holds: SavedDataLook?, problem: String?
-        switch result {
-        case .success(let summary): (holds, problem) = (SavedDataLook(summary), nil)
-        case .failure(let error): (holds, problem) = (nil, HostWords(host).error(error))
+        do {
+            let access = try BackupRead(file)
+            try withExtendedLifetime(access) {
+                // Validate the file and the external size limit before taking its digest.
+                let summary = try host.desk.backups.previewBackup(file).get()
+                let source = try ReviewedBackup(file)
+                preview = (source, Preview(id: id, name: file.lastPathComponent, createdAt: createdAt,
+                                           holds: SavedDataLook(summary), problem: nil))
+            }
+        } catch {
+            preview = (nil, Preview(id: id, name: file.lastPathComponent, createdAt: createdAt,
+                                    holds: nil, problem: HostWords(host).error(error)))
         }
-        preview = (file, Preview(id: id, name: file.lastPathComponent, createdAt: createdAt, holds: holds, problem: problem))
     }
 }
 

@@ -162,6 +162,76 @@ final class SettingsPageTests: XCTestCase {
         XCTAssertEqual(refusal, "noSuchBackup")
     }
 
+    func testReplacingAPreviewedBackupIsRefusedAtRestoreAndAgainAtConfirmation() async throws {
+        for waits in [false, true] {
+            let bench = try await bench(Self.busy())
+            let name = try await bench.backUp("2026-12-24T06-19-02Z", number: 1)
+            let file = bench.root.appendingPathComponent("backups").appendingPathComponent(name)
+            // Use two valid files with the same visible summary and different message bodies.
+            bench.host.state.archive.conversations[0].messages[0].body = "首頁太大了"
+            try bench.host.state.saveArchive()
+            let other = try await bench.backUp("2026-12-24T06-19-03Z", number: 2)
+            let otherFile = file.deletingLastPathComponent().appendingPathComponent(other)
+            try await bench.call("settings.setOwnerName", ["value": "Current"])
+            try await bench.call("settings.previewBackup", ["id": name])
+            if waits {
+                try bench.damageSavedFile()
+                try await bench.call("settings.restoreBackup", ["id": name])
+                XCTAssertNotNil(bench.host.unverifiedCopy)
+                try await bench.call("settings.leave")
+            }
+            let state = bench.root.appendingPathComponent("state.aesgcm")
+            let original = try Data(contentsOf: state)
+            try Data(contentsOf: otherFile).write(to: file)
+            let error = await bench.refusal(waits ? "restoreQuestion.confirm" : "settings.restoreBackup", ["id": name])
+            XCTAssertEqual(error, "backupChanged")
+            XCTAssertEqual(try Data(contentsOf: state), original)
+            XCTAssertEqual(bench.host.archive.settings.userName, "Current")
+            if waits {
+                XCTAssertNotNil(bench.host.unverifiedCopy)
+                try await bench.call("restoreQuestion.cancel")
+                XCTAssertEqual(bench.host.storage, .memoryOnly)
+            }
+        }
+    }
+
+    func testAFailedSaveCannotLoseItsOnlyInMemoryCopyDuringRestoreOrImport() async throws {
+        let bench = try await bench(Self.busy())
+        let backup = try await bench.backUp("2026-12-24T06-19-02Z", number: 1)
+        let export = bench.root.appendingPathComponent("sample.airoomexport").path
+        let params = ["path": export, "password": "synthetic-only-42"]
+        try await bench.call("settings.export", params)
+        try await bench.call("settings.openExport", params)
+        try await bench.call("settings.previewBackup", ["id": backup])
+        // Block replacing the main file for exactly one save, then release it.
+        let files = FileManager.default
+        let state = bench.root.appendingPathComponent("state.aesgcm")
+        let original = bench.root.appendingPathComponent("original")
+        try files.moveItem(at: state, to: original)
+        try files.createDirectory(at: state, withIntermediateDirectories: false)
+        bench.host.setDraft("草稿測試-7849", for: .claude)
+        bench.host.draftChanged(.claude)
+        XCTAssertEqual(bench.host.prepareToQuit(), .saveFailed)
+        try files.removeItem(at: state)
+        let invalid = Data("temporarily-unreadable".utf8)
+        try invalid.write(to: state)
+        for (call, id) in [("settings.restoreBackup", backup), ("settings.importExport", export)] {
+            let error = await bench.refusal(call, ["id": id])
+            XCTAssertEqual(error, "saveFailed")
+            XCTAssertEqual(bench.host.draft(for: .claude), "草稿測試-7849")
+            XCTAssertEqual(try Data(contentsOf: state), invalid)
+        }
+        try files.removeItem(at: state)
+        try files.moveItem(at: original, to: state)
+        // A readable primary can be saved again. The restore must include the
+        // earlier failed edit in the safety copy with no intervening keystroke.
+        try await bench.call("settings.restoreBackup", ["id": backup])
+        let safety = try XCTUnwrap(bench.host.desk.backups.backupFiles().first { $0.beforeRestore })
+        try await bench.call("settings.previewBackup", ["id": safety.url.lastPathComponent])
+        try await bench.call("settings.restoreBackup", ["id": safety.url.lastPathComponent])
+        XCTAssertEqual(bench.host.draft(for: .claude), "草稿測試-7849")
+    }
+
     func testAFileThatIsNoBackupSaysSoAndCannotBeRestored() async throws {
         let bench = try await bench()
         let file = bench.root.appendingPathComponent("holiday.jpg")
