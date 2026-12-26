@@ -55,6 +55,24 @@ final class RoundtableFolderTests: XCTestCase {
         XCTAssertEqual(legacy.folder, "")
     }
 
+    #if os(Windows)
+    func testWindowsFolderSuggestionsKeepTheirOrderAndIgnoreRepeatedSpellings() {
+        let material = #"請看 E:\proj、e:/PROJ/，另有「D:\測試 空間\src」和 C:/茶水間。最後 "C:\New Folder\docs"."#
+        XCTAssertEqual(RoundtableFlow.mentionedFolders(in: material), ["E:/proj", "D:/測試 空間/src", "C:/茶水間", "C:/New Folder/docs"])
+        XCTAssertEqual(RoundtableFlow.mentionedFolders(in: #"比較 E:/one、/Users/sample/project，再看 e:\two."#),
+                       ["E:/one", "/Users/sample/project", "e:/two"])
+    }
+
+    func testWindowsFolderSuggestionsDoNotProbeOtherKindsOfLocations() {
+        for candidate in [#"D:\"#, #"C:relative"#, #"E:\\double"#, #"\\server\share"#, #"\\?\C:\device"#,
+                          #"\\.\C:\device"#, #"D:\folder\..\outside"#, #"D:\a\."#, #"D:\NUL\other"#,
+                          #"D:\file:stream"#, #"D:\GIT~1\config"#, #"E:\.git\hooks"#, #"D:\bad*\name"#,
+                          #"https://example.org/D:/archive"#, #"partE:\not-a-folder"#, #"file:///C:/secret"#] {
+            XCTAssertEqual(RoundtableFlow.mentionedFolders(in: candidate), [], candidate)
+        }
+    }
+    #endif
+
     func testMentionedFolders() {
         XCTAssertEqual(RoundtableFlow.mentionedFolders(in: "互相審查/Users/gange/AIROOMNative的mac端的實作品質"),
                        ["/Users/gange/AIROOMNative"])

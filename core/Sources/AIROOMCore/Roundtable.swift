@@ -1,4 +1,7 @@
 import Foundation
+#if os(Windows)
+import AIROOMFiles
+#endif
 
 // MARK: Roundtable (圓桌), after upstream AIROOM:
 // open a topic (評審 review / 比稿 candidates / 方案比較 proposals) → members
@@ -188,15 +191,44 @@ public enum RoundtableFlow {
         """
     }
 
-    /// A folder the material names by absolute or ~ path, for the sheet to offer
-    /// (the caller checks that it exists). Paths stop at the first non-ASCII
-    /// character, so "/Users/x/Repo的程式碼" yields "/Users/x/Repo".
+    /// Folders the material names, in reading order. The caller checks existence.
+    /// The POSIX form stops at non-ASCII prose ("/Users/x/Repo的程式碼").
+    /// Windows also accepts a drive path, quoted if it contains spaces.
     public static func mentionedFolders(in text: String) -> [String] {
-        guard let pattern = try? NSRegularExpression(pattern: #"(?<![A-Za-z0-9._\-/])(~|/Users|/Volumes|/opt|/private|/tmp)(/[A-Za-z0-9._\-]+)+/?"#) else { return [] }
+        let posix = #"(~|/Users|/Volumes|/opt|/private|/tmp)(/[A-Za-z0-9._\-]+)+/?"#
+        #if os(Windows)
+        let drive = #"[A-Za-z]:[\\/](?![\\/])"#
+        let quoted = [("\"", "\""), ("'", "'"), ("`", "`"), ("「", "」"), ("“", "”")].map { open, close in
+            open + drive + "[^" + close + "\\r\\n]+" + close
+        }
+        let bare = drive + #"[^\s"'`「」“”，。；：、！？,;)）\]]+"#
+        // Never probe a network share, device path, drive-relative name or part of a URL.
+        let windows = #"(?<![A-Za-z0-9._\-/\\:"'`「“])(?:"# + (quoted + [bare]).joined(separator: "|") + ")"
+        let expression = windows + #"|(?<![A-Za-z0-9._\-/\\:])"# + posix
+        let rules = PathRules.windows
+        var drives = Set<Data>()
+        #else
+        let expression = #"(?<![A-Za-z0-9._\-/])"# + posix
+        #endif
+        guard let pattern = try? NSRegularExpression(pattern: expression) else { return [] }
         var seen: [String] = []
         for match in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             guard let range = Range(match.range, in: text) else { continue }
             var path = String(text[range])
+            #if os(Windows)
+            if !path.hasPrefix("/"), !path.hasPrefix("~") {
+                if path.dropFirst().first != ":" {
+                    path = String(path.dropFirst().dropLast())
+                } else if path.hasSuffix("."), !path.hasSuffix(".."), !path.hasSuffix("/."), !path.hasSuffix("\\.") {
+                    path.removeLast()
+                }
+                guard let (root, names) = rules.rooted(path), !names.isEmpty,
+                      names.allSatisfy({ rules.isPlainName($0) && !rules.isGitFolder($0) }) else { continue }
+                let normalized = root + names.joined(separator: "/")
+                if drives.insert(Data(normalized.lowercased().utf8)).inserted { seen.append(normalized) }
+                continue
+            }
+            #endif
             while path.count > 1, path.hasSuffix("/") || path.hasSuffix(".") { path.removeLast() }
             let expanded = (path as NSString).expandingTildeInPath
             if expanded.count > 1, !seen.contains(expanded) { seen.append(expanded) }

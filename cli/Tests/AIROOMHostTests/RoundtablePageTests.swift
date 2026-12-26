@@ -193,6 +193,18 @@ final class RoundtablePageTests: XCTestCase {
         XCTAssertTrue(bench.host.archive.roundtableTopics.isEmpty)
     }
 
+    #if os(Windows)
+    func testSuggestsTheFirstExistingWindowsFolderInTheMaterial() async throws {
+        bench = try await RoundBench(SampleTestCase.empty())
+        let folder = bench.root.appendingPathComponent("測試 專案", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let path = folder.path.replacingOccurrences(of: "/", with: "\\")
+        let material = "先讀「\(path)\\missing」，再讀「\(path)」。"
+        let result = try await bench.call("roundtable.folderIn", ["material": material])
+        XCTAssertEqual(result["folder"] as? String, folder.path)
+    }
+    #endif
+
     func testFilesAreLookedAtWhenChosen() async throws {
         bench = try await RoundBench(SampleTestCase.empty())
         let note = bench.root.appendingPathComponent("note.txt")
