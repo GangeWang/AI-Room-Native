@@ -8,6 +8,8 @@ public struct ProjectWriteNotice: Equatable, Sendable {
     public let journal: URL
     public let paths: [String]
     public let canRecover: Bool
+    /// A verified rollback already finished. Retrying can only retire the record and its snapshots.
+    package let cleanupOnly: Bool
     public var canFinishManually: Bool { revision != nil }
     fileprivate let revision: DeskRecovery.JournalRevision?
     fileprivate let destination: String
@@ -136,15 +138,16 @@ package struct ProjectWriteCheck: Equatable, Sendable {
     fileprivate func verifiedNotice(files: any ProjectWriteFiles, copies: WorkspaceCopies) -> ProjectWriteNotice {
         let round = UUID(uuidString: journal.deletingLastPathComponent().lastPathComponent)
         var paths: [String] = []
-        var available = false
+        var available = false, cleanupOnly = false
         if let data, let record = try? JSONDecoder().decode(DeskRecovery.Record.self, from: data),
            let identity = record.project, identity.round == round, record.legacyCleanup != true,
            record.snapshots.map(\.target) == [.written] {
             paths = record.edits.map(\.path)
             available = eligible && (try? identity.validate(original, journal: journal, files: files)) != nil
                 && transaction(files: files, copies: copies).availableAction(data) == .recover
+            cleanupOnly = available && record.rolledBack
         }
         return ProjectWriteNotice(projectID: projectID, roundNumber: roundNumber, journal: journal, paths: paths,
-                                  canRecover: available, revision: revision, destination: destination)
+                                  canRecover: available, cleanupOnly: cleanupOnly, revision: revision, destination: destination)
     }
 }
