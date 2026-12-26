@@ -31,13 +31,18 @@ public struct OldWindowsData: Sendable {
     }
     public enum Step: String, Codable, Sendable { case state, attachments, folders, checking }
 
-    private let data: URL, desk: URL
+    private let data: URL, desk: URL, localRoot: URL
     private static let staging = ".from-old-app", abandoned = "abandoned-move-"
     private static let pieces = ["attachments", "desk", "flows", DeviceKeyProtector.spareName, DeviceKeyProtector.fileName]
     private static let magic = Data("AIROOM1\n".utf8)
 
     /// `data` holds the state, its key, attachments and projects, `desk` the members' folders.
-    public init(data: URL, desk: URL) { self.data = data; self.desk = desk }
+    public init(data: URL, desk: URL) {
+        self.data = data
+        self.desk = desk
+        let local = desk.deletingLastPathComponent()
+        localRoot = local.lastPathComponent.lowercased() == "airoomnative" ? local : desk
+    }
 
     /// Where the .NET app keeps them for the current account.
     public static func ofThisAccount(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> OldWindowsData? {
@@ -48,14 +53,45 @@ public struct OldWindowsData: Sendable {
 
     public var exists: Bool { savedState != nil }
 
+    /// Resolve local names before taking a lock. Even the lock file must stay
+    /// out of the old installation, including when reached through a junction.
+    package static func destination(_ path: String, outside old: OldWindowsData?) throws -> URL {
+        let rules = PathRules.windows
+        guard let (drive, names) = rules.rooted(path), !drive.hasPrefix("//"),
+              !names.isEmpty, names.allSatisfy(rules.isPlainName),
+              let place = WindowsLandingPath.of(path), !place.hasPrefix("//"),
+              let (_, resolved) = rules.rooted(place), !resolved.isEmpty else {
+            throw OldWindowsDataError.destinationInUse
+        }
+        let root = URL(fileURLWithPath: place, isDirectory: true)
+        try old?.requireSeparateDestination(root)
+        return root
+    }
+
+    private func requireSeparateDestination(_ root: URL) throws {
+        let copies = WorkspaceCopies()
+        guard !copies.overlaps(root, data), !copies.overlaps(root, localRoot) else {
+            throw OldWindowsDataError.destinationInUse
+        }
+    }
+
     private var savedState: URL? {
         ["state.aesgcm", "state.json"].map(data.appendingPathComponent).first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
-    /// Whether a folder holds nothing but what a move puts there.
-    private static func holdsOnlyAMove(_ root: URL) throws -> Bool {
-        let known = Set(pieces + [staging, ".airoom-host.lock", ".airoom-material.lock"])
-        return try FileManager.default.contentsOfDirectory(atPath: root.path).allSatisfy { known.contains($0) || $0.hasPrefix(abandoned) }
+    /// Only lock files and set-aside remnants may predate a fresh move.
+    /// In particular state.json and backups are work even without state.aesgcm.
+    package static func isNew(_ root: URL) throws -> Bool {
+        guard let entry = try TransactionFiles().entry(at: root) else { return true }
+        return try entry.kind == .directory && holdsOnlyAMove(root, allowing: [])
+    }
+
+    private static func holdsOnlyAMove(_ root: URL, allowing parts: [String]) throws -> Bool {
+        let allowed = Set(parts + [".airoom-host.lock", ".airoom-material.lock"])
+        return try FileManager.default.contentsOfDirectory(atPath: root.path).allSatisfy {
+            let name = $0.lowercased()
+            return allowed.contains(name) || name.hasPrefix(abandoned)
+        }
     }
 
     /// Takes away what a move that was cut off left, so the folder is new again. It goes to the
@@ -63,7 +99,10 @@ public struct OldWindowsData: Sendable {
     /// when it does not fit, it stays in the folder under another name. Returns that place, if any.
     @discardableResult
     public static func abandon(in root: URL, trash: (URL) throws -> Void = { _ = try SystemTrash().move($0) }) throws -> URL? {
-        guard isUnfinished(in: root), try holdsOnlyAMove(root) else { throw OldWindowsDataError.destinationInUse }
+        guard isUnfinished(in: root), try holdsOnlyAMove(root, allowing: pieces + [staging]),
+              try TransactionFiles().entry(at: root.appendingPathComponent(staging))?.kind == .directory else {
+            throw OldWindowsDataError.destinationInUse
+        }
         let files = FileManager.default, kept = root.appendingPathComponent(abandoned + "\(UUID())", isDirectory: true)
         // The marker goes last: until then the folder still counts as half done.
         for piece in pieces + [staging] {
@@ -87,23 +126,37 @@ public struct OldWindowsData: Sendable {
 
     /// Whether a move into this folder was cut off. Bring the data again before the folder is used.
     public static func isUnfinished(in root: URL) -> Bool {
-        let files = FileManager.default
-        return files.fileExists(atPath: root.appendingPathComponent(staging).path)
-            && !files.fileExists(atPath: root.appendingPathComponent("state.aesgcm").path)
+        let aside = root.appendingPathComponent(staging)
+        let files = TransactionFiles()
+        do {
+            guard let marker = try files.entry(at: aside) else { return false }
+            guard marker.kind == .directory,
+                  let state = try files.entry(at: root.appendingPathComponent("state.aesgcm")),
+                  state.kind == .regular else { return true }
+            // An interrupted publication and another writer's file must not be
+            // mistaken for a successful move. Only the same NTFS entry is proof.
+            if let pending = try files.entry(at: aside.appendingPathComponent("state.aesgcm")) {
+                return pending != state
+            }
+            // Earlier versions moved the state instead of linking it. None of
+            // the pieces can still be in staging after that move succeeded.
+            return try pieces.contains { try files.entry(at: aside.appendingPathComponent($0)) != nil }
+        } catch { return true }
     }
 
     /// Call it with the new folder's `DataFolderLock` held.
     @MainActor public func bring(into root: URL, step: (Step) -> Void = { _ in }) throws -> Report {
         let files = FileManager.default, copies = WorkspaceCopies()
         let aside = root.appendingPathComponent(Self.staging, isDirectory: true), state = root.appendingPathComponent("state.aesgcm")
+        try requireSeparateDestination(root)
         guard !files.fileExists(atPath: state.path) else { throw OldWindowsDataError.destinationInUse }
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         if files.fileExists(atPath: aside.path) { try Self.abandon(in: root) }
-        guard try files.contentsOfDirectory(atPath: root.path).allSatisfy({ !Self.pieces.contains($0) }) else { throw OldWindowsDataError.destinationInUse }
+        guard try Self.isNew(root) else { throw OldWindowsDataError.destinationInUse }
 
         step(.state)
-        guard let source = savedState else { throw OldWindowsDataError.unreadable("state") }
-        let sealed = try Data(contentsOf: source), key = try oldKey()
+        guard try isDirectory(data), let source = savedState else { throw OldWindowsDataError.unreadable("state") }
+        let sealed = try WorkspaceRoot.readRegularFile(source).data, key = try oldKey()
         let old = try OldAppState(Self.open(sealed, key))
         var saved = old.state, report = Report()
         report.notCarried = old.notCarried
@@ -117,7 +170,7 @@ public struct OldWindowsData: Sendable {
         for (id, file) in stored {
             // A file another program holds would be lost for good: only what is read counts as damaged.
             let bytes: Data
-            do { bytes = try Data(contentsOf: file) } catch { throw OldWindowsDataError.unreadable("attachments") }
+            do { bytes = try WorkspaceRoot.readRegularFile(file).data } catch { throw OldWindowsDataError.unreadable("attachments") }
             // One that the old app could not open either must not keep the rest from moving.
             guard let content = try? Self.open(bytes, key) else { report.unreadableAttachments += 1; continue }
             try store.storeAttachment(content, id: id)
@@ -126,9 +179,11 @@ public struct OldWindowsData: Sendable {
         }
 
         step(.folders)
-        report.memberFolders = try copy(desk.appendingPathComponent("members"), to: aside.appendingPathComponent("desk/members"), copies)
-        report.deskCopies = try copy(desk.appendingPathComponent("copies"), to: aside.appendingPathComponent("desk/copies"), copies, byID: true)
-        _ = try copy(desk.appendingPathComponent("rounds"), to: aside.appendingPathComponent("desk/rounds"), copies, byID: true)
+        if try isDirectory(localRoot) && isDirectory(desk) {
+            report.memberFolders = try copy(desk.appendingPathComponent("members"), to: aside.appendingPathComponent("desk/members"), copies)
+            report.deskCopies = try copy(desk.appendingPathComponent("copies"), to: aside.appendingPathComponent("desk/copies"), copies, byID: true)
+            _ = try copy(desk.appendingPathComponent("rounds"), to: aside.appendingPathComponent("desk/rounds"), copies, byID: true)
+        }
         for project in try folders(in: data.appendingPathComponent("flows")) {
             guard let id = UUID(uuidString: project) else { continue }
             for part in ["rounds", "tasks"] {
@@ -136,17 +191,34 @@ public struct OldWindowsData: Sendable {
             }
             report.projectCopies += 1
         }
-        report.backupsLeftBehind = ((try? files.contentsOfDirectory(atPath: data.appendingPathComponent("backups").path)) ?? [])
-            .filter { $0.hasPrefix("AIROOM-backup-") }.count
+        let backups = data.appendingPathComponent("backups")
+        if try isDirectory(backups) {
+            report.backupsLeftBehind = try files.contentsOfDirectory(atPath: backups.path)
+                .filter { $0.lowercased().hasPrefix("airoom-backup-") }.count
+        }
 
         step(.checking)
         try store.save(saved)
         guard try store.load() == saved else { throw OldWindowsDataError.incomplete("state") }
-        guard try Data(contentsOf: source) == sealed else { throw OldWindowsDataError.changedMeanwhile }
+        guard savedState == source, try WorkspaceRoot.readRegularFile(source).data == sealed else {
+            throw OldWindowsDataError.changedMeanwhile
+        }
+        // Another application can place work here even while we hold our own lock.
+        guard try Self.holdsOnlyAMove(root, allowing: [Self.staging]) else { throw OldWindowsDataError.destinationInUse }
         for piece in Self.pieces where files.fileExists(atPath: aside.appendingPathComponent(piece).path) {
             try copies.move(aside.appendingPathComponent(piece), to: root.appendingPathComponent(piece))
         }
-        try FilePublication.publish(aside.appendingPathComponent("state.aesgcm"), to: state)
+        // The staged state has already been flushed by store.save. Link it
+        // exclusively so the final filesystem operation cannot replace a save
+        // that arrived after our check. Cleaning up the staging name is optional.
+        guard !files.fileExists(atPath: root.appendingPathComponent("state.json").path) else {
+            throw OldWindowsDataError.destinationInUse
+        }
+        do { try TransactionFiles().linkExclusive(from: aside.appendingPathComponent("state.aesgcm"), to: state) }
+        catch {
+            if files.fileExists(atPath: state.path) { throw OldWindowsDataError.destinationInUse }
+            throw error
+        }
         // Under another name it can never be taken for a move that was cut off.
         let rest = root.appendingPathComponent(".moved-\(UUID())", isDirectory: true)
         if (try? copies.move(aside, to: rest)) != nil { try? copies.remove(rest) }
@@ -157,7 +229,7 @@ public struct OldWindowsData: Sendable {
     private func oldKey() throws -> Data? {
         let file = data.appendingPathComponent("key.bin")
         guard FileManager.default.fileExists(atPath: file.path) else { return nil }
-        do { return try AccountSecret.unwrapKey(Data(contentsOf: file)) }
+        do { return try AccountSecret.unwrapKey(WorkspaceRoot.readRegularFile(file).data) }
         catch { throw OldWindowsDataError.unreadable("key") }
     }
 
@@ -171,20 +243,31 @@ public struct OldWindowsData: Sendable {
 
     private func attachments() throws -> [(UUID, URL)] {
         let folder = data.appendingPathComponent("attachments", isDirectory: true), files = FileManager.default
-        guard files.fileExists(atPath: folder.path) else { return [] }
+        guard try isDirectory(folder) else { return [] }
         let found: [URL]
         do { found = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) }
         catch { throw OldWindowsDataError.unreadable("attachments") }
         return found.compactMap { file in
-            file.pathExtension == "aesgcm" ? UUID(uuidString: file.deletingPathExtension().lastPathComponent).map { ($0, file) } : nil
+            file.pathExtension.lowercased() == "aesgcm" ? UUID(uuidString: file.deletingPathExtension().lastPathComponent).map { ($0, file) } : nil
         }
     }
 
+    /// App-managed containers are real folders. A junction here must neither be
+    /// followed outside the old installation nor silently dropped from a move.
+    private func isDirectory(_ folder: URL) throws -> Bool {
+        guard let entry = try TransactionFiles().entry(at: folder) else { return false }
+        guard entry.kind == .directory else { throw OldWindowsDataError.unreadable(folder.lastPathComponent) }
+        return true
+    }
+
     private func folders(in folder: URL) throws -> [String] {
-        let files = FileManager.default
-        guard files.fileExists(atPath: folder.path) else { return [] }
-        return try files.contentsOfDirectory(atPath: folder.path).filter {
-            try TransactionFiles().entry(at: folder.appendingPathComponent($0))?.kind == .directory
+        guard try isDirectory(folder) else { return [] }
+        return try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { name in
+            switch try TransactionFiles().entry(at: folder.appendingPathComponent(name))?.kind {
+            case .directory: return true
+            case .regular: return false
+            case .other, nil: throw OldWindowsDataError.unreadable(folder.lastPathComponent)
+            }
         }
     }
 
@@ -193,7 +276,13 @@ public struct OldWindowsData: Sendable {
         let names = try folders(in: source).compactMap { name in byID ? UUID(uuidString: name).map { (name, $0.uuidString) } : (name, name) }
         guard !names.isEmpty else { return 0 }
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        for (old, new) in names { try copies.copy(source.appendingPathComponent(old), to: destination.appendingPathComponent(new)) }
+        for (old, new) in names {
+            let item = source.appendingPathComponent(old)
+            // The first level under each id holds managed roots such as home,
+            // work, and baseline. User-owned links deeper inside stay links.
+            _ = try folders(in: item)
+            try copies.copy(item, to: destination.appendingPathComponent(new))
+        }
         return names.count
     }
 }

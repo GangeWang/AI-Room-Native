@@ -121,6 +121,8 @@ public sealed partial class StartView : UserControl
     {
         var (title, detail) = failure.Code switch
         {
+            "folderHasData" => (T.Of("這個資料夾已有資料", "This folder already contains data"),
+                T.Of("請保留現有資料，改選空資料夾再試。", "Keep the existing files and choose an empty folder to try again.")),
             "folderInUse" => (T.Of("另一個 AI Room 正在使用這份資料", "Another AI Room is using this data"),
                 T.Of("請先關掉它，再按重試。同時打開會互相蓋掉。", "Close it, then try again. Two at once would overwrite each other.")),
             "keyMissing" => (T.Of("找不到打開資料的金鑰", "The key to your data is missing"),

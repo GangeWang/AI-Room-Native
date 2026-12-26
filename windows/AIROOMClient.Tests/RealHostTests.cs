@@ -81,6 +81,45 @@ public sealed class RealHostTests : IDisposable
     }
 
     [HostFact]
+    public async Task PreparationCannotWriteInOldDataOrProvideALockForAnotherFolder()
+    {
+        using var host = new HostProcess(HostFactAttribute.Executable!, new Dictionary<string, string?>
+        {
+            ["APPDATA"] = folder, ["LOCALAPPDATA"] = folder, ["USERPROFILE"] = folder, ["HOME"] = folder
+        });
+        hosts.Add(host);
+        var connection = new HostConnection(host.Input, host.Output, _ => { });
+        try
+        {
+            await connection.Hello;
+            var first = Path.Combine(folder, "first");
+            var second = Directory.CreateDirectory(Path.Combine(folder, "second")).FullName;
+            using var locked = File.Open(Path.Combine(second, ".airoom-host.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            Assert.Equal("oldAppUnreadable", (await Assert.ThrowsAsync<HostException>(
+                () => connection.Call("oldApp.bring", new { root = first }))).Code);
+            Assert.Equal("folderInUse", (await Assert.ThrowsAsync<HostException>(
+                () => connection.Call("start", new { protocol = HostWire.Version, root = second }))).Code);
+
+            var old = Directory.CreateDirectory(Path.Combine(folder, "AIROOMNative")).FullName;
+            var original = Path.Combine(old, "state.json");
+            await File.WriteAllTextAsync(original, "{}");
+            foreach (var call in new[] { "oldApp.look", "oldApp.bring", "oldApp.abandon", "start" })
+            {
+                var error = await Assert.ThrowsAsync<HostException>(
+                    () => connection.Call(call, new { protocol = HostWire.Version, root = old }));
+                Assert.Equal("folderHasData", error.Code);
+                Assert.Equal(original, Assert.Single(Directory.GetFileSystemEntries(old)));
+                Assert.Equal("{}", await File.ReadAllTextAsync(original));
+            }
+        }
+        finally
+        {
+            host.Input.Dispose();
+            await connection.Ended.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    [HostFact]
     public async Task OldDataIsLookedForBeforeAnythingIsOpened()
     {
         using var host = new HostProcess(HostFactAttribute.Executable!, new Dictionary<string, string?>

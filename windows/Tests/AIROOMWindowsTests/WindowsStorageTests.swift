@@ -91,6 +91,42 @@ final class WindowsStorageTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: spare), own)
     }
 
+    func testAnUnrelatedKeyCannotRepairAnUnreadableCopy() throws {
+        let other = fm.temporaryDirectory.appendingPathComponent("airoom-storage-\(UUID())", isDirectory: true)
+        defer { try? fm.removeItem(at: other) }
+        _ = try DeviceKeyProtector(root: other)
+        let foreign = try Data(contentsOf: other.appendingPathComponent(DeviceKeyProtector.fileName))
+        try store().save(SavedState())
+        let locked = Data("unavailable for this account".utf8)
+        for (unreadable, valid) in [(key, spare), (spare, key)] {
+            try locked.write(to: unreadable)
+            try foreign.write(to: valid)
+            XCTAssertThrowsError(try DeviceKeyProtector(root: root)) {
+                XCTAssertEqual($0 as? DeviceKeyError, .conflicting(self.key))
+            }
+            XCTAssertEqual(try Data(contentsOf: unreadable), locked)
+            XCTAssertEqual(try Data(contentsOf: valid), foreign)
+        }
+    }
+
+    func testUppercaseStateAndPendingWorkAlsoNeedTheirOriginalKeys() throws {
+        for name in ["STATE.AESGCM", "Backups", "ATTACHMENTS", ".Pending-Project-X", ".MATERIAL-Y"] {
+            let file = root.appendingPathComponent(name)
+            if name == "STATE.AESGCM" {
+                try fm.createDirectory(at: root, withIntermediateDirectories: true)
+                try Data("saved".utf8).write(to: file)
+            } else {
+                try fm.createDirectory(at: file, withIntermediateDirectories: true)
+            }
+            XCTAssertThrowsError(try DeviceKeyProtector(root: root), name) {
+                XCTAssertEqual($0 as? DeviceKeyError, .missing(self.key))
+            }
+            XCTAssertFalse(fm.fileExists(atPath: key.path))
+            XCTAssertFalse(fm.fileExists(atPath: spare.path))
+            try fm.removeItem(at: root)
+        }
+    }
+
     /// Written by the Mac app's own export code, with made-up content.
     func testAnExportFromAMacOpens() throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/mac-sample.airoomexport")
@@ -118,6 +154,18 @@ final class WindowsStorageTests: XCTestCase {
         XCTAssertThrowsError(try open("caf\u{E9} 密碼 42", rounds: 10_001, header: header))
         XCTAssertThrowsError(try open("caf\u{E9} 密碼 42", header: Data())) { XCTAssertEqual($0 as? PortableExportError, .wrongPasswordOrDamaged) }
         XCTAssertNotEqual(try cipher.randomBytes(16), try cipher.randomBytes(16))
+    }
+
+    func testAPreparationLockCannotBeReusedForADifferentFolder() throws {
+        let second = root.appendingPathComponent("second")
+        let held = try DataFolderLock(root: root)
+        XCTAssertTrue(try DataFolderLock.acquire(root: root, reusing: held) === held)
+        let other = try DataFolderLock(root: second)
+        try withExtendedLifetime(other) {
+            XCTAssertThrowsError(try DataFolderLock.acquire(root: second, reusing: held)) {
+                XCTAssertEqual($0 as? DataFolderError, .inUse)
+            }
+        }
     }
 
     func testOnlyOneProgramUsesAFolder() throws {

@@ -1,5 +1,6 @@
 import AIROOMCore
 import AIROOMCrypto
+import AIROOMFiles
 @testable import AIROOMWindowsStorage
 import Foundation
 import WinSDK
@@ -83,6 +84,104 @@ import XCTest
             try fm.removeItem(at: base)
         }
         try fm.createDirectory(at: base, withIntermediateDirectories: true)
+    }
+
+    func testExistingStateAndRecoveryDataPrecludeMigration() throws {
+        try put(Data("{}".utf8), data.appendingPathComponent("state.json"))
+        XCTAssertTrue(try OldWindowsData.isNew(root))
+        for name in ["STATE.JSON", "backups/AIROOM-backup-old", ".pending-project-x/work", ".material-x/item", "DeSk/copy"] {
+            let file = root.appendingPathComponent(name)
+            try put(Data("keep".utf8), file)
+            XCTAssertFalse(try OldWindowsData.isNew(root), name)
+            XCTAssertThrowsError(try old.bring(into: root), name) {
+                XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse)
+            }
+            XCTAssertEqual(try Data(contentsOf: file), Data("keep".utf8))
+            XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("state.aesgcm").path))
+            try fm.removeItem(at: root)
+        }
+    }
+
+    func testBothOldFoldersAndTheirParentsAreKeptSeparate() throws {
+        try put(Data("{}".utf8), data.appendingPathComponent("state.json"))
+        try put(Data("mine".utf8), desk.appendingPathComponent("members/claude/home/a.txt"))
+        let before = try hashes(base)
+        for folder in [data, desk, data.appendingPathComponent("trial"), desk.appendingPathComponent("trial"),
+                       data.deletingLastPathComponent(), desk.deletingLastPathComponent()] {
+            XCTAssertThrowsError(try OldWindowsData.destination(folder.path, outside: old))
+            XCTAssertThrowsError(try old.bring(into: folder)) {
+                XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse)
+            }
+            XCTAssertEqual(try hashes(base), before)
+        }
+        XCTAssertNoThrow(try OldWindowsData.destination(root.path, outside: old))
+        XCTAssertFalse(fm.fileExists(atPath: root.path))
+    }
+
+    func testInvalidScheduleRunsCannotDisappearWhileRenamingFields() throws {
+        let input = Data(#"{"scheduleRuns":[null,{"result":"ok"}]}"#.utf8)
+        try put(input, data.appendingPathComponent("state.json"))
+        XCTAssertThrowsError(try old.bring(into: root)) {
+            XCTAssertEqual($0 as? OldWindowsDataError, .incomplete("scheduleRuns"))
+        }
+        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("state.aesgcm").path))
+    }
+
+    func testMixedCaseAttachmentExtensionAndAChangeOfStateFormat() throws {
+        try put(Data("{}".utf8), data.appendingPathComponent("state.json"))
+        let attachment = Data("kept".utf8)
+        try put(attachment, data.appendingPathComponent("attachments/\(topic).AesGcm"))
+        XCTAssertEqual(try old.bring(into: root).attachments, 1)
+        XCTAssertEqual(try store().loadAttachment(id: UUID(uuidString: topic)!), attachment)
+        let next = base.appendingPathComponent("next", isDirectory: true)
+        XCTAssertThrowsError(try old.bring(into: next) { step in
+            if step == .checking {
+                do { try self.put(Data("{}".utf8), self.data.appendingPathComponent("state.aesgcm")) }
+                catch { XCTFail("Fixture write failed: \(error)") }
+            }
+        }) {
+            XCTAssertEqual($0 as? OldWindowsDataError, .changedMeanwhile)
+        }
+        XCTAssertFalse(fm.fileExists(atPath: next.appendingPathComponent("state.aesgcm").path))
+    }
+
+    func testANewDestinationSaveDuringTheMoveIsKeptEvenOnReopen() throws {
+        try put(Data("{}".utf8), data.appendingPathComponent("state.json"))
+        for name in ["state.aesgcm", "state.json"] {
+            let next = base.appendingPathComponent("new-\(name)")
+            let existing = next.appendingPathComponent(name)
+            let pending = next.appendingPathComponent(".from-old-app/state.aesgcm")
+            XCTAssertThrowsError(try old.bring(into: next) { step in
+                if step == .checking {
+                    do { try self.put(Data("another save".utf8), existing) }
+                    catch { XCTFail("Fixture write failed: \(error)") }
+                }
+            }) {
+                XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse)
+            }
+            XCTAssertTrue(OldWindowsData.isUnfinished(in: next))
+            OldWindowsData.tidy(next)
+            XCTAssertThrowsError(try OldWindowsData.abandon(in: next))
+            XCTAssertThrowsError(try old.bring(into: next))
+            XCTAssertEqual(try Data(contentsOf: existing), Data("another save".utf8))
+            XCTAssertTrue(fm.fileExists(atPath: pending.path))
+            XCTAssertFalse(fm.fileExists(atPath: next.appendingPathComponent(DeviceKeyProtector.fileName).path))
+        }
+    }
+
+    func testOnlyThePublishedStateCountsAsFinishedAfterAnInterruption() throws {
+        let pending = root.appendingPathComponent(".from-old-app/state.aesgcm")
+        let destination = root.appendingPathComponent("state.aesgcm")
+        try put(Data("same bytes".utf8), pending)
+        try put(Data("same bytes".utf8), destination)
+        XCTAssertTrue(OldWindowsData.isUnfinished(in: root), "Equal bytes do not prove an exclusive publication.")
+        XCTAssertThrowsError(try TransactionFiles().linkExclusive(from: pending, to: destination))
+        try fm.removeItem(at: destination)
+        try TransactionFiles().linkExclusive(from: pending, to: destination)
+        XCTAssertFalse(OldWindowsData.isUnfinished(in: root))
+        OldWindowsData.tidy(root)
+        XCTAssertFalse(fm.fileExists(atPath: pending.path))
+        XCTAssertEqual(try Data(contentsOf: destination), Data("same bytes".utf8))
     }
 
     /// Cut off at every point, it counts as not begun and works the next time.

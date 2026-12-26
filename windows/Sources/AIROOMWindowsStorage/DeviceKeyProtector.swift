@@ -29,15 +29,24 @@ public struct DeviceKeyProtector: StateProtector {
         let file = root.appendingPathComponent(Self.fileName), spare = root.appendingPathComponent(Self.spareName)
         var failure: UInt32?, found: [(key: Data, wrapped: Data)] = [], unusable: [URL] = []
         for candidate in [file, spare] {
-            guard files.fileExists(atPath: candidate.path) else { unusable.append(candidate); continue }
-            let wrapped = try Data(contentsOf: candidate)
+            guard let entry = try TransactionFiles().entry(at: candidate) else { unusable.append(candidate); continue }
+            guard entry.kind == .regular else { throw DeviceKeyError.conflicting(candidate) }
+            let wrapped = try WorkspaceRoot.readRegularFile(candidate).data
             do { found.append((try AccountSecret.unwrapKey(wrapped), wrapped)) }
             catch DeviceKeyError.locked(let code) { failure = failure ?? code; unusable.append(candidate) }
         }
         if let first = found.first, found.allSatisfy({ $0.key == first.key }) {
             key = first.key
-            // One damaged small file must not cost every conversation.
-            for lost in unusable { try? Self.save(first.wrapped, to: lost) }
+            // A key Windows cannot open may still be the right one on its original
+            // computer. Never replace it on the strength of an unrelated valid key.
+            if !unusable.isEmpty {
+                let opens = LocalStateStore.savedStateOpens(in: root, with: DeviceKeyProtector(key: first.key))
+                if opens == true {
+                    for lost in unusable { try? Self.save(first.wrapped, to: lost) }
+                } else if failure != nil {
+                    throw DeviceKeyError.conflicting(file)
+                }
+            }
             return
         }
         if !found.isEmpty {
@@ -51,7 +60,10 @@ public struct DeviceKeyProtector: StateProtector {
         if let failure { throw DeviceKeyError.locked(failure) }
         let others = try files.fileExists(atPath: root.path) ? files.contentsOfDirectory(atPath: root.path) : []
         let sealed = ["state.aesgcm", "attachments", "backups"], underway = [".pending-project-", ".material-"]
-        if others.contains(where: { name in sealed.contains(name) || underway.contains(where: name.hasPrefix) }) { throw DeviceKeyError.missing(file) }
+        for item in others {
+            let name = item.lowercased()
+            if sealed.contains(name) || underway.contains(where: name.hasPrefix) { throw DeviceKeyError.missing(file) }
+        }
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         let fresh = try SystemRandom.bytes(32), wrapped = try AccountSecret.wrap(fresh)
         // Nothing may be sealed with a key that Windows does not give back.

@@ -18,11 +18,12 @@ let output = HostOutput { try standardOutput.write(contentsOf: $0) }
 let version = ProcessInfo.processInfo.environment["AIROOM_VERSION"] ?? "dev"
 // Held until the program ends.
 var folder: DataFolderLock?
+let migration = OldAppCalls(old: OldWindowsData.ofThisAccount())
 
 let session = HostSession(output: output, version: version) { request, outlets in
-    let root = URL(fileURLWithPath: request.root, isDirectory: true)
+    let root = try migration.destination(request.root)
     do {
-        let lock = try folder ?? DataFolderLock(root: root)
+        let lock = try DataFolderLock.acquire(root: root, reusing: folder)
         // Opening now would show an empty workstation while the data still waits in the old folder.
         guard !OldWindowsData.isUnfinished(in: root) else { throw HostError("moveUnfinished") }
         OldWindowsData.tidy(root)
@@ -35,8 +36,8 @@ let session = HostSession(output: output, version: version) { request, outlets i
     } catch DeviceKeyError.locked(let code) { throw HostError("keyLocked", "\(code)") }
 }
 
-OldAppCalls(old: OldWindowsData.ofThisAccount()).add(to: session) { root in
-    do { folder = try folder ?? DataFolderLock(root: root) }
+migration.add(to: session) { root in
+    do { folder = try DataFolderLock.acquire(root: root, reusing: folder) }
     catch DataFolderError.inUse { throw HostError("folderInUse") }
 }
 

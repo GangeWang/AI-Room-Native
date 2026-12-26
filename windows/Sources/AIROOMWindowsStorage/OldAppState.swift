@@ -22,10 +22,13 @@ struct OldAppState {
             settings["zcodePath"] = path
             root["settings"] = settings
         }
-        root["scheduleRuns"] = (root["scheduleRuns"] as? [[String: Any]])?.map { run in
-            var run = run
-            if let result = run.removeValue(forKey: "result") { run["outcome"] = result }
-            return run
+        if let value = root["scheduleRuns"], !(value is NSNull) {
+            guard let runs = value as? [[String: Any]] else { throw OldWindowsDataError.incomplete("scheduleRuns") }
+            root["scheduleRuns"] = runs.map { run in
+                var run = run
+                if let result = run.removeValue(forKey: "result") { run["outcome"] = result }
+                return run
+            }
         }
         do { state = try JSONDecoder().decode(SavedState.self, from: JSONSerialization.data(withJSONObject: root)) }
         catch DecodingError.dataCorrupted(let context) where context.codingPath.first?.stringValue == "projectFlows" {
