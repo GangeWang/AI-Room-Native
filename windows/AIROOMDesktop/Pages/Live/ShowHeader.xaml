@@ -16,13 +16,13 @@
             <TextBox x:Name="Topic" Grid.Column="1" VerticalAlignment="Center" MinWidth="64" />
             <Button Grid.Column="2" x:Name="Start" Click="OnStart" Style="{StaticResource StudioPrimaryButton}" IsEnabled="False">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <FontIcon Glyph="&#xE768;" FontSize="13" VerticalAlignment="Center" />
+                    <FontIcon Glyph="&#xE768;" FontSize="{StaticResource StudioBodyFontSize}" VerticalAlignment="Center" />
                     <TextBlock x:Name="StartLabel" />
                 </StackPanel>
             </Button>
             <Button Grid.Column="2" x:Name="Stop" Click="OnStop" Style="{StaticResource StudioDangerButton}" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal" Spacing="6">
-                    <FontIcon Glyph="&#xE71A;" FontSize="13" VerticalAlignment="Center" />
+                    <FontIcon Glyph="&#xE71A;" FontSize="{StaticResource StudioBodyFontSize}" VerticalAlignment="Center" />
                     <TextBlock x:Name="StopLabel" />
                 </StackPanel>
             </Button>

@@ -7,7 +7,7 @@
     <StackPanel Spacing="7">
         <TextBlock x:Name="OffAir" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
         <StackPanel x:Name="OnAir" Spacing="7" Visibility="Collapsed">
-            <Border x:Name="SubtitlePanel" CornerRadius="8" Padding="10,7" Background="{ThemeResource StudioWellBrush}">
+            <Border x:Name="SubtitlePanel" CornerRadius="{StaticResource StudioControlRadius}" Padding="10,7" Background="{ThemeResource StudioWellBrush}">
                 <TextBlock x:Name="Subtitles" Style="{StaticResource StudioBodyStrong}" MaxLines="2"
                            TextWrapping="Wrap" TextTrimming="CharacterEllipsis" IsTextSelectionEnabled="True" />
             </Border>
@@ -19,7 +19,7 @@
                 <TextBox x:Name="Interjection" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="84" MinWidth="72" />
                 <Button x:Name="CutIn" Grid.Column="1" Click="OnCutIn" Style="{StaticResource StudioPrimaryButton}" VerticalAlignment="Bottom">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE789;" FontSize="14" VerticalAlignment="Center" />
+                        <FontIcon Glyph="&#xE789;" FontSize="{StaticResource StudioBodyFontSize}" VerticalAlignment="Center" />
                         <TextBlock x:Name="CutInLabel" />
                     </StackPanel>
                 </Button>

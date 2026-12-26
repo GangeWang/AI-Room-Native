@@ -7,7 +7,7 @@
     <Border Style="{StaticResource StudioPanel}">
         <StackPanel Spacing="10">
             <controls:StudioWrapPanel Spacing="16">
-                <CheckBox x:Name="EnabledBox" Click="OnEnabled" FontSize="15" />
+                <CheckBox x:Name="EnabledBox" Click="OnEnabled" FontSize="{StaticResource StudioBodyFontSize}" />
                 <controls:StudioBadge x:Name="Connection" VerticalAlignment="Center" />
             </controls:StudioWrapPanel>
             <TextBlock x:Name="Instructions" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" Margin="28,0,0,0" />

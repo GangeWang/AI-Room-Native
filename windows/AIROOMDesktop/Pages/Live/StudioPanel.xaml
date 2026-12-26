@@ -8,7 +8,7 @@
         <controls:CenteredContent ContentWidth="{StaticResource StudioContentWidth}" Margin="26,12,26,34">
             <StackPanel Spacing="16">
                 <controls:StudioPageHeader x:Name="Heading" />
-                <Border CornerRadius="14" Padding="16,14" RequestedTheme="Dark" Background="{ThemeResource StudioWellBrush}">
+                <Border CornerRadius="{StaticResource StudioCardRadius}" Padding="16,14" RequestedTheme="Dark" Background="{ThemeResource StudioWellBrush}">
                     <Grid ColumnSpacing="14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -28,13 +28,13 @@
                            Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                 <Border Style="{StaticResource StudioPanel}">
                     <StackPanel Spacing="6">
-                        <CheckBox x:Name="Bodies" Click="OnSetting" FontSize="15" />
+                        <CheckBox x:Name="Bodies" Click="OnSetting" FontSize="{StaticResource StudioBodyFontSize}" />
                         <TextBlock x:Name="BodiesHint" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" Margin="28,0,0,0" />
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource StudioPanel}">
                     <StackPanel Spacing="6">
-                        <CheckBox x:Name="Speech" Click="OnSetting" FontSize="15" />
+                        <CheckBox x:Name="Speech" Click="OnSetting" FontSize="{StaticResource StudioBodyFontSize}" />
                         <TextBlock x:Name="SpeechHint" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" Margin="28,0,0,0" />
                         <TextBlock x:Name="VoiceProblem" Style="{StaticResource StudioCaption}" Margin="28,0,0,0"
                                    Foreground="{ThemeResource StudioWarningTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
@@ -42,7 +42,7 @@
                 </Border>
                 <Border Style="{StaticResource StudioPanel}">
                     <StackPanel Spacing="6">
-                        <CheckBox x:Name="Vts" Click="OnSetting" FontSize="15" />
+                        <CheckBox x:Name="Vts" Click="OnSetting" FontSize="{StaticResource StudioBodyFontSize}" />
                         <TextBlock x:Name="VtsHint" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" Margin="28,0,0,0" />
                         <controls:StudioWrapPanel Spacing="10" Margin="28,4,0,0">
                             <Button x:Name="Launch" Style="{StaticResource StudioButton}" Click="OnLaunch" />

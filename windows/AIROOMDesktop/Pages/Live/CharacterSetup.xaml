@@ -13,7 +13,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" Spacing="10">
-                    <Border x:Name="Ribbon" Width="3" CornerRadius="2" />
+                    <Border x:Name="Ribbon" Width="3" CornerRadius="{StaticResource StudioSmallControlRadius}" />
                     <controls:StudioAvatar x:Name="Face" VerticalAlignment="Center" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
@@ -22,7 +22,7 @@
                 </StackPanel>
                 <Button x:Name="Rehearse" Grid.Column="2" Click="OnRehearse" Style="{StaticResource StudioButton}">
                     <StackPanel Orientation="Horizontal" Spacing="7">
-                        <FontIcon Glyph="&#xE768;" FontSize="14" />
+                        <FontIcon Glyph="&#xE768;" FontSize="{StaticResource StudioBodyFontSize}" />
                         <TextBlock x:Name="RehearseLabel" />
                     </StackPanel>
                 </Button>
