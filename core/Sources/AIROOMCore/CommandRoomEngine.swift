@@ -14,6 +14,11 @@ public final class CommandRoomEngine {
     }
     /// Called after every change, to publish and save the room.
     public var onChange: ((CommandRoom) -> Void)?
+    /// Live file ownership is not part of the saved room or its activity log.
+    var onClaimsChanged: (() -> Void)? {
+        get { commits.onClaimsChanged }
+        set { commits.onClaimsChanged = newValue }
+    }
     /// A notification to present, separate from the room’s saved log.
     public var onNotice: ((CommandNotice) -> Void)?
 

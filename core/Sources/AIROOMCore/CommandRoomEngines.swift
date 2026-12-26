@@ -8,6 +8,7 @@ final class CommandRoomEngines {
 
     /// Called after an engine changed its room, before that is saved.
     var onRoomChange: (() -> Void)?
+    var onClaimsChanged: (() -> Void)?
     private let records: CommandRoomRecords
     private let quotaWaits: CommandQuotaWaits
     private let runner: any CLITaskRunning
@@ -49,6 +50,7 @@ final class CommandRoomEngines {
         let engine = CommandRoomEngine(room: room, services: services())
         engine.onChange = { [weak self] room in self?.save(room) }
         engine.onNotice = { [weak self] notice in self?.notify(notice) }
+        if let onClaimsChanged { engine.onClaimsChanged = onClaimsChanged }
         engines[id] = engine
         return engine
     }
@@ -57,6 +59,7 @@ final class CommandRoomEngines {
     func close(_ id: UUID) {
         guard let engine = engines[id] else { return }
         engine.onChange = nil
+        if onClaimsChanged != nil { engine.onClaimsChanged = nil }
         engine.onNotice = nil
         engines.removeValue(forKey: id)
     }
@@ -67,6 +70,7 @@ final class CommandRoomEngines {
     func discardAll() {
         for engine in engines.values {
             engine.onChange = nil
+            if onClaimsChanged != nil { engine.onClaimsChanged = nil }
             engine.onNotice = nil
             engine.stopAll()
         }

@@ -16,6 +16,7 @@ final class CommandRoomCommits {
     }
 
     private var locks: FileLockTable?
+    var onClaimsChanged: (() -> Void)?
     var deciding: Set<UUID> = []
     private let services: CommandRoomServices
     private let emit: (Event) -> Void
@@ -42,7 +43,11 @@ final class CommandRoomCommits {
     }
 
     func claimFiles(_ paths: [String], for task: UUID) -> FileLockTable.ClaimResult? {
-        locks?.claim(paths, for: task)
+        guard let onClaimsChanged else { return locks?.claim(paths, for: task) }
+        let previous = heldFiles(of: task)
+        let result = locks?.claim(paths, for: task)
+        if case .granted? = result, previous != heldFiles(of: task) { onClaimsChanged() }
+        return result
     }
 
     func heldFiles(of task: UUID) -> [String] { locks?.paths(heldBy: task) ?? [] }

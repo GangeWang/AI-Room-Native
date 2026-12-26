@@ -45,6 +45,11 @@ public final class CommandRoomHub {
                                        selectProject: selectProject, notify: notify)
         records.onChange = { [weak self] in self?.onChange?() }
         engines.onRoomChange = { [weak self] in self?.refreshActivity() }
+        #if os(Windows)
+        // A worker can claim files without editing the room. Refresh the
+        // Windows task board without changing its date or scheduling a save.
+        engines.onClaimsChanged = { [weak self] in self?.onChange?() }
+        #endif
         handover.onBusyChange = { [weak self] in self?.refreshActivity() }
     }
 

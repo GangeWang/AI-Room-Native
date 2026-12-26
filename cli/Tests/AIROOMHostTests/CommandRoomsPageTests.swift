@@ -213,6 +213,42 @@ final class CommandRoomsPageTests: XCTestCase {
         try await bench.wait("status") { bench.list("log").last?["taskStatus"] as? String == "done" }
     }
 
+    #if os(Windows)
+    func testClaimAloneUpdatesHeldFilesWithoutSavingOrChangingTheTranscript() async throws {
+        bench = try await CommandBench()
+        try await bench.makeProject()
+        let id = try await bench.startRoom()
+        let commander = try bench.commanders[0].toolServer()
+        let reply = try await bench.tool("dispatch", ["member": "Codex", "instruction": "核對首頁", "files": ["index.html"]],
+                                         of: commander, as: .command)
+        XCTAssertFalse(reply.hasPrefix("ERROR"), reply)
+        try await bench.wait("worker started") {
+            !bench.runner.calls.isEmpty && bench.list("tasks").first?["status"] as? String == "running"
+        }
+        let tools = try XCTUnwrap(bench.runner.calls.last?.options.worker?.tools)
+        let hub = bench.host.commands
+        let before = try XCTUnwrap(hub.room(id)), task = try XCTUnwrap(before.tasks.first)
+        XCTAssertEqual(hub.heldFiles(id, task: task.id), [])
+        var reports = 0
+        let listen = hub.onChange
+        hub.onChange = { reports += 1; listen?() }
+        defer { hub.onChange = listen }
+        for _ in 0..<2 {
+            let claim = try await bench.tool("claim_files", ["paths": ["index.html"]], of: tools, as: .worktree)
+            XCTAssertFalse(claim.hasPrefix("ERROR"), claim)
+            XCTAssertEqual(hub.heldFiles(id, task: task.id), ["index.html"])
+            XCTAssertEqual(hub.room(id), before)
+            XCTAssertEqual(reports, 1, "One notification when the hold changes. Repeated claims are silent.")
+        }
+        if reports != 0 {
+            try await bench.wait("claim without an unrelated command") {
+                bench.list("tasks").first?["held"] as? [String] == ["index.html"]
+            }
+        }
+        XCTAssertEqual(bench.list("tasks").first?["held"] as? [String], ["index.html"])
+    }
+    #endif
+
     // MARK: Risky commits
 
     /// A member that has deleted a file and asked to commit that. Returns the member's tools.
@@ -225,8 +261,10 @@ final class CommandRoomsPageTests: XCTestCase {
         let work = try XCTUnwrap(bench.host.commands.room(id).flatMap { RoomWorkspace(room: $0, dataFolder: bench.data) }?.work)
         let claimed = try await bench.tool("claim_files", ["paths": ["old/menu-2019.html"]], of: tools, as: .worktree)
         XCTAssertFalse(claimed.hasPrefix("ERROR"), claimed)
-        // The core reports no change for a claim alone; the lock shows with the next one.
+        #if !os(Windows)
+        // Clients without live claim notifications refresh on the next event.
         try await bench.call("commandRooms.clearError")
+        #endif
         try await bench.wait("lock") { bench.list("tasks").first?["held"] as? [String] == ["old/menu-2019.html"] }
         try FileManager.default.removeItem(at: work.appendingPathComponent("old/menu-2019.html"))
         _ = try await bench.tool("commit", ["path": "old/menu-2019.html", "message": "刪掉沒有任何頁面連到的舊菜單。"], of: tools, as: .worktree)
