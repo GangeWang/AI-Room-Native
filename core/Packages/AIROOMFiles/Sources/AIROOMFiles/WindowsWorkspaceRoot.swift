@@ -37,6 +37,45 @@ public final class WorkspaceRoot {
         }
     }
 
+    /// Pin the spelling a caller will reopen, not just the resolved destination.
+    /// While held, a preview, digest and restore made through that path refer
+    /// to the same file. Release before asking the owner for a decision.
+    public final class ReadLease {
+        private let handles: [Handle]
+
+        /// Check before converting an external string to a file URL. Foundation
+        /// may otherwise resolve a relative path or query a network share.
+        public static func accepts(_ path: String) -> Bool {
+            let rules = PathRules.windows
+            guard let (drive, names) = rules.rooted(path) else { return false }
+            return !rules.startsWithSeparator(drive) && !names.isEmpty && names.allSatisfy(rules.isPlainName)
+        }
+
+        public init(_ file: URL) throws {
+            guard file.isFileURL, Self.accepts(file.path), let (drive, names) = PathRules.windows.rooted(file.path)
+            else { throw WorkspaceFileError.unsafeFile(file.path) }
+
+            var pins: [Handle] = []
+            var folder = URL(fileURLWithPath: drive, isDirectory: true)
+            for index in names.indices {
+                if index > 0 { folder.appendPathComponent(names[index - 1], isDirectory: true) }
+                guard let handle = try WorkspaceRoot.open(folder, directory: true) else {
+                    throw WorkspaceFileError.missing(folder.path)
+                }
+                pins.append(handle)
+            }
+            let leaf = try WorkspaceRoot.required(file)
+            // Backups reject reparse data even when the tag is not a link.
+            var info = BY_HANDLE_FILE_INFORMATION()
+            guard GetFileInformationByHandle(leaf.value, &info) else { throw failure(GetLastError()) }
+            guard info.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) == 0 else {
+                throw WorkspaceFileError.unsafeFile(file.path)
+            }
+            pins.append(leaf)
+            handles = pins
+        }
+    }
+
     private static func failure(_ code: DWORD) -> NSError { WindowsFileCalls.failure(code) }
 
     private static func native(_ url: URL) throws -> String {

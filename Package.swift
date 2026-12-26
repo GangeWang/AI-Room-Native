@@ -58,7 +58,10 @@ targets += [
 ]
 #endif
 targets += [
-    .target(name: "AIROOMHostKit", dependencies: ["AIROOMCore", "AIROOMIdentity", "AIROOMPresentation", "AIROOMWording"], path: "cli/Sources/AIROOMHostKit"),
+    .target(name: "AIROOMHostKit", dependencies: [
+        "AIROOMCore", "AIROOMIdentity", "AIROOMPresentation", "AIROOMWording",
+        .product(name: "AIROOMFiles", package: "AIROOMFiles", condition: .when(platforms: [.windows]))
+    ], path: "cli/Sources/AIROOMHostKit"),
     .testTarget(name: "AIROOMHostTests", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMIdentity", "AIROOMCommandWire", "AIROOMGit"], path: "cli/Tests/AIROOMHostTests")
 ]
 // Existing interface-language and roundtable tests also exercise the host catalog.

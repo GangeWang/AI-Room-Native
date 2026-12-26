@@ -1,35 +1,14 @@
 import AIROOMCore
 import Foundation
 #if os(Windows)
-import WinSDK
-#endif
+import AIROOMFiles
 
-/// Hold a read-only Windows share while the core inspects or consumes a backup.
-/// No file is kept open while the owner is reading the preview.
+typealias BackupRead = WorkspaceRoot.ReadLease
+#else
 private final class BackupRead {
-    #if os(Windows)
-    private let handle: HANDLE
-
-    init(_ file: URL) throws {
-        let path = file.path.replacingOccurrences(of: "/", with: "\\")
-        let opened = path.withCString(encodedAs: UTF16.self) {
-            CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ), nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
-        }
-        guard let opened, opened != INVALID_HANDLE_VALUE else { throw CocoaError(.fileReadUnknown) }
-        var info = BY_HANDLE_FILE_INFORMATION()
-        guard GetFileInformationByHandle(opened, &info),
-              info.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY) == 0 else {
-            CloseHandle(opened)
-            throw CocoaError(.fileReadUnknown)
-        }
-        handle = opened
-    }
-
-    deinit { CloseHandle(handle) }
-    #else
     init(_ file: URL) throws {}
-    #endif
 }
+#endif
 
 /// A path alone can point at different data by the time the owner clicks Restore.
 private struct ReviewedBackup {
@@ -182,7 +161,14 @@ final class BackupSettings {
             changed()
         }
         commands.on("settings.previewFile") { [self] (with: Place) in
-            look(into: URL(fileURLWithPath: with.path), id: with.path, createdAt: nil)
+            #if os(Windows)
+            guard BackupRead.accepts(with.path) else {
+                closePreview()
+                changed()
+                throw HostError("badPath")
+            }
+            #endif
+            look(into: URL(fileURLWithPath: with.path, isDirectory: false), id: with.path, createdAt: nil)
             changed()
         }
         commands.onAsk("settings.deleteBackup") { [self, host, actions] (with: Which) in
