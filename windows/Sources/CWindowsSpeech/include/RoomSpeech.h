@@ -24,6 +24,8 @@ int32_t ar_synthesize(ARSpeechJob *job, const char *line, const char *voice, con
 // One PCM16 mono buffer on the default device. This does not set its volume.
 typedef struct ARSpeechOutput ARSpeechOutput;
 ARSpeechOutput *ar_speech_play(const int16_t *samples, uint32_t frames, uint32_t rate);
+// Nonnegative values are sample offsets. Only WHDR_DONE means normal completion.
+enum { AR_SPEECH_DONE = -1, AR_SPEECH_OUTPUT_ERROR = -2 };
 int64_t ar_speech_position(ARSpeechOutput *output);
 void ar_speech_stop(ARSpeechOutput *output);
 

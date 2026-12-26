@@ -42,15 +42,15 @@ ARSpeechOutput *ar_speech_play(const int16_t *samples, uint32_t frames, uint32_t
 }
 
 int64_t ar_speech_position(ARSpeechOutput *out) {
-    if (out->header.dwFlags & WHDR_DONE) return -1;
+    if (out->header.dwFlags & WHDR_DONE) return AR_SPEECH_DONE;
     MMTIME position{};
     position.wType = TIME_SAMPLES;
-    if (waveOutGetPosition(out->device, &position, sizeof(position)) != MMSYSERR_NOERROR) return -1;
+    if (waveOutGetPosition(out->device, &position, sizeof(position)) != MMSYSERR_NOERROR) return AR_SPEECH_OUTPUT_ERROR;
     switch (position.wType) {
         case TIME_SAMPLES: return position.u.sample;
         case TIME_BYTES: return position.u.cb / 2;
         case TIME_MS: return static_cast<int64_t>(position.u.ms) * out->rate / 1000;
-        default: return -1;
+        default: return AR_SPEECH_OUTPUT_ERROR;
     }
 }
 

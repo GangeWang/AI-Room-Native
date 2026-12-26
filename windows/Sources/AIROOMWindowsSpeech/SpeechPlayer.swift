@@ -7,7 +7,7 @@ public enum SpeechFailure: Error { case synthesis, output }
 @MainActor
 protocol SpeechOutput: AnyObject {
     /// Current sample. Nil after playback has finished.
-    var position: Int? { get }
+    var position: Int? { get throws }
     func stop()
 }
 
@@ -59,7 +59,7 @@ public final class SpeechPlayer: SpeechPlaying {
                 output = player
                 let duration = Double(audio.samples.count) / Double(audio.rate)
                 let deadline = ContinuousClock.now.advanced(by: .seconds(duration + 3))
-                while !Task.isCancelled, let sample = player.position {
+                while !Task.isCancelled, let sample = try player.position {
                     guard ContinuousClock.now < deadline else { throw SpeechFailure.output }
                     let index = sample / audio.window
                     let value = levels.indices.contains(index) ? LipSync.mouth(level: levels[index], peak: peak) : 0

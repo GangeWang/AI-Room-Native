@@ -83,9 +83,16 @@ final class WaveDevice: SpeechOutput {
     }
 
     var position: Int? {
-        guard let device else { return nil }
-        let frame = ar_speech_position(device)
-        return frame < 0 ? nil : Int(frame)
+        get throws {
+            guard let device else { return nil }
+            return try Self.sample(ar_speech_position(device))
+        }
+    }
+
+    static func sample(_ frame: Int64) throws -> Int? {
+        if frame == AR_SPEECH_DONE { return nil }
+        guard frame >= 0 else { throw SpeechFailure.output }
+        return Int(frame)
     }
 
     func stop() {

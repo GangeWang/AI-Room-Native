@@ -11,7 +11,9 @@ import XCTest
 final class WindowsSpeechTests: XCTestCase {
     private final class FakeDevice: SpeechOutput {
         var samples = [0, 320, 640], stopped = false
-        var position: Int? { samples.isEmpty ? nil : samples.removeFirst() }
+        var position: Int? {
+            get throws { try WaveDevice.sample(samples.isEmpty ? -1 : Int64(samples.removeFirst())) }
+        }
         func stop() { stopped = true }
     }
 
@@ -85,6 +87,36 @@ final class WindowsSpeechTests: XCTestCase {
         XCTAssertEqual(levels, [1, 0])
         XCTAssertTrue(fake.stopped)
         XCTAssertEqual(fake.samples, [640])
+        XCTAssertNil(player.lastFailure)
+    }
+
+    func testPlaybackDeviceFailureDoesNotReportCompletionAndCanRecover() async throws {
+        let sample = try XCTUnwrap(SpeechAudio(wave: fixture()))
+        let lost = FakeDevice(), recovered = FakeDevice()
+        lost.samples = [320, -2, 640]
+        recovered.samples = [320, -1, 640]
+        var devices = [lost, recovered]
+        let player = SpeechPlayer(render: { _ in sample }, play: { _ in devices.removeFirst() })
+        var levels = [Double]()
+        await player.speak("斷線", character: .init(agent: .codex), language: .zhTW) { levels.append($0) }
+        XCTAssertEqual(player.lastFailure, .output)
+        XCTAssertEqual(levels, [1, 0])
+        XCTAssertTrue(lost.stopped)
+        XCTAssertEqual(lost.samples, [640])
+        await player.speak("重試", character: .init(agent: .codex), language: .zhTW) { levels.append($0) }
+        XCTAssertNil(player.lastFailure)
+        XCTAssertEqual(levels, [1, 0, 1, 0])
+        XCTAssertTrue(recovered.stopped)
+        XCTAssertEqual(recovered.samples, [640])
+    }
+
+    func testPlaybackOpenFailureIsReportedBeforeTheFirstFrame() async throws {
+        let sample = try XCTUnwrap(SpeechAudio(wave: fixture()))
+        let player = SpeechPlayer(render: { _ in sample }, play: { _ in throw SpeechFailure.output })
+        var levels = [Double]()
+        await player.speak("裝置無法開啟", character: .init(agent: .codex), language: .zhTW) { levels.append($0) }
+        XCTAssertEqual(player.lastFailure, .output)
+        XCTAssertEqual(levels, [0])
     }
 
     func testUnavailableVoiceAndUnsupportedOrIncompleteAudioAreSafe() async {
