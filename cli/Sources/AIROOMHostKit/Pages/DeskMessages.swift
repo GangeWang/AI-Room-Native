@@ -26,7 +26,15 @@ struct DeskMessages {
             case .failed: "failed"
             case .completed, nil: nil
             }
-            return Row(id: message.id, isOwn: message.role == .user, body: message.displayedBody(language: words.language), createdAt: message.createdAt,
+            // Only replace the engine's unfinished placeholder for display.
+            // Keep partial model text and finished or owner-authored replies intact.
+            let abandoned = state == "interrupted" && message.role == .assistant
+                && message.delivery == .inProgress && ArchiveText.deskRunning.matches(message.body)
+            let body = abandoned
+                ? words.pick("回覆中斷，請先核對結果再決定是否重試。",
+                             "Reply interrupted. Check the result before deciding whether to retry.")
+                : message.displayedBody(language: words.language)
+            return Row(id: message.id, isOwn: message.role == .user, body: body, createdAt: message.createdAt,
                        attachments: message.attachments, modelUsed: message.modelUsed, state: state)
         }
     }

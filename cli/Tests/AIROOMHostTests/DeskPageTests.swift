@@ -93,6 +93,32 @@ final class DeskPageTests: XCTestCase {
         XCTAssertEqual(bench.host.draft(for: .claude), text)
     }
 
+    func testInterruptedPlaceholderIsTranslatedWithoutReplacingRealWordsOrTheArchive() async throws {
+        let original = ArchiveText.deskRunning.text(in: .english)
+        let partial = "我已完成前兩個段落，還要核對其餘文件。"
+        let messages: [ChatMessage] = [
+            ChatMessage(role: .user, body: original),
+            ChatMessage(role: .assistant, body: original, delivery: .completed),
+            ChatMessage(role: .assistant, body: partial, delivery: .inProgress),
+            ChatMessage(role: .assistant, body: original, delivery: .inProgress)
+        ]
+        try await open(Self.state(messages))
+        let rows = bench.list("messages")
+        XCTAssertEqual(rows[0]["body"] as? String, original)
+        XCTAssertEqual(rows[1]["body"] as? String, original)
+        XCTAssertEqual(rows[2]["body"] as? String, partial)
+        XCTAssertEqual(rows[3]["body"] as? String, "回覆中斷，請先核對結果再決定是否重試。")
+        XCTAssertEqual(rows[3]["state"] as? String, "interrupted")
+        XCTAssertTrue(bench.runner.calls.isEmpty)
+        bench.host.state.archive.settings.language = .english
+        try await bench.wait("English interrupt") {
+            self.bench.list("messages")[3]["body"] as? String != rows[3]["body"] as? String
+        }
+        XCTAssertEqual(bench.list("messages")[3]["body"] as? String,
+                       "Reply interrupted. Check the result before deciding whether to retry.")
+        XCTAssertEqual(bench.host.archive.conversations[0].messages, messages)
+    }
+
     func testAReplyLeftOverFromAnAppThatEndedIsNotShownAsRunning() async throws {
         try await open(Self.state([ChatMessage(role: .user, body: "跑"), ChatMessage(role: .assistant, body: "執行中", delivery: .inProgress)]))
         XCTAssertEqual(bench.list("messages")[1]["state"] as? String, "interrupted")
