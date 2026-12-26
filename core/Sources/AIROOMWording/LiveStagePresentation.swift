@@ -3,6 +3,13 @@ import Foundation
 
 extension LiveStageIssue {
     package func displayText(language: InterfaceLanguage) -> String {
+        #if os(Windows)
+        if case .launcher(.notInstalled) = self {
+            return language == .english
+                ? "VTube Studio was not found in Steam. Install and run it once, or open it yourself and connect."
+                : "在 Steam 找不到 VTube Studio。請先安裝並開啟一次，或手動開啟後連線。"
+        }
+        #endif
         if language == .english {
             switch self {
             case .client(let error):

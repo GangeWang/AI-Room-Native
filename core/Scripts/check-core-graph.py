@@ -82,6 +82,9 @@ def check(root, replay=False):
         verify("AIROOMWindowsSpeech", ["AIROOMWindowsSpeech"], stage | {"AIROOMWindowsSpeech", "CWindowsSpeech"})
         verify("airoom-body", products["airoom-body"],
                stage | {"AIROOMBody", "AIROOMWindowsSpeech", "CWindowsSpeech", "AIROOMWindowsTransport", "CWindowsWebSocket"})
+        verify("AIROOMWindowsStage", ["AIROOMWindowsStage"],
+               core | {"AIROOMWindowsStage", "CWindowsStudio", "AIROOMWindowsSpeech", "CWindowsSpeech",
+                       "AIROOMWindowsTransport", "CWindowsWebSocket"})
     verify("AIROOMCore", products["AIROOMCore"], core)
     verify("AIROOMExecutionTests", ["AIROOMExecutionTests"], execution | {"AIROOMExecutionTests"})
     presentation = core | {"AIROOMPresentation"}

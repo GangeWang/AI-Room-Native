@@ -54,6 +54,11 @@ targets += [
     // The same MCP protocol and show logic on both platforms. Speech and
     // the standard handles are provided by the respective operating system.
     .executableTarget(name: "AIROOMBody", dependencies: ["AIROOMIdentity", "AIROOMStage", "AIROOMWindowsSpeech", "AIROOMTransport", "AIROOMWindowsTransport"], path: "macos/Sources/AIROOMBody"),
+    .target(name: "CWindowsStudio", path: "windows/Sources/CWindowsStudio",
+            linkerSettings: [.linkedLibrary("gdiplus"), .linkedLibrary("ole32")]),
+    .target(name: "AIROOMWindowsStage", dependencies: ["AIROOMCore", "AIROOMStage", "AIROOMTransport",
+            "AIROOMWindowsTransport", "AIROOMWindowsSpeech", "CWindowsStudio", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
+            path: "windows/Sources/AIROOMWindowsStage", linkerSettings: [.linkedLibrary("ws2_32"), .linkedLibrary("advapi32")]),
     .target(name: "CWindowsSpeech", path: "windows/Sources/CWindowsSpeech",
             linkerSettings: [.linkedLibrary("windowsapp"), .linkedLibrary("winmm")]),
     .target(name: "AIROOMWindowsSpeech", dependencies: ["AIROOMStage", "AIROOMIdentity", "CWindowsSpeech"], path: "windows/Sources/AIROOMWindowsSpeech"),
@@ -64,7 +69,7 @@ targets += [
             linkerSettings: [.linkedLibrary("crypt32"), .linkedLibrary("bcrypt")]),
     .target(name: "CWindowsPDF", path: "windows/Sources/CWindowsPDF", linkerSettings: [.linkedLibrary("windowsapp")]),
     .target(name: "AIROOMWindowsPDF", dependencies: ["AIROOMCore", "CWindowsPDF"], path: "windows/Sources/AIROOMWindowsPDF"),
-    .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", "AIROOMStage", "AIROOMTransport", "AIROOMWindowsTransport", "AIROOMWindowsSpeech", "AIROOMIdentity", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
+    .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", "AIROOMStage", "AIROOMTransport", "AIROOMWindowsTransport", "AIROOMWindowsSpeech", "AIROOMWindowsStage", "AIROOMIdentity", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
                 path: "windows/Tests/AIROOMWindowsTests", exclude: ["Fixtures"],
                 linkerSettings: [.linkedLibrary("bcrypt"), .linkedLibrary("ws2_32")]),
     .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage", "AIROOMWindowsPDF"], path: "cli/Sources/airoom-host"),

@@ -13,7 +13,7 @@ final class LocalWebSocket: @unchecked Sendable {
     let port: Int
     private let listener: SOCKET
 
-    init() throws {
+    init(listening: Bool = true) throws {
         var data = WSADATA()
         guard WSAStartup(0x0202, &data) == 0 else { throw Problem("WSAStartup") }
         let fd = socket(AF_INET, SOCK_STREAM, 0)
@@ -28,7 +28,7 @@ final class LocalWebSocket: @unchecked Sendable {
                     WinSDK.bind(fd, $0, length) == 0 && getsockname(fd, $0, &length) == 0
                 }
             }
-            guard ready, listen(fd, 1) == 0 else { throw Problem("listen \(WSAGetLastError())") }
+            guard ready, !listening || listen(fd, 1) == 0 else { throw Problem("listen \(WSAGetLastError())") }
             port = Int(UInt16(bigEndian: address.sin_port))
             listener = fd
         } catch {

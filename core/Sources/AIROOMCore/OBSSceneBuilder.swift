@@ -1,5 +1,30 @@
 import Foundation
 
+/// The host supplies its own OBS input types. Scene layout, output ownership,
+/// timing and the broadcast protocol stay shared across systems.
+package struct OBSSceneInputs {
+    package typealias Text = (_ text: String, _ size: Int, _ width: Double, _ outline: Bool, _ color: UInt32) -> [String: JSONValue]
+    let textKind: String
+    let text: Text
+    let audio: (kind: String, settings: [String: JSONValue])?
+    let reservedHosts: Bool
+    let retired: [String]
+
+    package init(textKind: String, text: @escaping Text, audio: (kind: String, settings: [String: JSONValue])? = nil,
+                 reservedHosts: Bool = false, retired: [String] = []) {
+        self.textKind = textKind
+        self.text = text
+        self.audio = audio
+        self.reservedHosts = reservedHosts
+        self.retired = retired
+    }
+
+    package static var standard: Self {
+        Self(textKind: OBSProtocol.textKind, text: OBSProtocol.textSettings,
+             audio: (OBSProtocol.audioKind, ["type": .number(0)]), reservedHosts: true, retired: OBSProtocol.retiredInputs)
+    }
+}
+
 /// Builds, or repairs, the one OBS scene that is AI Room's: the background, a source per
 /// host, the sound and the two text panels. Nothing else in OBS is changed.
 @MainActor
@@ -8,6 +33,7 @@ struct OBSSceneBuilder {
     let panels: OBSTextPanels
     /// Draws the scene's background picture for a canvas size and returns the file's path.
     let writeBackground: (_ width: Int, _ height: Int) throws -> String
+    let inputs: OBSSceneInputs
     /// NDI names carry this computer's name; asked only when a stream is not listed yet.
     var computerName: () -> String = { ProcessInfo.processInfo.hostName }
 
@@ -16,13 +42,19 @@ struct OBSSceneBuilder {
     func build(hosts: [(name: String, vtsPort: Int?)], topic: String) async throws -> [OBSSceneStatus.MissingSource] {
         let video = try await client.request("GetVideoSettings")
         let width = video["baseWidth"]?.number ?? 1920, height = video["baseHeight"]?.number ?? 1080
+        #if os(Windows)
+        // Validate before calculating text rows, allocating a bitmap or sending
+        // any changes to a local peer which is not necessarily OBS.
+        guard (64...8192).contains(width), (64...8192).contains(height), width * height <= 33_554_432,
+              width.rounded() == width, height.rounded() == height else { throw OBSError.unexpected("GetVideoSettings") }
+        #endif
         panels.fitTopic(width: width, height: height)
         let scenes = try await client.request("GetSceneList")["scenes"]?.array ?? []
         if !scenes.contains(where: { $0["sceneName"]?.string == OBSProtocol.sceneName }) {
             try await client.request("CreateScene", ["sceneName": .string(OBSProtocol.sceneName)])
         }
         var missing: [OBSSceneStatus.MissingSource] = []
-        for old in OBSProtocol.retiredInputs where (try? await client.request("GetInputSettings", ["inputName": .string(old)])) != nil {
+        for old in inputs.retired where (try? await client.request("GetInputSettings", ["inputName": .string(old)])) != nil {
             _ = try? await client.request("RemoveInput", ["inputName": .string(old)])
         }
         let file = try writeBackground(Int(width), Int(height))
@@ -33,11 +65,12 @@ struct OBSSceneBuilder {
             try await client.request("SetSceneItemIndex", ["sceneName": .string(OBSProtocol.sceneName),
                                                            "sceneItemId": .number(background), "sceneItemIndex": .number(0)])
         }
-        for (index, host) in hosts.enumerated() {
+        let visible = hosts.filter { inputs.reservedHosts || $0.vtsPort != nil }
+        for (index, host) in visible.enumerated() {
             let input = OBSProtocol.hostInput(host.name)
             var ndi: [String: JSONValue] = [:]
             try await ensure(input, kind: OBSProtocol.ndiKind, settings: [:],
-                             placement: OBSProtocol.hostPlacement(index: index, count: hosts.count, width: width, height: height),
+                             placement: OBSProtocol.hostPlacement(index: index, count: visible.count, width: width, height: height),
                              overwrite: false)
             if let port = host.vtsPort {
                 let wanted = OBSProtocol.vtsNDIName(port: port)
@@ -54,20 +87,19 @@ struct OBSSceneBuilder {
                 try await client.request("SetInputSettings", ["inputName": .string(input), "inputSettings": .object(ndi)])
             }
         }
-        // Audio only: no placement. Kept as it is if the user already tuned it.
-        try await ensure(OBSProtocol.audioInput, kind: OBSProtocol.audioKind,
-                         settings: ["type": .number(0)], placement: nil, overwrite: false)
-        try await ensure(OBSProtocol.topicInput, kind: OBSProtocol.textKind,
-                         settings: OBSProtocol.textSettings(panels.topicText(topic),
-                                                            size: Int((38 * height / 1080).rounded()),
-                                                            wrapWidth: width * OBSProtocol.stageFraction * 0.85),
+        if let audio = inputs.audio {
+            try await ensure(OBSProtocol.audioInput, kind: audio.kind,
+                             settings: audio.settings, placement: nil, overwrite: false)
+        }
+        try await ensure(OBSProtocol.topicInput, kind: inputs.textKind,
+                         settings: inputs.text(panels.topicText(topic), Int((38 * height / 1080).rounded()),
+                                               width * OBSProtocol.stageFraction * 0.85, true, 0xFFFFFFFF),
                          placement: OBSProtocol.topicPlacement(width: width, height: height), overwrite: true)
         let chatSize = (26 * height / 1080).rounded()
         panels.fitChat(width: width, height: height, fontSize: chatSize)
-        try await ensure(OBSProtocol.chatInput, kind: OBSProtocol.textKind,
-                         settings: OBSProtocol.textSettings(panels.chatText, size: Int(chatSize),
-                                                            wrapWidth: OBSProtocol.chatWrapWidth(width: width, height: height),
-                                                            outlined: false, color: 0xFFE6EEF5),
+        try await ensure(OBSProtocol.chatInput, kind: inputs.textKind,
+                         settings: inputs.text(panels.chatText, Int(chatSize),
+                                               OBSProtocol.chatWrapWidth(width: width, height: height), false, 0xFFE6EEF5),
                          placement: OBSProtocol.chatPlacement(width: width, height: height), overwrite: true)
         return missing
     }
@@ -77,9 +109,14 @@ struct OBSSceneBuilder {
     @discardableResult
     private func ensure(_ name: String, kind: String, settings: [String: JSONValue],
                         placement: OBSProtocol.Placement?, overwrite: Bool) async throws -> Double? {
-        let exists = (try? await client.request("GetInputSettings", ["inputName": .string(name)])) != nil
+        let existing = try? await client.request("GetInputSettings", ["inputName": .string(name)])
         var itemID: Double?
-        if exists {
+        if let existing {
+            #if os(Windows)
+            if let actual = existing["inputKind"]?.string, actual != kind {
+                throw OBSError.unexpected("GetInputSettings: \(name) (\(actual))")
+            }
+            #endif
             if overwrite, !settings.isEmpty {
                 try await client.request("SetInputSettings", ["inputName": .string(name), "inputSettings": .object(settings)])
             }

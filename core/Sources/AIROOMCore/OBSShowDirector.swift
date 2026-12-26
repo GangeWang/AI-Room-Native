@@ -96,13 +96,13 @@ public final class OBSShowDirector: LiveBroadcasting {
     }
 
     package init(client: any OBSControlClient, applicationAudioID: String?, openingLimit: Duration = .seconds(10),
-                 stopLimit: Duration = .seconds(3),
+                 stopLimit: Duration = .seconds(3), sceneInputs: OBSSceneInputs = .standard,
                  writeBackground: @escaping (_ width: Int, _ height: Int) throws -> String) {
         self.openingLimit = openingLimit
         stopWait = OBSStopWait(limit: stopLimit)
         self.client = client
         panels = OBSTextPanels()
-        scene = OBSSceneBuilder(client: client, panels: panels, writeBackground: writeBackground)
+        scene = OBSSceneBuilder(client: client, panels: panels, writeBackground: writeBackground, inputs: sceneInputs)
         audio = OBSApplicationAudio(client: client, applicationID: applicationAudioID)
         program = OBSProgramScene(client: client)
     }
