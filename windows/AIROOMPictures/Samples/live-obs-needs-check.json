@@ -1,0 +1,283 @@
+{
+  "attachments" : {
+
+  },
+  "key" : "",
+  "lines" : [
+    {
+      "key" : "",
+      "lists" : {
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            },
+            "Codex" : {
+              "isBusy" : false,
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "status" : ""
+            }
+          }
+        },
+        "projects" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "approvals" : 0,
+        "attention" : 0,
+        "isLive" : false,
+        "isLoaded" : true,
+        "isRunning" : false,
+        "language" : "zh-Hant",
+        "loadError" : null,
+        "ownerName" : "柑橘",
+        "storage" : "saved"
+      },
+      "view" : "shell"
+    },
+    {
+      "key" : "",
+      "lists" : {
+        "entries" : {
+          "order" : [
+            "F50B1C52-D40D-4C7C-B001-97715A8383BC",
+            "42209D94-63B1-448D-9AC1-CEA3C801257B",
+            "75DD5D60-7CF8-4408-9B87-8FFCD3A17F29"
+          ],
+          "put" : {
+            "75DD5D60-7CF8-4408-9B87-8FFCD3A17F29" : {
+              "at" : 1798257046743.8394,
+              "body" : "直播結束：已完成 0 輪。需要時可再次手動開始。",
+              "id" : "75DD5D60-7CF8-4408-9B87-8FFCD3A17F29",
+              "isMinutes" : false,
+              "kind" : "note",
+              "name" : "AIROOM LIVE",
+              "pictures" : [
+
+              ],
+              "reactions" : [
+
+              ]
+            },
+            "42209D94-63B1-448D-9AC1-CEA3C801257B" : {
+              "agent" : "Claude Code",
+              "at" : 1798257046728.8057,
+              "body" : "直播回覆未確認：已停止",
+              "id" : "42209D94-63B1-448D-9AC1-CEA3C801257B",
+              "isMinutes" : false,
+              "kind" : "member",
+              "name" : "Claude Code",
+              "pictures" : [
+
+              ],
+              "reactions" : [
+
+              ],
+              "state" : "interrupted"
+            },
+            "F50B1C52-D40D-4C7C-B001-97715A8383BC" : {
+              "at" : 1798257046719.2498,
+              "body" : "直播模式開始：今天聊聊深夜茶館的菜單。逐輪人工可停止；關閉程式後不會自動續播。",
+              "id" : "F50B1C52-D40D-4C7C-B001-97715A8383BC",
+              "isMinutes" : false,
+              "kind" : "note",
+              "name" : "AIROOM LIVE",
+              "pictures" : [
+
+              ],
+              "reactions" : [
+
+              ]
+            }
+          }
+        },
+        "members" : {
+          "order" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "put" : {
+            "Claude Code" : {
+              "avatar" : true,
+              "busy" : false,
+              "connection" : "off",
+              "enabled" : true,
+              "hasToken" : false,
+              "hotkeys" : [
+
+              ],
+              "look" : {
+                "art" : "claudia.webp",
+                "color" : "#d9692f",
+                "executor" : "Claude Code",
+                "face" : {
+                  "x" : 0.5,
+                  "y" : 0.123,
+                  "zoom" : 3.6
+                },
+                "id" : "Claude Code",
+                "name" : "Claude Code",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "mapping" : {
+
+              },
+              "model" : "",
+              "modelName" : "",
+              "models" : [
+
+              ],
+              "mouth" : "MouthOpen",
+              "participating" : true,
+              "pitch" : 1,
+              "port" : 8002,
+              "rate" : 0.5,
+              "rig" : false,
+              "voice" : ""
+            },
+            "Codex" : {
+              "avatar" : true,
+              "busy" : false,
+              "connection" : "off",
+              "enabled" : true,
+              "hasToken" : false,
+              "hotkeys" : [
+
+              ],
+              "look" : {
+                "art" : "gptia.webp",
+                "color" : "#7b6fd6",
+                "executor" : "Codex",
+                "face" : {
+                  "x" : 0.487,
+                  "y" : 0.113,
+                  "zoom" : 3.6
+                },
+                "id" : "Codex",
+                "name" : "Codex",
+                "offsetX" : 0,
+                "offsetY" : 0,
+                "scale" : 1
+              },
+              "mapping" : {
+
+              },
+              "model" : "",
+              "modelName" : "",
+              "models" : [
+
+              ],
+              "mouth" : "MouthOpen",
+              "participating" : true,
+              "pitch" : 1,
+              "port" : 8001,
+              "rate" : 0.5,
+              "rig" : false,
+              "voice" : ""
+            }
+          }
+        },
+        "voices" : {
+          "order" : [
+
+          ],
+          "put" : {
+
+          }
+        }
+      },
+      "reset" : true,
+      "set" : {
+        "obs" : {
+          "canConfirm" : true,
+          "canRetry" : true,
+          "connection" : "connected",
+          "detail" : "31.0",
+          "enabled" : true,
+          "hasPassword" : true,
+          "notes" : true,
+          "output" : "record",
+          "pending" : true,
+          "port" : 4455,
+          "status" : "OBS 停止待確認",
+          "warning" : "請到 OBS 確認錄影是否已停止。"
+        },
+        "show" : {
+          "active" : false,
+          "canEdit" : false,
+          "canSave" : true,
+          "canStart" : false,
+          "completed" : 0,
+          "delay" : 3,
+          "duplicatePort" : false,
+          "hosts" : [
+            "Claude Code",
+            "Codex"
+          ],
+          "minutes" : 120,
+          "room" : "DCB35CB6-7ED2-47A4-990F-EF5ED6EB574F",
+          "roomBusy" : false,
+          "run" : "64106F55-4867-415E-934F-5B6DC4FB2450",
+          "subtitle" : "",
+          "summary" : "",
+          "topic" : "今天聊聊深夜茶館的菜單",
+          "turns" : 80
+        },
+        "stage" : {
+          "bodies" : false,
+          "busy" : false,
+          "hasBody" : true,
+          "rehearsing" : false,
+          "speech" : false,
+          "subtitle" : "",
+          "vts" : false
+        }
+      },
+      "view" : "live"
+    }
+  ],
+  "route" : "live"
+}

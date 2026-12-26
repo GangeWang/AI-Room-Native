@@ -88,6 +88,30 @@ final class LiveControlsTests: XCTestCase {
         XCTAssertEqual(fixture.speech.spoken, ["茶泡好了。"])
     }
 
+    func testUnexpectedDisconnectCanBeCancelledBeforeAnotherPortIsOpened() async throws {
+        try await connect()
+        let stage = fixture.studio.stage
+        try await bench.call("stage.connect", ["agent": codex])
+        try await bench.wait("second avatar ready") { stage.hotkeys(.codex).count == 2 && stage.isConnected(.codex) }
+        try XCTUnwrap(fixture.grants.dropLastLink)()
+        try await bench.wait("retrying") {
+            self.bench.list("members").contains { $0["connection"] as? String == "reconnecting" }
+        }
+        XCTAssertTrue(stage.isConnected(.claude))
+        XCTAssertTrue(stage.isBusy(.codex))
+        XCTAssertEqual(bench.object("show")["canStart"] as? Bool, false)
+        try await bench.refused("stage.connect", ["agent": codex], code: "busy")
+        try await bench.sample("live-stage-reconnecting")
+        try await bench.call("stage.disconnect", ["agent": codex])
+        try await bench.call("stage.character", ["agent": codex, "port": 8250])
+        try await bench.call("stage.connect", ["agent": codex])
+        try await bench.wait("changed port ready") { stage.isConnected(.codex) && !stage.isBusy(.codex) }
+        try await Task.sleep(for: .milliseconds(1100))
+        XCTAssertTrue(stage.isConnected(.codex))
+        XCTAssertEqual(settings.character(.codex).vtsPort, 8250)
+        XCTAssertTrue(stage.isConnected(.claude))
+    }
+
     func testDeviceEventsAndModelsAreVisibleWithoutLeakingCredentials() async throws {
         try await connect()
         let stage = fixture.studio.stage

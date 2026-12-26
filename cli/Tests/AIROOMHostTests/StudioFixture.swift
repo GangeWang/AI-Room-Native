@@ -21,6 +21,8 @@ final class StudioFixture {
     @MainActor final class Grants {
         var paused = false
         var awaiting = false
+        var dropLastLink: (() -> Void)?
+        func connected(_ drop: @escaping @MainActor @Sendable () -> Void) { dropLastLink = drop }
         func beforeGrant() async {
             awaiting = true
             while paused && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
@@ -134,7 +136,9 @@ private final class StudioAvatarTransport: VTSTransport {
         case "AuthenticationTokenRequest":
             await grants.beforeGrant()
             data = .object(["authenticationToken": .string("SYNTHETIC-VTS-ONLY")])
-        case "AuthenticationRequest": data = .object(["authenticated": .bool(true)])
+        case "AuthenticationRequest":
+            await grants.connected { [weak self] in self?.close() }
+            data = .object(["authenticated": .bool(true)])
         case "AvailableModelsRequest": data = .object(["availableModels": .array([model])])
         case "CurrentModelRequest": data = model
         case "HotkeysInCurrentModelRequest":

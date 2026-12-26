@@ -98,6 +98,26 @@ final class LivePageTests: XCTestCase {
         XCTAssertEqual(attempts, 0)
     }
 
+    func testEnglishStageKeepsFiveHostsAndPaceLimits() async throws {
+        var state = StudioFixture.state(output: .streamAndRecord)
+        state.settings.language = .english
+        state.liveShow.topic = "A test show with a long title and several hosts"
+        state.liveShow.turnDelaySeconds = 180
+        state.liveShow.maxDurationMinutes = 240
+        state.liveShow.maxTurns = 300
+        for (index, name) in ["Design and accessibility", "Research assistant", "Technical editor"].enumerated() {
+            let id = MemberID(rawValue: "test-member-\(index)")
+            state.addMember(MemberCard(id: UUID(), agent: id, executor: .codex, template: "codex", name: name))
+        }
+        try await open(state)
+        XCTAssertEqual((show["hosts"] as? [String])?.count, 5)
+        XCTAssertEqual(show["delay"] as? Int, 180)
+        XCTAssertEqual(show["turns"] as? Int, 300)
+        XCTAssertEqual(show["minutes"] as? Int, 240)
+        try await bench.sample("live-before-english")
+        try await bench.sample("live-stage-english")
+    }
+
     func testConflictingAvatarPortsAreRefusedBeforeAnyTurn() async throws {
         var state = StudioFixture.state()
         state.liveStage.vtsEnabled = true
@@ -106,6 +126,7 @@ final class LivePageTests: XCTestCase {
         try await open(state)
         XCTAssertEqual(show["duplicatePort"] as? Bool, true)
         XCTAssertEqual(show["canStart"] as? Bool, false)
+        try await bench.sample("live-duplicate-port")
         // Deliberately call through the protocol as well as checking the button.
         try await bench.refused("live.start", request(), code: "busy")
         XCTAssertTrue(bench.runner.calls.isEmpty)
