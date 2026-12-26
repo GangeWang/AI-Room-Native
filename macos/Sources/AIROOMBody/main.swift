@@ -339,22 +339,39 @@ final class Body {
         #endif
         speaking = true
         defer { speaking = false }
+        #if !os(Windows)
         room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text))
+        #endif
         let character = LiveCharacterStage(agent: member, voiceIdentifier: config?.voiceIdentifier ?? "",
                                            speechRate: config?.speechRate ?? 0.5, pitch: config?.pitch ?? 1)
+        #if os(Windows)
+        var started = false
+        await speech.speak(text, character: character, language: english ? .english : .zhTW, onPlaybackStarted: {
+            started = true
+            self.room?.send(LiveBodyMessage(kind: .speech, member: self.member.rawValue, text: text))
+        }) { [weak self] level in
+            await MainActor.run { self?.animator.mouth = level }
+        }
+        #else
         await speech.speak(text, character: character, language: english ? .english : .zhTW) { [weak self] level in
             await MainActor.run { self?.animator.mouth = level }
         }
+        #endif
         animator.mouth = 0
         let completed = floor
-        room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text, done: true))
         #if os(Windows)
+        if started { room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text, done: true)) }
         if speech.lastFailure != nil {
             let reason = t("Windows 無法播放這句話，請檢查系統語音和輸出裝置。",
                            "Windows could not play this line. Check the installed voices and output device.")
             room?.send(LiveBodyMessage(kind: .status, member: member.rawValue, text: reason))
             return (reason, true)
         }
+        if !started && completed {
+            return (t("這句話沒有開始播放。", "Playback did not start."), true)
+        }
+        #else
+        room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text, done: true))
         #endif
         return completed ? (t("說完了。", "Spoken."), false)
             : (t("說到一半被主持人收回了發言權。", "The host took the floor back mid-line."), true)

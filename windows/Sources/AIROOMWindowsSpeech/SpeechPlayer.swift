@@ -44,6 +44,14 @@ public final class SpeechPlayer: SpeechPlaying {
 
     public func speak(_ text: String, character: LiveCharacterStage, language: InterfaceLanguage,
                       onMouth: @escaping (Double) async -> Void) async {
+        await speak(text, character: character, language: language, onPlaybackStarted: {}, onMouth: onMouth)
+    }
+
+    /// The body publishes a line only after the device accepts it. A short
+    /// clip may already have finished by the time the first position is read.
+    package func speak(_ text: String, character: LiveCharacterStage, language: InterfaceLanguage,
+                       onPlaybackStarted: @escaping @MainActor () -> Void,
+                       onMouth: @escaping (Double) async -> Void) async {
         stop()
         lastFailure = nil
         let line = Utterance(text, character: character, language: language)
@@ -59,7 +67,15 @@ public final class SpeechPlayer: SpeechPlaying {
                 output = player
                 let duration = Double(audio.samples.count) / Double(audio.rate)
                 let deadline = ContinuousClock.now.advanced(by: .seconds(duration + 3))
-                while !Task.isCancelled, let sample = try player.position {
+                var first = true
+                while !Task.isCancelled {
+                    let position = try player.position
+                    if first {
+                        try Task.checkCancellation()
+                        first = false
+                        onPlaybackStarted()
+                    }
+                    guard !Task.isCancelled, let sample = position else { break }
                     guard ContinuousClock.now < deadline else { throw SpeechFailure.output }
                     let index = sample / audio.window
                     let value = levels.indices.contains(index) ? LipSync.mouth(level: levels[index], peak: peak) : 0

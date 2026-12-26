@@ -114,9 +114,53 @@ final class WindowsSpeechTests: XCTestCase {
         let sample = try XCTUnwrap(SpeechAudio(wave: fixture()))
         let player = SpeechPlayer(render: { _ in sample }, play: { _ in throw SpeechFailure.output })
         var levels = [Double]()
-        await player.speak("裝置無法開啟", character: .init(agent: .codex), language: .zhTW) { levels.append($0) }
+        await player.speak("裝置無法開啟", character: .init(agent: .codex), language: .zhTW,
+                           onPlaybackStarted: { XCTFail("The body would announce a line that never started") }) { levels.append($0) }
         XCTAssertEqual(player.lastFailure, .output)
         XCTAssertEqual(levels, [0])
+    }
+
+    func testPlaybackStartsOnceEvenIfFirstPositionAlreadyReportsDone() async throws {
+        let audio = try XCTUnwrap(SpeechAudio(wave: fixture()))
+        for positions in [[-1], [0, 320, -1], [320, -2]] {
+            let output = FakeDevice()
+            output.samples = positions
+            let player = SpeechPlayer(render: { _ in audio }, play: { _ in output })
+            var events = [String]()
+            await player.speak("測試", character: .init(agent: .codex), language: .zhTW,
+                               onPlaybackStarted: { events.append("start") }) { _ in events.append("mouth") }
+            XCTAssertEqual(events.first, "start")
+            XCTAssertEqual(events.last, "mouth")
+            XCTAssertEqual(events.filter { $0 == "start" }.count, 1)
+            XCTAssertEqual(player.lastFailure, positions.last == -2 ? .output : nil)
+            XCTAssertTrue(output.stopped)
+        }
+    }
+
+    func testPlaybackFailureOnFirstPositionNeverAnnouncesSpeech() async throws {
+        let audio = try XCTUnwrap(SpeechAudio(wave: fixture()))
+        let output = FakeDevice()
+        output.samples = [-2]
+        let player = SpeechPlayer(render: { _ in audio }, play: { _ in output })
+        var levels = [Double]()
+        await player.speak("測試", character: .init(agent: .codex), language: .zhTW,
+                           onPlaybackStarted: { XCTFail("No frame was confirmed") }) { levels.append($0) }
+        XCTAssertEqual(levels, [0])
+        XCTAssertTrue(output.stopped)
+        XCTAssertEqual(player.lastFailure, .output)
+    }
+
+    func testPlaybackCancelledWhileRenderingNeverAnnouncesSpeech() async throws {
+        let audio = try XCTUnwrap(SpeechAudio(wave: fixture()))
+        let player = SpeechPlayer(render: { _ in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return audio
+        }, play: { _ in XCTFail("Cancelled before opening"); return FakeDevice() })
+        var levels = [Double]()
+        await player.speak("測試", character: .init(agent: .codex), language: .zhTW,
+                           onPlaybackStarted: { XCTFail("Cancelled before playing") }) { levels.append($0) }
+        XCTAssertEqual(levels, [0])
+        XCTAssertNil(player.lastFailure)
     }
 
     func testUnavailableVoiceAndUnsupportedOrIncompleteAudioAreSafe() async {
@@ -136,7 +180,8 @@ final class WindowsSpeechTests: XCTestCase {
             return FakeDevice()
         })
         var levels = [Double]()
-        await player.speak("test", character: .init(agent: .claude), language: .english) { levels.append($0) }
+        await player.speak("test", character: .init(agent: .claude), language: .english,
+                           onPlaybackStarted: { XCTFail("Synthesis failed") }) { levels.append($0) }
         XCTAssertEqual(levels, [0])
         XCTAssertEqual(player.lastFailure, .synthesis)
         await player.speak("    ", character: .init(agent: .claude), language: .english) { levels.append($0) }
