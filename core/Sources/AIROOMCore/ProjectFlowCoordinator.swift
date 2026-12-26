@@ -473,18 +473,30 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         let flow = archive.projectFlows[index]
         let verify = flow.reviewLevel != .fast
         context.show(.reporting(lead: memberName(lead)))
-        let report = try await context.call(id, agent: lead,
-            prompt: ProjectFlowEngine.roundCheckPrompt(plan.rounds[r], flow: flow, tasks: plan.tasks(in: round),
-                                                       checker: lead, names: memberNames, verify: verify, persona: MemberPersona.workPersona(for: lead, in: archive)),
-            folder: workspace.rounds.workingDirectory(round.id).path, access: .readFiles)
+        let request = RoundReportPrompt(plan.rounds[r], flow: flow, tasks: plan.tasks(in: round), checker: lead,
+                                        names: memberNames, verify: verify, persona: MemberPersona.workPersona(for: lead, in: archive))
+        var parts = [String](), offset = 0
+        repeat {
+            let part = try await context.call(id, agent: lead, folder: workspace.rounds.workingDirectory(round.id).path,
+                                              access: .readFiles, stage: "") { space in
+                let batch = try request.next(from: offset, limit: space)
+                offset = batch.end
+                return batch.text
+            }
+            guard let current = flowIndex(id) else { return }
+            guard archive.projectFlows[current].plan?.isFinished(round) == true else {
+                // A task added during any batch invalidates all parts of the report.
+                archive.projectFlows[current].plan?.rounds[r].status = .executing
+                if context.cancelled { archive.projectFlows[current].paused = true }
+                continueRound(id)
+                return
+            }
+            if context.cancelled { archive.projectFlows[current].paused = true; return }
+            if offset < request.count && archive.projectFlows[current].paused { return }
+            parts.append(part)
+        } while offset < request.count
         guard let current = flowIndex(id) else { return }
-        guard archive.projectFlows[current].plan?.isFinished(round) == true else {
-            // A task was added meanwhile. This report does not cover it, so the round goes on and is reported on again.
-            archive.projectFlows[current].plan?.rounds[r].status = .executing
-            if context.cancelled { archive.projectFlows[current].paused = true }
-            continueRound(id)
-            return
-        }
+        let report = parts.joined(separator: "\n\n")
         archive.projectFlows[current].plan?.rounds[r].report = report
         archive.projectFlows[current].plan?.rounds[r].status = .awaitingAcceptance
         archive.projectFlows[current].step = .acceptance
