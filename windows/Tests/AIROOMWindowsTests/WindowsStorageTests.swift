@@ -48,6 +48,74 @@ final class WindowsStorageTests: XCTestCase {
         }
     }
 
+    func testRepairRetainsUnreadableBytesForTheirOriginalAccount() throws {
+        let saved = SavedState()
+        try store().save(saved)
+        let first = try Data(contentsOf: spare)
+        for file in [key, spare] {
+            let original = Data("other account \(file.lastPathComponent)".utf8)
+            try original.write(to: file)
+            let identity = try WorkspaceRoot.readRegularFile(file).identity
+            XCTAssertEqual(try store().load(), saved)
+            let names = try fm.contentsOfDirectory(atPath: root.path)
+                .filter { $0.hasPrefix(file.lastPathComponent + ".unreadable-") }
+            XCTAssertEqual(names.count, 1)
+            if let name = names.first {
+                let retained = try WorkspaceRoot.readRegularFile(root.appendingPathComponent(name))
+                XCTAssertEqual(retained.data, original)
+                XCTAssertEqual(retained.identity, identity)
+            }
+            XCTAssertEqual(try Data(contentsOf: file), first)
+        }
+    }
+
+    func testAPreviouslyMissingKeyThatAppearsIsNeverOverwritten() throws {
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        for file in [spare, key] {
+            let arrived = Data("arrived since inspection".utf8)
+            try arrived.write(to: file)
+            let identity = try WorkspaceRoot.readRegularFile(file).identity
+            XCTAssertThrowsError(try DeviceKeyProtector.save(Data("replacement".utf8), to: file))
+            XCTAssertEqual(try WorkspaceRoot.readRegularFile(file).identity, identity)
+            XCTAssertEqual(try Data(contentsOf: file), arrived)
+        }
+        XCTAssertFalse(try fm.contentsOfDirectory(atPath: root.path).contains { $0.hasPrefix(".key-") })
+    }
+
+    func testRepairRefusesAChangedFileOrIdenticalBytesFromAnotherFile() throws {
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let before = Data("initial".utf8)
+        try before.write(to: key)
+        let old = try WorkspaceRoot.readRegularFile(key)
+        let updated = Data("changed".utf8)
+        try updated.write(to: key)
+        XCTAssertEqual(try WorkspaceRoot.readRegularFile(key).identity, old.identity)
+        XCTAssertThrowsError(try DeviceKeyProtector.save(Data(), to: key, preserving: old))
+        XCTAssertEqual(try Data(contentsOf: key), updated)
+        try fm.moveItem(at: key, to: spare)
+        try before.write(to: key)
+        XCTAssertNotEqual(try WorkspaceRoot.readRegularFile(key).identity, old.identity)
+        XCTAssertThrowsError(try DeviceKeyProtector.save(Data(), to: key, preserving: old))
+        XCTAssertEqual(try Data(contentsOf: key), before)
+        XCTAssertEqual(try Data(contentsOf: spare), updated)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: root.path).count, 2)
+    }
+
+    func testPreservationNameCollisionLeavesBothOriginalsAndNoTemporaryFile() throws {
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let before = Data("first".utf8)
+        let other = Data("second".utf8)
+        try before.write(to: key)
+        try other.write(to: spare)
+        let old = try WorkspaceRoot.readRegularFile(key)
+        let container = try WorkspaceRoot(root)
+        XCTAssertThrowsError(try container.publishNew(Data(), at: key.lastPathComponent,
+                                                      preserving: (old.data, old.identity, spare.lastPathComponent)))
+        XCTAssertEqual(try Data(contentsOf: key), before)
+        XCTAssertEqual(try Data(contentsOf: spare), other)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: root.path).count, 2)
+    }
+
     /// A new key would make the saved work unreadable for good.
     func testNoNewKeyIsMadeWhileSavedWorkNeedsTheOldOne() throws {
         try store().save(SavedState())
@@ -110,7 +178,8 @@ final class WindowsStorageTests: XCTestCase {
     }
 
     func testUppercaseStateAndPendingWorkAlsoNeedTheirOriginalKeys() throws {
-        for name in ["STATE.AESGCM", "Backups", "ATTACHMENTS", ".Pending-Project-X", ".MATERIAL-Y"] {
+        for name in ["STATE.AESGCM", "Backups", "ATTACHMENTS", ".Pending-Project-X", ".MATERIAL-Y",
+                     "device-key.dpapi.unreadable-A", "DEVICE-KEY.SPARE.DPAPI.UNREADABLE-B"] {
             let file = root.appendingPathComponent(name)
             if name == "STATE.AESGCM" {
                 try fm.createDirectory(at: root, withIntermediateDirectories: true)

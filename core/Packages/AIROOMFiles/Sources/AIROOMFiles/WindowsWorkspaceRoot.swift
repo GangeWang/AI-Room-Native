@@ -166,7 +166,10 @@ public final class WorkspaceRoot {
     }
 
     public static func readRegularFile(_ url: URL) throws -> (data: Data, identity: WorkspaceIdentity) {
-        let h = try required(url)
+        try readContents(required(url))
+    }
+
+    private static func readContents(_ h: Handle) throws -> (data: Data, identity: WorkspaceIdentity) {
         var info = FILE_ID_INFO()
         guard GetFileInformationByHandleEx(h.value, FileIdInfo, &info, DWORD(MemoryLayout<FILE_ID_INFO>.size)) else {
             throw failure(GetLastError())
@@ -239,6 +242,53 @@ public final class WorkspaceRoot {
                 throw error
             }
         }
+    }
+
+    /// Publish a new file without ever replacing another entry. When a recovery
+    /// copy is requested, keep the inspected original (including its identity,
+    /// permissions and streams), never a file that later acquired its name.
+    public func publishNew(_ bytes: Data, at path: String,
+                           preserving original: (data: Data, identity: WorkspaceIdentity, name: String)? = nil) throws {
+        let done = try withParent(path, create: false) { target in
+            let folder = target.deletingLastPathComponent()
+            let temporary = folder.appendingPathComponent(".prepared-\(UUID())", isDirectory: false)
+            let raw = try Self.native(temporary).withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(GENERIC_WRITE) | DWORD(DELETE), 0, nil,
+                            DWORD(CREATE_NEW), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+            }
+            guard let raw, raw != INVALID_HANDLE_VALUE else { throw Self.failure(GetLastError()) }
+            let pending = Handle(raw)
+            do {
+                try Self.write(bytes, to: pending)
+                guard FlushFileBuffers(raw) else { throw Self.failure(GetLastError()) }
+                if let original {
+                    guard PathRules.windows.isPlainName(original.name),
+                          let previous = try Self.open(target, removing: true) else {
+                        throw WorkspaceFileError.conflict([path])
+                    }
+                    let inspected = try Self.readContents(previous)
+                    guard inspected.identity == original.identity, inspected.data == original.data else {
+                        throw WorkspaceFileError.conflict([path])
+                    }
+                    let retained = folder.appendingPathComponent(original.name, isDirectory: false)
+                    try WindowsRemoval.move(previous.value, to: retained)
+                    do { try WindowsRemoval.move(pending.value, to: target) }
+                    catch {
+                        do { try WindowsRemoval.move(previous.value, to: target) }
+                        catch { throw WorkspaceFileError.recoveryRequired(retained.path) }
+                        throw error
+                    }
+                } else {
+                    try WindowsRemoval.move(pending.value, to: target)
+                }
+            } catch {
+                // Only the new handle is ours, never a file found by path.
+                try? WindowsRemoval.remove(pending.value)
+                throw error
+            }
+            return true
+        }
+        guard done == true else { throw WorkspaceFileError.missing(path) }
     }
 
     public static func writeJournal(_ data: Data, to journal: URL) throws {

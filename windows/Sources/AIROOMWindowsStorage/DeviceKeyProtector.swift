@@ -21,19 +21,20 @@ public enum DeviceKeyError: Error, Equatable {
 /// cannot be opened elsewhere. Portable exports exist for that.
 public struct DeviceKeyProtector: StateProtector {
     static let fileName = "device-key.dpapi", spareName = "device-key.spare.dpapi"
+    typealias Inspected = (data: Data, identity: WorkspaceIdentity)
     private let key: Data
 
     /// Call it with the folder's `DataFolderLock` held.
     public init(root: URL) throws {
         let files = FileManager.default
         let file = root.appendingPathComponent(Self.fileName), spare = root.appendingPathComponent(Self.spareName)
-        var failure: UInt32?, found: [(key: Data, wrapped: Data)] = [], unusable: [URL] = []
+        var failure: UInt32?, found: [(key: Data, wrapped: Data)] = [], unusable: [(url: URL, previous: Inspected?)] = []
         for candidate in [file, spare] {
-            guard let entry = try TransactionFiles().entry(at: candidate) else { unusable.append(candidate); continue }
+            guard let entry = try TransactionFiles().entry(at: candidate) else { unusable.append((candidate, nil)); continue }
             guard entry.kind == .regular else { throw DeviceKeyError.conflicting(candidate) }
-            let wrapped = try WorkspaceRoot.readRegularFile(candidate).data
-            do { found.append((try AccountSecret.unwrapKey(wrapped), wrapped)) }
-            catch DeviceKeyError.locked(let code) { failure = failure ?? code; unusable.append(candidate) }
+            let previous = try WorkspaceRoot.readRegularFile(candidate)
+            do { found.append((try AccountSecret.unwrapKey(previous.data), previous.data)) }
+            catch DeviceKeyError.locked(let code) { failure = failure ?? code; unusable.append((candidate, previous)) }
         }
         if let first = found.first, found.allSatisfy({ $0.key == first.key }) {
             key = first.key
@@ -42,7 +43,7 @@ public struct DeviceKeyProtector: StateProtector {
             if !unusable.isEmpty {
                 let opens = LocalStateStore.savedStateOpens(in: root, with: DeviceKeyProtector(key: first.key))
                 if opens == true {
-                    for lost in unusable { try? Self.save(first.wrapped, to: lost) }
+                    for lost in unusable { try? Self.save(first.wrapped, to: lost.url, preserving: lost.previous) }
                 } else if failure != nil {
                     throw DeviceKeyError.conflicting(file)
                 }
@@ -59,7 +60,7 @@ public struct DeviceKeyProtector: StateProtector {
         }
         if let failure { throw DeviceKeyError.locked(failure) }
         let others = try files.fileExists(atPath: root.path) ? files.contentsOfDirectory(atPath: root.path) : []
-        let sealed = ["state.aesgcm", "attachments", "backups"], underway = [".pending-project-", ".material-"]
+        let sealed = ["state.aesgcm", "attachments", "backups"], underway = [".pending-project-", ".material-", Self.fileName + ".unreadable-", Self.spareName + ".unreadable-"]
         for item in others {
             let name = item.lowercased()
             if sealed.contains(name) || underway.contains(where: name.hasPrefix) { throw DeviceKeyError.missing(file) }
@@ -78,11 +79,14 @@ public struct DeviceKeyProtector: StateProtector {
     public func seal(_ plaintext: Data) throws -> Data { try AuthenticatedCipher.sealCombined(plaintext, key: key) }
     public func open(_ ciphertext: Data) throws -> Data { try AuthenticatedCipher.openCombined(ciphertext, key: key) }
 
-    private static func save(_ wrapped: Data, to file: URL) throws {
-        let temporary = file.deletingLastPathComponent().appendingPathComponent(".key-\(UUID())")
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        try wrapped.write(to: temporary, options: .withoutOverwriting)
-        try FilePublication.publish(temporary, to: file)
+    /// A file this account cannot read can still belong to the original
+    /// machine. Move that exact file aside and leave it available for recovery.
+    static func save(_ wrapped: Data, to file: URL, preserving previous: Inspected? = nil) throws {
+        let directory = try WorkspaceRoot(file.deletingLastPathComponent())
+        let name = file.lastPathComponent
+        try directory.publishNew(wrapped, at: name, preserving: previous.map {
+            ($0.data, $0.identity, name + ".unreadable-\(UUID())")
+        })
     }
 }
 
