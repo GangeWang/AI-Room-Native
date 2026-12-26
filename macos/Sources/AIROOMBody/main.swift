@@ -332,45 +332,40 @@ final class Body {
         }
         guard !speaking else { return (t("你正在說上一句，等它念完再說。", "You are still speaking; wait for that line to finish."), true) }
         #if os(Windows) || canImport(AIROOMSpeech)
-        #if os(Windows)
-        guard !LiveSpeechText.speakable(text).isEmpty else {
-            return (t("這句沒有可朗讀的文字。", "This line has no speakable text."), true)
-        }
-        #endif
         speaking = true
         defer { speaking = false }
-        #if !os(Windows)
-        room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text))
-        #endif
-        let character = LiveCharacterStage(agent: member, voiceIdentifier: config?.voiceIdentifier ?? "",
-                                           speechRate: config?.speechRate ?? 0.5, pitch: config?.pitch ?? 1)
         #if os(Windows)
-        var started = false
-        await speech.speak(text, character: character, language: english ? .english : .zhTW, onPlaybackStarted: {
-            started = true
-            self.room?.send(LiveBodyMessage(kind: .speech, member: self.member.rawValue, text: text))
-        }) { [weak self] level in
+        guard let config else { return (t("還在等待舞台設定。", "Waiting for the stage settings."), true) }
+        let delivery = await BodySpeech.deliver(text, member: member, config: config,
+                                                language: english ? .english : .zhTW, player: speech,
+                                                emit: { [room] in room?.send($0) }) { [weak self] level in
             await MainActor.run { self?.animator.mouth = level }
         }
-        #else
-        await speech.speak(text, character: character, language: english ? .english : .zhTW) { [weak self] level in
-            await MainActor.run { self?.animator.mouth = level }
-        }
-        #endif
         animator.mouth = 0
         let completed = floor
-        #if os(Windows)
-        if started { room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text, done: true)) }
-        if speech.lastFailure != nil {
+        switch delivery {
+        case .textOnly:
+            return (t("語音已關閉，已送出文字。", "Voice is off. Sent as text."), false)
+        case .empty:
+            return (t("這句沒有可朗讀的文字。", "This line has no speakable text."), true)
+        case .failed:
             let reason = t("Windows 無法播放這句話，請檢查系統語音和輸出裝置。",
                            "Windows could not play this line. Check the installed voices and output device.")
             room?.send(LiveBodyMessage(kind: .status, member: member.rawValue, text: reason))
             return (reason, true)
-        }
-        if !started && completed {
+        case .interrupted where completed:
             return (t("這句話沒有開始播放。", "Playback did not start."), true)
+        case .spoken, .interrupted: break
         }
         #else
+        room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text))
+        let character = LiveCharacterStage(agent: member, voiceIdentifier: config?.voiceIdentifier ?? "",
+                                           speechRate: config?.speechRate ?? 0.5, pitch: config?.pitch ?? 1)
+        await speech.speak(text, character: character, language: english ? .english : .zhTW) { [weak self] level in
+            await MainActor.run { self?.animator.mouth = level }
+        }
+        animator.mouth = 0
+        let completed = floor
         room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text, done: true))
         #endif
         return completed ? (t("說完了。", "Spoken."), false)
@@ -384,8 +379,17 @@ final class Body {
         let v = animator.frame(at: now, mouthParameter: config?.mouthParameter ?? "MouthOpen")
         let pose = v.prefix(11).map { "\($0.0)=\(String(format: "%.2f", $0.1))" }.joined(separator: " ")
         var lines: [String] = []
+        #if os(Windows)
+        if config?.speechEnabled == false {
+            lines.append(t("語音已關閉。say 仍會把文字送進直播間。", "Voice is off. Use say to send text to the live room."))
+        }
+        #endif
         if config?.port ?? 0 == 0 {
+            #if os(Windows)
+            lines.append(t("你這次沒有 Live2D 模型，pose 和 expression 不會有畫面。", "No Live2D model. Pose and expression have no visible effect."))
+            #else
             lines.append(t("你這次沒有 Live2D 模型，只有聲音；pose 和 expression 不會有畫面。", "You have no Live2D model this time, only a voice; pose and expression have no visible effect."))
+            #endif
         } else if connected {
             lines.append(t("VTube Studio：已連上，模型「\(modelName)」。", "VTube Studio: connected, model \"\(modelName)\"."))
         } else {

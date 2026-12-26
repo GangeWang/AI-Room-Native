@@ -66,13 +66,13 @@ public sealed class RealBodyTests : IDisposable
         Assert.Equal("hello", hello.GetProperty("kind").GetString());
         Assert.Equal("Claude Code", hello.GetProperty("member").GetString());
         Assert.True(hello.GetProperty("secret").GetString() == secret);
-        // Zero means voice-only, so no connection to a configured avatar is possible.
+        // No avatar, no voice. Never send a spoken line after granting the floor.
         await writer.WriteLineAsync(JsonSerializer.Serialize(new
         {
             kind = "config",
             config = new
             {
-                member = "Claude Code", displayName = "試用者", port = 0, token = "", plugin = "offline",
+                member = "Claude Code", displayName = "試用者", port = 0, token = "", plugin = "offline", speechEnabled = false,
                 mouthParameter = "MouthOpen", voiceIdentifier = "", speechRate = 0.5, pitch = 1.0, english = true,
                 arms = Array.Empty<string>()
             }
@@ -90,6 +90,8 @@ public sealed class RealBodyTests : IDisposable
         var say = await Ask("tools/call", new { name = "say", arguments = new { text = "不可播放 🍊" } });
         Assert.True(say.GetProperty("isError").GetBoolean());
         Assert.Contains("do not hold the floor", Text(say));
+        var muted = await Ask("tools/call", new { name = "describe_body", arguments = new { } });
+        Assert.Contains("Voice is off", Text(muted));
         await writer.WriteLineAsync("""{"kind":"floor","granted":true}""");
         await WaitForStatus("yours");
         await writer.WriteLineAsync("""{"kind":"floor","granted":false}""");
@@ -144,7 +146,7 @@ public sealed class RealBodyTests : IDisposable
             kind = "config",
             config = new
             {
-                member = "Claude Code", displayName = "Offline", port, token = "", plugin = "test",
+                member = "Claude Code", displayName = "Offline", port, token = "", plugin = "test", speechEnabled = false,
                 mouthParameter = "MouthOpen", voiceIdentifier = "", speechRate = 0.5, pitch = 1.0, english = true,
                 arms = Array.Empty<string>()
             }

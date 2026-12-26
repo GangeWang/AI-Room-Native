@@ -163,6 +163,51 @@ final class WindowsSpeechTests: XCTestCase {
         XCTAssertNil(player.lastFailure)
     }
 
+    private func config(_ voice: Bool?) throws -> LiveBodyConfig {
+        var value = LiveBodyConfig(member: MemberID.codex.rawValue, displayName: "Test", port: 0, token: "",
+                                   plugin: "test", mouthParameter: "MouthOpen", voiceIdentifier: "",
+                                   speechRate: 0.5, pitch: 1, english: false)
+        value.speechEnabled = voice
+        let data = LiveBodyMessage(kind: .config, config: value).encoded()
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let fields = try XCTUnwrap(object["config"] as? [String: Any])
+        XCTAssertEqual(fields["speechEnabled"] as? Bool, voice)
+        XCTAssertEqual(fields.keys.contains("speechEnabled"), voice != nil)
+        return try XCTUnwrap(LiveBodyMessage.parse(data)?.config)
+    }
+
+    func testPlaybackMutedDeliversTextWithoutSynthesisDeviceOrMouth() async throws {
+        let player = SpeechPlayer(render: { _ in XCTFail("Muted speech must not synthesize"); throw SpeechFailure.synthesis },
+                                  play: { _ in XCTFail("Muted speech must not open a device"); return FakeDevice() })
+        let muted = try config(false)
+        for line in ["主題測試", "https://example.invalid"] {
+            var events = [LiveBodyMessage]()
+            let result = await BodySpeech.deliver(line, member: .codex, config: muted, language: .zhTW, player: player,
+                                                  emit: { events.append($0) }) { _ in XCTFail("No mouth input") }
+            XCTAssertEqual(result, .textOnly)
+            XCTAssertEqual(events, [.init(kind: .speech, member: MemberID.codex.rawValue, text: line),
+                                    .init(kind: .speech, member: MemberID.codex.rawValue, text: line, done: true)])
+        }
+    }
+
+    func testPlaybackOldBodyConfigStillSpeaksAndFailedOutputNeverPublishes() async throws {
+        let audio = try XCTUnwrap(SpeechAudio(wave: fixture()))
+        for enabled in [nil, true] as [Bool?] {
+            let settings = try config(enabled)
+            for first in [-1, -2] {
+                let device = FakeDevice()
+                device.samples = [first]
+                let player = SpeechPlayer(render: { _ in audio }, play: { _ in device })
+                var events = [LiveBodyMessage]()
+                let result = await BodySpeech.deliver("聲音", member: .codex, config: settings, language: .zhTW, player: player,
+                                                      emit: { events.append($0) }) { _ in }
+                XCTAssertTrue(device.stopped)
+                XCTAssertEqual(result, first == -1 ? .spoken : .failed)
+                XCTAssertEqual(events.map(\.done), first == -1 ? [nil, true] : [])
+            }
+        }
+    }
+
     func testUnavailableVoiceAndUnsupportedOrIncompleteAudioAreSafe() async {
         let bytes = fixture()
         XCTAssertNil(SpeechAudio(wave: bytes.dropLast()))

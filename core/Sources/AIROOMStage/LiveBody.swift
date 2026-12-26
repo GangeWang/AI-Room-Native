@@ -17,6 +17,10 @@ public struct LiveBodyConfig: Codable, Equatable, Sendable {
     public var plugin: String
     public var mouthParameter: String
     public var voiceIdentifier: String
+    #if os(Windows)
+    /// Local body IPC only. Earlier hosts omitted this flag and always spoke.
+    public var speechEnabled: Bool?
+    #endif
     public var speechRate: Double
     public var pitch: Double
     public var english: Bool

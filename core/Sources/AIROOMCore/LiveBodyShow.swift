@@ -69,6 +69,9 @@ final class LiveBodyShow: SavedStateBacked {
                 mouthParameter: character.mouthParameter, voiceIdentifier: character.voiceIdentifier,
                 speechRate: character.speechRate, pitch: character.pitch, english: english,
                 arms: LivePoseAnimator.ArmInputs(member: agent).all)
+            #if os(Windows)
+            configs[agent]?.speechEnabled = archive.liveStage.speechEnabled
+            #endif
         }
         let cwd = services.temporaryFolder.appendingPathComponent("airoom-live-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: cwd) }

@@ -20,11 +20,12 @@ final class WindowsBodyTests: XCTestCase {
         func stop() {}
     }
 
-    private func show(enabled: Bool = true, during: @escaping @MainActor (Hub, SealedState) -> Void) async throws {
+    private func show(enabled: Bool = true, speech: Bool = false, expected: [String] = [],
+                      during: @escaping @MainActor (Hub, SealedState) -> Void) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("body-scope-\(UUID())")
         defer { try? FileManager.default.removeItem(at: folder) }
         let room = TeamRoom(title: "Test", participants: [.claude, .codex], isLiveRoom: true)
-        let saved = try SealedState(SavedState(rooms: [room], liveStage: LiveStageSettings(vtsEnabled: enabled, characters: [
+        let saved = try SealedState(SavedState(rooms: [room], liveStage: LiveStageSettings(speechEnabled: speech, vtsEnabled: enabled, characters: [
             .init(agent: .claude, drivesAvatar: true, vtsPort: 8102, vtsToken: "first"),
             .init(agent: .codex, drivesAvatar: false, vtsPort: 8101, vtsToken: "other")
         ])), root: folder)
@@ -39,15 +40,37 @@ final class WindowsBodyTests: XCTestCase {
                 if agent == .claude { session.onStart = { during(hub, saved) } }
                 return session
             }, report: { _ in XCTFail("Unexpected report") })
+        var captions: [String] = []
         let show = LiveBodyShow(state: saved, services: services, cues: .init(
             stopped: { false }, nextSpeaker: { _, _, _, _ in nil },
-            spoke: { _, _ in XCTFail("No speech") }, turnEnded: { _ in XCTFail("No turns") }))
+            spoke: { _, text in captions.append(text) }, turnEnded: { _ in XCTFail("No turns") }))
         await show.run(roomID: room.id, started: .now, config: saved.archive.liveShow, body: folder)
+        XCTAssertEqual(captions, expected)
         XCTAssertEqual(Set(hub.received.keys), [.claude, .codex])
         let after = saved.archive.liveStage
         hub.onToken?(.claude, "late")
         XCTAssertEqual(saved.archive.liveStage, after, "A closed show's callback cannot update a new show.")
         withExtendedLifetime(show) {}
+    }
+
+    func testMutedRoomKeepsOneTranscriptEntryAndCaptionWhileAvatarRemainsEnabled() async throws {
+        let line = "只有文字，沒有音訊。"
+        try await show(expected: [line]) { hub, state in
+            XCTAssertEqual(hub.received[.claude]?.speechEnabled, false)
+            XCTAssertEqual(hub.received[.claude]?.port, 8102)
+            XCTAssertEqual(hub.received[.codex]?.speechEnabled, false)
+            hub.setFloor(.claude)
+            hub.onSpeech?(.claude, line, false)
+            hub.onSpeech?(.claude, line, true)
+            hub.setFloor(nil)
+            XCTAssertEqual(state.archive.rooms[0].entries.map(\.body), [line])
+            XCTAssertEqual(state.archive.rooms[0].entries.first?.delivery, .completed)
+        }
+        try await show(enabled: false, speech: true) { hub, _ in
+            XCTAssertEqual(hub.received[.claude]?.speechEnabled, true)
+            XCTAssertEqual(hub.received[.codex]?.speechEnabled, true)
+            XCTAssertEqual(hub.received[.claude]?.port, 0)
+        }
     }
 
     func testDisabledStageNeverDelegatesAvatarAccess() async throws {
