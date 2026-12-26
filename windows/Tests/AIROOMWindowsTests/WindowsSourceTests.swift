@@ -15,6 +15,13 @@ private actor Catalogue: OBSControlClient {
     private(set) var changed: [String] = []
     private(set) var names: [String] = []
     private var situation: Situation
+    private let legacy: Bool
+    private let companion: String?
+    private let companionID = "22222222-2222-2222-2222-222222222222"
+    private(set) var companionUpdates = 0
+    private(set) var texts: [String] = []
+    private(set) var checking = false
+    private var paused = false
     private let target: String
     private let inputID = "11111111-1111-1111-1111-111111111111"
     private var kind: String {
@@ -24,10 +31,15 @@ private actor Catalogue: OBSControlClient {
         return OBSProtocol.ndiKind
     }
 
-    init(_ situation: Situation, input: String) {
+    init(_ situation: Situation, input: String, includeBothPanels: Bool = false) {
         self.situation = situation
+        legacy = situation == .legacy
+        companion = includeBothPanels ? (input == OBSProtocol.topicInput ? OBSProtocol.chatInput : OBSProtocol.topicInput) : nil
         target = input
     }
+
+    func share(_ shared: Bool) { situation = shared ? .shared : (legacy ? .legacy : .ours) }
+    func pauseList(_ pause: Bool) { paused = pause }
 
     func connect(port: Int, password: String, timeout: TimeInterval) async throws -> String { "fixture" }
     func disconnect() async {}
@@ -41,7 +53,8 @@ private actor Catalogue: OBSControlClient {
 
     func request(_ type: String, _ data: [String: JSONValue], timeout: TimeInterval) async throws -> JSONValue {
         let scene = data["sceneName"]?.string
-        let name = data["inputUuid"]?.string == inputID ? target : data["inputName"]?.string
+        let uuid = data["inputUuid"]?.string
+        let name = uuid == inputID ? target : (uuid == companionID ? companion : data["inputName"]?.string)
         let own = scene == OBSProtocol.sceneName
         let item: JSONValue = .object(["sceneItemId": .number(42)])
         names.append(type)
@@ -49,10 +62,10 @@ private actor Catalogue: OBSControlClient {
         switch type {
         case "GetVersion":
             if situation == .brokenVersion { return .object(["availableRequests": .array([.number(1)])]) }
-            let requests = situation == .legacy ? ["GetSceneList"] : ["GetSceneList", "GetCanvasList"]
+            let requests = legacy ? ["GetSceneList"] : ["GetSceneList", "GetCanvasList"]
             return .object(["availableRequests": .array(requests.map(JSONValue.string))])
         case "GetCanvasList":
-            XCTAssertNotEqual(situation, .legacy, "An older OBS must not receive a canvas request.")
+            XCTAssertFalse(legacy, "An older OBS must not receive a canvas request.")
             if situation == .badCanvas { return .object([:]) }
             if situation == .brokenCanvas { return .object(["canvases": .array([.null])]) }
             var canvases = [JSONValue.object(["canvasName": .string("Main")])]
@@ -67,10 +80,22 @@ private actor Catalogue: OBSControlClient {
         case "GetInputList":
             guard situation != .missingList else { return .object([:]) }
             var existing: [String: JSONValue] = ["inputName": .string(target), "inputKind": .string(kind)]
-            if situation != .legacy { existing["inputUuid"] = .string(inputID) }
+            if !legacy { existing["inputUuid"] = .string(inputID) }
             if situation == .alias { existing["inputName"] = .string(target.lowercased()) }
-            return .object(["inputs": .array([.object(existing)])])
+            var catalogue = [JSONValue.object(existing)]
+            if let companion {
+                var other: [String: JSONValue] = ["inputName": .string(companion), "inputKind": .string("text_gdiplus_v3")]
+                if !legacy { other["inputUuid"] = .string(companionID) }
+                catalogue.append(.object(other))
+            }
+            return .object(["inputs": .array(catalogue)])
         case "GetSceneItemList", "GetGroupSceneItemList":
+            if paused && !checking && scene == "Personal" {
+                checking = true
+                let until = ContinuousClock.now + .seconds(3)
+                while paused && ContinuousClock.now < until { try await Task.sleep(for: .milliseconds(5)) }
+                checking = false
+            }
             var items: [JSONValue] = []
             if !own && situation == .grouped && scene == "Personal" {
                 items.append(.object(["sourceName": .string("Cameras"), "isGroup": .bool(true)]))
@@ -84,11 +109,20 @@ private actor Catalogue: OBSControlClient {
                 var entry: [String: JSONValue] = [
                     "sourceName": .string(target), "inputKind": .string(kind), "sceneItemId": .number(42)
                 ]
-                if situation != .legacy { entry["sourceUuid"] = .string(situation == .changed ? "other" : inputID) }
+                if !legacy { entry["sourceUuid"] = .string(situation == .changed ? "other" : inputID) }
                 items.append(.object(entry))
                 if situation == .duplicate { items.append(.object(entry)) }
             }
+            if own, let companion {
+                var other: [String: JSONValue] = [
+                    "sourceName": .string(companion), "inputKind": .string("text_gdiplus_v3"), "sceneItemId": .number(47)
+                ]
+                if !legacy { other["sourceUuid"] = .string(companionID) }
+                items.append(.object(other))
+            }
             return .object(["sceneItems": .array(items)])
+        case "SetCurrentProgramScene": break
+        case "GetCurrentProgramScene": return .object(["currentProgramSceneName": .string(OBSProtocol.sceneName)])
         case "GetInputSettings":
             guard name == target else { throw OBSError.inputNotFound("absent") }
             return .object(["inputKind": .string(kind), "inputSettings": .object([:])])
@@ -99,6 +133,8 @@ private actor Catalogue: OBSControlClient {
             return .object(["propertyItems": .array([.object(["itemValue": .string("TEST (Live2D Camera NDI5)")])])])
         case "CreateInput", "CreateSceneItem": return item
         case "SetInputSettings":
+            if let companion, name == companion { companionUpdates += 1 }
+            if name == target, let text = data["inputSettings"]?["text"]?.string { texts.append(text) }
             if name == target {
                 changed.append(target)
                 if situation == .ours {
@@ -183,6 +219,103 @@ final class WindowsSourceTests: XCTestCase {
         for situation in [Catalogue.Situation.multipleCanvases, .badCanvas, .brokenCanvas, .brokenVersion] {
             try await check(situation, name: avatar)
         }
+    }
+
+    func testOpeningWithoutABuildSkipsOnlyTheSharedTextPanel() async throws {
+        for name in [OBSProtocol.topicInput, OBSProtocol.chatInput] {
+            let peer = Catalogue(.shared, input: name, includeBothPanels: true)
+            let obs = director(peer, drawingAllowed: false)
+            obs.showStarted(OBSSettings(enabled: true), topic: "Synthetic")
+            await obs.waitForOpening()
+            let writes = await peer.changed, companion = await peer.companionUpdates
+            XCTAssertTrue(writes.isEmpty)
+            XCTAssertEqual(companion, 1, "The other panel belongs only to this scene.")
+            XCTAssertEqual(obs.lastWarning, .inputUpdateFailed(name: name, cause: .client(.ambiguousSceneInput(name))))
+            obs.showEnded()
+            await obs.disconnect()
+        }
+    }
+
+    func testEveryCaptionRechecksAReassignedSourceWithAndWithoutUUIDs() async throws {
+        for situation in [Catalogue.Situation.ours, .legacy] {
+            let name = OBSProtocol.chatInput
+            let peer = Catalogue(situation, input: name, includeBothPanels: true)
+            let obs = director(peer, drawingAllowed: false)
+            obs.showStarted(OBSSettings(enabled: true), topic: "Synthetic")
+            await obs.waitForOpening()
+            let initial = await peer.changed
+            XCTAssertEqual(initial, [name])
+            await peer.share(true)
+            await obs.caption(speaker: "Avatar", line: "Do not write to the shared source")
+            await obs.note("Host", "Nothing to update here")
+            let shared = await peer.changed
+            XCTAssertEqual(shared, [name])
+            XCTAssertEqual(obs.lastWarning, .inputUpdateFailed(name: name, cause: .client(.ambiguousSceneInput(name))))
+            await peer.share(false)
+            await obs.caption(speaker: "Avatar", line: "The source is ours again")
+            let recovered = await peer.changed
+            XCTAssertEqual(recovered, [name, name])
+            XCTAssertNil(obs.lastWarning)
+            obs.showEnded()
+            await obs.disconnect()
+        }
+    }
+
+    func testALateCheckCannotOverwriteANewerCaption() async throws {
+        let peer = Catalogue(.ours, input: OBSProtocol.chatInput, includeBothPanels: true)
+        let obs = director(peer, drawingAllowed: false)
+        obs.showStarted(OBSSettings(enabled: true), topic: "Pending")
+        await obs.waitForOpening()
+        await peer.pauseList(true)
+        let first = Task { await obs.caption(speaker: "Avatar", line: "First") }
+        for _ in 0..<200 {
+            if await peer.checking { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let paused = await peer.checking
+        XCTAssertTrue(paused)
+        await obs.note("Host", "Second")
+        await peer.pauseList(false)
+        await first.value
+        let texts = await peer.texts
+        XCTAssertEqual(texts.count, 2, "Only the empty panel and most recent transcript are written.")
+        XCTAssertTrue(texts.last?.contains("Second") == true)
+        obs.showEnded()
+        await obs.disconnect()
+    }
+
+    func testStoppingDuringOwnershipReadPreventsTheLastWrite() async throws {
+        let peer = Catalogue(.ours, input: OBSProtocol.topicInput, includeBothPanels: true)
+        let obs = director(peer, drawingAllowed: false)
+        await peer.pauseList(true)
+        obs.showStarted(OBSSettings(enabled: true), topic: "Pending")
+        for _ in 0..<200 {
+            if await peer.checking { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let waited = await peer.checking
+        XCTAssertTrue(waited)
+        obs.showEnded()
+        await peer.pauseList(false)
+        await obs.waitForOpening()
+        let changed = await peer.changed
+        XCTAssertTrue(changed.isEmpty)
+        await obs.disconnect()
+    }
+
+    func testNotesOffNeverSendsDialogueAndKeepsTheTitleWorking() async throws {
+        let peer = Catalogue(.ours, input: OBSProtocol.chatInput, includeBothPanels: true)
+        let obs = director(peer, drawingAllowed: false)
+        obs.showStarted(OBSSettings(enabled: true, notes: false), topic: "Title remains active")
+        await obs.waitForOpening()
+        await obs.caption(speaker: "Avatar", line: "Never show this")
+        await obs.note("Host", "No updates")
+        let texts = await peer.texts, titleWrites = await peer.companionUpdates
+        XCTAssertEqual(titleWrites, 1)
+        XCTAssertTrue(texts.allSatisfy(\.isEmpty), "The initial clear must not include any conversation.")
+        XCTAssertNil(obs.lastWarning)
+        obs.showEnded()
+        await obs.disconnect()
     }
 }
 #endif

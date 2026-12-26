@@ -509,11 +509,34 @@ public final class OBSShowDirector: LiveBroadcasting {
     private func setText(_ input: String, _ text: String) async {
         guard let id = connectionID, canOpen(on: id) else { return }
         let sendingFor = showID
+        #if os(Windows)
+        let current: @MainActor () -> Bool = { [self] in
+            !Task.isCancelled && sendingFor == showID && canOpen(on: id)
+                && lastWarning != .missingScene(OBSProtocol.sceneName)
+                && (input != OBSProtocol.chatInput || text == panels.chatText)
+        }
+        #endif
         do {
-            try await client.request("SetInputSettings", ["inputName": .string(input),
-                                                          "inputSettings": .object(["text": .string(text)])])
+            var reference = ["inputName": JSONValue.string(input)]
+            #if os(Windows)
+            if scene.inputs.checkOwnership {
+                let inspection = OBSSceneOwnership(client: client, while: current)
+                reference = try await inspection.panel(input, kind: scene.inputs.textKind)
+                guard current() else { return }
+            }
+            #endif
+            reference["inputSettings"] = .object(["text": .string(text)])
+            try await client.request("SetInputSettings", reference)
+            #if os(Windows)
+            if scene.inputs.checkOwnership, current(), case .inputUpdateFailed(let name, _) = lastWarning, name == input {
+                lastWarning = nil
+            }
+            #endif
         } catch {
             guard sendingFor == showID, canOpen(on: id) else { return }
+            #if os(Windows)
+            if scene.inputs.checkOwnership && !current() { return }
+            #endif
             lastWarning = .inputUpdateFailed(name: input, cause: OBSFailure(error))
         }
     }

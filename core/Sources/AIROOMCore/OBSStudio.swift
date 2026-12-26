@@ -17,6 +17,7 @@ public enum OBSError: Error, LocalizedError, Equatable {
     case invalidHostNames
     case incompleteSceneList
     case ambiguousSceneInput(String)
+    case missingTextInput(String)
     #endif
 
     public var errorDescription: String? {
@@ -36,6 +37,8 @@ public enum OBSError: Error, LocalizedError, Equatable {
             return "無法核對 OBS 的完整場景與來源清單，請檢查連線或多畫布設定。"
         case .ambiguousSceneInput(let name):
             return "無法確認「\(name)」只供「AI Room 直播」使用，請在 OBS 檢查同名或共用的來源。"
+        case .missingTextInput(let name):
+            return "OBS 沒有「\(name)」。已略過這次更新，需要這個面板時請先建立 AI Room 場景。"
         #endif
         }
     }

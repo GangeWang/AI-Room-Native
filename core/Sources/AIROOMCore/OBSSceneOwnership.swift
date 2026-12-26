@@ -17,10 +17,32 @@ struct OBSSceneOwnership {
         let kind: String
         let uuid: String?
     }
-    let client: any OBSControlClient
+    private let client: any OBSControlClient
+    private let current: @MainActor () -> Bool
+
+    init(client: any OBSControlClient, while current: @escaping @MainActor () -> Bool = { true }) {
+        self.client = client
+        self.current = current
+    }
+
+    /// A show can start without building the scene. The operator may also
+    /// share a source between two lines, even when it still has the same UUID.
+    func panel(_ name: String, kind: String) async throws -> [String: JSONValue] {
+        guard let scenes = try await read("GetSceneList")["scenes"]?.array else {
+            throw OBSError.incompleteSceneList
+        }
+        let sources = try await inspect([name: kind], scenes: scenes)
+        guard let input = sources[name] else { throw OBSError.missingTextInput(name) }
+        return input.selector(name: name)
+    }
+
+    private func read(_ command: String, _ data: [String: JSONValue] = [:]) async throws -> JSONValue {
+        guard current() else { throw CancellationError() }
+        return try await client.request(command, data)
+    }
 
     func inspect(_ kinds: [String: String], scenes: [JSONValue]) async throws -> [String: Input] {
-        guard let inputs = try await client.request("GetInputList")["inputs"]?.array else {
+        guard let inputs = try await read("GetInputList")["inputs"]?.array else {
             throw OBSError.incompleteSceneList
         }
         var expected: [String: String] = [:]
@@ -42,11 +64,11 @@ struct OBSSceneOwnership {
         // Since obs-websocket 5.7 GetSceneList covers one canvas. Its items
         // alone cannot authorize edits to sources shared across canvases.
         if !present.isEmpty || scenes.contains(where: { $0["sceneName"]?.string == OBSProtocol.sceneName }) {
-            let version = try await client.request("GetVersion")
+            let version = try await read("GetVersion")
             guard let requests = version["availableRequests"]?.array, requests.contains(.string("GetSceneList")),
                   requests.allSatisfy({ $0.string != nil }) else { throw OBSError.incompleteSceneList }
             if requests.contains(.string("GetCanvasList")) {
-                let result = try await client.request("GetCanvasList")
+                let result = try await read("GetCanvasList")
                 guard let canvases = result["canvases"]?.array, canvases.count == 1,
                       case .object = canvases[0] else { throw OBSError.incompleteSceneList }
             }
@@ -97,7 +119,7 @@ struct OBSSceneOwnership {
 
     private func list(_ name: String, group: Bool) async throws -> [JSONValue] {
         let command = group ? "GetGroupSceneItemList" : "GetSceneItemList"
-        let result = try await client.request(command, ["sceneName": .string(name)])
+        let result = try await read(command, ["sceneName": .string(name)])
         guard let items = result["sceneItems"]?.array else { throw OBSError.incompleteSceneList }
         return items
     }

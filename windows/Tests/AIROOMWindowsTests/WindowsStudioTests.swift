@@ -225,6 +225,63 @@ final class WindowsStudioTests: XCTestCase {
         XCTAssertFalse(stillConnected)
         await client.disconnect()
     }
+
+    func testVoiceOnlySceneNeedsNoDistroAVOrCamera() async throws {
+        let peer = try LocalWebSocket()
+        let server = peer.serve { try $0.obs(.noDistro) }
+        let obs = director { XCTFail("No camera required"); throw OBSError.localNDIHostUnavailable }
+        await obs.connect(OBSSettings(enabled: true, port: peer.port))
+        await obs.buildScene(hosts: [("Voice", nil)], topic: "Plain room")
+        await obs.disconnect()
+        let log = try await server.value
+        XCTAssertEqual(obs.sceneStatus, .ready(scene: OBSProtocol.sceneName))
+        XCTAssertEqual(log.kinds, ["image_source", "text_gdiplus_v3", "text_gdiplus_v3"])
+        XCTAssertTrue(log.sources.isEmpty)
+    }
+
+    func testMissingReceiverAndEmptyInputListStillAllowTheRequestedRecording() async throws {
+        let peer = try LocalWebSocket()
+        let server = peer.serve { try $0.obs(.noDistro) }
+        let obs = director()
+        let config = OBSSettings(enabled: true, port: peer.port, output: .record)
+        await obs.connect(config)
+        await obs.buildScene(hosts: [("Avatar", 8002)], topic: "Cannot create a receiver")
+        guard case .failed(.client(.requestFailed("CreateInput", _))) = obs.sceneStatus else {
+            await obs.disconnect()
+            _ = try await server.value
+            return XCTFail("A missing DistroAV input must not look ready")
+        }
+        obs.showStarted(config, topic: "No text sources")
+        await obs.waitForOpening()
+        try await wait("recording without automatic panels") { obs.outputStatus == .active([.record]) }
+        await obs.caption(speaker: "Host", line: "No text input")
+        XCTAssertEqual(obs.lastWarning, .inputUpdateFailed(name: OBSProtocol.chatInput,
+                                                           cause: .client(.missingTextInput(OBSProtocol.chatInput))))
+        obs.showEnded()
+        try await wait("recording stopped") { !obs.showInProgress }
+        await obs.disconnect()
+        let log = try await server.value
+        XCTAssertEqual(log.calls.filter { $0 == "StartRecord" || $0 == "StopRecord" }, ["StartRecord", "StopRecord"])
+        XCTAssertFalse(log.calls.contains("SetInputSettings"))
+        XCTAssertFalse(log.calls.contains("StartStream"))
+    }
+
+    func testMissingSceneDoesNotRecordAnotherSceneOrLoseTheWarningAfterACaption() async throws {
+        let peer = try LocalWebSocket()
+        let server = peer.serve { try $0.obs(.missingScene) }
+        let obs = director()
+        obs.showStarted(OBSSettings(enabled: true, port: peer.port, output: .streamAndRecord), topic: "No scene")
+        await obs.waitForOpening()
+        XCTAssertEqual(obs.lastWarning, .missingScene(OBSProtocol.sceneName))
+        await obs.caption(speaker: "Host", line: "Later in the room")
+        XCTAssertEqual(obs.lastWarning, .missingScene(OBSProtocol.sceneName))
+        obs.showEnded()
+        try await wait("stopped without outputs") { !obs.showInProgress }
+        await obs.disconnect()
+        let log = try await server.value
+        XCTAssertFalse(log.calls.contains("SetInputSettings"))
+        XCTAssertFalse(log.calls.contains { $0.hasPrefix("Start") || $0.hasPrefix("Stop") })
+    }
 }
 
 private extension LocalWebSocket.Peer {
@@ -232,7 +289,10 @@ private extension LocalWebSocket.Peer {
         var calls = [String](), kinds = [String](), fonts = [String](), sources = [String]()
         var avatars: [String] = []
     }
-    enum Mode { case normal, invalidCanvas, noStopEvent, rejectFirstStop, dropOnStop, foreignFirst, foreignOnly }
+    enum Mode {
+        case normal, invalidCanvas, noStopEvent, rejectFirstStop, dropOnStop, foreignFirst, foreignOnly
+        case noDistro, missingScene
+    }
 
     func obs(_ mode: Mode) throws -> OBSLog {
         var log = OBSLog()
@@ -255,8 +315,14 @@ private extension LocalWebSocket.Peer {
             let data = d["requestData"]
             var answer = [String: JSONValue](), code = 100
             switch name {
-            case "GetVersion": answer["obsVersion"] = .string("test-only")
-            case "GetSceneList": answer["scenes"] = .array([])
+            case "GetVersion":
+                answer["obsVersion"] = .string("test-only")
+                answer["availableRequests"] = .array([.string("GetSceneList")])
+            case "GetSceneList":
+                let scene = mode == .noDistro ? OBSProtocol.sceneName : "Other"
+                answer["scenes"] = (mode == .noDistro || mode == .missingScene)
+                    ? .array([.object(["sceneName": .string(scene)])]) : .array([])
+            case "GetSceneItemList": answer["sceneItems"] = .array([])
             case "GetInputList": answer["inputs"] = .array([])
             case "GetVideoSettings":
                 answer["baseWidth"] = .number(mode == .invalidCanvas ? 1e50 : 1280)
@@ -280,6 +346,10 @@ private extension LocalWebSocket.Peer {
                 answer["propertyItems"] = .array(items)
             case "CreateInput":
                 log.kinds.append(data?["inputKind"]?.string ?? "missing")
+                if mode == .noDistro && data?["inputKind"]?.string == OBSProtocol.ndiKind {
+                    code = 605
+                    break
+                }
                 if data?["inputKind"]?.string == OBSProtocol.ndiKind { log.avatars.append(data?["inputName"]?.string ?? "") }
                 if let font = data?["inputSettings"]?["font"]?["face"]?.string { log.fonts.append(font) }
                 answer["sceneItemId"] = .number(Double(log.kinds.count))
@@ -293,7 +363,9 @@ private extension LocalWebSocket.Peer {
                 if mode == .dropOnStop { return log }
                 if mode == .rejectFirstStop && log.calls.filter({ $0 == "StopRecord" }).count == 1 { code = 500 }
                 else { active = false }
-            case "CreateScene", "SetCurrentProgramScene", "SetSceneItemIndex", "SetSceneItemTransform": break
+            case "SetCurrentProgramScene":
+                if mode == .missingScene { code = 600 }
+            case "CreateScene", "SetSceneItemIndex", "SetSceneItemTransform": break
             default: throw LocalWebSocket.Problem("unexpected OBS call: \(name)")
             }
             let response: [String: JSONValue] = [

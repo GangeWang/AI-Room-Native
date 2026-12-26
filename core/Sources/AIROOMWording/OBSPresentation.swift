@@ -33,6 +33,8 @@ extension OBSFailure {
                 return "Could not verify all OBS scenes and sources. Check the connection or multi-canvas settings."
             case .ambiguousSceneInput(let name):
                 return "Could not verify that “\(name)” belongs only to “\(OBSProtocol.sceneName)”. Check for duplicate or shared sources in OBS."
+            case .missingTextInput(let name):
+                return "OBS has no source named “\(name)”. Skipped this update. Build the AI Room scene to use this panel."
             #endif
             }
         case .other(let description): return OBSPresentation(language: language).failure(description)
