@@ -114,6 +114,32 @@ final class PlanChangeRetryTests: ProjectFlowBenchCase {
         XCTAssertEqual(b.flow.plan?.version, 2)
     }
 
+    func testOversizedPlanChangeIsNotSentOrLostOnRetry() async throws {
+        let b = try await atAcceptance(plan: twoRounds)
+        b.flows.acceptRound(b.id)
+        try await waitUntil { !running }
+        // Build a large, valid remaining plan without relying on an out-of-range task field.
+        let next = try XCTUnwrap(b.flow.activeRound)
+        var current = try XCTUnwrap(b.flow.plan)
+        for i in 0..<8 {
+            current.tasks.append(FlowTask(key: "large-\(i)", roundKey: next.key, title: "Task \(i)",
+                                          member: .codex, goal: String(repeating: "長", count: 4_000)))
+        }
+        b.state.archive.projectFlows[0].plan = current
+        let calls = b.runner.requests.count
+        XCTAssertTrue(b.flows.requestPlanChange(b.id, note: "KEEP-THIS-REQUEST"))
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count, calls)
+        XCTAssertEqual(b.flow.pendingPlanChange, "KEEP-THIS-REQUEST")
+        XCTAssertEqual(b.flow.plan, current)
+        XCTAssertTrue(b.flows.retryPlanChange(b.id))
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count, calls)
+        XCTAssertEqual(b.flow.planRequests, ["KEEP-THIS-REQUEST"])
+        XCTAssertEqual(b.state.saves.last?.projectFlows.first?.pendingPlanChange, "KEEP-THIS-REQUEST")
+        XCTAssertEqual(b.flow.plan, current)
+    }
+
     func testQuotaFailureKeepsTheRequestButDoesNotAutoRetry() async throws {
         let b = try await planned()
         b.runner.script = { _ in throw NativeCLIError.processFailed("quota exceeded") }
