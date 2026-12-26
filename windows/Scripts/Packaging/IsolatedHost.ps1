@@ -43,7 +43,7 @@ function Assert-DesktopLocalModules {
     $Process.Refresh()
     $seen = @{}
     foreach ($module in $Process.Modules) {
-        if ($module.ModuleName -match '^(?:swift|_?Foundation|BlocksRuntime|dispatch\.dll|msvcp140|vcruntime140|hostfxr\.dll|coreclr\.dll|Microsoft\.WindowsAppRuntime\.dll)') {
+        if ($module.ModuleName -match '^(?:swift|_?Foundation|BlocksRuntime|dispatch\.dll|msvcp140|vcruntime140|hostfxr\.dll|coreclr\.dll|Microsoft\.UI\.Xaml\.dll|Microsoft\.WindowsAppRuntime\.dll)') {
             if ((Split-Path -Parent $module.FileName) -ne $Directory) {
                 throw "Runtime loaded from outside the package: $($module.FileName)"
             }

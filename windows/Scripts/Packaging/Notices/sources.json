@@ -1,0 +1,80 @@
+{
+  "Swift": {
+    "url": "https://raw.githubusercontent.com/swiftlang/swift/swift-6.4.3-RELEASE/LICENSE.txt",
+    "downloadedSHA256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55",
+    "text": "Swift.txt",
+    "textSHA256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55"
+  },
+  "Foundation": {
+    "url": "https://raw.githubusercontent.com/swiftlang/swift-foundation/swift-6.4.3-RELEASE/LICENSE.md",
+    "downloadedSHA256": "2245a990b635558be210fb3eb4f8a6f7a49aebc0fefbf5859146a65ddc7ddcf3",
+    "text": "Swift.txt",
+    "textSHA256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55"
+  },
+  "FoundationICU": {
+    "url": "https://raw.githubusercontent.com/swiftlang/swift-foundation-icu/swift-6.4.3-RELEASE/LICENSE.md",
+    "downloadedSHA256": "2245a990b635558be210fb3eb4f8a6f7a49aebc0fefbf5859146a65ddc7ddcf3",
+    "text": "Swift.txt",
+    "textSHA256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55"
+  },
+  "FoundationCorelibs": {
+    "url": "https://raw.githubusercontent.com/swiftlang/swift-corelibs-foundation/swift-6.4.3-RELEASE/LICENSE",
+    "downloadedSHA256": "0ca84095d1de77cad1a866ebbad28f8db98a0826c6055d92b0608c5baa1643e2",
+    "text": "FoundationCorelibs.txt",
+    "textSHA256": "167beb36f181bd163c93c6feb45c68e5f9462fe1af55b278f7bfd1df20e673a3"
+  },
+  "Dispatch": {
+    "url": "https://raw.githubusercontent.com/swiftlang/swift-corelibs-libdispatch/swift-6.4.3-RELEASE/LICENSE",
+    "downloadedSHA256": "0ca84095d1de77cad1a866ebbad28f8db98a0826c6055d92b0608c5baa1643e2",
+    "text": "FoundationCorelibs.txt",
+    "textSHA256": "167beb36f181bd163c93c6feb45c68e5f9462fe1af55b278f7bfd1df20e673a3"
+  },
+  "LLVM-compiler-rt": {
+    "url": "https://raw.githubusercontent.com/swiftlang/llvm-project/swift-6.4.3-RELEASE/compiler-rt/LICENSE.TXT",
+    "downloadedSHA256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d",
+    "text": "LLVM-compiler-rt.txt",
+    "textSHA256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
+  },
+  "Unicode-ICU": {
+    "url": "https://raw.githubusercontent.com/unicode-org/icu/release-76-1/LICENSE",
+    "downloadedSHA256": "01edac20612b1e590c1c1cfb02b7218c6adc7b0a944eda7a1e03aeee10725aed",
+    "text": "Unicode-ICU.txt",
+    "textSHA256": "01edac20612b1e590c1c1cfb02b7218c6adc7b0a944eda7a1e03aeee10725aed"
+  },
+  "BoringSSL": {
+    "url": "https://raw.githubusercontent.com/google/boringssl/0226f30467f540a3f62ef48d453f93927da199b6/LICENSE",
+    "downloadedSHA256": "827c8d8fc207c2392794eef9e00fe246f9f61fdcc132556c275be3dd8c3cd97f",
+    "text": "BoringSSL.txt",
+    "textSHA256": "827c8d8fc207c2392794eef9e00fe246f9f61fdcc132556c275be3dd8c3cd97f"
+  },
+  "curl": {
+    "url": "https://raw.githubusercontent.com/curl/curl/curl-8_9_1/COPYING",
+    "downloadedSHA256": "adb1fc06547fd136244179809f7b7c2d2ae6c4534f160aa513af9b6a12866a32",
+    "text": "curl.txt",
+    "textSHA256": "adb1fc06547fd136244179809f7b7c2d2ae6c4534f160aa513af9b6a12866a32"
+  },
+  "Brotli": {
+    "url": "https://raw.githubusercontent.com/google/brotli/v1.1.0/LICENSE",
+    "downloadedSHA256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94",
+    "text": "Brotli.txt",
+    "textSHA256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
+  },
+  "nghttp2": {
+    "url": "https://raw.githubusercontent.com/nghttp2/nghttp2/v1.67.0/COPYING",
+    "downloadedSHA256": "6b94f3abc1aabd0c72a7c7d92a77f79dda7c8a0cb3df839a97890b4116a2de2a",
+    "text": "nghttp2.txt",
+    "textSHA256": "6b94f3abc1aabd0c72a7c7d92a77f79dda7c8a0cb3df839a97890b4116a2de2a"
+  },
+  "zlib": {
+    "url": "https://raw.githubusercontent.com/madler/zlib/v1.3.1/LICENSE",
+    "downloadedSHA256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243",
+    "text": "zlib.txt",
+    "textSHA256": "845efc77857d485d91fb3e0b884aaa929368c717ae8186b66fe1ed2495753243"
+  },
+  "MSVC-Runtime": {
+    "url": "https://visualstudio.microsoft.com/wp-content/uploads/2026/07/Visual-C-Runtime-2015-2022-License-1-2-1.docx",
+    "downloadedSHA256": "f1e3d56ceb2ad68aae0711b910375009e651ac5530fa0760f0dea6e81e54fae1",
+    "text": "MSVC-Runtime.txt",
+    "textSHA256": "58af3a4832a31393333f84c853a008c9291e78b953a96293c3681381a890cbdf"
+  }
+}

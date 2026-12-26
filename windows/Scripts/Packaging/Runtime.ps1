@@ -61,6 +61,11 @@ function Copy-DesktopVCRuntime {
 function Copy-DesktopSwiftRuntime {
     param([string] $SwiftRuntime, [string] $VCRuntime, [string] $Destination)
     $reader = (Get-Command llvm-readobj.exe -CommandType Application).Source
+    # A developer machine may have additional redistributables in System32.
+    # Never count those as Windows components when deciding what can be omitted.
+    $system = @('advapi32','bcrypt','crypt32','dbghelp','iphlpapi','kernel32','normaliz','ole32','secur32',
+                'shell32','shlwapi','user32','userenv','winmm','ws2_32','oleaut32','combase','windowscodecs',
+                'shcore','ntdll','gdi32','gdiplus','winhttp','d2d1','dwrite','d3d11','dxgi','msvcrt','ucrtbase')
     $queue = [Collections.Generic.Queue[string]]::new()
     $known = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($file in Get-ChildItem -LiteralPath $Destination -File -Filter '*.exe') {
@@ -85,7 +90,8 @@ function Copy-DesktopSwiftRuntime {
             } elseif ($name -match '^(?:swift|_?Foundation|dispatch|BlocksRuntime)' -or
                       (Test-Path -LiteralPath (Join-Path $SwiftRuntime $name) -PathType Leaf)) {
                 $source = Join-Path $SwiftRuntime $name
-            } elseif (Test-Path -LiteralPath (Join-Path ([Environment]::SystemDirectory) $name) -PathType Leaf) {
+            } elseif ([IO.Path]::GetFileNameWithoutExtension($name) -in $system -and
+                      (Test-Path -LiteralPath (Join-Path ([Environment]::SystemDirectory) $name) -PathType Leaf)) {
                 # Only the dependencies supplied by Windows are intentionally external.
                 continue
             } else { throw "Unresolved dependency $name required by $path" }
