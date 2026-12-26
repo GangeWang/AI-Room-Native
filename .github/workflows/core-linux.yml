@@ -5,9 +5,10 @@ name: Linux Core
 on:
   pull_request:
     paths: ['core/**', 'macos/**', 'Package.swift', 'Package.resolved', '.github/workflows/core-linux.yml', '.github/scripts/**']
+  # No path filter: it only sees the files of one push, so content whose own run was skipped would
+  # never be tested. Content that already passed ends within a minute.
   push:
     branches: [main]
-    paths: ['core/**', 'macos/**', 'Package.swift', 'Package.resolved', '.github/workflows/core-linux.yml', '.github/scripts/**']
 
 permissions:
   contents: read
