@@ -11,14 +11,16 @@ import PackageDescription
 // SwiftPM on Mac and Linux then leaves AIROOMProcesses out of the tests that link both.
 #if os(Windows)
 let gitDependencies: [Target.Dependency] = ["AIROOMProcesses"]
+let transportDependencies: [Target.Dependency] = ["CWindowsWebSocket"]
 #else
 let gitDependencies: [Target.Dependency] = []
+let transportDependencies: [Target.Dependency] = []
 #endif
 
 var targets: [Target] = [
     .target(name: "AIROOMIdentity", path: "core/Sources/AIROOMIdentity"),
     .target(name: "AIROOMStage", dependencies: ["AIROOMIdentity", "AIROOMTransport"], path: "core/Sources/AIROOMStage"),
-    .target(name: "AIROOMTransport", path: "core/Sources/AIROOMTransport"),
+    .target(name: "AIROOMTransport", dependencies: transportDependencies, path: "core/Sources/AIROOMTransport"),
     .target(name: "AIROOMCommandWire", dependencies: ["AIROOMTransport"], path: "core/Sources/AIROOMCommandWire"),
     .target(name: "AIROOMProcesses", path: "core/Sources/AIROOMProcesses"),
     .target(name: "AIROOMGit", dependencies: gitDependencies, path: "core/Sources/AIROOMGit"),
@@ -50,13 +52,15 @@ products += [
     .executable(name: "airoom-command", targets: ["airoom-command"])
 ]
 targets += [
+    .target(name: "CWindowsWebSocket", path: "windows/Sources/CWindowsWebSocket", linkerSettings: [.linkedLibrary("winhttp")]),
     .target(name: "AIROOMWindowsStorage", dependencies: ["AIROOMCore", .product(name: "AIROOMCrypto", package: "AIROOMCrypto")],
             path: "windows/Sources/AIROOMWindowsStorage",
             linkerSettings: [.linkedLibrary("crypt32"), .linkedLibrary("bcrypt")]),
     .target(name: "CWindowsPDF", path: "windows/Sources/CWindowsPDF", linkerSettings: [.linkedLibrary("windowsapp")]),
     .target(name: "AIROOMWindowsPDF", dependencies: ["AIROOMCore", "CWindowsPDF"], path: "windows/Sources/AIROOMWindowsPDF"),
-    .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
-                path: "windows/Tests/AIROOMWindowsTests", exclude: ["Fixtures"]),
+    .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", "AIROOMStage", "AIROOMTransport", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
+                path: "windows/Tests/AIROOMWindowsTests", exclude: ["Fixtures"],
+                linkerSettings: [.linkedLibrary("bcrypt"), .linkedLibrary("ws2_32")]),
     .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage", "AIROOMWindowsPDF"], path: "cli/Sources/airoom-host"),
     // A command room's tools, as on the Mac. It has to lie beside airoom-host.exe.
     .executableTarget(name: "airoom-command", dependencies: ["AIROOMCommandWire"], path: "windows/Sources/AIROOMCommand")
