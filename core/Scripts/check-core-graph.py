@@ -80,6 +80,8 @@ def check(root, replay=False):
     if sys.platform == "win32":
         verify("AIROOMWindowsTransport", ["AIROOMWindowsTransport"], transport | {"AIROOMWindowsTransport", "CWindowsWebSocket"})
         verify("AIROOMWindowsSpeech", ["AIROOMWindowsSpeech"], stage | {"AIROOMWindowsSpeech", "CWindowsSpeech"})
+        verify("airoom-body", products["airoom-body"],
+               stage | {"AIROOMBody", "AIROOMWindowsSpeech", "CWindowsSpeech", "AIROOMWindowsTransport", "CWindowsWebSocket"})
     verify("AIROOMCore", products["AIROOMCore"], core)
     verify("AIROOMExecutionTests", ["AIROOMExecutionTests"], execution | {"AIROOMExecutionTests"})
     presentation = core | {"AIROOMPresentation"}

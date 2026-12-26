@@ -47,9 +47,13 @@ targets.append(.executableTarget(name: "TestProgramLauncher", path: "core/Tests/
 products += [
     .library(name: "AIROOMWindowsStorage", targets: ["AIROOMWindowsStorage"]),
     .executable(name: "airoom-host", targets: ["airoom-host"]),
+    .executable(name: "airoom-body", targets: ["AIROOMBody"]),
     .executable(name: "airoom-command", targets: ["airoom-command"])
 ]
 targets += [
+    // The same MCP protocol and show logic on both platforms. Speech and
+    // the standard handles are provided by the respective operating system.
+    .executableTarget(name: "AIROOMBody", dependencies: ["AIROOMIdentity", "AIROOMStage", "AIROOMWindowsSpeech", "AIROOMTransport", "AIROOMWindowsTransport"], path: "macos/Sources/AIROOMBody"),
     .target(name: "CWindowsSpeech", path: "windows/Sources/CWindowsSpeech",
             linkerSettings: [.linkedLibrary("windowsapp"), .linkedLibrary("winmm")]),
     .target(name: "AIROOMWindowsSpeech", dependencies: ["AIROOMStage", "AIROOMIdentity", "CWindowsSpeech"], path: "windows/Sources/AIROOMWindowsSpeech"),

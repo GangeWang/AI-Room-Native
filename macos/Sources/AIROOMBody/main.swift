@@ -2,7 +2,10 @@ import Foundation
 import AIROOMStage
 import AIROOMIdentity
 import AIROOMTransport
-#if canImport(AIROOMSpeech)
+#if os(Windows)
+import AIROOMWindowsSpeech
+import AIROOMWindowsTransport
+#elseif canImport(AIROOMSpeech)
 import AIROOMSpeech
 #endif
 
@@ -13,8 +16,28 @@ import AIROOMSpeech
 //
 // stdout is the MCP channel. Nothing else may ever be written to it.
 
+#if os(Windows)
+import WinSDK
+
+// Bypass CRT newline conversion, as airoom-command does. Nothing besides
+// MCP responses may go to the standard output pipe.
+func writeBodyData(_ data: Data, to stream: DWORD) {
+    guard let handle = GetStdHandle(stream), handle != INVALID_HANDLE_VALUE else { return }
+    data.withUnsafeBytes { bytes in
+        var offset = 0
+        while offset < bytes.count {
+            var written: DWORD = 0
+            guard WriteFile(handle, bytes.baseAddress! + offset, DWORD(bytes.count - offset), &written, nil), written > 0 else { break }
+            offset += Int(written)
+        }
+    }
+}
+
+func note(_ text: String) { writeBodyData(Data("[airoom-body] \(text)\n".utf8), to: STD_ERROR_HANDLE) }
+#else
 setvbuf(stderr, nil, _IONBF, 0)
 func note(_ text: String) { FileHandle.standardError.write(Data("[airoom-body] \(text)\n".utf8)) }
+#endif
 
 let arguments = CommandLine.arguments
 func option(_ name: String) -> String? {
@@ -64,7 +87,7 @@ final class Body {
     var floor = false
     var speaking = false
     var vtsNote = ""
-    #if canImport(AIROOMSpeech)
+    #if os(Windows) || canImport(AIROOMSpeech)
     let speech = SpeechPlayer()
     #endif
 
@@ -86,7 +109,7 @@ final class Body {
             if config.port > 0 { Task { await self.connectVTS() } }
         case .floor:
             floor = message.granted ?? false
-            #if canImport(AIROOMSpeech)
+            #if os(Windows) || canImport(AIROOMSpeech)
             if !floor && speaking { speech.stop() }
             #endif
         default: break
@@ -95,7 +118,7 @@ final class Body {
 
     func roomClosed() {
         floor = false
-        #if canImport(AIROOMSpeech)
+        #if os(Windows) || canImport(AIROOMSpeech)
         speech.stop()
         #endif
     }
@@ -235,7 +258,12 @@ final class Body {
             return (t("現在不是你的發言時間，這句沒有說出來。等主持人說輪到你。", "You do not hold the floor; nothing was said. Wait until it is your turn."), true)
         }
         guard !speaking else { return (t("你正在說上一句，等它念完再說。", "You are still speaking; wait for that line to finish."), true) }
-        #if canImport(AIROOMSpeech)
+        #if os(Windows) || canImport(AIROOMSpeech)
+        #if os(Windows)
+        guard !LiveSpeechText.speakable(text).isEmpty else {
+            return (t("這句沒有可朗讀的文字。", "This line has no speakable text."), true)
+        }
+        #endif
         speaking = true
         defer { speaking = false }
         room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text))
@@ -247,6 +275,14 @@ final class Body {
         animator.mouth = 0
         let completed = floor
         room?.send(LiveBodyMessage(kind: .speech, member: member.rawValue, text: text, done: true))
+        #if os(Windows)
+        if speech.lastFailure != nil {
+            let reason = t("Windows 無法播放這句話，請檢查系統語音和輸出裝置。",
+                           "Windows could not play this line. Check the installed voices and output device.")
+            room?.send(LiveBodyMessage(kind: .status, member: member.rawValue, text: reason))
+            return (reason, true)
+        }
+        #endif
         return completed ? (t("說完了。", "Spoken."), false)
             : (t("說到一半被主持人收回了發言權。", "The host took the floor back mid-line."), true)
         #else
@@ -306,7 +342,13 @@ final class Body {
         }
     }
 
-    func out(_ data: Data) { FileHandle.standardOutput.write(data) }
+    func out(_ data: Data) {
+        #if os(Windows)
+        writeBodyData(data, to: STD_OUTPUT_HANDLE)
+        #else
+        FileHandle.standardOutput.write(data)
+        #endif
+    }
 }
 
 let room = RoomLink(path: socketPath)
@@ -326,8 +368,15 @@ Thread {
     var buffer = Data()
     var chunk = [UInt8](repeating: 0, count: 65_536)
     while true {
+        #if os(Windows)
+        var bytes: DWORD = 0
+        guard let input = GetStdHandle(STD_INPUT_HANDLE), input != INVALID_HANDLE_VALUE,
+              ReadFile(input, &chunk, DWORD(chunk.count), &bytes, nil), bytes != 0 else { break }
+        let count = Int(bytes)
+        #else
         let count = read(STDIN_FILENO, &chunk, chunk.count)
         if count <= 0 { break }
+        #endif
         buffer.append(contentsOf: chunk[0..<count])
         while let newline = buffer.firstIndex(of: 0x0A) {
             let line = Data(buffer[buffer.startIndex..<newline])
@@ -345,4 +394,8 @@ Thread {
 }.start()
 
 Task { @MainActor in await body.holdLoop() }
+#if os(Windows)
+dispatchMain()
+#else
 RunLoop.main.run()
+#endif
