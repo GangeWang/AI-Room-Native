@@ -3,13 +3,51 @@ import SwiftUI
 import AIROOMCore
 import AIROOMWording
 
-/// Keep the decision tied to the record displayed when the owner opened the alert.
+/// Keep just this panel's result. A cancelled check must never replace a newer
+/// one, even if a user switches away and back while a large tree is being read.
 struct ProjectWriteRecoveryPanel: View {
     @ObservedObject var store: ProjectFlowStore
+    let check: ProjectWriteCheck
+    private struct Request: Equatable, Sendable {
+        let check: ProjectWriteCheck
+        let attempt: Int
+    }
+    @State private var attempt = 0
+    @State private var result: (request: Request, notice: ProjectWriteNotice)?
+    @State private var problem: (check: ProjectWriteCheck, message: String)?
+
+    var body: some View {
+        let request = Request(check: check, attempt: attempt)
+        Group {
+            if let result, result.request == request {
+                let message = problem?.check == check ? problem?.message : nil
+                ProjectWriteDecision(store: store, notice: result.notice, problem: message) { failure in
+                    problem = failure.map { (check, $0) }
+                    attempt += 1
+                    // A manual refresh must also rediscover a replaced or removed journal.
+                    store.objectWillChange.send()
+                }
+            } else {
+                ProgressView(StudioI18n.t("正在核對復原快照…", "Checking recovery snapshots…", store.language))
+            }
+        }
+        .task(id: request) {
+            guard result?.request != request else { return }
+            let notice = await Task.detached(priority: .userInitiated) { request.check.verifiedNotice() }.value
+            guard !Task.isCancelled else { return }
+            result = (request, notice)
+        }
+    }
+}
+
+/// Keep the decision tied to the record displayed when the owner opened the alert.
+private struct ProjectWriteDecision: View {
+    @ObservedObject var store: ProjectFlowStore
     let notice: ProjectWriteNotice
+    let problem: String?
+    let recheck: (String?) -> Void
     @State private var confirmation: ProjectWriteNotice?
     @State private var manual = false
-    @State private var problem: String?
 
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
     private var busy: Bool { !store.canRunProjects || store.flowRunning || store.roomRunning }
@@ -61,8 +99,7 @@ struct ProjectWriteRecoveryPanel: View {
             Button(manual ? t("封存紀錄", "Archive record") : t("回復", "Restore"), role: manual ? .destructive : nil) {
                 do {
                     try store.resolveWrite(shown, manual: manual)
-                    problem = nil
-                } catch { problem = ProjectPresentation(language: store.language).failure(error) }
+                } catch { recheck(ProjectPresentation(language: store.language).failure(error)) }
             }.disabled(busy)
         } message: { _ in
             Text(manual
@@ -85,6 +122,6 @@ struct ProjectWriteRecoveryPanel: View {
         Button(t("在 Finder 顯示", "Show in Finder")) {
             NSWorkspace.shared.activateFileViewerSelecting([notice.journal])
         }
-        Button(t("重新檢查", "Check again")) { problem = nil; store.objectWillChange.send() }
+        Button(t("重新檢查", "Check again")) { recheck(nil) }
     }
 }

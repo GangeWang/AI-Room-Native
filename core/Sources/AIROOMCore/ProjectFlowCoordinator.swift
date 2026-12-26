@@ -109,6 +109,14 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         return ProjectWriteRecovery(root: store.root, flow: archive.projectFlows[index])
     }
 
+    package func hasPendingWrite(_ id: UUID) -> Bool {
+        writeRecovery(id)?.hasPendingWrite ?? false
+    }
+
+    package func writeCheck(_ id: UUID) -> ProjectWriteCheck? {
+        writeRecovery(id)?.check()
+    }
+
     public func pendingWrite(_ id: UUID) -> ProjectWriteNotice? {
         writeRecovery(id)?.notice()
     }

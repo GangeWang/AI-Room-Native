@@ -43,8 +43,9 @@ final class ProjectFlowStore: ObservableObject {
 
     var flowRunning: Bool { activity.flowRunning }
     var canDeleteFlow: Bool { coordinator.canDelete }
-    func canDeleteFlow(_ id: UUID) -> Bool { canDeleteFlow && pendingWrite(id) == nil }
-    func pendingWrite(_ id: UUID) -> ProjectWriteNotice? { coordinator.pendingWrite(id) }
+    func canDeleteFlow(_ id: UUID) -> Bool { canDeleteFlow && !hasPendingWrite(id) }
+    func hasPendingWrite(_ id: UUID) -> Bool { coordinator.hasPendingWrite(id) }
+    func writeCheck(_ id: UUID) -> ProjectWriteCheck? { coordinator.writeCheck(id) }
     func resolveWrite(_ notice: ProjectWriteNotice, manual: Bool) throws {
         defer { objectWillChange.send() }
         if manual { try coordinator.finishManualWrite(notice) }

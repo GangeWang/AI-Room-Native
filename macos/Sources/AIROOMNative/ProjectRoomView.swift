@@ -121,8 +121,8 @@ struct FlowDetailView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if let notice = store.pendingWrite(flow.id) {
-                        ProjectWriteRecoveryPanel(store: store, notice: notice)
+                    if let check = store.writeCheck(flow.id) {
+                        ProjectWriteRecoveryPanel(store: store, check: check).id(flow.id)
                     } else {
                         nextStep.disabled(!store.canRunProjects)
                     }
@@ -165,7 +165,7 @@ struct FlowDetailView: View {
                 Spacer()
                 Text(t("第 \(flow.segment) 段 · 呼叫 \(flow.calls) 次", "Segment \(flow.segment) · \(flow.calls) calls"))
                     .font(.caption).foregroundStyle(.secondary)
-                if flow.step == .executing && store.pendingWrite(flow.id) == nil {
+                if flow.step == .executing && !store.hasPendingWrite(flow.id) {
                     if store.flowRunning ? flow.paused : flow.canContinue {
                         Button(t("繼續", "Resume")) { store.resumeFlow(flow.id) }.disabled(!store.canRunProjects || store.flowRunning)
                     } else if store.flowRunning {
@@ -496,7 +496,7 @@ struct FlowRoom: View {
     }
     /// Only a new task or a requirement can be sent while a project runs.
     private var isMessage: Bool { purpose == 0 || !working || mentioned == nil }
-    private var blockedByWrite: Bool { !isMessage && store.pendingWrite(flow.id) != nil }
+    private var blockedByWrite: Bool { !isMessage && store.hasPendingWrite(flow.id) }
     /// The round is reported on or waits for the owner: a new task sends it back to work first.
     private var reopens: Bool { [.checking, .awaitingAcceptance].contains(flow.activeRound?.status) }
 

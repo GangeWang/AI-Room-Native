@@ -479,9 +479,59 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         XCTAssertThrowsError(try validate(altered { $0["round"] = UUID().uuidString }))
     }
 
+    func testWriteCheckTracksOnlyTheDisplayedJournalAndRound() async throws {
+        let a = try await interrupted(), id = a.b.id
+        XCTAssertTrue(a.flows.hasPendingWrite(id))
+        XCTAssertFalse(a.flows.hasPendingWrite(UUID()))
+        let first = try XCTUnwrap(a.flows.writeCheck(id))
+        let seen = first.verifiedNotice()
+        XCTAssertTrue(seen.canRecover)
+        XCTAssertEqual(seen, a.flows.pendingWrite(id))
+        a.host.archive.projectFlows[0].title = "Renamed"
+        XCTAssertEqual(first, a.flows.writeCheck(id))
+        a.host.archive.projectFlows[0].plan?.rounds[0].status = .accepted
+        let accepted = try XCTUnwrap(a.flows.writeCheck(id))
+        XCTAssertNotEqual(first, accepted)
+        XCTAssertFalse(accepted.verifiedNotice().canRecover)
+        a.host.archive.projectFlows[0].plan?.rounds[0].status = .awaitingAcceptance
+        XCTAssertEqual(first, a.flows.writeCheck(id))
+        let original = a.host.archive.projectFlows[0].folder
+        a.host.archive.projectFlows[0].folder = root.appendingPathComponent("other").path
+        XCTAssertNotEqual(first, a.flows.writeCheck(id))
+        a.host.archive.projectFlows[0].folder = original
+        let data = try Data(contentsOf: a.journal)
+        try (data + Data("\n".utf8)).write(to: a.journal)
+        XCTAssertNotEqual(first, a.flows.writeCheck(id), "In-place edit of a journal")
+        try data.write(to: a.journal, options: .atomic)
+        XCTAssertNotEqual(first, a.flows.writeCheck(id), "Replacement with identical bytes")
+        XCTAssertThrowsError(try a.flows.recoverWrite(seen))
+        XCTAssertTrue(moves.isEmpty)
+        try a.flows.recoverWrite(XCTUnwrap(a.flows.writeCheck(id)).verifiedNotice())
+        XCTAssertFalse(a.flows.hasPendingWrite(id))
+        XCTAssertNil(a.flows.writeCheck(id))
+    }
+
+    func testCachedWriteCheckCannotAuthorizeRecoveryOrManualCleanup() async throws {
+        let a = try await interrupted(), id = a.b.id
+        let first = try XCTUnwrap(a.flows.writeCheck(id))
+        let cached = first.verifiedNotice()
+        XCTAssertTrue(cached.canRecover)
+        let before = try folder(a).appendingPathComponent("before-0")
+        try Data().write(to: before)
+        XCTAssertEqual(first, a.flows.writeCheck(id), "The display key must not re-read snapshots")
+        XCTAssertFalse(first.verifiedNotice().canRecover)
+        XCTAssertThrowsError(try a.flows.recoverWrite(cached))
+        XCTAssertThrowsError(try a.flows.finishManualWrite(cached))
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "A1")
+        XCTAssertEqual(a.b.text("sample.txt"), "B1")
+        XCTAssertTrue(moves.isEmpty)
+        XCTAssertTrue(exists(a.journal))
+    }
+
     func testInjectedScanFailureDoesNotReportAClearProject() async throws {
         let a = try await interrupted()
         let recovery = ProjectWriteRecovery(root: a.store.root, flow: a.b.flow, files: FailedRoundScan())
+        XCTAssertTrue(recovery.hasPendingWrite)
         let notice = try XCTUnwrap(recovery.notice())
         XCTAssertFalse(notice.canRecover)
         XCTAssertFalse(notice.canFinishManually)

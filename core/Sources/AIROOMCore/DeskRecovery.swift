@@ -28,7 +28,7 @@ final class DeskRecovery {
         var legacyCleanup: Bool? = nil
     }
 
-    struct JournalRevision: Equatable {
+    struct JournalRevision: Equatable, Sendable {
         let identity: WorkspaceIdentity
         let digest: Data
     }

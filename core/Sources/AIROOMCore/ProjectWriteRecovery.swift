@@ -2,7 +2,7 @@ import AIROOMFiles
 import Foundation
 
 /// A confirmation is good only for the journal the owner saw.
-public struct ProjectWriteNotice: Equatable {
+public struct ProjectWriteNotice: Equatable, Sendable {
     public let projectID: UUID
     public let roundNumber: Int?
     public let journal: URL
@@ -58,43 +58,42 @@ struct ProjectWriteRecovery {
         if let journal = try pendingJournal() { throw WorkspaceError.recoveryRequired(journal.path) }
     }
 
-    private func transaction(_ journal: URL) -> DeskRecovery {
-        let written = journal.deletingLastPathComponent().appendingPathComponent("written", isDirectory: true)
-        return DeskRecovery(folder: original, journal: journal, targets: [.written: written], copies: copies, files: files)
+    /// Presence checks never read the journal or open a snapshot. An unreadable
+    /// project is not clear for deletion, dispatch or acceptance.
+    var hasPendingWrite: Bool {
+        do { return try pendingJournal() != nil }
+        catch { return true }
     }
 
-    func notice() -> ProjectWriteNotice? {
+    func check() -> ProjectWriteCheck? {
         let journal: URL
         do {
             guard let found = try pendingJournal() else { return nil }
             journal = found
         } catch {
-            return ProjectWriteNotice(projectID: flow.id, roundNumber: nil, journal: rounds, paths: [],
-                                      canRecover: false, revision: nil, destination: flow.folder)
+            return ProjectWriteCheck(projectID: flow.id, roundNumber: nil, journal: rounds, destination: flow.folder,
+                                     eligible: false, revision: nil, data: nil)
         }
         let stage = journal.deletingLastPathComponent()
         let round = UUID(uuidString: stage.lastPathComponent)
         let number = flow.plan?.rounds.firstIndex { $0.id == round }.map { $0 + 1 }
-        let snapshot = try? DeskRecovery.journalSnapshot(journal)
         let safe = !copies.overlaps(original.resolvingSymlinksInPath(), stage.resolvingSymlinksInPath())
-        var paths: [String] = []
-        var available = false
-        if safe, let snapshot, let record = try? JSONDecoder().decode(DeskRecovery.Record.self, from: snapshot.data),
-           let identity = record.project, identity.round == round, record.legacyCleanup != true,
-           record.snapshots.map(\.target) == [.written] {
-            paths = record.edits.map(\.path)
-            // An older state can still be executing this round. Never undo a round
-            // the saved project already regards as accepted or has moved past.
-            available = flow.activeRound?.id == identity.round && flow.activeRound?.status != .accepted
-                && (try? identity.validate(original, journal: journal, files: files)) != nil
-                && transaction(journal).availableAction(snapshot.data) == .recover
-        }
-        return ProjectWriteNotice(projectID: flow.id, roundNumber: number, journal: journal, paths: paths,
-                                  canRecover: available, revision: safe ? snapshot?.revision : nil, destination: flow.folder)
+        let snapshot = safe ? try? DeskRecovery.journalSnapshot(journal) : nil
+        // An older plan can still be executing this round. Never undo one
+        // the saved project regards as accepted or has moved past.
+        let eligible = flow.activeRound?.id == round && flow.activeRound?.status != .accepted
+        return ProjectWriteCheck(projectID: flow.id, roundNumber: number, journal: journal, destination: flow.folder,
+                                 eligible: eligible, revision: snapshot?.revision, data: snapshot?.data)
+    }
+
+    func notice() -> ProjectWriteNotice? {
+        check()?.verifiedNotice(files: files, copies: copies)
     }
 
     func resolve(_ seen: ProjectWriteNotice, manual: Bool, trash: (URL) throws -> Void) throws {
-        guard let revision = seen.revision, notice() == seen else {
+        // An earlier display result never authorizes a write or moving evidence to Trash.
+        guard let revision = seen.revision, let current = check(),
+              current.verifiedNotice(files: files, copies: copies) == seen else {
             throw WorkspaceError.recoveryRequired(seen.journal.path)
         }
         // Project hosts report success by returning; they do not expose the moved URL.
@@ -105,8 +104,47 @@ struct ProjectWriteRecovery {
                                                            incompleteStage: nil, copies: copies, trash: archive)
         } else {
             guard seen.canRecover else { throw WorkspaceError.recoveryRequired(seen.journal.path) }
-            result = try transaction(seen.journal).recover(revision: revision, trash: archive)
+            result = try current.transaction(files: files, copies: copies).recover(revision: revision, trash: archive)
         }
         if !result.remainingSnapshots.isEmpty { throw WorkspaceError.recoveryRequired(seen.journal.path) }
+    }
+}
+
+/// Immutable input for one panel check. Equating these includes the journal's
+/// identity and bytes, the destination and the round's eligibility, not unrelated
+/// store updates. No live project state or file handles cross the actor boundary.
+package struct ProjectWriteCheck: Equatable, Sendable {
+    fileprivate let projectID: UUID
+    fileprivate let roundNumber: Int?
+    fileprivate let journal: URL
+    fileprivate let destination: String
+    fileprivate let eligible: Bool
+    fileprivate let revision: DeskRecovery.JournalRevision?
+    fileprivate let data: Data?
+
+    private var original: URL { URL(fileURLWithPath: destination).standardizedFileURL }
+
+    fileprivate func transaction(files: any ProjectWriteFiles, copies: WorkspaceCopies) -> DeskRecovery {
+        let written = journal.deletingLastPathComponent().appendingPathComponent("written", isDirectory: true)
+        return DeskRecovery(folder: original, journal: journal, targets: [.written: written], copies: copies, files: files)
+    }
+
+    package func verifiedNotice() -> ProjectWriteNotice {
+        verifiedNotice(files: TransactionFiles(), copies: WorkspaceCopies())
+    }
+
+    fileprivate func verifiedNotice(files: any ProjectWriteFiles, copies: WorkspaceCopies) -> ProjectWriteNotice {
+        let round = UUID(uuidString: journal.deletingLastPathComponent().lastPathComponent)
+        var paths: [String] = []
+        var available = false
+        if let data, let record = try? JSONDecoder().decode(DeskRecovery.Record.self, from: data),
+           let identity = record.project, identity.round == round, record.legacyCleanup != true,
+           record.snapshots.map(\.target) == [.written] {
+            paths = record.edits.map(\.path)
+            available = eligible && (try? identity.validate(original, journal: journal, files: files)) != nil
+                && transaction(files: files, copies: copies).availableAction(data) == .recover
+        }
+        return ProjectWriteNotice(projectID: projectID, roundNumber: roundNumber, journal: journal, paths: paths,
+                                  canRecover: available, revision: revision, destination: destination)
     }
 }
