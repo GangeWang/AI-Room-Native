@@ -187,12 +187,12 @@ public sealed partial class PresenceBox : UserControl
         Content = box;
     }
 
-    public void Show(ArtStore art, LoungeMember member, bool canChange)
+    public void Show(ArtStore art, LoungeMember member, bool canChange, string? label = null)
     {
         if (member.Look != shown?.Look || member.IsBusy != shown.IsBusy) face.Set(art, member.Look, 26, member.IsBusy);
         shown = member;
         name.Text = member.Look.Name;
-        AutomationProperties.SetName(box, T.Of($"{member.Look.Name} 在場", $"{member.Look.Name} is present"));
+        AutomationProperties.SetName(box, label ?? T.Of($"{member.Look.Name} 在場", $"{member.Look.Name} is present"));
         box.IsChecked = member.IsPresent;
         box.IsEnabled = canChange;
         // The picture in a switched-off box stays bright, so the row says less than its tick.
