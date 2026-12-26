@@ -21,8 +21,11 @@ let fixtureExportCrypto: any PortableExportCryptography = FixtureExportCrypto()
 #endif
 
 /// For Core-only workflow tests. The Mac and Windows tests use real password encryption.
-struct FixtureExportCrypto: PortableExportCryptography {
+struct FixtureExportCrypto: PortableExportCryptography, EarlierPortableExportReading {
     var saltLength = 16
+    var earlier: (@Sendable (Data) throws -> PortableExport?)?
+    func earlierExport(from authenticatedJSON: Data) throws -> PortableExport? { try earlier?(authenticatedJSON) }
+
     func randomBytes(_ count: Int) throws -> Data { Data(repeating: 42, count: saltLength) }
 
     func encrypt(_ plaintext: Data, password: String, salt: Data, rounds: UInt32, header: Data) throws -> Data {

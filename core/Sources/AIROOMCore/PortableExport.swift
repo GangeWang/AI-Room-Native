@@ -72,6 +72,13 @@ public protocol PortableExportCryptography: Sendable {
     func decrypt(_ ciphertext: Data, password: String, salt: Data, rounds: UInt32, header: Data) throws -> Data
 }
 
+/// A platform may also read a payload written by a previous host. This is
+/// separate from the cipher. Only authenticated JSON reaches this reader.
+/// Return nil for the normal format, throw for a damaged older export.
+package protocol EarlierPortableExportReading {
+    func earlierExport(from authenticatedJSON: Data) throws -> PortableExport?
+}
+
 /// File layout: "AIROOMX1\n" · salt (16 bytes) · PBKDF2 rounds (UInt32, big-endian) · AES-256-GCM box.
 /// The key comes from the password with PBKDF2-HMAC-SHA256; the header is authenticated
 /// with the payload, so changing the salt or rounds also fails to open.
@@ -113,8 +120,10 @@ public enum PortableExportCodec {
         let plaintext = try crypto.decrypt(Data(data.dropFirst(headerLength)), password: password, salt: salt, rounds: rounds,
                                            header: Data(data.prefix(headerLength)))
         let export: PortableExport
-        do { export = try JSONDecoder().decode(PortableExport.self, from: plaintext) }
-        catch { throw PortableExportError.wrongPasswordOrDamaged }
+        do {
+            let earlier = try (crypto as? any EarlierPortableExportReading)?.earlierExport(from: plaintext)
+            export = try earlier ?? JSONDecoder().decode(PortableExport.self, from: plaintext)
+        } catch { throw PortableExportError.wrongPasswordOrDamaged }
         guard export.version == 1 else { throw PortableExportError.unsupportedVersion }
         return export
     }

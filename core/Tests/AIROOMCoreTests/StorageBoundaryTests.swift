@@ -95,6 +95,34 @@ final class StorageBoundaryTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: stateFile.path))
     }
 
+    func testPreviousExportReaderRunsOnlyAfterOpeningAndCannotSkipTheVersionCheck() throws {
+        let sample = PortableExport(state: SavedState(), attachments: [:])
+        let sealed = try PortableExportCodec.seal(sample, password: password, using: FixtureExportCrypto())
+        let previous = FixtureExportCrypto(earlier: { bytes in
+            var decoded = try JSONDecoder().decode(PortableExport.self, from: bytes)
+            decoded.state.settings.userName = "converted"
+            return decoded
+        })
+        XCTAssertEqual(try PortableExportCodec.open(sealed, password: password, using: previous).state.settings.userName, "converted")
+        XCTAssertEqual(try PortableExportCodec.open(sealed, password: password, using: FixtureExportCrypto()), sample)
+        let newer = FixtureExportCrypto(earlier: { _ in
+            var export = sample
+            export.version = 2
+            return export
+        })
+        XCTAssertThrowsError(try PortableExportCodec.open(sealed, password: password, using: newer)) {
+            XCTAssertEqual($0 as? PortableExportError, .unsupportedVersion)
+        }
+        let damaged = FixtureExportCrypto(earlier: { _ in throw StateProtectionError.invalidCiphertext })
+        XCTAssertThrowsError(try PortableExportCodec.open(sealed, password: password, using: damaged)) {
+            XCTAssertEqual($0 as? PortableExportError, .wrongPasswordOrDamaged)
+        }
+        var invalid = sealed
+        invalid[PortableExportCodec.headerLength] ^= 1
+        let forbidden = FixtureExportCrypto(earlier: { _ in XCTFail("Opening the sealed bytes must succeed first"); return sample })
+        XCTAssertThrowsError(try PortableExportCodec.open(invalid, password: password, using: forbidden))
+    }
+
     func testInvalidSaltCannotPublishEvenWhenCipherWouldSucceed() throws {
         let store = try LocalStateStore(root: root, protector: BackupTestProtector(),
                                         exportCrypto: FixtureExportCrypto(saltLength: 15))
