@@ -257,6 +257,7 @@ private extension LocalWebSocket.Peer {
             switch name {
             case "GetVersion": answer["obsVersion"] = .string("test-only")
             case "GetSceneList": answer["scenes"] = .array([])
+            case "GetInputList": answer["inputs"] = .array([])
             case "GetVideoSettings":
                 answer["baseWidth"] = .number(mode == .invalidCanvas ? 1e50 : 1280)
                 answer["baseHeight"] = .number(720)

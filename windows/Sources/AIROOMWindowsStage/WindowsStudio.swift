@@ -41,6 +41,7 @@ package final class WindowsStudio {
              "color": .number(Double(color & 0x00FFFFFF)), "opacity": .number(100)]
         }
         inputs.ndiHostName = computerName
+        inputs.checkOwnership = true
         return inputs
     }
 

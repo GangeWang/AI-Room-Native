@@ -15,6 +15,8 @@ public enum OBSError: Error, LocalizedError, Equatable {
     #if os(Windows)
     case localNDIHostUnavailable
     case invalidHostNames
+    case incompleteSceneList
+    case ambiguousSceneInput(String)
     #endif
 
     public var errorDescription: String? {
@@ -30,6 +32,10 @@ public enum OBSError: Error, LocalizedError, Equatable {
         case .localNDIHostUnavailable: return "無法確認這台電腦的名稱，已取消設定 NDI 來源。"
         case .invalidHostNames:
             return "請在人物卡替每個形象設定不同的顯示名稱，避免空白名稱、控制字元或只改變大小寫、間距和全半形。"
+        case .incompleteSceneList:
+            return "無法核對 OBS 的完整場景與來源清單，請檢查連線或多畫布設定。"
+        case .ambiguousSceneInput(let name):
+            return "無法確認「\(name)」只供「AI Room 直播」使用，請在 OBS 檢查同名或共用的來源。"
         #endif
         }
     }

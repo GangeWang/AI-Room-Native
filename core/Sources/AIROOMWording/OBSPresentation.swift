@@ -29,6 +29,10 @@ extension OBSFailure {
             case .localNDIHostUnavailable: return "Could not identify this computer. No NDI sources were set."
             case .invalidHostNames:
                 return "Give each avatar a distinct display name. Avoid blank names, control characters and differences in case, spacing or character width alone."
+            case .incompleteSceneList:
+                return "Could not verify all OBS scenes and sources. Check the connection or multi-canvas settings."
+            case .ambiguousSceneInput(let name):
+                return "Could not verify that “\(name)” belongs only to “\(OBSProtocol.sceneName)”. Check for duplicate or shared sources in OBS."
             #endif
             }
         case .other(let description): return OBSPresentation(language: language).failure(description)
