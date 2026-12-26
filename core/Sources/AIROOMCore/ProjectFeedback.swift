@@ -11,6 +11,7 @@ public enum ProjectReport: Sendable {
     case unresolvedDisputes
     case applyFailed(any Error)
     case revisionRequired
+    case ownerInputTooLong(limit: Int)
     case invalidTask(limit: Int)
     case invalidSupplement(limit: Int)
     case noTargetTask

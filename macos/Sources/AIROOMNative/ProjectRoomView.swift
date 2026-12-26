@@ -265,7 +265,7 @@ struct FlowDetailView: View {
             parallelControl
             HStack {
                 TextField(t("給第一輪的附言（可留空）", "Note for the first round (optional)"), text: $note).textFieldStyle(.roundedBorder)
-                Button(t("確認方案，開工", "Confirm plan and start")) { store.confirmPlan(flow.id, reviewLevel: level, note: note); note = "" }
+                Button(t("確認方案，開工", "Confirm plan and start")) { if store.confirmPlan(flow.id, reviewLevel: level, note: note) { note = "" } }
                     .buttonStyle(.studioPrimary).disabled(busy)
             }
             pendingRevision($opinion)
@@ -289,7 +289,7 @@ struct FlowDetailView: View {
                 pendingRevision($note)
                 HStack {
                     TextField(t("附言（可留空）", "Note (optional)"), text: $note).textFieldStyle(.roundedBorder)
-                    Button(t("按原計劃開始", "Start as planned")) { store.startRound(flow.id, note: note); note = "" }
+                    Button(t("按原計劃開始", "Start as planned")) { if store.startRound(flow.id, note: note) { note = "" } }
                         .buttonStyle(.studioPrimary).disabled(busy)
                     Button(t("要求修改方案", "Request plan changes")) { if store.requestPlanChange(flow.id, note: note) { note = "" } }
                         .disabled(busy || note.trimmingCharacters(in: .whitespaces).isEmpty)

@@ -76,6 +76,8 @@ package struct ProjectPresentation: BilingualPresentation {
         case .applyFailed(let error):
             return "\(text("拒絕寫入，請檢查差異及衝突")): \(failure(error))"
         case .revisionRequired: return pick("請寫下要修改什麼。", "Describe the changes you want.")
+        case .ownerInputTooLong(let limit):
+            return pick("最多可輸入 \(count(limit)) 字。請縮短後再送出。", "Use at most \(count(limit)) characters. Shorten the text and try again.")
         case .invalidTask(let limit):
             return language == .english ? "Enter a task of 1 to \(count(limit)) characters."
                                         : "請輸入 1 至 \(count(limit)) 字的任務內容。"

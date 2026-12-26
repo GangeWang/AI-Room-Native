@@ -203,14 +203,25 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         draftPlan(id)
     }
 
+    /// Check the whole owner input before changing the review level, reopening
+    /// a copy, or appending a request. The UI keeps the draft on refusal.
+    private func ownerInput(_ text: String) -> String? {
+        let limit = 4_000
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.count <= limit else {
+            services.report(.ownerInputTooLong(limit: limit))
+            return nil
+        }
+        return value
+    }
+
     @discardableResult
     public func requestPlanChange(_ id: UUID, note: String) -> Bool {
         guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running,
               archive.projectFlows[index].canRevisePlan else { return false }
-        let value = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return false }
+        guard let value = ownerInput(note), !value.isEmpty else { return false }
         if archive.projectFlows[index].pendingPlanChange != value {
-            archive.projectFlows[index].planRequests.append(String(value.prefix(4_000)))
+            archive.projectFlows[index].planRequests.append(value)
         }
         archive.projectFlows[index].revisionPending = true
         persist()
@@ -262,19 +273,25 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     }
 
     /// Step 3 → 4: the user confirms the plan and starts work.
-    public func confirmPlan(_ id: UUID, reviewLevel: ReviewLevel, note: String = "") {
-        guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running, archive.projectFlows[index].plan != nil,
-              archive.projectFlows[index].step == .plan else { return }
-        archive.projectFlows[index].reviewLevel = reviewLevel
-        startRound(id, note: note)
+    @discardableResult
+    public func confirmPlan(_ id: UUID, reviewLevel: ReviewLevel, note: String = "") -> Bool {
+        beginRound(id, note: note, reviewLevel: reviewLevel)
     }
 
     /// 按原計劃開始 (with an optional 附言 for this round).
-    public func startRound(_ id: UUID, note: String) {
-        guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running, var plan = archive.projectFlows[index].plan else { return }
+    @discardableResult
+    public func startRound(_ id: UUID, note: String) -> Bool {
+        beginRound(id, note: note, reviewLevel: nil)
+    }
+
+    private func beginRound(_ id: UUID, note: String, reviewLevel: ReviewLevel?) -> Bool {
+        guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running,
+              reviewLevel == nil || archive.projectFlows[index].step == .plan,
+              var plan = archive.projectFlows[index].plan else { return false }
         let roundIndex = archive.projectFlows[index].currentRound
-        guard plan.rounds.indices.contains(roundIndex) else { return }
-        plan.rounds[roundIndex].startNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(4_000))
+        guard plan.rounds.indices.contains(roundIndex), let note = ownerInput(note) else { return false }
+        if let reviewLevel { archive.projectFlows[index].reviewLevel = reviewLevel }
+        plan.rounds[roundIndex].startNote = note
         plan.rounds[roundIndex].status = .executing
         addRecord(id, from: nil, ProjectFlowEngine.startCard(version: plan.version, level: archive.projectFlows[index].reviewLevel,
                                                              round: plan.rounds[roundIndex], note: plan.rounds[roundIndex].startNote))
@@ -285,6 +302,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         quotaWaits.clear(id, refreshingAccounts: false)
         persist()
         runRound(id)
+        return true
     }
 
     // MARK: Running
@@ -586,11 +604,11 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     public func returnRound(_ id: UUID, opinion: String) -> Bool {
         guard state.storageAvailable, canChangeRound(id), !running, let index = flowIndex(id),
               let round = archive.projectFlows[index].activeRound, round.status == .awaitingAcceptance else { return false }
-        let text = opinion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let text = ownerInput(opinion) else { return false }
         guard !text.isEmpty else { services.report(.revisionRequired); return false }
         guard reopenRound(id), var plan = archive.projectFlows[index].plan else { return false }
         let r = archive.projectFlows[index].currentRound
-        plan.rounds[r].userOpinion = String(text.prefix(4_000))
+        plan.rounds[r].userOpinion = text
         addRecord(id, from: nil, ProjectFlowEngine.acceptanceCard(round, accepted: false, opinion: text))
         let owners = Array(Set(plan.tasks(in: round).map(\.member))).sorted { $0.rawValue < $1.rawValue }
         for (n, member) in owners.enumerated() {

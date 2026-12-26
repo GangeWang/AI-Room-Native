@@ -124,4 +124,60 @@ final class PlanChangeRetryTests: ProjectFlowBenchCase {
         XCTAssertEqual(b.flow.pendingPlanChange, "QUOTA-RETRY")
         XCTAssertEqual(b.flow.plan?.version, 1)
     }
+
+    private var boundary: String { String(repeating: "字", count: 3_999) + "👩🏽‍💻" }
+
+    private func checkRefusal(_ b: Bench, file: StaticString = #filePath, line: UInt = #line,
+                              _ action: () -> Bool) {
+        let archive = b.state.archive, saves = b.state.saves.count, calls = b.runner.requests.count
+        reports.removeAll()
+        XCTAssertFalse(action(), file: file, line: line)
+        guard case .ownerInputTooLong(limit: 4_000)? = reports.last else {
+            return XCTFail("Missing 4,000-character limit", file: file, line: line)
+        }
+        XCTAssertFalse(running, file: file, line: line)
+        XCTAssertEqual(b.state.archive, archive, file: file, line: line)
+        XCTAssertEqual(b.state.saves.count, saves, file: file, line: line)
+        XCTAssertEqual(b.runner.requests.count, calls, file: file, line: line)
+    }
+
+    func testPlanChangeRejects4001WithoutLosingTheEarlierRetry() async throws {
+        let b = try await planned()
+        try await fail(b)
+        checkRefusal(b) { b.flows.requestPlanChange(b.id, note: boundary + "末") }
+        XCTAssertEqual(b.flow.pendingPlanChange, "OLD-REQUEST")
+        try await fail(b, text: boundary)
+        XCTAssertTrue(try XCTUnwrap(b.runner.requests.last?.prompt).contains(boundary))
+    }
+
+    func testFirstRoundNoteDoesNotChangeReviewLevelOnRefusal() async throws {
+        let b = try await planned()
+        checkRefusal(b) { b.flows.confirmPlan(b.id, reviewLevel: .fast, note: boundary + "末") }
+        XCTAssertEqual(b.flow.reviewLevel, .standard)
+        XCTAssertTrue(b.flows.confirmPlan(b.id, reviewLevel: .fast, note: boundary))
+        try await waitUntil { !running }
+        XCTAssertEqual(b.flow.reviewLevel, .fast)
+        XCTAssertEqual(b.flow.activeRound?.startNote, boundary)
+        XCTAssertTrue(try XCTUnwrap(b.runner.requests.last?.prompt).contains(boundary))
+    }
+
+    func testLaterRoundNoteKeepsAll4000Characters() async throws {
+        let b = try await atAcceptance(plan: twoRounds)
+        b.flows.acceptRound(b.id)
+        checkRefusal(b) { b.flows.startRound(b.id, note: boundary + "末") }
+        XCTAssertTrue(b.flows.startRound(b.id, note: boundary))
+        try await waitUntil { !running }
+        XCTAssertEqual(b.flow.activeRound?.startNote, boundary)
+    }
+
+    func testReturnRejects4001BeforeReopeningAndKeeps4000InFixTask() async throws {
+        let b = try await atAcceptance()
+        checkRefusal(b) { b.flows.returnRound(b.id, opinion: boundary + "末") }
+        XCTAssertEqual(b.flow.step, .acceptance)
+        XCTAssertTrue(b.flows.returnRound(b.id, opinion: boundary))
+        try await waitUntil { !running }
+        XCTAssertEqual(b.flow.activeRound?.userOpinion, boundary)
+        XCTAssertEqual(b.flow.plan?.tasks.last?.goal, boundary)
+    }
+
 }
