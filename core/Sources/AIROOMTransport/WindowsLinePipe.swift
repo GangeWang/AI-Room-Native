@@ -137,57 +137,89 @@ final class WindowsPipeConnection: LineConnection, @unchecked Sendable {
 }
 
 /// A listening named pipe that only this account on this computer can connect to.
-final class WindowsPipeListener: LineSocketListening, @unchecked Sendable {
+final class WindowsPipeListener: LineSocketListening {
     let path: String
-    private let name: String
-    private let lock = NSLock()
-    /// The instance the next client will get. There is always one while listening.
-    private var waiting: PipeHandle?
-    private var closed = false
+    private let acceptor: PipeAcceptor
 
     init(path: String) throws {
         self.path = path
-        name = WindowsPipeName.name(for: path)
-        guard let first = Self.instance(name, isFirst: true) else { throw LineSocketError.cannotListen(path) }
-        waiting = first
+        acceptor = try PipeAcceptor(path: path)
     }
 
     deinit { close() }
 
     /// Accepts connections on a background thread until `close()`.
     func acceptLoop(_ handle: @escaping @Sendable (LineSocket) -> Void) {
-        let thread = Thread { [weak self] in
-            while let connected = self?.next() { handle(LineSocket(connection: WindowsPipeConnection(connected))) }
+        guard acceptor.start() else { return }
+        let thread = Thread { [acceptor] in
+            while let connected = acceptor.next() { handle(LineSocket(connection: WindowsPipeConnection(connected))) }
         }
         thread.name = "AIROOM line pipe"
         thread.start()
     }
 
+    func close() { acceptor.close() }
+}
+
+/// An idle ConnectNamedPipe must not keep its listener alive. Track just
+/// the pending accept, never a callback or a socket already handed to it.
+private final class PipeAcceptor: @unchecked Sendable {
+    private let name: String
+    private let lock = NSLock()
+    private let pending = DispatchGroup()
+    private var started = false
+    private var waiting: PipeHandle?
+
+    init(path: String) throws {
+        name = WindowsPipeName.name(for: path)
+        guard let first = Self.instance(name, isFirst: true) else { throw LineSocketError.cannotListen(path) }
+        waiting = first
+    }
+
+    func start() -> Bool {
+        lock.withLock {
+            guard !started, waiting != nil else { return false }
+            started = true
+            return true
+        }
+    }
+
     func close() {
         lock.withLock {
-            closed = true
             waiting?.close()
             waiting = nil
+        }
+        // PipeHandle only releases its handle once cancelled I/O has
+        // returned. A new first instance cannot be created before that.
+        pending.wait()
+    }
+
+    private func takePending() -> PipeHandle? {
+        lock.withLock {
+            guard let waiting else { return nil }
+            pending.enter()
+            return waiting
         }
     }
 
     /// The next client (blocking), or nil once the listener is closed or broken.
-    private func next() -> PipeHandle? {
-        while let pipe = lock.withLock({ waiting }) {
+    func next() -> PipeHandle? {
+        while let pipe = takePending() {
+            defer { pending.leave() }
             var isConnected = false
             switch pipe.perform({ ConnectNamedPipe($0, &$1) }) {
             case .finished: isConnected = true
             case .failed(let code): isConnected = code == ERROR_PIPE_CONNECTED
             case .timedOut, .stopped: return nil
             }
-            // Make the next instance first: without one a client would find nothing here.
-            let following = Self.instance(name, isFirst: false)
+            // Create a subsequent instance only while we still own the
+            // previous one. Closing the listener cannot race this handoff.
             let goesOn = lock.withLock { () -> Bool in
-                guard !closed else { return false }
-                waiting = following
+                guard waiting != nil else { return false }
+                waiting = Self.instance(name, isFirst: false)
                 return true
             }
-            guard goesOn else { following?.close(); pipe.close(); return nil }
+            guard goesOn else { return nil }
             if isConnected { return pipe }
             pipe.close() // A client that left at once.
         }

@@ -26,9 +26,14 @@ final class WindowsLinePipeTests: XCTestCase {
         return (lines, ended)
     }
 
-    private func echo(at path: String) throws -> any LineSocketListening {
+    private func echo(at path: String, ended: DispatchSemaphore? = nil) throws -> any LineSocketListening {
         let listener = try LocalListener.open(path)
-        listener.acceptLoop { socket in Thread { socket.readLines { line in _ = socket.send(line) } }.start() }
+        listener.acceptLoop { socket in
+            Thread {
+                socket.readLines { line in _ = socket.send(line) }
+                ended?.signal()
+            }.start()
+        }
         return listener
     }
 
@@ -91,7 +96,8 @@ final class WindowsLinePipeTests: XCTestCase {
     func testClosingWakesEveryoneAndFreesTheName() throws {
         let path = path()
         for _ in 0..<20 {
-            let listener = try echo(at: path)
+            let serverEnded = DispatchSemaphore(value: 0)
+            let listener = try echo(at: path, ended: serverEnded)
             let client = try XCTUnwrap(LineSocket.connect(to: path)), reading = read(client)
             XCTAssertTrue(client.send(Data("x".utf8)))
             XCTAssertEqual(reading.lines.wait(1), [Data("x".utf8)])
@@ -99,10 +105,54 @@ final class WindowsLinePipeTests: XCTestCase {
             listener.close()
             client.close()
             XCTAssertEqual(reading.ended.wait(timeout: .now() + 2), .success)
+            // Accepted sockets have their own lifetime. Both ends must release
+            // their handles before Windows can reuse a first-instance name.
+            XCTAssertEqual(serverEnded.wait(timeout: .now() + 2), .success)
         }
-        // The accepted end closes on its own thread a moment later.
-        for _ in 0..<50 where LineSocket.connect(to: path) != nil { Sleep(20) }
         XCTAssertNil(LineSocket.connect(to: path))
+    }
+
+    func testIdleAcceptReleasesTheNameBeforeCloseReturns() throws {
+        let path = path()
+        for _ in 0..<20 {
+            let listener = try LocalListener.open(path)
+            listener.acceptLoop { _ in XCTFail("No client is expected.") }
+            // Let the accept thread reach ConnectNamedPipe. No sleep or retry
+            // between close and opening the next first instance.
+            Sleep(2)
+            listener.close()
+        }
+        try LocalListener.open(path).close()
+    }
+
+    func testListenerCanBeReleasedDuringIdleAccept() throws {
+        let path = path()
+        var listener: WindowsPipeListener? = try WindowsPipeListener(path: path)
+        let previous = { [weak listener] in listener }
+        listener?.acceptLoop { _ in XCTFail("No client is expected.") }
+        Sleep(20)
+        listener = nil
+        defer { previous()?.close() }
+        XCTAssertNil(previous(), "The idle accept thread must not retain its owner.")
+        try LocalListener.open(path).close()
+    }
+
+    func testClosingFromAcceptCallbackDoesNotCloseTheAcceptedSocket() throws {
+        let path = path(), listener = try LocalListener.open(path)
+        let complete = DispatchSemaphore(value: 0)
+        listener.acceptLoop { client in
+            listener.close()
+            XCTAssertTrue(client.send(Data("last".utf8)))
+            client.close()
+            complete.signal()
+        }
+        let client = try XCTUnwrap(LineSocket.connect(to: path))
+        defer { client.close() }
+        let reading = read(client)
+        XCTAssertEqual(complete.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(reading.ended.wait(timeout: .now() + 2), .success)
+        XCTAssertEqual(reading.lines.wait(1, seconds: 0), [Data("last".utf8)])
+        try LocalListener.open(path).close()
     }
 
     func testHandlesAreGivenBack() throws {
