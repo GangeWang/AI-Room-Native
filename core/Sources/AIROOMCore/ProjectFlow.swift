@@ -190,6 +190,14 @@ public struct ProjectFlow: Identifiable, Codable, Equatable, Sendable {
     public var plan: FlowPlan?
     /// Change requests the user made to the plan, newest last.
     public var planRequests: [String]
+    /// Only mark a request when submitted. Old request history cannot tell us whether it failed.
+    var revisionPending: Bool?
+    var canRevisePlan: Bool {
+        lead != nil && plan != nil && (step == .plan || (step == .executing && activeRound?.status == .pending))
+    }
+    public var pendingPlanChange: String? {
+        revisionPending == true && canRevisePlan ? planRequests.last : nil
+    }
     public var currentRound: Int
     public var paused: Bool
     /// Material handed over from roundtables, used by the next plan.
@@ -224,6 +232,7 @@ public struct ProjectFlow: Identifiable, Codable, Equatable, Sendable {
         roomID = try box.decodeIfPresent(UUID.self, forKey: .roomID)
         plan = try box.decodeIfPresent(FlowPlan.self, forKey: .plan)
         planRequests = try box.decode([String].self, forKey: .planRequests)
+        revisionPending = try box.decodeIfPresent(Bool.self, forKey: .revisionPending)
         currentRound = try box.decode(Int.self, forKey: .currentRound)
         paused = try box.decode(Bool.self, forKey: .paused)
         materials = try box.decode([String].self, forKey: .materials)
@@ -509,17 +518,9 @@ public enum ProjectFlowEngine {
 
     public static func roundCheckPrompt(_ round: FlowRound, flow: ProjectFlow, tasks: [FlowTask], checker: MemberID,
                                         names: [MemberID: String], verify: Bool, persona: String = "") -> String {
-        let list = tasks.map { "- \($0.title)（\(names[$0.member] ?? $0.member.rawValue)，\($0.status == .done ? "完成" : "未完成")）：\(String($0.summary.prefix(1_200)))" }
-            .joined(separator: "\n")
-        return """
-        你是 \(names[checker] ?? checker.rawValue)，負責 AIROOM 專案「\(flow.title)」第 \(flow.currentRound + 1) 輪（\(round.title)）的匯總\(verify ? "與檢查" : "")。目前資料夾是這一輪整合後的副本，只讀查看，不要修改檔案。
-        \(persona)
-        本輪目標：\(round.goal)
-        專案驗收標準：\n\((flow.plan?.acceptance ?? []).map { "- \($0)" }.joined(separator: "\n"))
-        本輪任務：\n\(list)
-        變更的檔案：\(changeList(round.changes))
-        \(verify ? "請實際查看檔案核對成果。" : "")寫一份給使用者驗收的本輪報告，分成：本輪做了什麼、交付物、驗證情況（哪些已核對、哪些需要使用者親手試）、仍有的問題、下一輪建議。誠實，不要誇大。直接輸出報告正文（可用條列），不要 JSON。
-        """
+        let request = RoundReportPrompt(round, flow: flow, tasks: tasks, checker: checker,
+                                        names: names, verify: verify, persona: persona)
+        return (try? request.next(from: 0, limit: CLIRunOptions.promptLimit).text) ?? FailureNote.projectPromptTooLong.text()
     }
 
     public static func completionPrompt(_ flow: ProjectFlow, names: [MemberID: String], writer: MemberID? = nil,

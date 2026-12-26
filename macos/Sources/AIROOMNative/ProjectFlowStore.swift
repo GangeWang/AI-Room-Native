@@ -82,13 +82,17 @@ final class ProjectFlowStore: ObservableObject {
     func sayInProject(_ id: UUID, text: String) -> Bool { coordinator.say(id, text: text) }
     /// Step 2 → 3: the chosen lead drafts the plan.
     func chooseFlowLead(_ id: UUID, agent: MemberID) { coordinator.chooseLead(id, agent: agent) }
-    func requestPlanChange(_ id: UUID, note: String) { coordinator.requestPlanChange(id, note: note) }
+    @discardableResult
+    func requestPlanChange(_ id: UUID, note: String) -> Bool { coordinator.requestPlanChange(id, note: note) }
+    func retryPlanChange(_ id: UUID) { coordinator.retryPlanChange(id) }
     /// Step 3 → 4: the user confirms the plan and starts work.
-    func confirmPlan(_ id: UUID, reviewLevel: ReviewLevel, note: String = "") {
+    @discardableResult
+    func confirmPlan(_ id: UUID, reviewLevel: ReviewLevel, note: String = "") -> Bool {
         coordinator.confirmPlan(id, reviewLevel: reviewLevel, note: note)
     }
     /// 按原計劃開始 (with an optional 附言 for this round).
-    func startRound(_ id: UUID, note: String) { coordinator.startRound(id, note: note) }
+    @discardableResult
+    func startRound(_ id: UUID, note: String) -> Bool { coordinator.startRound(id, note: note) }
     func pauseFlow(_ id: UUID) { coordinator.pause(id) }
     /// 繼續 / 接著做: failed tasks go again (a fix or review resumes on its copy); quota waits are cleared.
     func resumeFlow(_ id: UUID) { coordinator.resume(id) }
