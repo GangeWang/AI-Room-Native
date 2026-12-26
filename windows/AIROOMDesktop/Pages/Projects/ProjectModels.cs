@@ -5,7 +5,7 @@ using AIROOM.Desktop.Controls;
 namespace AIROOM.Desktop.Pages.Projects;
 
 // The records of ProjectsPage and the types beside it in AIROOMHostKit.
-public sealed record ProjectRow(Guid Id, string Title, string Folder, string Step);
+public sealed record ProjectRow(Guid Id, string Title, string Folder, string Step, bool HasPendingWrite = false);
 public sealed record InterruptedDeletion(Guid Id, string Title, string? Copies, bool CanDismiss);
 public sealed record ProjectMember(MemberLook Look, bool IsBusy, bool IsEnabled);
 public sealed record ReviewLevel(string Id, string Title, string Detail);
@@ -50,6 +50,7 @@ public sealed class ProjectState(Workstation station)
     public IReadOnlyList<QuotaWait> Waits { get; private set; } = [];
     public IReadOnlyList<DisputedTask> Disputes { get; private set; } = [];
     public RoundResult? Result { get; private set; }
+    internal ProjectWritePrompt? WriteRecovery { get; private set; }
     public string? Summary { get; private set; }
     public IReadOnlyList<TaskCardInfo> Tasks { get; private set; } = [];
     public IReadOnlyDictionary<string, string> Answers { get; private set; } = new Dictionary<string, string>();
@@ -74,6 +75,7 @@ public sealed class ProjectState(Workstation station)
         if (changes.Any("round")) Round = view.Value<ProjectRound>("round");
         if (changes.Any("waits")) Waits = view.Value<List<QuotaWait>>("waits") ?? [];
         if (changes.Any("disputes")) Disputes = view.Value<List<DisputedTask>>("disputes") ?? [];
+        if (changes.Any("writeRecovery")) WriteRecovery = view.Value<ProjectWritePrompt>("writeRecovery");
         if (changes.Any("acceptance")) Result = view.Value<RoundResult>("acceptance");
         if (changes.Any("summary")) Summary = view.Value<string>("summary");
         if (changes.Any("tasks")) Tasks = view.Entries<TaskCardInfo>("tasks");

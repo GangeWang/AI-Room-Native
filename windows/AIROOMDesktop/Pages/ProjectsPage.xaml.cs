@@ -42,6 +42,7 @@ public sealed partial class ProjectsPage : HostPage
         List.Open(Station);
         Header.Open(state);
         NextStep.Open(state);
+        WriteCard.Open(state);
         Room.Open(state);
         Board.Open(state);
         Reports.Open(state);
@@ -66,9 +67,12 @@ public sealed partial class ProjectsPage : HostPage
         FormPart.Visibility = When(IsForm);
         Empty.Visibility = When(state.Project is null && !IsForm);
         if (IsForm) Form.Show(state);
+        WriteCard.Show();
         if (state.Project is null) return;
         Header.Show();
-        NextStep.Show();
+        NextStep.Visibility = When(state.WriteRecovery is null);
+        // Keep the existing controls and unsent opinions while recovery is pending.
+        if (state.WriteRecovery is null) NextStep.Show();
         if (changes.Any("messages", "members", "project")) Room.Show(View);
         if (changes.Any("tasks", "members", "maxWaivers")) Board.Show();
         if (changes.Any("tasks", "members", "answers", "project", "isRunning", "canRun")) Reports.Show();

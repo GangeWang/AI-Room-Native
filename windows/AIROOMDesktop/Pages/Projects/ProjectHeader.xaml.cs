@@ -27,7 +27,7 @@ public sealed partial class ProjectHeader : UserControl
         FolderText.Text = SavedText.Native(project.Folder);
         ToolTipService.SetToolTip(FolderText, FolderText.Text);
         CountText.Text = T.Of($"第 {project.Segment} 段 · 呼叫 {project.Calls} 次", $"Segment {project.Segment} · {project.Calls} calls");
-        var isExecuting = project.Step == "executing";
+        var isExecuting = project.Step == "executing" && state.WriteRecovery is null;
         ResumeButton.Visibility = When(isExecuting && (state.IsRunning ? project.IsPaused : project.CanContinue));
         ResumeButton.IsEnabled = state.CanRun && !state.IsBusy;
         ResumeButton.Style = (Style)Application.Current.Resources[state.OnlyWaitsForResume ? "StudioPrimaryButton" : "StudioButton"];

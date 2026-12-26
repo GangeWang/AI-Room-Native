@@ -87,7 +87,7 @@ public sealed partial class AcceptanceCard : UserControl
     /// <summary>The list is read again for the question, and the host writes only if it is still the same.</summary>
     async void OnAccept(object sender, RoutedEventArgs args)
     {
-        if (shown is not { } result || state.Project is not { } asked) return;
+        if (state.Result is not { } result || state.Project is not { } asked || state.WriteRecovery is not null) return;
         if (result.RemainingTasks > 0)
         {
             await state.Do("resume");
@@ -95,14 +95,15 @@ public sealed partial class AcceptanceCard : UserControl
         }
         var previousOpinion = opinion.Current;
         if (await state.Ask<List<ChangedFile>>("changes", project => new { project }) is not { } files) return;
-        if (!await WriteQuestion.Ask(XamlRoot, T.Of($"通過第 {result.Number} 輪？", $"Accept round {result.Number}?"), asked.Folder, files, T.Of("通過並寫入", "Accept and write"))) return;
-        if (state.Project?.Id == asked.Id && await state.Do("accept", project => new { project, files = files.Select(file => new { path = file.Path, kind = file.Kind }) })) opinion.ClearIfUnchanged(previousOpinion);
+        bool StillWaiting() => IsLoaded && state.WriteRecovery is null && state.Project?.Id == asked.Id && ReferenceEquals(state.Result, result);
+        if (!StillWaiting() || !await WriteQuestion.Ask(XamlRoot, T.Of($"通過第 {result.Number} 輪？", $"Accept round {result.Number}?"), asked.Folder, files, T.Of("通過並寫入", "Accept and write"))) return;
+        if (StillWaiting() && await state.Do("accept", project => new { project, files = files.Select(file => new { path = file.Path, kind = file.Kind }) })) opinion.ClearIfUnchanged(previousOpinion);
     }
 
     void OnReturn(object sender, RoutedEventArgs args) => Return();
     async void Return()
     {
-        if (ReturnButton.IsEnabled) await opinion.Submit(text => state.Do("return", project => new { project, note = text }));
+        if (state.WriteRecovery is null && ReturnButton.IsEnabled) await opinion.Submit(text => state.Do("return", project => new { project, note = text }));
     }
 
     static Visibility When(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;

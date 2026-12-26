@@ -42,7 +42,11 @@ public sealed partial class ProjectListPane : UserControl
         OlderButton.Visibility = view.Value<int>("olderCount") > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (changes.Any("projects", "project"))
         {
-            var next = view.Entries<ProjectRow>("projects").Select(row => new ProjectListRow(row.Id, row.Title, $"{row.Step} · {row.Folder}", row.Id == shown)).ToList();
+            var next = view.Entries<ProjectRow>("projects").Select(row =>
+            {
+                var step = row.HasPendingWrite ? T.Of("寫入待處理", "Write interrupted") : row.Step;
+                return new ProjectListRow(row.Id, row.Title, $"{step} · {row.Folder}", row.Id == shown, row.HasPendingWrite);
+            }).ToList();
             // Rows keep their place, so the keyboard does too.
             for (var index = 0; index < next.Count; index++)
             {
@@ -66,7 +70,7 @@ public sealed partial class ProjectListPane : UserControl
 
     void OnRowKey(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key != VirtualKey.Delete || !canDelete || (args.OriginalSource as ListViewItem)?.Content is not ProjectListRow row) return;
+        if (args.Key != VirtualKey.Delete || (args.OriginalSource as ListViewItem)?.Content is not ProjectListRow row || !CanDelete(row)) return;
         args.Handled = true;
         Delete(row);
     }
@@ -75,24 +79,27 @@ public sealed partial class ProjectListPane : UserControl
     {
         var source = args.OriginalSource as FrameworkElement;
         if ((source as ListViewItem)?.Content as ProjectListRow is not { } row && (row = source?.DataContext as ProjectListRow) is null) return;
-        var delete = new MenuFlyoutItem { Text = T.Of("刪除專案紀錄", "Delete project record"), Icon = new FontIcon { Glyph = "\uE74D" }, IsEnabled = canDelete };
+        var delete = new MenuFlyoutItem { Text = T.Of("刪除專案紀錄", "Delete project record"), Icon = new FontIcon { Glyph = "\uE74D" }, IsEnabled = CanDelete(row) };
         delete.Click += (_, _) => Delete(row);
         var menu = new MenuFlyout { Items = { delete } };
         if (args.TryGetPosition(source, out var place)) menu.ShowAt(source, place); else menu.ShowAt(source);
         args.Handled = true;
     }
 
+    bool CanDelete(ProjectListRow row) => canDelete && !row.HasPendingWrite && rows.Any(current => ReferenceEquals(current, row));
+
     async void Delete(ProjectListRow row)
     {
-        if (!await Dialogs.Confirm(XamlRoot, T.Of($"刪除「{row.Title}」的紀錄？", $"Delete the record of “{row.Title}”?"),
+        if (!CanDelete(row) || !await Dialogs.Confirm(XamlRoot, T.Of($"刪除「{row.Title}」的紀錄？", $"Delete the record of “{row.Title}”?"),
                 T.Of("副本會移到資源回收筒，原始資料夾不受影響。", "Its copies go to the Recycle Bin; the original folder is untouched."), T.Of("刪除", "Delete"))) return;
+        if (!IsLoaded || !CanDelete(row)) return;
         var wasShown = row.IsShown;
         if (await station.Do("projects.delete", new { project = row.Id }) && wasShown) this.OpenProjects();
     }
 }
 
 /// <summary>One project in the list, ready to draw.</summary>
-public sealed record ProjectListRow(Guid Id, string Title, string Detail, bool IsShown)
+public sealed record ProjectListRow(Guid Id, string Title, string Detail, bool IsShown, bool HasPendingWrite = false)
 {
     public double Highlight => IsShown ? 0.2 : 0;
     public override string ToString() => IsShown ? T.Of($"{Title}，{Detail}，目前開著", $"{Title}, {Detail}, open now") : $"{Title}，{Detail}";

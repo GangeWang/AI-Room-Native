@@ -45,8 +45,9 @@ public sealed partial class RoomComposer : UserControl
     }
 
     string ChosenPurpose => PurposePart.Visibility == Visibility.Visible && Purpose.SelectedIndex > 0 ? Purposes[Purpose.SelectedIndex] : "ask";
-    /// <summary>Only the project's own work stands in the way of a question; work can be given meanwhile.</summary>
-    bool CanSend => state.CanRun && !isSending && !state.IsTalking && !(state.IsRunning && ChosenPurpose == "ask") && !draft.IsEmpty;
+    /// <summary>An interrupted write blocks new work but leaves explicit questions available.</summary>
+    bool BlockedByWrite => state.WriteRecovery is not null && Purpose.SelectedIndex > 0;
+    bool CanSend => state.CanRun && !BlockedByWrite && !isSending && !state.IsTalking && !(state.IsRunning && ChosenPurpose == "ask") && !draft.IsEmpty;
 
     public void Show()
     {
@@ -59,8 +60,14 @@ public sealed partial class RoomComposer : UserControl
     void ShowPurpose()
     {
         var isShown = named is not null && state.Project is { Step: "executing" or "acceptance", LacksSummary: false };
-        PurposePart.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
-        if (named is { } member)
+        // Never downgrade an unsent task to a discussion message without the owner choosing it.
+        PurposePart.Visibility = isShown || BlockedByWrite ? Visibility.Visible : Visibility.Collapsed;
+        if (BlockedByWrite)
+        {
+            PurposeText.Text = T.Of("請先處理上次中斷的寫入，或選「只是問問」繼續討論。",
+                "Resolve the interrupted write first, or choose “Just ask” to continue the discussion.");
+        }
+        else if (named is { } member)
         {
             var name = state.Name(member);
             PurposeText.Text = Purpose.SelectedIndex switch

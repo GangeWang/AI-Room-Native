@@ -30,7 +30,10 @@
                 <ScrollViewer x:Name="Scroller" Grid.Row="1">
                     <StackPanel x:Name="Contents" Spacing="16" Padding="0,20,0,24" SizeChanged="OnContentsSizeChanged">
                         <controls:CenteredContent ContentWidth="{StaticResource StudioContentWidth}" Margin="28,0">
-                            <projects:NextStepCard x:Name="NextStep" />
+                            <Grid>
+                                <projects:NextStepCard x:Name="NextStep" />
+                                <projects:ProjectWriteCard x:Name="WriteCard" Visibility="Collapsed" />
+                            </Grid>
                         </controls:CenteredContent>
                         <controls:CenteredContent ContentWidth="{StaticResource StudioContentWidth}" Margin="28,0">
                             <!-- The words of the first tab line up with the card above. -->
