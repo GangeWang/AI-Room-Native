@@ -142,17 +142,21 @@ final class WindowsBodyHubTests: XCTestCase {
     private final class Peer: @unchecked Sendable {
         let line: LineSocket
         private let lock = NSLock()
-        private var initial: LiveBodyConfig?
-        var config: LiveBodyConfig? { lock.withLock { initial } }
+        private var messages: [LiveBodyMessage] = []
+        private var ended = false
+        var config: LiveBodyConfig? { lock.withLock { messages.first(where: { $0.kind == .config })?.config } }
+        var granted: Bool? { lock.withLock { messages.last(where: { $0.kind == .floor })?.granted } }
+        var closed: Bool { lock.withLock { ended } }
 
         init(_ hubPath: String) throws {
             line = try XCTUnwrap(LineSocket.connect(to: hubPath))
             Thread { [self] in
                 line.readLines { data in
-                    if let message = LiveBodyMessage.parse(data), let value = message.config {
-                        self.lock.withLock { self.initial = value }
+                    if let message = LiveBodyMessage.parse(data) {
+                        self.lock.withLock { self.messages.append(message) }
                     }
                 }
+                lock.withLock { ended = true }
             }.start()
         }
         func send(_ event: LiveBodyMessage) { XCTAssertTrue(line.send(event.encoded())) }
@@ -165,6 +169,67 @@ final class WindowsBodyHubTests: XCTestCase {
         }
         XCTFail(title)
         throw CancellationError()
+    }
+
+    func testMutedShowWithholdsConfigAndFloorFromOlderHelper() async throws {
+        let member = MemberID.claude
+        var config = LiveBodyConfig(member: member.rawValue, displayName: "Test", port: 8102, token: "fixture",
+                                    plugin: "offline", mouthParameter: "test", voiceIdentifier: "",
+                                    speechRate: 0.5, pitch: 1, english: true)
+        config.speechEnabled = false
+        let hub = try LiveBodyHub(configs: [member: config])
+        defer { hub.stop() }
+        hub.setFloor(member)
+        var notes: [String] = []
+        hub.onStatus = { _, text in notes.append(text) }
+
+        // A current helper can join and keep its floor when an old one tries to replace it.
+        let current = try Peer(hub.path)
+        defer { current.line.close() }
+        let hello: [String: Any] = ["kind": "hello", "member": member.rawValue, "secret": hub.secret]
+        func join(_ peer: Peer, capability: Bool?) throws {
+            var fields = hello
+            fields["supportsSpeechToggle"] = capability
+            let line = try JSONSerialization.data(withJSONObject: fields)
+            XCTAssertTrue(peer.line.send(line))
+        }
+        try join(current, capability: true)
+        try await wait("The muted helper did not get the floor") { current.granted == true }
+        XCTAssertEqual(current.config?.speechEnabled, false)
+
+        for flag: Bool? in [nil, false] {
+            let old = try Peer(hub.path)
+            defer { old.line.close() }
+            try join(old, capability: flag)
+            try await wait("No response to the old helper") { old.closed || old.config != nil }
+            XCTAssertTrue(old.closed)
+            XCTAssertNil(old.config?.token)
+            XCTAssertNil(old.config)
+            XCTAssertNil(old.granted)
+            XCTAssertFalse(current.closed)
+        }
+        XCTAssertEqual(notes.count, 2)
+        XCTAssertTrue(notes.allSatisfy { $0.contains("airoom-body") && !$0.contains(hub.secret) })
+        hub.setFloor(nil)
+        if !current.closed {
+            try await wait("The current helper was replaced") { current.granted == false }
+        }
+    }
+
+    func testOlderHelperCanJoinWhenSpeechIsEnabled() async throws {
+        let member = MemberID.claude
+        var config = LiveBodyConfig(member: member.rawValue, displayName: "Test", port: 0, token: "",
+                                    plugin: "offline", mouthParameter: "test", voiceIdentifier: "",
+                                    speechRate: 0.5, pitch: 1, english: true)
+        config.speechEnabled = true
+        let hub = try LiveBodyHub(configs: [member: config])
+        defer { hub.stop() }
+        let peer = try Peer(hub.path)
+        defer { peer.line.close() }
+        peer.send(.init(kind: .hello, member: member.rawValue, secret: hub.secret))
+        try await wait("No reply to the old helper") { peer.granted != nil || peer.closed }
+        XCTAssertEqual(peer.config, config)
+        XCTAssertEqual(peer.granted, false)
     }
 
     func testRestartedBodyGetsOnlyItsCurrentCredential() async throws {

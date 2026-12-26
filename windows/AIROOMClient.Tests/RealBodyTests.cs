@@ -65,6 +65,7 @@ public sealed class RealBodyTests : IDisposable
         var hello = JsonSerializer.Deserialize<JsonElement>((await reader.ReadLineAsync(deadline.Token))!);
         Assert.Equal("hello", hello.GetProperty("kind").GetString());
         Assert.Equal("Claude Code", hello.GetProperty("member").GetString());
+        Assert.True(hello.GetProperty("supportsSpeechToggle").GetBoolean());
         Assert.True(hello.GetProperty("secret").GetString() == secret);
         // No avatar, no voice. Never send a spoken line after granting the floor.
         await writer.WriteLineAsync(JsonSerializer.Serialize(new

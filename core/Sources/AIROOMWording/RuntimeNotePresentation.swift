@@ -22,6 +22,9 @@ package enum RuntimeNotePresentation {
         case .programTimedOut: return "CLI 逾時"
         case .bodySocketPathTooLong: return "身體程式的連線路徑太長"
         case .bodySocketUnavailable: return "無法建立身體程式的連線"
+        #if os(Windows)
+        case .bodyMuteUnsupported: return "無法確認這個 airoom-body 能關閉語音。請改用此版本 AI Room 隨附的身體工具。"
+        #endif
 
         case .keychainFailed: return "鑰匙圈錯誤：\(d[0])。沒有以明文寫入資料。"
         case .stateUnreadable: return "加密的存檔無法解讀或驗證。"

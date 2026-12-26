@@ -448,7 +448,13 @@ final class Body {
 let room = RoomLink(path: socketPath)
 if room == nil { note("cannot reach AI Room at \(socketPath); speaking is disabled") }
 let body = MainActor.assumeIsolated { Body(member: MemberID(rawValue: memberArg), english: englishArg, room: room) }
+#if os(Windows)
+var introduction = LiveBodyMessage(kind: .hello, member: memberArg, secret: secret)
+introduction.supportsSpeechToggle = true
+room?.send(introduction)
+#else
 room?.send(LiveBodyMessage(kind: .hello, member: memberArg, secret: secret))
+#endif
 
 if let room {
     Thread {

@@ -21,6 +21,9 @@ package enum RuntimeNote: String, NoteTemplate {
     case programTimedOut = "CLI timed out"
     case bodySocketPathTooLong = "socket path too long"
     case bodySocketUnavailable = "cannot listen on the body socket"
+    #if os(Windows)
+    case bodyMuteUnsupported = "This airoom-body cannot confirm that speech is off. Use the helper included with this version of AI Room."
+    #endif
 
     // Local storage.
     case keychainFailed = "Keychain error: %@. State was not written as plaintext."

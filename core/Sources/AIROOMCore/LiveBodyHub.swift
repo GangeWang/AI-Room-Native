@@ -105,6 +105,13 @@ public final class LiveBodyHub: LiveBodyLink {
                   let config = configs[MemberID(rawValue: raw)] else { socket.close(); return }
             let member = MemberID(rawValue: raw)
             #if os(Windows)
+            // Reject an incompatible replacement before disclosing an
+            // avatar token, displacing a working helper or granting a turn.
+            if config.speechEnabled == false, message.supportsSpeechToggle != true {
+                socket.close()
+                onStatus?(member, RuntimeNote.bodyMuteUnsupported.text())
+                return
+            }
             var current = config
             if config.port <= 0 || allowsAvatar?(member, config) == false {
                 current.port = 0
