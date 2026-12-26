@@ -44,7 +44,7 @@ package final class HostSession {
                 struct Quit: Decodable { let force: Bool }
                 struct Answer: Encodable { let reason: String? }
                 let force = try HostWire.decode(HostWire.With<Quit>.self, from: line).with.force
-                let reason = host?.prepareToQuit()
+                let reason = prepareToQuit()
                 let ends = force || reason == nil
                 reply(call.id, Answer(reason: ends ? nil : reason.map(Self.name)))
                 if ends { host = nil }
@@ -56,7 +56,13 @@ package final class HostSession {
     }
 
     /// The client is gone without a word: keep what was typed.
-    package func clientLeft() { _ = host?.prepareToQuit(); host = nil }
+    package func clientLeft() { _ = prepareToQuit(); host = nil }
+
+    private func prepareToQuit() -> QuitConfirmation.Reason? {
+        guard let host else { return nil }
+        if host.unverifiedCopy == nil { host.commands.flushPendingSave() }
+        return host.prepareToQuit()
+    }
 
     private func start(_ request: HostStart) throws {
         guard request.protocol == HostWire.version else { throw HostError("protocol", "\(HostWire.version)") }

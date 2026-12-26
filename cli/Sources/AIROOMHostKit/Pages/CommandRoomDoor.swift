@@ -35,20 +35,30 @@ final class CommandRoomDoor {
 
     func refusal(_ why: Refusal) -> HostError { HostError(why.rawValue, words.commandRefusal(why)) }
 
+    /// A command may start a process or change a repository. An in-memory
+    /// archive cannot record its outcome, even if text edits are allowed.
+    var permitsWork: Bool { host.isLoaded && host.unverifiedCopy == nil && host.storage.canPersist }
+
     func canEdit() throws {
-        guard host.isLoaded, host.unverifiedCopy == nil, host.storage != .unavailable else { throw refusal(.closed) }
+        guard host.isLoaded, host.unverifiedCopy == nil else { throw refusal(.closed) }
+        try host.mustBePersistent()
+    }
+
+    /// Interrupting an existing job must remain possible when storage fails.
+    func roomToInterrupt(_ id: UUID) throws -> CommandRoom {
+        guard let room = hub.room(id) else { throw refusal(.noSuchRoom) }
+        return room
     }
 
     func room(_ id: UUID) throws -> CommandRoom {
-        guard let room = hub.room(id) else { throw refusal(.noSuchRoom) }
         try canEdit()
-        return room
+        return try roomToInterrupt(id)
     }
 
     /// A room that can still work and that nothing else is taking away.
     @discardableResult
-    func liveRoom(_ id: UUID) throws -> CommandRoom {
-        let room = try room(id)
+    func liveRoom(_ id: UUID, pausing: Bool = false) throws -> CommandRoom {
+        let room = try pausing ? roomToInterrupt(id) : room(id)
         guard !Self.hasEnded(room) else { throw refusal(.ended) }
         guard !leaving.contains(id) else { throw refusal(.busy) }
         return room

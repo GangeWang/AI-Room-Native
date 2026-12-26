@@ -165,6 +165,8 @@ public final class CommandRoomHub {
 
     public func clearError() { records.clearError() }
 
+    package func flushPendingSave() { records.flushPendingSave() }
+
     public func send(_ id: UUID, _ text: String) {
         guard !handover.isBusy(id) else { return }
         engines.open(id)?.ownerSays(text)

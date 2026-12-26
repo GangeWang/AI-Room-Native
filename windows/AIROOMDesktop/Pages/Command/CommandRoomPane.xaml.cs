@@ -283,6 +283,6 @@ internal sealed partial class CommandRoomPane : UserControl
             ReviewPart.Visibility = Visibility.Visible;
             RoomPart.Visibility = Visibility.Collapsed;
         }
-        review.Show(next);
+        review.Show(next, canEdit);
     }
 }

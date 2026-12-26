@@ -131,6 +131,27 @@ final class HostSessionTests: XCTestCase {
         XCTAssertEqual(client.views("desk").count, 2)
     }
 
+    func testOwnerActionsReachDiskBeforeQuitOrEndOfInput() async throws {
+        for quit in [true, false] {
+            if !quit { connect() }
+            var archive = SavedState()
+            let room = CommandRoom(title: "Offline", goal: "Review", folder: root.path,
+                                   commander: .claude, members: [.codex], budget: CommandBudget(limit: 6))
+            archive.commandRooms.rooms = [room]
+            try store().save(archive)
+            try await start()
+            try call(3, "commandRooms.setBudget", ["room": room.id.uuidString, "limit": 10])
+            try call(4, "commandRooms.send", ["room": room.id.uuidString, "text": "queue-1707"])
+            // No pause for the ordinary save timer.
+            if quit { XCTAssertFalse(try call(5, "quit", ["force": false])) }
+            else { session.clientLeft() }
+            let saved = try XCTUnwrap(store().load().commandRooms.rooms.first)
+            XCTAssertEqual(saved.budget.limit, 10)
+            XCTAssertEqual(saved.entries.last?.body, "queue-1707")
+            client.leave()
+        }
+    }
+
     func testWhatWasTypedIsKeptWhenTheClientQuitsOrDisappears() async throws {
         _ = try saved(1)
         try await start()

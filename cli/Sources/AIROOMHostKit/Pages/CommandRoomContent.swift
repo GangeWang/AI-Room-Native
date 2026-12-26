@@ -79,7 +79,7 @@ struct CommandRoomContent {
                          hasEnded: CommandRoomDoor.hasEnded(room), isUpgraded: room.project != nil),
             "controls": controls(room), "delivery": room.delivery.map(delivery), "review": review,
             "people": people(room), "ownerName": hub.ownerName, "error": hub.lastError.map(door.words.commandIssue),
-            "canEdit": door.host.storage != .unavailable
+            "canEdit": door.permitsWork
         ], lists: [
             "log": ViewContent.list(log(room)), "tasks": ViewContent.list(tasks(room)),
             "approvals": ViewContent.list(room.pendingApprovals.map(approval(in: room))),

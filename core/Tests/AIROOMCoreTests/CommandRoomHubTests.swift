@@ -54,6 +54,27 @@ final class CommandRoomHubTests: XCTestCase {
         XCTAssertFalse(rooms.canDeliver(id), "nothing to hand back before any work")
     }
 
+    func testFlushingPendingRoomChangesRespectsSuspendedAndIdleStorage() throws {
+        let persistence = try LocalStateStore(root: root, protector: BackupTestProtector())
+        let state = ArchiveState(persistence: persistence, runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
+        state.acceptLoadedState(SavedState())
+        let rooms = hub(state)
+        let id = try XCTUnwrap(rooms.create(title: "Room", goal: "Review", folder: root.path,
+                                            commander: .claude, members: [.codex], budgetLimit: 6))
+        let file = root.appendingPathComponent("state.aesgcm")
+        let original = try Data(contentsOf: file)
+        state.archive.settings.userName = "Only in memory"
+        rooms.flushPendingSave()
+        XCTAssertEqual(try Data(contentsOf: file), original, "an idle room has nothing to flush")
+        rooms.setBudget(id, limit: 10)
+        state.storageAvailable = false
+        rooms.flushPendingSave()
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        state.memoryOnly = true
+        rooms.flushPendingSave()
+        XCTAssertEqual(try Data(contentsOf: file), original)
+    }
+
     func testABranchIsHandedBackOnlyWhileThatIsStillUnfinished() throws {
         let state = ArchiveState(persistence: try LocalStateStore(root: root, protector: BackupTestProtector()),
                                  runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))

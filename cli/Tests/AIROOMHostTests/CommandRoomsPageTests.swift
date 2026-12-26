@@ -72,6 +72,42 @@ final class CommandRoomsPageTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: bench.project.appendingPathComponent(".git").path))
     }
 
+    func testMemoryOnlyCannotStartOrMutateACommandRoomEvenFromAStalePage() async throws {
+        bench = try await CommandBench()
+        try bench.write("test", "file.txt")
+        let input: [String: Any] = ["title": "t", "goal": "g", "folder": bench.project.path,
+                                    "commander": "Claude Code", "members": ["Codex"], "budget": 5]
+        let result = try await bench.call("commandRooms.create", input)
+        let room = try XCTUnwrap(result["room"] as? String)
+        try await bench.open(XCTUnwrap(UUID(uuidString: room)))
+        let which = ["room": room]
+        try await bench.call("commandRooms.start", which)
+        try await bench.wait("question") { bench.value("pending", in: "command-rooms") != nil }
+        bench.host.state.storageAvailable = false
+        bench.host.state.memoryOnly = true
+        try await bench.wait("work disabled") {
+            bench.value("canEdit", in: "command-rooms") as? Bool == false &&
+            bench.value("canEdit") as? Bool == false && bench.value("pending", in: "command-rooms") == nil
+        }
+
+        try await bench.refused("create", input, code: "notSaving")
+        for call in ["start", "review", "upgrade", "end"] {
+            try await bench.refused(call, which, code: "notSaving")
+        }
+        try await bench.refused("initialize", ["room": room, "folder": bench.project.path], code: "notSaving")
+        try await bench.refused("setBudget", ["room": room, "limit": 30], code: "notSaving")
+        try await bench.refused("send", ["room": room, "text": "test"], code: "notSaving")
+        try await bench.refused("decide", ["room": room, "approval": UUID().uuidString,
+                                           "content": "test", "approve": true], code: "notSaving")
+        try await bench.refused("deliver", ["room": room, "number": 1, "push": false, "openPullRequest": false,
+                                            "title": "", "body": ""], code: "notSaving")
+        try await bench.call("commandRooms.leaveUninitialized", which)
+        try await bench.refused("stop", which, code: "nothingToStop")
+        XCTAssertEqual(bench.host.commands.rooms.count, 1)
+        XCTAssertEqual(bench.host.commands.rooms.first?.budget.limit, 5)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bench.project.appendingPathComponent(".git").path))
+    }
+
     // MARK: Working
 
     func testARoomRunsPausesStopsAndEnds() async throws {

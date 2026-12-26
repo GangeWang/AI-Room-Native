@@ -16,6 +16,7 @@ internal sealed partial class CommandDeliveryPane : UserControl
     readonly CommandCaller caller;
     readonly string room;
     RoomReview? review;
+    bool canEdit;
     /// <summary>The review whose choices are in the boxes.</summary>
     int filled;
     bool isAsking;
@@ -48,8 +49,9 @@ internal sealed partial class CommandDeliveryPane : UserControl
     bool IsWorking => review is { IsDelivering: true } || isAsking;
     bool OpensPullRequest => review?.Plan is { CanPush: true, CanOpenPullRequest: true } && Push.IsChecked == true && PullRequest.IsChecked == true;
 
-    public void Show(RoomReview next)
+    public void Show(RoomReview next, bool canEdit)
     {
+        this.canEdit = canEdit;
         review = next;
         ChangesNotice.Text = next.Changes ?? "";
         ChangesNotice.Visibility = CommandLook.When(next.Changes is not null);
@@ -120,15 +122,15 @@ internal sealed partial class CommandDeliveryPane : UserControl
     void ShowState()
     {
         var plan = review?.Plan;
-        Push.IsEnabled = !IsWorking && plan is { CanPush: true };
-        PullRequest.IsEnabled = !IsWorking && plan is { CanPush: true, CanOpenPullRequest: true } && Push.IsChecked == true;
-        TitleBox.IsEnabled = BodyBox.IsEnabled = AgainButton.IsEnabled = !IsWorking;
+        Push.IsEnabled = canEdit && !IsWorking && plan is { CanPush: true };
+        PullRequest.IsEnabled = canEdit && !IsWorking && plan is { CanPush: true, CanOpenPullRequest: true } && Push.IsChecked == true;
+        TitleBox.IsEnabled = BodyBox.IsEnabled = AgainButton.IsEnabled = canEdit && !IsWorking;
         PullRequestPart.Visibility = CommandLook.When(OpensPullRequest);
         Working.IsActive = IsWorking;
         Working.Visibility = CommandLook.When(IsWorking);
         LeaveButton.Content = IsWorking ? T.Of("中止", "Stop") : T.Of("取消", "Cancel");
         LeaveButton.Style = CommandLook.Style(IsWorking ? "StudioDangerButton" : "StudioButton");
-        DeliverButton.IsEnabled = !IsWorking && plan is { Commits.Count: > 0 } && (!OpensPullRequest || !string.IsNullOrWhiteSpace(TitleBox.Text));
+        DeliverButton.IsEnabled = canEdit && !IsWorking && plan is { Commits.Count: > 0 } && (!OpensPullRequest || !string.IsNullOrWhiteSpace(TitleBox.Text));
     }
 
     void OnChoice(object sender, RoutedEventArgs args) => ShowState();
@@ -137,7 +139,7 @@ internal sealed partial class CommandDeliveryPane : UserControl
 
     async void OnDeliver(object sender, RoutedEventArgs args)
     {
-        if (review is not { } shown || IsWorking) return;
+        if (!canEdit || review is not { } shown || IsWorking) return;
         // The button beside it now stops the delivery: the keyboard must not end up there by itself.
         Scroller.Focus(FocusState.Programmatic);
         isAsking = true;

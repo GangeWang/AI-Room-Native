@@ -47,13 +47,13 @@ struct CommandRoomCalls {
             hub.cancelRepositoryInitialization()
         }
         commands.on("commandRooms.pause") { (with: CommandRoomDoor.Which) in
-            let room = try door.liveRoom(with.room)
+            let room = try door.liveRoom(with.room, pausing: true)
             guard room.status == .running, hub.isOpen(room.id) else { throw door.refusal(.notRunning) }
             hub.pause(room.id)
             guard hub.room(room.id)?.status == .paused else { throw door.refusal(.notChanged) }
         }
         commands.on("commandRooms.stop") { (with: CommandRoomDoor.Which) in
-            let room = try door.room(with.room)
+            let room = try door.roomToInterrupt(with.room)
             guard hub.hasWorkToStop(room.id) else { throw door.refusal(.nothingToStop) }
             hub.stop(room.id)
         }

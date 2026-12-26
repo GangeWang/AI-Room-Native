@@ -31,7 +31,7 @@ final class CommandRoomsPage: HostPage {
     func add(to views: HostViews, _ commands: HostCommands) {
         let door = CommandRoomDoor(host: host) { views.changed() }
         let review = CommandRoomReview(door: door), content = CommandRoomContent(door: door)
-        views.add("command-rooms") { [self] _ in list() }
+        views.add("command-rooms") { [self] _ in list(door) }
         views.add("command-room") { [host] key in
             UUID(uuidString: key).flatMap(host.commands.room).map { content.content($0, review: review.content($0)) }
         }
@@ -39,15 +39,15 @@ final class CommandRoomsPage: HostPage {
         review.add(to: commands)
     }
 
-    private func list() -> ViewContent {
+    private func list(_ door: CommandRoomDoor) -> ViewContent {
         let hub = host.commands, names = NamePresentation(language: hub.language)
         let rows = hub.rooms.sorted { $0.updatedAt > $1.updatedAt }.map {
             Row(id: $0.id, title: names.commandRoom($0.title), status: $0.status.rawValue, isBranched: !$0.branch.isEmpty,
                 folder: ($0.folder as NSString).lastPathComponent, approvals: $0.pendingApprovals.count)
         }
         return ViewContent(values: [
-            "canEdit": host.storage != .unavailable, "offer": offer(),
-            "pending": hub.pendingRepository.flatMap(hub.room).map { Pending(room: $0.id, folder: $0.folder) }
+            "canEdit": door.permitsWork, "offer": offer(),
+            "pending": door.permitsWork ? hub.pendingRepository.flatMap(hub.room).map { Pending(room: $0.id, folder: $0.folder) } : nil
         ], lists: ["rooms": ViewContent.list(rows)])
     }
 

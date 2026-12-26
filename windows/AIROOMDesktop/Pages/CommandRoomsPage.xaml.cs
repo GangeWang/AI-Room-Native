@@ -191,11 +191,13 @@ public sealed partial class CommandRoomsPage : HostPage
             Loaded += (_, _) => shown.TrySetResult();
             await shown.Task;
         }
+        if (pending != asked || !NewButton.IsEnabled) return;
         var folder = pending.Folder.Replace('/', '\\');
         var isAgreed = await CommandQuestion.Ask(XamlRoot!, T.Of("這個資料夾還不是 git repo", "This folder is not a git repository yet"),
             T.Of($"AI Room 會在「{folder}」執行 git init，把機密檔寫進 .git/info/exclude（不改 .gitignore），再用其他檔案建立第一筆 commit。機密檔不會進入歷史，資料夾裡的檔案也不會被改動。",
                 $"AI Room will run git init in {folder}, list sensitive files in .git/info/exclude (not .gitignore), and make a first commit of the other files. Sensitive files never enter history, and no file in the folder is changed."),
             T.Of("初始化並開始", "Initialise and start"));
+        if (pending != asked || !NewButton.IsEnabled) return;
         if (isAgreed) await caller.Do("initialize", new { room = pending.Room, folder = pending.Folder });
         else await caller.Do("leaveUninitialized", new { room = pending.Room });
     }
