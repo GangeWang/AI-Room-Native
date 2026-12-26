@@ -580,6 +580,7 @@ public final class ProjectWorkspace {
     /// The round's integration copy, taken from the project folder when the round starts. `fresh` when no work went into
     /// the round yet: a copy that is already there may have been cut off by an older version, which left no mark.
     public func roundFolder(_ round: UUID, original: String, fresh: Bool = false) throws -> URL {
+        try rounds.requireNoWriteBack(round)
         if !fresh, rounds.isComplete(round) { return rounds.workingDirectory(round) }
         if hasRound(round) { try rounds.discard(id: round) }
         return try rounds.prepare(id: round, source: URL(fileURLWithPath: original))
@@ -597,6 +598,7 @@ public final class ProjectWorkspace {
 
     /// A fresh copy of the round's current state for one task attempt.
     public func taskFolder(_ task: UUID, round: UUID) throws -> URL {
+        try rounds.requireNoWriteBack(round)
         if exists(tasks.stageDirectory(task)) { try tasks.discard(id: task) }
         return try tasks.prepare(id: task, source: rounds.workingDirectory(round))
     }
@@ -626,6 +628,7 @@ public final class ProjectWorkspace {
         }
         if let receipt = try read(mergeMark(task, round: round)) { return receipt }
         guard tasks.wasInterrupted(task) else { return nil }
+        try rounds.requireNoWriteBack(round)
         let receipt = try read(coverage(task)) ?? FlowMergeReceipt(count: 0)
         do { try tasks.finishWriteBack(id: task, original: rounds.workingDirectory(round)) { try remember(task, round: round, receipt) } }
         catch WorkspaceError.conflict { return nil } // Then it is done again. Any other failure can pass, and the work is kept.
@@ -650,6 +653,7 @@ public final class ProjectWorkspace {
 
     @discardableResult
     func mergeTask(_ task: UUID, round: UUID, receipt: FlowMergeReceipt) throws -> [FileChange] {
+        try rounds.requireNoWriteBack(round)
         try receipt.encoded().write(to: coverage(task), options: .atomic)
         // Part of the merge: when it cannot be remembered, the files go back.
         let merged = try tasks.apply(id: task, original: rounds.workingDirectory(round), rebaseline: false) { _ in try remember(task, round: round, receipt) }
@@ -669,6 +673,7 @@ public final class ProjectWorkspace {
     /// app stopped before it could save that it was accepted. The next version then replaces that one.
     /// Without a whole copy it goes on from the project folder. False when that shows that the round's work is lost.
     public func reopenRound(_ round: UUID, original: String, reported: [FileChange]) throws -> Bool {
+        try rounds.requireNoWriteBack(round)
         let folder = URL(fileURLWithPath: original)
         guard rounds.isComplete(round) else {
             _ = try roundFolder(round, original: original)
@@ -700,6 +705,7 @@ public final class ProjectWorkspace {
     /// the app stopped before it could save that the round was accepted, are no conflict. The owner accepts what was
     /// `reported`, so nothing else is written. The copy stays until `dropRound`.
     public func acceptRound(_ round: UUID, original: String, reported: [FileChange]? = nil) throws {
+        try rounds.requireNoWriteBack(round)
         let folder = URL(fileURLWithPath: original)
         if let reported {
             let others = try unreported(round, reported).map(\.path)

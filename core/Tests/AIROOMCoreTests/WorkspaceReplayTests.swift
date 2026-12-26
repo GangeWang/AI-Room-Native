@@ -234,4 +234,86 @@ final class WorkspaceReplayTests: XCTestCase {
         XCTAssertEqual(try text(b), "old")
         XCTAssertTrue(try directory.recoveryEdits(edits).isEmpty)
     }
+
+    func testApplyCannotPublishAnAlteredReplacement() throws {
+        let file = try put("old", "a", in: source)
+        let edited = try put("new", "new", in: root)
+        let journal = root.appendingPathComponent("write-back.json")
+        let recovery = DeskRecovery(folder: source, journal: journal, targets: [:])
+        let record = try recovery.prepare([.init(path: "a", before: file, after: edited)], preservePermissions: true) { _, _ in [:] }
+        try put("bad", "after-0", in: recovery.transactionFolder(record.id))
+        XCTAssertThrowsError(try recovery.apply(record))
+        XCTAssertEqual(try text(file), "old")
+        XCTAssertTrue(fm.fileExists(atPath: journal.path))
+    }
+
+    func testRecoveryChecksTheWholeBaselineBeforeChangingTheOwnerFolder() throws {
+        let file = try put("old", "a", in: source)
+        let before = try put("old", "baseline/nested/a", in: root)
+        let baseline = root.appendingPathComponent("baseline")
+        let work = root.appendingPathComponent("work")
+        let edited = try put("new", "nested/a", in: work)
+        let journal = root.appendingPathComponent("write-back.json")
+        let recovery = DeskRecovery(folder: source, journal: journal, targets: [.baseline: baseline])
+        let record = try recovery.prepare([.init(path: "a", before: before, after: edited)], preservePermissions: true) { _, _ in
+            [.baseline: work]
+        }
+        try put("new", "a", in: source)
+        try put("new", "nested/a", in: baseline)
+        let saved = recovery.transactionFolder(record.id).appendingPathComponent("baseline-before")
+        try put("bad", "nested/a", in: saved)
+        XCTAssertEqual(try recovery.availableAction(Data(contentsOf: journal)), .inspectUnavailable)
+        XCTAssertThrowsError(try recovery.recover { url in XCTFail("Unexpected cleanup"); return url })
+        XCTAssertEqual(try text(file), "new")
+        XCTAssertEqual(try text(before), "new")
+        XCTAssertTrue(fm.fileExists(atPath: journal.path))
+    }
+
+    func testValidEmptyOriginalIsNotMistakenForTruncation() throws {
+        let file = try put("", "a", in: source)
+        let edited = try put("new", "new", in: root)
+        let journal = root.appendingPathComponent("write-back.json")
+        let recovery = DeskRecovery(folder: source, journal: journal, targets: [:])
+        _ = try recovery.prepare([.init(path: "a", before: file, after: edited)], preservePermissions: true) { _, _ in [:] }
+        try put("new", "a", in: source)
+        _ = try recovery.recover { url in
+            let trash = root.appendingPathComponent(UUID().uuidString)
+            try fm.moveItem(at: url, to: trash)
+            return trash
+        }
+        XCTAssertEqual(try text(file), "")
+        XCTAssertFalse(fm.fileExists(atPath: journal.path))
+    }
+
+    #if !os(Windows)
+    func testDigestDistinguishesNamesPermissionsAndLinksWithoutReadingLinkTargets() throws {
+        let journal = root.appendingPathComponent("write-back.json")
+        let baseline = root.appendingPathComponent("baseline")
+        let work = root.appendingPathComponent("work")
+        let item = try put("same", "item", in: baseline)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: item.path)
+        try put("same", "item", in: work)
+        let link = baseline.appendingPathComponent("alias")
+        try fm.createSymbolicLink(atPath: link.path, withDestinationPath: "missing")
+        let recovery = DeskRecovery(folder: source, journal: journal, targets: [.baseline: baseline])
+        let record = try recovery.prepare([], preservePermissions: true) { _, _ in [.baseline: work] }
+        let saved = recovery.transactionFolder(record.id).appendingPathComponent("baseline-before")
+        let stored = saved.appendingPathComponent("item")
+        let data = try Data(contentsOf: journal)
+        XCTAssertEqual(recovery.availableAction(data), .recover)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stored.path)
+        XCTAssertEqual(recovery.availableAction(data), .inspectUnavailable)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: stored.path)
+        let renamed = saved.appendingPathComponent("renamed")
+        try fm.moveItem(at: stored, to: renamed)
+        XCTAssertEqual(recovery.availableAction(data), .inspectUnavailable)
+        try fm.moveItem(at: renamed, to: stored)
+        XCTAssertEqual(recovery.availableAction(data), .recover)
+        let alias = saved.appendingPathComponent("alias")
+        try fm.removeItem(at: alias)
+        try fm.createSymbolicLink(atPath: alias.path, withDestinationPath: "elsewhere")
+        XCTAssertEqual(recovery.availableAction(data), .inspectUnavailable)
+    }
+    #endif
+
 }

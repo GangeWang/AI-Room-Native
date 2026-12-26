@@ -25,7 +25,7 @@ for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostT
              CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
-             ProjectFlowTests ProjectFlowCoordinatorTests ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
+             ProjectFlowTests ProjectFlowCoordinatorTests ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectWriteRecoveryTests ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
              LiveStageTests \
              OBSShowDirectorTests LiveStageDirectorTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"

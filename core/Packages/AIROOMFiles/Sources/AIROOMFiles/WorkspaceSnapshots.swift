@@ -52,7 +52,45 @@ public struct WorkspaceSnapshots {
         return files
     }
 
+    public enum Item {
+        case regular(permissions: Int?)
+        case directory(names: [String])
+        case symbolicLink(destination: String)
+    }
+
+    /// Inspect one frozen item, streaming file bytes without following a link or
+    /// loading a whole workspace into memory. Never traverse a link's destination.
+    public func inspect(_ url: URL, receive: (Data) -> Void) throws -> Item {
+        guard let entry = try TransactionFiles(manager: manager).entry(at: url) else {
+            throw WorkspaceFileError.missing(url.path)
+        }
+        switch entry.kind {
+        case .regular:
+            return .regular(permissions: try WorkspaceRoot.readSnapshot(url, receive: receive))
+        case .directory:
+            return .directory(names: try manager.contentsOfDirectory(atPath: filePath(url)))
+        case .other:
+            return .symbolicLink(destination: try manager.destinationOfSymbolicLink(atPath: filePath(url)))
+        }
+    }
+
     public func sameTree(_ a: URL, _ b: URL) throws -> Bool {
+        #if os(Windows)
+        // Foundation can report a missing item for an existing receipt below a long
+        // transaction path. Inspect ordinary entries through the same Win32 path as equal().
+        let entries = TransactionFiles(manager: manager)
+        guard let left = try entries.entry(at: a), let right = try entries.entry(at: b) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        if left.kind == .regular && right.kind == .regular {
+            return try WorkspaceRoot.equal(a, b, checkPermissions: true)
+        }
+        if left.kind == .other || right.kind == .other {
+            guard left.kind == .other, right.kind == .other else { return false }
+            return try manager.destinationOfSymbolicLink(atPath: filePath(a)) == manager.destinationOfSymbolicLink(atPath: filePath(b))
+        }
+        guard left.kind == .directory, right.kind == .directory else { return false }
+        #else
         let keys: Set<URLResourceKey> = [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey]
         let left = try a.resourceValues(forKeys: keys), right = try b.resourceValues(forKeys: keys)
         if left.isSymbolicLink == true || right.isSymbolicLink == true {
@@ -63,8 +101,9 @@ public struct WorkspaceSnapshots {
             return try WorkspaceRoot.equal(a, b, checkPermissions: true)
         }
         guard left.isDirectory == true, right.isDirectory == true else { return false }
-        let names = try manager.contentsOfDirectory(atPath: a.path).sorted()
-        guard try names == manager.contentsOfDirectory(atPath: b.path).sorted() else { return false }
+        #endif
+        let names = try manager.contentsOfDirectory(atPath: filePath(a)).sorted()
+        guard try names == manager.contentsOfDirectory(atPath: filePath(b)).sorted() else { return false }
         return try names.allSatisfy { try sameTree(a.appendingPathComponent($0), b.appendingPathComponent($0)) }
     }
 }
