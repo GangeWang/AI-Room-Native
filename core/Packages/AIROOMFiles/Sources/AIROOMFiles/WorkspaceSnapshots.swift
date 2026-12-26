@@ -52,6 +52,28 @@ public struct WorkspaceSnapshots {
         return files
     }
 
+    public enum Item {
+        case regular(permissions: Int?)
+        case directory(names: [String])
+        case symbolicLink(destination: String)
+    }
+
+    /// Inspect one frozen item, streaming file bytes without following a link or
+    /// loading a whole workspace into memory. Never traverse a link's destination.
+    public func inspect(_ url: URL, receive: (Data) -> Void) throws -> Item {
+        guard let entry = try TransactionFiles(manager: manager).entry(at: url) else {
+            throw WorkspaceFileError.missing(url.path)
+        }
+        switch entry.kind {
+        case .regular:
+            return .regular(permissions: try WorkspaceRoot.readSnapshot(url, receive: receive))
+        case .directory:
+            return .directory(names: try manager.contentsOfDirectory(atPath: filePath(url)))
+        case .other:
+            return .symbolicLink(destination: try manager.destinationOfSymbolicLink(atPath: filePath(url)))
+        }
+    }
+
     public func sameTree(_ a: URL, _ b: URL) throws -> Bool {
         #if os(Windows)
         // Foundation can report a missing item for an existing receipt below a long

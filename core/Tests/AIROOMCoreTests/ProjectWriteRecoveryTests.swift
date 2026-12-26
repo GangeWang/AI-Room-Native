@@ -370,4 +370,197 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         XCTAssertNil(b.text("new.txt"))
         XCTAssertEqual(b.text("extra.txt"), "owner")
     }
+
+    private func folder(_ a: Attempt) throws -> URL {
+        let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: a.journal))
+        return a.stage.appendingPathComponent("transaction-\(record.id.uuidString)")
+    }
+
+    private func refuseDamage(_ a: Attempt, prior: Bool = false, change: (URL) throws -> Void) throws {
+        let seen = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        let bytes = try Data(contentsOf: a.journal)
+        let receipt = a.stage.appendingPathComponent("written")
+        let oldReceipt = root.appendingPathComponent("receipt-copy")
+        try fm.copyItem(at: receipt, to: oldReceipt)
+        XCTAssertTrue(seen.canRecover)
+        try change(folder(a))
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertFalse(notice.canRecover)
+        XCTAssertTrue(notice.canFinishManually)
+        XCTAssertThrowsError(try a.flows.recoverWrite(seen))
+        XCTAssertThrowsError(try a.flows.recoverWrite(notice))
+        // Direct recovery must also refuse corruption when a host does not consult the UI.
+        let direct = DeskRecovery(folder: a.b.source, journal: a.journal, targets: [.written: receipt])
+        XCTAssertThrowsError(try direct.recover { url in XCTFail("Moved \(url)"); return url })
+        XCTAssertEqual(a.b.text("kept/keep.txt"), prior ? "A2" : "A1")
+        XCTAssertEqual(a.b.text("sample.txt"), prior ? "B2" : "B1")
+        XCTAssertTrue(try WorkspaceCopies().snapshots.sameTree(receipt, oldReceipt))
+        XCTAssertEqual(try Data(contentsOf: a.journal), bytes)
+        XCTAssertTrue(moves.isEmpty)
+    }
+
+    func testADamagedSnapshotIsNotWrittenIntoTheProject() async throws {
+        try refuseDamage(await interrupted()) { try Data().write(to: $0.appendingPathComponent("before-0")) }
+    }
+
+    func testChangedReplacementOfSameLengthIsNotProofOfAnEarlierWrite() async throws {
+        try refuseDamage(await interrupted()) { try Data("AA".utf8).write(to: $0.appendingPathComponent("after-0")) }
+    }
+
+    func testDamagedPriorReceiptIsRejectedBeforeRestoringAnyFile() async throws {
+        try refuseDamage(await interrupted(prior: true), prior: true) { tx in
+            // Use a short, private path for the injected change even on Windows.
+            let saved = tx.appendingPathComponent("written-before")
+            let temp = root.appendingPathComponent("damaged")
+            try fm.moveItem(at: saved, to: temp)
+            let receipt = temp.appendingPathComponent("files.json")
+            try Data("[]".utf8).write(to: receipt)
+            try fm.moveItem(at: temp, to: saved)
+        }
+    }
+
+    func testAnIncompleteManifestCannotDisableOneCheck() async throws {
+        let a = try await interrupted()
+        var record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: a.journal))
+        XCTAssertNotNil(record.digests?.removeValue(forKey: "before-0"))
+        try JSONEncoder().encode(record).write(to: a.journal)
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertFalse(notice.canRecover)
+        XCTAssertThrowsError(try a.flows.recoverWrite(notice))
+        XCTAssertTrue(exists(a.journal))
+        XCTAssertEqual(a.b.text("sample.txt"), "B1")
+    }
+
+    func testPreviousSnapshotJournalWithoutDigestsStillRecovers() async throws {
+        let a = try await interrupted()
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: a.journal)) as? [String: Any])
+        XCTAssertNotNil(object.removeValue(forKey: "digests"))
+        var project = try XCTUnwrap(object["project"] as? [String: Any])
+        project.removeValue(forKey: "volumeUUID")
+        object["project"] = project
+        try JSONSerialization.data(withJSONObject: object).write(to: a.journal)
+        try a.flows.recoverWrite(XCTUnwrap(a.flows.pendingWrite(a.b.id)))
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "Kept")
+        XCTAssertEqual(a.b.text("sample.txt"), "Original fixture")
+        XCTAssertFalse(exists(a.journal))
+    }
+
+    func testRemountRequiresTheOriginalDirectoryAndVolumeEvidence() async throws {
+        let a = try await interrupted()
+        let identity = try ProjectWriteIdentity(a.b.source, round: XCTUnwrap(a.b.flow.activeRound?.id))
+        let base = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(identity)) as? [String: Any])
+        func altered(_ changes: (inout [String: Any]) -> Void) throws -> ProjectWriteIdentity {
+            var value = base
+            changes(&value)
+            return try JSONDecoder().decode(ProjectWriteIdentity.self, from: JSONSerialization.data(withJSONObject: value))
+        }
+        func validate(_ changed: ProjectWriteIdentity) throws {
+            try changed.validate(a.b.source, journal: a.journal)
+        }
+        let otherVolume = try XCTUnwrap(base["volume"] as? NSNumber).uint64Value ^ 1
+        let remounted = try altered { $0["volume"] = otherVolume }
+        #if os(Windows)
+        XCTAssertThrowsError(try validate(remounted))
+        #else
+        if let seconds = base["birthSeconds"] as? NSNumber, seconds.intValue != 0 {
+            try validate(remounted)
+        } else {
+            XCTAssertThrowsError(try validate(remounted))
+        }
+        #endif
+        XCTAssertThrowsError(try validate(altered {
+            $0["volume"] = otherVolume
+            $0.removeValue(forKey: "birthSeconds")
+            $0.removeValue(forKey: "birthNanoseconds")
+        }))
+        XCTAssertThrowsError(try validate(altered { $0["upper"] = 42 }))
+        XCTAssertThrowsError(try validate(altered { $0["birthSeconds"] = -1 }))
+        XCTAssertThrowsError(try validate(altered { $0["volumeUUID"] = UUID().uuidString }))
+        XCTAssertThrowsError(try validate(altered { $0["round"] = UUID().uuidString }))
+    }
+
+    func testInjectedScanFailureDoesNotReportAClearProject() async throws {
+        let a = try await interrupted()
+        let recovery = ProjectWriteRecovery(root: a.store.root, flow: a.b.flow, files: FailedRoundScan())
+        let notice = try XCTUnwrap(recovery.notice())
+        XCTAssertFalse(notice.canRecover)
+        XCTAssertFalse(notice.canFinishManually)
+        XCTAssertEqual(notice.journal.lastPathComponent, "rounds")
+        XCTAssertThrowsError(try recovery.requireClear())
+        XCTAssertTrue(exists(a.journal))
+    }
+
+    func testInterruptedReceiptRestorationKeepsTheJournalForRetry() async throws {
+        let a = try await interrupted(prior: true)
+        let failure = FailedReceiptRestore()
+        let recovery = ProjectWriteRecovery(root: a.store.root, flow: a.b.flow, copies: WorkspaceCopies(manager: failure))
+        let seen = try XCTUnwrap(recovery.notice())
+        XCTAssertThrowsError(try recovery.resolve(seen, manual: false) { _ in XCTFail("Unexpected cleanup") })
+        XCTAssertTrue(failure.attempted)
+        XCTAssertTrue(exists(a.journal))
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "A1")
+        XCTAssertEqual(a.b.text("sample.txt"), "B1")
+        let relaunched = try restart(a.store, a.b)
+        try relaunched.flows.recoverWrite(XCTUnwrap(relaunched.flows.pendingWrite(a.b.id)))
+        XCTAssertTrue(try WorkspaceCopies().snapshots.sameTree(a.stage.appendingPathComponent("written"), root.appendingPathComponent("prior")))
+        XCTAssertFalse(exists(a.journal))
+    }
+
+    private func staged(_ files: [String: String]) throws -> (WorkspaceStaging, UUID, URL, URL) {
+        let project = root.appendingPathComponent("p"), id = UUID()
+        try fm.createDirectory(at: project, withIntermediateDirectories: false)
+        for (path, text) in files { try write(text, to: project.appendingPathComponent(path)) }
+        let staging = try WorkspaceStaging(storage: root.appendingPathComponent("rounds"))
+        return (staging, id, project, try staging.prepare(id: id, source: project))
+    }
+
+    func testAFoundReceiptSurvivesTheNextAcceptance() async throws {
+        let (staging, id, project, work) = try staged(["a": "orig", "b": "orig"])
+        try write("V1", to: work.appendingPathComponent("a"))
+        try write("V1", to: project.appendingPathComponent("a"))
+        try staging.rememberFound(id: id, original: project)
+        try write("orig", to: work.appendingPathComponent("a"))
+        try write("V2", to: work.appendingPathComponent("b"))
+        try staging.writeBack(id: id, original: project, remembers: true)
+        try write("V3", to: work.appendingPathComponent("a"))
+        try staging.writeBack(id: id, original: project, remembers: true)
+        XCTAssertEqual(try String(contentsOf: project.appendingPathComponent("a"), encoding: .utf8), "V3")
+    }
+
+    #if !os(Windows)
+    func testPermissionsTheOwnerChangedAreKept() async throws {
+        let (staging, id, project, work) = try staged(["a": "old"])
+        let file = project.appendingPathComponent("a")
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        let handle = try FileHandle(forWritingTo: work.appendingPathComponent("a"))
+        try handle.write(contentsOf: Data("new".utf8))
+        try handle.close()
+        try staging.writeBack(id: id, original: project, remembers: true)
+        XCTAssertEqual(try fm.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o755)
+        let written = staging.stageDirectory(id).appendingPathComponent("written")
+        let version = try XCTUnwrap(fm.contentsOfDirectory(atPath: written.path).first { $0 != "files.json" })
+        XCTAssertEqual(try fm.attributesOfItem(atPath: written.appendingPathComponent(version).path)[.posixPermissions] as? Int, 0o755)
+    }
+    #endif
+}
+
+private struct FailedRoundScan: ProjectWriteFiles {
+    func entry(at url: URL) throws -> TransactionFiles.Entry? {
+        try TransactionFiles().entry(at: url)
+    }
+
+    func children(of directory: URL) throws -> [URL] {
+        throw CocoaError(.fileReadNoPermission)
+    }
+}
+
+private final class FailedReceiptRestore: FileManager, @unchecked Sendable {
+    var attempted = false
+    override func copyItem(at source: URL, to destination: URL) throws {
+        if source.lastPathComponent == "written-before" {
+            attempted = true
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        try super.copyItem(at: source, to: destination)
+    }
 }

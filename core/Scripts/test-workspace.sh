@@ -22,7 +22,7 @@ for package in AIROOMFiles AIROOMCrypto; do
 done
 cp Sources/AIROOMCore/{WorkspaceDirectory,WorkspaceStaging,FileLockTable,PrivacyGuard}.swift "$core/"
 cp Sources/AIROOMCore/{NoteTemplate,FailureNote,RuntimeNote}.swift "$core/"
-cp Sources/AIROOMCore/{ProjectDeletionJournal,StateProtector,DeskWorkspace,DeskRecovery}.swift "$core/"
+cp Sources/AIROOMCore/{ProjectDeletionJournal,StateProtector,DeskWorkspace,DeskRecovery,ProjectWriteIdentity,RecoveryIntegrity}.swift "$core/"
 cp Tests/AIROOMCoreTests/{WorkspaceReplayTests,TrashReplayTests}.swift "$stage/Tests/WorkspaceReplayTests/"
 # The CLI prompt and environment builders are not used by this replay. Any
 # unexpected invocation must fail visibly. Use the real SHA-256 for release checks.
