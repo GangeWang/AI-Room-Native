@@ -3,47 +3,49 @@ import AIROOMIdentity
 import Foundation
 
 /// The message being written in the lounge, whom it is for and which question it answers. Like
-/// the Mac app's it is not saved, and it belongs to one topic: another topic starts empty.
+/// on the Mac it is not saved to disk. Each topic keeps its own text for this session.
 @MainActor
 final class LoungeDraft {
     /// `after` is the owner's last message: a draft typed before it is not the draft that follows it.
     struct Known: Encodable, Equatable { let text: String, edit: Int, after: UUID?, target: MemberID?, answering: UUID? }
 
-    private var room: UUID?
-    private(set) var text = ""
-    /// The client's count of its own edits, so it can tell its echo from a change made here.
-    private var edit = 0
-    private var chosen: MemberID?, question: UUID?
-
-    private func enter(_ id: UUID) {
-        guard room != id else { return }
-        (room, text, chosen, question) = (id, "", nil, nil)
+    private struct Entry {
+        var text = ""
+        var chosen: MemberID?, question: UUID?
     }
+
+    private var topics: [UUID: Entry] = [:]
+    /// One editor counts its changes across all topics, including switches.
+    private var edit = 0
 
     func type(_ words: String, edit: Int, in id: UUID) {
-        enter(id)
-        (text, self.edit) = (words, edit)
+        topics[id, default: Entry()].text = words
+        self.edit = edit
     }
 
-    func choose(_ agent: MemberID?, in id: UUID) { enter(id); chosen = agent }
+    func choose(_ agent: MemberID?, in id: UUID) { topics[id, default: Entry()].chosen = agent }
 
     /// The answer goes to whoever asked, unless the owner already named someone.
     func answer(_ asked: LoungeQuestion, by name: String, in id: UUID) {
-        enter(id)
-        question = asked.id
-        if !text.hasPrefix("@") { text = "@\(name) " + text }
+        var entry = topics[id] ?? Entry()
+        entry.question = asked.id
+        if !entry.text.hasPrefix("@") { entry.text = "@\(name) " + entry.text }
+        topics[id] = entry
     }
 
-    func clear() { (text, question) = ("", nil) }
+    func clear(in id: UUID) {
+        topics[id]?.text = ""
+        topics[id]?.question = nil
+    }
 
-    func text(in id: UUID) -> String { id == room ? text : "" }
+    func text(in id: UUID) -> String { topics[id]?.text ?? "" }
     /// Someone who left the room or was switched off is no longer asked.
     func target(in room: TeamRoom, of enabled: [MemberID]) -> MemberID? {
-        guard room.id == self.room, let chosen, room.participants.contains(chosen), enabled.contains(chosen) else { return nil }
+        guard let chosen = topics[room.id]?.chosen, room.participants.contains(chosen), enabled.contains(chosen) else { return nil }
         return chosen
     }
     func answering(in room: TeamRoom) -> UUID? {
-        guard room.id == self.room, room.lounge.pendingQuestions.contains(where: { $0.id == question }) else { return nil }
+        guard let question = topics[room.id]?.question, room.lounge.pendingQuestions.contains(where: { $0.id == question }) else { return nil }
         return question
     }
 

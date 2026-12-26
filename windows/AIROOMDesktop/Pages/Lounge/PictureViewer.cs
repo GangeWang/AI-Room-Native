@@ -20,16 +20,16 @@ internal sealed class PictureViewer
     readonly Border stage = new() { MinHeight = 200, CornerRadius = new CornerRadius(10), Child = new ProgressRing { Width = 28, Height = 28 } };
     readonly Button save, copy, edit;
     byte[]? bytes;
-    bool wantsEdit;
+    bool wantsEdit, canSave, loaded;
 
-    public PictureViewer(Workstation station, RoomPicture picture, bool canDraw)
+    public PictureViewer(Workstation station, RoomPicture picture, bool canDraw, bool canSave)
     {
         (this.station, this.picture) = (station, picture);
         save = Tool("\uE74E", T.Of("另存新檔…", "Save As…"), Save);
         copy = Tool("\uE8C8", T.Of("拷貝", "Copy"), Copy);
         edit = Tool("\uE70F", T.Of("以這張修改", "Edit from this"), () => { wantsEdit = true; dialog!.Hide(); });
         save.IsEnabled = copy.IsEnabled = false;
-        edit.IsEnabled = canDraw;
+        Allow(canDraw, canSave);
         var content = new StackPanel { Spacing = 12, Width = 680, Children = { stage } };
         if (picture.Prompt is { } prompt)
         {
@@ -51,7 +51,12 @@ internal sealed class PictureViewer
         return wantsEdit;
     }
 
-    public void Allow(bool canDraw) => edit.IsEnabled = canDraw;
+    public void Allow(bool canDraw, bool canSave)
+    {
+        this.canSave = canSave;
+        edit.IsEnabled = canDraw;
+        save.IsEnabled = canSave && loaded;
+    }
 
     static Button Tool(string glyph, string text, Action action)
     {
@@ -74,7 +79,8 @@ internal sealed class PictureViewer
             var source = new BitmapImage();
             await source.SetSourceAsync(stream);
             stage.Child = new Image { Source = source, MaxHeight = 460, Stretch = Stretch.Uniform };
-            save.IsEnabled = copy.IsEnabled = true;
+            loaded = copy.IsEnabled = true;
+            save.IsEnabled = canSave;
         }
         catch (Exception error) when (error is Client.HostException or FormatException or System.Runtime.InteropServices.COMException)
         {
@@ -93,6 +99,7 @@ internal sealed class PictureViewer
 
     async void Save()
     {
+        if (!canSave || !loaded) return;
         var extension = picture.MediaType switch { "image/jpeg" => ".jpg", "image/webp" => ".webp", _ => ".png" };
         await NewFile.Save(stage, Path.GetFileNameWithoutExtension(picture.FileName), T.Of("圖片", "Picture"), extension,
             path => station.Do("lounge.savePicture", new { picture = picture.Id, path }));

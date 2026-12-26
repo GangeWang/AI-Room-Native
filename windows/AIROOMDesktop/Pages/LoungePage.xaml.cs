@@ -39,7 +39,7 @@ public sealed partial class LoungePage : HostPage
     object Here => new { room = state.Room?.Id };
     /// <summary>A chat takes another message while members talk; a meeting finishes its round first.</summary>
     bool CanSend => state is { Room: not null, CanSave: true, IsLive: false } && (!state.IsRunning || !state.Room.IsMeeting) && !isSending
-        && !Composer.IsComposing && !string.IsNullOrWhiteSpace(draft.Text);
+        && (answering is not null || state.Present.Any()) && !Composer.IsComposing && !string.IsNullOrWhiteSpace(draft.Text);
 
     protected override void Opened()
     {
@@ -100,11 +100,11 @@ public sealed partial class LoungePage : HostPage
         state = now;
         canDraw = View.Value<bool>("canDraw");
         drawing?.Allow(canDraw);
-        viewer?.Allow(canDraw);
+        viewer?.Allow(canDraw, state.CanSave);
         var isMemberChange = changes.Any("members");
         if (isMemberChange) looks = state.Members.ToDictionary(member => member.Look.Id, member => member.Look);
         if (changes.Any("room", "topics", "members", "shared", "activity", "isRunning", "isLive", "canEdit", "canSave")) Header.Show(state);
-        if (changes.Any("draft") && View.Value<Draft>("draft") is { } known) ShowDraft(known);
+        if ((isAnother || changes.Any("draft")) && View.Value<Draft>("draft") is { } known) ShowDraft(known);
         if (changes.Any("members", "draft", "room")) ShowTargets();
         if (changes.Any("questions", "hands", "members", "draft", "room", "isRunning", "canEdit", "canSave")) ShowWaiting();
         if (changes.Any("entries") || isMemberChange || isAnother) ShowEntries(isMemberChange);
@@ -173,8 +173,9 @@ public sealed partial class LoungePage : HostPage
     void ShowActions()
     {
         Composer.IsReadOnly = !state.CanEdit || isSending || state.Room is null;
-        TargetBox.IsEnabled = !state.IsRunning && !state.IsLive;
+        TargetBox.IsEnabled = state.CanSave && !state.IsRunning && !state.IsLive && state.Present.Any();
         HintText.Text = state.IsLive ? T.Of("直播進行中，茶歇室暫停發言；插話請到「直播間」。", "A live show is on; the lounge waits. Cut in from the Live Room.")
+            : !state.Present.Any() && answering is null ? T.Of("先選擇至少一位在場成員，再送出訊息。", "Select at least one participant before sending.")
             : T.Of("用 @名字 指定誰先接話。共用紀錄會傳給所選 AI 供應商。", "Use @name to choose who answers first. Shared history goes to the selected AI vendors.");
         ToolTipService.SetToolTip(HintText, HintText.Text);
         BusyRing.IsActive = state.IsRunning;
@@ -234,7 +235,8 @@ public sealed partial class LoungePage : HostPage
         // Nothing may be typed between the message and the empty editor after it.
         isSending = true;
         ShowActions();
-        if (await Station.Do("lounge.send", Here))
+        var room = state.Room?.Id;
+        if (await Station.Do("lounge.send", new { room }) && state.Room?.Id == room)
         {
             draft.Sent();
             Composer.Replace("");
@@ -260,7 +262,7 @@ public sealed partial class LoungePage : HostPage
     async void OpenPicture(RoomPicture picture)
     {
         if (viewer is not null) return;
-        viewer = new PictureViewer(Station, picture, canDraw);
+        viewer = new PictureViewer(Station, picture, canDraw, state.CanSave);
         try { if (!await viewer.Show(XamlRoot)) return; } finally { viewer = null; }
         await Draw("", picture);
     }

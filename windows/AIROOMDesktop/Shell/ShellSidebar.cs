@@ -25,6 +25,7 @@ internal sealed class ShellSidebar
     readonly Dictionary<string, MemberRow> members = [];
     readonly Dictionary<Guid, (NavigationViewItem Item, string Title)> projects = [];
     SidebarTarget? selection;
+    NavigationViewItem? newProject;
     string built = "";
     bool handling;
 
@@ -47,7 +48,7 @@ internal sealed class ShellSidebar
     /// reader selects rows instead of clicking them). Two dialogs at once would close the app.</summary>
     void Run(NavigationViewItem? item)
     {
-        if (handling || item?.Tag is not Action action) return;
+        if (handling || item is not { IsEnabled: true, Tag: Action action }) return;
         handling = true;
         view.DispatcherQueue.TryEnqueue(() => handling = false);
         action();
@@ -84,6 +85,7 @@ internal sealed class ShellSidebar
         Count("attention", Shell.Value<int>("attention"));
         Count("command-rooms", Shell.Value<int>("approvals"));
         ShowLive(Shell.Value<bool>("isLive"));
+        if (newProject is not null) newProject.IsEnabled = Shell.Value<string>("storage") == "saved";
     }
 
     void Rebuild(IReadOnlyList<ShellMember> current, IReadOnlyList<ShellProject> listed)
@@ -109,7 +111,8 @@ internal sealed class ShellSidebar
         AddHeader(T.Of("專案", "Projects"));
         AddRoute(top, "projects", T.Of("專案工作區", "Project Workspace"), "\uE8B7");
         foreach (var project in listed) AddProject(project);
-        top.Add(Command(T.Of("新增專案", "New Project"), "\uE710", () => NewProjectRequested?.Invoke()));
+        newProject = Command(T.Of("新增專案", "New Project"), "\uE710", () => NewProjectRequested?.Invoke());
+        top.Add(newProject);
 
         var bottom = view.FooterMenuItems;
         AddRoute(bottom, "quotas", T.Of("用量與額度", "Usage & Quotas"), "\uE9D9");

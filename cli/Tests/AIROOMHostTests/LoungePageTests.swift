@@ -130,6 +130,21 @@ final class LoungePageTests: XCTestCase {
         try await bench.refused("lounge.setStyle", with(["style": "meeting"]), code: "closed")
     }
 
+    func testSuspendedAndMemoryOnlyLoungeRefuseWritingFiles() async throws {
+        try await open()
+        let file = bench.root.appendingPathComponent("test.md")
+        try Data("original".utf8).write(to: file)
+        bench.host.state.storageAvailable = false
+        for memoryOnly in [false, true] {
+            bench.host.state.memoryOnly = memoryOnly
+            let expected = memoryOnly ? "notSaved" : "closed"
+            try await bench.refused("lounge.setTarget", with(["agent": codex]), code: expected)
+            try await bench.refused("lounge.export", with(["path": file.path]), code: expected)
+            try await bench.refused("lounge.savePicture", ["picture": SampleTestCase.id(99).uuidString, "path": file.path], code: expected)
+            XCTAssertEqual(try Data(contentsOf: file), Data("original".utf8))
+        }
+    }
+
     func testAMessageForOneMember() async throws {
         try await open()
         try await type("你先說")
@@ -172,6 +187,30 @@ final class LoungePageTests: XCTestCase {
     }
 
     // MARK: Topics
+
+    func testTwoLoungeTopicsKeepSeparateUnsentTextAndRespondersUntilTheSessionEnds() async throws {
+        try await open()
+        try await type("舊話題 321", edit: 1)
+        try await bench.call("lounge.setTarget", with(["agent": codex]))
+        let other = ["room": Self.other.uuidString]
+        try await bench.call("lounge.open", other)
+        try await bench.wait("second") { bench.object("room")["id"] as? String == Self.other.uuidString }
+        XCTAssertEqual(text, "")
+        try await bench.call("lounge.draft", ["room": Self.other.uuidString, "text": "新話題 654", "edit": 2])
+        try await bench.call("lounge.setTarget", ["room": Self.other.uuidString, "agent": claude])
+        try await bench.wait("second words") { text == "新話題 654" }
+        try await bench.call("lounge.open", here)
+        try await bench.wait("first") { bench.object("room")["id"] as? String == Self.room.uuidString }
+        XCTAssertEqual(text, "舊話題 321")
+        XCTAssertEqual(bench.object("draft")["target"] as? String, codex)
+        XCTAssertEqual(bench.object("draft")["edit"] as? Int, 2, "The client counts edits across topics.")
+        try await type("第三次", edit: 3)
+        try await bench.call("lounge.open", other)
+        try await bench.wait("back") { bench.object("room")["id"] as? String == Self.other.uuidString }
+        XCTAssertEqual(text, "新話題 654")
+        XCTAssertEqual(bench.object("draft")["target"] as? String, claude)
+        XCTAssertTrue(bench.runner.calls.isEmpty)
+    }
 
     func testTopicsAndTheSummaryBetweenThem() async throws {
         try await open { $0.entries = [Self.said(11, nil, "今天先做哪一件？"), Self.said(12, .claude, "驗收")] }

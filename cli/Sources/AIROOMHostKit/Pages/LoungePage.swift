@@ -84,6 +84,7 @@ final class LoungePage: HostPage {
             try door.start(orElse: .nothingToSummarize) { host.lounge.compress(room.id) }
         }
         commands.on("lounge.export") { [self] (with: Copy) in
+            try door.canSave()
             let room = try door.room(with.room)
             do { try entries.markdown(of: room).write(to: URL(fileURLWithPath: with.path), atomically: true, encoding: .utf8) }
             catch { throw HostError("failed", door.words.roomFailure(error)) }
@@ -152,6 +153,7 @@ final class LoungePage: HostPage {
             changed()
         }
         commands.on("lounge.setTarget") { [self] (with: Anyone) in
+            try door.canSave()
             let room = try door.room(with.room)
             if let agent = with.agent, !room.participants.contains(agent) || !host.enabledMemberIDs.contains(agent) {
                 throw HostError("noSuchMember")
@@ -177,7 +179,7 @@ final class LoungePage: HostPage {
                 isSent = host.lounge.send(text, to: room.id, target: draft.target(in: room, of: host.enabledMemberIDs), answering: draft.answering(in: room))
             }
             guard isSent else { throw door.refusal(.notSent) }
-            draft.clear()
+            draft.clear(in: room.id)
             changed()
         }
     }
@@ -213,7 +215,7 @@ final class LoungePage: HostPage {
             "isRunning": host.roomRunning, "isLive": host.activity.liveActive, "activity": progress.map(words.roomProgress),
             "shared": Shared(included: context.includedCount, total: room?.entries.count ?? 0, omitted: context.omittedEntries),
             "draft": room.map { draft.known(in: $0, of: enabled) },
-            "canDraw": pictures.canDraw(in: room), "referenceLimit": LoungeImageReference.limit
+            "canDraw": host.storage.canPersist && pictures.canDraw(in: room), "referenceLimit": LoungeImageReference.limit
         ], lists: [
             "topics": ViewContent.list(host.archive.rooms.filter(\.isLounge).map { Topic(id: $0.id, title: words.roomTitle($0)) }),
             "members": members.map { ViewContent.Entry($0.look.id.rawValue, $0) },

@@ -59,7 +59,7 @@ public sealed partial class LoungeHeader : UserControl
         TopicButton.IsEnabled = idle;
         NewTopicButton.IsEnabled = now.CanSave && idle && !now.IsLive;
         MoreButton.IsEnabled = idle && !now.IsLive && now.Shared.Total > 0;
-        CompressItem.IsEnabled = now.CanSave;
+        CompressItem.IsEnabled = ExportItem.IsEnabled = now.CanSave;
         ClearItem.IsEnabled = now.CanEdit;
 
         var isMeeting = room is { IsMeeting: true };

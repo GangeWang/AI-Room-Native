@@ -47,13 +47,14 @@ final class LoungePictures {
             let references = try with.references.map(reference)
             var isAccepted = false
             try door.carryOut {
-                isAccepted = door.host.loungeSession.generateImage(request: words, references: references, in: room.id) { draft.clear() }
+                isAccepted = door.host.loungeSession.generateImage(request: words, references: references, in: room.id) { draft.clear(in: room.id) }
             }
             guard isAccepted else { throw door.refusal(.cannotDraw) }
             picked = [:]
             changed()
         }
         commands.on("lounge.savePicture") { [self] (with: Copy) in
+            try door.canSave()
             guard let image = stored(with.picture), let data = images.imageData(image) else { throw door.refusal(.noSuchPicture) }
             do { try data.write(to: URL(fileURLWithPath: with.path), options: .atomic) }
             catch { throw HostError("failed", door.words.roomFailure(error)) }
