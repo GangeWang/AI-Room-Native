@@ -82,9 +82,9 @@ def check(root, replay=False):
         verify("AIROOMWindowsSpeech", ["AIROOMWindowsSpeech"], stage | {"AIROOMWindowsSpeech", "CWindowsSpeech"})
         verify("airoom-body", products["airoom-body"],
                stage | {"AIROOMBody", "AIROOMWindowsSpeech", "CWindowsSpeech", "AIROOMWindowsTransport", "CWindowsWebSocket"})
-        verify("AIROOMWindowsStage", ["AIROOMWindowsStage"],
-               core | {"AIROOMWindowsStage", "CWindowsStudio", "AIROOMWindowsSpeech", "CWindowsSpeech",
-                       "AIROOMWindowsTransport", "CWindowsWebSocket"})
+        studio = core | {"AIROOMWindowsStage", "CWindowsStudio", "AIROOMWindowsSpeech", "CWindowsSpeech",
+                         "AIROOMWindowsTransport", "CWindowsWebSocket"}
+        verify("AIROOMWindowsStage", ["AIROOMWindowsStage"], studio)
     verify("AIROOMCore", products["AIROOMCore"], core)
     verify("AIROOMExecutionTests", ["AIROOMExecutionTests"], execution | {"AIROOMExecutionTests"})
     presentation = core | {"AIROOMPresentation"}
@@ -98,6 +98,9 @@ def check(root, replay=False):
     windows = {"AIROOMWindowsStorage", "TestProgramLauncher", "AIROOMWindowsPDF", "CWindowsPDF"} if sys.platform == "win32" else set()
     if windows:
         verify("AIROOMWindowsPDF", ["AIROOMWindowsPDF"], core | {"AIROOMWindowsPDF", "CWindowsPDF"})
+        verify("airoom-host", products["airoom-host"],
+               wording | studio | {"airoom-host", "AIROOMHostKit", "AIROOMWindowsStorage", "AIROOMWindowsPDF", "CWindowsPDF"})
+        verify("airoom-command", products["airoom-command"], wire | {"airoom-command"})
     verify("AIROOMCoreTests", ["AIROOMCoreTests"],
            presentation | {"AIROOMCoreTests"} | (adapters if apple else windows))
     # The host's protocol belongs to no platform; only the program around it does.

@@ -38,11 +38,9 @@ private struct OldPortableExport: Decodable {
               let state = root["state"] as? [String: Any] else { throw PortableExportError.wrongPasswordOrDamaged }
         let normalized = try expand(state, at: [])
         var restored = try OldAppState(JSONSerialization.data(withJSONObject: normalized)).state
-        // A file from a different computer must not grant access to OBS or
-        // ask it to stream or record. Keep the port and display preferences.
-        restored.liveStage.obs.enabled = false
-        restored.liveStage.obs.password = ""
-        restored.liveStage.obs.output = .none
+        // Keep legacy readers and the normal portable import on the same
+        // studio policy, including members absent from the destination.
+        restored.clearStudioAccess()
         var result = PortableExport(state: restored, attachments: exported.attachments, createdAt: exported.createdAt)
         result.version = exported.version
         return result

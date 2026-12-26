@@ -78,11 +78,12 @@ targets += [
     .executableTarget(name: "airoom-command", dependencies: ["AIROOMCommandWire"], path: "windows/Sources/AIROOMCommand")
 ]
 #endif
+var hostDependencies: [Target.Dependency] = ["AIROOMCore", "AIROOMIdentity", "AIROOMPresentation", "AIROOMWording"]
+#if os(Windows)
+hostDependencies.append(.product(name: "AIROOMFiles", package: "AIROOMFiles"))
+#endif
 targets += [
-    .target(name: "AIROOMHostKit", dependencies: [
-        "AIROOMCore", "AIROOMIdentity", "AIROOMPresentation", "AIROOMWording",
-        .product(name: "AIROOMFiles", package: "AIROOMFiles", condition: .when(platforms: [.windows]))
-    ], path: "cli/Sources/AIROOMHostKit"),
+    .target(name: "AIROOMHostKit", dependencies: hostDependencies, path: "cli/Sources/AIROOMHostKit"),
     .testTarget(name: "AIROOMHostTests", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMIdentity", "AIROOMCommandWire", "AIROOMGit"], path: "cli/Tests/AIROOMHostTests")
 ]
 // Existing interface-language and roundtable tests also exercise the host catalog.

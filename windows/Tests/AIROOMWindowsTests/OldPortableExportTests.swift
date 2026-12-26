@@ -22,9 +22,12 @@ final class OldPortableExportTests: XCTestCase {
         let exported = try Data(contentsOf: fixture(name + ".airoomexport"))
         let opened = try PortableExportCodec.open(exported, password: password, using: crypto)
         var original = try OldAppState(Data(contentsOf: fixture(name + ".json"))).state
+        XCTAssertTrue(original.liveStage.characters.contains { !$0.vtsToken.isEmpty })
         original.liveStage.obs.enabled = false
         original.liveStage.obs.password = ""
         original.liveStage.obs.output = .none
+        original.liveStage.vtsEnabled = false
+        for index in original.liveStage.characters.indices { original.liveStage.characters[index].vtsToken = "" }
 
         XCTAssertEqual(opened.version, 1)
         XCTAssertEqual(opened.createdAt, ISO8601DateFormatter().date(from: "2024-05-06T07:08:09Z"))
@@ -41,6 +44,7 @@ final class OldPortableExportTests: XCTestCase {
         XCTAssertTrue(opened.state.liveStage.obs.password.isEmpty)
         XCTAssertEqual(opened.state.liveStage.obs.output, .none)
         XCTAssertEqual(opened.state.liveStage.obs.port, original.liveStage.obs.port)
+        XCTAssertEqual(opened.state.liveStage, original.liveStage)
     }
 
     func testUnknownOrdinalBooleanFractionAndNameCannotSilentlyEmptyARoundtable() throws {
@@ -89,6 +93,9 @@ final class OldPortableExportTests: XCTestCase {
         XCTAssertFalse(opened.state.machineSettings.isEmpty)
         let restored = try store.importPortable(opened)
         XCTAssertTrue(restored.machineSettings.isEmpty)
+        XCTAssertTrue(restored.liveStage.characters.allSatisfy { $0.vtsToken.isEmpty })
+        XCTAssertFalse(restored.liveStage.vtsEnabled)
+        XCTAssertEqual(restored.liveStage.obs.output, .none)
         XCTAssertEqual(restored.scheduleRuns.map(\.outcome), [.failed])
         XCTAssertEqual(try store.loadAttachment(id: XCTUnwrap(UUID(uuidString: id))), Data("AI".utf8))
         XCTAssertEqual(try store.load(), restored)
