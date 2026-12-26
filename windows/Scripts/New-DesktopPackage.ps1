@@ -77,6 +77,7 @@ try {
     Copy-DesktopSwiftRuntime $swiftDLLs $vcDLLs $helpers
     Copy-DesktopVCRuntime $vcDLLs $app
     Copy-DesktopNotices $root $scratch $app
+    Copy-Item -LiteralPath "$PSScriptRoot/Packaging/Cutover.zh-Hant.md" -Destination $app
     Assert-DesktopPackageTree $app
 
     $inventory = [ordered]@{

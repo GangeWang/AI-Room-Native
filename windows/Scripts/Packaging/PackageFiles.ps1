@@ -19,7 +19,7 @@ function Assert-DesktopPackageTree {
         'AIROOM.exe','AIROOM.dll','AIROOMClient.dll','AIROOM.deps.json','AIROOM.runtimeconfig.json',
         'coreclr.dll','hostfxr.dll','hostpolicy.dll','Microsoft.WindowsAppRuntime.dll','Microsoft.UI.Xaml.dll',
         'vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll','Assets/airoom.ico','Assets/airoom.png',
-        'Assets/ARTWORK_NOTICE.txt','LICENSE.md','Licenses/Runtime/sources.json','Licenses/Runtime/Swift.txt',
+        'Assets/ARTWORK_NOTICE.txt','LICENSE.md','Cutover.zh-Hant.md','Licenses/Runtime/sources.json','Licenses/Runtime/Swift.txt',
         'Licenses/Runtime/Unicode-ICU.txt','Licenses/Runtime/MSVC-Runtime.txt','Licenses/swift-crypto.txt',
         'host/airoom-host.exe','host/airoom-command.exe','host/airoom-body.exe',
         'host/swiftCore.dll','host/Foundation.dll','host/_FoundationICU.dll','host/vcruntime140.dll'

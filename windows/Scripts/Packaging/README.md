@@ -10,6 +10,8 @@ $dist = Join-Path $build 'dist'
 
 成功時會列出 ZIP 和 SHA-256 的位置，旁邊有可直接驗證的 AIROOM 目錄。每輪輸出使用獨立目錄，避免蓋掉已驗過的版本。失敗時保留工作檔方便除錯，只有通過檢查才產生 ZIP 和摘要。舊版的 build.ps1 維持原用途。
 
+資料擁有者請先看[切換與退回](Cutover.zh-Hant.md)。同一份說明會放在 ZIP 內的 AIROOM.exe 旁。
+
 ## 建置環境
 
 - Windows x64，Swift 6.4.3、.NET SDK 10、Visual Studio 2022 C++ x64 建置工具及 Windows SDK。PowerShell 要找得到 swift、swiftCore.dll、llvm-readobj 和 dotnet。建置前備妥 Package.resolved 和 .NET 專案指定的套件。
@@ -57,6 +59,22 @@ if ($LASTEXITCODE) { throw '無法建立驗收用的舊核心' }
 3. 新版更名後不能再搬一次覆蓋新資料。回讀舊版時仍須看到舊稱呼、草稿、附件和原排程，且來源檔雜湊全數相同。每案在測試目錄產生 result.json。
 
 真正切換只由擁有者操作。舊版須先完全關閉，保留兩份安裝與舊資料夾。若要退回，先退出新版並保留新版資料，再使用原來的舊程式和原資料。新版新增的內容無法自動帶回舊版。不要將新舊目錄彼此覆蓋，也不要同時啟用兩邊的自動工作。
+
+## 維護與排除問題
+
+- 只用空的輸出目錄。新版程式和 host 三個工具必須出自同一次建置，不能拿上次的 DLL 或身體工具填補失敗的步驟。保留上一版的完整安裝目錄與 ZIP，方便退回。
+- 試用不應只指定 --data。舊資料位置仍由 APPDATA 和 LOCALAPPDATA 決定，驗收腳本會一起隔離並指定本次的 AIROOM_HOST_EXE。檢查正式啟動問題時，留意開發用環境是否還指向其他建置的宿主。
+- C++ 的 VC 元件來自 Visual Studio 的 x64/Microsoft.VC143.CRT。主程式旁放該版本的可轉散發 CRT，Swift 程式旁按匯入表收集 MSVCP140、VCRUNTIME140、VCRUNTIME140_1 等相依項。GDI+、WinHTTP、WinMM、OLEAUT32 與 WinRT 的 API 集合由 Windows 提供。不要把 System32 的檔案搬進封裝。
+- 更換工具鏈後，先用 llvm-readobj --coff-imports 查看三個程式與新增 DLL 的匯入表。只有確認是目標版本 Windows 內建元件，才調整 Runtime.ps1 的系統元件清單。其餘新增相依須查明來源、架構及授權。動態載入的功能還需實際測試，例如語音、PDF 轉頁與直播背景。
+- 發佈驗證請保留版本、來源提交、SHA-256、隔離目錄的 result.json 和經遮蔽的異常紀錄。package.json 是逐檔清單，生成後不應在封裝內改檔。日誌、測試資料、金鑰與匯出檔不得放進發行包。
+
+| 狀況 | 下一步 |
+| --- | --- |
+| 沒有 Windows 的某個執行目標 | 確認分支、Package.swift 的 Windows 產品清單與三個工具都已納入。 |
+| 缺少 runtime DLL 或架構錯誤 | 核對 Swift 工具鏈與 Runtimes 版本、VC x64 位置及相依清單，修正後重建整包。 |
+| 授權檔雜湊不符 | 比對來源版本及下載原文，審查差異後更新條款與 sources.json，勿只改摘要。 |
+| 看到視窗但驗證失敗 | 查看驗收輸出的 Window profile 內 app/app.log，核對是否有核心重開、載入外部 DLL 或非正常退出。 |
+| 搬移中斷或偵測到已有資料 | 依[切換與退回](Cutover.zh-Hant.md)處理，勿把自動化測試指向這些資料。 |
 
 ## 授權與驗證範圍
 
