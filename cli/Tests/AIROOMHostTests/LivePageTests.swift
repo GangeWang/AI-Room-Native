@@ -114,6 +114,80 @@ final class LivePageTests: XCTestCase {
         XCTAssertEqual(show["duplicatePort"] as? Bool, false)
     }
 
+    private func blockPublishingState() throws {
+        let state = bench.data.appendingPathComponent("state.aesgcm")
+        try FileManager.default.moveItem(at: state, to: bench.root.appendingPathComponent("before-live"))
+        try FileManager.default.createDirectory(at: state, withIntermediateDirectories: false)
+    }
+
+    func testFirstRoomCannotBeOpenedWhenItsSaveFails() async throws {
+        try await open(StudioFixture.state(output: .record))
+        try blockPublishingState()
+        try await bench.refused("live.start", request(), code: "notSaving")
+        XCTAssertTrue(host.state.lastSaveFailed)
+        XCTAssertFalse(host.live.isRunning)
+        XCTAssertNil(host.live.liveRoom)
+        XCTAssertTrue(bench.runner.calls.isEmpty)
+        let attempts = await fixture.recorder.attempts
+        XCTAssertEqual(attempts, 0)
+    }
+
+    func testFailedOpeningSaveKeepsLastShowAndDoesNotArmOBS() async throws {
+        var state = StudioFixture.state(output: .record)
+        state.liveShow.summary = "上次的摘要"
+        try await open(state)
+        XCTAssertNotNil(host.live.ensureLiveRoom())
+        let before = host.archive.liveShow
+        let entries = host.live.liveRoom?.entries
+        try blockPublishingState()
+        try await bench.refused("live.start", request(), code: "notSaving")
+        XCTAssertFalse(host.live.isRunning)
+        XCTAssertNil(host.live.startedAt)
+        XCTAssertEqual(host.archive.liveShow, before)
+        XCTAssertEqual(host.live.liveRoom?.entries, entries)
+        XCTAssertTrue(bench.runner.calls.isEmpty)
+        let attempts = await fixture.recorder.attempts
+        XCTAssertEqual(attempts, 0)
+    }
+
+    func testFailedHostLineIsNotBroadcastOrAcknowledged() async throws {
+        try await open()
+        try await start()
+        try blockPublishingState()
+        let text = "尚未存下的主持人插話"
+        try await bench.refused("live.interject", ["run": run, "text": text], code: "notSaving")
+        XCTAssertFalse(host.live.liveRoom?.entries.contains { $0.body == text } == true)
+        try await bench.wait("stop after rejected host line") { !self.host.live.isRunning }
+        XCTAssertEqual(bench.runner.calls.count, 1)
+    }
+
+    func testReplyThatCannotBeSavedDoesNotSpeakOrAskNextMember() async throws {
+        var state = StudioFixture.state()
+        state.liveShow.turnDelaySeconds = 0
+        state.liveStage.speechEnabled = true
+        try await open(state)
+        try await start()
+        try blockPublishingState()
+        bench.runner.answer(.success(CLIRunResult(text: "這段不應該念出來。")))
+        try await bench.wait("no next turn") { !self.host.live.isRunning || self.bench.runner.calls.count > 1 }
+        XCTAssertTrue(host.state.lastSaveFailed)
+        XCTAssertFalse(host.live.isRunning)
+        XCTAssertTrue(fixture.speech.spoken.isEmpty)
+        XCTAssertEqual(bench.runner.calls.count, 1)
+    }
+
+    func testUnwrittenAudienceLineStaysOutOfTranscriptAndEndsShow() async throws {
+        try await open()
+        try await start()
+        try blockPublishingState()
+        let comment = "尚未存下的留言"
+        try await bench.refused("live.viewer", ["run": run, "name": "測試", "text": comment], code: "notSaving")
+        XCTAssertFalse(host.live.liveRoom?.entries.contains { $0.body == comment } == true)
+        guard host.state.lastSaveFailed else { return XCTFail("The save should have failed") }
+        try await bench.wait("stop on save failure") { !self.host.live.isRunning }
+        XCTAssertEqual(bench.runner.calls.count, 1)
+    }
+
     func testMemoryOnlyAndUnavailableRejectBothEditsAndSideEffects() async throws {
         var state = StudioFixture.state(output: .record)
         state.liveStage.vtsEnabled = true

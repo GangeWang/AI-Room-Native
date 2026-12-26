@@ -110,6 +110,10 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     let state: any SavedStateHolding
     private let services: LiveShowServices
 
+    /// The desktop host must confirm a save before it arms outputs, starts
+    /// a model request or forwards a user line. Other clients keep their policy.
+    package var requiresSavedOutput = false
+
     /// Called before anything the live views show changes.
     public var onChange: (() -> Void)?
     public private(set) var turns = 0 { willSet { onChange?() } }
@@ -176,7 +180,12 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         guard state.storageAvailable else { return nil }
         let hosts = archive.members.filter(\.enabled).map(\.agent)
         archive.rooms.append(TeamRoom(title: AppName.liveRoom.text(), participants: hosts, isLiveRoom: true))
-        persist()
+        if requiresSavedOutput {
+            guard state.persistConfirmed() else {
+                archive.rooms.removeLast()
+                return nil
+            }
+        } else { persist() }
         return archive.rooms.count - 1
     }
 
@@ -211,6 +220,18 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
 
     // MARK: During a show
 
+    private func recordInput(_ line: RoomEntry, at index: Int) -> Bool {
+        let previous = archive.rooms[index].updatedAt
+        archive.rooms[index].entries.append(line)
+        archive.rooms[index].updatedAt = .now
+        guard !requiresSavedOutput || state.persistConfirmed() else {
+            archive.rooms[index].entries.removeAll { $0.id == line.id }
+            archive.rooms[index].updatedAt = previous
+            return false
+        }
+        return true
+    }
+
     /// A viewer's comment for the next turn. True when it was added (the composer can clear).
     public func enqueueAudience(_ draft: String, name: String) -> Bool {
         guard state.storageAvailable, active,
@@ -226,15 +247,14 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         do { try PrivacyGuard.validatePrompt(text) }
         catch { services.report(.inputRejected(error)); return false }
         let viewer = "\(LiveSpeakerLabel.viewer) · \(label.isEmpty ? AppName.anonymousViewer.text() : label)"
-        archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: viewer, body: text))
-        archive.rooms[index].updatedAt = .now
+        guard recordInput(RoomEntry(speaker: .user, displayName: viewer, body: text), at: index) else { return false }
         bodyShow.broadcast(LiveBodyPrompt.audience(viewer, text))
         // On screen a nameless viewer is just "觀眾", not "觀眾 · 觀眾".
         let onScreen = LiveSpeakerLabel.onScreen(label.isEmpty || label == LiveSpeakerLabel.viewer ? LiveSpeakerLabel.viewer : viewer,
                                                  in: archive.settings.language)
         let obs = obs
         Task { await obs.note(onScreen, text) }
-        persist()
+        if !requiresSavedOutput { persist() }
         // The in-flight agent request is not interrupted. The next speaker sees
         // the new audience entry; this avoids ambiguous duplicate submissions.
         return true
@@ -255,13 +275,12 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         do { try PrivacyGuard.validatePrompt(text) }
         catch { services.report(.inputRejected(error)); return false }
         let host = LiveShowPolicy.hostDisplayName(userName: archive.settings.userName)
-        archive.rooms[index].entries.append(RoomEntry(speaker: .user, displayName: host, body: text))
-        archive.rooms[index].updatedAt = .now
+        guard recordInput(RoomEntry(speaker: .user, displayName: host, body: text), at: index) else { return false }
         hostCutIns += 1
         bodyShow.broadcast(LiveBodyPrompt.host(host, text))
         let obs = obs, onScreen = LiveSpeakerLabel.onScreen(host, in: archive.settings.language)
         Task { await obs.note(onScreen, text) }
-        persist()
+        if !requiresSavedOutput { persist() }
         services.report(.interjectionAccepted)
         return true
     }
@@ -280,19 +299,31 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
         guard !config.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             services.report(.topicRequired); return
         }
+        let previous = archive.liveShow
         config.roomID = room.id
         config.summary = ""
         config.summaryThroughEntryID = nil
         archive.liveShow = config
+        let opening = RoomEntry(speaker: .system, displayName: "AIROOM LIVE",
+                                body: SystemNote.showStarted.text(config.topic))
+        if requiresSavedOutput {
+            archive.rooms[roomIndex].entries.append(opening)
+            guard state.persistConfirmed() else {
+                archive.rooms[roomIndex].entries.removeAll { $0.id == opening.id }
+                archive.liveShow = previous
+                return
+            }
+        }
         stopRequested = false
         turns = 0
         lastSpeaker = nil
         subtitle = ""
         startedAt = .now
         active = true
-        archive.rooms[roomIndex].entries.append(RoomEntry(speaker: .system, displayName: "AIROOM LIVE",
-            body: SystemNote.showStarted.text(config.topic)))
-        persist()
+        if !requiresSavedOutput {
+            archive.rooms[roomIndex].entries.append(opening)
+            persist()
+        }
         if !stopRequested {
             obs.showStarted(archive.liveStage.obs, topic: config.topic)
             broadcastNeedsEnd = true
@@ -349,12 +380,17 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     /// Adds the speaker's in-progress entry and starts generating its line.
     /// The prompt is built now, from the transcript as it stands.
     private func beginTurn(roomID: UUID, index: Int, speaker: MemberID,
-                           config: LiveShowSettings, settings: NativeSettings) -> Turn {
+                           config: LiveShowSettings, settings: NativeSettings) -> Turn? {
         let runID = UUID(), entryID = UUID()
         archive.rooms[index].entries.append(RoomEntry(id: entryID, speaker: .assistant,
             agent: speaker, displayName: archive.members.first(where: { $0.agent == speaker })?.name ?? speaker.rawValue,
             body: SystemNote.preparingToSpeak.text(), delivery: .inProgress))
-        persist()
+        if requiresSavedOutput {
+            guard state.persistConfirmed() else {
+                archive.rooms[index].entries.removeAll { $0.id == entryID }
+                return nil
+            }
+        } else { persist() }
         let performs = archive.liveStage.performs
         let hosts = Set(archive.rooms[index].participants.filter { agent in
             archive.members.contains(where: { $0.agent == agent && $0.enabled })
@@ -428,7 +464,9 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                     services.report(.quotaExhausted(speaker))
                     break
                 }
-                turn = beginTurn(roomID: roomID, index: index, speaker: speaker, config: config, settings: settings)
+                guard let next = beginTurn(roomID: roomID, index: index, speaker: speaker,
+                                           config: config, settings: settings) else { break }
+                turn = next
             }
             let speaker = turn.speaker, entryID = turn.entryID
             let performs = archive.liveStage.performs
@@ -449,9 +487,10 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 lastSpeaker = speaker
                 subtitle = spoken
                 let spokenBy = memberName(speaker), obs = obs
+                if requiresSavedOutput, !state.persistConfirmed() { break }
                 Task { await obs.caption(speaker: spokenBy, line: spoken) }
                 turns += 1
-                persist()
+                if !requiresSavedOutput { persist() }
                 if performs {
                     // The next co-host writes its line while this one is spoken, so
                     // the gap after the voice is only the delay, not a whole model
@@ -462,6 +501,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                        let next = nextSpeaker(among: archive.enabledParticipants(of: roomID), started: started,
                                               config: config, last: speaker), !services.quotaExhausted(next) {
                         ahead = beginTurn(roomID: roomID, index: current, speaker: next, config: config, settings: settings)
+                        if ahead == nil { break }
                     }
                     // Waits for the voice to finish so co-hosts never overlap.
                     await stage.perform(LiveCueParser.events(from: parsed, speaker: speaker, turnID: entryID),

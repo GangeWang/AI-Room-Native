@@ -30,8 +30,13 @@ final class LiveDoor {
             let now = self.stage.character(previous.agent)
             return now.drivesAvatar && now.vtsPort == previous.vtsPort && now.vtsToken == previous.vtsToken
         }
+        host.live.requiresSavedOutput = true
         reports.listen { [weak self] in
             if case .backup(.restored) = $0 { self?.run = UUID() }
+            if case .saveFailed = $0, let self {
+                self.live.stop()
+                if self.studio?.stage.isRehearsing == true { self.studio?.stage.stop() }
+            }
         }
     }
 
@@ -108,6 +113,7 @@ final class LiveDoor {
             if case .live(let value) = $0 { value } else { nil }
         }
         guard accepted else {
+            try mustSave()
             if let failure = results.last {
                 throw HostError("failed", LivePresentation(language: words.language).text(failure))
             }
