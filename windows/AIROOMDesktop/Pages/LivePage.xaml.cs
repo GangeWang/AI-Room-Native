@@ -38,13 +38,16 @@ public sealed partial class LivePage : HostPage
         var previous = onStage ? 1 : 0;
         onStage = selected;
         Tabs.Show(selected ? "stage" : "show");
-        Air.Visibility = When(!selected);
-        Studio.Visibility = When(selected);
+        // Bind the initial switch values before the panel becomes visible.
+        // Never present uninitialised controls while the first reset is pending.
         if (selected && state is not null) Studio.Update(state);
         if (!selected) { Studio.HideSecrets(); _ = Studio.Flush(); }
+        Air.Visibility = When(!selected);
+        Studio.Visibility = When(selected && state is not null);
         StudioMotion.RevealTab(selected ? Studio : Air, previous, selected ? 1 : 0);
     }
 
+    internal bool HasContent => state is not null;
     internal void ExpandSummary() => Footer.ExpandSummary();
 
     protected override void Show(Changes changes)
@@ -56,7 +59,11 @@ public sealed partial class LivePage : HostPage
         Header.Update(now);
         Footer.Update(now);
         FitPanels(Air.ActualHeight);
-        if (onStage) Studio.Update(now);
+        if (onStage)
+        {
+            Studio.Update(now);
+            Studio.Visibility = Visibility.Visible;
+        }
         if (changes.Any("members")) looks = now.Cast.ToDictionary(member => member.Look.Id, member => member.Look);
         var changedSpeakers = changes.Any("members") || was?.Stage.Speaking != now.Stage.Speaking;
         if (changes.Any("entries") || changedSpeakers || was?.Show.Room != now.Show.Room)

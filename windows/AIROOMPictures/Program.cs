@@ -97,15 +97,20 @@ internal static class Program
         {
             if (content.FindName("ContentFrame") is not Frame { Content: LivePage live })
                 throw new InvalidOperationException("The live page did not open.");
+            for (var wait = 0; !live.HasContent && wait < 200; wait++) await Task.Delay(10);
+            if (!live.HasContent) throw new InvalidOperationException("The live page did not receive a snapshot.");
             if (sample.Name.StartsWith("live-stage", StringComparison.Ordinal)) live.SelectStage(true);
-            if (sample.Name == "live-on-air-summary")
-            {
-                await Task.Delay(Settle);
-                live.ExpandSummary();
-            }
+            if (sample.Name == "live-on-air-summary") live.ExpandSummary();
         }
         await Task.Delay(Settle);
         var bitmap = new RenderTargetBitmap();
+        if (sample.Route == "live")
+        {
+            // A hidden compositor can defer the first checked-state animation
+            // to the very first raster pass. Give the controls one frame first.
+            await bitmap.RenderAsync(content);
+            await Task.Delay(320);
+        }
         await bitmap.RenderAsync(content);
         using var stream = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
