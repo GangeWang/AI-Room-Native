@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Xunit;
@@ -127,15 +128,128 @@ public sealed class RealBodyTests : IDisposable
         }
     }
 
+    NamedPipeServerStream Room() => new("airoom-" + pipeName, PipeDirection.InOut, 1,
+        PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, 65536, 65536);
+
+    async Task<Process> Join(NamedPipeServerStream pipe, StreamReader reader, int port)
+    {
+        var process = Start("--member", "Claude Code", "--socket", pipeName, "--english");
+        await pipe.WaitForConnectionAsync(deadline.Token);
+        var hello = await Next(reader);
+        Assert.Equal("hello", hello.GetProperty("kind").GetString());
+        Assert.True(hello.GetProperty("secret").GetString() == secret);
+        await using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { NewLine = "\n" };
+        await writer.WriteLineAsync(JsonSerializer.Serialize(new
+        {
+            kind = "config",
+            config = new
+            {
+                member = "Claude Code", displayName = "Offline", port, token = "", plugin = "test",
+                mouthParameter = "MouthOpen", voiceIdentifier = "", speechRate = 0.5, pitch = 1.0, english = true,
+                arms = Array.Empty<string>()
+            }
+        }));
+        return process;
+    }
+
+    async Task<JsonElement> Next(StreamReader reader)
+    {
+        string? line = await reader.ReadLineAsync(deadline.Token);
+        Assert.NotNull(line);
+        return JsonSerializer.Deserialize<JsonElement>(line);
+    }
+
+    async Task LeaveWithoutClosingStdin(Process process, NamedPipeServerStream pipe)
+    {
+        pipe.Disconnect();
+        await process.WaitForExitAsync(deadline.Token).WaitAsync(TimeSpan.FromSeconds(5), deadline.Token);
+        Assert.Equal(0, process.ExitCode);
+        Assert.Empty(await process.StandardOutput.ReadToEndAsync(deadline.Token));
+        Assert.DoesNotContain(secret, await process.StandardError.ReadToEndAsync(deadline.Token));
+    }
+
+    [HostFact]
+    public async Task ClosingTheRoomInterruptsAnOutstandingAvatarRequestEvenWithOpenMcpInput()
+    {
+        using var avatar = new BodyAvatarPeer(deadline.Token);
+        await using var pipe = Room();
+        using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
+        var process = await Join(pipe, reader, avatar.Port);
+        using var socket = await avatar.Accept();
+        await avatar.Request(socket, "AuthenticationToken", null);
+        await LeaveWithoutClosingStdin(process, pipe);
+    }
+
+    async Task<string> GrantAndDrop(BodyAvatarPeer avatar, StreamReader reader, bool duringSetup)
+    {
+        string issued = Guid.NewGuid().ToString("N");
+        using (var first = await avatar.Accept())
+        {
+            var receiving = Next(reader);
+            await avatar.SignIn(first, issued, first: true);
+            var grant = await receiving;
+            Assert.Equal("token", grant.GetProperty("kind").GetString());
+            Assert.True(grant.GetProperty("token").GetString() == issued);
+            if (duringSetup) await avatar.Request(first, "ParameterCreation", null);
+            else
+            {
+                await avatar.FinishSetup(first);
+                Assert.Contains("connected", (await Next(reader)).GetProperty("text").GetString());
+            }
+            await first.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", deadline.Token);
+        }
+        Assert.Contains("reconnecting", (await Next(reader)).GetProperty("text").GetString());
+        return issued;
+    }
+
+    [HostFact]
+    public async Task DroppingDuringSetupRestartsWithoutFalseSuccessOrRepeatedApproval()
+    {
+        using var avatar = new BodyAvatarPeer(deadline.Token);
+        await using var pipe = Room();
+        using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
+        var process = await Join(pipe, reader, avatar.Port);
+        var issued = await GrantAndDrop(avatar, reader, duringSetup: true);
+        using var again = await avatar.Accept();
+        await avatar.SignIn(again, issued, first: false);
+        await avatar.FinishSetup(again);
+        Assert.Contains("connected", (await Next(reader)).GetProperty("text").GetString());
+        await LeaveWithoutClosingStdin(process, pipe);
+    }
+
+    [HostFact]
+    public async Task ReconnectingUsesTheIssuedTokenAndAnExpiredGrantStopsWithoutAnotherPrompt()
+    {
+        using var avatar = new BodyAvatarPeer(deadline.Token);
+        await using var pipe = Room();
+        using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
+        var process = await Join(pipe, reader, avatar.Port);
+        var issued = await GrantAndDrop(avatar, reader, duringSetup: false);
+        using var again = await avatar.Accept();
+        await avatar.Request(again, "Authentication", new { authenticated = false }, issued);
+        var warning = (await Next(reader)).GetProperty("text").GetString();
+        Assert.Contains("Connect", warning);
+        Assert.DoesNotContain(issued, warning);
+        // The old implementation opened a new socket after 2 seconds.
+        await Task.Delay(TimeSpan.FromMilliseconds(2500), deadline.Token);
+        Assert.False(avatar.Pending);
+        await LeaveWithoutClosingStdin(process, pipe);
+    }
+
     public void Dispose()
     {
-        if (child is { HasExited: false })
+        if (child is { HasExited: false } && !child.WaitForExit(1000))
         {
             child.Kill(entireProcessTree: true);
             child.WaitForExit(5000);
         }
         child?.Dispose();
         deadline.Dispose();
-        root.Delete(recursive: true);
+        // Windows can briefly retain the child's working directory after exit.
+        for (int attempt = 0; ; attempt++)
+        {
+            try { root.Delete(recursive: true); return; }
+            catch (IOException) when (attempt < 10) { Thread.Sleep(50); }
+        }
     }
 }

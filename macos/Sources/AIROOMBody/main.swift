@@ -100,7 +100,26 @@ final class Body {
 
     // MARK: Room
 
+    #if os(Windows)
+    private var ending = false
+
+    /// Both channels belong to this show. A CLI can keep its MCP input open
+    /// after the room is gone, including while VTS is waiting for approval.
+    func finish() async {
+        guard !ending else { return }
+        ending = true
+        connected = false
+        roomClosed()
+        await vts.setOnConnectionLost(nil)
+        await vts.disconnect()
+        exit(0)
+    }
+    #endif
+
     func received(_ message: LiveBodyMessage) {
+        #if os(Windows)
+        guard !ending else { return }
+        #endif
         switch message.kind {
         case .config:
             guard config == nil, let config = message.config else { return }
@@ -129,10 +148,26 @@ final class Body {
         guard let config else { return }
         var token = config.token
         var attempt = 0
+        #if os(Windows)
+        var disconnected: AsyncStream<Void>?
+        #endif
         while !connected {
             do {
+                #if os(Windows)
+                // Start listening before the initial request. A loss during
+                // model setup must not race a second independent retry loop.
+                guard !ending else { return }
+                let (loss, signal) = AsyncStream<Void>.makeStream()
+                disconnected = loss
+                await vts.setOnConnectionLost { signal.finish() }
+                guard !ending else { return }
+                #endif
                 let result = try await vts.connect(port: config.port, token: token, plugin: config.plugin,
                                                    mayAsk: attempt == 0 && token.isEmpty, approvalTimeout: 90)
+                #if os(Windows)
+                guard !ending else { return }
+                self.config?.token = result.token
+                #endif
                 if result.token != token {
                     token = result.token
                     room?.send(LiveBodyMessage(kind: .token, member: member.rawValue, token: token))
@@ -141,13 +176,34 @@ final class Body {
                 connected = true
                 vtsNote = ""
             } catch {
+                #if os(Windows)
+                guard !ending else { return }
+                attempt += 1
+                let retry: Bool
+                switch error {
+                case VTSError.needsApproval, VTSError.notAuthenticated:
+                    vtsNote = t("VTube Studio 需要重新授權。請在舞台設定按「連線」，再到 VTS 按 Allow。",
+                                "VTube Studio needs approval. Click Connect in stage settings, then Allow in VTS.")
+                    retry = false
+                default:
+                    retry = attempt < 30
+                    vtsNote = retry
+                        ? t("正在重新連接 VTube Studio。", "Reconnecting to VTube Studio.")
+                        : t("無法連上 VTube Studio，請確認 API 已開啟後再按「連線」。",
+                            "Cannot reach VTube Studio. Enable its API and click Connect.")
+                }
+                room?.send(LiveBodyMessage(kind: .status, member: member.rawValue, text: vtsNote))
+                if !retry { await vts.disconnect(); return }
+                #else
                 vtsNote = error.localizedDescription
                 attempt += 1
                 room?.send(LiveBodyMessage(kind: .status, member: member.rawValue,
                                            text: t("身體連不上 VTube Studio：", "Body cannot reach VTube Studio: ") + vtsNote))
+                #endif
                 try? await Task.sleep(nanoseconds: UInt64(min(10, 1 + attempt)) * 1_000_000_000)
             }
         }
+        #if !os(Windows)
         await vts.setOnConnectionLost { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -157,6 +213,7 @@ final class Body {
                 await self.connectVTS()
             }
         }
+        #endif
         let explain = ["AI Room: left arm", "AI Room: right arm", "AI Room: left elbow", "AI Room: right elbow"]
         for (name, text) in zip(config.arms, explain) {
             try? await vts.createParameter(name, explanation: text, min: -1, max: 1, defaultValue: 0)
@@ -165,8 +222,24 @@ final class Body {
                                        min: -1, max: 1, defaultValue: 0)
         hotkeys = (try? await vts.hotkeys()) ?? []
         expressions = (try? await vts.expressions()) ?? []
+        #if os(Windows)
+        let ready = await vts.authenticated
+        guard !ending, let disconnected else { return }
+        #else
+        let ready = true
+        #endif
+        if ready {
+            room?.send(LiveBodyMessage(kind: .status, member: member.rawValue,
+                                       text: t("身體已連上 VTube Studio（\(modelName)）", "Body connected to VTube Studio (\(modelName))")))
+        }
+        #if os(Windows)
+        for await _ in disconnected { break }
+        guard !ending else { return }
+        connected = false
         room?.send(LiveBodyMessage(kind: .status, member: member.rawValue,
-                                   text: t("身體已連上 VTube Studio（\(modelName)）", "Body connected to VTube Studio (\(modelName))")))
+                                   text: t("身體和 VTube Studio 斷線，重連中", "Body lost VTube Studio; reconnecting")))
+        Task { await self.connectVTS() }
+        #endif
     }
 
     /// Holds the pose: VTube Studio needs every value at least once a second.
@@ -359,7 +432,11 @@ room?.send(LiveBodyMessage(kind: .hello, member: memberArg, secret: secret))
 if let room {
     Thread {
         room.readLoop { message in Task { @MainActor in body.received(message) } }
+        #if os(Windows)
+        Task { @MainActor in await body.finish() }
+        #else
         Task { @MainActor in body.roomClosed() }
+        #endif
     }.start()
 }
 
@@ -387,9 +464,13 @@ Thread {
     }
     // The agent's CLI closed us: the show is over for this member.
     Task { @MainActor in
+        #if os(Windows)
+        await body.finish()
+        #else
         body.roomClosed()
         await body.vts.disconnect()
         exit(0)
+        #endif
     }
 }.start()
 
