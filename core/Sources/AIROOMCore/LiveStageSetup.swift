@@ -36,6 +36,7 @@ public final class LiveStageSetup: SavedStateBacked {
     private let stage: () -> any LiveStageRehearsing
     private let obs: any LiveSceneBuilding
     package var canAcceptGrant: ((LiveCharacterStage) -> Bool)?
+    package var canConnectAvatar: ((MemberID) -> Bool)?
 
     public init(state: any SavedStateHolding, activity: ActivityState, stage: @escaping () -> any LiveStageRehearsing,
                 obs: any LiveSceneBuilding) {
@@ -88,7 +89,7 @@ public final class LiveStageSetup: SavedStateBacked {
     }
 
     public func connectVTubeStudio(_ agent: MemberID) {
-        guard state.storageAvailable else { return }
+        guard state.storageAvailable, canConnectAvatar?(agent) != false else { return }
         let character = archive.liveStage.character(agent)
         stage().connect(agent, port: character.vtsPort, token: character.vtsToken,
                         modelID: character.vtsModelID, aiRig: character.aiRig,

@@ -49,7 +49,7 @@ final class LivePageTests: XCTestCase {
     }
 
     private func stop() async throws {
-        try await bench.call("live.stop")
+        try await bench.call("live.stop", ["run": run])
         try await bench.wait("off air") { self.show["active"] as? Bool == false }
     }
 
@@ -96,6 +96,22 @@ final class LivePageTests: XCTestCase {
         XCTAssertTrue(fixture.speech.spoken.isEmpty)
         let attempts = await fixture.recorder.attempts
         XCTAssertEqual(attempts, 0)
+    }
+
+    func testConflictingAvatarPortsAreRefusedBeforeAnyTurn() async throws {
+        var state = StudioFixture.state()
+        state.liveStage.vtsEnabled = true
+        state.liveStage.updateCharacter(.codex) { $0.vtsPort = 8123 }
+        state.liveStage.updateCharacter(.claude) { $0.vtsPort = 8123 }
+        try await open(state)
+        XCTAssertEqual(show["duplicatePort"] as? Bool, true)
+        XCTAssertEqual(show["canStart"] as? Bool, false)
+        // Deliberately call through the protocol as well as checking the button.
+        try await bench.refused("live.start", request(), code: "busy")
+        XCTAssertTrue(bench.runner.calls.isEmpty)
+        try await bench.call("live.host", ["agent": claude, "included": false])
+        try await bench.wait("one avatar") { self.show["canStart"] as? Bool == true }
+        XCTAssertEqual(show["duplicatePort"] as? Bool, false)
     }
 
     func testMemoryOnlyAndUnavailableRejectBothEditsAndSideEffects() async throws {
@@ -145,6 +161,8 @@ final class LivePageTests: XCTestCase {
         try await open(state)
         try await start()
         let token = run
+        try await bench.refused("live.stop", ["run": UUID().uuidString], code: "showChanged")
+        XCTAssertTrue(host.live.isRunning)
         let quit = try await bench.call("quit", ["force": false])
         XCTAssertEqual(quit["reason"] as? String, "liveActive")
         let forced = try await bench.call("quit", ["force": true])

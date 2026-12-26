@@ -29,13 +29,17 @@ final class StudioSessionTests: XCTestCase {
     }
 
     private func begin() async throws {
+        let oldID = run
         try await bench.call("live.start", startValues())
         _ = try await bench.asked(1)
-        try await bench.wait("output owned") { self.fixture.studio.obs.outputStatus == .active([.record]) }
+        try await bench.wait("output owned and visible") {
+            self.fixture.studio.obs.outputStatus == .active([.record])
+                && self.show["active"] as? Bool == true && self.run != oldID
+        }
     }
 
     private func pending() async throws {
-        try await bench.call("live.stop")
+        try await bench.call("live.stop", ["run": run])
         try await bench.wait("needs confirmation") {
             self.obs["canConfirm"] as? Bool == true && self.show["active"] as? Bool == false
         }

@@ -19,6 +19,11 @@ final class LiveDoor {
         setup = studio.map { device in
             LiveStageSetup(state: host.state, activity: host.activity, stage: { device.stage }, obs: device.obs)
         }
+        setup?.canConnectAvatar = { [weak self] agent in
+            guard let self else { return false }
+            return self.canSave && self.stage.vtsEnabled && self.host.enabledMemberIDs.contains(agent)
+                && self.stage.character(agent).drivesAvatar
+        }
         setup?.canAcceptGrant = { [weak self] previous in
             guard let self, self.canSave, self.stage.vtsEnabled,
                   self.host.enabledMemberIDs.contains(previous.agent) else { return false }
@@ -44,8 +49,13 @@ final class LiveDoor {
         !active && studio?.obs.showInProgress != true && studio?.settingUp != true
     }
     var canEdit: Bool { canSave && free }
+    var duplicatePort: Bool {
+        guard stage.vtsEnabled else { return false }
+        let ports = hosts.map(stage.character).filter(\.drivesAvatar).map(\.vtsPort)
+        return Set(ports).count != ports.count
+    }
     var canStart: Bool {
-        guard canEdit, let studio, !studio.blocksRestore, !host.roomRunning,
+        guard canEdit, let studio, !studio.blocksRestore, !host.roomRunning, !duplicatePort,
               !config.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         return LiveShowPolicy.canStart(participants: owners, enabled: Set(host.enabledMemberIDs), config: config)
     }

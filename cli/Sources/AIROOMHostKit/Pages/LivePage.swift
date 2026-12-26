@@ -54,7 +54,10 @@ final class LivePage: HostPage {
             try door.start(run: with.run, topic: with.topic, hosts: with.hosts, output: with.output, port: with.port)
         }
         // Stopping and resolving OBS never depend on a healthy archive.
-        commands.on("live.stop") { [door] (_: Nothing) in door.live.stop() }
+        commands.on("live.stop") { [door] (with: Previous) in
+            guard with.run == door.run else { throw door.stale }
+            door.live.stop()
+        }
         commands.on("live.retryStop") { [door] (with: Previous) in
             guard !door.active, with.run == door.run, let obs = door.studio?.obs, obs.canRetryStop else { throw door.stale }
             obs.retryStop()
@@ -79,7 +82,7 @@ final class LivePage: HostPage {
         let delay: Int, turns: Int, minutes: Int
         let active: Bool, completed: Int, startedAt: Date?
         let subtitle: String, speaker: MemberID?, summary: String
-        let canEdit: Bool, canSave: Bool, canStart: Bool, roomBusy: Bool
+        let canEdit: Bool, canSave: Bool, canStart: Bool, roomBusy: Bool, duplicatePort: Bool
     }
 
     private func content() -> ViewContent {
@@ -89,7 +92,7 @@ final class LivePage: HostPage {
                         active: live.isRunning, completed: live.turns, startedAt: live.startedAt,
                         subtitle: live.isRunning ? live.subtitle : "", speaker: live.isRunning ? live.lastSpeaker : nil,
                         summary: config.summary, canEdit: door.canEdit, canSave: door.canSave,
-                        canStart: door.canStart, roomBusy: door.host.roomRunning)
+                        canStart: door.canStart, roomBusy: door.host.roomRunning, duplicatePort: door.duplicatePort)
         let stage = StageLook(door)
         return ViewContent(values: ["show": show, "stage": stage.status, "obs": stage.broadcast], lists: [
             "members": stage.members.map { ViewContent.Entry($0.look.id.rawValue, $0) },
