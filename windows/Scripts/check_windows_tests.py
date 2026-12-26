@@ -1,12 +1,34 @@
-"""Compare every discovered Windows XCTest case with one complete run."""
+"""Validate the Windows XCTest runs and the required .NET cases in the client TRX."""
 import csv
 import hashlib
 from collections import Counter
 from pathlib import Path
 import re
 import subprocess
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
+CLIENT_CASES = frozenset({
+    "AIROOM.Client.Tests.DeskDraftTests.AMessageThatWentOutEmptiesTheEditor",
+    "AIROOM.Client.Tests.DeskDraftTests.AfterARefusedChangeTheHostIsHeardAgain",
+    "AIROOM.Client.Tests.DeskDraftTests.AfterTheHostWasRestartedItIsToldAgain",
+    "AIROOM.Client.Tests.DeskDraftTests.AnEchoOfOlderTypingIsNotShown",
+    "AIROOM.Client.Tests.DeskDraftTests.AnotherTopicBringsItsOwnWordsEvenWhenTheyAreTheSame",
+    "AIROOM.Client.Tests.DeskDraftTests.TheFirstWordsComeFromTheHostAndCountingGoesOn",
+    "AIROOM.Client.Tests.DeskDraftTests.WhatWasSentJustBeforeTheHostEndedDoesNotComeBack",
+    "AIROOM.Client.Tests.HostClientTests.AHostThatCrashesComesBackWithTheOpenPages",
+    "AIROOM.Client.Tests.HostClientTests.AnotherProtocolOrARefusalStopsBeforeAnythingIsOpened",
+    "AIROOM.Client.Tests.HostClientTests.AnswersReachTheirCallsAndRefusalsKeepTheirCode",
+    "AIROOM.Client.Tests.HostClientTests.OneThatKeepsCrashingIsLeftAlone",
+    "AIROOM.Client.Tests.HostClientTests.QuittingAsksFirstWhenSomethingWouldBeLost",
+    "AIROOM.Client.Tests.HostClientTests.ShowsWhatTheHostSaysAndKeepsWhatDidNotChange",
+    "AIROOM.Client.Tests.RealHostTests.OldDataIsLookedForBeforeAnythingIsOpened",
+    "AIROOM.Client.Tests.RealHostTests.TypedTextSurvivesACrashOfTheHostAndASecondHostIsRefused",
+})
+BODY_CASES = frozenset({
+    "AIROOM.Client.Tests.RealBodyTests.MissingArgumentsHaveNoStdout",
+    "AIROOM.Client.Tests.RealBodyTests.OnlyMcpRepliesUseStdoutAndThePipeControlsTheFloor",
+})
 EXCEPTIONS = "windows/Scripts/windows-exceptions.tsv"
 # The first PR has no previous file. Pin the 9 main and 6 file-package link
 # failures, plus 9 opt-in live skips, until the first copy reaches main.
@@ -16,6 +38,37 @@ INITIAL = "9548e021f3fbe7737d8e78242cc522ca990193d80c7a5a20eba94456dbc2715c"
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def body_required(manifest, has_test_file):
+    # Use the evaluated Windows manifest. Reading Package.swift as plain
+    # text also finds the macOS-only product in a tree without Windows C3.
+    products = {item["name"] for item in manifest["products"]}
+    targets = {item["name"] for item in manifest["targets"]}
+    has_body = "airoom-body" in products or bool(targets & {"AIROOMBody", "airoom-body"})
+    require(has_body == has_test_file, "Windows airoom-body and RealBodyTests.cs must be present together")
+    return has_body
+
+
+def check_client(trx, needs_body):
+    try:
+        report = ET.parse(trx)
+    except (OSError, ET.ParseError) as error:
+        raise ValueError(f"Cannot read .NET test report: {error}") from error
+    cases = report.findall(".//{*}UnitTestResult")
+    passed = set()
+    for node in cases:
+        name = node.get("testName")
+        require(name and name not in passed, f"Missing or repeated .NET test name: {name}")
+        require(node.get("outcome") == "Passed", f".NET test {name}: {node.get('outcome')}")
+        passed.add(name)
+    expected = CLIENT_CASES | BODY_CASES if needs_body else CLIENT_CASES
+    require(not expected - passed, f"Missing .NET tests: {sorted(expected - passed)}")
+    counts = report.find(".//{*}ResultSummary/{*}Counters")
+    require(counts is not None and all(counts.get(field) == str(len(cases)) for field in ("total", "executed", "passed"))
+            and all(counts.get(field, "0") == "0" for field in ("notExecuted", "failed", "error", "aborted", "timeout")),
+            "Incomplete .NET test summary")
+    return len(cases)
 
 
 def exceptions(text):

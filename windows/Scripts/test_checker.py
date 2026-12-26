@@ -1,6 +1,13 @@
+from io import BytesIO
+from pathlib import Path
+import stat
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
+import xml.etree.ElementTree as ET
 
-from check_windows_tests import EXCEPTIONS, ROOT, check_run, compare
+from check_windows_tests import BODY_CASES, CLIENT_CASES, EXCEPTIONS, ROOT, body_required, check_client, check_run, compare
+from windows_offline import directory, local_spelling
 
 
 class WindowsTestChecks(unittest.TestCase):
@@ -58,3 +65,87 @@ class WindowsTestChecks(unittest.TestCase):
                                    (self.listing, self.start + self.failure + self.failed, 2)):
             with self.assertRaises(ValueError):
                 check_run(listing, log, code, self.allowed)
+
+
+class ClientChecks(unittest.TestCase):
+    @staticmethod
+    def report(names, *, skipped=None, total=None):
+        root = ET.Element("TestRun", xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010")
+        results = ET.SubElement(root, "Results")
+        for name in names:
+            outcome = "NotExecuted" if name == skipped else "Passed"
+            ET.SubElement(results, "UnitTestResult", testName=name, outcome=outcome)
+        count = str(len(names))
+        ET.SubElement(ET.SubElement(root, "ResultSummary"), "Counters",
+                      total=total or count, executed=count, passed=count)
+        return BytesIO(ET.tostring(root))
+
+    def test_fifteen_exact_names_and_every_new_test_must_pass(self):
+        self.assertEqual(check_client(self.report(CLIENT_CASES), False), 15)
+        more = CLIENT_CASES | {"AIROOM.Client.Tests.NewTests.NewFeature"}
+        self.assertEqual(check_client(self.report(more), False), 16)
+        for missing in CLIENT_CASES:
+            with self.subTest(case=missing), self.assertRaises(ValueError):
+                check_client(self.report(more - {missing}), False)
+        for missing in more:
+            with self.subTest(skipped=missing), self.assertRaises(ValueError):
+                check_client(self.report(more, skipped=missing), False)
+
+    def test_duplicate_and_incomplete_reports_are_rejected(self):
+        with self.assertRaises(ValueError):
+            check_client(self.report([*CLIENT_CASES, min(CLIENT_CASES)]), False)
+        with self.assertRaises(ValueError):
+            check_client(self.report(CLIENT_CASES, total="16"), False)
+        with self.assertRaises(ValueError):
+            check_client(BytesIO(b"<TestRun>"), False)
+
+    def test_windows_body_requires_both_real_body_tests(self):
+        complete = CLIENT_CASES | BODY_CASES
+        self.assertEqual(check_client(self.report(complete), True), 17)
+        with self.assertRaises(ValueError):
+            check_client(self.report(CLIENT_CASES), True)
+        for missing in BODY_CASES:
+            with self.subTest(case=missing), self.assertRaises(ValueError):
+                check_client(self.report(complete - {missing}), True)
+
+    def test_body_in_manifest_or_client_cannot_be_silently_omitted(self):
+        no_body = {"products": [], "targets": []}
+        self.assertFalse(body_required(no_body, False))
+        with self.assertRaises(ValueError):
+            body_required(no_body, True)
+        for field, name in (("products", "airoom-body"), ("targets", "AIROOMBody"), ("targets", "airoom-body")):
+            manifest = {**no_body, field: [{"name": name}]}
+            self.assertTrue(body_required(manifest, True))
+            with self.assertRaises(ValueError):
+                body_required(manifest, False)
+
+
+class LocalInputs(unittest.TestCase):
+    def test_invalid_sources_are_rejected_before_accessing_the_drive(self):
+        self.assertEqual(str(local_spelling("E:/套件 快取", "cache")), "E:\\套件 快取")
+        for value in ("", "relative", "E:relative", "/path", r"\\server\share", "//server/share",
+                      r"\\?\E:\path", r"\\.\drive", "file://host/cache", "https://example.invalid/feed",
+                      "E:/cache;other", "E:/cache,other", "E:/cache%3Bother", "E:/cache$(source)",
+                      "E:/cache@(source)", "E:/cache:stream", "E:/sub/../folder", "E:/sub./cache"):
+            with self.subTest(value=value), patch("windows_offline.drive_type") as drive:
+                with self.assertRaises(ValueError):
+                    directory(value, "cache")
+                drive.assert_not_called()
+
+    def test_mapped_network_drives_are_rejected_before_lookup(self):
+        for code in (0, 1, 4):
+            with patch("windows_offline.drive_type", return_value=code), patch.object(Path, "lstat") as lookup:
+                with self.assertRaises(ValueError):
+                    directory("Z:/cache", "cache")
+                lookup.assert_not_called()
+
+    def test_never_descend_into_a_redirected_parent_or_accept_a_file(self):
+        ordinary = SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=0)
+        junction = SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+        regular = SimpleNamespace(st_mode=stat.S_IFREG, st_file_attributes=0)
+        with patch("windows_offline.drive_type", return_value=3):
+            for unusable in (junction, regular, FileNotFoundError()):
+                with patch.object(Path, "lstat", side_effect=[ordinary, unusable]) as lookup:
+                    with self.assertRaises(ValueError):
+                        directory("E:/known/folder/cache", "cache")
+                    self.assertEqual(lookup.call_count, 2)

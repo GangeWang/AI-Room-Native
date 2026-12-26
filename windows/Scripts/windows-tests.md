@@ -9,11 +9,22 @@ python -B -X utf8 -m unittest discover -s windows/Scripts -p 'test_checker.py' -
 python -B -X utf8 windows/Scripts/test_windows.py --base $base --scratch "$work\b" --logs "$work\logs"
 ```
 
-第一次建置需要取得 SwiftPM 與 NuGet 相依套件。若要完全從本機建置，請重用已有 `checkouts/swift-crypto` 和 `checkouts/swift-asn1` 的 `--scratch` 位置，確認使用者的 NuGet 快取也齊全，在第二條 Python 命令加上 `--offline`。每次用新的 `--logs` 資料夾，避免把前一次的紀錄當成本次結果。無論是否加上 `--offline`，模型與真人服務的選用測試都保持關閉。
+第一次建置需要取得 SwiftPM 與 NuGet 相依套件。之後可重用同一個 `--scratch`，把結果記在新資料夾。執行前請確認該建置目錄已有 `checkouts/swift-crypto`、`checkouts/swift-asn1`，且 NuGet 快取齊全。
+
+```powershell
+$logs = Join-Path $work "logs-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
+python -B -X utf8 windows/Scripts/test_windows.py --offline --base $base --scratch "$work\b" --logs $logs
+```
+
+`--offline` 限定本機磁碟上的完整路徑。工作樹、建置目錄、套件原始碼、紀錄與 NuGet 快取的上層和目錄本身都要是一般資料夾。快取使用 `NUGET_PACKAGES`，未設定時使用 `$HOME\.nuget\packages`。網路磁碟、UNC、目錄連接、網址、檔案、混入第二個來源或 MSBuild 變數都會被拒絕。Git 限用檔案傳輸，NuGet 只從該快取還原。這些檢查適用於受信任的本機工具和相依套件，未在系統層封鎖網路。GitHub Actions 會另行取得工具及相依套件。所有模式都停用需要真人帳號或服務的測試。
+
+選跑第一條 Python 單元測試只需要測試檢查器。整套驗收直接建置 `AIROOMDesktop.csproj` 和測試 `AIROOMClient.Tests.csproj`，不需要舊的 Windows C# 核心、舊版主程式、身體工具、測試專案或其建置腳本。舊版密碼匯出案例使用版本庫內的合成樣本。
 
 ## 判讀結果
 
 - `graph.txt` 核對套件邊界。主套件、AIROOMFiles、AIROOMCrypto 各有 `-build.txt`、`-list.txt`、`-test.txt`。三者通過檢查後，`windows-results.tsv` 保留每個 Swift 案例的真實結果。
 - 每個找到的 Swift 測試都應開始並結束一次，且保留 B 基準中可在 Windows 執行的案例。`windows-exceptions.tsv` 只允許列名案例出現指定情況。`1314` 指建立符號連結缺少 Windows 權限時的單一錯誤，`live` 指需要真實外部服務的略過。一般斷言失敗、程序崩潰、遺失案例與新增略過一律報錯。例外案例成功時仍顯示通過。
 - 與 `--base` 指定的原提交逐行比對，名單只可縮短。首次加入檔案時以既定清單的 SHA-256 核對。CI 用 PR 的基準或推送前的 main。
-- `desktop.txt` 記錄 x64 建置。`client.trx` 必須至少 15 項、全數通過並包含 `RealHostTests`。`pins.txt` 檢查套件鎖定檔。檢查失敗時可先讀 `unexpected.txt` 和對應原始日誌。
+- `desktop.txt` 記錄 x64 建置。`client.trx` 逐一核對原有 15 個完整測試名稱，包括兩個 `RealHostTests`。若同名報告已存在，本次另用 `client-識別碼.trx`。所有案例均須通過，新增測試也不能略過，總數要與報告一致。
+- `windows-manifest.txt` 記錄 Windows 上的 `swift package dump-package`。一旦 Windows 有 `airoom-body`，就必須有 `RealBodyTests.cs`、與宿主同目錄的 `airoom-body.exe`，以及啟動參數和通訊這兩項 `RealBodyTests` 的通過紀錄。只有測試原始檔而缺少 Windows 目標時也會失敗。
+- `pins.txt` 檢查套件鎖定檔。檢查失敗時可先讀 `unexpected.txt` 和對應原始日誌。
