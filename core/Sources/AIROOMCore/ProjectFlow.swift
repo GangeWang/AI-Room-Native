@@ -190,6 +190,14 @@ public struct ProjectFlow: Identifiable, Codable, Equatable, Sendable {
     public var plan: FlowPlan?
     /// Change requests the user made to the plan, newest last.
     public var planRequests: [String]
+    /// Only mark a request when submitted. Old request history cannot tell us whether it failed.
+    var revisionPending: Bool?
+    var canRevisePlan: Bool {
+        lead != nil && plan != nil && (step == .plan || (step == .executing && activeRound?.status == .pending))
+    }
+    public var pendingPlanChange: String? {
+        revisionPending == true && canRevisePlan ? planRequests.last : nil
+    }
     public var currentRound: Int
     public var paused: Bool
     /// Material handed over from roundtables, used by the next plan.
@@ -224,6 +232,7 @@ public struct ProjectFlow: Identifiable, Codable, Equatable, Sendable {
         roomID = try box.decodeIfPresent(UUID.self, forKey: .roomID)
         plan = try box.decodeIfPresent(FlowPlan.self, forKey: .plan)
         planRequests = try box.decode([String].self, forKey: .planRequests)
+        revisionPending = try box.decodeIfPresent(Bool.self, forKey: .revisionPending)
         currentRound = try box.decode(Int.self, forKey: .currentRound)
         paused = try box.decode(Bool.self, forKey: .paused)
         materials = try box.decode([String].self, forKey: .materials)

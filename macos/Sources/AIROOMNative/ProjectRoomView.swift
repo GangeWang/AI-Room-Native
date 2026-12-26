@@ -223,6 +223,19 @@ struct FlowDetailView: View {
         }
     }
 
+    @ViewBuilder private func pendingRevision(_ input: Binding<String>) -> some View {
+        if !store.flowRunning, let pending = flow.pendingPlanChange {
+            Text(t("上次的修改要求還沒完成", "The last plan change is unfinished"))
+                .font(.subheadline.weight(.medium)).foregroundStyle(StudioTheme.warning)
+            Text(verbatim: pending).font(.caption).lineLimit(3).textSelection(.enabled)
+            HStack {
+                Button(t("重試上次修改", "Retry change")) { store.retryPlanChange(flow.id) }
+                Button(t("放回輸入欄", "Edit request")) { input.wrappedValue = pending }
+            }
+            .disabled(busy || !input.wrappedValue.isEmpty)
+        }
+    }
+
     @ViewBuilder private var planCard: some View {
         if let plan = flow.plan {
             Text(t("方案（第 \(plan.version) 版，負責人：\(flow.lead.map(store.memberName) ?? "")）", "Plan v\(plan.version)")).font(.headline)
@@ -255,9 +268,10 @@ struct FlowDetailView: View {
                 Button(t("確認方案，開工", "Confirm plan and start")) { store.confirmPlan(flow.id, reviewLevel: level, note: note); note = "" }
                     .buttonStyle(.studioPrimary).disabled(busy)
             }
+            pendingRevision($opinion)
             HStack {
                 TextField(t("要改一下：寫下要負責人改什麼", "Request changes to the plan"), text: $opinion).textFieldStyle(.roundedBorder)
-                Button(t("要改一下", "Request changes")) { store.requestPlanChange(flow.id, note: opinion); opinion = "" }
+                Button(t("要改一下", "Request changes")) { if store.requestPlanChange(flow.id, note: opinion) { opinion = "" } }
                     .disabled(busy || opinion.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -272,11 +286,12 @@ struct FlowDetailView: View {
                 Text(t("下一步：開始這一輪前，確認按原計劃開始還是要求修改方案。附言會交給這一輪的成員，並在檢查時核對。",
                        "Next: start as planned or request plan changes. A note goes to this round's members."))
                     .font(.caption)
+                pendingRevision($note)
                 HStack {
                     TextField(t("附言（可留空）", "Note (optional)"), text: $note).textFieldStyle(.roundedBorder)
                     Button(t("按原計劃開始", "Start as planned")) { store.startRound(flow.id, note: note); note = "" }
                         .buttonStyle(.studioPrimary).disabled(busy)
-                    Button(t("要求修改方案", "Request plan changes")) { store.requestPlanChange(flow.id, note: note); note = "" }
+                    Button(t("要求修改方案", "Request plan changes")) { if store.requestPlanChange(flow.id, note: note) { note = "" } }
                         .disabled(busy || note.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } else {

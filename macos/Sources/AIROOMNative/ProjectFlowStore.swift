@@ -82,7 +82,9 @@ final class ProjectFlowStore: ObservableObject {
     func sayInProject(_ id: UUID, text: String) -> Bool { coordinator.say(id, text: text) }
     /// Step 2 → 3: the chosen lead drafts the plan.
     func chooseFlowLead(_ id: UUID, agent: MemberID) { coordinator.chooseLead(id, agent: agent) }
-    func requestPlanChange(_ id: UUID, note: String) { coordinator.requestPlanChange(id, note: note) }
+    @discardableResult
+    func requestPlanChange(_ id: UUID, note: String) -> Bool { coordinator.requestPlanChange(id, note: note) }
+    func retryPlanChange(_ id: UUID) { coordinator.retryPlanChange(id) }
     /// Step 3 → 4: the user confirms the plan and starts work.
     func confirmPlan(_ id: UUID, reviewLevel: ReviewLevel, note: String = "") {
         coordinator.confirmPlan(id, reviewLevel: reviewLevel, note: note)

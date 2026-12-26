@@ -203,13 +203,25 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         draftPlan(id)
     }
 
-    public func requestPlanChange(_ id: UUID, note: String) {
-        guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running else { return }
+    @discardableResult
+    public func requestPlanChange(_ id: UUID, note: String) -> Bool {
+        guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running,
+              archive.projectFlows[index].canRevisePlan else { return false }
         let value = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
-        archive.projectFlows[index].planRequests.append(String(value.prefix(4_000)))
+        guard !value.isEmpty else { return false }
+        if archive.projectFlows[index].pendingPlanChange != value {
+            archive.projectFlows[index].planRequests.append(String(value.prefix(4_000)))
+        }
+        archive.projectFlows[index].revisionPending = true
         persist()
         draftPlan(id)
+        return true
+    }
+
+    @discardableResult
+    public func retryPlanChange(_ id: UUID) -> Bool {
+        guard let index = flowIndex(id), let text = archive.projectFlows[index].pendingPlanChange else { return false }
+        return requestPlanChange(id, note: text)
     }
 
     private func draftPlan(_ id: UUID) {
@@ -223,8 +235,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         job(id, activity: .planning(lead: memberName(lead))) { [self] in
             defer { drafting = nil }
             let text = try await context.call(id, agent: lead, prompt: prompt, folder: flow.folder, access: .readFiles,
-                                              requireComplete: flow.plan?.tasks.contains { !$0.supplements.isEmpty } == true)
-            guard let current = flowIndex(id) else { return }
+                                              requireComplete: flow.pendingPlanChange != nil || flow.plan?.tasks.contains { !$0.supplements.isEmpty } == true)
+            guard !context.cancelled, let current = flowIndex(id) else { return }
             let version = (archive.projectFlows[current].plan?.version ?? 0) + 1
             var plan = try ProjectFlowEngine.parsePlan(text, members: flow.members, version: version)
             // A revision keeps accepted rounds; the new plan replaces what is left.
@@ -241,6 +253,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             }
             archive.projectFlows[current].plan = plan
             archive.projectFlows[current].step = .plan
+            archive.projectFlows[current].revisionPending = nil
+            archive.projectFlows[current].paused = false
             addRecord(id, from: lead, ProjectFlowEngine.planCard(plan))
             persist()
             services.notify(.planReady(project: flow.title))
@@ -266,6 +280,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                                                              round: plan.rounds[roundIndex], note: plan.rounds[roundIndex].startNote))
         archive.projectFlows[index].plan = plan
         archive.projectFlows[index].step = .executing
+        archive.projectFlows[index].revisionPending = nil
         archive.projectFlows[index].paused = false
         quotaWaits.clear(id, refreshingAccounts: false)
         persist()
@@ -616,6 +631,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         archive.projectFlows[index].completionReport = ""
         archive.projectFlows[index].plan = nil
         archive.projectFlows[index].planRequests = []
+        archive.projectFlows[index].revisionPending = nil
         archive.projectFlows[index].currentRound = 0
         archive.projectFlows[index].lead = nil
         archive.projectFlows[index].segment += 1
