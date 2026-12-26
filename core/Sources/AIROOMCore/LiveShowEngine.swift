@@ -114,6 +114,10 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     /// a model request or forwards a user line. Other clients keep their policy.
     package var requiresSavedOutput = false
 
+    /// Windows confirms the recipients with the owner before each show.
+    /// Clients without this confirmation retain their existing routing.
+    package private(set) var confirmedHosts: Set<MemberID>?
+
     /// Called before anything the live views show changes.
     public var onChange: (() -> Void)?
     public private(set) var turns = 0 { willSet { onChange?() } }
@@ -287,11 +291,14 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
 
     // MARK: Start and stop
 
-    public func start() {
+    public func start() { start(confirmedHosts: nil) }
+
+    package func start(confirmedHosts: Set<MemberID>?) {
         guard state.storageAvailable, !active, !services.activity.roomRunning, !obs.showInProgress,
               let roomIndex = ensureLiveRoom() else { return }
         let room = archive.rooms[roomIndex]
         let enabled = Set(archive.members.filter(\.enabled).map(\.agent))
+        if let confirmedHosts, confirmedHosts != Set(room.participants.filter(enabled.contains)) { return }
         var config = archive.liveShow
         guard LiveShowPolicy.canStart(participants: room.participants, enabled: enabled, config: config) else {
             services.report(.noHosts); return
@@ -314,6 +321,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
                 return
             }
         }
+        self.confirmedHosts = confirmedHosts
         stopRequested = false
         turns = 0
         lastSpeaker = nil
@@ -563,6 +571,7 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     private func finish(roomID: UUID) {
         endBroadcastIfNeeded()
         active = false
+        confirmedHosts = nil
         runIDs = []
         task = nil
         startedAt = nil
@@ -575,7 +584,15 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
     }
 
     private func summarizeHistory(roomID: UUID, settings: NativeSettings) async {
-        let writer = MemberID.codex
+        // Prefer the usual writer only when already entrusted with this transcript.
+        let writer: MemberID
+        if let confirmedHosts {
+            let eligible = archive.enabledParticipants(of: roomID).filter(confirmedHosts.contains)
+            guard let first = eligible.first else { return }
+            writer = eligible.contains(.codex) ? .codex : first
+        } else {
+            writer = .codex
+        }
         guard !stopRequested, !services.quotaExhausted(writer),
               let index = archive.rooms.firstIndex(where: { $0.id == roomID }),
               let last = archive.rooms[index].entries.last(where: { $0.delivery == .completed && $0.speaker == .assistant }) else { return }

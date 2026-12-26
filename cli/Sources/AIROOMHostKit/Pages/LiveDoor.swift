@@ -103,7 +103,11 @@ final class LiveDoor {
         guard canStart else { throw busy }
         self.run = UUID()
         try perform {
+            #if os(Windows)
+            live.start(confirmedHosts: Set(hosts))
+            #else
             live.start()
+            #endif
             return active
         }
     }
