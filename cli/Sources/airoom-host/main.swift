@@ -20,7 +20,8 @@ let version = ProcessInfo.processInfo.environment["AIROOM_VERSION"] ?? "dev"
 var folder: DataFolderLock?
 let migration = OldAppCalls(old: OldWindowsData.ofThisAccount())
 
-let session = HostSession(output: output, version: version) { request, outlets in
+let workstation = WindowsWorkstation()
+let session = HostSession(output: output, version: version, studio: { workstation.studio }) { request, outlets in
     let root = try migration.destination(request.root)
     do {
         let lock = try DataFolderLock.acquire(root: root, reusing: folder)
@@ -29,7 +30,7 @@ let session = HostSession(output: output, version: version) { request, outlets i
         OldWindowsData.tidy(root)
         let store = try LocalStateStore(root: root, protector: DeviceKeyProtector(root: root), exportCrypto: WindowsExportCryptography())
         folder = lock
-        return WindowsWorkstation.make(store: store, outlets: outlets)
+        return workstation.make(store: store, outlets: outlets)
     } catch DataFolderError.inUse { throw HostError("folderInUse")
     } catch DeviceKeyError.missing { throw HostError("keyMissing")
     } catch DeviceKeyError.conflicting { throw HostError("keyConflict")
@@ -50,6 +51,6 @@ reader.start()
 
 var asked = false
 for await line in lines where !session.receive(line) { asked = true; break }
-if !asked { session.clientLeft() }
+if !asked { await session.finishAfterEOF() }
 output.close()
 exit(0)

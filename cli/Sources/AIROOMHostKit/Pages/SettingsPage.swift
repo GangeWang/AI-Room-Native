@@ -12,14 +12,15 @@ final class SettingsPage: HostPage {
     private struct Text: Decodable { let value: String }
     private let host: WorkstationHost
     private let connections: ConnectionSettings
+    private let actions: BackupActions
     private let backups: BackupSettings
     private let portable: PortableSettings
     private let workbench: WorkbenchSettings
 
     init(host: WorkstationHost, reports: HostReports, version: String, updates: WorkbenchSettings.Updates = .github,
-         loginFolder: URL = LoginScript.defaultFolder) {
+         loginFolder: URL = LoginScript.defaultFolder, studio: HostStudio? = nil) {
         self.host = host
-        let actions = BackupActions(host: host, reports: reports)
+        actions = BackupActions(host: host, reports: reports, studio: studio)
         connections = ConnectionSettings(host: host, loginFolder: loginFolder)
         backups = BackupSettings(host: host, actions: actions)
         portable = PortableSettings(host: host, actions: actions)
@@ -32,11 +33,11 @@ final class SettingsPage: HostPage {
 
     func add(to views: HostViews, _ commands: HostCommands) {
         let changed: @MainActor () -> Void = { [weak views] in views?.changed() }
-        views.add("settings") { [host, connections, backups, portable, workbench] _ in
+        views.add("settings") { [host, connections, backups, portable, workbench, actions] _ in
             let archive = host.archive
             var values: [String: any Encodable & Equatable] = [
                 "ownerName": archive.settings.userName, "language": archive.settings.language.rawValue,
-                "canEdit": host.storage.canEdit, "canPersist": host.storage.canPersist, "canRestore": host.canRestore,
+                "canEdit": host.storage.canEdit, "canPersist": host.storage.canPersist, "canRestore": actions.canRestore,
                 "workspace": archive.settings.workspacePath, "question": host.unverifiedCopy?.path
             ]
             for part in [backups.values, portable.values, workbench.values] { values.merge(part) { _, new in new } }

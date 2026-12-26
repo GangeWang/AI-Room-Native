@@ -43,7 +43,11 @@ final class BackupActions {
     private let host: WorkstationHost
     private let reports: HostReports
 
-    init(host: WorkstationHost, reports: HostReports) {
+    private let studio: HostStudio?
+    var canRestore: Bool { host.canRestore && studio?.blocksRestore != true }
+
+    init(host: WorkstationHost, reports: HostReports, studio: HostStudio? = nil) {
+        self.studio = studio
         self.host = host
         self.reports = reports
     }
@@ -82,7 +86,7 @@ final class BackupActions {
     }
 
     func mustBeIdle() throws {
-        guard host.canRestore else {
+        guard canRestore else {
             throw HostError("busy", HostWords(host).pick("現在不能換掉資料；等成員的工作結束或全部中止後再試。", "The data cannot be replaced now. Wait until members are done, or stop everything first."))
         }
     }

@@ -15,6 +15,8 @@ package final class HostSession {
     private let output: HostOutput
     private let version: String
     private let launch: Launch
+    private let studioAfterLaunch: @MainActor () -> HostStudio?
+    private var studio: HostStudio?
     private let reports = HostReports()
     private let commands = HostCommands()
     // Client ids are consecutive in normal use, so one range covers the connection.
@@ -25,7 +27,9 @@ package final class HostSession {
     private var host: WorkstationHost?
     private var watch: HostWatch?
 
-    package init(output: HostOutput, version: String, launch: @escaping Launch) {
+    package init(output: HostOutput, version: String, studio: @escaping @MainActor () -> HostStudio? = { nil },
+                 launch: @escaping Launch) {
+        self.studioAfterLaunch = studio
         self.output = output
         self.version = version
         self.launch = launch
@@ -52,6 +56,12 @@ package final class HostSession {
                 struct Quit: Decodable { let force: Bool }
                 struct Answer: Encodable { let reason: String? }
                 let force = try HostWire.decode(HostWire.With<Quit>.self, from: line).with.force
+                // The force flag is consent to lose unsaved edits, not consent
+                // to leave a recording or stream running in another process.
+                if host?.live.isRunning == true || studio?.obs.showInProgress == true {
+                    reply(call.id, Answer(reason: host?.live.isRunning == true ? "liveActive" : "obsPending"))
+                    return true
+                }
                 let reason = prepareToQuit()
                 let ends = force || reason == nil
                 reply(call.id, Answer(reason: ends ? nil : reason.map(Self.name)))
@@ -72,11 +82,29 @@ package final class HostSession {
         return host.prepareToQuit()
     }
 
+    /// A disconnected client cannot answer a prompt. Request only the stops
+    /// owned by this show and allow their acknowledgements a bounded grace period.
+    package func finishAfterEOF(timeout: Duration = .seconds(8)) async {
+        host?.live.stop()
+        if let studio {
+            studio.stage.stop()
+            studio.obs.showEnded()
+            let deadline = ContinuousClock.now.advanced(by: timeout)
+            while (host?.live.isRunning == true || studio.obs.showInProgress),
+                  studio.obs.stopActions == nil, ContinuousClock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+        }
+        clientLeft()
+    }
+
     private func start(_ request: HostStart) throws {
         guard request.protocol == HostWire.version else { throw HostError("protocol", "\(HostWire.version)") }
         guard host == nil else { throw HostError("alreadyStarted") }
         let host = try launch(request, reports.outlets)
         self.host = host
+        studio = studioAfterLaunch()
+        studio?.observe(reports) { [weak views] in views?.changed() }
         reports.other = { [weak self] report in
             guard let self, let host = self.host, let notice = HostWords(host).notice(report) else { return }
             self.say("notice", notice)
@@ -95,7 +123,7 @@ package final class HostSession {
     /// Every page a client can open.
     private func pages(_ host: WorkstationHost) -> [any HostPage] {
         [ShellPage(host: host), AttentionPage(host: host), HomePage(host: host), QuotasPage(host: host),
-         SettingsPage(host: host, reports: reports, version: version),
+         SettingsPage(host: host, reports: reports, version: version, studio: studio),
          MembersPage(host: host, reports: reports),
          DeskPage(host: host, reports: reports),
          LoungePage(host: host, reports: reports),
@@ -103,7 +131,7 @@ package final class HostSession {
          RoundtablePage(host: host, reports: reports),
          ProjectsPage(host: host, reports: reports),
          CommandRoomsPage(host: host),
-         LivePage(host: host)]
+         LivePage(host: host, studio: studio, reports: reports)]
     }
 
     private func carryOut(_ call: HostWire.Call, _ line: Data) throws {

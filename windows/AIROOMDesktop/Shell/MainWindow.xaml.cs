@@ -247,6 +247,7 @@ public sealed partial class MainWindow : Window
         string? reason;
         try { reason = await station.Host.Quit(); }
         catch (Client.HostException) { reason = Client.HostException.Gone; }
+        if (KeepForShow(reason)) return;
         if (reason is not null)
         {
             var words = reason switch
@@ -260,10 +261,21 @@ public sealed partial class MainWindow : Window
             // Behind another dialog this question would wait unseen, and the window would seem stuck.
             Dialogs.Interrupt();
             if (!await Dialogs.Confirm(Root.XamlRoot, T.Of("要關掉 AI Room 嗎？", "Close AI Room?"), words, T.Of("關掉", "Close"))) return;
-            try { await station.Host.Quit(force: true); } catch (Client.HostException) { }
+            try { if (KeepForShow(await station.Host.Quit(force: true))) return; }
+            catch (Client.HostException) { return; }
         }
         isLeaving = true;
         Close();
+    }
+
+    bool KeepForShow(string? reason)
+    {
+        if (reason is not ("liveActive" or "obsPending")) return false;
+        Open(new SidebarTarget.Route("live"));
+        Warn(reason == "liveActive"
+            ? T.Of("直播仍在進行中。請先停止直播，再關閉 AI Room。", "Stop the show before closing AI Room.")
+            : T.Of("請先確認 OBS 已停止輸出，再關閉 AI Room。", "Check that OBS has stopped its outputs before closing AI Room."));
+        return true;
     }
 
     void OnPaneToggleRequested(TitleBar sender, object args) => Nav.IsPaneOpen = !Nav.IsPaneOpen;

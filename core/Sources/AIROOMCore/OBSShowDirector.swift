@@ -155,6 +155,18 @@ public final class OBSShowDirector: LiveBroadcasting {
         connection = .off
     }
 
+    /// Called only after this show has finished. A restored archive gets no
+    /// connection, saved credential or scene result from the previous one.
+    package func leaveStudio() async {
+        guard !showInProgress else { return }
+        await disconnect()
+        settings = OBSSettings()
+        panels.clearChat()
+        sceneStatus = nil
+        outputStatus = nil
+        lastWarning = nil
+    }
+
     private func invalidateConnection() {
         connectionID = nil
         eventReader?.cancel()

@@ -35,6 +35,7 @@ public final class LiveStageSetup: SavedStateBacked {
     /// Made on first use: building it starts the audio engine.
     private let stage: () -> any LiveStageRehearsing
     private let obs: any LiveSceneBuilding
+    package var canAcceptGrant: ((LiveCharacterStage) -> Bool)?
 
     public init(state: any SavedStateHolding, activity: ActivityState, stage: @escaping () -> any LiveStageRehearsing,
                 obs: any LiveSceneBuilding) {
@@ -48,6 +49,13 @@ public final class LiveStageSetup: SavedStateBacked {
     /// avatar the stage drives get a VTube Studio source.
     public func buildOBSScene(participants: [MemberID]) {
         guard state.storageAvailable else { return }
+        let request = sceneRequest(participants: participants)
+        let obs = obs
+        Task { await obs.buildScene(hosts: request.hosts, topic: request.topic) }
+    }
+
+    /// A host that must serialize setup commands can await the same request.
+    package func sceneRequest(participants: [MemberID]) -> (hosts: [(name: String, vtsPort: Int?)], topic: String) {
         let hosts = participants.filter { agent in archive.members.contains { $0.agent == agent && $0.enabled } }
         let stageSettings = archive.liveStage
         let entries = hosts.map { agent -> (name: String, vtsPort: Int?) in
@@ -56,8 +64,7 @@ public final class LiveStageSetup: SavedStateBacked {
         }
         // Shown on air until a show sets its topic.
         let fallback = archive.settings.language == .english ? "AI Room Live" : "AI Room 直播"
-        let obs = obs, topic = archive.liveShow.topic.isEmpty ? fallback : archive.liveShow.topic
-        Task { await obs.buildScene(hosts: entries, topic: topic) }
+        return (entries, archive.liveShow.topic.isEmpty ? fallback : archive.liveShow.topic)
     }
 
     public func updateLiveStage(_ change: (inout LiveStageSettings) -> Void) {
@@ -86,7 +93,12 @@ public final class LiveStageSetup: SavedStateBacked {
         stage().connect(agent, port: character.vtsPort, token: character.vtsToken,
                         modelID: character.vtsModelID, aiRig: character.aiRig,
                         mouthParameter: character.mouthParameter) { [weak self] token in
-            self?.updateStageCharacter(agent) { $0.vtsToken = token }
+            guard let self else { return }
+            if let canAcceptGrant, !canAcceptGrant(character) || token.isEmpty || token.count > 512 {
+                self.stage().disconnect(agent)
+                return
+            }
+            self.updateStageCharacter(agent) { $0.vtsToken = token }
         }
     }
 

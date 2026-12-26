@@ -72,7 +72,8 @@ targets += [
     .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", "AIROOMStage", "AIROOMTransport", "AIROOMWindowsTransport", "AIROOMWindowsSpeech", "AIROOMWindowsStage", "AIROOMIdentity", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
                 path: "windows/Tests/AIROOMWindowsTests", exclude: ["Fixtures"],
                 linkerSettings: [.linkedLibrary("bcrypt"), .linkedLibrary("ws2_32")]),
-    .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage", "AIROOMWindowsPDF"], path: "cli/Sources/airoom-host"),
+    .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage", "AIROOMWindowsPDF",
+                                                        "AIROOMWindowsStage", "AIROOMWindowsSpeech"], path: "cli/Sources/airoom-host"),
     // A command room's tools, as on the Mac. It has to lie beside airoom-host.exe.
     .executableTarget(name: "airoom-command", dependencies: ["AIROOMCommandWire"], path: "windows/Sources/AIROOMCommand")
 ]

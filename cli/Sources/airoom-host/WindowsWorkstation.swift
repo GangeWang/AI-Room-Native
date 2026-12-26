@@ -1,13 +1,28 @@
 import AIROOMCore
+import AIROOMHostKit
 import AIROOMWindowsPDF
+import AIROOMWindowsStage
+import AIROOMWindowsSpeech
 import Foundation
 
-/// Puts the Windows workstation together. The live stage and OBS are separate adapters.
+/// Compose one platform adapter for both performance and rehearsal.
 @MainActor
-enum WindowsWorkstation {
-    static func make(store: LocalStateStore, outlets: WorkstationOutlets) -> WorkstationHost {
+final class WindowsWorkstation {
+    private(set) var studio: HostStudio?
+
+    func make(store: LocalStateStore, outlets: WorkstationOutlets) -> WorkstationHost {
         let runner = CLIProcessRunner(executors: CLIExecutors(pdfRenderer: WindowsPDFRenderer(), inspector: NoAttachmentInspection()))
-        var services = WorkstationServices(stage: { NoStage() }, broadcast: NoBroadcast())
+        let platform = WindowsStudio(root: store.root)
+        studio = HostStudio(stage: platform.stage, obs: platform.obs, hasBody: LiveBodyServices.bundledBody() != nil,
+                            voices: { SpeechPlayer.voices().map { .init(id: $0.id, name: $0.name, language: $0.language) } },
+                            speechProblem: { language in
+            switch platform.speech.lastFailure {
+            case .synthesis: language == .english ? "Could not synthesize speech. Choose another voice." : "無法合成語音，請改用其他聲音。"
+            case .output: language == .english ? "Could not play speech. Check the audio device." : "語音播放失敗，請檢查音訊裝置。"
+            case nil: nil
+            }
+        })
+        var services = WorkstationServices(stage: { platform.stage }, broadcast: platform.obs)
         // Only names the pipe. The default is a caches folder, which on Windows is the temporary one.
         services.commandRooms.socketFolder = store.root.appendingPathComponent("command-rooms", isDirectory: true)
         return WorkstationHost(store: store, runner: runner, services: services, outlets: outlets)
@@ -18,21 +33,4 @@ enum WindowsWorkstation {
 private struct NoAttachmentInspection: AttachmentInspecting {
     func pdfState(_ data: Data) -> PDFDocumentState { .unreadable }
     func imageState(_ data: Data) -> AttachedImageState { .unreadable }
-}
-
-@MainActor private final class NoStage: LiveStagePerforming {
-    func drivesRig(_ agent: MemberID) -> Bool { false }
-    func handOver(_ agent: MemberID) {}
-    func takeBack(_ agent: MemberID) {}
-    func stop() {}
-    func perform(_ events: [LiveEvent], stage: LiveStageSettings, language: InterfaceLanguage) async {}
-    func resetAvatars() async {}
-}
-
-@MainActor private final class NoBroadcast: LiveBroadcasting {
-    let showInProgress = false
-    func showStarted(_ settings: OBSSettings, topic: String) {}
-    func showEnded() {}
-    func caption(speaker: String, line: String) async {}
-    func note(_ who: String, _ text: String) async {}
 }

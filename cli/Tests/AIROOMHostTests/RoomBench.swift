@@ -14,13 +14,14 @@ final class RoomBench {
     private var lastID = 10
     let view: String, key: String
 
-    init(_ view: String, key: String = "", state: SavedState) async throws {
+    init(_ view: String, key: String = "", state: SavedState, studio: HostStudio? = nil) async throws {
         (self.view, self.key) = (view, key)
         root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-room-\(UUID())", isDirectory: true)
         try HostBench.store(data).save(state)
         let output = HostOutput { [client] in try client.take($0) }
-        session = HostSession(output: output, version: "test") { [self] _, outlets in
+        session = HostSession(output: output, version: "test", studio: { studio }) { [self] _, outlets in
             var services = WorkstationServices(stage: { QuietStage() }, broadcast: QuietStage(), home: root, environment: [:], now: { SampleTestCase.now })
+            if let studio { services.stage = { studio.stage }; services.broadcast = studio.obs }
             services.accountProbe = { _, _ in .authenticated }
             services.quotaReader = NoQuotas()
             host = WorkstationHost(store: try HostBench.store(data), runner: runner, services: services, startsBackgroundWork: false, outlets: outlets)
@@ -42,6 +43,8 @@ final class RoomBench {
         host = nil
         try? FileManager.default.removeItem(at: root)
     }
+
+    func simulateEOF() async { await session.finishAfterEOF(timeout: .seconds(1)) }
 
     // MARK: Calls
 
@@ -110,17 +113,23 @@ final class RoomBench {
     /// Asks for the pages afresh and writes them where AIROOMPictures finds them, with the pictures of the rooms.
     func sample(_ name: String) async throws {
         guard let folder = ProcessInfo.processInfo.environment["AIROOM_SAMPLES"] else { return }
+        let routes = [("shell", ""), (view, key)]
+        for (name, id) in routes { try await call("close", ["view": name, "key": id]) }
         client.forget()
-        for (view, key) in [("shell", ""), (view, key)] {
-            try await call("close", ["view": view, "key": key])
-            try await call("open", ["view": view, "key": key])
+        for (name, id) in routes { try await call("open", ["view": name, "key": id]) }
+        // A previously scheduled delta can be delivered while close/open
+        // is in flight. Only a reset for this exact route can stand on its own.
+        func full(_ name: String, _ key: String) -> [String: Any]? {
+            client.views(name).last { $0["reset"] as? Bool == true && $0["key"] as? String == key }
         }
-        try await wait("sample") { !client.views("shell").isEmpty && !client.views(view).isEmpty }
+        try await wait("sample") { full("shell", "") != nil && full(view, key) != nil }
+        let shell = try XCTUnwrap(full("shell", ""))
+        let page = try XCTUnwrap(full(view, key))
         let bytes = host.archive.rooms.flatMap(\.entries).flatMap(\.images).reduce(into: [String: String]()) {
             $0[$1.id.uuidString] = (try? host.state.persistence?.loadAttachment(id: $1.id))?.base64EncodedString()
         }
         let text = String(decoding: try JSONSerialization.data(withJSONObject: [
-            "route": view, "key": key, "lines": [client.views("shell")[0], client.views(view)[0]], "attachments": bytes
+            "route": view, "key": key, "lines": [shell, page], "attachments": bytes
         ], options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]), as: UTF8.self)
         XCTAssertFalse(text.contains(NSUserName() + "/"), "A sample must not say where it was made.")
         try Data(text.utf8).write(to: URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(name + ".json"))

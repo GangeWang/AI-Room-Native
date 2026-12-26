@@ -1,0 +1,108 @@
+import AIROOMCore
+import AIROOMWording
+import Foundation
+
+/// Policy shared by the live view and all of its calls. The show engine is
+/// still responsible for the actual turn, delivery and quota decisions.
+@MainActor
+final class LiveDoor {
+    let host: WorkstationHost
+    let reports: HostReports
+    let studio: HostStudio?
+    let setup: LiveStageSetup?
+    private(set) var run = UUID()
+
+    init(host: WorkstationHost, studio: HostStudio?, reports: HostReports) {
+        self.host = host
+        self.studio = studio
+        self.reports = reports
+        setup = studio.map { device in
+            LiveStageSetup(state: host.state, activity: host.activity, stage: { device.stage }, obs: device.obs)
+        }
+        setup?.canAcceptGrant = { [weak self] previous in
+            guard let self, self.canSave, self.stage.vtsEnabled,
+                  self.host.enabledMemberIDs.contains(previous.agent) else { return false }
+            let now = self.stage.character(previous.agent)
+            return now.drivesAvatar && now.vtsPort == previous.vtsPort && now.vtsToken == previous.vtsToken
+        }
+        reports.listen { [weak self] in
+            if case .backup(.restored) = $0 { self?.run = UUID() }
+        }
+    }
+
+    var words: HostWords { HostWords(host) }
+    var config: LiveShowSettings { host.archive.liveShow }
+    var stage: LiveStageSettings { host.archive.liveStage }
+    var live: LiveShowEngine { host.live }
+    var active: Bool { live.isRunning }
+    var owners: [MemberID] { live.liveRoom?.participants ?? host.enabledMemberIDs }
+    var hosts: [MemberID] { owners.filter(host.enabledMemberIDs.contains) }
+    var canSave: Bool {
+        host.isLoaded && host.storage.canPersist && !host.state.lastSaveFailed && host.unverifiedCopy == nil
+    }
+    var free: Bool {
+        !active && studio?.obs.showInProgress != true && studio?.settingUp != true
+    }
+    var canEdit: Bool { canSave && free }
+    var canStart: Bool {
+        guard canEdit, let studio, !studio.blocksRestore, !host.roomRunning,
+              !config.topic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return LiveShowPolicy.canStart(participants: owners, enabled: Set(host.enabledMemberIDs), config: config)
+    }
+
+    var busy: HostError {
+        HostError("busy", words.pick("請等直播、舞台操作和 OBS 輸出都結束後再試。",
+                                      "Wait for the show, stage operations and OBS outputs to finish."))
+    }
+    var stale: HostError {
+        HostError("showChanged", words.pick("直播狀態已改變，請先核對目前的設定。", "The show has changed. Check the current settings."))
+    }
+
+    func mustSave() throws {
+        guard canSave else { throw HostError("notSaving", words.notSaving()) }
+    }
+
+    func edit() throws {
+        try mustSave()
+        guard free else { throw busy }
+    }
+
+    func member(_ id: MemberID) throws {
+        guard host.enabledMemberIDs.contains(id) else {
+            throw HostError("noMember", words.pick("這位成員目前未啟用。", "This member is not enabled."))
+        }
+    }
+
+    func whileOnAir(_ current: UUID) throws {
+        try mustSave()
+        guard current == run, active else { throw stale }
+    }
+
+    func start(run: UUID, topic: String, hosts: [MemberID], output: OBSSettings.Output, port: Int?) throws {
+        try edit()
+        let obs = stage.obs
+        guard run == self.run, topic == config.topic, hosts == self.hosts,
+              output == (obs.enabled ? obs.output : .none),
+              port == (obs.enabled ? obs.port : nil) else { throw stale }
+        guard canStart else { throw busy }
+        self.run = UUID()
+        try perform {
+            live.start()
+            return active
+        }
+    }
+
+    func perform(_ action: () -> Bool) throws {
+        var accepted = false
+        let results = reports.during({ accepted = action() }) {
+            if case .live(let value) = $0 { value } else { nil }
+        }
+        guard accepted else {
+            if let failure = results.last {
+                throw HostError("failed", LivePresentation(language: words.language).text(failure))
+            }
+            throw stale
+        }
+        for report in results { reports.other(.live(report)) }
+    }
+}
