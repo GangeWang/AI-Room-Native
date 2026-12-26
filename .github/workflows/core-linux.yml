@@ -1,11 +1,13 @@
+# Builds and tests the shared target on Linux. The parts run side by side; `core` is the result.
+# See macos.yml for how a pass is recorded and reused.
 name: Linux Core
 
 on:
   pull_request:
-    paths: ['core/**', 'macos/**', 'Package.swift', 'Package.resolved', '.github/workflows/core-linux.yml']
+    paths: ['core/**', 'macos/**', 'Package.swift', 'Package.resolved', '.github/workflows/core-linux.yml', '.github/scripts/**']
   push:
     branches: [main]
-    paths: ['core/**', 'macos/**', 'Package.swift', 'Package.resolved', '.github/workflows/core-linux.yml']
+    paths: ['core/**', 'macos/**', 'Package.swift', 'Package.resolved', '.github/workflows/core-linux.yml', '.github/scripts/**']
 
 permissions:
   contents: read
@@ -15,11 +17,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  core:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      name: ${{ steps.scope.outputs.name }}
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the lookup
+        run: bash .github/scripts/test-tested.sh
+      - name: Look for an earlier pass of the same content
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="tested-linux-$(bash .github/scripts/tested.sh key)"
+          run="$(bash .github/scripts/tested.sh passed "$name")"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [[ -n "$run" ]]; then
+            echo "Already passed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" | tee "$GITHUB_STEP_SUMMARY"
+          fi
+
+  packages:
+    needs: scope
+    if: needs.scope.outputs.run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Leave out the documents
+        run: bash .github/scripts/tested.sh drop
       - run: swift --version
       - name: Check the Linux package and test imports
         shell: bash
@@ -58,10 +90,36 @@ jobs:
         run: bash core/Scripts/test-execution.sh
       - name: Replay stage control and page geometry without Apple SDKs
         run: bash core/Scripts/test-media.sh
-      - name: Compile AIROOMCore
-        run: swift build --target AIROOMCore
+      - name: Keep the pinned Swift Crypto and swift-asn1 versions
+        run: git diff --exit-code -- Package.resolved
+
+  release:
+    needs: scope
+    if: needs.scope.outputs.run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Leave out the documents
+        run: bash .github/scripts/tested.sh drop
+      - run: swift --version
       - name: Compile AIROOMCore for release
         run: swift build -c release --target AIROOMCore
+      - name: Keep the pinned Swift Crypto and swift-asn1 versions
+        run: git diff --exit-code -- Package.resolved
+
+  suite:
+    needs: scope
+    if: needs.scope.outputs.run == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Leave out the documents
+        run: bash .github/scripts/tested.sh drop
+      - run: swift --version
+      - name: Compile AIROOMCore
+        run: swift build --target AIROOMCore
       - name: Run the complete Linux package tests
         run: swift test
       - name: Replay the fixed desk baseline through the Core host
@@ -80,3 +138,26 @@ jobs:
           swift test --skip-build --filter 'AIROOMCoreTests\.WorkstationHostTests/'
       - name: Keep the pinned Swift Crypto and swift-asn1 versions
         run: git diff --exit-code -- Package.resolved
+
+  core:
+    needs: [scope, packages, release, suite]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require every part or an earlier pass
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -c 'map_values(.result)'
+          echo "$NEEDS" | bash .github/scripts/tested.sh verdict
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/tested.txt"
+      - name: Record the pass
+        if: needs.scope.outputs.run == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.scope.outputs.name }}
+          path: ${{ runner.temp }}/tested.txt
+          retention-days: 14
+          overwrite: true

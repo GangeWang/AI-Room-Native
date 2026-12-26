@@ -58,6 +58,16 @@ Claude and Codex share this repo and one GitHub account, so neither sees what th
   what was not tested. docs/verification/ is for baselines and acceptance records.
 - While the other agent's PR is open, review, reproduce or prepare locally, away from the files it changes.
 
+## CI
+- A result belongs to the content without its documents: everything under docs/, and .md files in the root or directly
+  inside a top-level folder. The same content is not tested twice, so a push that only changes documents, or a merge into
+  main that equals the pull request, finishes in about a minute with the earlier result. The list is in
+  .github/scripts/tested.sh. No build or test may read those files; CI deletes them before testing.
+- `test` (macOS) and `core` (Linux) are the results to look at. To really test again, use "Re-run all jobs".
+- A new push cancels the run in progress. Push documents after the run for the code has finished. If they cannot wait,
+  put `[skip ci]` in the last commit message, and before merging check the run of the last code commit instead.
+  Never use `[skip ci]` on a push that changes anything else.
+
 ## TODO.md
 - When adding, claiming, dropping or resolving an item in TODO.md, sign and timestamp it
   as the rules at the top of TODO.md say. Those rules are the only copy; do not restate them here.
