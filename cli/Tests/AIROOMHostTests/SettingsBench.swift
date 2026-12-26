@@ -16,11 +16,9 @@ struct PlainExportCrypto: PortableExportCryptography {
 }
 
 /// Remembers what the update check remembers, without a file in the owner's profile.
-final class MemoryDefaults: UserDefaults {
-    private var values: [String: Any] = [:]
-    override func object(forKey name: String) -> Any? { values[name] }
-    override func string(forKey name: String) -> String? { values[name] as? String }
-    override func set(_ value: Any?, forKey name: String) { values[name] = value }
+final class MemoryUpdateHistory: UpdateReminderHistory {
+    var lastUpdateCheck: Date?
+    var skippedUpdateVersion: String?
 }
 
 /// The settings page alone on a made-up workstation, with nothing real behind it: no
@@ -37,7 +35,7 @@ final class SettingsBench {
     /// Everything the client was ever sent.
     private(set) var sent = ""
 
-    init(_ state: SavedState, version: String = "0.7.0", probe: @escaping OfficialCLIAccountChecks.Probe = { _, _ in .authenticated }) async throws {
+    init(_ state: SavedState, version: String = "0.7.0", folderUpdates: Bool = false, probe: @escaping OfficialCLIAccountChecks.Probe = { _, _ in .authenticated }) async throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-settings-\(UUID())", isDirectory: true)
         let store = try LocalStateStore(root: root, protector: PlainProtector(), exportCrypto: PlainExportCrypto())
         try store.save(state)
@@ -48,7 +46,7 @@ final class SettingsBench {
         views = HostViews(output: output, pause: .milliseconds(1))
         let answer = Answer()
         page = SettingsPage(host: host, reports: reports, version: version,
-                            updates: .init(fetch: { await answer.get() }, defaults: MemoryDefaults()),
+                            updates: .init(fetch: { await answer.get() }, history: folderUpdates ? nil : MemoryUpdateHistory()),
                             loginFolder: root.appendingPathComponent("login", isDirectory: true))
         page.add(to: views, commands)
         ShellPage(host: host).add(to: views, commands)

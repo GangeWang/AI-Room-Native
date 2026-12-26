@@ -9,8 +9,8 @@ final class WorkbenchSettings {
     /// Where releases are read, and what remembers the last look and a skipped version.
     struct Updates {
         var fetch: UpdateReminders.Fetch
-        var defaults: UserDefaults
-        static var github: Updates { Updates(fetch: { try? await UpdateCheck.fetchLatest(of: .windows) }, defaults: .standard) }
+        var history: (any UpdateReminderHistory)?
+        static var github: Updates { Updates(fetch: { try? await UpdateCheck.fetchLatest(of: .windows) }) }
     }
     struct Release: Encodable, Equatable { let version: String, current: String, page: String }
     private struct Switch: Decodable { let value: Bool }
@@ -20,7 +20,12 @@ final class WorkbenchSettings {
 
     init(host: WorkstationHost, version: String, updates: Updates) {
         self.host = host
-        reminders = UpdateReminders(currentVersion: version, defaults: updates.defaults, fetch: updates.fetch,
+        #if os(Windows)
+        let history = updates.history ?? WindowsUpdateHistory(host: host)
+        #else
+        let history = updates.history ?? UserDefaults.standard
+        #endif
+        reminders = UpdateReminders(currentVersion: version, history: history, fetch: updates.fetch,
                                     language: { host.archive.settings.language }, report: { _ in })
     }
 

@@ -1,5 +1,26 @@
 import Foundation
 
+/// The two preferences a host keeps between launches. They never belong
+/// to a portable export or an owner's saved conversations.
+@MainActor
+package protocol UpdateReminderHistory: AnyObject {
+    var lastUpdateCheck: Date? { get set }
+    var skippedUpdateVersion: String? { get set }
+}
+
+@MainActor
+extension UserDefaults: UpdateReminderHistory {
+    package var lastUpdateCheck: Date? {
+        get { object(forKey: UpdateReminders.lastCheckKey) as? Date }
+        set { set(newValue, forKey: UpdateReminders.lastCheckKey) }
+    }
+
+    package var skippedUpdateVersion: String? {
+        get { string(forKey: UpdateReminders.skippedKey) }
+        set { set(newValue, forKey: UpdateReminders.skippedKey) }
+    }
+}
+
 /// Tells the owner a newer release is on GitHub. Nothing is downloaded or installed:
 /// the reminder only points at the release page.
 @MainActor
@@ -22,7 +43,7 @@ public final class UpdateReminders {
     static let skippedKey = "AIROOM.skippedUpdate"
 
     public let currentVersion: String
-    private let defaults: UserDefaults
+    private let history: any UpdateReminderHistory
     private let fetch: Fetch
     private let language: @MainActor () -> InterfaceLanguage
     /// The status line; set when a check was announced.
@@ -36,12 +57,18 @@ public final class UpdateReminders {
     /// The result of the last check the owner asked for.
     public private(set) var status: Status? { willSet { onChange?() } }
 
-    public init(currentVersion: String, defaults: UserDefaults = .standard,
-                fetch: @escaping Fetch = { try? await UpdateCheck.fetchLatest() },
-                language: @escaping @MainActor () -> InterfaceLanguage,
-                report: @escaping @MainActor (Status?) -> Void) {
+    public convenience init(currentVersion: String, defaults: UserDefaults = .standard,
+                            fetch: @escaping Fetch = { try? await UpdateCheck.fetchLatest() },
+                            language: @escaping @MainActor () -> InterfaceLanguage,
+                            report: @escaping @MainActor (Status?) -> Void) {
+        self.init(currentVersion: currentVersion, history: defaults, fetch: fetch, language: language, report: report)
+    }
+
+    package init(currentVersion: String, history: any UpdateReminderHistory, fetch: @escaping Fetch,
+                 language: @escaping @MainActor () -> InterfaceLanguage,
+                 report: @escaping @MainActor (Status?) -> Void) {
         self.currentVersion = currentVersion
-        self.defaults = defaults
+        self.history = history
         self.fetch = fetch
         self.language = language
         self.report = report
@@ -57,7 +84,7 @@ public final class UpdateReminders {
     public func check(manual: Bool, announce: Bool = false, automatic: Bool, now: Date = .now) {
         if !manual {
             guard automatic,
-                  UpdateCheck.isDue(lastChecked: defaults.object(forKey: Self.lastCheckKey) as? Date, now: now) else { return }
+                  UpdateCheck.isDue(lastChecked: history.lastUpdateCheck, now: now) else { return }
         }
         guard !checking else { return }
         checking = true
@@ -72,10 +99,10 @@ public final class UpdateReminders {
                 if announce { self.report(self.status) }
                 return
             }
-            self.defaults.set(now, forKey: Self.lastCheckKey)
+            self.history.lastUpdateCheck = now
             let newer = UpdateCheck.isNewer(release.version, than: self.currentVersion)
             // A skipped version stays quiet on automatic checks, not when the owner asks.
-            let skipped = self.defaults.string(forKey: Self.skippedKey) == release.version
+            let skipped = self.history.skippedUpdateVersion == release.version
             self.available = newer && (manual || !skipped) ? release : nil
             if manual {
                 self.setStatus(newer ? .available(version: release.version) : .current(version: self.currentVersion))
@@ -87,7 +114,7 @@ public final class UpdateReminders {
 
     /// No reminder for this version again (a later one still shows).
     public func skip() {
-        if let version = available?.version { defaults.set(version, forKey: Self.skippedKey) }
+        if let version = available?.version { history.skippedUpdateVersion = version }
         available = nil
     }
 

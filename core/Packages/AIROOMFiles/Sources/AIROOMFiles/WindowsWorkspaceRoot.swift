@@ -254,11 +254,47 @@ public final class WorkspaceRoot {
         }
     }
 
+    /// Read only a small, ordinary preference file under the pinned directory.
+    /// A hard link, custom ACL or another stream makes it somebody else's file.
+    public func preference(_ path: String) throws -> (data: Data, identity: WorkspaceIdentity)? {
+        guard Self.isPreferenceName(path) else { throw WorkspaceFileError.unsafeFile(path) }
+        return try withParent(path, create: false) { file -> (data: Data, identity: WorkspaceIdentity)? in
+            guard let handle = try Self.open(file) else { return nil }
+            return try Self.preference(handle, at: path)
+        } ?? nil
+    }
+
+    private static func isPreferenceName(_ path: String) -> Bool {
+        path.hasPrefix(".airoom-") && path.hasSuffix(".json") && PathRules.windows.isPlainName(path)
+    }
+
+    private static func preference(_ file: Handle, at path: String) throws -> (data: Data, identity: WorkspaceIdentity) {
+        var size = LARGE_INTEGER()
+        guard GetFileSizeEx(file.value, &size), (1...4096).contains(size.QuadPart) else {
+            throw WorkspaceFileError.unsafeFile(path)
+        }
+        try WindowsUndoMetadata.requireRestorable(file.value, at: path)
+        return try readContents(file)
+    }
+
+    /// A preference is the one case where the previous, verified record can be
+    /// retired after publication. Neither this nor a failed rollback unlinks by name.
+    public func savePreference(_ bytes: Data, at path: String, replacing old: (data: Data, identity: WorkspaceIdentity)?) throws {
+        guard Self.isPreferenceName(path), (1...4096).contains(bytes.count) else { throw WorkspaceFileError.unsafeFile(path) }
+        let retained = old.map { ($0.data, $0.identity, ".previous-\(UUID())") }
+        try publish(bytes, at: path, preserving: retained, preference: true)
+    }
+
     /// Publish a new file without ever replacing another entry. When a recovery
     /// copy is requested, keep the inspected original (including its identity,
     /// permissions and streams), never a file that later acquired its name.
     public func publishNew(_ bytes: Data, at path: String,
                            preserving original: (data: Data, identity: WorkspaceIdentity, name: String)? = nil) throws {
+        try publish(bytes, at: path, preserving: original, preference: false)
+    }
+
+    private func publish(_ bytes: Data, at path: String,
+                         preserving original: (data: Data, identity: WorkspaceIdentity, name: String)?, preference: Bool) throws {
         let done = try withParent(path, create: false) { target in
             let folder = target.deletingLastPathComponent()
             let temporary = folder.appendingPathComponent(".prepared-\(UUID())", isDirectory: false)
@@ -276,7 +312,7 @@ public final class WorkspaceRoot {
                           let previous = try Self.open(target, removing: true) else {
                         throw WorkspaceFileError.conflict([path])
                     }
-                    let inspected = try Self.readContents(previous)
+                    let inspected = try preference ? Self.preference(previous, at: path) : Self.readContents(previous)
                     guard inspected.identity == original.identity, inspected.data == original.data else {
                         throw WorkspaceFileError.conflict([path])
                     }
@@ -288,6 +324,7 @@ public final class WorkspaceRoot {
                         catch { throw WorkspaceFileError.recoveryRequired(retained.path) }
                         throw error
                     }
+                    if preference { try? WindowsRemoval.remove(previous.value) }
                 } else {
                     try WindowsRemoval.move(pending.value, to: target)
                 }
