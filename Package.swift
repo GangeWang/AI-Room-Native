@@ -17,6 +17,7 @@ let gitDependencies: [Target.Dependency] = []
 let transportDependencies: [Target.Dependency] = []
 #endif
 
+var cxxStandard: CXXLanguageStandard? = nil
 var targets: [Target] = [
     .target(name: "AIROOMIdentity", path: "core/Sources/AIROOMIdentity"),
     .target(name: "AIROOMStage", dependencies: ["AIROOMIdentity", "AIROOMTransport"], path: "core/Sources/AIROOMStage"),
@@ -36,7 +37,6 @@ var targets: [Target] = [
     // AIROOMPresentation keeps to Core's public API and can be built outside this package.
     .target(name: "AIROOMWording", dependencies: ["AIROOMCore", "AIROOMPresentation"], path: "core/Sources/AIROOMWording")
 ]
-var cxxStandard: CXXLanguageStandard? = nil
 var products: [Product] = [
     .library(name: "AIROOMCore", targets: ["AIROOMCore"]),
     .library(name: "AIROOMPresentation", targets: ["AIROOMPresentation"])
@@ -52,13 +52,16 @@ products += [
     .executable(name: "airoom-command", targets: ["airoom-command"])
 ]
 targets += [
+    .target(name: "CWindowsSpeech", path: "windows/Sources/CWindowsSpeech",
+            linkerSettings: [.linkedLibrary("windowsapp"), .linkedLibrary("winmm")]),
+    .target(name: "AIROOMSpeech", dependencies: ["AIROOMStage", "AIROOMIdentity", "CWindowsSpeech"], path: "windows/Sources/AIROOMSpeech"),
     .target(name: "CWindowsWebSocket", path: "windows/Sources/CWindowsWebSocket", linkerSettings: [.linkedLibrary("winhttp")]),
     .target(name: "AIROOMWindowsStorage", dependencies: ["AIROOMCore", .product(name: "AIROOMCrypto", package: "AIROOMCrypto")],
             path: "windows/Sources/AIROOMWindowsStorage",
             linkerSettings: [.linkedLibrary("crypt32"), .linkedLibrary("bcrypt")]),
     .target(name: "CWindowsPDF", path: "windows/Sources/CWindowsPDF", linkerSettings: [.linkedLibrary("windowsapp")]),
     .target(name: "AIROOMWindowsPDF", dependencies: ["AIROOMCore", "CWindowsPDF"], path: "windows/Sources/AIROOMWindowsPDF"),
-    .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", "AIROOMStage", "AIROOMTransport", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
+    .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", "AIROOMStage", "AIROOMTransport", "AIROOMSpeech", "AIROOMIdentity", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
                 path: "windows/Tests/AIROOMWindowsTests", exclude: ["Fixtures"],
                 linkerSettings: [.linkedLibrary("bcrypt"), .linkedLibrary("ws2_32")]),
     .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage", "AIROOMWindowsPDF"], path: "cli/Sources/airoom-host"),

@@ -1,0 +1,115 @@
+#if os(Windows)
+import AIROOMIdentity
+@testable import AIROOMSpeech
+import AIROOMStage
+import Foundation
+import XCTest
+
+/// Never opens the default audio device. The integration case reads Windows
+/// synthesized samples; the player tests supply both the clock and output.
+@MainActor
+final class WindowsSpeechTests: XCTestCase {
+    private final class FakeDevice: SpeechOutput {
+        var samples = [0, 320, 640], stopped = false
+        var position: Int? { samples.isEmpty ? nil : samples.removeFirst() }
+        func stop() { stopped = true }
+    }
+
+    private func fixture() -> Data {
+        func u16(_ value: UInt16) -> Data { withUnsafeBytes(of: value.littleEndian, Data.init(_:)) }
+        func u32(_ value: UInt32) -> Data { withUnsafeBytes(of: value.littleEndian, Data.init(_:)) }
+        var pcm = Data(repeating: 0, count: 640)
+        for sample: UInt16 in [12_000, 6_000] {
+            for _ in 0..<320 { pcm += u16(sample) }
+        }
+        var chunks = Data("WAVEfmt ".utf8)
+        chunks += u32(16) + u16(1) + u16(1)
+        chunks += u32(9600) + u32(19_200)
+        chunks += u16(2) + u16(16)
+        chunks += Data("JUNK".utf8) + u32(3) + Data([1, 2, 3, 0])
+        chunks += Data("data".utf8) + u32(UInt32(pcm.count)) + pcm
+        return Data("RIFF".utf8) + u32(UInt32(chunks.count)) + chunks
+    }
+
+    func testWindowsSynthesizesSamplesWithoutPlayingThem() async throws {
+        let list = SpeechPlayer.voices()
+        let voice = list.first { $0.language.hasPrefix("en") } ?? list.first
+        let line = Utterance("Play a test.", character: LiveCharacterStage(agent: .claude, voiceIdentifier: voice?.id ?? ""), language: .english)
+        do {
+            let audio = try await WindowsSpeech.synthesize(line)
+            XCTAssertGreaterThan(audio.samples.count, audio.rate / 20)
+            XCTAssertTrue(audio.levels().contains { $0 > 0 })
+            print("Windows speech: \(list.count) supported voices, \(audio.rate) Hz, \(audio.samples.count) samples, device unopened")
+        } catch {
+            // A reduced Windows image with no voices must fail closed.
+            XCTAssertTrue(list.isEmpty, "An installed voice should synthesize audio: \(error)")
+            XCTAssertEqual(error as? SpeechFailure, .synthesis)
+            print("Windows speech: no supported voices, synthesis unavailable, device unopened")
+        }
+    }
+
+    func testVoiceSelectionAndRateStayCompatibleWithEarlierWindowsVersions() {
+        let stored = LiveCharacterStage(agent: .claude, voiceIdentifier: "saved-id", speechRate: 0.3, pitch: 1.3)
+        let line = Utterance("Hello! https://example.invalid", character: stored, language: .english)
+        XCTAssertEqual(line.text, "Hello!")
+        XCTAssertEqual(line.language, "en-US")
+        XCTAssertEqual(line.voice, "saved-id")
+        XCTAssertEqual(line.pitch, 1.3)
+        XCTAssertEqual(line.rate, 0.85, accuracy: 0.00001)
+        let fast = Utterance("試音", character: .init(agent: .codex, speechRate: 0.65), language: .zhTW)
+        XCTAssertEqual(fast.language, "zh-TW")
+        XCTAssertEqual(fast.rate, 2.0, accuracy: 0.00001)
+    }
+
+    func testPlaybackPositionDrivesTheMouthAndTheLastFrameClosesIt() async throws {
+        let sample = try XCTUnwrap(SpeechAudio(wave: fixture()))
+        let fake = FakeDevice()
+        let player = SpeechPlayer(render: { _ in sample }, play: { _ in fake })
+        var levels = [Double]()
+        await player.speak("Hello", character: .init(agent: .claude), language: .english) { levels.append($0) }
+        XCTAssertEqual(levels, [0, 1, LipSync.mouth(level: 6_000, peak: 12_000), 0])
+        XCTAssertTrue(fake.stopped)
+        XCTAssertNil(player.lastFailure)
+    }
+
+    func testStopDoesNotLetAnotherBufferThroughAndClosesTheMouth() async throws {
+        let sample = try XCTUnwrap(SpeechAudio(wave: fixture()))
+        let fake = FakeDevice()
+        fake.samples = [320, 640]
+        let player = SpeechPlayer(render: { _ in sample }, play: { _ in fake })
+        var levels = [Double]()
+        await player.speak("試試", character: .init(agent: .codex), language: .zhTW) { level in
+            levels.append(level)
+            if level > 0 { player.stop() }
+        }
+        XCTAssertEqual(levels, [1, 0])
+        XCTAssertTrue(fake.stopped)
+        XCTAssertEqual(fake.samples, [640])
+    }
+
+    func testUnavailableVoiceAndUnsupportedOrIncompleteAudioAreSafe() async {
+        let bytes = fixture()
+        XCTAssertNil(SpeechAudio(wave: bytes.dropLast()))
+        XCTAssertNil(SpeechAudio(wave: Data([0, 1, 2])))
+        var malformed = bytes
+        malformed[4] = 255
+        malformed[7] = 255
+        XCTAssertNil(SpeechAudio(wave: malformed))
+        var stereo = bytes
+        stereo[22] = 2
+        XCTAssertNil(SpeechAudio(wave: stereo))
+
+        let player = SpeechPlayer(render: { _ in throw SpeechFailure.synthesis }, play: { _ in
+            XCTFail("No samples to play")
+            return FakeDevice()
+        })
+        var levels = [Double]()
+        await player.speak("test", character: .init(agent: .claude), language: .english) { levels.append($0) }
+        XCTAssertEqual(levels, [0])
+        XCTAssertEqual(player.lastFailure, .synthesis)
+        await player.speak("    ", character: .init(agent: .claude), language: .english) { levels.append($0) }
+        XCTAssertEqual(levels, [0, 0])
+        XCTAssertNil(player.lastFailure)
+    }
+}
+#endif
