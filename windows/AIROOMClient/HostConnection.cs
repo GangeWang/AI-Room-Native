@@ -8,7 +8,8 @@ public sealed class HostConnection
     private readonly Stream input;
     private readonly Action<JsonElement> received;
     private readonly TaskCompletionSource<string> hello = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly Dictionary<int, TaskCompletionSource<JsonElement>> calls = [];
+    private readonly record struct Pending(TaskCompletionSource<JsonElement> Answer, Action? Accepted);
+    private readonly Dictionary<int, Pending> calls = [];
     private readonly Lock gate = new();
     private int last;
     private bool ended;
@@ -32,14 +33,18 @@ public sealed class HostConnection
     public async Task<T?> Call<T>(string call, object? with = null) =>
         (await Call(call, with).ConfigureAwait(false)).Deserialize<T>(HostWire.Options);
 
-    public Task<JsonElement> Call(string call, object? with = null)
+    public Task<JsonElement> Call(string call, object? with = null) => Call(call, with, null);
+
+    // Only the reader knows which frames came after a successful reply.
+    // A continuation awaiting the Task may run after several more frames.
+    internal Task<JsonElement> Call(string call, object? with, Action? accepted)
     {
         var answer = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate)
         {
             if (ended) return Task.FromException<JsonElement>(new HostException(HostException.Gone, ""));
             var id = ++last;
-            calls[id] = answer;
+            calls[id] = new Pending(answer, accepted);
             byte[] line = [.. JsonSerializer.SerializeToUtf8Bytes(new { id, call, with = with ?? new object() }, HostWire.Options), (byte)'\n'];
             // The lines must leave in the order of the calls, so this stays inside the lock.
             // The host always reads, whatever it is doing.
@@ -74,7 +79,7 @@ public sealed class HostConnection
         lock (gate)
         {
             ended = true;
-            unanswered = [.. calls.Values];
+            unanswered = [.. calls.Values.Select(call => call.Answer)];
             calls.Clear();
         }
         hello.TrySetException(new HostException(HostException.Gone, ""));
@@ -100,10 +105,17 @@ public sealed class HostConnection
             if (line.TryGetProperty("error", out var error))
                 failure = new HostException(error.GetProperty("code").GetString()!, error.GetProperty("message").GetString() ?? "");
             else value = line.GetProperty("ok");
-            TaskCompletionSource<JsonElement>? answer;
-            lock (gate) calls.Remove(number, out answer);
-            if (failure is null) answer?.TrySetResult(value);
-            else answer?.TrySetException(failure);
+            Pending pending;
+            lock (gate)
+            {
+                if (!calls.Remove(number, out pending)) return;
+            }
+            if (failure is null)
+            {
+                pending.Accepted?.Invoke();
+                pending.Answer.TrySetResult(value);
+            }
+            else pending.Answer.TrySetException(failure);
         }
         else if (!line.TryGetProperty("error", out _)) received(line);
     }

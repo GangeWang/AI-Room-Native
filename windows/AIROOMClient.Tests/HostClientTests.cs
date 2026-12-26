@@ -201,6 +201,142 @@ public sealed class HostClientTests
         Assert.Equal([1, 2], second.Entries<int>("rows"));
     }
 
+    [Theory]
+    [InlineData("reset", false)]
+    [InlineData("gone", false)]
+    [InlineData("reset", true)]
+    [InlineData("delta", true)]
+    [InlineData("gone", true)]
+    public async Task AFrameQueuedForThePreviousOpeningCannotChangeTheNextOne(string kind, bool afterNewReset)
+    {
+        var host = await Ready();
+        var previous = client.Open("live");
+        await host.Answer("open");
+        if (kind == "delta")
+        {
+            host.Say(LiveReset);
+            Run(() => previous.IsCurrent);
+        }
+        host.Say(kind switch
+        {
+            "reset" => """{"view":"live","key":"","reset":true,"set":{"canStart":true},"lists":{}}""",
+            "delta" => """{"view":"live","key":"","set":{"canStart":true},"lists":{}}""",
+            _ => """{"view":"live","key":"","gone":true,"set":{},"lists":{}}"""
+        });
+        Assert.True(queue.TryTake(out var late, 5000));
+        client.Close(previous);
+        var current = client.Open("live");
+        var notifications = 0;
+        previous.Changed += _ => Assert.Fail("An already closed view was changed.");
+        current.Changed += _ => notifications++;
+        await host.Answer("close");
+        await host.Answer("open");
+        if (afterNewReset)
+        {
+            host.Say(LiveReset);
+            Run(() => current.IsCurrent);
+        }
+
+        late();
+        Assert.Equal(afterNewReset ? 1 : 0, notifications);
+        Assert.Equal(afterNewReset, current.IsCurrent);
+        Assert.False(current.IsGone);
+        Assert.False(current.Value<bool>("canStart"));
+        if (!afterNewReset)
+        {
+            host.Say(LiveReset);
+            Run(() => current.IsCurrent);
+        }
+        Assert.Equal([1], current.Entries<int>("members"));
+        host.Say("""{"view":"live","key":"","set":{"canStart":true},"lists":{}}""");
+        Run(() => current.Value<bool>("canStart"));
+        host.Say("""{"view":"live","key":"","gone":true,"set":{},"lists":{}}""");
+        Run(() => current.IsGone);
+        Assert.Equal(3, notifications);
+    }
+
+    private const string LiveReset = """{"view":"live","key":"","reset":true,"set":{"canStart":false},"lists":{"members":{"order":["a"],"put":{"a":1}}}}""";
+
+    [Fact]
+    public async Task ReopenCanPrecedeTheFirstHostsOpenReply()
+    {
+        var host = await Ready();
+        var first = client.Open("live");
+        client.Close(first);
+        var second = client.Open("live");
+        var observations = new List<bool>();
+        second.Changed += _ => observations.Add(second.Value<bool>("canStart"));
+
+        // Both UI requests are already in the pipe. The first reset arrives
+        // only now, followed by a change while the page is closed.
+        await host.Answer("open");
+        host.Say("""{"view":"live","key":"","reset":true,"set":{"canStart":true},"lists":{}}""");
+        await host.Answer("close");
+        host.Say("""{"view":"live","key":"","gone":true,"set":{},"lists":{}}""");
+        await host.Answer("open");
+        host.Say(LiveReset);
+        Run(() => second.Entries("members").Count == 1);
+        Assert.Equal([false], observations);
+        Assert.False(first.IsCurrent);
+    }
+
+    [Fact]
+    public async Task ARefusedOpenCannotEnableThePageOrBlockAnotherKey()
+    {
+        var host = await Ready();
+        var blocked = client.Open("desk", "one");
+        var other = client.Open("desk", "two");
+        var call = await host.Next();
+        Assert.Equal("open", call.Call);
+        host.Say($$$"""{"id":{{{call.Id}}},"error":{"code":"unknownView","message":"no"}}""");
+        host.Say("""{"view":"desk","key":"one","reset":true,"set":{"busy":true},"lists":{}}""");
+        await host.Answer("open");
+        host.Say("""{"view":"desk","key":"two","reset":true,"set":{"busy":false},"lists":{}}""");
+        Run(() => other.IsCurrent);
+        Assert.False(blocked.IsCurrent);
+        Assert.False(other.Value<bool>("busy"));
+    }
+
+    [Fact]
+    public async Task AnOlderCloseReplyCannotDeactivateTheNewOpening()
+    {
+        var host = await Ready();
+        var first = client.Open("live");
+        await host.Answer("open");
+        client.Close(first);
+        var closing = await host.Next();
+        Assert.Equal("close", closing.Call);
+        var second = client.Open("live");
+        await host.Answer("open");
+        host.Say($$$"""{"id":{{{closing.Id}}},"ok":{}}""");
+        host.Say(LiveReset);
+        var finished = false;
+        client.Said += (name, _) => finished = name == "caughtUp";
+        host.Say("""{"event":"caughtUp","with":{}}""");
+        Run(() => finished);
+        Assert.True(second.IsCurrent);
+        Assert.Equal([1], second.Entries<int>("members"));
+    }
+
+    [Fact]
+    public async Task QueuedFrameFromOldHostCannotReachTheSameObjectAfterReconnect()
+    {
+        var host = await Ready();
+        var view = client.Open("live");
+        await host.Answer("open");
+        host.Say("""{"view":"live","key":"","gone":true,"set":{},"lists":{}}""");
+        Assert.True(queue.TryTake(out var late, 5000));
+        host.Crash();
+        var next = await Ready(which: 2);
+        await next.Answer("open");
+        next.Say(LiveReset);
+        Run(() => view.IsCurrent);
+        late();
+        Assert.Same(view, client.Open("live"));
+        Assert.False(view.IsGone);
+        Assert.Equal([1], view.Entries<int>("members"));
+    }
+
     [Fact]
     public async Task AClosedReferenceCannotCloseTheNextPageWithTheSameKey()
     {

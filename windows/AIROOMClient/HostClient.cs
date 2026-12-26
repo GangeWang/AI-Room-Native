@@ -16,7 +16,28 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
     private readonly Queue<long> crashes = [];
     private IHostProcess? process;
     private HostConnection? connection;
+    private ViewStream? stream;
     private bool wasReady;
+
+    // One reader per connection. Both the Swift host and the sample player
+    // acknowledge Open before they emit its first frame. Bind in that order,
+    // before handing anything to the interface thread's independent queue.
+    private sealed class ViewStream
+    {
+        private readonly Dictionary<(string, string), HostView> active = [];
+
+        public void Accepted(HostView view, bool opening)
+        {
+            var key = (view.Name, view.Key);
+            if (opening) active[key] = view;
+            else if (ReferenceEquals(active.GetValueOrDefault(key), view)) active.Remove(key);
+        }
+
+        public HostView? Target(JsonElement line) =>
+            line.TryGetProperty("view", out var name)
+                ? active.GetValueOrDefault((name.GetString()!, line.GetProperty("key").GetString()!))
+                : null;
+    }
 
     /// <summary>Runs once per start, after the greeting and before the folder is opened, on a background thread.</summary>
     public Func<HostConnection, Task>? Prepare { get; init; }
@@ -37,7 +58,12 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
         try
         {
             process = started = launch();
-            connection = connected = new HostConnection(started.Input, started.Output, line => post(() => Take(line, started)));
+            var incoming = stream = new ViewStream();
+            connection = connected = new HostConnection(started.Input, started.Output, line =>
+            {
+                var target = incoming.Target(line);
+                post(() => Take(line, incoming, target));
+            });
             _ = connected.Ended.ContinueWith(_ => post(() => Lost(started)), TaskScheduler.Default);
             var version = await connected.Hello.ConfigureAwait(false);
             if (Prepare is { } prepare) await prepare(connected).ConfigureAwait(false);
@@ -46,7 +72,7 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
             {
                 if (process != started) return;
                 Version = version;
-                foreach (var view in views.Values) Ask(view);
+                foreach (var view in views.Values) Subscribe(view, opening: true);
                 wasReady = true;
                 Become(HostState.Ready);
             });
@@ -78,7 +104,7 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
     {
         if (!views.TryGetValue((view, key), out var opened)) views[(view, key)] = opened = new HostView(view, key);
         else return opened;
-        if (State == HostState.Ready) Ask(opened);
+        if (State == HostState.Ready) Subscribe(opened, opening: true);
         return opened;
     }
 
@@ -87,7 +113,7 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
         var key = (view.Name, view.Key);
         if (!ReferenceEquals(views.GetValueOrDefault(key), view)) return;
         views.Remove(key);
-        if (State == HostState.Ready) _ = Quietly(Call("close", new { view = view.Name, key = view.Key }));
+        if (State == HostState.Ready) Subscribe(view, opening: false);
     }
 
     public Task<JsonElement> Call(string call, object? with = null) =>
@@ -116,17 +142,25 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
 
     private void End() { Forget(); Become(HostState.Ended); }
 
-    private void Ask(HostView view) => _ = Quietly(connection!.Call("open", new { view = view.Name, key = view.Key }));
+    private void Subscribe(HostView view, bool opening)
+    {
+        if (stream is not { } incoming || connection is not { } open) return;
+        _ = Quietly(open.Call(opening ? "open" : "close", new { view = view.Name, key = view.Key },
+                              () => incoming.Accepted(view, opening)));
+    }
 
     /// <summary>For calls whose failure shows elsewhere: in the view, or in <see cref="State"/>.</summary>
     private static async Task Quietly(Task task) { try { await task.ConfigureAwait(false); } catch (HostException) { } }
 
-    private void Take(JsonElement line, IHostProcess from)
+    private void Take(JsonElement line, ViewStream from, HostView? target)
     {
-        if (process != from) return;
-        if (line.TryGetProperty("view", out var name))
+        // Reconnection keeps existing page objects, but replaces the stream.
+        if (!ReferenceEquals(stream, from)) return;
+        if (target is not null)
         {
-            if (views.TryGetValue((name.GetString()!, line.GetProperty("key").GetString()!), out var view)) view.Apply(line);
+            // Closing and reopening a route creates a different object even
+            // when its name and key still match the frame waiting in the queue.
+            if (ReferenceEquals(views.GetValueOrDefault((target.Name, target.Key)), target)) target.Apply(line);
         }
         else if (line.TryGetProperty("event", out var what)) Said?.Invoke(what.GetString()!, line.GetProperty("with"));
     }
@@ -156,6 +190,7 @@ public sealed class HostClient(Func<IHostProcess> launch, string root, Action<Ac
         var old = process;
         process = null;
         connection = null;
+        stream = null;
         if (old is null) return;
         try { old.Input.Dispose(); } catch (IOException) { }
         old.Dispose();
