@@ -56,6 +56,10 @@ final class ProjectSampleTests: XCTestCase {
         try FileManager.default.createDirectory(at: bench.site, withIntermediateDirectories: true)
         // The core copies the folder before a member starts, so it has to be a real one.
         bench.host.state.archive.projectFlows[0].folder = bench.site.path
+        // A completed task must be present in the round copy. A missing copy restarts all its tasks.
+        let workspace = try ProjectWorkspace(root: XCTUnwrap(bench.host.stateRoot), flowID: ProjectStates.siteID)
+        let copy = try workspace.roundFolder(ProjectStates.plan().rounds[0].id, original: bench.site.path)
+        try Data("[]".utf8).write(to: copy.appendingPathComponent("menu.json"))
         try await bench.project("resume")
         try await bench.wait("a member at work") { bench.runner.calls.count == 1 && (bench.value("activity") as? String ?? "").contains("首頁版面") }
         try await bench.wait("in progress") { bench.list("tasks").contains { $0["column"] as? Int == 1 } }

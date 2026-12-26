@@ -215,14 +215,14 @@
                 "index.html",
                 "style.css"
               ],
-              "findings" : "- [f1][重要] style.css：手機寬度下標題會被切掉，請改成可換行",
+              "findings" : "",
               "hasReport" : true,
               "hasReview" : false,
               "id" : "00000000-0000-4000-8000-000000000021",
               "isLeadRuling" : false,
               "label" : "執行中",
               "member" : "Claude Code",
-              "returns" : 1,
+              "returns" : 0,
               "reviewer" : "Codex",
               "status" : "running",
               "title" : "首頁版面",
@@ -320,9 +320,11 @@
         "plan" : null,
         "project" : {
           "calls" : 5,
+          "canContinue" : false,
           "folder" : "C:/範例/site",
           "id" : "00000000-0000-4000-8000-000000000001",
           "isPaused" : false,
+          "lacksSummary" : false,
           "level" : "deep",
           "maxParallel" : 2,
           "members" : [

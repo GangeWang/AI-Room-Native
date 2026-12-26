@@ -28,8 +28,8 @@ public sealed partial class ProjectHeader : UserControl
         ToolTipService.SetToolTip(FolderText, FolderText.Text);
         CountText.Text = T.Of($"第 {project.Segment} 段 · 呼叫 {project.Calls} 次", $"Segment {project.Segment} · {project.Calls} calls");
         var isExecuting = project.Step == "executing";
-        ResumeButton.Visibility = When(isExecuting && project.IsPaused);
-        ResumeButton.IsEnabled = state.CanRun && !state.IsRunning;
+        ResumeButton.Visibility = When(isExecuting && (state.IsRunning ? project.IsPaused : project.CanContinue));
+        ResumeButton.IsEnabled = state.CanRun && !state.IsBusy;
         ResumeButton.Style = (Style)Application.Current.Resources[state.OnlyWaitsForResume ? "StudioPrimaryButton" : "StudioButton"];
         PauseButton.Visibility = When(isExecuting && !project.IsPaused && state.IsRunning);
         StopButton.Visibility = When(state.IsRunning);

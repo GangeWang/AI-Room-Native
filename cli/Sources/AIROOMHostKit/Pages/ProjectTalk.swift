@@ -52,7 +52,7 @@ final class ProjectTalk {
     }
 
     /// Members can be given work only while there is a round.
-    private static func isWorking(_ flow: ProjectFlow) -> Bool { flow.step == .executing || flow.step == .acceptance }
+    private static func isWorking(_ flow: ProjectFlow) -> Bool { flow.step == .executing || flow.step == .acceptance && !flow.lacksSummary }
 
     private func named(in text: String, of flow: ProjectFlow) -> MemberID? {
         guard Self.isWorking(flow) else { return nil }

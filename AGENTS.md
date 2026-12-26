@@ -36,6 +36,28 @@
 - Old save files kept as test fixtures must still load after every refactor.
 - Work on a branch and open a PR; never push to main.
 
+## Working with the other agent
+Claude and Codex share this repo and one GitHub account, so neither sees what the other is doing unless it is written down.
+- Claim before starting. An in-depth review, a design and an implementation all count as starting. Search open and closed
+  issues first, then claim the issue as the rules at the top of TODO.md say, naming the stage and the scope.
+  No issue yet: open one.
+- The author changes the branch, the reviewer comments on the PR with steps to reproduce or a test. Do not push to the
+  other agent's branch. To take over, say so in a comment and wait until the author or the owner agrees. Name the last
+  reviewed commit and what is still unreviewed. Whatever you changed yourself is reviewed by the other.
+- One open PR at a time in the whole repo, and it solves only the issue it claims. Two things found along the way are
+  fixed in the same PR: any regression it introduces, whatever the severity, and a P1 or possible data loss.
+  Everything else gets its own issue.
+- Plan for two review rounds: the first covers everything, the second the fixes and the behavior they affect. If you still
+  disagree, list the options and let the owner decide. Never sign off a remaining data-loss risk because the rounds are
+  used up: give the owner the evidence, the options and the risks, then verify the fix that was chosen.
+- Verification of an ordinary PR: the author runs the full suites on macOS, Linux and Windows and removes each protection
+  once to see a test fail. The reviewer runs independent cases of their own and spot-checks some of those removals,
+  not the full suites again. For a release or a new baseline both run everything, independently of each other.
+- File a problem the day it is found. If an issue already covers it, add to that one.
+- Results of an ordinary PR go in its description. A review comment names the commit tested, the cases, the results and
+  what was not tested. docs/verification/ is for baselines and acceptance records.
+- While the other agent's PR is open, review, reproduce or prepare locally, away from the files it changes.
+
 ## TODO.md
 - When adding, claiming, dropping or resolving an item in TODO.md, sign and timestamp it
   as the rules at the top of TODO.md say. Those rules are the only copy; do not restate them here.

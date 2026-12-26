@@ -32,8 +32,7 @@ public final class WorkspaceRoot {
     private static func failure(_ code: DWORD) -> NSError { WindowsFileCalls.failure(code) }
 
     private static func native(_ url: URL) throws -> String {
-        let path = try filePath(url)
-        guard let native = WindowsLandingPath.extended(path) else { throw WorkspaceFileError.unsafeFile(path) }
+        guard let native = try WindowsLandingPath.extended(url) else { throw WorkspaceFileError.unsafeFile(url.path) }
         return native
     }
 
@@ -74,7 +73,9 @@ public final class WorkspaceRoot {
             parent.appendPathComponent(part, isDirectory: true)
             if let handle = try Self.open(parent, directory: true) { pins.append(handle); continue }
             guard create else { return nil }
-            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+            try Self.native(parent).withCString(encodedAs: UTF16.self) { name in
+                guard CreateDirectoryW(name, nil) else { throw Self.failure(GetLastError()) }
+            }
             guard let handle = try Self.open(parent, directory: true) else { throw WorkspaceFileError.missing(path) }
             pins.append(handle)
         }
@@ -176,7 +177,7 @@ public final class WorkspaceRoot {
             }
             do { try body(Handle(raw)) }
             catch {
-                try? FileManager.default.removeItem(at: url)
+                _ = DeleteFileW(name)
                 throw error
             }
         }
@@ -269,7 +270,7 @@ public final class WorkspaceRoot {
             if let replacement {
                 let temporary = file.deletingLastPathComponent().appendingPathComponent(".airoom-\(UUID())")
                 try Self.copy(Self.required(replacement), to: temporary)
-                defer { try? FileManager.default.removeItem(at: temporary) }
+                defer { try? TransactionFiles().unlinkIfPresent(temporary) }
                 guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
                 if expected == nil { try Self.install(temporary, as: file, path) } else { try Self.exchange(file, for: temporary) }
             } else {

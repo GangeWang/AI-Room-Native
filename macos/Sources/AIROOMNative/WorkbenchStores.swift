@@ -46,7 +46,7 @@ struct AttentionSource: DynamicProperty {
 
     static func read(_ archive: ArchiveStore, _ accounts: ServiceStore<OfficialCLIAccountChecks>,
                      _ projects: ProjectFlowStore) -> Workstation.Attention {
-        Workstation.Attention(state: archive.archive, cli: accounts.service.statuses, ruling: projects.leadRulings)
+        Workstation.Attention(state: archive.archive, cli: accounts.service.statuses, ruling: projects.leadRulings, projectRunning: projects.flowRunning)
     }
 }
 

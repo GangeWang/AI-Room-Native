@@ -58,7 +58,7 @@ public sealed partial class RoomComposer : UserControl
 
     void ShowPurpose()
     {
-        var isShown = named is not null && state.Project?.Step is "executing" or "acceptance";
+        var isShown = named is not null && state.Project is { Step: "executing" or "acceptance", LacksSummary: false };
         PurposePart.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
         if (named is { } member)
         {

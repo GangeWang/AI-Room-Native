@@ -122,7 +122,7 @@ final class LoungePageTests: XCTestCase {
         bench.host.activity.liveActive = false
         for agent in [claude, codex] { try await bench.call("lounge.setPresent", with(["agent": agent, "isPresent": false])) }
         try await bench.refused("lounge.send", here, code: "failed")  // The core says that nobody is there.
-        XCTAssertEqual(text, "你好")
+        try await bench.wait("still there") { text == "你好" }
         try await bench.refused("lounge.send", ["room": SampleTestCase.id(99).uuidString], code: "noSuchRoom")
         XCTAssertTrue(bench.runner.calls.isEmpty)
         bench.host.state.storageAvailable = false
@@ -177,7 +177,7 @@ final class LoungePageTests: XCTestCase {
         try await open { $0.entries = [Self.said(11, nil, "今天先做哪一件？"), Self.said(12, .claude, "驗收")] }
         try await type("還沒送出")
         try await bench.call("lounge.open", ["room": Self.room.uuidString])
-        XCTAssertEqual(text, "還沒送出", "It is in front already.")
+        try await bench.wait("still in front") { text == "還沒送出" }
         try await bench.call("lounge.open", ["room": Self.other.uuidString])
         try await bench.wait("opened") { bench.object("room")["id"] as? String == Self.other.uuidString && text == "" }
         try await bench.refused("lounge.open", ["room": SampleTestCase.id(99).uuidString], code: "noSuchRoom")
@@ -246,7 +246,11 @@ final class LoungePageTests: XCTestCase {
         // Whoever has not added anything yet is asked again.
         _ = try await bench.asked(6)
         answer(#"{"want":1,"why":"版本號"}"#)
-        try await bench.wait("again") { phase == "awaitingHost" && bench.value("isRunning") as? Bool == false }
+        // The page may still show the choice before this one: wait until the other member can add something.
+        try await bench.wait("again") {
+            phase == "awaitingHost" && bench.value("isRunning") as? Bool == false
+                && bench.list("hands").contains { $0["canAdd"] as? Bool == true && $0["agent"] as? String != raised }
+        }
         try await bench.call("lounge.pickHand", with(["agent": NSNull()]))
         try await bench.wait("nobody") { phase == "waitingUser" && bench.list("hands").isEmpty }
         try await bench.refused("lounge.writeMinutes", with(["agent": "glm"]), code: "noMembers")

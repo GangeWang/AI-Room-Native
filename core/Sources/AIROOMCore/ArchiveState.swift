@@ -152,11 +152,16 @@ public final class ArchiveState: SavedStateHolding {
         storageAvailable = true
     }
 
-    public func persist() {
-        guard storage.canPersist, persistence != nil else { return }
-        do { try saveArchive() }
-        catch {
+    public func persist() { _ = persistConfirmed() }
+
+    public func persistConfirmed() -> Bool {
+        guard storage.canPersist, persistence != nil else { return false }
+        do {
+            try saveArchive()
+            return true
+        } catch {
             report(error, archive.settings.language)
+            return false
         }
     }
 

@@ -54,8 +54,12 @@ public struct TransactionFiles {
     }
 
     public func children(of directory: URL) throws -> [URL] {
+        #if os(Windows)
+        return try WindowsTree.children(of: directory)
+        #else
         _ = try filePath(directory)
         return try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        #endif
     }
 
     public func removeDirectory(_ directory: URL) throws {
@@ -81,8 +85,7 @@ public struct TransactionFiles {
     private func failure(_ code: DWORD) -> NSError { WindowsFileCalls.failure(code) }
 
     private func native(_ url: URL) throws -> String {
-        let path = try filePath(url)
-        guard let native = WindowsLandingPath.extended(path) else { throw CocoaError(.fileWriteInvalidFileName) }
+        guard let native = try WindowsLandingPath.extended(url) else { throw CocoaError(.fileWriteInvalidFileName) }
         return native
     }
 

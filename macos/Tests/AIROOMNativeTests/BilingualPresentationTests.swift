@@ -91,7 +91,7 @@ final class BilingualPresentationTests: XCTestCase {
         let tasks: [ProjectTaskActivity] = [.working(member: "Ada", task: "one"), .fixing(member: "Ada", task: "two"),
             .reviewing(member: "Pat", task: "test"), .ruling(lead: "Pat", task: "check")]
         let text = en.progress(.tasks(Dictionary(uniqueKeysWithValues: tasks.map { (UUID(), $0) })))
-        english([text, en.report(.unresolvedDisputes), en.report(.revisionRequired), en.report(.noTargetTask),
+        english([text, en.report(.unresolvedDisputes), en.report(.revisionRequired), en.report(.noTargetTask), en.report(.planInRevision), en.report(.openTasks), en.report(.questionFailed(detail: FailureNote.wrongPhase.text())), en.report(.noOpenRound),
                  en.legacy(.cannotSelectLead), en.legacy(.approvalRequired), en.legacy(.proposalUnconfirmed(failure))])
         XCTAssertEqual(text.split(separator: "\n").count, 4)
         XCTAssertTrue(text.contains("Ada is fixing “two”"))

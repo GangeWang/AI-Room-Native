@@ -17,7 +17,7 @@ final class ProjectAcceptance {
         /// The first hundred, as many as the page lists.
         let files: [FileChange], count: Int
         /// False once the round was accepted and only the summary is missing.
-        let isOpen: Bool
+        let isOpen: Bool, remainingTasks: Int
     }
     private struct Accept: Decodable { let project: UUID, files: [FileChange] }
     private struct Return: Decodable { let project: UUID, note: String }
@@ -32,7 +32,8 @@ final class ProjectAcceptance {
         // The copy is gone after the files were written; the record of what they were stays.
         let changes = round.status == .accepted ? round.changes : seen?.changes ?? []
         return Content(number: flow.currentRound + 1, report: round.report, files: Array(changes.prefix(100)), count: changes.count,
-                       isOpen: round.status == .awaitingAcceptance)
+                       isOpen: round.status == .awaitingAcceptance,
+                       remainingTasks: flow.plan?.tasks(in: round).filter { $0.status != .done }.count ?? 0)
     }
 
     func add(to commands: HostCommands, changed: @escaping () -> Void) {
@@ -52,12 +53,15 @@ final class ProjectAcceptance {
         }
         commands.on("projects.accept") { [self] (with: Accept) in
             let flow = try waiting(with.project)
+            guard !flow.canContinue else { throw door.refusal(.otherStep) }
             guard engine.roundChanges(flow.id) == with.files else { seen = nil; changed(); throw door.refusal(.filesChanged) }
             try door.carryOut { engine.acceptRound(flow.id) }
         }
         commands.on("projects.return") { [self] (with: Return) in
             let flow = try waiting(with.project)
-            try door.carryOut { engine.returnRound(flow.id, opinion: with.note) }
+            var returned = false
+            try door.carryOut { returned = engine.returnRound(flow.id, opinion: with.note) }
+            guard returned else { throw door.refusal(.notCarriedOut) }
         }
     }
 

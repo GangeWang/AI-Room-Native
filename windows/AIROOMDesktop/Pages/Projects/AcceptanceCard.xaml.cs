@@ -24,7 +24,6 @@ public sealed partial class AcceptanceCard : UserControl
     {
         this.state = state;
         NoFilesText.Text = T.Of("這一輪沒有檔案改動。", "No file changes this round.");
-        AcceptButton.Content = T.Of("通過", "Accept");
         OpinionBox.PlaceholderText = T.Of("駁回意見：哪裡要改", "What needs to change");
         AutomationProperties.SetName(OpinionBox, OpinionBox.PlaceholderText);
         ReturnButton.Content = T.Of("駁回", "Return");
@@ -41,7 +40,11 @@ public sealed partial class AcceptanceCard : UserControl
         TitleText.Text = result.IsOpen ? T.Of($"下一步：查看第 {result.Number} 輪成品並驗收", $"Next: review round {result.Number} and accept")
             : T.Of($"第 {result.Number} 輪已通過，檔案已寫進專案資料夾", $"Round {result.Number} is accepted and its files are in the project folder");
         // The core writes the files first and asks the lead for the summary afterwards.
-        PromiseText.Text = result.IsOpen ? T.Of("通過後才會寫進你的專案資料夾；寫入前會檢查衝突。", "Only a pass writes into your project folder, after a conflict check.")
+        AcceptButton.Content = result.RemainingTasks > 0 ? T.Of("先做完剩下的任務", "Finish the remaining tasks") : T.Of("通過", "Accept");
+        PromiseText.Text = result.RemainingTasks > 0
+            ? T.Of($"這一輪還有 {result.RemainingTasks} 項任務沒做。做完會重新寫報告，再由你驗收。",
+                $"{result.RemainingTasks} tasks remain in this round. Review the new report after they finish.")
+            : result.IsOpen ? T.Of("通過後才會寫進你的專案資料夾；寫入前會檢查衝突。", "Only a pass writes into your project folder, after a conflict check.")
             : T.Of("接著由負責人寫整段工作總結。如果上面沒有顯示正在寫，表示總結沒有寫成；檔案不受影響。",
                 "The lead writes the work summary next. If nothing says so above, the summary was not finished; the files are not affected.");
         FilesTitle.Text = result.IsOpen ? T.Of("改動的檔案（點一下看前後對比）：", "Changed files (click to compare):") : T.Of("改動的檔案：", "Changed files:");
@@ -71,7 +74,7 @@ public sealed partial class AcceptanceCard : UserControl
 
     void Allow()
     {
-        AcceptButton.IsEnabled = !state.IsBusy;
+        AcceptButton.IsEnabled = state.CanRun && !state.IsBusy && (state.Result?.RemainingTasks == 0 || state.Project?.CanContinue == true);
         ReturnButton.IsEnabled = !state.IsBusy && !opinion.IsEmpty;
     }
 
@@ -85,6 +88,11 @@ public sealed partial class AcceptanceCard : UserControl
     async void OnAccept(object sender, RoutedEventArgs args)
     {
         if (shown is not { } result || state.Project is not { } asked) return;
+        if (result.RemainingTasks > 0)
+        {
+            await state.Do("resume");
+            return;
+        }
         if (await state.Ask<List<ChangedFile>>("changes", project => new { project }) is not { } files) return;
         if (!await WriteQuestion.Ask(XamlRoot, T.Of($"通過第 {result.Number} 輪？", $"Accept round {result.Number}?"), asked.Folder, files, T.Of("通過並寫入", "Accept and write"))) return;
         if (state.Project?.Id == asked.Id && await state.Do("accept", project => new { project, files = files.Select(file => new { path = file.Path, kind = file.Kind }) })) opinion.Clear();

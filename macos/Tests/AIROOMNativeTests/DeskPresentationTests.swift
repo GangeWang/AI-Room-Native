@@ -118,4 +118,33 @@ final class DeskPresentationTests: XCTestCase {
         XCTAssertEqual(en.text(.stopNotAccepted), "Process may have finished. Check the latest response.")
         XCTAssertEqual(zh.text(.revertedSelection(count: 2)), "已撤銷選取的 2 個檔案。")
     }
+
+    func testASavedCopyIsNamedApartFromOldSnapshotsAndKeepsTheReason() {
+        let copy = URL(fileURLWithPath: "/fixture/Trash/copy"), old = URL(fileURLWithPath: "/fixture/Trash/retained")
+        let none = DeskWorkspace.DiscardResult(trashedSnapshots: [], remainingSnapshots: [])
+        let saved = DeskReport.copyMovedToTrash(
+            copy, snapshots: .init(trashedSnapshots: [old], remainingSnapshots: []), failure: nil)
+        let failed = DeskReport.copyMovedToTrash(copy, snapshots: none, failure: WorkspaceError.missing("/fixture/rounds"))
+        let chinese = DeskPresentation(language: .zhTW), english = DeskPresentation(language: .english)
+        XCTAssertEqual(chinese.text(saved), """
+        無法確認工作副本有沒有改動，整份已移到垃圾桶
+        /fixture/Trash/copy
+        舊快照已移到垃圾桶
+        /fixture/Trash/retained
+        """)
+        XCTAssertEqual(english.text(saved), """
+        Could not check the working copy for changes, so all of it was moved to Trash
+        /fixture/Trash/copy
+        Old snapshots moved to Trash
+        /fixture/Trash/retained
+        """)
+        XCTAssertEqual(chinese.text(failed), """
+        無法確認工作副本有沒有改動，整份已移到垃圾桶
+        /fixture/Trash/copy
+        舊快照沒有清除，工作資料夾沒有更換: 找不到工作區：/fixture/rounds
+        """)
+        XCTAssertTrue(english.text(failed).hasPrefix("Could not check the working copy"))
+        XCTAssertTrue(english.text(failed).contains("the working folder was not changed: "))
+        XCTAssertTrue(english.text(failed).hasSuffix("/fixture/rounds"))
+    }
 }

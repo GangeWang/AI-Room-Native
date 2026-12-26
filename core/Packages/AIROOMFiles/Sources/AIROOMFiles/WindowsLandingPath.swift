@@ -35,7 +35,10 @@ public enum WindowsLandingPath {
     }
 
     /// The spelling for Win32 calls that may meet a path longer than 260 characters.
-    static func extended(_ path: String) -> String? {
+    static func extended(_ url: URL) throws -> String? {
+        let path = try filePath(url)
+        // filePath validates and extends long names itself. A second prefix would turn them into a device path.
+        if path != url.path { return path }
         guard let full = fullPath(path), let (root, names) = PathRules.windows.rooted(full) else { return nil }
         return extended(root, names[...])
     }

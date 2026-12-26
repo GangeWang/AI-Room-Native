@@ -304,6 +304,7 @@
           ],
           "isOpen" : true,
           "number" : 1,
+          "remainingTasks" : 0,
           "report" : "首頁完成，菜單抽成 `menu.json`。\n- 手機改成一欄\n- 營業時間放在頁首"
         },
         "activity" : null,
@@ -338,9 +339,11 @@
         "plan" : null,
         "project" : {
           "calls" : 4,
+          "canContinue" : false,
           "folder" : "C:/範例/site",
           "id" : "00000000-0000-4000-8000-000000000001",
           "isPaused" : false,
+          "lacksSummary" : false,
           "level" : "standard",
           "maxParallel" : 2,
           "members" : [

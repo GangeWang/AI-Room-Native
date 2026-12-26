@@ -61,7 +61,7 @@
           "put" : {
             "00000000-0000-4000-8000-000000000001" : {
               "id" : "00000000-0000-4000-8000-000000000001",
-              "needsYou" : false,
+              "needsYou" : true,
               "title" : "茶館官網改版"
             },
             "00000000-0000-4000-8000-000000000002" : {
@@ -75,7 +75,7 @@
       "reset" : true,
       "set" : {
         "approvals" : 0,
-        "attention" : 0,
+        "attention" : 1,
         "isLive" : false,
         "isLoaded" : true,
         "isRunning" : false,
@@ -319,9 +319,11 @@
         "plan" : null,
         "project" : {
           "calls" : 4,
+          "canContinue" : true,
           "folder" : "C:/範例/tea-shop-site",
           "id" : "00000000-0000-4000-8000-000000000001",
           "isPaused" : true,
+          "lacksSummary" : false,
           "level" : "standard",
           "maxParallel" : 2,
           "members" : [

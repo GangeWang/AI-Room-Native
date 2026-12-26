@@ -33,7 +33,7 @@ public sealed partial class QuotaWaitCard : UserControl
         MessageText.Text = wait.Message;
         MessageText.Visibility = wait.Message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         goOn.Style = (Style)Application.Current.Resources[isMainAction ? "StudioPrimaryButton" : "StudioButton"];
-        goOn.IsEnabled = !state.IsRunning;
+        goOn.IsEnabled = state.Project?.CanContinue == true && !state.IsBusy;
         check.IsEnabled = !wait.IsChecking;
 
         var ids = (state.Project?.Members ?? []).Where(id => id != wait.Agent).ToList();

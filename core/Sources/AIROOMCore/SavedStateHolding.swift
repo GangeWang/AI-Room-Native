@@ -13,10 +13,15 @@ public protocol SavedStateHolding: AnyObject {
     var persistence: LocalStateStore? { get }
     /// Saves `archive` now, reporting a failure to the owner.
     func persist()
+    /// Saves like `persist()` and tells whether this very save is known to be written. Only then may something go
+    /// that the state saved before it still refers to.
+    func persistConfirmed() -> Bool
 }
 
 extension SavedStateHolding {
     public var canEdit: Bool { storageAvailable }
+    /// A host that cannot tell has not confirmed anything.
+    public func persistConfirmed() -> Bool { persist(); return false }
 }
 
 /// A core type that reads and saves the app's state through `state`. The helpers below are

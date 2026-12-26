@@ -143,7 +143,8 @@ final class DeskPage: HostPage {
             "attachments": files, "attachmentProblem": attachments.problem(files, for: agent),
             "isBusy": isBusy,
             "models": models.content(card, topic: topic),
-            "changes": topic.map(changes.content), "recovery": topic.flatMap(changes.recovery),
+            "changes": topic.flatMap(changes.content), "recovery": topic.flatMap(changes.recovery),
+            "comparisonProblem": topic.flatMap(changes.comparisonProblem),
             "withheld": topic.flatMap { folders.withheld(in: $0.workFolder) }
         ], lists: ["topics": ViewContent.list(topics), "messages": ViewContent.list(messages.rows(of: topic, isBusy: isBusy))])
     }

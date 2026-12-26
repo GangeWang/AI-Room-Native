@@ -6,6 +6,7 @@ import AIROOMWording
 extension HostWords {
     func desk(_ report: DeskReport) -> HostNotice {
         let isProblem = switch report {
+        case .copyMovedToTrash(_, _, let failure): failure != nil
         case .stopRequested, .recovery, .snapshots, .applied, .revertedSelection, .revertedRound: false
         case .inputTooLong, .textOnly, .unreadableText, .omittedText, .attachmentFailed, .failure, .workspaceFailed,
              .stopNotAccepted, .unappliedChanges, .applyFailed, .undoFailed: true
@@ -41,7 +42,6 @@ extension HostWords {
         case .noSuchModel: pick("模型清單裡沒有這個模型。", "This model is not in the list.")
         case .noSuchEffort: pick("這個模型沒有這個思考程度。", "This model does not offer this effort.")
         case .fixedModels: pick("這個程式的模型清單不用重新讀取。", "This program's model list does not need reloading.")
-        // The core also says "no changes" when it could not compare the two folders.
         case .nothingChanged: pick("目前沒有列出工作副本的變更。", "No changes are listed for the task copy.")
         case .nothingToUndo: pick("沒有可以撤銷的一輪。", "There is no round to undo.")
         case .nothingToRecover: pick("沒有這樣可以處理的復原紀錄。", "There is no recovery record to handle this way.")

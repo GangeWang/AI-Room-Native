@@ -62,6 +62,7 @@
                             <Button x:Name="ShowRecordButton" Style="{StaticResource StudioButton}" Click="OnShowRecord" />
                         </StackPanel>
                     </StackPanel>
+                    <controls:StudioNotice x:Name="ComparisonNotice" Glyph="&#xE7BA;" Visibility="Collapsed" />
                     <controls:ChangeReview x:Name="Changes" Visibility="Collapsed" />
                     <controls:WithheldFiles x:Name="Withheld" Visibility="Collapsed" />
                     <controls:StudioNotice x:Name="AttachmentNotice" Glyph="&#xE7BA;" Visibility="Collapsed" />

@@ -325,7 +325,7 @@ public final class LegacyProjectEngine: SavedStateBacked, StoppableWork {
         guard state.storageAvailable, !projectBusy, let index = archive.projects.firstIndex(where: { $0.id == id }), archive.projects[index].phase == .reviewing else { return }
         do {
             guard let storage = state.persistence?.root.appendingPathComponent("projects") else { return }
-            _ = try WorkspaceStaging(storage: storage).apply(id: id, original: URL(fileURLWithPath: archive.projects[index].originalFolder))
+            try WorkspaceStaging(storage: storage).writeBack(id: id, original: URL(fileURLWithPath: archive.projects[index].originalFolder))
             archive.projects[index].phase = .accepted
             if let wf = archive.teamWorkflows.firstIndex(where: { $0.id == id }),
                archive.teamWorkflows[wf].step == .review {

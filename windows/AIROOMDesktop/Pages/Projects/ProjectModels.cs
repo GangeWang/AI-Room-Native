@@ -9,7 +9,7 @@ public sealed record ProjectRow(Guid Id, string Title, string Folder, string Ste
 public sealed record InterruptedDeletion(Guid Id, string Title, string? Copies, bool CanDismiss);
 public sealed record ProjectMember(MemberLook Look, bool IsBusy, bool IsEnabled);
 public sealed record ReviewLevel(string Id, string Title, string Detail);
-public sealed record ProjectInfo(Guid Id, string Title, string Folder, string Step, bool IsPaused, int Segment, int Calls, string Level, int MaxParallel,
+public sealed record ProjectInfo(Guid Id, string Title, string Folder, string Step, bool IsPaused, bool CanContinue, bool LacksSummary, int Segment, int Calls, string Level, int MaxParallel,
     IReadOnlyList<string> Members);
 
 public sealed record PlannedTask(string Title, string Member, string Goal, IReadOnlyList<string> Files);
@@ -20,7 +20,7 @@ public sealed record ProjectRound(int Number, string Title, string Goal, bool Is
 public sealed record QuotaWait(string Agent, string Name, bool IsReady, string StoppedAt, DateTimeOffset? ResetAt, string Message, bool CanHandOver, bool IsChecking);
 public sealed record DisputedPoint(string Id, string Location, string Request, string Reason, string? LeadNote);
 public sealed record DisputedTask(Guid Task, string Title, string Author, string? Reviewer, int Waivers, string? Ruling, IReadOnlyList<DisputedPoint> Points, bool HasReport);
-public sealed record RoundResult(int Number, string Report, IReadOnlyList<ChangedFile> Files, int Count, bool IsOpen);
+public sealed record RoundResult(int Number, string Report, IReadOnlyList<ChangedFile> Files, int Count, bool IsOpen, int RemainingTasks);
 public sealed record TaskCardInfo(Guid Id, string Title, string Member, int Column, string Status, string Label, string? Reviewer, int Returns, int Changes, int Waivers,
     bool IsLeadRuling, string? Failure, bool HasReview, IReadOnlyList<string> Files, string Findings, bool HasReport);
 public sealed record RoomMessage(string? Member, string Name, string Body, DateTimeOffset CreatedAt, string? State);
@@ -54,8 +54,8 @@ public sealed class ProjectState(Workstation station)
     public IReadOnlyList<TaskCardInfo> Tasks { get; private set; } = [];
     public IReadOnlyDictionary<string, string> Answers { get; private set; } = new Dictionary<string, string>();
 
-    /// <summary>Paused, and nothing in the round asks for the owner first: going on is the next step.</summary>
-    public bool OnlyWaitsForResume => Project is { Step: "executing", IsPaused: true } && Round is { IsPending: false } && Waits.Count == 0
+    /// <summary>Interrupted, and nothing in the round asks for the owner first: going on is the next step.</summary>
+    public bool OnlyWaitsForResume => Project is { Step: "executing", CanContinue: true } && Round is { IsPending: false } && Waits.Count == 0
         && Disputes.All(task => task.Ruling is not null) && Tasks.All(task => task.Status != "failed");
 
     static readonly string[] StepNames = ["discussion", "leader", "plan", "executing", "acceptance", "completed"];

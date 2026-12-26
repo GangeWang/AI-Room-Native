@@ -204,7 +204,7 @@ final class ProjectsPageTests: XCTestCase {
             ProjectStates.update(&flow, ProjectStates.layout) {
                 $0.status = .disputed
                 $0.returns = 1
-                $0.openFindings = ["f1", "f2"].map { FlowFinding(id: $0, severity: "重要", location: "", request: "改") }
+                $0.openFindings = ["f1", "f2"].map { FlowFinding(id: $0, severity: "重要", location: $0 == "f1" ? "index.html" : "style.css", request: "改") }
                 $0.disputes = ["f1", "f2"].map { FlowDispute(findingID: $0, reason: "不用改") }
             }
         }, key: site)

@@ -35,9 +35,15 @@ final class DeskChanges {
     /// With `review` nothing was undone yet: the owner picks the files first.
     private struct UndoAnswer: Encodable { var notice: String?, topic: UUID?, review: [FileChange]? }
 
-    func content(_ topic: Conversation) -> Content {
+    func content(_ topic: Conversation) -> Content? {
+        guard host.desk.engine.recoveryNotices[topic.id] == nil, host.desk.engine.comparisonFailures[topic.id] == nil else { return nil }
         let files = host.desk.engine.changes[topic.id] ?? []
         return Content(files: Array(files.prefix(40)), count: files.count, canUndo: host.desk.engine.undoable.contains(topic.id))
+    }
+
+    func comparisonProblem(_ topic: Conversation) -> String? {
+        guard host.desk.engine.recoveryNotices[topic.id] == nil, let error = host.desk.engine.comparisonFailures[topic.id] else { return nil }
+        return door.words.pick("無法比對工作副本和基準。", "Cannot compare the task copy with its baseline. ") + door.words.error(error)
     }
 
     func recovery(_ topic: Conversation) -> Recovery? {
@@ -94,19 +100,26 @@ final class DeskChanges {
         }
     }
 
+    private func checkedTopic(_ agent: MemberID) throws -> Conversation {
+        let topic = try door.openTopic(of: agent)
+        try door.canSave()
+        host.desk.engine.refresh(topic.id)
+        guard host.desk.engine.recoveryNotices[topic.id] == nil else { throw door.refusal(.needsRecovery) }
+        if let problem = comparisonProblem(topic) { throw HostError("comparisonFailed", problem) }
+        return topic
+    }
+
     /// The open topic when its task copy holds changes.
     @discardableResult
     private func copy(of agent: MemberID) throws -> Conversation {
-        let topic = try door.openTopic(of: agent)
-        try door.canSave()
+        let topic = try checkedTopic(agent)
         guard !topic.workFolder.isEmpty, host.desk.engine.changes[topic.id]?.isEmpty == false else { throw door.refusal(.nothingChanged) }
         return topic
     }
 
     @discardableResult
     private func undoable(_ agent: MemberID) throws -> Conversation {
-        let topic = try door.openTopic(of: agent)
-        try door.canSave()
+        let topic = try checkedTopic(agent)
         guard host.desk.engine.undoable.contains(topic.id) else { throw door.refusal(.nothingToUndo) }
         return topic
     }

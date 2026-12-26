@@ -1,0 +1,194 @@
+[
+ {
+  "calls": 3,
+  "completionReport": "",
+  "createdAt": 819800000,
+  "currentRound": 0,
+  "folder": "/fixture/project",
+  "id": "9630A01F-1366-4692-8313-CED0AF8F0EAE",
+  "lead": "Claude Code",
+  "materials": [],
+  "maxParallel": 2,
+  "members": [
+   "Claude Code",
+   "Codex"
+  ],
+  "paused": false,
+  "plan": {
+   "acceptance": [],
+   "deliverables": [],
+   "objective": "",
+   "rounds": [
+    {
+     "changes": [
+      {
+       "kind": "modified",
+       "path": "sample.txt"
+      }
+     ],
+     "goal": "Update fixture",
+     "id": "898E9200-69EC-40AD-AB3C-82BA984B274C",
+     "key": "one",
+     "report": "FIXTURE-REPORT",
+     "startNote": "",
+     "status": "accepted",
+     "title": "Fixture round",
+     "userOpinion": ""
+    },
+    {
+     "changes": [],
+     "goal": "Another file",
+     "id": "160B8102-7AF1-4D84-BBAC-798539C125F6",
+     "key": "two",
+     "report": "",
+     "startNote": "",
+     "status": "pending",
+     "title": "Second",
+     "userOpinion": ""
+    }
+   ],
+   "scope": "",
+   "tasks": [
+    {
+     "changes": [
+      {
+       "kind": "modified",
+       "path": "sample.txt"
+      }
+     ],
+     "criteria": [],
+     "dependencies": [],
+     "disputes": [],
+     "files": [
+      "sample.txt"
+     ],
+     "findings": "",
+     "goal": "Update the fixture",
+     "id": "2C037C26-8C63-468D-B4D6-33E7E9E76AA3",
+     "key": "edit",
+     "member": "Codex",
+     "openFindings": [],
+     "returns": 0,
+     "roundKey": "one",
+     "rulings": [],
+     "status": "done",
+     "summary": "Updated the fixture.",
+     "supplements": [],
+     "title": "Edit the fixture",
+     "waivers": 0
+    },
+    {
+     "changes": [],
+     "criteria": [],
+     "dependencies": [],
+     "disputes": [],
+     "files": [
+      "second.txt"
+     ],
+     "findings": "",
+     "goal": "Create deliverable",
+     "id": "CB2CB958-6AD6-43F4-A83A-710B38D24CD0",
+     "key": "next",
+     "member": "Codex",
+     "openFindings": [],
+     "returns": 0,
+     "roundKey": "two",
+     "rulings": [],
+     "status": "pending",
+     "summary": "",
+     "supplements": [],
+     "title": "New document",
+     "waivers": 0
+    }
+   ],
+   "version": 1
+  },
+  "planRequests": [],
+  "previousSummary": "",
+  "quotaWaits": [],
+  "reviewLevel": "standard",
+  "roomID": "B78061C8-5025-4E1E-965C-100AE38D1D94",
+  "segment": 1,
+  "step": "acceptance",
+  "title": "Fixture project"
+ },
+ {
+  "calls": 3,
+  "completionReport": "",
+  "createdAt": 819800000,
+  "currentRound": 0,
+  "folder": "/fixture/project",
+  "id": "4F94DE7B-0862-4F8B-B240-42BA9C9F5D42",
+  "lead": "Claude Code",
+  "materials": [],
+  "maxParallel": 2,
+  "members": [
+   "Claude Code",
+   "Codex"
+  ],
+  "paused": false,
+  "plan": {
+   "acceptance": [],
+   "deliverables": [],
+   "objective": "",
+   "rounds": [
+    {
+     "changes": [
+      {
+       "kind": "modified",
+       "path": "sample.txt"
+      }
+     ],
+     "goal": "Update fixture",
+     "id": "9D30E029-5474-4125-A326-4E53D737A6DF",
+     "key": "one",
+     "report": "FIXTURE-REPORT",
+     "startNote": "",
+     "status": "awaitingAcceptance",
+     "title": "Fixture round",
+     "userOpinion": ""
+    }
+   ],
+   "scope": "",
+   "tasks": [
+    {
+     "changes": [
+      {
+       "kind": "modified",
+       "path": "sample.txt"
+      }
+     ],
+     "criteria": [],
+     "dependencies": [],
+     "disputes": [],
+     "files": [
+      "sample.txt"
+     ],
+     "findings": "",
+     "goal": "Update the fixture",
+     "id": "FD5A0795-9612-43CB-AFA2-E970C035B405",
+     "key": "edit",
+     "member": "Codex",
+     "openFindings": [],
+     "returns": 0,
+     "roundKey": "one",
+     "rulings": [],
+     "status": "done",
+     "summary": "Updated the fixture.",
+     "supplements": [],
+     "title": "Edit the fixture",
+     "waivers": 0
+    }
+   ],
+   "version": 1
+  },
+  "planRequests": [],
+  "previousSummary": "",
+  "quotaWaits": [],
+  "reviewLevel": "standard",
+  "roomID": "77DA5D5D-B5AE-45F2-BE03-5DE8659CDC31",
+  "segment": 1,
+  "step": "executing",
+  "title": "Fixture project"
+ }
+]

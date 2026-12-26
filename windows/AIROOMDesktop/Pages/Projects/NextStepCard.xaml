@@ -15,6 +15,12 @@
             <projects:PlanCard x:Name="Plan" Visibility="Collapsed" />
             <projects:RoundCard x:Name="Round" Visibility="Collapsed" />
             <projects:AcceptanceCard x:Name="Acceptance" Visibility="Collapsed" />
+            <StackPanel x:Name="MissingSummary" Spacing="10" Visibility="Collapsed">
+                <TextBlock x:Name="SummaryTitle" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock x:Name="SummaryNotice" Style="{StaticResource StudioBody}" TextWrapping="Wrap" />
+                <StackPanel x:Name="SummaryWaits" Spacing="8" />
+                <Button x:Name="RetrySummary" Style="{StaticResource StudioPrimaryButton}" Click="OnRetrySummary" />
+            </StackPanel>
             <StackPanel x:Name="Completed" Spacing="12" Visibility="Collapsed">
                 <TextBlock x:Name="CompletedTitle" Style="{StaticResource StudioSectionTitle}" AutomationProperties.HeadingLevel="Level2" />
                 <TextBlock x:Name="SummaryText" Style="{StaticResource StudioBody}" IsTextSelectionEnabled="True" />

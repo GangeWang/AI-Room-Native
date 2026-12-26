@@ -13,10 +13,9 @@ public enum FilePublication {
     public static func publish(_ source: URL, to target: URL) throws {
         // Reject either unsupported scheme before checking names, even for two invalid inputs.
         guard source.isFileURL, target.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
-        let source = try filePath(source), target = try filePath(target)
         #if os(Windows)
         // MoveFileExW does not copy across volumes unless MOVEFILE_COPY_ALLOWED is set.
-        guard let from = WindowsLandingPath.extended(source), let to = WindowsLandingPath.extended(target) else {
+        guard let from = try WindowsLandingPath.extended(source), let to = try WindowsLandingPath.extended(target) else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         try from.withCString(encodedAs: UTF16.self) { from in
@@ -34,6 +33,7 @@ public enum FilePublication {
             }
         }
         #else
+        let source = try filePath(source), target = try filePath(target)
         guard rename(source, target) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
@@ -49,5 +49,36 @@ func filePath(_ url: URL) throws -> String {
     guard !path.isEmpty, !url.absoluteURL.path(percentEncoded: true).contains("%00") else {
         throw CocoaError(.fileWriteInvalidFileName)
     }
+    #if os(Windows)
+    return try windowsFilePath(path)
+    #else
     return path
+    #endif
 }
+
+#if os(Windows)
+/// Convert only at the Win32 API boundary. A directory may already need the extended
+/// form at 248 UTF-16 units. The adjacent transaction file can be longer than its target.
+func windowsFilePath(_ path: String) throws -> String {
+    guard path.utf16.count >= 248 else { return path }
+    // The extended namespace does not normalize separators, dot segments or aliases.
+    // Only accept ordinary absolute drive and UNC names with unambiguous components.
+    let normalized = path.replacingOccurrences(of: "\\", with: "/")
+    let unc = normalized.hasPrefix("//")
+    let rest: String
+    if unc {
+        rest = String(normalized.dropFirst(2))
+        guard !rest.hasPrefix("?/"), !rest.hasPrefix("./"), rest.contains("/") else {
+            throw WorkspaceFileError.unsafeFile(path)
+        }
+    } else {
+        guard let drive = normalized.first, drive.isASCII, drive.isLetter, normalized.dropFirst().hasPrefix(":/") else {
+            throw WorkspaceFileError.unsafeFile(path)
+        }
+        rest = String(normalized.dropFirst(3))
+    }
+    _ = try WorkspaceRoot.pathComponents(rest)
+    let native = rest.replacingOccurrences(of: "/", with: "\\")
+    return unc ? "\\\\?\\UNC\\" + native : "\\\\?\\" + String(normalized.prefix(2)) + "\\" + native
+}
+#endif

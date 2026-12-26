@@ -69,7 +69,7 @@ public sealed partial class RoundCard : UserControl
         FailureText.Text = T.Of($"「{failed.Title}」沒有完成：{failed.Failure}", $"{failed.Title} failed: {failed.Failure}");
         ReviewText.Visibility = When(failed.HasReview);
         if (failed.HasReview) ReviewText.Show(T.Of("複核詳情", "Review details"), failed, () => state.Ask<string>("review", project => new { project, task = failed.Id }));
-        ContinueButton.IsEnabled = !state.IsRunning;
+        ContinueButton.IsEnabled = project.CanContinue && !state.IsBusy;
         ContinueButton.Style = (Style)Application.Current.Resources[isFirst ? "StudioPrimaryButton" : "StudioButton"];
     }
 

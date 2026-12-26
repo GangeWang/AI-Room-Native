@@ -23,6 +23,10 @@ final class ProjectAcceptanceTests: XCTestCase {
         flow.folder = bench.site.path
         flow.step = .acceptance
         flow.plan!.rounds[0].status = .awaitingAcceptance
+        flow.plan!.rounds[0].changes = [
+            FileChange(path: "index.html", kind: .modified), FileChange(path: "menu.json", kind: .added),
+            FileChange(path: "old.css", kind: .deleted)
+        ]
         flow.plan!.rounds[0].report = "首頁完成，菜單抽成 `menu.json`。\n- 手機改成一欄\n- 營業時間放在頁首"
         for index in 0..<3 { flow.plan!.tasks[index].status = .done }
         bench.host.state.archive.projectFlows[0] = flow
@@ -70,9 +74,43 @@ final class ProjectAcceptanceTests: XCTestCase {
         try await bench.wait("asked for the summary") { bench.runner.calls.count == 1 }
         bench.runner.answer(.failure(NativeCLIError.processFailed("斷線了")))
         try await bench.wait("told") { bench.notices.contains { $0.contains("斷線了") } }
-        try await bench.wait("closed") { bench.object("acceptance")["isOpen"] as? Bool == false }
+        try await bench.wait("closed") {
+            bench.object("acceptance")["isOpen"] as? Bool == false
+                && bench.object("project")["lacksSummary"] as? Bool == true
+                && bench.object("project")["canContinue"] as? Bool == true
+        }
         XCTAssertTrue(FileManager.default.fileExists(atPath: bench.site.appendingPathComponent("menu.json").path))
         try await bench.refused("accept", ["files": [[String: Any]]()], code: "otherStep")
+        try await bench.project("resume")
+        try await bench.answer("工作總結", call: 2)
+        try await bench.wait("summary") { bench.step == "completed" }
+        XCTAssertEqual(bench.value("summary") as? String, "工作總結")
+    }
+
+    func testUnfinishedTasksGoBackToWorkInsteadOfWritingTheProject() async throws {
+        bench = try await Self.waitingForTheOwner()
+        bench.host.state.archive.projectFlows[0].plan!.tasks[0].status = .pending
+        try await bench.wait("offer remaining work") {
+            bench.object("project")["canContinue"] as? Bool == true && bench.object("acceptance")["remainingTasks"] as? Int == 1
+        }
+        try await bench.refused("accept", ["files": try await bench.project("changes")], code: "otherStep")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bench.site.appendingPathComponent("menu.json").path))
+        try await bench.project("resume")
+        try await bench.wait("back at work") { bench.step == "executing" && !bench.runner.calls.isEmpty }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bench.site.appendingPathComponent("menu.json").path))
+    }
+
+    func testInterruptedWorkIsListedOnlyWhileIdle() async throws {
+        bench = try await ProjectBench(ProjectStates.running { _ in }, key: ProjectStates.siteID.uuidString)
+        bench.host.state.archive.projectFlows[0].folder = bench.site.path
+        let reminder = "flow-stopped-\(ProjectStates.siteID)"
+        XCTAssertEqual(bench.object("project")["isPaused"] as? Bool, false)
+        XCTAssertEqual(bench.object("project")["canContinue"] as? Bool, true)
+        XCTAssertTrue(AttentionPage.current(bench.host).visible.contains { $0.id == reminder })
+        try await bench.project("resume")
+        try await bench.wait("running") { bench.value("isRunning") as? Bool == true }
+        XCTAssertFalse(AttentionPage.current(bench.host).visible.contains { $0.id == reminder })
+        XCTAssertEqual(bench.object("project")["canContinue"] as? Bool, false)
     }
 
     // MARK: Deleting
@@ -84,6 +122,11 @@ final class ProjectAcceptanceTests: XCTestCase {
         try await bench.wait("the other one") { bench.object("project")["id"] as? String == ProjectStates.menuID.uuidString }
         XCTAssertEqual(bench.host.archive.rooms.map(\.projectID), [ProjectStates.menuID])
         try await bench.refused("delete", ["project": ProjectStates.siteID.uuidString], code: "noSuchProject")
+        try await bench.project("delete")
+        try await bench.wait("no projects") { bench.list("projects").isEmpty }
+        let cleared = try XCTUnwrap(bench.client.views("projects").last)
+        XCTAssertEqual(cleared["reset"] as? Bool, true)
+        XCTAssertNil((cleared["set"] as? [String: Any])?["project"])
     }
 
     private func interrupted(keepsCopies: Bool) async throws {

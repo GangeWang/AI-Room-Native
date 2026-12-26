@@ -320,9 +320,11 @@
         "plan" : null,
         "project" : {
           "calls" : 4,
+          "canContinue" : true,
           "folder" : "C:/範例/tea-shop-site",
           "id" : "00000000-0000-4000-8000-000000000001",
           "isPaused" : true,
+          "lacksSummary" : false,
           "level" : "standard",
           "maxParallel" : 2,
           "members" : [

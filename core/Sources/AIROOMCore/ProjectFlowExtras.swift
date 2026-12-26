@@ -12,11 +12,36 @@ public struct FlowFinding: Codable, Equatable, Identifiable, Sendable {
     public var severity: String
     public var location: String
     public var request: String
+    /// Of the whole text, when it was too long to keep. The difference between two findings can be in the part that is gone.
+    private(set) var digest: String?
     public init(id: String, severity: String, location: String, request: String) {
         self.id = id; self.severity = String(severity.prefix(20)); self.location = String(location.prefix(300))
         self.request = String(request.prefix(1_500))
+        if self.location != location || self.request != request {
+            digest = ContentHash.sha256Hex(Data("\(location)\u{0}\(request)".utf8))
+        }
     }
     public var line: String { "[\(id)][\(severity)] \(location.isEmpty ? "" : location + "：")\(request)" }
+
+    /// Every review numbers its findings from f1 again and weighs them anew. Neither says which finding it is.
+    func isSameMatter(as other: FlowFinding) -> Bool { reads(like: other) && digest == other.digest }
+    /// Looks the same to whoever gets the text, which may be only the beginning of it.
+    func reads(like other: FlowFinding) -> Bool { location == other.location && request == other.request }
+}
+
+extension [FlowFinding] {
+    /// Adds a finding of the same review under the next number. One that is there already stays a single finding, with the
+    /// heavier weight: as two, it could be decided both ways at once.
+    mutating func add(_ finding: FlowFinding) {
+        guard let same = firstIndex(where: { $0.isSameMatter(as: finding) }) else {
+            var finding = finding
+            finding.id = "f\(count + 1)"
+            return append(finding)
+        }
+        let weights = ["blocking", "should-fix", "optional"]
+        func rank(_ finding: FlowFinding) -> Int { weights.firstIndex(of: finding.severity) ?? weights.count }
+        if rank(finding) < rank(self[same]) { self[same].severity = finding.severity }
+    }
 }
 
 public struct FlowDispute: Codable, Equatable, Sendable {
@@ -178,14 +203,19 @@ extension ProjectFlowEngine {
     /// isn't busy or out of quota, and their files don't overlap anything running.
     public static func readyTasks(in round: FlowRound, plan: FlowPlan, active: Set<UUID>, maxParallel: Int,
                                   unavailable: Set<MemberID> = []) -> [FlowTask] {
-        let done = Set(plan.tasks.filter { $0.status == .done }.map(\.key))
+        // A dependency names a task listed before it. Only this round's can hold one up: earlier rounds are finished, a later
+        // one cannot start before, and the lead may use the same keys again in each round.
+        var open: Set<String> = []
         var running = plan.tasks.filter { active.contains($0.id) }
         var picked: [FlowTask] = []
-        for task in plan.tasks(in: round) where [.pending, .fixing, .reviewing].contains(task.status) && !active.contains(task.id) {
+        for task in plan.tasks(in: round) where task.status != .done {
+            let free = open.isDisjoint(with: task.dependencies)
+            open.insert(task.key)
+            guard free, [.pending, .fixing, .reviewing].contains(task.status), !active.contains(task.id) else { continue }
             guard running.count < min(3, max(1, maxParallel)) else { break }
             // A task waiting for review needs its reviewer, not its author.
             let worker = task.status == .reviewing ? (task.reviewer ?? task.member) : task.member
-            guard task.dependencies.allSatisfy(done.contains), !unavailable.contains(worker),
+            guard !unavailable.contains(worker),
                   !running.contains(where: { $0.member == task.member }),
                   running.allSatisfy({ !filesOverlap($0.files, task.files) }) else { continue }
             picked.append(task)
@@ -225,13 +255,12 @@ extension ProjectFlowEngine {
         }
         var findings: [FlowFinding] = []
         for item in ((object["findings"] as? [Any]) ?? []).prefix(30) {
-            let id = "f\(findings.count + 1)"
             if let line = item as? String {
-                findings.append(FlowFinding(id: id, severity: "should-fix", location: "", request: line))
+                findings.add(FlowFinding(id: "", severity: "should-fix", location: "", request: line))
             } else if let dict = item as? [String: Any] {
-                findings.append(FlowFinding(id: id, severity: (dict["severity"] as? String) ?? "should-fix",
-                                            location: (dict["location"] as? String) ?? "",
-                                            request: (dict["request"] as? String) ?? (dict["text"] as? String) ?? ""))
+                findings.add(FlowFinding(id: "", severity: (dict["severity"] as? String) ?? "should-fix",
+                                         location: (dict["location"] as? String) ?? "",
+                                         request: (dict["request"] as? String) ?? (dict["text"] as? String) ?? ""))
             }
         }
         return FlowReview(verdict: verdict, summary: (object["summary"] as? String) ?? "", findings: findings)
@@ -239,13 +268,13 @@ extension ProjectFlowEngine {
 
     static let disputeMarker = "AIROOM_DISPUTES:"
 
-    /// Splits an author's fix report from the disputes line at its end. Only open,
-    /// not-yet-ruled findings can be disputed, each once.
+    /// Splits an author's fix report from the disputes line at its end. Only open findings
+    /// that were not upheld already can be disputed, each once.
     public static func parseDisputes(_ text: String, open: [FlowFinding], ruled: [FlowRuling]) -> (summary: String, disputes: [FlowDispute]) {
         guard let range = text.range(of: disputeMarker, options: .backwards) else { return (text, []) }
         let summary = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let object = LoungeEngine.jsonObject(in: String(text[range.upperBound...])) else { return (summary, []) }
-        let allowed = Set(open.map(\.id)).subtracting(ruled.map(\.finding.id))
+        let allowed = Set(open.map(\.id)).subtracting(FlowRulingsInForce(open: open, rulings: ruled).upheld.keys)
         var disputes: [FlowDispute] = []
         for item in ((object["disputes"] as? [[String: Any]]) ?? []) {
             let id = ((item["finding"] as? String) ?? (item["findingId"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
@@ -262,16 +291,19 @@ extension ProjectFlowEngine {
                                     notes: [String: String] = [:], at now: Date = .now) {
         let disputed = task.disputes.filter { verdicts[$0.findingID] != nil }
         guard !disputed.isEmpty, disputed.count == task.disputes.count else { return }
-        var upheld: [FlowFinding] = []
-        var forAuthor = false
-        for dispute in disputed {
+        var upheld: [FlowFinding] = [], forAuthor: [FlowFinding] = []
+        // Older versions saved a finding twice when the review listed it twice, and it can be decided both ways. The rulings
+        // for the review go last, so that it is fixed then, whatever order the author disputed them in.
+        for dispute in disputed.filter({ verdicts[$0.findingID] == .author }) + disputed.filter({ verdicts[$0.findingID] == .review }) {
             guard let finding = task.openFindings.first(where: { $0.id == dispute.findingID }),
                   let verdict = verdicts[dispute.findingID] else { continue }
             task.rulings.append(FlowRuling(finding: finding, reason: dispute.reason, verdict: verdict, at: now,
                                            judge: judge, note: notes[dispute.findingID]))
-            if verdict == .review { upheld.append(finding) } else { forAuthor = true }
+            if verdict == .review { upheld.append(finding) } else { forAuthor.append(finding) }
         }
-        if forAuthor, task.returns > 0, task.waivers < maxWaivers { task.returns -= 1; task.waivers += 1 }
+        // A finding decided both ways has to be fixed, so it gives no return back.
+        let won = forAuthor.contains { finding in !upheld.contains { $0.isSameMatter(as: finding) } }
+        if won, task.returns > 0, task.waivers < maxWaivers { task.returns -= 1; task.waivers += 1 }
         task.disputes = []
         if upheld.isEmpty {
             task.openFindings = []
@@ -310,7 +342,8 @@ extension ProjectFlowEngine {
         \(persona)
         任務目標：\(task.goal)
         完成標準：\n\(task.criteria.map { "- \($0)" }.joined(separator: "\n"))
-        變更的檔案：\(task.changes.map { "\($0.kind.rawValue) \($0.path)" }.joined(separator: "、"))
+        \(task.supplements.isEmpty ? "" : "\(ownerName)後來補充的要求：\n\(task.supplements.map { "- \($0)" }.joined(separator: "\n"))")
+        變更的檔案：\(changeList(task.changes))
         作者這次的說明：\(String(task.summary.prefix(3_000)))
         \(notes)
         有異議的複核意見：

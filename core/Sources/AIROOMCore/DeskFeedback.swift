@@ -26,6 +26,9 @@ public enum DeskReport: Sendable {
     case stopNotAccepted
     case recovery(DeskRecoveryResult)
     case snapshots(after: DeskRecoveryResult?, result: DeskWorkspace.DiscardResult)
+    /// A task copy that could not be compared, saved whole because its topic was to change folders.
+    /// With a failure the snapshots were not cleared and the topic keeps its folder.
+    case copyMovedToTrash(URL, snapshots: DeskWorkspace.DiscardResult, failure: (any Error)?)
     case unappliedChanges
     case applied(count: Int)
     case applyFailed(any Error)

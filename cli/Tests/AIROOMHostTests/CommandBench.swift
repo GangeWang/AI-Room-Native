@@ -73,7 +73,13 @@ final class CommandBench {
     init(_ state: SavedState? = nil, tool: @escaping () -> URL? = { URL(fileURLWithPath: "/not-started/airoom-command") },
          delivery: CommandRoomDelivery? = nil) async throws {
         // Without links on the way, as Git names it.
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-command-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        #if os(Windows)
+        let temporary = FileManager.default.temporaryDirectory
+        #else
+        // A socket's path has to stay near 100 bytes; the Mac's own temporary folder uses up half of that.
+        let temporary = URL(fileURLWithPath: "/tmp", isDirectory: true)
+        #endif
+        let folder = temporary.appendingPathComponent("airoom-command-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         root = URL(fileURLWithPath: WorktreePath.resolve(folder.path, hops: 0) ?? folder.path, isDirectory: true)
         try HostBench.store(data).save(state ?? Self.team())

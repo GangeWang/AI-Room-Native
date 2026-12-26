@@ -75,7 +75,9 @@ public struct SavedState: Codable, Equatable, Sendable {
         liveStage = try container.decodeIfPresent(LiveStageSettings.self, forKey: .liveStage) ?? LiveStageSettings()
         calls = (try? container.decodeIfPresent(CallLedger.self, forKey: .calls)) ?? CallLedger()
         roundtableTopics = (try? container.decodeIfPresent([RoundtableTopic].self, forKey: .roundtableTopics)) ?? []
-        projectFlows = (try? container.decodeIfPresent([ProjectFlow].self, forKey: .projectFlows)) ?? []
+        // Missing in older archives. A malformed project must fail the read so the host
+        // protects the file instead of saving an empty project list over every project.
+        projectFlows = try container.decodeIfPresent([ProjectFlow].self, forKey: .projectFlows) ?? []
         dailyOpening = (try? container.decodeIfPresent(DailyOpeningSettings.self, forKey: .dailyOpening)) ?? DailyOpeningSettings()
         attentionDismissals = (try? container.decodeIfPresent([String: String].self, forKey: .attentionDismissals)) ?? [:]
         schedulesPaused = (try? container.decodeIfPresent(Bool.self, forKey: .schedulesPaused)) ?? false

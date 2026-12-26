@@ -28,7 +28,10 @@ struct OldAppState {
             return run
         }
         do { state = try JSONDecoder().decode(SavedState.self, from: JSONSerialization.data(withJSONObject: root)) }
-        catch { throw OldWindowsDataError.unreadable("\(error)") }
+        catch DecodingError.dataCorrupted(let context) where context.codingPath.first?.stringValue == "projectFlows" {
+            // A corrupt project now fails the whole decode instead of being silently skipped.
+            throw OldWindowsDataError.incomplete("projectFlows")
+        } catch { throw OldWindowsDataError.unreadable("state") }
 
         // The core passes over a section it cannot read. Here that would lose it without a word.
         guard let kept = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any] else {

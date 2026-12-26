@@ -316,6 +316,36 @@ final class DeskPageTests: XCTestCase {
         return "{\"id\":\"\(SampleTestCase.id(9).uuidString)\",\"destination\":\(path),\"edits\":[],\"snapshots\":[],\"rolledBack\":true}"
     }
 
+    func testRecoveryHidesAnEarlierChangeListAndRejectsStaleActions() async throws {
+        try await open(Self.state(Self.exchange))
+        let folder = try original()
+        try await round(in: folder)
+        XCTAssertEqual(bench.object("changes")["count"] as? Int, 3)
+        let record = try leaveRecord("not a journal")
+        try await bench.desk("look")
+        try await bench.wait("no changes while recovering") { bench.value("recovery") != nil && bench.value("changes") == nil }
+        for action in ["apply", "discard", "undo"] { try await bench.refused(action, code: "needsRecovery") }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: record.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("cover.txt").path))
+    }
+
+    func testMissingBaselineIsExplainedAndCannotBeDiscarded() async throws {
+        try await open(Self.state(Self.exchange))
+        let folder = try original()
+        try await round(in: folder)
+        let copy = bench.data.appendingPathComponent("desk/copies/\(SampleTestCase.id(1).uuidString)")
+        let baseline = copy.appendingPathComponent("baseline"), saved = bench.root.appendingPathComponent("saved")
+        try FileManager.default.moveItem(at: baseline, to: saved)
+        try await bench.desk("look")
+        try await bench.wait("cannot compare") { bench.value("comparisonProblem") != nil && bench.value("changes") == nil }
+        XCTAssertTrue((bench.value("comparisonProblem") as? String)?.contains("baseline") == true)
+        for action in ["apply", "discard", "undo"] { try await bench.refused(action, code: "comparisonFailed") }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.appendingPathComponent("work/cover.txt").path))
+        try FileManager.default.moveItem(at: saved, to: baseline)
+        try await bench.desk("look")
+        try await bench.wait("compared again") { bench.object("changes")["count"] as? Int == 3 && bench.value("comparisonProblem") == nil }
+    }
+
     func testAnOperationThatWasCutOffBlocksSendingUntilItIsRecovered() async throws {
         try await open(Self.state(Self.exchange))
         try await bench.refused("recover", code: "nothingToRecover")

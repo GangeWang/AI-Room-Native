@@ -277,9 +277,12 @@ public sealed partial class DeskPage : HostPage
     /// <summary>One filled button at a time: applying, as long as there is nothing to send.</summary>
     void ShowChanges()
     {
+        var problem = View.Value<string>("comparisonProblem");
+        ComparisonNotice.Visibility = When(problem is not null && recovery is null);
+        ComparisonNotice.Text = problem ?? "";
         var files = View.Value<ChangeState>("changes") ?? new([], 0, false);
         var set = new ChangeSet(files.Files, files.Count, topic is { WorkFolder.Length: > 0 }, files.CanUndo);
-        Changes.Visibility = When(recovery is null && !set.IsEmpty);
+        Changes.Visibility = When(recovery is null && problem is null && !set.IsEmpty);
         Changes.IsEnabled = canSave && !isBusy;
         Changes.Show(set, Accent, isMainAction: !CanSend);
     }

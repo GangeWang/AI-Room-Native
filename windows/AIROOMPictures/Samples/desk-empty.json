@@ -117,6 +117,7 @@
 
           ]
         },
+        "comparisonProblem" : null,
         "draft" : {
           "edit" : 0,
           "text" : ""

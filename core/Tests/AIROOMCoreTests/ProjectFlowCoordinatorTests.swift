@@ -801,6 +801,10 @@ final class ProjectFlowCoordinatorTests: XCTestCase {
         let flows = makeCoordinator(state, runner: runner, quotas: RecordingQuotaWaits())
         var rulingsSeen: [[UUID: MemberID]] = []
         flows.onLeadRulingsChange = { rulingsSeen.append($0) }
+        state.onSave = { saved in
+            guard let task = saved.projectFlows.first?.plan?.tasks.first, let room = saved.rooms.first(where: { $0.projectID != nil }) else { return }
+            XCTAssertEqual(room.entries.filter { $0.body.contains("【裁定") }.count, task.rulings.count, "The ruling and its record are one save.")
+        }
         let id = try XCTUnwrap(flows.create(title: "Fixture project", folder: source.path, members: [.claude, .codex, third],
                                             reviewLevel: .deep))
         flows.chooseLead(id, agent: .claude)

@@ -35,6 +35,15 @@ enum WindowsTree {
         var isLink: Bool { attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0 && WindowsFileCalls.isLink(tag: tag) }
     }
 
+    /// Listing names must not try to open the host's exclusive lock or any unrelated entry.
+    static func children(of url: URL) throws -> [URL] {
+        try entries(in: name(url)).map { entry in
+            let component = String(decoding: entry.name, as: UTF16.self)
+            guard component.utf16.elementsEqual(entry.name) else { throw WorkspaceFileError.unsafeFile(url.path) }
+            return url.appendingPathComponent(component, isDirectory: entry.isFolder)
+        }
+    }
+
     static func remove(_ url: URL) throws {
         let path = try name(url)
         try remove(path, entry(at: path))
@@ -47,7 +56,7 @@ enum WindowsTree {
     }
 
     private static func name(_ url: URL) throws -> Name {
-        guard let path = WindowsLandingPath.extended(try filePath(url)) else { throw CocoaError(.fileNoSuchFile) }
+        guard let path = try WindowsLandingPath.extended(url) else { throw CocoaError(.fileNoSuchFile) }
         return Array(path.utf16)
     }
 

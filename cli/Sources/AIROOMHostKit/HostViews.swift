@@ -39,6 +39,12 @@ struct ViewLine: Encodable {
         self.view = view
         self.key = key
         guard let new else { gone = true; return }
+        // An omitted field or list has left the view (for example, the last project was deleted).
+        // Reset that view once so the client cannot keep using its former details or actions.
+        let old = old.flatMap { previous in
+            previous.values.keys.allSatisfy { new.values[$0] != nil } && previous.lists.keys.allSatisfy { new.lists[$0] != nil }
+                ? previous : nil
+        }
         if old == nil { reset = true }
         for (name, value) in new.values where !Self.same(value, old?.values[name]) { set[name] = WireValue(value) }
         for (name, entries) in new.lists {

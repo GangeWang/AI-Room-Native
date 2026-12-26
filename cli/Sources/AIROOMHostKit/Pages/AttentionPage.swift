@@ -15,7 +15,8 @@ struct AttentionPage: HostPage {
     private struct Which: Decodable { let id: String }
 
     static func current(_ host: WorkstationHost) -> Workstation.Attention {
-        Workstation.Attention(state: host.archive, cli: host.cliAccounts.statuses, ruling: host.projectFlow.leadRulings)
+        Workstation.Attention(state: host.archive, cli: host.cliAccounts.statuses, ruling: host.projectFlow.leadRulings,
+                              projectRunning: host.activity.flowRunning)
     }
 
     func add(to views: HostViews, _ commands: HostCommands) {

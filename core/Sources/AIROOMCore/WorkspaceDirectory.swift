@@ -194,6 +194,9 @@ final class WorkspaceDirectory {
         }
     }
 
+    /// Whether the file at `path` has the content of `file`; nil means there is no file.
+    func holds(_ file: URL?, at path: String) throws -> Bool { try matches(path, file, checkPermissions: false) }
+
     private func matches(_ path: String, _ expected: URL?, checkPermissions: Bool) throws -> Bool {
         try workspaceIO { try root.matches(path, expected, checkPermissions: checkPermissions) }
     }

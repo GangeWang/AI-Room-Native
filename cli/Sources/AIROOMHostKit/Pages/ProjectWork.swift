@@ -59,7 +59,7 @@ struct ProjectWork {
     }
 
     func waits(_ flow: ProjectFlow) -> [Wait] {
-        guard flow.step == .executing else { return [] }
+        guard flow.step == .executing || flow.lacksSummary else { return [] }
         let words = door.words.projects
         return flow.quotaWaits.map { wait in
             Wait(agent: wait.agent, name: host.archive.memberName(wait.agent), isReady: wait.ready, stoppedAt: words.stoppedAt(wait.stage),
@@ -121,7 +121,8 @@ struct ProjectWork {
             engine.pause(flow.id)
         }
         commands.on("projects.resume") { [self] (with: ProjectDoor.Which) in
-            let flow = try at([.executing], door.idle(with.project))
+            let flow = try door.quiet(with.project)
+            guard flow.canContinue else { throw door.refusal(.otherStep) }
             try door.carryOut { engine.resume(flow.id) }
         }
         commands.on("projects.stop") { [self] (_: Nothing) in
