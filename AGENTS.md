@@ -66,7 +66,8 @@ Claude and Codex share this repo and one GitHub account, so neither sees what th
 - `test` (macOS) and `core` (Linux) are the results to look at. To really test again, use "Re-run all jobs".
 - A new push cancels the run in progress. Push documents after the run for the code has finished. If they cannot wait,
   put `[skip ci]` in the last commit message, and before merging check the run of the last code commit instead.
-  Never use `[skip ci]` on a push that changes anything else.
+  Never use `[skip ci]` on a push that changes anything else. GitHub reacts to those words anywhere in the message,
+  so do not mention them when describing a commit that has to be tested.
 
 ## TODO.md
 - When adding, claiming, dropping or resolving an item in TODO.md, sign and timestamp it
