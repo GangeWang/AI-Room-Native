@@ -22,7 +22,8 @@ struct ProjectWriteRecoveryPanel: View {
             if let result, result.request == request {
                 let message = problem?.check == check ? problem?.message : nil
                 ProjectWriteDecision(store: store, notice: result.notice, problem: message) { failure in
-                    problem = failure.map { (check, $0) }
+                    // Restoring the files can mark the journal rolled back before cleanup fails.
+                    problem = failure.map { (store.writeCheck(result.notice.projectID) ?? check, $0) }
                     attempt += 1
                     // A manual refresh must also rediscover a replaced or removed journal.
                     store.objectWillChange.send()

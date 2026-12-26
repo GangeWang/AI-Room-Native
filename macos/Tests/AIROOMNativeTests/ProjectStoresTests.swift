@@ -532,8 +532,19 @@ final class ProjectStoresTests: XCTestCase {
         return nil
     }
 
+    private struct InterruptedProjectPanel {
+        let id: UUID
+        let source: URL
+        let journal: URL
+        let snapshot: URL
+        let window: NSWindow
+        let host: NSView
+    }
+
     @MainActor
-    func testProjectPanelReusesInspectionUntilRefreshReplacementOrFailedRecovery() async throws {
+    private func withInterruptedProjectPanel(
+        _ body: @MainActor (WorkbenchModel, InterruptedProjectPanel) async throws -> Void
+    ) async throws {
         _ = NSApplication.shared
         let (model, disk, source) = try await makeModel(
             state: SavedState(settings: NativeSettings(language: .zhTW)), runner: FakeCLIRunner([:]))
@@ -557,7 +568,6 @@ final class ProjectStoresTests: XCTestCase {
             return [.written: receipt]
         }
         let snapshot = tx.transactionFolder(record.id).appendingPathComponent("before-0")
-        let original = try Data(contentsOf: snapshot), saved = try Data(contentsOf: journal)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1_120, height: 880),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -575,45 +585,104 @@ final class ProjectStoresTests: XCTestCase {
             NSApp.accessibilitySetValue(previous, forAttribute: enhanced)
             window.close()
         }
-        let restore = "回復到寫入前…", manual = "我已手動處理…"
-        func enabled(_ name: String) -> Bool { projectButton(name, in: host) != nil }
-        func press(_ name: String, in view: Any) throws {
-            let button = try XCTUnwrap(projectButton(name, in: view), name)
-            // A SwiftUI sheet can report false even when the click was delivered.
-            // Each press below is verified by the resulting controls and disk state.
-            _ = try XCTUnwrap(button.accessibilityPerformPress?(), name)
-        }
-        try await waitFor { enabled(restore) }
-        try Data().write(to: snapshot)
-        // Repainting for other work must not inspect the damaged snapshot again.
-        for _ in 0..<5 {
+        try await body(model, InterruptedProjectPanel(id: flow.id, source: source, journal: journal,
+                                                       snapshot: snapshot, window: window, host: host))
+    }
+
+    @MainActor
+    func testProjectPanelReusesInspectionUntilRefreshReplacementOrFailedRecovery() async throws {
+        try await withInterruptedProjectPanel { model, panel in
+            let project = model.projectFlow, host = panel.host, window = panel.window
+            let source = panel.source, journal = panel.journal, snapshot = panel.snapshot
+            let original = try Data(contentsOf: snapshot), saved = try Data(contentsOf: journal)
+            let restore = "回復到寫入前…", manual = "我已手動處理…"
+            @MainActor func enabled(_ name: String) -> Bool { self.projectButton(name, in: host) != nil }
+            @MainActor func press(_ name: String, in view: Any) throws {
+                let button = try XCTUnwrap(self.projectButton(name, in: view), name)
+                // A SwiftUI sheet can report false even when the click was delivered.
+                // Each press below is verified by the resulting controls and disk state.
+                _ = try XCTUnwrap(button.accessibilityPerformPress?(), name)
+            }
+            try await waitFor { enabled(restore) }
+            try Data().write(to: snapshot)
+            // Repainting for other work must not inspect the damaged snapshot again.
+            for _ in 0..<5 {
+                project.objectWillChange.send()
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(20))
+                XCTAssertTrue(enabled(restore))
+                XCTAssertFalse(project.canDeleteFlow(panel.id))
+            }
+            try press("重新檢查", in: host)
+            try await waitFor { enabled(manual) && !enabled(restore) }
+            // Identical bytes in a different journal must supersede the previous result.
+            try original.write(to: snapshot)
+            try saved.write(to: journal, options: .atomic)
             project.objectWillChange.send()
-            host.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(20))
-            XCTAssertTrue(enabled(restore))
-            XCTAssertFalse(project.canDeleteFlow(flow.id))
+            try await waitFor { enabled(restore) }
+            try Data().write(to: snapshot)
+            try press(restore, in: host)
+            try await waitFor { window.attachedSheet != nil }
+            let alert = try XCTUnwrap(window.attachedSheet)
+            try await waitFor { self.projectButton("回復", in: alert) != nil }
+            try press("回復", in: alert)
+            try await waitFor { window.attachedSheet == nil && enabled(manual) && !enabled(restore) }
+            XCTAssertEqual(try Data(contentsOf: source), original)
+            XCTAssertEqual(try Data(contentsOf: journal), saved)
+            XCTAssertFalse(project.canDeleteFlow(panel.id))
+            try FileManager.default.removeItem(at: journal)
+            try press("重新檢查", in: host)
+            try await waitFor { enabled("通過") && !enabled("重新檢查") }
+            XCTAssertTrue(project.canDeleteFlow(panel.id))
         }
-        try press("重新檢查", in: host)
-        try await waitFor { enabled(manual) && !enabled(restore) }
-        // Identical bytes in a different journal must supersede the previous result.
-        try original.write(to: snapshot)
-        try saved.write(to: journal, options: .atomic)
-        project.objectWillChange.send()
-        try await waitFor { enabled(restore) }
-        try Data().write(to: snapshot)
-        try press(restore, in: host)
-        try await waitFor { window.attachedSheet != nil }
-        let alert = try XCTUnwrap(window.attachedSheet)
-        try await waitFor { self.projectButton("回復", in: alert) != nil }
-        try press("回復", in: alert)
-        try await waitFor { window.attachedSheet == nil && enabled(manual) && !enabled(restore) }
-        XCTAssertEqual(try Data(contentsOf: source), original)
-        XCTAssertEqual(try Data(contentsOf: journal), saved)
-        XCTAssertFalse(project.canDeleteFlow(flow.id))
-        try FileManager.default.removeItem(at: journal)
-        try press("重新檢查", in: host)
-        try await waitFor { enabled("通過") && !enabled("重新檢查") }
-        XCTAssertTrue(project.canDeleteFlow(flow.id))
+    }
+
+    /// Recovery successfully restored the originals but could not retire its evidence.
+    /// The alert is confirmed once. No second attempt should be needed to see the error.
+    @MainActor
+    func testCleanupFailureAfterRecoveryIsShownOnTheFirstAttempt() async throws {
+        try await withInterruptedProjectPanel { model, panel in
+            let store = model.projectFlow, host = panel.host, window = panel.window
+            let restore = "回復到寫入前…", manual = "我已手動處理…"
+            let frozen = panel.snapshot.deletingLastPathComponent().path
+            try Data("updated".utf8).write(to: panel.source)
+            guard chflags(frozen, UInt32(UF_IMMUTABLE)) == 0 else { return XCTFail("Could not lock the fixture") }
+            defer { XCTAssertEqual(chflags(frozen, 0), 0) }
+            let previous = try XCTUnwrap(store.writeCheck(panel.id))
+            let displayed = previous.verifiedNotice()
+            XCTAssertEqual(displayed.journal.resolvingSymlinksInPath(), panel.journal.resolvingSymlinksInPath())
+            try await self.waitFor { self.projectButton(restore, in: host) != nil }
+            XCTAssertNil(self.projectButton(manual, in: host))
+            let open = try XCTUnwrap(self.projectButton(restore, in: host))
+            _ = try XCTUnwrap(open.accessibilityPerformPress?())
+            try await self.waitFor { window.attachedSheet.flatMap { self.projectButton("回復", in: $0) } != nil }
+            let confirm = try XCTUnwrap(self.projectButton("回復", in: try XCTUnwrap(window.attachedSheet)))
+            _ = try XCTUnwrap(confirm.accessibilityPerformPress?())
+            try await self.waitFor { window.attachedSheet == nil && store.writeCheck(panel.id) != previous }
+
+            let finished = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: panel.journal))
+            XCTAssertTrue(finished.rolledBack)
+            XCTAssertEqual(try String(contentsOf: panel.source, encoding: .utf8), "Original fixture")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: frozen))
+            XCTAssertFalse(store.canDeleteFlow(panel.id))
+            try await self.waitFor { self.projectButton(manual, in: host) != nil }
+            XCTAssertNotNil(self.projectButton(restore, in: host))
+            // The panel may have resolved /var to /private/var while scanning the journal.
+            let message = WorkspaceError.recoveryRequired(displayed.journal.path).localizedDescription
+            XCTAssertTrue(self.containsProjectText(message, in: host))
+            let reload = try XCTUnwrap(self.projectButton("重新檢查", in: host))
+            _ = try XCTUnwrap(reload.accessibilityPerformPress?())
+            try await self.waitFor { self.projectButton(restore, in: host) != nil && self.projectButton(manual, in: host) == nil }
+            XCTAssertFalse(self.containsProjectText(message, in: host))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: panel.journal.path))
+        }
+    }
+
+    @MainActor
+    private func containsProjectText(_ text: String, in element: Any) -> Bool {
+        let node = element as AnyObject
+        if node.accessibilityLabel?() == text || (node as? NSAccessibilityProtocol)?.accessibilityValue() as? String == text { return true }
+        return ((node.accessibilityChildren?() ?? nil) ?? []).contains { containsProjectText(text, in: $0) }
     }
 
     @MainActor
