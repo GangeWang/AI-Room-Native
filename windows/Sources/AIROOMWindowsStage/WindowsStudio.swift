@@ -6,6 +6,7 @@ import AIROOMWindowsSpeech
 import AIROOMWindowsTransport
 import CWindowsStudio
 import Foundation
+import WinSDK
 
 /// Stage services shared by the show and rehearsal page. Construction does
 /// not open a connection, start a program, or play sound.
@@ -31,7 +32,7 @@ package final class WindowsStudio {
     // capture unrelated programs or double the default Windows desktop audio.
     // GDI+ uses a single BGR color, unlike the FreeType gradient settings.
     static var inputs: OBSSceneInputs {
-        OBSSceneInputs(textKind: "text_gdiplus_v3") { text, size, _, outlined, color in
+        var inputs = OBSSceneInputs(textKind: "text_gdiplus_v3") { text, size, _, outlined, color in
             ["text": .string(text),
              "font": .object(["face": .string("Microsoft JhengHei"), "style": .string("Regular"),
                               "size": .number(Double(size)), "flags": .number(0)]),
@@ -39,6 +40,21 @@ package final class WindowsStudio {
              "outline": .bool(outlined), "outline_size": .number(2), "outline_color": .number(0),
              "color": .number(Double(color & 0x00FFFFFF)), "opacity": .number(100)]
         }
+        inputs.ndiHostName = computerName
+        return inputs
+    }
+
+    // Foundation can return "localhost" on Windows. Ask Windows for the
+    // actual host label, without taking a network or environment override.
+    private nonisolated static func computerName() throws -> String {
+        var size: DWORD = 0
+        _ = GetComputerNameExW(ComputerNameDnsHostname, nil, &size)
+        guard size > 1 else { throw OBSError.localNDIHostUnavailable }
+        var name = [WCHAR](repeating: 0, count: Int(size))
+        guard GetComputerNameExW(ComputerNameDnsHostname, &name, &size), size > 0 else {
+            throw OBSError.localNDIHostUnavailable
+        }
+        return String(decoding: name.prefix(Int(size)), as: UTF16.self)
     }
 }
 

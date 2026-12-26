@@ -12,6 +12,9 @@ public enum OBSError: Error, LocalizedError, Equatable {
     case sceneNotFound(String)
     case disconnected
     case timedOut(String)
+    #if os(Windows)
+    case localNDIHostUnavailable
+    #endif
 
     public var errorDescription: String? {
         switch self {
@@ -22,6 +25,9 @@ public enum OBSError: Error, LocalizedError, Equatable {
         case .requestFailed(let type, let comment): return "OBS 拒絕了 \(type)：\(comment)"
         case .disconnected: return "和 OBS 的連線中斷了。"
         case .timedOut(let type): return "OBS 沒有回應 \(type)。"
+        #if os(Windows)
+        case .localNDIHostUnavailable: return "無法確認這台電腦的名稱，已取消設定 NDI 來源。"
+        #endif
         }
     }
 }

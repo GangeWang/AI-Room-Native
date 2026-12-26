@@ -9,6 +9,9 @@ package struct OBSSceneInputs {
     let audio: (kind: String, settings: [String: JSONValue])?
     let reservedHosts: Bool
     let retired: [String]
+    #if os(Windows)
+    package var ndiHostName: () throws -> String = { ProcessInfo.processInfo.hostName }
+    #endif
 
     package init(textKind: String, text: @escaping Text, audio: (kind: String, settings: [String: JSONValue])? = nil,
                  reservedHosts: Bool = false, retired: [String] = []) {
@@ -34,12 +37,15 @@ struct OBSSceneBuilder {
     /// Draws the scene's background picture for a canvas size and returns the file's path.
     let writeBackground: (_ width: Int, _ height: Int) throws -> String
     let inputs: OBSSceneInputs
-    /// NDI names carry this computer's name; asked only when a stream is not listed yet.
+    /// NDI names carry this computer's name. Windows also checks listed senders.
     var computerName: () -> String = { ProcessInfo.processInfo.hostName }
 
     /// Makes sure the scene and every AI Room input exist and sit where they belong.
     /// Existing items are moved back into place. Returns the hosts' streams OBS does not list yet.
     func build(hosts: [(name: String, vtsPort: Int?)], topic: String) async throws -> [OBSSceneStatus.MissingSource] {
+        #if os(Windows)
+        let machine = try hosts.contains { $0.vtsPort != nil } ? inputs.ndiHostName() : ""
+        #endif
         let video = try await client.request("GetVideoSettings")
         let width = video["baseWidth"]?.number ?? 1920, height = video["baseHeight"]?.number ?? 1080
         #if os(Windows)
@@ -77,10 +83,24 @@ struct OBSSceneBuilder {
                 let items = try await client.request("GetInputPropertiesListPropertyItems",
                                                      ["inputName": .string(input),
                                                       "propertyName": .string(OBSProtocol.ndiSourceSetting)])
-                let names = (items["propertyItems"]?.array ?? []).compactMap { $0["itemValue"]?.string ?? $0["itemName"]?.string }
                 // Not listed yet (DistroAV may not have seen it): name it anyway, it connects when it appears.
+                #if os(Windows)
+                let local = OBSProtocol.localNDIName(stream: wanted, hostName: machine)
+                let suffix = " (\(wanted))"
+                // DistroAV can list another machine's identically named VTS output first.
+                // Compare the complete computer label without relaxing the stream or port.
+                let listed = (items["propertyItems"]?.array ?? []).lazy.compactMap { item -> String? in
+                    guard item["itemEnabled"]?.bool != false else { return nil }
+                    return (item["itemValue"] ?? item["itemName"])?.string
+                }.first { name in
+                    name.hasSuffix(suffix) && name.dropLast(suffix.count).uppercased() + suffix == local
+                }
+                let source = listed ?? local
+                #else
+                let names = (items["propertyItems"]?.array ?? []).compactMap { $0["itemValue"]?.string ?? $0["itemName"]?.string }
                 let listed = OBSProtocol.ndiSource(for: wanted, among: names)
                 let source = listed ?? OBSProtocol.localNDIName(stream: wanted, hostName: computerName())
+                #endif
                 if listed == nil { missing.append(.init(host: host.name, stream: wanted)) }
                 ndi[OBSProtocol.ndiSourceSetting] = .string(source)
                 ndi[OBSProtocol.ndiSyncSetting] = .number(OBSProtocol.ndiSyncNetwork)

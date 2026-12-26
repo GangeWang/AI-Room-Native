@@ -5,6 +5,9 @@ import AIROOMWindowsTransport
 import Foundation
 import XCTest
 
+private let localMachine = "TEST-RIG"
+private let localCamera = "\(localMachine) (Live2D Camera NDI5 2)"
+
 /// Real WinHTTP sockets against synthetic obs-websocket 5 and VTS peers.
 /// No configured ports, password files, accounts, devices or broadcasts.
 @MainActor
@@ -17,10 +20,12 @@ final class WindowsStudioTests: XCTestCase {
         }
     }
 
-    private func director() -> OBSShowDirector {
+    private func director(machine: @escaping () throws -> String = { localMachine }) -> OBSShowDirector {
         let client = OBSClient(makeTransport: { WebSocketVTSTransport(port: $0) })
+        var inputs = WindowsStudio.inputs
+        inputs.ndiHostName = machine
         return OBSShowDirector(client: client, applicationAudioID: nil, openingLimit: .seconds(3),
-                               stopLimit: .milliseconds(140), sceneInputs: WindowsStudio.inputs) { _, _ in "synthetic.png" }
+                               stopLimit: .milliseconds(140), sceneInputs: inputs) { _, _ in "synthetic.png" }
     }
 
     func testRefusedLocalConnectionsFailWithoutLaunchingAnything() async throws {
@@ -109,11 +114,58 @@ final class WindowsStudioTests: XCTestCase {
         await obs.disconnect()
         let log = try await server.value
         XCTAssertEqual(log.kinds, ["image_source", "ndi_source", "text_gdiplus_v3", "text_gdiplus_v3"])
-        XCTAssertEqual(log.sources, ["TEST (Live2D Camera NDI5 2)"])
+        XCTAssertEqual(log.sources, [localCamera])
         XCTAssertEqual(log.fonts, ["Microsoft JhengHei", "Microsoft JhengHei"])
         XCTAssertFalse(log.calls.contains("RemoveInput"))
         XCTAssertFalse(log.calls.contains("StartRecord"))
         XCTAssertFalse(log.calls.contains("StartStream"))
+    }
+
+    func testNDISelectsTheLocalMachineEvenWhenTheRemoteCameraIsFirst() async throws {
+        let peer = try LocalWebSocket()
+        let server = peer.serve { try $0.obs(.foreignFirst) }
+        let obs = director()
+        await obs.connect(OBSSettings(enabled: true, port: peer.port))
+        await obs.buildScene(hosts: [("Avatar", 8002)], topic: "Local camera")
+        await obs.disconnect()
+        let log = try await server.value
+        XCTAssertEqual(obs.sceneStatus, .ready(scene: OBSProtocol.sceneName))
+        XCTAssertEqual(log.sources, ["\(localMachine.lowercased()) (Live2D Camera NDI5 2)"])
+    }
+
+    func testNativeNDIHostIsAComputerLabelInsteadOfTheLoopbackAlias() throws {
+        let name = try WindowsStudio.inputs.ndiHostName()
+        XCTAssertFalse(name.isEmpty)
+        XCTAssertFalse(name.contains("."))
+        XCTAssertNotEqual(name.lowercased(), "localhost")
+    }
+
+    func testUnidentifiedMachineMakesNoSceneChanges() async throws {
+        let peer = try LocalWebSocket()
+        let server = peer.serve { try $0.obs(.normal) }
+        let obs = director { throw OBSError.localNDIHostUnavailable }
+        await obs.connect(OBSSettings(enabled: true, port: peer.port))
+        await obs.buildScene(hosts: [("Avatar", 8002)], topic: "Unknown computer")
+        XCTAssertEqual(obs.sceneStatus, .failed(.client(.localNDIHostUnavailable)))
+        await obs.disconnect()
+        let log = try await server.value
+        XCTAssertEqual(log.calls, ["GetVersion"])
+    }
+
+    func testRemoteOnlyNDIReportsMissingAndOnlyPreparesTheLocalCamera() async throws {
+        let peer = try LocalWebSocket()
+        let server = peer.serve { try $0.obs(.foreignOnly) }
+        let obs = director()
+        await obs.connect(OBSSettings(enabled: true, port: peer.port))
+        await obs.buildScene(hosts: [("Avatar", 8002)], topic: "Camera pending")
+        await obs.disconnect()
+        let log = try await server.value
+        XCTAssertEqual(log.sources, [localCamera])
+        guard case .missingSources(let pending) = obs.sceneStatus else {
+            return XCTFail("A remote camera or another local port must not make this scene ready")
+        }
+        XCTAssertEqual(pending.map(\.host), ["Avatar"])
+        XCTAssertEqual(pending.map(\.stream), ["Live2D Camera NDI5 2"])
     }
 
     func testUnusableCanvasCannotCreateASceneOrCrashTheHost() async throws {
@@ -150,7 +202,7 @@ private extension LocalWebSocket.Peer {
     struct OBSLog: Sendable {
         var calls = [String](), kinds = [String](), fonts = [String](), sources = [String]()
     }
-    enum Mode { case normal, invalidCanvas, noStopEvent, rejectFirstStop, dropOnStop }
+    enum Mode { case normal, invalidCanvas, noStopEvent, rejectFirstStop, dropOnStop, foreignFirst, foreignOnly }
 
     func obs(_ mode: Mode) throws -> OBSLog {
         var log = OBSLog()
@@ -181,7 +233,20 @@ private extension LocalWebSocket.Peer {
             case "GetCurrentProgramScene": answer["currentProgramSceneName"] = .string(OBSProtocol.sceneName)
             case "GetInputSettings": code = 600
             case "GetInputPropertiesListPropertyItems":
-                answer["propertyItems"] = .array([.object(["itemValue": .string("TEST (Live2D Camera NDI5 2)")])])
+                var names = [localCamera]
+                if mode == .foreignFirst || mode == .foreignOnly {
+                    names = ["OTHER-" + localCamera, "\(localMachine).elsewhere (Live2D Camera NDI5 2)",
+                             "\(localMachine) (Live2D Camera NDI5 20)", "\(localMachine) (live2d camera ndi5 2)"]
+                    if mode == .foreignFirst { names.append("\(localMachine.lowercased()) (Live2D Camera NDI5 2)") }
+                }
+                var items: [JSONValue] = names.map {
+                    .object(["itemName": .string(localCamera), "itemValue": .string($0)])
+                }
+                if mode == .foreignOnly {
+                    items.append(.object(["itemValue": .string(localCamera), "itemEnabled": .bool(false)]))
+                    items.append(.object(["itemValue": .number(4), "itemName": .string(localCamera)]))
+                }
+                answer["propertyItems"] = .array(items)
             case "CreateInput":
                 log.kinds.append(data?["inputKind"]?.string ?? "missing")
                 if let font = data?["inputSettings"]?["font"]?["face"]?.string { log.fonts.append(font) }

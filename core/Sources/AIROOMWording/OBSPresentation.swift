@@ -25,6 +25,9 @@ extension OBSFailure {
             case let .requestFailed(type, comment): return "OBS rejected \(type): \(language.obsReason(comment))"
             case .disconnected: return "Disconnected from OBS."
             case .timedOut(let type): return "OBS did not respond to \(type)."
+            #if os(Windows)
+            case .localNDIHostUnavailable: return "Could not identify this computer. No NDI sources were set."
+            #endif
             }
         case .other(let description): return OBSPresentation(language: language).failure(description)
         }
