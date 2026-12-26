@@ -50,6 +50,17 @@ final class LiveControlsTests: XCTestCase {
         XCTAssertTrue(fixture.studio.stage.models(.claude).isEmpty)
     }
 
+    func testRehearsalStoppedBeforeItsFirstTickNeverSpeaks() async throws {
+        var setup = settings
+        setup.speechEnabled = true
+        let stage = fixture.studio.stage
+        stage.rehearse(.claude, name: "測試", stage: setup, language: .english, script: "should never speak")
+        XCTAssertTrue(stage.isRehearsing)
+        stage.stop()
+        try await bench.wait("rehearsal cancelled") { !stage.isRehearsing }
+        XCTAssertTrue(fixture.speech.spoken.isEmpty)
+    }
+
     func testVoiceCatalogueRehearsalAndParametersUseOnlyTheSelectedMember() async throws {
         XCTAssertTrue(bench.list("voices").isEmpty)
         try await bench.refused("stage.rehearse", ["agent": claude, "script": "no voice"], code: "badStageValue")

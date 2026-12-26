@@ -54,6 +54,7 @@ public final class LiveStageDirector: LiveStagePerforming {
     /// Expression hotkey currently switched on per model (VTS expressions toggle).
     private var activeExpression: [MemberID: String] = [:]
     private var stopped = false
+    private var rehearsalID: UUID?
     /// Agents whose rig the stage drives: keyframes from their lines plus idle
     /// motion, sent as VTS tracking inputs at 30 Hz while connected.
     private var animators: [MemberID: LivePoseAnimator] = [:]
@@ -241,6 +242,7 @@ public final class LiveStageDirector: LiveStagePerforming {
     private func open(_ agent: MemberID, mayAsk: Bool) async throws {
         guard let link = links[agent] else { return }
         let client = await client(for: agent)
+        guard !tracksSetup || (links[agent]?.id == link.id && clients[agent] === client) else { return }
         activeExpression[agent] = nil
         let result = try await client.connect(port: link.port, token: link.token,
                                               plugin: VTSProtocol.pluginName(for: agent), mayAsk: mayAsk)
@@ -315,22 +317,29 @@ public final class LiveStageDirector: LiveStagePerforming {
         connections[agent] = .connected(model: model.loaded ? (listed ?? model.name) : "")
     }
 
+    private func ownsRetry(_ agent: MemberID, _ attempt: UUID) -> Bool {
+        guard let link = links[agent] else { return false }
+        return !tracksSetup || (!Task.isCancelled && link.id == attempt)
+    }
+
     private func connectionLost(_ agent: MemberID) {
-        guard links[agent] != nil, retries[agent] == nil else { return }
+        guard let attempt = links[agent]?.id, retries[agent] == nil else { return }
         stopRig(agent)
         activeExpression[agent] = nil
         hotkeys[agent] = nil
         retries[agent] = Task { [weak self] in
             for (index, delay) in Self.reconnectDelays.enumerated() {
-                guard let self, self.links[agent] != nil else { return }
+                guard let self, self.ownsRetry(agent, attempt) else { return }
                 self.connections[agent] = .reconnecting(attempt: index + 1)
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                guard !Task.isCancelled, self.links[agent] != nil else { return }
+                guard !Task.isCancelled, self.ownsRetry(agent, attempt) else { return }
                 do {
                     try await self.open(agent, mayAsk: false)
+                    guard !self.tracksSetup || self.ownsRetry(agent, attempt) else { return }
                     self.retries[agent] = nil
                     return
                 } catch VTSError.needsApproval {
+                    guard !self.tracksSetup || self.ownsRetry(agent, attempt) else { return }
                     self.connections[agent] = .failed(.client(.needsApproval))
                     self.retries[agent] = nil
                     return
@@ -338,7 +347,7 @@ public final class LiveStageDirector: LiveStagePerforming {
                     continue
                 }
             }
-            guard let self, self.links[agent] != nil else { return }
+            guard let self, self.ownsRetry(agent, attempt) else { return }
             self.connections[agent] = .failed(.reconnectTimedOut)
             self.retries[agent] = nil
         }
@@ -371,6 +380,7 @@ public final class LiveStageDirector: LiveStagePerforming {
 
     public func stop() {
         stopped = true
+        rehearsalID = nil
         speech.stop()
     }
 
@@ -383,6 +393,7 @@ public final class LiveStageDirector: LiveStagePerforming {
             let client = stage.vtsEnabled && character.drivesAvatar && isConnected(event.speaker)
                 ? clients[event.speaker] : nil
             if let client { await show(event.emotion, for: character, on: client) }
+            if tracksSetup && (stopped || Task.isCancelled) { break }
             let rig = client != nil && drivesRig(event.speaker)
             if rig, event.pose != nil || event.emotion != lastEmotion[event.speaker] {
                 let pose = event.pose ?? LivePose.preset(for: event.emotion)
@@ -430,12 +441,17 @@ public final class LiveStageDirector: LiveStagePerforming {
         let line = !custom.isEmpty ? custom : language == .english
             ? "[happy] Hi everyone, I'm \(name)! [thinking] [pose head=-14,6,10 gaze=up arms=0.8,0 elbows=0.8,0 in=0.7] This is a voice and expression test. [pose head=16,-2,-6 gaze=left smile=0.6 arms=0,0.8 elbows=0,-0.8 in=0.5] Over here, [surprised] can you see my mouth move? [shy] [pose head=8,-8,-10 gaze=down smile=0.8 arms=-0.6,-0.6 elbows=1,1 in=0.8] Thanks for watching."
             : "[happy] 大家好，我是\(name)！[thinking] [pose head=-14,6,10 gaze=up arms=0.8,0 elbows=0.8,0 in=0.7] 這是聲音和表情的測試。[pose head=16,-2,-6 gaze=left smile=0.6 arms=0,0.8 elbows=0,-0.8 in=0.5] 往這邊看，[surprised] 有看到我的嘴巴在動嗎？[shy] [pose head=8,-8,-10 gaze=down smile=0.8 arms=-0.6,-0.6 elbows=1,1 in=0.8] 謝謝收看。"
+        let id = UUID()
         if tracksSetup {
             guard !isRehearsing else { return }
+            rehearsalID = id
             isRehearsing = true
         }
         Task {
-            defer { if isRehearsing { isRehearsing = false } }
+            defer {
+                if isRehearsing { rehearsalID = nil; isRehearsing = false }
+            }
+            guard !tracksSetup || rehearsalID == id else { return }
             await perform(LiveCueParser.events(from: LiveCueParser.parse(line), speaker: agent),
                           stage: stage, language: language)
             await resetAvatars()
