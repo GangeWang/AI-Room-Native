@@ -198,5 +198,49 @@ final class WindowsSceneRebuildTests: XCTestCase {
         XCTAssertEqual(after, before)
         XCTAssertNil(obs.sceneStatus)
     }
+
+    func testInvalidOrDuplicateCameraMappingStopsBeforeAnyOBSRequest() async {
+        for ports in [[7999], [8000], [7999, 8001], [8002, 8002], [65_536], [Int.min], [Int.max]] {
+            let peer = ScenePeer(), obs = director(peer)
+            await obs.connect(settings)
+            await obs.buildScene(hosts: ports.enumerated().map { ("Avatar\($0.offset)", $0.element) }, topic: "Check")
+            let commands = await peer.commands
+            XCTAssertTrue(commands.isEmpty, "\(ports)")
+            XCTAssertEqual(obs.sceneStatus, .failed(.client(.invalidNDIPorts)), "\(ports)")
+        }
+    }
+
+    func testUnexpectedVisibleCamerasStopRebuildingBeforeAnyEdit() async {
+        for extra in [ScenePeer.Extra.visible, .grouped, .nested] {
+            for voiceOnly in [true, false] {
+                let peer = ScenePeer(extra: extra, withCamera: !voiceOnly), obs = director(peer)
+                await obs.connect(settings)
+                await obs.buildScene(hosts: [("A", voiceOnly ? nil : 8001)], topic: "Only A")
+                let writes = await peer.commands.filter { !$0.hasPrefix("Get") }
+                XCTAssertTrue(writes.isEmpty, "\(extra) \(writes)")
+                XCTAssertEqual(obs.sceneStatus, .failed(.client(.unexpectedNDIInput(OBSProtocol.hostInput("B")))), "\(extra)")
+            }
+        }
+    }
+
+    func testHiddenAndUnrelatedInputsStayUntouched() async {
+        for extra in [ScenePeer.Extra.hidden, .personal, .hiddenGroup] {
+            let peer = ScenePeer(extra: extra), obs = director(peer)
+            await obs.connect(settings)
+            await obs.buildScene(hosts: [("A", nil)], topic: "Voice only")
+            let changed = await peer.changes
+            XCTAssertFalse(changed.contains(OBSProtocol.hostInput("B")))
+            XCTAssertEqual(obs.sceneStatus, .ready(scene: OBSProtocol.sceneName), "\(extra)")
+        }
+    }
+
+    func testTwoDistinctConfiguredCamerasCanStillBeUpdated() async {
+        let peer = ScenePeer(extra: .visible, withCamera: true), obs = director(peer)
+        await obs.connect(settings)
+        await obs.buildScene(hosts: [("A", 8001), ("B", 8002)], topic: "Two")
+        let targets = await peer.cameras
+        XCTAssertEqual(targets, ["LOCAL (Live2D Camera NDI5)", "LOCAL (Live2D Camera NDI5 2)"])
+        XCTAssertEqual(obs.sceneStatus, .ready(scene: OBSProtocol.sceneName))
+    }
 }
 #endif

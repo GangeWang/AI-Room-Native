@@ -51,6 +51,9 @@ struct OBSSceneBuilder {
         #if os(Windows)
         let client = OBSSceneConnection(client: self.client, current: current)
         try OBSSceneNames.check(visible.map(\.name))
+        let ports = visible.compactMap(\.vtsPort)
+        guard ports.allSatisfy({ (8001...65535).contains($0) }),
+              Set(ports.map(OBSProtocol.vtsNDIName)).count == ports.count else { throw OBSError.invalidNDIPorts }
         let machine = try hosts.contains { $0.vtsPort != nil } ? inputs.ndiHostName() : ""
         #endif
         let video = try await client.request("GetVideoSettings")
@@ -70,8 +73,10 @@ struct OBSSceneBuilder {
             guard let list else { throw OBSError.incompleteSceneList }
             var kinds = [OBSProtocol.backgroundInput: OBSProtocol.imageKind,
                          OBSProtocol.topicInput: inputs.textKind, OBSProtocol.chatInput: inputs.textKind]
-            for host in visible { kinds[OBSProtocol.hostInput(host.name)] = OBSProtocol.ndiKind }
-            editor.verified = try await OBSSceneOwnership(client: self.client, while: current).inspect(kinds, scenes: list)
+            let cameras = Set(visible.map { OBSProtocol.hostInput($0.name) })
+            for camera in cameras { kinds[camera] = OBSProtocol.ndiKind }
+            let ownership = OBSSceneOwnership(client: self.client, while: current)
+            editor.verified = try await ownership.inspect(kinds, scenes: list, cameras: cameras)
         }
         #endif
         if !scenes.contains(where: { $0["sceneName"]?.string == OBSProtocol.sceneName }) {

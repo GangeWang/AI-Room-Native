@@ -29,6 +29,10 @@ extension OBSFailure {
             case .localNDIHostUnavailable: return "Could not identify this computer. No NDI sources were set."
             case .invalidHostNames:
                 return "Give each avatar a distinct display name. Avoid blank names, control characters and differences in case, spacing or character width alone."
+            case .invalidNDIPorts:
+                return "Assign a different VTube Studio port from 8001 to 65535 to each avatar."
+            case .unexpectedNDIInput(let name):
+                return "“\(OBSProtocol.sceneName)” includes an unselected NDI source, “\(name)”. Hide it in OBS or adjust the hosts before rebuilding."
             case .incompleteSceneList:
                 return "Could not verify all OBS scenes and sources. Check the connection or multi-canvas settings."
             case .ambiguousSceneInput(let name):

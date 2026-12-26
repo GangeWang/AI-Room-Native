@@ -41,15 +41,18 @@ struct OBSSceneOwnership {
         return try await client.request(command, data)
     }
 
-    func inspect(_ kinds: [String: String], scenes: [JSONValue]) async throws -> [String: Input] {
+    func inspect(_ kinds: [String: String], scenes: [JSONValue],
+                 cameras: Set<String>? = nil) async throws -> [String: Input] {
         guard let inputs = try await read("GetInputList")["inputs"]?.array else {
             throw OBSError.incompleteSceneList
         }
         var expected: [String: String] = [:]
         for name in kinds.keys { expected[OBSSceneNames.key(name)] = name }
         var present: [String: Candidate] = [:]
+        var receivers: Set<String> = []
         for input in inputs {
             guard let name = input["inputName"]?.string, !name.isEmpty else { throw OBSError.incompleteSceneList }
+            if cameras != nil, input["inputKind"]?.string == OBSProtocol.ndiKind { receivers.insert(name) }
             guard let exact = expected[OBSSceneNames.key(name)] else { continue }
             guard exact.utf8.elementsEqual(name.utf8), present[exact] == nil,
                   let kind = input["inputKind"]?.string, kind == kinds[exact] else {
@@ -76,6 +79,7 @@ struct OBSSceneOwnership {
         var accepted: [String: Input] = [:]
         var groups: Set<String> = []
         var seenScenes: Set<String> = []
+        var contents: [String: [JSONValue]] = [:]
         for scene in scenes {
             guard let name = scene["sceneName"]?.string, !name.isEmpty, seenScenes.insert(name).inserted else {
                 throw OBSError.incompleteSceneList
@@ -85,6 +89,7 @@ struct OBSSceneOwnership {
                 throw OBSError.ambiguousSceneInput(OBSProtocol.sceneName)
             }
             let items = try await list(name, group: false)
+            if cameras != nil { contents[name] = items }
             for item in items {
                 guard let source = item["sourceName"]?.string, !source.isEmpty else { throw OBSError.incompleteSceneList }
                 if source == OBSProtocol.sceneName { throw OBSError.ambiguousSceneInput(source) }
@@ -106,7 +111,9 @@ struct OBSSceneOwnership {
         var inspected: Set<String> = []
         while let group = groups.popFirst() {
             guard inspected.insert(group).inserted else { continue }
-            for item in try await list(group, group: true) {
+            let items = try await list(group, group: true)
+            if cameras != nil { contents[group] = items }
+            for item in items {
                 guard let source = item["sourceName"]?.string, !source.isEmpty else { throw OBSError.incompleteSceneList }
                 if source == OBSProtocol.sceneName || expected[OBSSceneNames.key(source)] != nil {
                     throw OBSError.ambiguousSceneInput(source)
@@ -114,7 +121,25 @@ struct OBSSceneOwnership {
                 if item["isGroup"]?.bool == true { groups.insert(source) }
             }
         }
+        if let cameras { try checkVisibility(contents, receivers: receivers, cameras: cameras) }
         return accepted
+    }
+
+    /// Reuse the ownership scan. Only enabled paths from our scene can put an
+    /// old camera on air. A hidden group or an independent scene is harmless.
+    private func checkVisibility(_ contents: [String: [JSONValue]], receivers: Set<String>, cameras: Set<String>) throws {
+        var pending = [OBSProtocol.sceneName]
+        var visited: Set<String> = []
+        while let name = pending.popLast() {
+            guard visited.insert(name).inserted else { continue }
+            for item in contents[name] ?? [] where item["sceneItemEnabled"]?.bool != false {
+                guard let source = item["sourceName"]?.string else { throw OBSError.incompleteSceneList }
+                if !cameras.contains(source), receivers.contains(source) || item["inputKind"]?.string == OBSProtocol.ndiKind {
+                    throw OBSError.unexpectedNDIInput(source)
+                }
+                if contents[source] != nil { pending.append(source) }
+            }
+        }
     }
 
     private func list(_ name: String, group: Bool) async throws -> [JSONValue] {

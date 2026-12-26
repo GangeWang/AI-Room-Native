@@ -15,6 +15,8 @@ public enum OBSError: Error, LocalizedError, Equatable {
     #if os(Windows)
     case localNDIHostUnavailable
     case invalidHostNames
+    case invalidNDIPorts
+    case unexpectedNDIInput(String)
     case incompleteSceneList
     case ambiguousSceneInput(String)
     case missingTextInput(String)
@@ -33,6 +35,10 @@ public enum OBSError: Error, LocalizedError, Equatable {
         case .localNDIHostUnavailable: return "無法確認這台電腦的名稱，已取消設定 NDI 來源。"
         case .invalidHostNames:
             return "請在人物卡替每個形象設定不同的顯示名稱，避免空白名稱、控制字元或只改變大小寫、間距和全半形。"
+        case .invalidNDIPorts:
+            return "請為每個形象指定不同的 VTube Studio 連接埠，範圍為 8001 到 65535。"
+        case .unexpectedNDIInput(let name):
+            return "「\(OBSProtocol.sceneName)」有本次未選用的 NDI 來源「\(name)」。請在 OBS 隱藏該來源，或調整上場成員後再建立場景。"
         case .incompleteSceneList:
             return "無法核對 OBS 的完整場景與來源清單，請檢查連線或多畫布設定。"
         case .ambiguousSceneInput(let name):
