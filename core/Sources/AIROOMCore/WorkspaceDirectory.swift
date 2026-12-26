@@ -128,9 +128,18 @@ final class WorkspaceDirectory {
 
     func applyJournaled(_ edits: [Edit], journal: URL, commit: () throws -> Void) throws {
         var applied: [Edit] = []
+        #if os(Windows)
+        let removals = WorkspaceRoot.PendingRemovals(in: root, beside: journal)
+        #endif
         do {
             try preflight(edits)
             for edit in edits {
+                #if os(Windows)
+                if let before = edit.before, edit.after == nil {
+                    try workspaceIO { try removals.hold(edit.path, expected: before) }
+                    continue
+                }
+                #endif
                 try replace(edit.path, expected: edit.before, with: edit.after, checkPermissions: edit.checkPermissions)
                 applied.append(edit)
             }
@@ -141,11 +150,19 @@ final class WorkspaceDirectory {
                 do { try replace(edit.path, expected: edit.after, with: edit.before, checkPermissions: edit.checkPermissions) }
                 catch { restored = false }
             }
+            #if os(Windows)
+            try workspaceIO { try removals.rollback() }
+            #endif
             if case WorkspaceError.recoveryRequired = error { throw error }
             if !restored { throw WorkspaceError.recoveryRequired(journal.path) }
             try? copies.remove(journal)
             throw error
         }
+        #if os(Windows)
+        // The accompanying metadata is already committed. A cleanup failure
+        // keeps the original and the journal, and must not roll back other edits.
+        try workspaceIO { try removals.commit() }
+        #endif
     }
 
     /// Capture the on-disk original and the exact replacement before exposing a recovery record.

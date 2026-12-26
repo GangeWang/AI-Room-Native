@@ -356,8 +356,8 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     /// The folder the member works in now: the personal folder, the task copy, or the original.
     public func folderURL(for agent: MemberID) -> URL? {
         guard let topic = activeTopic(for: agent), let desk else { return nil }
-        return topic.workFolder.isEmpty ? try? desk.personalFolder(agent)
-            : (desk.hasCopy(topic: topic.id) ? desk.staging.workingDirectory(topic.id) : URL(fileURLWithPath: topic.workFolder))
+        if topic.workFolder.isEmpty { return try? desk.personalFolder(agent) }
+        return try? desk.existingCopy(topic: topic.id) ?? URL(fileURLWithPath: topic.workFolder)
     }
 
     /// Re-reads the topic's task copy: pending changes, undo, and any recovery the owner must handle.
@@ -383,7 +383,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     /// Both sides of one changed file in the open topic's task copy, for the owner to read.
     public func preview(_ agent: MemberID, file path: String) throws -> (before: String, after: String) {
         guard let topic = activeTopic(for: agent), !topic.workFolder.isEmpty, let desk else { throw WorkspaceError.invalidPhase }
-        return try desk.staging.preview(id: topic.id, file: path)
+        return try desk.preview(topic: topic.id, file: path)
     }
 
     public func recover(_ agent: MemberID) {

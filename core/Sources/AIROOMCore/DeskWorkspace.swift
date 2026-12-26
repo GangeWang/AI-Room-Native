@@ -36,6 +36,8 @@ public final class DeskWorkspace {
         self.root = root.standardizedFileURL
         self.trashSnapshot = trashSnapshot
         self.copies = copies
+        try Self.requirePrivateDirectory(self.root)
+        try Self.requirePrivateDirectory(self.root.appendingPathComponent("copies", isDirectory: true))
         try copies.create(self.root, privateRoot: true)
         staging = try WorkspaceStaging(storage: self.root.appendingPathComponent("copies", isDirectory: true), copies: copies)
     }
@@ -43,25 +45,73 @@ public final class DeskWorkspace {
     public func personalFolder(_ agent: MemberID) throws -> URL {
         // An imported member id must not lead elsewhere through a Windows separator or device.
         guard PathRules.current == .posix || PathRules.windows.isPlainName(agent.handle) else { throw WorkspaceError.unsafeFile(agent.handle) }
-        let folder = root.appendingPathComponent("members/\(agent.handle)/home", isDirectory: true)
+        let members = root.appendingPathComponent("members", isDirectory: true)
+        let member = members.appendingPathComponent(agent.handle, isDirectory: true)
+        let folder = member.appendingPathComponent("home", isDirectory: true)
+        for directory in [root, members, member, folder] { try Self.requirePrivateDirectory(directory) }
         try copies.create(folder)
         return folder
     }
 
-    public func hasCopy(topic: UUID) -> Bool { copies.exists(staging.workingDirectory(topic)) }
+    /// The user can select a project living below a junction. Inside our own
+    /// private storage, however, each existing container must be a real folder.
+    /// Check parents before children. A missing path may be created or recovered.
+    private static func requirePrivateDirectory(_ directory: URL) throws {
+        #if os(Windows)
+        if let entry = try TransactionFiles().entry(at: directory), entry.kind != .directory {
+            throw WorkspaceError.unsafeFile(directory.path)
+        }
+        #endif
+    }
+
+    private func checkTopicPaths(_ topic: UUID) throws {
+        #if os(Windows)
+        let stage = staging.stageDirectory(topic), round = roundDirectory(topic)
+        let written = round.appendingPathComponent("written", isDirectory: true)
+        for directory in [root, stage.deletingLastPathComponent(), stage,
+                          staging.workingDirectory(topic), staging.baselineDirectory(topic),
+                          round.deletingLastPathComponent(), round, written,
+                          round.appendingPathComponent("work", isDirectory: true),
+                          round.appendingPathComponent("baseline", isDirectory: true),
+                          round.appendingPathComponent("personal-after", isDirectory: true)] {
+            try Self.requirePrivateDirectory(directory)
+        }
+        for file in [stage.appendingPathComponent("write-back.json"), round.appendingPathComponent("undo.json"),
+                     written.appendingPathComponent("paths.json"), round.appendingPathComponent("written-paths.json")] {
+            if let entry = try TransactionFiles().entry(at: file), entry.kind == .other {
+                throw WorkspaceError.unsafeFile(file.path)
+            }
+        }
+        #endif
+    }
+
+    func existingCopy(topic: UUID) throws -> URL? {
+        try checkTopicPaths(topic)
+        let work = staging.workingDirectory(topic)
+        return copies.exists(work) ? work : nil
+    }
+
+    public func hasCopy(topic: UUID) -> Bool { (try? existingCopy(topic: topic)) != nil }
+
+    func preview(topic: UUID, file: String) throws -> (before: String, after: String) {
+        try checkTopicPaths(topic)
+        return try staging.preview(id: topic, file: file)
+    }
 
     public func hasCompleteCopy(topic: UUID) -> Bool {
-        staging.isComplete(topic)
+        (try? checkTopicPaths(topic)) != nil && staging.isComplete(topic)
     }
 
     public func workingFolder(topic: UUID, agent: MemberID, original: String) throws -> URL {
         guard !original.isEmpty else { return try personalFolder(agent) }
-        if hasCompleteCopy(topic: topic) { return staging.workingDirectory(topic) }
+        try checkTopicPaths(topic)
+        if staging.isComplete(topic) { return staging.workingDirectory(topic) }
         return try staging.prepare(id: topic, source: URL(fileURLWithPath: original))
     }
 
     /// Empty only when the topic has no copy at all. A copy that lacks one of its folders cannot be compared, so it throws.
     public func changes(topic: UUID) throws -> [FileChange] {
+        try checkTopicPaths(topic)
         guard exists(staging.stageDirectory(topic)) else { return [] }
         try staging.requireFinished(topic)
         return try WorkspaceStaging.compare(staging.inventory(staging.baselineDirectory(topic)),
@@ -75,6 +125,11 @@ public final class DeskWorkspace {
     private func exists(_ url: URL) -> Bool { copies.exists(url) }
 
     public func recoveryJournal(topic: UUID) -> URL? {
+        guard (try? checkTopicPaths(topic)) != nil else { return nil }
+        return existingJournal(topic)
+    }
+
+    private func existingJournal(_ topic: UUID) -> URL? {
         [roundDirectory(topic).appendingPathComponent("undo.json"),
          staging.stageDirectory(topic).appendingPathComponent("write-back.json")].first(where: exists)
     }
@@ -90,7 +145,8 @@ public final class DeskWorkspace {
     }
 
     private func checkJournal(_ topic: UUID) throws {
-        if let journal = recoveryJournal(topic: topic) { throw WorkspaceError.recoveryRequired(journal.path) }
+        try checkTopicPaths(topic)
+        if let journal = existingJournal(topic) { throw WorkspaceError.recoveryRequired(journal.path) }
     }
 
     public func recover(topic: UUID, agent: MemberID, original: String) throws -> DiscardResult {
@@ -104,6 +160,7 @@ public final class DeskWorkspace {
         guard notice.canFinishManually, let revision = notice.revision, !runningPersonalRounds.contains(topic) else {
             throw WorkspaceError.invalidPhase
         }
+        try checkTopicPaths(topic)
         guard let current = recoveryNotice(topic: topic, agent: agent, original: original) else {
             return DiscardResult(trashedSnapshots: [], remainingSnapshots: [])
         }
@@ -196,6 +253,7 @@ public final class DeskWorkspace {
     public func finishRound(topic: UUID, agent: MemberID, original: String) throws {
         guard original.isEmpty else { return }
         defer { runningPersonalRounds.remove(topic) }
+        try checkTopicPaths(topic)
         let round = roundDirectory(topic)
         guard exists(round.appendingPathComponent("work")) else { throw WorkspaceError.invalidPhase }
         try WorkspaceStaging.replaceSnapshots([(round.appendingPathComponent("personal-after"), try personalFolder(agent))], copies: copies)
@@ -203,7 +261,9 @@ public final class DeskWorkspace {
 
     /// A fresh DeskWorkspace can complete the snapshot left by a previous process.
     public func recoverInterruptedRound(topic: UUID, agent: MemberID, original: String) throws {
-        guard original.isEmpty, !runningPersonalRounds.contains(topic), recoveryJournal(topic: topic) == nil else { return }
+        guard original.isEmpty, !runningPersonalRounds.contains(topic) else { return }
+        try checkTopicPaths(topic)
+        guard existingJournal(topic) == nil else { return }
         let round = roundDirectory(topic)
         guard exists(round.appendingPathComponent("work")), !exists(round.appendingPathComponent("personal-after")),
               !exists(round.appendingPathComponent("baseline")) else { return }
