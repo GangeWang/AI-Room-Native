@@ -1,22 +1,16 @@
 import AIROOMCore
+import AIROOMWindowsPDF
 import Foundation
 
-/// Puts the workstation together with what Windows has so far. The stage, OBS
-/// and PDF pages are not there yet and say so instead of pretending.
+/// Puts the Windows workstation together. The live stage and OBS are separate adapters.
 @MainActor
 enum WindowsWorkstation {
     static func make(store: LocalStateStore, outlets: WorkstationOutlets) -> WorkstationHost {
-        let runner = CLIProcessRunner(executors: CLIExecutors(pdfRenderer: NoPDFPages(), inspector: NoAttachmentInspection()))
+        let runner = CLIProcessRunner(executors: CLIExecutors(pdfRenderer: WindowsPDFRenderer(), inspector: NoAttachmentInspection()))
         var services = WorkstationServices(stage: { NoStage() }, broadcast: NoBroadcast())
         // Only names the pipe. The default is a caches folder, which on Windows is the temporary one.
         services.commandRooms.socketFolder = store.root.appendingPathComponent("command-rooms", isDirectory: true)
         return WorkstationHost(store: store, runner: runner, services: services, outlets: outlets)
-    }
-}
-
-private struct NoPDFPages: PDFPageRendering {
-    func render(_ data: Data, pageLimit: Int, check: () throws -> Void, receive: (Int, String, Data) throws -> Void) throws {
-        throw CocoaError(.featureUnsupported)
     }
 }
 

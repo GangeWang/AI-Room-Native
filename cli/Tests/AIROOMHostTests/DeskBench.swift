@@ -5,7 +5,8 @@ import Foundation
 import XCTest
 
 /// A member that answers when the test says so.
-final class DeskRunner: CLIRunning, @unchecked Sendable {
+final class DeskRunner: CLIRunning, CodexPDFSupport, @unchecked Sendable {
+    var rendersCodexPDF = false
     struct Call { let agent: MemberID, prompt: String, folder: String, options: CLIRunOptions, progress: (String) -> Void }
     var observer: (@Sendable (MemberID, CallEvent) -> Void)?
     var models: [ModelChoice] = []

@@ -126,6 +126,19 @@ final class DeskPageTests: XCTestCase {
         try await bench.wait("done") { bench.value("isBusy") as? Bool == false }
     }
 
+    func testAPDFGoesToCodexWhenTheRunnerRendersItsPages() async throws {
+        try await open(SampleTestCase.empty(), agent: .codex)
+        bench.runner.rendersCodexPDF = true
+        try await bench.desk("attach", ["files": [try file("菜單.pdf", Data("%PDF-1.4".utf8))]])
+        try await bench.wait("attached") { (bench.value("attachments") as? [Any])?.count == 1 }
+        XCTAssertNil(bench.value("attachmentProblem"))
+        try await bench.desk("submit")
+        try await bench.wait("sent") { bench.runner.calls.count == 1 }
+        XCTAssertEqual(bench.runner.calls.first?.options.attachments.map { $0.attachment.kind }, [.pdf])
+        bench.runner.answer(.success(CLIRunResult(text: "好")))
+        try await bench.wait("done") { bench.value("isBusy") as? Bool == false }
+    }
+
     func testAPDFForCodexIsRefusedBeforeItIsSent() async throws {
         try await open(SampleTestCase.empty(), agent: .codex)
         try await bench.desk("attach", ["files": [try file("菜單.pdf", Data("%PDF-1.4".utf8))]])

@@ -2,7 +2,7 @@
 import PackageDescription
 
 // The shared target uses portable packages for hashing and selected file operations.
-// Only Mac hosts opt in to system speech, image inspection, PDF and studio startup.
+// Platform adapters supply speech, image inspection, PDF and studio startup.
 // The host's presentation strings depend on the domain types. Core builds alone.
 // One package for every host: shared targets live in core/, those of one system in macos/ and windows/,
 // and the core as a program of its own in cli/.
@@ -34,11 +34,14 @@ var targets: [Target] = [
     // AIROOMPresentation keeps to Core's public API and can be built outside this package.
     .target(name: "AIROOMWording", dependencies: ["AIROOMCore", "AIROOMPresentation"], path: "core/Sources/AIROOMWording")
 ]
+var cxxStandard: CXXLanguageStandard? = nil
 var products: [Product] = [
     .library(name: "AIROOMCore", targets: ["AIROOMCore"]),
     .library(name: "AIROOMPresentation", targets: ["AIROOMPresentation"])
 ]
 #if os(Windows)
+// C++/WinRT's asynchronous APIs use standard coroutines with Clang.
+cxxStandard = .cxx20
 // Tests describe a CLI as a shell script. Windows starts it through this program.
 targets.append(.executableTarget(name: "TestProgramLauncher", path: "core/Tests/TestProgramLauncher"))
 products += [
@@ -50,9 +53,11 @@ targets += [
     .target(name: "AIROOMWindowsStorage", dependencies: ["AIROOMCore", .product(name: "AIROOMCrypto", package: "AIROOMCrypto")],
             path: "windows/Sources/AIROOMWindowsStorage",
             linkerSettings: [.linkedLibrary("crypt32"), .linkedLibrary("bcrypt")]),
+    .target(name: "CWindowsPDF", path: "windows/Sources/CWindowsPDF", linkerSettings: [.linkedLibrary("windowsapp")]),
+    .target(name: "AIROOMWindowsPDF", dependencies: ["AIROOMCore", "CWindowsPDF"], path: "windows/Sources/AIROOMWindowsPDF"),
     .testTarget(name: "AIROOMWindowsTests", dependencies: ["AIROOMWindowsStorage", "AIROOMCore", .product(name: "AIROOMFiles", package: "AIROOMFiles")],
                 path: "windows/Tests/AIROOMWindowsTests", exclude: ["Fixtures"]),
-    .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage"], path: "cli/Sources/airoom-host"),
+    .executableTarget(name: "airoom-host", dependencies: ["AIROOMHostKit", "AIROOMCore", "AIROOMWindowsStorage", "AIROOMWindowsPDF"], path: "cli/Sources/airoom-host"),
     // A command room's tools, as on the Mac. It has to lie beside airoom-host.exe.
     .executableTarget(name: "airoom-command", dependencies: ["AIROOMCommandWire"], path: "windows/Sources/AIROOMCommand")
 ]
@@ -73,7 +78,7 @@ var coreTestDependencies: [Target.Dependency] = [
 ]
 
 #if os(Windows)
-coreTestDependencies += ["TestProgramLauncher", "AIROOMWindowsStorage"]
+coreTestDependencies += ["TestProgramLauncher", "AIROOMWindowsStorage", "AIROOMWindowsPDF"]
 #endif
 
 #if os(macOS)
@@ -110,5 +115,6 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: products,
     dependencies: [.package(path: "core/Packages/AIROOMCrypto"), .package(path: "core/Packages/AIROOMFiles")],
-    targets: targets
+    targets: targets,
+    cxxLanguageStandard: cxxStandard
 )

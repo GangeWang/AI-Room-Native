@@ -87,7 +87,9 @@ def check(root, replay=False):
     if any("AIROOMWording" in names for names in products.values()):
         raise SystemExit("AIROOMWording must not be a product")
     adapters = {"AIROOMAppleStage", "AIROOMSpeech", "AIROOMApplePDF", "AIROOMAppleStorage"}
-    windows = {"AIROOMWindowsStorage", "TestProgramLauncher"} if sys.platform == "win32" else set()
+    windows = {"AIROOMWindowsStorage", "TestProgramLauncher", "AIROOMWindowsPDF", "CWindowsPDF"} if sys.platform == "win32" else set()
+    if windows:
+        verify("AIROOMWindowsPDF", ["AIROOMWindowsPDF"], core | {"AIROOMWindowsPDF", "CWindowsPDF"})
     verify("AIROOMCoreTests", ["AIROOMCoreTests"],
            presentation | {"AIROOMCoreTests"} | (adapters if apple else windows))
     # The host's protocol belongs to no platform; only the program around it does.
