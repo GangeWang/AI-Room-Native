@@ -62,8 +62,14 @@ final class WindowsProcess: @unchecked Sendable {
     /// What it leaves behind ends with it. At once when it cannot be asked.
     func requestStop(grace: TimeInterval = 2) {
         guard lock.withLock({ () -> Bool in
-            guard process != nil, status == nil, !isStopping else { return false }
+            guard process != nil, !isStopping else { return false }
             isStopping = true
+            // The launcher may have exited while a descendant still owns a pipe.
+            // There is no launcher to interrupt then, but the job is still ours.
+            if status != nil {
+                if let job { TerminateJobObject(job, 15) }
+                return false
+            }
             return true
         }) else { return }
         guard ConsoleInterrupt.send(to: identifier) else { return terminate() }

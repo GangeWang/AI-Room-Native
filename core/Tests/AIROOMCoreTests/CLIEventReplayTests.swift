@@ -37,6 +37,30 @@ final class CLIEventReplayTests: XCTestCase {
         XCTAssertTrue(events.rejectedSession("s", stderr: ""))
     }
 
+    #if os(Windows)
+    func testClaudeNeverRetriesPartialOutputOrAnUnrelatedFailure() {
+        let missing = "No conversation found with session ID: old"
+        for response in [
+            #"{"type":"assistant","message":{"content":[{"type":"text","text":"partial"}]}}"#,
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}"#,
+            #"{"type":"stream_event","event":{"type":"message_start"}}"#,
+            #"{"type":"result","is_error":true,"num_turns":0,"duration_api_ms":0,"result":"network unavailable"}"#,
+            #"{"type":"result","is_error":true,"num_turns":0,"duration_api_ms":0,"errors":["rate limited"]}"#,
+            #"{"type":"result","is_error":true,"num_turns":1,"duration_api_ms":50}"#,
+            #"{"type":"system","subtype":"init","session_id":"different"}"#
+        ] {
+            var events = CLIEventAccumulator(agent: .claude)
+            events.consume(line: response)
+            XCTAssertFalse(events.rejectedSession("old", stderr: missing), response)
+            XCTAssertFalse(events.rejectedSession("old", stderr: ""), response)
+        }
+        let events = CLIEventAccumulator(agent: .claude)
+        XCTAssertFalse(events.rejectedSession("other", stderr: missing))
+        XCTAssertFalse(events.rejectedSession("old", stderr: "notice: \(missing)"))
+        XCTAssertTrue(events.rejectedSession("old", stderr: missing + "\r\n"))
+    }
+    #endif
+
     func testDeepSeekUnknownSessionDependsOnWhetherAnIDArrived() {
         var events = CLIEventAccumulator(agent: .deepseek)
         XCTAssertTrue(events.rejectedSession("s", stderr: "unknown session"))

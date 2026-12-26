@@ -135,7 +135,7 @@ package final class ChildProcess: @unchecked Sendable {
     /// Ends the child and everything it started, also what it left behind.
     package func endJob() { task.terminate() }
     #else
-    package func terminate() { task.terminate() }
+    package func terminate() { if task.isRunning { task.terminate() } }
     #endif
 
     #if os(Windows)
@@ -153,16 +153,22 @@ package final class ChildProcess: @unchecked Sendable {
     }
 
     package func stopInBackground() {
+        #if os(Windows)
+        // WindowsProcess owns the grace timer and the entire job.
+        terminate()
+        #else
         guard isRunning else { return }
         terminate()
         DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [self] in forceStop() }
+        #endif
     }
 
     package func stopAndWait() {
+        #if os(Windows)
+        terminate()
+        #endif
         if isRunning {
-            #if os(Windows)
-            terminate()
-            #else
+            #if !os(Windows)
             _ = kill(task.processIdentifier, SIGTERM)
             #endif
             for _ in 0..<10 where isRunning { Thread.sleep(forTimeInterval: 0.05) }

@@ -157,7 +157,7 @@ public final class CLIProcessRunner: CLIRunning {
                                                environment: PrivacyGuard.cliEnvironment(from: CLIHost.environment, executable: binary))
                     let output = process.output()
                     try process.run()
-                    let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
+                    let watchdog = DispatchWorkItem { process.terminate() }
                     DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
                     let data = output.readDataToEndOfFile()
                     process.waitUntilExit()
@@ -189,7 +189,7 @@ public final class CLIProcessRunner: CLIRunning {
         try process.run()
         defer {
             try? input.close()
-            if process.isRunning { process.terminate() }
+            process.terminate()
             output.readabilityHandler = nil
         }
         let lines = LineCollector()
@@ -211,6 +211,6 @@ public final class CLIProcessRunner: CLIRunning {
         return ModelCatalog.claudeModels(from: response?["models"] as? [[String: Any]] ?? [])
     }
 
-    /// Stops the direct CLI process. Descendant process cleanup is NOT yet guaranteed in this MVP.
+    /// Cancels the active run. On Windows the child owns a job that includes its descendants.
     @discardableResult public func cancel(id: UUID) -> Bool { runs.cancel(id) }
 }

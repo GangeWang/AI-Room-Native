@@ -166,6 +166,38 @@ final class CLIOutputIntegrationTests: XCTestCase {
                                       "attempt", "delivered", "update:done", "completed"])
     }
 
+    #if os(Windows)
+    func testCodexNeverRestartsAfterTheTurnOrDuringTemporaryFailures() async throws {
+        let script = #"""
+        while IFS= read -r line; do
+          case "$line" in
+            *'"initialize"'*) echo '{"id":1,"result":{}}' ;;
+            *'"initialized"'*) ;;
+            *'"thread/resume"'*) echo 'RESUME' ;;
+            *'"turn/start"'*)
+              echo '{"id":3,"result":{}}'
+              echo '{"method":"item/agentMessage/delta","params":{"delta":"partial"}}'
+              echo '{"id":2,"error":{"message":"not found"}}'
+              ;;
+            *) exit 2 ;;
+          esac
+        done
+        """#
+        let started = #"{"id":2,"result":{"thread":{"id":"old"},"sandbox":{"type":"readOnly"}}}"#
+        for response in [started, #"{"id":2,"error":{"message":"overloaded"}}"#,
+                         #"{"id":2,"error":{"message":"no rollout found for thread id other"}}"#] {
+            let trace = Trace()
+            do {
+                _ = try await runFixture(.codex, program: script.replacingOccurrences(of: "RESUME", with: response), trace: trace)
+                XCTFail("The failed call must not be reported as success.")
+            } catch NativeCLIError.processFailed {}
+            XCTAssertEqual(trace.events, response == started
+                           ? ["attempt", "delivered", "update:partial", "unknown"]
+                           : ["attempt", "notSent"], response)
+        }
+    }
+    #endif
+
     func testCodexAppServerRefusalRestartsBeforeTurnDelivery() async throws {
         let trace = Trace()
         let program = #"""

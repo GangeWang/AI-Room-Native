@@ -298,7 +298,18 @@ public final class CodexAppServerRunner: Sendable {
                 }
                 if let text = wire.receive(line) { onUpdate(PrivacyGuard.redact(text)) }
                 if let failure = wire.failure {
+                    #if os(Windows)
+                    // A delayed response to thread/resume can arrive after turn/start.
+                    // Never send that turn again, or retry a temporary service failure.
+                    if !sentTurn, wire.stage == .startThread, wire.resumeRefused, wire.reply.isEmpty, wire.images.isEmpty,
+                       let id = options.session?.resumeID,
+                       let error = frame["error"] as? [String: Any], let reason = error["message"] as? String,
+                       reason == "not found" || reason == "no rollout found for thread id \(id)" {
+                        throw SessionUnavailable()
+                    }
+                    #else
                     if wire.resumeRefused && options.session?.resumeID != nil { throw SessionUnavailable() }
+                    #endif
                     throw NativeCLIError.processFailed(PrivacyGuard.redact(failure))
                 }
                 if wire.completed {

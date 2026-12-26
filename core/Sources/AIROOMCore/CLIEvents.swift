@@ -89,14 +89,33 @@ private struct UnavailableEvents: CLIEventParser {
 private struct ClaudeEvents: CLIEventParser {
     var output = CLIOutput(agent: .claude)
     private var claudeDeltas = ""
+    #if os(Windows)
+    private var startedTurn = false
+    private var reportedError: String?
+    #endif
 
     func rejectedSession(_ resumeID: String, stderr: String) -> Bool {
+        #if os(Windows)
+        // Even a tool call without text may already have changed the workspace.
+        guard !startedTurn, output.text.isEmpty, output.sessionID == nil || output.sessionID == resumeID,
+              output.failure == nil || output.endedBeforeModel else { return false }
+        let missing = "No conversation found with session ID: \(resumeID)"
+        if let reportedError, reportedError != missing { return false }
+        let diagnostic = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !diagnostic.isEmpty { return diagnostic == missing }
+        // Keep the legacy zero-turn, zero-time refusal only without a contradictory diagnosis.
+        return output.endedBeforeModel
+        #else
         missingConversation(in: stderr) || (output.endedBeforeModel && output.text.isEmpty)
+        #endif
     }
 
     mutating func consume(_ value: [String: Any]) -> String? {
         guard let type = value["type"] as? String else { return nil }
         if let session = value["session_id"] as? String, !session.isEmpty { output.sessionID = session }
+        #if os(Windows)
+        if type == "assistant" || type == "stream_event" { startedTurn = true }
+        #endif
         if type == "system", value["subtype"] as? String == "init", let name = value["model"] as? String {
             output.model = name
             return nil
@@ -124,6 +143,9 @@ private struct ClaudeEvents: CLIEventParser {
             if value["is_error"] as? Bool == true {
                 output.endedBeforeModel = (value["num_turns"] as? Int) == 0 && (value["duration_api_ms"] as? Int) == 0
                 let reason = (value["result"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                #if os(Windows)
+                reportedError = reason ?? (value["errors"] as? [String])?.first
+                #endif
                 output.failure = reason ?? (value["subtype"] as? String).map { FailureNote.programFailedBecause.text("Claude", $0) }
                     ?? FailureNote.programFailed.text("Claude")
                 return nil

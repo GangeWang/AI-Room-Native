@@ -6,7 +6,7 @@ package enum ExecutableDiscovery {
         let process = ChildProcess(executable: node, arguments: ["--version"], environment: ["PATH": "/usr/bin:/bin"])
         let output = process.output()
         guard (try? process.run()) != nil else { return nil }
-        let watchdog = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        let watchdog = DispatchWorkItem { process.terminate() }
         DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: watchdog)
         let data = output.readDataToEndOfFile()
         process.waitUntilExit()

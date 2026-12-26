@@ -60,7 +60,7 @@ package struct PromptProcess {
             }
             try receive(Data()) // EOF, before waiting for the child to exit.
         } catch {
-            if process.isRunning { process.terminate() }
+            process.terminate()
             readError = error
         }
         process.waitUntilExit()

@@ -168,6 +168,27 @@ final class WindowsProcessTests: XCTestCase {
         XCTAssertEqual(child.terminationStatus, 0, "The child itself ended well.")
     }
 
+    func testStopRequestsAlsoReachDescendantsAfterTheLauncherExits() throws {
+        let stops: [(ChildProcess) -> Void] = [{ $0.terminate() }, { $0.stopInBackground() }, { $0.stopAndWait() }]
+        for stop in stops {
+            let child = powershell("$p = Start-Process -PassThru -WindowStyle Hidden ping -ArgumentList '-n 30 127.0.0.1'; [Console]::Out.Write($p.Id)")
+            let output = child.output()
+            defer { child.endJob() }
+            try child.run()
+            var bytes = [UInt8](repeating: 0, count: 64)
+            let count = ChildProcess.readAvailable(output, into: &bytes)
+            let descendant = try XCTUnwrap(DWORD(String(decoding: bytes.prefix(max(0, count)), as: UTF8.self)))
+            child.waitUntilExit()
+            XCTAssertFalse(child.isRunning)
+            XCTAssertTrue(Self.isAlive(descendant))
+            stop(child)
+            let deadline = Date(timeIntervalSinceNow: 2)
+            while Self.isAlive(descendant), Date() < deadline { Sleep(10) }
+            XCTAssertFalse(Self.isAlive(descendant))
+            XCTAssertEqual(child.terminationStatus, 0)
+        }
+    }
+
     /// The job closes with the object, so a crash of the app leaves nothing behind either.
     func testForgettingAChildEndsWhatItLeftRunning() throws {
         var grandchild: DWORD = 0
