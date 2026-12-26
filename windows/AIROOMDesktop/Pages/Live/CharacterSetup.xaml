@@ -1,0 +1,93 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Live.CharacterSetup"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:live="using:AIROOM.Desktop.Pages.Live"
+    xmlns:controls="using:AIROOM.Desktop.Controls" IsTabStop="False">
+    <Border Style="{StaticResource StudioPanel}">
+        <StackPanel Spacing="10">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Border x:Name="Ribbon" Width="3" CornerRadius="2" />
+                    <controls:StudioAvatar x:Name="Face" VerticalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock x:Name="HostName" Style="{StaticResource StudioSectionTitle}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="MemberState" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button x:Name="Rehearse" Grid.Column="2" Click="OnRehearse" Style="{StaticResource StudioButton}">
+                    <StackPanel Orientation="Horizontal" Spacing="7">
+                        <FontIcon Glyph="&#xE768;" FontSize="14" />
+                        <TextBlock x:Name="RehearseLabel" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+            <TextBox x:Name="Script" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="84" />
+            <controls:StudioTileGrid MinTileWidth="206" MaxTileWidth="420" Spacing="20">
+                <StackPanel Spacing="4">
+                    <TextBlock x:Name="VoiceLabel" Style="{StaticResource StudioBodyStrong}" />
+                    <ComboBox x:Name="Voice" HorizontalAlignment="Stretch" />
+                </StackPanel>
+                <StackPanel Spacing="2">
+                    <Grid>
+                        <TextBlock x:Name="RateLabel" Style="{StaticResource StudioBodyStrong}" />
+                        <TextBlock x:Name="RateValue" HorizontalAlignment="Right" Style="{StaticResource StudioCaption}" />
+                    </Grid>
+                    <Slider x:Name="Rate" Minimum="0.30" Maximum="0.65" StepFrequency="0.01" SmallChange="0.01" />
+                </StackPanel>
+                <StackPanel Spacing="2">
+                    <Grid>
+                        <TextBlock x:Name="PitchLabel" Style="{StaticResource StudioBodyStrong}" />
+                        <TextBlock x:Name="PitchValue" HorizontalAlignment="Right" Style="{StaticResource StudioCaption}" />
+                    </Grid>
+                    <Slider x:Name="Pitch" Minimum="0.5" Maximum="2.0" StepFrequency="0.01" SmallChange="0.01" />
+                </StackPanel>
+            </controls:StudioTileGrid>
+            <Border Height="1" Background="{ThemeResource StudioHairlineBrush}" />
+            <controls:StudioWrapPanel Spacing="12">
+                <CheckBox x:Name="Avatar" Click="OnAvatar" />
+                <StackPanel Orientation="Horizontal" Spacing="7">
+                    <TextBlock x:Name="PortLabel" VerticalAlignment="Center" Style="{StaticResource StudioCaption}" />
+                    <NumberBox x:Name="Port" Minimum="1024" Maximum="65535" Width="100" SpinButtonPlacementMode="Hidden" />
+                </StackPanel>
+                <Button x:Name="ConnectButton" Style="{StaticResource StudioButton}" Click="OnConnect" />
+                <controls:StudioBadge x:Name="Link" VerticalAlignment="Center" />
+                <Button x:Name="Forget" Style="{StaticResource StudioSmallButton}" VerticalAlignment="Center" Click="OnForget" />
+            </controls:StudioWrapPanel>
+            <TextBlock x:Name="Warning" Style="{StaticResource StudioCaption}" Foreground="{ThemeResource StudioWarningTextBrush}"
+                       TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+            <StackPanel x:Name="Shape" Spacing="9">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ModelLabel" Style="{StaticResource StudioBodyStrong}" VerticalAlignment="Center" />
+                    <ComboBox x:Name="Model" HorizontalAlignment="Stretch" Grid.Column="1" />
+                    <Button x:Name="Refresh" Style="{StaticResource StudioSmallButton}" Click="OnRefresh" Grid.Column="2" />
+                </Grid>
+                <controls:StudioWrapPanel Spacing="16">
+                    <CheckBox x:Name="Rig" Click="OnRig" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock x:Name="MouthLabel" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
+                        <TextBox x:Name="Mouth" Width="152" PlaceholderText="MouthOpen" MaxLength="64" />
+                    </StackPanel>
+                </controls:StudioWrapPanel>
+                <TextBlock x:Name="Diagnostics" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" Visibility="Collapsed" />
+                <controls:StudioWrapPanel Spacing="14">
+                    <TextBlock x:Name="KeysTitle" Style="{StaticResource StudioBodyStrong}" VerticalAlignment="Center" />
+                    <Button x:Name="Match" Style="{StaticResource StudioSmallButton}" Click="OnMatch" />
+                    <TextBlock x:Name="MatchResult" Style="{StaticResource StudioCaption}" VerticalAlignment="Center"
+                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                </controls:StudioWrapPanel>
+                <controls:StudioTileGrid x:Name="Bindings" MinTileWidth="182" MaxTileWidth="360" Spacing="12" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

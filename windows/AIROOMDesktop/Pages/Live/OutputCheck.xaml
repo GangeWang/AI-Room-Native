@@ -1,0 +1,17 @@
+<UserControl
+    x:Class="AIROOM.Desktop.Pages.Live.OutputCheck"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:AIROOM.Desktop.Controls" IsTabStop="False" Visibility="Collapsed">
+    <Border BorderThickness="1" BorderBrush="{ThemeResource StudioNoticeBorderBrush}"
+            Background="{ThemeResource StudioNoticeFillBrush}" CornerRadius="10" Padding="12,8">
+        <StackPanel Spacing="5">
+            <TextBlock x:Name="Status" Style="{StaticResource StudioBodyStrong}" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="Detail" Style="{StaticResource StudioCaption}" />
+            <controls:StudioWrapPanel x:Name="Actions" Spacing="8">
+                <Button x:Name="Retry" Style="{StaticResource StudioSmallButton}" Click="OnRetry" />
+                <Button x:Name="Confirm" Style="{StaticResource StudioSmallButton}" Click="OnConfirm" />
+            </controls:StudioWrapPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

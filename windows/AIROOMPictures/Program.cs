@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using AIROOM.Desktop;
 using AIROOM.Desktop.Backend;
+using AIROOM.Desktop.Pages;
+using AIROOM.Desktop.Controls;
 using AIROOM.Desktop.Shell;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -19,7 +21,12 @@ namespace AIROOM.Pictures;
 /// </summary>
 internal static class Program
 {
-    const int Width = 1240, Height = 830;
+    // Optional sizes for narrow-window and tall settings-page checks. The
+    // default remains stable for existing review images.
+    static readonly int Width = Dimension("AIROOM_PICTURE_WIDTH", 1240, 600, 4096);
+    static readonly int Height = Dimension("AIROOM_PICTURE_HEIGHT", 830, 460, 4096);
+    static int Dimension(string name, int fallback, int min, int max) =>
+        int.TryParse(Environment.GetEnvironmentVariable(name), out var value) ? Math.Clamp(value, min, max) : fallback;
     static readonly string[] Themes = ["light", "dark"];
     /// <summary>Portraits are decoded in the background after a page has loaded.</summary>
     static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(1100);
@@ -73,6 +80,10 @@ internal static class Program
         stage.Children.Clear();
         stage.Children.Add(content);
         stage.UpdateLayout();
+        // Mica is drawn behind the window and is absent from RenderTargetBitmap.
+        // Use the chosen theme's sidebar color behind the transparent shell here.
+        if (content is Panel root && root.Background is null)
+            root.Background = StudioTheme.Brush(content, "StudioSidebarBrush");
         station.Host.Start();
         for (var wait = 0; !station.IsOpen && wait < 200; wait++) await Task.Delay(10);
         SidebarTarget place = sample.Route switch
@@ -82,6 +93,17 @@ internal static class Program
             _ => new SidebarTarget.Route(sample.Route, sample.Key),
         };
         window.Open(place);
+        if (sample.Route == "live")
+        {
+            if (content.FindName("ContentFrame") is not Frame { Content: LivePage live })
+                throw new InvalidOperationException("The live page did not open.");
+            if (sample.Name.StartsWith("live-stage", StringComparison.Ordinal)) live.SelectStage(true);
+            if (sample.Name == "live-on-air-summary")
+            {
+                await Task.Delay(Settle);
+                live.ExpandSummary();
+            }
+        }
         await Task.Delay(Settle);
         var bitmap = new RenderTargetBitmap();
         await bitmap.RenderAsync(content);
