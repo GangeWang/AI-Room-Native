@@ -45,11 +45,16 @@ final class WorkstationTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let executable = URL(fileURLWithPath: "/opt/claude")
         #if os(Windows)
-        // The account's temporary folder is closed to others; the file takes that over.
+        // Windows must not depend on the parent TEMP permissions or replace an earlier request.
         let script = try LoginScript.write(agent: .claude, executable: executable, in: folder)
         XCTAssertEqual(script.lastPathComponent, "claude-login.cmd")
         XCTAssertEqual(try String(contentsOf: script, encoding: .utf8), try LoginScript.contents(agent: .claude, executable: executable))
-        XCTAssertEqual(try LoginScript.write(agent: .claude, executable: executable, in: folder), script)
+        let original = try Data(contentsOf: script)
+        let next = try LoginScript.write(agent: .claude, executable: executable, in: folder)
+        XCTAssertNotEqual(next.deletingLastPathComponent(), script.deletingLastPathComponent())
+        XCTAssertEqual(next.lastPathComponent, script.lastPathComponent)
+        XCTAssertEqual(try Data(contentsOf: script), original)
+        XCTAssertEqual(try Data(contentsOf: next), original)
         #else
         let script = try LoginScript.write(agent: .claude, executable: executable, in: folder)
         XCTAssertEqual(script.deletingLastPathComponent().standardizedFileURL, folder.standardizedFileURL)

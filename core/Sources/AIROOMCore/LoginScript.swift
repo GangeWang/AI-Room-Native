@@ -67,8 +67,8 @@ public enum LoginScript {
     #endif
 
     public static let defaultFolder: URL = {
-        #if os(Linux)
-        // Reuse one process-private directory. A shared, predictable Linux path is unsafe.
+        #if os(Linux) || os(Windows)
+        // Keep sign-in files apart from predictable paths or another running copy.
         let name = "airoom-login-\(UUID().uuidString)"
         #else
         let name = "airoom-login"
@@ -85,6 +85,9 @@ public enum LoginScript {
                       language: InterfaceLanguage = .zhTW) throws -> URL {
         guard agent != .unavailable else { throw NativeCLIError.executableMissing(agent.rawValue) }
         let file = try platform.login(agent: agent, executable: executable, language: language)
+        #if os(Windows)
+        return try WindowsLoginScript.write(file, in: folder)
+        #else
         let manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true,
                                     attributes: [.posixPermissions: 0o700])
@@ -92,5 +95,6 @@ public enum LoginScript {
         try file.contents.write(to: script, atomically: true, encoding: .utf8)
         try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
         return script
+        #endif
     }
 }
