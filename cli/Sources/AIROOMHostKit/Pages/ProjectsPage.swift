@@ -14,6 +14,7 @@ final class ProjectsPage: HostPage {
     private let work: ProjectWork
     private let board: ProjectBoard
     private let acceptance: ProjectAcceptance
+    private let writes: ProjectWritePanel
     private let deletions: ProjectDeletions
     private let older: OlderProjects
     private var lastShown: UUID?
@@ -27,11 +28,12 @@ final class ProjectsPage: HostPage {
         work = ProjectWork(door: door)
         board = ProjectBoard(door: door)
         acceptance = ProjectAcceptance(door: door)
+        writes = ProjectWritePanel(door: door, coordinator: host.projectFlow)
         deletions = ProjectDeletions(door: door)
         older = OlderProjects(door: door)
     }
 
-    struct Row: Encodable, Equatable, Identifiable { let id: UUID, title: String, folder: String, step: String }
+    struct Row: Encodable, Equatable, Identifiable { let id: UUID, title: String, folder: String, step: String, hasPendingWrite: Bool }
     struct Member: Encodable, Equatable { let look: MemberLook, isBusy: Bool, isEnabled: Bool }
     struct Level: Encodable, Equatable { let id: String, title: String, detail: String }
     struct Project: Encodable, Equatable {
@@ -44,10 +46,14 @@ final class ProjectsPage: HostPage {
     private struct Created: Encodable { let id: UUID }
 
     func add(to views: HostViews, _ commands: HostCommands) {
-        views.add("projects") { [self] key in content(key) }
+        views.add("projects", onClose: { [writes] in writes.close($0) }) { [self] key in content(key) }
+        writes.add(to: commands) { [weak views] in views?.changed() }
         reports.listen { [weak self, weak views] report in
-            guard case .projectProgress(let progress) = report else { return }
-            self?.progress = progress
+            switch report {
+            case .projectProgress(let progress): self?.progress = progress
+            case .project: break // A blocked or interrupted write may leave the saved plan unchanged.
+            default: return
+            }
             views?.changed()
         }
         commands.onAsk("projects.create") { [self] (with: New) in
@@ -69,6 +75,7 @@ final class ProjectsPage: HostPage {
         let parts = key.split(separator: "/").map(String.init), words = door.words
         if parts.first == "older" { return older.content(parts.dropFirst().first.flatMap(UUID.init(uuidString:))) }
         let isForm = parts.first == "new", flow = isForm ? nil : shown(parts.first.flatMap(UUID.init(uuidString:)))
+        let write = writes.content(flow?.id, key: key)
         var content = ViewContent(values: [
             "canRun": host.storage.canPersist, "canEdit": host.storage.canEdit, "canDelete": host.projectFlow.canDelete,
             "isRunning": host.activity.flowRunning, "isTalking": host.roomRunning,
@@ -78,7 +85,8 @@ final class ProjectsPage: HostPage {
             "maxWaivers": ProjectFlowEngine.maxWaivers
         ], lists: [
             "projects": ViewContent.list(host.archive.projectFlows.map {
-                Row(id: $0.id, title: $0.title, folder: ($0.folder as NSString).lastPathComponent, step: words.projectLabels.step($0.step))
+                Row(id: $0.id, title: $0.title, folder: ($0.folder as NSString).lastPathComponent, step: words.projectLabels.step($0.step),
+                    hasPendingWrite: $0.id == flow?.id ? write != nil : host.projectFlow.hasPendingWrite($0.id))
             }),
             "interrupted": deletions.entries(),
             "members": host.archive.members.filter { isForm ? $0.enabled : flow?.members.contains($0.agent) == true }.map {
@@ -88,11 +96,12 @@ final class ProjectsPage: HostPage {
         guard let flow else { return content }
         content.values.merge([
             "project": Project(id: flow.id, title: flow.title, folder: flow.folder, step: flow.step.rawValue, isPaused: flow.paused,
-                               canContinue: !host.activity.flowRunning && flow.canContinue, lacksSummary: flow.lacksSummary, segment: flow.segment,
+                               canContinue: write == nil && !host.activity.flowRunning && flow.canContinue, lacksSummary: flow.lacksSummary, segment: flow.segment,
                                calls: flow.calls, level: flow.reviewLevel.rawValue, maxParallel: flow.maxParallel, members: flow.members),
             "activity": host.activity.flowRunning ? progress.map(words.projects.progress) : nil,
             "plan": work.plan(flow), "round": work.round(flow), "waits": work.waits(flow), "disputes": work.disputes(flow),
-            "acceptance": acceptance.content(flow), "summary": flow.step == .completed ? flow.completionReport : nil
+            "writeRecovery": write, "acceptance": acceptance.content(flow, blocked: write != nil),
+            "summary": flow.step == .completed ? flow.completionReport : nil
         ]) { $1 }
         content.lists["tasks"] = ViewContent.list(board.cards(flow))
         content.lists["messages"] = ViewContent.list(talk.messages(flow))

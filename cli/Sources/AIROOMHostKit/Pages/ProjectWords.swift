@@ -56,6 +56,8 @@ extension HostWords {
         case .leadIsRuling: pick("負責人正在裁定這項異議。", "The lead is ruling on this dispute.")
         case .nothingToHandOver: pick("這位成員在這一輪沒有可以交出去的任務。", "This member has no work to hand over in this round.")
         case .alreadyChecking: pick("正在查詢額度。", "The quota is being checked.")
+        case .pendingWrite: pick("請先在專案頁處理上次中斷的寫入。", "Resolve the interrupted write on the project page first.")
+        case .writeChanged: pick("這份回復確認已失效，請重新檢查紀錄。", "This recovery confirmation expired. Check the record again.")
         case .filesChanged: pick("改動的檔案剛剛變了，還沒有寫入。請再看一次。", "The changed files are not the ones you saw. Nothing was written. Look again.")
         case .notCarriedOut: pick("這個動作現在沒辦法進行。", "This cannot be done right now.")
         }

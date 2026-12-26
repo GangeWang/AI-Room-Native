@@ -117,6 +117,7 @@ struct ProjectWork {
         commands.on("projects.pause") { [self] (with: ProjectDoor.Which) in
             let flow = try at([.executing], door.flow(with.project))
             try host.mustBeEditable()
+            try door.requireClearWrite(flow.id)
             guard host.activity.flowRunning, !flow.paused else { throw door.refusal(.notRunning) }
             engine.pause(flow.id)
         }
@@ -132,12 +133,14 @@ struct ProjectWork {
         commands.on("projects.setParallel") { [self] (with: Parallel) in
             let flow = try door.flow(with.project)
             try host.mustBeEditable()
+            try door.requireClearWrite(flow.id)
             guard (1...3).contains(with.count) else { throw HostError.badCall }
             engine.setParallel(flow.id, with.count)
         }
         commands.on("projects.rule") { [self] (with: Rulings) in
             let flow = try door.flow(with.project), task = try door.task(with.task, of: flow)
             try host.mustBePersistent()
+            try door.requireClearWrite(flow.id)
             guard task.status == .disputed else { throw door.refusal(.otherStep) }
             guard engine.leadRulings[task.id] == nil else { throw door.refusal(.leadIsRuling) }
             try door.carryOut { engine.ruleDisputes(flow.id, taskID: task.id, verdicts: with.verdicts) }
@@ -145,6 +148,7 @@ struct ProjectWork {
         commands.on("projects.handOver") { [self] (with: HandOver) in
             let flow = try at([.executing], door.flow(with.project))
             try host.mustBePersistent()
+            try door.requireClearWrite(flow.id)
             try door.member(with.from, of: flow)
             try door.member(with.to, of: flow)
             guard with.from != with.to, Self.canHandOver(with.from, in: flow) else { throw door.refusal(.nothingToHandOver) }
@@ -158,7 +162,7 @@ struct ProjectWork {
         }
         commands.on("projects.newSegment") { [self] (with: ProjectDoor.Which) in
             let flow = try at([.completed], door.quiet(with.project))
-            engine.startNewSegment(flow.id)
+            try door.carryOut { engine.startNewSegment(flow.id) }
         }
     }
 

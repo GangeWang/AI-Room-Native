@@ -10,6 +10,7 @@ struct ProjectDoor {
 
     enum Refusal: String {
         case noSuchProject, noSuchMember, noSuchTask, noSuchFile, otherStep, running, talking, notRunning, notTalking, onAir
+        case pendingWrite, writeChanged
         case nothingWritten, noOneNamed, leadIsRuling, nothingToHandOver, alreadyChecking, filesChanged, notCarriedOut
     }
 
@@ -41,10 +42,15 @@ struct ProjectDoor {
         return flow
     }
 
+    func requireClearWrite(_ id: UUID) throws {
+        if host.projectFlow.hasPendingWrite(id) { throw refusal(.pendingWrite) }
+    }
+
     /// Besides that, nobody is talking: the owner's next step waits for the discussion to end.
     func quiet(_ id: UUID) throws -> ProjectFlow {
         let flow = try idle(id)
         guard !host.roomRunning else { throw refusal(.talking) }
+        try requireClearWrite(id)
         return flow
     }
 

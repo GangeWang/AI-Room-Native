@@ -75,7 +75,7 @@ final class HostViews {
 
     private let output: HostOutput
     private let pause: Duration
-    private var builders: [String: Build] = [:]
+    private var builders: [String: (build: Build, close: ((String) -> Void)?)] = [:]
     private var open: [String: Open] = [:]
     private var isStale = false, isWaiting = false, linesUnderway = 0
 
@@ -84,15 +84,20 @@ final class HostViews {
         self.pause = pause
     }
 
-    func add(_ view: String, _ build: @escaping Build) { builders[view] = build }
+    func add(_ view: String, onClose: ((String) -> Void)? = nil, _ build: @escaping Build) {
+        builders[view] = (build, onClose)
+    }
 
     func open(_ view: String, key: String) throws {
-        guard let build = builders[view] else { throw HostError("unknownView", view) }
-        open[view + "/" + key] = Open(view: view, key: key, build: build)
+        guard let page = builders[view] else { throw HostError("unknownView", view) }
+        close(view, key: key)
+        open[view + "/" + key] = Open(view: view, key: key, build: page.build)
         changed()
     }
 
-    func close(_ view: String, key: String) { open[view + "/" + key] = nil }
+    func close(_ view: String, key: String) {
+        if open.removeValue(forKey: view + "/" + key) != nil { builders[view]?.close?(key) }
+    }
 
     /// May be called before the change itself: the views are read later.
     func changed() {

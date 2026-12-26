@@ -95,6 +95,7 @@ final class ProjectTalk {
             guard !host.activity.liveActive else { throw door.refusal(.onAir) }
             try door.carryOut { isDone = host.projectFlow.say(flow.id, text: text) }
         case .task, .supplement:
+            try door.requireClearWrite(flow.id)
             guard let member = named(in: text, of: flow) else { throw door.refusal(.noOneNamed) }
             let body = text.replacingOccurrences(of: "@\(host.archive.memberName(member))", with: "").trimmingCharacters(in: .whitespaces)
             try door.carryOut {

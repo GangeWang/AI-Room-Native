@@ -39,6 +39,7 @@ final class ProjectDeletions {
             guard host.projectFlow.canDelete else { throw HostError("notSaving", door.words.project(.storageUnavailable)) }
             var isDone = false
             defer { found = nil; changed() }
+            try door.requireClearWrite(flow.id)
             try door.carryOut { isDone = host.projectFlow.delete(flow.id) }
             guard isDone else { throw door.refusal(.notCarriedOut) }
         }

@@ -24,7 +24,8 @@ final class ProjectAcceptance {
     private struct File: Decodable { let project: UUID, path: String }
     struct Sides: Encodable { let before: String, after: String }
 
-    func content(_ flow: ProjectFlow) -> Content? {
+    func content(_ flow: ProjectFlow, blocked: Bool) -> Content? {
+        if blocked { seen = nil; return nil }
         guard flow.step == .acceptance, let round = flow.activeRound else { return nil }
         if seen?.round != round.id || seen?.status != round.status || seen?.storage != host.storage {
             seen = (round.id, round.status, host.storage, host.projectFlow.roundChanges(flow.id))
@@ -40,8 +41,9 @@ final class ProjectAcceptance {
         let engine = host.projectFlow
         // All of them, read again: this is the list the owner agrees to.
         commands.onAsk("projects.changes") { [self] (with: ProjectDoor.Which) in
+            defer { changed() }
             let flow = try waiting(with.project), changes = engine.roundChanges(flow.id)
-            if changes != seen?.changes { seen = nil; changed() }
+            if changes != seen?.changes { seen = nil }
             return changes
         }
         commands.onAsk("projects.preview") { [self] (with: File) in
@@ -52,12 +54,15 @@ final class ProjectAcceptance {
             return Sides(before: words.preview(sides.before), after: words.preview(sides.after))
         }
         commands.on("projects.accept") { [self] (with: Accept) in
+            // A failed acceptance can leave a journal without changing the saved plan.
+            defer { seen = nil; changed() }
             let flow = try waiting(with.project)
             guard !flow.canContinue else { throw door.refusal(.otherStep) }
-            guard engine.roundChanges(flow.id) == with.files else { seen = nil; changed(); throw door.refusal(.filesChanged) }
+            guard engine.roundChanges(flow.id) == with.files else { throw door.refusal(.filesChanged) }
             try door.carryOut { engine.acceptRound(flow.id) }
         }
         commands.on("projects.return") { [self] (with: Return) in
+            defer { changed() }
             let flow = try waiting(with.project)
             var returned = false
             try door.carryOut { returned = engine.returnRound(flow.id, opinion: with.note) }
