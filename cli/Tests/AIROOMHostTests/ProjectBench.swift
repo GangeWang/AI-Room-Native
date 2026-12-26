@@ -128,14 +128,22 @@ final class ProjectBench {
 
     /// Asks for the pages afresh and writes them where AIROOMPictures finds them. `answers` are what the
     /// host says to a call while the picture is drawn. Places on this computer do not go along.
-    func sample(_ name: String, key: String? = nil, answers: [String: Any] = [:]) async throws {
+    func sample(_ name: String, key: String? = nil, answers: [String: Any] = [:],
+                waitForWriteCheck: Bool = false) async throws {
         guard let folder = ProcessInfo.processInfo.environment["AIROOM_SAMPLES"] else { return }
         try await open(key ?? self.key)
         try await call("close", ["view": "shell", "key": ""])
         try await call("open", ["view": "shell", "key": ""])
         try await wait("sample") { !client.views("shell").isEmpty }
+        if waitForWriteCheck {
+            try await wait("verified project write") { self.object("writeRecovery")["checking"] as? Bool == false }
+        }
+        // Asynchronous recovery verification follows the reset. Replay the actual
+        // sequence of updates so the view never sees a fabricated approval.
+        let rows = client.views("projects")
+        let page = waitForWriteCheck ? rows : [rows[0]]
         var text = String(decoding: try JSONSerialization.data(withJSONObject: [
-            "route": "projects", "key": self.key, "lines": [client.views("shell")[0], client.views("projects")[0]], "answers": answers
+            "route": "projects", "key": self.key, "lines": [client.views("shell")[0]] + page, "answers": answers
         ], options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]), as: UTF8.self)
         for place in Set([root.path, root.standardizedFileURL.path, root.resolvingSymlinksInPath().path]) {
             text = text.replacingOccurrences(of: place, with: "C:/範例")

@@ -43,6 +43,31 @@ final class ProjectWritePanelTests: XCTestCase {
         }
     }
 
+    func testWriteSamplesReflectCurrentRecoveryOptionsAfterReopening() async throws {
+        try await bench.open(bench.key)
+        try await bench.wait("current record") { self.bench.object("writeRecovery")["checking"] as? Bool == false }
+        XCTAssertEqual(bench.object("writeRecovery")["canRecover"] as? Bool, true)
+        try await bench.sample("project-write-interrupted", waitForWriteCheck: true)
+
+        fixture.rejectJournal = true
+        let first = try fixture.notice
+        XCTAssertThrowsError(try fixture.coordinator.recoverWrite(first))
+        try Data("edited after recovery".utf8).write(to: fixture.original)
+        try await bench.open(bench.key)
+        try await bench.wait("remaining cleanup") { self.bench.object("writeRecovery")["cleanupOnly"] as? Bool == true }
+        try await bench.sample("project-write-cleanup", waitForWriteCheck: true)
+        XCTAssertEqual(try fixture.text, "edited after recovery")
+
+        let legacy = try JSONSerialization.data(withJSONObject: ["destination": bench.site.path, "edits": [["path": "index.html"]]])
+        try legacy.write(to: fixture.journal)
+        try await bench.open(bench.key)
+        try await bench.wait("manual only") { self.bench.object("writeRecovery")["canFinishManually"] as? Bool == true }
+        XCTAssertEqual(bench.object("writeRecovery")["canRecover"] as? Bool, false)
+        try await bench.sample("project-write-manual", waitForWriteCheck: true)
+        XCTAssertEqual(try fixture.text, "edited after recovery")
+        XCTAssertEqual(try Data(contentsOf: fixture.journal), legacy)
+    }
+
     func testWriteBlocksOnlyThisProjectAndDoesNotDiscardDiscussion() async throws {
         let before = try Data(contentsOf: fixture.journal)
         let flows = bench.host.archive.projectFlows
