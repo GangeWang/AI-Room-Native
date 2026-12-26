@@ -20,8 +20,6 @@ import XCTest
     override func setUp() async throws { base = fm.temporaryDirectory.appendingPathComponent("airoom-old-\(UUID())", isDirectory: true) }
     override func tearDown() async throws {
         try fm.removeItem(at: base)
-        // Half-done moves go to the real Recycle Bin. Take out exactly those of this test.
-        try RecycleBin.takeOut(from: base)
     }
 
     private func put(_ content: Data, _ file: URL) throws {
@@ -58,7 +56,7 @@ import XCTest
             try write(version)
             let before = try hashes(base)
             var steps: [OldWindowsData.Step] = []
-            let report = try old.bring(into: root) { steps.append($0) }
+            let report = try old.bring(trash: MoveTestBin.keep, into: root) { steps.append($0) }
             // The path to VTube Studio is asked for again. The rest has no counterpart in the core.
             XCTAssertEqual(Set(report.notCarried), Set(["settings.vtsPath"] + (version == "main" ? [] : ["liveStage.obs.captions"])
                 + (version == "pr111" ? ["roundtableTopics.peerReviews.withheldFiles", "roundtableTopics.submissions.withheldFiles"] : [])), version)
@@ -80,7 +78,7 @@ import XCTest
             XCTAssertEqual(try String(contentsOf: folder.staging.workingDirectory(UUID(uuidString: id)!).appendingPathComponent("a.txt"), encoding: .utf8), "改到一半")
             XCTAssertEqual(try String(contentsOf: folder.personalFolder(.claude).appendingPathComponent("筆記.md"), encoding: .utf8), "筆記")
             XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("flows/\(project.uppercased())/tasks/\(id)/work/b.txt"), encoding: .utf8), "專案")
-            XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
+            XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
             try fm.removeItem(at: base)
         }
         try fm.createDirectory(at: base, withIntermediateDirectories: true)
@@ -93,7 +91,7 @@ import XCTest
             let file = root.appendingPathComponent(name)
             try put(Data("keep".utf8), file)
             XCTAssertFalse(try OldWindowsData.isNew(root), name)
-            XCTAssertThrowsError(try old.bring(into: root), name) {
+            XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: root), name) {
                 XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse)
             }
             XCTAssertEqual(try Data(contentsOf: file), Data("keep".utf8))
@@ -109,7 +107,7 @@ import XCTest
         for folder in [data, desk, data.appendingPathComponent("trial"), desk.appendingPathComponent("trial"),
                        data.deletingLastPathComponent(), desk.deletingLastPathComponent()] {
             XCTAssertThrowsError(try OldWindowsData.destination(folder.path, outside: old))
-            XCTAssertThrowsError(try old.bring(into: folder)) {
+            XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: folder)) {
                 XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse)
             }
             XCTAssertEqual(try hashes(base), before)
@@ -121,7 +119,7 @@ import XCTest
     func testInvalidScheduleRunsCannotDisappearWhileRenamingFields() throws {
         let input = Data(#"{"scheduleRuns":[null,{"result":"ok"}]}"#.utf8)
         try put(input, data.appendingPathComponent("state.json"))
-        XCTAssertThrowsError(try old.bring(into: root)) {
+        XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: root)) {
             XCTAssertEqual($0 as? OldWindowsDataError, .incomplete("scheduleRuns"))
         }
         XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("state.aesgcm").path))
@@ -131,10 +129,10 @@ import XCTest
         try put(Data("{}".utf8), data.appendingPathComponent("state.json"))
         let attachment = Data("kept".utf8)
         try put(attachment, data.appendingPathComponent("attachments/\(topic).AesGcm"))
-        XCTAssertEqual(try old.bring(into: root).attachments, 1)
+        XCTAssertEqual(try old.bring(trash: MoveTestBin.keep, into: root).attachments, 1)
         XCTAssertEqual(try store().loadAttachment(id: UUID(uuidString: topic)!), attachment)
         let next = base.appendingPathComponent("next", isDirectory: true)
-        XCTAssertThrowsError(try old.bring(into: next) { step in
+        XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: next) { step in
             if step == .checking {
                 do { try self.put(Data("{}".utf8), self.data.appendingPathComponent("state.aesgcm")) }
                 catch { XCTFail("Fixture write failed: \(error)") }
@@ -151,7 +149,7 @@ import XCTest
             let next = base.appendingPathComponent("new-\(name)")
             let existing = next.appendingPathComponent(name)
             let pending = next.appendingPathComponent(".from-old-app/state.aesgcm")
-            XCTAssertThrowsError(try old.bring(into: next) { step in
+            XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: next) { step in
                 if step == .checking {
                     do { try self.put(Data("another save".utf8), existing) }
                     catch { XCTFail("Fixture write failed: \(error)") }
@@ -160,9 +158,9 @@ import XCTest
                 XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse)
             }
             XCTAssertTrue(OldWindowsData.isUnfinished(in: next))
-            OldWindowsData.tidy(next)
-            XCTAssertThrowsError(try OldWindowsData.abandon(in: next))
-            XCTAssertThrowsError(try old.bring(into: next))
+            OldWindowsData.tidy(next, trash: MoveTestBin.keep)
+            XCTAssertThrowsError(try OldWindowsData.abandon(in: next, trash: MoveTestBin.keep))
+            XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: next))
             XCTAssertEqual(try Data(contentsOf: existing), Data("another save".utf8))
             XCTAssertTrue(fm.fileExists(atPath: pending.path))
             XCTAssertFalse(fm.fileExists(atPath: next.appendingPathComponent(DeviceKeyProtector.fileName).path))
@@ -179,7 +177,7 @@ import XCTest
         try fm.removeItem(at: destination)
         try TransactionFiles().linkExclusive(from: pending, to: destination)
         XCTAssertFalse(OldWindowsData.isUnfinished(in: root))
-        OldWindowsData.tidy(root)
+        OldWindowsData.tidy(root, trash: MoveTestBin.keep)
         XCTAssertFalse(fm.fileExists(atPath: pending.path))
         XCTAssertEqual(try Data(contentsOf: destination), Data("same bytes".utf8))
     }
@@ -192,14 +190,14 @@ import XCTest
         for step in [OldWindowsData.Step.attachments, .folders, .checking] {
             // The key was already put in place when the power went.
             var copy: URL?
-            XCTAssertThrowsError(try old.bring(into: root) { if $0 == step { copy = aside; try? Data("x".utf8).write(to: self.data.appendingPathComponent("state.aesgcm")) } })
+            XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: root) { if $0 == step { copy = aside; try? Data("x".utf8).write(to: self.data.appendingPathComponent("state.aesgcm")) } })
             XCTAssertNotNil(copy)
             XCTAssertTrue(OldWindowsData.isUnfinished(in: root))
             try put(Data("half".utf8), root.appendingPathComponent(DeviceKeyProtector.fileName))
             try put(Data("half".utf8), root.appendingPathComponent("desk/members/claude/home/half.md"))
             try write("main")
         }
-        _ = try old.bring(into: root)
+        _ = try old.bring(trash: MoveTestBin.keep, into: root)
         XCTAssertFalse(OldWindowsData.isUnfinished(in: root))
         XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("desk/members/claude/home/half.md").path))
         XCTAssertNoThrow(try store().load())
@@ -210,27 +208,27 @@ import XCTest
         try write("main")
         let file = data.appendingPathComponent("attachments/\(topic).aesgcm")
         let handle = file.path.replacingOccurrences(of: "/", with: "\\").withCString(encodedAs: UTF16.self) { CreateFileW($0, DWORD(GENERIC_READ), 0, nil, DWORD(OPEN_EXISTING), 0, nil) }
-        XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .unreadable("attachments")) }
+        XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .unreadable("attachments")) }
         CloseHandle(handle)
         try fm.removeItem(at: file)
-        let report = try old.bring(into: root)
+        let report = try old.bring(trash: MoveTestBin.keep, into: root)
         XCTAssertEqual([report.attachments, report.unreadableAttachments, report.missingAttachments], [0, 1, 1])
     }
 
     /// The leftovers of a finished move, then a saved state that disappears: the rest is the owner's work.
     func testLaterWorkIsNeverTakenForAHalfDoneMove() throws {
         try write("main")
-        _ = try old.bring(into: root)
+        _ = try old.bring(trash: MoveTestBin.keep, into: root)
         let aside = root.appendingPathComponent(".from-old-app"), state = root.appendingPathComponent("state.aesgcm")
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: root.path).filter { $0.hasPrefix(".moved") || $0.hasPrefix(".from") }, [])
         try put(Data(), aside.appendingPathComponent("rest"))
-        OldWindowsData.tidy(root)
+        OldWindowsData.tidy(root, trash: MoveTestBin.keep)
         XCTAssertFalse(fm.fileExists(atPath: aside.path))
         try put(Data(), aside.appendingPathComponent("rest"))
         _ = try store().backup()
         try fm.removeItem(at: state)
-        XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
-        XCTAssertThrowsError(try OldWindowsData.abandon(in: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
+        XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
+        XCTAssertThrowsError(try OldWindowsData.abandon(in: root, trash: MoveTestBin.keep)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
         XCTAssertNoThrow(try DeviceKeyProtector(root: root))
         XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("desk/members/claude/home/筆記.md").path))
     }
@@ -243,7 +241,7 @@ import XCTest
         let kept = try XCTUnwrap(OldWindowsData.abandon(in: root) { _ in throw CocoaError(.featureUnsupported) })
         XCTAssertEqual(try String(contentsOf: kept.appendingPathComponent(DeviceKeyProtector.fileName), encoding: .utf8), "half")
         XCTAssertFalse(OldWindowsData.isUnfinished(in: root))
-        _ = try old.bring(into: root)
+        _ = try old.bring(trash: MoveTestBin.keep, into: root)
         XCTAssertNoThrow(try store().load())
         XCTAssertTrue(fm.fileExists(atPath: kept.path))
     }
@@ -253,17 +251,17 @@ import XCTest
         try write("main")
         XCTAssertTrue(old.exists)
         try put(Data("AIROOM1\nnot sealed with this key at all".utf8), data.appendingPathComponent("state.aesgcm"))
-        XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .unreadable("sealed")) }
+        XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .unreadable("sealed")) }
         // A section the core cannot read must stop the move, not vanish.
         try put(seal(Data(#"{"conversations":[],"projectFlows":[{"id":"no such shape"}]}"#.utf8)), data.appendingPathComponent("state.aesgcm"))
-        XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .incomplete("projectFlows")) }
+        XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .incomplete("projectFlows")) }
         XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("state.aesgcm").path))
         // Work that is already there is never touched.
         try fm.removeItem(at: root)
         try store().save(SavedState())
         let bytes = try Data(contentsOf: root.appendingPathComponent("state.aesgcm"))
         try write("main")
-        XCTAssertThrowsError(try old.bring(into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
+        XCTAssertThrowsError(try old.bring(trash: MoveTestBin.keep, into: root)) { XCTAssertEqual($0 as? OldWindowsDataError, .destinationInUse) }
         XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent("state.aesgcm")), bytes)
     }
 }
