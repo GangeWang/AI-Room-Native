@@ -35,6 +35,7 @@ public final class LiveStageSetup: SavedStateBacked {
     /// Made on first use: building it starts the audio engine.
     private let stage: () -> any LiveStageRehearsing
     private let obs: any LiveSceneBuilding
+    package var requiresSavedChanges = false
     package var canAcceptGrant: ((LiveCharacterStage) -> Bool)?
     package var canConnectAvatar: ((MemberID) -> Bool)?
 
@@ -88,6 +89,22 @@ public final class LiveStageSetup: SavedStateBacked {
         if save { persist() }
     }
 
+    /// A rejected model or grant must not become the default on a later save or reconnect.
+    private func saveBeforeControl(_ agent: MemberID, _ change: (inout LiveCharacterStage) -> Void) -> Bool {
+        guard requiresSavedChanges else {
+            updateStageCharacter(agent, change)
+            return true
+        }
+        guard state.storageAvailable, state.canEdit else { return false }
+        let previous = archive.liveStage.characters
+        updateStageCharacter(agent, persist: false, change)
+        guard state.persistConfirmed() else {
+            archive.liveStage.characters = previous
+            return false
+        }
+        return true
+    }
+
     public func connectVTubeStudio(_ agent: MemberID) {
         guard state.storageAvailable, canConnectAvatar?(agent) != false else { return }
         let character = archive.liveStage.character(agent)
@@ -99,7 +116,10 @@ public final class LiveStageSetup: SavedStateBacked {
                 self.stage().disconnect(agent)
                 return
             }
-            self.updateStageCharacter(agent) { $0.vtsToken = token }
+            if !self.saveBeforeControl(agent, { $0.vtsToken = token }) {
+                // Remove this link before the director can load its avatar or retry.
+                self.stage().disconnect(agent)
+            }
         }
     }
 
@@ -143,10 +163,10 @@ public final class LiveStageSetup: SavedStateBacked {
 
     public func chooseStageModel(_ agent: MemberID, _ model: VTSModel?) {
         guard state.canEdit else { return }
-        updateStageCharacter(agent) {
+        guard saveBeforeControl(agent, {
             $0.vtsModelID = model?.id ?? ""
             $0.vtsModelName = model?.name ?? ""
-        }
+        }) else { return }
         stage().useModel(agent, modelID: model?.id ?? "")
     }
 

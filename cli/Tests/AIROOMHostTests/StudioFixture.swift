@@ -21,9 +21,17 @@ final class StudioFixture {
     @MainActor final class Grants {
         var paused = false
         var awaiting = false
+        private(set) var requested = 0
+        private(set) var modelLoads = 0
+        var currentModel = "sample-model"
+        func loadModel() {
+            modelLoads += 1
+            currentModel = "sample-model"
+        }
         var dropLastLink: (() -> Void)?
         func connected(_ drop: @escaping @MainActor @Sendable () -> Void) { dropLastLink = drop }
         func beforeGrant() async {
+            requested += 1
             awaiting = true
             while paused && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
             awaiting = false
@@ -140,7 +148,12 @@ private final class StudioAvatarTransport: VTSTransport {
             await grants.connected { [weak self] in self?.close() }
             data = .object(["authenticated": .bool(true)])
         case "AvailableModelsRequest": data = .object(["availableModels": .array([model])])
-        case "CurrentModelRequest": data = model
+        case "CurrentModelRequest":
+            let current = await grants.currentModel
+            data = .object(["modelLoaded": .bool(true), "modelID": .string(current), "modelName": .string(current)])
+        case "ModelLoadRequest":
+            await grants.loadModel()
+            data = .object([:])
         case "HotkeysInCurrentModelRequest":
             data = .object(["availableHotkeys": .array([
                 .object(["hotkeyID": .string("key-happy"), "name": .string("Happy"), "type": .string("ToggleExpression")]),

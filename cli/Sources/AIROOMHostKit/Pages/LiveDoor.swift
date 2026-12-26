@@ -19,6 +19,7 @@ final class LiveDoor {
         setup = studio.map { device in
             LiveStageSetup(state: host.state, activity: host.activity, stage: { device.stage }, obs: device.obs)
         }
+        setup?.requiresSavedChanges = true
         setup?.canConnectAvatar = { [weak self] agent in
             guard let self else { return false }
             return self.canSave && self.stage.vtsEnabled && self.host.enabledMemberIDs.contains(agent)

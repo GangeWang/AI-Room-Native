@@ -50,6 +50,102 @@ final class LiveControlsTests: XCTestCase {
         XCTAssertTrue(fixture.studio.stage.models(.claude).isEmpty)
     }
 
+    // Keep the store writable at preflight, then fail the actual file replacement.
+    private func blockNextSave() throws -> () throws -> Void {
+        let file = bench.data.appendingPathComponent("state.aesgcm")
+        let saved = bench.root.appendingPathComponent("before-stage")
+        let obstruction = bench.root.appendingPathComponent("obstruction")
+        try FileManager.default.moveItem(at: file, to: saved)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        return {
+            try FileManager.default.moveItem(at: file, to: obstruction)
+            try FileManager.default.moveItem(at: saved, to: file)
+        }
+    }
+
+    func testFailedModelSaveKeepsThePreviousModelOnStageAndOnRetry() async throws {
+        fixture.grants.currentModel = "original"
+        try await connect()
+        let stage = fixture.studio.stage
+        let before = settings.character(.claude)
+        let request = ["agent": claude, "id": "sample-model"]
+        let unblock = try blockNextSave()
+        try await bench.refused("stage.model", request, code: "notSaving")
+        try await bench.wait("model command settled") { !stage.isBusy(.claude) }
+        XCTAssertTrue(bench.host.state.lastSaveFailed)
+        XCTAssertTrue(stage.isConnected(.claude))
+        XCTAssertEqual(fixture.grants.modelLoads, 0)
+        XCTAssertEqual(fixture.grants.currentModel, "original")
+        XCTAssertEqual(settings.character(.claude).vtsModelID, before.vtsModelID)
+        XCTAssertEqual(settings.character(.claude).vtsModelName, before.vtsModelName)
+
+        // The live connection caches its selection separately from the archive.
+        try XCTUnwrap(fixture.grants.dropLastLink)()
+        try await bench.wait("retry after failed model choice") { stage.isBusy(.claude) }
+        try await bench.wait("original model reconnected") { stage.isConnected(.claude) && !stage.isBusy(.claude) }
+        XCTAssertEqual(fixture.grants.modelLoads, 0)
+        XCTAssertEqual(fixture.grants.currentModel, "original")
+
+        try unblock()
+        XCTAssertTrue(bench.host.state.persistConfirmed())
+        let saved = try HostBench.store(bench.data).load()
+        XCTAssertEqual(saved.liveStage.character(.claude).vtsModelID, before.vtsModelID)
+        try await bench.call("stage.model", request)
+        try await bench.wait("saved model loaded") { !stage.isBusy(.claude) }
+        XCTAssertEqual(fixture.grants.modelLoads, 1)
+        XCTAssertEqual(fixture.grants.currentModel, "sample-model")
+        XCTAssertEqual(settings.character(.claude).vtsModelID, "sample-model")
+    }
+
+    func testFailedGrantSaveDropsOnlyTheNewLinkAndAsksAgainOnRetry() async throws {
+        try await connect()
+        let stage = fixture.studio.stage
+        let first = settings.character(.claude)
+        fixture.grants.paused = true
+        defer { fixture.grants.paused = false }
+        try await bench.call("stage.connect", ["agent": codex])
+        try await bench.wait("second approval requested") { self.fixture.grants.awaiting }
+        let unblock = try blockNextSave()
+        XCTAssertFalse(bench.host.state.lastSaveFailed)
+        fixture.grants.paused = false
+        try await bench.wait("approval settled") { !stage.isBusy(.codex) }
+        XCTAssertTrue(bench.host.state.lastSaveFailed)
+        XCTAssertEqual(fixture.grants.requested, 2)
+        XCTAssertFalse(stage.isConnected(.codex))
+        XCTAssertTrue(stage.models(.codex).isEmpty)
+        XCTAssertTrue(stage.hotkeys(.codex).isEmpty)
+        XCTAssertTrue(settings.character(.codex).vtsToken.isEmpty)
+        XCTAssertTrue(stage.isConnected(.claude))
+        XCTAssertTrue(first == settings.character(.claude))
+        XCTAssertTrue(fixture.studio.obs.isConnected)
+
+        try unblock()
+        XCTAssertTrue(bench.host.state.persistConfirmed())
+        let saved = try HostBench.store(bench.data).load()
+        XCTAssertTrue(saved.liveStage.character(.codex).vtsToken.isEmpty)
+        try await bench.call("stage.connect", ["agent": codex])
+        try await bench.wait("fresh approval") { stage.isConnected(.codex) }
+        XCTAssertEqual(fixture.grants.requested, 3)
+        XCTAssertFalse(settings.character(.codex).vtsToken.isEmpty)
+        XCTAssertTrue(stage.isConnected(.claude))
+    }
+
+    func testStoppingWritesStillAllowsDisconnectWithoutForgettingSavedEndpoints() async throws {
+        try await connect()
+        let before = settings
+        bench.host.state.storageAvailable = false
+        bench.host.state.memoryOnly = true
+        try await bench.refused("stage.forget", ["agent": claude], code: "notSaving")
+        try await bench.refused("stage.obs", ["clearPassword": true], code: "notSaving")
+        try await bench.call("stage.disconnect", ["agent": claude])
+        try await bench.call("stage.disconnectOBS")
+        XCTAssertFalse(fixture.studio.stage.isConnected(.claude))
+        XCTAssertFalse(fixture.studio.obs.isConnected)
+        XCTAssertTrue(settings == before)
+        try await bench.refused("stage.connect", ["agent": claude], code: "notSaving")
+        try await bench.refused("stage.connectOBS", code: "notSaving")
+    }
+
     func testRehearsalStoppedBeforeItsFirstTickNeverSpeaks() async throws {
         var setup = settings
         setup.speechEnabled = true
