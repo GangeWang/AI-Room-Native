@@ -1,5 +1,7 @@
 # Builds the macOS package and runs its tests on every pull request and on pushes to main.
 # Linux checks the shared target separately in core-linux.yml.
+# The parts run side by side. `test` is the result: it needs all of them, or an earlier pass
+# of the same content (see .github/scripts/tested.sh). "Re-run all jobs" always tests again.
 name: macOS
 
 on:
@@ -15,11 +17,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: macos-26
-    timeout-minutes: 30
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      name: ${{ steps.scope.outputs.name }}
+      run: ${{ steps.scope.outputs.run }}
     steps:
       - uses: actions/checkout@v4
+      - name: Test the lookup
+        run: bash .github/scripts/test-tested.sh
+      - name: Look for an earlier pass of the same content
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="tested-macos-$(bash .github/scripts/tested.sh key)"
+          run="$(bash .github/scripts/tested.sh passed "$name")"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [[ -n "$run" ]]; then
+            echo "Already passed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" | tee "$GITHUB_STEP_SUMMARY"
+          fi
+
+  packages:
+    needs: scope
+    if: needs.scope.outputs.run == ''
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Leave out the documents
+        run: bash .github/scripts/tested.sh drop
       - name: Show toolchain
         run: swift --version
       - name: Check production and test dependencies and build Core alone
@@ -38,6 +70,44 @@ jobs:
         run: bash core/Scripts/test-media.sh
       - name: Build both companions without the app, PDF or speech
         run: bash macos/Scripts/test-companions.sh
+      - name: Check SwiftPM clients across package boundaries
+        run: bash core/Scripts/test-swiftpm-consumers.sh
+      - name: Leave the pinned dependency versions untouched
+        run: git diff --exit-code -- Package.resolved
+
+  headless:
+    needs: scope
+    if: needs.scope.outputs.run == ''
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Leave out the documents
+        run: bash .github/scripts/tested.sh drop
+      - name: Replay desk and recovery without the app or Apple PDF target
+        run: bash core/Scripts/test-headless.sh
+      - name: Leave the pinned dependency versions untouched
+        run: git diff --exit-code -- Package.resolved
+
+  suite:
+    needs: scope
+    if: needs.scope.outputs.run == ''
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both parts use the same pattern, so every test is in exactly one of them.
+        include:
+          - part: app
+            select: --filter
+          - part: core
+            select: --skip
+    name: suite (${{ matrix.part }})
+    steps:
+      - uses: actions/checkout@v4
+      - name: Leave out the documents
+        run: bash .github/scripts/tested.sh drop
       - name: Build
         run: swift build --build-tests
       - name: Check discovery of desk, workstation and legacy startup replays
@@ -45,10 +115,29 @@ jobs:
           swift test list --skip-build > "$RUNNER_TEMP/cases.txt"
           bash core/Scripts/check-replay-cases.sh "$RUNNER_TEMP/cases.txt" AIROOMCoreTests
       - name: Test
-        run: swift test --skip-build
-      - name: Replay desk and recovery without the app or Apple PDF target
-        run: bash core/Scripts/test-headless.sh
-      - name: Check SwiftPM clients across package boundaries
-        run: bash core/Scripts/test-swiftpm-consumers.sh
+        run: swift test --skip-build ${{ matrix.select }} '^AIROOMNativeTests\.'
       - name: Leave the pinned dependency versions untouched
         run: git diff --exit-code -- Package.resolved
+
+  test:
+    needs: [scope, packages, headless, suite]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require every part or an earlier pass
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -c 'map_values(.result)'
+          echo "$NEEDS" | bash .github/scripts/tested.sh verdict
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/tested.txt"
+      - name: Record the pass
+        if: needs.scope.outputs.run == ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.scope.outputs.name }}
+          path: ${{ runner.temp }}/tested.txt
+          retention-days: 14
+          overwrite: true

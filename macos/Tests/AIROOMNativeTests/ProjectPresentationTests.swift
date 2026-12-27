@@ -44,6 +44,8 @@ final class ProjectPresentationTests: XCTestCase {
 
     func testProjectReportsUseRealLimitsAndKeepUntranslatedFallbacks() {
         XCTAssertEqual(en.report(.invalidMessage(limit: 123)), "Enter a message of 1 to 123 characters.")
+        XCTAssertEqual(zh.report(.ownerInputTooLong(limit: 4_000)), "最多可輸入 4,000 字。請縮短後再送出。")
+        XCTAssertEqual(en.report(.ownerInputTooLong(limit: 4_000)), "Use at most 4,000 characters. Shorten the text and try again.")
         XCTAssertEqual(zh.report(.invalidTask(limit: 1_234)), "請輸入 1 至 1,234 字的任務內容。")
         XCTAssertEqual(en.report(.invalidSupplement(limit: 12_345)), "Enter a task supplement of 1 to 12,345 characters.")
         XCTAssertEqual(en.report(.missingFolder), "Choose an existing project folder.")
