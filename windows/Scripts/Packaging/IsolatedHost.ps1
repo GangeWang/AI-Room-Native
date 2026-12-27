@@ -31,6 +31,12 @@ function New-DesktopProcessInfo {
     foreach ($name in 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'HOME', 'TMP', 'TEMP') {
         $info.Environment[$name] = Join-Path $Run $name
     }
+    # Programs that use the drive and path separately must see the same
+    # synthetic home as programs that read USERPROFILE.
+    $profilePath = $info.Environment['USERPROFILE']
+    $drive = [IO.Path]::GetPathRoot($profilePath).TrimEnd([IO.Path]::DirectorySeparatorChar)
+    $info.Environment['HOMEDRIVE'] = $drive
+    $info.Environment['HOMEPATH'] = $profilePath.Substring($drive.Length)
     $info.Environment['AIROOM_LIVE_CLI'] = '0'
     $info.Environment['AIROOM_LIVE_VTS'] = '0'
     $info.Environment['AIROOM_HOST_EXE'] = (Get-Item -LiteralPath $HostPath).FullName

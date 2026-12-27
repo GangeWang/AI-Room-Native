@@ -71,7 +71,7 @@ function Test-DesktopWindow {
             if ($process.HasExited -or $stopwatch.Elapsed.TotalSeconds -gt 35) {
                 throw 'The packaged window or test save did not open.'
             }
-        } until ($process.MainWindowHandle -and (Test-Path -LiteralPath "$profilePath/data/state.aesgcm"))
+        } until ($process.MainWindowHandle -ne [IntPtr]::Zero -and (Test-Path -LiteralPath "$profilePath/data/state.aesgcm"))
         Start-Sleep -Seconds 2
         $children = @(Get-CimInstance -ClassName Win32_Process -Filter "ParentProcessId=$($process.Id) AND Name='airoom-host.exe'")
         if ($children.Count -ne 1 -or $children[0].ExecutablePath -ne $HostPath) {
