@@ -6,18 +6,15 @@
     IsTabStop="False">
     <Border Style="{StaticResource StudioPanel}">
         <StackPanel Spacing="12">
-            <Grid ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Name="Heading" Style="{StaticResource StudioSectionTitle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
-                <Button x:Name="CompareButton" Grid.Column="1" Style="{StaticResource StudioButton}" Click="OnCompare" />
-                <SplitButton x:Name="MinutesButton" Grid.Column="2" Click="OnMinutes" CornerRadius="{StaticResource StudioControlRadius}">
-                    <SplitButton.Flyout><MenuFlyout x:Name="MinutesMenu" Placement="BottomEdgeAlignedRight" /></SplitButton.Flyout>
-                </SplitButton>
-            </Grid>
+            <controls:StudioActionRow>
+                <TextBlock x:Name="Heading" Style="{StaticResource StudioSectionTitle}" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+                <controls:StudioWrapPanel VerticalAlignment="Center">
+                    <Button x:Name="CompareButton" Style="{StaticResource StudioButton}" Click="OnCompare" />
+                    <SplitButton x:Name="MinutesButton" Click="OnMinutes" CornerRadius="{StaticResource StudioControlRadius}">
+                        <SplitButton.Flyout><MenuFlyout x:Name="MinutesMenu" Placement="BottomEdgeAlignedRight" /></SplitButton.Flyout>
+                    </SplitButton>
+                </controls:StudioWrapPanel>
+            </controls:StudioActionRow>
             <StackPanel x:Name="Lines" Spacing="12" />
             <Grid x:Name="Paused" ColumnSpacing="8">
                 <Grid.ColumnDefinitions>

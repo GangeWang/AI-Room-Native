@@ -48,6 +48,7 @@ internal static class ViewportChecks
     internal static async Task Verify(FrameworkElement root, string sample)
     {
         if (sample is not ("desk-replying" or "empty-live" or "live-before-english" or "live-before-show" or
+            "roundtable-preparing" or "roundtable-reveal" or "roundtable-discussing" or "roundtable-confirmed" or
             "projects-acceptance" or "projects-change-plan" or "project-write-interrupted" or
             "projects-quota" or "schedules-list" or "schedules-empty")) return;
 
@@ -71,6 +72,12 @@ internal static class ViewportChecks
                 RequireVisible(top, Find<TextBlock>(header, "Guide"));
                 VerifyLiveHint(page, top);
                 await Reach(top, Find<NumberBox>(header, "Minutes"));
+                break;
+            case "roundtable-preparing":
+            case "roundtable-reveal":
+            case "roundtable-discussing":
+            case "roundtable-confirmed":
+                await VerifyRoundtable(page, sample);
                 break;
             case "schedules-empty":
                 if (Find<Button>(page, "ShowSchedulesButton").Visibility != Visibility.Collapsed)
@@ -119,6 +126,47 @@ internal static class ViewportChecks
                 break;
         }
         Log.Write($"Verified controls in {sample}.");
+    }
+
+    static async Task VerifyRoundtable(FrameworkElement page, string sample)
+    {
+        var scroll = Find<ScrollViewer>(page, "Scroll");
+        var topic = Find<FrameworkElement>(page, "Topic");
+        // Bring actions into view vertically. A horizontal overflow cannot
+        // be recovered by scrolling this page.
+        if (sample == "roundtable-confirmed")
+        {
+            var handoff = Find<FrameworkElement>(topic, "Handoff");
+            await Reach(scroll, handoff);
+            RequireVisible(handoff, Find<ComboBox>(topic, "Projects"));
+            RequireVisible(handoff, Find<Button>(topic, "HandoffButton"));
+        }
+        if (sample == "roundtable-discussing")
+        {
+            var talk = Find<FrameworkElement>(topic, "Talk");
+            var heading = Find<TextBlock>(talk, "Heading");
+            await Reach(scroll, heading);
+            foreach (var action in new[] { "CompareButton", "MinutesButton" })
+            {
+                var button = Find<FrameworkElement>(talk, action);
+                RequireVisible(talk, button);
+                RequireVisible(scroll, button);
+            }
+            if (heading.IsTextTrimmed) throw new InvalidOperationException("Deliberation heading is trimmed.");
+        }
+        if (sample == "roundtable-reveal")
+            await Reach(scroll, Find<Button>(topic, "RevealButton"));
+
+        var members = Find<Panel>(topic, "Members");
+        RequireVisible(topic, members);
+        var rows = members.Children.OfType<Panel>().ToArray();
+        var badges = rows.SelectMany(r => r.Children.OfType<AIROOM.Desktop.Controls.StudioBadge>()).ToArray();
+        if (rows.Length != 2 || badges.Length != 3) throw new InvalidOperationException("Missing roundtable role or status.");
+        foreach (var badge in badges) RequireVisible(members, badge);
+        var counts = Find<TextBlock>(topic, "Counts");
+        RequireVisible(topic, counts);
+        if (counts.IsTextTrimmed) throw new InvalidOperationException("Roundtable counts are trimmed.");
+        if (sample == "roundtable-preparing") RequireVisible(topic, Find<Button>(topic, "StopButton"));
     }
 
     // A centered control can fit its assigned rectangle while its template

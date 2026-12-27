@@ -11,18 +11,19 @@
             <controls:StudioWrapPanel x:Name="Steps" />
         </StackPanel>
 
-        <Grid ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+        <controls:StudioActionRow>
             <controls:StudioWrapPanel x:Name="Members" VerticalAlignment="Center" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <TextBlock x:Name="Counts" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" />
-                <ProgressRing x:Name="Ring" Width="16" Height="16" MinWidth="16" MinHeight="16" />
-                <Button x:Name="StopButton" Style="{StaticResource StudioDangerButton}" Click="OnStop" />
-            </StackPanel>
-        </Grid>
+            <Grid VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="Counts" Style="{StaticResource StudioCaption}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                <ProgressRing x:Name="Ring" Grid.Column="1" Margin="8,0,0,0" Width="16" Height="16" MinWidth="16" MinHeight="16" />
+                <Button x:Name="StopButton" Grid.Column="2" Margin="8,0,0,0" Style="{StaticResource StudioDangerButton}" Click="OnStop" />
+            </Grid>
+        </controls:StudioActionRow>
 
         <Border Style="{StaticResource StudioPanel}">
             <StackPanel Spacing="8">
@@ -96,10 +97,14 @@
                 <ContentPresenter x:Name="ConclusionText" />
                 <TextBlock x:Name="HandedText" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
                 <StackPanel x:Name="Handoff" Spacing="8">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <ComboBox x:Name="Projects" Width="280" DisplayMemberPath="Title" SelectionChanged="OnProject" />
-                        <Button x:Name="HandoffButton" Style="{StaticResource StudioButton}" Click="OnHandoff" />
-                    </StackPanel>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" MaxWidth="280" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox x:Name="Projects" HorizontalAlignment="Stretch" DisplayMemberPath="Title" SelectionChanged="OnProject" />
+                        <Button x:Name="HandoffButton" Grid.Column="1" Style="{StaticResource StudioButton}" Click="OnHandoff" />
+                    </Grid>
                     <TextBlock x:Name="HandoffNote" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
                 </StackPanel>
             </StackPanel>
