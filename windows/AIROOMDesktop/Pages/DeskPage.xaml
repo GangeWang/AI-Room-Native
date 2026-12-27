@@ -69,6 +69,10 @@
                     <controls:AttachmentStrip x:Name="Attachments" Visibility="Collapsed" />
                     <controls:MessageComposer x:Name="Composer" />
                     <Grid ColumnSpacing="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
@@ -89,7 +93,7 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <FontIcon FontSize="14" Glyph="&#xEA18;" Foreground="{ThemeResource StudioMutedBrush}" AutomationProperties.AccessibilityView="Raw" />
-                            <TextBlock x:Name="TermsText" Grid.Column="1" Style="{StaticResource StudioCaption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="TermsText" Grid.Column="1" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
                         </Grid>
                         <Button x:Name="StopButton" Grid.Column="3" Style="{StaticResource StudioDangerButton}" Click="OnStop" Visibility="Collapsed" />
                         <Button x:Name="SendButton" Grid.Column="4" Style="{StaticResource StudioPrimaryButton}" Click="OnSend">

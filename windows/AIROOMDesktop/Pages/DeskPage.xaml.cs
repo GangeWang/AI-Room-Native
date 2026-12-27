@@ -34,7 +34,7 @@ public sealed partial class DeskPage : HostPage
     RecoveryState? recovery;
     IReadOnlyList<AttachmentInfo> attachments = [];
     string? attachmentProblem;
-    bool isBusy, canEdit, canSave, isSending, isCompact, hadKeyboard;
+    bool isBusy, canEdit, canSave, isSending, isCompact, isNarrow, hadKeyboard;
     /// <summary>The topic and folder the host was last asked to look into.</summary>
     (Guid, string)? looked;
 
@@ -53,9 +53,9 @@ public sealed partial class DeskPage : HostPage
     {
         pictures = new Thumbnails(Station.Host);
         menus = new DeskMenus(this, FolderMenu, TopicMenu);
-        NewTopicButton.Content = Label("\uE710", T.Of("開新話題", "New Topic"));
         // A button with an icon beside its words has no name of its own.
         AutomationProperties.SetName(NewTopicButton, T.Of("開新話題", "New Topic"));
+        ToolTipService.SetToolTip(NewTopicButton, T.Of("開新話題", "New Topic"));
         RecoverButton.Content = T.Of("回復到操作前", "Recover previous state");
         FinishRecoveryButton.Content = T.Of("我已手動處理", "I finished manual recovery");
         ShowRecordButton.Content = T.Of("在檔案總管顯示", "Show in File Explorer");
@@ -140,17 +140,21 @@ public sealed partial class DeskPage : HostPage
     {
         Avatar.Set(Station.Art, member!.Look, 40, isBusy);
         MemberName.Text = member.Look.Name;
-        MemberProgram.Text = T.Of("成員工位 · ", "Member Desk · ") + member.Look.Executor;
+        ToolTipService.SetToolTip(MemberName, MemberName.Text);
+        MemberProgram.Text = !isCompact ? T.Of("成員工位 · ", "Member Desk · ") + member.Look.Executor
+            : member.Look.Name == member.Look.Executor ? T.Of("成員工位", "Member Desk") : member.Look.Executor;
+        NewTopicButton.Content = isNarrow ? new FontIcon { Glyph = "\uE710", FontSize = 14 }
+            : Label("\uE710", T.Of("開新話題", "New Topic"));
         BusyRing.IsActive = isBusy;
         BusyRing.Visibility = When(isBusy);
         MemberNotice.Text = member.Notice ?? "";
         MemberNotice.Visibility = When(member.Notice is not null);
         var folder = topic?.WorkFolder ?? "";
-        FolderButton.Content = Label(folder.Length == 0 ? "\uE77B" : "\uE8B7", folder.Length == 0 ? T.Of("個人資料夾", "Personal folder") : Path.GetFileName(folder.TrimEnd('/')), 130);
+        FolderButton.Content = Label(folder.Length == 0 ? "\uE77B" : "\uE8B7", folder.Length == 0 ? T.Of("個人資料夾", "Personal folder") : Path.GetFileName(folder.TrimEnd('/')), isNarrow ? 70 : 130);
         FolderButton.IsEnabled = !isBusy && canSave;
         Name(FolderButton, T.Of("工作資料夾", "Work folder"), folder.Length == 0 ? T.Of("成員的私人空間，改動直接保存", "The member's own space; edits are saved directly")
             : T.Of("成員在任務副本裡修改，原資料夾在你套用前不會變動：", "Edits happen in a task copy; the original stays untouched until you apply: ") + folder.Replace('/', '\\'));
-        TopicButton.Content = Label("\uE8BD", topic?.Title ?? "", 170);
+        TopicButton.Content = Label("\uE8BD", topic?.Title ?? "", isNarrow ? 74 : 170);
         TopicButton.IsEnabled = !isBusy && topic is not null;
         Name(TopicButton, T.Of("話題", "Topic"), topic?.Title ?? "");
         var app = DeskMenus.AppLabel(member.Executor);
@@ -290,9 +294,20 @@ public sealed partial class DeskPage : HostPage
 
     void OnHeaderSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        var narrow = args.NewSize.Width < 860;
-        if (narrow == isCompact) return;
-        isCompact = narrow;
+        var compact = args.NewSize.Width < 860;
+        var narrow = args.NewSize.Width < 740;
+        if (compact == isCompact && narrow == isNarrow) return;
+        (isCompact, isNarrow) = (compact, narrow);
+        var inset = narrow ? 14 : 28;
+        Header.Padding = new Thickness(inset, 12, inset, 12);
+        Footer.Padding = new Thickness(inset, 14, inset, 14);
+        Models.SetCompact(compact);
+        // On a small desk the safety note needs its own row. The Send and
+        // Stop buttons retain their positions, even while composing text.
+        Grid.SetRow(Terms, narrow ? 1 : 0);
+        Grid.SetColumn(Terms, narrow ? 0 : 2);
+        Grid.SetColumnSpan(Terms, narrow ? 5 : 1);
+        Terms.Margin = new Thickness(0, narrow ? 4 : 0, 0, 0);
         if (member is not null) ShowHeader();
     }
 

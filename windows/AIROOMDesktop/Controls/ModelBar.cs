@@ -31,6 +31,13 @@ public sealed partial class ModelBar : UserControl
         reload.Click += (_, _) => ReloadRequested?.Invoke();
     }
 
+    // Keep the controls alive during resize so their selection is not lost.
+    public void SetCompact(bool compact)
+    {
+        models.Width = compact ? 132 : 190;
+        efforts.Width = compact ? 108 : 140;
+    }
+
     public event Action<string>? ModelChosen;
     public event Action<string>? EffortChosen;
     public event Action? ReloadRequested;
