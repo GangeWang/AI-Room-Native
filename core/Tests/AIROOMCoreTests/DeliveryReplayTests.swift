@@ -65,10 +65,34 @@ final class DeliveryReplayTests: XCTestCase {
         XCTAssertEqual(expected.commandRooms.rooms.count, commandRooms, name)
         XCTAssertEqual(expected.commandRooms.unreadable.count, unreadable, name)
 
+        #if os(Windows)
+        // The file conversion must be lossless even though opening the Windows
+        // workstation subsequently interrupts a reply whose process is gone.
+        let raw = root.appendingPathComponent("conversion", isDirectory: true)
+        try fm.createDirectory(at: raw, withIntermediateDirectories: false)
+        try original.write(to: raw.appendingPathComponent("state.json"), options: .withoutOverwriting)
+        let store = try LocalStateStore(root: raw, protector: ReplayProtector())
+        XCTAssertEqual(try store.load().conversations, expected.conversations, "\(name) conversion")
+        XCTAssertEqual(try store.load().conversations, expected.conversations, "\(name) protected file")
+
+        var onLaunch = expected
+        if name == "state-0.7.0" {
+            // Pin exactly one transition in this fixture, independently of StateRecovery.
+            let id = try XCTUnwrap(UUID(uuidString: "00000000-0000-4000-8000-000000000103"))
+            let topic = try XCTUnwrap(expected.conversations.first)
+            let index = try XCTUnwrap(topic.messages.firstIndex { $0.id == id })
+            XCTAssertEqual(topic.messages[index].role, .assistant)
+            XCTAssertEqual(topic.messages[index].body, "Partial reply.")
+            XCTAssertEqual(topic.messages[index].delivery, .inProgress)
+            onLaunch.conversations[0].messages[index].delivery = .interrupted
+        }
+        #else
+        let onLaunch = expected
+        #endif
         // Only the first launch receives plaintext. The second must load the protected file.
         try original.write(to: root.appendingPathComponent("state.json"), options: .withoutOverwriting)
-        try await checkColdStart(root: root, expected: expected, label: "\(name) migration")
-        try await checkColdStart(root: root, expected: expected, label: "\(name) reopen")
+        try await checkColdStart(root: root, expected: onLaunch, label: "\(name) migration")
+        try await checkColdStart(root: root, expected: onLaunch, label: "\(name) reopen")
     }
 
     private func checkColdStart(root: URL, expected: SavedState, label: String) async throws {
