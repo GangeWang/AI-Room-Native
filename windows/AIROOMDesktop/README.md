@@ -46,4 +46,6 @@
 
 用 `AIROOM_PICTURE_WIDTH` 和 `AIROOM_PICTURE_HEIGHT` 調整離線預覽的視窗大小。篩選多種名稱時分別提供引數，例如 `AIROOMPictures <樣本資料夾> <輸出資料夾> live-stage projects-change`。預覽使用真實控制項與錄製回放，會等勾選動畫完成再擷取。它無法證明硬體連線或鍵盤焦點正常。
 
+設定頁會先捲到樣本指定的分頁或備份／匯入預覽，還原確認維持在頁首。其他頁面先保存進入時的畫面，再驗證工位、開播告知與專案操作能否完整顯示。排程樣本會在程式內觸發「查看排程」，驗證可捲到清單且不遮住暫停開關。這些檢查只用回放資料，不執行復原、開播或暫停工作。
+
 實際開窗請照 [隔離封裝驗收](../Scripts/Packaging/README.md) 的 `Test-DesktopPackage.ps1 -Window`，由腳本設定專用 `--data`、`AIROOM_HOST_EXE`、個人目錄及暫存環境。要測既有帳戶資料，請另取得資料擁有者同意。

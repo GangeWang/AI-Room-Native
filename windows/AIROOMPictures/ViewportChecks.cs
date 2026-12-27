@@ -10,6 +10,38 @@ namespace AIROOM.Pictures;
 /// <summary>Check the actual WinUI layout, including rows hidden by fixed footers.</summary>
 internal static class ViewportChecks
 {
+    // Settings is a single scrolling page. Capture the requested panel rather
+    // than drawing just the same name and language fields for every sample.
+    internal static async Task PositionSettings(FrameworkElement root, string sample)
+    {
+        if (sample == "settings-restore-question") return;
+        if (Find<Frame>(root, "ContentFrame").Content is not Page { Content: ScrollViewer scroll } page)
+            throw new InvalidOperationException($"No scrollable settings page for {sample}.");
+
+        var target = sample switch
+        {
+            "settings-storage-empty" => StoragePanel("Backups"),
+            "settings-storage-preview" or "settings-storage-unreadable" =>
+                Find<FrameworkElement>(StoragePanel("Backups"), "Preview"),
+            "settings-import-preview" => Find<FrameworkElement>(StoragePanel("Portable"), "Preview"),
+            _ => Find<FrameworkElement>(page, "Tabs")
+        };
+        var before = Bounds(scroll, target);
+        if (target.Visibility != Visibility.Visible || before.Height <= 0)
+            throw new InvalidOperationException($"Missing settings section for {sample}.");
+        var y = Math.Clamp(scroll.VerticalOffset + before.Top - 24, 0, scroll.ScrollableHeight);
+        scroll.ChangeView(null, y, null, disableAnimation: true);
+        for (var i = 0; i < 20 && Math.Abs(scroll.VerticalOffset - y) > 1; i++) await Task.Delay(20);
+        scroll.UpdateLayout();
+        var after = Bounds(scroll, target);
+        if (after.Top < -1 || after.Top + Math.Min(120, after.Height) > scroll.ActualHeight + 1)
+            throw new InvalidOperationException($"Could not show the start of {sample}.");
+        Log.Write($"Settings position {sample} at {scroll.VerticalOffset:F0}.");
+
+        FrameworkElement StoragePanel(string name) =>
+            Find<FrameworkElement>(Find<FrameworkElement>(page, "Storage"), name);
+    }
+
     // Run after saving the PNG. A scroll used to check reachability must not
     // silently turn a preview of the first screen into a preview of the second.
     internal static async Task Verify(FrameworkElement root, string sample)
