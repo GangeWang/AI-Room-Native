@@ -110,7 +110,6 @@ public sealed partial class MainWindow : Window
         if (english != wasEnglish)
         {
             // Pages write their words when they open.
-            wasEnglish = english;
             Name();
             NewVersion.Update();
             if (shown is { } place) Show(place);
@@ -159,6 +158,8 @@ public sealed partial class MainWindow : Window
     /// <summary>The words of the frame itself.</summary>
     void Name()
     {
+        // Remember what was drawn, including before the first shell snapshot.
+        wasEnglish = T.English;
         QuickNavigationBox.PlaceholderText = T.Of("前往頁面、成員或專案（Ctrl+K）", "Go to a page, member or project (Ctrl+K)");
         quickNavigation.NameEditor();
         AutomationProperties.SetName(MoreButton, T.Of("更多", "More"));

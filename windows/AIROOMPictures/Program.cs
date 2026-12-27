@@ -6,6 +6,7 @@ using AIROOM.Desktop.Controls;
 using AIROOM.Desktop.Shell;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
@@ -68,6 +69,19 @@ internal static class Program
         return failures == 0 ? 0 : 1;
     }
 
+    // A run can open an English sample followed by a Chinese one in the same process.
+    // Check the first frame's actual shell labels against that sample's host snapshot.
+    static void CheckShellLanguage(FrameworkElement root, Workstation station, string name, string theme)
+    {
+        var english = station.Shell.Value<string>("language") == "en";
+        if (!station.IsOpen || root.FindName("QuickNavigationBox") is not AutoSuggestBox search ||
+            root.FindName("MoreButton") is not Button more ||
+            search.PlaceholderText != (english ? "Go to a page, member or project (Ctrl+K)" : "前往頁面、成員或專案（Ctrl+K）") ||
+            AutomationProperties.GetName(search) != (english ? "Quick navigation" : "快速導覽") ||
+            AutomationProperties.GetName(more) != (english ? "More" : "更多"))
+            throw new InvalidOperationException($"Wrong shell language or missing controls in {name} ({theme}).");
+    }
+
     static async Task Draw(Sample sample, string theme, Canvas stage, DispatcherQueue queue, string output)
     {
         var station = new Workstation(() => new SampleHost(sample), @"C:\sample", action => queue.TryEnqueue(() => action()));
@@ -103,6 +117,7 @@ internal static class Program
             if (sample.Name == "live-on-air-summary") live.ExpandSummary();
         }
         await Task.Delay(Settle);
+        CheckShellLanguage(content, station, sample.Name, theme);
         var bitmap = new RenderTargetBitmap();
         if (sample.Route == "live")
         {
