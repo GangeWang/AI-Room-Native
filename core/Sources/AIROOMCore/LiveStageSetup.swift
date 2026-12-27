@@ -128,15 +128,36 @@ public final class LiveStageSetup: SavedStateBacked {
         archive.members.filter(\.enabled).map(\.agent).filter { archive.liveStage.character($0).drivesAvatar }
     }
 
+    #if os(Windows)
+    // Launching can wait for several studio processes. Re-enabling a card
+    // must not restore the right to connect under an earlier launch.
+    private var opening: (id: UUID, members: Set<MemberID>)?
+
+    package func retainLaunchingAvatars(in enabled: Set<MemberID>) {
+        opening?.members.formIntersection(enabled)
+    }
+    #endif
+
     /// Opens one native VTube Studio per avatar member, lowest port first so
     /// ports and NDI names come out the same every time, then connects them.
     public func launchVTubeStudio() {
         guard state.storageAvailable, archive.liveStage.vtsEnabled else { return }
         let members = avatarMembers
         let stage = stage()
+        #if os(Windows)
+        let launch = UUID()
+        opening = (launch, Set(members))
+        #endif
         stage.launchVTubeStudio(ports: members.map { archive.liveStage.character($0).vtsPort }) { [weak self] in
             guard let self else { return }
-            for agent in members where !stage.isConnected(agent) && !stage.isBusy(agent) {
+            #if os(Windows)
+            guard let opening = self.opening, opening.id == launch else { return }
+            self.opening = nil
+            let requested = members.filter(opening.members.contains)
+            #else
+            let requested = members
+            #endif
+            for agent in requested where !stage.isConnected(agent) && !stage.isBusy(agent) {
                 self.connectVTubeStudio(agent)
             }
         }

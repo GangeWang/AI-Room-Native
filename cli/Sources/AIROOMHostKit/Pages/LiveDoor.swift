@@ -56,6 +56,11 @@ final class LiveDoor {
         if let presenters = live.confirmedHosts, !presenters.isSubset(of: enabled) {
             live.stop()
         }
+        setup?.retainLaunchingAvatars(in: enabled)
+        guard let stage = studio?.stage else { return }
+        for agent in Array(stage.connections.keys) where !enabled.contains(agent) && stage.connection(agent) != .off {
+            stage.disconnect(agent)
+        }
     }
     #endif
 

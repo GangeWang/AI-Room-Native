@@ -223,6 +223,29 @@ final class LiveStageSetupTests: XCTestCase {
         XCTAssertEqual(stage.calls.count, 2, "one already connecting is left alone")
     }
 
+    #if os(Windows)
+    func testOnlyTheCurrentLaunchCanUseItsRemainingConnectionsOnce() throws {
+        let (setup, stage, _) = recorded()
+        state.archive.liveStage.vtsEnabled = true
+        for (agent, port) in [(MemberID.claude, 8012), (.codex, 8011)] {
+            setup.updateStageCharacter(agent) { $0.drivesAvatar = true; $0.vtsPort = port }
+        }
+        setup.launchVTubeStudio()
+        let old = try XCTUnwrap(stage.launched)
+        setup.launchVTubeStudio()
+        let current = try XCTUnwrap(stage.launched)
+        setup.retainLaunchingAvatars(in: [.claude])
+        setup.retainLaunchingAvatars(in: [.claude, .codex])
+        old()
+        XCTAssertEqual(stage.calls.count, 2, "The old callback must not consume the new launch.")
+        current()
+        XCTAssertEqual(stage.calls.count, 3)
+        XCTAssertTrue(stage.calls.last?.hasPrefix("connect claude 8012") == true)
+        current()
+        XCTAssertEqual(stage.calls.count, 3, "One launch cannot open the same avatar twice.")
+    }
+    #endif
+
     func testHotkeyNamesFillTheEmotionsAndNothingIsSavedWithoutAMatch() {
         let (setup, stage, _) = recorded()
         stage.keys = [VTSHotkey(id: "k0", name: "zzz", type: "ToggleExpression")]

@@ -43,8 +43,8 @@ final class StudioFixture {
     let speech = Voice()
     let studio: HostStudio
 
-    init() {
-        let launcher = VTubeStudioLauncher(isListening: { _ in false }, launch: { _ in XCTFail("Unexpected launch") })
+    init(launcher custom: VTubeStudioLauncher? = nil) {
+        let launcher = custom ?? VTubeStudioLauncher(isListening: { _ in false }, launch: { _ in XCTFail("Unexpected launch") })
         let grants = self.grants
         let stage = LiveStageDirector(speech: speech, launcher: launcher) {
             VTubeStudioClient(makeTransport: { _ in StudioAvatarTransport(grants) })

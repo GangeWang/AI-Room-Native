@@ -13,6 +13,8 @@ final class DeskRunner: CLIRunning, CodexPDFSupport, @unchecked Sendable {
     private let lock = NSLock()
     private var waiting: [CheckedContinuation<CLIRunResult, any Error>] = []
     private var made: [Call] = []
+    private var reservationCount = 0
+    var reservations: Int { lock.withLock { reservationCount } }
     var calls: [Call] { lock.withLock { made } }
     /// Runs in the member's folder before it answers, like the edits a member makes.
     var edits: (URL) throws -> Void = { _ in }
@@ -24,7 +26,7 @@ final class DeskRunner: CLIRunning, CodexPDFSupport, @unchecked Sendable {
     }
     func executor(for agent: MemberID) -> Executor { lock.withLock { programs[agent] ?? .claude } }
     func modelChoice(for agent: MemberID) -> (model: String, effort: String) { ("", "") }
-    func reserve(_ id: UUID) {}
+    func reserve(_ id: UUID) { lock.withLock { reservationCount += 1 } }
     func cancel(id: UUID) -> Bool { if acceptsStop { answer(.failure(NativeCLIError.cancelled)) }; return acceptsStop }
     func runDetailed(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings, fallbackWorkspace: URL, access: ExecutionAccess,
                      options: CLIRunOptions, onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
