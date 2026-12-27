@@ -113,7 +113,7 @@ internal sealed class QuickNavigation
         box.ItemsSource = results.Matches(query);
     }
 
-    void Submit(object? selected, string query)
+    internal void Submit(object? selected, string query)
     {
         if (isComposing) return;
         results.Update(choices(), query);
@@ -135,7 +135,10 @@ internal sealed class QuickNavigation
     {
         preview = null;
         results.Edited();
-        box.IsSuggestionListOpen = false;
+        // The pointer submission can return focus to the editor after the
+        // chosen page opens. Don't let it reopen the previous suggestions.
+        box.ItemsSource = null;
         box.Text = "";
+        box.IsSuggestionListOpen = false;
     }
 }

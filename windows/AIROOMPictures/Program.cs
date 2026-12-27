@@ -151,6 +151,7 @@ internal static class Program
         }
         await Task.Delay(Settle);
         CheckShellLanguage(content, station, sample.Name, theme);
+        if (sample.Name == "home-normal") QuickNavigationChecks.Run();
         if (sample.Route == "settings") await ViewportChecks.PositionSettings(content, sample.Name);
         if (sample.Name.StartsWith("projects-writer-", StringComparison.Ordinal))
             await ViewportChecks.PositionWriting(content, sample.Name);
