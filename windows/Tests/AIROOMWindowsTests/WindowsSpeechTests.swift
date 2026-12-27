@@ -183,10 +183,34 @@ final class WindowsSpeechTests: XCTestCase {
         for line in ["主題測試", "https://example.invalid"] {
             var events = [LiveBodyMessage]()
             let result = await BodySpeech.deliver(line, member: .codex, config: muted, language: .zhTW, player: player,
-                                                  emit: { events.append($0) }) { _ in XCTFail("No mouth input") }
+                                                  emit: { events.append($0); return true }) { _ in XCTFail("No mouth input") }
             XCTAssertEqual(result, .textOnly)
             XCTAssertEqual(events, [.init(kind: .speech, member: MemberID.codex.rawValue, text: line),
                                     .init(kind: .speech, member: MemberID.codex.rawValue, text: line, done: true)])
+        }
+    }
+
+    func testBodyNeverReportsSuccessIfTheRoomPipeRejectsEitherEvent() async throws {
+        let audio = try XCTUnwrap(SpeechAudio(wave: fixture()))
+        for enabled in [false, true] {
+            let settings = try config(enabled)
+            for failAt in [1, 2] {
+                let device = FakeDevice()
+                device.samples = [320, -1]
+                let player = SpeechPlayer(render: { _ in audio }, play: { _ in device })
+                var events = [LiveBodyMessage](), mouth = [Double]()
+                let result = await BodySpeech.deliver("訊息", member: .codex, config: settings, language: .zhTW, player: player,
+                    emit: { event in
+                        events.append(event)
+                        return events.count != failAt
+                    }, onMouth: { mouth.append($0) })
+                XCTAssertEqual(result, .disconnected)
+                XCTAssertEqual(events.count, failAt)
+                XCTAssertEqual(events.first?.text, "訊息")
+                XCTAssertEqual(events.last?.done, failAt == 2 ? true : nil)
+                XCTAssertEqual(device.stopped, enabled)
+                if failAt == 1 { XCTAssertFalse(mouth.contains { $0 != 0 }) }
+            }
         }
     }
 
@@ -200,7 +224,7 @@ final class WindowsSpeechTests: XCTestCase {
                 let player = SpeechPlayer(render: { _ in audio }, play: { _ in device })
                 var events = [LiveBodyMessage]()
                 let result = await BodySpeech.deliver("聲音", member: .codex, config: settings, language: .zhTW, player: player,
-                                                      emit: { events.append($0) }) { _ in }
+                                                      emit: { events.append($0); return true }) { _ in }
                 XCTAssertTrue(device.stopped)
                 XCTAssertEqual(result, first == -1 ? .spoken : .failed)
                 XCTAssertEqual(events.map(\.done), first == -1 ? [nil, true] : [])

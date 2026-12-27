@@ -59,7 +59,12 @@ final class RoomLink: @unchecked Sendable {
         self.socket = socket
     }
 
+    #if os(Windows)
+    @discardableResult
+    func send(_ message: LiveBodyMessage) -> Bool { socket.send(message.encoded()) }
+    #else
     func send(_ message: LiveBodyMessage) { socket.send(message.encoded()) }
+    #endif
 
     /// Blocks; calls `handle` for each message until the socket closes.
     func readLoop(_ handle: @escaping (LiveBodyMessage) -> Void) {
@@ -338,12 +343,15 @@ final class Body {
         guard let config else { return (t("還在等待舞台設定。", "Waiting for the stage settings."), true) }
         let delivery = await BodySpeech.deliver(text, member: member, config: config,
                                                 language: english ? .english : .zhTW, player: speech,
-                                                emit: { [room] in room?.send($0) }) { [weak self] level in
+                                                emit: { [room] in room?.send($0) ?? false }) { [weak self] level in
             await MainActor.run { self?.animator.mouth = level }
         }
         animator.mouth = 0
         let completed = floor
         switch delivery {
+        case .disconnected:
+            return (t("與 AI Room 的連線中斷。請先核對逐字稿，避免重複發言。",
+                      "Lost the connection to AI Room. Check the transcript before repeating this line."), true)
         case .textOnly:
             return (t("語音已關閉，已送出文字。", "Voice is off. Sent as text."), false)
         case .empty:
