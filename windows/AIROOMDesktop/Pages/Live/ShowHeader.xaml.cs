@@ -101,9 +101,26 @@ public sealed partial class ShowHeader : UserControl
             (false, true) => T.Of("VTube Studio 已啟用，語音已關閉。", "VTube Studio is enabled. Speech is off."),
             _ => T.Of("目前只輸出文字。可在舞台設定開啟語音與 VTube Studio。", "Text only. Turn on speech and VTube Studio in Stage settings."),
         };
-        string output = now.Obs.Enabled ? T.Of($"OBS 開播時將{now.Obs.OutputName}。", $"OBS on start — {now.Obs.OutputName}. ") : "";
+        string output = now.Obs.Enabled ? SceneChange(now.Obs) + (T.English ? " " : "") : "";
         return mode + (T.English ? " " : "") + output +
                T.Of("對話會傳給主持成員的 AI 供應商。", "The conversation goes to the hosts’ AI providers.");
+    }
+
+    // OBS selects the program scene even when AI Room starts no outputs.
+    static string SceneChange(BroadcastStatus obs) => obs.Output == "none"
+        ? T.Of("開播時會請 OBS 切到「AI Room 直播」，不會啟動或停止錄影、串流。",
+               "OBS will switch to “AI Room 直播”. It will not start or stop recording or streaming.")
+        : T.Of($"開播時會請 OBS 切到「AI Room 直播」並{obs.OutputName}。",
+               $"OBS will switch to “AI Room 直播” and {obs.OutputName.ToLowerInvariant()}.");
+
+    static Task<bool> ConfirmSceneChange(XamlRoot root, string topic, BroadcastStatus obs)
+    {
+        string risk = T.Of("如果 OBS 正在錄影或串流，畫面也會跟著切換。請先確認畫面、收音及輸出目的地。",
+                           "If OBS is already recording or streaming, the scene will change there too. Check the picture, audio and destination.");
+        return Dialogs.Confirm(root,
+            T.Of("確認切換 OBS 場景並開播", "Switch OBS scene and start show?"),
+            T.Of($"要開始「{topic}」嗎？", $"Start “{topic}”? ") + SceneChange(obs) + "\n\n" + risk,
+            T.Of("確認開播", "Start show"));
     }
 
     void Buttons()
@@ -152,11 +169,7 @@ public sealed partial class ShowHeader : UserControl
             var show = current.Show;
             var obs = current.Obs;
             var output = obs.Enabled ? obs.Output : "none";
-            if (output != "none" && !await Dialogs.Confirm(XamlRoot,
-                T.Of("確認開播與 OBS 輸出", "Confirm show and OBS outputs"),
-                T.Of($"開播「{show.Topic}」時會請 OBS {obs.OutputName}。請先檢查場景、收音與輸出目的地。",
-                     $"Starting “{show.Topic}” will ask OBS to {obs.OutputName.ToLowerInvariant()}. Check the scene, audio and destination first."),
-                T.Of("確認開播", "Start show"))) return;
+            if (obs.Enabled && !await ConfirmSceneChange(XamlRoot, show.Topic, obs)) return;
             if (!IsLoaded || state?.Show.CanStart != true || edits.Pending || Topic.Text != show.Topic) return;
             // The host checks every confirmed field again, including a change while the dialog was open.
             await station.Do("live.start", new
