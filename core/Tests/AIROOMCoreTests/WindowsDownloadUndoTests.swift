@@ -1,0 +1,470 @@
+#if os(Windows)
+import AIROOMFiles
+import Foundation
+import WinSDK
+import XCTest
+@testable import AIROOMCore
+
+/// These operations deliberately use Win32 directly, independently of the snapshot implementation.
+final class WindowsDownloadUndoTests: XCTestCase {
+    private let fm = FileManager.default
+    private let pinned = DWORD(FILE_ATTRIBUTE_PINNED)
+    private let unindexed = DWORD(FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)
+    private let mark = Data("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.invalid/fixture.zip\r\n".utf8)
+    private var root: URL!
+    private var source: URL { root.appendingPathComponent("source") }
+    private var old: URL { source.appendingPathComponent("old.txt") }
+    private var keep: URL { source.appendingPathComponent("keep.txt") }
+    private let id = Foundation.UUID()
+
+    override func setUpWithError() throws {
+        root = fm.temporaryDirectory.appendingPathComponent("download-undo-\(Foundation.UUID())")
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: old)
+        try Data("before".utf8).write(to: keep)
+    }
+
+    override func tearDownWithError() throws {
+        if let root { try WorkspaceCopies().remove(root) }
+    }
+
+    private func desk() throws -> DeskWorkspace {
+        let trash = root.appendingPathComponent("trash")
+        try fm.createDirectory(at: trash, withIntermediateDirectories: true)
+        return try DeskWorkspace(root: root.appendingPathComponent("desk")) { item in
+            let retained = trash.appendingPathComponent(Foundation.UUID().uuidString)
+            try self.fm.moveItem(at: item, to: retained)
+            return retained
+        }
+    }
+
+    private func change(_ work: URL) throws {
+        try fm.removeItem(at: work.appendingPathComponent("old.txt"))
+        try Data("after".utf8).write(to: work.appendingPathComponent("keep.txt"))
+    }
+
+    private func native(_ url: URL) -> String {
+        // A retained original lives beneath both a topic and a transaction UUID.
+        let path = PathRules.windows.native(url.path)
+        return path.hasPrefix("\\\\?\\") ? path : "\\\\?\\" + path
+    }
+
+    private func stream(_ url: URL, name: String = "Zone.Identifier", writing: Data? = nil) throws -> Data {
+        let handle = (native(url) + ":" + name).withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, writing == nil ? DWORD(GENERIC_READ) : DWORD(GENERIC_WRITE),
+                        DWORD(FILE_SHARE_READ | FILE_SHARE_DELETE), nil, writing == nil ? DWORD(OPEN_EXISTING) : DWORD(CREATE_ALWAYS),
+                        DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
+        }
+        guard let handle, handle != INVALID_HANDLE_VALUE else { throw NSError(domain: "stream", code: Int(GetLastError())) }
+        defer { CloseHandle(handle) }
+        var count: DWORD = 0
+        if let writing {
+            if !writing.isEmpty {
+                let ok = writing.withUnsafeBytes { WriteFile(handle, $0.baseAddress, DWORD($0.count), &count, nil) }
+                guard ok, count == writing.count else { throw CocoaError(.fileWriteUnknown) }
+            }
+            return writing
+        }
+        var size = LARGE_INTEGER()
+        guard GetFileSizeEx(handle, &size), (0...200_000).contains(size.QuadPart) else { throw CocoaError(.fileReadUnknown) }
+        var data = Data(count: Int(size.QuadPart))
+        if !data.isEmpty {
+            let ok = data.withUnsafeMutableBytes { ReadFile(handle, $0.baseAddress, DWORD($0.count), &count, nil) }
+            guard ok, count == data.count else { throw CocoaError(.fileReadUnknown) }
+        }
+        return data
+    }
+
+    private func set(_ flags: DWORD, on url: URL) throws {
+        let ok = native(url).withCString(encodedAs: UTF16.self) {
+            SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_ARCHIVE) | flags)
+        }
+        guard ok else { throw NSError(domain: "attributes", code: Int(GetLastError())) }
+        XCTAssertEqual(try attributes(url), flags)
+    }
+
+    private func attributes(_ url: URL) throws -> DWORD {
+        let bits = native(url).withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
+        guard bits != DWORD.max else { throw CocoaError(.fileReadUnknown) }
+        return bits & (pinned | unindexed | DWORD(FILE_ATTRIBUTE_HIDDEN))
+    }
+
+    private func markedRound(flags: DWORD, data: Data?, afterCopy: Bool) throws {
+        let workspace = try desk()
+        func decorate() throws {
+            if let data { _ = try stream(old, writing: data) }
+            try set(flags, on: old)
+        }
+        if !afterCopy { try decorate() }
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        try change(workspace.staging.workingDirectory(id))
+        if afterCopy { try decorate() }
+        let prior = try fm.attributesOfItem(atPath: old.path)
+        let applied = try workspace.apply(topic: id, original: source.path)
+        XCTAssertEqual(Set(applied.map(\.path)), ["old.txt", "keep.txt"])
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+        XCTAssertEqual(try attributes(old), flags)
+        if let data { XCTAssertEqual(try stream(old), data) }
+        else { XCTAssertThrowsError(try stream(old)) }
+        let restored = try fm.attributesOfItem(atPath: old.path)
+        for key in [FileAttributeKey.creationDate, .modificationDate] {
+            XCTAssertEqual(restored[key] as? Date, prior[key] as? Date)
+        }
+    }
+
+    func testDownloadedFileCanBeDeletedAndUndoneAfterReopening() throws {
+        try markedRound(flags: 0, data: mark, afterCopy: false)
+    }
+
+    func testNotIndexedAddedAfterCopyIsCapturedAtWriteTime() throws {
+        try markedRound(flags: unindexed, data: nil, afterCopy: true)
+    }
+
+    func testPinnedFileCanBeRestored() throws {
+        try markedRound(flags: pinned, data: nil, afterCopy: false)
+    }
+
+    func testAllThreeAddedAfterCopySurviveRestoringHiddenFile() throws {
+        try markedRound(flags: pinned | unindexed | DWORD(FILE_ATTRIBUTE_HIDDEN), data: mark, afterCopy: true)
+    }
+
+    func testEmptyDownloadStreamIsDistinctFromNoStream() throws {
+        try markedRound(flags: 0, data: Data(), afterCopy: false)
+    }
+
+    func testBinaryZoneSpansSeveralChunks() throws {
+        try markedRound(flags: unindexed, data: Data((0..<140_000).map { UInt8(truncatingIfNeeded: $0) }), afterCopy: false)
+    }
+
+    func testSecondApplyDeletesAnEditWithANewerDownloadMark() throws {
+        let workspace = try desk()
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        let work = workspace.staging.workingDirectory(id)
+        try Data("revision".utf8).write(to: work.appendingPathComponent("old.txt"))
+        try workspace.apply(topic: id, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: old), Data("revision".utf8))
+        _ = try stream(old, writing: mark)
+        try set(unindexed | pinned, on: old)
+        try change(work)
+        try workspace.apply(topic: id, original: source.path)
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        try Data("third".utf8).write(to: work.appendingPathComponent("keep.txt"))
+        try workspace.apply(topic: id, original: source.path)
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+        XCTAssertEqual(try stream(old), mark)
+        XCTAssertEqual(try attributes(old), pinned | unindexed)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+    }
+
+    private func prepareDeletion() throws -> (DeskRecovery, DeskRecovery.Record, URL) {
+        _ = try stream(old, writing: mark)
+        try set(pinned | unindexed, on: old)
+        let workspace = try desk()
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        try change(workspace.staging.workingDirectory(id))
+        let journal = workspace.staging.stageDirectory(id).appendingPathComponent("write-back.json")
+        let recovery = DeskRecovery(folder: source, journal: journal, targets: [:])
+        let before = workspace.staging.baselineDirectory(id).appendingPathComponent("old.txt")
+        let record = try recovery.prepare([.init(path: "old.txt", before: before, after: nil)],
+                                          preservePermissions: true) { _, _ in [:] }
+        return (recovery, record, journal)
+    }
+
+    private func interrupt(tamper: Bool) throws {
+        let (recovery, record, journal) = try prepareDeletion()
+        let saved = recovery.transactionFolder(record.id).appendingPathComponent("before-0")
+        do {
+            let pending = WorkspaceRoot.PendingRemovals(in: try WorkspaceRoot(source), beside: journal)
+            try pending.hold("old.txt", expected: saved, verifyingSnapshot: true)
+        }
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        if tamper {
+            _ = try stream(saved, writing: Data(repeating: 1, count: mark.count))
+            XCTAssertThrowsError(try desk().recover(topic: id, agent: .claude, original: source.path))
+            XCTAssertTrue(fm.fileExists(atPath: journal.path))
+            XCTAssertFalse(fm.fileExists(atPath: old.path))
+        } else {
+            _ = try desk().recover(topic: id, agent: .claude, original: source.path)
+            XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+            XCTAssertEqual(try stream(old), mark)
+            XCTAssertEqual(try attributes(old), pinned | unindexed)
+        }
+    }
+
+    func testInterruptionRestoresMarkedFile() throws { try interrupt(tamper: false) }
+    func testModifiedSnapshotMarkIsNeverInstalledDuringRecovery() throws { try interrupt(tamper: true) }
+
+    func testEqualLengthMarkChangeAfterPreparationBlocksWrite() throws {
+        let (recovery, record, _) = try prepareDeletion()
+        let updated = Data(repeating: 2, count: mark.count)
+        let snapshot = recovery.transactionFolder(record.id).appendingPathComponent("before-0")
+        _ = try stream(old, writing: updated)
+        try matchLastWriteTime(of: snapshot, at: old)
+        XCTAssertThrowsError(try recovery.apply(record))
+        XCTAssertEqual(try stream(old), updated)
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+    }
+
+    private func matchLastWriteTime(of source: URL, at target: URL) throws {
+        // Keep all 100 ns digits. A rounded Foundation date would allow
+        // the timestamp check alone to reject the changed stream.
+        func open(_ url: URL) throws -> HANDLE {
+            let raw = native(url).withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES),
+                            DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil, DWORD(OPEN_EXISTING), 0, nil)
+            }
+            guard let raw, raw != INVALID_HANDLE_VALUE else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
+            return raw
+        }
+        let first = try open(source)
+        defer { CloseHandle(first) }
+        let second = try open(target)
+        defer { CloseHandle(second) }
+        var time = FILETIME(), readBack = FILETIME()
+        guard GetFileTime(first, nil, nil, &time), SetFileTime(second, nil, nil, &time),
+              GetFileTime(second, nil, nil, &readBack), CompareFileTime(&time, &readBack) == 0 else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
+    func testDeletionThenRecreationInOneRoundDoesNotLoseTheOriginalDownloadOnUndo() throws {
+        let workspace = try desk()
+        _ = try stream(old, writing: mark)
+        try set(pinned | unindexed, on: old)
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        let work = workspace.staging.workingDirectory(id)
+        try change(work)
+        try workspace.apply(topic: id, original: source.path)
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        try Data("new".utf8).write(to: work.appendingPathComponent("old.txt"))
+        try workspace.apply(topic: id, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: old), Data("new".utf8))
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+        XCTAssertEqual(try attributes(old), pinned | unindexed)
+        XCTAssertEqual(try stream(old), mark)
+    }
+
+    func testBackupChangedWhileCommittingRetainsTheExactOriginal() throws {
+        let (recovery, record, journal) = try prepareDeletion()
+        let backup = recovery.transactionFolder(record.id).appendingPathComponent("before-0")
+        let identity = try WorkspaceRoot.readRegularFile(old).identity
+        var attempted = false
+        try XCTAssertThrowsError(try recovery.apply(record) {
+            _ = try self.stream(backup, writing: Data([1]))
+            attempted = true
+        }) { error in
+            guard case WorkspaceError.recoveryRequired(let path) = error else { return XCTFail("\(error)") }
+            let retained = URL(fileURLWithPath: path)
+            XCTAssertEqual(try WorkspaceRoot.readRegularFile(retained).identity, identity)
+            XCTAssertEqual(try self.stream(retained), self.mark)
+        }
+        XCTAssertTrue(attempted)
+        XCTAssertTrue(fm.fileExists(atPath: journal.path))
+    }
+    func testFlagChangeAfterPreparationBlocksWrite() throws {
+        let (recovery, record, _) = try prepareDeletion()
+        try set(pinned, on: old)
+        XCTAssertThrowsError(try recovery.apply(record))
+        XCTAssertEqual(try attributes(old), pinned)
+    }
+
+    func testUndoKeepsAdditionIfOwnerAddedDownloadMark() throws {
+        let workspace = try desk()
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        let created = source.appendingPathComponent("added.txt")
+        try Data("added".utf8).write(to: workspace.staging.workingDirectory(id).appendingPathComponent("added.txt"))
+        try workspace.apply(topic: id, original: source.path)
+        _ = try stream(created, writing: mark)
+        XCTAssertThrowsError(try workspace.undoRound(topic: id, agent: .claude, original: source.path)) {
+            XCTAssertEqual(($0 as? WindowsUndoRefusal)?.reason, .streams)
+        }
+        XCTAssertEqual(try stream(created), mark)
+        XCTAssertTrue(workspace.canUndo(topic: id))
+    }
+
+    func testStoredOriginalWithDamagedDownloadMarkIsNeverRestored() throws {
+        let workspace = try desk()
+        _ = try stream(old, writing: mark)
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        try change(workspace.staging.workingDirectory(id))
+        try workspace.apply(topic: id, original: source.path)
+        let original = workspace.root.appendingPathComponent("rounds/\(id.uuidString)/written/originals/old.txt")
+        _ = try stream(original, writing: Data([0]))
+        XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path))
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+    }
+
+    func testLaterDeletionOfAnAdditionCannotDiscardOwnerMetadata() throws {
+        let workspace = try desk()
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        let file = source.appendingPathComponent("added.txt")
+        let work = workspace.staging.workingDirectory(id), added = work.appendingPathComponent("added.txt")
+        try Data("owner copy".utf8).write(to: added)
+        try workspace.apply(topic: id, original: source.path)
+        _ = try stream(file, writing: mark)
+        try fm.removeItem(at: added)
+        try Data("after".utf8).write(to: work.appendingPathComponent("keep.txt"))
+        let pending = DeletionReview()
+        XCTAssertThrowsError(try workspace.apply(topic: id, original: source.path, review: pending))
+        let request = try XCTUnwrap(pending.request)
+        XCTAssertEqual(request.protected.map(\.reason), [.streams])
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+        try workspace.apply(topic: id, original: source.path, review: DeletionReview(confirming: request))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try stream(file), mark)
+        XCTAssertEqual(try Data(contentsOf: file), Data("owner copy".utf8))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+    }
+
+    func testUnreadableDownloadStreamRequiresExplicitDecision() throws {
+        let workspace = try desk()
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        try change(workspace.staging.workingDirectory(id))
+        _ = try stream(old, writing: mark)
+        let raw = (native(old) + ":Zone.Identifier").withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_READ), 0, nil, DWORD(OPEN_EXISTING), 0, nil)
+        }
+        guard let raw, raw != INVALID_HANDLE_VALUE else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
+        defer { CloseHandle(raw) }
+        let review = DeletionReview()
+        XCTAssertThrowsError(try workspace.apply(topic: id, original: source.path, review: review))
+        XCTAssertEqual(review.request?.protected.map(\.reason), [.inspection])
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+    }
+
+    private func restoreInProgress() throws -> (DeskRecovery, DeskRecovery.Record, URL) {
+        let deleted = root.appendingPathComponent("saved.txt")
+        try fm.moveItem(at: old, to: deleted)
+        _ = try stream(deleted, writing: mark)
+        try set(pinned | unindexed, on: deleted)
+        let journal = root.appendingPathComponent("undo.json")
+        let undo = DeskRecovery(folder: source, journal: journal, targets: [:])
+        let record = try undo.prepare([.init(path: "old.txt", before: nil, after: deleted)],
+                                      preservePermissions: false) { _, _ in [:] }
+        return (undo, record, journal)
+    }
+
+    func testFailedUndoCanRollBackItsOwnRestoredDownload() throws {
+        let (undo, record, journal) = try restoreInProgress()
+        struct Stop: Error {}
+        XCTAssertThrowsError(try undo.apply(record) {
+            XCTAssertEqual(try self.stream(self.old), self.mark)
+            throw Stop()
+        }) { XCTAssertTrue($0 is Stop, "\($0)") }
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertFalse(fm.fileExists(atPath: journal.path))
+    }
+
+    func testRestartCanRollBackAnInterruptedUndoWithAMark() throws {
+        let (undo, record, journal) = try restoreInProgress()
+        let after = undo.transactionFolder(record.id).appendingPathComponent("after-0")
+        try WorkspaceRoot(source).replace("old.txt", expected: nil, with: after, checkPermissions: true)
+        XCTAssertEqual(try stream(old), mark)
+        let reopened = DeskRecovery(folder: source, journal: journal, targets: [:])
+        _ = try reopened.recover { item in
+            let target = self.root.appendingPathComponent(Foundation.UUID().uuidString)
+            try self.fm.moveItem(at: item, to: target)
+            return target
+        }
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertFalse(fm.fileExists(atPath: journal.path))
+    }
+
+    func testFailedUndoMustKeepNewOwnerStreamEvenOnItsOwnRestoredFile() throws {
+        let (undo, record, journal) = try restoreInProgress()
+        struct Stop: Error {}
+        let replacement = Data(repeating: 0, count: mark.count)
+        XCTAssertThrowsError(try undo.apply(record) {
+            _ = try self.stream(self.old, writing: replacement)
+            throw Stop()
+        }) {
+            guard case WorkspaceError.recoveryRequired = $0 else { return XCTFail("\($0)") }
+        }
+        XCTAssertTrue(fm.fileExists(atPath: journal.path))
+        XCTAssertEqual(try stream(old), replacement)
+    }
+
+    func testProjectAcceptsDeletionAndEditOnSameRound() throws {
+        let project = try ProjectWorkspace(root: root.appendingPathComponent("state"), flowID: Foundation.UUID())
+        let work = try project.roundFolder(id, original: source.path)
+        try change(work)
+        for file in [old, keep] {
+            _ = try stream(file, writing: mark)
+            try set(pinned | unindexed, on: file)
+        }
+        let reported = project.roundChanges(id)
+        try project.acceptRound(id, original: source.path, reported: reported)
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        XCTAssertEqual(try stream(keep), mark)
+        XCTAssertEqual(try attributes(keep), pinned | unindexed)
+        try project.acceptRound(id, original: source.path, reported: reported)
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+    }
+
+    private func projectWithMetadata(_ flags: DWORD, download: Bool) throws {
+        for file in [old, keep] {
+            if download { _ = try stream(file, writing: mark) }
+            try set(flags, on: file)
+        }
+        let store = root.appendingPathComponent("state"), flow = Foundation.UUID()
+        let project = try ProjectWorkspace(root: store, flowID: flow)
+        let work = try project.roundFolder(id, original: source.path)
+        try change(work)
+        let changes = project.roundChanges(id)
+        let identity = try WorkspaceRoot.readRegularFile(old).identity
+        struct Stop: Error {}
+        var attempted = false
+        XCTAssertThrowsError(try project.rounds.writeBack(id: id, original: source, remembers: true) {
+            attempted = true
+            XCTAssertFalse(self.fm.fileExists(atPath: self.old.path))
+            XCTAssertEqual(try Data(contentsOf: self.keep), Data("after".utf8))
+            throw Stop()
+        }) { XCTAssertTrue($0 is Stop, "\($0)") }
+        XCTAssertTrue(attempted)
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+        XCTAssertEqual(try WorkspaceRoot.readRegularFile(old).identity, identity)
+        for file in [old, keep] {
+            XCTAssertEqual(try attributes(file), flags)
+            if download { XCTAssertEqual(try stream(file), mark) }
+            else { XCTAssertThrowsError(try stream(file)) }
+        }
+        let reopened = try ProjectWorkspace(root: store, flowID: flow)
+        try reopened.acceptRound(id, original: source.path, reported: changes)
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        XCTAssertEqual(try attributes(keep), flags)
+        if download { XCTAssertEqual(try stream(keep), mark) }
+        else { XCTAssertThrowsError(try stream(keep)) }
+    }
+
+    func testProjectRollbackThenAcceptDownload() throws { try projectWithMetadata(0, download: true) }
+    func testProjectRollbackThenAcceptPinned() throws { try projectWithMetadata(pinned, download: false) }
+    func testProjectRollbackThenAcceptNotIndexed() throws { try projectWithMetadata(unindexed, download: false) }
+    func testProjectRollbackThenAcceptAllThree() throws { try projectWithMetadata(pinned | unindexed, download: true) }
+
+    func testRefusesUnknownStreamBesideZoneWithoutCommittingSibling() throws {
+        let workspace = try desk()
+        try workspace.beginRound(topic: id, agent: .claude, original: source.path)
+        try change(workspace.staging.workingDirectory(id))
+        _ = try stream(old, writing: mark)
+        _ = try stream(old, name: "other", writing: Data([1]))
+        XCTAssertThrowsError(try workspace.apply(topic: id, original: source.path)) { error in
+            XCTAssertEqual((error as? WindowsUndoRefusal)?.reason, .streams)
+        }
+        XCTAssertEqual(try stream(old, name: "other"), Data([1]))
+        XCTAssertEqual(try stream(old), mark)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+    }
+}
+#endif

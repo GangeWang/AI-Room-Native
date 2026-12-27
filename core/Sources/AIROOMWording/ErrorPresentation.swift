@@ -24,14 +24,18 @@ package struct ErrorPresentation: BilingualPresentation {
     }
 
     #if os(Windows)
-    private func originalKept(_ error: WindowsUndoRefusal) -> String {
-        let reason = switch error.reason {
+    package func deletionReason(_ error: WindowsUndoRefusal) -> String {
+        switch error.reason {
         case .streams: pick("撤銷時無法還原檔案的附加資料流。", "Undo cannot restore this file’s additional data streams.")
         case .customAccess: pick("撤銷時無法還原檔案的自訂權限。", "Undo cannot restore this file’s custom permissions.")
         case .links: pick("這個檔案有多個硬連結，撤銷時無法還原它們的關聯。", "Undo cannot restore the relationship between hard links.")
         case .attributes: pick("撤銷時無法還原檔案的特殊屬性。", "Undo cannot restore this file’s special attributes.")
         case .inspection: pick("無法完整檢查檔案屬性與權限。", "File attributes and permissions could not be verified.")
         }
+    }
+
+    private func originalKept(_ error: WindowsUndoRefusal) -> String {
+        let reason = deletionReason(error)
         return reason + pick("已保留原檔「\(error.path)」。請先備份完整檔案，再決定是否自行刪除。",
                              " The original remains at \(error.path). Make a complete backup before deciding whether to delete it yourself.")
     }

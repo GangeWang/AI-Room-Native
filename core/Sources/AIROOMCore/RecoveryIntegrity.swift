@@ -6,6 +6,27 @@ import Foundation
 struct RecoveryIntegrity {
     let snapshots: WorkspaceSnapshots
 
+    #if os(Windows)
+    /// Use a separate commitment for data added to deletion backups. Existing
+    /// content digests also identify receipts and older, byte-only journals.
+    static func undoDetails(_ file: URL) throws -> Data {
+        let stream = ContentHash.sha256Stream()
+        try workspaceIO { try WorkspaceRoot.readUndoDetails(file, receive: stream.update) }
+        return stream.finalize()
+    }
+
+    static func checkUndoVersions(_ folder: URL, files: [String: URL]) throws {
+        let manifest = folder.appendingPathComponent("undo-details.json")
+        guard try TransactionFiles().entry(at: manifest) != nil else { return } // pre-download undo versions
+        let data = try WorkspaceDirectory.readRegularFile(manifest).data
+        let details = try JSONDecoder().decode([String: Data].self, from: data)
+        guard Set(files.keys) == Set(details.keys) else { throw WorkspaceError.unsafeFile(folder.path) }
+        for (path, file) in files where try undoDetails(file) != details[path] {
+            throw WorkspaceError.unsafeFile(file.path)
+        }
+    }
+    #endif
+
     func capture(_ items: [URL]) throws -> [String: Data] {
         var result = [String: Data]()
         for url in items { result[url.lastPathComponent] = try digest(url) }

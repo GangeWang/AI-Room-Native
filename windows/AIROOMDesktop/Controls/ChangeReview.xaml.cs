@@ -108,6 +108,28 @@ public sealed partial class ChangeReview : UserControl
 /// <summary>Dialogs about changed files.</summary>
 internal static class ChangeDialogs
 {
+    internal static async Task<bool> KeepOriginals(XamlRoot root, WriteSelection review)
+    {
+        var kept = string.Join("\n\n", review.Kept.Select(item => $"{item.Path}\n{item.Reason}"));
+        var pending = string.Join("\n", review.Remaining.Select(item => $"{new ChangedFile(item.Path, item.Kind).KindName}　{item.Path}"));
+        var next = review.Remaining.Count == 0
+            ? T.Of("沒有其他檔案要寫入。", "No other files will be written.")
+            : T.Of($"僅寫入以下 {review.Remaining.Count} 項", $"Write only these {review.Remaining.Count} changes") + "\n" + pending;
+        var content = new TextBlock
+        {
+            Text = T.Of("以下原檔會保留。取消會停止整輪寫入。", "These originals will be kept. Cancel to stop the entire write.") +
+                "\n\n" + kept + "\n\n" + next,
+            TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, MaxWidth = 460
+        };
+        var dialog = new ContentDialog
+        {
+            Title = T.Of("要跳過這些受保護的刪除嗎？", "Skip these protected deletions?"),
+            Content = new ScrollViewer { MaxHeight = 320, Content = content },
+            PrimaryButtonText = review.Action, CloseButtonText = T.Of("取消", "Cancel"), DefaultButton = ContentDialogButton.Close
+        };
+        return await Dialogs.Show(dialog, root) == ContentDialogResult.Primary;
+    }
+
     /// <summary>A file before and after, side by side.</summary>
     public static async Task ShowSides(XamlRoot root, string path, string before, string after)
     {

@@ -175,6 +175,16 @@ public final class WorkspaceRoot {
         }
     }
 
+    /// Feed only the additional data restored by a Windows snapshot to the
+    /// transaction's integrity check. A present empty mark must contribute too.
+    public static func readUndoDetails(_ url: URL, receive: (Data) -> Void) throws {
+        let file = try required(url)
+        let flags = try WindowsRemoval.Revision(file.value).attributes & WindowsUndoMetadata.preserved
+        let download = try WindowsDownload.read(url, file: file.value)
+        receive(Data("\(flags):\(download != nil):".utf8))
+        try download?.consume(receive)
+    }
+
     public static func readRegularFile(_ url: URL) throws -> (data: Data, identity: WorkspaceIdentity) {
         try readContents(required(url))
     }
@@ -238,7 +248,8 @@ public final class WorkspaceRoot {
 
     private static func create(_ url: URL, _ body: (Handle) throws -> Void) throws {
         try native(url).withCString(encodedAs: UTF16.self) { name in
-            let raw = CreateFileW(name, DWORD(GENERIC_WRITE), 0, nil, DWORD(CREATE_NEW), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+            let access = DWORD(GENERIC_WRITE) | DWORD(FILE_READ_ATTRIBUTES)
+            let raw = CreateFileW(name, access, 0, nil, DWORD(CREATE_NEW), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
             guard raw != INVALID_HANDLE_VALUE, let raw else {
                 let code = GetLastError()
                 if code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS {
@@ -345,7 +356,8 @@ public final class WorkspaceRoot {
         }
     }
 
-    private static func copy(_ source: Handle, to destination: URL, preserveDetails: Bool = false) throws {
+    private static func copy(_ source: Handle, to destination: URL, preserveDetails: Bool = false,
+                             downloadFrom original: URL? = nil, details: Handle? = nil) throws {
         try create(destination) { file in
             while true {
                 let bytes = try chunk(source)
@@ -353,13 +365,17 @@ public final class WorkspaceRoot {
                 try write(bytes, to: file)
             }
             if preserveDetails {
-                try WindowsUndoMetadata.transfer(from: source.value, to: file.value)
+                if let original, let mark = try WindowsDownload.read(original, file: (details ?? source).value) {
+                    try mark.copy(to: destination, file: file.value)
+                }
+                try WindowsUndoMetadata.transfer(from: source.value, to: file.value,
+                                                 includingDownload: original != nil, attributesFrom: details?.value)
             }
         }
     }
 
     public func saveOriginal(_ path: String, expected: URL, to saved: URL, checkPermissions: Bool,
-                             removing: Bool = false) throws {
+                             removing: Bool = false, forward: Bool = true) throws {
         let captured = try withParent(path, create: false) { url in
             guard let actual = try Self.open(url), try Self.same(actual, Self.required(expected)) else {
                 throw WorkspaceFileError.conflict([path])
@@ -367,15 +383,31 @@ public final class WorkspaceRoot {
             guard SetFilePointerEx(actual.value, LARGE_INTEGER(), nil, DWORD(FILE_BEGIN)) else {
                 throw Self.failure(GetLastError())
             }
-            if removing { try WindowsUndoMetadata.requireRestorable(actual.value, at: url.path) }
-            try Self.copy(actual, to: saved, preserveDetails: true)
+            if removing { try WindowsUndoMetadata.requireRestorable(actual.value, at: url.path, savingDownload: forward) }
+            try Self.copy(actual, to: saved, preserveDetails: true, downloadFrom: forward ? url : nil)
+            if removing {
+                let backup = try Self.required(saved)
+                try WindowsUndoMetadata.verify(actual.value, at: url, against: backup.value, at: saved)
+            }
             return true
         }
         guard captured == true else { throw WorkspaceFileError.conflict([path]) }
     }
 
-    public func saveReplacement(_ replacement: URL, to saved: URL, expected: URL?, before: URL?) throws {
-        try Self.copy(Self.required(replacement), to: saved, preserveDetails: true)
+    public func saveReplacement(_ replacement: URL, to saved: URL, expected: URL?, before: URL?,
+                                restoringFrom original: URL? = nil) throws {
+        // A new file supplied by the worktree must never supply the owner's metadata.
+        if let original {
+            try Self.saveUndoVersion(replacement, details: original, to: saved)
+        } else {
+            try Self.copy(Self.required(replacement), to: saved, preserveDetails: true)
+        }
+    }
+
+    /// A second Apply can delete an earlier edit. Undo needs the first
+    /// content, but the owner's mark and file attributes at deletion time.
+    public static func saveUndoVersion(_ first: URL, details: URL, to destination: URL) throws {
+        try copy(required(first), to: destination, preserveDetails: true, downloadFrom: details, details: required(details))
     }
 
     private static func matches(_ file: URL, _ expected: URL?) throws -> Bool {
@@ -388,6 +420,37 @@ public final class WorkspaceRoot {
 
     public func matches(_ path: String, _ expected: URL?, checkPermissions: Bool) throws -> Bool {
         try withParent(path, create: false) { try Self.matches($0, expected) } ?? (expected == nil)
+    }
+
+    /// An inspection grants no permission to write. The owner can only agree
+    /// to keep these entries. Every actual removal is checked independently.
+    public func protection(_ path: String, before expected: URL, savingDownload: Bool = true) throws -> WindowsOriginalKept? {
+        try withParent(path, create: false) { file -> WindowsOriginalKept? in
+            guard let current = try Self.open(file), try Self.same(current, Self.required(expected)) else {
+                throw WorkspaceFileError.conflict([path])
+            }
+            do {
+                let marked = try WindowsUndoMetadata.requireRestorable(current.value, at: file.path, savingDownload: savingDownload)
+                if marked {
+                    // A different program can hold the named stream open
+                    // independently. Its presence alone is not a readable backup.
+                    guard (try? WindowsDownload.read(file, file: current.value)) != nil else {
+                        return WindowsOriginalKept(path: file.path, reason: .inspection)
+                    }
+                }
+                return nil
+            } catch let reason as WindowsOriginalKept { return reason }
+        } ?? nil
+    }
+
+    /// An opaque identity for a short-lived confirmation. Keep the volume,
+    /// both halves of the ID and the change time, even for equal contents.
+    public func reviewVersion(_ path: String) throws -> Data? {
+        try withParent(path, create: false) { file -> Data? in
+            guard let handle = try Self.open(file) else { return nil }
+            let id = try WindowsFileID(handle: handle.value), info = try WindowsRemoval.Revision(handle.value)
+            return Data("\(id.volume):\(id.high):\(id.low):\(info.changed):\(info.attributes)".utf8)
+        } ?? nil
     }
 
     private static func install(_ prepared: URL, as file: URL, _ path: String) throws {
@@ -431,7 +494,7 @@ public final class WorkspaceRoot {
     public final class PendingRemovals {
         private struct Held {
             let file, expected: Handle
-            let original, retained: URL
+            let original, retained, snapshot: URL
             let revision: WindowsRemoval.Revision
             let verifyingSnapshot: Bool
             let pins: [Handle]
@@ -458,13 +521,7 @@ public final class WorkspaceRoot {
                 guard let file = try WorkspaceRoot.open(original, removing: true),
                       try WorkspaceRoot.same(file, snapshot) else { throw WorkspaceFileError.conflict([path]) }
                 if verifyingSnapshot {
-                    try WindowsUndoMetadata.requireRestorable(file.value, at: original.path)
-                    let current = try WindowsRemoval.Revision(file.value)
-                    let saved = try WindowsRemoval.Revision(snapshot.value)
-                    guard current.created == saved.created, current.modified == saved.modified,
-                          (current.attributes ^ saved.attributes) & DWORD(FILE_ATTRIBUTE_HIDDEN) == 0 else {
-                        throw WorkspaceFileError.conflict([path])
-                    }
+                    try WindowsUndoMetadata.verify(file.value, at: original, against: snapshot.value, at: expected)
                 }
                 let name = ".airoom-retained-\(UUID())"
                 var retained = storage.root.appendingPathComponent(name, isDirectory: false)
@@ -483,7 +540,7 @@ public final class WorkspaceRoot {
                     catch { throw WorkspaceFileError.recoveryRequired(retained.path) }
                     throw error
                 }
-                return Held(file: file, expected: snapshot, original: original, retained: retained, revision: revision,
+                return Held(file: file, expected: snapshot, original: original, retained: retained, snapshot: expected, revision: revision,
                             verifyingSnapshot: verifyingSnapshot, pins: pins)
             }
             guard let item else { throw WorkspaceFileError.conflict([path]) }
@@ -509,7 +566,8 @@ public final class WorkspaceRoot {
                     }
                     if removing {
                         if item.verifyingSnapshot {
-                            try WindowsUndoMetadata.requireRestorable(item.file.value, at: item.retained.path)
+                            try WindowsUndoMetadata.verify(item.file.value, at: item.retained,
+                                                           against: item.expected.value, at: item.snapshot)
                         }
                         try WindowsRemoval.remove(item.file.value)
                     } else {
@@ -529,16 +587,27 @@ public final class WorkspaceRoot {
 
     /// A rollback can remove a file added before the interruption. Its main
     /// stream can still match while another writer has added data of its own.
-    private static func removalCandidate(_ file: URL, path: String, expected: URL? = nil) throws -> Handle {
+    private static func removalCandidate(_ file: URL, path: String, expected: URL?, frozen: Bool) throws -> Handle {
         guard let handle = try open(file, removing: true) else { throw WorkspaceFileError.conflict([path]) }
-        if let expected, try !same(handle, required(expected)) { throw WorkspaceFileError.conflict([path]) }
+        if let expected {
+            let snapshot = try required(expected)
+            guard try same(handle, snapshot) else { throw WorkspaceFileError.conflict([path]) }
+            // Undo itself can be interrupted after reinstalling an original.
+            // Only the exact details already present in its frozen copy are ours.
+            if frozen, try WindowsUndoMetadata.includesDownload(snapshot.value, at: expected) {
+                try WindowsUndoMetadata.verify(handle.value, at: file, against: snapshot.value, at: expected)
+                return handle
+            }
+        }
         try WindowsUndoMetadata.requireRestorable(handle.value, at: file.path)
         return handle
     }
 
     /// Check the whole recovery plan before applying its first reverse edit.
-    public func checkRecoveryRemoval(_ path: String) throws {
-        let checked = try withParent(path, create: false) { try Self.removalCandidate($0, path: path) }
+    public func checkRecoveryRemoval(_ path: String, frozen: URL? = nil) throws {
+        let checked = try withParent(path, create: false) {
+            try Self.removalCandidate($0, path: path, expected: frozen, frozen: frozen != nil)
+        }
         if checked == nil { throw WorkspaceFileError.conflict([path]) }
     }
 
@@ -546,14 +615,16 @@ public final class WorkspaceRoot {
         let found = try withParent(path, create: replacement != nil) { file in
             if let replacement {
                 let temporary = file.deletingLastPathComponent().appendingPathComponent(".airoom-\(UUID())")
-                try Self.copy(Self.required(replacement), to: temporary, preserveDetails: expected == nil && checkPermissions)
+                let restoring = expected == nil && checkPermissions
+                try Self.copy(Self.required(replacement), to: temporary, preserveDetails: restoring,
+                              downloadFrom: restoring ? replacement : nil)
                 defer { try? TransactionFiles().unlinkIfPresent(temporary) }
                 guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
                 if expected == nil { try Self.install(temporary, as: file, path) } else { try Self.exchange(file, for: temporary) }
             } else if let expected {
                 // Check again on the same exclusive handle that removes the
                 // addition. In-process rollback also passes through here.
-                let candidate = try Self.removalCandidate(file, path: path, expected: expected)
+                let candidate = try Self.removalCandidate(file, path: path, expected: expected, frozen: checkPermissions)
                 try WindowsRemoval.remove(candidate.value)
             } else if try Self.open(file) != nil {
                 throw WorkspaceFileError.conflict([path])

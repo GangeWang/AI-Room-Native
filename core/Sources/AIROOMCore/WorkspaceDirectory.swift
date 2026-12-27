@@ -25,6 +25,10 @@ final class WorkspaceDirectory {
         var before: URL?
         var after: URL?
         var checkPermissions = false
+        #if os(Windows)
+        var previouslyAdded = false
+        var previouslyDeleted: URL?
+        #endif
     }
 
     private let root: WorkspaceRoot
@@ -179,7 +183,7 @@ final class WorkspaceDirectory {
                 try workspaceIO {
                     #if os(Windows)
                     try root.saveOriginal(edit.path, expected: expected, to: saved, checkPermissions: edit.checkPermissions,
-                                          removing: edit.after == nil)
+                                          removing: edit.after == nil, forward: preserveUnchangedPermissions && !edit.previouslyAdded)
                     #else
                     try root.saveOriginal(edit.path, expected: expected, to: saved, checkPermissions: edit.checkPermissions)
                     #endif
@@ -190,8 +194,14 @@ final class WorkspaceDirectory {
             if let replacement = edit.after {
                 let saved = folder.appendingPathComponent("after-\(index)")
                 try workspaceIO {
+                    #if os(Windows)
+                    let restore = !preserveUnchangedPermissions && edit.before == nil ? replacement : edit.previouslyDeleted
+                    try root.saveReplacement(replacement, to: saved, expected: preserveUnchangedPermissions ? edit.before : nil,
+                                             before: before, restoringFrom: restore)
+                    #else
                     try root.saveReplacement(replacement, to: saved,
                                              expected: preserveUnchangedPermissions ? edit.before : nil, before: before)
+                    #endif
                 }
                 after = saved
             }
@@ -207,7 +217,7 @@ final class WorkspaceDirectory {
             if try matches(edit.path, edit.after, checkPermissions: edit.checkPermissions) {
                 #if os(Windows)
                 if edit.before == nil, edit.after != nil {
-                    try workspaceIO { try root.checkRecoveryRemoval(edit.path) }
+                    try workspaceIO { try root.checkRecoveryRemoval(edit.path, frozen: edit.checkPermissions ? edit.after : nil) }
                 }
                 #endif
                 needed.append(Edit(path: edit.path, before: edit.after, after: edit.before, checkPermissions: edit.checkPermissions))

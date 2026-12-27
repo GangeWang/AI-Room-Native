@@ -198,7 +198,8 @@ final class WindowsDeleteRecoveryTests: XCTestCase {
     func testAnUnrepresentableAttributeIsNotDiscarded() throws {
         try removeFromCopy()
         let ok = PathRules.windows.native(file.path).withCString(encodedAs: UTF16.self) {
-            SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_NOT_CONTENT_INDEXED))
+            // NOT_CONTENT_INDEXED is restorable. A system file still is not.
+            SetFileAttributesW($0, DWORD(FILE_ATTRIBUTE_SYSTEM))
         }
         guard ok else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
         try expectRefusal(.attributes) { _ = try desk.apply(topic: topic, original: original.path) }

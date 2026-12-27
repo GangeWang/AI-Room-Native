@@ -46,6 +46,10 @@ final class DeskChanges {
         let record: String
     }
     private struct File: Decodable { let agent: MemberID, path: String }
+    #if os(Windows)
+    private let deletions = ProtectedDeletions()
+    private struct Apply: Decodable { let agent: MemberID, topic: UUID, confirmation: UUID? }
+    #endif
     private struct Undo: Decodable { let agent: MemberID, topic: UUID, paths: Set<String> }
     private struct Finish: Decodable { let agent: MemberID, recovery: Int }
     private struct Sides: Encodable { let before: String, after: String }
@@ -122,6 +126,14 @@ final class DeskChanges {
             try copy(of: with.agent)
             return try door.carryOut { engine.applyChanges(with.agent) }
         }
+        #if os(Windows)
+        commands.onAsk("desk.applyReviewed") { [self] (with: Apply) in
+            guard try copy(of: with.agent).id == with.topic else { throw door.refusal(.comparisonChanged) }
+            return try deletions.run(with.confirmation, words: door.words) { review in
+                try door.carryOut { engine.applyChanges(with.agent, review: review) }.notice
+            }
+        }
+        #endif
         commands.onAsk("desk.discard") { [self] (with: Decision) in
             let topic = try checkedTopic(with.agent, decision: with)
             if with.comparison == nil {

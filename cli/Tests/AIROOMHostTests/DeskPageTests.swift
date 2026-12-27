@@ -320,6 +320,38 @@ final class DeskPageTests: XCTestCase {
         try await bench.wait("done") { bench.value("isBusy") as? Bool == false && bench.object("changes")["canUndo"] as? Bool == true }
     }
 
+    #if os(Windows)
+    func testDeskRequiresCurrentTopicAndARealTicketToSkipProtectedDeletion() async throws {
+        try await open(Self.state(Self.exchange))
+        let folder = try original()
+        try await round(in: folder)
+        let old = folder.appendingPathComponent("old/menu-2019.html")
+        let link = try protectWithHardLink(old)
+        let added = folder.appendingPathComponent("cover.txt")
+        let topic = try XCTUnwrap(bench.object("topic")["id"] as? String)
+        try await bench.refused("apply", code: "failed")
+        try await bench.refused("applyReviewed", ["topic": UUID().uuidString], code: "comparisonChanged")
+        let first = try await bench.desk("applyReviewed", ["topic": topic])
+        XCTAssertEqual(first["applied"] as? Bool, false)
+        let ask = try XCTUnwrap(first["question"] as? [String: Any])
+        let kept = try XCTUnwrap((ask["kept"] as? [[String: String]])?.first)
+        XCTAssertEqual(kept["path"], old.path)
+        XCTAssertFalse(try XCTUnwrap(kept["reason"]).isEmpty)
+        let firstTicket = try XCTUnwrap(ask["number"] as? String)
+        let next = try await bench.desk("applyReviewed", ["topic": topic])
+        let nextTicket = try XCTUnwrap((next["question"] as? [String: Any])?["number"] as? String)
+        XCTAssertNotEqual(nextTicket, firstTicket)
+        try await bench.refused("applyReviewed", ["topic": topic, "confirmation": firstTicket], code: "filesChanged")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: added.path))
+        let fresh = try await bench.desk("applyReviewed", ["topic": topic])
+        let ticket = try XCTUnwrap((fresh["question"] as? [String: Any])?["number"] as? String)
+        let done = try await bench.desk("applyReviewed", ["topic": topic, "confirmation": ticket])
+        XCTAssertEqual(done["applied"] as? Bool, true)
+        XCTAssertEqual(try Data(contentsOf: added), Data("素材\n".utf8))
+        for file in [old, link] { XCTAssertEqual(try Data(contentsOf: file), Data("舊菜單\n".utf8)) }
+    }
+    #endif
+
     func testChangesAreReadAppliedAndUndone() async throws {
         try await open(Self.state(Self.exchange))
         let folder = try original()

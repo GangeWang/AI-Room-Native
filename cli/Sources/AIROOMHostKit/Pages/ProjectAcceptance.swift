@@ -19,7 +19,10 @@ final class ProjectAcceptance {
         /// False once the round was accepted and only the summary is missing.
         let isOpen: Bool, remainingTasks: Int
     }
-    private struct Accept: Decodable { let project: UUID, files: [FileChange] }
+    private struct Accept: Decodable { let project: UUID, files: [FileChange], confirmation: UUID? }
+    #if os(Windows)
+    private let deletions = ProtectedDeletions()
+    #endif
     private struct Return: Decodable { let project: UUID, note: String }
     private struct File: Decodable { let project: UUID, path: String }
     struct Sides: Encodable { let before: String, after: String }
@@ -56,11 +59,19 @@ final class ProjectAcceptance {
         commands.on("projects.accept") { [self] (with: Accept) in
             // A failed acceptance can leave a journal without changing the saved plan.
             defer { seen = nil; changed() }
-            let flow = try waiting(with.project)
-            guard !flow.canContinue else { throw door.refusal(.otherStep) }
-            guard engine.roundChanges(flow.id) == with.files else { throw door.refusal(.filesChanged) }
+            let flow = try checked(with)
             try door.carryOut { engine.acceptRound(flow.id) }
         }
+        #if os(Windows)
+        commands.onAsk("projects.acceptReviewed") { [self] (with: Accept) in
+            defer { seen = nil; changed() }
+            let flow = try checked(with)
+            return try deletions.run(with.confirmation, words: door.words) { review in
+                try door.carryOut { engine.acceptRound(flow.id, review: review) }
+                return nil
+            }
+        }
+        #endif
         commands.on("projects.return") { [self] (with: Return) in
             defer { changed() }
             let flow = try waiting(with.project)
@@ -68,6 +79,13 @@ final class ProjectAcceptance {
             try door.carryOut { returned = engine.returnRound(flow.id, opinion: with.note) }
             guard returned else { throw door.refusal(.notCarriedOut) }
         }
+    }
+
+    private func checked(_ request: Accept) throws -> ProjectFlow {
+        let flow = try waiting(request.project)
+        guard !flow.canContinue else { throw door.refusal(.otherStep) }
+        guard host.projectFlow.roundChanges(flow.id) == request.files else { throw door.refusal(.filesChanged) }
+        return flow
     }
 
     private func waiting(_ id: UUID) throws -> ProjectFlow {

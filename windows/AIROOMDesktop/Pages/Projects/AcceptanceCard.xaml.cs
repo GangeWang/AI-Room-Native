@@ -12,7 +12,7 @@ public sealed partial class AcceptanceCard : UserControl
     readonly ProjectDraft opinion;
     ProjectState state = null!;
     RoundResult? shown;
-    bool returning;
+    bool returning, accepting;
 
     public AcceptanceCard()
     {
@@ -76,11 +76,11 @@ public sealed partial class AcceptanceCard : UserControl
 
     void Allow()
     {
-        AcceptButton.IsEnabled = !returning && state.CanRun && !state.IsBusy && (state.Result?.RemainingTasks == 0 || state.Project?.CanContinue == true);
+        AcceptButton.IsEnabled = !accepting && !returning && state.CanRun && !state.IsBusy && (state.Result?.RemainingTasks == 0 || state.Project?.CanContinue == true);
         ReturnButton.IsEnabled = CanReturn;
     }
 
-    bool CanReturn => state.HasCurrentView && state.CanRun && state.CanEdit && !state.IsBusy && state.WriteRecovery is null
+    bool CanReturn => !accepting && state.HasCurrentView && state.CanRun && state.CanEdit && !state.IsBusy && state.WriteRecovery is null
         && state.Result is { IsOpen: true } && !returning && !opinion.IsComposing && !opinion.IsEmpty
         && state.Project is { Step: "acceptance" } project && opinion.LiveEdit?.Project == project.Id;
 
@@ -93,17 +93,29 @@ public sealed partial class AcceptanceCard : UserControl
     /// <summary>The list is read again for the question, and the host writes only if it is still the same.</summary>
     async void OnAccept(object sender, RoutedEventArgs args)
     {
-        if (state.Result is not { } result || state.Project is not { } asked || state.WriteRecovery is not null) return;
+        if (accepting || returning || state.Result is not { } result || state.Project is not { } asked || state.WriteRecovery is not null) return;
         if (result.RemainingTasks > 0)
         {
             await state.Do("resume");
             return;
         }
-        var previousOpinion = opinion.Current;
-        if (await state.Ask<List<ChangedFile>>("changes", project => new { project }) is not { } files) return;
-        bool StillWaiting() => IsLoaded && state.WriteRecovery is null && state.Project?.Id == asked.Id && ReferenceEquals(state.Result, result);
-        if (!StillWaiting() || !await WriteQuestion.Ask(XamlRoot, T.Of($"通過第 {result.Number} 輪？", $"Accept round {result.Number}?"), asked.Folder, files, T.Of("通過並寫入", "Accept and write"))) return;
-        if (StillWaiting() && await state.Do("accept", project => new { project, files = files.Select(file => new { path = file.Path, kind = file.Kind }) })) opinion.ClearIfUnchanged(previousOpinion);
+        accepting = true;
+        Allow();
+        try
+        {
+            var previousOpinion = opinion.Current;
+            if (await state.Ask<List<ChangedFile>>("changes", project => new { project }) is not { } files) return;
+            bool StillWaiting() => IsLoaded && state.HasCurrentView && state.CanRun && !state.IsBusy && state.WriteRecovery is null
+                && state.Project?.Id == asked.Id && ReferenceEquals(state.Result, result);
+            if (!StillWaiting() || !await WriteQuestion.Ask(XamlRoot, T.Of($"通過第 {result.Number} 輪？", $"Accept round {result.Number}?"),
+                asked.Folder, files, T.Of("通過並寫入", "Accept and write"))) return;
+            var list = files.Select(file => new { path = file.Path, kind = file.Kind }).ToArray();
+            var answer = await WriteSelection.Run(StillWaiting,
+                confirmation => state.Ask<WriteSelection.Reply>("acceptReviewed", project => new { project, files = list, confirmation }),
+                question => ChangeDialogs.KeepOriginals(XamlRoot, question));
+            if (answer != null) opinion.ClearIfUnchanged(previousOpinion);
+        }
+        finally { accepting = false; if (IsLoaded) Allow(); }
     }
 
     void OnReturn(object sender, RoutedEventArgs args) => Return();

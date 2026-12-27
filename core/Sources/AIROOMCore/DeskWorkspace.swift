@@ -215,6 +215,9 @@ public final class DeskWorkspace {
         var targets: [DeskRecovery.Target: URL] = [.baseline: staging.baselineDirectory(topic)]
         if journal.lastPathComponent == "write-back.json" {
             targets[.written] = roundDirectory(topic).appendingPathComponent("written", isDirectory: true)
+            #if os(Windows)
+            targets[.work] = staging.workingDirectory(topic)
+            #endif
         } else {
             targets[.work] = staging.workingDirectory(topic)
         }
@@ -293,6 +296,11 @@ public final class DeskWorkspace {
 
     @discardableResult
     public func apply(topic: UUID, original: String) throws -> [FileChange] {
+        try apply(topic: topic, original: original, review: nil)
+    }
+
+    @discardableResult
+    func apply(topic: UUID, original: String, review: DeletionReview?) throws -> [FileChange] {
         try checkJournal(topic)
         try staging.requireFinished(topic)
         let round = roundDirectory(topic)
@@ -302,32 +310,51 @@ public final class DeskWorkspace {
         let work = staging.workingDirectory(topic), baseline = staging.baselineDirectory(topic)
         let before = try staging.inventory(baseline), after = try staging.inventory(work)
         let changes = try WorkspaceStaging.compare(before, after, checkPermissions: true)
-        guard !changes.isEmpty else { return [] }
-        let edits = changes.map { WorkspaceDirectory.Edit(path: $0.path, before: before[$0.path], after: after[$0.path]) }
+        guard !changes.isEmpty else {
+            #if os(Windows)
+            if review?.confirming == true { throw WorkspaceError.invalidPhase }
+            #endif
+            return []
+        }
+        let requested = changes.map { WorkspaceDirectory.Edit(path: $0.path, before: before[$0.path], after: after[$0.path]) }
         let journal = staging.stageDirectory(topic).appendingPathComponent("write-back.json")
         let transaction = try recovery(for: journal, topic: topic, agent: nil, original: original)
-        let keepUndo = canUndo(topic: topic)
+        let versions = try canUndo(topic: topic) ? DeskWrittenVersions(round: round, baseline: baseline, copies: copies) : nil
+        #if os(Windows)
+        let plan = try DeletionPlan(requested, for: topic, work: work, destination: URL(fileURLWithPath: original).standardizedFileURL,
+                                    review: review, copies: copies, previous: versions)
+        let edits = plan.writes
+        let ownerPaths = plan.absent.union(plan.kept.intersection(versions?.added ?? []))
+        #else
+        let edits = requested
+        let ownerPaths: Set<String> = []
+        #endif
         let record = try transaction.prepare(edits, preservePermissions: true) { installed, folder in
-            guard keepUndo else { return [.baseline: work] }
-            let versions = try writtenVersions(round: round, baseline: baseline)
-            let written = folder.appendingPathComponent("written-next", isDirectory: true)
-            let originals = written.appendingPathComponent("originals", isDirectory: true)
-            let current = written.appendingPathComponent("current", isDirectory: true)
-            for directory in [originals, current] { try copies.create(directory) }
-            let updated = Dictionary(uniqueKeysWithValues: installed.map { ($0.path, $0) })
-            let paths = Set(versions.paths).union(updated.keys).sorted()
-            for path in paths {
-                let edit = updated[path]
-                let firstOriginal = versions.paths.contains(path) ? versions.originals[path] : edit?.before
-                let latest = edit != nil ? edit?.after : versions.current[path]
-                try copyVersion(firstOriginal, into: originals, path: path)
-                try copyVersion(latest, into: current, path: path)
+            var next: [DeskRecovery.Target: URL] = [.baseline: work]
+            #if os(Windows)
+            if !plan.kept.isEmpty {
+                // Undo the proposed deletions in both private copies. Never
+                // rewrite the owner's protected file or import new user data.
+                let retained = folder.appendingPathComponent("retained-work", isDirectory: true)
+                try copies.copy(work, to: retained)
+                for path in plan.kept {
+                    guard let previous = before[path] else { throw WorkspaceError.invalidPhase }
+                    let file = retained.appendingPathComponent(path)
+                    try copies.create(file.deletingLastPathComponent())
+                    try copies.copy(previous, to: file)
+                }
+                next = [.baseline: retained, .work: retained]
             }
-            try copies.snapshots.write(JSONEncoder().encode(paths), to: written.appendingPathComponent("paths.json"), atomic: false)
-            return [.baseline: work, .written: written]
+            #endif
+            next[.written] = try versions?.updating(installed, in: folder, forgetting: ownerPaths)
+            return next
         }
         try transaction.apply(record)
+        #if os(Windows)
+        return changes.filter { !plan.absent.contains($0.path) && !plan.kept.contains($0.path) }
+        #else
         return changes
+        #endif
     }
 
     public func undoRound(topic: UUID, agent: MemberID, original: String, reviewedPaths: Set<String>? = nil) throws {
@@ -355,7 +382,7 @@ public final class DeskWorkspace {
             record = try transaction.prepare(edits, preservePermissions: false) { _, _ in [:] }
         } else {
             let baseline = round.appendingPathComponent("baseline")
-            let versions = try writtenVersions(round: round, baseline: staging.baselineDirectory(topic))
+            let versions = try DeskWrittenVersions(round: round, baseline: staging.baselineDirectory(topic), copies: copies)
             let edits = versions.paths.sorted().compactMap { path -> WorkspaceDirectory.Edit? in
                 guard versions.current[path] != nil || versions.originals[path] != nil else { return nil }
                 return .init(path: path, before: versions.current[path], after: versions.originals[path],
@@ -365,29 +392,6 @@ public final class DeskWorkspace {
         }
         try transaction.apply(record)
         try copies.remove(round)
-    }
-
-    private func writtenVersions(round: URL, baseline: URL) throws
-        -> (paths: Set<String>, originals: [String: URL], current: [String: URL], hasExactPermissions: Bool) {
-        let written = round.appendingPathComponent("written", isDirectory: true)
-        let modern = exists(written)
-        let manifest = modern ? written.appendingPathComponent("paths.json") : round.appendingPathComponent("written-paths.json")
-        guard exists(manifest) else {
-            if modern { throw WorkspaceError.recoveryRequired(written.path) }
-            return ([], [:], [:], false)
-        }
-        let paths = try JSONDecoder().decode([String].self, from: copies.read(manifest))
-        for path in paths { try WorkspaceDirectory.pathComponents(path) }
-        let originals = modern ? written.appendingPathComponent("originals") : round.appendingPathComponent("baseline")
-        let current = modern ? written.appendingPathComponent("current") : baseline
-        return (Set(paths), try snapshotFiles(originals), try snapshotFiles(current), modern)
-    }
-
-    private func copyVersion(_ source: URL?, into directory: URL, path: String) throws {
-        guard let source else { return }
-        let file = directory.appendingPathComponent(path)
-        try copies.create(file.deletingLastPathComponent())
-        try copies.copy(source, to: file)
     }
 
     private func snapshotFiles(_ folder: URL) throws -> [String: URL] {

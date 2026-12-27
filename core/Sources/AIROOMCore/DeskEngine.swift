@@ -481,10 +481,16 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     }
 
     public func applyChanges(_ agent: MemberID) {
+        applyChanges(agent, review: nil)
+    }
+
+    package func applyChanges(_ agent: MemberID, review: DeletionReview?) {
         guard idle(agent), let topic = activeTopic(for: agent), !topic.workFolder.isEmpty, let desk else { return }
         do {
-            let applied = try desk.apply(topic: topic.id, original: topic.workFolder)
+            let applied = try desk.apply(topic: topic.id, original: topic.workFolder, review: review)
             services.report(.applied(count: applied.count))
+        } catch is DeletionReview.NeedsDecision {
+            return
         } catch { services.report(.applyFailed(error)) }
         refresh(topic.id)
     }

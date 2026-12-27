@@ -662,6 +662,10 @@ public final class ProjectWorkspace {
     /// the app stopped before it could save that the round was accepted, are no conflict. The owner accepts what was
     /// `reported`, so nothing else is written. The copy stays until `dropRound`.
     public func acceptRound(_ round: UUID, original: String, reported: [FileChange]? = nil) throws {
+        try acceptRound(round, original: original, reported: reported, review: nil)
+    }
+
+    func acceptRound(_ round: UUID, original: String, reported: [FileChange]?, review: DeletionReview?) throws {
         try rounds.requireNoWriteBack(round)
         let folder = URL(fileURLWithPath: original)
         if let reported {
@@ -669,7 +673,7 @@ public final class ProjectWorkspace {
             guard others.isEmpty else { throw WorkspaceError.unreported(others) }
         }
         // Should saving the acceptance fail, the round is written all the same, whatever the owner does to the files next.
-        try rounds.writeBack(id: round, original: folder, remembers: true)
+        try rounds.writeBack(id: round, original: folder, remembers: true, review: review)
     }
 
     /// Clears the copy of a round that was written and saved as accepted. What cannot be removed goes with the project.
