@@ -1045,7 +1045,7 @@ public sealed partial class WorkbenchModel
             }
             catch (Exception error)
             {
-                StatusMessage = $"拒絕寫入，請檢查差異及衝突: {error.Message}";
+                StatusMessage = WorkspaceNotice.WriteFailure(error, Archive.Settings.Language);
                 return;
             }
             var roundIndex = flow.CurrentRound;
@@ -1223,19 +1223,19 @@ public sealed partial class WorkbenchModel
         {
             var flow = FindFlow(id);
             if (flow is null) return;
+            try
+            {
+                if (Persistence is not null) WorkspaceRecovery.DiscardProjectCopies(Persistence.Root, id);
+            }
+            catch (Exception error)
+            {
+                StatusMessage = WorkspaceNotice.Failure(error, Archive.Settings.Language);
+                return;
+            }
             if (flow.RoomID is { } roomID) Archive.Rooms?.RemoveAll(room => room.Id == roomID);
             Archive.ProjectFlows?.RemoveAll(candidate => candidate.Id == id);
             if (selectedFlowID == id) selectedFlowID = Archive.ProjectFlows?.FirstOrDefault()?.Id;
         }
-        try
-        {
-            if (Persistence is not null)
-            {
-                var directory = Path.Combine(Persistence.Root, "flows", id.ToString("D"));
-                if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
-            }
-        }
-        catch { /* the copies are disposable; the record is gone either way */ }
         Persist();
         BumpFlows();
     }

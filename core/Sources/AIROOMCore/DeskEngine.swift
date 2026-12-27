@@ -24,6 +24,13 @@ public struct DeskServices {
     }
 }
 
+/// A failed comparison has no valid file count. Reveal only the task copy,
+/// never the original folder, so the owner can fix the problem and retry.
+public struct DeskComparisonFailure: Sendable {
+    public let copy: URL
+    public let cause: any Error
+}
+
 /// Runs the member desks: one open topic per member, each round in a task copy of
 /// its folder that can be applied, undone, discarded or recovered.
 /// The composer (drafts, picked files) belongs to the app.
@@ -45,6 +52,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     }
 
     /// Pending task-copy changes, undo availability and recovery notices, per topic.
+    public private(set) var comparisonFailures: [UUID: DeskComparisonFailure] = [:] { willSet { onDeskWillChange?() } }
     public private(set) var changes: [UUID: [FileChange]] = [:] { willSet { onDeskWillChange?() } }
     public private(set) var undoable: Set<UUID> = [] { willSet { onDeskWillChange?() } }
     public private(set) var recoveryNotices: [UUID: DeskWorkspace.RecoveryNotice] = [:] { willSet { onDeskWillChange?() } }
@@ -69,6 +77,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
     /// Forgets the cached desk state and gives every member an open topic (not saved yet).
     public func resetForReload() {
         changes.removeAll()
+        comparisonFailures.removeAll()
         undoable.removeAll()
         recoveryNotices.removeAll()
         for agent in archive.members.map(\.agent)
@@ -365,10 +374,17 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
         // Only a successful comparison may replace the listed changes. A pending recovery or a failed
         // comparison says nothing about them, and setTopicFolder relies on the ones the owner has seen.
         if notice != nil {
+            comparisonFailures[topicID] = nil
             undoable.remove(topicID)
             return
         }
-        if let current = try? desk.changes(topic: topicID) { changes[topicID] = current }
+        do {
+            changes[topicID] = try desk.changes(topic: topicID)
+            comparisonFailures[topicID] = nil
+        } catch {
+            let copy = desk.hasCopy(topic: topicID) ? desk.staging.workingDirectory(topicID) : desk.staging.stageDirectory(topicID)
+            comparisonFailures[topicID] = DeskComparisonFailure(copy: copy, cause: error)
+        }
         if desk.canUndo(topic: topicID) { undoable.insert(topicID) } else { undoable.remove(topicID) }
     }
 

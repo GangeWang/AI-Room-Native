@@ -18,7 +18,7 @@ struct ChatView: View {
     @State private var renameText = ""
     @State private var dropTargeted = false
     @State private var choosingFolder = false
-    @State private var confirmDiscard = false
+    @State private var discardTopic: UUID?
     @State private var confirmManualRecovery = false
     @State private var manualRecovery: ManualRecovery?
     @State private var undoReview: DeskStore.InterruptedUndoReview?
@@ -73,8 +73,11 @@ struct ChatView: View {
         }
         .task(id: topic?.id) { if let id = topic?.id { store.refreshDesk(id) } }
         .confirmationDialog(t("丟棄這份工作副本的所有改動？原資料夾不受影響。", "Discard every change in this task copy? The original folder is untouched."),
-                            isPresented: $confirmDiscard) {
-            Button(t("丟棄工作副本", "Discard task copy"), role: .destructive) { store.discardDeskCopy(agent) }
+                            isPresented: Binding(get: { discardTopic != nil }, set: { if !$0 { discardTopic = nil } }),
+                            presenting: discardTopic) { id in
+            Button(t("丟棄工作副本", "Discard task copy"), role: .destructive) {
+                if store.activeTopic(for: agent)?.id == id { store.discardDeskCopy(agent) }
+            }
         }
         .confirmationDialog(t("已確認手動處理完畢？", "Confirm manual recovery?"),
                             isPresented: $confirmManualRecovery, presenting: manualRecovery) { confirmation in
@@ -198,6 +201,16 @@ struct ChatView: View {
                     Button(t("在 Finder 顯示", "Show in Finder")) { store.revealDeskRecovery(notice.journal) }
                 }
             }
+        } else if let topic, !topic.workFolder.isEmpty, let failure = store.deskComparisonFailures[topic.id] {
+            VStack(alignment: .leading, spacing: 8) {
+                StudioNotice(icon: "exclamationmark.triangle", message: DeskPresentation(language: lang).comparisonFailure(failure.cause))
+                HStack {
+                    Button(t("在 Finder 顯示", "Show in Finder")) { store.revealDeskRecovery(failure.copy) }
+                    Button(t("重新比對", "Compare again")) { store.refreshDesk(topic.id) }.disabled(busy)
+                    if store.deskUndoable.contains(topic.id) { undoDeskButton }
+                    Button(t("丟棄工作副本", "Discard copy"), role: .destructive) { discardTopic = topic.id }.disabled(busy)
+                }.controlSize(.small)
+            }
         } else if let topic {
             let changes = store.deskChanges[topic.id] ?? []
             let undoable = store.deskUndoable.contains(topic.id)
@@ -232,16 +245,9 @@ struct ChatView: View {
                         Button(t("應用到原資料夾", "Apply to original")) { store.applyDeskChanges(agent) }
                             .buttonStyle(.studioPrimary).controlSize(.small)
                     }
-                    if undoable {
-                        Button(t("撤銷最近一輪", "Undo last round")) {
-                            undoSelection = []
-                            undoReview = store.requestDeskUndo(agent)
-                        }
-                            .controlSize(.small)
-                            .help(t("恢復到這一輪開始前的樣子；已寫回的原檔案也一起恢復", "Restore the state before this round, including files already applied"))
-                    }
+                    if undoable { undoDeskButton }
                     if !topic.workFolder.isEmpty && !changes.isEmpty {
-                        Button(t("丟棄工作副本", "Discard copy"), role: .destructive) { confirmDiscard = true }
+                        Button(t("丟棄工作副本", "Discard copy"), role: .destructive) { discardTopic = topic.id }
                             .controlSize(.small)
                     }
                 }
@@ -266,6 +272,16 @@ struct ChatView: View {
             return t("目前無法讀取完整的復原資料。請在 Finder 查看紀錄和快照。",
                      "The complete recovery data is unavailable. In Finder, inspect the record and snapshots.")
         }
+    }
+
+    private var undoDeskButton: some View {
+        Button(t("撤銷最近一輪", "Undo last round")) {
+            undoSelection = []
+            undoReview = store.requestDeskUndo(agent)
+        }
+        .controlSize(.small)
+        .disabled(busy)
+        .help(t("恢復到這一輪開始前的樣子；已寫回的原檔案也一起恢復", "Restore the state before this round, including files already applied"))
     }
 
     private func interruptedUndoSheet(_ review: DeskStore.InterruptedUndoReview) -> some View {

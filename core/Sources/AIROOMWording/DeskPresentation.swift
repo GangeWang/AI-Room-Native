@@ -7,6 +7,11 @@ package struct DeskPresentation: BilingualPresentation {
     package let language: InterfaceLanguage
     package init(language: InterfaceLanguage) { self.language = language }
 
+    package func comparisonFailure(_ error: any Error) -> String {
+        let reason = failure(error)
+        return pick("無法比對工作副本，尚未確認變更。\(reason)", "Could not compare the task copy. Changes are unknown. \(reason)")
+    }
+
     package func text(_ report: DeskReport) -> String {
         switch report {
         case .inputTooLong(let limit):

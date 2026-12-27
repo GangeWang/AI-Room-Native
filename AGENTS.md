@@ -76,7 +76,7 @@ Claude and Codex share this repo and one GitHub account, so neither sees what th
 ## Current size baselines
 ```
 1341 windows/AIROOMApp/ViewModels/WorkbenchModel.Project.cs
-1190 windows/AIROOMApp/ViewModels/WorkbenchModel.cs
+1187 windows/AIROOMApp/ViewModels/WorkbenchModel.cs
 1139 windows/AIROOMApp/Views/ProjectsPage.xaml.cs
 1065 windows/AIROOMCore/ProjectFlow.cs
  892 windows/AIROOMApp/ViewModels/WorkbenchModel.Lounge.cs

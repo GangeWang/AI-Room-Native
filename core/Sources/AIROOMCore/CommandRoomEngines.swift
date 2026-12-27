@@ -8,6 +8,8 @@ final class CommandRoomEngines {
 
     /// Called after an engine changed its room, before that is saved.
     var onRoomChange: (() -> Void)?
+    /// Locks are live UI state. Do not change the room or queue a save.
+    var onLocksChange: (() -> Void)?
     private let records: CommandRoomRecords
     private let quotaWaits: CommandQuotaWaits
     private let runner: any CLITaskRunning
@@ -47,7 +49,12 @@ final class CommandRoomEngines {
         if let engine = engines[id] { return engine }
         guard let room = records.room(id) else { return nil }
         let engine = CommandRoomEngine(room: room, services: services())
-        engine.onChange = { [weak self] room in self?.save(room) }
+        engine.onPublication = { [weak self] change in
+            switch change {
+            case .room(let record): self?.save(record)
+            case .locks: self?.onLocksChange?()
+            }
+        }
         engine.onNotice = { [weak self] notice in self?.notify(notice) }
         engines[id] = engine
         return engine
@@ -56,7 +63,7 @@ final class CommandRoomEngines {
     /// Forgets the room's engine; what it still does no longer changes the saved room.
     func close(_ id: UUID) {
         guard let engine = engines[id] else { return }
-        engine.onChange = nil
+        engine.onPublication = nil
         engine.onNotice = nil
         engines.removeValue(forKey: id)
     }
@@ -66,7 +73,7 @@ final class CommandRoomEngines {
     /// Stops every engine without saving what stopping changes, and forgets them.
     func discardAll() {
         for engine in engines.values {
-            engine.onChange = nil
+            engine.onPublication = nil
             engine.onNotice = nil
             engine.stopAll()
         }

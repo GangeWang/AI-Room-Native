@@ -656,4 +656,65 @@ final class ProjectFlowContinuationTests: ProjectFlowBenchCase {
         flow.plan?.rounds = []
         XCTAssertFalse(flow.lacksSummary || flow.canContinue)
     }
+
+    func testPauseAndStopOnlyAffectTheRunningProjectAndOnlyUntilItSettles() async throws {
+        let b = try await atAcceptance()
+        var other = ProjectFlow(title: "Other", folder: b.source.path, members: [.claude, .codex])
+        other.step = .executing
+        other.plan = b.flow.plan
+        other.plan?.rounds[0].status = .executing
+        b.state.archive.projectFlows.append(other)
+        XCTAssertNil(b.flows.runningProjectID)
+        b.flows.pause(other.id)
+        XCTAssertEqual(b.state.archive.projectFlows.last, other)
+        let latch = hold(b.runner) { $0.access == .stagedWrite }
+        defer { latch.finish() }
+        XCTAssertTrue(b.flows.returnRound(b.id, opinion: "Update"))
+        try await waitUntil { b.runner.requests.last?.access == .stagedWrite }
+        let work = try XCTUnwrap(b.runner.requests.last?.id)
+        XCTAssertEqual(b.flows.runningProjectID, b.id)
+        let old = b.state.archive, count = b.state.saves.count
+        b.state.storageAvailable = false
+        b.flows.pause(b.id)
+        XCTAssertFalse(b.flow.paused, "An active ID must not bypass suspended edits")
+        b.state.storageAvailable = true
+        b.flows.pause(other.id)
+        b.flows.stop(other.id)
+        XCTAssertEqual(b.state.archive, old)
+        XCTAssertEqual(b.state.saves.count, count)
+        XCTAssertFalse(b.runner.cancellations.contains(work))
+        b.flows.pause(b.id)
+        XCTAssertTrue(b.flow.paused)
+        XCTAssertEqual(b.state.archive.projectFlows.last, other)
+        XCTAssertFalse(b.runner.cancellations.contains(work))
+        b.flows.stop(b.id)
+        XCTAssertTrue(b.runner.cancellations.contains(work))
+        XCTAssertEqual(b.flows.runningProjectID, b.id)
+        latch.finish()
+        try await waitUntil { !running }
+        XCTAssertNil(b.flows.runningProjectID)
+        XCTAssertEqual(b.state.archive.projectFlows.last, other)
+    }
+
+    func testLateControlsCannotCancelTheNextProjectAndGlobalStopStillWorks() async throws {
+        let b = try await atAcceptance()
+        let second = try XCTUnwrap(b.flows.create(title: "Second", folder: b.source.path,
+                                                   members: [.claude, .codex], reviewLevel: .standard))
+        let gate = hold(b.runner) { $0.access == .readFiles }
+        defer { gate.finish() }
+        let calls = b.runner.requests.count
+        b.flows.chooseLead(second, agent: .claude)
+        try await waitUntil { b.runner.requests.count == calls + 1 }
+        let plan = try XCTUnwrap(b.runner.requests.last)
+        b.flows.stop(b.id)
+        b.flows.pause(b.id)
+        XCTAssertFalse(b.runner.cancellations.contains(plan.id))
+        XCTAssertEqual(b.flows.runningProjectID, second)
+        b.flows.stop()
+        XCTAssertTrue(b.runner.cancellations.contains(plan.id))
+        gate.finish()
+        try await waitUntil { !running }
+        XCTAssertNil(b.flows.runningProjectID)
+        XCTAssertFalse(try XCTUnwrap(b.state.archive.projectFlows.first { $0.id == b.id }).paused)
+    }
 }
