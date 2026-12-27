@@ -125,7 +125,15 @@ final class DeskPage: HostPage {
 
     private static func canPropose(_ topic: Conversation, _ host: WorkstationHost) -> Bool {
         host.executor(of: topic.agent) != .unavailable && !host.memberLife.proposingMemory.contains(topic.id)
-            && topic.messages.contains { $0.role == .assistant && !$0.body.isEmpty }
+            && topic.hasReplyForMemories
+    }
+
+    private static func continues(_ topic: Conversation) -> Bool {
+        #if os(Windows)
+        return topic.canContinueSession
+        #else
+        return topic.sessionID != nil
+        #endif
     }
 
     private func content(_ agent: MemberID) -> ViewContent? {
@@ -142,7 +150,7 @@ final class DeskPage: HostPage {
             "canEdit": host.storage != .unavailable, "canSave": host.storage == .saved,
             "topic": topic.map {
                 Topic(id: $0.id, title: names.topic($0.title), model: $0.model, effort: $0.effort, workFolder: $0.workFolder,
-                      continues: $0.sessionID != nil, canProposeMemories: Self.canPropose($0, host),
+                      continues: Self.continues($0), canProposeMemories: Self.canPropose($0, host),
                       isProposingMemories: host.memberLife.proposingMemory.contains($0.id))
             },
             "draftLimit": CLIRunOptions.promptLimit,

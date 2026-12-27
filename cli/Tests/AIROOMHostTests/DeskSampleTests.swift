@@ -58,7 +58,9 @@ final class DeskSampleTests: XCTestCase {
     func testReplying() async throws {
         let reply = ChatMessage(id: SampleTestCase.id(14), role: .assistant, body: "測試跑到一半，目前 312 筆通過、0 筆失敗。我先把已經確認的部分",
                                 createdAt: Self.at(6), delivery: .inProgress)
-        bench = try await DeskBench(Self.state([Self.question, Self.answer, Self.next, reply]))
+        // A running reply begins after startup. A saved one would be interrupted.
+        bench = try await DeskBench(Self.state([Self.question, Self.answer, Self.next]))
+        bench.host.state.archive.conversations[0].messages.append(reply)
         bench.host.activity.busyAgents.insert(.claude)
         try await bench.wait("busy") { bench.value("isBusy") as? Bool == true }
         XCTAssertEqual(bench.list("messages").last?["state"] as? String, "replying")

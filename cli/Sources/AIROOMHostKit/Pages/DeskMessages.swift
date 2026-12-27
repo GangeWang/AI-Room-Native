@@ -19,7 +19,7 @@ struct DeskMessages {
         guard let topic else { return [] }
         let words = HostWords(host), last = topic.messages.last?.id
         return topic.messages.map { message in
-            // The archive keeps a reply as running when the app ended before it did.
+            // Legacy snapshots can still carry a running marker after a restart.
             let state: String? = switch message.delivery {
             case .inProgress: isBusy && message.id == last ? "replying" : "interrupted"
             case .interrupted: "interrupted"
@@ -28,9 +28,12 @@ struct DeskMessages {
             }
             // Only replace the engine's unfinished placeholder for display.
             // Keep partial model text and finished or owner-authored replies intact.
-            let abandoned = state == "interrupted" && message.role == .assistant
-                && message.delivery == .inProgress && ArchiveText.deskRunning.matches(message.body)
-            let body = abandoned
+            #if os(Windows)
+            let abandoned = state == "interrupted"
+            #else
+            let abandoned = state == "interrupted" && message.delivery == .inProgress
+            #endif
+            let body = abandoned && message.role == .assistant && ArchiveText.deskRunning.matches(message.body)
                 ? words.pick("回覆中斷，請先核對結果再決定是否重試。",
                              "Reply interrupted. Check the result before deciding whether to retry.")
                 : message.displayedBody(language: words.language)

@@ -191,7 +191,7 @@ public final class DeskEngine: SavedStateBacked, StoppableWork {
             return false
         }
         let topic = archive.conversations[index]
-        let history = topic.messages.filter { !$0.body.isEmpty }
+        let history = topic.messages.filter(\.belongsInHistory)
         let needsNewCopy = !topic.workFolder.isEmpty && desk?.hasCompleteCopy(topic: topic.id) != true
         // Images from the last couple of user turns are re-sent so follow-up
         // questions about them still work (each run is a fresh CLI request).

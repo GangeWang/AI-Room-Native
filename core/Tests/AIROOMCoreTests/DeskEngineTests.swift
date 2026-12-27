@@ -99,6 +99,42 @@ final class DeskEngineTests: XCTestCase {
         XCTAssertEqual(engine.changes[done.id], [])
     }
 
+    #if os(Windows)
+    func testWindowsUnconfirmedRepliesAreNotUsedByTheNextRequestOrMemoryProposal() async throws {
+        let messages: [ChatMessage] = [
+            ChatMessage(role: .user, body: "KEEP-OWNER"),
+            ChatMessage(role: .assistant, body: "KEEP-LEGACY"),
+            ChatMessage(role: .assistant, body: "KEEP-ANSWER", delivery: .completed),
+            ChatMessage(role: .assistant, body: "DROP-HALF", delivery: .interrupted),
+            ChatMessage(role: .assistant, body: "DROP-ERROR", delivery: .failed),
+            ChatMessage(role: .assistant, body: "DROP-RUNNING", delivery: .inProgress)
+        ]
+        var topic = Conversation(agent: .claude, messages: messages)
+        topic.sessionID = "stale"
+        for index in messages.indices.suffix(3) {
+            topic.sessionThrough = messages[index].id
+            topic.messages = Array(messages.prefix(through: index))
+            XCTAssertFalse(topic.canContinueSession)
+        }
+        let state = try SealedState(SavedState(conversations: [topic]), root: root)
+        let runner = ScriptedRunner()
+        let engine = try makeEngine(state, runner: runner)
+        XCTAssertTrue(engine.submit("NEXT-ROUND", attachments: [], to: .claude))
+        try await waitUntil { busy.isEmpty }
+        let request = try XCTUnwrap(runner.requests.first)
+        let session = try XCTUnwrap(request.options.session)
+        XCTAssertNil(session.resumeID)
+        XCTAssertTrue(request.prompt.contains("NEXT-ROUND"))
+        let card = try XCTUnwrap(state.archive.members.first { $0.agent == .claude })
+        let proposal = MemberLife.proposalPrompt(member: card, topic: topic, ownerName: "Owner")
+        for text in [request.prompt, session.fallbackPrompt, proposal] {
+            for message in messages.prefix(3) { XCTAssertTrue(text.contains(message.body), message.body) }
+            for message in messages.suffix(3) { XCTAssertFalse(text.contains(message.body), message.body) }
+        }
+        XCTAssertEqual(Array(state.archive.conversations[0].messages.prefix(messages.count)), messages)
+    }
+    #endif
+
     func testAttachmentRefusalsPreserveExecutorAndOrderedNamesWithoutSending() throws {
         let topic = Conversation(agent: .claude, draft: "unsent")
         let state = try SealedState(SavedState(conversations: [topic]), root: root)

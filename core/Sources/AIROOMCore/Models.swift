@@ -14,6 +14,18 @@ public struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
     /// How the reply ended. Nil in archives saved before it was recorded, and for the owner's messages.
     public var delivery: RoomDelivery?
 
+    // Interrupted output and local failure text are visible to the owner, but
+    // they are not an answer that the Windows app can quote back to a member.
+    var isUnconfirmedReply: Bool {
+        #if os(Windows)
+        return role == .assistant && delivery != nil && delivery != .completed
+        #else
+        return false
+        #endif
+    }
+
+    var belongsInHistory: Bool { !body.isEmpty && !isUnconfirmedReply }
+
     public init(id: UUID = UUID(), role: MessageRole, body: String, createdAt: Date = .now,
                 attachments: [ChatAttachment] = [], modelUsed: String? = nil, delivery: RoomDelivery? = nil) {
         self.id = id
@@ -34,7 +46,7 @@ public struct ChatMessage: Identifiable, Codable, Equatable, Sendable {
         createdAt = try box.decode(Date.self, forKey: .createdAt)
         attachments = try box.decodeIfPresent([ChatAttachment].self, forKey: .attachments) ?? []
         modelUsed = try box.decodeIfPresent(String.self, forKey: .modelUsed)
-        // Only the interface reads this; an unknown value must not cost the owner the message.
+        // Keep older messages readable even if a future delivery status is unknown.
         delivery = (try? box.decodeIfPresent(RoomDelivery.self, forKey: .delivery)) ?? nil
     }
 }
@@ -115,6 +127,11 @@ public struct Conversation: Identifiable, Codable, Equatable, Sendable {
     /// Continue the CLI conversation only when nothing happened since its last reply.
     public var canContinueSession: Bool {
         sessionID != nil && sessionThrough != nil && messages.last?.id == sessionThrough
+            && messages.last?.isUnconfirmedReply != true
+    }
+
+    package var hasReplyForMemories: Bool {
+        messages.contains { $0.role == .assistant && $0.belongsInHistory }
     }
 }
 

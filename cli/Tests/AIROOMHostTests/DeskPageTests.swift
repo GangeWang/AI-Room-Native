@@ -116,12 +116,24 @@ final class DeskPageTests: XCTestCase {
         }
         XCTAssertEqual(bench.list("messages")[3]["body"] as? String,
                        "Reply interrupted. Check the result before deciding whether to retry.")
+        #if os(Windows)
+        var recovered = messages
+        recovered[2].delivery = .interrupted
+        recovered[3].delivery = .interrupted
+        XCTAssertEqual(bench.host.archive.conversations[0].messages, recovered)
+        #else
         XCTAssertEqual(bench.host.archive.conversations[0].messages, messages)
+        #endif
     }
 
     func testAReplyLeftOverFromAnAppThatEndedIsNotShownAsRunning() async throws {
         try await open(Self.state([ChatMessage(role: .user, body: "跑"), ChatMessage(role: .assistant, body: "執行中", delivery: .inProgress)]))
         XCTAssertEqual(bench.list("messages")[1]["state"] as? String, "interrupted")
+        #if os(Windows)
+        bench.host.activity.busyAgents.insert(.claude)
+        try await bench.wait("busy with other work") { bench.value("isBusy") as? Bool == true }
+        XCTAssertEqual(bench.list("messages")[1]["state"] as? String, "interrupted")
+        #endif
     }
 
     // MARK: Attachments
@@ -200,6 +212,20 @@ final class DeskPageTests: XCTestCase {
         XCTAssertTrue(bench.list("topics").contains { $0["title"] as? String == "新名字" && $0["isArchived"] as? Bool == true })
         try await bench.refused("newTopic", code: "stillEmpty")
     }
+
+    #if os(Windows)
+    func testOnlyInterruptedDeskOutputCannotStartMemoriesOrAdvertiseAResume() async throws {
+        let partial = ChatMessage(role: .assistant, body: "尚未確認的輸出", delivery: .inProgress)
+        try await open(Self.state([ChatMessage(role: .user, body: "整理清單"), partial]) {
+            $0.sessionID = "stale"
+            $0.sessionThrough = partial.id
+        })
+        XCTAssertEqual(bench.object("topic")["continues"] as? Bool, false)
+        XCTAssertEqual(bench.object("topic")["canProposeMemories"] as? Bool, false)
+        try await bench.refused("proposeMemories", ["topic": SampleTestCase.id(1).uuidString], code: "nothingToRemember")
+        XCTAssertTrue(bench.runner.calls.isEmpty)
+    }
+    #endif
 
     func testMemoriesAreProposedOnceThereIsAReply() async throws {
         try await open()

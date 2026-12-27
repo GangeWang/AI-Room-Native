@@ -92,7 +92,7 @@ public final class MemberLifeEngine: SavedStateBacked {
         guard state.canEdit, let topic = archive.conversations.first(where: { $0.id == topicID }),
               services.activity.isDeskIdle(topic.agent), !proposingMemory.contains(topicID),
               let member = archive.members.first(where: { $0.agent == topic.agent }), member.executor != .unavailable,
-              topic.messages.contains(where: { $0.role == .assistant && !$0.body.isEmpty }) else { return }
+              topic.hasReplyForMemories else { return }
         proposingMemory.insert(topicID)
         let prompt = MemberLife.proposalPrompt(member: member, topic: topic, ownerName: archive.settings.ownerName)
         let settings = archive.settings

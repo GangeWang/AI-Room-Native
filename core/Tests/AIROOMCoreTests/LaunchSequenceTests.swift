@@ -73,6 +73,27 @@ final class LaunchSequenceTests: XCTestCase {
         return SavedState(rooms: [TeamRoom(entries: [reply])])
     }
 
+    #if os(Windows)
+    func testWindowsRestartSavesOnlyTheInterruptedDeskDelivery() throws {
+        let steps = try fixture()
+        var loaded = unfinished()
+        let file = ChatAttachment(fileName: "題目.txt", kind: .text, mediaType: "text/plain", byteCount: 3)
+        let messages = [
+            ChatMessage(role: .user, body: "保留這句話", attachments: [file]),
+            ChatMessage(role: .assistant, body: "原文", modelUsed: "fixture", delivery: .completed),
+            ChatMessage(role: .assistant, body: "只有一半", attachments: [file], modelUsed: "fixture", delivery: .inProgress)
+        ]
+        let topic = Conversation(agent: .claude, messages: messages, draft: "下一步", draftAttachments: [file])
+        loaded.conversations = [topic]
+        var recovered = topic
+        recovered.messages[2].delivery = .interrupted
+        LaunchSequence.run(.success(loaded), state: steps.state, startsBackgroundWork: false, steps: steps)
+        XCTAssertEqual(steps.state.archive.conversations, [recovered])
+        XCTAssertEqual(try steps.store.load().conversations, [recovered])
+        XCTAssertEqual(loaded.conversations, [topic])
+    }
+    #endif
+
     func testLaunchRecoversBeforeSavingAndStartingBackgroundWork() throws {
         let steps = try fixture()
         LaunchSequence.run(.success(unfinished()), state: steps.state, startsBackgroundWork: true, steps: steps)
