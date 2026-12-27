@@ -1,0 +1,10 @@
+case	expected	observed
+changed-runtime-document	rejected	Wrong checksum for Licenses/Runtime/Swift.txt
+resource-AIROOM.pri	rejected	Missing or empty package file: AIROOM.pri
+resource-Microsoft.UI.pri	rejected	Missing or empty package file: Microsoft.UI.pri
+resource-Microsoft.UI.Xaml.Controls.pri	rejected	Missing or empty package file: Microsoft.UI.Xaml.Controls.pri
+missing-body	rejected	Missing or extra files in package.
+body-required-by-name	rejected	Missing or empty package file: host/airoom-body.exe
+AIROOMCore.dll	rejected	Legacy program or private data in package: AIROOMCore.dll
+state.json	rejected	Legacy program or private data in package: state.json
+device-key-test.dpapi	rejected	Legacy program or private data in package: device-key-test.dpapi
