@@ -31,8 +31,6 @@
                     </ListView.ItemTemplate>
                 </ListView>
             </Expander>
-            <TextBlock x:Name="Journal" Style="{StaticResource StudioCaption}" IsTextSelectionEnabled="True" TextWrapping="Wrap"
-                       AutomationProperties.AutomationId="ProjectWriteJournal" />
             <TextBlock x:Name="Problem" Style="{StaticResource StudioBody}" Foreground="{ThemeResource StudioWarningTextBrush}"
                        TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Assertive"
                        AutomationProperties.AutomationId="ProjectWriteProblem" />
@@ -46,6 +44,8 @@
                 <Button x:Name="Check" Style="{StaticResource StudioButton}" Click="OnCheck"
                         AutomationProperties.AutomationId="ProjectWriteCheck" />
             </controls:StudioWrapPanel>
+            <TextBlock x:Name="Journal" Style="{StaticResource StudioCaption}" IsTextSelectionEnabled="True" TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="ProjectWriteJournal" />
         </StackPanel>
     </Border>
 </UserControl>
