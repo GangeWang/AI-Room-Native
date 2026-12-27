@@ -22,7 +22,17 @@ package final class AgentSessionInput: @unchecked Sendable {
         package var errorDescription: String? {
             switch self {
             case .timedOut: return "Agent stdin did not accept the message before the write deadline."
-            case .pipe(let code): return "Agent stdin: \(String(cString: strerror(code)))."
+            case .pipe(let code):
+                #if os(Windows)
+                // The CRT's shared error buffer can be reused by the next call.
+                let message = withUnsafeTemporaryAllocation(of: CChar.self, capacity: 256) { buffer in
+                    guard let bytes = buffer.baseAddress, strerror_s(bytes, buffer.count, code) == 0 else { return String(code) }
+                    return String(cString: bytes)
+                }
+                return "Agent stdin: \(message)."
+                #else
+                return "Agent stdin: \(String(cString: strerror(code)))."
+                #endif
             }
         }
     }
