@@ -135,14 +135,23 @@ internal static class Program
             _ => new SidebarTarget.Route(sample.Route, sample.Key),
         };
         window.Open(place);
-        var frame = (Frame)content.FindName("ContentFrame");
-        bool Ready() => station.IsOpen && frame.Content is HostPage page && page.IsShowing(sample.Route, sample.Key);
-        for (var wait = 0; !Ready() && wait < 200; wait++) await Task.Delay(10);
-        if (!Ready()) throw new InvalidOperationException($"Requested view did not open for {sample.Name}.");
+        // The shell may be ready before the detached XAML namescope is
+        // available. A missing frame is transient. Never keep a failed lookup.
+        HostPage? Current(FrameworkElement root) =>
+            station.IsOpen && root.FindName("ContentFrame") is Frame { Content: HostPage page }
+            && page.IsShowing(sample.Route, sample.Key) && page.ActualWidth > 0 && page.ActualHeight > 0 ? page : null;
+
+        var ready = Current(content);
+        for (var wait = 0; ready is null && wait < 400; wait++)
+        {
+            await Task.Delay(10);
+            ready = Current(content);
+        }
+        if (ready is null) throw new InvalidOperationException($"Requested view did not open for {sample.Name}.");
 
         if (sample.Route == "live")
         {
-            if (frame.Content is not LivePage live)
+            if (ready is not LivePage live)
                 throw new InvalidOperationException("The live page did not open.");
             for (var wait = 0; !live.HasContent && wait < 200; wait++) await Task.Delay(10);
             if (!live.HasContent) throw new InvalidOperationException("The live page did not receive a snapshot.");
@@ -165,7 +174,7 @@ internal static class Program
             await Task.Delay(320);
         }
         await bitmap.RenderAsync(content);
-        if (!Ready() || frame.Content is not FrameworkElement { ActualWidth: > 0, ActualHeight: > 0 })
+        if (!ReferenceEquals(ready, Current(content)))
             throw new InvalidOperationException($"Requested view not visible in {sample.Name}.");
         Log.Write($"Verified view {sample.Route} in {sample.Name} {theme}.");
         using var stream = new InMemoryRandomAccessStream();
