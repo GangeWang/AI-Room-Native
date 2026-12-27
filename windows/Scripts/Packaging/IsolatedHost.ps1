@@ -14,6 +14,19 @@ function New-DesktopSandbox {
     return $run
 }
 
+# Explicit nonexistent paths prevent account discovery from searching PATH or
+# a vendor installation, even if the test runner itself has those programs.
+function Get-DesktopTestPrograms {
+    param([Parameter(Mandatory)][string] $Run)
+    $folder = Join-Path $Run 'unavailable-cli'
+    if (Test-Path -LiteralPath $folder) { throw 'The isolated CLI folder must not exist.' }
+    $paths = @{}
+    foreach ($name in 'claude','codex','deepseek','antigravity','zcode') {
+        $paths[$name + 'Path'] = Join-Path $folder "$name.exe"
+    }
+    return $paths
+}
+
 function New-DesktopProcessInfo {
     param([string] $Run, [string] $Executable, [string] $HostPath, [string[]] $Arguments)
     $info = [Diagnostics.ProcessStartInfo]::new()

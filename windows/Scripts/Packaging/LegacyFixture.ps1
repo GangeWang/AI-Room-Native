@@ -45,6 +45,11 @@ function New-DesktopLegacySample {
     $project = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
     $source = Join-Path $PSScriptRoot "../../Tests/AIROOMWindowsTests/Fixtures/old-$Version.json"
     $document = Get-Content -LiteralPath $source -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable -DateKind String
+    $paths = Get-DesktopTestPrograms $Run
+    foreach ($field in $paths.Keys) {
+        $legacyField = if ($field -ceq 'zcodePath') { 'zCodePath' } else { $field }
+        $document.settings[$legacyField] = $paths[$field]
+    }
     $document.settings.checkForUpdates = $false
     $document.settings.userName = "搬移測試 $Version 🪟"
     $document.settings.workspacePath = Join-Path $Run 'work'
@@ -80,6 +85,7 @@ function New-DesktopLegacySample {
         Topic = $topic
         Project = $project
         Owner = $document.settings.userName
+        Programs = $paths
         Version = $Version
         AttachmentCount = if ($WithExtraFiles) { 9 } else { 1 }
     }
@@ -117,6 +123,12 @@ function Assert-DesktopMigrated {
     if ($state.settings.userName -cne $Owner -or $state.conversations[0].draft -cne '合成Draft' -or
         $state.conversations[0].messages[0].body -cne '合成Body' -or $state.members[0].name -cne '合成Name') {
         throw 'Migrated owner, member, message or draft mismatch.'
+    }
+    foreach ($field in $Sample.Programs.Keys) {
+        if ($state.settings[$field] -cne $Sample.Programs[$field] -or
+            (Test-Path -LiteralPath $Sample.Programs[$field])) {
+            throw "Migration did not preserve the isolated CLI setting for $field."
+        }
     }
     if ($state.settings.checkForUpdates -or $state.autoChat.enabled -or $state.dailyOpening.enabled -or
         !$state.schedules.Count -or @($state.schedules | Where-Object { $_.enabled }).Count) {

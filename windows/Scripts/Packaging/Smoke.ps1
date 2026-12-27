@@ -30,6 +30,7 @@ function Initialize-DesktopProfile {
         schedulesPaused = $true
         dailyOpening = @{ enabled = $false }
     }
+    $seed.settings += Get-DesktopTestPrograms $Run
     $seed | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Run 'app/data/state.json') -Encoding utf8NoBOM
 }
 
