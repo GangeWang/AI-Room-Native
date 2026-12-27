@@ -16,7 +16,7 @@ public sealed class HostFactAttribute : FactAttribute
 public sealed class RealHostTests : IDisposable
 {
     private const string Member = "Claude Code";
-    private readonly string folder = Directory.CreateTempSubdirectory("airoom-real-").FullName;
+    private readonly DirectoryInfo folder = Directory.CreateTempSubdirectory("airoom-real-");
     private readonly BlockingCollection<Action> queue = [];
     private readonly List<HostProcess> hosts = [];
     private readonly HostClient client;
@@ -25,20 +25,26 @@ public sealed class RealHostTests : IDisposable
 
     public void Dispose()
     {
-        foreach (var host in hosts) try { Process.GetProcessById(host.Id).WaitForExit(5000); } catch (Exception error) when (error is ArgumentException or InvalidOperationException) { }
-        Directory.Delete(folder, recursive: true);
+        foreach (var host in hosts)
+        {
+            // An assertion can end the test before Quit. Let that child release its lock too.
+            try { host.Input.Dispose(); } catch (InvalidOperationException) { }
+            try { using var process = Process.GetProcessById(host.Id); process.WaitForExit(5000); }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException) { }
+        }
+        folder.Delete(recursive: true);
     }
 
-    private HostClient Client() => new(() =>
+    private HostProcess StartHost()
     {
-        var empty = Directory.CreateDirectory(Path.Combine(folder, "home")).FullName;
-        var host = new HostProcess(HostFactAttribute.Executable!, new Dictionary<string, string?>
-        {
-            ["USERPROFILE"] = empty, ["LOCALAPPDATA"] = empty, ["APPDATA"] = empty, ["HOME"] = empty
-        });
+        var host = new HostProcess(HostFactAttribute.Executable!,
+            OfflineProfile.ForChild(folder, Environment.GetEnvironmentVariable("PATH")), inheritEnvironment: false);
         hosts.Add(host);
         return host;
-    }, Path.Combine(folder, "data"), queue.Add);
+    }
+
+    private string Data => Path.Combine(folder.FullName, "data");
+    private HostClient Client() => new(StartHost, Data, queue.Add);
 
     private void Run(HostClient on, Func<bool> until)
     {
@@ -55,10 +61,13 @@ public sealed class RealHostTests : IDisposable
     [HostFact]
     public async Task TypedTextSurvivesACrashOfTheHostAndASecondHostIsRefused()
     {
+        OfflineProfile.Seed(Data);
         client.Start();
         var (shell, desk) = (client.Open("shell"), client.Open("desk", Member));
         Run(client, () => shell.Value<bool>("isLoaded") && desk.IsCurrent);
+        Assert.Equal("dev", client.Version); // No AIROOM_VERSION from the test runner.
         Assert.Equal("saved", shell.Value<string>("storage"));
+        Assert.Equal("QA", shell.Value<string>("ownerName"));
         Assert.Contains(Member, shell.Entries("members").Select(entry => entry.Key));
         await client.Call("desk.draft", new { agent = Member, text = "還沒送出 🍵", edit = 1 });
         Run(client, () => desk.Value<Draft>("draft") is { Edit: 1 });
@@ -72,8 +81,10 @@ public sealed class RealHostTests : IDisposable
         var crashed = Stopwatch.StartNew();
         Process.GetProcessById(hosts[0].Id).Kill();
         Run(client, () => client.State == HostState.Restarting);
-        Run(client, () => client.State == HostState.Ready && desk.IsCurrent && desk.Value<Draft>("draft") is { Text.Length: > 0 });
+        Run(client, () => client.State == HostState.Ready && shell.IsCurrent && shell.Value<bool>("isLoaded") &&
+            desk.IsCurrent && desk.Value<Draft>("draft") is { Text.Length: > 0 });
         Assert.InRange(crashed.ElapsedMilliseconds, 0, 5000);
+        Assert.Equal("QA", shell.Value<string>("ownerName"));
         Assert.Equal(new Draft("還沒送出 🍵", 0), desk.Value<Draft>("draft"));
 
         Assert.Null(await client.Quit());
@@ -83,24 +94,20 @@ public sealed class RealHostTests : IDisposable
     [HostFact]
     public async Task PreparationCannotWriteInOldDataOrProvideALockForAnotherFolder()
     {
-        using var host = new HostProcess(HostFactAttribute.Executable!, new Dictionary<string, string?>
-        {
-            ["APPDATA"] = folder, ["LOCALAPPDATA"] = folder, ["USERPROFILE"] = folder, ["HOME"] = folder
-        });
-        hosts.Add(host);
+        using var host = StartHost();
         var connection = new HostConnection(host.Input, host.Output, _ => { });
         try
         {
-            await connection.Hello;
-            var first = Path.Combine(folder, "first");
-            var second = Directory.CreateDirectory(Path.Combine(folder, "second")).FullName;
+            Assert.Equal("dev", await connection.Hello);
+            var first = Path.Combine(folder.FullName, "first");
+            var second = folder.CreateSubdirectory("second").FullName;
             using var locked = File.Open(Path.Combine(second, ".airoom-host.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
             Assert.Equal("oldAppUnreadable", (await Assert.ThrowsAsync<HostException>(
                 () => connection.Call("oldApp.bring", new { root = first }))).Code);
             Assert.Equal("folderInUse", (await Assert.ThrowsAsync<HostException>(
                 () => connection.Call("start", new { protocol = HostWire.Version, root = second }))).Code);
 
-            var old = Directory.CreateDirectory(Path.Combine(folder, "AIROOMNative")).FullName;
+            var old = folder.CreateSubdirectory(Path.Combine("APPDATA", "AIROOMNative")).FullName;
             var original = Path.Combine(old, "state.json");
             await File.WriteAllTextAsync(original, "{}");
             foreach (var call in new[] { "oldApp.look", "oldApp.bring", "oldApp.abandon", "start" })
@@ -122,14 +129,11 @@ public sealed class RealHostTests : IDisposable
     [HostFact]
     public async Task OldDataIsLookedForBeforeAnythingIsOpened()
     {
-        using var host = new HostProcess(HostFactAttribute.Executable!, new Dictionary<string, string?>
-        {
-            ["APPDATA"] = folder, ["LOCALAPPDATA"] = folder, ["USERPROFILE"] = folder
-        });
-        hosts.Add(host);
+        using var host = StartHost();
         var connection = new HostConnection(host.Input, host.Output, _ => { });
-        await connection.Hello;
-        var root = Path.Combine(folder, "data").Replace('\\', '/');
+        Assert.Equal("dev", await connection.Hello);
+        var root = Data.Replace('\\', '/');
+        Assert.False(Directory.Exists(root));
         var look = await connection.Call("oldApp.look", new { root });
         Assert.False(look.GetProperty("found").GetBoolean());
         Assert.True(look.GetProperty("isNew").GetBoolean());

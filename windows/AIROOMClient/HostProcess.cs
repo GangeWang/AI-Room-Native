@@ -17,6 +17,10 @@ public sealed class HostProcess : IHostProcess
     private readonly Process process;
 
     public HostProcess(string executable, IReadOnlyDictionary<string, string?>? environment = null)
+        : this(executable, environment, inheritEnvironment: true) { }
+
+    /// <summary>With inheritance off only the supplied environment reaches the host.</summary>
+    public HostProcess(string executable, IReadOnlyDictionary<string, string?>? environment, bool inheritEnvironment)
     {
         var start = new ProcessStartInfo(executable)
         {
@@ -24,7 +28,9 @@ public sealed class HostProcess : IHostProcess
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = Path.GetDirectoryName(executable)!
         };
-        foreach (var (name, value) in environment ?? new Dictionary<string, string?>()) start.Environment[name] = value;
+        if (!inheritEnvironment) start.Environment.Clear();
+        if (environment != null)
+            foreach (var (name, value) in environment) start.Environment[name] = value;
         process = Process.Start(start)!;
         Id = process.Id;
         process.ErrorDataReceived += (_, line) => { if (line.Data is { } text) Trace.WriteLine(text, "airoom-host"); };

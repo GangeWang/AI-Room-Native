@@ -31,12 +31,8 @@ public sealed class RealBodyTests : IDisposable
             StandardErrorEncoding = Encoding.UTF8
         };
         info.Environment.Clear();
-        foreach (var key in new[] { "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP" })
-            info.Environment[key] = root.CreateSubdirectory(key).FullName;
-        info.Environment["SystemRoot"] = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        var swift = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')
-            .FirstOrDefault(path => Path.IsPathFullyQualified(path) && File.Exists(Path.Combine(path, "swiftCore.dll")));
-        info.Environment["PATH"] = Environment.SystemDirectory + (swift is null ? "" : ";" + swift);
+        foreach (var (key, value) in OfflineProfile.ForChild(root, Environment.GetEnvironmentVariable("PATH")))
+            info.Environment[key] = value;
         info.Environment["AIROOM_BODY_SECRET"] = secret;
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         child = Process.Start(info)!;
