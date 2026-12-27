@@ -10,6 +10,7 @@ internal sealed class StageActions(Workstation station)
     public LiveState? Current { get; private set; }
     public event Action? Refresh;
     public bool Editable => Current?.CanSetUp == true && !writes.Pending;
+    public bool CanDisconnect => Current?.CanDisconnect == true && !writes.Pending;
 
     public void Accept(LiveState state)
     {
@@ -38,7 +39,7 @@ internal sealed class StageActions(Workstation station)
 
     public async Task<bool> Disconnect(string method, object? fields = null)
     {
-        if (Current is not { Show.Active: false, Stage.Busy: false, Obs.Pending: false } || writes.Pending) return false;
+        if (!CanDisconnect) return false;
         return await Request(station.Do(method, fields));
     }
 

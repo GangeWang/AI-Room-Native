@@ -114,7 +114,7 @@ public sealed partial class CharacterSetup : UserControl
         if (Port.Value != member.Port) Port.Value = member.Port;
         var disconnect = connected || member.Connection == "reconnecting";
         ConnectButton.Content = disconnect ? T.Of("中斷連線", "Disconnect") : T.Of("連線", "Connect");
-        ConnectButton.IsEnabled = disconnect ? actions.Editable : avatar && !duplicates;
+        ConnectButton.IsEnabled = disconnect ? actions.CanDisconnect : avatar && !duplicates;
         Label(ConnectButton, ConnectButton.Content.ToString()!);
         Link.Text = member.Connection switch
         {

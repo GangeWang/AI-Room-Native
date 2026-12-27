@@ -21,6 +21,9 @@
     <Compile Include="..\AIROOMDesktop\Pages\Projects\ProjectWritePrompt.cs" Link="ProjectWritePrompt.cs" />
     <Compile Include="..\AIROOMDesktop\Installation.cs" Link="Installation.cs" />
     <Compile Include="..\AIROOMDesktop\Pages\Live\LiveDraft.cs" Link="LiveDraft.cs" />
+    <Compile Include="..\AIROOMDesktop\Pages\Live\LiveState.cs" Link="LiveState.cs" />
+    <Compile Include="..\AIROOMDesktop\Backend\Models.cs" Link="Models.cs" />
+    <Compile Include="..\AIROOMDesktop\T.cs" Link="T.cs" />
   </ItemGroup>
 
   <ItemGroup>

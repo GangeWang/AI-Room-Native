@@ -95,7 +95,7 @@ public sealed partial class BroadcastSetup : UserControl
         Notes.IsEnabled = Output.IsEnabled = editing;
         Apply.IsEnabled = editing && changed && double.IsFinite(Port.Value) && Port.Value == Math.Truncate(Port.Value);
         ClearSecret.IsEnabled = editing && obs.HasPassword && !changed;
-        ConnectButton.IsEnabled = editing && (!changed || obs.Connection == "connected");
+        ConnectButton.IsEnabled = obs.Connection == "connected" ? actions.CanDisconnect && !confirming : editing && !changed;
         BuildScene.IsEnabled = editing && !changed && !now.Show.DuplicatePort && obs.Connection == "connected" && now.Show.Hosts.Length > 0;
         PortNote.Visibility = portEdited ? Visibility.Visible : Visibility.Collapsed;
         if (portEdited) Secret.PlaceholderText = T.Of("新伺服器的密碼", "New server password");

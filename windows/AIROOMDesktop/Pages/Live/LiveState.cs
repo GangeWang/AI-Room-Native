@@ -35,7 +35,9 @@ internal sealed record LiveState(ShowStatus Show, StageStatus Stage, BroadcastSt
     IReadOnlyList<HostLook> Cast, IReadOnlyList<VoiceChoice> Voices)
 {
     public IReadOnlyList<HostLook> Enabled => [.. Cast.Where(member => member.Enabled)];
-    public bool CanSetUp => Show.CanEdit && Show.CanSave && !Show.Active && !Stage.Busy && !Obs.Pending;
+    // Disconnecting an idle studio does not write or forget the saved connection.
+    public bool CanDisconnect => !Show.Active && !Stage.Busy && !Obs.Pending;
+    public bool CanSetUp => Show.CanEdit && Show.CanSave && CanDisconnect;
 
     public static LiveState? Read(HostView view)
     {
