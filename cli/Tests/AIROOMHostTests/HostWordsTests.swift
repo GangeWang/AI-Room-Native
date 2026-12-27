@@ -87,7 +87,7 @@ final class HostWordsTests: SampleTestCase {
     func testEveryReportHasWordsThatDoNotNameAMac() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-words-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let copy = URL(fileURLWithPath: "C:/copy"), failure = LocalBackupError.externalBackupTooLarge(maximumMiB: 64)
+        let failure = LocalBackupError.externalBackupTooLarge(maximumMiB: 64)
         for language in [InterfaceLanguage.zhTW, .english] {
             try HostBench.store(root).save(Self.studio(language))
             let host = try HostBench.workstation(root)

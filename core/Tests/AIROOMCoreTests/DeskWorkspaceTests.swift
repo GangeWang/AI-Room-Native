@@ -452,7 +452,8 @@ extension DeskWorkspaceTests {
         try useFixtureTrash()
         let (topic, _) = try createLegacyWriteBack(swappedBaseline: false)
         XCTAssertEqual(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path)?.action, .recover)
-        try desk.recover(topic: topic, agent: .claude, original: original.path)
+        let result = try desk.recover(topic: topic, agent: .claude, original: original.path)
+        XCTAssertTrue(result.remainingSnapshots.isEmpty)
         XCTAssertNil(desk.recoveryNotice(topic: topic, agent: .claude, original: original.path))
         XCTAssertEqual(read(original.appendingPathComponent("a.txt")), "v1")
     }

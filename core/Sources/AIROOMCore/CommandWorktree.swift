@@ -256,8 +256,8 @@ public actor CommandWorktree {
         func git(_ arguments: [String]) throws -> GitResult {
             try commands.check(scoped + arguments, in: workspace.work, environment: environment)
         }
-        try git(["read-tree", expectedHead])
-        try git(["add", "--all", "--", selected])
+        _ = try git(["read-tree", expectedHead])
+        _ = try git(["add", "--all", "--", selected])
         let tree = try git(["write-tree"]).output.trimmingCharacters(in: .newlines)
         let diff = ["diff-tree", "--no-commit-id", "-r", "--no-renames", "--no-ext-diff", "--no-textconv"]
         let touched = try git(diff + ["--name-only", "-z", expectedHead, tree]).stdout

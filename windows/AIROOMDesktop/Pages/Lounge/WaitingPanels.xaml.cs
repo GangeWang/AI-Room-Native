@@ -31,7 +31,7 @@ public sealed partial class WaitingPanels : UserControl
         questions.Show([.. asked.Select(question => question.Id.ToString())], (id, row) =>
         {
             var question = asked.First(one => one.Id.ToString() == id);
-            row.Show(art, state.Member(question.Agent)?.Look, T.Of("問你：", "asks: ") + question.Text, "", 
+            row.Show(art, state.Member(question.Agent)?.Look, T.Of("問你：", "asks: ") + question.Text, "",
                 answering == question.Id ? T.Of("回答中", "Answering") : T.Of("回答", "Answer"), T.Of("略過", "Skip"), $"{question.Name}：{question.Text}");
             row.IsEnabled = state.CanEdit;
         });

@@ -14,7 +14,7 @@ final class FileLockTableTests: XCTestCase {
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: virtualRoot.deletingLastPathComponent()) }
 
     /// A link can appear between two claims. Windows follows links itself, so these are real junctions.
-    private final class LinkedFiles: FileManager {
+    private final class LinkedFiles: FileManager, @unchecked Sendable {
         func link(_ path: String, to destination: String) {
             let link = URL(fileURLWithPath: path), folder = link.deletingLastPathComponent()
             // "/etc" stands for a folder outside the worktree.
