@@ -7,6 +7,28 @@ import XCTest
 /// The desk in the states of the reference pictures, on made-up data. With AIROOM_SAMPLES they are written down.
 @MainActor
 final class DeskSampleTests: XCTestCase {
+    func testSampleIgnoresLateUpdatesAndKeepsOnlyTheCurrentResetAndItsDeltas() throws {
+        let client = HostClientDouble()
+        func send(_ number: Int, key: String, reset: Bool = false) throws {
+            var line: [String: Any] = ["view": "desk", "key": key, "set": ["n": number]]
+            if reset { line["reset"] = true }
+            try client.take(JSONSerialization.data(withJSONObject: line))
+        }
+        try send(0, key: "a")
+        try send(1, key: "b", reset: true)
+        XCTAssertTrue(client.sampleFrames("desk", key: "a").isEmpty)
+        try send(2, key: "a", reset: true)
+        try send(3, key: "a", reset: true)
+        try send(4, key: "b")
+        try send(5, key: "a")
+        let frames = client.sampleFrames("desk", key: "a")
+        XCTAssertEqual(frames.compactMap { ($0["set"] as? [String: Int])?["n"] }, [3, 5])
+        XCTAssertTrue(client.sampleFrames("shell", key: "a").isEmpty)
+        XCTAssertNil(client.samplePages([("desk", "a"), ("shell", "")]))
+        let pages = try XCTUnwrap(client.samplePages([("desk", "a"), ("desk", "b")]))
+        XCTAssertEqual(pages.compactMap { $0["key"] as? String }, ["a", "b"])
+    }
+
     private var bench: DeskBench!
     override func tearDown() async throws { bench?.close() }
 

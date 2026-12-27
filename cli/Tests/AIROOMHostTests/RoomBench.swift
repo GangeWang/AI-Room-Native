@@ -123,19 +123,13 @@ final class RoomBench {
         for (name, id) in routes { try await call("close", ["view": name, "key": id]) }
         client.forget()
         for (name, id) in routes { try await call("open", ["view": name, "key": id]) }
-        // A previously scheduled delta can be delivered while close/open
-        // is in flight. Only a reset for this exact route can stand on its own.
-        func full(_ name: String, _ key: String) -> [String: Any]? {
-            client.views(name).last { $0["reset"] as? Bool == true && $0["key"] as? String == key }
-        }
-        try await wait("sample") { full("shell", "") != nil && full(view, key) != nil }
-        let shell = try XCTUnwrap(full("shell", ""))
-        let page = try XCTUnwrap(full(view, key))
+        try await wait("sample") { client.samplePages(routes) != nil }
+        let pages = try XCTUnwrap(client.samplePages(routes))
         let bytes = host.archive.rooms.flatMap(\.entries).flatMap(\.images).reduce(into: [String: String]()) {
             $0[$1.id.uuidString] = (try? host.state.persistence?.loadAttachment(id: $1.id))?.base64EncodedString()
         }
         let text = String(decoding: try JSONSerialization.data(withJSONObject: [
-            "route": view, "key": key, "lines": [shell, page], "attachments": bytes
+            "route": view, "key": key, "lines": pages, "attachments": bytes
         ], options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]), as: UTF8.self)
         XCTAssertFalse(text.contains(NSUserName() + "/"), "A sample must not say where it was made.")
         try Data(text.utf8).write(to: URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(name + ".json"))

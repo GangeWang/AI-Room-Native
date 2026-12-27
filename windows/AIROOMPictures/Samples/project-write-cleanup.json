@@ -337,6 +337,7 @@
           "title" : "茶館官網改版"
         },
         "round" : null,
+        "runningProject" : null,
         "steps" : [
           "討論",
           "定負責人",
@@ -358,7 +359,7 @@
 
           ],
           "project" : "00000000-0000-4000-8000-000000000001",
-          "ticket" : "AAECF0C3-5F55-4AD5-A121-14A4BCA1446C"
+          "ticket" : "05C79BA1-5C82-465A-AB86-E0E467D56838"
         }
       },
       "view" : "projects"
@@ -380,7 +381,7 @@
             "index.html"
           ],
           "project" : "00000000-0000-4000-8000-000000000001",
-          "ticket" : "72C17A79-C2DD-40E6-9DE3-808811B0888A"
+          "ticket" : "7C454EF8-1CAF-49D0-9A50-F52A280FA33F"
         }
       },
       "view" : "projects"

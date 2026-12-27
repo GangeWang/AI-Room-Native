@@ -345,6 +345,7 @@
           "title" : "菜單頁",
           "total" : 1
         },
+        "runningProject" : null,
         "steps" : [
           "討論",
           "定負責人",

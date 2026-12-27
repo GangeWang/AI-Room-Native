@@ -234,14 +234,13 @@ final class CommandBench {
     /// Asks for the pages afresh and writes them where AIROOMPictures finds them.
     func sample(_ name: String, key: String = "", room: UUID? = nil) async throws {
         guard let folder = ProcessInfo.processInfo.environment["AIROOM_SAMPLES"] else { return }
-        client.forget()
         let views = [("shell", ""), ("command-rooms", key)] + (room.map { [("command-room", $0.uuidString)] } ?? [])
-        for (view, key) in views {
-            try await call("close", ["view": view, "key": key])
-            try await call("open", ["view": view, "key": key])
-        }
-        try await wait("sample") { views.allSatisfy { !client.views($0.0).isEmpty } }
-        var text = String(decoding: try JSONSerialization.data(withJSONObject: ["route": "command-rooms", "key": key, "lines": views.map { client.views($0.0)[0] }],
+        for (view, key) in views { try await call("close", ["view": view, "key": key]) }
+        client.forget()
+        for (view, key) in views { try await call("open", ["view": view, "key": key]) }
+        try await wait("sample") { client.samplePages(views) != nil }
+        let pages = try XCTUnwrap(client.samplePages(views))
+        var text = String(decoding: try JSONSerialization.data(withJSONObject: ["route": "command-rooms", "key": key, "lines": pages],
                                                               options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]), as: UTF8.self)
         for place in Set([root.path, root.standardizedFileURL.path, root.resolvingSymlinksInPath().path]) {
             text = text.replacingOccurrences(of: place, with: "C:/範例")

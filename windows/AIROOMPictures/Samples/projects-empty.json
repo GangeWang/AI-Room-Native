@@ -131,6 +131,7 @@
         ],
         "maxWaivers" : 2,
         "olderCount" : 0,
+        "runningProject" : null,
         "steps" : [
           "討論",
           "定負責人",

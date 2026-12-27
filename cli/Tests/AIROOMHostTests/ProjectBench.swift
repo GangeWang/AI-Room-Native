@@ -134,16 +134,19 @@ final class ProjectBench {
         try await open(key ?? self.key)
         try await call("close", ["view": "shell", "key": ""])
         try await call("open", ["view": "shell", "key": ""])
-        try await wait("sample") { !client.views("shell").isEmpty }
+        try await wait("sample") {
+            !client.sampleFrames("shell", key: "").isEmpty && !client.sampleFrames("projects", key: self.key).isEmpty
+        }
         if waitForWriteCheck {
             try await wait("verified project write") { self.object("writeRecovery")["checking"] as? Bool == false }
         }
         // Asynchronous recovery verification follows the reset. Replay the actual
         // sequence of updates so the view never sees a fabricated approval.
-        let rows = client.views("projects")
-        let page = waitForWriteCheck ? rows : [rows[0]]
+        let shell = try XCTUnwrap(client.sampleFrames("shell", key: "").first)
+        let rows = client.sampleFrames("projects", key: self.key)
+        let page = waitForWriteCheck ? rows : [try XCTUnwrap(rows.first)]
         var text = String(decoding: try JSONSerialization.data(withJSONObject: [
-            "route": "projects", "key": self.key, "lines": [client.views("shell")[0]] + page, "answers": answers
+            "route": "projects", "key": self.key, "lines": [shell] + page, "answers": answers
         ], options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]), as: UTF8.self)
         for place in Set([root.path, root.standardizedFileURL.path, root.resolvingSymlinksInPath().path]) {
             text = text.replacingOccurrences(of: place, with: "C:/範例")

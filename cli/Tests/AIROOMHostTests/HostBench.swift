@@ -25,6 +25,20 @@ final class HostClientDouble: @unchecked Sendable {
     func read(_ reads: Bool) { lock.withLock { isReading = reads; lock.broadcast() } }
     func leave() { lock.withLock { isGone = true; lock.broadcast() } }
     func views(_ name: String) -> [[String: Any]] { lines.filter { $0["view"] as? String == name } }
+
+    /// A late update from before a close/reopen is not a complete page. Some
+    /// samples also need the verification updates that followed the reset.
+    func sampleFrames(_ name: String, key: String) -> [[String: Any]] {
+        let rows = views(name).filter { $0["key"] as? String == key }
+        guard let start = rows.lastIndex(where: { $0["reset"] as? Bool == true }) else { return [] }
+        return Array(rows[start...])
+    }
+
+    func samplePages(_ routes: [(String, String)]) -> [[String: Any]]? {
+        let pages = routes.compactMap { sampleFrames($0.0, key: $0.1).first }
+        return pages.count == routes.count ? pages : nil
+    }
+
     func answer(_ id: Int) -> [String: Any]? { lines.first { $0["id"] as? Int == id } }
 }
 

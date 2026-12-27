@@ -154,16 +154,16 @@ final class DeskBench {
     /// attachments go along; places on this computer do not.
     func sample(_ name: String) async throws {
         guard let folder = ProcessInfo.processInfo.environment["AIROOM_SAMPLES"] else { return }
+        let views = [("shell", ""), ("desk", agent.rawValue)]
+        for (view, key) in views { try await call("close", ["view": view, "key": key]) }
         client.forget()
-        for (view, key) in [("shell", ""), ("desk", agent.rawValue)] {
-            try await call("close", ["view": view, "key": key])
-            try await call("open", ["view": view, "key": key])
-        }
-        try await wait("sample") { !client.views("shell").isEmpty && !client.views("desk").isEmpty }
+        for (view, key) in views { try await call("open", ["view": view, "key": key]) }
+        try await wait("sample") { client.samplePages(views) != nil }
+        let pages = try XCTUnwrap(client.samplePages(views))
         let pictures = (host.archive.conversations.flatMap { $0.messages.flatMap(\.attachments) } + host.attachments(for: agent)).filter { $0.kind == .image }
         let bytes = pictures.reduce(into: [String: String]()) { $0[$1.id.uuidString] = (try? host.state.persistence?.loadAttachment(id: $1.id))?.base64EncodedString() }
         var text = String(decoding: try JSONSerialization.data(withJSONObject: [
-            "route": "desk", "key": agent.rawValue, "lines": [client.views("shell")[0], client.views("desk")[0]], "attachments": bytes
+            "route": "desk", "key": agent.rawValue, "lines": pages, "attachments": bytes
         ], options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes]), as: UTF8.self)
         for place in Set([root.path, root.standardizedFileURL.path, root.resolvingSymlinksInPath().path]) {
             text = text.replacingOccurrences(of: place, with: "C:/範例")

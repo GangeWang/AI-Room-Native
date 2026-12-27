@@ -366,6 +366,7 @@
           "title" : "首頁",
           "total" : 3
         },
+        "runningProject" : null,
         "steps" : [
           "討論",
           "定負責人",
