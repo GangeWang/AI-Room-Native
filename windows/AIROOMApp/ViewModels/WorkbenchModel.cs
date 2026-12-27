@@ -880,11 +880,11 @@ public sealed partial class WorkbenchModel : ObservableObject
         RefreshDesk(topic.Id);
         if (DeskChanges[topic.Id].BlocksFolderChange)
         {
-            StatusMessage = DeskChanges[topic.Id].Describe(Archive.Settings.Language);
+            StatusMessage = WorkspaceNotice.Describe(DeskChanges[topic.Id], Archive.Settings.Language);
             return;
         }
         try { Desk.Discard(topic.Id); }
-        catch (Exception error) { StatusMessage = error.Message; return; }
+        catch (Exception error) { StatusMessage = WorkspaceNotice.Failure(error, Archive.Settings.Language); return; }
         topic.WorkFolder = path is null ? "" : Path.GetFullPath(path);
         topic.SessionID = null; // a different folder starts a new CLI conversation
         RefreshDesk(topic.Id);
@@ -903,7 +903,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         }
         catch (Exception error)
         {
-            StatusMessage = $"拒絕寫入，請檢查差異及衝突: {error.Message}";
+            StatusMessage = WorkspaceNotice.WriteFailure(error, Archive.Settings.Language);
         }
         RefreshDesk(topic.Id);
     }
@@ -924,13 +924,13 @@ public sealed partial class WorkbenchModel : ObservableObject
             }
             // The CLI conversation still remembers those edits; tell it before the next message.
             topic.SessionNotes.Add("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）");
-            StatusMessage = "已恢復到這一輪開始前的樣子。";
+            StatusMessage = DeskUndoNotice.Restored(Archive.Settings.Language);
             Persist();
             OnPropertyChanged(nameof(TopicsVersion));
         }
         catch (Exception error)
         {
-            StatusMessage = $"無法撤銷: {error.Message}";
+            StatusMessage = DeskUndoNotice.Failure(error, Archive.Settings.Language);
         }
         RefreshDesk(topic.Id);
     }
@@ -941,7 +941,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         var topic = ActiveTopic(agent);
         if (topic is null) return;
         try { Desk.Discard(topic.Id); }
-        catch (Exception error) { StatusMessage = error.Message; }
+        catch (Exception error) { StatusMessage = WorkspaceNotice.Failure(error, Archive.Settings.Language); }
         RefreshDesk(topic.Id);
     }
 

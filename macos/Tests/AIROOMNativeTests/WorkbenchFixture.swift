@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import AIROOMCore
 @testable import AIROOMNative
 
@@ -19,4 +21,30 @@ struct WorkbenchFixture {
                                obs: OBSController(client: TestOBS()), startsBackgroundWork: false,
                                quotaReader: quotaReader)
     }
+}
+
+/// Inspect the real SwiftUI hierarchy without taking keyboard focus or changing the user's window.
+@MainActor
+func withWorkbenchWindow<Content: View>(
+    size: CGSize, @ViewBuilder content: () -> Content,
+    actions: @MainActor (NSWindow, NSView) async throws -> Void
+) async throws {
+    _ = NSApplication.shared
+    let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.alphaValue = 0
+    window.animationBehavior = .none
+    let host = NSHostingView(rootView: content())
+    window.contentView = host
+    window.orderBack(nil)
+    let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+    let previous = NSApp.accessibilityAttributeValue(enhanced) as? Bool ?? false
+    NSApp.accessibilitySetValue(true, forAttribute: enhanced)
+    defer {
+        if let sheet = window.attachedSheet { window.endSheet(sheet) }
+        NSApp.accessibilitySetValue(previous, forAttribute: enhanced)
+        window.close()
+    }
+    try await actions(window, host)
 }

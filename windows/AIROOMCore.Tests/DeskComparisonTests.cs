@@ -43,6 +43,34 @@ public sealed class DeskComparisonTests : IDisposable
     }
 
     [Fact]
+    public void FailedComparisonStillAllowsUndoWithoutLosingTheFirstRound()
+    {
+        var note = Path.Combine(copy, "note.txt");
+        var blocked = Path.Combine(copy, ".env");
+        desk.BeginRound(topic, MemberID.Codex, source);
+        File.WriteAllText(note, "first");
+        desk.BeginRound(topic, MemberID.Codex, source);
+        File.WriteAllText(note, "second");
+        File.WriteAllText(blocked, "fixture-only");
+        var failure = DeskComparison.Read(desk, topic);
+        Assert.NotNull(failure.Failure);
+        Assert.False(failure.CanApply);
+        Assert.True(desk.CanUndo(topic));
+
+        desk.UndoRound(topic, MemberID.Codex, source);
+
+        Assert.Equal("first", File.ReadAllText(note));
+        Assert.False(File.Exists(blocked));
+        Assert.False(desk.CanUndo(topic));
+        var recovered = DeskComparison.Read(desk, topic, failure);
+        Assert.Null(recovered.Failure);
+        Assert.True(recovered.CanApply);
+        Assert.Equal("note.txt", Assert.Single(recovered.Changes).Path);
+        Assert.Equal("original", File.ReadAllText(Path.Combine(source, "note.txt")));
+        Assert.False(File.Exists(Path.Combine(source, ".env")));
+    }
+
+    [Fact]
     public void LosingTheCopyDoesNotShowAStaleListAsActionable()
     {
         File.WriteAllText(Path.Combine(copy, "note.txt"), "changed");
@@ -61,6 +89,205 @@ public sealed class DeskComparisonTests : IDisposable
         Assert.False(empty.BlocksFolderChange);
         Assert.Empty(empty.Changes);
     }
+
+    [Fact]
+    public void InterruptedRoundPreparationCannotOfferAnIncompleteUndo()
+    {
+        var note = Path.Combine(copy, "note.txt");
+        File.WriteAllText(note, "keep this draft");
+        File.WriteAllText(Path.Combine(copy, ".env"), "fixture-only");
+        using (File.Open(note, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => desk.BeginRound(topic, MemberID.Codex, source));
+        }
+        Assert.NotNull(DeskComparison.Read(desk, topic).Failure);
+        var available = desk.CanUndo(topic);
+        var error = Record.Exception(() => desk.UndoRound(topic, MemberID.Codex, source));
+        Assert.True(File.Exists(note), "Undo removed the unsaved note after preparation failed.");
+        Assert.Equal("keep this draft", File.ReadAllText(note));
+        Assert.False(available);
+        Assert.IsType<WorkspaceError>(error);
+        Assert.Equal("original", File.ReadAllText(Path.Combine(source, "note.txt")));
+    }
+
+    [Fact]
+    public void UnreadableSnapshotLeavesTheCopyAndTheBaselineIntactForRetry()
+    {
+        var note = Path.Combine(copy, "note.txt");
+        File.WriteAllText(note, "first");
+        desk.BeginRound(topic, MemberID.Codex, source);
+        File.WriteAllText(note, "second");
+        File.WriteAllText(Path.Combine(copy, ".env"), "fixture-only");
+        var round = Path.Combine(desk.Root, "rounds", topic.ToString("D"));
+        var baseline = Path.Combine(desk.Staging.BaselineDirectory(topic), "note.txt");
+        using (File.Open(Path.Combine(round, "baseline", "note.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => desk.UndoRound(topic, MemberID.Codex, source));
+        }
+        Assert.Equal("second", File.ReadAllText(note));
+        Assert.Equal("original", File.ReadAllText(baseline));
+        Assert.True(File.Exists(Path.Combine(copy, ".env")));
+        Assert.True(desk.CanUndo(topic));
+        desk.UndoRound(topic, MemberID.Codex, source);
+        Assert.Equal("first", File.ReadAllText(note));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(source, "note.txt")));
+    }
+
+    [Fact]
+    public void MissingWorkSnapshotCannotBeUsedAsAnEmptyRound()
+    {
+        desk.BeginRound(topic, MemberID.Codex, source);
+        File.WriteAllText(Path.Combine(copy, "note.txt"), "hold");
+        File.WriteAllText(Path.Combine(copy, ".env"), "fixture-only");
+        var snapshot = Path.Combine(desk.Root, "rounds", topic.ToString("D"), "work");
+        Directory.Move(snapshot, snapshot + "-saved");
+        var available = desk.CanUndo(topic);
+        var error = Record.Exception(() => desk.UndoRound(topic, MemberID.Codex, source));
+        Assert.True(File.Exists(Path.Combine(copy, "note.txt")), "Missing restore source cleared the working copy.");
+        Assert.False(available);
+        Assert.IsType<WorkspaceError>(error);
+        Assert.Equal("hold", File.ReadAllText(Path.Combine(copy, "note.txt")));
+    }
+
+    [Fact]
+    public void FailedNextSnapshotPreservesTheLastCompleteRound()
+    {
+        var note = Path.Combine(copy, "note.txt");
+        desk.BeginRound(topic, MemberID.Codex, source);
+        File.WriteAllText(note, "first");
+        using (File.Open(note, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => desk.BeginRound(topic, MemberID.Codex, source));
+        }
+        Assert.Equal("first", File.ReadAllText(note));
+        Assert.True(desk.CanUndo(topic));
+        desk.UndoRound(topic, MemberID.Codex, source);
+        Assert.Equal("original", File.ReadAllText(note));
+        AssertNoPendingUpdates();
+    }
+
+    [Fact]
+    public void LockedOriginalRollsBackPrivateCopiesAndEarlierFileChanges()
+    {
+        desk.BeginRound(topic, MemberID.Codex, source);
+        var note = Path.Combine(source, "note.txt");
+        var added = Path.Combine(source, "z-added.txt");
+        var work = Path.Combine(copy, "note.txt");
+        File.WriteAllText(work, "applied");
+        File.WriteAllText(Path.Combine(copy, "z-added.txt"), "new");
+        Assert.Equal(2, desk.Apply(topic, source).Count);
+        File.WriteAllText(Path.Combine(copy, ".env"), "fixture-only");
+        // Readable during conflict checking, but the last replacement cannot move it.
+        using (File.Open(added, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.ThrowsAny<IOException>(() => desk.UndoRound(topic, MemberID.Codex, source));
+        }
+        Assert.Equal("applied", File.ReadAllText(note));
+        Assert.Equal("new", File.ReadAllText(added));
+        Assert.Equal("applied", File.ReadAllText(work));
+        Assert.True(File.Exists(Path.Combine(copy, ".env")));
+        Assert.Equal("applied", File.ReadAllText(Path.Combine(desk.Staging.BaselineDirectory(topic), "note.txt")));
+        Assert.True(desk.CanUndo(topic));
+        AssertNoPendingUpdates();
+        desk.UndoRound(topic, MemberID.Codex, source);
+        Assert.Equal("original", File.ReadAllText(note));
+        Assert.False(File.Exists(added));
+        Assert.False(File.Exists(Path.Combine(copy, ".env")));
+        Assert.False(desk.CanUndo(topic));
+        AssertNoPendingUpdates();
+    }
+
+    [Fact]
+    public void MissingSavedOriginalNeverDeletesTheAppliedVersion()
+    {
+        desk.BeginRound(topic, MemberID.Codex, source);
+        File.WriteAllText(Path.Combine(copy, "note.txt"), "applied");
+        Assert.Single(desk.Apply(topic, source));
+        var saved = Path.Combine(desk.Root, "rounds", topic.ToString("D"), "applied-originals", "note.txt");
+        File.Move(saved, saved + "-held");
+        Assert.ThrowsAny<IOException>(() => desk.UndoRound(topic, MemberID.Codex, source));
+        Assert.Equal("applied", File.ReadAllText(Path.Combine(source, "note.txt")));
+        Assert.Equal("applied", File.ReadAllText(Path.Combine(copy, "note.txt")));
+        AssertNoPendingUpdates();
+        File.Move(saved + "-held", saved);
+        desk.UndoRound(topic, MemberID.Codex, source);
+        Assert.Equal("original", File.ReadAllText(Path.Combine(source, "note.txt")));
+    }
+
+    [Fact]
+    public void PersonalRoundStillUndoesWithoutAProjectBaseline()
+    {
+        var id = Guid.NewGuid();
+        var note = Path.Combine(desk.PersonalFolder(MemberID.Codex), "personal.txt");
+        File.WriteAllText(note, "old");
+        desk.BeginRound(id, MemberID.Codex, "");
+        File.WriteAllText(note, "new");
+        Assert.True(desk.CanUndo(id));
+        desk.UndoRound(id, MemberID.Codex, "");
+        Assert.Equal("old", File.ReadAllText(note));
+        Assert.False(desk.CanUndo(id));
+        AssertNoPendingUpdates();
+    }
+
+    [Fact]
+    public void MissingBaselineDoesNotTurnAProjectRoundIntoAPersonalUndo()
+    {
+        desk.BeginRound(topic, MemberID.Codex, source);
+        File.WriteAllText(Path.Combine(copy, "note.txt"), "unsaved");
+        var snapshot = Path.Combine(desk.Root, "rounds", topic.ToString("D"), "baseline");
+        Directory.Move(snapshot, snapshot + "-held");
+        Assert.False(desk.CanUndo(topic));
+        Assert.Throws<WorkspaceError>(() => desk.UndoRound(topic, MemberID.Codex, source));
+        Assert.Equal("unsaved", File.ReadAllText(Path.Combine(copy, "note.txt")));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(source, "note.txt")));
+        AssertNoPendingUpdates();
+    }
+
+    [Fact]
+    public void UndoRestoresADeletionButRefusesToOverwriteAnOwnersNewFile()
+    {
+        desk.BeginRound(topic, MemberID.Codex, source);
+        var original = Path.Combine(source, "note.txt");
+        var working = Path.Combine(copy, "note.txt");
+        File.Delete(working);
+        Assert.Equal(ChangeKind.Deleted, Assert.Single(desk.Apply(topic, source)).Kind);
+        Assert.False(File.Exists(original));
+        File.WriteAllText(original, "owner");
+        Assert.Throws<WorkspaceError>(() => desk.UndoRound(topic, MemberID.Codex, source));
+        Assert.Equal("owner", File.ReadAllText(original));
+        Assert.False(File.Exists(working));
+        Assert.True(desk.CanUndo(topic));
+        File.Move(original, Path.Combine(root, "owner"));
+        desk.UndoRound(topic, MemberID.Codex, source);
+        Assert.Equal("original", File.ReadAllText(original));
+        Assert.Equal("original", File.ReadAllText(working));
+        Assert.Equal("owner", File.ReadAllText(Path.Combine(root, "owner")));
+        AssertNoPendingUpdates();
+    }
+
+    [Fact]
+    public void UndoAfterApplyingRestoresTheComparisonBaseline()
+    {
+        var note = Path.Combine(copy, "note.txt");
+        var baseline = Path.Combine(desk.Staging.BaselineDirectory(topic), "note.txt");
+        desk.BeginRound(topic, MemberID.Codex, source);
+        File.WriteAllText(note, "applied");
+        Assert.Single(desk.Apply(topic, source));
+        Assert.Equal("applied", File.ReadAllText(baseline));
+        File.WriteAllText(Path.Combine(copy, ".env"), "fixture-only");
+        Assert.NotNull(DeskComparison.Read(desk, topic).Failure);
+
+        desk.UndoRound(topic, MemberID.Codex, source);
+        Assert.Equal("original", File.ReadAllText(note));
+        Assert.Equal("original", File.ReadAllText(baseline));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(source, "note.txt")));
+        Assert.Empty(desk.Changes(topic));
+        AssertNoPendingUpdates();
+    }
+
+
+    void AssertNoPendingUpdates() =>
+        Assert.Empty(Directory.EnumerateFileSystemEntries(root, ".airoom-*", SearchOption.AllDirectories));
 
     public void Dispose() => Directory.Delete(root, true);
 }

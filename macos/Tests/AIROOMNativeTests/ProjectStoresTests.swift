@@ -720,25 +720,10 @@ final class ProjectStoresTests: XCTestCase {
         _ model: WorkbenchModel, size: CGSize = CGSize(width: 1_200, height: 920),
         actions: @MainActor (NSWindow, NSView) async throws -> Void
     ) async throws {
-        _ = NSApplication.shared
-        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.alphaValue = 0
-        window.animationBehavior = .none
-        let host = NSHostingView(rootView: ProjectRoomView(store: model.projectFlow, legacyProjects: model.legacyProjects)
-            .workbenchEnvironment(model))
-        window.contentView = host
-        window.orderBack(nil)
-        let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        let previous = NSApp.accessibilityAttributeValue(enhanced) as? Bool ?? false
-        NSApp.accessibilitySetValue(true, forAttribute: enhanced)
-        defer {
-            if let sheet = window.attachedSheet { window.endSheet(sheet) }
-            NSApp.accessibilitySetValue(previous, forAttribute: enhanced)
-            window.close()
-        }
-        try await actions(window, host)
+        try await withWorkbenchWindow(size: size, content: {
+            ProjectRoomView(store: model.projectFlow, legacyProjects: model.legacyProjects)
+                .workbenchEnvironment(model)
+        }, actions: actions)
     }
 
     @MainActor
@@ -753,7 +738,7 @@ final class ProjectStoresTests: XCTestCase {
         flow.lead = .claude
         flow.plan = FlowPlan(objective: "Goal", scope: "", deliverables: [], acceptance: [], rounds: [round], tasks: [])
         flow.step = .executing
-        flow.paused = true
+        flow.paused = false // A relaunch during delegation has no pause marker.
         let wait = FlowQuotaWait(agent: .claude, stage: "report", message: "Usage limit")
         flow.quotaWaits = [wait]
         model.archiveStore.state.archive.projectFlows = [flow]
@@ -761,6 +746,10 @@ final class ProjectStoresTests: XCTestCase {
         let name = project.memberName(.codex)
         try await withProjectWindow(model) { _, host in
             try await self.waitFor { self.projectButton("請 \(name) 代寫本輪報告", in: host) != nil }
+            model.activity.state.flowRunning = true
+            XCTAssertNil(project.writingHandoff(for: flow, from: .claude))
+            try await self.waitFor { self.projectButton("請 \(name) 代寫本輪報告", in: host) == nil }
+            model.activity.state.flowRunning = false
             model.archiveStore.state.archive.settings.language = .english
             try await self.waitFor { self.projectButton("Ask \(name) for the round report", in: host) != nil }
             let report = flow

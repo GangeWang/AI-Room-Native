@@ -44,16 +44,7 @@ public sealed partial class WorkstationPage : Page
                 RenderMembers();
                 RenderTopic();
                 RenderCallUsage();
-                StatusText();
             });
-        }
-    }
-
-    void StatusText()
-    {
-        if (Model.StatusMessage is { Length: > 0 } message)
-        {
-            Model.StatusMessage = null;
         }
     }
 
@@ -469,11 +460,12 @@ public sealed partial class WorkstationPage : Page
         DiscardDeskButton.Content = en ? "Discard copy" : "丟棄工作副本";
         ApplyDeskButton.IsEnabled = available && folderSet && result.CanApply;
         UndoDeskButton.IsEnabled = available && undoable;
-        ApplyDeskButton.Visibility = UndoDeskButton.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
+        ApplyDeskButton.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
         OpenCopyButton.Visibility = RefreshCopyButton.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
         RefreshCopyButton.IsEnabled = available;
-        DiscardDeskButton.IsEnabled = available && (result.BlocksFolderChange || undoable);
-        DeskChangesText.Text = folderSet || failed ? result.Describe(Model.Archive.Settings.Language)
+        DiscardDeskButton.IsEnabled = available && result.Failure is not WorkspaceRecoveryException
+            && (result.BlocksFolderChange || undoable);
+        DeskChangesText.Text = folderSet || failed ? WorkspaceNotice.Describe(result, Model.Archive.Settings.Language)
             : en ? "Personal folder (edited in place)" : "個人資料夾（直接修改）";
     }
 
@@ -493,21 +485,18 @@ public sealed partial class WorkstationPage : Page
             Model.StatusMessage = folder;
         }
         catch (Exception error) { Model.StatusMessage = error.Message; }
-        StatusText();
     }
 
     void OnApplyDesk(object sender, RoutedEventArgs e)
     {
         if (selectedAgent is null) return;
         Model.ApplyDeskChanges(selectedAgent.Value);
-        StatusText();
     }
 
     void OnUndoDesk(object sender, RoutedEventArgs e)
     {
         if (selectedAgent is null) return;
         Model.UndoDeskRound(selectedAgent.Value);
-        StatusText();
     }
 
     async void OnDiscardDesk(object sender, RoutedEventArgs e)
@@ -526,7 +515,6 @@ public sealed partial class WorkstationPage : Page
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || selectedAgent != agent ||
             selectedTopic?.Id != topic.Id || Model.ActiveTopic(agent)?.Id != topic.Id) return;
         Model.DiscardDeskCopy(agent);
-        StatusText();
     }
 
     void RenderCallUsage()

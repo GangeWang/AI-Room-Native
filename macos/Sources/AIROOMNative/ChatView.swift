@@ -207,6 +207,7 @@ struct ChatView: View {
                 HStack {
                     Button(t("在 Finder 顯示", "Show in Finder")) { store.revealDeskRecovery(failure.copy) }
                     Button(t("重新比對", "Compare again")) { store.refreshDesk(topic.id) }.disabled(busy)
+                    if store.deskUndoable.contains(topic.id) { undoDeskButton }
                     Button(t("丟棄工作副本", "Discard copy"), role: .destructive) { discardTopic = topic.id }.disabled(busy)
                 }.controlSize(.small)
             }
@@ -244,14 +245,7 @@ struct ChatView: View {
                         Button(t("應用到原資料夾", "Apply to original")) { store.applyDeskChanges(agent) }
                             .buttonStyle(.studioPrimary).controlSize(.small)
                     }
-                    if undoable {
-                        Button(t("撤銷最近一輪", "Undo last round")) {
-                            undoSelection = []
-                            undoReview = store.requestDeskUndo(agent)
-                        }
-                            .controlSize(.small)
-                            .help(t("恢復到這一輪開始前的樣子；已寫回的原檔案也一起恢復", "Restore the state before this round, including files already applied"))
-                    }
+                    if undoable { undoDeskButton }
                     if !topic.workFolder.isEmpty && !changes.isEmpty {
                         Button(t("丟棄工作副本", "Discard copy"), role: .destructive) { discardTopic = topic.id }
                             .controlSize(.small)
@@ -278,6 +272,16 @@ struct ChatView: View {
             return t("目前無法讀取完整的復原資料。請在 Finder 查看紀錄和快照。",
                      "The complete recovery data is unavailable. In Finder, inspect the record and snapshots.")
         }
+    }
+
+    private var undoDeskButton: some View {
+        Button(t("撤銷最近一輪", "Undo last round")) {
+            undoSelection = []
+            undoReview = store.requestDeskUndo(agent)
+        }
+        .controlSize(.small)
+        .disabled(busy)
+        .help(t("恢復到這一輪開始前的樣子；已寫回的原檔案也一起恢復", "Restore the state before this round, including files already applied"))
     }
 
     private func interruptedUndoSheet(_ review: DeskStore.InterruptedUndoReview) -> some View {

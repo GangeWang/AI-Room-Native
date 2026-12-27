@@ -50,6 +50,7 @@ public sealed class DeskWorkspace
             if (attributes.HasFlag(FileAttributes.ReparsePoint)) throw WorkspaceError.UnsafeFile(stage);
         }
         catch (Exception error) when (error is DirectoryNotFoundException or FileNotFoundException) { return []; }
+        Staging.CheckRecovery(topic);
         return Staging.Changes(topic);
     }
 
@@ -57,14 +58,25 @@ public sealed class DeskWorkspace
 
     string RoundDirectory(Guid topic) => Path.Combine(Root, "rounds", topic.ToString("D"));
 
-    public bool CanUndo(Guid topic) => Directory.Exists(RoundDirectory(topic));
+    public bool CanUndo(Guid topic)
+    {
+        var round = RoundDirectory(topic);
+        return PlainDirectory(round) && PlainDirectory(Path.Combine(round, "work")) &&
+               (!Directory.Exists(Staging.StageDirectory(topic)) || PlainDirectory(Path.Combine(round, "baseline")));
+    }
+
+    static bool PlainDirectory(string path)
+    {
+        var directory = new DirectoryInfo(path);
+        return directory.Exists && !directory.Attributes.HasFlag(FileAttributes.ReparsePoint);
+    }
 
     /// <summary>Snapshot before a writing round; replaces the previous round's snapshot.</summary>
     public void BeginRound(Guid topic, MemberID agent, string original)
     {
-        var round = RoundDirectory(topic);
-        if (Directory.Exists(round)) Directory.Delete(round, recursive: true);
-        Directory.CreateDirectory(round);
+        // Never publish a partial snapshot or erase the previous one if copying fails.
+        using var update = new DeskSnapshotUpdate();
+        var round = update.PrepareFolder(RoundDirectory(topic));
         if (string.IsNullOrEmpty(original))
         {
             CopyDirectory(PersonalFolder(agent), Path.Combine(round, "work"));
@@ -75,6 +87,7 @@ public sealed class DeskWorkspace
             CopyDirectory(Staging.WorkingDirectory(topic), Path.Combine(round, "work"));
             CopyDirectory(Staging.BaselineDirectory(topic), Path.Combine(round, "baseline"));
         }
+        update.Commit();
     }
 
     /// <summary>
@@ -83,32 +96,22 @@ public sealed class DeskWorkspace
     /// </summary>
     public List<FileChange> Apply(Guid topic, string original)
     {
-        var folder = Path.GetFullPath(original);
-        var changed = Staging.Changes(topic);
-        if (changed.Count == 0) return [];
-        // Keep the originals of this write-back so undo can restore them.
-        var round = RoundDirectory(topic);
-        var saved = Path.Combine(round, "applied-originals");
-        if (CanUndo(topic))
+        var undoable = CanUndo(topic);
+        return Staging.Apply(topic, original, Publish);
+
+        void Publish(string rollback, List<FileChange> applied)
         {
-            if (Directory.Exists(saved)) Directory.Delete(saved, recursive: true);
-            Directory.CreateDirectory(saved);
-            foreach (var change in changed.Where(change => change.Kind != ChangeKind.Added))
+            // Keep the baseline, saved files and undo manifest from the same successful batch.
+            using var update = new DeskSnapshotUpdate();
+            Staging.PrepareBaseline(topic, update);
+            if (undoable)
             {
-                var source = Path.Combine(folder, change.Path);
-                if (!File.Exists(source) && !Directory.Exists(source)) continue;
-                var target = Path.Combine(saved, change.Path);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                CopyEntry(source, target);
+                var round = RoundDirectory(topic);
+                CopyDirectory(rollback, update.PrepareFolder(Path.Combine(round, "applied-originals")));
+                update.PrepareText(Path.Combine(round, ManifestName), CoreJson.Serialize(applied));
             }
+            update.Commit();
         }
-        var applied = Staging.Apply(topic, folder);
-        Staging.Rebaseline(topic);
-        if (CanUndo(topic))
-        {
-            File.WriteAllText(Path.Combine(round, ManifestName), CoreJson.Serialize(applied));
-        }
-        return applied;
     }
 
     /// <summary>
@@ -119,9 +122,19 @@ public sealed class DeskWorkspace
     public void UndoRound(Guid topic, MemberID agent, string original)
     {
         var round = RoundDirectory(topic);
-        if (!Directory.Exists(round)) throw WorkspaceError.InvalidPhase;
+        if (!CanUndo(topic)) throw WorkspaceError.InvalidPhase;
+        using var update = new DeskSnapshotUpdate();
+        var personal = string.IsNullOrEmpty(original);
+        var work = personal ? PersonalFolder(agent) : Staging.WorkingDirectory(topic);
+        CopyDirectory(Path.Combine(round, "work"), update.PrepareFolder(work));
+        if (!personal)
+        {
+            var baseline = Path.Combine(round, "baseline");
+            if (!PlainDirectory(baseline)) throw WorkspaceError.InvalidPhase;
+            CopyDirectory(baseline, update.PrepareFolder(Staging.BaselineDirectory(topic)));
+        }
         var manifest = Path.Combine(round, ManifestName);
-        if (!string.IsNullOrEmpty(original) && File.Exists(manifest))
+        if (!personal && File.Exists(manifest))
         {
             var applied = CoreJson.Deserialize<List<FileChange>>(File.ReadAllText(manifest));
             var folder = Path.GetFullPath(original);
@@ -139,26 +152,12 @@ public sealed class DeskWorkspace
             foreach (var change in applied)
             {
                 var current = Path.Combine(folder, change.Path);
-                if (File.Exists(current)) File.Delete(current);
-                else if (Directory.Exists(current)) Directory.Delete(current, recursive: true);
-                if (change.Kind != ChangeKind.Added)
-                {
-                    var savedEntry = Path.Combine(saved, change.Path);
-                    Directory.CreateDirectory(Path.GetDirectoryName(current)!);
-                    CopyEntry(savedEntry, current);
-                }
+                var savedEntry = change.Kind == ChangeKind.Added ? null : Path.Combine(saved, change.Path);
+                update.RestoreFile(current, savedEntry, present: change.Kind != ChangeKind.Deleted);
             }
         }
-        if (string.IsNullOrEmpty(original))
-        {
-            Replace(PersonalFolder(agent), Path.Combine(round, "work"));
-        }
-        else
-        {
-            Replace(Staging.WorkingDirectory(topic), Path.Combine(round, "work"));
-            Replace(Staging.BaselineDirectory(topic), Path.Combine(round, "baseline"));
-        }
-        Directory.Delete(round, recursive: true);
+        update.RetireFolder(round);
+        update.Commit();
     }
 
     /// <summary>Drops the task copy (and any undo snapshot). The original is untouched.</summary>
@@ -166,19 +165,7 @@ public sealed class DeskWorkspace
     {
         Staging.Discard(topic);
         var round = RoundDirectory(topic);
-        if (Directory.Exists(round)) Directory.Delete(round, recursive: true);
-    }
-
-    static void Replace(string folder, string snapshot)
-    {
-        if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
-        CopyDirectory(snapshot, folder);
-    }
-
-    static void CopyEntry(string source, string destination)
-    {
-        if (File.Exists(source)) File.Copy(source, destination, overwrite: false);
-        else CopyDirectory(source, destination);
+        if (Directory.Exists(round)) WorkspaceCleanup.DeleteDirectory(round);
     }
 
     static bool FilesEqual(string a, string b)
