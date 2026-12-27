@@ -170,6 +170,108 @@ final class WindowsProjectSaveTests: XCTestCase {
         try await b.wait("new task stopped") { !b.host.activity.flowRunning }
     }
 
+    func testAppliedLastRoundWaitsForConfirmedSaveAndExplicitSummaryWithoutReapplying() async throws {
+        let b = try await ProjectAcceptanceTests.waitingForTheOwner()
+        defer { b.runner.answer(.failure(NativeCLIError.cancelled)); b.close() }
+        b.host.state.archive.projectFlows[0].plan!.rounds.removeLast()
+        try b.host.state.saveArchive()
+        let store = try XCTUnwrap(b.host.state.persistence)
+        let flow = b.host.archive.projectFlows[0]
+        let round = try XCTUnwrap(flow.activeRound?.id)
+        let workspace = try ProjectWorkspace(root: store.root, flowID: flow.id)
+        let changes = try await b.project("changes")
+        let original = b.site.appendingPathComponent("index.html")
+        let restore = try obstruct(b)
+        XCTAssertFalse(b.host.state.lastSaveFailed)
+        let message = try await b.refused("accept", ["files": changes], code: "failed")
+        XCTAssertTrue(message.contains("檔案已套用"), message)
+        XCTAssertTrue(message.contains("已保留副本"), message)
+        XCTAssertTrue(message.contains("再寫一次總結"), message)
+        try await b.wait("no summary dispatched") { !b.host.activity.flowRunning || !b.runner.calls.isEmpty }
+        if b.host.activity.flowRunning {
+            b.host.projectFlow.stop()
+            try await b.wait("unexpected summary stopped") { !b.host.activity.flowRunning }
+        }
+        XCTAssertTrue(b.host.state.lastSaveFailed)
+        XCTAssertEqual(b.runner.reservations, 0)
+        XCTAssertEqual(b.runner.calls.count, 0)
+        XCTAssertTrue(workspace.hasWholeRound(round))
+        XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "<h1>暖色</h1>")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: b.site.appendingPathComponent("menu.json").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: b.site.appendingPathComponent("old.css").path))
+        XCTAssertTrue(b.host.archive.projectFlows[0].lacksSummary)
+        XCTAssertTrue(b.host.archive.projectFlows[0].canContinue)
+        guard b.runner.calls.isEmpty else { return }
+
+        // Retrying the save can never mean "apply these files again".
+        try Data("owner edit".utf8).write(to: original)
+        try await b.refused("accept", ["files": changes], code: "otherStep")
+        try await b.refused("resume", code: "failed")
+        XCTAssertTrue(b.runner.calls.isEmpty)
+        try restore()
+        XCTAssertEqual(try store.load().projectFlows[0].activeRound?.status, .awaitingAcceptance)
+        try b.host.state.saveArchive()
+        XCTAssertTrue(try store.load().projectFlows[0].lacksSummary)
+        XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "owner edit")
+        XCTAssertEqual(b.runner.reservations, 0)
+
+        try await b.project("resume")
+        try await b.answer("Summary after recovery", call: 1)
+        try await b.wait("summary written once") { !b.host.activity.flowRunning }
+        XCTAssertEqual(b.runner.calls.count, 1)
+        XCTAssertEqual(b.runner.reservations, 1)
+        XCTAssertEqual(try store.load().projectFlows[0].completionReport, "Summary after recovery")
+        XCTAssertEqual(try String(contentsOf: original, encoding: .utf8), "owner edit")
+    }
+
+    func testExplicitSummaryRetrySavesTheAppliedRoundBeforeCallingTheLead() async throws {
+        let b = try await ProjectAcceptanceTests.waitingForTheOwner()
+        defer { b.runner.answer(.failure(NativeCLIError.cancelled)); b.close() }
+        b.host.state.archive.settings.language = .english
+        b.host.state.archive.projectFlows[0].plan!.rounds.removeLast()
+        try b.host.state.saveArchive()
+        let changes = try await b.project("changes")
+        let restore = try obstruct(b)
+        let message = try await b.refused("accept", ["files": changes], code: "failed")
+        XCTAssertTrue(message.contains("Write the summary again"), message)
+        XCTAssertTrue(b.runner.calls.isEmpty)
+        try restore()
+        let store = try XCTUnwrap(b.host.state.persistence)
+        XCTAssertEqual(try store.load().projectFlows[0].activeRound?.status, .awaitingAcceptance)
+
+        // The actual WinUI button sends resume, without a separate "save" command.
+        try await b.project("resume")
+        try await b.wait("summary requested") { !b.runner.calls.isEmpty }
+        XCTAssertFalse(b.host.state.lastSaveFailed)
+        XCTAssertTrue(try store.load().projectFlows[0].lacksSummary)
+        try await b.answer("Recovered", call: 1)
+        try await b.wait("complete") { !b.host.activity.flowRunning }
+        XCTAssertEqual(try store.load().projectFlows[0].completionReport, "Recovered")
+        XCTAssertEqual(b.runner.calls.count, 1)
+    }
+
+    func testAppliedEarlierRoundReportsSaveFailureAndKeepsNextRoundPending() async throws {
+        let b = try await ProjectAcceptanceTests.waitingForTheOwner()
+        defer { b.close() }
+        b.host.state.archive.settings.language = .english
+        let changes = try await b.project("changes")
+        let restore = try obstruct(b)
+        let message = try await b.refused("accept", ["files": changes], code: "failed")
+        XCTAssertTrue(message.contains("files were applied"), message)
+        XCTAssertTrue(message.contains("Fix the storage problem"), message)
+        XCTAssertFalse(message.contains("summary"), message)
+        XCTAssertTrue(b.host.state.lastSaveFailed)
+        XCTAssertEqual(b.host.archive.projectFlows[0].currentRound, 1)
+        XCTAssertEqual(b.host.archive.projectFlows[0].plan?.rounds.first?.status, .accepted)
+        XCTAssertEqual(b.runner.reservations, 0)
+        try restore()
+        try b.host.state.saveArchive()
+        let saved = try XCTUnwrap(b.host.state.persistence).load()
+        XCTAssertEqual(saved.projectFlows[0].currentRound, 1)
+        XCTAssertEqual(saved.projectFlows[0].plan?.rounds.first?.status, .accepted)
+        XCTAssertEqual(b.runner.calls.count, 0)
+    }
+
     func testUnstoredResumeNeverStartsANewCallAtAnyResumePoint() async throws {
         for point in ["executing", "checking", "openTasks", "summary"] {
             let b = try await ProjectAcceptanceTests.waitingForTheOwner()

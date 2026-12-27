@@ -596,7 +596,16 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             archive.projectFlows[index].step = .executing // waits for 按原計劃開始 / 要求修改方案
         }
         // A saved state that still says "waiting for acceptance" needs the copy to see that its files are written.
-        if state.persistConfirmed() { workspace.dropRound(round.id) }
+        let saved = state.persistConfirmed()
+        if saved { workspace.dropRound(round.id) }
+        #if os(Windows)
+        if !saved, services.saveOwnerDecision != nil {
+            // Files are already applied. Keep the accepted state and copy for
+            // a save retry. Only an explicit resume can request the summary.
+            services.report(.acceptanceNotSaved(lastRound: isLast))
+            return
+        }
+        #endif
         if isLast { writeCompletion(id) }
     }
 
