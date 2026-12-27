@@ -246,17 +246,36 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         XCTAssertEqual(try fm.attributesOfItem(atPath: path)[.posixPermissions] as? Int, mode)
     }
 
-    func testAnOwnersPermissionChangeBlocksAStaleFirstConfirmation() async throws {
+    /// A round trip through exFAT can change a regular file to mode 0700 without changing its contents.
+    func testFirstWriteKeepsPermissionsChangedByARestore() async throws {
         let a = try await firstWriteWithoutReceipt()
-        try write("damaged", to: folder(a).appendingPathComponent("before-0"))
+        let saved = root.appendingPathComponent("old-project")
+        try fm.moveItem(at: a.b.source, to: saved)
+        try fm.copyItem(at: saved, to: a.b.source)
+        let path = a.b.source.appendingPathComponent("kept/keep.txt").path
+        let before = try XCTUnwrap(fm.attributesOfItem(atPath: path)[.posixPermissions] as? Int)
+        XCTAssertNotEqual(before, 0o700)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path)
+        try confirmFirstWriteAndRevise(a)
+        XCTAssertEqual(try fm.attributesOfItem(atPath: path)[.posixPermissions] as? Int, 0o700)
+    }
+
+    func testPermissionChangeStillBlocksReceiptReplacementAndAutomaticRecovery() async throws {
+        let a = try await staleReceipt()
         let shown = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
-        XCTAssertEqual(shown.manualAction, .compareFirstWrite)
+        XCTAssertTrue(shown.canRecordCompletedWrite)
         let path = a.b.source.appendingPathComponent("kept/keep.txt").path
         let mode = try XCTUnwrap(fm.attributesOfItem(atPath: path)[.posixPermissions] as? Int)
         try fm.setAttributes([.posixPermissions: mode ^ 0o100], ofItemAtPath: path)
-        XCTAssertEqual(a.flows.pendingWrite(a.b.id)?.manualAction, .archiveOnly)
+        let changed = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertEqual(changed.manualAction, .archiveOnly)
         XCTAssertThrowsError(try a.flows.finishManualWrite(shown))
+        XCTAssertThrowsError(try a.flows.recoverWrite(changed)) { error in
+            guard case WorkspaceError.conflict(["kept/keep.txt"]) = error else { return XCTFail("\(error)") }
+        }
         XCTAssertTrue(moves.isEmpty && exists(a.journal))
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "A2")
+        XCTAssertEqual(a.b.text("sample.txt"), "B2")
         XCTAssertEqual(try fm.attributesOfItem(atPath: path)[.posixPermissions] as? Int, mode ^ 0o100)
     }
     #endif

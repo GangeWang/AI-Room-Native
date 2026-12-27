@@ -211,7 +211,9 @@ final class DeskRecovery {
                           try files.entry(at: after)?.kind == .regular, try integrity.digest(after) == expected else { return false }
                     version = after
                 }
-                guard try target.matches(edit.path, version, checkPermissions: true) else { return false }
+                // A restored original can have a different mode. Compare the verified
+                // contents here; write-back preserves the owner's mode for content edits.
+                guard try target.holds(version, at: edit.path) else { return false }
             }
             return true
         }
