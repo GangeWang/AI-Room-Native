@@ -49,6 +49,8 @@ final class CommandRoomHandover {
 
     // MARK: Handing the branch back
 
+    private struct CheckpointFailure: Error { let issue: CommandRoomIssue }
+
     /// The branch can go back to the owner: the room made one, did not become a
     /// project (whose folder is the WIP area), and an earlier delivery did not finish.
     func canDeliver(_ id: UUID) -> Bool {
@@ -81,6 +83,13 @@ final class CommandRoomHandover {
         let operation = Task { @MainActor in
             await engine.stopForDelivery()
             try Task.checkCancellation()
+            #if os(Windows)
+            // Draining may have changed the room. Save that exact state before
+            // touching Git, retaining the refusal even if another room saves.
+            guard records.checkpoint() else {
+                throw CheckpointFailure(issue: records.lastError ?? records.issue(.storageUnavailable))
+            }
+            #endif
             return try await delivery.deliver(engine.room, workspace: workspace, approved: approved,
                                               push: push, openPullRequest: openPullRequest,
                                               title: title, body: body, english: english, moveAside: moveAside)
@@ -96,6 +105,8 @@ final class CommandRoomHandover {
                                  language: records.language))
             records.saveNow()
             return .delivered
+        } catch let failure as CheckpointFailure {
+            return .failed(failure.issue)
         } catch is CancellationError {
             records.saveNow()
             return .failed(records.fail(.deliveryStopped))
