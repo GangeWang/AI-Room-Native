@@ -1,0 +1,117 @@
+using AIROOM.Desktop;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Controls;
+using Windows.Foundation;
+
+namespace AIROOM.Pictures;
+
+/// <summary>Check the actual WinUI layout, including rows hidden by fixed footers.</summary>
+internal static class ViewportChecks
+{
+    // Run after saving the PNG. A scroll used to check reachability must not
+    // silently turn a preview of the first screen into a preview of the second.
+    internal static async Task Verify(FrameworkElement root, string sample)
+    {
+        if (sample is not ("desk-replying" or "live-before-english" or "live-before-show" or
+            "projects-acceptance" or "projects-change-plan" or "project-write-interrupted" or
+            "projects-quota" or "schedules-list" or "schedules-empty")) return;
+
+        var page = Find<Frame>(root, "ContentFrame").Content as FrameworkElement
+            ?? throw new InvalidOperationException($"No page in {sample}.");
+        switch (sample)
+        {
+            case "desk-replying":
+                var member = Find<TextBlock>(page, "MemberName");
+                if (member.IsTextTrimmed) throw new InvalidOperationException($"{sample}: the member name is cut off.");
+                var footer = Find<FrameworkElement>(page, "Footer");
+                foreach (var name in new[] { "TermsText", "StopButton", "SendButton" })
+                    RequireVisible(footer, Find<FrameworkElement>(page, name));
+                break;
+            case "live-before-english":
+            case "live-before-show":
+                var top = Find<ScrollViewer>(page, "TopScroll");
+                var header = Find<FrameworkElement>(page, "Header");
+                RequireVisible(top, Find<Button>(header, "Start"));
+                RequireVisible(top, Find<TextBlock>(header, "Guide"));
+                break;
+            case "schedules-empty":
+                if (Find<Button>(page, "ShowSchedulesButton").Visibility != Visibility.Collapsed)
+                    throw new InvalidOperationException("Unexpected shortcut with an empty list.");
+                break;
+            case "schedules-list":
+                var jump = Find<Button>(page, "ShowSchedulesButton");
+                RequireVisible(page, jump);
+                // Exercise the actual shortcut on a recorded sample, not the system's scheduler.
+                ((IInvokeProvider)new ButtonAutomationPeer(jump)).Invoke();
+                var title = Find<TextBlock>(page, "ListTitle");
+                for (var i = 0; i < 50 && Bounds(page, title).Top > 48; i++) await Task.Delay(20);
+                RequireVisible(page, title);
+                RequireVisible(page, Find<ToggleSwitch>(page, "PauseSwitch"));
+                break;
+            default:
+                var scroller = Find<ScrollViewer>(page, "Scroller");
+                var step = Find<FrameworkElement>(page, "NextStep");
+                if (sample == "projects-quota")
+                {
+                    var round = Find<FrameworkElement>(step, "Round");
+                    var waits = Find<StackPanel>(round, "Waits");
+                    var actions = Find<Panel>((FrameworkElement)waits.Children[0], "Actions");
+                    var buttons = actions.Children.OfType<Button>().ToArray();
+                    if (buttons.Length < 3) throw new InvalidOperationException("Missing resume, handover or quota check.");
+                    foreach (var action in buttons) await Reach(scroller, action);
+                }
+                else if (sample == "projects-acceptance")
+                {
+                    var card = Find<FrameworkElement>(step, "Acceptance");
+                    await Reach(scroller, Find<Button>(card, "AcceptButton"));
+                    RequireVisible(scroller, Find<Button>(card, "ReturnButton"));
+                }
+                else if (sample == "projects-change-plan")
+                {
+                    var revision = Find<FrameworkElement>(Find<FrameworkElement>(step, "Plan"), "Revision");
+                    RequireVisible(scroller, Find<TextBlock>(revision, "Heading"));
+                    await Reach(scroller, Find<Button>(revision, "Retry"));
+                }
+                else
+                {
+                    var card = Find<FrameworkElement>(page, "WriteCard");
+                    await Reach(scroller, Find<Button>(card, "Recover"));
+                    RequireVisible(scroller, Find<Button>(card, "Check"));
+                }
+                break;
+        }
+        Log.Write($"Verified controls in {sample}.");
+    }
+
+    static T Find<T>(FrameworkElement root, string name) where T : FrameworkElement =>
+        root.FindName(name) as T ?? throw new InvalidOperationException($"Missing {name} in {root.Name}.");
+
+    static Rect Bounds(FrameworkElement parent, FrameworkElement child) =>
+        child.TransformToVisual(parent).TransformBounds(new Rect(0, 0, child.ActualWidth, child.ActualHeight));
+
+    static async Task Reach(ScrollViewer scroll, FrameworkElement button)
+    {
+        var bounds = Bounds(scroll, button);
+        if (bounds.Bottom > scroll.ActualHeight)
+        {
+            double target = Math.Min(scroll.ScrollableHeight, scroll.VerticalOffset + bounds.Top - 8);
+            scroll.ChangeView(null, target, null, disableAnimation: true);
+            for (var i = 0; i < 20 && Math.Abs(scroll.VerticalOffset - target) > 1; i++) await Task.Delay(20);
+            scroll.UpdateLayout();
+            var name = string.IsNullOrEmpty(button.Name) ? "quota action" : button.Name;
+            Log.Write($"Scrolled to {name} at {scroll.VerticalOffset:F0}.");
+        }
+        RequireVisible(scroll, button);
+    }
+
+    static void RequireVisible(FrameworkElement parent, FrameworkElement child)
+    {
+        var bounds = Bounds(parent, child);
+        if (child.Visibility != Visibility.Visible || bounds.Width <= 0 || bounds.Height <= 0 ||
+            bounds.Left < -1 || bounds.Top < -1 || bounds.Right > parent.ActualWidth + 1 || bounds.Bottom > parent.ActualHeight + 1)
+            throw new InvalidOperationException($"{child.Name} at {bounds} is clipped by {parent.Name} " +
+                $"({parent.ActualWidth:F0} x {parent.ActualHeight:F0}).");
+    }
+}

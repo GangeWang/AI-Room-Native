@@ -160,6 +160,7 @@ internal static class Program
         await encoder.FlushAsync();
         stream.Seek(0);
         await using (var file = File.Create(Path.Combine(output, $"{sample.Name}-{theme}.png"))) await stream.AsStreamForRead().CopyToAsync(file);
+        await ViewportChecks.Verify(content, sample.Name);
         Log.Write($"{sample.Name} {theme} {bitmap.PixelWidth}x{bitmap.PixelHeight}");
     }
 }
