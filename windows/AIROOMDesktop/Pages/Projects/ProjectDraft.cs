@@ -11,6 +11,8 @@ internal sealed class ProjectDraft
 
     public event Action? Changed;
     public ProjectDraftBook.Edit? Current { get; private set; }
+    public ProjectDraftBook.Edit? LiveEdit => Current is { } edit && Book.IsCurrent(edit) && edit.Text == box.Text ? edit : null;
+    public bool IsComposing { get; private set; }
 
     public ProjectDraft(TextBox box, string field)
     {
@@ -25,12 +27,35 @@ internal sealed class ProjectDraft
         box.TextChanged += (_, _) => Changed?.Invoke();
     }
 
-    public string Text => box.Text.Replace("\r\n", "\n").Replace('\r', '\n');
+    public string Text => ProjectDraftBook.ForHost(box.Text);
     public bool IsEmpty => string.IsNullOrWhiteSpace(box.Text);
+
+    public void WatchComposition(Action update)
+    {
+        box.TextCompositionStarted += (_, _) =>
+        {
+            IsComposing = true;
+            // Selecting a candidate starts a new edit even before the first TextChanging.
+            if (Current is { } edit && Book.IsCurrent(edit))
+                Current = Book.Remember(edit.Project, field, box.Text);
+            update();
+        };
+        box.TextCompositionEnded += (_, _) => { IsComposing = false; update(); };
+    }
+
+    public bool Restore(ProjectDraftBook.Edit expected, string text)
+    {
+        if (!ReferenceEquals(Current, expected) || !Book.IsCurrent(expected) || IsComposing || box.Text.Length != 0) return false;
+        box.Text = text;
+        box.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+        box.Select(box.Text.Length, 0);
+        return true;
+    }
 
     public void Open(Guid id)
     {
         if (id == Current?.Project) return;
+        IsComposing = false;
         Current = Book.Open(id, field);
         box.Text = Current.Text;
         box.ClearUndoRedoHistory();
@@ -45,6 +70,7 @@ internal sealed class ProjectDraft
     public bool ClearIfUnchanged(ProjectDraftBook.Edit? sent)
     {
         if (sent is null || !Book.Acknowledge(sent) || !ReferenceEquals(Current, sent)) return false;
+        Current = Book.Remember(sent.Project, field, "");
         box.Text = "";
         return true;
     }

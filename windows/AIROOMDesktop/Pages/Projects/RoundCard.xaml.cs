@@ -18,7 +18,6 @@ public sealed partial class RoundCard : UserControl
     {
         InitializeComponent();
         note = new ProjectDraft(NoteBox, "round note");
-        note.Changed += Allow;
         waits = new KeyedChildren<QuotaWaitCard>(Waits, _ => new QuotaWaitCard(state));
         disputes = new KeyedChildren<DisputeCard>(Disputes, _ => new DisputeCard(state));
     }
@@ -30,6 +29,7 @@ public sealed partial class RoundCard : UserControl
             "Next: start as planned or request plan changes. A note goes to this round's members.");
         NoteBox.PlaceholderText = T.Of("附言（可留空）", "Note (optional)");
         AutomationProperties.SetName(NoteBox, NoteBox.PlaceholderText);
+        Revision.Open(state, note, Allow);
         StartButton.Content = T.Of("按原計劃開始", "Start as planned");
         ChangeButton.Content = T.Of("要求修改方案", "Request plan changes");
         ContinueButton.Content = T.Of("繼續（重新派這一輪未完成的任務）", "Continue (re-dispatch unfinished tasks)");
@@ -39,6 +39,7 @@ public sealed partial class RoundCard : UserControl
 
     public void Show()
     {
+        Revision.Show();
         if (state.Project is not { } project || state.Round is not { } round) return;
         note.Open(project.Id);
         TitleText.Text = T.Of($"第 {round.Number} 輪：{round.Title}", $"Round {round.Number}: {round.Title}");
@@ -75,18 +76,21 @@ public sealed partial class RoundCard : UserControl
 
     void Allow()
     {
-        StartButton.IsEnabled = !state.IsBusy;
-        ChangeButton.IsEnabled = !state.IsBusy && !note.IsEmpty;
+        Revision.Update();
+        StartButton.IsEnabled = Revision.Ready(note);
+        ChangeButton.IsEnabled = Revision.Ready(note) && !note.IsEmpty;
     }
 
     void OnStart(object sender, RoutedEventArgs args) => Start();
     async void Start()
     {
-        if (StartButton.IsEnabled) await note.Submit(text => state.Do("startRound", project => new { project, note = text }));
+        if (IsLoaded && StartButton.IsEnabled)
+            await Revision.Submit(note, call => state.Station.Do("projects.startRound", call));
     }
     async void OnChange(object sender, RoutedEventArgs args)
     {
-        await note.Submit(text => state.Do("changePlan", project => new { project, note = text }));
+        if (IsLoaded && ChangeButton.IsEnabled && !note.IsEmpty)
+            await Revision.Submit(note, call => state.Station.Do("projects.changePlan", call));
     }
     async void OnContinue(object sender, RoutedEventArgs args) => await state.Do("resume");
 

@@ -12,7 +12,7 @@
         <Border Height="1" Background="{ThemeResource StudioHairlineBrush}" />
         <projects:LevelPicker x:Name="Level" />
         <projects:ParallelPicker x:Name="Parallel" />
-        <Grid ColumnSpacing="8" RowSpacing="8" Margin="0,2,0,0">
+        <Grid ColumnSpacing="8" Margin="0,2,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -20,11 +20,13 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <TextBox x:Name="NoteBox" TextWrapping="Wrap" MaxHeight="110" />
+            <TextBox x:Name="NoteBox" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="110" />
             <Button x:Name="ConfirmButton" Grid.Column="1" Style="{StaticResource StudioPrimaryButton}" HorizontalAlignment="Stretch" VerticalAlignment="Top" Click="OnConfirm" />
-            <TextBox x:Name="OpinionBox" Grid.Row="1" TextWrapping="Wrap" MaxHeight="110" />
-            <Button x:Name="ChangeButton" Grid.Row="1" Grid.Column="1" Style="{StaticResource StudioButton}" HorizontalAlignment="Stretch" VerticalAlignment="Top" Click="OnChange" />
+            <projects:PendingRevision x:Name="Revision" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" />
+            <TextBox x:Name="OpinionBox" Grid.Row="2" Margin="0,8,0,0" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="110" />
+            <Button x:Name="ChangeButton" Grid.Row="2" Grid.Column="1" Margin="0,8,0,0" Style="{StaticResource StudioButton}" HorizontalAlignment="Stretch" VerticalAlignment="Top" Click="OnChange" />
         </Grid>
     </StackPanel>
 </UserControl>

@@ -19,7 +19,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button x:Name="AcceptButton" Style="{StaticResource StudioPrimaryButton}" VerticalAlignment="Top" Click="OnAccept" />
-            <TextBox x:Name="OpinionBox" Grid.Column="1" TextWrapping="Wrap" MaxHeight="110" />
+            <TextBox x:Name="OpinionBox" Grid.Column="1" TextWrapping="Wrap" AcceptsReturn="True" MaxHeight="110" />
             <Button x:Name="ReturnButton" Grid.Column="2" Style="{StaticResource StudioButton}" VerticalAlignment="Top" Click="OnReturn" />
         </Grid>
     </StackPanel>

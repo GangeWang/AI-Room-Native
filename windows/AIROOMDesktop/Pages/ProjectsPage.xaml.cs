@@ -57,6 +57,8 @@ public sealed partial class ProjectsPage : HostPage
         Station.Quietly("projects.lookForInterrupted");
     }
 
+    protected override void Left() => state.Leave();
+
     protected override void Show(Changes changes)
     {
         ShowStorage();

@@ -17,7 +17,6 @@ public sealed partial class PlanCard : UserControl
     {
         InitializeComponent();
         (note, opinion) = (new ProjectDraft(NoteBox, "plan note"), new ProjectDraft(OpinionBox, "plan opinion"));
-        opinion.Changed += Allow;
     }
 
     public void Open(ProjectState state)
@@ -29,11 +28,13 @@ public sealed partial class PlanCard : UserControl
         OpinionBox.PlaceholderText = T.Of("要改一下：寫下要負責人改什麼", "Request changes to the plan");
         AutomationProperties.SetName(OpinionBox, OpinionBox.PlaceholderText);
         ChangeButton.Content = T.Of("要改一下", "Request changes");
+        Revision.Open(state, opinion, Allow, note);
         Parallel.Open(state);
     }
 
     public void Show()
     {
+        Revision.Show();
         if (state.Project is not { } project || state.Plan is not { } plan) return;
         if (project.Id != opened)
         {
@@ -88,8 +89,9 @@ public sealed partial class PlanCard : UserControl
 
     void Allow()
     {
-        ConfirmButton.IsEnabled = !state.IsBusy;
-        ChangeButton.IsEnabled = !state.IsBusy && !opinion.IsEmpty;
+        Revision.Update();
+        ConfirmButton.IsEnabled = Revision.Ready(note);
+        ChangeButton.IsEnabled = Revision.Ready(opinion) && !opinion.IsEmpty;
     }
 
     void OnConfirm(object sender, RoutedEventArgs args) => Confirm();
@@ -97,11 +99,13 @@ public sealed partial class PlanCard : UserControl
 
     async void Confirm()
     {
-        if (ConfirmButton.IsEnabled) await note.Submit(text => state.Do("confirmPlan", project => new { project, level = Level.Chosen, note = text }));
+        if (IsLoaded && ConfirmButton.IsEnabled)
+            await Revision.Submit(note, call => state.Station.Do("projects.confirmPlan", new { call.Project, level = Level.Chosen, call.Note }));
     }
 
     async void Change()
     {
-        if (ChangeButton.IsEnabled) await opinion.Submit(text => state.Do("changePlan", project => new { project, note = text }));
+        if (IsLoaded && ChangeButton.IsEnabled && !opinion.IsEmpty)
+            await Revision.Submit(opinion, call => state.Station.Do("projects.changePlan", call));
     }
 }

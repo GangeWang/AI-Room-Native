@@ -12,6 +12,7 @@ public sealed partial class AcceptanceCard : UserControl
     readonly ProjectDraft opinion;
     ProjectState state = null!;
     RoundResult? shown;
+    bool returning;
 
     public AcceptanceCard()
     {
@@ -23,6 +24,7 @@ public sealed partial class AcceptanceCard : UserControl
     public void Open(ProjectState state)
     {
         this.state = state;
+        opinion.WatchComposition(Allow);
         NoFilesText.Text = T.Of("這一輪沒有檔案改動。", "No file changes this round.");
         OpinionBox.PlaceholderText = T.Of("駁回意見：哪裡要改", "What needs to change");
         AutomationProperties.SetName(OpinionBox, OpinionBox.PlaceholderText);
@@ -74,9 +76,13 @@ public sealed partial class AcceptanceCard : UserControl
 
     void Allow()
     {
-        AcceptButton.IsEnabled = state.CanRun && !state.IsBusy && (state.Result?.RemainingTasks == 0 || state.Project?.CanContinue == true);
-        ReturnButton.IsEnabled = !state.IsBusy && !opinion.IsEmpty;
+        AcceptButton.IsEnabled = !returning && state.CanRun && !state.IsBusy && (state.Result?.RemainingTasks == 0 || state.Project?.CanContinue == true);
+        ReturnButton.IsEnabled = CanReturn;
     }
+
+    bool CanReturn => state.HasCurrentView && state.CanRun && state.CanEdit && !state.IsBusy && state.WriteRecovery is null
+        && state.Result is { IsOpen: true } && !returning && !opinion.IsComposing && !opinion.IsEmpty
+        && state.Project is { Step: "acceptance" } project && opinion.LiveEdit?.Project == project.Id;
 
     async void Compare(ChangedFile file)
     {
@@ -103,7 +109,11 @@ public sealed partial class AcceptanceCard : UserControl
     void OnReturn(object sender, RoutedEventArgs args) => Return();
     async void Return()
     {
-        if (state.WriteRecovery is null && ReturnButton.IsEnabled) await opinion.Submit(text => state.Do("return", project => new { project, note = text }));
+        if (!IsLoaded || !ReturnButton.IsEnabled || !CanReturn) return;
+        returning = true;
+        Allow();
+        try { await opinion.Submit(text => state.Do("return", project => new { project, note = text })); }
+        finally { returning = false; if (IsLoaded) Allow(); }
     }
 
     static Visibility When(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;

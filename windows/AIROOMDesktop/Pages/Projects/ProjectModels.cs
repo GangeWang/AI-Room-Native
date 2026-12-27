@@ -10,7 +10,7 @@ public sealed record InterruptedDeletion(Guid Id, string Title, string? Copies, 
 public sealed record ProjectMember(MemberLook Look, bool IsBusy, bool IsEnabled);
 public sealed record ReviewLevel(string Id, string Title, string Detail);
 public sealed record ProjectInfo(Guid Id, string Title, string Folder, string Step, bool IsPaused, bool CanContinue, bool LacksSummary, int Segment, int Calls, string Level, int MaxParallel,
-    IReadOnlyList<string> Members);
+    IReadOnlyList<string> Members, string? PendingPlanChange = null);
 
 public sealed record PlannedTask(string Title, string Member, string Goal, IReadOnlyList<string> Files);
 public sealed record PlannedRound(string Title, string Goal, IReadOnlyList<PlannedTask> Tasks);
@@ -31,6 +31,9 @@ public sealed record CreatedProject(Guid Id);
 /// <summary>What the page knows about the project it shows. Only parts that changed are read again.</summary>
 public sealed class ProjectState(Workstation station)
 {
+    HostView? displayed;
+    internal bool HasCurrentView => station.IsOpen && displayed is { IsCurrent: true, IsGone: false };
+    internal void Leave() => displayed = null;
     public Workstation Station => station;
     public bool CanRun { get; private set; }
     public bool CanEdit { get; private set; }
@@ -64,6 +67,7 @@ public sealed class ProjectState(Workstation station)
 
     public void Read(HostView view, Changes changes)
     {
+        displayed = view;
         (CanRun, CanEdit, CanDelete) = (view.Value<bool>("canRun"), view.Value<bool>("canEdit"), view.Value<bool>("canDelete"));
         (IsRunning, IsTalking, MaxWaivers) = (view.Value<bool>("isRunning"), view.Value<bool>("isTalking"), view.Value<int>("maxWaivers"));
         if (changes.Any("levels")) Levels = view.Value<List<ReviewLevel>>("levels") ?? [];
