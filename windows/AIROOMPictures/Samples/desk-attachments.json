@@ -194,6 +194,7 @@
           "edit" : 0,
           "text" : "另外這份需求也一起看"
         },
+        "draftLimit" : 30000,
         "isBusy" : false,
         "member" : {
           "acceptsFiles" : true,

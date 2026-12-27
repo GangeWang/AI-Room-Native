@@ -165,6 +165,7 @@
           "edit" : 0,
           "text" : ""
         },
+        "draftLimit" : 30000,
         "isBusy" : false,
         "member" : {
           "acceptsFiles" : true,

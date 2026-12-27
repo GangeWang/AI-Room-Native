@@ -188,12 +188,14 @@
           "put" : {
             "00000000-0000-4000-8000-000000000001" : {
               "folder" : "tea-shop-site",
+              "hasPendingWrite" : false,
               "id" : "00000000-0000-4000-8000-000000000001",
               "step" : "完成",
               "title" : "茶館官網改版"
             },
             "00000000-0000-4000-8000-000000000002" : {
               "folder" : "menu",
+              "hasPendingWrite" : false,
               "id" : "00000000-0000-4000-8000-000000000002",
               "step" : "討論",
               "title" : "菜單整理"
@@ -346,7 +348,8 @@
         "summary" : "首頁和菜單頁都上線了。\n- 菜單改由 `menu.json` 更新\n- 還沒處理：訂位頁的樣式",
         "waits" : [
 
-        ]
+        ],
+        "writeRecovery" : null
       },
       "view" : "projects"
     }
