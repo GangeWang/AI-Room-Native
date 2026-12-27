@@ -482,6 +482,52 @@ final class DeskPageTests: XCTestCase {
     }
 
     #if os(Windows)
+    /// Unlike the legacy Windows writer, the new workspace checks all parent
+    /// directories before its first write. A rejected edit remains in the copy.
+    func testReplacingAFileByAFolderDoesNotPartiallyWriteOtherEdits() async throws {
+        try await open(Self.state(Self.exchange))
+        let folder = try original()
+        let file = folder.appendingPathComponent("data")
+        let sibling = folder.appendingPathComponent("a.txt")
+        try Data("old".utf8).write(to: file)
+        try Data("before".utf8).write(to: sibling)
+        try await bench.desk("setFolder", ["path": folder.path])
+        bench.runner.edits = { work in
+            let target = work.appendingPathComponent("data")
+            try FileManager.default.removeItem(at: target)
+            let sub = target.appendingPathComponent("sub")
+            try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+            try Data("new".utf8).write(to: sub.appendingPathComponent("note.txt"))
+            try Data("after".utf8).write(to: work.appendingPathComponent("a.txt"))
+        }
+        try await type("把單一資料檔整理到目錄")
+        try await bench.desk("submit")
+        try await bench.wait("asked") { bench.runner.calls.count == 1 }
+        bench.runner.answer(.success(CLIRunResult(text: "改好了")))
+        try await bench.wait("changed") { bench.object("changes")["count"] as? Int == 3 && bench.value("isBusy") as? Bool == false }
+        let work = try XCTUnwrap(bench.host.desk.engine.folderURL(for: .claude))
+        let nested = work.appendingPathComponent("data/sub/note.txt")
+        for _ in 0..<2 {
+            do {
+                try await bench.desk("apply")
+                XCTFail("An existing file cannot be used as a parent folder")
+            } catch let error as HostError {
+                XCTAssertEqual(error.code, "failed")
+                XCTAssertTrue(error.message.contains("data"), error.message)
+            }
+            XCTAssertEqual(try Data(contentsOf: file), Data("old".utf8))
+            XCTAssertEqual(try Data(contentsOf: sibling), Data("before".utf8))
+            XCTAssertEqual(try Data(contentsOf: nested), Data("new".utf8))
+            XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent("a.txt")), Data("after".utf8))
+            XCTAssertNil(bench.value("recovery"))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: work.deletingLastPathComponent().appendingPathComponent("write-back.json").path))
+        }
+        try await bench.desk("undo")
+        XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent("data")), Data("old".utf8))
+        XCTAssertEqual(try Data(contentsOf: file), Data("old".utf8))
+        XCTAssertEqual(try Data(contentsOf: sibling), Data("before".utf8))
+    }
+
     func testNonDirectoryInsteadOfTheCopyHasNoApprovalNumber() async throws {
         let (_, extra, shown) = try await comparisonFailure()
         let work = extra.deletingLastPathComponent()
