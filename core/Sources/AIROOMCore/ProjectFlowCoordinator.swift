@@ -30,6 +30,8 @@ public struct ProjectFlowServices {
     public var quotaWaits: any FlowQuotaWaiting
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
+    /// When supplied, a decision must be durable before the first call is scheduled.
+    var saveOwnerDecision: (@MainActor () -> Bool)?
     /// Posts the owner's message to the project's meeting room and lets the members answer.
     public var post: @MainActor (_ roomID: UUID, _ text: String, _ displayName: String) -> Bool
     /// An action outcome. Nil clears the status on cancellation.
@@ -194,12 +196,24 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     // MARK: Plan
 
+    /// Decisions and meeting entries are made synchronously together. A failed
+    /// first write can still be rolled back without replaying a member's work.
+    private func saveDecision(revertingTo previous: SavedState) -> Bool {
+        guard let save = services.saveOwnerDecision else { persist(); return true }
+        guard save() else {
+            archive = previous
+            return false
+        }
+        return true
+    }
+
     /// Step 2 → 3: the chosen lead drafts the plan.
     public func chooseLead(_ id: UUID, agent: MemberID) {
         guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running, archive.projectFlows[index].members.contains(agent) else { return }
+        let previous = archive
         archive.projectFlows[index].lead = agent
         archive.projectFlows[index].step = .leader
-        persist()
+        guard saveDecision(revertingTo: previous) else { return }
         draftPlan(id)
     }
 
@@ -220,11 +234,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running,
               archive.projectFlows[index].canRevisePlan else { return false }
         guard let value = ownerInput(note), !value.isEmpty else { return false }
+        let previous = archive
         if archive.projectFlows[index].pendingPlanChange != value {
             archive.projectFlows[index].planRequests.append(value)
         }
         archive.projectFlows[index].revisionPending = true
-        persist()
+        guard saveDecision(revertingTo: previous) else { return false }
         draftPlan(id)
         return true
     }
@@ -290,6 +305,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
               var plan = archive.projectFlows[index].plan else { return false }
         let roundIndex = archive.projectFlows[index].currentRound
         guard plan.rounds.indices.contains(roundIndex), let note = ownerInput(note) else { return false }
+        let previous = archive
         if let reviewLevel { archive.projectFlows[index].reviewLevel = reviewLevel }
         plan.rounds[roundIndex].startNote = note
         plan.rounds[roundIndex].status = .executing
@@ -300,7 +316,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         archive.projectFlows[index].revisionPending = nil
         archive.projectFlows[index].paused = false
         quotaWaits.clear(id, refreshingAccounts: false)
-        persist()
+        guard saveDecision(revertingTo: previous) else { return false }
         runRound(id)
         return true
     }
@@ -606,6 +622,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
               let round = archive.projectFlows[index].activeRound, round.status == .awaitingAcceptance else { return false }
         guard let text = ownerInput(opinion) else { return false }
         guard !text.isEmpty else { services.report(.revisionRequired); return false }
+        let previous = archive
         guard reopenRound(id), var plan = archive.projectFlows[index].plan else { return false }
         let r = archive.projectFlows[index].currentRound
         plan.rounds[r].userOpinion = text
@@ -620,7 +637,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                                        criteria: ["驗收意見中提到的問題都已處理"], files: files))
         }
         archive.projectFlows[index].plan = plan
-        persist()
+        guard saveDecision(revertingTo: previous) else { return false }
         runRound(id)
         return true
     }
