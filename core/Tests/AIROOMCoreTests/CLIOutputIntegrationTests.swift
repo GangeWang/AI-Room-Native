@@ -157,13 +157,45 @@ final class CLIOutputIntegrationTests: XCTestCase {
           *) exit 2 ;;
         esac
         """#
+        #if os(Windows)
+        // Keep the historical test ID. On Windows a changed ID after delivery is
+        // not a refusal: the CLI may already have applied the owner's request.
+        let answered = Trace()
+        do {
+            _ = try await runFixture(.antigravity, program: program, model: "gemini-test", trace: answered)
+            XCTFail("A reply from another conversation cannot authorize a retry.")
+        } catch NativeCLIError.processFailed(let reason) {
+            XCTAssertTrue(reason.contains("did not resend"))
+        }
+        XCTAssertEqual(answered.events, ["attempt", "delivered", "update:partial", "unknown"])
+
+        // Still require exactly one replay when the original session really
+        // was rejected, with no model turns, tokens, tools or partial text.
+        let refusal = #"""
+        input=$(cat)
+        case "$input" in
+          *DELTA*)
+            printf '%s\n' '{"event":"result","result":{"status":"ERROR","conversation_id":"old","num_turns":0,"usage":{"total_tokens":0},"error":"conversation \"old\" not found"}}'
+            exit 1 ;;
+          *"FULL HISTORY"*) echo '{"event":"result","result":{"status":"SUCCESS","conversation_id":"fresh","response":"done"}}' ;;
+          *) exit 2 ;;
+        esac
+        """#
+        let result = try await runFixture(.antigravity, program: refusal, model: "gemini-test", trace: trace)
+        #else
         let result = try await runFixture(.antigravity, program: program, model: "gemini-test", trace: trace)
+        #endif
         XCTAssertEqual(result.text, "done")
         XCTAssertEqual(result.model, "gemini-test")
         XCTAssertEqual(result.sessionID, "fresh")
         XCTAssertFalse(result.resumed)
+        #if os(Windows)
+        XCTAssertEqual(trace.events, ["attempt", "delivered", "notReached",
+                                      "attempt", "delivered", "update:done", "completed"])
+        #else
         XCTAssertEqual(trace.events, ["attempt", "delivered", "update:partial", "notReached",
                                       "attempt", "delivered", "update:done", "completed"])
+        #endif
     }
 
     #if os(Windows)
