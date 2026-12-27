@@ -543,6 +543,7 @@ final class ProjectStoresTests: XCTestCase {
 
     @MainActor
     private func withInterruptedProjectPanel(
+        completeFilesWithOldReceipt: Bool = false,
         _ body: @MainActor (WorkbenchModel, InterruptedProjectPanel) async throws -> Void
     ) async throws {
         _ = NSApplication.shared
@@ -560,17 +561,60 @@ final class ProjectStoresTests: XCTestCase {
         try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
         let journal = stage.appendingPathComponent("write-back.json"), next = stage.appendingPathComponent("next")
         try Data("updated".utf8).write(to: next)
+        func receipt(_ directory: URL, file: URL) throws {
+            let name = UUID().uuidString
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            try FileManager.default.copyItem(at: file, to: directory.appendingPathComponent(name))
+            let rows: [[String: Any]] = [["path": "sample.txt", "file": name, "accepted": true]]
+            try JSONSerialization.data(withJSONObject: rows).write(to: directory.appendingPathComponent("files.json"))
+        }
+        if completeFilesWithOldReceipt { try receipt(stage.appendingPathComponent("written"), file: source) }
         let tx = DeskRecovery(folder: folder, journal: journal, targets: [.written: stage.appendingPathComponent("written")])
         let edit = WorkspaceDirectory.Edit(path: "sample.txt", before: source, after: next)
-        let record = try tx.prepare([edit], preservePermissions: true, project: ProjectWriteIdentity(folder, round: round.id)) { _, dir in
-            let receipt = dir.appendingPathComponent("receipt")
-            try FileManager.default.createDirectory(at: receipt, withIntermediateDirectories: false)
-            return [.written: receipt]
+        let record = try tx.prepare([edit], preservePermissions: true, project: ProjectWriteIdentity(folder, round: round.id)) { frozen, dir in
+            let target = dir.appendingPathComponent("receipt")
+            if completeFilesWithOldReceipt { try receipt(target, file: XCTUnwrap(frozen.first?.after)) }
+            else { try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false) }
+            return [.written: target]
         }
         let snapshot = tx.transactionFolder(record.id).appendingPathComponent("before-0")
+        if completeFilesWithOldReceipt { try Data("updated".utf8).write(to: source) }
         try await withProjectWindow(model, size: CGSize(width: 1_120, height: 880)) { window, host in
             try await body(model, InterruptedProjectPanel(id: flow.id, source: source, journal: journal,
                                                            snapshot: snapshot, window: window, host: host))
+        }
+    }
+
+    @MainActor
+    func testKeepWrittenVersionsNamesThePathsAndRechecksBeforeArchiving() async throws {
+        try await withInterruptedProjectPanel(completeFilesWithOldReceipt: true) { model, panel in
+            let host = panel.host, window = panel.window
+            @MainActor func press(_ name: String, in view: Any) throws {
+                let button = try XCTUnwrap(self.projectButton(name, in: view), name)
+                _ = try XCTUnwrap(button.accessibilityPerformPress?())
+            }
+            for en in [false, true] {
+                model.archiveStore.state.archive.settings.language = en ? .english : .zhTW
+                let keep = en ? "Keep written versions…" : "保留已寫入的版本…"
+                let archive = en ? "Archive record" : "封存紀錄"
+                try await waitFor { self.projectButton(keep, in: host) != nil }
+                try press(keep, in: host)
+                try await waitFor { window.attachedSheet.flatMap { self.projectButton(archive, in: $0) } != nil }
+                let alert = try XCTUnwrap(window.attachedSheet)
+                XCTAssertTrue(self.containsProjectText("sample.txt", in: alert, substring: true))
+                XCTAssertTrue(self.containsProjectText(en ? "replace the written versions" : "修正版可取代", in: alert, substring: true))
+                if en {
+                    try Data("Owner".utf8).write(to: panel.source)
+                    try press(archive, in: alert)
+                } else {
+                    try press("取消", in: alert)
+                }
+                try await waitFor { window.attachedSheet == nil }
+                XCTAssertTrue(FileManager.default.fileExists(atPath: panel.journal.path))
+                XCTAssertEqual(try String(contentsOf: panel.source, encoding: .utf8), en ? "Owner" : "updated")
+            }
+            try await waitFor { self.projectButton("I handled this manually…", in: host) != nil }
+            XCTAssertNil(self.projectButton("Keep written versions…", in: host))
         }
     }
 
@@ -664,10 +708,11 @@ final class ProjectStoresTests: XCTestCase {
     }
 
     @MainActor
-    private func containsProjectText(_ text: String, in element: Any) -> Bool {
+    private func containsProjectText(_ text: String, in element: Any, substring: Bool = false) -> Bool {
         let node = element as AnyObject
-        if node.accessibilityLabel?() == text || (node as? NSAccessibilityProtocol)?.accessibilityValue() as? String == text { return true }
-        return ((node.accessibilityChildren?() ?? nil) ?? []).contains { containsProjectText(text, in: $0) }
+        let values = [node.accessibilityLabel?(), (node as? NSAccessibilityProtocol)?.accessibilityValue() as? String]
+        if values.compactMap({ $0 }).contains(where: { substring ? $0.contains(text) : $0 == text }) { return true }
+        return ((node.accessibilityChildren?() ?? nil) ?? []).contains { containsProjectText(text, in: $0, substring: substring) }
     }
 
     @MainActor

@@ -182,6 +182,46 @@ final class DeskRecovery {
         }
     }
 
+    /// The caller first verifies the project identity and frozen transaction.
+    /// A match of the working copy alone cannot distinguish an interrupted write
+    /// from a later edit by the owner.
+    func matchesCompletedWrite(_ record: Record) throws -> Bool {
+        guard !record.rolledBack, record.digests != nil, !record.edits.isEmpty,
+              record.snapshots.count == 1, let snapshot = record.snapshots.first,
+              snapshot.target == .written, snapshot.before else { return false }
+        let transaction = transactionFolder(record.id)
+        let prior = snapshotURL(.written, before: true, transaction)
+        let next = snapshotURL(.written, before: false, transaction)
+        let current = try targetURL(.written)
+        // The old receipt may already have moved out of the way when the
+        // install stopped. An absent receipt alone is never enough evidence.
+        let displaced = transaction.appendingPathComponent("written-displaced")
+        guard try sameSnapshot(current, prior) ||
+            (files.entry(at: current) == nil && sameSnapshot(displaced, prior)) else { return false }
+        let edits = fileEdits(record, transaction)
+        let destination = try WorkspaceDirectory(folder, copies: copies)
+        // If even one path is still at its previous version this was a partial write.
+        guard try destination.recoveryEdits(edits).count == edits.count else { return false }
+        return try WorkspaceStaging.matchesReceiptUpdate(edits, prior: prior, next: next)
+    }
+
+    /// Install the verified private receipt, never the working copy or a fresh
+    /// snapshot of the owner's files. Leave the journal in place on failure.
+    func recordCompletedWrite(revision: JournalRevision) throws {
+        let snapshot = try Self.journalSnapshot(journal)
+        guard snapshot.revision == revision, case .current(let record) = try decodeJournal(snapshot.data),
+              let identity = record.project, record.legacyCleanup != true else {
+            throw WorkspaceError.recoveryRequired(journal.path)
+        }
+        try identity.validate(folder, journal: journal, files: files)
+        try verifyTransaction(record)
+        guard try matchesCompletedWrite(record), try Self.journalSnapshot(journal).revision == revision else {
+            throw WorkspaceError.recoveryRequired(journal.path)
+        }
+        let transaction = transactionFolder(record.id)
+        try replaceSnapshot(.written, with: snapshotURL(.written, before: false, transaction), in: transaction)
+    }
+
     func recover(revision: JournalRevision? = nil, trash: (URL) throws -> URL) throws -> DeskWorkspace.DiscardResult {
         let snapshot = try Self.journalSnapshot(journal)
         guard revision == nil || revision == snapshot.revision else { throw WorkspaceError.recoveryRequired(journal.path) }

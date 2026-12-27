@@ -52,6 +52,12 @@ private struct ProjectWriteDecision: View {
 
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
     private var busy: Bool { !store.canRunProjects || store.flowRunning || store.roomRunning }
+    private var confirmationTitle: String {
+        if !manual { return t("回復到寫入前？", "Restore files to before the write?") }
+        return confirmation?.canRecordCompletedWrite == true
+            ? t("保留已寫入的版本？", "Keep the written versions?")
+            : t("確認已手動處理？", "Confirm manual recovery?")
+    }
     private var title: String {
         if let n = notice.roundNumber {
             return t("第 \(n) 輪寫入中斷", "Round \(n) write interrupted")
@@ -93,7 +99,7 @@ private struct ProjectWriteDecision: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .alert(manual ? t("確認已手動處理？", "Confirm manual recovery?") : t("回復到寫入前？", "Restore files to before the write?"),
+        .alert(confirmationTitle,
                isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
                presenting: confirmation) { shown in
             Button(t("取消", "Cancel"), role: .cancel) {}
@@ -102,12 +108,19 @@ private struct ProjectWriteDecision: View {
                     try store.resolveWrite(shown, manual: manual)
                 } catch { recheck(ProjectPresentation(language: store.language).failure(error)) }
             }.disabled(busy)
-        } message: { _ in
-            Text(manual
-                 ? t("請先確認原始檔案都已處理。紀錄及復原快照會移到垃圾桶，之後無法再用它們自動回復。這個動作不會修改原始檔案。",
-                     "Check the original files first. The record and recovery snapshots will move to the Trash. Automatic recovery will no longer be available. This leaves the original files untouched.")
-                 : t("回復本次寫入的檔案並保留工作副本。完成後請重新檢查，再決定是否通過。",
-                     "Restore the files changed by this write and keep the working copy. Review the round again before accepting it."))
+        } message: { shown in
+            if !manual {
+                Text(t("回復本次寫入的檔案並保留工作副本。完成後請重新檢查，再決定是否通過。",
+                       "Restore the files changed by this write and keep the working copy. Review the round again before accepting it."))
+            } else if shown.canRecordCompletedWrite {
+                Text(t("原始檔案已符合本次寫入。封存只會更新寫入紀錄，不會更動原檔。駁回後再通過，修正版可取代下列路徑的已寫入版本。復原快照會移到垃圾桶。",
+                       "The original files match this write. Archiving updates the receipt without changing those files. If you reject the round and accept a revision, it can replace the written versions at the paths below. Recovery snapshots will move to the Trash.")
+                    + "\n" + shown.paths.prefix(5).joined(separator: "\n")
+                    + (shown.paths.count > 5 ? t("\n其餘路徑請在完整清單查看。", "\nSee the full list for remaining paths.") : ""))
+            } else {
+                Text(t("請先確認原始檔案都已處理。紀錄及復原快照會移到垃圾桶，之後無法再用它們自動回復。這個動作不會修改原始檔案。",
+                       "Check the original files first. The record and recovery snapshots will move to the Trash. Automatic recovery will no longer be available. This leaves the original files untouched."))
+            }
         }
     }
 
@@ -116,7 +129,10 @@ private struct ProjectWriteDecision: View {
             Button(t("回復到寫入前…", "Restore previous files…")) { manual = false; confirmation = notice }
                 .disabled(busy).buttonStyle(.studioPrimary)
         }
-        if notice.canFinishManually && (!notice.canRecover || problem != nil) {
+        if notice.canRecordCompletedWrite {
+            Button(t("保留已寫入的版本…", "Keep written versions…")) { manual = true; confirmation = notice }
+                .disabled(busy)
+        } else if notice.canFinishManually && (!notice.canRecover || problem != nil) {
             Button(t("我已手動處理…", "I handled this manually…")) { manual = true; confirmation = notice }
                 .disabled(busy)
         }

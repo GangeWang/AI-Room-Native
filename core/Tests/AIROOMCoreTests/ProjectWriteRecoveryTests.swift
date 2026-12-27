@@ -82,6 +82,171 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         return try restart(store, b)
     }
 
+    /// Interrupt an update after all project files reached disk but while the receipt still says A1/B1.
+    private func staleReceipt() async throws -> Attempt {
+        let a = try await interrupted(prior: true)
+        let written = a.stage.appendingPathComponent("written")
+        try fm.moveItem(at: written, to: root.appendingPathComponent("held"))
+        try fm.copyItem(at: root.appendingPathComponent("prior"), to: written)
+        return a
+    }
+
+    func testManualFinishOfCompleteWriteAllowsReviewedRevisionAfterRestart() async throws {
+        let a = try await staleReceipt()
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertTrue(notice.canRecordCompletedWrite)
+        try a.flows.finishManualWrite(notice)
+        XCTAssertNil(a.flows.pendingWrite(a.b.id))
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "A2")
+        XCTAssertEqual(a.b.text("sample.txt"), "B2")
+        let b = try restart(a.store, a.b)
+        let ws = try ProjectWorkspace(root: b.store.root, flowID: b.b.id)
+        let round = try XCTUnwrap(b.b.flow.activeRound)
+        let changes = try ws.rounds.changes(id: round.id)
+        XCTAssertTrue(try ws.reopenRound(round.id, original: b.b.source.path, reported: changes))
+        try write("A3", to: ws.rounds.workingDirectory(round.id).appendingPathComponent("kept/keep.txt"))
+        try ws.acceptRound(round.id, original: b.b.source.path, reported: changes)
+        XCTAssertEqual(b.b.text("kept/keep.txt"), "A3")
+        XCTAssertEqual(b.b.text("sample.txt"), "B2")
+    }
+
+    private func assertRevisionConflicts(_ a: Attempt, original: String, line: UInt = #line) throws {
+        let ws = try ProjectWorkspace(root: a.store.root, flowID: a.b.id)
+        let id = try XCTUnwrap(a.b.flow.activeRound?.id)
+        let changes = try ws.rounds.changes(id: id)
+        XCTAssertTrue(try ws.reopenRound(id, original: a.b.source.path, reported: changes), line: line)
+        let work = ws.rounds.workingDirectory(id).appendingPathComponent("kept/keep.txt")
+        try write("A3", to: work)
+        XCTAssertThrowsError(try ws.acceptRound(id, original: a.b.source.path, reported: changes), line: line) { error in
+            guard case WorkspaceError.conflict(let paths) = error else { return XCTFail("\(error)", line: line) }
+            XCTAssertTrue(paths.contains("kept/keep.txt"), line: line)
+        }
+        XCTAssertEqual(a.b.text("kept/keep.txt"), original, line: line)
+        XCTAssertEqual(try String(contentsOf: work, encoding: .utf8), "A3", line: line)
+    }
+
+    func testPartialManualFinishCannotClaimTheFileThatDidReachDisk() async throws {
+        let a = try await interrupted(partial: true, prior: true)
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertTrue(notice.canRecover)
+        XCTAssertFalse(notice.canRecordCompletedWrite)
+        try a.flows.finishManualWrite(notice)
+        try assertRevisionConflicts(a, original: "A2")
+        XCTAssertEqual(a.b.text("sample.txt"), "B1")
+    }
+
+    func testChangedOriginalInvalidatesConfirmationAndManualCleanupCannotAdoptIt() async throws {
+        let a = try await staleReceipt()
+        let seen = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertTrue(seen.canRecordCompletedWrite)
+        try write("Owner", to: a.b.source.appendingPathComponent("kept/keep.txt"))
+        XCTAssertThrowsError(try a.flows.finishManualWrite(seen))
+        XCTAssertTrue(exists(a.journal))
+        XCTAssertTrue(moves.isEmpty)
+        let latest = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertFalse(latest.canRecordCompletedWrite)
+        try a.flows.finishManualWrite(latest)
+        try assertRevisionConflicts(a, original: "Owner")
+    }
+
+    func testChangeAfterReceiptConfirmationStillBlocksReplacement() async throws {
+        let a = try await staleReceipt()
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertTrue(notice.canRecordCompletedWrite)
+        try a.flows.finishManualWrite(notice)
+        try write("Owner", to: a.b.source.appendingPathComponent("kept/keep.txt"))
+        try assertRevisionConflicts(a, original: "Owner")
+    }
+
+    func testLegacyDigestlessReceiptIsNotProofOfACompleteWrite() async throws {
+        let a = try await staleReceipt()
+        var record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: a.journal))
+        record.digests = nil
+        try JSONEncoder().encode(record).write(to: a.journal, options: .atomic)
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertTrue(notice.canRecover, "Older automatic recovery is still supported")
+        XCTAssertFalse(notice.canRecordCompletedWrite)
+        try a.flows.finishManualWrite(notice)
+        try assertRevisionConflicts(a, original: "A2")
+    }
+
+    func testReceiptChangedWhileConfirmationIsOpenCannotBeReplaced() async throws {
+        let a = try await staleReceipt()
+        let before = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertTrue(before.canRecordCompletedWrite)
+        let extra = a.stage.appendingPathComponent("written/unexpected")
+        try write("Retain", to: extra)
+        XCTAssertThrowsError(try a.flows.finishManualWrite(before))
+        XCTAssertFalse(try XCTUnwrap(a.flows.pendingWrite(a.b.id)).canRecordCompletedWrite)
+        XCTAssertEqual(try String(contentsOf: extra, encoding: .utf8), "Retain")
+        XCTAssertTrue(exists(a.journal))
+        XCTAssertTrue(moves.isEmpty)
+    }
+
+    func testDamagedOrObsoleteTransactionIsNeverAdopted() async throws {
+        let a = try await staleReceipt()
+        let before = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        a.host.archive.projectFlows[0].step = .executing
+        XCTAssertFalse(try XCTUnwrap(a.flows.pendingWrite(a.b.id)).canRecordCompletedWrite)
+        XCTAssertThrowsError(try a.flows.finishManualWrite(before))
+        a.host.archive.projectFlows[0].step = .acceptance
+        let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: a.journal))
+        let copy = a.stage.appendingPathComponent("transaction-\(record.id.uuidString)/written-after/files.json")
+        try Data("[]".utf8).write(to: copy)
+        XCTAssertThrowsError(try a.flows.finishManualWrite(before))
+        let latest = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertFalse(latest.canRecordCompletedWrite)
+        try a.flows.finishManualWrite(latest)
+        try assertRevisionConflicts(a, original: "A2")
+    }
+
+    func testReceiptUpdateCannotChangeAnUnrelatedVersionOrTakeOwnershipOfIt() throws {
+        let prior = root.appendingPathComponent("prior")
+        let next = root.appendingPathComponent("next")
+        let key = UUID().uuidString, other = UUID().uuidString
+        for dir in [prior, next] {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+            try write("Keep", to: dir.appendingPathComponent(other))
+        }
+        func save(_ directory: URL, accepted: Bool, includeChange: Bool) throws {
+            var rows: [[String: Any]] = [["path": "owner.txt", "file": other, "accepted": accepted]]
+            if includeChange { rows.append(["path": "change.txt", "file": key, "accepted": true]) }
+            try JSONSerialization.data(withJSONObject: rows).write(to: directory.appendingPathComponent("files.json"))
+        }
+        try save(prior, accepted: false, includeChange: false)
+        try save(next, accepted: false, includeChange: true)
+        let replacement = root.appendingPathComponent("after")
+        try write("New", to: replacement)
+        try fm.copyItem(at: replacement, to: next.appendingPathComponent(key))
+        let edit = WorkspaceDirectory.Edit(path: "change.txt", before: nil, after: replacement)
+        func matches() throws -> Bool { try WorkspaceStaging.matchesReceiptUpdate([edit], prior: prior, next: next) }
+        XCTAssertTrue(try matches())
+        XCTAssertFalse(try WorkspaceStaging.matchesReceiptUpdate([edit, edit], prior: prior, next: next))
+        try save(next, accepted: true, includeChange: true)
+        XCTAssertFalse(try matches())
+        try save(next, accepted: false, includeChange: false)
+        XCTAssertFalse(try matches())
+        try save(next, accepted: false, includeChange: true)
+        try write("Other", to: next.appendingPathComponent(other))
+        XCTAssertFalse(try matches())
+        try write("Keep", to: next.appendingPathComponent(other))
+        try write("Bad", to: next.appendingPathComponent(key))
+        XCTAssertFalse(try matches())
+    }
+
+    func testUnconfirmedManualArchiveCannotRecreateMissingReceiptFromTheWorkCopy() async throws {
+        let a = try await staleReceipt()
+        let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: a.journal))
+        let old = a.stage.appendingPathComponent("written")
+        let displaced = a.stage.appendingPathComponent("transaction-\(record.id.uuidString)/written-displaced")
+        try fm.moveItem(at: old, to: root.appendingPathComponent("missing-receipt"))
+        try fm.moveItem(at: displaced, to: root.appendingPathComponent("missing-displaced"))
+        let seen = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertFalse(seen.canRecordCompletedWrite)
+        try a.flows.finishManualWrite(seen)
+        try assertRevisionConflicts(a, original: "A2")
+    }
+
     private func roundTrip(partial: Bool, prior: Bool) async throws {
         let a = try await interrupted(partial: partial, prior: prior)
         let id = a.b.id, notice = try XCTUnwrap(a.flows.pendingWrite(id))
@@ -556,6 +721,50 @@ final class ProjectWriteRecoveryTests: ProjectFlowBenchCase {
         XCTAssertFalse(exists(a.journal))
     }
 
+    func testInterruptedManualReceiptInstallCanResumeOnlyWithMatchingDisplacedReceipt() async throws {
+        let a = try await staleReceipt()
+        let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: a.journal))
+        let transaction = a.stage.appendingPathComponent("transaction-\(record.id.uuidString)")
+        let displaced = transaction.appendingPathComponent("written-displaced")
+        // Reconstruct the point just before the first receipt swap.
+        try fm.moveItem(at: displaced, to: root.appendingPathComponent("earlier"))
+        let failure = FailedReceiptRestore()
+        let recovery = ProjectWriteRecovery(root: a.store.root, flow: a.b.flow, copies: WorkspaceCopies(manager: failure))
+        let notice = try XCTUnwrap(recovery.notice())
+        XCTAssertTrue(notice.canRecordCompletedWrite)
+        XCTAssertThrowsError(try recovery.resolve(notice, manual: true) { _ in XCTFail("Unexpected cleanup") })
+        XCTAssertTrue(failure.attempted && exists(a.journal) && exists(displaced))
+        XCTAssertFalse(exists(a.stage.appendingPathComponent("written")))
+        let held = root.appendingPathComponent("expectation")
+        try fm.moveItem(at: displaced, to: held)
+        XCTAssertFalse(try XCTUnwrap(a.flows.pendingWrite(a.b.id)).canRecordCompletedWrite)
+        XCTAssertThrowsError(try a.flows.finishManualWrite(notice))
+        try fm.moveItem(at: held, to: displaced)
+        let next = try restart(a.store, a.b)
+        let fresh = try XCTUnwrap(next.flows.pendingWrite(a.b.id))
+        XCTAssertTrue(fresh.canRecordCompletedWrite)
+        try next.flows.finishManualWrite(fresh)
+        XCTAssertFalse(exists(a.journal))
+        XCTAssertEqual(a.b.text("kept/keep.txt"), "A2")
+        XCTAssertTrue(try WorkspaceCopies().snapshots.sameTree(a.stage.appendingPathComponent("written"),
+                                                               root.appendingPathComponent("held")))
+    }
+
+    func testManualReceiptCleanupRetryDoesNotAdoptALaterEdit() async throws {
+        let a = try await staleReceipt()
+        let notice = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        rejectJournal = true
+        XCTAssertThrowsError(try a.flows.finishManualWrite(notice))
+        XCTAssertTrue(exists(a.journal))
+        try write("Owner", to: a.b.source.appendingPathComponent("kept/keep.txt"))
+        rejectJournal = false
+        let retry = try XCTUnwrap(a.flows.pendingWrite(a.b.id))
+        XCTAssertFalse(retry.canRecordCompletedWrite)
+        try a.flows.finishManualWrite(retry)
+        XCTAssertFalse(exists(a.journal))
+        try assertRevisionConflicts(a, original: "Owner")
+    }
+
     private func staged(_ files: [String: String]) throws -> (WorkspaceStaging, UUID, URL, URL) {
         let project = root.appendingPathComponent("p"), id = UUID()
         try fm.createDirectory(at: project, withIntermediateDirectories: false)
@@ -606,6 +815,13 @@ private struct FailedRoundScan: ProjectWriteFiles {
 
 private final class FailedReceiptRestore: FileManager, @unchecked Sendable {
     var attempted = false
+    override func moveItem(at source: URL, to destination: URL) throws {
+        if source.lastPathComponent.hasPrefix("install-"), destination.lastPathComponent == "written" {
+            attempted = true
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        try super.moveItem(at: source, to: destination)
+    }
     override func copyItem(at source: URL, to destination: URL) throws {
         if source.lastPathComponent == "written-before" {
             attempted = true

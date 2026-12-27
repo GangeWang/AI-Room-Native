@@ -8,6 +8,8 @@ public struct ProjectWriteNotice: Equatable, Sendable {
     public let journal: URL
     public let paths: [String]
     public let canRecover: Bool
+    /// Manual confirmation can finish the interrupted receipt without writing any project files.
+    public let canRecordCompletedWrite: Bool
     public var canFinishManually: Bool { revision != nil }
     fileprivate let revision: DeskRecovery.JournalRevision?
     fileprivate let destination: String
@@ -72,7 +74,7 @@ struct ProjectWriteRecovery {
             journal = found
         } catch {
             return ProjectWriteCheck(projectID: flow.id, roundNumber: nil, journal: rounds, destination: flow.folder,
-                                     eligible: false, revision: nil, data: nil)
+                                     eligible: false, awaitingAcceptance: false, revision: nil, data: nil)
         }
         let stage = journal.deletingLastPathComponent()
         let round = UUID(uuidString: stage.lastPathComponent)
@@ -82,8 +84,9 @@ struct ProjectWriteRecovery {
         // An older plan can still be executing this round. Never undo one
         // the saved project regards as accepted or has moved past.
         let eligible = flow.activeRound?.id == round && flow.activeRound?.status != .accepted
+        let awaiting = flow.step == .acceptance && flow.activeRound?.status == .awaitingAcceptance && !flow.awaitsWithOpenTasks
         return ProjectWriteCheck(projectID: flow.id, roundNumber: number, journal: journal, destination: flow.folder,
-                                 eligible: eligible, revision: snapshot?.revision, data: snapshot?.data)
+                                 eligible: eligible, awaitingAcceptance: awaiting, revision: snapshot?.revision, data: snapshot?.data)
     }
 
     func notice() -> ProjectWriteNotice? {
@@ -100,6 +103,11 @@ struct ProjectWriteRecovery {
         func archive(_ item: URL) throws -> URL { try trash(item); return item }
         let result: DeskWorkspace.DiscardResult
         if manual {
+            if seen.canRecordCompletedWrite {
+                try current.transaction(files: files, copies: copies).recordCompletedWrite(revision: revision)
+            } else {
+                try WorkspaceStaging.noteUnverifiedWrite(in: seen.journal.deletingLastPathComponent(), files: files)
+            }
             result = try DeskRecovery.archiveManualRecovery(journal: seen.journal, revision: revision,
                                                            incompleteStage: nil, copies: copies, trash: archive)
         } else {
@@ -119,6 +127,7 @@ package struct ProjectWriteCheck: Equatable, Sendable {
     fileprivate let journal: URL
     fileprivate let destination: String
     fileprivate let eligible: Bool
+    fileprivate let awaitingAcceptance: Bool
     fileprivate let revision: DeskRecovery.JournalRevision?
     fileprivate let data: Data?
 
@@ -137,14 +146,18 @@ package struct ProjectWriteCheck: Equatable, Sendable {
         let round = UUID(uuidString: journal.deletingLastPathComponent().lastPathComponent)
         var paths: [String] = []
         var available = false
+        var completed = false
         if let data, let record = try? JSONDecoder().decode(DeskRecovery.Record.self, from: data),
            let identity = record.project, identity.round == round, record.legacyCleanup != true,
            record.snapshots.map(\.target) == [.written] {
             paths = record.edits.map(\.path)
+            let recovery = transaction(files: files, copies: copies)
             available = eligible && (try? identity.validate(original, journal: journal, files: files)) != nil
-                && transaction(files: files, copies: copies).availableAction(data) == .recover
+                && recovery.availableAction(data) == .recover
+            completed = available && awaitingAcceptance && (try? recovery.matchesCompletedWrite(record)) == true
         }
         return ProjectWriteNotice(projectID: projectID, roundNumber: roundNumber, journal: journal, paths: paths,
-                                  canRecover: available, revision: revision, destination: destination)
+                                  canRecover: available, canRecordCompletedWrite: completed,
+                                  revision: revision, destination: destination)
     }
 }
