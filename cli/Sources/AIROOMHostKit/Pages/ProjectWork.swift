@@ -125,7 +125,7 @@ struct ProjectWork {
             let flow = try at([.executing], door.flow(with.project))
             try host.mustBeEditable()
             try door.requireClearWrite(flow.id)
-            guard host.activity.flowRunning, !flow.paused else { throw door.refusal(.notRunning) }
+            guard host.activity.flowRunning, engine.runningProjectID == flow.id, !flow.paused else { throw door.refusal(.notRunning) }
             engine.pause(flow.id)
         }
         commands.on("projects.resume") { [self] (with: ProjectDoor.Which) in
@@ -133,9 +133,9 @@ struct ProjectWork {
             guard flow.canContinue else { throw door.refusal(.otherStep) }
             try door.carryOut { engine.resume(flow.id) }
         }
-        commands.on("projects.stop") { [self] (_: Nothing) in
-            guard host.activity.flowRunning else { throw door.refusal(.notRunning) }
-            engine.stop()
+        commands.on("projects.stop") { [self] (with: ProjectDoor.Which) in
+            guard host.activity.flowRunning, engine.runningProjectID == with.project else { throw door.refusal(.notRunning) }
+            engine.stop(with.project)
         }
         commands.on("projects.setParallel") { [self] (with: Parallel) in
             let flow = try door.flow(with.project)

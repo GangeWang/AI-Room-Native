@@ -49,6 +49,7 @@ internal static class ViewportChecks
     {
         if (sample is not ("desk-replying" or "empty-live" or "live-before-english" or "live-before-show" or
             "roundtable-preparing" or "roundtable-reveal" or "roundtable-discussing" or "roundtable-confirmed" or
+            "projects-running-here" or "projects-running-elsewhere" or
             "projects-acceptance" or "projects-change-plan" or "project-write-interrupted" or
             "projects-quota" or "schedules-list" or "schedules-empty")) return;
 
@@ -56,6 +57,11 @@ internal static class ViewportChecks
             ?? throw new InvalidOperationException($"No page in {sample}.");
         switch (sample)
         {
+            case "projects-running-here":
+            case "projects-running-elsewhere":
+                VerifyProjectControls(Find<FrameworkElement>(page, "Header"), sample == "projects-running-here");
+                VerifyRoundProgress(page);
+                break;
             case "desk-replying":
                 var member = Find<TextBlock>(page, "MemberName");
                 if (member.IsTextTrimmed) throw new InvalidOperationException($"{sample}: the member name is cut off.");
@@ -193,6 +199,36 @@ internal static class ViewportChecks
                 if (FindLine(VisualTreeHelper.GetChild(item, i), expected) is { } found) return found;
             return null;
         }
+    }
+
+    static void VerifyRoundProgress(FrameworkElement page)
+    {
+        var next = Find<FrameworkElement>(page, "NextStep");
+        var round = Find<FrameworkElement>(next, "Round");
+        var done = Bounds(round, Find<TextBlock>(round, "DoneText"));
+        var picker = Bounds(round, Find<FrameworkElement>(round, "Parallel"));
+        if (done.Width <= 0 || picker.Width <= 0 ||
+            (done.Left < picker.Right && picker.Left < done.Right && done.Top < picker.Bottom && picker.Top < done.Bottom))
+            throw new InvalidOperationException($"Overlapping project progress and parallel setting: {done}, {picker}.");
+    }
+
+    static void VerifyProjectControls(FrameworkElement header, bool here)
+    {
+        foreach (var name in new[] { "StopButton", "PauseButton", "Activity" })
+        {
+            var element = Find<FrameworkElement>(header, name);
+            if (here) RequireVisible(header, element);
+            else if (element.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException($"{name} belongs to a different project.");
+        }
+        var link = Find<FrameworkElement>(header, "OtherProject");
+        if (!here)
+        {
+            RequireVisible(header, Find<Button>(header, "ShowRunning"));
+            RequireVisible(header, Find<TextBlock>(header, "RunningText"));
+        }
+        else if (link.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Unexpected link to the open project.");
     }
 
     static T Find<T>(FrameworkElement root, string name) where T : FrameworkElement =>

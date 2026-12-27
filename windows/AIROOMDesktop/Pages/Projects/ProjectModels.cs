@@ -5,6 +5,7 @@ using AIROOM.Desktop.Controls;
 namespace AIROOM.Desktop.Pages.Projects;
 
 // The records of ProjectsPage and the types beside it in AIROOMHostKit.
+public sealed record RunningProject(Guid Id, string Title);
 public sealed record ProjectRow(Guid Id, string Title, string Folder, string Step, bool HasPendingWrite = false);
 public sealed record InterruptedDeletion(Guid Id, string Title, string? Copies, bool CanDismiss);
 public sealed record ProjectMember(MemberLook Look, bool IsBusy, bool IsEnabled);
@@ -40,6 +41,8 @@ public sealed class ProjectState(Workstation station)
     public bool CanDelete { get; private set; }
     /// <summary>A project is being worked on, this one or another: there is one at a time.</summary>
     public bool IsRunning { get; private set; }
+    public RunningProject? Running { get; private set; }
+    public bool IsRunningHere => IsRunning && Running is { } current && current.Id == Project?.Id;
     public bool IsTalking { get; private set; }
     public bool IsBusy => IsRunning || IsTalking;
     public int MaxWaivers { get; private set; }
@@ -70,6 +73,7 @@ public sealed class ProjectState(Workstation station)
         displayed = view;
         (CanRun, CanEdit, CanDelete) = (view.Value<bool>("canRun"), view.Value<bool>("canEdit"), view.Value<bool>("canDelete"));
         (IsRunning, IsTalking, MaxWaivers) = (view.Value<bool>("isRunning"), view.Value<bool>("isTalking"), view.Value<int>("maxWaivers"));
+        if (changes.Any("runningProject")) Running = view.Value<RunningProject>("runningProject");
         if (changes.Any("levels")) Levels = view.Value<List<ReviewLevel>>("levels") ?? [];
         if (changes.Any("steps")) Steps = view.Value<List<string>>("steps") ?? [];
         if (changes.Any("members")) Members = view.Entries<ProjectMember>("members");

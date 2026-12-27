@@ -24,6 +24,15 @@
                         <Button x:Name="StopButton" Style="{StaticResource StudioDangerButton}" Click="OnStop" />
                     </StackPanel>
                 </Grid>
+                <Grid x:Name="OtherProject" ColumnSpacing="10" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="RunningText" VerticalAlignment="Center" Style="{StaticResource StudioCaption}"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+                    <Button x:Name="ShowRunning" Grid.Column="1" Style="{StaticResource StudioButton}" Click="OnShowRunning" />
+                </Grid>
                 <controls:StudioSteps x:Name="Steps" />
                 <Grid x:Name="Activity" ColumnSpacing="8" Visibility="Collapsed">
                     <Grid.ColumnDefinitions>

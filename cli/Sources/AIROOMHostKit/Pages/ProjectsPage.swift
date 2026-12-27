@@ -34,6 +34,7 @@ final class ProjectsPage: HostPage {
     }
 
     struct Row: Encodable, Equatable, Identifiable { let id: UUID, title: String, folder: String, step: String, hasPendingWrite: Bool }
+    struct RunningProject: Encodable, Equatable { let id: UUID, title: String }
     struct Member: Encodable, Equatable { let look: MemberLook, isBusy: Bool, isEnabled: Bool }
     struct Level: Encodable, Equatable { let id: String, title: String, detail: String }
     struct Project: Encodable, Equatable {
@@ -77,9 +78,12 @@ final class ProjectsPage: HostPage {
         if parts.first == "older" { return older.content(parts.dropFirst().first.flatMap(UUID.init(uuidString:))) }
         let isForm = parts.first == "new", flow = isForm ? nil : shown(parts.first.flatMap(UUID.init(uuidString:)))
         let write = writes.content(flow?.id, key: key)
+        let running = host.activity.flowRunning ? host.projectFlow.runningProjectID : nil
+        let current = running.flatMap { id in host.archive.projectFlows.first { $0.id == id } }
         var content = ViewContent(values: [
             "canRun": host.storage.canPersist, "canEdit": host.storage.canEdit, "canDelete": host.projectFlow.canDelete,
             "isRunning": host.activity.flowRunning, "isTalking": host.roomRunning,
+            "runningProject": current.map { RunningProject(id: $0.id, title: $0.title) },
             "deletionProblem": deletions.problem, "olderCount": host.archive.projects.count,
             "steps": FlowStep.allCases.map(words.projectLabels.step),
             "levels": ReviewLevel.allCases.map { Level(id: $0.rawValue, title: words.projectLabels.review($0).title, detail: words.projectLabels.review($0).detail) },
@@ -100,7 +104,7 @@ final class ProjectsPage: HostPage {
                                canContinue: write == nil && !host.activity.flowRunning && flow.canContinue, lacksSummary: flow.lacksSummary, segment: flow.segment,
                                calls: flow.calls, level: flow.reviewLevel.rawValue, maxParallel: flow.maxParallel, members: flow.members,
                                pendingPlanChange: write == nil && !host.activity.flowRunning ? flow.pendingPlanChange : nil),
-            "activity": host.activity.flowRunning ? progress.map(words.projects.progress) : nil,
+            "activity": current?.id == flow.id ? progress.map(words.projects.progress) : nil,
             "plan": work.plan(flow), "round": work.round(flow), "waits": work.waits(flow), "disputes": work.disputes(flow),
             "writeRecovery": write, "acceptance": acceptance.content(flow, blocked: write != nil),
             "summary": flow.step == .completed ? flow.completionReport : nil
