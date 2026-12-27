@@ -139,22 +139,54 @@ public struct OldWindowsData: Sendable {
         return fallback == nil ? nil : kept
     }
 
-    /// Clears what is left beside data that is in place. Call it before the folder is used: later,
-    /// without its saved state, the folder would look like one that was never filled.
-    public static func tidy(_ root: URL) {
+    /// Before opening the store, detach a finished move or preserve proof that
+    /// it finished. A later save can replace the published file's identity.
+    @discardableResult
+    public static func tidy(_ root: URL) -> Bool {
         tidy(root) { _ = try SystemTrash().move($0) }
     }
 
-    static func tidy(_ root: URL, trash: (URL) throws -> Void) {
+    @discardableResult
+    static func tidy(_ root: URL, trash: (URL) throws -> Void) -> Bool {
         let aside = root.appendingPathComponent(staging)
         let files = TransactionFiles()
-        guard let marker = try? files.entry(at: aside), marker.kind == .directory, !isUnfinished(in: root) else { return }
-        do { try trash(aside) } catch {
-            // An old hard link must not make a later save look unfinished.
-            guard (try? files.entry(at: aside)) == marker, !isUnfinished(in: root) else { return }
+        do {
+            guard let marker = try files.entry(at: aside) else { return true }
+            guard marker.kind == .directory, !isUnfinished(in: root) else { return false }
+            try? trash(aside)
+            // A recycler can have moved the directory even if it reported an error.
+            guard let remaining = try files.entry(at: aside) else { return true }
+            guard remaining == marker, !isUnfinished(in: root) else { return false }
             let kept = root.appendingPathComponent(abandoned + "\(UUID())", isDirectory: true)
             try? FileManager.default.moveItem(at: aside, to: kept)
-        }
+            guard let held = try files.entry(at: aside) else { return true }
+            guard held == marker else { return false }
+            let link = aside.appendingPathComponent("state.aesgcm")
+            guard let pending = try files.entry(at: link) else { return !isUnfinished(in: root) }
+            // Keep the names pinned through the identity check and exclusive
+            // creation. Never grant a receipt just because two files open.
+            let saved = root.appendingPathComponent("state.aesgcm")
+            let leases = try [link, saved].map(WorkspaceRoot.ReadLease.init)
+            defer { withExtendedLifetime(leases) {} }
+            guard try files.entry(at: aside) == marker, try files.entry(at: link) == pending else { return false }
+            let receipt = try publication(in: root, marker: marker, link: pending)
+            if let proof = try files.entry(at: receipt) { return proof.kind == .regular }
+            guard try files.entry(at: saved) == pending else { return false }
+            try files.writeNew(Data(), to: receipt)
+            return try files.entry(at: receipt)?.kind == .regular
+        } catch { return false }
+    }
+
+    /// A scanner can deny both recycling and renaming the marker. The receipt
+    /// belongs to this root, this marker and this precise staging link. Copying
+    /// one to a different move (or replacing the link) cannot vouch for it.
+    private static func publication(in root: URL, marker: TransactionFiles.Entry,
+                                    link: TransactionFiles.Entry) throws -> URL {
+        guard let parent = try TransactionFiles().entry(at: root), parent.kind == .directory,
+              link.kind == .regular else { throw OldWindowsDataError.destinationInUse }
+        let ids = [parent, marker, link].flatMap { [$0.volume, $0.upperNumber, $0.number] }
+        let name = ".published-" + ids.map { String($0, radix: 16) }.joined(separator: "-")
+        return root.appendingPathComponent(staging).appendingPathComponent(name)
     }
 
     /// Whether a move into this folder was cut off. Bring the data again before the folder is used.
@@ -167,9 +199,12 @@ public struct OldWindowsData: Sendable {
                   let state = try files.entry(at: root.appendingPathComponent("state.aesgcm")),
                   state.kind == .regular else { return true }
             // An interrupted publication and another writer's file must not be
-            // mistaken for a successful move. Only the same NTFS entry is proof.
+            // mistaken for a successful move. Prove the link directly or by
+            // its receipt from a startup that saw both names pinned together.
             if let pending = try files.entry(at: aside.appendingPathComponent("state.aesgcm")) {
-                return pending != state
+                if pending == state { return false }
+                let receipt = try publication(in: root, marker: marker, link: pending)
+                return try files.entry(at: receipt)?.kind != .regular
             }
             // Earlier versions moved the state instead of linking it. None of
             // the pieces can still be in staging after that move succeeded.

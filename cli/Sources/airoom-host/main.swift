@@ -27,7 +27,7 @@ let session = HostSession(output: output, version: version, studio: { workstatio
         let lock = try DataFolderLock.acquire(root: root, reusing: folder)
         // Opening now would show an empty workstation while the data still waits in the old folder.
         guard !OldWindowsData.isUnfinished(in: root) else { throw HostError("moveUnfinished") }
-        OldWindowsData.tidy(root)
+        guard OldWindowsData.tidy(root) else { throw HostError("folderInUse") }
         let store = try LocalStateStore(root: root, protector: DeviceKeyProtector(root: root), exportCrypto: WindowsExportCryptography())
         folder = lock
         return workstation.make(store: store, outlets: outlets)
