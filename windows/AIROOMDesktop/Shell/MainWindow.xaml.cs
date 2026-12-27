@@ -60,7 +60,7 @@ public sealed partial class MainWindow : Window
         SetTitleBar(AppTitleBar);
         // Caption buttons as tall as the bar, so they line up with the search field.
         AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
-        fullScreen = new FullScreenToggle(AppWindow);
+        fullScreen = new FullScreenToggle(AppWindow, new FullScreenFocus(this, Root));
         sidebar = new ShellSidebar(Nav, station);
         sidebar.Chosen += Open;
         sidebar.ProfileRequested += id => Open(new SidebarTarget.Route("members", id));
