@@ -233,6 +233,12 @@ public final class DeskWorkspace {
     /// Keep the previous snapshot if preparation fails. Retain legacy snapshots
     /// with ambiguous write-back information for manual recovery.
     public func beginRound(topic: UUID, agent: MemberID, original: String) throws {
+        _ = try beginRound(topic: topic, agent: agent, original: original, commit: {})
+    }
+
+    /// Keep the previous undo point until the owner’s request is durable.
+    /// A failed commit rolls back the snapshot replacement as well.
+    func beginRound(topic: UUID, agent: MemberID, original: String, commit: () throws -> Void) throws -> URL {
         try checkJournal(topic)
         try recoverInterruptedRound(topic: topic, agent: agent, original: original)
         let round = roundDirectory(topic)
@@ -249,8 +255,9 @@ public final class DeskWorkspace {
         if !original.isEmpty {
             try copies.copy(staging.baselineDirectory(topic), to: pending.appendingPathComponent("baseline"))
         }
-        try WorkspaceStaging.replaceSnapshots([(round, pending)], copies: copies)
+        try WorkspaceStaging.replaceSnapshots([(round, pending)], copies: copies, commit: commit)
         if original.isEmpty { runningPersonalRounds.insert(topic) }
+        return work
     }
 
     /// The completed turn is the reference for a later conflict check on the shared home.
