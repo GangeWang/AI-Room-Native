@@ -82,9 +82,12 @@ internal static class Program
     static void CheckShellLanguage(FrameworkElement root, Workstation station, string name, string theme)
     {
         var english = station.Shell.Value<string>("language") == "en";
+        var hint = root.ActualWidth < 820
+            ? (english ? "Go to (Ctrl+K)" : "快速導覽（Ctrl+K）")
+            : (english ? "Go to a page, member or project (Ctrl+K)" : "前往頁面、成員或專案（Ctrl+K）");
         if (!station.IsOpen || root.FindName("QuickNavigationBox") is not AutoSuggestBox search ||
             root.FindName("MoreButton") is not Button more ||
-            search.PlaceholderText != (english ? "Go to a page, member or project (Ctrl+K)" : "前往頁面、成員或專案（Ctrl+K）") ||
+            search.PlaceholderText != hint ||
             AutomationProperties.GetName(search) != (english ? "Quick navigation" : "快速導覽") ||
             AutomationProperties.GetName(more) != (english ? "More" : "更多"))
             throw new InvalidOperationException($"Wrong shell language or missing controls in {name} ({theme}).");

@@ -76,6 +76,13 @@ public sealed partial class MainWindow : Window
         Activated += (_, args) => { if (args.WindowActivationState != WindowActivationState.Deactivated && station.IsOpen) station.Quietly("lounge.windowOpened"); };
         Root.Loaded += (_, _) => { Windows[Root.XamlRoot] = this; PaintCaption(); QueueInitialFocus(); };
         Root.ActualThemeChanged += (_, _) => PaintCaption();
+        Root.SizeChanged += (_, args) =>
+        {
+            var narrow = args.NewSize.Width < 820;
+            if (narrowSearch == narrow) return;
+            narrowSearch = narrow;
+            ShowSearchHint();
+        };
         // HighContrastChanged cannot be subscribed to by every unpackaged desktop process.
         Activated += (_, args) =>
         {
@@ -124,7 +131,7 @@ public sealed partial class MainWindow : Window
             QueueInitialFocus();
         }
     }
-    bool wasEnglish, initialFocusSet;
+    bool wasEnglish, initialFocusSet, narrowSearch;
 
     // The startup overlay can disappear with the only focused element. Give
     // the first Tab and window shortcuts a target, without moving an active caret.
@@ -163,11 +170,19 @@ public sealed partial class MainWindow : Window
     {
         // Remember what was drawn, including before the first shell snapshot.
         wasEnglish = T.English;
-        QuickNavigationBox.PlaceholderText = T.Of("前往頁面、成員或專案（Ctrl+K）", "Go to a page, member or project (Ctrl+K)");
+        ShowSearchHint();
         quickNavigation.NameEditor();
         AutomationProperties.SetName(MoreButton, T.Of("更多", "More"));
         ToolTipService.SetToolTip(MoreButton, T.Of("更多", "More"));
         HelpCommand.Text = T.Of("使用說明", "Help");
+    }
+
+    void ShowSearchHint()
+    {
+        QuickNavigationBox.Width = narrowSearch ? 184 : 320;
+        QuickNavigationBox.PlaceholderText = narrowSearch
+            ? T.Of("快速導覽（Ctrl+K）", "Go to (Ctrl+K)")
+            : T.Of("前往頁面、成員或專案（Ctrl+K）", "Go to a page, member or project (Ctrl+K)");
     }
 
     void PaintCaption()
