@@ -103,6 +103,22 @@ final class HostSessionTests: XCTestCase {
     }
 
     /// A client that stops reading gets one line with the latest state, not one per change.
+    func testBlockedWriterDoesNotKeepAbandonedViewsAlive() async throws {
+        let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        let output = HostOutput { _ in
+            entered.signal()
+            _ = release.wait(timeout: .now() + 10)
+        }
+        defer { release.signal(); output.close() }
+        var views: HostViews? = HostViews(output: output)
+        let retained = { [weak views] in views != nil }
+        views?.add("fixture") { _ in ViewContent(values: ["title": "sample"]) }
+        try views?.open("fixture", key: "old")
+        try await wait("writer has the line") { entered.wait(timeout: .now()) == .success }
+        views = nil
+        XCTAssertFalse(retained(), "The writer only needs the encoded line, not the entire abandoned page graph.")
+    }
+
     func testASlowClientIsNotSentEveryStepInBetween() async throws {
         _ = try saved(2)
         try await start()

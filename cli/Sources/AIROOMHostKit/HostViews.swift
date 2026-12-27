@@ -120,7 +120,10 @@ final class HostViews {
             open[id]?.sent = content
             open[id]?.isNew = false
             linesUnderway += 1
-            output.send(line) { Task { @MainActor [weak self] in self?.lineTaken() } }
+            // A client stalled on stdout must not retain the whole page graph.
+            output.send(line) { [weak self] in
+                Task { @MainActor [weak self] in self?.lineTaken() }
+            }
         }
         Task { [weak self, pause] in
             try? await Task.sleep(for: pause)
