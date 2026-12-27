@@ -21,7 +21,7 @@ struct HostWords: BilingualPresentation {
         func problem(_ text: String) -> HostNotice { HostNotice(text: text, isProblem: true) }
         switch report {
         case .loadFailed(let reason):
-            return problem(pick("無法解密本機資料，已停止寫入：\(error(reason))", "Could not decrypt local data. Saving stopped: \(error(reason))"))
+            return problem(archiveFailure(reason))
         case let .saveFailed(reason, then):
             return problem(onWindows(BackupPresentation(language: then).saveFailure(reason)))
         case .desk(let report): return desk(report)
@@ -49,6 +49,31 @@ struct HostWords: BilingualPresentation {
         case .commandRoom(let notice): notice.message
         }
         return HostToast(title: onWindows(words.title), body: onWindows(words.body))
+    }
+
+    /// The store also accepts legacy JSON. An unavailable archive does not
+    /// establish a wrong key, and decoding errors can include private values.
+    func archiveFailure(_ reason: any Error) -> String {
+        switch reason {
+        case is DecodingError:
+            return pick("已讀取本機存檔，但無法解析內容，已停止寫入。存檔可能來自較新的版本。請更新 AI Room 或從備份還原。",
+                        "AI Room opened the local archive but could not read its contents. Saving stopped. A newer version may have created it. Update AI Room or restore a backup.")
+        case StateProtectionError.invalidCiphertext:
+            return pick("本機存檔不完整或加密格式無法辨識，已停止寫入。請保留原檔並從備份還原。",
+                        "The archive is incomplete or its encryption format is unrecognized. Saving stopped. Keep the original and restore a backup.")
+        case StateProtectionError.encryptionUnavailable, StateProtectionError.keychain:
+            return pick("目前無法使用本機資料保護，已停止寫入。請確認使用原來的 Windows 帳戶，再重新開啟。",
+                        "Local data protection is unavailable. Saving stopped. Check that you are using the original Windows account and reopen AI Room.")
+        case let error as CocoaError where error.code == .fileReadNoPermission:
+            return pick("沒有權限讀取本機存檔，已停止寫入。請確認帳戶能讀取資料夾和存檔，再重新開啟。",
+                        "AI Room does not have permission to read the local archive. Saving stopped. Check access to the folder and file, then reopen AI Room.")
+        case is CocoaError:
+            return pick("無法讀取本機存檔，已停止寫入。請確認磁碟和檔案可供讀取，並保留原檔。",
+                        "Could not read the local archive. Saving stopped. Check whether the drive and file are accessible and keep the original.")
+        default:
+            return pick("無法開啟本機存檔，已停止寫入。請保留原檔，確認存檔完整且使用原來的 Windows 帳戶，或從備份還原。",
+                        "Could not open the local archive. Saving stopped. Keep the original, check the file and Windows account, or restore a backup.")
+        }
     }
 
     func error(_ error: any Error) -> String {

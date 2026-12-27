@@ -24,7 +24,8 @@ struct ShellPage: HostPage {
             let attention = AttentionPage.current(host)
             let storage = switch host.storage { case .saved: "saved"; case .memoryOnly: "memoryOnly"; case .unavailable: "unavailable" }
             return ViewContent(values: [
-                "isLoaded": host.isLoaded, "storage": storage, "loadError": host.initialLoadError.map(HostWords(host).error),
+                "isLoaded": host.isLoaded, "storage": storage, "loadError": host.storage == .unavailable && host.unverifiedCopy == nil
+                    ? host.initialLoadError.map(HostWords(host).archiveFailure) : nil,
                 "language": host.archive.settings.language.rawValue, "ownerName": host.archive.settings.userName,
                 "attention": attention.visible.count, "approvals": host.commands.pendingApprovalCount,
                 "isLive": host.live.isRunning, "isRunning": host.anythingRunning

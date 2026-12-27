@@ -205,6 +205,7 @@ public sealed partial class MainWindow : Window
         {
             "saved" => T.Of("本機資料已加密，每次變更都會存檔。", "Your data is encrypted on this computer, and every change is saved."),
             "memoryOnly" => T.Of("目前沒有存檔。關掉 App 後，這次的變更會消失。", "Nothing is being saved. Changes are lost when you close the app."),
+            "unavailable" when station.Shell.Value<string>("loadError") is { Length: > 0 } reason => reason,
             _ => T.Of("資料沒有打開，現在不能修改。", "The data is not open, so nothing can be changed."),
         };
         StorageIcon.Glyph = storage == "saved" ? "\uE72E" : "\uE7BA";
