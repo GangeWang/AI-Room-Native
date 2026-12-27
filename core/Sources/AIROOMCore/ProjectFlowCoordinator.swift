@@ -470,22 +470,26 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         continueRound(id)
     }
 
+    /// Tasks can queue behind another project. A stop clears the entire queue,
+    /// while a pause request applies only to the project currently running.
+    package func taskHandoff(for flow: ProjectFlow, from agent: MemberID,
+                             blocked: (MemberID) -> Bool = { _ in false }) -> ProjectTaskHandoff? {
+        guard !running || (!context.cancelled && (runningProjectID != flow.id || !flow.paused)) else { return nil }
+        return ProjectTaskHandoff(flow: flow, from: agent, archive: archive, blocked: blocked)
+    }
+
     /// 換人接手: the member out of quota hands their unfinished tasks in this round to another member.
     public func handOverQuotaWork(_ id: UUID, from agent: MemberID, to other: MemberID) {
-        guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), agent != other, archive.projectFlows[index].members.contains(other),
+        guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id),
               let round = archive.projectFlows[index].activeRound, var plan = archive.projectFlows[index].plan else { return }
         guard drafting != id else { services.report(.planInRevision); return }
         let flow = archive.projectFlows[index]
-        if flow.lacksSummary || (round.status == .checking && plan.isFinished(round)) {
-            guard !running, !services.activity.roomRunning,
-                  let handoff = ProjectWritingHandoff(flow: flow, from: agent, archive: archive),
-                  handoff.candidates.contains(other), !quotaWaits.unavailableMembers(id).contains(other) else { return }
+        if let handoff = ProjectWritingHandoff(flow: flow, from: agent, archive: archive) {
+            guard !running, !services.activity.roomRunning, handoff.candidates.contains(other),
+                  !quotaWaits.unavailableMembers(id).contains(other) else { return }
             switch handoff.kind {
             case .round:
-                guard let workspace = flowWorkspace(id), workspace.hasWholeRound(round.id) else {
-                    services.report(.applyFailed(WorkspaceError.missing(round.title)))
-                    return
-                }
+                guard let workspace = context.reportWorkspace(id, round: round) else { return }
                 archive.projectFlows[index].paused = false
                 job(id, activity: .reporting(lead: memberName(other))) { [self] in
                     try await checkRound(id, round: round, workspace: workspace, delegate: other)
@@ -496,12 +500,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             }
             return
         }
-        guard plan.tasks(in: round).contains(where: {
-            $0.member == agent && [.pending, .failed, .fixing].contains($0.status)
-        }) else { return }
-        let workspace = flowWorkspace(id)
-        for t in plan.tasks.indices where plan.tasks[t].roundKey == round.key && plan.tasks[t].member == agent
-            && [.pending, .failed, .fixing].contains(plan.tasks[t].status) {
+        guard let handoff = taskHandoff(for: flow, from: agent),
+              handoff.candidates.contains(other), !quotaWaits.unavailableMembers(id).contains(other) else { return }
+        let workspace = round.status == .checking ? context.reportWorkspace(id, round: round) : flowWorkspace(id)
+        guard round.status != .checking || workspace != nil else { return }
+        plan.rounds[flow.currentRound].status = .executing
+        for t in handoff.indices {
             plan.tasks[t].member = other
             goOn(&plan.tasks[t], in: workspace)
             plan.tasks[t].error = nil

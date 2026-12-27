@@ -4,17 +4,33 @@ namespace AIROOMCore;
 
 public sealed class WorkspaceError : Exception
 {
-    WorkspaceError(string message) : base(message) { }
+    // A comparison can outlive the selected language. Keep the original Message
+    // for existing callers and the English reason with exactly the same paths.
+    readonly string english;
+    WorkspaceError(string message, string english) : base(message) => this.english = english;
+
+    public string Describe(InterfaceLanguage language) => language == InterfaceLanguage.English ? english : Message;
+
+    // These are explanations, not filenames. Do not translate a path supplied by the user.
+    internal static WorkspaceError OverlappingProject => new("不允許符號連結、特殊檔案或不安全路徑：專案與工作副本存放位置不能互相包含",
+        "The project folder and task copy storage cannot contain each other.");
+    internal static WorkspaceError ExistingCopy => new("不允許符號連結、特殊檔案或不安全路徑：已有同一工作區，拒絕覆寫",
+        "A workspace already exists. It was not overwritten.");
+    internal static WorkspaceError OverlappingSource => new("不允許符號連結、特殊檔案或不安全路徑：來源與工作副本路徑互相包含",
+        "The original folder and task copy storage cannot contain each other.");
 
     public static WorkspaceError UnsafeFile(string name) =>
-        new($"不允許符號連結、特殊檔案或不安全路徑：{name}");
+        new($"不允許符號連結、特殊檔案或不安全路徑：{name}", $"Links, special files and unsafe paths are not allowed: {name}");
     public static WorkspaceError ExceedsLimit(string name) =>
-        new($"專案超出安全複製限制：{name}");
+        new($"專案超出安全複製限制：{name}", $"Project exceeds the copy limit: {name}");
     public static WorkspaceError Missing(string name) =>
-        new($"找不到工作區：{name}");
-    public static WorkspaceError Conflict(IReadOnlyList<string> files) =>
-        new($"原資料夾已有異動，未寫入：{string.Join(", ", files)}");
-    public static WorkspaceError InvalidPhase => new("目前狀態不允許此操作");
+        new($"找不到工作區：{name}", $"Workspace not found: {name}");
+    public static WorkspaceError Conflict(IReadOnlyList<string> files)
+    {
+        var paths = string.Join(", ", files);
+        return new($"原資料夾已有異動，未寫入：{paths}", $"The original folder has changed. No files were written: {paths}");
+    }
+    public static WorkspaceError InvalidPhase => new("目前狀態不允許此操作", "This action is unavailable at the current stage.");
 }
 
 public enum ChangeKind
@@ -119,12 +135,12 @@ public sealed class WorkspaceStaging
         var folder = Path.GetFullPath(source);
         if (SameOrNested(folder, Storage) || SameOrNested(Storage, folder))
         {
-            throw WorkspaceError.UnsafeFile("專案與工作副本存放位置不能互相包含");
+            throw WorkspaceError.OverlappingProject;
         }
         RequireDirectory(folder);
         var approved = Inventory(folder, ignoreSensitive: true);
         var stage = StageDirectory(id);
-        if (Directory.Exists(stage)) throw WorkspaceError.UnsafeFile("已有同一工作區，拒絕覆寫");
+        if (Directory.Exists(stage)) throw WorkspaceError.ExistingCopy;
         var baseline = BaselineDirectory(id);
         var work = WorkingDirectory(id);
         try
@@ -232,7 +248,7 @@ public sealed class WorkspaceStaging
         RequireDirectory(folder);
         if (SameOrNested(folder, Storage) || SameOrNested(Storage, folder))
         {
-            throw WorkspaceError.UnsafeFile("來源與工作副本路徑互相包含");
+            throw WorkspaceError.OverlappingSource;
         }
         var rollback = CheckRecovery(id, requireClean: true);
         var changed = Changes(id);

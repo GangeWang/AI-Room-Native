@@ -68,6 +68,15 @@ final class ProjectFlowContext: ProjectFlowRecords {
 
     func clearActivities() { activities = [:] }
 
+    /// A report handoff must not recreate the copy and dispatch finished tasks again.
+    func reportWorkspace(_ id: UUID, round: FlowRound) -> ProjectWorkspace? {
+        guard let workspace = flowWorkspace(id), workspace.hasWholeRound(round.id) else {
+            services.report(.applyFailed(WorkspaceError.missing(round.title)))
+            return nil
+        }
+        return workspace
+    }
+
     /// Finishing more tasks does not clear the lead's quota wait. Save a
     /// resumable state before notifying the owner, and allow explicit delegates.
     func pauseForLeadQuota(_ id: UUID, delegate: MemberID?) -> Bool {

@@ -126,9 +126,18 @@ final class ProjectFlowStore: ObservableObject {
         coordinator.handOverQuotaWork(current.id, from: wait.agent, to: writer)
     }
 
-    /// 換人接手: the member out of quota hands their unfinished tasks in this round to another member.
-    func handOverQuotaWork(_ id: UUID, from agent: MemberID, to other: MemberID) {
-        coordinator.handOverQuotaWork(id, from: agent, to: other)
+    func taskHandoff(for flow: ProjectFlow, from agent: MemberID) -> ProjectTaskHandoff? {
+        coordinator.taskHandoff(for: flow, from: agent) { QuotaSignal.blocks(quotas.quota(of: $0)) }
+    }
+
+    /// Revalidate the specific wait and tasks, even if the next action would also use this writer.
+    func handOverQuotaWork(_ shown: ProjectFlow, wait: FlowQuotaWait, to other: MemberID) {
+        guard let current = flows.first(where: { $0.id == shown.id }),
+              current.activeRound?.status == shown.activeRound?.status, current.paused == shown.paused,
+              current.quotaWaits.contains(where: { $0.id == wait.id && $0.agent == wait.agent }),
+              let handoff = taskHandoff(for: current, from: wait.agent),
+              handoff == taskHandoff(for: shown, from: wait.agent), handoff.candidates.contains(other) else { return }
+        coordinator.handOverQuotaWork(current.id, from: wait.agent, to: other)
     }
 
     func flowQuotaTick(now: Date = .now) { session.quotaWaits.tick(now: now) }
