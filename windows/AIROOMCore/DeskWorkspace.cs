@@ -95,32 +95,22 @@ public sealed class DeskWorkspace
     /// </summary>
     public List<FileChange> Apply(Guid topic, string original)
     {
-        var folder = Path.GetFullPath(original);
-        var changed = Staging.Changes(topic);
-        if (changed.Count == 0) return [];
-        // Keep the originals of this write-back so undo can restore them.
-        var round = RoundDirectory(topic);
-        var saved = Path.Combine(round, "applied-originals");
-        if (CanUndo(topic))
+        var undoable = CanUndo(topic);
+        return Staging.Apply(topic, original, Publish);
+
+        void Publish(string rollback, List<FileChange> applied)
         {
-            if (Directory.Exists(saved)) Directory.Delete(saved, recursive: true);
-            Directory.CreateDirectory(saved);
-            foreach (var change in changed.Where(change => change.Kind != ChangeKind.Added))
+            // Keep the baseline, saved files and undo manifest from the same successful batch.
+            using var update = new DeskSnapshotUpdate();
+            Staging.PrepareBaseline(topic, update);
+            if (undoable)
             {
-                var source = Path.Combine(folder, change.Path);
-                if (!File.Exists(source) && !Directory.Exists(source)) continue;
-                var target = Path.Combine(saved, change.Path);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                CopyEntry(source, target);
+                var round = RoundDirectory(topic);
+                CopyDirectory(rollback, update.PrepareFolder(Path.Combine(round, "applied-originals")));
+                update.PrepareText(Path.Combine(round, ManifestName), CoreJson.Serialize(applied));
             }
+            update.Commit();
         }
-        var applied = Staging.Apply(topic, folder);
-        Staging.Rebaseline(topic);
-        if (CanUndo(topic))
-        {
-            File.WriteAllText(Path.Combine(round, ManifestName), CoreJson.Serialize(applied));
-        }
-        return applied;
     }
 
     /// <summary>
@@ -174,13 +164,7 @@ public sealed class DeskWorkspace
     {
         Staging.Discard(topic);
         var round = RoundDirectory(topic);
-        if (Directory.Exists(round)) Directory.Delete(round, recursive: true);
-    }
-
-    static void CopyEntry(string source, string destination)
-    {
-        if (File.Exists(source)) File.Copy(source, destination, overwrite: false);
-        else CopyDirectory(source, destination);
+        if (Directory.Exists(round)) WorkspaceCleanup.DeleteDirectory(round);
     }
 
     static bool FilesEqual(string a, string b)

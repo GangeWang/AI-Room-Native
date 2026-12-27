@@ -44,16 +44,7 @@ public sealed partial class WorkstationPage : Page
                 RenderMembers();
                 RenderTopic();
                 RenderCallUsage();
-                StatusText();
             });
-        }
-    }
-
-    void StatusText()
-    {
-        if (Model.StatusMessage is { Length: > 0 } message)
-        {
-            Model.StatusMessage = null;
         }
     }
 
@@ -493,21 +484,18 @@ public sealed partial class WorkstationPage : Page
             Model.StatusMessage = folder;
         }
         catch (Exception error) { Model.StatusMessage = error.Message; }
-        StatusText();
     }
 
     void OnApplyDesk(object sender, RoutedEventArgs e)
     {
         if (selectedAgent is null) return;
         Model.ApplyDeskChanges(selectedAgent.Value);
-        StatusText();
     }
 
     void OnUndoDesk(object sender, RoutedEventArgs e)
     {
         if (selectedAgent is null) return;
         Model.UndoDeskRound(selectedAgent.Value);
-        StatusText();
     }
 
     async void OnDiscardDesk(object sender, RoutedEventArgs e)
@@ -526,7 +514,6 @@ public sealed partial class WorkstationPage : Page
         if (await dialog.ShowAsync() != ContentDialogResult.Primary || selectedAgent != agent ||
             selectedTopic?.Id != topic.Id || Model.ActiveTopic(agent)?.Id != topic.Id) return;
         Model.DiscardDeskCopy(agent);
-        StatusText();
     }
 
     void RenderCallUsage()

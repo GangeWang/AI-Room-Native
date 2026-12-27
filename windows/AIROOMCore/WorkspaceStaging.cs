@@ -143,7 +143,7 @@ public sealed class WorkspaceStaging
         }
         catch
         {
-            try { Directory.Delete(stage, recursive: true); } catch { /* best effort */ }
+            try { WorkspaceCleanup.DeleteDirectory(stage); } catch { /* best effort */ }
             throw;
         }
         return work;
@@ -221,7 +221,9 @@ public sealed class WorkspaceStaging
     /// baseline. Applies a verified, user-approved changeset. On error, restores
     /// pre-apply files.
     /// </summary>
-    public List<FileChange> Apply(Guid id, string original)
+    public List<FileChange> Apply(Guid id, string original) => Apply(id, original, null);
+
+    internal List<FileChange> Apply(Guid id, string original, Action<string, List<FileChange>>? publish)
     {
         var folder = Path.GetFullPath(original);
         RequireDirectory(folder);
@@ -230,6 +232,7 @@ public sealed class WorkspaceStaging
             throw WorkspaceError.UnsafeFile("來源與工作副本路徑互相包含");
         }
         var changed = Changes(id);
+        if (changed.Count == 0) return changed;
         var initial = Inventory(BaselineDirectory(id));
         var current = Inventory(folder, ignoreSensitive: true);
         var modified = changed.Select(change => change.Path).ToList();
@@ -240,7 +243,8 @@ public sealed class WorkspaceStaging
             if (Directory.Exists(target)) return true;
             switch ((initial.ContainsKey(path), current.ContainsKey(path)))
             {
-                case (false, false): return false;
+                // An omitted original or a case-only alias can exist outside both inventories.
+                case (false, false): return File.Exists(target);
                 case (true, true): return !EqualFiles(initial[path], current[path]);
                 default: return true;
             }
@@ -251,65 +255,93 @@ public sealed class WorkspaceStaging
         var rollback = Path.Combine(StageDirectory(id), "rollback");
         if (Directory.Exists(rollback)) throw WorkspaceError.UnsafeFile("回復暫存目錄已存在");
         Directory.CreateDirectory(rollback);
-        var originalExists = current.Keys.ToHashSet(StringComparer.Ordinal);
-        foreach (var path in modified.Where(originalExists.Contains))
-        {
-            var destination = Path.Combine(rollback, path);
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(Path.Combine(folder, path), destination, overwrite: false);
-        }
-        var applied = new List<string>();
+        var applied = new List<FileChange>();
+        var installed = new HashSet<string>(StringComparer.Ordinal);
+        var keepRollback = false;
         try
         {
+            foreach (var path in modified.Where(current.ContainsKey))
+            {
+                var destination = Path.Combine(rollback, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(Path.Combine(folder, path), destination, overwrite: false);
+            }
             foreach (var change in changed)
             {
                 var destination = Path.Combine(folder, change.Path);
-                applied.Add(change.Path);
-                if (File.Exists(destination)) File.Delete(destination);
-                else if (Directory.Exists(destination)) Directory.Delete(destination, recursive: true);
+                // An addition never owns an existing name, even if it appeared after preflight.
+                if (change.Kind != ChangeKind.Added)
+                {
+                    File.Delete(destination);
+                    applied.Add(change);
+                }
                 if (change.Kind != ChangeKind.Deleted)
                 {
                     var source = Path.Combine(WorkingDirectory(id), change.Path);
                     Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                     File.Copy(source, destination, overwrite: false);
+                    installed.Add(change.Path);
+                    if (change.Kind == ChangeKind.Added) applied.Add(change);
                 }
             }
+            // Only a successful batch may replace the desk's previous undo material.
+            publish?.Invoke(rollback, changed);
         }
-        catch
+        catch (Exception failure)
         {
-            foreach (var path in applied.AsEnumerable().Reverse())
+            var errors = new List<Exception> { failure };
+            foreach (var change in applied.AsEnumerable().Reverse())
             {
+                var path = change.Path;
                 var destination = Path.Combine(folder, path);
                 try
                 {
-                    if (File.Exists(destination)) File.Delete(destination);
-                    else if (Directory.Exists(destination)) Directory.Delete(destination, recursive: true);
-                    if (originalExists.Contains(path))
+                    // A failed exclusive create does not make the competing file ours.
+                    if (installed.Contains(path) && File.Exists(destination))
+                    {
+                        if (!EqualFiles(destination, Path.Combine(WorkingDirectory(id), path)))
+                            throw WorkspaceError.Conflict([path]);
+                        WorkspaceCleanup.DeleteFile(destination);
+                    }
+                    if (change.Kind != ChangeKind.Added)
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                         File.Copy(Path.Combine(rollback, path), destination, overwrite: false);
                     }
                 }
-                catch { /* best-effort rollback */ }
+                catch (Exception restoreError) { errors.Add(restoreError); }
+            }
+            if (errors.Count > 1)
+            {
+                keepRollback = true;
+                throw new AggregateException(errors);
             }
             throw;
         }
-        try { Directory.Delete(rollback, recursive: true); } catch { /* best effort */ }
+        finally
+        {
+            if (!keepRollback)
+            {
+                try { WorkspaceCleanup.DeleteDirectory(rollback); } catch { /* best effort */ }
+            }
+        }
         return changed;
     }
 
     /// <summary>After a write-back, the written state becomes the new baseline.</summary>
     public void Rebaseline(Guid id)
     {
-        var baseline = BaselineDirectory(id);
+        using var update = new DeskSnapshotUpdate();
+        PrepareBaseline(id, update);
+        update.Commit();
+    }
+
+    internal void PrepareBaseline(Guid id, DeskSnapshotUpdate update)
+    {
         var work = WorkingDirectory(id);
         RequireDirectory(work);
         _ = Inventory(work); // refuse links / sensitive files before copying
-        var fresh = Path.Combine(StageDirectory(id), "baseline-next");
-        if (Directory.Exists(fresh)) Directory.Delete(fresh, recursive: true);
-        CopyDirectory(work, fresh);
-        if (Directory.Exists(baseline)) Directory.Delete(baseline, recursive: true);
-        Directory.Move(fresh, baseline);
+        CopyDirectory(work, update.PrepareFolder(BaselineDirectory(id)));
     }
 
     public void Discard(Guid id)
@@ -319,7 +351,7 @@ public sealed class WorkspaceStaging
         {
             throw WorkspaceError.UnsafeFile(directory);
         }
-        if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        if (Directory.Exists(directory)) WorkspaceCleanup.DeleteDirectory(directory);
     }
 
     static void CopyDirectory(string source, string destination)

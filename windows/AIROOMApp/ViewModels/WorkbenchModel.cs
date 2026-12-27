@@ -924,13 +924,13 @@ public sealed partial class WorkbenchModel : ObservableObject
             }
             // The CLI conversation still remembers those edits; tell it before the next message.
             topic.SessionNotes.Add("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）");
-            StatusMessage = "已恢復到這一輪開始前的樣子。";
+            StatusMessage = DeskUndoNotice.Restored(Archive.Settings.Language);
             Persist();
             OnPropertyChanged(nameof(TopicsVersion));
         }
         catch (Exception error)
         {
-            StatusMessage = $"無法撤銷: {error.Message}";
+            StatusMessage = DeskUndoNotice.Failure(error, Archive.Settings.Language);
         }
         RefreshDesk(topic.Id);
     }

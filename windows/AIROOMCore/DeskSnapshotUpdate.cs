@@ -1,6 +1,12 @@
 namespace AIROOMCore;
 
-/// A desk undo must have all of its inputs before changing any live folder.
+/// A directory could not be moved. The caller can suggest closing programs and retrying.
+public sealed class DeskFolderMoveException : IOException
+{
+    internal DeskFolderMoveException(Exception cause) : base(cause.Message, cause) { }
+}
+
+/// A desk update must have all of its inputs before changing any live folder.
 /// Keep replacements beside their destinations so that each move stays on one volume.
 internal sealed class DeskSnapshotUpdate : IDisposable
 {
@@ -16,8 +22,18 @@ internal sealed class DeskSnapshotUpdate : IDisposable
 
         public void Move(string source, string target)
         {
-            if (directory) Directory.Move(source, target);
-            else File.Move(source, target);
+            if (!directory)
+            {
+                File.Move(source, target);
+                return;
+            }
+            try { Directory.Move(source, target); }
+            catch (Exception error) when (OperatingSystem.IsWindows() &&
+                (error is UnauthorizedAccessException or IOException) && (error.HResult & 0xffff) is 5 or 32 or 33)
+            {
+                // An open directory handle and denied permissions can both surface as ERROR_ACCESS_DENIED.
+                throw new DeskFolderMoveException(error);
+            }
         }
 
         public void Clean(string path)
@@ -25,8 +41,8 @@ internal sealed class DeskSnapshotUpdate : IDisposable
             // Cleanup must not undo a committed change or delete a backup we failed to restore.
             try
             {
-                if (directory) Directory.Delete(path, recursive: true);
-                else File.Delete(path);
+                if (directory) WorkspaceCleanup.DeleteDirectory(path);
+                else WorkspaceCleanup.DeleteFile(path);
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -53,6 +69,16 @@ internal sealed class DeskSnapshotUpdate : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         entry.Prepared = true;
         File.Copy(saved, entry.Incoming, overwrite: false);
+    }
+
+    public void PrepareText(string destination, string text)
+    {
+        var entry = new Entry(destination, directory: false, present: File.Exists(destination));
+        entries.Add(entry);
+        using var stream = new FileStream(entry.Incoming, FileMode.CreateNew, FileAccess.Write);
+        entry.Prepared = true;
+        using var writer = new StreamWriter(stream);
+        writer.Write(text);
     }
 
     public void RetireFolder(string folder) => entries.Add(new Entry(folder, directory: true, present: true));
