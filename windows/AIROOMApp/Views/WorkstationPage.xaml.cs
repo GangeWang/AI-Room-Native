@@ -469,7 +469,7 @@ public sealed partial class WorkstationPage : Page
         DiscardDeskButton.Content = en ? "Discard copy" : "丟棄工作副本";
         ApplyDeskButton.IsEnabled = available && folderSet && result.CanApply;
         UndoDeskButton.IsEnabled = available && undoable;
-        ApplyDeskButton.Visibility = UndoDeskButton.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
+        ApplyDeskButton.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
         OpenCopyButton.Visibility = RefreshCopyButton.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
         RefreshCopyButton.IsEnabled = available;
         DiscardDeskButton.IsEnabled = available && (result.BlocksFolderChange || undoable);

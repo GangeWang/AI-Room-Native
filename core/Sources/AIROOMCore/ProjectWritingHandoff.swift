@@ -11,7 +11,8 @@ package struct ProjectWritingHandoff {
     /// account. The coordinator checks the live quota again on submission.
     package init?(flow: ProjectFlow, from agent: MemberID, archive: SavedState,
                   blocked: (MemberID) -> Bool = { _ in false }) {
-        guard flow.paused, flow.lead == agent, flow.quotaWaits.contains(where: { $0.agent == agent }),
+        // A process exit can leave a resumable job without an explicit pause.
+        guard flow.canContinue, flow.lead == agent, flow.quotaWaits.contains(where: { $0.agent == agent }),
               let plan = flow.plan, let round = flow.activeRound else { return nil }
         if flow.lacksSummary {
             kind = .summary

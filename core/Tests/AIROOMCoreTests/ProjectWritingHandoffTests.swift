@@ -33,6 +33,180 @@ final class ProjectWritingHandoffTests: ProjectFlowBenchCase {
         return (b, flows)
     }
 
+    func testRelaunchDuringDelegatedReportCanChooseWriterAgainWithoutRetryingLead() async throws {
+        let (b, original) = try await interrupted(summary: false)
+        let before = b.runner.requests.count, previousSaves = b.state.saves.count
+        let latch = hold(b.runner) { $0.agent == .codex && $0.access == .readFiles }
+        defer { latch.finish() }
+        original.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { b.runner.requests.count == before + 1 }
+        XCTAssertTrue(running)
+        original.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        // Take the actual save from the in-flight job, not the paused state produced by Stop.
+        let snapshot = try XCTUnwrap(b.state.saves.dropFirst(previousSaves).last)
+        let store = try XCTUnwrap(b.state.persistence)
+        try store.save(snapshot)
+        original.stop()
+        latch.finish()
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count, before + 1)
+        b.state.archive = try store.load()
+        XCTAssertFalse(b.flow.paused)
+        XCTAssertTrue(b.flow.canContinue)
+        XCTAssertEqual(b.flow.activeRound?.status, .checking)
+        XCTAssertEqual(b.flow.quotaWaits.map(\.agent), [.claude])
+        let next = waiting(b)
+        let choice = try XCTUnwrap(ProjectWritingHandoff(flow: b.flow, from: .claude, archive: b.state.archive))
+        XCTAssertEqual(choice.kind, .round)
+        XCTAssertEqual(choice.candidates, [.codex])
+        b.runner.script = { _ in "AFTER-RESTART" }
+        next.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.dropFirst(before).map(\.agent), [.codex, .codex])
+        XCTAssertEqual(b.flow.activeRound?.report, "AFTER-RESTART")
+        XCTAssertEqual(b.flow.lead, .claude)
+        XCTAssertEqual(b.flow.step, .acceptance)
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
+    }
+
+    func testUnpausedSummaryCanBeDelegatedAfterReload() async throws {
+        let (b, _) = try await interrupted(summary: true)
+        b.state.archive.projectFlows[0].paused = false
+        let store = try XCTUnwrap(b.state.persistence)
+        try store.save(b.state.archive)
+        b.state.archive = try store.load()
+        let calls = b.runner.requests.count
+        let choice = try XCTUnwrap(ProjectWritingHandoff(flow: b.flow, from: .claude, archive: b.state.archive))
+        XCTAssertEqual(choice.kind, .summary)
+        let next = waiting(b)
+        next.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.dropFirst(calls).map(\.agent), [.codex])
+        XCTAssertEqual(b.flow.completionReport, "DELEGATED")
+        XCTAssertEqual(b.flow.lead, .claude)
+    }
+
+    func testDelegatedReportUsesWritersOwnPersonaAndProfile() async throws {
+        let (b, flows) = try await interrupted(summary: false)
+        let writer = try XCTUnwrap(b.state.archive.members.firstIndex { $0.agent == .codex })
+        let lead = try XCTUnwrap(b.state.archive.members.firstIndex { $0.agent == .claude })
+        b.state.archive.members[writer].persona = "WRITER-VOICE"
+        b.state.archive.members[lead].persona = "LEAD-VOICE"
+        let calls = b.runner.requests.count
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count, calls + 1)
+        let sent = try XCTUnwrap(b.runner.requests.last)
+        XCTAssertEqual(sent.agent, .codex)
+        XCTAssertTrue(sent.prompt.contains("WRITER-VOICE"))
+        XCTAssertFalse(sent.prompt.contains("LEAD-VOICE"))
+        XCTAssertTrue(sent.prompt.contains(MemberPersona.workPersona(for: .codex, in: b.state.archive)))
+        XCTAssertEqual(b.flow.lead, .claude)
+    }
+
+    func testRecoveredAccountCanWriteAgainButDoesNotStartAutomatically() async throws {
+        let (b, _) = try await interrupted(summary: false)
+        let time = Date(timeIntervalSince1970: 2_000_000_000)
+        let alias = MemberID(rawValue: "same-writer-account")
+        b.state.archive.members.append(MemberCard(agent: alias, executor: .codex))
+        b.state.archive.projectFlows[0].members.append(alias)
+        let exhausted = FlowQuotaWait(agent: .codex, stage: "report", since: time.addingTimeInterval(-1),
+                                     resetAt: time, message: "Usage limit")
+        b.state.archive.projectFlows[0].quotaWaits.append(exhausted)
+        let quotas = AccountQuotas(state: b.state, reader: CountingQuotaReader())
+        let waits = ProjectQuotaWaits(state: b.state, quotas: quotas, notify: { _ in })
+        let flows = ProjectFlowCoordinator(state: b.state, services: ProjectFlowServices(
+            runner: b.runner, workspace: root, quotaWaits: waits, activity: activity))
+        let calls = b.runner.requests.count
+        @MainActor func writers() throws -> [MemberID] {
+            try XCTUnwrap(ProjectWritingHandoff(flow: b.flow, from: .claude, archive: b.state.archive)).candidates
+        }
+        waits.tick(now: time.addingTimeInterval(-0.1))
+        XCTAssertTrue(try writers().isEmpty)
+        flows.handOverQuotaWork(b.id, from: .claude, to: alias)
+        XCTAssertFalse(running)
+        waits.tick(now: time)
+        XCTAssertTrue(try XCTUnwrap(b.flow.quotaWaits.first { $0.id == exhausted.id }).ready)
+        XCTAssertEqual(try writers(), [.codex, alias])
+        XCTAssertTrue(waits.unavailableMembers(b.id).isDisjoint(with: [.codex, alias]))
+        XCTAssertEqual(b.runner.requests.count, calls)
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.dropFirst(calls).map(\.agent), [.codex])
+        XCTAssertEqual(b.flow.activeRound?.report, "DELEGATED")
+    }
+
+    private func reviseDelegatedReport(addingTask: Bool) async throws {
+        let (b, flows) = try await interrupted(summary: false)
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.flow.step, .acceptance)
+        let waits = b.flow.quotaWaits, before = b.runner.requests.count
+        reports.removeAll()
+        b.runner.script = { request in
+            request.access == .stagedWrite ? "New task done" : "REVISED REPORT"
+        }
+        if addingTask {
+            XCTAssertTrue(flows.addTask(b.id, member: .codex, goal: "New work"))
+        } else {
+            XCTAssertTrue(flows.returnRound(b.id, opinion: "Revise this report"))
+        }
+        try await waitUntil { !running }
+        let after = b.runner.requests.dropFirst(before)
+        XCTAssertEqual(after.map(\.agent), [.codex])
+        XCTAssertEqual(after.first?.access, .stagedWrite)
+        XCTAssertEqual(b.flow.step, .executing)
+        XCTAssertEqual(b.flow.activeRound?.status, .checking)
+        XCTAssertTrue(b.flow.paused)
+        XCTAssertEqual(b.flow.quotaWaits, waits)
+        let last = try XCTUnwrap(b.state.saves.last?.projectFlows.first)
+        XCTAssertTrue(last.paused && last.activeRound?.status == .checking)
+        guard case .waitingForQuota(let members)? = reports.compactMap({ $0 }).last else {
+            return XCTFail("Expected the existing lead wait, without a failed retry")
+        }
+        XCTAssertEqual(members, [b.state.archive.memberName(.claude)])
+        let resumed = b.runner.requests.count
+        if addingTask {
+            // Explicit Continue clears the wait. It must not redispatch the new task.
+            flows.resume(b.id)
+        } else {
+            flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        }
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.dropFirst(resumed).map(\.agent), [addingTask ? .claude : .codex])
+        XCTAssertEqual(b.runner.requests.last?.access, .readFiles)
+        XCTAssertEqual(b.flow.activeRound?.report, "REVISED REPORT")
+        XCTAssertEqual(b.flow.lead, .claude)
+        XCTAssertEqual(b.flow.step, .acceptance)
+        XCTAssertFalse(b.flow.paused)
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
+    }
+
+    func testReturningDelegatedReportWaitsBeforeReusingLeadAndAllowsAnotherWriter() async throws {
+        try await reviseDelegatedReport(addingTask: false)
+    }
+
+    func testAddingWorkAfterDelegationWaitsForExplicitContinueBeforeRetryingLead() async throws {
+        try await reviseDelegatedReport(addingTask: true)
+    }
+
+    func testReadyLeadCanReportAfterNewWorkAndSummarizeWithoutAnExtraPause() async throws {
+        let (b, flows) = try await interrupted(summary: false)
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        let calls = b.runner.requests.count
+        b.state.archive.projectFlows[0].quotaWaits[0].ready = true
+        XCTAssertTrue(flows.addTask(b.id, member: .codex, goal: "One more task"))
+        try await waitUntil { !running }
+        XCTAssertEqual(b.flow.step, .acceptance)
+        flows.acceptRound(b.id)
+        try await waitUntil { !running }
+        let sent = b.runner.requests.dropFirst(calls)
+        XCTAssertEqual(sent.map(\.agent), [.codex, .claude, .claude])
+        XCTAssertEqual(sent.map(\.access), [.stagedWrite, .readFiles, .readOnly])
+        XCTAssertEqual(b.flow.step, .completed)
+    }
+
     func testTaskAuthorCanWriteOneReportWithoutBecomingLeadOrRedispatchingWork() async throws {
         let (b, flows) = try await interrupted(summary: false)
         let calls = b.runner.requests.count, tasks = b.flow.plan?.tasks

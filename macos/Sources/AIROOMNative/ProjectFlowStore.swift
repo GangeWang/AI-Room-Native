@@ -112,7 +112,8 @@ final class ProjectFlowStore: ObservableObject {
     }
 
     func writingHandoff(for flow: ProjectFlow, from agent: MemberID) -> ProjectWritingHandoff? {
-        ProjectWritingHandoff(flow: flow, from: agent, archive: archive) { QuotaSignal.blocks(quotas.quota(of: $0)) }
+        guard !flowRunning else { return nil }
+        return ProjectWritingHandoff(flow: flow, from: agent, archive: archive) { QuotaSignal.blocks(quotas.quota(of: $0)) }
     }
 
     /// A menu can stay open across a state change. Never turn an old request

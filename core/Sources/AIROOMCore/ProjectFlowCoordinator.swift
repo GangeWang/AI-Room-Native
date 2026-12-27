@@ -530,6 +530,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         plan.rounds[r].status = .checking
         plan.rounds[r].changes = try workspace.rounds.changes(id: round.id)
         archive.projectFlows[index].plan = plan
+        if context.pauseForLeadQuota(id, delegate: delegate) { return }
         persist()
         let flow = archive.projectFlows[index]
         let verify = flow.reviewLevel != .fast
@@ -657,12 +658,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     private func writeCompletion(_ id: UUID, delegate: MemberID? = nil) {
         guard let index = flowIndex(id), let writer = delegate ?? archive.projectFlows[index].lead else { return }
         let flow = archive.projectFlows[index]
-        if delegate == nil, flow.quotaWaits.contains(where: { $0.agent == writer && !$0.ready }) {
-            archive.projectFlows[index].paused = true
-            services.report(.waitingForQuota(members: [memberName(writer)]))
-            persist()
-            return
-        }
+        if context.pauseForLeadQuota(id, delegate: delegate) { return }
         job(id, activity: .summarizing(lead: memberName(writer))) { [self] in
             let prompt = ProjectFlowEngine.completionPrompt(flow, names: memberNames, writer: writer,
                                                             persona: MemberPersona.workPersona(for: writer, in: archive))
