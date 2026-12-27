@@ -182,6 +182,41 @@ final class DeskRecovery {
         }
     }
 
+    /// A damaged undo snapshot may prevent restoration without invalidating the
+    /// recorded output. Never infer a first write from a missing receipt alone.
+    func matchesFirstWrite(_ record: Record, reported: [FileChange]) throws -> Bool {
+        guard let round = record.project?.round, !record.rolledBack, !record.edits.isEmpty,
+              record.destination == folder.standardizedFileURL.path,
+              record.snapshots.count == 1, let snapshot = record.snapshots.first,
+              snapshot.target == .written, !snapshot.before, let digests = record.digests,
+              Set(record.edits.map(\.path)).count == record.edits.count else { return false }
+        let transaction = transactionFolder(record.id)
+        guard Set(digests.keys) == Set(frozenItems(record, transaction).map(\.lastPathComponent)) else { return false }
+        let stage = journal.deletingLastPathComponent()
+        let paths = Set(reported.map(\.path))
+        guard stage.lastPathComponent == round.uuidString, record.edits.allSatisfy({ paths.contains($0.path) }) else { return false }
+        let staging = WorkspaceStaging(reading: stage.deletingLastPathComponent(), copies: copies)
+        return try staging.matchesFirstWrite(id: round, original: folder, reported: reported, files: files) { target, work in
+            for edit in fileEdits(record, transaction) {
+                guard let after = edit.after else {
+                    guard work[edit.path] == nil else { return false }
+                    continue
+                }
+                guard let file = work[edit.path], let expected = digests[after.lastPathComponent] else { return false }
+                // A replacement can inherit permissions from the original. In that case
+                // the journal identifies the frozen output rather than the working file.
+                var version = file
+                if try integrity.digest(file) != expected {
+                    guard try copies.snapshots.isPlainDirectory(transaction),
+                          try files.entry(at: after)?.kind == .regular, try integrity.digest(after) == expected else { return false }
+                    version = after
+                }
+                guard try target.matches(edit.path, version, checkPermissions: true) else { return false }
+            }
+            return true
+        }
+    }
+
     /// The caller first verifies the project identity and frozen transaction.
     /// A match of the working copy alone cannot distinguish an interrupted write
     /// from a later edit by the owner.

@@ -23,7 +23,7 @@ struct RecoveryIntegrity {
 
     /// Prefix every node with its kind. Names cannot contain NUL and every
     /// child has a fixed-width digest, so child boundaries are unambiguous.
-    private func digest(_ url: URL) throws -> Data {
+    func digest(_ url: URL) throws -> Data {
         let stream = ContentHash.sha256Stream()
         switch try snapshots.inspect(url, receive: stream.update) {
         case .regular(let permissions):

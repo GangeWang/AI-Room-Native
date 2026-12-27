@@ -48,15 +48,20 @@ public final class WorkspaceStaging {
                       releases: releases, copies: WorkspaceCopies())
     }
 
-    init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024,
-         releases: ReleasedFiles = .shared,
-         copies: WorkspaceCopies) throws {
+    convenience init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024,
+                     releases: ReleasedFiles = .shared, copies: WorkspaceCopies) throws {
+        self.init(reading: storage, copies: copies, maximumFiles: maximumFiles, maximumBytes: maximumBytes, releases: releases)
+        try copies.create(self.storage, privateRoot: true)
+    }
+
+    /// Inspecting an interrupted round must not create its storage or change permissions.
+    init(reading storage: URL, copies: WorkspaceCopies, maximumFiles: Int = 2000,
+         maximumBytes: Int64 = 256 * 1024 * 1024, releases: ReleasedFiles = .shared) {
         self.copies = copies
         self.storage = storage.standardizedFileURL
         self.releases = releases
         self.maximumFiles = maximumFiles
         self.maximumBytes = maximumBytes
-        try copies.create(self.storage, privateRoot: true)
     }
 
     public func stageDirectory(_ id: UUID) -> URL { storage.appendingPathComponent(id.uuidString, isDirectory: true) }
@@ -556,6 +561,19 @@ public final class WorkspaceStaging {
             try copies.move(journal, to: mark)
         }
         try writeBack(id: id, original: original, commit: commit)
+    }
+
+    /// A first receipt has no predecessor to restore. Only allow comparison on
+    /// reopen when the entire reviewed version is already in both locations.
+    func matchesFirstWrite(id: UUID, original: URL, reported: [FileChange], files: any ProjectWriteFiles,
+                           verify: (WorkspaceDirectory, [String: URL]) throws -> Bool) throws -> Bool {
+        guard !reported.isEmpty,
+              try files.entry(at: stageDirectory(id).appendingPathComponent(Self.unverifiedWrite)) == nil,
+              try files.entry(at: writtenDirectory(id)) == nil else { return false }
+        let compared = try comparison(id, with: original)
+        guard try Self.compare(compared.before, compared.after) == reported.sorted(by: { $0.path < $1.path }),
+              try reported.allSatisfy({ try compared.isThere($0.path) }) else { return false }
+        return try verify(compared.target, compared.after)
     }
 
     // Once the owner archives an unverified write, matching files alone are

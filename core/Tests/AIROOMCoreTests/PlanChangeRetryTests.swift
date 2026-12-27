@@ -131,7 +131,9 @@ final class PlanChangeRetryTests: ProjectFlowBenchCase {
         let accepted = try XCTUnwrap(current.rounds.first)
         for i in 0..<19 {
             let goal = String(repeating: "目", count: 300) + "END-GOAL-\(i)"
-            current.tasks.append(FlowTask(key: "x\(i)", roundKey: next.key, title: "Task \(i)", member: .codex, goal: goal))
+            let prerequisites = i < 2 ? ["next"] : ["x\(i - 2)", "x\(i - 1)"]
+            current.tasks.append(FlowTask(key: "x\(i)", roundKey: next.key, title: "Task \(i)", member: .codex,
+                                          goal: goal, criteria: ["verify-\(i)", "accept-\(i)"], dependencies: prerequisites))
         }
         current.tasks[current.tasks.count - 1].supplements = ["SUPPLEMENT-" + String(repeating: "補", count: 1_980) + "-END"]
         flow.plan = current
@@ -171,7 +173,12 @@ final class PlanChangeRetryTests: ProjectFlowBenchCase {
             let sketch = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
             let tasks = try XCTUnwrap(sketch["tasks"] as? [[String: Any]])
             XCTAssertEqual(tasks.count, 20)
-            XCTAssertEqual(tasks.compactMap { $0["goal"] as? String }, current.tasks(in: next).map(\.goal))
+            for (sent, expected) in zip(tasks, current.tasks(in: next)) {
+                XCTAssertEqual(sent["key"] as? String, expected.key)
+                XCTAssertEqual(sent["goal"] as? String, expected.goal)
+                XCTAssertEqual(sent["criteria"] as? [String], expected.criteria, expected.key)
+                XCTAssertEqual(sent["dependencies"] as? [String], expected.dependencies, expected.key)
+            }
             XCTAssertEqual(tasks.flatMap { $0["files"] as? [String] ?? [] }, ["second.txt"])
             XCTAssertEqual(tasks.last?["supplements"] as? [String], [extra])
         }
