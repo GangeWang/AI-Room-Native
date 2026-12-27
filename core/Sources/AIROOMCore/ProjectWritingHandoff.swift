@@ -20,10 +20,46 @@ package struct ProjectWritingHandoff {
             guard flow.step == .executing, round.status == .checking, plan.isFinished(round) else { return nil }
             kind = .round
         }
-        let accounts = Set(flow.quotaWaits.filter { !$0.ready }.map { archive.executor(of: $0.agent) })
-        candidates = flow.members.filter { other in
+        candidates = flow.handoffCandidates(from: agent, archive: archive, blocked: blocked)
+    }
+}
+
+extension ProjectFlow {
+    /// Both a task replacement and a one-off writer need an available, independent account.
+    fileprivate func handoffCandidates(from agent: MemberID, archive: SavedState,
+                                       blocked: (MemberID) -> Bool) -> [MemberID] {
+        let accounts = Set(quotaWaits.filter { !$0.ready }.map { archive.executor(of: $0.agent) })
+        return members.filter { other in
             guard agent != other, let card = archive.members.first(where: { $0.agent == other }) else { return false }
             return card.enabled && card.executor != .unavailable && !accounts.contains(card.executor) && !blocked(other)
         }
+    }
+}
+
+/// The exact tasks offered to a replacement. An old button must not delegate a
+/// report instead, or transfer work added after the owner saw the button.
+package struct ProjectTaskHandoff: Equatable {
+    private let roundID: UUID
+    private let taskIDs: [UUID]
+    let indices: [Int]
+    package let candidates: [MemberID]
+
+    package init?(flow: ProjectFlow, from agent: MemberID, archive: SavedState,
+                  blocked: (MemberID) -> Bool = { _ in false }) {
+        guard flow.step == .executing, let round = flow.activeRound, let plan = flow.plan else { return nil }
+        let waiting = flow.quotaWaits.contains { $0.agent == agent }
+        // An ordinary failed task can be reassigned without a quota wait. Reopening
+        // a stopped report, however, requires an actual wait for the task owner.
+        guard round.status == .executing || (round.status == .checking && waiting) else { return nil }
+        let positions = plan.tasks.indices.filter { i in
+            let task = plan.tasks[i]
+            return task.roundKey == round.key && task.member == agent && [.pending, .failed, .fixing].contains(task.status)
+        }
+        guard !positions.isEmpty else { return nil }
+        roundID = round.id
+        taskIDs = positions.map { plan.tasks[$0].id }
+        indices = positions
+        candidates = waiting ? flow.handoffCandidates(from: agent, archive: archive, blocked: blocked)
+                             : flow.members.filter { $0 != agent }
     }
 }
