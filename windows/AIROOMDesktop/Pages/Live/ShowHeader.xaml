@@ -28,6 +28,9 @@
             </Button>
         </Grid>
         <live:OutputCheck x:Name="Check" />
+        <TextBlock x:Name="Problem" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+                   Style="{StaticResource StudioBodyStrong}" Foreground="{ThemeResource StudioWarningTextBrush}" />
+        <TextBlock x:Name="Guide" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
         <Grid ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -63,8 +66,5 @@
                 </StackPanel>
             </controls:StudioWrapPanel>
         </Grid>
-        <TextBlock x:Name="Problem" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
-                   Style="{StaticResource StudioBodyStrong}" Foreground="{ThemeResource StudioWarningTextBrush}" />
-        <TextBlock x:Name="Guide" Style="{StaticResource StudioCaption}" TextWrapping="Wrap" />
     </StackPanel>
 </UserControl>
