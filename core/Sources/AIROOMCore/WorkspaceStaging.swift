@@ -243,8 +243,23 @@ public final class WorkspaceStaging {
         }
     }
 
+    #if os(Windows)
+    // NTFS can distinguish two spellings that Swift treats as one key, even
+    // when each snapshot contains just one of them. Check before merging.
+    private static func requireMatchingSpellings(_ before: [String: URL], _ after: [String: URL]) throws {
+        for path in after.keys {
+            if let i = before.index(forKey: path), !before[i].key.utf8.elementsEqual(path.utf8) {
+                throw WorkspaceError.unsafeFile(path)
+            }
+        }
+    }
+    #endif
+
     static func compare(_ before: [String: URL], _ after: [String: URL], checkPermissions: Bool = false) throws -> [FileChange] {
-        try Set(before.keys).union(after.keys).sorted().compactMap { path in
+        #if os(Windows)
+        try requireMatchingSpellings(before, after)
+        #endif
+        return try Set(before.keys).union(after.keys).sorted().compactMap { path in
             guard let old = before[path] else { return FileChange(path: path, kind: .added) }
             guard let new = after[path] else { return FileChange(path: path, kind: .deleted) }
             return try WorkspaceDirectory.equal(old, new, checkPermissions: checkPermissions) ? nil : FileChange(path: path, kind: .modified)
@@ -448,9 +463,12 @@ public final class WorkspaceStaging {
 
     private func comparison(_ id: UUID, with original: URL) throws -> Comparison {
         try requireFinished(id)
-        return Comparison(target: try WorkspaceDirectory(validatedWriteFolder(original), copies: copies),
-                          before: try inventory(baselineDirectory(id)), after: try inventory(workingDirectory(id)),
-                          written: Set(try written(id).keys))
+        let target = try WorkspaceDirectory(validatedWriteFolder(original), copies: copies)
+        let before = try inventory(baselineDirectory(id)), after = try inventory(workingDirectory(id))
+        #if os(Windows)
+        try Self.requireMatchingSpellings(before, after)
+        #endif
+        return Comparison(target: target, before: before, after: after, written: Set(try written(id).keys))
     }
 
     /// Remembers the copy's changes as found in `original`, for a round written by a version that did not note it.

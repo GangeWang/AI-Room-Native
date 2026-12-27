@@ -116,5 +116,64 @@ final class WindowsDeskBoundaryTests: XCTestCase {
             XCTAssertFalse(desk.canUndo(topic: topic))
         }
     }
+
+    private func renameAcrossSnapshots(_ source: URL, to destination: URL, content: Data) throws {
+        let identity = try WorkspaceRoot.readRegularFile(source).identity
+        let step = source.deletingLastPathComponent().appendingPathComponent("rename-step")
+        try fm.moveItem(at: source, to: step)
+        try fm.moveItem(at: step, to: destination)
+        XCTAssertFalse(fm.fileExists(atPath: source.path))
+        XCTAssertEqual(try WorkspaceRoot.readRegularFile(destination).identity, identity)
+        if try Data(contentsOf: destination) != content { try content.write(to: destination) }
+    }
+
+    private func requireSpellingRefusal(_ action: () throws -> Void) {
+        XCTAssertThrowsError(try action()) { error in
+            guard case WorkspaceError.unsafeFile = error else { return XCTFail("Unexpected error \(error)") }
+        }
+    }
+
+    func testPersonalUndoKeepsTheSnapshotsWhenOnlyTheAccentSpellingChanges() throws {
+        let old = "\u{E9}.txt", new = "e\u{301}.txt"
+        for text in ["unchanged", "edited"] {
+            try insideFixture { _, desk, topic in
+                let home = try desk.personalFolder(.claude)
+                let before = home.appendingPathComponent(old), after = home.appendingPathComponent(new)
+                try Data("unchanged".utf8).write(to: before, options: .withoutOverwriting)
+                try desk.beginRound(topic: topic, agent: .claude, original: "")
+                try renameAcrossSnapshots(before, to: after, content: Data(text.utf8))
+                try desk.finishRound(topic: topic, agent: .claude, original: "")
+                requireSpellingRefusal { try desk.undoRound(topic: topic, agent: .claude, original: "") }
+                XCTAssertTrue(desk.canUndo(topic: topic))
+                XCTAssertFalse(fm.fileExists(atPath: before.path))
+                XCTAssertEqual(try Data(contentsOf: after), Data(text.utf8))
+                let round = desk.root.appendingPathComponent("rounds/\(topic.uuidString)", isDirectory: true)
+                XCTAssertEqual(try Data(contentsOf: round.appendingPathComponent("work/\(old)")), Data("unchanged".utf8))
+                XCTAssertEqual(try Data(contentsOf: round.appendingPathComponent("personal-after/\(new)")), Data(text.utf8))
+            }
+        }
+    }
+
+    func testProjectComparisonRejectsDifferentAccentSpellingsAcrossVersions() throws {
+        let old = "\u{E9}.txt", new = "e\u{301}.txt"
+        for text in ["unchanged", "edited"] {
+            try insideFixture { root, desk, topic in
+                let project = root.appendingPathComponent("project", isDirectory: true)
+                try fm.createDirectory(at: project, withIntermediateDirectories: false)
+                let original = project.appendingPathComponent(old)
+                try Data("unchanged".utf8).write(to: original, options: .withoutOverwriting)
+                let work = try desk.workingFolder(topic: topic, agent: .claude, original: project.path)
+                try renameAcrossSnapshots(work.appendingPathComponent(old), to: work.appendingPathComponent(new),
+                                          content: Data(text.utf8))
+                requireSpellingRefusal { _ = try desk.staging.changes(id: topic) }
+                requireSpellingRefusal { _ = try desk.staging.apply(id: topic, original: project) }
+                requireSpellingRefusal { try desk.staging.writeBack(id: topic, original: project, remembers: true) }
+                XCTAssertEqual(try Data(contentsOf: original), Data("unchanged".utf8))
+                XCTAssertFalse(fm.fileExists(atPath: project.appendingPathComponent(new).path))
+                XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent(new)), Data(text.utf8))
+                XCTAssertFalse(fm.fileExists(atPath: desk.staging.stageDirectory(topic).appendingPathComponent("written").path))
+            }
+        }
+    }
 }
 #endif
