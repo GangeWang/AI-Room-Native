@@ -1,3 +1,4 @@
+using AIROOMApp.ViewModels;
 using AIROOMCore;
 using Xunit;
 
@@ -91,6 +92,58 @@ public sealed class DeskComparisonTests : IDisposable
         Check(nested, "來源與工作副本路徑互相包含", "The original folder and task copy storage cannot contain each other.");
         Assert.Equal("original", File.ReadAllText(Path.Combine(copy, "note.txt")));
         Assert.Equal("original", File.ReadAllText(Path.Combine(source, "note.txt")));
+    }
+
+    [Fact]
+    public void SensitiveFileAddedAfterComparisonBlocksApplyInTheCurrentLanguage()
+    {
+        File.WriteAllText(Path.Combine(copy, "note.txt"), "draft");
+        var previous = DeskComparison.Read(desk, topic);
+        Assert.True(previous.CanApply);
+        var relative = Path.Combine("專案", ".env");
+        Directory.CreateDirectory(Path.Combine(copy, "專案"));
+        var blocked = Path.Combine(copy, relative);
+        File.WriteAllText(blocked, "fixture-only");
+
+        var failure = Assert.Throws<NativeCLIError>(() => desk.Apply(topic, source));
+        Assert.Equal(relative, failure.BlockedPath);
+        var comparison = DeskComparison.Read(desk, topic, previous);
+        Assert.False(comparison.CanApply);
+        Assert.True(comparison.BlocksFolderChange);
+        Assert.Same(previous.Changes, comparison.Changes);
+        const InterfaceLanguage en = InterfaceLanguage.English, zh = InterfaceLanguage.ZhTW;
+        var english = $"Sensitive path blocked: {relative}";
+        var chinese = $"禁止存取機密檔案：{relative}";
+        Assert.Equal($"Could not apply the changes. Check for conflicts. {english}", WorkspaceNotice.WriteFailure(failure, en));
+        Assert.Equal($"拒絕寫入，請檢查差異及衝突：{chinese}", WorkspaceNotice.WriteFailure(failure, zh));
+        Assert.Equal(english, WorkspaceNotice.Failure(failure, en));
+        Assert.Equal(chinese, WorkspaceNotice.Failure(failure, zh));
+        Assert.Equal($"Could not compare the task copy. Changes are unknown. {english}", WorkspaceNotice.Describe(comparison, en));
+        Assert.Equal($"無法比對工作副本，尚未確認變更。{chinese}", WorkspaceNotice.Describe(comparison, zh));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(source, "note.txt")));
+        Assert.False(File.Exists(Path.Combine(source, relative)));
+        Assert.Equal("fixture-only", File.ReadAllText(blocked));
+
+        File.Delete(blocked);
+        Assert.True(DeskComparison.Read(desk, topic, comparison).CanApply);
+        Assert.Single(desk.Apply(topic, source));
+        Assert.Equal("draft", File.ReadAllText(Path.Combine(source, "note.txt")));
+    }
+
+    [Fact]
+    public void ApplyNoticesKeepRecoveryInstructionsAndUnstructuredErrors()
+    {
+        const InterfaceLanguage en = InterfaceLanguage.English;
+        var recovery = new WorkspaceRecoveryException(@"D:\備份\copy");
+        var cleanup = new WorkspaceCleanupPendingException();
+        Assert.Equal($"Recovery required. Move this backup folder to a safe location and check the original files before retrying. {recovery.BackupPath}",
+            WorkspaceNotice.WriteFailure(recovery, en));
+        Assert.Equal("Temporary files from the previous write are still in use. Close any apps using them and try again.",
+            WorkspaceNotice.WriteFailure(cleanup, en));
+        var plain = new NativeCLIError("Original text: Sensitive path blocked");
+        Assert.Equal(plain.Message, WorkspaceNotice.Failure(plain, en));
+        Assert.Equal(plain.Message, WorkspaceNotice.Failure(plain, InterfaceLanguage.ZhTW));
+        Assert.Equal("Workspace not found: work", WorkspaceNotice.Failure(WorkspaceError.Missing("work"), en));
     }
 
     [Fact]

@@ -118,6 +118,80 @@ final class ProjectWritingHandoffTests: ProjectFlowBenchCase {
         }
     }
 
+    func testRoomReplyAllowsOneTaskHandoffButNotAReport() async throws {
+        let (b, flows) = try await interrupted(summary: false)
+        let calls = b.runner.requests.count
+        activity.roomRunning = true
+        defer { activity.roomRunning = false }
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        XCTAssertFalse(running)
+        XCTAssertEqual(b.runner.requests.count, calls)
+        XCTAssertTrue(flows.addTask(b.id, member: .claude, goal: "WHILE-CHATTING"))
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.dropFirst(calls).map(\.agent), [.codex])
+        XCTAssertEqual(writes(b, "WHILE-CHATTING"), 1)
+        XCTAssertTrue(activity.roomRunning)
+        XCTAssertEqual(b.flow.plan?.tasks.last?.status, .done)
+        XCTAssertEqual(b.flow.activeRound?.status, .checking)
+        XCTAssertTrue(b.flow.paused)
+    }
+
+    func testHandoffQueuesOnceBehindAnotherProjectForExecutingAndInterruptedReports() async throws {
+        for reporting in [false, true] {
+            let (b, flows) = try await interrupted(summary: false)
+            XCTAssertTrue(flows.addTask(b.id, member: .claude, goal: "QUEUED-WORK"))
+            if !reporting { b.state.archive.projectFlows[0].plan?.rounds[0].status = .executing }
+            let wait = b.flow.quotaWaits
+            let other = ProjectFlow(title: "Other", folder: b.flow.folder, members: [.codex])
+            b.state.archive.projectFlows.append(other)
+            let calls = b.runner.requests.count
+            let latch = hold(b.runner) { $0.prompt.contains("HOLD-OTHER") }
+            defer { latch.finish() }
+            flows.ask(other.id, member: .codex, question: "HOLD-OTHER") { _ in }
+            try await waitUntil { b.runner.requests.count == calls + 1 }
+            flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+            let saves = b.state.saves.count
+            flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+            XCTAssertEqual(b.state.saves.count, saves)
+            XCTAssertEqual(flows.runningProjectID, other.id)
+            XCTAssertEqual(b.flow.activeRound?.status, .executing)
+            XCTAssertFalse(b.flow.paused)
+            XCTAssertEqual(b.flow.plan?.tasks.last?.member, .codex)
+            XCTAssertEqual(b.flow.plan?.tasks.last?.status, .pending)
+            XCTAssertEqual(writes(b, "QUEUED-WORK"), 0)
+            latch.finish()
+            try await waitUntil { !running }
+            XCTAssertEqual(b.runner.requests.dropFirst(calls).map(\.access), [.readFiles, .stagedWrite])
+            XCTAssertEqual(writes(b, "QUEUED-WORK"), 1)
+            XCTAssertEqual(b.flow.plan?.tasks.last?.status, .done)
+            XCTAssertEqual(b.flow.quotaWaits, wait)
+            XCTAssertTrue(b.flow.paused)
+        }
+    }
+
+    func testStoppingAnotherProjectBlocksHandoffUntilItFinishes() async throws {
+        let (b, flows) = try await interrupted(summary: false)
+        XCTAssertTrue(flows.addTask(b.id, member: .claude, goal: "AFTER-STOP"))
+        let other = ProjectFlow(title: "Other", folder: b.flow.folder, members: [.codex])
+        b.state.archive.projectFlows.append(other)
+        let latch = hold(b.runner) { $0.prompt.contains("WAIT-FOR-STOP") }
+        defer { latch.finish() }
+        flows.ask(other.id, member: .codex, question: "WAIT-FOR-STOP") { _ in }
+        try await waitUntil { b.runner.requests.last?.prompt.contains("WAIT-FOR-STOP") == true }
+        let previous = b.flow
+        flows.stop()
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        XCTAssertEqual(b.flow, previous)
+        latch.finish()
+        try await waitUntil { !running }
+        XCTAssertEqual(writes(b, "AFTER-STOP"), 0)
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        XCTAssertEqual(writes(b, "AFTER-STOP"), 1)
+    }
+
     func testTaskHandoffRequiresAnAvailableReplacementAndTheCurrentRoundCopy() async throws {
         let (b, flows) = try await interrupted(summary: false)
         XCTAssertTrue(flows.addTask(b.id, member: .claude, goal: "KEEP-PENDING"))
@@ -146,9 +220,6 @@ final class ProjectWritingHandoffTests: ProjectFlowBenchCase {
         let live = RecordingQuotaWaits()
         live.unavailable = [.codex]
         refused(coordinator(b.state, b.runner, live))
-        activity.roomRunning = true
-        refused(flows)
-        activity.roomRunning = false
         let stage = try roundCopy(b)
         let journal = stage.appendingPathComponent("write-back.json")
         try Data("{}".utf8).write(to: journal)

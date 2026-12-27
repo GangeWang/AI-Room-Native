@@ -127,8 +127,7 @@ final class ProjectFlowStore: ObservableObject {
     }
 
     func taskHandoff(for flow: ProjectFlow, from agent: MemberID) -> ProjectTaskHandoff? {
-        guard !roomRunning, !flowRunning || (coordinator.runningProjectID == flow.id && !flow.paused) else { return nil }
-        return ProjectTaskHandoff(flow: flow, from: agent, archive: archive) { QuotaSignal.blocks(quotas.quota(of: $0)) }
+        coordinator.taskHandoff(for: flow, from: agent) { QuotaSignal.blocks(quotas.quota(of: $0)) }
     }
 
     /// Revalidate the specific wait and tasks, even if the next action would also use this writer.

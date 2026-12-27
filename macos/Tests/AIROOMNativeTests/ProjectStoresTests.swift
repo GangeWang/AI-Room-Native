@@ -809,6 +809,90 @@ final class ProjectStoresTests: XCTestCase {
     }
 
     @MainActor
+    func testTaskButtonQueuesOnceWhileAnotherProjectRuns() async throws {
+        try await checkBusyTaskButton(otherProject: true)
+    }
+
+    @MainActor
+    func testTaskButtonDispatchesOnceDuringARoomReply() async throws {
+        try await checkBusyTaskButton(otherProject: false)
+    }
+
+    @MainActor
+    private func checkBusyTaskButton(otherProject: Bool) async throws {
+        let runner = FakeCLIRunner([
+            .claude: .init(result: .success(CLIRunResult(text: #"{"action":"speak","body":"Reply"}"#)), waitsForRelease: true),
+            .codex: .init(result: .success(CLIRunResult(text: "Work")))
+        ])
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        var lounge = LoungeState(style: .meeting)
+        lounge.handRaise = false
+        let room = TeamRoom(title: "Lounge", participants: [.claude], lounge: lounge)
+        let (model, disk, source) = try await makeModel(state: SavedState(rooms: [room]), runner: runner)
+        let project = model.projectFlow
+        let folder = source.deletingLastPathComponent().path
+        var flow = ProjectFlow(title: "Waiting", folder: folder, members: [.claude, .codex])
+        flow.lead = .claude
+        flow.step = .executing
+        flow.paused = true
+        flow.plan = try ProjectFlowEngine.parsePlan(plan, members: flow.members)
+        flow.plan?.rounds[0].status = .executing
+        flow.plan?.tasks[0].member = .claude
+        let wait = FlowQuotaWait(agent: .claude, stage: "task", message: "Usage limit")
+        flow.quotaWaits = [wait]
+        var other = ProjectFlow(title: "Running", folder: folder, members: [.claude, .codex])
+        other.lead = .codex
+        other.step = .executing
+        other.plan = try ProjectFlowEngine.parsePlan(plan, members: other.members)
+        other.plan?.rounds[0].status = .executing
+        other.plan?.tasks[0].member = .claude
+        model.archiveStore.state.archive.projectFlows = [flow, other]
+        project.selectedFlowID = flow.id
+        if otherProject {
+            project.resumeFlow(other.id)
+        } else {
+            model.lounge.roomDraft = "One meeting turn."
+            model.lounge.sendToRoom()
+        }
+        try await waitFor { runner.requests.count == 1 }
+        let active = try XCTUnwrap(runner.requests.first)
+        XCTAssertEqual(active.agent, .claude)
+        XCTAssertEqual(active.access == .stagedWrite, otherProject)
+        XCTAssertEqual(project.roomRunning, !otherProject)
+        try await withProjectWindow(model) { _, host in
+            let label = "交給 \(project.memberName(.codex)) 接手"
+            try await self.waitFor { self.projectButton(label, in: host) != nil }
+            let button = try XCTUnwrap(self.projectButton(label, in: host))
+            XCTAssertTrue(button.accessibilityPerformPress?() == true)
+            try await self.waitFor { project.flows.first?.plan?.tasks.first?.member == .codex }
+            project.handOverQuotaWork(flow, wait: wait, to: .codex)
+            if otherProject {
+                XCTAssertEqual(project.runningProject?.id, other.id)
+                XCTAssertEqual(runner.requests.map(\.agent), [.claude])
+                XCTAssertEqual(try disk.load().projectFlows.first?.plan?.tasks.first?.member, .codex)
+                runner.release(active.id)
+            }
+            try await self.waitFor { !project.flowRunning }
+            XCTAssertEqual(project.roomRunning, !otherProject)
+            XCTAssertEqual(runner.requests.dropFirst().filter { $0.access == .stagedWrite }.map(\.agent), [.codex])
+            if otherProject {
+                XCTAssertEqual(project.flows.last?.step, .acceptance)
+                XCTAssertEqual(runner.requests.map(\.access), [.stagedWrite, .readFiles, .stagedWrite])
+            } else {
+                runner.release(active.id)
+                try await self.waitFor { !project.roomRunning }
+                XCTAssertEqual(runner.requests.count, 2)
+            }
+            XCTAssertTrue(runner.cancellations.isEmpty)
+            try await self.waitFor { self.projectButton(label, in: host) == nil }
+        }
+        let saved = try XCTUnwrap(try disk.load().projectFlows.first)
+        XCTAssertEqual(saved.plan?.tasks.first?.status, .done)
+        XCTAssertEqual(saved.quotaWaits, [wait])
+        XCTAssertTrue(saved.paused)
+    }
+
+    @MainActor
     func testQuotaTaskButtonStartsOnceAndCannotBeReusedToRequestAReport() async throws {
         try await exerciseQuotaTaskButton(english: false)
         try await exerciseQuotaTaskButton(english: true)
