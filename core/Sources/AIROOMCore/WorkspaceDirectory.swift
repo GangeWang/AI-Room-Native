@@ -205,6 +205,11 @@ final class WorkspaceDirectory {
         for edit in edits.reversed() {
             if try matches(edit.path, edit.before, checkPermissions: edit.checkPermissions) { continue }
             if try matches(edit.path, edit.after, checkPermissions: edit.checkPermissions) {
+                #if os(Windows)
+                if edit.before == nil, edit.after != nil {
+                    try workspaceIO { try root.checkRecoveryRemoval(edit.path) }
+                }
+                #endif
                 needed.append(Edit(path: edit.path, before: edit.after, after: edit.before, checkPermissions: edit.checkPermissions))
             } else {
                 conflicts.append(edit.path)

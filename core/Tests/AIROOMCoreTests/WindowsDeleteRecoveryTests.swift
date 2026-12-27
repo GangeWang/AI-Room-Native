@@ -223,5 +223,100 @@ final class WindowsDeleteRecoveryTests: XCTestCase {
         try expectRefusal(.streams) { try undo.apply(record) }
         XCTAssertEqual(try extraStream(write: false), 42)
     }
+
+    // An interruption can leave a newly installed item with no original.
+    // Recovery would remove it, even though another writer may have edited
+    // a named stream without touching the bytes in our journal.
+    private func plannedAdditions(_ names: [String]) throws -> (DeskRecovery, DeskRecovery.Record) {
+        try files.removeItem(at: file)
+        try desk.beginRound(topic: topic, agent: .claude, original: original.path)
+        let work = desk.staging.workingDirectory(topic)
+        let edits = try names.map { name -> WorkspaceDirectory.Edit in
+            let added = work.appendingPathComponent(name)
+            try Data(name.utf8).write(to: added, options: .withoutOverwriting)
+            return .init(path: name, before: nil, after: added)
+        }
+        let transaction = DeskRecovery(folder: original, journal: journal, targets: [:])
+        return (transaction, try transaction.prepare(edits, preservePermissions: true) { _, _ in [:] })
+    }
+
+    private func interruptedAdditions(_ names: [String]) throws -> URL {
+        let (transaction, record) = try plannedAdditions(names)
+        let folder = transaction.transactionFolder(record.id)
+        let directory = try WorkspaceRoot(original)
+        for (index, name) in names.enumerated() {
+            try directory.replace(name, expected: nil, with: folder.appendingPathComponent("after-\(index)"), checkPermissions: true)
+        }
+        desk = try reopen()
+        return folder
+    }
+
+    func testRecoveryChecksEveryAdditionForNewStreamsBeforeRemovingAnyFile() throws {
+        // Recovery visits later.txt first. All paths must be checked before any change.
+        let folder = try interruptedAdditions(["item.txt", "later.txt"])
+        let later = original.appendingPathComponent("later.txt")
+        let identity = try WorkspaceRoot.readRegularFile(file).identity
+        let laterID = try WorkspaceRoot.readRegularFile(later).identity
+        let receipt = try Data(contentsOf: journal)
+        _ = try extraStream(write: true)
+        XCTAssertThrowsError(try desk.recover(topic: topic, agent: .claude, original: original.path)) { error in
+            XCTAssertEqual((error as? WindowsUndoRefusal)?.reason, .streams)
+        }
+        XCTAssertEqual(try WorkspaceRoot.readRegularFile(later).identity, laterID)
+        XCTAssertEqual(try WorkspaceRoot.readRegularFile(file).identity, identity)
+        XCTAssertEqual(try extraStream(write: false), 42)
+        XCTAssertEqual(try Data(contentsOf: journal), receipt)
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("after-0")), Data("item.txt".utf8))
+    }
+
+    func testRecoveryRechecksStreamsAfterPlanningTheReverseEdit() throws {
+        let folder = try interruptedAdditions(["item.txt"])
+        let directory = try WorkspaceDirectory(original)
+        let plan = try directory.recoveryEdits([.init(path: "item.txt", before: nil,
+                                                       after: folder.appendingPathComponent("after-0"), checkPermissions: true)])
+        XCTAssertEqual(plan.count, 1)
+        let identity = try WorkspaceRoot.readRegularFile(file).identity
+        _ = try extraStream(write: true)
+        XCTAssertThrowsError(try directory.recover(plan)) { error in
+            XCTAssertEqual((error as? WindowsUndoRefusal)?.reason, .streams)
+        }
+        XCTAssertEqual(try WorkspaceRoot.readRegularFile(file).identity, identity)
+        XCTAssertEqual(try extraStream(write: false), 42)
+        XCTAssertTrue(files.fileExists(atPath: journal.path))
+    }
+
+    func testFailedCommitCannotRollBackAnAdditionWithANewStream() throws {
+        let (transaction, record) = try plannedAdditions(["item.txt"])
+        XCTAssertThrowsError(try transaction.apply(record) {
+            _ = try self.extraStream(write: true)
+            throw CocoaError(.fileWriteUnknown)
+        }) { error in
+            guard case WorkspaceError.recoveryRequired(let receipt) = error else {
+                return XCTFail("Expected a pending recovery, received \(error)")
+            }
+            XCTAssertEqual(receipt, self.journal.path)
+        }
+        XCTAssertEqual(try extraStream(write: false), 42)
+        XCTAssertEqual(try Data(contentsOf: file), Data("item.txt".utf8))
+        XCTAssertTrue(files.fileExists(atPath: journal.path))
+    }
+
+    func testRecoveryKeepsAnAdditionWithNewProtectedAccessRules() throws {
+        _ = try interruptedAdditions(["item.txt"])
+        try WindowsFileFixture.setRules("D:P(A;;FA;;;SY)(A;;FA;;;OW)", on: file)
+        let rules = try WindowsFileFixture.rules(of: file)
+        XCTAssertThrowsError(try desk.recover(topic: topic, agent: .claude, original: original.path)) { error in
+            XCTAssertEqual((error as? WindowsUndoRefusal)?.reason, .customAccess)
+        }
+        XCTAssertEqual(try WindowsFileFixture.rules(of: file), rules)
+        XCTAssertTrue(files.fileExists(atPath: journal.path))
+    }
+
+    func testRecoveryStillRemovesAnUnmodifiedAddition() throws {
+        _ = try interruptedAdditions(["item.txt"])
+        _ = try desk.recover(topic: topic, agent: .claude, original: original.path)
+        XCTAssertFalse(files.fileExists(atPath: file.path))
+        XCTAssertFalse(files.fileExists(atPath: journal.path))
+    }
 }
 #endif

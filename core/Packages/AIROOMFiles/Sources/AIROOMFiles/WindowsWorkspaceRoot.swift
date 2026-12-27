@@ -527,6 +527,21 @@ public final class WorkspaceRoot {
         }
     }
 
+    /// A rollback can remove a file added before the interruption. Its main
+    /// stream can still match while another writer has added data of its own.
+    private static func removalCandidate(_ file: URL, path: String, expected: URL? = nil) throws -> Handle {
+        guard let handle = try open(file, removing: true) else { throw WorkspaceFileError.conflict([path]) }
+        if let expected, try !same(handle, required(expected)) { throw WorkspaceFileError.conflict([path]) }
+        try WindowsUndoMetadata.requireRestorable(handle.value, at: file.path)
+        return handle
+    }
+
+    /// Check the whole recovery plan before applying its first reverse edit.
+    public func checkRecoveryRemoval(_ path: String) throws {
+        let checked = try withParent(path, create: false) { try Self.removalCandidate($0, path: path) }
+        if checked == nil { throw WorkspaceFileError.conflict([path]) }
+    }
+
     public func replace(_ path: String, expected: URL?, with replacement: URL?, checkPermissions: Bool) throws {
         let found = try withParent(path, create: replacement != nil) { file in
             if let replacement {
@@ -535,9 +550,13 @@ public final class WorkspaceRoot {
                 defer { try? TransactionFiles().unlinkIfPresent(temporary) }
                 guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
                 if expected == nil { try Self.install(temporary, as: file, path) } else { try Self.exchange(file, for: temporary) }
-            } else {
-                guard try Self.matches(file, expected) else { throw WorkspaceFileError.conflict([path]) }
-                if expected != nil { try TransactionFiles().unlinkIfPresent(file) }
+            } else if let expected {
+                // Check again on the same exclusive handle that removes the
+                // addition. In-process rollback also passes through here.
+                let candidate = try Self.removalCandidate(file, path: path, expected: expected)
+                try WindowsRemoval.remove(candidate.value)
+            } else if try Self.open(file) != nil {
+                throw WorkspaceFileError.conflict([path])
             }
             return true
         }
