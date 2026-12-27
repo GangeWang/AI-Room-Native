@@ -207,13 +207,13 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         let flow = archive.projectFlows[index]
         let discussion = flow.roomID.flatMap { roomID in archive.rooms.first { $0.id == roomID } }
             .map { RoomPromptBuilder.snapshot(room: $0, maxEntries: 60, maxCharacters: 14_000, language: archive.settings.language).transcript } ?? ""
-        let prompt = ProjectFlowEngine.planPrompt(flow, discussion: discussion, names: memberNames, ownerName: archive.settings.ownerName,
-                                                  persona: MemberPersona.workPersona(for: lead, in: archive))
+        let prompt = ProjectPlanPrompt(flow, discussion: discussion, names: memberNames, ownerName: archive.settings.ownerName,
+                                       persona: MemberPersona.workPersona(for: lead, in: archive))
         drafting = id
         job(id, activity: .planning(lead: memberName(lead))) { [self] in
             defer { drafting = nil }
-            let text = try await context.call(id, agent: lead, prompt: prompt, folder: flow.folder, access: .readFiles,
-                                              requireComplete: flow.pendingPlanChange != nil || flow.plan?.tasks.contains { !$0.supplements.isEmpty } == true)
+            let text = try await context.call(id, agent: lead, folder: flow.folder, access: .readFiles,
+                                              stage: "", build: prompt.request(limit:))
             guard !context.cancelled, let current = flowIndex(id) else { return }
             let version = (archive.projectFlows[current].plan?.version ?? 0) + 1
             var plan = try ProjectFlowEngine.parsePlan(text, members: flow.members, version: version)

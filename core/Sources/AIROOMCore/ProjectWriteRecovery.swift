@@ -10,6 +10,13 @@ public struct ProjectWriteNotice: Equatable, Sendable {
     public let canRecover: Bool
     /// A verified rollback already finished. Retrying can only retire the record and its snapshots.
     package let cleanupOnly: Bool
+    /// A first write can use the normal whole-round comparison on reopen. Only a
+    /// verified replacement may install a receipt during manual confirmation.
+    package enum ManualAction: Equatable, Sendable {
+        case compareFirstWrite, updateReceipt, archiveOnly
+    }
+    package let manualAction: ManualAction
+    public var canRecordCompletedWrite: Bool { manualAction == .updateReceipt }
     public var canFinishManually: Bool { revision != nil }
     fileprivate let revision: DeskRecovery.JournalRevision?
     fileprivate let destination: String
@@ -74,7 +81,7 @@ struct ProjectWriteRecovery {
             journal = found
         } catch {
             return ProjectWriteCheck(projectID: flow.id, roundNumber: nil, journal: rounds, destination: flow.folder,
-                                     eligible: false, revision: nil, data: nil)
+                                     eligible: false, awaitingAcceptance: false, reported: [], revision: nil, data: nil)
         }
         let stage = journal.deletingLastPathComponent()
         let round = UUID(uuidString: stage.lastPathComponent)
@@ -84,8 +91,10 @@ struct ProjectWriteRecovery {
         // An older plan can still be executing this round. Never undo one
         // the saved project regards as accepted or has moved past.
         let eligible = flow.activeRound?.id == round && flow.activeRound?.status != .accepted
+        let awaiting = flow.step == .acceptance && flow.activeRound?.status == .awaitingAcceptance && !flow.awaitsWithOpenTasks
         return ProjectWriteCheck(projectID: flow.id, roundNumber: number, journal: journal, destination: flow.folder,
-                                 eligible: eligible, revision: snapshot?.revision, data: snapshot?.data)
+                                 eligible: eligible, awaitingAcceptance: awaiting, reported: flow.activeRound?.changes ?? [],
+                                 revision: snapshot?.revision, data: snapshot?.data)
     }
 
     func notice() -> ProjectWriteNotice? {
@@ -102,6 +111,15 @@ struct ProjectWriteRecovery {
         func archive(_ item: URL) throws -> URL { try trash(item); return item }
         let result: DeskWorkspace.DiscardResult
         if manual {
+            switch seen.manualAction {
+            case .updateReceipt:
+                try current.transaction(files: files, copies: copies).recordCompletedWrite(revision: revision)
+            case .archiveOnly:
+                try WorkspaceStaging.noteUnverifiedWrite(in: seen.journal.deletingLastPathComponent(), files: files)
+            case .compareFirstWrite:
+                // No receipt to replace. Reopening will compare the full round again.
+                break
+            }
             result = try DeskRecovery.archiveManualRecovery(journal: seen.journal, revision: revision,
                                                            incompleteStage: nil, copies: copies, trash: archive)
         } else {
@@ -121,6 +139,8 @@ package struct ProjectWriteCheck: Equatable, Sendable {
     fileprivate let journal: URL
     fileprivate let destination: String
     fileprivate let eligible: Bool
+    fileprivate let awaitingAcceptance: Bool
+    fileprivate let reported: [FileChange]
     fileprivate let revision: DeskRecovery.JournalRevision?
     fileprivate let data: Data?
 
@@ -139,15 +159,27 @@ package struct ProjectWriteCheck: Equatable, Sendable {
         let round = UUID(uuidString: journal.deletingLastPathComponent().lastPathComponent)
         var paths: [String] = []
         var available = false, cleanupOnly = false
+        var manual: ProjectWriteNotice.ManualAction = .archiveOnly
         if let data, let record = try? JSONDecoder().decode(DeskRecovery.Record.self, from: data),
            let identity = record.project, identity.round == round, record.legacyCleanup != true,
-           record.snapshots.map(\.target) == [.written] {
+           record.snapshots.count == 1, let receipt = record.snapshots.first, receipt.target == .written {
             paths = record.edits.map(\.path)
+            let recovery = transaction(files: files, copies: copies)
             available = eligible && (try? identity.validate(original, journal: journal, files: files)) != nil
-                && transaction(files: files, copies: copies).availableAction(data) == .recover
+                && recovery.availableAction(data) == .recover
             cleanupOnly = available && record.rolledBack
+            if receipt.before {
+                if available && awaitingAcceptance && (try? recovery.matchesCompletedWrite(record)) == true {
+                    manual = .updateReceipt
+                }
+            } else if eligible, awaitingAcceptance,
+                      (try? recovery.matchesFirstWrite(record, reported: reported)) == true {
+                manual = .compareFirstWrite
+                paths = reported.map(\.path)
+            }
         }
         return ProjectWriteNotice(projectID: projectID, roundNumber: roundNumber, journal: journal, paths: paths,
-                                  canRecover: available, cleanupOnly: cleanupOnly, revision: revision, destination: destination)
+                                  canRecover: available, cleanupOnly: cleanupOnly, manualAction: manual,
+                                  revision: revision, destination: destination)
     }
 }

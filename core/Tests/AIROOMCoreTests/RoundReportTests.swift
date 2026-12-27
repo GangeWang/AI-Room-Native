@@ -83,19 +83,132 @@ final class RoundReportTests: ProjectFlowBenchCase {
         XCTAssertEqual(try prompt.next(from: 0, limit: full.count).text, full)
         XCTAssertTrue(summaries.allSatisfy { full.contains($0) })
         let shorter = try prompt.next(from: 0, limit: full.count - 1).text
-        XCTAssertEqual(shorter.count, full.count - 1)
-        XCTAssertTrue(shorter.contains("…"))
+        XCTAssertLessThan(shorter.count, full.count)
+        XCTAssertTrue(summaries.allSatisfy { shorter.contains($0) }, "Background must yield before short summaries")
         let base = try makePrompt(["", "", ""]).next(from: 0, limit: CLIRunOptions.promptLimit).text
-        let shared = try prompt.next(from: 0, limit: base.count + 16).text
-        XCTAssertEqual(shared.count, base.count + 16)
+        let required = base.replacingOccurrences(of: "專案驗收標準：\n\n", with: "")
+                           .replacingOccurrences(of: "變更的檔案：\n", with: "")
+        let shared = try prompt.next(from: 0, limit: required.count + 16).text
+        XCTAssertEqual(shared.count, required.count + 16)
         XCTAssertTrue(shared.contains("- T0（QA，未完成）：" + String(repeating: emoji, count: 6) + "…\n"))
         XCTAssertTrue(shared.contains("- T1（QA，未完成）：短句\n"))
         XCTAssertTrue(shared.contains("- T2（QA，未完成）：丙丙丙丙丙丙…\n"))
-        XCTAssertEqual(try prompt.next(from: 0, limit: base.count).text, base)
-        let required = base.replacingOccurrences(of: "專案驗收標準：\n\n", with: "")
-                           .replacingOccurrences(of: "變更的檔案：\n", with: "")
         XCTAssertEqual(try prompt.next(from: 0, limit: required.count).text, required)
         XCTAssertThrowsError(try prompt.next(from: 0, limit: required.count - 1))
+    }
+
+    func testLongPersonaAndFileListYieldBeforeTaskSummaries() async throws {
+        let b = try await atAcceptance()
+        var r = try XCTUnwrap(b.flow.activeRound)
+        r.startNote = String(repeating: "甲", count: 2_000)
+        r.userOpinion = String(repeating: "乙", count: 2_000)
+        r.changes = (0..<300).map { FileChange(path: "src/feature/long/path/module-number-\($0).swift", kind: .modified) }
+        let persona = String(repeating: "人", count: 8_000)
+        for n in [8, 11, 12] {
+            let tasks = (0..<12).map { i -> FlowTask in
+                var task = FlowTask(key: "k\(i)", roundKey: r.key, title: "Task \(i)", member: .codex, goal: "Goal")
+                task.summary = String(repeating: "S", count: 1_200)
+                if i < n { task.supplements = [String(repeating: "補", count: 1_000)] }
+                return task
+            }
+            let prompt = RoundReportPrompt(r, flow: b.flow, tasks: tasks, checker: .claude,
+                                           names: [.codex: "QA"], verify: true, persona: persona)
+            let batch = try prompt.next(from: 0, limit: CLIRunOptions.promptLimit)
+            XCTAssertEqual(batch.end, n)
+            XCTAssertLessThanOrEqual(batch.text.count, CLIRunOptions.promptLimit)
+            XCTAssertTrue(batch.text.contains(r.startNote) && batch.text.contains(r.userOpinion))
+            let lines = batch.text.split(separator: "\n").filter { $0.hasPrefix("- Task ") }
+            XCTAssertEqual(lines.count, tasks.count)
+            for line in lines {
+                let summary = try XCTUnwrap(line.split(separator: "：", omittingEmptySubsequences: false).last)
+                XCTAssertGreaterThanOrEqual(summary.count, 200, "\(n) supplements")
+            }
+        }
+    }
+
+    func testBatchNoticeAndContextAreKeptOnlyWhenNeeded() async throws {
+        let b = try await atAcceptance()
+        let round = try XCTUnwrap(b.flow.activeRound)
+        let persona = String(repeating: "人", count: 3_200)
+        func request(_ extras: [String]) -> RoundReportPrompt {
+            var task = FlowTask(key: "k", roundKey: round.key, title: "Test", member: .codex, goal: "Goal")
+            task.supplements = extras
+            return RoundReportPrompt(round, flow: b.flow, tasks: [task], checker: .claude,
+                                     names: [:], verify: false, persona: persona)
+        }
+        let marker = "本次只核對本批列出的補充要求"
+        let short = request(["One", "Two"])
+        let full = try short.next(from: 0, limit: CLIRunOptions.promptLimit).text
+        let exact = try short.next(from: 0, limit: full.count)
+        XCTAssertEqual(exact.text, full)
+        XCTAssertEqual(exact.end, 2)
+        XCTAssertFalse(exact.text.contains(marker))
+        XCTAssertTrue(exact.text.contains(persona))
+        let long = request((0..<6).map { "P\($0)-" + String(repeating: "字", count: 1_800) })
+        let first = try long.next(from: 0, limit: 5_500)
+        XCTAssertTrue(first.end > 0 && first.end < long.count)
+        XCTAssertTrue(first.text.contains(marker))
+        XCTAssertTrue(first.text.contains(String(repeating: "人", count: 1_000) + "…（背景省略）"))
+        XCTAssertFalse(first.text.contains(String(repeating: "人", count: 1_001)))
+        let last = try long.next(from: first.end, limit: CLIRunOptions.promptLimit)
+        XCTAssertEqual(last.end, long.count)
+        XCTAssertTrue(last.text.contains(marker))
+        XCTAssertTrue(last.text.contains(persona))
+    }
+
+    func testOneWholeRequirementCanUseSummarySpaceButNeverBeCut() async throws {
+        let b = try await atAcceptance()
+        var flow = b.flow
+        flow.plan?.acceptance = []
+        var round = try XCTUnwrap(flow.activeRound)
+        round.changes = []
+        let first = String(repeating: "甲", count: 1_997) + "尾\r"
+        let second = String(repeating: "乙", count: 1_998)
+        func request(summary: String) -> RoundReportPrompt {
+            var task = FlowTask(key: "x", roundKey: round.key, title: "Task", member: .codex, goal: "Check")
+            task.summary = summary
+            task.supplements = [first, second]
+            return RoundReportPrompt(round, flow: flow, tasks: [task], checker: .claude,
+                                     names: [:], verify: true, persona: "")
+        }
+        let bare = try request(summary: "").next(from: 0, limit: 3_000)
+        XCTAssertEqual(bare.end, 1)
+        let minimum = bare.text.replacingOccurrences(of: "專案驗收標準：\n\n", with: "")
+                               .replacingOccurrences(of: "變更的檔案：\n", with: "")
+        let prompt = request(summary: String(repeating: "文", count: 1_200))
+        let exact = try prompt.next(from: 0, limit: minimum.count)
+        XCTAssertEqual(exact.end, 1)
+        XCTAssertEqual(exact.text, minimum)
+        XCTAssertTrue(exact.text.contains(first + "\n"))
+        XCTAssertThrowsError(try prompt.next(from: 0, limit: minimum.count - 1))
+        let last = try prompt.next(from: exact.end, limit: 3_000)
+        XCTAssertEqual(last.end, 2)
+        XCTAssertTrue(last.text.contains(second))
+    }
+
+    func testSummaryAllowanceNeverAddsBatchesToAnAlreadySplitReport() async throws {
+        let b = try await atAcceptance()
+        let round = try XCTUnwrap(b.flow.activeRound)
+        func request(_ size: Int) -> RoundReportPrompt {
+            let tasks = (0..<12).map { i -> FlowTask in
+                var t = FlowTask(key: "k\(i)", roundKey: round.key, title: "Task \(i)", member: .codex, goal: "Check")
+                t.summary = String(repeating: "S", count: size)
+                if i < 6 { t.supplements = ["P\(i)-" + String(repeating: "字", count: 1_800)] }
+                return t
+            }
+            return RoundReportPrompt(round, flow: b.flow, tasks: tasks, checker: .claude, names: [:],
+                                     verify: false, persona: String(repeating: "人", count: 3_200))
+        }
+        let empty = request(0), full = request(1_200)
+        var offset = 0
+        while offset < full.count {
+            let baseline = try empty.next(from: offset, limit: 5_500)
+            let batch = try full.next(from: offset, limit: 5_500)
+            XCTAssertEqual(batch.end, baseline.end)
+            XCTAssertLessThanOrEqual(batch.text.count, 5_500)
+            guard batch.end > offset else { return XCTFail("No progress") }
+            offset = batch.end
+        }
     }
 
     func testRejectedRoundKeepsEveryTaskInTheRequestToTheLead() async throws {
