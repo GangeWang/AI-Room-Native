@@ -25,6 +25,9 @@ jobs:
           # Compare the exception list against the actual PR base or pre-push main.
           fetch-depth: 0
           persist-credentials: false
+      - name: Leave out the documents
+        shell: bash
+        run: bash .github/scripts/tested.sh drop
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.403'

@@ -1,5 +1,4 @@
 """Validate the Windows XCTest runs and the required .NET cases in the client TRX."""
-import csv
 import hashlib
 from collections import Counter
 from pathlib import Path
@@ -29,6 +28,10 @@ BODY_CASES = frozenset({
     "AIROOM.Client.Tests.RealBodyTests.MissingArgumentsHaveNoStdout",
     "AIROOM.Client.Tests.RealBodyTests.OnlyMcpRepliesUseStdoutAndThePipeControlsTheFloor",
 })
+# The stage 12 inventory includes every B case. This is a fixed floor, not
+# the current discovery list. New tests are verified by check_run automatically.
+REQUIRED = "windows/Scripts/windows-required.tsv"
+REQUIRED_SHA256 = "537621e2c62d816a7e62267357848b04d540a3cdb0a330e65bef5694f94fe006"
 EXCEPTIONS = "windows/Scripts/windows-exceptions.tsv"
 # The first PR has no previous file. Pin the 9 main and 6 file-package link
 # failures, plus 9 opt-in live skips, until the first copy reaches main.
@@ -110,12 +113,18 @@ def allowed_at(base):
 
 
 def check_baseline(discovered):
-    path = ROOT / "docs/verification/BBaseline/cases.tsv"
-    with path.open(encoding="utf-8-sig") as source:
-        required = {row["case"] for row in csv.DictReader(source, delimiter="\t") if row["windows"] != "-"}
-    require(len(required) >= 1169, "Incomplete B baseline")
-    missing = required - discovered
-    require(not missing, f"Windows cases removed from the B baseline: {sorted(missing)}")
+    try:
+        lines = (ROOT / REQUIRED).read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeError) as error:
+        raise ValueError(f"Cannot read the required Windows tests: {error}") from error
+    # A count alone would allow a missing case to be replaced by an unrelated one.
+    text = "\n".join(lines) + "\n"
+    require(hashlib.sha256(text.encode()).hexdigest() == REQUIRED_SHA256,
+            "The required Windows test list has changed")
+    required = dict(row.split("\t") for row in lines[1:])
+    missing = sorted(required.keys() - discovered)
+    if missing:
+        raise ValueError(f"Missing Windows tests by baseline: {[(required[name], name) for name in missing]}")
 
 
 def check_run(listing, log, exit_code, allowed):

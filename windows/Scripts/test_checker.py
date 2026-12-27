@@ -6,7 +6,8 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-from check_windows_tests import BODY_CASES, CLIENT_CASES, EXCEPTIONS, ROOT, body_required, check_client, check_run, compare
+from check_windows_tests import (BODY_CASES, CLIENT_CASES, EXCEPTIONS, REQUIRED, ROOT,
+                                 body_required, check_baseline, check_client, check_run, compare)
 from windows_offline import directory, local_spelling
 
 
@@ -58,6 +59,15 @@ class WindowsTestChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_run(self.listing, log, 1, self.allowed)
 
+    def test_newly_discovered_cases_must_also_run_once(self):
+        listing = self.listing + "AIROOMWindowsTests.AddedTests/testNew\n"
+        existing = self.start + self.passed
+        extra = existing.replace("Suite.testLink", "AddedTests.testNew")
+        self.assertEqual(len(check_run(listing, existing + extra, 0, {})), 2)
+        for log in (existing, existing + extra + extra):
+            with self.assertRaises(ValueError):
+                check_run(listing, log, 0, {})
+
     def test_duplicate_missing_and_nonzero_runs_fail(self):
         success = self.start + self.passed
         for listing, log, code in ((self.listing, self.start, 0), (self.listing, success + success, 0),
@@ -65,6 +75,45 @@ class WindowsTestChecks(unittest.TestCase):
                                    (self.listing, self.start + self.failure + self.failed, 2)):
             with self.assertRaises(ValueError):
                 check_run(listing, log, code, self.allowed)
+
+
+class RequiredWindowsCases(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.text = (ROOT / REQUIRED).read_text(encoding="utf-8")
+        lines = cls.text.splitlines()
+        cls.header, cls.rows = lines[0], lines[1:]
+        cls.names = dict(row.split("\t") for row in cls.rows)
+
+    def test_the_complete_handoff_includes_the_windows_b_cases_and_accepts_new_tests(self):
+        self.assertEqual(self.header, "case\tbaseline")
+        self.assertEqual(len(self.rows), 1433)
+        self.assertEqual(len(self.names), len(self.rows))
+        self.assertEqual(list(self.names.values()).count("B"), 1169)
+        self.assertEqual(list(self.names.values()).count("12"), 264)
+        for name in self.names:
+            self.assertRegex(name, r"^AIROOM\w+\.\w+\.test\w+$")
+        check_baseline(self.names.keys())
+        check_baseline(self.names.keys() | {"AIROOMWindowsTests.MoreTests.testSomethingNew"})
+
+    def test_equal_counts_or_a_different_module_do_not_replace_a_required_case(self):
+        for stage in ("B", "12"):
+            case = next(name for name, source in self.names.items() if source == stage)
+            other = "AIROOMOtherTests." + case.split(".", 1)[1]
+            with self.subTest(case=case), self.assertRaises(ValueError) as problem:
+                check_baseline(self.names.keys() - {case} | {other})
+            self.assertIn(case, str(problem.exception))
+
+    def test_the_reference_cannot_be_shortened_or_silently_rewritten(self):
+        first, last = self.rows[0], self.rows[-1]
+        for value in ("", self.text.replace(last + "\n", ""), self.text.replace(first, last),
+                      self.text.replace(first, first.replace(".test", ".testChanged", 1))):
+            with patch.object(Path, "read_text", return_value=value), self.assertRaisesRegex(ValueError, "list has changed"):
+                check_baseline(self.names.keys())
+        with patch.object(Path, "read_text", side_effect=FileNotFoundError()), self.assertRaisesRegex(ValueError, "Cannot read"):
+            check_baseline(self.names.keys())
+        with patch.object(Path, "read_text", return_value=self.text.replace("\n", "\r\n")):
+            check_baseline(self.names.keys())
 
 
 class ClientChecks(unittest.TestCase):

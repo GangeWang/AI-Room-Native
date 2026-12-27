@@ -23,8 +23,9 @@ python -B -X utf8 windows/Scripts/test_windows.py --offline --base $base --scrat
 ## 判讀結果
 
 - `graph.txt` 核對套件邊界。主套件、AIROOMFiles、AIROOMCrypto 各有 `-build.txt`、`-list.txt`、`-test.txt`。三者通過檢查後，`windows-results.tsv` 保留每個 Swift 案例的真實結果。
-- 每個找到的 Swift 測試都應開始並結束一次，且保留 B 基準中可在 Windows 執行的案例。`windows-exceptions.tsv` 只允許列名案例出現指定情況。`1314` 指建立符號連結缺少 Windows 權限時的單一錯誤，`live` 指需要真實外部服務的略過。一般斷言失敗、程序崩潰、遺失案例與新增略過一律報錯。例外案例成功時仍顯示通過。
-- 與 `--base` 指定的原提交逐行比對，名單只可縮短。首次加入檔案時以既定清單的 SHA-256 核對。CI 用 PR 的基準或推送前的 main。
+- 每個找到的 Swift 測試都應開始並結束一次。`windows-required.tsv` 固定保留第 12 階段主套件的 1,433 個完整測試名稱，其中 `B` 是原有 Windows 基準 1,169 項，`12` 是另外 264 項。清單依完整名稱排序，按 UTF-8 與 LF 核對 SHA-256，只記錄必要案例。新增測試由 Swift 自動列舉，不必另補清單。CI 在獨立 checkout 移除文件後執行，這份清單不依賴文件目錄。
+- `windows-exceptions.tsv` 只允許列名案例出現指定情況。`1314` 指建立符號連結缺少 Windows 權限時的單一錯誤，`live` 指需要真實外部服務的略過。一般斷言失敗、程序崩潰、遺失案例與新增略過一律報錯。例外案例成功時仍顯示通過。
+- 與 `--base` 指定的原提交逐行比對，名單只可縮短。首次加入檔案時以既定清單的 SHA-256 核對。CI 每次都與 PR 的基準或推送前的 main 比對，不沿用另一個基準的檢查結果。
 - `desktop.txt` 記錄 x64 建置。`client.trx` 逐一核對原有 15 個完整測試名稱，包括兩個 `RealHostTests`。若同名報告已存在，本次另用 `client-識別碼.trx`。所有案例均須通過，新增測試也不能略過，總數要與報告一致。
 - `windows-manifest.txt` 記錄 Windows 上的 `swift package dump-package`。一旦 Windows 有 `airoom-body`，就必須有 `RealBodyTests.cs`、與宿主同目錄的 `airoom-body.exe`，以及啟動參數和通訊這兩項 `RealBodyTests` 的通過紀錄。只有測試原始檔而缺少 Windows 目標時也會失敗。
 - `pins.txt` 檢查套件鎖定檔。檢查失敗時可先讀 `unexpected.txt` 和對應原始日誌。
