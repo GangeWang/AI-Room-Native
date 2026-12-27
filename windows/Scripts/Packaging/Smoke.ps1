@@ -79,18 +79,26 @@ function Test-DesktopWindow {
             throw 'The window did not start exactly one packaged host.'
         }
         $child = [Diagnostics.Process]::GetProcessById($children[0].ProcessId)
+        # Looking up a PID does not keep a handle. The host normally exits
+        # before the UI, so keep its process object alive to read the exit code.
+        $null = $child.SafeHandle
         if ($child.MainModule.FileName -ne $HostPath) { throw 'Unexpected host process.' }
         $desktopModules = @(Assert-DesktopLocalModules $process $Directory @('coreclr.dll'))
         $hostModules = @(Assert-DesktopLocalModules $child (Split-Path -Parent $HostPath) @('swiftCore.dll','Foundation.dll'))
         if (!$process.CloseMainWindow() -or !$process.WaitForExit(15000) -or $process.ExitCode -ne 0) {
             throw 'The packaged desktop did not shut down normally.'
         }
-        if (!$child.WaitForExit(5000) -or $child.ExitCode -ne 0) { throw 'The packaged host did not shut down normally.' }
+        if (!$child.WaitForExit(5000)) { throw 'The packaged host stayed open.' }
+        if ($null -eq $child.ExitCode) { throw 'The packaged host exit code is unavailable.' }
+        if ($child.ExitCode -ne 0) { throw "The packaged host exited with code $($child.ExitCode)." }
         if ((Test-Path -LiteralPath "$profilePath/app.log") -and
             (Select-String -LiteralPath "$profilePath/app.log" -Pattern 'host (Restarting|Failed)|核心中斷|fatal|unhandled' -Quiet)) {
             throw 'The app log reports a failure or an unexpected host restart.'
         }
-        return @{ desktop = $desktopModules; host = $hostModules; cleanExit = $true }
+        return @{
+            desktop = $desktopModules; host = $hostModules; cleanExit = $true
+            desktopExitCode = $process.ExitCode; hostExitCode = $child.ExitCode
+        }
     } finally {
         if (!$process.HasExited) { $process.Kill() }
         if ($child) { $child.Dispose() }
