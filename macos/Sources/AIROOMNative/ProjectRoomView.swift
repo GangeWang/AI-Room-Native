@@ -463,10 +463,6 @@ struct FlowQuotaBanner: View {
     let flow: ProjectFlow
     let wait: FlowQuotaWait
     private func t(_ zh: String, _ en: String) -> String { StudioI18n.t(zh, en, store.language) }
-    private var hasWorkToHand: Bool {
-        guard let round = flow.activeRound, let plan = flow.plan else { return false }
-        return plan.tasks.contains { $0.roundKey == round.key && $0.member == wait.agent && [.pending, .failed, .fixing].contains($0.status) }
-    }
 
     var body: some View {
         let name = store.memberName(wait.agent)
@@ -511,10 +507,10 @@ struct FlowQuotaBanner: View {
                             }
                         }
                     }.disabled(store.flowRunning || store.roomRunning)
-                } else if hasWorkToHand {
-                    ForEach(flow.members.filter { $0 != wait.agent }, id: \.self) { other in
+                } else if let tasks = store.taskHandoff(for: flow, from: wait.agent) {
+                    ForEach(tasks.candidates, id: \.self) { other in
                         Button(t("交給 \(store.memberName(other)) 接手", "Hand to \(store.memberName(other))")) {
-                            store.handOverQuotaWork(flow.id, from: wait.agent, to: other)
+                            store.handOverQuotaWork(flow, wait: wait, to: other)
                         }
                     }
                 }

@@ -21,6 +21,79 @@ public sealed class DeskComparisonTests : IDisposable
     }
 
     [Fact]
+    public void WorkspaceReasonsFollowTheSelectedLanguageWithoutTranslatingPaths()
+    {
+        const string name = @"交接\Draft: 找不到工作區：v2.txt";
+        const string prefix = "Could not compare the task copy. Changes are unknown. ";
+        const string chinese = "無法比對工作副本，尚未確認變更。";
+        void Check(WorkspaceError error, string english, string zh)
+        {
+            var comparison = new DeskComparison([new("old.txt", ChangeKind.Modified)], error);
+            Assert.Equal(prefix + english, comparison.Describe(InterfaceLanguage.English));
+            Assert.Equal(chinese + zh, comparison.Describe(InterfaceLanguage.ZhTW));
+            Assert.Equal(prefix + english, comparison.Describe(InterfaceLanguage.English));
+            Assert.Equal(zh, error.Message);
+            Assert.Same(error, comparison.Failure);
+            Assert.False(comparison.CanApply);
+            Assert.True(comparison.BlocksFolderChange);
+        }
+        Check(WorkspaceError.UnsafeFile(name), $"Links, special files and unsafe paths are not allowed: {name}",
+            $"不允許符號連結、特殊檔案或不安全路徑：{name}");
+        Check(WorkspaceError.ExceedsLimit(name), $"Project exceeds the copy limit: {name}", $"專案超出安全複製限制：{name}");
+        Check(WorkspaceError.Missing(name), $"Workspace not found: {name}", $"找不到工作區：{name}");
+        Check(WorkspaceError.Conflict([name, "second.txt"]), $"The original folder has changed. No files were written: {name}, second.txt",
+            $"原資料夾已有異動，未寫入：{name}, second.txt");
+        Check(WorkspaceError.InvalidPhase, "This action is unavailable at the current stage.", "目前狀態不允許此操作");
+    }
+
+    [Fact]
+    public void MissingCopyCanBeDescribedInEitherLanguageAndComparedAgain()
+    {
+        File.WriteAllText(Path.Combine(copy, "note.txt"), "draft");
+        var earlier = DeskComparison.Read(desk, topic);
+        var saved = Path.Combine(root, "temporarily-moved");
+        Directory.Move(copy, saved);
+        var missing = DeskComparison.Read(desk, topic, earlier);
+        Assert.IsType<WorkspaceError>(missing.Failure);
+        Assert.Equal($"Could not compare the task copy. Changes are unknown. Workspace not found: {copy}",
+            missing.Describe(InterfaceLanguage.English));
+        Assert.Equal($"無法比對工作副本，尚未確認變更。找不到工作區：{copy}", missing.Describe(InterfaceLanguage.ZhTW));
+        Assert.False(missing.CanApply);
+        Assert.True(missing.BlocksFolderChange);
+        Assert.Equal("note.txt", Assert.Single(missing.Changes).Path);
+        Assert.Equal("original", File.ReadAllText(Path.Combine(source, "note.txt")));
+
+        Directory.Move(saved, copy);
+        var restored = DeskComparison.Read(desk, topic, missing);
+        Assert.Null(restored.Failure);
+        Assert.True(restored.CanApply);
+        Assert.Equal("Changed files in the task copy: 1", restored.Describe(InterfaceLanguage.English));
+        Assert.Equal("工作副本有 1 個檔案變更", restored.Describe(InterfaceLanguage.ZhTW));
+        Assert.Single(desk.Apply(topic, source));
+        Assert.Equal("draft", File.ReadAllText(Path.Combine(source, "note.txt")));
+    }
+
+    [Fact]
+    public void FolderGuardsDoNotTreatExplanationsAsFilenames()
+    {
+        var stage = desk.Staging;
+        var project = Assert.Throws<WorkspaceError>(() => stage.Prepare(Guid.NewGuid(), stage.Storage));
+        var existing = Assert.Throws<WorkspaceError>(() => stage.Prepare(topic, source));
+        var nested = Assert.Throws<WorkspaceError>(() => stage.Apply(topic, copy));
+        void Check(WorkspaceError error, string reason, string english)
+        {
+            Assert.Equal($"不允許符號連結、特殊檔案或不安全路徑：{reason}", error.Message);
+            Assert.Equal(error.Message, error.Describe(InterfaceLanguage.ZhTW));
+            Assert.Equal(english, error.Describe(InterfaceLanguage.English));
+        }
+        Check(project, "專案與工作副本存放位置不能互相包含", "The project folder and task copy storage cannot contain each other.");
+        Check(existing, "已有同一工作區，拒絕覆寫", "A workspace already exists. It was not overwritten.");
+        Check(nested, "來源與工作副本路徑互相包含", "The original folder and task copy storage cannot contain each other.");
+        Assert.Equal("original", File.ReadAllText(Path.Combine(copy, "note.txt")));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(source, "note.txt")));
+    }
+
+    [Fact]
     public void BlockedFilesPreventApplyAndFolderChangeUntilRechecked()
     {
         File.WriteAllText(Path.Combine(copy, "note.txt"), "changed");

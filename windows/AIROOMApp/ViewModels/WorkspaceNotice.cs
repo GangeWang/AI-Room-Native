@@ -9,15 +9,18 @@ internal static class WorkspaceNotice
             ? Failure(recovery, language)
             : comparison.Describe(language);
 
-    public static string WriteFailure(Exception error, InterfaceLanguage language) =>
-        error is WorkspaceRecoveryException or WorkspaceCleanupPendingException
-            ? Failure(error, language)
-            : language == InterfaceLanguage.English
-                ? $"Could not apply the changes. Check for conflicts. {error.Message}"
-                : $"拒絕寫入，請檢查差異及衝突：{error.Message}";
+    public static string WriteFailure(Exception error, InterfaceLanguage language)
+    {
+        var reason = Failure(error, language);
+        if (error is WorkspaceRecoveryException or WorkspaceCleanupPendingException) return reason;
+        return language == InterfaceLanguage.English
+            ? $"Could not apply the changes. Check for conflicts. {reason}"
+            : $"拒絕寫入，請檢查差異及衝突：{reason}";
+    }
 
     public static string Failure(Exception error, InterfaceLanguage language)
     {
+        if (error is WorkspaceError workspace) return workspace.Describe(language);
         if (error is WorkspaceCleanupPendingException)
             return language == InterfaceLanguage.English
                 ? "Temporary files from the previous write are still in use. Close any apps using them and try again."

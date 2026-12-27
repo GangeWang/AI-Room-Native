@@ -278,7 +278,7 @@ final class ProjectStoresTests: XCTestCase {
         flow.quotaWaits = [wait]
         fixture.state.archive.projectFlows[0] = flow
 
-        project.handOverQuotaWork(flow.id, from: .claude, to: .codex)
+        project.handOverQuotaWork(flow, wait: wait, to: .codex)
         try await waitFor { !project.flowRunning }
         let saved = try XCTUnwrap(try persistence.load().projectFlows.first)
         XCTAssertEqual(saved.quotaWaits, [wait])
@@ -806,6 +806,92 @@ final class ProjectStoresTests: XCTestCase {
             ProjectRoomView(store: model.projectFlow, legacyProjects: model.legacyProjects)
                 .workbenchEnvironment(model)
         }, actions: actions)
+    }
+
+    @MainActor
+    func testQuotaTaskButtonStartsOnceAndCannotBeReusedToRequestAReport() async throws {
+        try await exerciseQuotaTaskButton(english: false)
+        try await exerciseQuotaTaskButton(english: true)
+    }
+
+    @MainActor
+    private func exerciseQuotaTaskButton(english: Bool) async throws {
+        let runner = FakeCLIRunner([.codex: .init(result: .success(CLIRunResult(text: "Handed over.")))])
+        let alias = MemberID(rawValue: "fixture-same-account")
+        let state = SavedState(members: MemberCard.defaults + [MemberCard(agent: alias, executor: .claude)])
+        let (model, disk, source) = try await makeModel(state: state, runner: runner)
+        let project = model.projectFlow
+        var flow = ProjectFlow(title: "Assignment", folder: source.deletingLastPathComponent().path, members: [.claude, .codex, alias])
+        var round = FlowRound(key: "one", title: "First", goal: "Check")
+        round.status = .checking
+        let workspace = try ProjectWorkspace(root: disk.root, flowID: flow.id)
+        _ = try workspace.roundFolder(round.id, original: flow.folder)
+        flow.lead = .claude
+        flow.plan = FlowPlan(objective: "Goal", scope: "", deliverables: [], acceptance: [], rounds: [round], tasks: [])
+        flow.step = .executing
+        flow.paused = true
+        let wait = FlowQuotaWait(agent: .claude, stage: "report", message: "Usage limit")
+        flow.quotaWaits = [wait]
+        model.archiveStore.state.archive.projectFlows = [flow]
+        project.selectedFlowID = flow.id
+        XCTAssertTrue(project.addFlowTask(flow.id, member: .claude, goal: "EXTRA"))
+        let shown = try XCTUnwrap(project.flows.first)
+        let name = project.memberName(.codex)
+        let store = model.archiveStore.state
+        func refuse(_ replacement: ProjectFlow, line: UInt = #line) {
+            store.archive.projectFlows[0] = replacement
+            project.handOverQuotaWork(shown, wait: wait, to: .codex)
+            XCTAssertFalse(project.flowRunning, line: line)
+            XCTAssertEqual(project.flows.first, replacement, line: line)
+            XCTAssertTrue(runner.requests.isEmpty, line: line)
+        }
+        var changed = shown
+        changed.quotaWaits = [FlowQuotaWait(agent: .claude, stage: "report", message: "New wait")]
+        refuse(changed)
+        changed = shown
+        changed.plan?.tasks[0].id = UUID()
+        refuse(changed)
+        changed = shown
+        changed.plan?.rounds[0].id = UUID()
+        _ = try workspace.roundFolder(try XCTUnwrap(changed.activeRound?.id), original: flow.folder)
+        refuse(changed)
+        changed = shown
+        changed.paused = false
+        refuse(changed)
+        changed = shown
+        changed.plan?.rounds[0].status = .executing
+        refuse(changed)
+        changed = shown
+        changed.plan?.tasks[0].status = .done
+        refuse(changed)
+        store.archive.projectFlows[0] = shown
+        try await withProjectWindow(model) { _, host in
+            let label = "交給 \(name) 接手"
+            try await self.waitFor { self.projectButton(label, in: host) != nil }
+            XCTAssertNil(self.projectButton("交給 \(project.memberName(alias)) 接手", in: host))
+            XCTAssertNil(self.projectButton("請 \(name) 代寫本輪報告", in: host))
+            if english { store.archive.settings.language = .english }
+            let transfer = english ? "Hand to \(name)" : label
+            try await self.waitFor { self.projectButton(transfer, in: host) != nil }
+            let button = try XCTUnwrap(self.projectButton(transfer, in: host))
+            XCTAssertTrue(button.accessibilityPerformPress?() == true)
+            try await self.waitFor { !project.flowRunning && runner.requests.count == 1 }
+            let report = english ? "Ask \(name) for the round report" : "請 \(name) 代寫本輪報告"
+            try await self.waitFor { self.projectButton(report, in: host) != nil }
+            XCTAssertNil(self.projectButton(transfer, in: host))
+            project.handOverQuotaWork(shown, wait: wait, to: .codex)
+            XCTAssertFalse(project.flowRunning)
+            XCTAssertEqual(runner.requests.map(\.agent), [.codex])
+            XCTAssertEqual(runner.requests.first?.access, .stagedWrite)
+        }
+        let saved = try XCTUnwrap(try disk.load().projectFlows.first)
+        XCTAssertEqual(saved.lead, .claude)
+        XCTAssertEqual(saved.quotaWaits.map(\.id), [wait.id])
+        XCTAssertTrue(saved.paused)
+        XCTAssertEqual(saved.activeRound?.status, .checking)
+        XCTAssertEqual(saved.plan?.tasks.first?.status, .done)
+        XCTAssertEqual(saved.plan?.tasks.first?.member, .codex)
+        XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "Original fixture")
     }
 
     @MainActor
