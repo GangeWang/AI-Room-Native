@@ -156,7 +156,9 @@ struct FlowDetailView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let active = store.runningProject
+        let runningHere = active?.id == flow.id
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(flow.title).font(.title2.bold())
@@ -165,7 +167,7 @@ struct FlowDetailView: View {
                 Spacer()
                 Text(t("第 \(flow.segment) 段 · 呼叫 \(flow.calls) 次", "Segment \(flow.segment) · \(flow.calls) calls"))
                     .font(.caption).foregroundStyle(.secondary)
-                if flow.step == .executing && !store.hasPendingWrite(flow.id) {
+                if flow.step == .executing && (!store.flowRunning || runningHere) && !store.hasPendingWrite(flow.id) {
                     if store.flowRunning ? flow.paused : flow.canContinue {
                         Button(t("繼續", "Resume")) { store.resumeFlow(flow.id) }.disabled(!store.canRunProjects || store.flowRunning)
                     } else if store.flowRunning {
@@ -173,7 +175,7 @@ struct FlowDetailView: View {
                             .help(t("做完正在做的任務後，不再派新任務", "Finish the current task, then stop dispatching"))
                     }
                 }
-                if store.flowRunning { Button(t("中止", "Stop"), role: .destructive) { store.stopFlow() } }
+                if runningHere { Button(t("中止", "Stop"), role: .destructive) { store.stopFlow(flow.id) } }
             }
             HStack(spacing: 6) {
                 ForEach(Array(FlowStep.allCases.enumerated()), id: \.offset) { index, step in
@@ -185,7 +187,13 @@ struct FlowDetailView: View {
                     if index < FlowStep.allCases.count - 1 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary) }
                 }
             }
-            if let activity = store.flowActivity, store.flowRunning {
+            if let active, !runningHere {
+                HStack {
+                    Text(t("「\(active.title)」正在執行", "Running project: \(active.title)"))
+                        .lineLimit(1).truncationMode(.middle).help(active.title)
+                    Button(t("前往執行中的專案", "Go to running project")) { store.showRunningProject(active.id) }
+                }.font(.caption)
+            } else if let activity = store.flowActivity, runningHere {
                 HStack(spacing: 6) { ProgressView().controlSize(.small); Text(activity).font(.caption) }
             }
         }
@@ -462,6 +470,7 @@ struct FlowQuotaBanner: View {
 
     var body: some View {
         let name = store.memberName(wait.agent)
+        let writing = store.writingHandoff(for: flow, from: wait.agent)
         VStack(alignment: .leading, spacing: 6) {
             Label(wait.ready ? t("\(name) 的額度應該恢復了", "\(name)'s quota should be back") : t("\(name) 的額度用完了", "\(name) is out of quota"),
                   systemImage: wait.ready ? "checkmark.circle" : "hourglass")
@@ -475,14 +484,39 @@ struct FlowQuotaBanner: View {
             if !wait.message.isEmpty { Text(presentation.savedQuotaMessage(wait.message)).font(.caption2).foregroundStyle(.secondary).lineLimit(2) }
             Text(t("不會自動重送。其他成員的任務照常進行。", "Nothing is re-sent by itself. Other members keep working."))
                 .font(.caption2).foregroundStyle(.secondary)
+            if let writing {
+                Text(writing.candidates.isEmpty
+                     ? t("目前沒有人可代寫。請等額度恢復後按「接著做」。", "No writer is available. Continue after quota resets.")
+                     : t("只代寫這一次，負責人和裁定權不變。", "This assignment is for one document. The lead still handles rulings."))
+                    .font(.caption)
+            }
             HStack {
                 Button(t("接著做", "Continue")) { store.resumeFlow(flow.id) }
                     .buttonStyle(.studioPrimary).disabled(store.flowRunning)
-                ForEach(flow.members.filter { $0 != wait.agent }, id: \.self) { other in
-                    Button(t("交給 \(store.memberName(other)) 接手", "Hand to \(store.memberName(other))")) {
-                        store.handOverQuotaWork(flow.id, from: wait.agent, to: other)
+                if let writing, !writing.candidates.isEmpty {
+                    Group {
+                        if writing.candidates.count == 1, let writer = writing.candidates.first {
+                            let author = store.memberName(writer)
+                            Button(writing.kind == .round
+                                   ? t("請 \(author) 代寫本輪報告", "Ask \(author) for the round report")
+                                   : t("請 \(author) 代寫總結", "Ask \(author) for the summary")) {
+                                store.delegateWriting(flow, wait: wait, to: writer)
+                            }
+                        } else {
+                            Menu(writing.kind == .round ? t("請成員代寫本輪報告", "Delegate round report")
+                                                        : t("請成員代寫總結", "Delegate summary")) {
+                                ForEach(writing.candidates, id: \.self) { other in
+                                    Button(store.memberName(other)) { store.delegateWriting(flow, wait: wait, to: other) }
+                                }
+                            }
+                        }
+                    }.disabled(store.flowRunning || store.roomRunning)
+                } else if hasWorkToHand {
+                    ForEach(flow.members.filter { $0 != wait.agent }, id: \.self) { other in
+                        Button(t("交給 \(store.memberName(other)) 接手", "Hand to \(store.memberName(other))")) {
+                            store.handOverQuotaWork(flow.id, from: wait.agent, to: other)
+                        }
                     }
-                    .disabled(!hasWorkToHand)
                 }
                 Button(t("重新查詢額度", "Check quota")) { store.quotas.refresh(for: store.executor(of: wait.agent)) }
                     .disabled(store.quotas.refreshing.contains(store.executor(of: wait.agent)))

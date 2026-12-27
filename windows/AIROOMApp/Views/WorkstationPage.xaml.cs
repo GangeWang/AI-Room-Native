@@ -32,6 +32,11 @@ public sealed partial class WorkstationPage : Page
 
     void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(WorkbenchModel.DeskChanges))
+        {
+            _ = DispatcherQueue.TryEnqueue(RenderDeskBar);
+            return;
+        }
         if (args.PropertyName is null or nameof(WorkbenchModel.TopicsVersion) or nameof(WorkbenchModel.MemberIDs))
         {
             _ = DispatcherQueue.TryEnqueue(() =>
@@ -39,16 +44,7 @@ public sealed partial class WorkstationPage : Page
                 RenderMembers();
                 RenderTopic();
                 RenderCallUsage();
-                StatusText();
             });
-        }
-    }
-
-    void StatusText()
-    {
-        if (Model.StatusMessage is { Length: > 0 } message)
-        {
-            Model.StatusMessage = null;
         }
     }
 
@@ -444,37 +440,81 @@ public sealed partial class WorkstationPage : Page
             DeskBar.Visibility = Visibility.Collapsed;
             return;
         }
-        var changes = Model.DeskChanges.GetValueOrDefault(selectedTopic.Id) ?? [];
+        if (Model.Desk is null || selectedAgent is not { } agent || Model.ActiveTopic(agent)?.Id != selectedTopic.Id)
+        {
+            DeskBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (!Model.DeskChanges.ContainsKey(selectedTopic.Id)) Model.RefreshDesk(selectedTopic.Id);
+        var result = Model.DeskChanges[selectedTopic.Id];
+        var en = Model.Archive.Settings.Language == InterfaceLanguage.English;
+        var failed = result.Failure is not null;
+        var available = !Model.BusyAgents.Contains(agent);
         var undoable = Model.DeskUndoable.Contains(selectedTopic.Id);
         var folderSet = selectedTopic.WorkFolder.Length > 0;
-        DeskBar.Visibility = folderSet || changes.Count > 0 || undoable ? Visibility.Visible : Visibility.Collapsed;
-        ApplyDeskButton.IsEnabled = changes.Count > 0;
-        UndoDeskButton.IsEnabled = undoable;
-        DiscardDeskButton.IsEnabled = changes.Count > 0 || undoable;
-        DeskChangesText.Text = folderSet
-            ? changes.Count == 0 ? "工作副本沒有變更" : $"工作副本有 {changes.Count} 個檔案變更"
-            : "個人資料夾（直接修改）";
+        DeskBar.Visibility = folderSet || result.BlocksFolderChange || undoable ? Visibility.Visible : Visibility.Collapsed;
+        ApplyDeskButton.Content = en ? "Apply to original" : "應用到原資料夾";
+        UndoDeskButton.Content = en ? "Undo last round" : "撤銷最近一輪";
+        OpenCopyButton.Content = en ? "Open copy" : "開啟工作副本";
+        RefreshCopyButton.Content = en ? "Compare again" : "重新比對";
+        DiscardDeskButton.Content = en ? "Discard copy" : "丟棄工作副本";
+        ApplyDeskButton.IsEnabled = available && folderSet && result.CanApply;
+        UndoDeskButton.IsEnabled = available && undoable;
+        ApplyDeskButton.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
+        OpenCopyButton.Visibility = RefreshCopyButton.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
+        RefreshCopyButton.IsEnabled = available;
+        DiscardDeskButton.IsEnabled = available && result.Failure is not WorkspaceRecoveryException
+            && (result.BlocksFolderChange || undoable);
+        DeskChangesText.Text = folderSet || failed ? WorkspaceNotice.Describe(result, Model.Archive.Settings.Language)
+            : en ? "Personal folder (edited in place)" : "個人資料夾（直接修改）";
+    }
+
+    void OnRefreshCopy(object sender, RoutedEventArgs e)
+    {
+        if (selectedTopic is { } topic) Model.RefreshDesk(topic.Id);
+    }
+
+    async void OnOpenCopy(object sender, RoutedEventArgs e)
+    {
+        if (Model.Desk is not { } desk || selectedTopic is not { } topic) return;
+        var folder = desk.HasCopy(topic.Id) ? desk.Staging.WorkingDirectory(topic.Id) : desk.Staging.StageDirectory(topic.Id);
+        try
+        {
+            var copy = await StorageFolder.GetFolderFromPathAsync(folder);
+            if (await Windows.System.Launcher.LaunchFolderAsync(copy)) return;
+            Model.StatusMessage = folder;
+        }
+        catch (Exception error) { Model.StatusMessage = error.Message; }
     }
 
     void OnApplyDesk(object sender, RoutedEventArgs e)
     {
         if (selectedAgent is null) return;
         Model.ApplyDeskChanges(selectedAgent.Value);
-        StatusText();
     }
 
     void OnUndoDesk(object sender, RoutedEventArgs e)
     {
         if (selectedAgent is null) return;
         Model.UndoDeskRound(selectedAgent.Value);
-        StatusText();
     }
 
-    void OnDiscardDesk(object sender, RoutedEventArgs e)
+    async void OnDiscardDesk(object sender, RoutedEventArgs e)
     {
-        if (selectedAgent is null) return;
-        Model.DiscardDeskCopy(selectedAgent.Value);
-        StatusText();
+        if (selectedAgent is not { } agent || selectedTopic is not { } topic) return;
+        var en = Model.Archive.Settings.Language == InterfaceLanguage.English;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = en ? "Discard this task copy?" : "丟棄工作副本？",
+            Content = en ? "This removes the copy and its undo history. The original folder is unchanged."
+                         : "將移除工作副本及其復原紀錄。原始資料夾不受影響。",
+            PrimaryButtonText = en ? "Discard" : "丟棄", CloseButtonText = en ? "Cancel" : "取消",
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || selectedAgent != agent ||
+            selectedTopic?.Id != topic.Id || Model.ActiveTopic(agent)?.Id != topic.Id) return;
+        Model.DiscardDeskCopy(agent);
     }
 
     void RenderCallUsage()

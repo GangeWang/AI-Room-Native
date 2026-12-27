@@ -73,6 +73,10 @@ public sealed class NativeCLIError : Exception
 {
     public NativeCLIError(string message) : base(message) { }
 
+    public string? BlockedPath { get; private init; }
+    internal static NativeCLIError BlockedFile(string path) =>
+        new($"禁止存取機密檔案：{path} / Sensitive path blocked") { BlockedPath = path };
+
     public static NativeCLIError ExecutableMissing(string name) => new(name switch
     {
         "claude" => "找不到 Claude Code。請先在 Claude 桌面 App 開啟 Code 分頁安裝內附執行端，或在設定指定 claude 的完整執行檔路徑。",

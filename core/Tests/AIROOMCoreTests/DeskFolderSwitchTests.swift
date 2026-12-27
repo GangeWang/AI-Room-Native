@@ -149,6 +149,46 @@ final class DeskFolderSwitchTests: XCTestCase {
         XCTAssertEqual(bench.engine.changes[bench.topic]?.map(\.path), ["note.txt"], "The owner has to see what is left to apply.")
     }
 
+    func testFailedFirstComparisonReportsTheCopyAndRecoversAfterRemovingTheBlockedPath() async throws {
+        let b = try await bench(in: source) {
+            try self.write("Edited", to: $0.appendingPathComponent("note.txt"))
+            try self.write("local-fixture-only", to: $0.appendingPathComponent(".env"))
+        }
+        let failure = try XCTUnwrap(b.engine.comparisonFailures[b.topic])
+        XCTAssertEqual(failure.copy, b.desk.staging.workingDirectory(b.topic))
+        guard case PrivacyError.blockedPath(".env") = failure.cause else { return XCTFail("Missing path") }
+        XCTAssertNil(b.engine.changes[b.topic])
+        XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
+        try FileManager.default.removeItem(at: failure.copy.appendingPathComponent(".env"))
+        b.engine.refresh(b.topic)
+        XCTAssertNil(b.engine.comparisonFailures[b.topic])
+        XCTAssertEqual(b.engine.changes[b.topic]?.map(\.path), ["note.txt"])
+        b.engine.applyChanges(.claude)
+        XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Edited")
+        XCTAssertEqual(b.engine.changes[b.topic], [])
+    }
+
+    func testFailedNewComparisonKeepsEarlierEvidenceUntilExplicitDiscard() async throws {
+        let b = try await bench(in: source) { try self.write("Edited", to: $0.appendingPathComponent("note.txt")) }
+        let copy = b.desk.staging.workingDirectory(b.topic)
+        try write("local-fixture-only", to: copy.appendingPathComponent(".env"))
+        b.engine.refresh(b.topic)
+        XCTAssertNotNil(b.engine.comparisonFailures[b.topic])
+        XCTAssertEqual(b.engine.changes[b.topic]?.map(\.path), ["note.txt"])
+        b.engine.discardCopy(.claude)
+        XCTAssertNil(b.engine.comparisonFailures[b.topic])
+        XCTAssertEqual(b.engine.changes[b.topic], [])
+        XCTAssertFalse(exists(copy))
+        XCTAssertEqual(try read(source.appendingPathComponent("note.txt")), "Original")
+    }
+
+    func testComparisonWarningClearsWhenReloadingTheArchive() async throws {
+        let b = try await bench(in: source) { try self.write("local-fixture-only", to: $0.appendingPathComponent(".env")) }
+        XCTAssertNotNil(b.engine.comparisonFailures[b.topic])
+        b.engine.resetForReload()
+        XCTAssertTrue(b.engine.comparisonFailures.isEmpty)
+    }
+
     /// One private file in the copy makes the whole comparison fail, which used to read as "no changes".
     func testACopyThatCannotBeComparedIsMovedToTheTrash() async throws {
         let bench = try await bench(in: source) {

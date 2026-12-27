@@ -5,6 +5,7 @@ import Foundation
 final class CommandRoomCommits {
     enum Event {
         case queueChanged
+        case locksChanged
         case committed(String, task: UUID)
         case requestedApproval(CommandApproval)
         case decidedApproval(UUID, CommandApprovalDecision, at: Date)
@@ -16,7 +17,6 @@ final class CommandRoomCommits {
     }
 
     private var locks: FileLockTable?
-    var onClaimsChanged: (() -> Void)?
     var deciding: Set<UUID> = []
     private let services: CommandRoomServices
     private let emit: (Event) -> Void
@@ -32,38 +32,51 @@ final class CommandRoomCommits {
 
     var hasLockTable: Bool { locks != nil }
 
+    /// Publish only the final, changed lock set. An observer may immediately
+    /// read heldFiles, so finish mutating the value before notifying it.
+    @discardableResult
+    private func updateLocks<Result>(_ edit: (inout FileLockTable) -> Result) -> Result? {
+        guard var updated = locks else { return nil }
+        let result = edit(&updated)
+        if updated != locks {
+            locks = updated
+            emit(.locksChanged)
+        }
+        return result
+    }
+
     /// Restore claims for pending snapshots before the room starts again.
     func prepareFileLocks(in workspace: RoomWorkspace, pendingApprovals: [CommandApproval]) {
         prepareLockTable(in: workspace)
-        for approval in pendingApprovals where approval.snapshot != nil {
-            if case .commit(let path, _, _) = approval.action, let task = approval.taskID {
-                _ = claimFiles([path], for: task)
+        updateLocks { table in
+            for approval in pendingApprovals where approval.snapshot != nil {
+                if case .commit(let path, _, _) = approval.action, let task = approval.taskID {
+                    _ = table.claim([path], for: task)
+                }
             }
         }
     }
 
     func claimFiles(_ paths: [String], for task: UUID) -> FileLockTable.ClaimResult? {
-        guard let onClaimsChanged else { return locks?.claim(paths, for: task) }
-        let previous = heldFiles(of: task)
-        let result = locks?.claim(paths, for: task)
-        if case .granted? = result, previous != heldFiles(of: task) { onClaimsChanged() }
-        return result
+        updateLocks { $0.claim(paths, for: task) }
     }
 
     func heldFiles(of task: UUID) -> [String] { locks?.paths(heldBy: task) ?? [] }
 
     func holders(of path: String) -> Set<UUID> { locks?.holders(of: path) ?? [] }
 
-    func releaseFile(_ path: String, for task: UUID) { locks?.release(path, for: task) }
+    func releaseFile(_ path: String, for task: UUID) { updateLocks { $0.release(path, for: task) } }
 
-    func releaseFiles(for task: UUID) { locks?.releaseAll(for: task) }
+    func releaseFiles(for task: UUID) { updateLocks { $0.releaseAll(for: task) } }
 
-    func clearFileLocks() { locks?.clear() }
+    func clearFileLocks() { updateLocks { $0.clear() } }
 
     /// Keeps claims for edits that still need the owner's approval.
     func releaseAfterRun(_ task: UUID, keeping approvalKeys: Set<String>) {
-        for path in heldFiles(of: task) where !approvalKeys.contains(WorktreePath.lockKey(path)) {
-            releaseFile(path, for: task)
+        updateLocks { table in
+            for path in table.paths(heldBy: task) where !approvalKeys.contains(WorktreePath.lockKey(path)) {
+                table.release(path, for: task)
+            }
         }
     }
 

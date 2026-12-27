@@ -9,16 +9,24 @@ public final class CommandRoomEngine {
     public private(set) var room: CommandRoom {
         didSet {
             if room != oldValue { room.updatedAt = services.now() }
-            onChange?(room)
+            publish(.room(room))
         }
     }
-    /// Called after every change, to publish and save the room.
+    /// Called after every change, including transient file claims. Read those
+    /// through heldFiles(of:), as they are not part of the saved room.
     public var onChange: ((CommandRoom) -> Void)?
-    /// Live file ownership is not part of the saved room or its activity log.
-    var onClaimsChanged: (() -> Void)? {
-        get { commits.onClaimsChanged }
-        set { commits.onClaimsChanged = newValue }
+
+    enum Publication {
+        case room(CommandRoom)
+        case locks
     }
+    var onPublication: ((Publication) -> Void)?
+
+    private func publish(_ change: Publication) {
+        onPublication?(change)
+        onChange?(room)
+    }
+
     /// A notification to present, separate from the room’s saved log.
     public var onNotice: ((CommandNotice) -> Void)?
 
@@ -77,12 +85,12 @@ public final class CommandRoomEngine {
         defer {
             if room.status == .preparing { room.status = .paused }
             starting = false
-            onChange?(room)
+            publish(.room(room))
             let waiting = startupWaiters
             startupWaiters.removeAll()
             for waiter in waiting { waiter.resume() }
         }
-        onChange?(room)
+        publish(.room(room))
         if room.branch.isEmpty { try await prepareWorkspace() }
         try checkStartup()
         guard let workspace else { return }
@@ -344,7 +352,9 @@ public final class CommandRoomEngine {
     private func handleCommit(_ event: CommandRoomCommits.Event) {
         switch event {
         case .queueChanged:
-            onChange?(room)
+            publish(.room(room))
+        case .locksChanged:
+            publish(.locks)
         case .committed(let head, let task):
             room.head = head
             if let index = room.tasks.firstIndex(where: { $0.id == task }) {

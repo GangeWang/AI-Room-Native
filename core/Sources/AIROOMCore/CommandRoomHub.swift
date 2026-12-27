@@ -6,8 +6,8 @@ import Foundation
 /// becomes of a finished room is `CommandRoomHandover`'s.
 @MainActor
 public final class CommandRoomHub {
-    /// Called before `lastError` or `pendingRepository` changes. Rooms change through
-    /// the saved state, which reports its own changes.
+    /// Called before `lastError` or `pendingRepository` changes and after a file
+    /// lock changes. The saved state reports its own changes to room records.
     public var onChange: (() -> Void)?
     /// The last thing that kept a room from starting, for the owner to read.
     public var lastError: CommandRoomIssue? { records.lastError }
@@ -45,11 +45,7 @@ public final class CommandRoomHub {
                                        selectProject: selectProject, notify: notify)
         records.onChange = { [weak self] in self?.onChange?() }
         engines.onRoomChange = { [weak self] in self?.refreshActivity() }
-        #if os(Windows)
-        // A worker can claim files without editing the room. Refresh the
-        // Windows task board without changing its date or scheduling a save.
-        engines.onClaimsChanged = { [weak self] in self?.onChange?() }
-        #endif
+        engines.onLocksChange = { [weak self] in self?.onChange?() }
         handover.onBusyChange = { [weak self] in self?.refreshActivity() }
     }
 

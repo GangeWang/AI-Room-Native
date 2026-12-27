@@ -43,7 +43,7 @@ final class DeskChanges {
 
     func comparisonProblem(_ topic: Conversation) -> String? {
         guard host.desk.engine.recoveryNotices[topic.id] == nil, let error = host.desk.engine.comparisonFailures[topic.id] else { return nil }
-        return door.words.pick("無法比對工作副本和基準。", "Cannot compare the task copy with its baseline. ") + door.words.error(error)
+        return door.words.pick("無法比對工作副本和基準。", "Cannot compare the task copy with its baseline. ") + door.words.error(error.cause)
     }
 
     func recovery(_ topic: Conversation) -> Recovery? {

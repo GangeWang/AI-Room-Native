@@ -114,7 +114,7 @@ final class ProjectOutputCompatibilityTests: XCTestCase {
         while f.runner.requests.isEmpty && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(f.runner.requests.count, 1)
         f.status.message = "Earlier status"
-        f.project.stopFlow()
+        f.project.stopFlow(id)
         while f.project.flowRunning && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertFalse(f.project.flowRunning)
         XCTAssertNil(f.status.message)

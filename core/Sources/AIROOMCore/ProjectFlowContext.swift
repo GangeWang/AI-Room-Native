@@ -73,6 +73,17 @@ final class ProjectFlowContext: ProjectFlowRecords {
 
     func clearActivities() { activities = [:] }
 
+    /// Finishing more tasks does not clear the lead's quota wait. Save a
+    /// resumable state before notifying the owner, and allow explicit delegates.
+    func pauseForLeadQuota(_ id: UUID, delegate: MemberID?) -> Bool {
+        guard delegate == nil, let index = flowIndex(id), let lead = archive.projectFlows[index].lead,
+              archive.projectFlows[index].quotaWaits.contains(where: { $0.agent == lead && !$0.ready }) else { return false }
+        archive.projectFlows[index].paused = true
+        persist()
+        services.report(.waitingForQuota(members: [memberName(lead)]))
+        return true
+    }
+
     /// A flow job starts: an earlier stop no longer applies.
     func begin(_ activity: ProjectStage) {
         cancelled = false

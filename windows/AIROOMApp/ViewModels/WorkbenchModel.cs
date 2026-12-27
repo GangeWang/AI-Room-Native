@@ -93,7 +93,7 @@ public sealed partial class WorkbenchModel : ObservableObject
 
     public ObservableCollection<MemberID> BusyAgents { get; } = [];
     public ObservableCollection<Guid> DeskUndoable { get; } = [];
-    public Dictionary<Guid, List<FileChange>> DeskChanges { get; } = [];
+    public Dictionary<Guid, DeskComparison> DeskChanges { get; } = [];
     public Dictionary<MemberID, string> ChatDrafts { get; } = [];
     public Dictionary<MemberID, List<ChatAttachment>> ChatAttachments { get; } = [];
     public Dictionary<Executor, List<ModelChoice>> ModelCatalogs { get; } = [];
@@ -867,27 +867,24 @@ public sealed partial class WorkbenchModel : ObservableObject
     public void RefreshDesk(Guid topicID)
     {
         if (Desk is null) return;
-        DeskChanges[topicID] = Desk.Changes(topicID);
-        var undoable = Desk.CanUndo(topicID);
-        if (undoable && !DeskUndoable.Contains(topicID)) DeskUndoable.Add(topicID);
-        else if (!undoable) DeskUndoable.Remove(topicID);
+        DeskChanges[topicID] = DeskComparison.Read(Desk, topicID, DeskChanges.GetValueOrDefault(topicID));
+        if (!Desk.CanUndo(topicID)) DeskUndoable.Remove(topicID);
+        else if (!DeskUndoable.Contains(topicID)) DeskUndoable.Add(topicID);
         OnPropertyChanged(nameof(DeskChanges));
     }
 
     /// <summary>null = personal folder. A topic with unapplied copy changes must apply or discard first.</summary>
     public void SetTopicFolder(MemberID agent, string? path)
     {
-        if (BusyAgents.Contains(agent) || Desk is null) return;
-        var index = Archive.Conversations.FindIndex(conversation => conversation.Agent == agent && !conversation.Archived);
-        if (index < 0) return;
-        var topic = Archive.Conversations[index];
-        if ((DeskChanges.GetValueOrDefault(topic.Id) ?? []).Count > 0)
+        if (BusyAgents.Contains(agent) || Desk is null || ActiveTopic(agent) is not { } topic) return;
+        RefreshDesk(topic.Id);
+        if (DeskChanges[topic.Id].BlocksFolderChange)
         {
-            StatusMessage = "工作副本還有未套用的變更，請先「應用到原資料夾」或「丟棄工作副本」。";
+            StatusMessage = WorkspaceNotice.Describe(DeskChanges[topic.Id], Archive.Settings.Language);
             return;
         }
         try { Desk.Discard(topic.Id); }
-        catch (Exception error) { StatusMessage = error.Message; return; }
+        catch (Exception error) { StatusMessage = WorkspaceNotice.Failure(error, Archive.Settings.Language); return; }
         topic.WorkFolder = path is null ? "" : Path.GetFullPath(path);
         topic.SessionID = null; // a different folder starts a new CLI conversation
         RefreshDesk(topic.Id);
@@ -906,7 +903,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         }
         catch (Exception error)
         {
-            StatusMessage = $"拒絕寫入，請檢查差異及衝突: {error.Message}";
+            StatusMessage = WorkspaceNotice.WriteFailure(error, Archive.Settings.Language);
         }
         RefreshDesk(topic.Id);
     }
@@ -927,13 +924,13 @@ public sealed partial class WorkbenchModel : ObservableObject
             }
             // The CLI conversation still remembers those edits; tell it before the next message.
             topic.SessionNotes.Add("（系統說明：你上一輪對檔案做的修改已被使用者撤銷，資料夾已恢復到那一輪之前的樣子。）");
-            StatusMessage = "已恢復到這一輪開始前的樣子。";
+            StatusMessage = DeskUndoNotice.Restored(Archive.Settings.Language);
             Persist();
             OnPropertyChanged(nameof(TopicsVersion));
         }
         catch (Exception error)
         {
-            StatusMessage = $"無法撤銷: {error.Message}";
+            StatusMessage = DeskUndoNotice.Failure(error, Archive.Settings.Language);
         }
         RefreshDesk(topic.Id);
     }
@@ -944,7 +941,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         var topic = ActiveTopic(agent);
         if (topic is null) return;
         try { Desk.Discard(topic.Id); }
-        catch (Exception error) { StatusMessage = error.Message; }
+        catch (Exception error) { StatusMessage = WorkspaceNotice.Failure(error, Archive.Settings.Language); }
         RefreshDesk(topic.Id);
     }
 

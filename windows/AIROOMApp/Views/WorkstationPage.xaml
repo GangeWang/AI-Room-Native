@@ -76,12 +76,15 @@
                     <StackPanel x:Name="ChatPanel" Spacing="10" />
                 </ScrollViewer>
 
-                <StackPanel Grid.Row="2" x:Name="DeskBar" Visibility="Collapsed"
-                            Orientation="Horizontal" Spacing="8" Padding="18,6,18,0">
-                    <TextBlock x:Name="DeskChangesText" VerticalAlignment="Center" />
-                    <Button x:Name="ApplyDeskButton" Content="應用到原資料夾" Click="OnApplyDesk" />
-                    <Button x:Name="UndoDeskButton" Content="撤銷上一輪" Click="OnUndoDesk" />
-                    <Button x:Name="DiscardDeskButton" Content="丟棄工作副本" Click="OnDiscardDesk" />
+                <StackPanel Grid.Row="2" x:Name="DeskBar" Visibility="Collapsed" Spacing="6" Padding="18,6,18,0">
+                    <TextBlock x:Name="DeskChangesText" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="ApplyDeskButton" Content="應用到原資料夾" Click="OnApplyDesk" />
+                        <Button x:Name="UndoDeskButton" Content="撤銷最近一輪" Click="OnUndoDesk" />
+                        <Button x:Name="OpenCopyButton" Content="開啟工作副本" Click="OnOpenCopy" />
+                        <Button x:Name="RefreshCopyButton" Content="重新比對" Click="OnRefreshCopy" />
+                        <Button x:Name="DiscardDeskButton" Content="丟棄工作副本" Click="OnDiscardDesk" />
+                    </StackPanel>
                 </StackPanel>
 
                 <Grid Grid.Row="3" Padding="18,8,18,16" RowSpacing="6">
