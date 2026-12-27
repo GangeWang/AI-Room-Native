@@ -49,6 +49,7 @@ internal static class ViewportChecks
     {
         if (sample is not ("desk-replying" or "empty-live" or "live-before-english" or "live-before-show" or
             "roundtable-preparing" or "roundtable-reveal" or "roundtable-discussing" or "roundtable-confirmed" or
+            "projects-writer-none" or "projects-writer-round" or "projects-writer-summary" or "projects-writer-menu" or
             "projects-running-here" or "projects-running-elsewhere" or
             "projects-acceptance" or "projects-change-plan" or "project-write-interrupted" or
             "projects-quota" or "schedules-list" or "schedules-empty")) return;
@@ -102,7 +103,9 @@ internal static class ViewportChecks
             default:
                 var scroller = Find<ScrollViewer>(page, "Scroller");
                 var step = Find<FrameworkElement>(page, "NextStep");
-                if (sample == "projects-quota")
+                if (sample.StartsWith("projects-writer-", StringComparison.Ordinal))
+                    await VerifyWriters(step, scroller, sample);
+                else if (sample == "projects-quota")
                 {
                     var round = Find<FrameworkElement>(step, "Round");
                     var waits = Find<StackPanel>(round, "Waits");
@@ -199,6 +202,58 @@ internal static class ViewportChecks
                 if (FindLine(VisualTreeHelper.GetChild(item, i), expected) is { } found) return found;
             return null;
         }
+    }
+
+    // A small screen opens at the round title. Show the actual decision
+    // being reviewed in the picture, and still check all its actions below.
+    internal static async Task PositionWriting(FrameworkElement root, string sample)
+    {
+        var page = (FrameworkElement)Find<Frame>(root, "ContentFrame").Content;
+        var card = WritingCard(Find<FrameworkElement>(page, "NextStep"), sample);
+        var actions = Find<Panel>(card, "Actions");
+        var scroll = Find<ScrollViewer>(page, "Scroller");
+        var bottom = Bounds(scroll, actions).Bottom;
+        if (bottom <= scroll.ActualHeight) return;
+        var y = Math.Min(scroll.ScrollableHeight, scroll.VerticalOffset + bottom - scroll.ActualHeight + 16);
+        scroll.ChangeView(null, y, null, disableAnimation: true);
+        for (var i = 0; i < 20 && Math.Abs(scroll.VerticalOffset - y) > 1; i++) await Task.Delay(20);
+        scroll.UpdateLayout();
+        RequireVisible(scroll, actions);
+    }
+
+    static FrameworkElement WritingCard(FrameworkElement step, string sample)
+    {
+        var summary = sample is "projects-writer-summary" or "projects-writer-menu";
+        var waits = summary ? Find<StackPanel>(step, "SummaryWaits")
+                            : Find<StackPanel>(Find<FrameworkElement>(step, "Round"), "Waits");
+        return waits.Children.OfType<FrameworkElement>().Single();
+    }
+
+    static async Task VerifyWriters(FrameworkElement step, ScrollViewer scroller, string sample)
+    {
+        var card = WritingCard(step, sample);
+        var actions = Find<Panel>(card, "Actions").Children.OfType<Button>().ToArray();
+        var none = sample == "projects-writer-none";
+        if (actions.Length != (none ? 2 : 3))
+            throw new InvalidOperationException($"Unexpected number of writing actions in {sample}.");
+        if (none && !Find<TextBlock>(card, "PromiseText").Text.Contains("沒有人可代寫", StringComparison.Ordinal))
+            throw new InvalidOperationException("The unavailable writer was not explained.");
+        if (!none)
+        {
+            var button = actions[1];
+            string expected = sample switch
+            {
+                "projects-writer-menu" => "Delegate summary",
+                "projects-writer-summary" => "請 Codex 代寫總結",
+                _ => "請 Codex 代寫本輪報告"
+            };
+            if (!button.IsEnabled || !Equals(button.Content, expected))
+                throw new InvalidOperationException($"Expected {expected} in {sample}, got {button.Content}.");
+            if (sample == "projects-writer-menu" && (button.Flyout is not MenuFlyout menu ||
+                !menu.Items.OfType<MenuFlyoutItem>().Select(item => item.Text).SequenceEqual(["Codex", "Jun"])))
+                throw new InvalidOperationException("Wrong candidates in the writing menu.");
+        }
+        foreach (var action in actions) await Reach(scroller, action);
     }
 
     static void VerifyRoundProgress(FrameworkElement page)

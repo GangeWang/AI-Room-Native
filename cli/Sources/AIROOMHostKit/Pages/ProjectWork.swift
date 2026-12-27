@@ -22,6 +22,7 @@ struct ProjectWork {
     struct Wait: Encodable, Equatable {
         let agent: MemberID, name: String, isReady: Bool, stoppedAt: String, resetAt: Date?, message: String
         let canHandOver: Bool, isChecking: Bool
+        let writing: ProjectWriters.Offer?
     }
     struct Dispute: Encodable, Equatable {
         struct Point: Encodable, Equatable { let id: String, location: String, request: String, reason: String, leadNote: String? }
@@ -60,11 +61,12 @@ struct ProjectWork {
 
     func waits(_ flow: ProjectFlow) -> [Wait] {
         guard flow.step == .executing || flow.lacksSummary else { return [] }
-        let words = door.words.projects
+        let words = door.words.projects, writers = ProjectWriters(door: door)
         return flow.quotaWaits.map { wait in
             Wait(agent: wait.agent, name: host.archive.memberName(wait.agent), isReady: wait.ready, stoppedAt: words.stoppedAt(wait.stage),
                  resetAt: wait.resetAt, message: wait.message.isEmpty ? "" : words.savedQuotaMessage(wait.message),
-                 canHandOver: Self.canHandOver(wait.agent, in: flow), isChecking: host.quotas.refreshing.contains(host.executor(of: wait.agent)))
+                 canHandOver: Self.canHandOver(wait.agent, in: flow), isChecking: host.quotas.refreshing.contains(host.executor(of: wait.agent)),
+                 writing: writers.offer(wait, in: flow))
         }
     }
 
@@ -93,6 +95,7 @@ struct ProjectWork {
 
     func add(to commands: HostCommands) {
         let engine = host.projectFlow
+        ProjectWriters(door: door).add(to: commands)
         commands.on("projects.chooseLead") { [self] (with: Lead) in
             let flow = try at([.discussion, .leader], door.quiet(with.project))
             try door.member(with.member, of: flow)

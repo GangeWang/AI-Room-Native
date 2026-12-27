@@ -30,8 +30,8 @@ public sealed partial class NextStepCard : UserControl
         DiscussionTitle.Text = T.Of("下一步：說清楚要做什麼，然後選負責人起草方案", "Next: explain the work, then choose a lead to draft the plan");
         DiscussionText.Text = T.Of("在下方會議室聊需求；成員可以只讀查看專案檔案核實現狀，不會改檔案。", "Discuss below; members may read the project files but never change them.");
         SummaryTitle.Text = T.Of("最後一步：整段工作總結", "Last step: the work summary");
-        SummaryNotice.Text = T.Of("每一輪都已驗收，檔案也已寫進你的專案資料夾，只差負責人的總結。",
-            "Every round is accepted and its files are in your project folder. Only the lead's summary is missing.");
+        SummaryNotice.Text = T.Of("每一輪都已驗收，檔案也已寫進你的專案資料夾，只差整段工作的總結。",
+            "Every round is accepted and its files are in your project folder. Only the summary is missing.");
         RetrySummary.Content = T.Of("再寫一次總結", "Write the summary again");
         CompletedTitle.Text = T.Of("整段工作總結", "Work summary");
         NewSegmentButton.Content = T.Of("開始新的一段工作", "Start a new segment of work");

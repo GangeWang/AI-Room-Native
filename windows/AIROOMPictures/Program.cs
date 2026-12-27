@@ -145,6 +145,8 @@ internal static class Program
         await Task.Delay(Settle);
         CheckShellLanguage(content, station, sample.Name, theme);
         if (sample.Route == "settings") await ViewportChecks.PositionSettings(content, sample.Name);
+        if (sample.Name.StartsWith("projects-writer-", StringComparison.Ordinal))
+            await ViewportChecks.PositionWriting(content, sample.Name);
         var bitmap = new RenderTargetBitmap();
         if (sample.Route == "live")
         {
