@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   test:
-    runs-on: windows-2025
+    # Swift 6.4.3 ships Clang 21. Use VS 2022 because the VS 2026 STL requires Clang 22.
+    runs-on: windows-2022
     timeout-minutes: 45
     defaults:
       run:
