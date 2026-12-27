@@ -69,7 +69,7 @@ public sealed partial class LivePage : HostPage
         if (changes.Any("entries") || changedSpeakers || was?.Show.Room != now.Show.Room)
         {
             var rows = View.Entries("entries");
-            Empty.Visibility = When(rows.Count == 0);
+            EmptyArea.Visibility = When(rows.Count == 0);
             Messages.Visibility = When(rows.Count != 0);
             Messages.Show(now.Show.Room?.ToString() ?? "", rows,
                 raw => RoomTranscript.Read(raw, looks, agent => now.Stage.Speaking == agent),
@@ -84,6 +84,11 @@ public sealed partial class LivePage : HostPage
         try { await viewer.Show(XamlRoot); }
         finally { viewer = null; }
     }
+
+    // The host list can wrap without resizing the window. Use the actual gap
+    // between the two panels. Keep the text at full size even in a short gap.
+    void OnEmptySpace(object sender, SizeChangedEventArgs args) =>
+        Empty.Glyph = args.NewSize.Height >= 128 ? "\uE714" : "";
 
     void OnAvailableSpace(object sender, SizeChangedEventArgs args) => FitPanels(args.NewSize.Height);
 

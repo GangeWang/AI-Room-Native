@@ -120,7 +120,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="controls:StudioEmptyState">
                     <StackPanel Spacing="4">
-                        <FontIcon FontSize="36" Margin="0,0,0,14" Glyph="{TemplateBinding Glyph}"
+                        <FontIcon x:Name="Illustration" FontSize="36" Margin="0,0,0,14" Glyph="{TemplateBinding Glyph}"
                                   Foreground="{ThemeResource StudioDisabledBrush}"
                                   AutomationProperties.AccessibilityView="Raw" />
                         <TextBlock Style="{StaticResource StudioSectionTitle}" TextAlignment="Center"

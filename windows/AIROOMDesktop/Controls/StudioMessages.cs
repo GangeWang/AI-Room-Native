@@ -23,9 +23,9 @@ public sealed partial class StudioEmptyState : Control
     public static readonly DependencyProperty DescriptionProperty = DependencyProperty.Register(
         nameof(Description), typeof(string), typeof(StudioEmptyState), new PropertyMetadata(""));
     public static readonly DependencyProperty GlyphProperty = DependencyProperty.Register(
-        nameof(Glyph), typeof(string), typeof(StudioEmptyState), new PropertyMetadata(""));
+        nameof(Glyph), typeof(string), typeof(StudioEmptyState), new PropertyMetadata("", OnContentChanged));
     public static readonly DependencyProperty ActionsProperty = DependencyProperty.Register(
-        nameof(Actions), typeof(object), typeof(StudioEmptyState), new PropertyMetadata(null, OnActionsChanged));
+        nameof(Actions), typeof(object), typeof(StudioEmptyState), new PropertyMetadata(null, OnContentChanged));
 
     public string Title { get => (string)GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public string Description { get => (string)GetValue(DescriptionProperty); set => SetValue(DescriptionProperty, value); }
@@ -35,14 +35,16 @@ public sealed partial class StudioEmptyState : Control
     protected override void OnApplyTemplate()
     {
         base.OnApplyTemplate();
-        ShowActions();
+        ShowContent();
     }
 
-    static void OnActionsChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) =>
-        ((StudioEmptyState)sender).ShowActions();
+    static void OnContentChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) =>
+        ((StudioEmptyState)sender).ShowContent();
 
-    void ShowActions()
+    void ShowContent()
     {
+        if (GetTemplateChild("Illustration") is UIElement icon)
+            icon.Visibility = string.IsNullOrEmpty(Glyph) ? Visibility.Collapsed : Visibility.Visible;
         if (GetTemplateChild("ActionsPresenter") is UIElement part)
             part.Visibility = Actions is null ? Visibility.Collapsed : Visibility.Visible;
     }

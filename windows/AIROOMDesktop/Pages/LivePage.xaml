@@ -32,8 +32,11 @@
                     </DataTemplate>
                 </controls:MessageList.RowTemplate>
             </controls:MessageList>
-            <controls:StudioEmptyState x:Name="Empty" Grid.Row="1" Glyph="&#xE714;" Margin="24,0,24,8"
-                                       VerticalAlignment="Center" Visibility="Collapsed" />
+            <ScrollViewer x:Name="EmptyArea" Grid.Row="1" Visibility="Collapsed" SizeChanged="OnEmptySpace"
+                          HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                          VerticalContentAlignment="Center">
+                <controls:StudioEmptyState x:Name="Empty" Margin="24,0,24,8" />
+            </ScrollViewer>
             <Border Grid.Row="2" BorderBrush="{ThemeResource StudioHairlineBrush}" BorderThickness="0,1,0,0"
                     Background="{ThemeResource StudioSecondaryBrush}">
                 <ScrollViewer x:Name="BottomScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">

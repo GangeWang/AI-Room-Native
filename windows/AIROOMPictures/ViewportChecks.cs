@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 
 namespace AIROOM.Pictures;
@@ -46,7 +47,7 @@ internal static class ViewportChecks
     // silently turn a preview of the first screen into a preview of the second.
     internal static async Task Verify(FrameworkElement root, string sample)
     {
-        if (sample is not ("desk-replying" or "live-before-english" or "live-before-show" or
+        if (sample is not ("desk-replying" or "empty-live" or "live-before-english" or "live-before-show" or
             "projects-acceptance" or "projects-change-plan" or "project-write-interrupted" or
             "projects-quota" or "schedules-list" or "schedules-empty")) return;
 
@@ -61,12 +62,15 @@ internal static class ViewportChecks
                 foreach (var name in new[] { "TermsText", "StopButton", "SendButton" })
                     RequireVisible(footer, Find<FrameworkElement>(page, name));
                 break;
+            case "empty-live":
             case "live-before-english":
             case "live-before-show":
                 var top = Find<ScrollViewer>(page, "TopScroll");
                 var header = Find<FrameworkElement>(page, "Header");
                 RequireVisible(top, Find<Button>(header, "Start"));
                 RequireVisible(top, Find<TextBlock>(header, "Guide"));
+                VerifyLiveHint(page, top);
+                await Reach(top, Find<NumberBox>(header, "Minutes"));
                 break;
             case "schedules-empty":
                 if (Find<Button>(page, "ShowSchedulesButton").Visibility != Visibility.Collapsed)
@@ -115,6 +119,32 @@ internal static class ViewportChecks
                 break;
         }
         Log.Write($"Verified controls in {sample}.");
+    }
+
+    // A centered control can fit its assigned rectangle while its template
+    // still paints the title or the instructions underneath a fixed footer.
+    static void VerifyLiveHint(FrameworkElement page, ScrollViewer top)
+    {
+        var empty = Find<AIROOM.Desktop.Controls.StudioEmptyState>(page, "Empty");
+        var lower = Bounds(page, Find<ScrollViewer>(page, "BottomScroll")).Top;
+        var upper = Bounds(page, top).Bottom;
+        foreach (var expected in new[] { empty.Title, empty.Description })
+        {
+            if (string.IsNullOrWhiteSpace(expected)) throw new InvalidOperationException("Missing live instructions.");
+            var text = FindLine(empty, expected) ?? throw new InvalidOperationException("No live hint in template.");
+            var area = Bounds(page, text);
+            RequireVisible(page, text);
+            if (text.IsTextTrimmed || area.Top < upper - 1 || area.Bottom > lower + 1)
+                throw new InvalidOperationException($"Live hint {area.Top:F0}..{area.Bottom:F0} outside {upper:F0}..{lower:F0}.");
+        }
+
+        static TextBlock? FindLine(DependencyObject item, string expected)
+        {
+            if (item is TextBlock text && text.Text == expected) return text;
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(item); i++)
+                if (FindLine(VisualTreeHelper.GetChild(item, i), expected) is { } found) return found;
+            return null;
+        }
     }
 
     static T Find<T>(FrameworkElement root, string name) where T : FrameworkElement =>
