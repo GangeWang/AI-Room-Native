@@ -41,6 +41,7 @@ final class ProjectsPage: HostPage {
         /// discussion, leader, plan, executing, acceptance or completed.
         let step: String
         let isPaused: Bool, canContinue: Bool, lacksSummary: Bool, segment: Int, calls: Int, level: String, maxParallel: Int, members: [MemberID]
+        let pendingPlanChange: String?
     }
     private struct New: Decodable { let title: String, folder: String, members: [MemberID], level: ReviewLevel }
     private struct Created: Encodable { let id: UUID }
@@ -97,7 +98,8 @@ final class ProjectsPage: HostPage {
         content.values.merge([
             "project": Project(id: flow.id, title: flow.title, folder: flow.folder, step: flow.step.rawValue, isPaused: flow.paused,
                                canContinue: write == nil && !host.activity.flowRunning && flow.canContinue, lacksSummary: flow.lacksSummary, segment: flow.segment,
-                               calls: flow.calls, level: flow.reviewLevel.rawValue, maxParallel: flow.maxParallel, members: flow.members),
+                               calls: flow.calls, level: flow.reviewLevel.rawValue, maxParallel: flow.maxParallel, members: flow.members,
+                               pendingPlanChange: write == nil && !host.activity.flowRunning ? flow.pendingPlanChange : nil),
             "activity": host.activity.flowRunning ? progress.map(words.projects.progress) : nil,
             "plan": work.plan(flow), "round": work.round(flow), "waits": work.waits(flow), "disputes": work.disputes(flow),
             "writeRecovery": write, "acceptance": acceptance.content(flow, blocked: write != nil),

@@ -1,4 +1,4 @@
-import AIROOMCore
+@testable import AIROOMCore
 @testable import AIROOMHostKit
 import AIROOMIdentity
 import Foundation
@@ -38,6 +38,36 @@ final class ProjectSampleTests: XCTestCase {
         bench = try await ProjectBench(ProjectStates.state(.plan), key: site)
         XCTAssertEqual((bench.object("plan")["rounds"] as? [Any])?.count, 2)
         try await bench.sample("projects-plan")
+    }
+
+    func testUnfinishedPlanChangeAfterReopening() async throws {
+        for (index, sample) in ["projects-change-plan", "projects-change-round", "projects-change-english"].enumerated() {
+            let id = SampleTestCase.id(81 + index)
+            let pending = index == 2
+                ? "Keep the menu readable on phones.\nCheck the opening hours before launch."
+                : "保留茶館首頁的照片 🍵\n請把菜單和營業時間排在一起，方便客人用手機查看。"
+            var state = ProjectStates.state(index == 1 ? .executing : .plan) { flow in
+                flow.id = id
+                flow.planRequests = ["Keep the address", pending]
+                flow.revisionPending = true
+                if index == 1 {
+                    flow.plan?.rounds[0].status = .accepted
+                    flow.currentRound = 1
+                }
+            }
+            state.rooms[0].projectID = id
+            if index == 2 { state.settings.language = .english }
+            let reopened = try await ProjectBench(state, key: id.uuidString)
+            defer { reopened.close() }
+            XCTAssertEqual(reopened.object("project")["pendingPlanChange"] as? String, pending)
+            if index == 1 {
+                XCTAssertEqual(reopened.object("round")["isPending"] as? Bool, true)
+            } else {
+                XCTAssertNotNil(reopened.value("plan"))
+            }
+            XCTAssertTrue(reopened.runner.calls.isEmpty)
+            try await reopened.sample(sample)
+        }
     }
 
     /// A round while members work, with one task in every column of the board.

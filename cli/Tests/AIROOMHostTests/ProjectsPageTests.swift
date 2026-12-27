@@ -101,6 +101,60 @@ final class ProjectsPageTests: XCTestCase {
         XCTAssertEqual(bench.notices, [], "Nothing went wrong on the way.")
     }
 
+    func testUnfinishedChangeIsBoundToTheDisplayedRequestAndRetriesOnce() async throws {
+        let request = "改成藍色，保留新舊兩份菜單"
+        for stage: FlowStep in [.plan, .executing] {
+            let session = try await ProjectBench(ProjectStates.state(stage), key: site)
+            defer { session.close() }
+            XCTAssertNil(session.object("project")["pendingPlanChange"] as? String)
+            try await session.refused("retryPlanChange", ["note": request], code: "otherStep")
+            try await session.project("changePlan", ["note": "  " + request + "\n"])
+            try await session.wait("change started") { session.value("isRunning") as? Bool == true }
+            try await session.answer("not a plan", call: 1)
+            try await session.wait("failed change") { session.value("isRunning") as? Bool == false && !session.host.activity.flowRunning }
+            let saved = session.host.archive
+            XCTAssertEqual(saved.projectFlows.first?.pendingPlanChange, request)
+            XCTAssertEqual(session.object("project")["pendingPlanChange"] as? String, request)
+
+            let reopened = try await ProjectBench(saved, key: site)
+            defer { reopened.close() }
+            XCTAssertEqual(reopened.object("project")["pendingPlanChange"] as? String, request)
+            try await reopened.refused("retryPlanChange", ["note": "earlier request"], code: "otherStep")
+            try await reopened.refused("retryPlanChange", ["note": request, "project": ProjectStates.menuID.uuidString], code: "otherStep")
+            XCTAssertTrue(reopened.runner.calls.isEmpty)
+            try await reopened.project("retryPlanChange", ["note": request])
+            try await reopened.wait("retry started") { reopened.value("isRunning") as? Bool == true }
+            XCTAssertNil(reopened.object("project")["pendingPlanChange"] as? String)
+            try await reopened.refused("retryPlanChange", ["note": request], code: "running")
+            try await reopened.answer(Self.plan, call: 1)
+            try await reopened.wait("retried plan") { reopened.object("plan")["version"] as? Int == 2 && !reopened.host.activity.flowRunning }
+            XCTAssertNil(reopened.object("project")["pendingPlanChange"] as? String)
+            XCTAssertEqual(reopened.host.archive.projectFlows.first?.planRequests, [request])
+            try await reopened.refused("retryPlanChange", ["note": request], code: "otherStep")
+            XCTAssertEqual(reopened.runner.calls.count, 1)
+        }
+    }
+
+    func testOverlongOwnerInputFailsBeforeSubmittingAnyJob() async throws {
+        let input = String(repeating: "長", count: 4001)
+        for stage: FlowStep in [.plan, .executing, .acceptance] {
+            let state = ProjectStates.state(stage) { project in
+                if stage == .acceptance { project.plan?.rounds[0].status = .awaitingAcceptance }
+            }
+            let session = try await ProjectBench(state, key: site)
+            defer { session.close() }
+            let previous = session.host.archive.projectFlows
+            let actions = stage == .plan ? ["confirmPlan", "changePlan"] : stage == .executing ? ["startRound", "changePlan"] : ["return"]
+            for action in actions {
+                let message = try await session.refused(action, ["note": input, "level": "fast"], code: "failed")
+                XCTAssertTrue(message.contains("4000") || message.contains("4,000"), message)
+                XCTAssertTrue(session.runner.calls.isEmpty)
+                XCTAssertEqual(session.host.archive.projectFlows, previous)
+                XCTAssertEqual(session.value("isRunning") as? Bool, false)
+            }
+        }
+    }
+
     func testAProjectNeedsAFolderAndTwoMembers() async throws {
         bench = try await ProjectBench(SampleTestCase.empty(), key: "new")
         XCTAssertEqual((bench.value("levels") as? [[String: Any]])?.map { $0["id"] as? String }, ["deep", "standard", "fast"])

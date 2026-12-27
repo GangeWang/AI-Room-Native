@@ -96,7 +96,8 @@ struct ProjectWork {
         commands.on("projects.chooseLead") { [self] (with: Lead) in
             let flow = try at([.discussion, .leader], door.quiet(with.project))
             try door.member(with.member, of: flow)
-            try start { engine.chooseLead(flow.id, agent: with.member) }
+            try door.carryOut { engine.chooseLead(flow.id, agent: with.member) }
+            guard host.activity.flowRunning else { throw door.refusal(.notCarriedOut) }
         }
         commands.on("projects.confirmPlan") { [self] (with: Start) in
             let flow = try at([.plan], door.quiet(with.project))
@@ -108,6 +109,12 @@ struct ProjectWork {
             if flow.step == .executing, flow.activeRound?.status != .pending { throw door.refusal(.otherStep) }
             guard !with.note.allSatisfy(\.isWhitespace) else { throw HostError("nothingWritten", door.words.project(.revisionRequired)) }
             try start { engine.requestPlanChange(flow.id, note: with.note) }
+        }
+        commands.on("projects.retryPlanChange") { [self] (with: Note) in
+            let flow = try door.quiet(with.project)
+            // A queued click may refer to a request the owner has since rewritten.
+            guard let pending = flow.pendingPlanChange, pending == with.note else { throw door.refusal(.otherStep) }
+            try start { engine.retryPlanChange(flow.id) }
         }
         commands.on("projects.startRound") { [self] (with: Note) in
             let flow = try at([.executing], door.quiet(with.project))
@@ -171,9 +178,10 @@ struct ProjectWork {
         return flow
     }
 
-    /// For actions that put a member to work at once.
-    private func start(_ body: () -> Void) throws {
-        try door.carryOut(body)
-        guard host.activity.flowRunning else { throw door.refusal(.notCarriedOut) }
+    /// A refusal must leave the submitted draft in its editor.
+    private func start(_ body: () -> Bool) throws {
+        var accepted = false
+        try door.carryOut { accepted = body() }
+        guard accepted, host.activity.flowRunning else { throw door.refusal(.notCarriedOut) }
     }
 }
