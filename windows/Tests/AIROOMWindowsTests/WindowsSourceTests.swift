@@ -14,6 +14,7 @@ private actor Catalogue: OBSControlClient {
     private(set) var writes: [String] = []
     private(set) var changed: [String] = []
     private(set) var names: [String] = []
+    private var created: [(name: String, kind: String, id: Double)] = []
     private var situation: Situation
     private let legacy: Bool
     private let companion: String?
@@ -88,6 +89,9 @@ private actor Catalogue: OBSControlClient {
                 if !legacy { other["inputUuid"] = .string(companionID) }
                 catalogue.append(.object(other))
             }
+            for entry in created {
+                catalogue.append(.object(["inputName": .string(entry.name), "inputKind": .string(entry.kind)]))
+            }
             return .object(["inputs": .array(catalogue)])
         case "GetSceneItemList", "GetGroupSceneItemList":
             if paused && !checking && scene == "Personal" {
@@ -120,6 +124,12 @@ private actor Catalogue: OBSControlClient {
                 if !legacy { other["sourceUuid"] = .string(companionID) }
                 items.append(.object(other))
             }
+            if own {
+                for entry in created {
+                    items.append(.object(["sourceName": .string(entry.name), "inputKind": .string(entry.kind),
+                                          "sceneItemId": .number(entry.id), "sceneItemEnabled": .bool(true)]))
+                }
+            }
             return .object(["sceneItems": .array(items)])
         case "SetCurrentProgramScene": break
         case "GetCurrentProgramScene": return .object(["currentProgramSceneName": .string(OBSProtocol.sceneName)])
@@ -131,7 +141,11 @@ private actor Catalogue: OBSControlClient {
             return item
         case "GetInputPropertiesListPropertyItems":
             return .object(["propertyItems": .array([.object(["itemValue": .string("TEST (Live2D Camera NDI5)")])])])
-        case "CreateInput", "CreateSceneItem": return item
+        case "CreateInput":
+            let id = Double(100 + created.count)
+            created.append((try XCTUnwrap(name), try XCTUnwrap(data["inputKind"]?.string), id))
+            return .object(["sceneItemId": .number(id)])
+        case "CreateSceneItem": return item
         case "SetInputSettings":
             if let companion, name == companion { companionUpdates += 1 }
             if name == target, let text = data["inputSettings"]?["text"]?.string { texts.append(text) }

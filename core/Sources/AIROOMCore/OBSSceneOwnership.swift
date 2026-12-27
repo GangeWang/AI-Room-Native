@@ -1,11 +1,28 @@
 #if os(Windows)
 import Foundation
 
+/// The client can reconnect while a request is suspended. A build may only
+/// use replies and send subsequent commands on its original connection.
+@MainActor
+struct OBSSceneConnection {
+    let client: any OBSControlClient
+    let current: @MainActor () -> Bool
+
+    @discardableResult
+    func request(_ type: String, _ data: [String: JSONValue] = [:]) async throws -> JSONValue {
+        guard current(), !Task.isCancelled else { throw CancellationError() }
+        let reply = try await client.request(type, data)
+        guard current(), !Task.isCancelled else { throw CancellationError() }
+        return reply
+    }
+}
+
 /// Input settings in OBS are global. A matching name and kind alone cannot
 /// authorize a change. Only one direct reference in the AI Room scene may do so.
 @MainActor
 struct OBSSceneOwnership {
-    struct Input {
+    struct Input: Equatable {
+        let kind: String
         let id: Double
         let uuid: String?
         func selector(name: String) -> [String: JSONValue] {
@@ -17,33 +34,33 @@ struct OBSSceneOwnership {
         let kind: String
         let uuid: String?
     }
-    private let client: any OBSControlClient
-    private let current: @MainActor () -> Bool
-
-    init(client: any OBSControlClient, while current: @escaping @MainActor () -> Bool = { true }) {
-        self.client = client
-        self.current = current
-    }
+    let connection: OBSSceneConnection
 
     /// A show can start without building the scene. The operator may also
     /// share a source between two lines, even when it still has the same UUID.
     func panel(_ name: String, kind: String) async throws -> [String: JSONValue] {
-        guard let scenes = try await read("GetSceneList")["scenes"]?.array else {
-            throw OBSError.incompleteSceneList
-        }
-        let sources = try await inspect([name: kind], scenes: scenes)
-        guard let input = sources[name] else { throw OBSError.missingTextInput(name) }
+        guard let input = try await source(name, kind: kind, cameras: nil) else { throw OBSError.missingTextInput(name) }
         return input.selector(name: name)
     }
 
-    private func read(_ command: String, _ data: [String: JSONValue] = [:]) async throws -> JSONValue {
-        guard current() else { throw CancellationError() }
-        return try await client.request(command, data)
+    /// A UUID still identifies an input shared during a suspended rebuild.
+    /// Recheck both sole ownership and the original scene item before editing.
+    func recheck(_ name: String, expected: Input, cameras: Set<String>) async throws {
+        guard try await source(name, kind: expected.kind, cameras: cameras) == expected else {
+            throw OBSError.ambiguousSceneInput(name)
+        }
+    }
+
+    private func source(_ name: String, kind: String, cameras: Set<String>?) async throws -> Input? {
+        guard let scenes = try await connection.request("GetSceneList")["scenes"]?.array else {
+            throw OBSError.incompleteSceneList
+        }
+        return try await inspect([name: kind], scenes: scenes, cameras: cameras)[name]
     }
 
     func inspect(_ kinds: [String: String], scenes: [JSONValue],
                  cameras: Set<String>? = nil) async throws -> [String: Input] {
-        guard let inputs = try await read("GetInputList")["inputs"]?.array else {
+        guard let inputs = try await connection.request("GetInputList")["inputs"]?.array else {
             throw OBSError.incompleteSceneList
         }
         var expected: [String: String] = [:]
@@ -67,11 +84,11 @@ struct OBSSceneOwnership {
         // Since obs-websocket 5.7 GetSceneList covers one canvas. Its items
         // alone cannot authorize edits to sources shared across canvases.
         if !present.isEmpty || scenes.contains(where: { $0["sceneName"]?.string == OBSProtocol.sceneName }) {
-            let version = try await read("GetVersion")
+            let version = try await connection.request("GetVersion")
             guard let requests = version["availableRequests"]?.array, requests.contains(.string("GetSceneList")),
                   requests.allSatisfy({ $0.string != nil }) else { throw OBSError.incompleteSceneList }
             if requests.contains(.string("GetCanvasList")) {
-                let result = try await read("GetCanvasList")
+                let result = try await connection.request("GetCanvasList")
                 guard let canvases = result["canvases"]?.array, canvases.count == 1,
                       case .object = canvases[0] else { throw OBSError.incompleteSceneList }
             }
@@ -102,7 +119,7 @@ struct OBSSceneOwnership {
                       let id = item["sceneItemId"]?.number, UInt32(exactly: id) != nil else {
                     throw OBSError.ambiguousSceneInput(exact)
                 }
-                accepted[exact] = Input(id: id, uuid: candidate.uuid)
+                accepted[exact] = Input(kind: candidate.kind, id: id, uuid: candidate.uuid)
             }
         }
         for missing in present.keys where accepted[missing] == nil {
@@ -144,7 +161,7 @@ struct OBSSceneOwnership {
 
     private func list(_ name: String, group: Bool) async throws -> [JSONValue] {
         let command = group ? "GetGroupSceneItemList" : "GetSceneItemList"
-        let result = try await read(command, ["sceneName": .string(name)])
+        let result = try await connection.request(command, ["sceneName": .string(name)])
         guard let items = result["sceneItems"]?.array else { throw OBSError.incompleteSceneList }
         return items
     }

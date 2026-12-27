@@ -75,7 +75,8 @@ struct OBSSceneBuilder {
                          OBSProtocol.topicInput: inputs.textKind, OBSProtocol.chatInput: inputs.textKind]
             let cameras = Set(visible.map { OBSProtocol.hostInput($0.name) })
             for camera in cameras { kinds[camera] = OBSProtocol.ndiKind }
-            let ownership = OBSSceneOwnership(client: self.client, while: current)
+            editor.cameras = cameras
+            let ownership = OBSSceneOwnership(connection: client)
             editor.verified = try await ownership.inspect(kinds, scenes: list, cameras: cameras)
         }
         #endif
@@ -149,24 +150,6 @@ struct OBSSceneBuilder {
     }
 }
 
-#if os(Windows)
-/// The client can reconnect while a request is suspended. A build may only
-/// use replies and send subsequent commands on its original connection.
-@MainActor
-private struct OBSSceneConnection {
-    let client: any OBSControlClient
-    let current: @MainActor () -> Bool
-
-    @discardableResult
-    func request(_ type: String, _ data: [String: JSONValue] = [:]) async throws -> JSONValue {
-        guard current(), !Task.isCancelled else { throw CancellationError() }
-        let reply = try await client.request(type, data)
-        guard current(), !Task.isCancelled else { throw CancellationError() }
-        return reply
-    }
-}
-#endif
-
 /// One build, one set of inspected sources. A concurrently added name may
 /// make CreateInput fail, but can never be adopted by a second lookup.
 @MainActor
@@ -174,6 +157,7 @@ private struct OBSSceneEditor {
     #if os(Windows)
     let client: OBSSceneConnection
     var verified: [String: OBSSceneOwnership.Input]?
+    var cameras: Set<String> = []
     #else
     let client: any OBSControlClient
     #endif
@@ -183,6 +167,7 @@ private struct OBSSceneEditor {
         #if os(Windows)
         if let verified {
             guard let source = verified[name] else { throw OBSError.ambiguousSceneInput(name) }
+            try await OBSSceneOwnership(connection: client).recheck(name, expected: source, cameras: cameras)
             reference = source.selector(name: name)
         }
         #endif
@@ -223,6 +208,13 @@ private struct OBSSceneEditor {
             if overwrite, !settings.isEmpty {
                 try await update(name, settings: settings)
             }
+            #if os(Windows)
+            // Existing cameras are positioned before discovery. Verify the
+            // original item before moving it and again before global edits.
+            if !overwrite, placement != nil, let source = verified?[name] {
+                try await OBSSceneOwnership(connection: client).recheck(name, expected: source, cameras: cameras)
+            }
+            #endif
             itemID = try await existingItem(name)
         } else {
             let created = try await client.request("CreateInput", [
@@ -237,7 +229,7 @@ private struct OBSSceneEditor {
                       created["inputUuid"] == nil || uuid.flatMap(UUID.init(uuidString:)) != nil else {
                     throw OBSError.incompleteSceneList
                 }
-                verified?[name] = .init(id: itemID, uuid: uuid)
+                verified?[name] = .init(kind: kind, id: itemID, uuid: uuid)
             }
             #endif
         }

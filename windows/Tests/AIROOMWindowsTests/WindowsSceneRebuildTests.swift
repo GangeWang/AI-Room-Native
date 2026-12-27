@@ -8,7 +8,7 @@ import XCTest
 /// write. It never starts a process, opens a socket or creates a real input.
 private actor ScenePeer: OBSControlClient {
     enum Change {
-        case none, shareCamera, shareTitle, replaceTitle, replaceLegacyItem, suspend
+        case none, shareCamera, shareTitle, replaceTitle, replaceLegacyItem, revealCamera, replaceCameraItem, suspend
     }
     enum Extra {
         case none, visible, hidden, grouped, nested, personal, hiddenGroup
@@ -26,6 +26,7 @@ private actor ScenePeer: OBSControlClient {
     private let change: Change
     private let extra: Extra
     private var shared: String?
+    private var revealed = false
     private(set) var waiting = false
     private(set) var commands = [String]()
     private(set) var changes = [String]()
@@ -59,7 +60,7 @@ private actor ScenePeer: OBSControlClient {
         guard let source = sources[name] else { return .null }
         var entry: [String: JSONValue] = [
             "sourceName": .string(name), "inputKind": .string(source.kind),
-            "sceneItemId": .number(Double(source.id)), "sceneItemEnabled": .bool(name != old || extra != .hidden)
+            "sceneItemId": .number(Double(source.id)), "sceneItemEnabled": .bool(name != old || extra != .hidden || revealed)
         ]
         if let uuid = source.uuid { entry["sourceUuid"] = .string(uuid) }
         return .object(entry)
@@ -108,7 +109,8 @@ private actor ScenePeer: OBSControlClient {
             return .object(["sceneItemId": .number(Double(id)), "inputUuid": .string(uuid)])
         case "GetInputPropertiesListPropertyItems":
             switch change {
-            case .none: break
+            case .none, .replaceCameraItem: break
+            case .revealCamera: revealed = true
             case .shareCamera: shared = camera
             case .shareTitle: shared = OBSProtocol.topicInput
             case .replaceTitle: sources[OBSProtocol.topicInput]?.uuid = UUID().uuidString
@@ -124,7 +126,13 @@ private actor ScenePeer: OBSControlClient {
             guard !name.isEmpty else { throw OBSError.requestFailed(type, "missing input") }
             if name == OBSProtocol.chatInput { chat.append(data["inputSettings"]?["text"]?.string ?? "missing") }
             if let value = data["inputSettings"]?[OBSProtocol.ndiSourceSetting]?.string { cameras.append(value) }
-        case "SetSceneItemIndex", "SetSceneItemTransform", "SetCurrentProgramScene": break
+        case "SetSceneItemIndex":
+            if change == .replaceCameraItem { sources[camera]?.id = 500 }
+        case "SetSceneItemTransform":
+            if !sources.values.contains(where: { Double($0.id) == data["sceneItemId"]?.number }) {
+                changes.append("<moved a replacement>")
+            }
+        case "SetCurrentProgramScene": break
         default: XCTFail("Unexpected command \(type)")
         }
         return .object([:])
@@ -241,6 +249,49 @@ final class WindowsSceneRebuildTests: XCTestCase {
         let targets = await peer.cameras
         XCTAssertEqual(targets, ["LOCAL (Live2D Camera NDI5)", "LOCAL (Live2D Camera NDI5 2)"])
         XCTAssertEqual(obs.sceneStatus, .ready(scene: OBSProtocol.sceneName))
+    }
+
+    func testSharingACameraDuringDiscoveryBlocksTheGlobalWriteForNewAndExistingInputs() async {
+        for exists in [false, true] {
+            let peer = ScenePeer(change: .shareCamera, withCamera: exists), obs = director(peer)
+            await obs.connect(settings)
+            await obs.buildScene(hosts: [("A", 8001)], topic: "Camera")
+            let cameras = await peer.cameras
+            XCTAssertTrue(cameras.isEmpty, "A global edit would affect the personal scene.")
+            if case .failed = obs.sceneStatus { continue }
+            XCTFail("Adopted a shared camera")
+        }
+    }
+
+    func testDelayedTitleWriteRechecksOwnershipAndOriginalIdentity() async {
+        for change in [ScenePeer.Change.shareTitle, .replaceTitle, .replaceLegacyItem] {
+            let peer = ScenePeer(change: change, withCamera: true), obs = director(peer)
+            await obs.connect(settings)
+            await obs.buildScene(hosts: [("A", 8001)], topic: "Private title")
+            let writes = await peer.changes
+            XCTAssertFalse(writes.contains(OBSProtocol.topicInput), "\(change)")
+            XCTAssertFalse(writes.contains("<unmatched>"), "A stale UUID was sent in \(change)")
+            if case .failed = obs.sceneStatus { continue }
+            XCTFail("Declared ready after \(change)")
+        }
+    }
+
+    func testAnUnexpectedReceiverRevealedDuringDiscoveryStopsTheNextEdit() async {
+        let peer = ScenePeer(change: .revealCamera, extra: .hidden, withCamera: true), obs = director(peer)
+        await obs.connect(settings)
+        await obs.buildScene(hosts: [("A", 8001)], topic: "A only")
+        let cameras = await peer.cameras
+        XCTAssertTrue(cameras.isEmpty)
+        XCTAssertEqual(obs.sceneStatus, .failed(.client(.unexpectedNDIInput(OBSProtocol.hostInput("B")))))
+    }
+
+    func testStaleCameraItemIsNotMovedOrEditedAfterTheBackgroundChanges() async {
+        let peer = ScenePeer(change: .replaceCameraItem, withCamera: true), obs = director(peer)
+        await obs.connect(settings)
+        await obs.buildScene(hosts: [("A", 8001)], topic: "Camera")
+        let writes = await peer.changes
+        XCTAssertEqual(writes, [OBSProtocol.backgroundInput])
+        XCTAssertEqual(obs.sceneStatus, .failed(.client(.ambiguousSceneInput(OBSProtocol.hostInput("A")))))
     }
 }
 #endif

@@ -301,6 +301,8 @@ private extension LocalWebSocket.Peer {
     func obs(_ mode: Mode) throws -> OBSLog {
         var log = OBSLog()
         var active = false
+        var hasScene = mode == .noDistro
+        var created: [JSONValue] = []
         try text(#"{"op":0,"d":{"obsWebSocketVersion":"5.5.0","rpcVersion":1}}"#)
         let identify = try JSONDecoder().decode(JSONValue.self, from: Data(message().utf8))
         guard identify["op"]?.number == 1 else { throw LocalWebSocket.Problem("identify") }
@@ -323,11 +325,11 @@ private extension LocalWebSocket.Peer {
                 answer["obsVersion"] = .string("test-only")
                 answer["availableRequests"] = .array([.string("GetSceneList")])
             case "GetSceneList":
-                let scene = mode == .noDistro ? OBSProtocol.sceneName : "Other"
-                answer["scenes"] = (mode == .noDistro || mode == .missingScene)
+                let scene = hasScene ? OBSProtocol.sceneName : "Other"
+                answer["scenes"] = (hasScene || mode == .missingScene)
                     ? .array([.object(["sceneName": .string(scene)])]) : .array([])
-            case "GetSceneItemList": answer["sceneItems"] = .array([])
-            case "GetInputList": answer["inputs"] = .array([])
+            case "GetSceneItemList": answer["sceneItems"] = .array(created)
+            case "GetInputList": answer["inputs"] = .array(created)
             case "GetVideoSettings":
                 answer["baseWidth"] = .number(mode == .invalidCanvas ? 1e50 : 1280)
                 answer["baseHeight"] = .number(720)
@@ -356,7 +358,11 @@ private extension LocalWebSocket.Peer {
                 }
                 if data?["inputKind"]?.string == OBSProtocol.ndiKind { log.avatars.append(data?["inputName"]?.string ?? "") }
                 if let font = data?["inputSettings"]?["font"]?["face"]?.string { log.fonts.append(font) }
-                answer["sceneItemId"] = .number(Double(log.kinds.count))
+                let itemID = JSONValue.number(Double(log.kinds.count))
+                let source = data?["inputName"] ?? .null
+                created.append(.object(["inputName": source, "sourceName": source, "inputKind": data?["inputKind"] ?? .null,
+                                        "sceneItemId": itemID, "sceneItemEnabled": .bool(true)]))
+                answer["sceneItemId"] = itemID
             case "SetInputSettings":
                 if let source = data?["inputSettings"]?[OBSProtocol.ndiSourceSetting]?.string { log.sources.append(source) }
             case "GetRecordStatus": answer["outputActive"] = .bool(active)
@@ -369,7 +375,8 @@ private extension LocalWebSocket.Peer {
                 else { active = false }
             case "SetCurrentProgramScene":
                 if mode == .missingScene { code = 600 }
-            case "CreateScene", "SetSceneItemIndex", "SetSceneItemTransform": break
+            case "CreateScene": hasScene = true
+            case "SetSceneItemIndex", "SetSceneItemTransform": break
             default: throw LocalWebSocket.Problem("unexpected OBS call: \(name)")
             }
             let response: [String: JSONValue] = [

@@ -541,7 +541,7 @@ public final class OBSShowDirector: LiveBroadcasting {
             var reference = ["inputName": JSONValue.string(input)]
             #if os(Windows)
             if scene.inputs.checkOwnership {
-                let inspection = OBSSceneOwnership(client: client, while: current)
+                let inspection = OBSSceneOwnership(connection: .init(client: client, current: current))
                 reference = try await inspection.panel(input, kind: scene.inputs.textKind)
                 guard current() else { return }
             }
