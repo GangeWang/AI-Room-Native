@@ -14,7 +14,8 @@ final class RoomBench {
     private var lastID = 10
     let view: String, key: String
 
-    init(_ view: String, key: String = "", state: SavedState, studio: HostStudio? = nil) async throws {
+    init(_ view: String, key: String = "", state: SavedState, studio: HostStudio? = nil,
+         bodies: LiveBodyServices? = nil) async throws {
         (self.view, self.key) = (view, key)
         root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-room-\(UUID())", isDirectory: true)
         try HostBench.store(data).save(state)
@@ -22,6 +23,11 @@ final class RoomBench {
         session = HostSession(output: output, version: "test", studio: { studio }) { [self] _, outlets in
             var services = WorkstationServices(stage: { QuietStage() }, broadcast: QuietStage(), home: root, environment: [:], now: { SampleTestCase.now })
             if let studio { services.stage = { studio.stage }; services.broadcast = studio.obs }
+            if let bodies {
+                // Only a file-eligibility check. The supplied fake creates no process.
+                services.bodyExecutable = { URL(fileURLWithPath: CommandLine.arguments[0]) }
+                services.bodyServices = bodies
+            }
             services.accountProbe = { _, _ in .authenticated }
             services.quotaReader = NoQuotas()
             host = WorkstationHost(store: try HostBench.store(data), runner: runner, services: services, startsBackgroundWork: false, outlets: outlets)

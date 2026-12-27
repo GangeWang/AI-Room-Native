@@ -32,6 +32,15 @@ final class LiveDoor {
             return now.drivesAvatar && now.vtsPort == previous.vtsPort && now.vtsToken == previous.vtsToken
         }
         host.live.requiresSavedOutput = true
+        #if os(Windows)
+        // Observe the mutation itself. Two card changes can arrive before the
+        // next view refresh, including disabling and immediately re-enabling.
+        let prior = host.state.onMembersChange
+        host.state.onMembersChange = { [weak self] saved in
+            self?.membersChanged(saved)
+            prior?(saved)
+        }
+        #endif
         reports.listen { [weak self] in
             if case .backup(.restored) = $0 { self?.run = UUID() }
             if case .saveFailed = $0, let self {
@@ -41,13 +50,25 @@ final class LiveDoor {
         }
     }
 
+    #if os(Windows)
+    private func membersChanged(_ saved: SavedState) {
+        let enabled = Set(saved.members.filter(\.enabled).map(\.agent))
+        if let presenters = live.confirmedHosts, !presenters.isSubset(of: enabled) {
+            live.stop()
+        }
+    }
+    #endif
+
     var words: HostWords { HostWords(host) }
     var config: LiveShowSettings { host.archive.liveShow }
     var stage: LiveStageSettings { host.archive.liveStage }
     var live: LiveShowEngine { host.live }
     var active: Bool { live.isRunning }
     var owners: [MemberID] { live.liveRoom?.participants ?? host.enabledMemberIDs }
-    var hosts: [MemberID] { owners.filter(host.enabledMemberIDs.contains) }
+    var hosts: [MemberID] {
+        let enabled = host.enabledMemberIDs
+        return owners.filter { enabled.contains($0) && live.confirmedHosts?.contains($0) != false }
+    }
     var canSave: Bool {
         host.isLoaded && host.storage.canPersist && !host.state.lastSaveFailed && host.unverifiedCopy == nil
     }
