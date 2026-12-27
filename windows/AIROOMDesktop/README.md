@@ -42,4 +42,6 @@
 
 畫面打開時會問宿主的內容（例如展開的匯報），由測試把回答放在樣本的 `answers`，照呼叫名稱對應。
 
-要真的開 App，先設 `AIROOM_HOST_EXE` 指到 `airoom-host.exe`，加上 `--data <空資料夾>`。
+用 `AIROOM_PICTURE_WIDTH` 和 `AIROOM_PICTURE_HEIGHT` 調整離線預覽的視窗大小。篩選多種名稱時分別提供引數，例如 `AIROOMPictures <樣本資料夾> <輸出資料夾> live-stage projects-change`。預覽使用真實控制項與錄製回放，會等勾選動畫完成再擷取。它無法證明硬體連線或鍵盤焦點正常。
+
+實際開窗請照 [隔離封裝驗收](../Scripts/Packaging/README.md) 的 `Test-DesktopPackage.ps1 -Window`，由腳本設定專用 `--data`、`AIROOM_HOST_EXE`、個人目錄及暫存環境。要測既有帳戶資料，請另取得資料擁有者同意。

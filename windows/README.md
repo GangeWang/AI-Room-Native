@@ -7,7 +7,21 @@ Windows 原生重寫：**WinUI 3（Windows App SDK 2.6）＋ .NET 10**，不用 
 - 送給模型的提示詞：[docs/PROMPTS.md](../docs/PROMPTS.md)。兩個平台送出相同的內容。
 - 發版：tag 用 `windows-v<版本>`，不能標成 Latest，原因見 [docs/RELEASING.md](../docs/RELEASING.md)。
 
-## 目前範圍
+## 使用共用 Swift 核心的 Windows x64 候選版
+
+新介面位於 [AIROOMDesktop](AIROOMDesktop/README.md)，以 AIROOMClient 透過標準輸入輸出連接 `airoom-host.exe`。請從儲存庫根目錄使用 PowerShell 7.5 以上執行。第一次建置前請讀 [環境、相依檔和驗收命令](Scripts/Packaging/README.md)。
+
+~~~powershell
+& ./windows/Scripts/New-DesktopPackage.ps1 -ScratchPath E:/cx/b-release -Destination E:/cx/out/local
+~~~
+
+- [離線跑全量測試](Scripts/windows-tests.md) 會核對 Swift 案例、WinUI x64、.NET 用戶端和實際宿主。
+- [隔離試用與切換演練](Scripts/Packaging/README.md) 可以驗證完整 ZIP、獨立資料夾啟動、合成舊檔中斷復原與退回。
+- [切換和退回說明](Scripts/Packaging/Cutover.zh-Hant.md) 也隨 ZIP 提供。雙擊程式會使用目前帳號的資料，隔離驗收請使用測試腳本。
+
+下列章節保留舊 .NET 核心的建置方式，供交接及退回核對。它的專案、資料位置和測試數不適用於上方候選版。
+
+## 舊版範圍
 
 兩個平台的行為已對齊（平台差別見下節）；首次公開 release 為 `windows-v0.2.111`。
 
