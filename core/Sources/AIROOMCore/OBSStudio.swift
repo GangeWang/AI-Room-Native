@@ -473,8 +473,8 @@ public actor OBSClient {
     private func deliver(_ text: String, from link: any VTSTransport) {
         guard transport === link,
               let data = text.data(using: .utf8), let message = try? JSONDecoder().decode(JSONValue.self, from: data),
-              let op = message["op"]?.number, let d = message["d"] else { return }
-        switch Int(op) {
+              let op = message["op"]?.wireInteger, let d = message["d"] else { return }
+        switch op {
         case 0:
             if let waiter = hello { hello = nil; waiter.resume(returning: d) } else { earlyHello = d }
         case 2:
@@ -494,12 +494,12 @@ public actor OBSClient {
             let start = outputStarts.first { $0.value.requestID == id }.flatMap { outputStarts.removeValue(forKey: $0.key) }
             guard waiter != nil || start != nil else { return }
             let status = d["requestStatus"]
-            OBSLog.note("← \(d["requestType"]?.string ?? "?") ok=\(status?["result"]?.bool ?? false) code=\(Int(status?["code"]?.number ?? 0)) \(status?["comment"]?.string ?? "")")
+            OBSLog.note("← \(d["requestType"]?.string ?? "?") ok=\(status?["result"]?.bool ?? false) code=\(status?["code"]?.wireInteger ?? 0) \(status?["comment"]?.string ?? "")")
             if status?["result"]?.bool == true {
                 start?.receive(.accepted)
                 waiter?.resume(returning: d["responseData"] ?? .object([:]))
             } else {
-                let reason = status?["comment"]?.string ?? "code \(Int(status?["code"]?.number ?? 0))"
+                let reason = status?["comment"]?.string ?? "code \(status?["code"]?.wireInteger ?? 0)"
                 if status?["result"]?.bool == false { start?.receive(.rejected(reason)) }
                 let type = d["requestType"]?.string ?? "?"
                 // obs-websocket 5 ResourceNotFound. Comments may be localized.

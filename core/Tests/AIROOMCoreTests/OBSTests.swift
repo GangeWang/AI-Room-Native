@@ -106,6 +106,38 @@ final class OBSTests: XCTestCase {
         XCTAssertEqual(back.obs, stage.obs)
     }
 
+    #if os(Windows)
+    func testMalformedNumbersNeverSettleTheWrongOBSRequest() async throws {
+        let client = OBSClient(makeTransport: { _ in FakeOBS(password: "pw") })
+        _ = try await client.connect(port: 4455, password: "pw")
+        let answer = try await client.request("NumericFixture")
+        XCTAssertEqual(answer["source"]?.string, "valid", "A non-integral opcode is not a reply.")
+        do {
+            _ = try await client.request("BadCodeFixture")
+            XCTFail("Expected the failure status")
+        } catch let error as OBSError {
+            XCTAssertEqual(error, .requestFailed("BadCodeFixture", "code 0"))
+        }
+        do {
+            _ = try await client.request("HugeCodeFixture")
+            XCTFail("Expected the failure status")
+        } catch let error as OBSError {
+            XCTAssertEqual(error, .requestFailed("HugeCodeFixture", "code 0"))
+        }
+        await client.disconnect()
+    }
+
+    func testMalformedVTSErrorIsNotAnAuthorizationCode() throws {
+        for value in [400.5, -1.25, 1e100, -1e100] {
+            let data: JSONValue = .object(["errorID": .number(value), "message": .string("fixture")])
+            let response = VTSEnvelope(requestID: "x", messageType: "APIError", data: data)
+            XCTAssertThrowsError(try VTSProtocol.payload(response, expecting: "Test")) {
+                XCTAssertEqual($0 as? VTSError, .api(code: -1, message: "fixture"))
+            }
+        }
+    }
+    #endif
+
     func testClientIdentifiesThenRequests() async throws {
         let fake = FakeOBS(password: "pw")
         let client = OBSClient(makeTransport: { _ in fake })
@@ -244,6 +276,16 @@ private final class FakeOBS: VTSTransport, @unchecked Sendable {
         case 6:
             let id = d?["requestId"]?.string ?? "", type = d?["requestType"]?.string ?? ""
             switch type {
+            #if os(Windows)
+            case "NumericFixture":
+                push(#"{"op":1e100,"d":{"requestType":"NumericFixture","requestId":"\#(id)","requestStatus":{"result":true,"code":100}}}"#)
+                push(#"{"op":7.5,"d":{"requestType":"NumericFixture","requestId":"\#(id)","requestStatus":{"result":true,"code":100},"responseData":{"source":"invalid"}}}"#)
+                push(#"{"op":7,"d":{"requestType":"NumericFixture","requestId":"\#(id)","requestStatus":{"result":true,"code":100},"responseData":{"source":"valid"}}}"#)
+            case "HugeCodeFixture":
+                push(#"{"op":7,"d":{"requestType":"HugeCodeFixture","requestId":"\#(id)","requestStatus":{"result":false,"code":1e100}}}"#)
+            case "BadCodeFixture":
+                push(#"{"op":7,"d":{"requestType":"BadCodeFixture","requestId":"\#(id)","requestStatus":{"result":false,"code":600.5}}}"#)
+            #endif
             case "GetVersion":
                 push(#"{"op":7,"d":{"requestType":"GetVersion","requestId":"\#(id)","requestStatus":{"result":true,"code":100},"responseData":{"obsVersion":"33.0.3"}}}"#)
             case "SetCurrentProgramScene", "GetCurrentProgramScene":

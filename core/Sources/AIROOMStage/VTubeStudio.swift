@@ -40,6 +40,17 @@ public indirect enum JSONValue: Codable, Equatable, Sendable {
     public var string: String? { if case .string(let value) = self { return value } else { return nil } }
     public var bool: Bool? { if case .bool(let value) = self { return value } else { return nil } }
     public var number: Double? { if case .number(let value) = self { return value } else { return nil } }
+
+    /// Protocol tags and errors are integers. Windows receives these from
+    /// local WebSocket peers and must not truncate or trap on a bad value.
+    package var wireInteger: Int? {
+        guard let number else { return nil }
+        #if os(Windows)
+        return Int(exactly: number)
+        #else
+        return Int(number)
+        #endif
+    }
     public var array: [JSONValue]? { if case .array(let value) = self { return value } else { return nil } }
 }
 
@@ -212,7 +223,7 @@ public enum VTSProtocol {
     /// Converts an APIError response into a thrown error; otherwise returns data.
     public static func payload(_ envelope: VTSEnvelope, expecting type: String) throws -> JSONValue {
         if envelope.messageType == "APIError" {
-            throw VTSError.api(code: Int(envelope.data?["errorID"]?.number ?? -1),
+            throw VTSError.api(code: envelope.data?["errorID"]?.wireInteger ?? -1,
                                message: envelope.data?["message"]?.string ?? "unknown")
         }
         guard envelope.messageType == type else { throw VTSError.unexpectedResponse(envelope.messageType) }
@@ -413,7 +424,7 @@ public actor VTubeStudioClient {
 
     private func deliver(_ envelope: VTSEnvelope) {
         if pending[envelope.requestID] == nil, envelope.messageType == "APIError" {
-            let code = Int(envelope.data?["errorID"]?.number ?? -1)
+            let code = envelope.data?["errorID"]?.wireInteger ?? -1
             lastUnmatchedError = .api(code: code, message: envelope.data?["message"]?.string ?? "")
         }
         resolve(envelope.requestID, with: .success(envelope))
