@@ -136,9 +136,16 @@ public final class LiveBodyHub: LiveBodyLink {
             #if os(Windows)
             guard avatars.contains(key), token.count <= 512, let config = configs[member], config.port > 0,
                   allowsAvatar?(member, config) != false else { return }
-            configs[member]?.token = token
             #endif
             onToken?(member, token)
+            #if os(Windows)
+            // The owner may have refused this renewal or closed the show
+            // while saving. Only a confirmed token can replace the old one.
+            var renewed = config
+            renewed.token = token
+            guard !closed, links[member] === socket, allowsAvatar?(member, renewed) != false else { return }
+            configs[member] = renewed
+            #endif
         case .status: if let text = message.text { onStatus?(member, String(text.prefix(300))) }
         default: break
         }

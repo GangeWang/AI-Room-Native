@@ -574,7 +574,8 @@ public final class LiveShowEngine: SavedStateBacked, StoppableWork {
             await lineLoop(roomID: roomID, started: started, config: config)
             return
         }
-        await bodyShow.run(roomID: roomID, started: started, config: config, body: body, confirmedHosts: confirmedHosts)
+        await bodyShow.run(roomID: roomID, started: started, config: config, body: body,
+                           confirmedHosts: confirmedHosts, requiresSavedOutput: requiresSavedOutput)
         finish(roomID: roomID)
     }
 

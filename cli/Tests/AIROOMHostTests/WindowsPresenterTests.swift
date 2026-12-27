@@ -67,7 +67,7 @@ final class WindowsPresenterTests: XCTestCase {
     private var run = ""
 
     private func launch(bodies: Bool = true, paused: Bool = false, extra: MemberID? = nil,
-                        enabled: Bool = true, speech: Bool = false, prepareOnly: Bool = false) async throws {
+                        enabled: Bool = true, speech: Bool = false, prepareOnly: Bool = false, avatars: Bool = false) async throws {
         let stage = StudioFixture(), hub = HoldingHub()
         let first = HoldingPresenter(), second = HoldingPresenter()
         second.pauseOpening = paused
@@ -80,6 +80,11 @@ final class WindowsPresenterTests: XCTestCase {
         state.liveShow.maxTurns = 2
         state.liveStage.agentBodies = bodies
         state.liveStage.speechEnabled = speech
+        if avatars {
+            state.liveStage.vtsEnabled = true
+            state.liveStage.updateCharacter(.claude) { $0.drivesAvatar = true; $0.vtsPort = 8101; $0.vtsToken = "before" }
+            state.liveStage.updateCharacter(.codex) { $0.drivesAvatar = true; $0.vtsPort = 8102; $0.vtsToken = "second" }
+        }
         if let extra {
             state.addMember(MemberCard(id: UUID(), agent: extra, executor: .codex, template: "codex", name: "Fixture"))
         }
@@ -120,6 +125,36 @@ final class WindowsPresenterTests: XCTestCase {
 
     private func enable(_ member: MemberID, _ on: Bool) async throws {
         try await bench.call("members.enable", ["agent": member.rawValue, "on": on])
+    }
+
+    func testFailedBodyGrantDoesNotSurviveASeparateSaveOrReopen() async throws {
+        try await launch(avatars: true)
+        let bench = try XCTUnwrap(bench)
+        let state = bench.host.state
+        let fm = FileManager.default
+        let file = bench.data.appendingPathComponent("state.aesgcm")
+        let held = bench.root.appendingPathComponent("held-archive")
+        // First confirm a normal renewal. A second failed one must not displace it.
+        hub.onToken?(.claude, "granted")
+        let accepted = try HostBench.store(bench.data).load().liveStage.characters
+        XCTAssertEqual(state.archive.liveStage.character(.claude).vtsToken, "granted")
+        XCTAssertEqual(state.archive.liveStage.characters, accepted)
+        try fm.moveItem(at: file, to: held)
+        try fm.createDirectory(at: file, withIntermediateDirectories: false)
+        hub.onToken?(.claude, "not-confirmed")
+        XCTAssertTrue(state.lastSaveFailed)
+        XCTAssertTrue(hub.stopped)
+        XCTAssertEqual(state.archive.liveStage.characters, accepted)
+        hub.onToken?(.claude, "too-late")
+        try await bench.wait("stopped after a failed grant") { !bench.host.live.isRunning }
+        try fm.moveItem(at: file, to: bench.root.appendingPathComponent("removed-obstacle"))
+        try fm.moveItem(at: held, to: file)
+        state.archive.settings.userName = "unrelated"
+        try state.saveArchive()
+        let reopened = try HostBench.store(bench.data).load()
+        XCTAssertEqual(reopened.settings.userName, "unrelated")
+        XCTAssertEqual(reopened.liveStage.characters, accepted)
+        XCTAssertEqual(reopened.liveStage.character(.codex).vtsToken, "second")
     }
 
     func testDisableClosesBodyAndRejectsViewerHostAndLateSpeechEvenAfterReenable() async throws {

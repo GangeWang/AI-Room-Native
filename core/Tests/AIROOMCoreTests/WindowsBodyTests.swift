@@ -232,6 +232,33 @@ final class WindowsBodyHubTests: XCTestCase {
         XCTAssertEqual(peer.granted, false)
     }
 
+    func testARejectedBodyRenewalLeavesThePreviousConfigurationForReconnect() async throws {
+        let member = MemberID.claude
+        let config = LiveBodyConfig(member: member.rawValue, displayName: "Fixture", port: 8102, token: "kept",
+                                    plugin: "fixture", mouthParameter: "test", voiceIdentifier: "",
+                                    speechRate: 0.5, pitch: 1, english: true)
+        let hub = try LiveBodyHub(configs: [member: config])
+        defer { hub.stop() }
+        // The owner's save failed. The previous grant is the only confirmed one.
+        hub.allowsAvatar = { _, candidate in candidate.token == "kept" }
+        var callbacks = 0
+        hub.onToken = { _, _ in callbacks += 1 }
+        let hello = LiveBodyMessage(kind: .hello, member: member.rawValue, secret: hub.secret)
+        let first = try Peer(hub.path)
+        defer { first.line.close() }
+        first.send(hello)
+        try await wait("No original configuration") { first.config != nil }
+        XCTAssertEqual(first.config?.token, "kept")
+        first.send(.init(kind: .token, token: "not-committed"))
+        try await wait("No callback") { callbacks == 1 }
+        let restarted = try Peer(hub.path)
+        defer { restarted.line.close() }
+        restarted.send(hello)
+        try await wait("No configuration after a failed save") { restarted.config != nil }
+        XCTAssertEqual(restarted.config?.token, "kept")
+        XCTAssertEqual(restarted.config?.port, 8102)
+    }
+
     func testRestartedBodyGetsOnlyItsCurrentCredential() async throws {
         let member = MemberID.claude
         let config = LiveBodyConfig(member: member.rawValue, displayName: "Test", port: 8102, token: "old",

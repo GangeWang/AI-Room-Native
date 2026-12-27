@@ -50,7 +50,7 @@ final class LiveBodyShow: SavedStateBacked {
 
     /// Runs the show until it is stopped or a turn fails. The caller closes the show afterwards.
     func run(roomID: UUID, started: Date, config: LiveShowSettings, body: URL,
-             confirmedHosts: Set<MemberID>? = nil) async {
+             confirmedHosts: Set<MemberID>? = nil, requiresSavedOutput: Bool = false) async {
         let settings = archive.settings
         let english = settings.language == .english
         guard let firstIndex = archive.rooms.firstIndex(where: { $0.id == roomID }) else { return }
@@ -108,9 +108,20 @@ final class LiveBodyShow: SavedStateBacked {
         }
         (hub as? any LiveAvatarChecking)?.allowsAvatar = allowed
         hub.onToken = { [weak self] member, token in
-            guard !token.isEmpty, token.count <= 512, let config = configs[member], allowed(member, config) else { return }
+            guard let self, !token.isEmpty, token.count <= 512,
+                  let config = configs[member], allowed(member, config) else { return }
+            if requiresSavedOutput {
+                let previous = archive.liveStage.characters
+                archive.liveStage.updateCharacter(member) { $0.vtsToken = token }
+                // A failed renewal must not be included in a later, unrelated save.
+                guard state.persistConfirmed() else {
+                    archive.liveStage.characters = previous
+                    return
+                }
+            } else {
+                saveToken(member, token)
+            }
             configs[member]?.token = token
-            self?.saveToken(member, token)
         }
         #else
         hub.onToken = { [weak self] member, token in self?.saveToken(member, token) }
