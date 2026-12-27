@@ -13,7 +13,7 @@ public sealed partial class RoundtableTalk : UserControl
     RoundtableDetail topic = null!;
     KeyedChildren<RoundtableSpeech> lines = null!;
     /// <summary>What was typed, per topic, until it is sent.</summary>
-    readonly Dictionary<Guid, string> drafts = [];
+    readonly RoundtableDrafts drafts = new();
     Guid? drafting;
 
     public RoundtableTalk() => InitializeComponent();
@@ -76,8 +76,10 @@ public sealed partial class RoundtableTalk : UserControl
         // Only for another topic: a change on the host arriving while the owner types must not undo a letter.
         if (drafting != topic.Id)
         {
+            // Restoring a topic fires TextChanging but is not an edit.
+            drafting = null;
+            Draft.Text = drafts.Text(topic.Id);
             drafting = topic.Id;
-            Draft.Text = drafts.GetValueOrDefault(topic.Id, "");
         }
         StopButton.Visibility = When(topic.IsTalking);
         Sendable();
@@ -90,13 +92,13 @@ public sealed partial class RoundtableTalk : UserControl
         return button;
     }
 
-    void Sendable() => SendButton.IsEnabled = topic.CanSpeak && !string.IsNullOrWhiteSpace(Draft.Text);
+    void Sendable() => SendButton.IsEnabled = topic.CanSpeak && drafts.CanSend(topic.Id);
 
     // Not TextChanged, which comes later than the keystroke.
     void OnDraftChanged(TextBox sender, TextBoxTextChangingEventArgs args)
     {
         if (topic is null || drafting != topic.Id) return;
-        drafts[topic.Id] = Draft.Text;
+        drafts.Type(topic.Id, Draft.Text);
         Sendable();
     }
 
@@ -109,17 +111,18 @@ public sealed partial class RoundtableTalk : UserControl
 
     async void OnSend(object sender, RoutedEventArgs args)
     {
-        if (!SendButton.IsEnabled) return;
-        var (id, text) = (topic.Id, Draft.Text);
+        if (!SendButton.IsEnabled || !topic.CanSpeak || drafting != topic.Id || drafts.Begin(topic.Id) is not { } sent) return;
         SendButton.IsEnabled = false;
-        var sent = await station.Do("roundtable.say", new { topic = id, text });
-        // The words stay until the room has taken them.
-        if (sent)
+        var accepted = false;
+        try
         {
-            drafts.Remove(id);
-            if (topic.Id == id) Draft.Text = "";
+            accepted = await station.Do("roundtable.say", new { topic = sent.Topic, text = sent.Text });
         }
-        Sendable();
+        finally
+        {
+            if (drafts.Finish(sent, accepted) && drafting == sent.Topic) Draft.Text = "";
+            Sendable();
+        }
     }
 
     void OnCompare(object sender, RoutedEventArgs args) => CompareAsked?.Invoke();
