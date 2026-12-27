@@ -9,10 +9,15 @@
     <ScrollViewer>
         <controls:CenteredContent ContentWidth="{StaticResource StudioContentWidth}" Margin="28">
             <StackPanel Spacing="16">
-                <controls:StudioPageHeader x:Name="Header" />
+                <controls:StudioPageHeader x:Name="Header">
+                    <controls:StudioPageHeader.Actions>
+                        <Button x:Name="ShowSchedulesButton" Style="{StaticResource StudioQuietButton}"
+                                Click="OnShowSchedules" Visibility="Collapsed" />
+                    </controls:StudioPageHeader.Actions>
+                </controls:StudioPageHeader>
                 <controls:StudioNotice x:Name="StorageNotice" Glyph="&#xE72E;" Visibility="Collapsed" />
                 <schedules:ScheduleForm x:Name="Form" />
-                <Border Style="{StaticResource StudioPanel}">
+                <Border x:Name="ScheduleList" Style="{StaticResource StudioPanel}">
                     <StackPanel Spacing="12">
                         <Grid ColumnSpacing="10">
                             <Grid.ColumnDefinitions>

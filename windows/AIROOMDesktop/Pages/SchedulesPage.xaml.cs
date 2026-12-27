@@ -85,9 +85,18 @@ public sealed partial class SchedulesPage : HostPage
         isFirst = false;
     }
 
+    void OnShowSchedules(object sender, RoutedEventArgs args)
+    {
+        if (PauseSwitch.IsEnabled) PauseSwitch.Focus(FocusState.Programmatic);
+        // Align the whole card. The pause switch extends above the title.
+        ScheduleList.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
+    }
+
     void ShowSchedules(bool canSave, bool canEdit)
     {
         schedules = View.Entries("schedules").ToDictionary(entry => entry.Key, entry => Client.HostView.Read<ScheduleItem>(entry.Value), StringComparer.OrdinalIgnoreCase);
+        ShowSchedulesButton.Content = T.Of($"查看排程（{schedules.Count}）", $"Schedules ({schedules.Count})");
+        ShowSchedulesButton.Visibility = When(schedules.Count > 0);
         NoSchedules.Visibility = When(schedules.Count == 0);
         Rows.Visibility = When(schedules.Count > 0);
         rows.Show([.. schedules.Keys], (id, row) =>
