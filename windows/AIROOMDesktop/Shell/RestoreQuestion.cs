@@ -24,20 +24,33 @@ internal sealed class RestoreQuestion
     readonly Workstation station;
     readonly HostView view;
     string? asked;
+    ContentDialog? pending;
 
     public RestoreQuestion(MainWindow window, FrameworkElement content, Workstation station)
     {
         (this.window, this.content, this.station) = (window, content, station);
         view = station.Host.Open("restoreQuestion");
         view.Changed += _ => Ask();
+        content.Loaded += (_, _) => Ask();
+        content.Unloaded += (_, _) => Invalidate();
+        Ask();
+    }
+
+    void Invalidate()
+    {
+        // A host restart can reuse the same path for a different question.
+        var previous = pending;
+        pending = null;
+        asked = null;
+        if (previous is { IsLoaded: true }) previous.Hide();
     }
 
     async void Ask()
     {
         var copy = view.IsCurrent ? view.Value<string>("copy") : null;
         if (copy == asked) return;
-        asked = copy;
-        if (copy is null || content.XamlRoot is not { } root) return;
+        Invalidate();
+        if (copy is null || !content.IsLoaded || content.XamlRoot is not { } root) return;
         var path = new TextBlock { Text = copy.Replace('/', '\\'), Style = Words("StudioSubtitle"), IsTextSelectionEnabled = true };
         var dialog = new ContentDialog
         {
@@ -47,11 +60,19 @@ internal sealed class RestoreQuestion
                 Content = new StackPanel { Spacing = 12, MaxWidth = 470, Children = { new TextBlock { Text = Text, Style = Words("StudioBody") }, path } },
             },
             PrimaryButtonText = Replace, PrimaryButtonStyle = (Style)Application.Current.Resources["StudioDangerButton"],
-            CloseButtonText = T.Of("取消", "Cancel"), DefaultButton = ContentDialogButton.Close,
+            // Hide, Escape and an interrupted close all return None. Only an
+            // explicit button choice may discard the pending restore.
+            SecondaryButtonText = T.Of("取消", "Cancel"), DefaultButton = ContentDialogButton.Secondary,
         };
-        var replace = await Dialogs.Show(dialog, root) == ContentDialogResult.Primary;
-        // The core may have been restarted meanwhile, and then nothing is being asked any more.
-        if (asked == copy) await Answer(station, window, replace);
+        asked = copy;
+        pending = dialog;
+        bool Current() => ReferenceEquals(pending, dialog) && content.IsLoaded && ReferenceEquals(content.XamlRoot, root);
+        dialog.Opened += (_, _) => { if (!Current()) dialog.Hide(); };
+        var result = await Dialogs.Show(dialog, root, Current);
+        if (!Current()) return;
+        pending = null;
+        if (result is ContentDialogResult.Primary or ContentDialogResult.Secondary)
+            await Answer(station, window, replace: result == ContentDialogResult.Primary);
     }
 
     public static async Task Answer(Workstation station, MainWindow? window, bool replace)

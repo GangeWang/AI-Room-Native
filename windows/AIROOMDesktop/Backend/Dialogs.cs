@@ -10,11 +10,13 @@ internal static class Dialogs
     static readonly SemaphoreSlim Turn = new(1);
     static ContentDialog? open;
 
-    public static async Task<ContentDialogResult> Show(ContentDialog dialog, XamlRoot root)
+    public static async Task<ContentDialogResult> Show(ContentDialog dialog, XamlRoot root, Func<bool>? stillCurrent = null)
     {
         await Turn.WaitAsync();
         try
         {
+            // Another question can supersede this one while it waits its turn.
+            if (stillCurrent is not null && !stillCurrent()) return ContentDialogResult.None;
             dialog.XamlRoot = root;
             // WinUI writes a title in SemiBold, which smears Chinese.
             if (dialog.Title is string title)
