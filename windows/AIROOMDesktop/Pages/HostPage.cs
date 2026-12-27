@@ -50,6 +50,10 @@ public class HostPage : Page
 
     /// <summary>Once, before the first <see cref="Show"/>.</summary>
     protected virtual void Opened() { }
+
+    internal bool IsShowing(string name, string key) =>
+        IsLoaded && View is { IsCurrent: true, IsGone: false } && View.Name == name && View.Key == key;
+
     protected virtual void Show(Changes changes) { }
     protected virtual void Left() { }
     /// <summary>Sends what the owner typed a moment ago and the page has not sent yet. Called before the window closes.</summary>

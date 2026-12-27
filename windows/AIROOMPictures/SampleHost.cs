@@ -8,6 +8,19 @@ namespace AIROOM.Pictures;
 internal sealed record Sample(string Name, string Route, string Key, IReadOnlyList<JsonElement> Lines, IReadOnlyDictionary<string, string> Attachments,
     IReadOnlyDictionary<string, string> Answers)
 {
+    public void RequireInitialViews()
+    {
+        var views = new HashSet<(string? Name, string? Key)>();
+        foreach (var line in Lines)
+        {
+            var view = (line.GetProperty("view").GetString(), line.GetProperty("key").GetString());
+            if (views.Add(view) && (!line.TryGetProperty("reset", out var reset) || !reset.GetBoolean()))
+                throw new InvalidDataException($"First update is not a complete view in {Name}.");
+        }
+        if (!views.Contains(("shell", "")) || !views.Contains((Route, Key)))
+            throw new InvalidDataException($"Missing initial shell or requested view in {Name}.");
+    }
+
     public static Sample Read(string file)
     {
         var json = JsonDocument.Parse(File.ReadAllText(file)).RootElement;

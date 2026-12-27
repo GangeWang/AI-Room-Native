@@ -245,7 +245,9 @@ public sealed partial class MainWindow : Window
             SidebarTarget.Route place => (place.Tag, place.Key),
             _ => ("home", ""),
         };
-        NavigationTransitionInfo transition = ContentFrame.Content is not null && StudioMotion.Enabled
+        // A detached or hidden frame has no visible entrance to animate. Its
+        // compositor can otherwise keep the outgoing page until the next draw.
+        NavigationTransitionInfo transition = ContentFrame.Content is not null && AppWindow.IsVisible && StudioMotion.Enabled
             ? new EntranceNavigationTransitionInfo() : new SuppressNavigationTransitionInfo();
         ContentFrame.Navigate(Routes[tag], new PageTarget(station, key), transition);
         // Every page starts where it was opened, and the way back is the sidebar.

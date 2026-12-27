@@ -63,6 +63,7 @@ internal static class Program
                     foreach (var file in files)
                     {
                         var sample = Sample.Read(file);
+                        sample.RequireInitialViews();
                         foreach (var theme in Themes) await Draw(sample, theme, stage, queue, output);
                     }
                     using var worker = System.Diagnostics.Process.GetCurrentProcess();
@@ -126,6 +127,7 @@ internal static class Program
             root.Background = StudioTheme.Brush(content, "StudioSidebarBrush");
         station.Host.Start();
         for (var wait = 0; !station.IsOpen && wait < 200; wait++) await Task.Delay(10);
+        if (!station.IsOpen) throw new InvalidOperationException($"Shell did not open for {sample.Name}.");
         SidebarTarget place = sample.Route switch
         {
             "desk" => new SidebarTarget.Member(sample.Key),
@@ -133,9 +135,14 @@ internal static class Program
             _ => new SidebarTarget.Route(sample.Route, sample.Key),
         };
         window.Open(place);
+        var frame = (Frame)content.FindName("ContentFrame");
+        bool Ready() => station.IsOpen && frame.Content is HostPage page && page.IsShowing(sample.Route, sample.Key);
+        for (var wait = 0; !Ready() && wait < 200; wait++) await Task.Delay(10);
+        if (!Ready()) throw new InvalidOperationException($"Requested view did not open for {sample.Name}.");
+
         if (sample.Route == "live")
         {
-            if (content.FindName("ContentFrame") is not Frame { Content: LivePage live })
+            if (frame.Content is not LivePage live)
                 throw new InvalidOperationException("The live page did not open.");
             for (var wait = 0; !live.HasContent && wait < 200; wait++) await Task.Delay(10);
             if (!live.HasContent) throw new InvalidOperationException("The live page did not receive a snapshot.");
@@ -157,6 +164,9 @@ internal static class Program
             await Task.Delay(320);
         }
         await bitmap.RenderAsync(content);
+        if (!Ready() || frame.Content is not FrameworkElement { ActualWidth: > 0, ActualHeight: > 0 })
+            throw new InvalidOperationException($"Requested view not visible in {sample.Name}.");
+        Log.Write($"Verified view {sample.Route} in {sample.Name} {theme}.");
         using var stream = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
         encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, 96, 96,
