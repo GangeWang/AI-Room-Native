@@ -17,6 +17,7 @@ function Assert-DesktopPackageTree {
     param([string] $Directory)
     $required = @(
         'AIROOM.exe','AIROOM.dll','AIROOMClient.dll','AIROOM.deps.json','AIROOM.runtimeconfig.json',
+        'AIROOM.pri','Microsoft.UI.pri','Microsoft.UI.Xaml.Controls.pri',
         'coreclr.dll','hostfxr.dll','hostpolicy.dll','Microsoft.WindowsAppRuntime.dll','Microsoft.UI.Xaml.dll',
         'vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll','Assets/airoom.ico','Assets/airoom.png',
         'Assets/ARTWORK_NOTICE.txt','LICENSE.md','Cutover.zh-Hant.md','Licenses/Runtime/sources.json','Licenses/Runtime/Swift.txt',
