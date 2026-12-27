@@ -38,7 +38,14 @@ internal static class Program
         if (args.Length < 2) return 2;
         var output = Directory.CreateDirectory(args[1]).FullName;
         Log.File = Path.Combine(output, "log.txt");
-        File.Delete(Log.File);
+        if (!PictureBatches.IsWorker(args)) File.Delete(Log.File);
+        string[] files;
+        try
+        {
+            files = PictureBatches.SelectFiles(args);
+            if (PictureBatches.Run(args, files) is int result) return result;
+        }
+        catch (Exception error) { Log.Write($"FAIL {error}"); return 1; }
         var failures = 0;
         WinRT.ComWrappersSupport.InitializeComWrappers();
         Application.Start(_ =>
@@ -53,16 +60,17 @@ internal static class Program
                 {
                     var stage = new Canvas();
                     var window = new Window { Content = stage };
-                    foreach (var file in Directory.GetFiles(args[0], "*.json").Order())
+                    foreach (var file in files)
                     {
-                        if (args.Length > 2 && !args[2..].Any(part => Path.GetFileName(file).Contains(part))) continue;
                         var sample = Sample.Read(file);
                         foreach (var theme in Themes) await Draw(sample, theme, stage, queue, output);
                     }
+                    using var worker = System.Diagnostics.Process.GetCurrentProcess();
+                    Log.Write($"Rendered {files.Length} samples, peak working set {worker.PeakWorkingSet64} bytes.");
                     GC.KeepAlive(window);
                 }
                 catch (Exception error) { Log.Write($"FAIL {error}"); failures++; }
-                // The windows that were never shown would keep the program alive.
+                // The hidden staging window would otherwise keep the program alive.
                 Environment.Exit(failures == 0 ? 0 : 1);
             });
         });
@@ -87,11 +95,26 @@ internal static class Program
         var station = new Workstation(() => new SampleHost(sample), @"C:\sample", action => queue.TryEnqueue(() => action()));
         var preferences = new Preferences(Path.Combine(output, "no-preferences")) { Theme = theme };
         var window = new MainWindow(station, preferences);
+        try
+        {
+            await Render(window, station, sample, theme, stage, output);
+        }
+        finally
+        {
+            // Each sample owns a native frame, a client and two in-memory pipes.
+            // Detaching the rendered content alone keeps those alive for the run.
+            stage.Children.Clear();
+            try { await station.Host.Quit(force: true); }
+            finally { window.Close(); }
+        }
+    }
+
+    static async Task Render(MainWindow window, Workstation station, Sample sample, string theme, Canvas stage, string output)
+    {
         // The window itself is never shown; its content is drawn on a stage of its own.
         var content = (FrameworkElement)window.Content;
         window.Content = null;
         (content.Width, content.Height) = (Width, Height);
-        stage.Children.Clear();
         stage.Children.Add(content);
         stage.UpdateLayout();
         // Mica is drawn behind the window and is absent from RenderTargetBitmap.
@@ -135,6 +158,5 @@ internal static class Program
         stream.Seek(0);
         await using (var file = File.Create(Path.Combine(output, $"{sample.Name}-{theme}.png"))) await stream.AsStreamForRead().CopyToAsync(file);
         Log.Write($"{sample.Name} {theme} {bitmap.PixelWidth}x{bitmap.PixelHeight}");
-        stage.Children.Clear();
     }
 }

@@ -39,7 +39,8 @@
 不必開視窗，也不會碰到任何人的資料：
 
 1. 從倉庫根目錄 `swift build --build-tests`，設定 `AIROOM_SAMPLES` 為 `windows/AIROOMPictures/Samples` 的完整路徑，再 `swift test --filter AIROOMHostTests`。
-2. 建置並執行 `AIROOMPictures <樣本資料夾> <輸出資料夾> [名稱的一部分]`。
+2. 用 `dotnet build windows/AIROOMPictures/AIROOMPictures.csproj -c Debug -p:Platform=x64` 建置。在預設的 `bin/x64/Debug/net10.0-windows10.0.19041.0/win-x64` 目錄執行 `AIROOMPictures <樣本資料夾> <輸出資料夾> [名稱的一部分]`。請使用新的輸出目錄。本機試過另指定 `dotnet build --output`，結果缺少編譯後的 XAML 檔案，開啟第一頁即失敗。
+3. 工具依檔名排序，每批最多 8 份樣本。每份產生淺色與深色各一張，整批結束才啟動下一批。看 `log.txt` 核對尺寸、批次記憶體峰值及第一個失敗位置。某批失敗時工具會以非零狀態結束，後續批次尚未繪製。
 
 畫面打開時會問宿主的內容（例如展開的匯報），由測試把回答放在樣本的 `answers`，照呼叫名稱對應。
 
