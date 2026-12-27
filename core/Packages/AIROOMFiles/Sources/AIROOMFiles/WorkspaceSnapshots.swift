@@ -39,7 +39,12 @@ public struct WorkspaceSnapshots {
             for name in try manager.contentsOfDirectory(atPath: directory.path) {
                 let url = directory.appendingPathComponent(name)
                 switch try entries.entry(at: url)?.kind {
-                case .regular: files[prefix + name] = url
+                case .regular:
+                    // NTFS can store distinct spellings that Swift treats as
+                    // one key. An incomplete undo could discard both originals.
+                    guard files.updateValue(url, forKey: prefix + name) == nil else {
+                        throw WorkspaceFileError.unsafeFile(url.path)
+                    }
                 case .directory: try add(url, prefix + name + "/")
                 case .other: break
                 case nil: throw WorkspaceFileError.missing(url.path)

@@ -79,5 +79,42 @@ final class WindowsDeskBoundaryTests: XCTestCase {
             XCTAssertEqual(try fm.contentsOfDirectory(atPath: outside.path).sorted(), ["undo.json", "work"])
         }
     }
+
+    func testPersonalUndoKeepsBothOriginalsWhenNTFSNamesShareOneSwiftKey() throws {
+        try insideFixture { _, desk, topic in
+            let home = try desk.personalFolder(.claude)
+            let names = ["\u{E9}.txt", "e\u{301}.txt"]
+            let first = home.appendingPathComponent(names[0])
+            let second = home.appendingPathComponent(names[1])
+            try Data("A".utf8).write(to: first, options: .withoutOverwriting)
+            try Data("B".utf8).write(to: second, options: .withoutOverwriting)
+            XCTAssertNotEqual(try WorkspaceRoot.readRegularFile(first).identity, try WorkspaceRoot.readRegularFile(second).identity)
+            try desk.beginRound(topic: topic, agent: .claude, original: "")
+            for file in [first, second] { try Data("C".utf8).write(to: file) }
+            try desk.finishRound(topic: topic, agent: .claude, original: "")
+            XCTAssertTrue(desk.canUndo(topic: topic))
+            XCTAssertThrowsError(try desk.undoRound(topic: topic, agent: .claude, original: "")) { error in
+                guard case WorkspaceError.unsafeFile = error else { return XCTFail("Unexpected error \(error)") }
+            }
+            XCTAssertTrue(desk.canUndo(topic: topic))
+            for file in [first, second] { XCTAssertEqual(try Data(contentsOf: file), Data("C".utf8)) }
+            let work = desk.root.appendingPathComponent("rounds/\(topic.uuidString)/work", isDirectory: true)
+            XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent(names[0])), Data("A".utf8))
+            XCTAssertEqual(try Data(contentsOf: work.appendingPathComponent(names[1])), Data("B".utf8))
+        }
+    }
+
+    func testPersonalUndoKeepsANoncollidingDecomposedNameUsable() throws {
+        try insideFixture { _, desk, topic in
+            let file = try desk.personalFolder(.claude).appendingPathComponent("e\u{301}.txt")
+            try Data("before".utf8).write(to: file, options: .withoutOverwriting)
+            try desk.beginRound(topic: topic, agent: .claude, original: "")
+            try Data("after".utf8).write(to: file)
+            try desk.finishRound(topic: topic, agent: .claude, original: "")
+            try desk.undoRound(topic: topic, agent: .claude, original: "")
+            XCTAssertEqual(try Data(contentsOf: file), Data("before".utf8))
+            XCTAssertFalse(desk.canUndo(topic: topic))
+        }
+    }
 }
 #endif
