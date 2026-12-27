@@ -52,7 +52,8 @@ public sealed class WorkspaceStaging
     public string WorkingDirectory(Guid id) => Path.Combine(StageDirectory(id), "work");
     public string BaselineDirectory(Guid id) => Path.Combine(StageDirectory(id), "baseline");
 
-    internal string CheckRecovery(Guid id) => WorkspaceRecovery.CheckStage(StageDirectory(id));
+    internal string CheckRecovery(Guid id, bool requireClean = false) =>
+        WorkspaceRecovery.CheckStage(StageDirectory(id), requireClean);
 
     /// <summary>
     /// Rejects links before copying, so copying cannot dereference a link
@@ -233,7 +234,7 @@ public sealed class WorkspaceStaging
         {
             throw WorkspaceError.UnsafeFile("來源與工作副本路徑互相包含");
         }
-        var rollback = CheckRecovery(id);
+        var rollback = CheckRecovery(id, requireClean: true);
         var changed = Changes(id);
         if (changed.Count == 0) return changed;
         var initial = Inventory(BaselineDirectory(id));
@@ -255,7 +256,7 @@ public sealed class WorkspaceStaging
         if (conflicts.Count > 0) throw WorkspaceError.Conflict(conflicts);
 
         // Capture each changed file before writing, to permit rollback on I/O errors.
-        Directory.CreateDirectory(rollback);
+        var batch = WorkspaceBackup.Begin(rollback);
         var undo = new Stack<Action>();
         var keepRollback = false;
         try
@@ -315,10 +316,7 @@ public sealed class WorkspaceStaging
         }
         finally
         {
-            if (!keepRollback)
-            {
-                try { WorkspaceCleanup.DeleteDirectory(rollback); } catch { /* best effort */ }
-            }
+            if (!keepRollback) batch.Finish();
         }
         return changed;
     }
@@ -373,7 +371,7 @@ public sealed class WorkspaceStaging
         {
             throw WorkspaceError.UnsafeFile(directory);
         }
-        CheckRecovery(id);
+        CheckRecovery(id, requireClean: true);
         if (Directory.Exists(directory)) WorkspaceCleanup.DeleteDirectory(directory);
     }
 
