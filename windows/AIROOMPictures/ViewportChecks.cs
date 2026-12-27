@@ -47,7 +47,8 @@ internal static class ViewportChecks
     // silently turn a preview of the first screen into a preview of the second.
     internal static async Task Verify(FrameworkElement root, string sample)
     {
-        if (sample is not ("desk-replying" or "empty-live" or "live-before-english" or "live-before-show" or
+        if (sample is not ("desk-compare-blocked" or "desk-compare-english" or "desk-compare-unavailable" or
+            "desk-replying" or "empty-live" or "live-before-english" or "live-before-show" or
             "roundtable-preparing" or "roundtable-reveal" or "roundtable-discussing" or "roundtable-confirmed" or
             "projects-writer-none" or "projects-writer-round" or "projects-writer-summary" or "projects-writer-menu" or
             "projects-running-here" or "projects-running-elsewhere" or
@@ -62,6 +63,31 @@ internal static class ViewportChecks
             case "projects-running-elsewhere":
                 VerifyProjectControls(Find<FrameworkElement>(page, "Header"), sample == "projects-running-here");
                 VerifyRoundProgress(page);
+                break;
+            case "desk-compare-blocked":
+            case "desk-compare-english":
+            case "desk-compare-unavailable":
+                bool unavailable = sample == "desk-compare-unavailable";
+                var notice = Find<AIROOM.Desktop.Controls.StudioNotice>(page, "ComparisonNotice");
+                var comparison = Find<FrameworkElement>(page, "Comparison");
+                RequireVisible(page, comparison);
+                if (!notice.Text.Contains(unavailable ? "work" : ".env", StringComparison.Ordinal) ||
+                    !notice.Text.Contains(sample == "desk-compare-english" ? "Changes are unknown" : "尚未確認變更", StringComparison.Ordinal) ||
+                    Find<FrameworkElement>(page, "Changes").Visibility != Visibility.Collapsed)
+                    throw new InvalidOperationException("A failed comparison must hide the previous changes and explain why.");
+                foreach (var name in new[] { "ShowCopy", "CompareAgain", "UndoCopy", "DiscardCopy", "SendButton" })
+                {
+                    var button = Find<Button>(page, name);
+                    if (unavailable && name == "UndoCopy")
+                    {
+                        if (button.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Unsafe undo action.");
+                        continue;
+                    }
+                    RequireVisible(page, button);
+                    bool enabled = name != "DiscardCopy" || !unavailable;
+                    if (name != "SendButton" && button.IsEnabled != enabled)
+                        throw new InvalidOperationException($"Unexpected comparison action state for {name}.");
+                }
                 break;
             case "desk-replying":
                 var member = Find<TextBlock>(page, "MemberName");

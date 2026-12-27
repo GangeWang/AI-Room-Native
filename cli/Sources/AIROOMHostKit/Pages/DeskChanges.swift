@@ -2,6 +2,9 @@ import AIROOMCore
 import AIROOMIdentity
 import AIROOMWording
 import Foundation
+#if os(Windows)
+import AIROOMFiles
+#endif
 
 /// What a member changed in a task copy: reading it, writing it back, throwing it away,
 /// undoing a round, and clearing up after one of these was cut off.
@@ -13,6 +16,20 @@ final class DeskChanges {
     /// checks that nothing changed since.
     private var notices: [UUID: (number: Int, notice: DeskWorkspace.RecoveryNotice)] = [:]
     private var lastNumber = 0
+    private var displayed: [MemberID: (number: Int, state: Failure)] = [:]
+
+    private struct Failure: Equatable {
+        let topic: UUID, folder: String, location: String, message: String, canUndo: Bool
+        #if os(Windows)
+        var directory: TransactionFiles.Entry?
+        #endif
+    }
+    struct ComparisonActions: Encodable, Equatable {
+        let number: Int?, copy: String, canUndo: Bool
+    }
+    private struct Decision: Decodable {
+        let agent: MemberID, topic: UUID?, comparison: Int?
+    }
 
     init(door: DeskDoor) { self.door = door }
 
@@ -43,7 +60,42 @@ final class DeskChanges {
 
     func comparisonProblem(_ topic: Conversation) -> String? {
         guard host.desk.engine.recoveryNotices[topic.id] == nil, let error = host.desk.engine.comparisonFailures[topic.id] else { return nil }
-        return door.words.pick("無法比對工作副本和基準。", "Cannot compare the task copy with its baseline. ") + door.words.error(error.cause)
+        let words = door.words
+        return words.onWindows(DeskPresentation(language: words.language).comparisonFailure(error.cause))
+    }
+
+    /// A failed comparison is never a list of changes. An explicit decision
+    /// can apply only to the same topic, copy and failure the owner just saw.
+    func comparisonActions(_ topic: Conversation) -> ComparisonActions? {
+        guard let state = failure(topic) else { displayed[topic.agent] = nil; return nil }
+        #if os(Windows)
+        // A missing or unidentifiable directory may still be shown or retried.
+        guard state.directory?.kind == .directory else {
+            displayed[topic.agent] = nil
+            return ComparisonActions(number: nil, copy: state.location, canUndo: false)
+        }
+        #endif
+        if let seen = displayed[topic.agent], seen.state == state {
+            return ComparisonActions(number: seen.number, copy: state.location, canUndo: state.canUndo)
+        }
+        lastNumber += 1
+        displayed[topic.agent] = (lastNumber, state)
+        return ComparisonActions(number: lastNumber, copy: state.location, canUndo: state.canUndo)
+    }
+
+    private func failure(_ topic: Conversation) -> Failure? {
+        guard !topic.workFolder.isEmpty, let message = comparisonProblem(topic),
+              let issue = host.desk.engine.comparisonFailures[topic.id] else { return nil }
+        var state = Failure(topic: topic.id, folder: topic.workFolder, location: issue.copy.path, message: message,
+                            canUndo: host.desk.engine.undoable.contains(topic.id))
+        #if os(Windows)
+        // The same path and failure message can belong to a replacement copy.
+        // The core can also point at a parent folder for inspection when work is missing.
+        if host.desk.engine.folderURL(for: topic.agent)?.path == issue.copy.path {
+            state.directory = try? TransactionFiles().entry(at: issue.copy)
+        }
+        #endif
+        return state
     }
 
     func recovery(_ topic: Conversation) -> Recovery? {
@@ -70,12 +122,15 @@ final class DeskChanges {
             try copy(of: with.agent)
             return try door.carryOut { engine.applyChanges(with.agent) }
         }
-        commands.onAsk("desk.discard") { [self] (with: DeskDoor.Agent) in
-            try copy(of: with.agent)
+        commands.onAsk("desk.discard") { [self] (with: Decision) in
+            let topic = try checkedTopic(with.agent, decision: with)
+            if with.comparison == nil {
+                guard !topic.workFolder.isEmpty, engine.changes[topic.id]?.isEmpty == false else { throw door.refusal(.nothingChanged) }
+            }
             return try door.carryOut { engine.discardCopy(with.agent) }
         }
-        commands.onAsk("desk.undo") { [self] (with: DeskDoor.Agent) in
-            try undoable(with.agent)
+        commands.onAsk("desk.undo") { [self] (with: Decision) in
+            try undoable(with.agent, decision: with)
             var review: (topic: UUID, changes: [FileChange])?
             let answer = try door.carryOut { review = engine.requestUndo(with.agent) }
             return UndoAnswer(notice: answer.notice, topic: review?.topic, review: review?.changes)
@@ -100,12 +155,18 @@ final class DeskChanges {
         }
     }
 
-    private func checkedTopic(_ agent: MemberID) throws -> Conversation {
+    private func checkedTopic(_ agent: MemberID, decision: Decision? = nil) throws -> Conversation {
         let topic = try door.openTopic(of: agent)
         try door.canSave()
+        if let asked = decision?.topic, topic.id != asked { throw door.refusal(.comparisonChanged) }
         host.desk.engine.refresh(topic.id)
         guard host.desk.engine.recoveryNotices[topic.id] == nil else { throw door.refusal(.needsRecovery) }
-        if let problem = comparisonProblem(topic) { throw HostError("comparisonFailed", problem) }
+        if let number = decision?.comparison {
+            guard decision?.topic == topic.id, let shown = displayed[agent], shown.number == number,
+                  shown.state == failure(topic) else { throw door.refusal(.comparisonChanged) }
+        } else if let problem = comparisonProblem(topic) {
+            throw HostError("comparisonFailed", problem)
+        }
         return topic
     }
 
@@ -118,8 +179,8 @@ final class DeskChanges {
     }
 
     @discardableResult
-    private func undoable(_ agent: MemberID) throws -> Conversation {
-        let topic = try checkedTopic(agent)
+    private func undoable(_ agent: MemberID, decision: Decision? = nil) throws -> Conversation {
+        let topic = try checkedTopic(agent, decision: decision)
         guard host.desk.engine.undoable.contains(topic.id) else { throw door.refusal(.nothingToUndo) }
         return topic
     }

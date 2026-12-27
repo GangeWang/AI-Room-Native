@@ -409,6 +409,125 @@ final class DeskPageTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("cover.txt").path))
     }
 
+    private func comparisonFailure(english: Bool = false) async throws -> (URL, URL, [String: Any]) {
+        var saved = Self.state(Self.exchange)
+        if english { saved.settings.language = .english }
+        try await open(saved)
+        let folder = try original()
+        try await round(in: folder)
+        let copy = bench.data.appendingPathComponent("desk/copies/\(SampleTestCase.id(1).uuidString)/work")
+        let extra = copy.appendingPathComponent(".env")
+        // Stabilize the synthetic message IDs and dates before the host produces the samples.
+        var topic = bench.host.archive.conversations[0]
+        for index in topic.messages.indices {
+            topic.messages[index].id = SampleTestCase.id(index + 100)
+            topic.messages[index].createdAt = SampleTestCase.now.addingTimeInterval(Double(index) * 60)
+        }
+        topic.updatedAt = SampleTestCase.now.addingTimeInterval(240)
+        bench.host.state.archive.conversations[0] = topic
+        try Data("fixture-only".utf8).write(to: extra)
+        try await bench.desk("look")
+        try await bench.wait("failed comparison") { bench.value("comparisonProblem") != nil && bench.value("changes") == nil }
+        let reason = try XCTUnwrap(bench.value("comparisonProblem") as? String)
+        XCTAssertTrue(reason.contains(".env"), reason)
+        XCTAssertTrue(reason.contains(english ? "Changes are unknown" : "尚未確認變更"), reason)
+        if english { XCTAssertNil(reason.range(of: #"\p{Han}"#, options: .regularExpression), reason) }
+        let offer = bench.object("comparisonActions")
+        let revealed = try XCTUnwrap(offer["copy"] as? String)
+        XCTAssertEqual(URL(fileURLWithPath: revealed).resolvingSymlinksInPath().path, copy.resolvingSymlinksInPath().path)
+        XCTAssertEqual(offer["canUndo"] as? Bool, true)
+        let number = try XCTUnwrap(offer["number"] as? Int)
+        return (folder, extra, ["topic": SampleTestCase.id(1).uuidString, "comparison": number])
+    }
+
+    func testAnEnglishComparisonFailureCanBeRetriedWithoutApprovingOldChanges() async throws {
+        let (folder, extra, shown) = try await comparisonFailure(english: true)
+        try await bench.sample("desk-compare-english")
+        for action in ["apply", "discard", "undo"] { try await bench.refused(action, code: "comparisonFailed") }
+        try await bench.refused("apply", shown, code: "comparisonFailed")
+        try await bench.refused("preview", ["path": "index.html"], code: "comparisonFailed")
+        try FileManager.default.removeItem(at: extra)
+        try await bench.refused("discard", shown, code: "comparisonChanged")
+        try await bench.desk("look")
+        try await bench.wait("live changes") { bench.object("changes")["count"] as? Int == 3 && bench.value("comparisonProblem") == nil }
+        XCTAssertNil(bench.value("comparisonActions"))
+        try await bench.refused("undo", shown, code: "comparisonChanged")
+        try await bench.desk("apply")
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("index.html"), encoding: .utf8), "<h1>新茶上市</h1>\n")
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent(".env"), encoding: .utf8), "KEY=1\n")
+    }
+
+    func testConfirmedDiscardDuringFailedComparisonIsScopedToTheShownTopic() async throws {
+        let (folder, extra, shown) = try await comparisonFailure()
+        try await bench.sample("desk-compare-blocked")
+        var wrong = shown
+        wrong["topic"] = UUID().uuidString
+        try await bench.refused("discard", wrong, code: "comparisonChanged")
+        wrong = shown
+        wrong["comparison"] = -1
+        try await bench.refused("discard", wrong, code: "comparisonChanged")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: extra.path))
+        try await bench.desk("discard", shown)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: extra.path))
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("index.html"), encoding: .utf8), "<h1>茶</h1>\n")
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent(".env"), encoding: .utf8), "KEY=1\n")
+    }
+
+    func testConfirmedUndoDuringFailedComparisonUsesTheSnapshot() async throws {
+        let (folder, extra, shown) = try await comparisonFailure()
+        try await bench.desk("undo", shown)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: extra.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: extra.deletingLastPathComponent().appendingPathComponent("old/menu-2019.html").path))
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("index.html"), encoding: .utf8), "<h1>茶</h1>\n")
+    }
+
+    #if os(Windows)
+    func testNonDirectoryInsteadOfTheCopyHasNoApprovalNumber() async throws {
+        let (_, extra, shown) = try await comparisonFailure()
+        let work = extra.deletingLastPathComponent()
+        try FileManager.default.moveItem(at: work, to: bench.root.appendingPathComponent("parked-work"))
+        try Data("owner".utf8).write(to: work)
+        try await bench.refused("discard", shown, code: "comparisonChanged")
+        try await bench.desk("look")
+        try await bench.wait("unavailable copy") {
+            bench.value("comparisonProblem") != nil && bench.object("comparisonActions")["number"] == nil
+        }
+        XCTAssertNotNil(bench.object("comparisonActions")["copy"])
+        XCTAssertEqual(bench.object("comparisonActions")["canUndo"] as? Bool, false)
+        try await bench.sample("desk-compare-unavailable")
+        for action in ["apply", "discard", "undo"] { try await bench.refused(action, code: "comparisonFailed") }
+        XCTAssertEqual(try Data(contentsOf: work), Data("owner".utf8))
+    }
+
+    func testReplacingTheCopyAtTheSamePathRevokesDiscardAndUndo() async throws {
+        let (folder, extra, shown) = try await comparisonFailure()
+        let work = extra.deletingLastPathComponent()
+        let parked = bench.root.appendingPathComponent("parked-work")
+        try FileManager.default.moveItem(at: work, to: parked)
+        try FileManager.default.copyItem(at: parked, to: work)
+        let note = work.appendingPathComponent("owner.txt")
+        try Data("owner".utf8).write(to: note)
+        for action in ["discard", "undo"] { try await bench.refused(action, shown, code: "comparisonChanged") }
+        XCTAssertEqual(try Data(contentsOf: note), Data("owner".utf8))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: parked.appendingPathComponent(".env").path))
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent("index.html"), encoding: .utf8), "<h1>茶</h1>\n")
+        try await bench.desk("look")
+        try await bench.wait("replacement receipt") { bench.object("comparisonActions")["number"] as? Int != shown["comparison"] as? Int }
+        XCTAssertNotNil(bench.object("comparisonActions")["number"])
+    }
+    #endif
+
+    func testChangingTheFailureRevokesThePreviousConfirmation() async throws {
+        let (_, extra, shown) = try await comparisonFailure()
+        let baseline = extra.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("baseline")
+        try FileManager.default.moveItem(at: baseline, to: bench.root.appendingPathComponent("saved-baseline"))
+        for action in ["undo", "discard"] { try await bench.refused(action, shown, code: "comparisonChanged") }
+        try await bench.desk("look")
+        try await bench.wait("snapshot unavailable") { bench.object("comparisonActions")["canUndo"] as? Bool == false }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: extra.path))
+        XCTAssertNotEqual(bench.object("comparisonActions")["number"] as? Int, shown["comparison"] as? Int)
+    }
+
     func testMissingBaselineIsExplainedAndCannotBeDiscarded() async throws {
         try await open(Self.state(Self.exchange))
         let folder = try original()
@@ -421,6 +540,12 @@ final class DeskPageTests: XCTestCase {
         XCTAssertTrue((bench.value("comparisonProblem") as? String)?.contains("baseline") == true)
         for action in ["apply", "discard", "undo"] { try await bench.refused(action, code: "comparisonFailed") }
         XCTAssertTrue(FileManager.default.fileExists(atPath: copy.appendingPathComponent("work/cover.txt").path))
+        try await bench.call("settings.setLanguage", ["value": "en"])
+        try await bench.desk("look")
+        try await bench.wait("English message") { (bench.value("comparisonProblem") as? String)?.contains("Changes are unknown") == true }
+        let reason = try XCTUnwrap(bench.value("comparisonProblem") as? String)
+        XCTAssertTrue(reason.contains("baseline"), reason)
+        XCTAssertNil(reason.range(of: #"\p{Han}"#, options: .regularExpression), reason)
         try FileManager.default.moveItem(at: saved, to: baseline)
         try await bench.desk("look")
         try await bench.wait("compared again") { bench.object("changes")["count"] as? Int == 3 && bench.value("comparisonProblem") == nil }

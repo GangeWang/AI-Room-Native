@@ -24,6 +24,7 @@ extension HostWords {
     /// Only seen when the page was a moment behind; it does not offer what cannot be done.
     func deskRefusal(_ why: DeskDoor.Refusal) -> String {
         switch why {
+        case .comparisonChanged: pick("話題或工作副本已改變，請重新比對後再決定。", "The topic or task copy changed. Compare it again before deciding.")
         case .closed: notEditable()
         case .busy: MemberPresentation(language: language).text(.busy(MemberID(rawValue: "")))
         case .notSaved: notSaving()

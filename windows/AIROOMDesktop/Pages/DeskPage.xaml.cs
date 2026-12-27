@@ -19,6 +19,7 @@ public sealed partial class DeskPage : HostPage
     internal sealed record Topic(Guid Id, string Title, string Model, string Effort, string WorkFolder, bool Continues, bool CanProposeMemories, bool IsProposingMemories);
     sealed record Message(bool IsOwn, string Body, DateTimeOffset CreatedAt, IReadOnlyList<AttachmentInfo> Attachments, string? ModelUsed, string? State);
     sealed record ChangeState(IReadOnlyList<ChangedFile> Files, int Count, bool CanUndo);
+    sealed record ComparisonState(int? Number, string Copy, bool CanUndo);
     sealed record RecoveryState(int Number, string Action, bool CanFinishManually, string Record);
     sealed record Said(string? Notice);
     sealed record AttachAnswer(int Added, string? Problem);
@@ -32,6 +33,7 @@ public sealed partial class DeskPage : HostPage
     Member? member;
     Topic? topic;
     RecoveryState? recovery;
+    ComparisonState? comparison;
     IReadOnlyList<AttachmentInfo> attachments = [];
     string? attachmentProblem;
     bool isBusy, canEdit, canSave, isSending, isCompact, isNarrow, hadKeyboard;
@@ -59,6 +61,12 @@ public sealed partial class DeskPage : HostPage
         RecoverButton.Content = T.Of("回復到操作前", "Recover previous state");
         FinishRecoveryButton.Content = T.Of("我已手動處理", "I finished manual recovery");
         ShowRecordButton.Content = T.Of("在檔案總管顯示", "Show in File Explorer");
+        ShowCopy.Content = T.Of("在檔案總管顯示", "Show in File Explorer");
+        CompareAgain.Content = T.Of("重新比對", "Compare again");
+        UndoCopy.Content = T.Of("撤銷最近一輪", "Undo last round");
+        DiscardCopy.Content = T.Of("丟棄工作副本", "Discard copy");
+        UndoCopy.Click += (_, _) => Undo();
+        DiscardCopy.Click += (_, _) => Discard();
         StopButton.Content = T.Of("停止", "Stop");
         ToolTipService.SetToolTip(SendButton, "Ctrl+Enter");
         AutomationProperties.SetName(BusyRing, T.Of("正在工作", "Working"));
@@ -283,8 +291,13 @@ public sealed partial class DeskPage : HostPage
     void ShowChanges()
     {
         var problem = View.Value<string>("comparisonProblem");
-        ComparisonNotice.Visibility = When(problem is not null && recovery is null);
+        Comparison.Visibility = When(problem is not null && recovery is null);
         ComparisonNotice.Text = problem ?? "";
+        comparison = problem is not null && recovery is null ? View.Value<ComparisonState>("comparisonActions") : null;
+        ComparisonActions.Visibility = When(comparison is not null);
+        CompareAgain.IsEnabled = canSave && !isBusy;
+        DiscardCopy.IsEnabled = UndoCopy.IsEnabled = CompareAgain.IsEnabled && comparison?.Number is not null;
+        UndoCopy.Visibility = When(comparison?.CanUndo == true);
         var files = View.Value<ChangeState>("changes") ?? new([], 0, false);
         var set = new ChangeSet(files.Files, files.Count, topic is { WorkFolder.Length: > 0 }, files.CanUndo);
         Changes.Visibility = When(recovery is null && problem is null && !set.IsEmpty);
@@ -422,19 +435,37 @@ public sealed partial class DeskPage : HostPage
             await ChangeDialogs.ShowSides(XamlRoot, file.Path, sides.Before, sides.After);
     }
 
+    void OnShowCopy(object sender, RoutedEventArgs args)
+    {
+        if (comparison is { } current) Reveal(current.Copy);
+    }
+
+    async void OnCompareAgain(object sender, RoutedEventArgs args) => await Station.Do("desk.look", Agent);
+
+    bool StillShown(Guid id, ComparisonState? issue) =>
+        IsLoaded && View.IsCurrent && !View.IsGone && !isBusy && canSave && topic?.Id == id &&
+        comparison == issue && issue is not { Number: null };
+
     async void Discard()
     {
+        if (topic is not { } shown) return;
+        var issue = comparison;
         if (await Dialogs.Confirm(XamlRoot, T.Of("丟棄工作副本？", "Discard the task copy?"),
-                T.Of("丟棄這份工作副本的所有改動？原資料夾不受影響。", "Discard every change in this task copy? The original folder is untouched."), T.Of("丟棄工作副本", "Discard task copy")))
-            await Tell("desk.discard");
+                T.Of("丟棄這份工作副本的所有改動？原資料夾不受影響。", "Discard every change in this task copy? The original folder is untouched."), T.Of("丟棄工作副本", "Discard task copy"))
+            && StillShown(shown.Id, issue))
+            await Tell("desk.discard", new { agent = Target.Key, topic = shown.Id, comparison = issue?.Number });
     }
 
     async void Undo()
     {
+        if (topic is not { } shown) return;
+        var issue = comparison;
         if (!await Dialogs.Confirm(XamlRoot, T.Of("撤銷最近一輪？", "Undo the last round?"),
                 T.Of("恢復到這一輪開始前的樣子；已寫回的原檔案也一起恢復。成員在這一輪的改動不會留下。",
                     "Restore the state before this round, including files already applied. What the member changed in it is not kept."), T.Of("撤銷最近一輪", "Undo last round"))) return;
-        if (await Station.Ask<UndoAnswer>("desk.undo", Agent) is not { } answer) return;
+        if (!StillShown(shown.Id, issue)) return;
+        var decision = new { agent = Target.Key, topic = shown.Id, comparison = issue?.Number };
+        if (await Station.Ask<UndoAnswer>("desk.undo", decision) is not { } answer) return;
         if (answer.Notice is { Length: > 0 } words) Station.Tell(words);
         // The round was cut off, so what changed may not all be the member's. Nothing is undone yet.
         if (answer.Review is { Count: > 0 } files && await ChangeDialogs.ChooseFiles(XamlRoot, files) is { Count: > 0 } paths)

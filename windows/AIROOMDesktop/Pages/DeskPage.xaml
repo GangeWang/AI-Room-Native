@@ -62,7 +62,17 @@
                             <Button x:Name="ShowRecordButton" Style="{StaticResource StudioButton}" Click="OnShowRecord" />
                         </StackPanel>
                     </StackPanel>
-                    <controls:StudioNotice x:Name="ComparisonNotice" Glyph="&#xE7BA;" Visibility="Collapsed" />
+                    <StackPanel x:Name="Comparison" Spacing="8" Visibility="Collapsed">
+                        <ScrollViewer MaxHeight="80" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+                            <controls:StudioNotice x:Name="ComparisonNotice" Glyph="&#xE7BA;" AutomationProperties.LiveSetting="Polite" />
+                        </ScrollViewer>
+                        <controls:StudioWrapPanel x:Name="ComparisonActions">
+                            <Button x:Name="ShowCopy" Style="{StaticResource StudioSmallButton}" Click="OnShowCopy" />
+                            <Button x:Name="CompareAgain" Style="{StaticResource StudioSmallButton}" Click="OnCompareAgain" />
+                            <Button x:Name="UndoCopy" Style="{StaticResource StudioSmallButton}" />
+                            <Button x:Name="DiscardCopy" Style="{StaticResource StudioSmallButton}" />
+                        </controls:StudioWrapPanel>
+                    </StackPanel>
                     <controls:ChangeReview x:Name="Changes" Visibility="Collapsed" />
                     <controls:WithheldFiles x:Name="Withheld" Visibility="Collapsed" />
                     <controls:StudioNotice x:Name="AttachmentNotice" Glyph="&#xE7BA;" Visibility="Collapsed" />

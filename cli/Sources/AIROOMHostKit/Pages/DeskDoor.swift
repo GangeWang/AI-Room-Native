@@ -12,7 +12,7 @@ struct DeskDoor {
 
     enum Refusal: String {
         case closed, busy, notSaved, notWorking, notHere, stillEmpty, alreadyOpen, nothingToRemember, nothingToSend, needsRecovery, notSent
-        case noSuchAttachment, noSuchFolder, sameFolder, noFolder, noSuchModel, noSuchEffort, fixedModels
+        case comparisonChanged, noSuchAttachment, noSuchFolder, sameFolder, noFolder, noSuchModel, noSuchEffort, fixedModels
         case nothingChanged, nothingToUndo, nothingToRecover, recoveryChanged, noSuchFile
     }
 
