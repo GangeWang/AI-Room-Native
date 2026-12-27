@@ -48,15 +48,20 @@ public final class WorkspaceStaging {
                       releases: releases, copies: WorkspaceCopies())
     }
 
-    init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024,
-         releases: ReleasedFiles = .shared,
-         copies: WorkspaceCopies) throws {
+    convenience init(storage: URL, maximumFiles: Int = 2000, maximumBytes: Int64 = 256 * 1024 * 1024,
+                     releases: ReleasedFiles = .shared, copies: WorkspaceCopies) throws {
+        self.init(reading: storage, copies: copies, maximumFiles: maximumFiles, maximumBytes: maximumBytes, releases: releases)
+        try copies.create(self.storage, privateRoot: true)
+    }
+
+    /// Inspecting an interrupted round must not create its storage or change permissions.
+    init(reading storage: URL, copies: WorkspaceCopies, maximumFiles: Int = 2000,
+         maximumBytes: Int64 = 256 * 1024 * 1024, releases: ReleasedFiles = .shared) {
         self.copies = copies
         self.storage = storage.standardizedFileURL
         self.releases = releases
         self.maximumFiles = maximumFiles
         self.maximumBytes = maximumBytes
-        try copies.create(self.storage, privateRoot: true)
     }
 
     public func stageDirectory(_ id: UUID) -> URL { storage.appendingPathComponent(id.uuidString, isDirectory: true) }
@@ -381,14 +386,46 @@ public final class WorkspaceStaging {
         }
         let list = directory.appendingPathComponent("files.json")
         guard copies.exists(list) else { return [:] }
+        return try Self.readReceipt(in: directory)
+    }
+
+    private static func readReceipt(in directory: URL) throws -> [String: WrittenFile] {
+        let list = directory.appendingPathComponent("files.json")
         let rows = try JSONDecoder().decode([WrittenFile].self, from: WorkspaceDirectory.readRegularFile(list).data)
         var known: [String: WrittenFile] = [:]
         for row in rows {
             try WorkspaceDirectory.pathComponents(row.path)
+            guard known[row.path] == nil else { throw WorkspaceError.unsafeFile(list.path) }
             if let file = row.file, UUID(uuidString: file)?.uuidString != file { throw WorkspaceError.unsafeFile(list.path) }
             known[row.path] = row
         }
         return known
+    }
+
+    /// Confirm only the journaled replacements. A path outside that list must
+    /// keep the same version and ownership, even if its private file was renamed.
+    static func matchesReceiptUpdate(_ edits: [WorkspaceDirectory.Edit], prior: URL, next: URL) throws -> Bool {
+        let old = try readReceipt(in: prior), updated = try readReceipt(in: next)
+        var written: [String: WorkspaceDirectory.Edit] = [:]
+        for edit in edits {
+            guard written.updateValue(edit, forKey: edit.path) == nil else { return false }
+        }
+        guard !old.isEmpty, Set(updated.keys) == Set(old.keys).union(written.keys) else { return false }
+        for (path, row) in updated {
+            let expected: URL?
+            if let edit = written[path] {
+                guard row.accepted else { return false }
+                expected = edit.after
+            } else {
+                guard let previous = old[path], previous.accepted == row.accepted else { return false }
+                expected = previous.file.map { prior.appendingPathComponent($0) }
+            }
+            if let name = row.file {
+                guard let expected, try WorkspaceDirectory.equal(expected, next.appendingPathComponent(name),
+                                                                 checkPermissions: true) else { return false }
+            } else if expected != nil { return false }
+        }
+        return true
     }
 
     private func saveWritten(_ files: [String: WrittenFile], in directory: URL) throws {
@@ -526,8 +563,37 @@ public final class WorkspaceStaging {
         try writeBack(id: id, original: original, commit: commit)
     }
 
+    /// A first receipt has no predecessor to restore. Only allow comparison on
+    /// reopen when the entire reviewed version is already in both locations.
+    func matchesFirstWrite(id: UUID, original: URL, reported: [FileChange], files: any ProjectWriteFiles,
+                           verify: (WorkspaceDirectory, [String: URL]) throws -> Bool) throws -> Bool {
+        guard !reported.isEmpty,
+              try files.entry(at: stageDirectory(id).appendingPathComponent(Self.unverifiedWrite)) == nil,
+              try files.entry(at: writtenDirectory(id)) == nil else { return false }
+        let compared = try comparison(id, with: original)
+        guard try Self.compare(compared.before, compared.after) == reported.sorted(by: { $0.path < $1.path }),
+              try reported.allSatisfy({ try compared.isThere($0.path) }) else { return false }
+        return try verify(compared.target, compared.after)
+    }
+
+    // Once the owner archives an unverified write, matching files alone are
+    // no longer evidence of an old app writing them. This flag belongs to
+    // the round's private stage and expires when the stage is discarded.
+    private static let unverifiedWrite = "unverified-write"
+
+    static func noteUnverifiedWrite(in stage: URL, files: any ProjectWriteFiles) throws {
+        let flag = stage.appendingPathComponent(unverifiedWrite)
+        if let entry = try files.entry(at: flag) {
+            guard entry.kind == .regular else { throw WorkspaceError.unsafeFile(flag.path) }
+            return // Retry of an interrupted archive.
+        }
+        try WorkspaceDirectory.writeJournal(Data("manual".utf8), to: flag)
+    }
+
     /// Whether everything `reported` seems to have reached `original`, also when the copy has lost some of it since.
     func looksWritten(id: UUID, original: URL, reported: [FileChange]) throws -> Bool {
+        let flag = stageDirectory(id).appendingPathComponent(Self.unverifiedWrite)
+        guard try TransactionFiles().entry(at: flag) == nil else { return false }
         let compared = try comparison(id, with: original)
         return try !reported.isEmpty && reported.allSatisfy { change in
             if change.kind == .deleted || compared.after[change.path] != nil { return try compared.isThere(change.path) }

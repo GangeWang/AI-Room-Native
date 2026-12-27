@@ -12,6 +12,7 @@ struct RoundReportPrompt {
     private let work: [(heading: String, summary: String)]
     private let closing: String
     private let supplements: [String]
+    private let remainingLengths: [Int]
     var count: Int { supplements.count }
 
     init(_ round: FlowRound, flow: ProjectFlow, tasks: [FlowTask], checker: MemberID,
@@ -28,6 +29,13 @@ struct RoundReportPrompt {
                 "- 任務 \(index + 1)「\(task.title)」補充要求 \(n + 1)：\(text)"
             }
         }
+        // Each entry is followed by a newline. Count once, including CRLF,
+        // rather than joining the entire unsent list at every batch boundary.
+        var lengths = Array(repeating: 0, count: supplements.count + 1)
+        for i in supplements.indices.reversed() {
+            lengths[i] = lengths[i + 1] + (supplements[i] + "\n").count
+        }
+        remainingLengths = lengths
         work = tasks.map { task in
             let member = names[task.member] ?? task.member.rawValue
             let heading = "- \(task.title)（\(member)，\(task.status == .done ? "完成" : "未完成")）："
@@ -61,13 +69,15 @@ struct RoundReportPrompt {
     /// The host reserves space for withheld paths before each call. When the
     /// supplements alone require several calls, never split a requirement.
     func next(from start: Int, limit: Int) throws -> FlowPromptBatch {
-        guard (0...count).contains(start) else { throw NativeCLIError.invalidPrompt }
-        let remaining = supplements[start...]
+        guard (0...count).contains(start), limit >= 0 else { throw NativeCLIError.invalidPrompt }
         let page = "補充要求分批核對。本次只核對本批列出的補充要求，其他批次另有報告。"
         let headings = work.map(\.heading).joined(separator: "\n")
-        // Pick whole supplements with every task present. Only then distribute
-        // spare characters, so even the last task keeps its owner and status.
+        // Reserve a useful excerpt of every summary before spending the rest on
+        // background. Whole owner requirements and all headings remain mandatory.
+        let reserve = work.reduce(0) { $0 + min(200, $1.summary.count) }
+        let preferred = max(0, limit - reserve)
         var split: FlowPromptBatch?
+        var splitEnd = start
         for width in [Int.max, 3_000, 1_000, 200, 0] {
             func compact(_ text: String) -> String {
                 if width == 0 { return "" }
@@ -79,21 +89,27 @@ struct RoundReportPrompt {
                 return [intro, identity, purpose, notes, marker, items.joined(separator: "\n"),
                         criteria, "本輪任務：\n" + list, files, closing].filter { !$0.isEmpty }.joined(separator: "\n")
             }
-            var used = render(remaining.prefix(0), headings).count
-            var end = start
-            while end < count, used + supplements[end].count + 1 <= limit {
-                used += supplements[end].count + 1
-                end += 1
+            let base = render([], headings).count
+            // An unsplit first request needs no marker. Never add a call just
+            // for the summary allowance once all other background is gone.
+            let markerCost = start == 0 && count > 0 ? page.count + 1 : 0
+            let whole = base + remainingLengths[start] - markerCost
+            var end = count
+            if whole > (width == 0 ? limit : preferred) {
+                guard width <= 1_000, split == nil, start < count else { continue }
+                // Keep the original batch size even when reserving excerpts.
+                // Tighten the background for these same items before cutting summaries.
+                if splitEnd == start {
+                    while splitEnd < count && base + remainingLengths[start] - remainingLengths[splitEnd + 1] <= limit {
+                        splitEnd += 1
+                    }
+                }
+                guard splitEnd > start else { continue }
+                end = splitEnd
             }
-            if start == 0, end < count {
-                // The marker is unnecessary if the entire list fits without it.
-                if render(remaining, headings).count <= limit { end = count }
-            }
-            // Only render a partial batch if we would actually keep it.
-            if end < count && (end == start || width > 1_000 || split != nil) { continue }
             let items = supplements[start..<end]
             let required = render(items, headings).count
-            guard required <= limit else { continue }
+            guard required <= (width == 0 ? limit : preferred) else { continue }
             let text = render(items, taskList(summaryBudget: limit - required))
             guard text.count <= limit else { continue }
             let result = FlowPromptBatch(text: text, end: end)
