@@ -10,6 +10,15 @@ final class DeskPresentationTests: XCTestCase {
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent("desk-output-\(UUID())")
     override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
 
+    func testFailedComparisonKeepsThePathAndExplainsUnknownChangesInBothLanguages() {
+        let error = PrivacyError.blockedPath(".env")
+        let zh = DeskPresentation(language: .zhTW).comparisonFailure(error)
+        let en = DeskPresentation(language: .english).comparisonFailure(error)
+        XCTAssertTrue(zh.contains("無法比對") && zh.contains(".env"))
+        XCTAssertTrue(en.contains("Could not compare") && en.contains(".env"))
+        XCTAssertFalse(en.contains("禁止"))
+    }
+
     func testManualRecoveryReportsOutcomeThenBothSnapshotListsAndCanRetry() throws {
         let fm = FileManager.default
         let source = root.appendingPathComponent("source")

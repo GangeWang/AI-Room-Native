@@ -1,0 +1,265 @@
+import Foundation
+import XCTest
+@testable import AIROOMCore
+
+@MainActor
+final class ProjectWritingHandoffTests: ProjectFlowBenchCase {
+    private func waiting(_ bench: Bench) -> ProjectFlowCoordinator {
+        let quotas = AccountQuotas(state: bench.state, reader: CountingQuotaReader())
+        let waits = ProjectQuotaWaits(state: bench.state, quotas: quotas, notify: { _ in })
+        return ProjectFlowCoordinator(state: bench.state, services: ProjectFlowServices(
+            runner: bench.runner, workspace: root, quotaWaits: waits, activity: activity,
+            report: { [unowned self] in reports.append($0) }))
+    }
+
+    private func interrupted(summary: Bool) async throws -> (Bench, ProjectFlowCoordinator) {
+        let b = try await atAcceptance()
+        let flows = waiting(b)
+        b.runner.script = { _ in throw NativeCLIError.processFailed("You've hit your usage limit.") }
+        if summary {
+            flows.acceptRound(b.id)
+        } else {
+            b.state.archive.projectFlows[0].step = .executing
+            b.state.archive.projectFlows[0].plan?.rounds[0].status = .checking
+            b.state.archive.projectFlows[0].plan?.rounds[0].report = ""
+            flows.resume(b.id)
+        }
+        try await waitUntil { !running }
+        XCTAssertTrue(b.flow.paused)
+        XCTAssertEqual(b.flow.quotaWaits.map(\.agent), [.claude])
+        XCTAssertEqual(b.flow.lacksSummary, summary)
+        XCTAssertEqual(b.flow.activeRound?.status, summary ? .accepted : .checking)
+        b.runner.script = { _ in "DELEGATED" }
+        return (b, flows)
+    }
+
+    func testTaskAuthorCanWriteOneReportWithoutBecomingLeadOrRedispatchingWork() async throws {
+        let (b, flows) = try await interrupted(summary: false)
+        let calls = b.runner.requests.count, tasks = b.flow.plan?.tasks
+        XCTAssertEqual(tasks?.first?.member, .codex)
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count, calls + 1)
+        let request = try XCTUnwrap(b.runner.requests.last)
+        XCTAssertEqual(request.agent, .codex)
+        XCTAssertEqual(request.access, .readFiles)
+        XCTAssertTrue(request.prompt.contains("Updated the fixture."))
+        XCTAssertEqual(b.flow.activeRound?.report, "DELEGATED")
+        XCTAssertEqual(b.flow.step, .acceptance)
+        XCTAssertEqual(b.flow.lead, .claude)
+        XCTAssertEqual(b.flow.plan?.tasks, tasks)
+        XCTAssertEqual(b.state.archive.rooms.first { $0.id == b.flow.roomID }?.entries.last?.agent, .codex)
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
+        XCTAssertFalse(b.flow.paused)
+
+        // The next job is separate. Never silently retry an exhausted lead or
+        // treat the previous volunteer as a permanent appointment.
+        flows.acceptRound(b.id)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.text("sample.txt"), "Changed")
+        XCTAssertEqual(b.runner.requests.count, calls + 1)
+        XCTAssertTrue(b.flow.lacksSummary && b.flow.paused)
+        flows.resume(b.id)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count, calls + 2)
+        XCTAssertEqual(b.runner.requests.last?.agent, .claude)
+        XCTAssertEqual(b.flow.step, .completed)
+    }
+
+    func testSecondBatchQuotaRestartsTheWholeReportAndNextRoundGoesBackToLead() async throws {
+        let b = try await atAcceptance(plan: twoRounds)
+        let flows = waiting(b), normal = b.runner.script, count = Counter()
+        let requirements = (0..<16).map { "PART-\($0)-" + String(repeating: "字", count: 1_970) + "-END-\($0)" }
+        var plan = try XCTUnwrap(b.flow.plan)
+        plan.tasks[0].supplements = requirements
+        plan.tasks[0].supplementsSent = requirements.count
+        plan.rounds[0].status = .checking
+        plan.rounds[0].report = ""
+        b.state.archive.projectFlows[0].plan = plan
+        b.state.archive.projectFlows[0].step = .executing
+        b.runner.script = { request in
+            if request.agent == .claude && request.access == .readFiles {
+                if count.next() == 2 { throw NativeCLIError.processFailed("You've hit your usage limit.") }
+                return "OLD-PART"
+            }
+            return try await normal(request)
+        }
+        let before = b.runner.requests.count
+        flows.resume(b.id)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count - before, 2)
+        XCTAssertEqual(b.flow.quotaWaits.map(\.agent), [.claude])
+        XCTAssertEqual(b.flow.activeRound?.report, "")
+
+        let retry = b.runner.requests.count
+        b.runner.script = { _ in "NEW-PART" }
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        let calls = b.runner.requests.dropFirst(retry)
+        XCTAssertGreaterThan(calls.count, 1)
+        XCTAssertTrue(calls.allSatisfy { $0.agent == .codex && $0.access == .readFiles })
+        for item in requirements { XCTAssertEqual(calls.filter { $0.prompt.contains(item) }.count, 1) }
+        let expected = Array(repeating: "NEW-PART", count: calls.count).joined(separator: "\n\n")
+        XCTAssertEqual(b.flow.activeRound?.report, expected)
+        XCTAssertEqual(b.flow.plan?.tasks, plan.tasks)
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
+
+        b.runner.script = normal
+        flows.acceptRound(b.id)
+        XCTAssertEqual(b.flow.currentRound, 1)
+        XCTAssertTrue(flows.startRound(b.id, note: "SECOND-ROUND"))
+        try await waitUntil { !running }
+        XCTAssertEqual(b.flow.step, .acceptance)
+        XCTAssertEqual(b.flow.lead, .claude)
+        let report = try XCTUnwrap(b.runner.requests.last)
+        XCTAssertEqual(report.access, .readFiles)
+        XCTAssertEqual(report.agent, .claude)
+        XCTAssertTrue(report.prompt.contains("SECOND-ROUND"))
+    }
+
+    func testDelegateCanFinishASummaryAfterReloadWithoutTakingTheLeadsRole() async throws {
+        let (b, _) = try await interrupted(summary: true)
+        let saved = try JSONEncoder().encode(b.flow)
+        b.state.archive.projectFlows[0] = try JSONDecoder().decode(ProjectFlow.self, from: saved)
+        let flows = waiting(b), calls = b.runner.requests.count
+        let accepted = b.flow.activeRound
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count, calls + 1)
+        let request = try XCTUnwrap(b.runner.requests.last)
+        XCTAssertEqual(request.agent, .codex)
+        XCTAssertEqual(request.access, .readOnly)
+        XCTAssertTrue(request.prompt.contains("代寫"))
+        XCTAssertFalse(request.prompt.contains("這個專案的負責人"))
+        XCTAssertEqual(b.flow.lead, .claude)
+        XCTAssertEqual(b.flow.step, .completed)
+        XCTAssertEqual(b.flow.activeRound, accepted)
+        XCTAssertEqual(b.flow.completionReport, "DELEGATED")
+        XCTAssertEqual(b.state.archive.rooms.first { $0.id == b.flow.roomID }?.entries.last?.agent, .codex)
+        XCTAssertTrue(b.flow.quotaWaits.isEmpty)
+        XCTAssertFalse(b.flow.paused)
+        XCTAssertEqual(b.text("sample.txt"), "Changed")
+    }
+
+    func testNoAvailableWriterLeavesTheOriginalWaitAndFilesAlone() async throws {
+        let (b, flows) = try await interrupted(summary: false)
+        let calls = b.runner.requests.count
+        func refused(from agent: MemberID = .claude, to other: MemberID = .codex, line: UInt = #line) {
+            let old = b.flow
+            flows.handOverQuotaWork(b.id, from: agent, to: other)
+            XCTAssertEqual(old, b.flow, line: line)
+            XCTAssertFalse(running, line: line)
+            XCTAssertEqual(b.runner.requests.count, calls, line: line)
+        }
+        refused(from: .codex, to: .claude)
+        refused(to: .claude)
+        refused(to: MemberID(rawValue: "not-in-project"))
+        let member = try XCTUnwrap(b.state.archive.members.firstIndex { $0.agent == .codex })
+        b.state.archive.members[member].enabled = false
+        refused()
+        b.state.archive.members[member].enabled = true
+        b.state.archive.members[member].executor = .claude
+        refused()
+        b.state.archive.members[member].executor = .codex
+        b.state.archive.projectFlows[0].quotaWaits.append(FlowQuotaWait(agent: .codex, stage: "other", message: "usage limit"))
+        refused()
+        b.state.archive.projectFlows[0].quotaWaits.removeAll()
+        refused()
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
+    }
+
+    func testMissingWorkspaceAndPendingJournalDoNotRestartTaskAuthors() async throws {
+        let (b, flows) = try await interrupted(summary: false)
+        let calls = b.runner.requests.count, old = b.flow
+        let stage = try roundCopy(b)
+        let journal = stage.appendingPathComponent("write-back.json")
+        try Data("{}".utf8).write(to: journal)
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        XCTAssertFalse(running)
+        XCTAssertEqual(b.flow, old)
+        XCTAssertTrue(exists(journal))
+        try FileManager.default.removeItem(at: stage)
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        XCTAssertFalse(running)
+        XCTAssertEqual(b.flow, old)
+        XCTAssertEqual(b.runner.requests.count, calls)
+        XCTAssertFalse(exists(stage))
+        XCTAssertEqual(b.text("sample.txt"), "Original fixture")
+    }
+
+    func testStoppingAnInFlightSummaryDoesNotPublishALateAnswer() async throws {
+        let (b, flows) = try await interrupted(summary: true)
+        let calls = b.runner.requests.count
+        let wait = hold(b.runner) { $0.agent == .codex && $0.access == .readOnly }
+        defer { wait.finish() }
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { b.runner.requests.count == calls + 1 }
+        flows.stop()
+        wait.finish()
+        try await waitUntil { !running }
+        XCTAssertTrue(b.flow.paused && b.flow.lacksSummary)
+        XCTAssertEqual(b.flow.quotaWaits.map(\.agent), [.claude])
+        XCTAssertEqual(b.flow.completionReport, "")
+        XCTAssertEqual(b.text("sample.txt"), "Changed")
+        XCTAssertEqual(b.flow.lead, .claude)
+    }
+
+    func testDelegateAlsoRunsOutAndOnlyAnExplicitRetryCanFinish() async throws {
+        let (b, flows) = try await interrupted(summary: true)
+        b.runner.script = { _ in throw NativeCLIError.processFailed("You've hit your usage limit.") }
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.flow.quotaWaits.map(\.agent), [.claude, .codex])
+        let choice = try XCTUnwrap(ProjectWritingHandoff(flow: b.flow, from: .claude, archive: b.state.archive))
+        XCTAssertTrue(choice.candidates.isEmpty)
+        let calls = b.runner.requests.count
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        XCTAssertEqual(b.runner.requests.count, calls)
+        XCTAssertTrue(b.flow.paused && b.flow.lacksSummary)
+        XCTAssertFalse(running)
+        b.runner.script = { _ in "AFTER-RESET" }
+        flows.resume(b.id)
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count, calls + 1)
+        XCTAssertEqual(b.runner.requests.last?.agent, .claude)
+        XCTAssertEqual(b.flow.completionReport, "AFTER-RESET")
+        XCTAssertTrue(b.flow.quotaWaits.isEmpty)
+    }
+
+    func testHandoffRechecksStorageActivityAndLiveQuotaBeforePosting() async throws {
+        let (b, _) = try await interrupted(summary: true)
+        let waits = RecordingQuotaWaits()
+        let flows = coordinator(b.state, b.runner, waits)
+        let calls = b.runner.requests.count, old = b.flow
+        b.state.storageAvailable = false
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        b.state.storageAvailable = true
+        activity.roomRunning = true
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        activity.roomRunning = false
+        waits.unavailable = [.codex]
+        flows.handOverQuotaWork(b.id, from: .claude, to: .codex)
+        XCTAssertEqual(b.flow, old)
+        XCTAssertFalse(running)
+        XCTAssertEqual(b.runner.requests.count, calls)
+    }
+
+    func testWriterChoicesRespectSharedAccountsAvailabilityAndActiveWork() async throws {
+        let (b, _) = try await interrupted(summary: false)
+        let alias = MemberID(rawValue: "same-account"), author = MemberID(rawValue: "other-writer")
+        b.state.archive.members += [MemberCard(agent: alias, executor: .claude), MemberCard(agent: author, executor: .codex)]
+        b.state.archive.projectFlows[0].members += [alias, author]
+        let old = b.flow
+        let choice = try XCTUnwrap(ProjectWritingHandoff(flow: old, from: .claude, archive: b.state.archive))
+        XCTAssertEqual(choice.kind, .round)
+        XCTAssertEqual(choice.candidates, [.codex, author])
+        let exhausted = try XCTUnwrap(ProjectWritingHandoff(flow: old, from: .claude, archive: b.state.archive,
+                                                           blocked: { b.state.archive.executor(of: $0) == .codex }))
+        XCTAssertTrue(exhausted.candidates.isEmpty)
+        XCTAssertEqual(b.flow, old)
+        var reopened = old
+        reopened.plan?.tasks[0].status = .pending
+        XCTAssertNil(ProjectWritingHandoff(flow: reopened, from: .claude, archive: b.state.archive))
+    }
+}

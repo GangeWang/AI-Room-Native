@@ -40,8 +40,18 @@ public sealed class DeskWorkspace
         return Staging.Prepare(topic, original);
     }
 
-    public List<FileChange> Changes(Guid topic) =>
-        HasCopy(topic) ? Staging.Changes(topic) : [];
+    public List<FileChange> Changes(Guid topic)
+    {
+        // A missing stage is normal. A missing or inaccessible child of an existing stage is not.
+        var stage = Staging.StageDirectory(topic);
+        try
+        {
+            var attributes = File.GetAttributes(stage);
+            if (attributes.HasFlag(FileAttributes.ReparsePoint)) throw WorkspaceError.UnsafeFile(stage);
+        }
+        catch (Exception error) when (error is DirectoryNotFoundException or FileNotFoundException) { return []; }
+        return Staging.Changes(topic);
+    }
 
     // MARK: Rounds and undo
 

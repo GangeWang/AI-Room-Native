@@ -23,6 +23,7 @@ final class DeskStore: ObservableObject {
     }
 
     /// Pending task-copy changes and undo availability, per topic.
+    var deskComparisonFailures: [UUID: DeskComparisonFailure] { engine.comparisonFailures }
     var deskChanges: [UUID: [FileChange]] { engine.changes }
     var deskUndoable: Set<UUID> { engine.undoable }
     var deskRecoveryNotices: [UUID: DeskWorkspace.RecoveryNotice] { engine.recoveryNotices }

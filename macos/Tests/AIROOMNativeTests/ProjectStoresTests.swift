@@ -568,25 +568,10 @@ final class ProjectStoresTests: XCTestCase {
             return [.written: receipt]
         }
         let snapshot = tx.transactionFolder(record.id).appendingPathComponent("before-0")
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1_120, height: 880),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.alphaValue = 0
-        window.animationBehavior = .none
-        let host = NSHostingView(rootView: ProjectRoomView(store: project, legacyProjects: model.legacyProjects)
-            .workbenchEnvironment(model))
-        window.contentView = host
-        window.orderBack(nil)
-        let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        let previous = NSApp.accessibilityAttributeValue(enhanced) as? Bool ?? false
-        NSApp.accessibilitySetValue(true, forAttribute: enhanced)
-        defer {
-            if let sheet = window.attachedSheet { window.endSheet(sheet) }
-            NSApp.accessibilitySetValue(previous, forAttribute: enhanced)
-            window.close()
+        try await withProjectWindow(model, size: CGSize(width: 1_120, height: 880)) { window, host in
+            try await body(model, InterruptedProjectPanel(id: flow.id, source: source, journal: journal,
+                                                           snapshot: snapshot, window: window, host: host))
         }
-        try await body(model, InterruptedProjectPanel(id: flow.id, source: source, journal: journal,
-                                                       snapshot: snapshot, window: window, host: host))
     }
 
     @MainActor
@@ -683,6 +668,152 @@ final class ProjectStoresTests: XCTestCase {
         let node = element as AnyObject
         if node.accessibilityLabel?() == text || (node as? NSAccessibilityProtocol)?.accessibilityValue() as? String == text { return true }
         return ((node.accessibilityChildren?() ?? nil) ?? []).contains { containsProjectText(text, in: $0) }
+    }
+
+    @MainActor
+    private func withProjectWindow(
+        _ model: WorkbenchModel, size: CGSize = CGSize(width: 1_200, height: 920),
+        actions: @MainActor (NSWindow, NSView) async throws -> Void
+    ) async throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.animationBehavior = .none
+        let host = NSHostingView(rootView: ProjectRoomView(store: model.projectFlow, legacyProjects: model.legacyProjects)
+            .workbenchEnvironment(model))
+        window.contentView = host
+        window.orderBack(nil)
+        let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previous = NSApp.accessibilityAttributeValue(enhanced) as? Bool ?? false
+        NSApp.accessibilitySetValue(true, forAttribute: enhanced)
+        defer {
+            if let sheet = window.attachedSheet { window.endSheet(sheet) }
+            NSApp.accessibilitySetValue(previous, forAttribute: enhanced)
+            window.close()
+        }
+        try await actions(window, host)
+    }
+
+    @MainActor
+    func testQuotaBannerOnlyOffersCurrentWritersAndPostsTheSelectedSummaryOnce() async throws {
+        let runner = FakeCLIRunner([.codex: .init(result: .success(CLIRunResult(text: "One summary")))])
+        let (model, disk, source) = try await makeModel(state: SavedState(settings: NativeSettings(language: .zhTW)),
+                                                       runner: runner)
+        let project = model.projectFlow
+        var flow = ProjectFlow(title: "Assignment", folder: source.deletingLastPathComponent().path, members: [.claude, .codex])
+        var round = FlowRound(key: "one", title: "First", goal: "Check")
+        round.status = .checking
+        flow.lead = .claude
+        flow.plan = FlowPlan(objective: "Goal", scope: "", deliverables: [], acceptance: [], rounds: [round], tasks: [])
+        flow.step = .executing
+        flow.paused = true
+        let wait = FlowQuotaWait(agent: .claude, stage: "report", message: "Usage limit")
+        flow.quotaWaits = [wait]
+        model.archiveStore.state.archive.projectFlows = [flow]
+        project.selectedFlowID = flow.id
+        let name = project.memberName(.codex)
+        try await withProjectWindow(model) { _, host in
+            try await self.waitFor { self.projectButton("請 \(name) 代寫本輪報告", in: host) != nil }
+            model.archiveStore.state.archive.settings.language = .english
+            try await self.waitFor { self.projectButton("Ask \(name) for the round report", in: host) != nil }
+            let report = flow
+            flow.plan?.rounds[0].id = UUID()
+            model.archiveStore.state.archive.projectFlows[0] = flow
+            project.delegateWriting(report, wait: wait, to: .codex)
+            XCTAssertTrue(runner.requests.isEmpty)
+            XCTAssertFalse(project.flowRunning)
+            flow.step = .acceptance
+            flow.plan?.rounds[0].status = .accepted
+            model.archiveStore.state.archive.projectFlows[0] = flow
+            let stale = FlowQuotaWait(agent: .claude, stage: "report", message: "Usage limit")
+            project.delegateWriting(flow, wait: stale, to: .codex)
+            XCTAssertFalse(project.flowRunning)
+            let label = "Ask \(name) for the summary"
+            try await self.waitFor { self.projectButton(label, in: host) != nil }
+            model.archiveStore.state.archive.projectFlows[0].quotaWaits.append(
+                FlowQuotaWait(agent: .codex, stage: "busy", message: "Usage limit"))
+            try await self.waitFor { self.projectButton(label, in: host) == nil }
+            XCTAssertTrue(runner.requests.isEmpty)
+            model.archiveStore.state.archive.projectFlows[0].quotaWaits = [wait]
+            model.archiveStore.state.archive.settings.language = .zhTW
+            let action = "請 \(name) 代寫總結"
+            try await self.waitFor { self.projectButton(action, in: host) != nil }
+            let control = try XCTUnwrap(self.projectButton(action, in: host))
+            _ = try XCTUnwrap(control.accessibilityPerformPress?())
+            try await self.waitFor { !project.flowRunning && project.flows.first?.step == .completed }
+        }
+        let finished = try XCTUnwrap(try disk.load().projectFlows.first)
+        XCTAssertEqual(finished.lead, .claude)
+        XCTAssertTrue(finished.quotaWaits.isEmpty)
+        XCTAssertEqual(finished.completionReport, "One summary")
+        XCTAssertEqual(runner.requests.map(\.agent), [.codex])
+    }
+
+    @MainActor
+    func testOtherProjectHasOnlyANavigationButtonAndCannotPauseOrStopTheActiveProject() async throws {
+        let runner = FakeCLIRunner([
+            .claude: .init(result: .success(CLIRunResult(text: plan))),
+            .codex: .init(result: .success(CLIRunResult(text: "Update")), waitsForRelease: true)
+        ])
+        defer { runner.requests.forEach { runner.release($0.id) } }
+        let (model, disk, source) = try await makeModel(state: SavedState(settings: NativeSettings(language: .zhTW)),
+                                                       runner: runner)
+        let project = model.projectFlow
+        let folder = source.deletingLastPathComponent()
+        project.createFlow(title: "Alpha", folder: folder.path, members: [.claude, .codex], reviewLevel: .standard)
+        let a = try XCTUnwrap(project.selectedFlowID)
+        project.chooseFlowLead(a, agent: .claude)
+        try await waitFor { !project.flowRunning }
+        var b = ProjectFlow(title: "Beta", folder: folder.path, members: [.claude, .codex])
+        b.step = .executing
+        b.lead = .claude
+        b.plan = try ProjectFlowEngine.parsePlan(plan, members: b.members)
+        b.plan?.rounds[0].status = .executing
+        model.archiveStore.state.archive.projectFlows.append(b)
+        XCTAssertTrue(project.confirmPlan(a, reviewLevel: .standard))
+        try await waitFor { runner.requests.last?.access == .stagedWrite }
+        let work = try XCTUnwrap(runner.requests.last)
+        project.selectedFlowID = b.id
+        let activity = project.flowActivity
+        project.pauseFlow(b.id)
+        project.stopFlow(b.id)
+        project.showRunningProject(b.id)
+        XCTAssertEqual(project.runningProject?.id, a)
+        XCTAssertEqual(project.selectedFlowID, b.id)
+        XCTAssertEqual(project.flowActivity, activity)
+        XCTAssertFalse(project.flows.contains(where: \.paused))
+        XCTAssertTrue(runner.cancellations.isEmpty)
+        try await withProjectWindow(model) { _, host in
+            @MainActor func button(_ title: String) -> AnyObject? { self.projectButton(title, in: host) }
+            try await self.waitFor { button("前往執行中的專案") != nil }
+            XCTAssertNil(button("暫停"))
+            XCTAssertNil(button("中止"))
+            model.archiveStore.state.archive.settings.language = .english
+            try await self.waitFor { button("Go to running project") != nil }
+            XCTAssertNil(button("Pause"))
+            XCTAssertNil(button("Stop"))
+            let jump = try XCTUnwrap(button("Go to running project"))
+            _ = try XCTUnwrap(jump.accessibilityPerformPress?())
+            try await self.waitFor { project.selectedFlowID == a && button("Pause") != nil && button("Stop") != nil }
+            let pause = try XCTUnwrap(button("Pause"))
+            _ = try XCTUnwrap(pause.accessibilityPerformPress?())
+            try await self.waitFor { project.flows.first(where: { $0.id == a })?.paused == true }
+            XCTAssertTrue(runner.cancellations.isEmpty)
+            let stop = try XCTUnwrap(button("Stop"))
+            _ = try XCTUnwrap(stop.accessibilityPerformPress?())
+            try await self.waitFor { !project.flowRunning }
+            XCTAssertEqual(runner.cancellations, [work.id])
+            try await self.waitFor { button("Stop") == nil && button("Go to running project") == nil }
+        }
+        XCTAssertNil(project.runningProject)
+        project.pauseFlow(b.id)
+        project.showRunningProject(b.id)
+        XCTAssertEqual(project.selectedFlowID, a)
+        XCTAssertEqual(project.flows.first { $0.id == b.id }, b)
+        XCTAssertEqual(try disk.load().projectFlows.first { $0.id == b.id }, b)
+        XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "Original fixture")
     }
 
     @MainActor

@@ -96,12 +96,33 @@ final class ProjectFlowStore: ObservableObject {
     func pauseFlow(_ id: UUID) { coordinator.pause(id) }
     /// 繼續 / 接著做: failed tasks go again (a fix or review resumes on its copy); quota waits are cleared.
     func resumeFlow(_ id: UUID) { coordinator.resume(id) }
-    func stopFlow() { coordinator.stop() }
+    func stopFlow(_ id: UUID) { coordinator.stop(id) }
+    var runningProject: ProjectFlow? {
+        guard flowRunning, let id = coordinator.runningProjectID else { return nil }
+        return flows.first { $0.id == id }
+    }
+    func showRunningProject(_ id: UUID) {
+        if runningProject?.id == id { selectedFlowID = id }
+    }
     func setFlowParallel(_ id: UUID, _ value: Int) { coordinator.setParallel(id, value) }
 
     /// The owner rules on an author's disputes (支持作者 / 維持複核), then the task goes on.
     func ruleDisputes(_ id: UUID, taskID: UUID, verdicts: [String: FlowVerdict]) {
         coordinator.ruleDisputes(id, taskID: taskID, verdicts: verdicts)
+    }
+
+    func writingHandoff(for flow: ProjectFlow, from agent: MemberID) -> ProjectWritingHandoff? {
+        ProjectWritingHandoff(flow: flow, from: agent, archive: archive) { QuotaSignal.blocks(quotas.quota(of: $0)) }
+    }
+
+    /// A menu can stay open across a state change. Never turn an old request
+    /// to write a report into an assignment for a different task or round.
+    func delegateWriting(_ shown: ProjectFlow, wait: FlowQuotaWait, to writer: MemberID) {
+        guard let current = flows.first(where: { $0.id == shown.id }),
+              current.step == shown.step, current.activeRound?.id == shown.activeRound?.id,
+              current.quotaWaits.contains(where: { $0.id == wait.id && $0.agent == wait.agent }),
+              writingHandoff(for: current, from: wait.agent)?.candidates.contains(writer) == true else { return }
+        coordinator.handOverQuotaWork(current.id, from: wait.agent, to: writer)
     }
 
     /// 換人接手: the member out of quota hands their unfinished tasks in this round to another member.

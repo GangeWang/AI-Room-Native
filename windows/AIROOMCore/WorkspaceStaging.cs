@@ -66,7 +66,7 @@ public sealed class WorkspaceStaging
         while (queue.Count > 0)
         {
             var next = queue.Dequeue();
-            foreach (var entry in SafeEntries(next))
+            foreach (var entry in Directory.EnumerateFileSystemEntries(next))
             {
                 var full = Path.GetFullPath(entry);
                 if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal)
@@ -81,7 +81,7 @@ public sealed class WorkspaceStaging
                 if (PrivacyGuard.BlockedRelativePath(relative))
                 {
                     if (ignoreSensitive) continue;
-                    throw new NativeCLIError($"禁止存取機密檔案：{relative} / Sensitive path blocked");
+                    throw NativeCLIError.BlockedFile(relative);
                 }
                 var info = new FileInfo(entry);
                 if (info.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw WorkspaceError.UnsafeFile(relative);
@@ -93,7 +93,7 @@ public sealed class WorkspaceStaging
                 if (PrivacyGuard.UnsafeContent(full, info.Length))
                 {
                     if (ignoreSensitive) continue;
-                    throw new NativeCLIError($"禁止存取機密檔案：{relative} / Sensitive path blocked");
+                    throw NativeCLIError.BlockedFile(relative);
                 }
                 total += info.Length;
                 files[relative] = full;
@@ -101,18 +101,6 @@ public sealed class WorkspaceStaging
             }
         }
         return files;
-    }
-
-    static IEnumerable<string> SafeEntries(string directory)
-    {
-        try
-        {
-            return Directory.EnumerateFileSystemEntries(directory);
-        }
-        catch (Exception)
-        {
-            return [];
-        }
     }
 
     static void RequireDirectory(string directory)

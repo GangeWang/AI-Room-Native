@@ -22,10 +22,10 @@ cp -R Sources/{AIROOMCore,AIROOMIdentity,AIROOMStage,AIROOMProcesses,AIROOMTrans
 for suite in DeskReplayTests CoreReplayHost DeliveryReplayTests WorkstationHostTests ModelCatalogLoaderTests \
              FakeCLIRunner CLIPlatformTests AccountProbeTests \
              CorePortabilityTests GeneratedImageTests MediaTestHost PortableMediaTests AttachmentInspectionTests CLIExecutorRoutingTests CLIOutputIntegrationTests TrashReplayTests WorkspaceReplayTests MaterialTransactionTests InterruptedMaterialTests FilePublicationTests ExportFixture StorageBoundaryTests BackupPreviewTests AttachmentFixtures DeskEngineTests DeskFolderSwitchTests StreamOutputCompatibilityTests ChatDraftBookTests \
-             CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandWorktreeTests \
+             CommandRoomFakes CommandRoomEngineTests CommandRoomHubTests CommandLockPublicationTests CommandWorktreeTests \
              QuotaAndStateTests RoundtableEngineTests RoomHandoffTests LoungeRoomEngineTests ScheduleAndReferenceTests \
              StateRestorerTests MemberRosterActionsTests UpdateRemindersTests \
-             ProjectFlowTests RoundReportTests PlanChangeRetryTests ProjectFlowCoordinatorTests ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectWriteRecoveryTests ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
+             ProjectFlowTests RoundReportTests PlanChangeRetryTests ProjectWritingHandoffTests ProjectFlowCoordinatorTests ProjectFlowBench ProjectFlowContinuationTests ProjectFlowRecoveryTests ProjectWriteRecoveryTests ProjectFlowDeliveryTests ProjectFlowProtectionTests ProjectStorageTests LiveShowEngineTests LiveStageSetupTests \
              LiveStageTests \
              OBSShowDirectorTests LiveStageDirectorTests; do
     cp "Tests/AIROOMCoreTests/$suite.swift" "$tests/"
@@ -118,6 +118,7 @@ for name in AccountProbeTests/testProbeAndExecutionResolveTheSameHome \
             ProjectFlowCoordinatorTests/testPausedJobRetainsTheSavedStageAndTaskCallsKeepTheirOwnLabels \
             ProjectFlowCoordinatorTests/testAQuotaFailureRecordsAWaitAndPausesTheProject \
             QuotaAndStateTests/testAProjectWaitHoldsTheSharedAccountUntilItsResetPasses \
+            CommandLockPublicationTests/testManagedClaimDoesNotTouchTheArchiveOrQueueASave \
             CommandRoomHubTests/testARoomIsNotCreatedWhileNothingCanBeSavedAndTheReasonIsShown \
             CommandRoomEngineTests/testOwnerMessagesWaitWhilePausedAndAQuestionReachesTheOwner \
             CommandRoomEngineTests/testADeletionWaitsForTheOwnerAndIsCommittedOnceApproved \

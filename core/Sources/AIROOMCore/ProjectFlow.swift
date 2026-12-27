@@ -526,8 +526,9 @@ public enum ProjectFlowEngine {
     public static func completionPrompt(_ flow: ProjectFlow, names: [MemberID: String], writer: MemberID? = nil,
                                         persona: String = "") -> String {
         let rounds = (flow.plan?.rounds ?? []).map { "【\($0.title)】\n\(String($0.report.prefix(3_000)))" }.joined(separator: "\n\n")
+        let role = writer == flow.lead || flow.lead == nil ? "這個專案的負責人。" : "受託代寫這一次的總結，專案負責人不變。"
         return """
-        \(writer.map { "你是 \(names[$0] ?? $0.rawValue)，這個專案的負責人。" } ?? "")\(persona.isEmpty ? "" : "\n\(persona)\n")AIROOM 專案「\(flow.title)」這一段工作已全部驗收。請寫整段工作總結：目標、各輪成果、修正過什麼（含被退回的地方）、還留下哪些問題或建議。不要使用工具或修改檔案。直接輸出總結正文。
+        \(writer.map { "你是 \(names[$0] ?? $0.rawValue)，\(role)" } ?? "")\(persona.isEmpty ? "" : "\n\(persona)\n")AIROOM 專案「\(flow.title)」這一段工作已全部驗收。請寫整段工作總結：目標、各輪成果、修正過什麼（含被退回的地方）、還留下哪些問題或建議。不要使用工具或修改檔案。直接輸出總結正文。
         專案目標：\(flow.plan?.objective ?? "")
         === 各輪報告 ===
         \(rounds)

@@ -35,9 +35,7 @@ final class WorkbenchPresentation {
     func report(_ event: WorkstationReport) {
         switch event {
         case .loadFailed(let error):
-            status.message = language == .english
-                ? "Could not decrypt local data. Saving stopped: \(BackupPresentation(language: language).failure(error))"
-                : "無法解密本機資料，已停止寫入：\(BackupPresentation(language: language).failure(error))"
+            status.message = ArchiveLoadMessage(language: language).text(error)
         case .saveFailed(let error, let language):
             status.message = BackupPresentation(language: language).saveFailure(error)
         case .desk(let value):

@@ -95,6 +95,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     private var services: ProjectFlowServices { context.services }
     public var isRunning: Bool { running }
+    public private(set) var runningProjectID: UUID?
 
     private var running: Bool {
         get { services.activity.flowRunning }
@@ -308,7 +309,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     // MARK: Running
 
     public func pause(_ id: UUID) {
-        guard state.canEdit, let index = flowIndex(id) else { return }
+        guard runningProjectID == id, running, state.canEdit, let index = flowIndex(id) else { return }
         archive.projectFlows[index].paused = true
         context.show(.pauseRequested)
         persist()
@@ -357,6 +358,9 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         }
         archive.projectFlows[index].plan = plan
     }
+
+    /// Project controls are scoped. The unqualified stop remains for Stop All.
+    public func stop(_ id: UUID) { if runningProjectID == id { stop() } }
 
     public func stop() {
         context.cancel()
@@ -471,6 +475,30 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), agent != other, archive.projectFlows[index].members.contains(other),
               let round = archive.projectFlows[index].activeRound, var plan = archive.projectFlows[index].plan else { return }
         guard drafting != id else { services.report(.planInRevision); return }
+        let flow = archive.projectFlows[index]
+        if flow.lacksSummary || (round.status == .checking && plan.isFinished(round)) {
+            guard !running, !services.activity.roomRunning,
+                  let handoff = ProjectWritingHandoff(flow: flow, from: agent, archive: archive),
+                  handoff.candidates.contains(other), !quotaWaits.unavailableMembers(id).contains(other) else { return }
+            switch handoff.kind {
+            case .round:
+                guard let workspace = flowWorkspace(id), workspace.hasWholeRound(round.id) else {
+                    services.report(.applyFailed(WorkspaceError.missing(round.title)))
+                    return
+                }
+                archive.projectFlows[index].paused = false
+                job(id, activity: .reporting(lead: memberName(other))) { [self] in
+                    try await checkRound(id, round: round, workspace: workspace, delegate: other)
+                }
+            case .summary:
+                archive.projectFlows[index].paused = false
+                writeCompletion(id, delegate: other)
+            }
+            return
+        }
+        guard plan.tasks(in: round).contains(where: {
+            $0.member == agent && [.pending, .failed, .fixing].contains($0.status)
+        }) else { return }
         let workspace = flowWorkspace(id)
         for t in plan.tasks.indices where plan.tasks[t].roundKey == round.key && plan.tasks[t].member == agent
             && [.pending, .failed, .fixing].contains(plan.tasks[t].status) {
@@ -495,8 +523,8 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     // MARK: Acceptance
 
     /// Round report (checked against the files unless 快速推進), then the user's acceptance.
-    private func checkRound(_ id: UUID, round: FlowRound, workspace: ProjectWorkspace) async throws {
-        guard let index = flowIndex(id), let lead = archive.projectFlows[index].lead,
+    private func checkRound(_ id: UUID, round: FlowRound, workspace: ProjectWorkspace, delegate: MemberID? = nil) async throws {
+        guard let index = flowIndex(id), let writer = delegate ?? archive.projectFlows[index].lead,
               var plan = archive.projectFlows[index].plan,
               let r = plan.rounds.firstIndex(where: { $0.id == round.id }) else { return }
         plan.rounds[r].status = .checking
@@ -505,12 +533,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         persist()
         let flow = archive.projectFlows[index]
         let verify = flow.reviewLevel != .fast
-        context.show(.reporting(lead: memberName(lead)))
-        let request = RoundReportPrompt(plan.rounds[r], flow: flow, tasks: plan.tasks(in: round), checker: lead,
-                                        names: memberNames, verify: verify, persona: MemberPersona.workPersona(for: lead, in: archive))
+        context.show(.reporting(lead: memberName(writer)))
+        let request = RoundReportPrompt(plan.rounds[r], flow: flow, tasks: plan.tasks(in: round), checker: writer,
+                                        names: memberNames, verify: verify, persona: MemberPersona.workPersona(for: writer, in: archive))
         var parts = [String](), offset = 0
         repeat {
-            let part = try await context.call(id, agent: lead, folder: workspace.rounds.workingDirectory(round.id).path,
+            let part = try await context.call(id, agent: writer, folder: workspace.rounds.workingDirectory(round.id).path,
                                               access: .readFiles, stage: "") { space in
                 let batch = try request.next(from: offset, limit: space)
                 offset = batch.end
@@ -534,7 +562,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         archive.projectFlows[current].plan?.rounds[r].status = .awaitingAcceptance
         archive.projectFlows[current].step = .acceptance
         if let reported = archive.projectFlows[current].plan?.rounds[r] {
-            addRecord(id, from: lead, ProjectFlowEngine.roundReportCard(reported))
+            addRecord(id, from: writer, ProjectFlowEngine.roundReportCard(reported))
         }
         persist()
         services.notify(.awaitingAcceptance(project: flow.title, round: round.title))
@@ -625,18 +653,26 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         return true
     }
 
-    /// Step 6: the lead writes the whole-work summary.
-    private func writeCompletion(_ id: UUID) {
-        guard let index = flowIndex(id), let lead = archive.projectFlows[index].lead else { return }
+    /// A delegated round report does not also assign its writer to the summary.
+    private func writeCompletion(_ id: UUID, delegate: MemberID? = nil) {
+        guard let index = flowIndex(id), let writer = delegate ?? archive.projectFlows[index].lead else { return }
         let flow = archive.projectFlows[index]
-        job(id, activity: .summarizing(lead: memberName(lead))) { [self] in
-            let summary = try await context.call(id, agent: lead, prompt: ProjectFlowEngine.completionPrompt(flow, names: memberNames, writer: lead,
-                                                                                                   persona: MemberPersona.workPersona(for: lead, in: archive)),
-                                         folder: flow.folder, access: .readOnly)
-            guard let current = flowIndex(id) else { return }
+        if delegate == nil, flow.quotaWaits.contains(where: { $0.agent == writer && !$0.ready }) {
+            archive.projectFlows[index].paused = true
+            services.report(.waitingForQuota(members: [memberName(writer)]))
+            persist()
+            return
+        }
+        job(id, activity: .summarizing(lead: memberName(writer))) { [self] in
+            let prompt = ProjectFlowEngine.completionPrompt(flow, names: memberNames, writer: writer,
+                                                            persona: MemberPersona.workPersona(for: writer, in: archive))
+            let summary = try await context.call(id, agent: writer, prompt: prompt, folder: flow.folder, access: .readOnly)
+            guard let current = flowIndex(id), archive.projectFlows[current].lacksSummary else { return }
+            if context.cancelled { archive.projectFlows[current].paused = true; return }
             archive.projectFlows[current].completionReport = summary
             archive.projectFlows[current].step = .completed
-            addRecord(id, from: lead, ProjectFlowEngine.completionCard(summary))
+            archive.projectFlows[current].quotaWaits = []
+            addRecord(id, from: writer, ProjectFlowEngine.completionCard(summary))
             persist()
             services.notify(.completed(project: flow.title))
         }
@@ -743,6 +779,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     /// A question to a member is no part of the work, which goes on whatever becomes of it.
     private func job(_ id: UUID, activity: ProjectStage, pausesOnFailure: Bool = true, _ body: @escaping () async throws -> Void) {
         guard !running else { return }
+        runningProjectID = id
         running = true
         context.begin(activity)
         Task {
@@ -752,6 +789,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                 let detail = error.localizedDescription
                 services.report(context.cancelled ? nil : pausesOnFailure ? .paused(detail: detail) : .questionFailed(detail: detail))
             }
+            runningProjectID = nil
             running = false
             context.end()
             persist()

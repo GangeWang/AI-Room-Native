@@ -145,7 +145,9 @@ final class SuspendedWorkflowTests: XCTestCase {
         XCTAssertEqual(model.archiveStore.storage, .memoryOnly)
         edit()
         XCTAssertEqual(model.projectFlow.flows.first?.maxParallel, limit)
-        XCTAssertEqual(model.projectFlow.flows.first?.paused, true)
+        // Memory-only edits are allowed, but only a running project can be paused.
+        XCTAssertNil(model.projectFlow.runningProject)
+        XCTAssertEqual(model.projectFlow.flows.first?.paused, project.paused)
         XCTAssertEqual(model.legacyProjects.projects.first?.task, "New")
         XCTAssertNotEqual(model.archiveStore.archive.dailyOpening.enabled, original.dailyOpening.enabled)
         XCTAssertNotEqual(model.archiveStore.archive.schedulesPaused, original.schedulesPaused)

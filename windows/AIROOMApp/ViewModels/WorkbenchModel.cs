@@ -93,7 +93,7 @@ public sealed partial class WorkbenchModel : ObservableObject
 
     public ObservableCollection<MemberID> BusyAgents { get; } = [];
     public ObservableCollection<Guid> DeskUndoable { get; } = [];
-    public Dictionary<Guid, List<FileChange>> DeskChanges { get; } = [];
+    public Dictionary<Guid, DeskComparison> DeskChanges { get; } = [];
     public Dictionary<MemberID, string> ChatDrafts { get; } = [];
     public Dictionary<MemberID, List<ChatAttachment>> ChatAttachments { get; } = [];
     public Dictionary<Executor, List<ModelChoice>> ModelCatalogs { get; } = [];
@@ -867,23 +867,20 @@ public sealed partial class WorkbenchModel : ObservableObject
     public void RefreshDesk(Guid topicID)
     {
         if (Desk is null) return;
-        DeskChanges[topicID] = Desk.Changes(topicID);
-        var undoable = Desk.CanUndo(topicID);
-        if (undoable && !DeskUndoable.Contains(topicID)) DeskUndoable.Add(topicID);
-        else if (!undoable) DeskUndoable.Remove(topicID);
+        DeskChanges[topicID] = DeskComparison.Read(Desk, topicID, DeskChanges.GetValueOrDefault(topicID));
+        if (!Desk.CanUndo(topicID)) DeskUndoable.Remove(topicID);
+        else if (!DeskUndoable.Contains(topicID)) DeskUndoable.Add(topicID);
         OnPropertyChanged(nameof(DeskChanges));
     }
 
     /// <summary>null = personal folder. A topic with unapplied copy changes must apply or discard first.</summary>
     public void SetTopicFolder(MemberID agent, string? path)
     {
-        if (BusyAgents.Contains(agent) || Desk is null) return;
-        var index = Archive.Conversations.FindIndex(conversation => conversation.Agent == agent && !conversation.Archived);
-        if (index < 0) return;
-        var topic = Archive.Conversations[index];
-        if ((DeskChanges.GetValueOrDefault(topic.Id) ?? []).Count > 0)
+        if (BusyAgents.Contains(agent) || Desk is null || ActiveTopic(agent) is not { } topic) return;
+        RefreshDesk(topic.Id);
+        if (DeskChanges[topic.Id].BlocksFolderChange)
         {
-            StatusMessage = "工作副本還有未套用的變更，請先「應用到原資料夾」或「丟棄工作副本」。";
+            StatusMessage = DeskChanges[topic.Id].Describe(Archive.Settings.Language);
             return;
         }
         try { Desk.Discard(topic.Id); }
