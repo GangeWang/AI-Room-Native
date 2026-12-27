@@ -43,9 +43,13 @@ package final class LoungeSession: RoundtableDeliberation, StoppableWork {
     }
 
     package func makeRoundtable() -> RoundtableEngine {
-        RoundtableEngine(state: state, deliberation: self, services: RoundtableServices(
+        var table = RoundtableServices(
             runner: services.runner, workspace: services.workspace, activity: services.activity,
-            report: services.report, notify: services.notify))
+            report: services.report, notify: services.notify)
+        if services.confirmManualSends {
+            table.sendOwnerMessage = { [rooms] id, text in rooms.send(text, to: id, target: nil, answering: nil) }
+        }
+        return RoundtableEngine(state: state, deliberation: self, services: table)
     }
 
     package func makeAutomation(activeRoomID: @escaping @MainActor () -> UUID?,

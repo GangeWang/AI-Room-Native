@@ -84,11 +84,15 @@ public final class WorkstationHost: Sendable {
                                 bodyExecutable: services.bodyExecutable, bodyServices: services.bodyServices,
                                 quotaNow: services.now, report: { outlets.report(.live($0)) })
         broadcast = services.broadcast
-        let lounge = LoungeSession(state: state, services: LoungeRoomServices(
+        var roomServices = LoungeRoomServices(
             runner: runner, workspace: workspace, activity: activity,
             report: { outlets.report(.room($0)) },
             progress: { outlets.report(.roomProgress($0)) },
-            notify: { outlets.notify(.room($0, $1)) }))
+            notify: { outlets.notify(.room($0, $1)) })
+        #if os(Windows)
+        roomServices.confirmManualSends = true
+        #endif
+        let lounge = LoungeSession(state: state, services: roomServices)
         loungeSession = lounge
         roundtable = lounge.makeRoundtable()
         let projects = ProjectSession(state: state, runner: runner, workspace: workspace, activity: activity,

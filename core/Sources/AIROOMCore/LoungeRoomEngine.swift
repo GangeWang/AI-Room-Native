@@ -59,7 +59,8 @@ public final class LoungeRoomEngine: SavedStateBacked {
         }
         do { try PrivacyGuard.validatePrompt(question) }
         catch { context.services.report(.failure(error)); return false }
-        return dispatch(roomID: roomID, question: question, target: target, displayName: archiveText(.owner), answering: answering)
+        return dispatch(roomID: roomID, question: question, target: target, displayName: archiveText(.owner),
+                        answering: answering, requireSave: context.services.confirmManualSends)
     }
 
     /// Posts a message and lets the members answer. Returns false (with a status line where

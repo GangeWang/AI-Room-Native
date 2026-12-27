@@ -18,6 +18,9 @@ public struct RoundtableServices {
     public var workspace: URL
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
+    /// The owner's editor can require a confirmed save. An automatic opening
+    /// still uses the deliberation's ordinary post.
+    var sendOwnerMessage: (@MainActor (UUID, String) -> Bool)?
     /// A result for the host, separate from persisted text.
     public var report: @MainActor (RoomReport) -> Void
     /// A notification and its unmodified content.
@@ -300,6 +303,7 @@ public final class RoundtableEngine: SavedStateBacked, StoppableWork {
             services.report(.rejected(.invalidDeliberationMessage))
             return false
         }
+        if let send = services.sendOwnerMessage { return send(roomID, value) }
         return deliberation.post(roomID: roomID, question: value, displayName: archiveText(.owner))
     }
 

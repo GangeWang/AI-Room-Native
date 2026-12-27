@@ -7,6 +7,8 @@ public struct LoungeRoomServices {
     public var workspace: URL
     /// What is running across the app; features that must not overlap check it here.
     public var activity: ActivityState
+    /// The desktop can require a durable message before clearing its editor.
+    var confirmManualSends = false
     /// A result for the host, separate from persisted text.
     public var report: @MainActor (RoomReport) -> Void
     /// Inline progress (summaries), or nil when it is done.
