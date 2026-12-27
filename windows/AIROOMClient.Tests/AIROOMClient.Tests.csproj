@@ -25,6 +25,8 @@
     <Compile Include="..\AIROOMDesktop\Pages\Live\LiveState.cs" Link="LiveState.cs" />
     <Compile Include="..\AIROOMDesktop\Backend\Models.cs" Link="Models.cs" />
     <Compile Include="..\AIROOMDesktop\T.cs" Link="T.cs" />
+    <Compile Include="..\AIROOMDesktop\Shell\NavigationChoices.cs" Link="NavigationChoices.cs" />
+    <Compile Include="..\AIROOMDesktop\Shell\SidebarTarget.cs" Link="SidebarTarget.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -70,22 +70,29 @@ internal sealed class ShellSidebar
             .Concat(projects.Select(project => (project.Value.Title, (SidebarTarget)new SidebarTarget.Project(project.Key))));
 
     /// <summary>Brings the rows in line with the host. Rows are only made again when which ones there are changed.</summary>
-    public void Update()
+    public bool Update()
     {
         var current = Shell.Entries<ShellMember>("members");
         var listed = Shell.Entries<ShellProject>("projects");
         var plan = $"{T.English}|{string.Join(',', current.Select(member => member.Look.Id))}|{string.Join(',', listed.Select(project => $"{project.Id}{project.Title}"))}";
-        if (plan != built)
+        var choicesChanged = plan != built;
+        if (choicesChanged)
         {
             built = plan;
             Rebuild(current, listed);
         }
-        foreach (var member in current) Show(member, members[member.Look.Id]);
+        foreach (var member in current)
+        {
+            var row = members[member.Look.Id];
+            choicesChanged |= row.Shown?.Look.Name != member.Look.Name;
+            Show(member, row);
+        }
         foreach (var project in listed) Mark(projects[project.Id].Item, project);
         Count("attention", Shell.Value<int>("attention"));
         Count("command-rooms", Shell.Value<int>("approvals"));
         ShowLive(Shell.Value<bool>("isLive"));
         if (newProject is not null) newProject.IsEnabled = Shell.Value<string>("storage") == "saved";
+        return choicesChanged;
     }
 
     void Rebuild(IReadOnlyList<ShellMember> current, IReadOnlyList<ShellProject> listed)

@@ -106,7 +106,7 @@ public sealed partial class MainWindow : Window
     {
         if (!station.Shell.IsCurrent) return;
         var english = T.English;
-        sidebar.Update();
+        if (sidebar.Update()) quickNavigation.UpdateChoices();
         // A rename must not navigate away from the current editor.
         if (shown is SidebarTarget.Member member && AppTitleBar.Subtitle != sidebar.TitleOf(member))
             AppTitleBar.Subtitle = sidebar.TitleOf(member);
