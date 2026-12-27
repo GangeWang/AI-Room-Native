@@ -9,6 +9,16 @@ final class ProjectPresentationTests: XCTestCase {
     private let en = ProjectPresentation(language: .english)
     private let failure = NSError(domain: "fixture", code: 1, userInfo: [NSLocalizedDescriptionKey: "disk full"])
 
+    func testOversizedPlanRevisionExplainsWhatWasKeptAndHowToContinue() {
+        let error = ProjectReport.paused(detail: FailureNote.planRevisionTooLong.text())
+        let chinese = zh.report(error), english = en.report(error)
+        XCTAssertTrue(chinese.contains("未送出") && chinese.contains("舊方案與修改要求已保留"))
+        XCTAssertTrue(chinese.contains("先按原方案完成一輪"))
+        XCTAssertTrue(english.contains("Nothing was sent") && english.contains("previous plan and request were kept"))
+        XCTAssertTrue(english.contains("finish a round as planned"))
+        XCTAssertFalse(english.contains("省略背景"))
+    }
+
     func testReviewFailureDetailsPreserveVerbatimOutputOnlyDuringReview() {
         var task = FlowTask(key: "t", roundKey: "r", title: "x", member: .claude, goal: "")
         task.status = .failed

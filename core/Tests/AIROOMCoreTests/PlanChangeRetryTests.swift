@@ -114,6 +114,125 @@ final class PlanChangeRetryTests: ProjectFlowBenchCase {
         XCTAssertEqual(b.flow.plan?.version, 2)
     }
 
+    func testLongBackgroundKeepsRevisionAndRemainingPlanThroughFailureAndReload() async throws {
+        let b = try await atAcceptance(plan: twoRounds)
+        b.flows.acceptRound(b.id)
+        try await waitUntil { !running }
+        let room = TeamRoom(entries: (0..<20).map { i in
+            RoomEntry(speaker: .user, displayName: "QA", body: String(repeating: "談", count: 980) + "END-TALK-\(i)")
+        })
+        b.state.archive.rooms.append(room)
+        var flow = b.flow
+        flow.roomID = room.id
+        flow.materials = ["MATERIAL-START" + String(repeating: "材", count: 8_000)]
+        flow.previousSummary = "PREVIOUS-START" + String(repeating: "總", count: 4_000)
+        let next = try XCTUnwrap(flow.activeRound)
+        var current = try XCTUnwrap(flow.plan)
+        let accepted = try XCTUnwrap(current.rounds.first)
+        for i in 0..<19 {
+            let goal = String(repeating: "目", count: 300) + "END-GOAL-\(i)"
+            current.tasks.append(FlowTask(key: "x\(i)", roundKey: next.key, title: "Task \(i)", member: .codex, goal: goal))
+        }
+        current.tasks[current.tasks.count - 1].supplements = ["SUPPLEMENT-" + String(repeating: "補", count: 1_980) + "-END"]
+        flow.plan = current
+        b.state.archive.projectFlows[0] = flow
+        try write("synthetic", to: b.source.appendingPathComponent(".env"))
+        let start = b.runner.requests.count
+        b.runner.script = { _ in "invalid plan" }
+        XCTAssertTrue(b.flows.requestPlanChange(b.id, note: "改"))
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count - start, 1)
+        XCTAssertEqual(b.flow.pendingPlanChange, "改")
+        XCTAssertEqual(b.flow.plan, current)
+
+        let store = try XCTUnwrap(b.state.persistence)
+        try store.save(b.state.archive)
+        b.state.archive = try store.load()
+        let restarted = coordinator(b.state, b.runner)
+        let valid = plan
+        b.runner.script = { _ in valid }
+        XCTAssertTrue(restarted.retryPlanChange(b.id))
+        try await waitUntil { !running }
+        let sent = b.runner.requests.dropFirst(start)
+        XCTAssertEqual(sent.count, 2)
+        let extra = try XCTUnwrap(current.tasks.last?.supplements.first)
+        for call in sent {
+            XCTAssertEqual(call.agent, .claude)
+            XCTAssertEqual(call.access, .readFiles)
+            let text = call.prompt
+            XCTAssertLessThanOrEqual(text.count, CLIRunOptions.promptLimit)
+            XCTAssertTrue(text.contains(".env"))
+            XCTAssertTrue(text.contains("要求修改：改\n"))
+            XCTAssertTrue(text.contains("已完成並通過驗收") && text.contains(accepted.title))
+            XCTAssertFalse(text.contains("Edit the fixture"))
+            XCTAssertTrue(text.contains("END-TALK-19") && text.contains("MATERIAL-START") && text.contains("PREVIOUS-START"))
+            XCTAssertTrue(text.contains(LoungeEngine.quoteRule))
+            let json = try XCTUnwrap(text.components(separatedBy: "版）：").last?.split(separator: "\n").first)
+            let sketch = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            let tasks = try XCTUnwrap(sketch["tasks"] as? [[String: Any]])
+            XCTAssertEqual(tasks.count, 20)
+            XCTAssertEqual(tasks.compactMap { $0["goal"] as? String }, current.tasks(in: next).map(\.goal))
+            XCTAssertEqual(tasks.flatMap { $0["files"] as? [String] ?? [] }, ["second.txt"])
+            XCTAssertEqual(tasks.last?["supplements"] as? [String], [extra])
+        }
+        XCTAssertNil(b.flow.pendingPlanChange)
+        XCTAssertEqual(b.flow.planRequests, ["改"])
+        XCTAssertEqual(b.flow.plan?.rounds.first, accepted)
+        XCTAssertEqual(b.flow.currentRound, 1)
+        XCTAssertEqual(b.flow.plan?.version, current.version + 1)
+        XCTAssertEqual(b.flow.step, .plan)
+    }
+
+    func testPlanRevisionAccountsForFolderNoticeAtExactlyThirtyThousandCharacters() async throws {
+        let b = try await planned()
+        try write("synthetic", to: b.source.appendingPathComponent(".env"))
+        let withheld = await WorkspaceStaging.withheldNote(folder: b.flow.folder)
+        XCTAssertTrue(withheld.contains(".env"))
+        let limit = CLIRunOptions.promptLimit - withheld.count - 2
+        var flow = b.flow
+        var current = try XCTUnwrap(flow.plan)
+        let round = try XCTUnwrap(current.rounds.first)
+        for i in 0..<7 {
+            current.tasks.append(FlowTask(key: "t\(i)", roundKey: round.key, title: "Task \(i)", member: .codex,
+                                          goal: String(repeating: "字", count: 3_700)))
+        }
+        flow.plan = current
+        flow.previousSummary = String(repeating: "背景", count: 2_000)
+        b.state.archive.projectFlows[0] = flow
+        let archive = b.state.archive
+        func prompt(_ note: String) -> ProjectPlanPrompt {
+            var pending = flow
+            pending.revisionPending = true
+            pending.planRequests = [note]
+            return ProjectPlanPrompt(pending, discussion: "discussion", names: MemberPersona.names(in: archive),
+                                     ownerName: archive.settings.ownerName, persona: "long persona")
+        }
+        let emoji = "👩🏽‍💻"
+        let spare = limit - (try prompt(emoji).preview(limit: 0)).count
+        guard (1..<3_999).contains(spare) else { return XCTFail("Unexpected fixture size: \(spare)") }
+        let exact = String(repeating: "改", count: spare) + emoji
+        XCTAssertEqual(try prompt(exact).request(limit: limit).count, limit)
+        XCTAssertThrowsError(try prompt(exact).request(limit: limit - 1))
+        let start = b.runner.requests.count
+        b.runner.script = { _ in "invalid plan" }
+        XCTAssertTrue(b.flows.requestPlanChange(b.id, note: exact))
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count, start + 1)
+        let sent = try XCTUnwrap(b.runner.requests.last?.prompt)
+        XCTAssertEqual(sent.count, CLIRunOptions.promptLimit)
+        XCTAssertTrue(sent.contains("要求修改：\(exact)\n"))
+        XCTAssertTrue(sent.hasSuffix("\n\n" + withheld))
+
+        let tooLong = exact + "末"
+        XCTAssertTrue(b.flows.requestPlanChange(b.id, note: tooLong))
+        try await waitUntil { !running }
+        XCTAssertEqual(b.runner.requests.count, start + 1)
+        XCTAssertEqual(b.flow.pendingPlanChange, tooLong)
+        XCTAssertEqual(b.flow.plan, current)
+        guard case .paused(let detail)? = said.last else { return XCTFail("Expected a usable error") }
+        XCTAssertEqual(detail, FailureNote.planRevisionTooLong.text())
+    }
+
     func testOversizedPlanChangeIsNotSentOrLostOnRetry() async throws {
         let b = try await atAcceptance(plan: twoRounds)
         b.flows.acceptRound(b.id)
