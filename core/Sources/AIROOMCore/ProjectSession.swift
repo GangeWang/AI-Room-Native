@@ -19,6 +19,9 @@ package final class ProjectSession {
         #if os(Windows)
         // The Windows editor clears the owner's input on acceptance.
         services.saveOwnerDecision = state.persistConfirmed
+        services.post = { [rooms = lounge.rooms] id, question, name in
+            rooms.dispatch(roomID: id, question: question, target: nil, displayName: name, requireSave: true)
+        }
         #endif
         coordinator = ProjectFlowCoordinator(state: state, services: services)
     }

@@ -198,10 +198,11 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
 
     /// Decisions and meeting entries are made synchronously together. A failed
     /// first write can still be rolled back without replaying a member's work.
-    private func saveDecision(revertingTo previous: SavedState) -> Bool {
+    private func saveDecision(revertingTo previous: SavedState, onFailure report: ProjectReport? = nil) -> Bool {
         guard let save = services.saveOwnerDecision else { persist(); return true }
         guard save() else {
             archive = previous
+            if let report { services.report(report) }
             return false
         }
         return true
@@ -334,14 +335,15 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
     /// A segment whose rounds are all accepted only lacks its summary, which is asked for again.
     public func resume(_ id: UUID) {
         guard state.storageAvailable, canChangeRound(id), let index = flowIndex(id), !running else { return }
+        let previous = archive
         archive.projectFlows[index].paused = false
         quotaWaits.clear(id, refreshingAccounts: true)
         if archive.projectFlows[index].lacksSummary {
-            persist()
+            guard saveDecision(revertingTo: previous, onFailure: .storageUnavailable) else { return }
             writeCompletion(id)
             return
         }
-        if archive.projectFlows[index].awaitsWithOpenTasks { return finishOpenTasks(id) }
+        if archive.projectFlows[index].awaitsWithOpenTasks { return finishOpenTasks(id, revertingTo: previous) }
         // A round report that stopped part-way is written again from the finished tasks.
         if archive.projectFlows[index].activeRound?.status == .checking {
             archive.projectFlows[index].plan?.rounds[archive.projectFlows[index].currentRound].status = .executing
@@ -353,7 +355,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                 && ![.done, .disputed, .pending].contains(plan.tasks[t].status) { goOn(&plan.tasks[t], in: workspace) }
             archive.projectFlows[index].plan = plan
         }
-        persist()
+        guard saveDecision(revertingTo: previous, onFailure: .storageUnavailable) else { return }
         if archive.projectFlows[index].activeRound?.status == .executing { runRound(id) }
     }
 
@@ -477,8 +479,10 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         var ruled = current
         ProjectFlowEngine.applyRulings(&ruled, verdicts: verdicts)
         guard ruled.status != .disputed else { services.report(.unresolvedDisputes); return }
+        let previous = archive
         addRecord(id, from: nil, ProjectFlowEngine.rulingCard(ruled, rulings: Array(ruled.rulings.dropFirst(current.rulings.count)), names: memberNames))
-        updateTask(id, taskID) { $0 = ruled }
+        guard editTask(id, taskID, { $0 = ruled }),
+              saveDecision(revertingTo: previous, onFailure: .storageUnavailable) else { return }
         continueRound(id)
     }
 
@@ -494,10 +498,11 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             goOn(&plan.tasks[t], in: workspace)
             plan.tasks[t].error = nil
         }
+        let previous = archive
         archive.projectFlows[index].plan = plan
         // The member is still out of quota: reviews that need them keep waiting.
         archive.projectFlows[index].paused = false
-        persist()
+        guard saveDecision(revertingTo: previous, onFailure: .storageUnavailable) else { return }
         continueRound(id)
     }
 
@@ -573,7 +578,7 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
               round.status == .awaitingAcceptance, let workspace = flowWorkspace(id) else { return }
         guard archive.projectFlows[index].plan?.isFinished(round) == true else {
             services.report(.openTasks)
-            return finishOpenTasks(id)
+            return finishOpenTasks(id, revertingTo: archive)
         }
         do {
             try workspace.acceptRound(round.id, original: archive.projectFlows[index].folder, reported: round.changes)
@@ -608,9 +613,12 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
         return true
     }
 
-    private func finishOpenTasks(_ id: UUID) {
-        guard reopenRound(id) else { return }
-        persist()
+    private func finishOpenTasks(_ id: UUID, revertingTo previous: SavedState) {
+        guard reopenRound(id) else {
+            if services.saveOwnerDecision != nil { archive = previous }
+            return
+        }
+        guard saveDecision(revertingTo: previous, onFailure: .storageUnavailable) else { return }
         continueRound(id)
     }
 
@@ -691,12 +699,13 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
             services.report(.invalidTask(limit: limit))
             return false
         }
+        let previous = archive
         let reopens = round.status == .awaitingAcceptance
         guard !reopens || reopenRound(id), var plan = archive.projectFlows[index].plan else { return false }
         plan.tasks.append(FlowTask(key: "\(round.key)-add\(plan.tasks.count)", roundKey: round.key,
                                    title: String(text.prefix(40)), member: member, goal: text))
         archive.projectFlows[index].plan = plan
-        persist()
+        guard saveDecision(revertingTo: previous) else { return false }
         if reopens { continueRound(id) }
         return true
     }
@@ -718,8 +727,9 @@ public final class ProjectFlowCoordinator: ProjectFlowRecords, StoppableWork {
                 ?? open.first(where: { $0.status != .pending }) ?? open.first else {
             services.report(.noTargetTask); return false
         }
-        updateTask(id, target.id) { $0.addSupplement(text) }
-        return true
+        let previous = archive
+        guard editTask(id, target.id, { $0.addSupplement(text) }) else { return false }
+        return saveDecision(revertingTo: previous)
     }
 
     /// 成員匯報: ask a member about their work (read-only, no task changes).

@@ -46,7 +46,7 @@ final class WindowsProjectSaveTests: XCTestCase {
         }
     }
 
-    private func expectNoDispatch(_ command: String, on b: ProjectBench, input: [String: Any]? = nil) async throws {
+    private func expectNoDispatch(_ command: String, on b: ProjectBench, input: [String: Any]? = nil, code: String = "notCarriedOut") async throws {
         let prior = b.host.archive
         let before = b.runner.calls.count
         let reserved = b.runner.reservations
@@ -64,7 +64,7 @@ final class WindowsProjectSaveTests: XCTestCase {
             try await b.wait("unexpected dispatch settled") { !b.host.activity.flowRunning }
         }
         XCTAssertTrue(b.host.state.lastSaveFailed, trace)
-        XCTAssertEqual(refusal?.code, "notCarriedOut", trace)
+        XCTAssertEqual(refusal?.code, code, trace)
         XCTAssertFalse(refusal?.message.isEmpty ?? true, trace)
         XCTAssertEqual(b.runner.reservations, reserved, trace)
         XCTAssertEqual(calls.count, before, trace)
@@ -99,6 +99,169 @@ final class WindowsProjectSaveTests: XCTestCase {
             XCTAssertTrue(disk.rooms == prior.rooms, command)
             XCTAssertTrue(b.runner.calls.isEmpty, command)
         }
+    }
+
+    /// A failed edit may neither cancel the running member nor leak into their next prompt.
+    func testUnsavedTaskAndSupplementLeaveTheInFlightMemberAlone() async throws {
+        let b = try await makeBench()
+        defer { b.runner.answer(.failure(NativeCLIError.cancelled)); b.close() }
+        b.host.state.archive.projectFlows[0].maxParallel = 1
+        try await b.project("confirmPlan", ["level": "fast", "note": ""])
+        try await b.wait("first task entered") { b.runner.calls.count == 1 }
+        let member = try XCTUnwrap(b.runner.calls.first?.agent)
+        let name = try XCTUnwrap(b.host.archive.members.first { $0.agent == member }?.name)
+        let before = b.host.archive
+        let reserved = b.runner.reservations
+        let restore = try obstruct(b)
+        for purpose in ["task", "supplement"] {
+            let input = ["text": "@\(name) \(note)", "purpose": purpose]
+            try await b.refused("send", input, code: "notCarriedOut")
+            XCTAssertTrue(b.host.state.lastSaveFailed, purpose)
+            XCTAssertEqual(b.runner.calls.count, 1, purpose)
+            XCTAssertEqual(b.runner.reservations, reserved, purpose)
+            XCTAssertTrue(b.host.activity.flowRunning, "Do not stop existing work: \(purpose)")
+            XCTAssertTrue(b.host.archive.projectFlows == before.projectFlows, purpose)
+            XCTAssertTrue(b.host.archive.rooms == before.rooms, purpose)
+        }
+        try restore()
+        try b.host.state.saveArchive()
+        let disk = try XCTUnwrap(b.host.state.persistence).load()
+        XCTAssertTrue(disk.projectFlows == before.projectFlows)
+        guard b.host.activity.flowRunning, b.host.archive.projectFlows == before.projectFlows else {
+            b.host.projectFlow.stop()
+            try await b.wait("unexpected edit settled") { !b.host.activity.flowRunning }
+            return
+        }
+        try await b.project("send", ["text": "@\(name) \(note)", "purpose": "supplement"])
+        let saved = try XCTUnwrap(b.host.state.persistence).load()
+        XCTAssertEqual(saved.projectFlows[0].plan?.tasks.flatMap(\.supplements), [note])
+        XCTAssertEqual(b.runner.calls.count, 1)
+        b.host.projectFlow.stop()
+        try await b.wait("stopped explicitly") { !b.host.activity.flowRunning }
+    }
+
+    private func failedAction(_ b: ProjectBench, _ command: String, _ input: [String: Any] = [:]) async throws {
+        b.host.state.archive.projectFlows[0].maxParallel = 1
+        b.host.state.archive.rooms[0].readFolder = b.site.path
+        try b.host.state.saveArchive()
+        let before = b.host.archive
+        let restore = try obstruct(b)
+        try await expectNoDispatch(command, on: b, input: input, code: command == "send" ? "notCarriedOut" : "failed")
+        try restore()
+        try b.host.state.saveArchive()
+        let disk = try XCTUnwrap(b.host.state.persistence).load()
+        XCTAssertTrue(disk.projectFlows == before.projectFlows, command)
+        XCTAssertTrue(disk.rooms == before.rooms, command)
+        XCTAssertTrue(b.runner.calls.isEmpty, command)
+    }
+
+    func testAddingATaskCannotReopenAnAwaitingRoundUntilTheRequestIsSaved() async throws {
+        let b = try await ProjectAcceptanceTests.waitingForTheOwner()
+        defer { b.runner.answer(.failure(NativeCLIError.cancelled)); b.close() }
+        let input = ["text": "@Codex \(note)", "purpose": "task"]
+        try await failedAction(b, "send", input)
+        guard b.runner.calls.isEmpty else { return }
+        try await b.project("send", input)
+        try await b.wait("explicit add task") { !b.runner.calls.isEmpty || !b.host.activity.flowRunning }
+        XCTAssertEqual(b.runner.calls.count, 1)
+        XCTAssertEqual(b.runner.calls.first?.agent, .codex)
+        XCTAssertTrue(b.runner.calls.first?.prompt.contains(note) == true)
+        b.host.projectFlow.stop()
+        try await b.wait("new task stopped") { !b.host.activity.flowRunning }
+    }
+
+    func testUnstoredResumeNeverStartsANewCallAtAnyResumePoint() async throws {
+        for point in ["executing", "checking", "openTasks", "summary"] {
+            let b = try await ProjectAcceptanceTests.waitingForTheOwner()
+            defer { b.close() }
+            var flow = b.host.archive.projectFlows[0]
+            flow.paused = true
+            switch point {
+            case "summary":
+                flow.plan!.rounds.removeLast()
+                flow.plan!.rounds[0].status = .accepted
+            case "openTasks":
+                flow.plan!.tasks[0].status = .pending
+            case "checking":
+                flow.step = .executing
+                flow.plan!.rounds[0].status = .checking
+            default:
+                flow.step = .executing
+                flow.plan!.rounds[0].status = .executing
+                flow.plan!.tasks[0].status = .failed
+                flow.plan!.tasks[0].failedAt = .running
+            }
+            XCTAssertTrue(flow.canContinue, point)
+            b.host.state.archive.projectFlows[0] = flow
+            try await failedAction(b, "resume")
+        }
+    }
+
+    func testUnstoredRulingCannotChangeTheDisputeOrDispatchAnotherTask() async throws {
+        let b = try await makeBench(.executing)
+        defer { b.close() }
+        var flow = b.host.archive.projectFlows[0]
+        flow.plan!.rounds[0].status = .executing
+        ProjectStates.update(&flow, ProjectStates.layout) {
+            $0.status = .disputed
+            $0.returns = 1
+            $0.openFindings = [FlowFinding(id: "f1", severity: "重要", location: "index.html", request: "改")]
+            $0.disputes = [FlowDispute(findingID: "f1", reason: "不用改")]
+        }
+        b.host.state.archive.projectFlows[0] = flow
+        try await failedAction(b, "rule", ["task": ProjectStates.layout.uuidString, "verdicts": ["f1": "review"]])
+    }
+
+    func testUnstoredHandoverCannotChangeOwnershipOrAssignNewWork() async throws {
+        let b = try await makeBench(.executing)
+        defer { b.close() }
+        var flow = b.host.archive.projectFlows[0]
+        flow.paused = true
+        flow.plan!.rounds[0].status = .executing
+        flow.quotaWaits = [FlowQuotaWait(agent: .claude, stage: "合成任務", resetAt: ProjectStates.at(180), message: "")]
+        b.host.state.archive.projectFlows[0] = flow
+        try await failedAction(b, "handOver", ["from": MemberID.claude.rawValue, "to": MemberID.codex.rawValue])
+    }
+
+    func testProjectMeetingKeepsTheOwnersQuestionUntilSavedBeforeTalking() async throws {
+        let b = try await makeBench(.discussion)
+        defer { b.runner.answer(.failure(NativeCLIError.cancelled)); b.close() }
+        let input = ["text": note, "purpose": "ask"]
+        let before = b.host.archive
+        let restore = try obstruct(b)
+        var refusal: HostError?
+        do { try await b.project("send", input) }
+        catch let error as HostError { refusal = error }
+        // Meeting work uses roomRunning, independently of flowRunning.
+        try await b.wait("meeting dispatch or idle") { !b.runner.calls.isEmpty || !b.host.roomRunning }
+        let calls = b.runner.calls
+        let trace = "meeting refusal=\(refusal?.code ?? "none") lastSaveFailed=\(b.host.state.lastSaveFailed) "
+            + "reserve=\(b.runner.reservations) runDetailed=\(calls.count) "
+            + "containsQuestion=\(calls.contains { $0.prompt.contains(note) })"
+        if b.host.roomRunning {
+            b.host.lounge.stop()
+            try await b.wait("unexpected meeting stopped") { !b.host.roomRunning }
+        }
+        XCTAssertFalse(refusal?.message.isEmpty ?? true, trace)
+        XCTAssertTrue(b.host.state.lastSaveFailed, trace)
+        XCTAssertEqual(b.runner.reservations, 0, trace)
+        XCTAssertTrue(calls.isEmpty, trace)
+        XCTAssertTrue(b.host.archive.rooms == before.rooms, trace)
+        XCTAssertTrue(b.host.archive.projectFlows == before.projectFlows, trace)
+        try restore()
+        try b.host.state.saveArchive()
+        let store = try XCTUnwrap(b.host.state.persistence)
+        XCTAssertTrue(try store.load().rooms == before.rooms)
+        XCTAssertTrue(b.runner.calls.isEmpty)
+        guard calls.isEmpty else { return }
+        try await b.project("send", input)
+        try await b.wait("explicit question started") { !b.runner.calls.isEmpty || !b.host.roomRunning }
+        XCTAssertEqual(b.runner.calls.count, 1)
+        XCTAssertTrue(b.runner.calls.first?.prompt.contains(note) == true)
+        let accepted = try store.load().rooms[0].entries.filter { $0.body == note && $0.speaker == .user }
+        XCTAssertEqual(accepted.count, 1)
+        b.host.lounge.stop()
+        try await b.wait("meeting stopped explicitly") { !b.host.roomRunning }
     }
 
     func testFirstActualWriteFailureRefusesBeforeRunnerAndAllowsExplicitResubmit() async throws {
