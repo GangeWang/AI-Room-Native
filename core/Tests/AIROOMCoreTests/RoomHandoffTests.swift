@@ -16,7 +16,7 @@ final class RoomHandoffTests: XCTestCase {
         try FileManager.default.removeItem(at: root)
     }
 
-    private func lounge(_ state: InMemoryState) -> LoungeSession {
+    private func lounge(_ state: any SavedStateHolding) -> LoungeSession {
         LoungeSession(state: state, services: LoungeRoomServices(
             runner: runner, workspace: root, activity: activity))
     }
@@ -87,7 +87,8 @@ final class RoomHandoffTests: XCTestCase {
 
     func testProjectPreparationPublishesNothingAndDiscussionUsesItsOwnMeeting() async throws {
         let other = TeamRoom(title: "Not the project")
-        let state = InMemoryState(SavedState(rooms: [other]))
+        let state = try FailingState(root: root.appendingPathComponent("archive"))
+        state.archive = SavedState(rooms: [other])
         let session = lounge(state)
         let projects = ProjectSession(state: state, runner: runner, workspace: root, activity: activity,
                                       quotas: AccountQuotas(state: state, reader: CountingQuotaReader()),
@@ -99,7 +100,7 @@ final class RoomHandoffTests: XCTestCase {
         XCTAssertEqual(draft.flow.reviewLevel, .standard)
         XCTAssertTrue(state.archive.projectFlows.isEmpty)
         XCTAssertEqual(state.archive.rooms.map(\.id), [other.id])
-        XCTAssertEqual(state.saves, 0)
+        XCTAssertEqual(state.saves.count, 0)
         state.storageAvailable = false
         XCTAssertNil(projects.prepareUpgrade(title: "Blocked", folder: root.path, members: members))
         state.storageAvailable = true
@@ -123,7 +124,8 @@ final class RoomHandoffTests: XCTestCase {
         topic.status = .discussing
         var project = ProjectFlow(title: "Project", folder: root.path, members: topic.members)
         project.roomID = room.id
-        let state = InMemoryState(SavedState(rooms: [room], roundtableTopics: [topic], projectFlows: [project]))
+        let state = try FailingState(root: root.appendingPathComponent("archive"))
+        state.archive = SavedState(rooms: [room], roundtableTopics: [topic], projectFlows: [project])
         let session = lounge(state)
         let table = session.makeRoundtable()
         let flow = ProjectSession(state: state, runner: runner, workspace: root, activity: activity,
@@ -149,6 +151,30 @@ final class RoomHandoffTests: XCTestCase {
         try await waitForIdle()
         XCTAssertEqual(state.archive.rooms[0].entries.filter { $0.speaker == .user }.map(\.body), ["Review", "Plan"])
     }
+
+    #if os(Windows)
+    func testUnconfirmedProjectPostKeepsTheDraftAndStartsNoDiscussion() async throws {
+        let room = TeamRoom(title: "Meeting", participants: [.claude], lounge: LoungeState(style: .meeting))
+        var project = ProjectFlow(title: "Project", folder: root.path, members: [.claude, .codex])
+        project.roomID = room.id
+        let initial = SavedState(rooms: [room], projectFlows: [project])
+        let state = UnconfirmedState(initial, persistence: nil)
+        let session = lounge(state)
+        let flow = ProjectSession(state: state, runner: runner, workspace: root, activity: activity,
+                                  quotas: AccountQuotas(state: state, reader: CountingQuotaReader()),
+                                  lounge: session, report: { _ in }, progress: { _ in }, notify: { _ in })
+        // Like the editor, discard the draft only after the meeting accepted it.
+        var draft = "  Plan  "
+        let posted = flow.coordinator.say(project.id, text: draft)
+        if posted { draft = "" }
+        XCTAssertFalse(posted)
+        XCTAssertEqual(draft, "  Plan  ")
+        XCTAssertEqual(state.attempts, 1)
+        XCTAssertTrue(state.archive == initial)
+        XCTAssertFalse(activity.roomRunning)
+        XCTAssertTrue(runner.requests.isEmpty)
+    }
+    #endif
 
     func testSuspensionBlocksLoungeEditsAndRequiresStorageForAutomaticChat() async throws {
         let question = LoungeQuestion(from: .claude, text: "Question", entryID: UUID())
