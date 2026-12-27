@@ -76,7 +76,8 @@ final class ProjectWritePanelTests: XCTestCase {
         try await bench.wait("checked") { self.bench.object("writeRecovery")["checking"] as? Bool == false }
         let status = bench.object("writeRecovery")
         XCTAssertEqual(status["number"] as? Int, 1)
-        XCTAssertEqual(status["journal"] as? String, fixture.journal.path)
+        let journal = try XCTUnwrap(status["journal"] as? String)
+        XCTAssertEqual(try HostBench.canonicalTestPath(journal), try HostBench.canonicalTestPath(fixture.journal.path))
         XCTAssertEqual(status["paths"] as? [String], ["index.html"])
         XCTAssertEqual(status["canRecover"] as? Bool, true)
         XCTAssertEqual(status["canFinishManually"] as? Bool, false)

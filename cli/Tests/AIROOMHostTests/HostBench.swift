@@ -3,6 +3,9 @@ import AIROOMCore
 import AIROOMIdentity
 import Foundation
 import XCTest
+#if os(macOS)
+import Darwin
+#endif
 
 /// The client's end: every line the host wrote, as plain JSON.
 final class HostClientDouble: @unchecked Sendable {
@@ -63,6 +66,18 @@ struct NoQuotas: AccountQuotaReading {
 /// A workstation on made-up data, with nothing installed and nobody signed in.
 @MainActor
 enum HostBench {
+    /// macOS may name the same test file through /var and /private/var.
+    /// Keep the comparison exact on Windows.
+    static func canonicalTestPath(_ path: String) throws -> String {
+        #if os(macOS)
+        let resolved = try XCTUnwrap(Darwin.realpath(path, nil))
+        defer { Darwin.free(resolved) }
+        return String(cString: resolved)
+        #else
+        return path
+        #endif
+    }
+
     static func store(_ root: URL) throws -> LocalStateStore { try LocalStateStore(root: root, protector: PlainProtector(), exportCrypto: nil) }
 
     static func workstation(_ root: URL, outlets: WorkstationOutlets = WorkstationOutlets(),

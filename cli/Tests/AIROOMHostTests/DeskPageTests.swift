@@ -434,7 +434,7 @@ final class DeskPageTests: XCTestCase {
         if english { XCTAssertNil(reason.range(of: #"\p{Han}"#, options: .regularExpression), reason) }
         let offer = bench.object("comparisonActions")
         let revealed = try XCTUnwrap(offer["copy"] as? String)
-        XCTAssertEqual(URL(fileURLWithPath: revealed).resolvingSymlinksInPath().path, copy.resolvingSymlinksInPath().path)
+        XCTAssertEqual(try HostBench.canonicalTestPath(revealed), try HostBench.canonicalTestPath(copy.path))
         XCTAssertEqual(offer["canUndo"] as? Bool, true)
         let number = try XCTUnwrap(offer["number"] as? Int)
         return (folder, extra, ["topic": SampleTestCase.id(1).uuidString, "comparison": number])
