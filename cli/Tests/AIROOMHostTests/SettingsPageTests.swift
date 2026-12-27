@@ -183,13 +183,15 @@ final class SettingsPageTests: XCTestCase {
             let state = bench.root.appendingPathComponent("state.aesgcm")
             let original = try Data(contentsOf: state)
             try Data(contentsOf: otherFile).write(to: file)
-            let error = await bench.refusal(waits ? "restoreQuestion.confirm" : "settings.restoreBackup", ["id": name])
+            var parameters = ["id": name]
+            if waits { parameters = try await bench.restoreAnswer() }
+            let error = await bench.refusal(waits ? "restoreQuestion.confirm" : "settings.restoreBackup", parameters)
             XCTAssertEqual(error, "backupChanged")
             XCTAssertEqual(try Data(contentsOf: state), original)
             XCTAssertEqual(bench.host.archive.settings.userName, "Current")
             if waits {
                 XCTAssertNotNil(bench.host.unverifiedCopy)
-                try await bench.call("restoreQuestion.cancel")
+                try await bench.call("restoreQuestion.cancel", parameters)
                 XCTAssertEqual(bench.host.storage, .memoryOnly)
             }
         }
@@ -288,11 +290,12 @@ final class SettingsPageTests: XCTestCase {
             let refusal = await bench.refusal(call, with)
             XCTAssertNotNil(refusal, "\(call) while the question is open")
         }
+        let answer = try await bench.restoreAnswer()
         bench.host.activity.roomRunning = true
-        let refusal = await bench.refusal("restoreQuestion.confirm")
+        let refusal = await bench.refusal("restoreQuestion.confirm", answer)
         XCTAssertEqual(refusal, "busy", "the question stays")
         bench.host.activity.roomRunning = false
-        try await bench.call("restoreQuestion.confirm")
+        try await bench.call("restoreQuestion.confirm", answer)
         XCTAssertNil(bench.host.unverifiedCopy)
         XCTAssertEqual(bench.host.storage, .saved)
         XCTAssertEqual(bench.host.archive.conversations.count, 2)
@@ -304,7 +307,8 @@ final class SettingsPageTests: XCTestCase {
         try bench.damageSavedFile()
         try await bench.call("settings.previewBackup", ["id": backup])
         try await bench.call("settings.restoreBackup", ["id": backup])
-        let done = try await bench.call("restoreQuestion.cancel") as? [String: Any]
+        let answer = try await bench.restoreAnswer()
+        let done = try await bench.call("restoreQuestion.cancel", answer) as? [String: Any]
         XCTAssertNotNil(done?["words"] as? String)
         XCTAssertEqual(bench.host.storage, .memoryOnly)
         for (call, with) in [("settings.backUp", [:]), ("settings.deleteBackup", ["id": backup])] as [(String, [String: Any])] {

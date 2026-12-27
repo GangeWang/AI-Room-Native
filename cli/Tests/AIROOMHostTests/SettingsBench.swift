@@ -79,6 +79,27 @@ final class SettingsBench {
         do { try await call(name, with); return nil } catch { return (error as? HostError)?.code ?? "\(error)" }
     }
 
+    /// Reply with the opaque identifier the client actually saw.
+    func restoreAnswer() async throws -> [String: String] {
+        #if os(Windows)
+        let displayed = try await value("questionID", of: "restoreQuestion") as? String
+        return ["questionID": try XCTUnwrap(displayed)]
+        #else
+        return [:]
+        #endif
+    }
+
+    #if os(Windows)
+    /// A synchronous change observer can answer again before the outer call returns.
+    func immediateRefusal(_ name: String, _ with: [String: String]) -> String? {
+        guard case .now(let handler) = commands.handler(for: name) else { return "missing" }
+        do {
+            _ = try handler(JSONSerialization.data(withJSONObject: ["with": with]))
+            return nil
+        } catch { return (error as? HostError)?.code ?? "other" }
+    }
+    #endif
+
     /// Everything a client that opens the view now is sent.
     func open(_ view: String = "settings") async throws -> [String: Any] {
         client.forget()
@@ -120,6 +141,12 @@ final class SettingsBench {
     func record(_ name: String, tab: String, with other: String? = nil) async throws {
         var lines = [try await open("shell"), try await open()].map { tidy($0) as! [String: Any] }
         if let other { lines.append(try await open(other)) }
+        #if os(Windows)
+        // The restore card and the window must agree on the very same request.
+        if let fields = lines[1]["set"] as? [String: Any], fields["questionID"] != nil {
+            lines.append(tidy(try await open("restoreQuestion")) as! [String: Any])
+        }
+        #endif
         guard let folder = ProcessInfo.processInfo.environment["AIROOM_SAMPLES"] else { return }
         lines[1]["key"] = tab
         try JSONSerialization.data(withJSONObject: ["route": "settings", "key": tab, "lines": lines], options: [.sortedKeys, .prettyPrinted])
@@ -133,6 +160,9 @@ final class SettingsBench {
             var map = map.reduce(into: [String: Any]()) { $0[tidy($1.key) as! String] = tidy($1.value) }
             if map["bytes"] != nil { map["bytes"] = 48_210 }
             if map["exportedAt"] != nil { map["exportedAt"] = SampleTestCase.now.timeIntervalSince1970 * 1000 }
+            #if os(Windows)
+            if map["questionID"] != nil { map["questionID"] = SampleTestCase.id(77).uuidString }
+            #endif
             if map["isUnverified"] as? Bool == true { map["createdAt"] = SampleTestCase.now.timeIntervalSince1970 * 1000 }
             return map
         case let list as [Any]: return list.map(tidy)

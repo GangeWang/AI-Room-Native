@@ -31,6 +31,15 @@ final class SettingsPage: HostPage {
 
     var isCheckingUpdates: Bool { workbench.isChecking }
 
+    private static func question(_ key: String, host: WorkstationHost) -> [String: any Encodable & Equatable] {
+        #if os(Windows)
+        if let copy = host.unverifiedCopy, let id = host.desk.backups.restoreQuestionID {
+            return [key: copy.path, "questionID": id]
+        }
+        #endif
+        return [key: host.unverifiedCopy?.path]
+    }
+
     func add(to views: HostViews, _ commands: HostCommands) {
         let changed: @MainActor () -> Void = { [weak views] in views?.changed() }
         views.add("settings") { [host, connections, backups, portable, workbench, actions] _ in
@@ -38,9 +47,11 @@ final class SettingsPage: HostPage {
             var values: [String: any Encodable & Equatable] = [
                 "ownerName": archive.settings.userName, "language": archive.settings.language.rawValue,
                 "canEdit": host.storage.canEdit, "canPersist": host.storage.canPersist, "canRestore": actions.canRestore,
-                "workspace": archive.settings.workspacePath, "question": host.unverifiedCopy?.path
+                "workspace": archive.settings.workspacePath
             ]
-            for part in [backups.values, portable.values, workbench.values] { values.merge(part) { _, new in new } }
+            for part in [Self.question("question", host: host), backups.values, portable.values, workbench.values] {
+                values.merge(part) { _, new in new }
+            }
             return ViewContent(values: values, lists: [
                 "addresses": archive.members.map {
                     ViewContent.Entry($0.agent.rawValue, Address(look: MemberLook($0), address: $0.address(ownerName: archive.settings.ownerName)))
@@ -49,7 +60,7 @@ final class SettingsPage: HostPage {
             ])
         }
         // The window asks this one wherever the owner is.
-        views.add("restoreQuestion") { [host] _ in ViewContent(values: ["copy": host.unverifiedCopy?.path]) }
+        views.add("restoreQuestion") { [host] _ in ViewContent(values: Self.question("copy", host: host)) }
 
         commands.onAsk("settings.setOwnerName") { [host] (with: Text) in
             try host.mustBeEditable()

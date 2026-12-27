@@ -213,12 +213,25 @@
         "ownerName" : "柑橘",
         "preview" : null,
         "question" : "C:\/Users\/sample\/AppData\/Local\/AI Room\/data\/backups\/AIROOM-backup-2026-12-25T01-00-00Z-before-restore-unverified.airoombackup",
+        "questionID" : "00000000-0000-4000-8000-000000000077",
         "release" : null,
         "updateWords" : null,
         "version" : "0.7.0",
         "workspace" : ""
       },
       "view" : "settings"
+    },
+    {
+      "key" : "",
+      "lists" : {
+
+      },
+      "reset" : true,
+      "set" : {
+        "copy" : "C:\/Users\/sample\/AppData\/Local\/AI Room\/data\/backups\/AIROOM-backup-2026-12-25T01-00-00Z-before-restore-unverified.airoombackup",
+        "questionID" : "00000000-0000-4000-8000-000000000077"
+      },
+      "view" : "restoreQuestion"
     }
   ],
   "route" : "settings"

@@ -123,6 +123,11 @@ final class BackupSettings {
     }
     private struct Which: Decodable { let id: String }
     private struct Place: Decodable { let path: String }
+    #if os(Windows)
+    private struct Answer: Decodable { let questionID: String? }
+    #else
+    private typealias Answer = Nothing
+    #endif
 
     private let host: WorkstationHost
     private let actions: BackupActions
@@ -147,6 +152,16 @@ final class BackupSettings {
     }
 
     func closePreview() { preview = nil }
+
+    private func requireQuestion(_ answer: Answer) throws {
+        guard host.unverifiedCopy != nil else { throw HostError("noQuestion") }
+        #if os(Windows)
+        guard let current = host.desk.backups.restoreQuestionID, answer.questionID == current else {
+            throw HostError("noQuestion", HostWords(host).pick(
+                "這次回覆已失效，請先核對目前的還原問題。", "This reply is no longer valid. Check the current restore question."))
+        }
+        #endif
+    }
 
     func add(to commands: HostCommands, changed: @escaping @MainActor () -> Void) {
         func act(_ body: () throws -> BackupActions.Done) throws -> BackupActions.Done {
@@ -197,8 +212,8 @@ final class BackupSettings {
                 return done
             }
         }
-        commands.onAsk("restoreQuestion.confirm") { [self, host, actions] (_: Nothing) in
-            guard host.unverifiedCopy != nil else { throw HostError("noQuestion") }
+        commands.onAsk("restoreQuestion.confirm") { [self, host, actions] (answer: Answer) in
+            try requireQuestion(answer)
             try actions.mustBeIdle()
             defer { if host.unverifiedCopy == nil { awaitingConfirmation = nil } }
             return try act {
@@ -209,8 +224,8 @@ final class BackupSettings {
                 return try actions.carryOut(host.confirmRestore)
             }
         }
-        commands.onAsk("restoreQuestion.cancel") { [self, host, actions] (_: Nothing) in
-            guard host.unverifiedCopy != nil else { throw HostError("noQuestion") }
+        commands.onAsk("restoreQuestion.cancel") { [self, host, actions] (answer: Answer) in
+            try requireQuestion(answer)
             defer { if host.unverifiedCopy == nil { awaitingConfirmation = nil } }
             return try act { try actions.carryOut(host.cancelRestore) }
         }

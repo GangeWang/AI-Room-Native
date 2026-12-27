@@ -18,6 +18,7 @@
 - 頁面不保存資料。`Show(changes)` 從 `View` 讀出來畫；使用者正在打的字由頁面自己保管，宿主隨時可能重開。
 - 每個動作用 `Station.Do("頁.動作", new { … })`，失敗時它會自己顯示原因。需要回答用 `Station.Ask<T>`。
 - 核心對一個動作的回報由 `HostReports` 交回給它：失敗的變成 `HostError`，成功而有話要說的放在回答裡，頁面用 `Station.Tell` 顯示。沒有動作在等的回報（例如很久以後才結束的工作）會直接出現在視窗上方。
+- Windows 版要將同一版的 `AIROOM.exe` 和 `host` 一起交付。還原待確認時，`settings` 和 `restoreQuestion` 都提供當次的 `questionID`。送出 `restoreQuestion.confirm` 或 `restoreQuestion.cancel` 時只使用畫面顯示當下的編號。缺少、不同步或已失效時都不能代為決定。編號只存在這次執行中，不寫入存檔。
 - 會丟資料的動作先 `Dialogs.Confirm`。對話框一律經過 `Dialogs`，WinUI 同時開兩個會讓 App 結束。
 - 文字用 `T.Of("中文", "English")`，在 `Opened()` 或 `Show()` 裡設定；換語言時頁面會重開。
 - 清單有變時只更新有變的列。`Entries()` 沒變的項目是同一個值。
