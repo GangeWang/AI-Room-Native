@@ -21,7 +21,6 @@ public sealed partial class ProjectWriteCard : UserControl
         this.state = state;
         PausedText.Text = T.Of("這個專案已暫停派工、驗收及刪除。你仍可查看看板和討論內容。",
             "Tasks, acceptance and deletion are paused for this project. The board and discussion remain available.");
-        Manual.Content = T.Of("我已手動處理…", "I handled this manually…");
         Reveal.Content = T.Of("在檔案總管顯示", "Show in File Explorer");
         Check.Content = T.Of("重新檢查", "Check again");
         AutomationProperties.SetName(Progress, T.Of("正在核對復原快照", "Checking recovery snapshots"));
@@ -54,14 +53,7 @@ public sealed partial class ProjectWriteCard : UserControl
             : notice.Number is { } n ? T.Of($"第 {n} 輪寫入中斷", $"Round {n} write interrupted")
             : T.Of("請檢查專案寫入紀錄", "Check the project write record");
         Explanation.Visibility = When(!notice.Checking);
-        Explanation.Text = notice.CleanupOnly
-            ? T.Of("再試一次只會清理紀錄與快照，會保留原始資料夾中後來的修改。",
-                "Retrying only retires the record and snapshots. Later edits to the original folder are safe.")
-            : notice.CanRecover
-                ? T.Of("部分檔案可能已寫入。回復前會逐一比對檔案，若發現你後來的修改，會停止回復並保留紀錄。",
-                    "Some files may already have changed. Each file is checked first. A later edit stops recovery and keeps the record.")
-                : T.Of("目前無法安全地自動回復。請先核對原始資料夾、檔案權限及下方紀錄。",
-                    "Automatic recovery is unavailable. Check the original folder, permissions and the record below.");
+        Explanation.Text = ProjectWriteText.Explanation(notice);
         var count = notice.Paths?.Count ?? 0;
         Affected.Visibility = When(count > 0 && !notice.Checking);
         if (count > 0)
@@ -70,7 +62,7 @@ public sealed partial class ProjectWriteCard : UserControl
             Affected.Header = label;
             AutomationProperties.SetName(Affected, label);
             AutomationProperties.SetName(Files, label);
-            Files.ItemsSource = notice.Paths!.Select(SavedText.Native).ToArray();
+            Files.ItemsSource = notice.Paths!.Select(path => SavedText.Native(path ?? "")).ToArray();
         }
         Journal.Visibility = Reveal.Visibility = When(!notice.Checking && !string.IsNullOrWhiteSpace(notice.Journal));
         Journal.Text = SavedText.Native(notice.Journal ?? "");
@@ -79,7 +71,8 @@ public sealed partial class ProjectWriteCard : UserControl
         Problem.Visibility = When(Problem.Text.Length > 0);
         Recover.Content = notice.CleanupOnly ? T.Of("完成清理…", "Finish cleanup…") : T.Of("回復到寫入前…", "Restore previous files…");
         Recover.Visibility = When(!notice.Checking && notice.CanRecover);
-        Manual.Visibility = When(!notice.Checking && notice.CanFinishManually);
+        Manual.Content = ProjectWriteText.ManualButton(notice);
+        Manual.Visibility = When(!notice.Checking && notice.OffersManual);
         Check.Visibility = When(!notice.Checking);
     }
 
@@ -93,7 +86,7 @@ public sealed partial class ProjectWriteCard : UserControl
         Show();
         try
         {
-            var (title, note, action) = Question(manual, prompt.CleanupOnly);
+            var (title, note, action) = ProjectWriteText.Question(prompt, manual);
             var accepted = await Dialogs.Confirm(XamlRoot, title, $"{project.Title}\n{SavedText.Native(project.Folder)}\n\n{note}", action);
             if (!IsLoaded || !accepted) return;
             var decision = prompt.Confirm(state.WriteRecovery, state.Project?.Id, state.CanRun && IsEnabled, state.IsBusy, manual, accepted);
@@ -105,22 +98,6 @@ public sealed partial class ProjectWriteCard : UserControl
             await state.Station.Do(manual ? "projects.finishManualWrite" : "projects.recoverWrite", decision);
         }
         finally { pending = false; if (IsLoaded) Show(); }
-    }
-
-    static (string, string, string) Question(bool manual, bool cleanupOnly)
-    {
-        if (manual) return (T.Of("確認已手動處理？", "Confirm manual recovery?"),
-            T.Of("請先確認原始檔案都已處理。紀錄及復原快照會移到資源回收筒，之後無法再用它們自動回復。這個動作不會修改原始檔案。",
-                "Check the original files first. The record and recovery snapshots will move to the Recycle Bin. Automatic recovery will no longer be available. Original files stay untouched."),
-            T.Of("封存紀錄", "Archive record"));
-        if (cleanupOnly) return (T.Of("完成清理？", "Finish cleanup?"),
-            T.Of("檔案已回復。只將剩餘紀錄及快照移到資源回收筒，不會再次修改原始檔案。",
-                "Files have been restored. Only the remaining record and snapshots move to the Recycle Bin. Original files stay untouched."),
-            T.Of("完成清理", "Finish cleanup"));
-        return (T.Of("回復到寫入前？", "Restore files to before the write?"),
-            T.Of("回復本次寫入的檔案並保留工作副本。完成後請重新檢查，再決定是否通過。",
-                "Restore the files changed by this write and keep the working copy. Review the round again before accepting it."),
-            T.Of("回復", "Restore"));
     }
 
     async void OnReveal(object sender, RoutedEventArgs args)

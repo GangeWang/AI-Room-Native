@@ -47,12 +47,13 @@ internal static class ViewportChecks
     // silently turn a preview of the first screen into a preview of the second.
     internal static async Task Verify(FrameworkElement root, string sample)
     {
-        if (sample is not ("desk-compare-blocked" or "desk-compare-english" or "desk-compare-unavailable" or
+        if (!sample.StartsWith("project-write-", StringComparison.Ordinal) &&
+            sample is not ("desk-compare-blocked" or "desk-compare-english" or "desk-compare-unavailable" or
             "desk-replying" or "empty-live" or "live-before-english" or "live-before-show" or
             "roundtable-preparing" or "roundtable-reveal" or "roundtable-discussing" or "roundtable-confirmed" or
             "projects-writer-none" or "projects-writer-round" or "projects-writer-summary" or "projects-writer-menu" or
             "projects-running-here" or "projects-running-elsewhere" or
-            "projects-acceptance" or "projects-change-plan" or "project-write-interrupted" or
+            "projects-acceptance" or "projects-change-plan" or
             "projects-quota" or "schedules-list" or "schedules-empty")) return;
 
         var page = Find<Frame>(root, "ContentFrame").Content as FrameworkElement
@@ -154,13 +155,40 @@ internal static class ViewportChecks
                 }
                 else
                 {
-                    var card = Find<FrameworkElement>(page, "WriteCard");
-                    await Reach(scroller, Find<Button>(card, "Recover"));
-                    RequireVisible(scroller, Find<Button>(card, "Check"));
+                    await VerifyWrite(Find<FrameworkElement>(page, "WriteCard"), scroller, sample);
                 }
                 break;
         }
         Log.Write($"Verified controls in {sample}.");
+    }
+
+    static async Task VerifyWrite(FrameworkElement card, ScrollViewer scroll, string sample)
+    {
+        const string englishSuffix = "-english";
+        bool english = sample.EndsWith(englishSuffix, StringComparison.Ordinal);
+        var kind = english ? sample[..^englishSuffix.Length] : sample;
+        var restore = Find<Button>(card, "Recover");
+        var manual = Find<Button>(card, "Manual");
+        bool canRestore = kind is "project-write-interrupted" or "project-write-cleanup" or "project-write-keep";
+        bool canChoose = kind is "project-write-first" or "project-write-keep" or "project-write-manual";
+        if (restore.Visibility != (canRestore ? Visibility.Visible : Visibility.Collapsed) ||
+            manual.Visibility != (canChoose ? Visibility.Visible : Visibility.Collapsed) ||
+            (canRestore && !restore.IsEnabled) || (canChoose && !manual.IsEnabled))
+            throw new InvalidOperationException($"Wrong write decisions for {sample}.");
+        if (canRestore) await Reach(scroll, restore);
+        if (canChoose)
+        {
+            var label = kind == "project-write-keep"
+                ? (english ? "Keep written versions…" : "保留已寫入的版本…")
+                : (english ? "I handled this manually…" : "我已手動處理…");
+            if (!Equals(manual.Content, label)) throw new InvalidOperationException($"Wrong action in {sample}.");
+            await Reach(scroll, manual);
+        }
+        if (kind == "project-write-unreadable" &&
+            !Find<TextBlock>(card, "Explanation").Text.Contains(english ? "could not be read" : "無法讀取寫入紀錄", StringComparison.Ordinal))
+            throw new InvalidOperationException($"Missing unreadable record warning in {sample}.");
+        await Reach(scroll, Find<Button>(card, "Reveal"));
+        await Reach(scroll, Find<Button>(card, "Check"));
     }
 
     static async Task VerifyRoundtable(FrameworkElement page, string sample)
@@ -235,7 +263,11 @@ internal static class ViewportChecks
     internal static async Task PositionWriting(FrameworkElement root, string sample)
     {
         var page = (FrameworkElement)Find<Frame>(root, "ContentFrame").Content;
-        var card = WritingCard(Find<FrameworkElement>(page, "NextStep"), sample);
+        var card = sample.StartsWith("project-write-", StringComparison.Ordinal)
+            ? Find<FrameworkElement>(page, "WriteCard")
+            : WritingCard(Find<FrameworkElement>(page, "NextStep"), sample);
+        // Keep the warning in view on read-only or automatic recovery screens.
+        if (card.Name == "WriteCard" && Find<Button>(card, "Manual").Visibility != Visibility.Visible) return;
         var actions = Find<Panel>(card, "Actions");
         var scroll = Find<ScrollViewer>(page, "Scroller");
         var bottom = Bounds(scroll, actions).Bottom;

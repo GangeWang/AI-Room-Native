@@ -34,7 +34,7 @@
             <TextBlock x:Name="Problem" Style="{StaticResource StudioBody}" Foreground="{ThemeResource StudioWarningTextBrush}"
                        TextWrapping="Wrap" IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Assertive"
                        AutomationProperties.AutomationId="ProjectWriteProblem" />
-            <controls:StudioWrapPanel Spacing="8">
+            <controls:StudioWrapPanel x:Name="Actions" Spacing="8">
                 <Button x:Name="Recover" Style="{StaticResource StudioPrimaryButton}" Click="OnRecover"
                         AutomationProperties.AutomationId="ProjectWriteRecover" />
                 <Button x:Name="Manual" Style="{StaticResource StudioButton}" Click="OnManual"
