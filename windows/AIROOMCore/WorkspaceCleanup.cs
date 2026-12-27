@@ -22,6 +22,9 @@ internal static class WorkspaceCleanup
             folders.Push(directory);
             while (folders.TryPop(out var folder))
             {
+                // These are retired directories, never linked targets or live working copies.
+                if (folder.Attributes.HasFlag(FileAttributes.ReadOnly))
+                    folder.Attributes &= ~FileAttributes.ReadOnly;
                 foreach (var item in folder.EnumerateFileSystemInfos())
                 {
                     if (item.Attributes.HasFlag(FileAttributes.ReparsePoint)) item.Delete();
@@ -49,7 +52,7 @@ internal static class WorkspaceCleanup
         const uint deleteAccess = 0x00010000, openExisting = 3, openReparsePoint = 0x00200000;
         const int fileDispositionInfoEx = 21;
         const uint delete = 0x1, ignoreReadOnly = 0x10;
-        using var handle = CreateFileW(path, deleteAccess, FileShare.ReadWrite | FileShare.Delete,
+        using var handle = CreateFileW(ExtendedPath(path), deleteAccess, FileShare.ReadWrite | FileShare.Delete,
             IntPtr.Zero, openExisting, openReparsePoint, IntPtr.Zero);
         uint flags = delete | ignoreReadOnly;
         if (handle.IsInvalid || !SetFileInformationByHandle(handle, fileDispositionInfoEx, ref flags, sizeof(uint)))
@@ -57,6 +60,15 @@ internal static class WorkspaceCleanup
             var failure = new Win32Exception(Marshal.GetLastPInvokeError());
             throw new IOException(failure.Message, failure);
         }
+    }
+
+    // Win32 calls do not inherit the extended-length paths used by System.IO.
+    internal static string ExtendedPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (full.StartsWith(@"\\?\", StringComparison.Ordinal) || full.StartsWith(@"\\.\", StringComparison.Ordinal))
+            return full;
+        return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]

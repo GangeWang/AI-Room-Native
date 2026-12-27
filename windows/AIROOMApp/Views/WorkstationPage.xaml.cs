@@ -463,8 +463,9 @@ public sealed partial class WorkstationPage : Page
         ApplyDeskButton.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
         OpenCopyButton.Visibility = RefreshCopyButton.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
         RefreshCopyButton.IsEnabled = available;
-        DiscardDeskButton.IsEnabled = available && (result.BlocksFolderChange || undoable);
-        DeskChangesText.Text = folderSet || failed ? result.Describe(Model.Archive.Settings.Language)
+        DiscardDeskButton.IsEnabled = available && result.Failure is not WorkspaceRecoveryException
+            && (result.BlocksFolderChange || undoable);
+        DeskChangesText.Text = folderSet || failed ? WorkspaceNotice.Describe(result, Model.Archive.Settings.Language)
             : en ? "Personal folder (edited in place)" : "個人資料夾（直接修改）";
     }
 

@@ -50,6 +50,7 @@ public sealed class DeskWorkspace
             if (attributes.HasFlag(FileAttributes.ReparsePoint)) throw WorkspaceError.UnsafeFile(stage);
         }
         catch (Exception error) when (error is DirectoryNotFoundException or FileNotFoundException) { return []; }
+        Staging.CheckRecovery(topic);
         return Staging.Changes(topic);
     }
 

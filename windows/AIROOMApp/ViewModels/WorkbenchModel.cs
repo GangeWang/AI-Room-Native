@@ -880,11 +880,11 @@ public sealed partial class WorkbenchModel : ObservableObject
         RefreshDesk(topic.Id);
         if (DeskChanges[topic.Id].BlocksFolderChange)
         {
-            StatusMessage = DeskChanges[topic.Id].Describe(Archive.Settings.Language);
+            StatusMessage = WorkspaceNotice.Describe(DeskChanges[topic.Id], Archive.Settings.Language);
             return;
         }
         try { Desk.Discard(topic.Id); }
-        catch (Exception error) { StatusMessage = error.Message; return; }
+        catch (Exception error) { StatusMessage = WorkspaceNotice.Failure(error, Archive.Settings.Language); return; }
         topic.WorkFolder = path is null ? "" : Path.GetFullPath(path);
         topic.SessionID = null; // a different folder starts a new CLI conversation
         RefreshDesk(topic.Id);
@@ -903,7 +903,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         }
         catch (Exception error)
         {
-            StatusMessage = $"拒絕寫入，請檢查差異及衝突: {error.Message}";
+            StatusMessage = WorkspaceNotice.WriteFailure(error, Archive.Settings.Language);
         }
         RefreshDesk(topic.Id);
     }
@@ -941,7 +941,7 @@ public sealed partial class WorkbenchModel : ObservableObject
         var topic = ActiveTopic(agent);
         if (topic is null) return;
         try { Desk.Discard(topic.Id); }
-        catch (Exception error) { StatusMessage = error.Message; }
+        catch (Exception error) { StatusMessage = WorkspaceNotice.Failure(error, Archive.Settings.Language); }
         RefreshDesk(topic.Id);
     }
 

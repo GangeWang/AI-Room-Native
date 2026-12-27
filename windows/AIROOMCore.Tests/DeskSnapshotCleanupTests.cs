@@ -154,11 +154,90 @@ public sealed class DeskSnapshotCleanupTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ThreeRoundsAndDiscardRemoveLongReadOnlyPaths()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var nested = Path.Combine(new string('a', 90), new string('b', 90), new string('c', 65));
+        var folder = Directory.CreateDirectory(Path.Combine(original, nested));
+        var keep = Path.Combine(folder.FullName, "keep.txt");
+        Assert.True(keep.Length > 260);
+        File.WriteAllText(keep, "keep");
+        File.SetAttributes(keep, FileAttributes.ReadOnly);
+        for (var i = 0; i < 3; i++)
+        {
+            var copy = Begin();
+            AssertReadOnly(Path.Combine(copy, nested, "keep.txt"));
+            File.WriteAllText(Path.Combine(copy, "note.txt"), $"edit {i}");
+        }
+        NoTemporaryEntries();
+        desk.UndoRound(topic, MemberID.Codex, original);
+        NoTemporaryEntries();
+        AssertReadOnly(keep);
+        desk.Discard(topic);
+        AssertReadOnly(keep);
+        Assert.False(Directory.Exists(desk.Staging.StageDirectory(topic)));
+    }
+
+    [Fact]
+    public void UndoAndDiscardRemoveReadOnlyDirectoriesButKeepTheOriginalReadOnly()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var originalDirectory = Directory.CreateDirectory(Path.Combine(original, "sub")).FullName;
+        File.WriteAllText(Path.Combine(originalDirectory, "note.txt"), "before");
+        File.SetAttributes(originalDirectory, FileAttributes.ReadOnly);
+        var copy = Begin();
+        var child = Path.Combine(copy, "sub");
+        var nested = Directory.CreateDirectory(Path.Combine(child, "leaf")).FullName;
+        File.WriteAllText(Path.Combine(nested, "kept.txt"), "test");
+        File.SetAttributes(nested, FileAttributes.ReadOnly);
+        File.SetAttributes(child, FileAttributes.ReadOnly);
+        desk.UndoRound(topic, MemberID.Codex, original);
+        Assert.Equal("before", File.ReadAllText(Path.Combine(child, "note.txt")));
+        Assert.False(Directory.Exists(nested));
+        NoTemporaryEntries();
+        File.SetAttributes(child, FileAttributes.ReadOnly);
+        File.SetAttributes(copy, FileAttributes.ReadOnly);
+        desk.Discard(topic);
+        Assert.False(Directory.Exists(desk.Staging.StageDirectory(topic)));
+        Assert.True(File.GetAttributes(originalDirectory).HasFlag(FileAttributes.ReadOnly));
+        Assert.Equal("before", File.ReadAllText(Path.Combine(originalDirectory, "note.txt")));
+    }
+
+    [Fact]
+    public void NativeCleanupNormalizesDriveAndUncPathsOnlyOnce()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        const string unc = @"\\server\share\folder\file.txt";
+        const string extendedUnc = @"\\?\UNC\server\share\folder\file.txt";
+        Assert.Equal(extendedUnc, WorkspaceCleanup.ExtendedPath(unc));
+        Assert.Equal(extendedUnc, WorkspaceCleanup.ExtendedPath(extendedUnc));
+        var local = Path.GetFullPath(note);
+        var extended = @"\\?\" + local;
+        Assert.Equal(extended, WorkspaceCleanup.ExtendedPath(local));
+        Assert.Equal(extended, WorkspaceCleanup.ExtendedPath(extended));
+    }
+
+    [Fact]
+    public void ReadOnlyStageRootAndHiddenSubdirectoryCanBeDiscarded()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var work = Begin();
+        var folder = Directory.CreateDirectory(Path.Combine(work, "hidden")).FullName;
+        File.SetAttributes(folder, FileAttributes.Hidden | FileAttributes.ReadOnly);
+        var stage = desk.Staging.StageDirectory(topic);
+        File.SetAttributes(stage, FileAttributes.ReadOnly);
+        desk.Discard(topic);
+        Assert.False(Directory.Exists(stage));
+        Assert.False(desk.CanUndo(topic));
+        Assert.Equal("old", File.ReadAllText(note));
+    }
+
     public void Dispose()
     {
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (var file in Directory.EnumerateFiles(root, "*", options))
-            File.SetAttributes(file, FileAttributes.Normal);
+        foreach (var item in Directory.EnumerateFileSystemEntries(root, "*", options))
+            File.SetAttributes(item, File.GetAttributes(item) & ~FileAttributes.ReadOnly);
         Directory.Delete(root, recursive: true);
     }
 }

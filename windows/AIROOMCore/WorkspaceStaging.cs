@@ -52,6 +52,8 @@ public sealed class WorkspaceStaging
     public string WorkingDirectory(Guid id) => Path.Combine(StageDirectory(id), "work");
     public string BaselineDirectory(Guid id) => Path.Combine(StageDirectory(id), "baseline");
 
+    internal string CheckRecovery(Guid id) => WorkspaceRecovery.CheckStage(StageDirectory(id));
+
     /// <summary>
     /// Rejects links before copying, so copying cannot dereference a link
     /// outside the project. Returns relativePath → absolute path.
@@ -231,6 +233,7 @@ public sealed class WorkspaceStaging
         {
             throw WorkspaceError.UnsafeFile("來源與工作副本路徑互相包含");
         }
+        var rollback = CheckRecovery(id);
         var changed = Changes(id);
         if (changed.Count == 0) return changed;
         var initial = Inventory(BaselineDirectory(id));
@@ -252,11 +255,8 @@ public sealed class WorkspaceStaging
         if (conflicts.Count > 0) throw WorkspaceError.Conflict(conflicts);
 
         // Capture each changed file before writing, to permit rollback on I/O errors.
-        var rollback = Path.Combine(StageDirectory(id), "rollback");
-        if (Directory.Exists(rollback)) throw WorkspaceError.UnsafeFile("回復暫存目錄已存在");
         Directory.CreateDirectory(rollback);
-        var applied = new List<FileChange>();
-        var installed = new HashSet<string>(StringComparer.Ordinal);
+        var undo = new Stack<Action>();
         var keepRollback = false;
         try
         {
@@ -268,20 +268,31 @@ public sealed class WorkspaceStaging
             }
             foreach (var change in changed)
             {
-                var destination = Path.Combine(folder, change.Path);
+                var path = change.Path;
+                var destination = Path.Combine(folder, path);
                 // An addition never owns an existing name, even if it appeared after preflight.
                 if (change.Kind != ChangeKind.Added)
                 {
                     File.Delete(destination);
-                    applied.Add(change);
+                    undo.Push(() =>
+                    {
+                        RequireParents(folder, path);
+                        File.Copy(Path.Combine(rollback, path), destination, overwrite: false);
+                    });
                 }
                 if (change.Kind != ChangeKind.Deleted)
                 {
-                    var source = Path.Combine(WorkingDirectory(id), change.Path);
-                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    var source = Path.Combine(WorkingDirectory(id), path);
+                    RequireParents(folder, path, undo);
                     File.Copy(source, destination, overwrite: false);
-                    installed.Add(change.Path);
-                    if (change.Kind == ChangeKind.Added) applied.Add(change);
+                    // Only a completed exclusive copy belongs to this batch.
+                    undo.Push(() =>
+                    {
+                        RequireParents(folder, path);
+                        if (!File.Exists(destination)) return;
+                        if (!EqualFiles(destination, source)) throw WorkspaceError.Conflict([path]);
+                        WorkspaceCleanup.DeleteFile(destination);
+                    });
                 }
             }
             // Only a successful batch may replace the desk's previous undo material.
@@ -290,31 +301,15 @@ public sealed class WorkspaceStaging
         catch (Exception failure)
         {
             var errors = new List<Exception> { failure };
-            foreach (var change in applied.AsEnumerable().Reverse())
+            while (undo.TryPop(out var revert))
             {
-                var path = change.Path;
-                var destination = Path.Combine(folder, path);
-                try
-                {
-                    // A failed exclusive create does not make the competing file ours.
-                    if (installed.Contains(path) && File.Exists(destination))
-                    {
-                        if (!EqualFiles(destination, Path.Combine(WorkingDirectory(id), path)))
-                            throw WorkspaceError.Conflict([path]);
-                        WorkspaceCleanup.DeleteFile(destination);
-                    }
-                    if (change.Kind != ChangeKind.Added)
-                    {
-                        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                        File.Copy(Path.Combine(rollback, path), destination, overwrite: false);
-                    }
-                }
+                try { revert(); }
                 catch (Exception restoreError) { errors.Add(restoreError); }
             }
             if (errors.Count > 1)
             {
                 keepRollback = true;
-                throw new AggregateException(errors);
+                throw new WorkspaceRecoveryException(rollback, new AggregateException(errors));
             }
             throw;
         }
@@ -326,6 +321,33 @@ public sealed class WorkspaceStaging
             }
         }
         return changed;
+    }
+
+    // Register each newly created parent between the original's removal and its children's
+    // copies. Rollback then unlinks our files, removes only empty new folders, and restores
+    // the original file. Never enumerate or recursively delete an owner's directory.
+    static void RequireParents(string root, string relative, Stack<Action>? undo = null)
+    {
+        var parent = Path.GetDirectoryName(relative);
+        if (string.IsNullOrEmpty(parent)) return;
+        var current = root;
+        foreach (var component in parent.Split(Path.DirectorySeparatorChar))
+        {
+            var folder = Path.Combine(current, component);
+            if (undo is not null && !Directory.Exists(folder))
+            {
+                Directory.CreateDirectory(folder);
+                undo.Push(() =>
+                {
+                    RequireParents(root, Path.GetRelativePath(root, folder));
+                    if (!Directory.Exists(folder)) return;
+                    RequireDirectory(folder);
+                    Directory.Delete(folder, recursive: false);
+                });
+            }
+            RequireDirectory(folder);
+            current = folder;
+        }
     }
 
     /// <summary>After a write-back, the written state becomes the new baseline.</summary>
@@ -351,6 +373,7 @@ public sealed class WorkspaceStaging
         {
             throw WorkspaceError.UnsafeFile(directory);
         }
+        CheckRecovery(id);
         if (Directory.Exists(directory)) WorkspaceCleanup.DeleteDirectory(directory);
     }
 
