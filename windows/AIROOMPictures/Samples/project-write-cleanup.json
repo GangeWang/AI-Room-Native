@@ -359,7 +359,7 @@
 
           ],
           "project" : "00000000-0000-4000-8000-000000000001",
-          "ticket" : "05C79BA1-5C82-465A-AB86-E0E467D56838"
+          "ticket" : "7212EC78-9D13-4A89-9648-10789DFE96A5"
         }
       },
       "view" : "projects"
@@ -376,12 +376,13 @@
           "checking" : false,
           "cleanupOnly" : true,
           "journal" : "C:/範例/data/flows/00000000-0000-4000-8000-000000000001/rounds/00000000-0000-4000-8000-000000000031/write-back.json",
+          "manualAction" : "archiveOnly",
           "number" : 1,
           "paths" : [
             "index.html"
           ],
           "project" : "00000000-0000-4000-8000-000000000001",
-          "ticket" : "7C454EF8-1CAF-49D0-9A50-F52A280FA33F"
+          "ticket" : "D0DEC93D-2CE4-4E1D-8896-5E7BF2091893"
         }
       },
       "view" : "projects"

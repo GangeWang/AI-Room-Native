@@ -43,6 +43,100 @@ final class ProjectWritePanelTests: XCTestCase {
         }
     }
 
+    func testManualConfirmationCanKeepCompletedReplacementButCannotReuseATicket() async throws {
+        try fixture.interruptBeforeReceipt(replacement: true)
+        XCTAssertTrue(try fixture.notice.canRecordCompletedWrite)
+        try await bench.open(bench.key)
+        try await bench.wait("receipt update") { self.bench.object("writeRecovery")["checking"] as? Bool == false }
+        let status = bench.object("writeRecovery")
+        XCTAssertEqual(status["manualAction"] as? String, "updateReceipt")
+        XCTAssertEqual(status["canRecover"] as? Bool, true)
+        XCTAssertEqual(status["canFinishManually"] as? Bool, true)
+        try await bench.sample("project-write-keep", waitForWriteCheck: true)
+        bench.host.state.archive.settings.language = .english
+        try await bench.sample("project-write-keep-english", waitForWriteCheck: true)
+
+        let first = try await shown()
+        XCTAssertTrue(first.canRecover && first.canFinishManually && !first.cleanupOnly)
+        XCTAssertEqual(first.paths, ["index.html"])
+        refused("finishManualWrite", first, "badCall", confirmed: false)
+        try invoke("checkWrite", first)
+        let current = try await shown()
+        XCTAssertNotEqual(first.ticket, current.ticket)
+        let other = try await shown("board")
+        refused("finishManualWrite", first)
+        XCTAssertTrue(fixture.retired.isEmpty)
+        try invoke("finishManualWrite", current)
+        XCTAssertNil(fixture.coordinator.pendingWrite(fixture.id))
+        XCTAssertEqual(try fixture.text, "second version")
+        XCTAssertFalse(fixture.retired.isEmpty)
+        refused("finishManualWrite", current)
+        refused("recoverWrite", other)
+
+        // A later, reviewed revision should see the receipt for the second
+        // version, not the older receipt from before the interruption.
+        let round = try XCTUnwrap(bench.host.archive.projectFlows.first?.activeRound?.id)
+        let staging = try WorkspaceStaging(storage: fixture.stage.deletingLastPathComponent())
+        try Data("third version".utf8).write(to: staging.workingDirectory(round).appendingPathComponent("index.html"))
+        try staging.writeBack(id: round, original: bench.site, remembers: true)
+        XCTAssertEqual(try fixture.text, "third version")
+    }
+
+    func testKeepingAReplacementRejectsJournalSwapsAndEditsAfterInspection() async throws {
+        try fixture.interruptBeforeReceipt(replacement: true)
+        let stale = try await shown()
+        try replaceIdentically()
+        refused("finishManualWrite", stale)
+        let seen = try await shown()
+        XCTAssertTrue(seen.canFinishManually && seen.canRecover)
+        try Data("owner edit".utf8).write(to: fixture.original)
+        refused("finishManualWrite", seen, "failed")
+        let next = try await shown()
+        XCTAssertNotEqual(next.ticket, seen.ticket)
+        XCTAssertNotNil(next.problem)
+        XCTAssertEqual(try fixture.notice.manualAction, .archiveOnly)
+        XCTAssertEqual(try fixture.text, "owner edit")
+        XCTAssertTrue(fixture.retired.isEmpty)
+        refused("finishManualWrite", seen)
+    }
+
+    func testRestorableFirstWriteDoesNotOfferAnUnnecessaryManualDecision() async throws {
+        try fixture.interruptBeforeReceipt(replacement: false)
+        let current = try await shown()
+        XCTAssertEqual(try fixture.notice.manualAction, .compareFirstWrite)
+        XCTAssertTrue(current.canRecover)
+        XCTAssertFalse(current.canFinishManually)
+        refused("finishManualWrite", current)
+        XCTAssertTrue(fixture.retired.isEmpty)
+    }
+
+    func testFirstWriteListsTheWholeRoundAndDoesNotAdoptAnUnconfirmedReceipt() async throws {
+        try fixture.interruptBeforeReceipt(replacement: false)
+        // The owner must handle this first write when the undo snapshot is
+        // lost, even though every reported output can still be compared.
+        let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: fixture.journal))
+        let index = try XCTUnwrap(record.edits.firstIndex(where: \.before))
+        let transaction = fixture.stage.appendingPathComponent("transaction-\(record.id.uuidString)")
+        try Data("damaged".utf8).write(to: transaction.appendingPathComponent("before-\(index)"))
+        XCTAssertEqual(try fixture.notice.manualAction, .compareFirstWrite)
+        try await bench.open(bench.key)
+        try await bench.wait("first write") { self.bench.object("writeRecovery")["checking"] as? Bool == false }
+        XCTAssertEqual(bench.object("writeRecovery")["manualAction"] as? String, "compareFirstWrite")
+        try await bench.sample("project-write-first", waitForWriteCheck: true)
+        bench.host.state.archive.settings.language = .english
+        try await bench.sample("project-write-first-english", waitForWriteCheck: true)
+        let current = try await shown()
+        XCTAssertTrue(current.canFinishManually && !current.canRecover && !current.cleanupOnly)
+        XCTAssertEqual(current.paths.sorted(), ["index.html", "menu.json", "old.css"])
+        refused("recoverWrite", current)
+        try invoke("finishManualWrite", current)
+        XCTAssertNil(fixture.coordinator.pendingWrite(fixture.id))
+        XCTAssertEqual(try fixture.text, "<h1>暖色</h1>")
+        for name in ["written", "unverified-write"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.stage.appendingPathComponent(name).path))
+        }
+    }
+
     func testWriteSamplesReflectCurrentRecoveryOptionsAfterReopening() async throws {
         try await bench.open(bench.key)
         try await bench.wait("current record") { self.bench.object("writeRecovery")["checking"] as? Bool == false }
@@ -63,7 +157,10 @@ final class ProjectWritePanelTests: XCTestCase {
         try await bench.open(bench.key)
         try await bench.wait("manual only") { self.bench.object("writeRecovery")["canFinishManually"] as? Bool == true }
         XCTAssertEqual(bench.object("writeRecovery")["canRecover"] as? Bool, false)
+        XCTAssertEqual(bench.object("writeRecovery")["manualAction"] as? String, "archiveOnly")
         try await bench.sample("project-write-manual", waitForWriteCheck: true)
+        bench.host.state.archive.settings.language = .english
+        try await bench.sample("project-write-manual-english", waitForWriteCheck: true)
         XCTAssertEqual(try fixture.text, "edited after recovery")
         XCTAssertEqual(try Data(contentsOf: fixture.journal), legacy)
     }
@@ -206,6 +303,7 @@ final class ProjectWritePanelTests: XCTestCase {
         XCTAssertTrue(retry.canFinishManually)
         XCTAssertTrue(retry.canRecover)
         XCTAssertTrue(retry.cleanupOnly)
+        XCTAssertEqual(try fixture.notice.manualAction, .archiveOnly)
         XCTAssertEqual(try fixture.text, "<h1>舊</h1>")
         refused("recoverWrite", first)
         refused("recoverWrite", other)
@@ -250,6 +348,7 @@ final class ProjectWritePanelTests: XCTestCase {
         let current = try await shown()
         try invoke("finishManualWrite", current)
         XCTAssertEqual(fixture.retired.count, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.stage.appendingPathComponent("unverified-write").path))
         XCTAssertEqual(try fixture.text, "<h1>暖色</h1>")
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.stage.appendingPathComponent("work/index.html").path))
         XCTAssertNil(panel.content(fixture.id, key: ""))
@@ -281,6 +380,9 @@ final class ProjectWritePanelTests: XCTestCase {
         let failure = try await shown()
         XCTAssertFalse(failure.canRecover)
         XCTAssertFalse(failure.canFinishManually)
+        try await bench.sample("project-write-unreadable", waitForWriteCheck: true)
+        bench.host.state.archive.settings.language = .english
+        try await bench.sample("project-write-unreadable-english", waitForWriteCheck: true)
         XCTAssertFalse(failure.cleanupOnly)
         XCTAssertNil(failure.number)
         refused("finishManualWrite", failure)

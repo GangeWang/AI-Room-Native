@@ -9,6 +9,7 @@ final class ProjectWritePanel {
         let project: UUID, ticket: UUID, checking: Bool
         let number: Int?, journal: String?, paths: [String]
         let canRecover: Bool, canFinishManually: Bool, cleanupOnly: Bool
+        let manualAction: String?
         let problem: String?
     }
 
@@ -36,11 +37,27 @@ final class ProjectWritePanel {
             self.problem = problem
         }
 
-        var manual: Bool { notice?.canFinishManually == true && (notice?.canRecover == false || problem != nil) }
+        // This gate is shared by rendering and execution. A verified completed
+        // write offers both keeping and rolling back the written versions.
+        var manual: Bool {
+            guard let notice, notice.canFinishManually else { return false }
+            return notice.canRecordCompletedWrite || !notice.canRecover || problem != nil
+        }
+
+        private var manualAction: String? {
+            guard let notice else { return nil }
+            switch notice.manualAction {
+            case .compareFirstWrite: return "compareFirstWrite"
+            case .updateReceipt: return "updateReceipt"
+            case .archiveOnly: return "archiveOnly"
+            }
+        }
+
         var content: Content {
             Content(project: project, ticket: ticket, checking: notice == nil, number: notice?.roundNumber,
                     journal: notice?.journal.path, paths: notice?.paths ?? [], canRecover: notice?.canRecover == true,
-                    canFinishManually: manual, cleanupOnly: notice?.cleanupOnly == true, problem: problem)
+                    canFinishManually: manual, cleanupOnly: notice?.cleanupOnly == true,
+                    manualAction: manualAction, problem: problem)
         }
     }
 

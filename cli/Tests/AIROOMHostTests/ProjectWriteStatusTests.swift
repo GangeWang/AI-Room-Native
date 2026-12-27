@@ -42,6 +42,41 @@ final class ProjectWriteFixture {
         try Data("<h1>暖色</h1>".utf8).write(to: original)
     }
 
+    /// Keep a real write's evidence at the point where all files reached disk
+    /// but the new receipt has not been installed. No production trash is used.
+    func interruptBeforeReceipt(replacement: Bool) throws {
+        try coordinator.recoverWrite(notice)
+        retired.removeAll()
+        let round = try XCTUnwrap(bench.host.archive.projectFlows.first?.activeRound?.id)
+        let staging = try WorkspaceStaging(storage: stage.deletingLastPathComponent())
+        let written = stage.appendingPathComponent("written")
+        if replacement {
+            try staging.writeBack(id: round, original: bench.site, remembers: true)
+            try Data("second version".utf8).write(to: staging.workingDirectory(round).appendingPathComponent("index.html"))
+        }
+
+        // Save the immutable inputs before the normal cleanup. Putting them
+        // back avoids relying on a particular OS's file removal API.
+        let saved = bench.root.appendingPathComponent("saved-transaction")
+        let note = bench.root.appendingPathComponent("saved-journal")
+        try staging.writeBack(id: round, original: bench.site, remembers: true) {
+            try fm.copyItem(at: journal, to: note)
+            let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: note))
+            // Only the frozen inputs are part of this crash point. A file
+            // pending deletion can still be held open by the writer here.
+            let transaction = stage.appendingPathComponent("transaction-\(record.id.uuidString)")
+            try fm.createDirectory(at: saved, withIntermediateDirectories: false)
+            for name in try XCTUnwrap(record.digests).keys {
+                try fm.copyItem(at: transaction.appendingPathComponent(name), to: saved.appendingPathComponent(name))
+            }
+        }
+        let record = try JSONDecoder().decode(DeskRecovery.Record.self, from: Data(contentsOf: note))
+        try fm.moveItem(at: written, to: bench.root.appendingPathComponent("unused-receipt"))
+        if replacement { try fm.copyItem(at: saved.appendingPathComponent("written-before"), to: written) }
+        try fm.moveItem(at: saved, to: stage.appendingPathComponent("transaction-\(record.id.uuidString)"))
+        try fm.moveItem(at: note, to: journal)
+    }
+
     var text: String { get throws { try String(contentsOf: original, encoding: .utf8) } }
     var notice: ProjectWriteNotice { get throws { try XCTUnwrap(coordinator.pendingWrite(id)) } }
     func close() { bench.close() }
