@@ -163,8 +163,32 @@ private struct DeepSeekEvents: CLIEventParser {
     var output = CLIOutput(agent: .deepseek)
     private var streamed = ""
 
+    #if os(Windows)
+    private var startedTurn = false
+    #endif
+
     func rejectedSession(_ resumeID: String, stderr: String) -> Bool {
+        #if os(Windows)
+        guard !startedTurn, output.text.isEmpty, output.sessionID == nil || output.sessionID == resumeID else { return false }
+        let line = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        let reason = line.hasPrefix("dsh: ") ? String(line.dropFirst(5)) : line
+        guard !reason.contains(where: \.isNewline), output.failure == nil || output.failure == reason else { return false }
+        if reason == "No conversation found" || reason == "No conversation found with session ID: \(resumeID)" {
+            return true
+        }
+        guard output.sessionID == nil else { return false }
+        // dsh may report a directory mismatch before opening the session.
+        // Do not mistake a missing credential, tool or unrelated ID for that refusal.
+        let session = "session \"\(resumeID)\""
+        if reason == "unknown session" || reason == "unknown \(session)" ||
+            reason == "no such \(session)" || reason == "\(session) not found" { return true }
+        let prefix = "\(session) was recorded in \""
+        guard reason.hasPrefix(prefix), reason.hasSuffix("\"") else { return false }
+        let folders = reason.dropFirst(prefix.count).dropLast().components(separatedBy: "\", not \"")
+        return folders.count == 2 && folders.allSatisfy { !$0.isEmpty && !$0.contains("\"") }
+        #else
         missingConversation(in: stderr) || (output.sessionID == nil && DeepSeekHarness.isUnknownSession(stderr))
+        #endif
     }
 
     func result(resumeID: String?, requestedModel: String, language: InterfaceLanguage) throws -> CLIRunResult {
@@ -174,6 +198,9 @@ private struct DeepSeekEvents: CLIEventParser {
     mutating func consume(_ value: [String: Any]) -> String? {
         guard let type = value["type"] as? String else { return nil }
         // dsh headless --json: session, status, thinking, text, tool_call, tool_result, final.
+        #if os(Windows)
+        if type != "session" && type != "error" { startedTurn = true }
+        #endif
         switch type {
         case "session":
             if let id = value["sessionId"] as? String, !id.isEmpty { output.sessionID = id }
@@ -204,11 +231,17 @@ private struct DeepSeekEvents: CLIEventParser {
 private struct AntigravityEvents: CLIEventParser {
     var output = CLIOutput(agent: .antigravity)
     private var streamed = ""
+    #if os(Windows)
+    private var sawStep = false
+    #endif
 
     func rejectedSession(_ resumeID: String, stderr: String) -> Bool {
         // Retrying resends the full history. Even a zero-turn error needs an explicit
         // missing-conversation diagnostic for the requested ID and no streamed answer.
-        Antigravity.isMissingConversation(resumeID, reported: output.sessionID, failure: output.failure,
+        #if os(Windows)
+        guard !sawStep else { return false }
+        #endif
+        return Antigravity.isMissingConversation(resumeID, reported: output.sessionID, failure: output.failure,
                                            endedBeforeModel: output.endedBeforeModel, hasOutput: !output.text.isEmpty)
     }
 
@@ -217,7 +250,13 @@ private struct AntigravityEvents: CLIEventParser {
         let answer = try output.answer(fallbackModel: requestedModel.isEmpty ? nil : requestedModel,
                                        emptyError: .geminiNoResponse(language))
         if Antigravity.lostConversation(resumeID: resumeID, reported: output.sessionID) {
+            #if os(Windows)
+            // A response already exists. SessionUnavailable would automatically
+            // submit the entire request a second time, including possible edits.
+            throw NativeCLIError.processFailed(Antigravity.unconfirmedReply(in: language))
+            #else
             throw SessionUnavailable()
+            #endif
         }
         return answer
     }
@@ -227,6 +266,9 @@ private struct AntigravityEvents: CLIEventParser {
         case "init":
             if let id = value["conversation_id"] as? String, !id.isEmpty { output.sessionID = id }
         case "step_update":
+            #if os(Windows)
+            sawStep = true
+            #endif
             guard let step = value["step_update"] as? [String: Any], step["step_type"] as? String == "agent_response",
                   let part = step["text_delta"] as? String, !part.isEmpty else { return nil }
             streamed += part

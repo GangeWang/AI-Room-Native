@@ -79,6 +79,14 @@ public enum Antigravity {
             && failure == "conversation \"\(resumeID)\" not found"
     }
 
+    #if os(Windows)
+    package static func unconfirmedReply(in language: InterfaceLanguage) -> String {
+        language == .english
+            ? "Antigravity replied, but the original conversation could not be confirmed. AI Room did not resend the request. Check the result before retrying."
+            : FailureNote.antigravityUnconfirmed.text()
+    }
+    #endif
+
     /// Before agy 1.5.28, a conversation id it doesn't know started a new conversation
     /// with only a warning, so a member would carry on without their context. Newer
     /// versions fail before reaching the model instead (`CLIEventAccumulator.endedBeforeModel`).
