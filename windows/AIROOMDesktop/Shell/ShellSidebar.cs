@@ -14,7 +14,7 @@ namespace AIROOM.Desktop.Shell;
 /// </summary>
 internal sealed class ShellSidebar
 {
-    sealed record MemberRow(NavigationViewItem Item, StudioAvatar Avatar, TextBlock Status)
+    sealed record MemberRow(NavigationViewItem Item, StudioAvatar Avatar, TextBlock Name, TextBlock Status)
     {
         public ShellMember? Shown { get; set; }
     }
@@ -169,6 +169,7 @@ internal sealed class ShellSidebar
     {
         if (member == row.Shown) return;
         if (member.Look != row.Shown?.Look || member.IsBusy != row.Shown.IsBusy) row.Avatar.Set(station.Art, member.Look, 28, member.IsBusy);
+        if (row.Name.Text != member.Look.Name) row.Name.Text = member.Look.Name;
         row.Shown = member;
         var status = member.IsBusy ? T.Of("正在工作", "Working") : member.Status.Length > 0 ? member.Status : T.Of("空閒中", "Available");
         row.Status.Text = member.Quota is { } left ? $"{status} · {T.Of($"剩 {left:0}%", $"{left:0}% left")}" : status;
@@ -198,6 +199,7 @@ internal sealed class ShellSidebar
     void AddMember(ShellMember member)
     {
         var id = member.Look.Id;
+        var name = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
         var status = new TextBlock
         {
             Style = (Style)Application.Current.Resources["StudioCaption"], TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis,
@@ -205,7 +207,7 @@ internal sealed class ShellSidebar
         var labels = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { new TextBlock { Text = member.Look.Name, TextTrimming = TextTrimming.CharacterEllipsis }, status },
+            Children = { name, status },
         };
         Grid.SetColumn(labels, 1);
         var avatar = new StudioAvatar { VerticalAlignment = VerticalAlignment.Center };
@@ -225,7 +227,7 @@ internal sealed class ShellSidebar
         };
         // WinUI moves the content 4 px when the pane closes; the face would leave the icon column.
         item.Resources["NavigationViewItemContentPresenterMargin"] = new Thickness(0, -1, 8, -1);
-        members.Add(id, new MemberRow(item, avatar, status));
+        members.Add(id, new MemberRow(item, avatar, name, status));
         view.MenuItems.Add(item);
     }
 
