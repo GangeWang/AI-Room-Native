@@ -147,6 +147,7 @@ internal static class Program
         if (sample.Route == "settings") await ViewportChecks.PositionSettings(content, sample.Name);
         if (sample.Name.StartsWith("projects-writer-", StringComparison.Ordinal))
             await ViewportChecks.PositionWriting(content, sample.Name);
+        await WrapPanelChecks.PositionBroadcast(content, sample.Name);
         var bitmap = new RenderTargetBitmap();
         if (sample.Route == "live")
         {
@@ -164,6 +165,7 @@ internal static class Program
         stream.Seek(0);
         await using (var file = File.Create(Path.Combine(output, $"{sample.Name}-{theme}.png"))) await stream.AsStreamForRead().CopyToAsync(file);
         await ViewportChecks.Verify(content, sample.Name);
+        WrapPanelChecks.Verify(content, sample.Name);
         Log.Write($"{sample.Name} {theme} {bitmap.PixelWidth}x{bitmap.PixelHeight}");
     }
 }
