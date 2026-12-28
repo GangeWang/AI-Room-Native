@@ -25,6 +25,7 @@ final class ProjectTaskOffers {
     private struct Card {
         let ticket = UUID()
         let shown: Selection
+        var flow: ProjectFlow
         let acceptsUnticketed: Bool
     }
 
@@ -36,23 +37,29 @@ final class ProjectTaskOffers {
 
     func close(_ key: String) { pages[key] = nil }
 
-    private func selection(_ flow: ProjectFlow, from agent: MemberID) -> Selection? {
+    private func selection(_ flow: ProjectFlow, from agent: MemberID, at now: Date) -> Selection? {
         guard let round = flow.activeRound,
               let tasks = host.projectFlow.taskHandoff(for: flow, from: agent, blocked: {
-                  QuotaSignal.blocks(host.quotas.quota(of: $0))
+                  QuotaSignal.blocks(host.quotas.quota(of: $0), now: now)
               }) else { return nil }
         return Selection(project: flow.id, wait: flow.quotaWaits.first { $0.agent == agent }?.id,
                          status: round.status, paused: flow.paused, tasks: tasks)
     }
 
-    func offers(_ flow: ProjectFlow?, key: String) -> [MemberID: Offer] {
+    func offers(_ flow: ProjectFlow?, key: String, at now: Date = .now) -> [MemberID: Offer] {
         guard let flow, !flow.quotaWaits.isEmpty else { close(key); return [:] }
         var current: [MemberID: Card] = [:]
         for wait in flow.quotaWaits {
-            guard let live = selection(flow, from: wait.agent) else { continue }
+            guard let live = selection(flow, from: wait.agent, at: now) else { continue }
             let old = pages[key]?[wait.agent]
-            if let old, old.shown == live { current[wait.agent] = old }
-            else { current[wait.agent] = Card(shown: live, acceptsUnticketed: old == nil) }
+            if var old, old.shown == live {
+                // Another wait can disappear while its member is still blocked.
+                // Keep the button's ticket, but compare against the latest redraw.
+                old.flow = flow
+                current[wait.agent] = old
+            } else {
+                current[wait.agent] = Card(shown: live, flow: flow, acceptsUnticketed: old == nil)
+            }
         }
         pages[key] = current
         return current.mapValues { Offer(ticket: $0.ticket, candidates: $0.shown.tasks.candidates) }
@@ -66,11 +73,7 @@ final class ProjectTaskOffers {
             try door.requireClearWrite(flow.id)
             try door.member(with.from, of: flow)
             try door.member(with.to, of: flow)
-            guard let live = selection(flow, from: with.from) else {
-                throw door.refusal(with.ticket == nil ? .nothingToHandOver : .handoffChanged)
-            }
-            guard matches(with, live, in: flow) else { throw door.refusal(.handoffChanged) }
-            guard live.tasks.candidates.contains(with.to) else { throw door.refusal(.handoffUnavailable) }
+            try validate(with, in: flow)
 
             try door.carryOut { host.projectFlow.handOverQuotaWork(flow.id, from: with.from, to: with.to) }
             // A transfer may queue behind a different project, so verify ownership directly.
@@ -88,17 +91,31 @@ final class ProjectTaskOffers {
         return ProjectTaskHandoff(flow: remaining, from: from, archive: archive) == nil
     }
 
-    private func matches(_ request: Request, _ live: Selection, in flow: ProjectFlow) -> Bool {
-        let cards = pages.values.compactMap { $0[request.from] }.filter { $0.shown.project == flow.id }
-        if let ticket = request.ticket {
-            return cards.contains { $0.ticket == ticket && $0.shown == live }
+    private func validate(_ request: Request, in flow: ProjectFlow) throws {
+        let now = Date.now
+        guard let live = selection(flow, from: request.from, at: now) else {
+            throw door.refusal(request.ticket == nil ? .nothingToHandOver : .handoffChanged)
         }
-        // Older callers send only from/to. A replaced card cannot authorize a
-        // different wait. An ordinary failed task has no quota card at all.
-        if live.wait == nil {
-            guard let round = flow.activeRound else { return false }
-            return flow.plan?.tasks(in: round).contains { $0.member == request.from && $0.status == .failed } == true
+        if request.ticket == nil, live.wait == nil {
+            // An ordinary failed task can be reassigned without a quota card.
+            guard let round = flow.activeRound,
+                  flow.plan?.tasks(in: round).contains(where: { $0.member == request.from && $0.status == .failed }) == true
+            else { throw door.refusal(.handoffChanged) }
+        } else {
+            let cards = pages.values.compactMap { $0[request.from] }.filter {
+                $0.shown.project == flow.id && (request.ticket == nil || $0.ticket == request.ticket)
+            }
+            // A third member's quota can reset without a redraw. Compare both
+            // project snapshots at the same instant, using the same live quotas.
+            guard !cards.isEmpty, cards.allSatisfy({
+                (request.ticket != nil || $0.acceptsUnticketed) &&
+                    selection($0.flow, from: request.from, at: now) == live
+            }) else { throw door.refusal(.handoffChanged) }
+            // A newly eligible member still needs a button that offered them.
+            guard cards.allSatisfy({ $0.shown.tasks.candidates.contains(request.to) }) else {
+                throw door.refusal(.handoffUnavailable)
+            }
         }
-        return !cards.isEmpty && cards.allSatisfy { $0.acceptsUnticketed && $0.shown == live }
+        guard live.tasks.candidates.contains(request.to) else { throw door.refusal(.handoffUnavailable) }
     }
 }

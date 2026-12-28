@@ -11,7 +11,10 @@ final class DeskRunner: CLIRunning, CodexPDFSupport, @unchecked Sendable {
     var observer: (@Sendable (MemberID, CallEvent) -> Void)?
     var models: [ModelChoice] = []
     private let lock = NSLock()
-    private var waiting: [CheckedContinuation<CLIRunResult, any Error>] = []
+    private typealias Reply = CheckedContinuation<CLIRunResult, any Error>
+    private enum Launch { case reserved, cancelled }
+    private var launching: [UUID: Launch] = [:]
+    private var waiting: [(id: UUID, reply: Reply)] = []
     private var made: [Call] = []
     private var reservationCount = 0
     var reservations: Int { lock.withLock { reservationCount } }
@@ -26,20 +29,50 @@ final class DeskRunner: CLIRunning, CodexPDFSupport, @unchecked Sendable {
     }
     func executor(for agent: MemberID) -> Executor { lock.withLock { programs[agent] ?? .claude } }
     func modelChoice(for agent: MemberID) -> (model: String, effort: String) { ("", "") }
-    func reserve(_ id: UUID) { lock.withLock { reservationCount += 1 } }
-    func cancel(id: UUID) -> Bool { if acceptsStop { answer(.failure(NativeCLIError.cancelled)) }; return acceptsStop }
+    func reserve(_ id: UUID) {
+        lock.withLock {
+            reservationCount += 1
+            if launching[id] == nil { launching[id] = .reserved }
+        }
+    }
+
+    // The host may stop a run before its continuation exists. Never give
+    // another member's outstanding request that cancellation.
+    func cancel(id: UUID) -> Bool {
+        guard acceptsStop else { return false }
+        var reply: Reply?
+        let accepted = lock.withLock {
+            if launching[id] != nil { launching[id] = .cancelled; return true }
+            guard let i = waiting.firstIndex(where: { $0.id == id }) else { return false }
+            reply = waiting.remove(at: i).reply
+            return true
+        }
+        reply?.resume(throwing: NativeCLIError.cancelled)
+        return accepted
+    }
+
     func runDetailed(id: UUID, agent: MemberID, prompt: String, settings: NativeSettings, fallbackWorkspace: URL, access: ExecutionAccess,
                      options: CLIRunOptions, onUpdate: @escaping (String) -> Void) async throws -> CLIRunResult {
+        defer { lock.withLock { launching[id] = nil } }
+        let cancelled = lock.withLock {
+            if launching[id] == .cancelled { return true }
+            launching[id] = .reserved
+            return false
+        }
+        if cancelled { throw NativeCLIError.cancelled }
         try edits(URL(fileURLWithPath: settings.workspacePath))
         return try await withCheckedThrowingContinuation { next in
-            lock.withLock {
+            let stopped = lock.withLock {
+                guard launching.removeValue(forKey: id) != .cancelled else { return true }
                 made.append(Call(agent: agent, prompt: prompt, folder: settings.workspacePath, options: options, progress: onUpdate))
-                waiting.append(next)
+                waiting.append((id, next))
+                return false
             }
+            if stopped { next.resume(throwing: NativeCLIError.cancelled) }
         }
     }
     func answer(_ result: Result<CLIRunResult, any Error>) {
-        lock.withLock { waiting.isEmpty ? nil : waiting.removeFirst() }?.resume(with: result)
+        lock.withLock { waiting.isEmpty ? nil : waiting.removeFirst().reply }?.resume(with: result)
     }
     func claudeModels(settings: NativeSettings, timeout: TimeInterval) async throws -> [ModelChoice] { models }
     func codexModels(settings: NativeSettings) async throws -> [ModelChoice] { [] }

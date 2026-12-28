@@ -116,11 +116,106 @@ final class ProjectTaskHandoffTests: XCTestCase {
         let original = answer(ticket: try XCTUnwrap(offer["ticket"] as? String))
         XCTAssertTrue(reader.questions.isEmpty)
         _ = await bench.host.quotas.queryForRecovery(.codex, settings: bench.host.archive.settings)
-        try await refuse(original)
+        try await refuse(original, "handoffUnavailable")
         try await bench.wait("quota reflected") { self.wait["canHandOver"] as? Bool == false }
         XCTAssertEqual(offer["candidates"] as? [String], [])
         XCTAssertEqual(reader.questions, [.codex])
         XCTAssertEqual(flow.quotaWaits.map(\.agent), [.claude])
+    }
+
+    /// Hold a real host command and a card at the instant the sample was still
+    /// blocking the third account. Submission uses the current clock, without
+    /// waiting 15 minutes or manufacturing a quota refresh or a redraw.
+    private func datedCard(reset: Bool, previousWait: Bool = false) async throws -> (HostCommands, String, MemberID) {
+        let other = MemberID(rawValue: "other")
+        let shownAt = Date.now.addingTimeInterval(reset ? -120 : -960)
+        let reader = MadeUpQuotas { program in
+            var window: [String: Any] = ["usedPercent": 100]
+            if reset { window["resetsAt"] = shownAt.addingTimeInterval(60).timeIntervalSince1970 }
+            return AccountQuota(agent: program, checkedAt: shownAt,
+                                windows: QuotaProjection.codex(["rateLimits": ["primary": window]]))
+        }
+        try await open(quota: reader) { state in
+            state.members.append(MemberCard(agent: other, executor: .antigravity))
+            state.projectFlows[0].members.append(other)
+        }
+        let sample = await bench.host.quotas.queryForRecovery(.antigravity, settings: bench.host.archive.settings)
+        XCTAssertTrue(QuotaSignal.blocks(sample, now: shownAt))
+        XCTAssertFalse(QuotaSignal.blocks(sample))
+        let commands = HostCommands()
+        let offers = ProjectTaskOffers(door: ProjectDoor(host: bench.host, reports: HostReports()))
+        offers.add(to: commands)
+        var previous: ProjectTaskOffers.Offer?
+        if previousWait {
+            var earlier = flow
+            earlier.quotaWaits.append(FlowQuotaWait(agent: other, stage: "review", message: ""))
+            previous = try XCTUnwrap(offers.offers(earlier, key: id, at: shownAt)[.claude])
+        }
+        let button = try XCTUnwrap(offers.offers(flow, key: id, at: shownAt)[.claude])
+        if let previous { XCTAssertEqual(previous, button) }
+        XCTAssertEqual(button.candidates, [.codex])
+        XCTAssertEqual(reader.questions, [.antigravity])
+        return (commands, button.ticket.uuidString, other)
+    }
+
+    private func handOver(_ commands: HostCommands, ticket: String?, to: MemberID = .codex) throws {
+        guard case .now(let call) = commands.handler(for: "projects.handOver") else {
+            return XCTFail("Missing project handoff handler")
+        }
+        var input = answer(ticket: ticket, to: to.rawValue)
+        input["project"] = id
+        _ = try call(JSONSerialization.data(withJSONObject: ["with": input]))
+    }
+
+    func testAnotherMembersResetDoesNotInvalidateAnOfferedReplacement() async throws {
+        let (commands, ticket, other) = try await datedCard(reset: true)
+        let original = flow
+        XCTAssertThrowsError(try handOver(commands, ticket: ticket, to: other)) {
+            XCTAssertEqual(($0 as? HostError)?.code, "handoffUnavailable")
+        }
+        XCTAssertTrue(flow == original)
+        XCTAssertEqual(bench.runner.reservations, 0)
+        try handOver(commands, ticket: ticket)
+        XCTAssertTrue(ProjectTaskOffers.transferred(original, from: .claude, to: .codex, in: bench.host.archive))
+        XCTAssertThrowsError(try handOver(commands, ticket: ticket)) {
+            XCTAssertEqual(($0 as? HostError)?.code, "handoffChanged")
+        }
+        try await bench.wait("only the original replacement") { !bench.runner.calls.isEmpty }
+        XCTAssertTrue(bench.runner.calls.allSatisfy { $0.agent == .codex })
+    }
+
+    func testAnotherMembersExpiredSampleDoesNotInvalidateAnOfferedReplacement() async throws {
+        let (commands, ticket, _) = try await datedCard(reset: false)
+        try handOver(commands, ticket: ticket)
+        try await bench.wait("replacement after sample expiry") { !bench.runner.calls.isEmpty }
+        XCTAssertTrue(bench.runner.calls.allSatisfy { $0.agent == .codex })
+    }
+
+    func testUnticketedCallerCanStillChooseTheOriginallyOfferedMemberAfterAReset() async throws {
+        let (commands, _, _) = try await datedCard(reset: true)
+        try handOver(commands, ticket: nil)
+        try await bench.wait("legacy handoff after reset") { !bench.runner.calls.isEmpty }
+        XCTAssertTrue(bench.runner.calls.allSatisfy { $0.agent == .codex })
+    }
+
+    func testAnUnchangedButtonUsesTheLastRenderedProjectAfterAnotherWaitClears() async throws {
+        let (commands, ticket, _) = try await datedCard(reset: true, previousWait: true)
+        try handOver(commands, ticket: ticket)
+        try await bench.wait("handoff after a redraw and a reset") { !bench.runner.calls.isEmpty }
+        XCTAssertTrue(bench.runner.calls.allSatisfy { $0.agent == .codex })
+    }
+
+    func testAnUnrelatedResetCannotAuthorizeADifferentTask() async throws {
+        let (commands, ticket, _) = try await datedCard(reset: true)
+        flow.plan!.tasks[0].id = UUID()
+        let changed = flow
+        for supplied in [ticket, nil] {
+            XCTAssertThrowsError(try handOver(commands, ticket: supplied)) {
+                XCTAssertEqual(($0 as? HostError)?.code, "handoffChanged")
+            }
+        }
+        XCTAssertTrue(flow == changed)
+        XCTAssertEqual(bench.runner.reservations, 0)
     }
 
     func testTheNextWaitRoundOrTaskCannotReuseTheTicket() async throws {
