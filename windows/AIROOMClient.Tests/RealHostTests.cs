@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using AIROOM.Client;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace AIROOM.Client.Tests;
 
@@ -18,19 +19,30 @@ public sealed class RealHostTests : IDisposable
     private const string Member = "Claude Code";
     private readonly DirectoryInfo folder = Directory.CreateTempSubdirectory("airoom-real-");
     private readonly BlockingCollection<Action> queue = [];
-    private readonly List<HostProcess> hosts = [];
+    private readonly List<(HostProcess Host, Process? Observer)> hosts = [];
+    private readonly ITestOutputHelper output;
     private readonly HostClient client;
 
-    public RealHostTests() => client = Client();
+    public RealHostTests(ITestOutputHelper output)
+    {
+        this.output = output;
+        client = Client();
+    }
 
     public void Dispose()
     {
-        foreach (var host in hosts)
+        foreach (var (host, observer) in hosts)
         {
             // An assertion can end the test before Quit. Let that child release its lock too.
             try { host.Input.Dispose(); } catch (InvalidOperationException) { }
-            try { using var process = Process.GetProcessById(host.Id); process.WaitForExit(5000); }
-            catch (Exception error) when (error is ArgumentException or InvalidOperationException) { }
+            if (observer is null) continue;
+            using (observer)
+            {
+                // Record only the status, never the child's environment, output or file paths.
+                output.WriteLine(observer.WaitForExit(5000)
+                    ? $"airoom-host exit 0x{observer.ExitCode:X8}"
+                    : "airoom-host still running after 5 s");
+            }
         }
         folder.Delete(recursive: true);
     }
@@ -39,7 +51,21 @@ public sealed class RealHostTests : IDisposable
     {
         var host = new HostProcess(HostFactAttribute.Executable!,
             OfflineProfile.ForChild(folder, Environment.GetEnvironmentVariable("PATH")), inheritEnvironment: false);
-        hosts.Add(host);
+        // Hold the handle now. A failed hello may arrive after the process
+        // and its PID have disappeared, even before the test gets to Dispose.
+        Process? observer = null;
+        try
+        {
+            observer = Process.GetProcessById(host.Id);
+            _ = observer.SafeHandle;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            observer?.Dispose();
+            observer = null;
+            output.WriteLine("airoom-host exit status unavailable");
+        }
+        hosts.Add((host, observer));
         return host;
     }
 
@@ -79,7 +105,7 @@ public sealed class RealHostTests : IDisposable
         Assert.Equal("folderInUse", second.Failure!.Code);
 
         var crashed = Stopwatch.StartNew();
-        Process.GetProcessById(hosts[0].Id).Kill();
+        hosts[0].Host.Kill();
         Run(client, () => client.State == HostState.Restarting);
         Run(client, () => client.State == HostState.Ready && shell.IsCurrent && shell.Value<bool>("isLoaded") &&
             desk.IsCurrent && desk.Value<Draft>("draft") is { Text.Length: > 0 });

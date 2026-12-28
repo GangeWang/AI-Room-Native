@@ -191,13 +191,12 @@ final class CLIPlatformTests: XCTestCase {
             let tool = try TestProgram.install("#!/bin/sh\nprintf '%s|%s\\n' \"$DISABLE_AUTOUPDATER\" \"$*\" >> '\(log.path)'\n",
                                                at: folder.appendingPathComponent(agent.executableName))
             let script = try LoginScript.write(agent: agent, executable: tool, in: root.appendingPathComponent("login"))
-            let window = Process()
-            window.executableURL = URL(fileURLWithPath: "C:/Windows/System32/cmd.exe")
-            window.arguments = ["/d", "/c", script.path.replacingOccurrences(of: "/", with: "\\")]
-            window.standardInput = FileHandle.nullDevice
-            window.standardOutput = FileHandle.nullDevice
-            try window.run()
-            window.waitUntilExit()
+            // Do not let a missed termination notification block the rest of XCTest.
+            // The batch file's final pause reads from NUL. Check the tool's actual
+            // argument log below, independently of the status returned by pause.
+            let window = ChildProcess(executable: URL(fileURLWithPath: "C:/Windows/System32/cmd.exe"),
+                                      arguments: ["/d", "/c", script.path.replacingOccurrences(of: "/", with: "\\")])
+            _ = try XCTUnwrap(window.runReadingOutput(timeout: 15) { _ in }, "Login script timed out for \(agent)")
             XCTAssertEqual(try String(contentsOf: log, encoding: .utf8).split(separator: "\n").last.map(String.init), "1|" + arguments)
         }
         XCTAssertEqual(try String(contentsOf: log, encoding: .utf8).split(separator: "\n").count, 3)
