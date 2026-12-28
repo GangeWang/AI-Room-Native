@@ -35,6 +35,12 @@ $tools = @('airoom-host', 'airoom-command', 'airoom-body')
 $null = [IO.Directory]::CreateDirectory($scratch)
 $swiftPaths = @('--package-path', $root, '--scratch-path', $scratch)
 $build = $swiftPaths + @('--disable-automatic-resolution', '-c', 'release', '-j', "$Jobs")
+# Release builds can still contain DWARF paths to the developer's Swift SDK.
+# C and C++ can also embed __FILE__ in diagnostic strings outside DWARF.
+$build += @('-debug-info-format', 'none')
+foreach ($flag in "-ffile-prefix-map=$root=src", "-ffile-prefix-map=$scratch=build") {
+    $build += @('-Xcc', $flag, '-Xcxx', $flag)
+}
 
 # A stale helper in a reused output directory cannot satisfy the product check.
 $raw = & swift package @swiftPaths dump-package
@@ -71,8 +77,15 @@ try {
 
     $helpers = Join-Path $app 'host'
     $null = New-Item -ItemType Directory -Path $helpers
+    $localPaths = @($root, $scratch, $parent, [IO.Path]::GetDirectoryName($root),
+                    [Environment]::GetFolderPath('UserProfile')) | Where-Object { $_ }
+    # Inspect our own published .NET files as well as the Swift executables.
+    foreach ($name in 'AIROOM.exe', 'AIROOM.dll', 'AIROOMClient.dll', 'AIROOM.pri', 'AIROOM.deps.json', 'AIROOM.runtimeconfig.json') {
+        Assert-DesktopBuildPathsAbsent -Path (Join-Path $app $name) -Directories $localPaths
+    }
     foreach ($tool in $tools) {
         Copy-Item -LiteralPath (Join-Path $bin "$tool.exe") -Destination $helpers
+        Assert-DesktopBuildPathsAbsent -Path (Join-Path $helpers "$tool.exe") -Directories $localPaths
     }
     Copy-DesktopSwiftRuntime $swiftDLLs $vcDLLs $helpers
     Copy-DesktopVCRuntime $vcDLLs $app

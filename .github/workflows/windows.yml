@@ -58,6 +58,8 @@ jobs:
           swift --version
           dotnet --version
           python -B -X utf8 -m unittest discover -s windows/Scripts -p 'test_checker.py' -v
+      - name: Check Windows package path and debug section guards
+        run: ./windows/Scripts/Packaging/Test-BuildPaths.ps1
       - name: Test Swift packages, Windows x64 desktop and client
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
