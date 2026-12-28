@@ -55,6 +55,8 @@ extension HostWords {
         case .noOneNamed: pick("訊息裡沒有點名這個專案的成員。", "The message does not name a member of this project.")
         case .leadIsRuling: pick("負責人正在裁定這項異議。", "The lead is ruling on this dispute.")
         case .writingChanged: pick("代寫條件已改變，請重新選擇可代寫的成員。", "The writing options have changed. Choose an available writer again.")
+        case .handoffChanged: pick("接手條件已改變，請重新確認任務和接手人選。", "The handoff options have changed. Check the tasks and choose again.")
+        case .handoffUnavailable: pick("這位成員目前無法接手，請選擇其他成員或等額度恢復。", "This member cannot take over right now. Choose another member or wait for quota to reset.")
         case .nothingToHandOver: pick("這位成員在這一輪沒有可以交出去的任務。", "This member has no work to hand over in this round.")
         case .alreadyChecking: pick("正在查詢額度。", "The quota is being checked.")
         case .pendingWrite: pick("請先在專案頁處理上次中斷的寫入。", "Resolve the interrupted write on the project page first.")

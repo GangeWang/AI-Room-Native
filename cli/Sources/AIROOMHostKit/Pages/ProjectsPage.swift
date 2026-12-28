@@ -15,6 +15,7 @@ final class ProjectsPage: HostPage {
     private let board: ProjectBoard
     private let acceptance: ProjectAcceptance
     private let writes: ProjectWritePanel
+    private let handoffs: ProjectTaskOffers
     private let deletions: ProjectDeletions
     private let older: OlderProjects
     private var lastShown: UUID?
@@ -29,6 +30,7 @@ final class ProjectsPage: HostPage {
         board = ProjectBoard(door: door)
         acceptance = ProjectAcceptance(door: door)
         writes = ProjectWritePanel(door: door, coordinator: host.projectFlow)
+        handoffs = ProjectTaskOffers(door: door)
         deletions = ProjectDeletions(door: door)
         older = OlderProjects(door: door)
     }
@@ -48,7 +50,11 @@ final class ProjectsPage: HostPage {
     private struct Created: Encodable { let id: UUID }
 
     func add(to views: HostViews, _ commands: HostCommands) {
-        views.add("projects", onClose: { [writes] in writes.close($0) }) { [self] key in content(key) }
+        views.add("projects", onClose: { [writes, handoffs] key in
+            writes.close(key)
+            handoffs.close(key)
+        }) { [self] key in content(key) }
+        handoffs.add(to: commands)
         writes.add(to: commands) { [weak views] in views?.changed() }
         reports.listen { [weak self, weak views] report in
             switch report {
@@ -78,6 +84,7 @@ final class ProjectsPage: HostPage {
         if parts.first == "older" { return older.content(parts.dropFirst().first.flatMap(UUID.init(uuidString:))) }
         let isForm = parts.first == "new", flow = isForm ? nil : shown(parts.first.flatMap(UUID.init(uuidString:)))
         let write = writes.content(flow?.id, key: key)
+        let offers = handoffs.offers(flow, key: key)
         let running = host.activity.flowRunning ? host.projectFlow.runningProjectID : nil
         let current = running.flatMap { id in host.archive.projectFlows.first { $0.id == id } }
         var content = ViewContent(values: [
@@ -105,7 +112,7 @@ final class ProjectsPage: HostPage {
                                calls: flow.calls, level: flow.reviewLevel.rawValue, maxParallel: flow.maxParallel, members: flow.members,
                                pendingPlanChange: write == nil && !host.activity.flowRunning ? flow.pendingPlanChange : nil),
             "activity": current?.id == flow.id ? progress.map(words.projects.progress) : nil,
-            "plan": work.plan(flow), "round": work.round(flow), "waits": work.waits(flow), "disputes": work.disputes(flow),
+            "plan": work.plan(flow), "round": work.round(flow), "waits": work.waits(flow, offers: offers), "disputes": work.disputes(flow),
             "writeRecovery": write, "acceptance": acceptance.content(flow, blocked: write != nil),
             "summary": flow.step == .completed ? flow.completionReport : nil
         ]) { $1 }

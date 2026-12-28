@@ -322,7 +322,11 @@ final class WindowsProjectSaveTests: XCTestCase {
         flow.plan!.rounds[0].status = .executing
         flow.quotaWaits = [FlowQuotaWait(agent: .claude, stage: "合成任務", resetAt: ProjectStates.at(180), message: "")]
         b.host.state.archive.projectFlows[0] = flow
-        try await failedAction(b, "handOver", ["from": MemberID.claude.rawValue, "to": MemberID.codex.rawValue])
+        // Wait for the real button so the request reaches the obstructed save.
+        try await b.wait("replacement offered") { b.objects("waits").first?["canHandOver"] as? Bool == true }
+        let offer = try XCTUnwrap(b.objects("waits").first?["handoff"] as? [String: Any])
+        let ticket = try XCTUnwrap(offer["ticket"] as? String)
+        try await failedAction(b, "handOver", ["from": MemberID.claude.rawValue, "to": MemberID.codex.rawValue, "ticket": ticket])
     }
 
     func testProjectMeetingKeepsTheOwnersQuestionUntilSavedBeforeTalking() async throws {

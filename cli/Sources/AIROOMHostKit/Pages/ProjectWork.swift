@@ -22,6 +22,7 @@ struct ProjectWork {
     struct Wait: Encodable, Equatable {
         let agent: MemberID, name: String, isReady: Bool, stoppedAt: String, resetAt: Date?, message: String
         let canHandOver: Bool, isChecking: Bool
+        let handoff: ProjectTaskOffers.Offer?
         let writing: ProjectWriters.Offer?
     }
     struct Dispute: Encodable, Equatable {
@@ -37,7 +38,6 @@ struct ProjectWork {
     private struct Note: Decodable { let project: UUID, note: String }
     private struct Parallel: Decodable { let project: UUID, count: Int }
     private struct Rulings: Decodable { let project: UUID, task: UUID, verdicts: [String: FlowVerdict] }
-    private struct HandOver: Decodable { let project: UUID, from: MemberID, to: MemberID }
 
     // MARK: What is shown
 
@@ -59,14 +59,15 @@ struct ProjectWork {
                      isPending: round.status == .pending, done: tasks.filter { $0.status == .done }.count, total: tasks.count)
     }
 
-    func waits(_ flow: ProjectFlow) -> [Wait] {
+    func waits(_ flow: ProjectFlow, offers: [MemberID: ProjectTaskOffers.Offer]) -> [Wait] {
         guard flow.step == .executing || flow.lacksSummary else { return [] }
         let words = door.words.projects, writers = ProjectWriters(door: door)
         return flow.quotaWaits.map { wait in
             Wait(agent: wait.agent, name: host.archive.memberName(wait.agent), isReady: wait.ready, stoppedAt: words.stoppedAt(wait.stage),
                  resetAt: wait.resetAt, message: wait.message.isEmpty ? "" : words.savedQuotaMessage(wait.message),
-                 canHandOver: Self.canHandOver(wait.agent, in: flow), isChecking: host.quotas.refreshing.contains(host.executor(of: wait.agent)),
-                 writing: writers.offer(wait, in: flow))
+                 canHandOver: offers[wait.agent]?.candidates.isEmpty == false,
+                 isChecking: host.quotas.refreshing.contains(host.executor(of: wait.agent)),
+                 handoff: offers[wait.agent], writing: writers.offer(wait, in: flow))
         }
     }
 
@@ -83,12 +84,6 @@ struct ProjectWork {
                                              reason: dispute.reason, leadNote: dispute.leadNote.map(words.leadNote))
                     }, hasReport: !task.summary.isEmpty)
         }
-    }
-
-    /// The work the core hands over: what the member has not finished in this round and is not doing right now.
-    private static func canHandOver(_ agent: MemberID, in flow: ProjectFlow) -> Bool {
-        guard let round = flow.activeRound, let plan = flow.plan else { return false }
-        return plan.tasks(in: round).contains { $0.member == agent && [.pending, .failed, .fixing].contains($0.status) }
     }
 
     // MARK: What the owner does
@@ -154,15 +149,6 @@ struct ProjectWork {
             guard task.status == .disputed else { throw door.refusal(.otherStep) }
             guard engine.leadRulings[task.id] == nil else { throw door.refusal(.leadIsRuling) }
             try door.carryOut { engine.ruleDisputes(flow.id, taskID: task.id, verdicts: with.verdicts) }
-        }
-        commands.on("projects.handOver") { [self] (with: HandOver) in
-            let flow = try at([.executing], door.flow(with.project))
-            try host.mustBePersistent()
-            try door.requireClearWrite(flow.id)
-            try door.member(with.from, of: flow)
-            try door.member(with.to, of: flow)
-            guard with.from != with.to, Self.canHandOver(with.from, in: flow) else { throw door.refusal(.nothingToHandOver) }
-            try door.carryOut { engine.handOverQuotaWork(flow.id, from: with.from, to: with.to) }
         }
         commands.on("projects.checkQuota") { [self] (with: Lead) in
             try door.member(with.member, of: door.flow(with.project))

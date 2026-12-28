@@ -10,7 +10,7 @@ struct ProjectDoor {
 
     enum Refusal: String {
         case noSuchProject, noSuchMember, noSuchTask, noSuchFile, otherStep, running, talking, notRunning, notTalking, onAir
-        case pendingWrite, writeChanged, writingChanged
+        case pendingWrite, writeChanged, writingChanged, handoffChanged, handoffUnavailable
         case nothingWritten, noOneNamed, leadIsRuling, nothingToHandOver, alreadyChecking, filesChanged, notCarriedOut
     }
 

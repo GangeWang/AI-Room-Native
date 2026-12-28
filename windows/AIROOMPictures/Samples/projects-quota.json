@@ -359,6 +359,12 @@
           {
             "agent" : "Claude Code",
             "canHandOver" : true,
+            "handoff" : {
+              "candidates" : [
+                "Codex"
+              ],
+              "ticket" : "DB43CEC7-F017-40EE-A3D3-C2CEE5DCD310"
+            },
             "isChecking" : false,
             "isReady" : false,
             "message" : "5 小時額度已用完",

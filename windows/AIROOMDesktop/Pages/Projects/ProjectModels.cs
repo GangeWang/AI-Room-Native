@@ -18,9 +18,6 @@ public sealed record PlannedRound(string Title, string Goal, IReadOnlyList<Plann
 public sealed record ProjectPlan(int Version, string? Lead, string Objective, string Scope, IReadOnlyList<string> Deliverables, IReadOnlyList<string> Acceptance,
     IReadOnlyList<PlannedRound> Rounds);
 public sealed record ProjectRound(int Number, string Title, string Goal, bool IsPending, int Done, int Total);
-public sealed record WritingOffer(Guid Wait, Guid Round, string Step, string Kind, IReadOnlyList<string> Candidates);
-public sealed record QuotaWait(string Agent, string Name, bool IsReady, string StoppedAt, DateTimeOffset? ResetAt, string Message,
-    bool CanHandOver, bool IsChecking, WritingOffer? Writing = null);
 public sealed record DisputedPoint(string Id, string Location, string Request, string Reason, string? LeadNote);
 public sealed record DisputedTask(Guid Task, string Title, string Author, string? Reviewer, int Waivers, string? Ruling, IReadOnlyList<DisputedPoint> Points, bool HasReport);
 public sealed record RoundResult(int Number, string Report, IReadOnlyList<ChangedFile> Files, int Count, bool IsOpen, int RemainingTasks);

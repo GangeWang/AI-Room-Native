@@ -9,7 +9,7 @@ public sealed partial class QuotaWaitCard : UserControl
 {
     readonly ProjectState state;
     readonly Button goOn, check;
-    readonly Dictionary<string, Button> others = [];
+    readonly Dictionary<QuotaWait.Assignment, Button> others = [];
     string agent = "";
     Guid? displayedProject;
     WritingOffer? writing;
@@ -46,9 +46,9 @@ public sealed partial class QuotaWaitCard : UserControl
             null => T.Of("不會自動重送。其他成員的任務照常進行。", "Nothing is re-sent by itself. Other members keep working.")
         };
 
-        var ids = (state.Project?.Members ?? []).Where(id => id != wait.Agent).ToList();
+        var assignments = wait.Assignments(state.Project?.Id);
         if (agent != wait.Agent || displayedProject != state.Project?.Id || !SameOffer(offer) ||
-            (offer is null && !ids.SequenceEqual(others.Keys)))
+            !assignments.SequenceEqual(others.Keys))
         {
             agent = wait.Agent;
             others.Clear();
@@ -57,12 +57,9 @@ public sealed partial class QuotaWaitCard : UserControl
             displayedProject = state.Project?.Id;
             writing = offer;
             delegateButton = null;
-            if (offer is null)
-            {
-                foreach (var id in ids)
-                    Actions.Children.Add(others[id] = Button("", () => state.Do("handOver", project => new { project, from = wait.Agent, to = id })));
-            }
-            else if (offer.Candidates.Count > 0 && displayedProject is Guid project)
+            foreach (var assignment in assignments)
+                Actions.Children.Add(others[assignment] = Button("", () => HandOver(assignment)));
+            if (offer is { Candidates.Count: > 0 } && displayedProject is Guid project)
             {
                 delegateButton = WriterButton(project, wait.Agent, offer);
                 Actions.Children.Add(delegateButton);
@@ -70,11 +67,23 @@ public sealed partial class QuotaWaitCard : UserControl
             Actions.Children.Add(check);
         }
         if (delegateButton is not null) delegateButton.IsEnabled = state.CanRun && !state.IsBusy;
-        foreach (var (id, button) in others)
+        foreach (var (assignment, button) in others)
         {
-            button.Content = T.Of($"交給 {state.Name(id)} 接手", $"Hand to {state.Name(id)}");
-            button.IsEnabled = wait.CanHandOver;
+            var name = state.Name(assignment.To);
+            button.Content = T.Of($"交給 {name} 接手", $"Hand to {name}");
+            button.IsEnabled = state.CanRun;
         }
+    }
+
+    async Task HandOver(QuotaWait.Assignment shown)
+    {
+        var current = state.Waits.FirstOrDefault(wait => wait.Agent == shown.From);
+        if (!state.HasCurrentView || !state.CanRun || current?.Assignments(state.Project?.Id).Contains(shown) != true)
+        {
+            state.Station.Refuse(T.Of("接手條件已改變，請重新確認任務和接手人選。", "The handoff options have changed. Check the tasks and choose again."));
+            return;
+        }
+        await state.Station.Do("projects.handOver", shown);
     }
 
     bool SameOffer(WritingOffer? next) => writing is null ? next is null :
