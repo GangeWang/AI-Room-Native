@@ -36,10 +36,12 @@ package final class DeletionReview {
 
     /// Keep the complete decision in the project card. For an agent, keep
     /// the total and whole filenames and signal when more remain.
-    static func excerpt(_ note: String) -> String {
-        let start = note.prefix(2_000)
+    static func excerpt(_ note: String, limit: Int = 2_002) -> String {
+        guard limit > 0 else { return "" }
+        let start = note.prefix(limit)
         guard start.endIndex < note.endIndex else { return note }
-        return String(start.prefix(upTo: start.lastIndex(of: "\n") ?? start.endIndex)) + "\n…"
+        guard limit > 2, let boundary = start.dropLast().lastIndex(of: "\n") else { return "…" }
+        return String(start[..<boundary]) + "\n…"
     }
 
     #if os(Windows)
@@ -109,7 +111,7 @@ struct DeletionPlan {
             let receipt = previous?.addedDownloads[edit.path]
             let canRestore = !previouslyAdded.contains(edit.path) || receipt != nil
             let matches = receipt.map { digest in
-                { (file: URL) in (try? RecoveryIntegrity.undoDetails(file)) == digest }
+                { (file: URL) in (try? RecoveryIntegrity.matchesAddition(file, receipt: digest)) == true }
             }
             if let reason = try workspaceIO({
                 try target.protection(edit.path, before: expected, savingDownload: canRestore, matchesAddition: matches)

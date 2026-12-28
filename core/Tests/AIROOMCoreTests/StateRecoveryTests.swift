@@ -15,6 +15,26 @@ final class StateRecoveryTests: XCTestCase {
         return state
     }
 
+    func testSavedDeskNoteLifetimeDoesNotDependOnWording() async throws {
+        var topic = Conversation(agent: .claude)
+        let plain = try JSONEncoder().encode(topic)
+        XCTAssertFalse(String(decoding: plain, as: UTF8.self).contains("retainedFileNotes"))
+        topic.noteRetainedFiles("A decision with no legacy prefix")
+        topic.noteUndo("A future translation")
+        topic.sessionNotes.append("An existing client")
+        let encoded = try JSONEncoder().encode(topic)
+        var saved = try JSONDecoder().decode(Conversation.self, from: encoded)
+        XCTAssertEqual(saved, topic)
+        XCTAssertEqual(saved.sessionNotes, ["A decision with no legacy prefix", "A future translation", "An existing client"])
+        saved.consumeContinuationNotes()
+        XCTAssertEqual(saved.sessionNotes, ["A decision with no legacy prefix"])
+        XCTAssertEqual(saved.notesForNewSession, saved.sessionNotes)
+        saved.sessionNotes = []
+        XCTAssertTrue(saved.notesForNewSession.isEmpty)
+        XCTAssertTrue(saved.sessionNotes.isEmpty)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(saved), as: UTF8.self).contains("retainedFileNotes"))
+    }
+
     func testUnfinishedRepliesAndProjectRunsAreMarkedInterrupted() {
         var state = stateWithWorkInFlight()
         StateRecovery.interruptUnfinishedWork(in: &state, reason: "Interrupted by app restart")

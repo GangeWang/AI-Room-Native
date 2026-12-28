@@ -20,10 +20,18 @@ struct RecoveryIntegrity {
         return value.marked ? value.digest : nil
     }
 
-    private static func details(_ file: URL) throws -> (digest: Data, marked: Bool) {
+    /// Only for removing an addition with a recorded download mark. The owner
+    /// can unblock it, but may not lose a replacement stream or new attributes.
+    /// The integrity checks on originals and recovery journals stay exact.
+    static func matchesAddition(_ file: URL, receipt: Data) throws -> Bool {
+        let value = try details(file)
+        return value.marked ? value.digest == receipt : !value.hasAttributes
+    }
+
+    private static func details(_ file: URL) throws -> (digest: Data, marked: Bool, hasAttributes: Bool) {
         let stream = ContentHash.sha256Stream()
-        let marked = try workspaceIO { try WorkspaceRoot.readUndoDetails(file, receive: stream.update) }
-        return (stream.finalize(), marked)
+        let metadata = try workspaceIO { try WorkspaceRoot.inspectUndoDetails(file, receive: stream.update) }
+        return (stream.finalize(), metadata.marked, metadata.hasAttributes)
     }
 
     static func checkUndoVersions(_ folder: URL, files: [String: URL]) throws {

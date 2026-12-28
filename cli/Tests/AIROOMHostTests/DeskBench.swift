@@ -55,10 +55,13 @@ final class DeskBench {
     private var lastID = 10
     let agent: MemberID
 
-    init(_ state: SavedState, agent: MemberID = .claude) async throws {
+    init(_ state: SavedState, agent: MemberID = .claude, restoringDesk: URL? = nil) async throws {
         self.agent = agent
         root = FileManager.default.temporaryDirectory.appendingPathComponent("airoom-desk-\(UUID())", isDirectory: true)
         try HostBench.store(data).save(state)
+        if let restoringDesk {
+            try FileManager.default.copyItem(at: restoringDesk, to: data.appendingPathComponent("desk"))
+        }
         let output = HostOutput { [client] in try client.take($0) }
         session = HostSession(output: output, version: "test") { [self] _, outlets in
             var services = WorkstationServices(stage: { QuietStage() }, broadcast: QuietStage(), home: root, environment: [:])

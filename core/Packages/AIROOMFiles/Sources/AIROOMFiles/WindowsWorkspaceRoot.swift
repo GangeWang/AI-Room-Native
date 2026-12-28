@@ -179,12 +179,19 @@ public final class WorkspaceRoot {
     /// transaction's integrity check. A present empty mark must contribute too.
     @discardableResult
     public static func readUndoDetails(_ url: URL, receive: (Data) -> Void) throws -> Bool {
+        try inspectUndoDetails(url, receive: receive).marked
+    }
+
+    /// Report what was hashed from the same handle. Removing the mark does
+    /// not remove the owner's hidden, pinned or indexing attributes.
+    public static func inspectUndoDetails(_ url: URL, receive: (Data) -> Void) throws
+        -> (marked: Bool, hasAttributes: Bool) {
         let file = try required(url)
         let flags = try WindowsRemoval.Revision(file.value).attributes & WindowsUndoMetadata.preserved
         let download = try WindowsDownload.read(url, file: file.value)
         receive(Data("\(flags):\(download != nil):".utf8))
         try download?.consume(receive)
-        return download != nil
+        return (download != nil, flags != 0)
     }
 
     public static func readRegularFile(_ url: URL) throws -> (data: Data, identity: WorkspaceIdentity) {
@@ -455,7 +462,9 @@ public final class WorkspaceRoot {
                     }
                 }
                 if let matchesAddition, !matchesAddition(file) {
-                    return WindowsOriginalKept(path: file.path, reason: .streams)
+                    let attributes = try WindowsRemoval.Revision(current.value).attributes & WindowsUndoMetadata.preserved
+                    if attributes != 0 { return WindowsOriginalKept(path: file.path, reason: .attributes) }
+                    return WindowsOriginalKept(path: file.path, reason: marked ? .streams : .inspection)
                 }
                 return nil
             } catch let reason as WindowsOriginalKept { return reason }

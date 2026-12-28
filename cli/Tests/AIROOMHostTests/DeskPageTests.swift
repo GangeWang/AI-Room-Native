@@ -367,7 +367,7 @@ final class DeskPageTests: XCTestCase {
             XCTAssertTrue(call.prompt.contains("保留"))
             if count == 2 { bench.runner.answer(.failure(NativeCLIError.cancelled)) }
             else { bench.runner.answer(.success(CLIRunResult(text: "已確認"))) }
-            try await bench.wait("finished") { bench.value("isBusy") as? Bool == false }
+            try await bench.wait("finished") { !bench.host.isBusy(.claude) }
             XCTAssertEqual(bench.host.archive.conversations[0].sessionNotes.isEmpty, count == 3)
         }
     }
@@ -384,8 +384,29 @@ final class DeskPageTests: XCTestCase {
             XCTAssertTrue(prompt.contains("hard links"))
         }
         bench.runner.answer(.success(CLIRunResult(text: "Checked")))
-        try await bench.wait("finished") { bench.value("isBusy") as? Bool == false }
+        try await bench.wait("finished") { !bench.host.isBusy(.claude) }
         XCTAssertTrue(bench.host.archive.conversations[0].sessionNotes.isEmpty)
+    }
+
+    func testChangingFoldersClearsTheRealRetainedListOnlyAfterSuccess() async throws {
+        let name = try await skipOnlyDeletion(language: .english, session: "continuation")
+        let original = try XCTUnwrap(bench.host.archive.conversations.first?.workFolder)
+        try await bench.refused("setFolder", ["path": original], code: "sameFolder")
+        try await bench.refused("setFolder", ["path": bench.root.appendingPathComponent("missing").path], code: "noSuchFolder")
+        XCTAssertTrue(bench.host.archive.conversations[0].sessionNotes.joined().contains(name))
+        let other = bench.root.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: false)
+        try await bench.desk("setFolder", ["path": other.path])
+        XCTAssertTrue(bench.host.archive.conversations[0].sessionNotes.isEmpty)
+        try await type("Check this folder", edit: 2)
+        try await bench.desk("submit")
+        try await bench.wait("new folder") { bench.runner.calls.count == 2 }
+        let call = bench.runner.calls[1]
+        bench.runner.answer(.success(CLIRunResult(text: "Checked")))
+        try await bench.wait("finished") { !bench.host.isBusy(.claude) }
+        XCTAssertNil(call.options.session?.resumeID)
+        XCTAssertFalse(call.prompt.contains(name))
+        XCTAssertFalse(try XCTUnwrap(call.options.session?.fallbackPrompt).contains(name))
     }
 
     func testDeskRequiresCurrentTopicAndARealTicketToSkipProtectedDeletion() async throws {

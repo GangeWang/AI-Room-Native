@@ -32,7 +32,12 @@ struct ProjectPlanPrompt {
         let summary = String(flow.previousSummary.prefix(4_000))
         let materials = String(flow.materials.joined(separator: "\n\n").prefix(8_000))
         let accepted = (flow.plan?.rounds ?? []).filter { $0.status == .accepted }
-        let reports = accepted.map { String($0.report.prefix(600)) }
+        let outcome = accepted.contains { $0.retainedFilesNote != nil } ? "以驗收為準" : "已寫進專案"
+        // A report predates the owner's decision and may claim that a kept
+        // file was deleted. Never send that claim as the accepted outcome.
+        let reports = accepted.map { round in
+            round.retainedFilesNote.map { DeletionReview.excerpt($0, limit: 600) } ?? String(round.report.prefix(600))
+        }
         let revision = try flow.plan.map { plan -> String in
             var remaining = plan
             remaining.rounds = plan.rounds.filter { $0.status != .accepted }
@@ -48,9 +53,15 @@ struct ProjectPlanPrompt {
                 guard value.count > width else { return value }
                 return newest ? "…" + value.suffix(width - 1) : value.prefix(width - 1) + "…"
             }
+            let outcomes = zip(accepted, reports).map { round, report in
+                guard round.retainedFilesNote != nil else { return "- \(round.title)：\(clip(report))" }
+                // Keep the decision even at zero optional budget. Shrink only
+                // the list, without making half a filename look authoritative.
+                return "- \(round.title)（有檔案保留）：\(DeletionReview.excerpt(report, limit: width))"
+            }
             let done = accepted.isEmpty ? "" : """
-            已完成並通過驗收的輪次（已寫進專案，不要再規劃、不要重複列出）：
-            \(zip(accepted, reports).map { "- \($0.title)：\(clip($1))" }.joined(separator: "\n"))
+            已完成並通過驗收的輪次（\(outcome)，不要再規劃、不要重複列出）：
+            \(outcomes.joined(separator: "\n"))
 
             """
             return """

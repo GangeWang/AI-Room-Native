@@ -1,5 +1,5 @@
 #if os(Windows)
-import AIROOMFiles
+@testable import AIROOMFiles
 import Foundation
 import WinSDK
 import XCTest
@@ -235,11 +235,13 @@ final class WindowsDownloadUndoTests: XCTestCase {
         XCTAssertEqual(try stream(installer), data)
     }
 
-    private func renameOnDesk() throws -> URL {
+    private func renameOnDesk(editSibling: Bool = false) throws -> URL {
         _ = try stream(old, writing: mark)
         let workspace = try desk()
         try workspace.beginRound(topic: id, agent: .claude, original: source.path)
-        try renameDownload(in: workspace.staging.workingDirectory(id), data: mark)
+        let work = workspace.staging.workingDirectory(id)
+        try renameDownload(in: work, data: mark)
+        if editSibling { try Data("after".utf8).write(to: work.appendingPathComponent("keep.txt")) }
         try workspace.apply(topic: id, original: source.path)
         XCTAssertFalse(fm.fileExists(atPath: old.path))
         let installer = source.appendingPathComponent("installer.txt")
@@ -254,6 +256,143 @@ final class WindowsDownloadUndoTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: installer.path))
         XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
         XCTAssertEqual(try stream(old), mark)
+    }
+
+    /// The operation performed by Explorer's Unblock checkbox / Unblock-File.
+    private func unblock(_ file: URL) throws {
+        let removed = (native(file) + ":Zone.Identifier").withCString(encodedAs: UTF16.self) { DeleteFileW($0) }
+        guard removed else { throw NSError(domain: "unblock", code: Int(GetLastError())) }
+        XCTAssertThrowsError(try stream(file))
+        XCTAssertEqual(try Data(contentsOf: file), Data("old".utf8))
+    }
+
+    func testUnblockingRenamedDownloadAllowsUndoOfWholeRoundAfterReopen() throws {
+        let installed = try renameOnDesk(editSibling: true)
+        try unblock(installed)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertFalse(fm.fileExists(atPath: installed.path))
+        XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
+        XCTAssertEqual(try stream(old), mark)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+        XCTAssertFalse(try desk().canUndo(topic: id))
+    }
+
+    func testDeletingUnblockedRenameDoesNotRequestConsentForAMissingStream() throws {
+        let installed = try renameOnDesk()
+        try unblock(installed)
+        try fm.removeItem(at: desk().staging.workingDirectory(id).appendingPathComponent("installer.txt"))
+        let review = DeletionReview()
+        let applied = try desk().apply(topic: id, original: source.path, review: review)
+        XCTAssertNil(review.request)
+        XCTAssertEqual(applied.map(\.path), ["installer.txt"])
+        XCTAssertFalse(fm.fileExists(atPath: installed.path))
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try stream(old), mark)
+    }
+
+    func testNewMarkBetweenReviewAndBackupStillProtectsAnUnblockedAddition() throws {
+        let installed = try renameOnDesk(editSibling: true)
+        try unblock(installed)
+        let workspace = try desk(), copies = WorkspaceCopies()
+        let work = workspace.staging.workingDirectory(id), baseline = workspace.staging.baselineDirectory(id)
+        let name = "installer.txt"
+        try fm.removeItem(at: work.appendingPathComponent(name))
+        let versions = try DeskWrittenVersions(round: workspace.root.appendingPathComponent("rounds/\(id.uuidString)"),
+                                               baseline: baseline, copies: copies)
+        let edit = WorkspaceDirectory.Edit(path: name, before: baseline.appendingPathComponent(name), after: nil)
+        let plan = try DeletionPlan([edit], for: id, work: work, destination: source, review: DeletionReview(),
+                                    copies: copies, previous: versions)
+        XCTAssertEqual(plan.writes.map(\.path), [name])
+        let ownerMark = Data(repeating: 9, count: mark.count)
+        _ = try stream(installed, writing: ownerMark)
+        let folder = root.appendingPathComponent("transaction")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+        let directory = try WorkspaceDirectory(source)
+        XCTAssertThrowsError(try directory.snapshot(plan.writes, inside: folder, preserveUnchangedPermissions: true)) {
+            guard case WorkspaceError.conflict(let paths) = $0 else { return XCTFail("\($0)") }
+            XCTAssertEqual(paths, [name])
+        }
+        XCTAssertEqual(try stream(installed), ownerMark)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        XCTAssertTrue(workspace.canUndo(topic: id))
+    }
+
+    func testRemovingTheMarkDoesNotAuthorizeRemovingNewOwnerAttributes() throws {
+        let installed = try renameOnDesk(editSibling: true)
+        try unblock(installed)
+        try fm.removeItem(at: desk().staging.workingDirectory(id).appendingPathComponent("installer.txt"))
+        for flag in [pinned, unindexed, DWORD(FILE_ATTRIBUTE_HIDDEN)] {
+            try set(flag, on: installed)
+            let review = DeletionReview()
+            XCTAssertThrowsError(try desk().apply(topic: id, original: source.path, review: review))
+            XCTAssertEqual(review.request?.protected.map(\.reason), [.attributes])
+            XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path))
+            XCTAssertEqual(try attributes(installed), flag)
+            XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+            XCTAssertTrue(try desk().canUndo(topic: id))
+        }
+        try set(0, on: installed)
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try stream(old), mark)
+    }
+
+    func testPresentEmptyReplacementIsNotAnUnblockedRename() throws {
+        let installed = try renameOnDesk(editSibling: true)
+        _ = try stream(installed, writing: Data())
+        try fm.removeItem(at: desk().staging.workingDirectory(id).appendingPathComponent("installer.txt"))
+        let review = DeletionReview()
+        XCTAssertThrowsError(try desk().apply(topic: id, original: source.path, review: review))
+        XCTAssertEqual(review.request?.protected.map(\.reason), [.streams])
+        XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path))
+        XCTAssertEqual(try stream(installed), Data())
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        try unblock(installed)
+        try desk().undoRound(topic: id, agent: .claude, original: source.path)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("before".utf8))
+    }
+
+    func testUnblockingRenamedFileCannotOverrideAnExternalEdit() throws {
+        let installed = try renameOnDesk(editSibling: true)
+        try unblock(installed)
+        try Data("owner".utf8).write(to: installed)
+        XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path))
+        XCTAssertEqual(try Data(contentsOf: installed), Data("owner".utf8))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        XCTAssertTrue(try desk().canUndo(topic: id))
+    }
+
+    func testUnblockingRenamedDownloadDoesNotOverrideHardLinksOrCustomPermissions() throws {
+        let installed = try renameOnDesk(editSibling: true)
+        try unblock(installed)
+        let link = root.appendingPathComponent("owner-link.txt")
+        let linked = native(link).withCString(encodedAs: UTF16.self) { name in
+            native(installed).withCString(encodedAs: UTF16.self) { CreateHardLinkW(name, $0, nil) }
+        }
+        guard linked else { throw NSError(domain: "link", code: Int(GetLastError())) }
+        XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path)) {
+            XCTAssertEqual(($0 as? WindowsUndoRefusal)?.reason, .links)
+        }
+        XCTAssertEqual(try Data(contentsOf: link), Data("old".utf8))
+        try fm.removeItem(at: link)
+        try WindowsFileFixture.setRules("D:P(A;;FA;;;SY)(A;;FA;;;OW)", on: installed)
+        let rules = try WindowsFileFixture.rules(of: installed)
+        XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path)) {
+            XCTAssertEqual(($0 as? WindowsUndoRefusal)?.reason, .customAccess)
+        }
+        XCTAssertEqual(try WindowsFileFixture.rules(of: installed), rules)
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        XCTAssertTrue(try desk().canUndo(topic: id))
+    }
+
+    func testUnblockingRenamedFileCannotAuthorizeRemovingAnotherStream() throws {
+        let installed = try renameOnDesk(editSibling: true)
+        try unblock(installed)
+        _ = try stream(installed, name: "owner", writing: Data([1]))
+        XCTAssertThrowsError(try desk().undoRound(topic: id, agent: .claude, original: source.path))
+        XCTAssertEqual(try stream(installed, name: "owner"), Data([1]))
+        XCTAssertEqual(try Data(contentsOf: keep), Data("after".utf8))
+        XCTAssertTrue(try desk().canUndo(topic: id))
     }
 
     func testOwnerChangedMarkAfterRenameBlocksUndoEvenAtEqualLength() throws {
@@ -310,8 +449,13 @@ final class WindowsDownloadUndoTests: XCTestCase {
         }) { XCTAssertTrue($0 is Stop, "\($0)") }
         XCTAssertEqual(try stream(round.appendingPathComponent("old.txt")), mark)
         XCTAssertFalse(fm.fileExists(atPath: renamed.path))
+        let stage = project.tasks.stageDirectory(task)
+        XCTAssertFalse(try fm.contentsOfDirectory(atPath: stage.path).contains { $0.hasPrefix("downloads-") })
         try project.mergeTask(task, round: id)
         XCTAssertEqual(try stream(renamed), mark)
+        if fm.fileExists(atPath: stage.path) {
+            XCTAssertFalse(try fm.contentsOfDirectory(atPath: stage.path).contains { $0.hasPrefix("downloads-") })
+        }
     }
 
     func testRenamedDownloadCanBeEditedThenRemovedInTheSameRound() throws {
@@ -509,6 +653,21 @@ final class WindowsDownloadUndoTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: old), Data("old".utf8))
         XCTAssertEqual(try attributes(old), pinned | unindexed)
         XCTAssertEqual(try stream(old), mark)
+    }
+
+    func testAccessComparisonSeesDACLChangesWithoutConsultingTimestamps() throws {
+        let held = root.appendingPathComponent("retained.txt")
+        try fm.moveItem(at: old, to: held)
+        let raw = native(held).withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE),
+                        nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
+        }
+        guard let raw, raw != INVALID_HANDLE_VALUE else { throw NSError(domain: "access", code: Int(GetLastError())) }
+        defer { CloseHandle(raw) }
+        let before = try WindowsUndoMetadata.Access(raw)
+        XCTAssertEqual(try WindowsUndoMetadata.Access(raw), before)
+        try WindowsFileFixture.setRules("D:P(A;;FA;;;SY)(A;;FA;;;OW)", on: held)
+        XCTAssertNotEqual(try WindowsUndoMetadata.Access(raw), before)
     }
 
     func testAccessChangedAfterMovingStillRetainsTheOriginal() throws {
