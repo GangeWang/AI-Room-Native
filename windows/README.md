@@ -1,6 +1,6 @@
 # AI Room Native（Windows 原生版）
 
-Windows 原生重寫：**WinUI 3（Windows App SDK 2.6）＋ .NET 10**，不用 Electron。
+Windows 原生重寫：**WinUI 3（Windows App SDK 2.7）＋ .NET 10**，不用 Electron。
 
 - 產品介紹與原出處：見[根目錄的 README](../README.md)。
 - 要做出的功能：以 [docs/FEATURE_PARITY.md](../docs/FEATURE_PARITY.md) 為準，行為和 macOS 版一致。

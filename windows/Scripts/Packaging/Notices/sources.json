@@ -1,36 +1,36 @@
 {
   "Swift": {
-    "url": "https://raw.githubusercontent.com/swiftlang/swift/swift-6.4.3-RELEASE/LICENSE.txt",
+    "url": "https://raw.githubusercontent.com/swiftlang/swift/swift-6.4.4-RELEASE/LICENSE.txt",
     "downloadedSHA256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55",
     "text": "Swift.txt",
     "textSHA256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55"
   },
   "Foundation": {
-    "url": "https://raw.githubusercontent.com/swiftlang/swift-foundation/swift-6.4.3-RELEASE/LICENSE.md",
+    "url": "https://raw.githubusercontent.com/swiftlang/swift-foundation/swift-6.4.4-RELEASE/LICENSE.md",
     "downloadedSHA256": "2245a990b635558be210fb3eb4f8a6f7a49aebc0fefbf5859146a65ddc7ddcf3",
     "text": "Swift.txt",
     "textSHA256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55"
   },
   "FoundationICU": {
-    "url": "https://raw.githubusercontent.com/swiftlang/swift-foundation-icu/swift-6.4.3-RELEASE/LICENSE.md",
+    "url": "https://raw.githubusercontent.com/swiftlang/swift-foundation-icu/swift-6.4.4-RELEASE/LICENSE.md",
     "downloadedSHA256": "2245a990b635558be210fb3eb4f8a6f7a49aebc0fefbf5859146a65ddc7ddcf3",
     "text": "Swift.txt",
     "textSHA256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55"
   },
   "FoundationCorelibs": {
-    "url": "https://raw.githubusercontent.com/swiftlang/swift-corelibs-foundation/swift-6.4.3-RELEASE/LICENSE",
+    "url": "https://raw.githubusercontent.com/swiftlang/swift-corelibs-foundation/swift-6.4.4-RELEASE/LICENSE",
     "downloadedSHA256": "0ca84095d1de77cad1a866ebbad28f8db98a0826c6055d92b0608c5baa1643e2",
     "text": "FoundationCorelibs.txt",
     "textSHA256": "167beb36f181bd163c93c6feb45c68e5f9462fe1af55b278f7bfd1df20e673a3"
   },
   "Dispatch": {
-    "url": "https://raw.githubusercontent.com/swiftlang/swift-corelibs-libdispatch/swift-6.4.3-RELEASE/LICENSE",
+    "url": "https://raw.githubusercontent.com/swiftlang/swift-corelibs-libdispatch/swift-6.4.4-RELEASE/LICENSE",
     "downloadedSHA256": "0ca84095d1de77cad1a866ebbad28f8db98a0826c6055d92b0608c5baa1643e2",
     "text": "FoundationCorelibs.txt",
     "textSHA256": "167beb36f181bd163c93c6feb45c68e5f9462fe1af55b278f7bfd1df20e673a3"
   },
   "LLVM-compiler-rt": {
-    "url": "https://raw.githubusercontent.com/swiftlang/llvm-project/swift-6.4.3-RELEASE/compiler-rt/LICENSE.TXT",
+    "url": "https://raw.githubusercontent.com/swiftlang/llvm-project/swift-6.4.4-RELEASE/compiler-rt/LICENSE.TXT",
     "downloadedSHA256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d",
     "text": "LLVM-compiler-rt.txt",
     "textSHA256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"

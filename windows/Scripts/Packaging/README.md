@@ -39,7 +39,7 @@ $dist = Join-Path $build 'dist'
 
 ## 建置環境
 
-- Windows x64，Swift 6.4.3、.NET SDK 10、Visual Studio 2022 C++ x64 建置工具及 Windows SDK。PowerShell 要找得到 `swift`、`swiftCore.dll`、`llvm-readobj`、`dotnet` 和 `git`。本版 [Windows CI](../../../.github/workflows/windows.yml) 使用 windows-2022 與 .NET SDK 10.0.403。
+- Windows x64，Swift 6.4.4、.NET SDK 10、Visual Studio 2022 C++ x64 建置工具及 Windows SDK。PowerShell 要找得到 `swift`、`swiftCore.dll`、`llvm-readobj`、`dotnet` 和 `git`。本版 [Windows CI](../../../.github/workflows/windows.yml) 使用 windows-2022 與 .NET SDK 10.0.405。
 - 自訂環境可用 `-SwiftRuntime` 指向相符的 `Runtimes/版本/usr/bin`，以 `-VCRuntime` 指向 VS 的 `x64/Microsoft.VC143.CRT` 目錄。請用完整路徑。`-Jobs` 控制 Swift 平行工作數，預設 6，接受 1 到 128。
 - 新建置目錄可能需要取得 SwiftPM 和 NuGet 相依套件。`Package.resolved` 固定版本，`-NuGetSource` 只指定 `dotnet publish` 使用的套件來源。封裝腳本沒有 `--offline` 選項。要在離線環境跑全量測試，請另依[離線驗收說明](../windows-tests.md)預備相依套件和快取。
 - 只發佈 AIROOMDesktop。Windows 的 SwiftPM 必須同時列出 airoom-host、airoom-command、airoom-body 三個執行目標。缺少任何一個就停止，不會混入舊版身體工具。
@@ -130,4 +130,4 @@ if ($LASTEXITCODE) { throw '無法建立驗收用的舊核心' }
 
 根目錄 LICENSE.md 是程式條款，素材另見 Assets/ARTWORK_NOTICE.txt。Licenses 含 SwiftPM 套件、NuGet / .NET 執行階段及 [上游授權對照](Notices/sources.json)。對照表保留下載來源和原始 SHA-256，並記錄封裝文字的摘要。相同條款共用一份檔案。文字統一使用 UTF-8、LF，去除行尾空白。VC++ 條款由 [Microsoft 官方文件](https://visualstudio.microsoft.com/license-terms/vs2022-cruntime/) 的段落轉為純文字。
 
-這批來源以 Swift 6.4.3、ICU 76、VC143 和目前的 Swift Crypto 相依為基準。BoringSSL 另比對套件附的版本編號。網路函式庫的條款列出參照版本，沒有逐一證明編進執行階段的實際修訂。工具鏈或相依套件變動時請重查所有對應版本及[可轉散發元件](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution)。本流程僅建立本機候選版，不進行正式資料切換、簽章、遠端上傳或真實帳號驗收。
+這批來源以 Swift 6.4.4、ICU 76、VC143 和目前的 Swift Crypto 相依為基準。BoringSSL 另比對套件附的版本編號。網路函式庫的條款列出參照版本，沒有逐一證明編進執行階段的實際修訂。工具鏈或相依套件變動時請重查所有對應版本及[可轉散發元件](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution)。本流程僅建立本機候選版，不進行正式資料切換、簽章、遠端上傳或真實帳號驗收。
