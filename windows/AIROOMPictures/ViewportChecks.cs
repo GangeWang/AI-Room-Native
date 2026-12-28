@@ -138,7 +138,11 @@ internal static class ViewportChecks
                     var waits = Find<StackPanel>(round, "Waits");
                     var actions = Find<Panel>((FrameworkElement)waits.Children[0], "Actions");
                     var buttons = actions.Children.OfType<Button>().ToArray();
-                    if (buttons.Length < 3) throw new InvalidOperationException("Missing resume, handover or quota check.");
+                    // projects-quota records exactly one replacement. An extra
+                    // member button or a disabled offer would leave a dead action.
+                    var handover = T.Of("交給 Codex 接手", "Hand to Codex");
+                    if (buttons.Length != 3 || buttons.Count(b => b.IsEnabled && Equals(b.Content, handover)) != 1)
+                        throw new InvalidOperationException("Expected resume, one enabled handover to Codex and a quota check.");
                     foreach (var action in buttons) await Reach(scroller, action);
                 }
                 else if (sample == "projects-acceptance")
