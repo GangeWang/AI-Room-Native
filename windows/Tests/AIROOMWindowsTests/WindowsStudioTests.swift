@@ -2,6 +2,7 @@
 import AIROOMCore
 import AIROOMWindowsTransport
 @testable import AIROOMWindowsStage
+import Dispatch
 import Foundation
 import XCTest
 
@@ -215,15 +216,42 @@ final class WindowsStudioTests: XCTestCase {
 
     func testVTubeStudioTranscriptUsesTheSyntheticMemberAndDropsCleanly() async throws {
         let peer = try LocalWebSocket()
-        let server = peer.serve { try $0.vts() }
+        // The transcript and the remote disconnect are separate assertions.
+        // The server runs on its own blocking queue, never on the main actor.
+        let received = DispatchSemaphore(value: 0)
+        let server = peer.serve { socket in
+            try socket.vts()
+            guard received.wait(timeout: .now() + 5) == .success else {
+                throw LocalWebSocket.Problem("client did not finish the VTS transcript")
+            }
+            try socket.frame([3, 232], opcode: 8)
+        }
         let client = VTubeStudioClient(makeTransport: { WebSocketVTSTransport(port: $0) })
         let result = try await client.connect(port: peer.port, token: "test-only", plugin: "Offline", mayAsk: false)
         XCTAssertEqual(result.model.name, "練習角色")
         let keys = try await client.hotkeys()
         XCTAssertEqual(keys.first?.name, "開心")
+        received.signal()
         _ = try await server.value
         let deadline = ContinuousClock.now.advanced(by: .seconds(3))
         while await client.authenticated, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        let stillConnected = await client.authenticated
+        XCTAssertFalse(stillConnected)
+        await client.disconnect()
+    }
+
+    func testVTubeStudioDisconnectWhileAwaitingHotkeysFailsTheRequest() async throws {
+        let peer = try LocalWebSocket()
+        let server = peer.serve { try $0.vts(dropOnHotkeys: true) }
+        let client = VTubeStudioClient(makeTransport: { WebSocketVTSTransport(port: $0) })
+        _ = try await client.connect(port: peer.port, token: "test-only", plugin: "Offline", mayAsk: false)
+        do {
+            _ = try await client.hotkeys()
+            XCTFail("A dropped request has no response")
+        } catch {
+            XCTAssertEqual(error as? VTSError, .disconnected)
+        }
+        try await server.value
         let stillConnected = await client.authenticated
         XCTAssertFalse(stillConnected)
         await client.disconnect()
@@ -393,11 +421,15 @@ private extension LocalWebSocket.Peer {
         }
     }
 
-    func vts() throws {
+    func vts(dropOnHotkeys: Bool = false) throws {
         for name in ["Authentication", "CurrentModel", "HotkeysInCurrentModel"] {
             let query = try JSONDecoder().decode(JSONValue.self, from: Data(message().utf8))
             guard let id = query["requestID"]?.string, query["messageType"]?.string == name + "Request" else {
                 throw LocalWebSocket.Problem("unexpected VTS call")
+            }
+            if dropOnHotkeys && name == "HotkeysInCurrentModel" {
+                try frame([3, 232], opcode: 8)
+                return
             }
             let data: [String: JSONValue]
             switch name {
@@ -411,7 +443,6 @@ private extension LocalWebSocket.Peer {
             ]
             try text(String(decoding: JSONEncoder().encode(value), as: UTF8.self))
         }
-        try frame([3, 232], opcode: 8)
     }
 }
 #endif
