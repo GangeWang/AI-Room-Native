@@ -51,13 +51,9 @@ Windows 10.0.26300 x64、NTFS、Swift 6.4.3、.NET SDK 10.0.403、Windows App SD
 
 ## 重跑
 
-先看 [Windows 測試說明](../../../windows/Scripts/windows-tests.md)和[隔離封裝驗收](../../../windows/Scripts/Packaging/README.md)。在儲存庫根目錄用 PowerShell 執行。先核對基準，使用新的暫存位置。第一次建置會取得套件，離線環境請依測試說明預備固定版本。不得使用正式資料目錄。
+先依 [Windows 測試說明](../../../windows/Scripts/windows-tests.md)準備位於不同磁碟機的建置目錄與暫存目錄，執行全套。再在相同的 PowerShell 工作階段重用 `$work`，單獨複驗以下案例。封裝見[隔離封裝驗收](../../../windows/Scripts/Packaging/README.md)。不得使用正式資料目錄。
 
 ```powershell
-$base = git merge-base HEAD origin/main
-$work = Join-Path $env:TEMP ("air-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
-python -B -X utf8 -m unittest discover -s windows/Scripts -p test_checker.py -v
-python -B -X utf8 windows/Scripts/test_windows.py --base $base --scratch "$work\b" --logs "$work\logs"
 swift test --scratch-path "$work\b" --skip-build --filter 'ProjectWriteRecoveryTests|ProjectWritePanelTests|ProjectWriteStatusTests|WindowsHeldAcceptanceTests|testReplacingAFileByAFolderDoesNotPartiallyWriteOtherEdits'
 dotnet test windows/AIROOMClient.Tests/AIROOMClient.Tests.csproj -c Debug --no-restore --filter FullyQualifiedName~ProjectWritePromptTests
 ```
