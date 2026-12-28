@@ -16,7 +16,8 @@ extension CLIProcessRunner: CodexPDFSupport {
 struct DeskAttachments {
     let door: DeskDoor
 
-    private struct Files: Decodable { let agent: MemberID, files: [String] }
+    // Older clients sent only the member. A selection from a newer desk belongs to its original topic.
+    private struct Files: Decodable { let agent: MemberID, files: [String], topic: UUID? }
     private struct One: Decodable { let agent: MemberID, attachment: UUID }
     private struct Added: Encodable { let added: Int, problem: String? }
 
@@ -34,6 +35,11 @@ struct DeskAttachments {
         commands.onAsk("desk.attach") { (with: Files) in
             try door.idleMember(with.agent)
             try door.canSave()
+            if let topic = with.topic, door.host.activeTopic(for: with.agent)?.id != topic {
+                throw HostError("topicChanged", door.words.pick(
+                    "話題已切換，請在要傳送的話題重新選取附件。",
+                    "The topic changed. Select the attachments again in the intended topic."))
+            }
             let before = Set(door.host.attachments(for: with.agent).map(\.id))
             let problems = door.said { door.host.addAttachments(with.files.map { URL(fileURLWithPath: $0) }, to: with.agent) }.map(\.text)
             let added = door.host.attachments(for: with.agent).filter { !before.contains($0.id) }.count
