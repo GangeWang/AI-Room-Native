@@ -176,6 +176,42 @@ final class WindowsLinePipeTests: XCTestCase {
         XCTAssertLessThanOrEqual(handles(), allowed)
     }
 
+    /// Compare the binary trustee with TokenUser. A local administrator may
+    /// appear in SDDL as LA, and no account prefix can identify our own user.
+    private func grantsCurrentAccount(_ acl: PACL) throws -> Bool {
+        var raw: LPVOID?
+        guard acl.pointee.AceCount == 1, GetAce(acl, 0, &raw), let raw,
+              raw.assumingMemoryBound(to: ACE_HEADER.self).pointee.AceType == BYTE(ACCESS_ALLOWED_ACE_TYPE)
+        else { return false }
+        let offset = try XCTUnwrap(MemoryLayout<ACCESS_ALLOWED_ACE>.offset(of: \.SidStart))
+        let trustee = raw.advanced(by: offset)
+        var token: HANDLE?
+        guard OpenProcessToken(GetCurrentProcess(), DWORD(TOKEN_QUERY), &token), let token else {
+            throw NSError(domain: "Win32", code: Int(GetLastError()))
+        }
+        defer { CloseHandle(token) }
+        var size: DWORD = 0
+        GetTokenInformation(token, TokenUser, nil, 0, &size)
+        guard size > 0 else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
+        let info = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<TOKEN_USER>.alignment)
+        defer { info.deallocate() }
+        guard GetTokenInformation(token, TokenUser, info, size, &size) else {
+            throw NSError(domain: "Win32", code: Int(GetLastError()))
+        }
+        return EqualSid(trustee, info.assumingMemoryBound(to: TOKEN_USER.self).pointee.User.Sid)
+    }
+
+    func testAGroupIsNeverThePipeOwnersSID() throws {
+        var descriptor: PSECURITY_DESCRIPTOR?
+        guard "D:P(A;;FA;;;BA)".withCString(encodedAs: UTF16.self, {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW($0, DWORD(SDDL_REVISION_1), &descriptor, nil)
+        }), let descriptor else { throw NSError(domain: "Win32", code: Int(GetLastError())) }
+        defer { LocalFree(descriptor) }
+        var present = WindowsBool(false), defaulted = WindowsBool(false), acl: PACL?
+        XCTAssertTrue(GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted))
+        XCTAssertFalse(try grantsCurrentAccount(XCTUnwrap(acl)))
+    }
+
     func testOnlyThisAccountOnThisComputerMayConnect() throws {
         let path = path(), listener = try echo(at: path)
         defer { listener.close() }
@@ -187,14 +223,14 @@ final class WindowsLinePipeTests: XCTestCase {
         }
         let pipe = try XCTUnwrap(handle == INVALID_HANDLE_VALUE ? nil : handle)
         defer { CloseHandle(pipe) }
-        var descriptor: PSECURITY_DESCRIPTOR?, text: LPWSTR?
-        XCTAssertEqual(GetSecurityInfo(pipe, SE_KERNEL_OBJECT, DWORD(DACL_SECURITY_INFORMATION), nil, nil, nil, nil, &descriptor), DWORD(ERROR_SUCCESS))
+        var descriptor: PSECURITY_DESCRIPTOR?, text: LPWSTR?, acl: PACL?
+        XCTAssertEqual(GetSecurityInfo(pipe, SE_KERNEL_OBJECT, DWORD(DACL_SECURITY_INFORMATION), nil, nil, &acl, nil, &descriptor), DWORD(ERROR_SUCCESS))
         defer { LocalFree(descriptor) }
         XCTAssertTrue(ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, DWORD(SDDL_REVISION_1), DWORD(DACL_SECURITY_INFORMATION), &text, nil))
         defer { LocalFree(text) }
         let rules = String(decodingCString: try XCTUnwrap(text), as: UTF16.self)
-        XCTAssertTrue(rules.hasPrefix("D:P(A;;") && rules.filter { $0 == "(" }.count == 1, rules)
-        XCTAssertTrue(rules.contains(";;;S-1-5-21-") || rules.contains(";;;S-1-12-1-"), "One person's account, not a group: \(rules)")
+        XCTAssertTrue(rules.hasPrefix("D:P(A;;FA;;;"), "Expected one protected full-access grant")
+        XCTAssertTrue(try grantsCurrentAccount(XCTUnwrap(acl)), "Only the current user's SID may connect")
 
         // The same pipe asked for as if from the network.
         let remote = "\\\\localhost\\pipe\\\(name)".withCString(encodedAs: UTF16.self) {

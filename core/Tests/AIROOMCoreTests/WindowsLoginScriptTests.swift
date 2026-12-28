@@ -35,16 +35,45 @@ final class WindowsLoginScriptTests: XCTestCase {
         return String(decodingCString: sid, as: UTF16.self)
     }
 
+    /// Windows can abbreviate a trustee (including a local Administrator)
+    /// in SDDL. Compare the numeric SID with TokenUser, never a name or prefix.
+    private func protectedUser(in rules: String) throws -> String? {
+        let prefix = "D:P(A;;FA;;;"
+        guard rules.hasPrefix(prefix), rules.hasSuffix(")") else { return nil }
+        let name = String(rules.dropFirst(prefix.count).dropLast())
+        guard !name.isEmpty, !name.contains(where: { "();".contains($0) }) else { return nil }
+        var sid: PSID?
+        guard name.withCString(encodedAs: UTF16.self, { ConvertStringSidToSidW($0, &sid) }), let sid else {
+            throw NSError(domain: "Win32", code: Int(GetLastError()))
+        }
+        defer { LocalFree(sid) }
+        var numeric: LPWSTR?
+        guard ConvertSidToStringSidW(sid, &numeric), let numeric else {
+            throw NSError(domain: "Win32", code: Int(GetLastError()))
+        }
+        defer { LocalFree(numeric) }
+        return String(decodingCString: numeric, as: UTF16.self)
+    }
+
+    func testOnlyOneProtectedFullAccessGrantToTheSameSIDCounts() throws {
+        XCTAssertEqual(try protectedUser(in: "D:P(A;;FA;;;SY)"), "S-1-5-18")
+        XCTAssertEqual(try protectedUser(in: "D:P(A;;FA;;;S-1-5-18)"), "S-1-5-18")
+        XCTAssertNotEqual(try protectedUser(in: "D:P(A;;FA;;;BA)"), "S-1-5-18")
+        XCTAssertNil(try protectedUser(in: "D:P(A;;FA;;;SY)(A;;FA;;;BA)"))
+        XCTAssertNil(try protectedUser(in: "D:(A;;FA;;;SY)"))
+        XCTAssertNil(try protectedUser(in: "D:P(A;;FR;;;SY)"))
+    }
+
     func testOnlyTheCurrentAccountCanAccessTheScriptAndItsPrivateFolders() throws {
         let base = try scratch()
         let before = try WindowsFileFixture.rules(of: base)
         let login = base.appendingPathComponent("本機登入", isDirectory: true)
         let executable = base.appendingPathComponent("claude.exe")
         let script = try LoginScript.write(agent: .claude, executable: executable, in: login)
-        let expected = "D:P(A;;FA;;;\(try user()))"
+        let expected = try user()
         for part in [login, script.deletingLastPathComponent(), script] {
             // Keep account identifiers out of failure output.
-            XCTAssertTrue(try WindowsFileFixture.rules(of: part) == expected, "Expected a single protected user grant")
+            XCTAssertTrue(try protectedUser(in: WindowsFileFixture.rules(of: part)) == expected, "Expected a single protected user grant")
         }
         XCTAssertEqual(try String(contentsOf: script, encoding: .utf8),
                        try LoginScript.contents(agent: .claude, executable: executable))
