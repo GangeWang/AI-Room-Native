@@ -44,6 +44,38 @@ enum WindowsTree {
         }
     }
 
+    /// Inspect the exact names the shell must be able to put back. The
+    /// extended prefix used for inspection does not count toward either limit.
+    static func checkForRecycle(_ url: URL) throws {
+        try checkForRecycle(name(url), length: url.path.utf16.count)
+    }
+
+    private static func checkForRecycle(_ path: Name, length: Int) throws {
+        guard length < 260 else { throw WindowsRecycleFailure.Reason.pathTooLong }
+        // Check sharing restrictions without changing the item. Pin each
+        // directory until its children have been examined; never traverse a link.
+        let handle = call(path) {
+            CreateFileW($0, DWORD(FILE_READ_ATTRIBUTES) | DWORD(DELETE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE),
+                        nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT), nil)
+        }
+        guard let handle, handle != INVALID_HANDLE_VALUE else { throw WindowsFileCalls.failure() }
+        defer { CloseHandle(handle) }
+        var info = FILE_ATTRIBUTE_TAG_INFO()
+        guard GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &info, DWORD(MemoryLayout<FILE_ATTRIBUTE_TAG_INFO>.size)) else {
+            throw WindowsFileCalls.failure()
+        }
+        guard info.FileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0 else { return }
+        guard length < 248 else { throw WindowsRecycleFailure.Reason.pathTooLong }
+        if info.FileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0, WindowsFileCalls.isLink(tag: info.ReparseTag) { return }
+        for entry in try entries(in: path) {
+            let component = String(decoding: entry.name, as: UTF16.self)
+            guard component.utf16.elementsEqual(entry.name), PathRules.windows.isPlainName(component) else {
+                throw WindowsRecycleFailure.Reason.unsafeName
+            }
+            try checkForRecycle(child(path, entry.name), length: length + 1 + entry.name.count)
+        }
+    }
+
     static func remove(_ url: URL) throws {
         let path = try name(url)
         try remove(path, entry(at: path))

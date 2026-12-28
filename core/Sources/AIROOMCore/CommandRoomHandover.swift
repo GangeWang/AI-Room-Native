@@ -56,7 +56,7 @@ final class CommandRoomHandover {
     func canDeliver(_ id: UUID) -> Bool {
         guard !isBusy(id), let room = records.room(id), room.head != nil, !room.branch.isEmpty, room.project == nil else { return false }
         guard let done = room.delivery else { return true }
-        return !done.retired && !done.pushed
+        return room.isRetryingRecycle || (!done.retired && !done.pushed)
     }
 
     /// What handing the branch back would deliver, for the owner to review.
@@ -100,9 +100,13 @@ final class CommandRoomHandover {
         records.clearError()
         do {
             let outcome = try await operation.value
-            engine.delivered(outcome)
-            notify(CommandNotice(kind: .handedBack(branch: outcome.branch, pullRequestURL: outcome.pullRequestURL),
-                                 language: records.language))
+            if approved.cleanupOnly {
+                engine.recycled(outcome)
+            } else {
+                engine.delivered(outcome)
+                notify(CommandNotice(kind: .handedBack(branch: outcome.branch, pullRequestURL: outcome.pullRequestURL),
+                                     language: records.language))
+            }
             records.saveNow()
             return .delivered
         } catch let failure as CheckpointFailure {
@@ -116,6 +120,11 @@ final class CommandRoomHandover {
             catch { return .failed(records.fail(.operationFailed(detail: error.localizedDescription))) }
         } catch {
             records.saveNow()
+            #if os(Windows)
+            if let notices = retirementNotices(error, english: english) {
+                return .failed(records.fail(.operationFailed(detail: notices.joined(separator: "\n"))))
+            }
+            #endif
             return .failed(records.fail(.operationFailed(detail: error.localizedDescription)))
         }
     }

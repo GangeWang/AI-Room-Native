@@ -374,6 +374,43 @@ final class CommandRoomsPageTests: XCTestCase {
         XCTAssertEqual(bench.list("decided").first?["decision"] as? String, "approved")
     }
 
+    #if os(Windows)
+    func testRecycleRetryFromTheRoomCannotPushOrOpenAnotherPR() async throws {
+        bench = try await CommandBench(useSystemTrash: true)
+        let id = try await finishedRoom(), which = ["room": id.uuidString]
+        let room = try XCTUnwrap(bench.host.commands.room(id))
+        let work = try XCTUnwrap(RoomWorkspace(room: room, dataFolder: bench.data)).work
+        // This checkout and its local bare remote are the test's. Lock the
+        // existing .git link for deletion, leaving Git able to read it.
+        let close = try WindowsRecyclePageTests.hold(work.appendingPathComponent(".git"))
+        defer { close() }
+        try bench.git("init", "--bare", "-q", bench.root.appendingPathComponent("origin.git").path)
+        try bench.git("remote", "add", "origin", bench.root.appendingPathComponent("origin.git").path)
+        func answer(_ push: Bool, pr: Bool = false) throws -> [String: Any] {
+            ["room": id.uuidString, "number": try XCTUnwrap(bench.object("review")["number"] as? Int),
+             "push": push, "openPullRequest": pr, "title": "", "body": ""]
+        }
+        try await bench.call("commandRooms.review", which)
+        try await bench.wait("can push") { (bench.object("review")["plan"] as? [String: Any])?["canPush"] as? Bool == true }
+        try await bench.call("commandRooms.deliver", answer(true))
+        try await bench.wait("cleanup available") { bench.object("controls")["cleanupOnly"] as? Bool == true }
+        XCTAssertEqual(bench.object("controls")["canDeliver"] as? Bool, true)
+        XCTAssertEqual(bench.object("delivery")["isPushed"] as? Bool, true)
+        XCTAssertEqual(bench.object("delivery")["isRetired"] as? Bool, false)
+        let reason = try XCTUnwrap((bench.object("delivery")["problems"] as? [String])?.last)
+        XCTAssertTrue(reason.contains(work.path.replacingOccurrences(of: "/", with: "\\")), reason)
+        XCTAssertTrue(reason.contains("重試"), reason)
+        try await bench.call("commandRooms.review", which)
+        try await bench.wait("local only") { (bench.object("review")["plan"] as? [String: Any])?["cleanupOnly"] as? Bool == true }
+        let plan = try XCTUnwrap(bench.object("review")["plan"] as? [String: Any])
+        XCTAssertEqual(plan["canPush"] as? Bool, false)
+        XCTAssertEqual(plan["canOpenPullRequest"] as? Bool, false)
+        try await bench.refused("deliver", answer(true), code: "noRemote")
+        try await bench.refused("deliver", answer(false, pr: true), code: "noPullRequest")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: work.path))
+    }
+    #endif
+
     func testStoppingADeliveryIsPossibleAndClosingItIsNot() async throws {
         let gate = GatedPush()
         bench = try await CommandBench(delivery: CommandRoomDelivery(git: gate, pullRequests: NoPullRequests(isAvailable: false)))

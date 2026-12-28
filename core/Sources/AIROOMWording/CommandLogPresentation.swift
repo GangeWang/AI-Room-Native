@@ -59,6 +59,7 @@ package struct CommandLogPresentation: BilingualPresentation {
         switch line {
         case .turnFailed, .conversationEnded: [.agentNote]
         case .cannotContinue, .gitChanged, .upstreamFailed, .pushFailed, .pullRequestFailed, .retireFailed: [.failure]
+        case .recycleLongPath, .recycleBusy, .recycleDenied, .recycleName, .recycleUnavailable, .recycleUnconfirmed, .restoreWorktree: [.verbatim]
         case .needsApproval: [.verbatim, .risk]
         case .commits, .unclaimed, .uncommitted, .pathsRefused, .keptWithChanges: [.list]
         case .worktreeReady, .committed, .budgetUsedUp, .delivered, .ignoredFiles: [.verbatim, .verbatim]

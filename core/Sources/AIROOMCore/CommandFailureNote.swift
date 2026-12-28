@@ -14,6 +14,7 @@ package enum CommandFailureNote: String, NoteTemplate {
     case invalidWithheldPath = "無法排除無效的敏感檔路徑「%@」，已停止建立初始提交。"
     case withheldPathStaged = "Git 暫存區內有應排除的敏感檔，已停止建立初始提交。"
     case temporaryCodexWorkspace = "Codex 工作者不能使用暫存資料夾內的指揮室路徑「%@」。"
+    case gitDirectoryTooLong = "工作路徑「%@」太長，Windows 上的 Git 可能誤判檔案已刪除。已停止操作，請先備份，再改用較短的路徑重試。"
     case gitFailed = "git 失敗：%@"
 
     // Starting the room and handing its branch back.

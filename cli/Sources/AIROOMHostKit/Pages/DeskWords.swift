@@ -11,7 +11,17 @@ extension HostWords {
         case .inputTooLong, .textOnly, .unreadableText, .omittedText, .attachmentFailed, .failure, .workspaceFailed,
              .stopNotAccepted, .unappliedChanges, .applyFailed, .undoFailed: true
         }
-        return HostNotice(text: onWindows(DeskPresentation(language: language).text(report)), isProblem: isProblem)
+        let presentation = DeskPresentation(language: language)
+        switch report {
+        case .copyMovedToTrash, .snapshots:
+            return HostNotice(text: presentation.text(report, trashLabel: onWindows), isProblem: isProblem)
+        #if os(Windows)
+        case .failure(is RecycleFailure):
+            return HostNotice(text: presentation.text(report), isProblem: isProblem)
+        #endif
+        default:
+            return HostNotice(text: onWindows(presentation.text(report)), isProblem: isProblem)
+        }
     }
 
     /// Only this host has no reader for these yet.

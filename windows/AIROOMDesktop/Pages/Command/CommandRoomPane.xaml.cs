@@ -38,7 +38,6 @@ internal sealed partial class CommandRoomPane : UserControl
         AutomationProperties.SetName(MoreButton, T.Of("更多動作", "More actions"));
         ToolTipService.SetToolTip(MoreButton, T.Of("更多", "More"));
         AutomationProperties.SetName(Starting, T.Of("正在開始", "Starting"));
-        ReviewItem.Text = T.Of("交回分支…", "Hand Back the Branch…");
         UpgradeItem.Text = T.Of("升級成專案…", "Upgrade to a Project…");
         EndItem.Text = T.Of("結束這間指揮室…", "End This Room…");
         ToolTipService.SetToolTip(Commander, T.Of("指揮官", "Commander"));
@@ -125,6 +124,8 @@ internal sealed partial class CommandRoomPane : UserControl
         // One filled button on the screen: what waits for the owner comes first.
         StartButton.Style = CommandLook.Style(approvals.Count == 0 ? "StudioPrimaryButton" : "StudioButton");
         StopButton.Visibility = CommandLook.When(controls.CanStop);
+        ReviewItem.Text = controls.CleanupOnly ? T.Of("重試回收工作樹…", "Retry Recycling the Worktree…")
+                                               : T.Of("交回分支…", "Hand Back the Branch…");
         ReviewItem.IsEnabled = canEdit && controls.CanDeliver;
         UpgradeItem.IsEnabled = canEdit && controls.CanUpgrade;
         EndItem.Visibility = EndLine.Visibility = CommandLook.When(!room.HasEnded);
@@ -279,7 +280,7 @@ internal sealed partial class CommandRoomPane : UserControl
         if (next is null) return;
         if (review is null)
         {
-            ReviewPart.Content = review = new CommandDeliveryPane(caller, Id, room!.Title);
+            ReviewPart.Content = review = new CommandDeliveryPane(caller, Id, room!.Title, controls.CleanupOnly);
             ReviewPart.Visibility = Visibility.Visible;
             RoomPart.Visibility = Visibility.Collapsed;
         }

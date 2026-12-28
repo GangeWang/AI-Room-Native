@@ -1,6 +1,9 @@
 import Foundation
 import XCTest
 @testable import AIROOMCore
+#if os(Windows)
+import AIROOMFiles
+#endif
 
 /// Handing a room's branch back, with real git: the owner's repository has
 /// a local bare repository as `origin`, so the push really happens without a
@@ -124,6 +127,278 @@ final class CommandRoomDeliveryTests: XCTestCase {
         XCTAssertFalse(plan.branchExists)
         XCTAssertFalse(plan.canOpenPullRequest, "origin is not on GitHub")
     }
+
+    #if os(Windows)
+    private func longWorktreeFolder(_ length: Int, in parent: URL) throws -> URL {
+        let units = length - parent.path.utf16.count - 1
+        guard (2...255).contains(units) else { throw CocoaError(.fileWriteInvalidFileName) }
+        let name = String(repeating: "w", count: units - 2) + "🍵"
+        let folder = parent.appendingPathComponent(name, isDirectory: true)
+        XCTAssertEqual(folder.path.utf16.count, length)
+        return folder
+    }
+
+    func testLongWorkingDirectoryStopsBeforeGitCanCreateOrStageFiles() async throws {
+        let runner = FakeGitRunner()
+        let tree = CommandWorktree(git: runner)
+        let work = try longWorktreeFolder(257, in: sandbox)
+        let workspace = RoomWorkspace(work: work, gitDirectory: sandbox.appendingPathComponent("new.git"))
+        let expected = CommandWorktreeError.gitDirectoryTooLong(WindowsRecycleFixture.path(work))
+        do {
+            _ = try await tree.createWorkspace(workspace, from: repository, branch: "command-room/long", workerExecutors: [.claude])
+            XCTFail("Must refuse before changing the owner's repository")
+        } catch let error as CommandWorktreeError { XCTAssertEqual(error, expected) }
+        XCTAssertTrue(runner.calls.isEmpty)
+        XCTAssertFalse(fm.fileExists(atPath: work.path))
+        XCTAssertFalse(fm.fileExists(atPath: workspace.gitDirectory.path))
+        let commands = CommandGit(git: runner)
+        for command in [["init"], ["status", "--porcelain=v1"], ["add", "--all", "--", "notes.md"]] {
+            XCTAssertThrowsError(try commands.run(command, in: work)) {
+                XCTAssertEqual($0 as? CommandWorktreeError, expected)
+            }
+        }
+        XCTAssertTrue(runner.calls.isEmpty)
+        // Long arguments in a short root are supported. Do not cap the whole command.
+        let path = String(repeating: "sub/", count: 75) + "notes.md"
+        _ = try commands.run(["status", "--", path], in: repository)
+        XCTAssertEqual(runner.calls.count, 1)
+        XCTAssertEqual(runner.calls.first?.arguments.last, path)
+    }
+
+    func testLongWorkingDirectoryCannotTurnPresentFilesIntoDeletionCommits() async throws {
+        let (room, workspace) = try await makeRoom()
+        let expectedHead = try XCTUnwrap(room.head)
+        let tree = CommandWorktree()
+        let copies = WorkspaceCopies()
+        let parent = sandbox.appendingPathComponent(String(repeating: "b", count: 55), isDirectory: true)
+        try fm.createDirectory(at: parent, withIntermediateDirectories: false)
+        defer { try? copies.remove(parent) }
+        let note = "notes.md"
+        let bytes = try Data(contentsOf: workspace.work.appendingPathComponent(note))
+        let index = workspace.gitDirectory.appendingPathComponent("index")
+        let before = try Data(contentsOf: index)
+        for length in [257, 258] {
+            let work = try longWorktreeFolder(length, in: parent)
+            try copies.copy(workspace.work, to: work)
+            let deep = RoomWorkspace(work: work, gitDirectory: workspace.gitDirectory)
+            let expected = CommandWorktreeError.gitDirectoryTooLong(WindowsRecycleFixture.path(work))
+            do {
+                _ = try await tree.changes(in: deep)
+                return XCTFail("Git may report the existing note as deleted")
+            } catch let error as CommandWorktreeError { XCTAssertEqual(error, expected) }
+            do {
+                _ = try await tree.prepareCommit(path: note, in: deep, expectedHead: expectedHead)
+                XCTFail("An unreadable checkout cannot supply a commit tree")
+            } catch let error as CommandWorktreeError { XCTAssertEqual(error, expected) }
+            do {
+                _ = try await tree.commit(path: note, message: "must not commit", in: deep, expectedHead: expectedHead)
+                XCTFail("An unreadable checkout cannot be committed directly")
+            } catch let error as CommandWorktreeError { XCTAssertEqual(error, expected) }
+            let currentHead = try await tree.head(of: workspace)
+            XCTAssertEqual(currentHead, expectedHead)
+            XCTAssertEqual(try Data(contentsOf: index), before)
+            XCTAssertEqual(try WindowsRecycleFixture.read(work.appendingPathComponent(note)), bytes)
+            XCTAssertEqual(try Data(contentsOf: workspace.work.appendingPathComponent(note)), bytes)
+        }
+    }
+
+    func testLongWorktreeRootReportsTheOriginalBeforeGitLaunchCanFail() async throws {
+        let (room, workspace) = try await makeRoom()
+        let tree = CommandWorktree()
+        let delivery = CommandRoomDelivery(worktree: tree)
+        let copies = WorkspaceCopies()
+        let parent = sandbox.appendingPathComponent(String(repeating: "p", count: 55), isDirectory: true)
+        try fm.createDirectory(at: parent, withIntermediateDirectories: false)
+        defer { try? copies.remove(parent) }
+        let note = "notes.md"
+        let bytes = try Data(contentsOf: workspace.work.appendingPathComponent(note))
+        for length in [248, 256, 257, 258, 259, 260, 262, 300] {
+            let folder = try longWorktreeFolder(length, in: parent)
+            try copies.copy(workspace.work, to: folder)
+            let deep = RoomWorkspace(work: folder, gitDirectory: workspace.gitDirectory)
+            // A path may still work as Git's current directory even when
+            // Explorer cannot safely recycle it. Leave delivery available.
+            if length <= 256 {
+                let plan = try await delivery.plan(for: room, workspace: deep)
+                XCTAssertEqual(plan.head, room.head)
+                XCTAssertTrue(plan.uncommitted.isEmpty && plan.ignored.isEmpty)
+            } else {
+                do {
+                    _ = try await delivery.preview(for: room, workspace: deep)
+                    XCTFail("An unreadable Git status must not become a preview at \(length).")
+                } catch let error as RecycleFailure {
+                    XCTAssertEqual(error.reason, .pathTooLong)
+                    XCTAssertEqual(error.path, WindowsRecycleFixture.path(folder))
+                }
+            }
+            do {
+                try await tree.retireWorkspace(deep, expectedHead: room.head)
+                XCTFail("The original worktree must stay at \(length).")
+            } catch let error as RecycleFailure {
+                XCTAssertEqual(error.reason, .pathTooLong)
+                XCTAssertEqual(error.path, WindowsRecycleFixture.path(folder))
+            }
+            XCTAssertEqual(try WindowsRecycleFixture.read(folder.appendingPathComponent(note)), bytes)
+            let originalHead = try await tree.head(of: workspace)
+            XCTAssertEqual(originalHead, room.head)
+        }
+    }
+
+    @MainActor func testRestoringWorkAfterASecondMoveRefusalLetsOnlyCleanupFinish() async throws {
+        try git(["remote", "add", "origin", origin.path], in: repository)
+        let (initial, workspace) = try await makeRoom()
+        var room = initial
+        let bin = sandbox.appendingPathComponent("stand-in")
+        let record = sandbox.appendingPathComponent("state")
+        let moved = Moved()
+        let delivery = CommandRoomDelivery(pullRequests: StandInPullRequests())
+        let partial = try await delivery.deliver(room, workspace: workspace, push: true,
+                                                openPullRequest: true, title: "Notes", body: "") { item in
+            if item.path == workspace.work.path {
+                try FileManager.default.moveItem(at: item, to: bin)
+            } else {
+                // The second folder becomes busy after the first one was moved.
+                let marker = item.appendingPathComponent("lock-471")
+                try Data("locked".utf8).write(to: marker)
+                let unlock = try WindowsFileFixture.denyDeletion(of: marker)
+                defer { unlock(); try? FileManager.default.removeItem(at: marker) }
+                try SystemTrash().checkForRecycle(item)
+                XCTFail("Expected the real sharing refusal")
+            }
+        }
+        XCTAssertTrue(partial.pushed && !partial.retired)
+        XCTAssertEqual(partial.problems.count, 2)
+        let first = try XCTUnwrap(partial.problems.first)
+        let last = try XCTUnwrap(partial.problems.last)
+        XCTAssertTrue(first.contains(WindowsRecycleFixture.path(workspace.gitDirectory)), first)
+        XCTAssertTrue(last.contains("還原") && last.contains(WindowsRecycleFixture.path(workspace.work)), last)
+        XCTAssertFalse(fm.fileExists(atPath: workspace.work.path))
+        XCTAssertTrue(fm.fileExists(atPath: workspace.gitDirectory.path))
+        try fm.moveItem(at: bin, to: workspace.work)
+
+        room.delivery = partial
+        room.status = .finished
+        let disk = try LocalStateStore(root: record, protector: BackupTestProtector())
+        var saved = SavedState()
+        saved.commandRooms.rooms = [room]
+        try disk.save(saved)
+        let state = ArchiveState(persistence: disk, runner: CLIProcessRunner(pdfRenderer: UnexpectedPDFRenderer()))
+        state.acceptLoadedState(try disk.load())
+        let hub = CommandRoomHub(archiveStore: state, activity: ActivityState(),
+            quotas: AccountQuotas(state: state, reader: CountingQuotaReader()), runner: ScriptedRunner(),
+            dataFolder: workspace.gitDirectory.deletingLastPathComponent(), socketFolder: sandbox,
+            toolExecutable: { nil }, moveAside: { moved.urls.append($0) },
+            notify: { _ in XCTFail("Cleaning up must not announce another delivery") })
+        XCTAssertTrue(hub.canDeliver(room.id))
+        let plan = try await hub.deliveryPlan(room.id).get()
+        XCTAssertTrue(plan.cleanupOnly)
+        let result = await hub.deliver(room.id, approved: plan, push: false, openPullRequest: false, title: "", body: "")
+        XCTAssertEqual(result, .delivered)
+        XCTAssertEqual(moved.urls.map(\.path), [workspace.work.path, workspace.gitDirectory.path])
+        XCTAssertFalse(hub.canDeliver(room.id))
+        let reopened = try XCTUnwrap(disk.load().commandRooms.rooms.first?.delivery)
+        XCTAssertTrue(reopened.retired && reopened.pushed && reopened.problems.isEmpty)
+        XCTAssertEqual(reopened.pullRequestURL, partial.pullRequestURL)
+        XCTAssertNil(reopened.recyclePending)
+    }
+
+    func testRefusingGitDataDoesNotMoveTheWorktreeOrRepeatThePushOnRetry() async throws {
+        try git(["remote", "add", "origin", origin.path], in: repository)
+        let (created, workspace) = try await makeRoom()
+        var room = created
+        let pulls = StandInPullRequests()
+        let sender = CommandRoomDelivery(pullRequests: pulls)
+        // A short, ordinary WIP tree. Only the second root is beyond the shell's limit.
+        let long = try WindowsRecycleFixture.makeLongFile(in: workspace.gitDirectory)
+        let before = try Data(contentsOf: workspace.work.appendingPathComponent("notes.md"))
+        let outcome = try await sender.deliver(room, workspace: workspace, push: true,
+                                               openPullRequest: true, title: "T", body: "b")
+        XCTAssertTrue(outcome.pushed)
+        XCTAssertFalse(outcome.retired)
+        XCTAssertEqual(outcome.recyclePending, true)
+        XCTAssertEqual(pulls.opened.count, 1)
+        XCTAssertEqual(try Data(contentsOf: workspace.work.appendingPathComponent("notes.md")), before)
+        XCTAssertEqual(try WindowsRecycleFixture.read(long), WindowsRecycleFixture.payload)
+        let message = try XCTUnwrap(outcome.problems.last)
+        XCTAssertTrue(message.contains("路徑太長"), message)
+        XCTAssertTrue(message.contains(WindowsRecycleFixture.path(workspace.gitDirectory)), message)
+
+        // Reopen the room from its saved outcome. The remote can go away: cleanup is local.
+        room.delivery = try JSONDecoder().decode(CommandDeliveryOutcome.self, from: JSONEncoder().encode(outcome))
+        room.status = .finished
+        XCTAssertTrue(room.isRetryingRecycle)
+        // Previously saved pushed deliveries lack this field. Neither an old
+        // outcome nor a mismatched room may acquire a new local cleanup action.
+        var old = outcome
+        old.recyclePending = nil
+        let oldData = try JSONEncoder().encode(old)
+        XCTAssertFalse(String(decoding: oldData, as: UTF8.self).contains("recyclePending"))
+        var stale = room
+        stale.delivery = try JSONDecoder().decode(CommandDeliveryOutcome.self, from: oldData)
+        XCTAssertFalse(stale.isRetryingRecycle)
+        stale = room
+        stale.head = nil
+        XCTAssertFalse(stale.isRetryingRecycle)
+        stale = room
+        stale.branch += "-another"
+        XCTAssertFalse(stale.isRetryingRecycle)
+        try git(["remote", "remove", "origin"], in: repository)
+        let approved = try await sender.preview(for: room, workspace: workspace)
+        XCTAssertTrue(approved.cleanupOnly)
+        XCTAssertFalse(approved.canOpenPullRequest)
+        XCTAssertNil(approved.remote)
+        let moved = Moved()
+        for flags in [(true, false), (false, true)] {
+            do {
+                _ = try await sender.deliver(room, workspace: workspace, approved: approved, push: flags.0,
+                                             openPullRequest: flags.1, title: "again", body: "",
+                                             moveAside: { moved.urls.append($0) })
+                XCTFail("A cleanup retry must not authorize a remote operation.")
+            } catch CommandDeliveryError.planChanged {}
+        }
+        XCTAssertTrue(moved.urls.isEmpty)
+        try WindowsRecycleFixture.remove(long)
+        let unexpected = workspace.work.appendingPathComponent("another.txt")
+        try Data("extra".utf8).write(to: unexpected)
+        do {
+            _ = try await sender.deliver(room, workspace: workspace, approved: approved, push: false,
+                                         openPullRequest: false, title: "", body: "", moveAside: { moved.urls.append($0) })
+            XCTFail("An approval from before the extra file cannot clean up.")
+        } catch CommandDeliveryError.planChanged {}
+        XCTAssertTrue(moved.urls.isEmpty)
+        try fm.removeItem(at: unexpected)
+        let next = try await sender.deliver(room, workspace: workspace, approved: approved, push: false,
+                                            openPullRequest: false, title: "", body: "", moveAside: { moved.urls.append($0) })
+        XCTAssertEqual(moved.urls, [workspace.work, workspace.gitDirectory])
+        XCTAssertEqual(next.pullRequestURL, outcome.pullRequestURL)
+        XCTAssertEqual(next.at, outcome.at)
+        XCTAssertTrue(next.pushed && next.retired)
+        XCTAssertNil(next.recyclePending)
+        XCTAssertTrue(next.problems.isEmpty)
+        XCTAssertEqual(pulls.opened.count, 1)
+        XCTAssertEqual(try git(["rev-parse", "refs/heads/\(room.branch)"], in: origin), room.head)
+
+        let other = try git(["rev-parse", "HEAD"], in: repository)
+        XCTAssertNotEqual(other, room.head)
+        for missing in [true, false] {
+            if missing { try git(["branch", "-D", room.branch], in: repository) }
+            else { try git(["branch", room.branch, other], in: repository) }
+            do {
+                _ = try await sender.preview(for: room, workspace: workspace)
+                XCTFail("A missing or changed local ref invalidates the cleanup preview.")
+            } catch CommandDeliveryError.planChanged {}
+            do {
+                _ = try await sender.deliver(room, workspace: workspace, approved: approved, push: false,
+                                             openPullRequest: false, title: "", body: "", moveAside: { moved.urls.append($0) })
+                XCTFail("Recycling must not recreate or replace a local branch.")
+            } catch CommandDeliveryError.planChanged {}
+            let actual = try git(["branch", "--list", "--format=%(objectname)", room.branch], in: repository)
+            XCTAssertEqual(actual, missing ? "" : other)
+            XCTAssertEqual(moved.urls.count, 2)
+            XCTAssertEqual(try git(["rev-parse", "refs/heads/\(room.branch)"], in: origin), room.head)
+        }
+    }
+    #endif
 
     private final class LogRecorder: GitRunning, @unchecked Sendable {
         private let lock = NSLock()

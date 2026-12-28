@@ -18,7 +18,8 @@ internal sealed record RoomOffer(IReadOnlyList<RoomOffer.Commander> Commanders, 
 internal sealed record PendingRepository(string Room, string Folder);
 
 internal sealed record RoomState(string Id, string Title, string Goal, string Status, string Commander, string Branch, int Used, int Limit, bool HasEnded, bool IsUpgraded);
-internal sealed record RoomControls(bool IsOpen, bool CanPause, bool CanStart, bool IsStarting, bool CanStop, bool CanDeliver, bool CanUpgrade);
+internal sealed record RoomControls(bool IsOpen, bool CanPause, bool CanStart, bool IsStarting, bool CanStop, bool CanDeliver, bool CanUpgrade,
+    bool CleanupOnly = false);
 internal sealed record RoomDelivery(string Branch, string Head, bool IsPushed, string? PullRequest, string? Compare, bool IsRetired, IReadOnlyList<string> Problems);
 
 /// <summary>Someone the room names. A member who is gone has no look.</summary>
@@ -33,6 +34,6 @@ internal sealed record RoomDecision(string Id, string Title, string Decision, Da
 
 internal sealed record ReviewCommit(string Hash, string Subject, string Member);
 internal sealed record ReviewPlan(string Branch, IReadOnlyList<string> Destinations, IReadOnlyList<ReviewCommit> Commits, IReadOnlyList<string> Files, bool BranchExists,
-    IReadOnlyList<string> Uncommitted, string? IgnoredNotice, bool CanPush, bool CanOpenPullRequest);
+    IReadOnlyList<string> Uncommitted, string? IgnoredNotice, bool CanPush, bool CanOpenPullRequest, bool CleanupOnly = false);
 /// <summary>What would be handed back. The number names this one; the host refuses an answer to an older one.</summary>
 internal sealed record RoomReview(int Number, ReviewPlan? Plan, string? Problem, string? Changes, bool AsksAboutPushAgain, string Title, string Body, bool IsLoading, bool IsDelivering);

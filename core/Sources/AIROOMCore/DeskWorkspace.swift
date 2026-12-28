@@ -8,6 +8,7 @@ public final class DeskWorkspace {
     public let staging: WorkspaceStaging
     private let copies: WorkspaceCopies
     private let trashSnapshot: (URL) throws -> URL
+    private let checkTrash: ((URL) throws -> Void)?
     private var runningPersonalRounds: Set<UUID> = []
 
     public struct DiscardResult: Equatable, Sendable {
@@ -24,7 +25,12 @@ public final class DeskWorkspace {
     }
 
     public convenience init(root: URL) throws {
+        #if os(Windows)
+        let bin = SystemTrash()
+        try self.init(root: root, copies: WorkspaceCopies(), checkTrash: bin.checkForRecycle, trashSnapshot: bin.move)
+        #else
         try self.init(root: root, trashSnapshot: SystemTrash().move)
+        #endif
     }
 
     /// A host may provide its own reversible move. Return the destination only after success.
@@ -32,8 +38,10 @@ public final class DeskWorkspace {
         try self.init(root: root, copies: WorkspaceCopies(), trashSnapshot: trashSnapshot)
     }
 
-    init(root: URL, copies: WorkspaceCopies, trashSnapshot: @escaping (URL) throws -> URL) throws {
+    init(root: URL, copies: WorkspaceCopies, checkTrash: ((URL) throws -> Void)? = nil,
+         trashSnapshot: @escaping (URL) throws -> URL) throws {
         self.root = root.standardizedFileURL
+        self.checkTrash = checkTrash
         self.trashSnapshot = trashSnapshot
         #if os(Windows)
         self.copies = copies.keepingFileDates()
@@ -438,6 +446,9 @@ public final class DeskWorkspace {
         }
         if changesListed { return .unappliedChanges }
         let retained = try retainedSnapshots(topic)
+        #if os(Windows)
+        try checkRecycling(topic, retained: retained)
+        #endif
         let copy = try trashSnapshot(stage)
         // From here on the copy is no longer in its place: the caller needs its location even if the rest fails.
         do {
@@ -451,9 +462,33 @@ public final class DeskWorkspace {
     public func discard(topic: UUID) throws -> DiscardResult {
         try checkJournal(topic)
         let retained = try retainedSnapshots(topic)
+        #if os(Windows)
+        // A user discarding a copy is different from staging sweeping its own
+        // temporary files. Keep the copy until last so a refusal can be retried.
+        try checkRecycling(topic, retained: retained)
+        let result = try clearSnapshots(topic, retained: retained)
+        let stage = staging.stageDirectory(topic)
+        if result.remainingSnapshots.isEmpty, try TransactionFiles().entry(at: stage) != nil {
+            try checkJournal(topic)
+            _ = try trashSnapshot(stage)
+        }
+        return result
+        #else
         try staging.discard(id: topic)
         return try clearSnapshots(topic, retained: retained)
+        #endif
     }
+
+    #if os(Windows)
+    private func checkRecycling(_ topic: UUID, retained: [URL]) throws {
+        try staging.requireNoWriteBack(topic)
+        guard let checkTrash else { return }
+        for item in [staging.stageDirectory(topic), roundDirectory(topic)] where try TransactionFiles().entry(at: item) != nil {
+            try checkTrash(item)
+        }
+        for snapshot in retained { try checkTrash(snapshot) }
+    }
+    #endif
 
     private func retainedSnapshots(_ topic: UUID) throws -> [URL] {
         let directory = roundDirectory(topic).deletingLastPathComponent()
@@ -467,11 +502,20 @@ public final class DeskWorkspace {
 
     private func clearSnapshots(_ topic: UUID, retained: [URL]) throws -> DiscardResult {
         let round = roundDirectory(topic)
+        #if os(Windows)
+        if try TransactionFiles().entry(at: round) != nil { _ = try trashSnapshot(round) }
+        #else
         if exists(round) { try copies.remove(round) }
+        #endif
         var trashed: [URL] = [], remaining: [URL] = []
         for snapshot in retained {
             do { trashed.append(try trashSnapshot(snapshot)) }
-            catch { remaining.append(snapshot) }
+            catch {
+                #if os(Windows)
+                if error is RecycleFailure { throw error }
+                #endif
+                remaining.append(snapshot)
+            }
         }
         return DiscardResult(trashedSnapshots: trashed, remainingSnapshots: remaining)
     }

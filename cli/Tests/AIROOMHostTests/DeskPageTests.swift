@@ -321,6 +321,33 @@ final class DeskPageTests: XCTestCase {
     }
 
     #if os(Windows)
+    func testRecycleRefusalKeepsTheReviewedDeskCopyAndTheDiscardAction() async throws {
+        var state = Self.state(Self.exchange)
+        state.settings.language = .english
+        bench = try await DeskBench(state, useSystemTrash: true)
+        let source = try original()
+        try await round(in: source)
+        let copy = bench.data.appendingPathComponent("desk/copies/\(SampleTestCase.id(1))", isDirectory: true)
+        let note = copy.appendingPathComponent("work/index.html")
+        let expected = "“\(copy.path.replacingOccurrences(of: "/", with: "\\"))”"
+        let before = try Data(contentsOf: note)
+        let close = try WindowsRecyclePageTests.hold(note)
+        defer { close() }
+        for _ in 0..<2 {
+            do {
+                _ = try await bench.desk("discard")
+                XCTFail("Must report a refusal, not acknowledge a discard")
+            } catch let error as HostError {
+                XCTAssertEqual(error.code, "failed")
+                XCTAssertTrue(error.message.contains(expected), error.message)
+                XCTAssertTrue(error.message.contains("in use") && error.message.contains("try again"), error.message)
+            }
+            XCTAssertEqual(try Data(contentsOf: note), before)
+            XCTAssertEqual(bench.object("changes")["count"] as? Int, 3)
+            XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent("index.html")), Data("<h1>茶</h1>\n".utf8))
+        }
+    }
+
     private func skipOnlyDeletion(language: InterfaceLanguage, session: String?) async throws -> String {
         var initial = Self.state(Self.exchange)
         initial.settings.language = language

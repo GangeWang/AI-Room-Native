@@ -11,7 +11,7 @@ final class CommandRoomReview {
     struct Plan: Encodable, Equatable {
         let branch: String, destinations: [String], commits: [Commit], files: [String]
         let branchExists: Bool, uncommitted: [String], ignoredNotice: String?
-        let canPush: Bool, canOpenPullRequest: Bool
+        let canPush: Bool, canOpenPullRequest: Bool, cleanupOnly: Bool
     }
     struct Content: Encodable, Equatable {
         /// Names what is shown. An answer to an older one is refused.
@@ -63,7 +63,7 @@ final class CommandRoomReview {
                  commits: plan.commits.map { Commit(hash: String($0.hash.prefix(8)), subject: $0.subject, member: $0.member) }, files: plan.files,
                  branchExists: plan.branchExists, uncommitted: plan.uncommitted,
                  ignoredNotice: plan.ignored.isEmpty ? nil : CommandRoomReplies.ignoredWorktreeNotice(plan.ignored, english: words.language == .english),
-                 canPush: plan.remote != nil, canOpenPullRequest: plan.canOpenPullRequest)
+                 canPush: plan.remote != nil, canOpenPullRequest: plan.canOpenPullRequest, cleanupOnly: plan.cleanupOnly)
         }, problem: session.problem, changes: session.changes, asksAboutPushAgain: session.asksAboutPushAgain,
         title: session.title, body: session.body, isLoading: session.isLoading, isDelivering: door.leaving.contains(room.id))
     }

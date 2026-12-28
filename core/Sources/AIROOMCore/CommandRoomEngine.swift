@@ -304,6 +304,11 @@ public final class CommandRoomEngine {
         log(.system, replies.delivery(outcome))
     }
 
+    func recycled(_ outcome: CommandDeliveryOutcome) {
+        room.delivery = outcome
+        log(.system, line(.retired))
+    }
+
     /// Produces the project's room record after the caller has stopped and drained the engine.
     public func upgradedRecord(to project: UUID, title: String) -> CommandRoom {
         var record = room

@@ -54,7 +54,19 @@ final class DeskFolderSwitchTests: XCTestCase {
         let desk = try DeskWorkspace(root: root.appendingPathComponent("desk", isDirectory: true),
                                      copies: WorkspaceCopies(manager: files)) { [unowned self] snapshot in
             if trashFails { throw CocoaError(.fileWriteNoPermission) }
-            let destination = trash.appendingPathComponent(snapshot.lastPathComponent)
+            let bin: URL
+            #if os(Windows)
+            // Check at each individual move, so we can exercise a refusal
+            // *after* the copy has gone. Two different roots share the topic UUID.
+            try SystemTrash().checkForRecycle(snapshot)
+            if snapshot.deletingLastPathComponent().lastPathComponent == "rounds" {
+                bin = trash.appendingPathComponent("rounds", isDirectory: true)
+                try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            } else { bin = trash }
+            #else
+            bin = trash
+            #endif
+            let destination = bin.appendingPathComponent(snapshot.lastPathComponent)
             try FileManager.default.moveItem(at: snapshot, to: destination)
             return destination
         }
@@ -249,7 +261,8 @@ final class DeskFolderSwitchTests: XCTestCase {
         }
         let before = bench.state.archive
         #if os(Windows)
-        // Windows clears snapshots through Win32. Keep a real file open without delete sharing.
+        // The copy moves first, then the shell preflight on the snapshot
+        // must reject an open handle that denies delete sharing.
         let blocker = bench.desk.root.appendingPathComponent("rounds/\(bench.topic)/busy")
         try write("Open", to: blocker)
         let release = try WindowsFileFixture.denyDeletion(of: blocker)
@@ -268,7 +281,10 @@ final class DeskFolderSwitchTests: XCTestCase {
         }
         XCTAssertEqual(copy.path, saved.path)
         #if os(Windows)
-        XCTAssertEqual((failure as NSError?)?.code, WindowsFileFixture.sharingViolation)
+        let refusal = try XCTUnwrap(failure as? RecycleFailure)
+        XCTAssertEqual(refusal.reason, .inUse)
+        XCTAssertEqual(refusal.path, WindowsRecycleFixture.path(blocker.deletingLastPathComponent()))
+        XCTAssertEqual(try read(blocker), "Open")
         #else
         XCTAssertEqual((failure as? CocoaError)?.code, .fileWriteNoPermission)
         #endif
@@ -278,6 +294,10 @@ final class DeskFolderSwitchTests: XCTestCase {
         files.fails = false
         bench.engine.setTopicFolder(.claude, to: nil)
         XCTAssertEqual(bench.state.archive.conversations.first?.workFolder, "")
+        #if os(Windows)
+        XCTAssertEqual(try read(saved.appendingPathComponent("work/note.txt")), "Edited")
+        XCTAssertEqual(try read(trash.appendingPathComponent("rounds/\(bench.topic)/busy")), "Open")
+        #endif
     }
 
     /// Changes the owner has seen must not leave the topic just because the copy can no longer be compared.

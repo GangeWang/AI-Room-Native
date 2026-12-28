@@ -16,6 +16,7 @@ package enum CommandFailurePresentation {
         case .invalidWithheldPath: "The withheld file path “\(d[0])” is not valid. The initial commit was stopped."
         case .withheldPathStaged: "Git's staging area holds a sensitive file that should be left out. The initial commit was stopped."
         case .temporaryCodexWorkspace: "A Codex worker can't use a command room inside a temporary folder: “\(d[0])”."
+        case .gitDirectoryTooLong: "The working path “\(d[0])” is too long. Git on Windows could mistake existing files for deletions. The operation stopped. Back up your work and try again with a shorter path."
         case .gitFailed: "git failed: \(d[0])"
 
         case .notRepository: "“\(d[0])” is not a git repository. Let AI Room initialize it, then open the command room."

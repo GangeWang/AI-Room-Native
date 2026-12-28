@@ -38,6 +38,8 @@ public struct CommandDeliveryPlan: Equatable, Sendable {
     public var branchExists: Bool { localBranchHead != nil }
     /// `gh` was found and `origin` is on GitHub.
     public var canOpenPullRequest: Bool
+    /// No remote steps are offered when only local recycling is pending.
+    package var cleanupOnly = false
 }
 
 /// Recorded once the branch is in the owner's repository. Includes the result of any remote steps.
@@ -53,6 +55,8 @@ public struct CommandDeliveryOutcome: Codable, Equatable, Sendable {
     public var compareURL: String?
     /// The WIP area and the room's git data went to the Trash.
     public var retired: Bool
+    /// Absent on old deliveries and when recycling did not fail after a push.
+    package var recyclePending: Bool?
     /// Steps that did not happen, in the owner's words.
     public var problems: [String]
     public var at: Date
@@ -154,6 +158,9 @@ public actor CommandRoomDelivery {
 
     private func makePlan(for room: CommandRoom, workspace: RoomWorkspace, confirmHead: Bool) async throws -> CommandDeliveryPlan {
         guard !room.branch.isEmpty, let head = room.head else { throw CommandDeliveryError.notStarted }
+        #if os(Windows)
+        try await worktree.checkDeliveryDirectory(workspace)
+        #endif
         try await worktree.verifyLink(workspace)
         if confirmHead {
             let actual = try await worktree.head(of: workspace)
@@ -166,12 +173,17 @@ public actor CommandRoomDelivery {
             .output.split(separator: "\n").map(String.init)
         let uncommitted = try await worktree.changes(in: workspace).map(\.path)
         let ignored = try await worktree.ignoredFiles(in: workspace)
-        let destinations = try pushDestinations(in: repository)
         let local = try run(["rev-parse", "--verify", "--quiet", "refs/heads/\(room.branch)"], in: repository)
         let localHead = local.succeeded ? local.output.trimmingCharacters(in: .newlines) : nil
+        let cleanup = room.isRetryingRecycle
+        // The owner's ref may have moved or disappeared since the push. A
+        // cleanup cannot recreate it, and a missing ref is not a name clash.
+        if cleanup, localHead != head { throw CommandDeliveryError.planChanged }
+        let destinations = cleanup ? [] : try pushDestinations(in: repository)
         return CommandDeliveryPlan(branch: room.branch, head: head, base: base, commits: commits, files: files,
                                    uncommitted: uncommitted, ignored: ignored, pushDestinations: destinations, localBranchHead: localHead,
-                                   canOpenPullRequest: pullRequests.isAvailable && destinations.first.flatMap(Self.gitHubRepository) != nil)
+                                   canOpenPullRequest: !cleanup && pullRequests.isAvailable && destinations.first.flatMap(Self.gitHubRepository) != nil,
+                                   cleanupOnly: cleanup)
     }
 
     /// Hands the branch back, then pushes, opens the pull request and retires
@@ -187,6 +199,22 @@ public actor CommandRoomDelivery {
         try Task.checkCancellation()
         guard plan == approved else { throw CommandDeliveryError.planChanged }
         guard !plan.commits.isEmpty else { throw CommandDeliveryError.nothingToDeliver }
+        #if os(Windows)
+        if plan.cleanupOnly {
+            guard !push, !openPullRequest, retire, plan.localBranchHead == plan.head,
+                  var previous = room.delivery else { throw CommandDeliveryError.planChanged }
+            // A new preview and the same local branch are required. Do not repeat
+            // the push, create a PR, or overwrite the original delivery record.
+            try await worktree.retireWorkspace(workspace, expectedHead: plan.head, moveAside: moveAside)
+            previous.retired = true
+            previous.recyclePending = nil
+            while let last = previous.problems.last, CommandLogText.isRecycleNotice(last) {
+                previous.problems.removeLast()
+            }
+            return previous
+        }
+        if room.delivery?.pushed == true { throw CommandDeliveryError.notStarted }
+        #endif
         let repository = URL(fileURLWithPath: room.folder, isDirectory: true)
         var outcome = CommandDeliveryOutcome(branch: plan.branch, head: plan.head, at: now,
                                              pushRequested: push, pullRequestRequested: push && openPullRequest)
@@ -268,6 +296,13 @@ public actor CommandRoomDelivery {
                 } catch CommandWorktreeError.ignoredFiles(let paths) {
                     outcome.problems.append(CommandRoomReplies.ignoredWorktreeNotice(paths, english: english))
                 } catch {
+                    #if os(Windows)
+                    if let notices = retirementNotices(error, english: english) {
+                        outcome.problems.append(contentsOf: notices)
+                        if outcome.pushed { outcome.recyclePending = true }
+                        return outcome
+                    }
+                    #endif
                     outcome.problems.append(CommandLogText.retireFailed.text(error.localizedDescription, english: english))
                 }
             }
@@ -353,7 +388,7 @@ public actor CommandRoomDelivery {
     }
 
     private func run(_ arguments: [String], in directory: URL) throws -> GitResult {
-        try git.run(CommandGit.guarded + arguments, in: directory, input: nil)
+        try git.run(CommandGit.checkedArguments(arguments, in: directory), in: directory, input: nil)
     }
 
     @discardableResult

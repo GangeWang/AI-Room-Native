@@ -21,11 +21,12 @@ internal sealed partial class CommandDeliveryPane : UserControl
     int filled;
     bool isAsking;
 
-    public CommandDeliveryPane(CommandCaller caller, string room, string name)
+    public CommandDeliveryPane(CommandCaller caller, string room, string name, bool cleanupOnly)
     {
         InitializeComponent();
         (this.caller, this.room) = (caller, room);
-        Heading.Text = T.Of("交回分支", "Hand Back the Branch");
+        // While the preview loads (or if it fails) there is no plan yet.
+        ShowAction(cleanupOnly);
         RoomName.Text = name;
         AgainButton.Content = T.Of("重新查看", "Review again");
         CommitsLabel.Text = T.Of("Commit", "Commits");
@@ -38,9 +39,6 @@ internal sealed partial class CommandDeliveryPane : UserControl
         TitleBox.PlaceholderText = T.Of("標題", "Title");
         AutomationProperties.SetName(TitleBox, T.Of("PR 標題", "Pull request title"));
         AutomationProperties.SetName(BodyBox, T.Of("PR 說明", "Pull request description"));
-        Promise.Text = T.Of("按下「交回」才會停止工作，並核對最新的交回內容。", "Hand Back stops the room and verifies the latest delivery details.");
-        DeliverButton.Content = T.Of("交回", "Hand Back");
-        AutomationProperties.SetName(Working, T.Of("正在交回", "Handing back"));
         AutomationProperties.SetName(Reviewing, T.Of("正在查看", "Reviewing"));
         // Reading starts here, and an Enter that is still on its way hits nothing.
         Loaded += (_, _) => Scroller.Focus(FocusState.Programmatic);
@@ -77,18 +75,35 @@ internal sealed partial class CommandDeliveryPane : UserControl
         ShowState();
     }
 
+    void ShowAction(bool cleanupOnly)
+    {
+        Heading.Text = cleanupOnly ? T.Of("重試回收工作樹", "Retry Recycling the Worktree") : T.Of("交回分支", "Hand Back the Branch");
+        Push.Visibility = PullRequest.Visibility = NoHooks.Visibility = CommandLook.When(!cleanupOnly);
+        DeliverButton.Content = cleanupOnly ? T.Of("重試回收", "Retry Recycling") : T.Of("交回", "Hand Back");
+        AutomationProperties.SetName(Working, cleanupOnly ? T.Of("正在回收工作樹", "Recycling the worktree") : T.Of("正在交回", "Handing back"));
+        Promise.Text = cleanupOnly
+            ? T.Of("只會重新核對並回收本機工作樹和 Git 資料，不會再次推送或開 PR。",
+                   "Only the local worktree and Git data will be checked and recycled. No push or pull request will be repeated.")
+            : T.Of("按下「交回」才會停止工作，並核對最新的交回內容。", "Hand Back stops the room and verifies the latest delivery details.");
+    }
+
     void ShowPlan(ReviewPlan plan)
     {
+        ShowAction(plan.CleanupOnly);
         Facts.Show([
             (T.Of("分支", "Branch"), plan.Branch),
-            (T.Of("遠端", "Remote"), plan.Destinations.Count == 0 ? T.Of("沒有 origin，只會交回本機 repo。", "No origin: the branch only goes to your local repository.") : string.Join("\n", plan.Destinations)),
+            (T.Of("遠端", "Remote"), plan.CleanupOnly ? T.Of("已推送", "Already pushed") :
+                plan.Destinations.Count == 0 ? T.Of("沒有 origin，只會交回本機 repo。", "No origin: the branch only goes to your local repository.") : string.Join("\n", plan.Destinations)),
             (T.Of("改動", "Changes"), T.Of($"{plan.Commits.Count} 個 commit，{plan.Files.Count} 個檔案", $"{plan.Commits.Count} commits, {plan.Files.Count} files")),
         ]);
         Say(NothingNotice, plan.Commits.Count > 0 ? null : T.Of("這間指揮室還沒有任何 commit，沒有東西可以交回。", "This room has no commits yet: there is nothing to hand back."));
-        Say(ExistsNotice, !plan.BranchExists ? null : T.Of($"你的 repo 已經有 {plan.Branch}。只有它和這間指揮室的最新 commit 一樣時才會繼續；不一樣就會停下，不會覆蓋。",
+        Say(ExistsNotice, plan.CleanupOnly || !plan.BranchExists ? null : T.Of($"你的 repo 已經有 {plan.Branch}。只有它和這間指揮室的最新 commit 一樣時才會繼續；不一樣就會停下，不會覆蓋。",
             $"Your repository already has {plan.Branch}. Delivery goes on only if it matches this room's latest commit; otherwise it stops without overwriting."));
-        Say(UncommittedNotice, plan.Uncommitted.Count == 0 ? null : T.Of($"WIP 區還有 {plan.Uncommitted.Count} 個沒提交的改動，不會交回。WIP 區會保留，不會移到資源回收筒：",
-            $"{plan.Uncommitted.Count} uncommitted changes in the worktree are not handed back. The worktree is kept, not moved to the Recycle Bin:")
+        var pending = plan.CleanupOnly
+            ? T.Of($"工作樹有 {plan.Uncommitted.Count} 個未提交的改動，會保留在原處。", $"The worktree will stay in place with {plan.Uncommitted.Count} uncommitted changes.")
+            : T.Of($"WIP 區還有 {plan.Uncommitted.Count} 個沒提交的改動，不會交回。WIP 區會保留，不會移到資源回收筒：",
+                   $"{plan.Uncommitted.Count} uncommitted changes in the worktree are not handed back. The worktree is kept, not moved to the Recycle Bin:");
+        Say(UncommittedNotice, plan.Uncommitted.Count == 0 ? null : pending
             + "\n" + string.Join("\n", plan.Uncommitted.Take(8)) + (plan.Uncommitted.Count > 8 ? "\n…" : ""));
         Say(IgnoredNotice, plan.IgnoredNotice);
         CommitsPart.Visibility = CommandLook.When(plan.Commits.Count > 0);
@@ -97,7 +112,8 @@ internal sealed partial class CommandDeliveryPane : UserControl
         FilesPart.Visibility = CommandLook.When(plan.Files.Count > 0);
         Files.Text = string.Join("\n", plan.Files);
         NoPullRequest.Visibility = CommandLook.When(plan is { CanPush: true, CanOpenPullRequest: false });
-        Afterwards.Text = plan.Uncommitted.Count == 0 && plan.IgnoredNotice is null
+        Afterwards.Text = plan.CleanupOnly ? T.Of("若有未提交或 Git 忽略的檔案，會保留工作樹。", "Uncommitted or ignored files prevent recycling.") :
+            plan.Uncommitted.Count == 0 && plan.IgnoredNotice is null
             ? T.Of("交回後，WIP 區和這間指揮室的 git 資料會移到資源回收筒。", "Afterwards the worktree and this room's git data go to the Recycle Bin.")
             : T.Of("交回後，WIP 區會留在目前的位置。", "Afterwards the worktree stays where it is.");
 
@@ -130,7 +146,9 @@ internal sealed partial class CommandDeliveryPane : UserControl
         Working.Visibility = CommandLook.When(IsWorking);
         LeaveButton.Content = IsWorking ? T.Of("中止", "Stop") : T.Of("取消", "Cancel");
         LeaveButton.Style = CommandLook.Style(IsWorking ? "StudioDangerButton" : "StudioButton");
-        DeliverButton.IsEnabled = canEdit && !IsWorking && plan is { Commits.Count: > 0 } && (!OpensPullRequest || !string.IsNullOrWhiteSpace(TitleBox.Text));
+        DeliverButton.IsEnabled = canEdit && !IsWorking && plan is { Commits.Count: > 0 }
+            && (!plan.CleanupOnly || plan.Uncommitted.Count == 0 && plan.IgnoredNotice is null)
+            && (!OpensPullRequest || !string.IsNullOrWhiteSpace(TitleBox.Text));
     }
 
     void OnChoice(object sender, RoutedEventArgs args) => ShowState();

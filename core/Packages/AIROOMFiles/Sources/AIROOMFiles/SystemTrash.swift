@@ -20,7 +20,8 @@ public struct SystemTrash {
         try manager.trashItem(at: item, resultingItemURL: &destination)
         return destination.map { $0 as URL } ?? manager.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
         #elseif os(Windows)
-        return try move(item, recycle: true)
+        let check = try prepare(item)
+        return try check.move { try move(item, recycle: true) }
         #else
         _ = try filePath(item)
         throw CocoaError(.featureUnsupported)
@@ -28,8 +29,20 @@ public struct SystemTrash {
     }
 
     #if os(Windows)
+    /// For a group such as a worktree and its Git data. Check every root
+    /// before moving the first one. A later move still checks its own item.
+    public func checkForRecycle(_ item: URL) throws {
+        _ = try prepare(item)
+    }
+
+    private func prepare(_ item: URL) throws -> WindowsRecycleCheck {
+        _ = try filePath(item)
+        return try WindowsRecycleCheck(item, files: TransactionFiles(manager: manager))
+    }
+
     func move(_ item: URL, recycle: Bool) throws -> URL {
-        let path = PathRules.windows.native(try filePath(item))
+        _ = try filePath(item)
+        let path = PathRules.windows.native(item.path)
         var destination = [WCHAR](repeating: 0, count: 32_768)
         let code = path.withCString(encodedAs: UTF16.self) {
             airoom_move_to_recycle_bin($0, recycle ? 1 : 0, &destination, destination.count)

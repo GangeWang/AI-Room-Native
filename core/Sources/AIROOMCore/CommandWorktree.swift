@@ -20,6 +20,7 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
     case invalidWithheldPath(String)
     case withheldPathStaged
     case temporaryCodexWorkspace(String)
+    case gitDirectoryTooLong(String)
     case gitFailed(String)
 
     public var errorDescription: String? {
@@ -37,6 +38,7 @@ public enum CommandWorktreeError: Error, LocalizedError, Equatable {
         case .invalidWithheldPath(let path): return CommandFailureNote.invalidWithheldPath.text(path)
         case .withheldPathStaged: return CommandFailureNote.withheldPathStaged.text()
         case .temporaryCodexWorkspace(let path): return CommandFailureNote.temporaryCodexWorkspace.text(path)
+        case .gitDirectoryTooLong(let path): return CommandFailureNote.gitDirectoryTooLong.text(path)
         case .gitFailed(let message): return CommandFailureNote.gitFailed.text(message)
         }
     }
@@ -121,6 +123,10 @@ public actor CommandWorktree {
     @discardableResult
     public func createWorkspace(_ workspace: RoomWorkspace, from repository: URL, branch: String,
                                 workerExecutors: Set<Executor>) throws -> String {
+        #if os(Windows)
+        // Reject before changing the owner's exclude file or creating a clone.
+        if let issue = CommandGit.directoryFailure(workspace.work) { throw issue }
+        #endif
         if workerExecutors.contains(.codex) {
             try validateCodexWorkerLocations([repository, workspace.work, workspace.gitDirectory])
         }
@@ -354,11 +360,25 @@ public actor CommandWorktree {
         return raw[body.upperBound...].trimmingCharacters(in: .newlines) == message.trimmingCharacters(in: .newlines)
     }
 
+    #if os(Windows)
+    /// Verify the original before promising that it stayed in place. Shorter
+    /// roots can still hand back their branch even if recycling later fails.
+    func checkDeliveryDirectory(_ workspace: RoomWorkspace) throws {
+        if let issue = CommandGit.directoryFailure(workspace.work) {
+            try SystemTrash(manager: files).checkForRecycle(workspace.work)
+            throw issue
+        }
+    }
+    #endif
+
     /// Moves the WIP folder and the room's git data to the Trash (or where
     /// `moveAside` puts them), after checking for uncommitted and ignored files.
     /// Deliver the branch first. Never deletes outright.
     public func retireWorkspace(_ workspace: RoomWorkspace, expectedHead: String? = nil,
                                 moveAside: ((URL) throws -> Void)? = nil) throws {
+        #if os(Windows)
+        try checkDeliveryDirectory(workspace)
+        #endif
         let pending = try changes(in: workspace)
         guard pending.isEmpty else { throw CommandWorktreeError.uncommittedChanges(pending.map(\.path)) }
         let ignored = try ignoredFiles(in: workspace)
@@ -367,11 +387,29 @@ public actor CommandWorktree {
             let actual = try head(of: workspace)
             guard expectedHead == actual else { throw CommandWorktreeError.headMoved(expected: expectedHead, actual: actual) }
         }
-        let files = self.files
-        let move = moveAside ?? { _ = try SystemTrash(manager: files).move($0) }
+        let bin = SystemTrash(manager: files)
+        let move = moveAside ?? { _ = try bin.move($0) }
         try Task.checkCancellation()
+        #if os(Windows)
+        // Find known blockers in both trees before starting either move.
+        if moveAside == nil {
+            try bin.checkForRecycle(workspace.work)
+            try bin.checkForRecycle(workspace.gitDirectory)
+            try Task.checkCancellation()
+        }
+        #endif
         try move(workspace.work)
-        try move(workspace.gitDirectory)
+        do { try move(workspace.gitDirectory) }
+        catch {
+            #if os(Windows)
+            // The shell cannot move two roots atomically. A refusal after
+            // preflight requires restoring the work folder before another review.
+            if let refusal = error as? RecycleFailure {
+                throw PartialRetirement(work: PathRules.windows.native(workspace.work.path), refusal: refusal)
+            }
+            #endif
+            throw error
+        }
     }
 
     // MARK: The work area's link
