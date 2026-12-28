@@ -62,13 +62,17 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # Use short NTFS paths even when the checkout is on ReFS.
-          $area = Join-Path $env:SystemDrive "airoom-${{ github.run_id }}-${{ github.run_attempt }}"
-          $temp = Join-Path $area 't'
+          # Keep test fixtures on the system NTFS volume for short names.
+          # The cross-drive junction test needs the Swift binaries on a different volume.
+          $temp = Join-Path $env:SystemDrive "airoom-${{ github.run_id }}-${{ github.run_attempt }}\t"
+          $build = Join-Path $env:RUNNER_TEMP 'airoom-build'
+          if ([IO.Path]::GetPathRoot($temp) -eq [IO.Path]::GetPathRoot($build)) {
+            throw 'The Windows tests need two separate volumes for TEMP and the build.'
+          }
           New-Item -ItemType Directory -Path $temp -Force | Out-Null
           $env:TEMP = $temp
           $env:TMP = $temp
-          python -B -X utf8 windows/Scripts/test_windows.py --base $env:BASE_SHA --scratch "$area\b" --logs "$env:RUNNER_TEMP\windows-tests"
+          python -B -X utf8 windows/Scripts/test_windows.py --base $env:BASE_SHA --scratch $build --logs "$env:RUNNER_TEMP\windows-tests"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
