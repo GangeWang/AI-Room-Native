@@ -15,6 +15,62 @@ function Assert-DesktopX64 {
     } finally { $stream.Dispose() }
 }
 
+function Assert-DesktopBuildPathsAbsent {
+    param(
+        [Parameter(Mandatory)][string] $Path,
+        [Parameter(Mandatory)][string[]] $Directories
+    )
+
+    $prefixes = foreach ($directory in $Directories) {
+        if ([string]::IsNullOrWhiteSpace($directory)) { continue }
+        # A compiler can use the ordinary spelling of a long drive path.
+        $plain = $directory.Replace('/', '\') -replace '^\\\\[?.]\\(?=[a-z]:\\)', ''
+        $plain = $plain -replace '^\\\\[?.]\\UNC\\', '\\'
+        $full = [IO.Path]::GetFullPath($plain)
+        if ($full -ne [IO.Path]::GetPathRoot($full)) {
+            $full.TrimEnd('\').Replace('\\', '\')
+        }
+    }
+    # Wide strings in an executable can start on either byte boundary.
+    # Fold case on decoded characters, never on the bytes of a UTF-16 name.
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $comparison = [StringComparison]::OrdinalIgnoreCase
+    # Also cover a directory quoted in JSON or ending a text field.
+    [char[]] $terminators = '\', '"', [char]0, [char]9, [char]10, [char]13
+    foreach ($encoding in [Text.Encoding]::UTF8, [Text.Encoding]::Unicode) {
+        foreach ($offset in 0..($encoding.GetByteCount('a') - 1)) {
+            if ($offset -ge $bytes.Length) { continue }
+            $text = $encoding.GetString($bytes, $offset, $bytes.Length - $offset).Replace('/', '\')
+            while ($text.Contains('\\')) { $text = $text.Replace('\\', '\') }
+            foreach ($prefix in $prefixes) {
+                $at = $text.IndexOf($prefix, $comparison)
+                while ($at -ge 0) {
+                    $end = $at + $prefix.Length
+                    if ($end -eq $text.Length -or $text[$end] -in $terminators) {
+                        throw "Build path embedded in $([IO.Path]::GetFileName($Path)). Check the Release build flags."
+                    }
+                    # A sibling such as src-backup must not hide a later match.
+                    $at = $text.IndexOf($prefix, $at + 1, $comparison)
+                }
+            }
+        }
+    }
+}
+
+function Assert-DesktopReleaseSections {
+    param(
+        [Parameter(Mandatory)][string] $Name,
+        [Parameter(Mandatory)][int] $ReaderExit,
+        [string[]] $Sections
+    )
+
+    # llvm-readobj prints the section name followed by a space and its bytes.
+    if ($ReaderExit -ne 0 -or !($Sections -match '^\s*Name:\s+\.text(?:\s|$)') -or
+        ($Sections -match '^\s*Name:\s+\.z?debug(?:[_$]|\s|$)')) {
+        throw "Missing Release sections or unexpected debug data in $Name."
+    }
+}
+
 function Get-DesktopVCRuntime {
     param([string] $Directory)
 
@@ -70,6 +126,9 @@ function Copy-DesktopSwiftRuntime {
     $known = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($file in Get-ChildItem -LiteralPath $Destination -File -Filter '*.exe') {
         Assert-DesktopX64 $file.FullName
+        # Scan only the app's three executables, before copying vendor DLLs.
+        $sections = & $reader --sections $file.FullName
+        Assert-DesktopReleaseSections -Name $file.Name -ReaderExit $LASTEXITCODE -Sections $sections
         $queue.Enqueue($file.FullName)
     }
     if (!$queue.Count) { throw 'No Swift executables to inspect.' }

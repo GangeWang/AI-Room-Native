@@ -1,6 +1,6 @@
 # Windows x64 離線驗收
 
-在儲存庫根目錄用 PowerShell 執行。先確認已有 Swift 6.4.3、Windows SDK 和 C++ 工具、.NET 10、Python 3、Git for Windows。測試會建置桌面版，並用合成資料啟動測試宿主。請給暫存目錄和建置目錄各自足夠的空間，宜使用 NTFS 和短路徑。
+在儲存庫根目錄用 PowerShell 執行。先確認已有 Swift 6.4.4、Windows SDK 和 C++ 工具、.NET 10、Python 3、Git for Windows。測試會建置桌面版，並用合成資料啟動測試宿主。請給暫存目錄和建置目錄各自足夠的空間，宜使用 NTFS 和短路徑。
 
 要做完整驗收，請把 Swift 建置目錄和系統暫存目錄放在兩個不同的本機磁碟機。暫存磁碟機需支援 8.3 短檔名。測試會在建置目錄旁建立跨磁碟機的測試資料，兩者同碟會讓 `testAWriteIsNotAcceptedOnTheOtherDrive` 略過，檢查器會報錯。只有一個磁碟機時，可以分項測試，完整結果請看具備兩個磁碟機的 Windows CI。
 
