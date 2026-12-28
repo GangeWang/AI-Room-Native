@@ -85,6 +85,42 @@ public sealed class RealHostTests : IDisposable
     private sealed record Draft(string Text, int Edit);
 
     [HostFact]
+    public async Task TheLoginFolderCannotMoveUntilTheHostExits()
+    {
+        OfflineProfile.Seed(Data);
+        var tool = Path.Combine(folder.FullName, "claude.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"), tool);
+        client.Start();
+        var shell = client.Open("shell");
+        Run(client, () => shell.Value<bool>("isLoaded"));
+        await client.Call("settings.setProgramPath", new { program = Member, path = tool.Replace('\\', '/') });
+
+        // Exercise the default folder in the real host. Never open the returned commands.
+        async Task<FileInfo> Request() =>
+            new(Assert.IsType<string>(await client.Call<string>("settings.loginScript", new { program = Member })));
+        var first = await Request();
+        var second = await Request();
+        var root = first.Directory!.Parent!;
+        Assert.Equal(Path.Combine(folder.FullName, "temp"), root.Parent!.FullName, ignoreCase: true);
+        Assert.Equal(root.FullName, second.Directory!.Parent!.FullName);
+        Assert.NotEqual(first.DirectoryName, second.DirectoryName);
+        Assert.True(first.Exists);
+        Assert.True(second.Exists);
+        var released = Path.Combine(folder.FullName, "released");
+        var blocked = Assert.Throws<IOException>(() => Directory.Move(root.FullName, released));
+        Assert.Equal(32, blocked.HResult & 0xffff); // ERROR_SHARING_VIOLATION
+
+        Assert.Null(await client.Quit());
+        var observer = Assert.Single(hosts).Observer;
+        Assert.NotNull(observer);
+        await observer.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, observer.ExitCode);
+        Directory.Move(root.FullName, released);
+        foreach (var script in new[] { first, second })
+            Assert.True(File.Exists(Path.Combine(released, script.Directory!.Name, script.Name)));
+    }
+
+    [HostFact]
     public async Task TypedTextSurvivesACrashOfTheHostAndASecondHostIsRefused()
     {
         OfflineProfile.Seed(Data);

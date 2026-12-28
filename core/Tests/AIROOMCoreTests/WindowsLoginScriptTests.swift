@@ -1,4 +1,5 @@
 #if os(Windows)
+import AIROOMFiles
 import Foundation
 import WinSDK
 import XCTest
@@ -78,6 +79,57 @@ final class WindowsLoginScriptTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: script, encoding: .utf8),
                        try LoginScript.contents(agent: .claude, executable: executable))
         XCTAssertTrue(try WindowsFileFixture.rules(of: base) == before, "Parent permissions changed")
+    }
+
+    /// Request delete access without moving anything. A sharing violation
+    /// distinguishes a live directory handle from an ACL denying access.
+    private func deleteAccess(to folder: URL) -> DWORD {
+        PathRules.windows.native(folder.path).withCString(encodedAs: UTF16.self) {
+            let share = DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            let flags = DWORD(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            guard let handle = CreateFileW($0, DWORD(DELETE), share, nil, DWORD(OPEN_EXISTING), flags, nil),
+                  handle != INVALID_HANDLE_VALUE else { return GetLastError() }
+            CloseHandle(handle)
+            return DWORD(ERROR_SUCCESS)
+        }
+    }
+
+    func testOnlyTheDesignatedLoginRootStaysPinnedForTheWritersLifetime() throws {
+        let base = try scratch()
+        let login = base.appendingPathComponent("登入", isDirectory: true)
+        let other = base.appendingPathComponent("other", isDirectory: true)
+        try withExtendedLifetime(WindowsPrivateFiles(retaining: login)) { files in
+            _ = try WindowsLoginScript.write(file, in: other, files: files)
+            XCTAssertEqual(deleteAccess(to: other), DWORD(ERROR_SUCCESS))
+            for _ in 0..<2 {
+                let request = Foundation.UUID()
+                let url = try WindowsLoginScript.write(file, in: login, request: request, files: files)
+                let directory = url.deletingLastPathComponent()
+                XCTAssertEqual(directory.lastPathComponent, request.uuidString)
+                XCTAssertEqual(url.lastPathComponent, file.name)
+                XCTAssertEqual(try Data(contentsOf: url), Data(file.contents.utf8))
+                XCTAssertEqual(deleteAccess(to: login), DWORD(ERROR_SHARING_VIOLATION))
+                XCTAssertEqual(deleteAccess(to: directory), DWORD(ERROR_SUCCESS))
+                XCTAssertEqual(deleteAccess(to: base), DWORD(ERROR_SUCCESS))
+            }
+        }
+        XCTAssertEqual(deleteAccess(to: login), DWORD(ERROR_SUCCESS))
+        try fm.moveItem(at: login, to: base.appendingPathComponent("released"))
+    }
+
+    func testPinnedRootPermissionsAreCheckedAgainBeforeEachRequest() throws {
+        let login = try scratch().appendingPathComponent("login", isDirectory: true)
+        let files = WindowsPrivateFiles(retaining: login)
+        let first = try WindowsLoginScript.write(file, in: login, files: files)
+        try WindowsFileFixture.setRules("D:P(A;;FA;;;OW)", on: login)
+        let changed = try WindowsFileFixture.rules(of: login)
+        let next = Foundation.UUID()
+        XCTAssertThrowsError(try WindowsLoginScript.write(file, in: login, request: next, files: files)) {
+            XCTAssertEqual(($0 as? CocoaError)?.code, .fileWriteNoPermission)
+        }
+        XCTAssertFalse(fm.fileExists(atPath: login.appendingPathComponent(next.uuidString).path))
+        XCTAssertTrue(try WindowsFileFixture.rules(of: login) == changed, "The writer must not repair an existing ACL")
+        XCTAssertEqual(try Data(contentsOf: first), Data(file.contents.utf8))
     }
 
     func testCollidingRequestNeverReplacesAnExistingFile() throws {
