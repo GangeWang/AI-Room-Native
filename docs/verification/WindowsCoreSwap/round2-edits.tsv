@@ -1,0 +1,28 @@
+review	path	commit	added	deleted	lines	limit	change	SOLID	blob
+R2-04	.github/workflows/windows.yml	f5f53b6	8	4	84	n/a	將暫存與建置放到兩個磁碟，檢查同碟配置立即停止。	工作流程決定路徑，既有檢查器和例外清單未改。	045cea2a4f5808fe92a813508d5762841702e9f2
+R2-02	cli/Sources/AIROOMHostKit/Pages/ProjectDoor.swift	9fb9b21	1	1	78	800	沿用專案錯誤通道傳回接手人失效或條件變更。	命令拒絕與多語文字分離。	1f6f38274e646528fc28b238d78795a902160330
+R2-02	cli/Sources/AIROOMHostKit/Pages/ProjectTaskOffers.swift	9fb9b21	104	0	104	800	保留每頁接手選項。送出時核對票號、等待、任務與候選，按任務識別碼核對實際接手人。	候選規則直接重用 Core。舊無票號指令受額度卡狀態限制，保留一般失敗任務接手。	7e0295a37730d18e3d402bd0cfc3e6700f3e47e4
+R2-02	cli/Sources/AIROOMHostKit/Pages/ProjectWords.swift	9fb9b21	2	0	68	800	新增接手人不可用及條件變更的提示。	雙語文字由現有介面提供。	3a6b8f4420758b7f75f06efa0b5c921e7ba22495
+R2-02	cli/Sources/AIROOMHostKit/Pages/ProjectWork.swift	9fb9b21	5	19	176	800	額度卡只使用宿主提供的選項，移除重複的條件和交接指令。	任務轉交交由 ProjectTaskOffers，代寫仍由 ProjectWriters 處理。	88dbfe3808e7ccb2e775545fbfeada5a4481588b
+R2-02	cli/Sources/AIROOMHostKit/Pages/ProjectsPage.swift	9fb9b21	9	2	132	800	隨頁面生命週期發出選項，關閉時清除。	入口只負責組合服務與清理當頁狀態。	f110ee0fcc90cee3091e60541c114749b89482ae
+R2-01	cli/Sources/AIROOMHostKit/WindowsTimeZone.swift	494c0b0	72	16	88	800	優先用安全且偏移吻合的時區，遇到無法設定的名稱改用 Windows 當前偏移並定期重查。	作業系統讀值與時區選擇分離，不影響共用排程或資料格式。	88dea35e4a227e88a6ad75ba5f64f89d244c2801
+R2-01	cli/Sources/airoom-host/main.swift	494c0b0	2	1	57	800	先套用時區再送出問候，退出時取消同步。	宿主入口只持有同步工作的生命週期。	ce228452b13643fecf75e22efbf98b77b96ee41b
+R2-02	cli/Tests/AIROOMHostTests/ProjectTaskHandoffTests.swift	9fb9b21	255	0	255	1200	驗有效、過期、換人不完整、額度阻擋、舊呼叫格式和多頁面。	沿用替身帳號與派工測具，驗證結果與副作用。	277b4d692511832fe3414a3370f3125350340ba1
+R2-02	cli/Tests/AIROOMHostTests/WindowsProjectSaveTests.swift	9fb9b21	5	1	445	1200	先等新票號出現再阻擋合成存檔，確實走到儲存失敗路徑。	保留重開、還原、無派工與無預約斷言。	1391a55bbf44ca8f9dddca561e0499c799617c49
+R2-01	cli/Tests/AIROOMHostTests/WindowsTimeZoneTests.swift	494c0b0	63	0	88	1200	各時區分開啟動測試程序，驗缺漏、無效、偏移和夏令時間。	測試可注入 Win32 讀值，不碰機器設定。	68596ab56f419aca6847873de5c4a8a3fb0305a8
+R2-03	core/Tests/AIROOMCoreTests/CLIPlatformTests.swift	a3a6f1e	6	7	362	1200	模擬登入腳本等待上限 15 秒，仍驗路徑、傳入參數和總筆數。	重用現有 ChildProcess，產品登入邏輯不動。	f58bf91a2c556b81f19b15d8d8eaa50ca3b0ccfd
+R2-03	core/Tests/AIROOMCoreTests/WindowsLoginScriptTests.swift	4943de5	31	2	145	1200	正規化實際 SID 並要求完整、受保護的單筆授權。	限定在 Windows 測試，不修改正式 ACL 或架構限制。	df577367d9ee3d9cd61bab94a37a660f218f1b88
+R2-03	core/Tests/AIROOMExecutionTests/WindowsLinePipeTests.swift	4943de5	40	4	251	1200	比較唯一授權項和目前帳戶的二進位 SID，另拒絕群組。	只驗作業系統邊界，無硬編碼管理員豁免。	cc63509da5ae36f7c757e6f819617ba8147f6ea5
+R2-04 / R2-05	docs/verification/WindowsCoreSwap/README.md	21befaa	1	5	67	n/a	重用同一份 Windows 重跑說明。	移除另一份同碟操作範例，保留先前的驗收歷史。	31225388d939aa5c8f52634505935c774ab89220
+R2-02	windows/AIROOMClient.Tests/AIROOMClient.Tests.csproj	9fb9b21	1	0	39	n/a	測試專案直接編譯使用者介面的接手資料模型。	不引入 WinUI 相依或複製另一份邏輯。	b2cf72dcb20f3401477df49de39f4e3cfef0b273
+R2-02	windows/AIROOMClient.Tests/QuotaWaitTests.cs	9fb9b21	56	0	56	1200	核對票號、頁面和候選。拒絕過期及代寫混用。	直接檢驗相同的模型程式碼。	880c03b659b84e3571dbcc3a2cdb84f2184ee77c
+R2-03	windows/AIROOMClient.Tests/RealHostTests.cs	a3a6f1e	33	7	176	1200	提早結束時報告退出碼，便於區分握手超時與宿主崩潰。	診斷限於測試程式，沒有把宿主輸出或使用者內容附到錯誤。	2cc6f10b1379015cc26a06e06fc4149459e3c9c4
+R2-02	windows/AIROOMDesktop/Pages/Projects/ProjectModels.cs	9fb9b21	0	3	100	800	移出等待與代寫記錄至 QuotaWait.cs。	依功能歸組，避免維持重複宣告。	069389a173018d4434725795d56a1f7b368bddd1
+R2-02	windows/AIROOMDesktop/Pages/Projects/QuotaWait.cs	9fb9b21	19	0	19	800	接收宿主票號、候選，綁定專案、來源與目標。	純資料與按鈕所需參數，可由 .NET 單測。	b450ea20851665ae732c598b41a8b9235bfe5183
+R2-02	windows/AIROOMDesktop/Pages/Projects/QuotaWaitCard.xaml.cs	9fb9b21	21	12	132	800	只呈現合格接手者，按下時再檢查目前畫面和票號。	WinUI 負責顯示與傳送指令，候選仍以宿主為準。	cab63313dee71239bbee5e5a2272cbbe46e61ef1
+R2-02	windows/AIROOMPictures/Samples/projects-quota.json	9fb9b21	6	0	382	n/a	合成範例指定一名可用的接手者。	測試資料不含正式帳戶。	f4f9364537b4dec7cbdc2842b632e8905a44e0fc
+R2-02	windows/AIROOMPictures/ViewportChecks.cs	833828a	5	1	380	800	斷言只有一個符合範例且可用的接手按鈕。	驗收工具獨立檢測過多、缺少或停用按鈕。	05a8cca2e45bf98b0ed5ecdca0e9de2268fdcddf
+R2-05	windows/README.md	be06e73	27	22	93	n/a	改用儲存庫相對位置，明列舊版及新版各自操作。	文件改動，不改啟動流程。	8558ae1d4229e653b92a5d580db2f9f5e2c2e2d4
+R2-05	windows/Scripts/Packaging/README.md	be06e73	69	19	133	n/a	使用本機可攜的建置與驗收位置，核對版本、檔名、摘要和解壓位置。	不依賴作者資料夾，不代替簽章及來源查證。	363b80349f4e18cd2ec75c3d3a4de8336a3b7ce4
+R2-04 / R2-05	windows/Scripts/windows-tests.md	21befaa	18	2	47	n/a	要求建置和暫存使用不同的本機磁碟機，列出例外、離線快取與錯誤停止條件。	在重跑說明檢查環境，不把略過項目加入例外。	f1226f13086bed855b0d5a15052a4ef769745226
+R2 回歸	windows/Tests/AIROOMWindowsTests/WindowsStudioTests.swift	9f803d9	34	3	448	1200	讓合成對端等客戶端取到快捷鍵後才關閉，另測在等待快捷鍵時斷線。	僅測試伺服器管理時序。實際 WinHTTP、產品邏輯、逾時及派工設定不變。	c6186e6496e594cf168c1cc7a366e64307053e2b

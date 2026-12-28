@@ -1,5 +1,7 @@
 # Windows 換核審查紀錄
 
+**2026-12-28 更新**　[第二輪修正及 2,221 項回歸](round2.md)涵蓋 #468 合併後的五項審查意見、通訊反例、逐檔自審和重跑步驟。以下保留上次送審的版本與結果。
+
 2026-12-27，Codex 在 Windows x64 實測。對應 [#391](https://github.com/GangeWang/AI-Room-Native/issues/391)。本次保留舊 Windows 專案，提供 Claude 第二輪獨立審查。沒有合併舊版移除分支。
 
 ## 給審查者
