@@ -1,0 +1,5 @@
+path	added	deleted	lines	limit	change	SOLID	blob
+cli/Sources/AIROOMHostKit/Pages/ProjectTaskOffers.swift	38	21	121	800	接手卡保存最後一次重畫的專案。送出時使用同一時間和目前額度比對兩份專案，要求目標同時符合原卡與目前資格。	接手卡驗票歸宿主管理，資格仍交給 Core。僅為內部 offers 增加預設時間參數，測試可重現時序。原本的伺服器命令、傳輸、存檔格式不變。代價是開著的卡片暫留一份以寫入時複製的方式共享的專案狀態。	b2d303da703d856cf59a4ba1fc3150c5d52b9e77
+cli/Tests/AIROOMHostTests/DeskBench.swift	39	6	207	1200	測試替身依請求 ID 分辨預約、取消和已等待的回覆。準備完成和取消用同一把鎖交接，在鎖外恢復執行。	維持 CLIRunning 等既有介面，模擬對應請求的停止語意。取消不再依賴回覆先後順序。替身只服務合成測試，不會改動正式程序。	b9535dd0505fc5a7bb4d49d02658820764512a27
+cli/Tests/AIROOMHostTests/DeskRunnerCancellationTests.swift	78	0	78	1200	新增三案，涵蓋預約後取消、準備中取消與兩筆回覆的歸屬。等待上限五秒，失敗時回收仍在等候的回覆。	用測試替身的現有行為和公開回覆檢查結果。無須擴充正式執行器或暴露內部佇列。	9fd0122a1d2ba6efea11e9953ead8cd4bf9df725
+cli/Tests/AIROOMHostTests/ProjectTaskHandoffTests.swift	96	1	350	1200	新增五案。模擬第三人重置、樣本到期、未帶票號、同票重畫與替換任務，同時驗偽造目標及重播。更新一項拒絕代碼的預期。	透過 HostCommands 測試實際接手處理，注入合成額度與顯示時間。只改目標當下不可用的預期為 handoffUnavailable，保留等待、輪次、任務、暫停及狀態變更的拒絕斷言。	732e75b974cb93bdcffef2e5a863b30e30c5e862
